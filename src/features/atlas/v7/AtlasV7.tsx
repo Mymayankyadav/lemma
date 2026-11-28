@@ -122,7 +122,9 @@ function ConceptSheet({model,index,expanded,onExpand,onClose,onPick,onPin,onEdit
    <StarMark state={model.stars[other].state} subjectClassName={subjectClass(model.clusters.find(c=>c.index===model.stars[other].cluster)?.subject??'Other')}/>
    <span className="v7-atlas-row-name"><FastTex source={model.stars[other].name}/></span><ChevronRight aria-hidden="true"/></button></li>)}</ul>
  </div>;
+ const quietOpening=isFlagOn('uiFoundations')&&reduced?'':undefined;
  return <section ref={sheetRef} className="v7-atlas-sheet" data-surface-role="S2" data-v7-layer={screens?'overlay':undefined} data-expanded={expanded} data-dragging={offset!==0||undefined} aria-labelledby="v7-atlas-sheet-title"
+  data-v7-panel-motion={quietOpening} data-motion-opacity={quietOpening}
   style={offset?{transform:`translateY(${offset}px)`}:undefined}>
   <div className="v7-atlas-sheet-head">
    <h2 id="v7-atlas-sheet-title" tabIndex={-1} className="v7-atlas-sheet-title">

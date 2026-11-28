@@ -83,7 +83,7 @@ export async function openHash(page,hash,{demo='1',baseURL,colorScheme}={}){
  await page.clock.setFixedTime(NOW);
  if(process.env.AUDIT_TEXT)await page.addInitScript(scale=>{document.addEventListener('DOMContentLoaded',()=>{document.documentElement.style.fontSize=scale+'%';});},process.env.AUDIT_TEXT);
  await page.goto(address(hash,demo,{baseURL,colorScheme}),{waitUntil:'domcontentloaded'});
- await page.locator('#main-content, main, .v7-kit').first().waitFor({state:'visible',timeout:15000});
- await page.getByRole('heading',{name:'Loading screen…',exact:true}).waitFor({state:'hidden'});
+ await page.locator(':is(#main-content, main, .v7-kit):not([data-route-fallback],[data-loading-surface])').first()
+  .waitFor({state:'visible',timeout:15000});
  await page.evaluate(()=>document.fonts.ready);
 }

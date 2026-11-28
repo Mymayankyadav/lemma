@@ -43,7 +43,9 @@ jobs:
         if: matrix.browser == 'chromium' && matrix.shard == 1 && inputs.base-ref != ''
         env:
           BASE_REF: ${{ inputs.base-ref }}
-        run: node scripts/ui-audit/ratchet-files.mjs compare "$BASE_REF"
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          node scripts/ui-audit/ratchet-files.mjs compare "$BASE_REF"
       - name: Install browser dependencies and pinned engine
         shell: bash
         env:

@@ -152,14 +152,15 @@ function ToastMotion({present,reduce,v7=false,onExit,...props}:ToastMotionProps)
    :(reduce?0.15:0.22));
   if(typeof view.animate==='function'){
    if(present&&!animation.current){
-    const rise=reduce?0:v7?distances.riseSmall:12;
-    animation.current=view.animate([{opacity:0,transform:'translateY('+rise+'px)'},{opacity:1,transform:'none'}],{
+    const rise=v7?distances.riseSmall:12;
+    animation.current=view.animate(reduce?[{opacity:0},{opacity:1}]:
+     [{opacity:0,transform:'translateY('+rise+'px)'},{opacity:1,transform:'none'}],{
      duration,easing:v7?'cubic-bezier('+easings.enter.join(',')+')':'ease-out',
     });
    }else if(!present){
     const {opacity,transform}=getComputedStyle(view);
     animation.current?.cancel();
-    animation.current=view.animate([{opacity,transform},{opacity:0,transform}],{
+    animation.current=view.animate(reduce?[{opacity},{opacity:0}]:[{opacity,transform},{opacity:0,transform}],{
      duration,fill:'forwards',easing:v7?'cubic-bezier('+easings.exit.join(',')+')':'ease-out',
     });
    }

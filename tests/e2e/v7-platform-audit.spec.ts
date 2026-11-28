@@ -184,6 +184,14 @@ for(const [width,height,text] of [[360,740,130],[390,844,200]] as const){
    await expect(page.locator('main')).toBeVisible();
    expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),route).toBeLessThanOrEqual(1);
   }
+  await page.goto(url('/calendar?view=week&date=2026-11-09'));
+  const week=page.getByRole('region',{name:'Week events'});
+  await expect(week).toBeVisible();
+  const event=week.getByRole('button',{name:/Solve analysis problems, Planned study/});
+  await expect(event.getByText('Solve analysis problems',{exact:true})).toBeVisible();
+  expect(await week.locator('.v7-wk-title').evaluateAll(nodes=>nodes.filter(el=>el.scrollWidth>el.clientWidth+1).length)).toBe(0);
+  await event.click();
+  await expect(page.getByRole('dialog',{name:'Edit time block'})).toBeVisible();
  });
 }
 

@@ -80,8 +80,12 @@ function ReviewCard({softExit,signature,...props}:HTMLMotionProps<'article'>&{so
 export default function ReviewRoundV7(){
  const signature=useSignatureElement('review'),queries=useQueryClient();
  const previewNumber=(useLocation().state as {reviewPreviewCardNo?:number}|null)?.reviewPreviewCardNo;
- const detail=signature&&Number.isSafeInteger(previewNumber)?queries.getQueryData<CardDetail>(['card',previewNumber]):undefined;
- if(!detail)return <ActiveReviewRound signature={signature}/>;
+ const preview=isFlagOn('uiScreens')&&Number.isSafeInteger(previewNumber)?queries.getQueryData<CardDetail>(['card',previewNumber]):undefined;
+ if(signature&&preview)return <ReviewOpeningCard detail={preview} signature={signature}/>;
+ return <ActiveReviewRound signature={signature} openingCard={preview}/>;
+}
+
+function ReviewOpeningCard({detail,signature}:{detail:CardDetail;signature?:string}){
  const {note,cards}=detail,front=note.type==='reverse'&&cards[0]?.ord===2?note.back:note.front;
  return <main id="main-content" className="v7-review" aria-label="Review round" data-spread={isFlagOn('v7Spread')?'':undefined}>
   <h1 className="v7-sr-only">Review round</h1><p role="status" className="v7-sr-only">Restoring your review…</p>
@@ -94,7 +98,7 @@ export default function ReviewRoundV7(){
  </main>;
 }
 
-function ActiveReviewRound({signature}:{signature?:string}){
+function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCard?:CardDetail}){
  const studyRepair=useStudyUi(),reviewMotion=useBaseSurfaceMotion();
  const foundations=isFlagOn('uiFoundations');
  const notify=useToast();
@@ -435,6 +439,7 @@ function ActiveReviewRound({signature}:{signature?:string}){
  };
  const swiping=drag&&revealed?swipeGrade(drag.dx,drag.dy,48):null;
  const project=home.data?.projects.find(entry=>entry.slug===card?.projectSlug),subject=kitSubject(project?.subject.name??'');
+ if(openingCard&&(loading||run&&item&&!card&&lookup.isPending))return <ReviewOpeningCard detail={openingCard} signature={signature}/>;
  if(loading)return <main id="main-content" className="v7-review" aria-label="Review round"><h1 className="v7-sr-only">Review round</h1><Loader className="v7-review-state" label="Restoring your review…"/></main>;
  if(!run)return <main id="main-content" className="v7-review" aria-label="Review round">
   <ImmersiveHeader leave={<button type="button" className="v7-icon-button" aria-label="Leave" onClick={()=>navigate('/review')}><X aria-hidden="true"/></button>} center={<span className="v7-meta">Review</span>}/>

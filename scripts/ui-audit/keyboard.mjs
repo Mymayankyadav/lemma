@@ -153,7 +153,8 @@ if(want('hardware')){
  const {ctx,p}=await newPage();report.shortcuts={};
  try{
   await openHash(p,'/');
-  await p.keyboard.press('Control+k');await p.waitForTimeout(500);
+  await p.keyboard.press('Control+k');
+  await p.getByRole('dialog',{name:'Search',exact:true}).getByRole('combobox').waitFor({state:'visible'});
   // Search is a dialog on narrow layouts and the rail's field on wide ones: either way the search combobox takes focus.
   report.shortcuts['Ctrl+K focuses Search']=await p.evaluate(()=>document.activeElement?.getAttribute('role')==='combobox');
   await shot(p,'hw-shortcut-search',null);await p.keyboard.press('Escape');await p.waitForTimeout(400);report.shortcuts['Escape leaves Search']=await p.evaluate(()=>document.activeElement?.getAttribute('role')!=='combobox');

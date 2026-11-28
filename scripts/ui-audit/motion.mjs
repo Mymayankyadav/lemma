@@ -16,6 +16,14 @@ const dev=devices[0],out=SCRATCH+'/motion',file=out+'/'+dev+'.json';
 mkdirSync(out,{recursive:true});
 const results=filters.length&&existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{};
 
+// Fixture time is installed in the page's main world. CDP frame timestamps still use wall time.
+async function compositorTimeOrigin(cdp){
+ const {frameTree:{frame:{id:frameId}}}=await cdp.send('Page.getFrameTree');
+ const {executionContextId:contextId}=await cdp.send('Page.createIsolatedWorld',{frameId,worldName:'audit-motion-clock'});
+ const {result}=await cdp.send('Runtime.evaluate',{contextId,expression:'performance.timeOrigin'});
+ return result.value;
+}
+
 // Timings use the browser's performance time origin and CDP frame timestamps (epoch milliseconds).
 // An animated transition and a one-frame cut can both change pixels without producing a CSS event.
 async function runCase(browser,name,{hash='/',demo='1',setup,act,wait=500,cold=false}){
@@ -42,7 +50,9 @@ async function runCase(browser,name,{hash='/',demo='1',setup,act,wait=500,cold=f
   await page.waitForTimeout(wait);await settle(page);
   await cdp.send('Page.stopScreencast');
   const trace=await page.evaluate(()=>window.__endAuditTrace());
-  const anchor=cold?await page.evaluate(()=>performance.timeOrigin):trace.epoch+(trace.inputMs??0);
+  const origin=await compositorTimeOrigin(cdp);
+  const fixtureOrigin=await page.evaluate(()=>performance.timeOrigin);
+  const anchor=origin+(cold?0:trace.epoch-fixtureOrigin+(trace.inputMs??0));
   const {image,...visual}=await page.evaluate(summariseFrames,{frames,anchor,strip});
   if(!visual.frames)throw new Error('Chromium returned no compositor frames');
   if(image){
@@ -55,6 +65,11 @@ async function runCase(browser,name,{hash='/',demo='1',setup,act,wait=500,cold=f
  finally{await ctx.close();writeFileSync(file,JSON.stringify(results));}
 }
 const tap=(name,exact)=>p=>target(p,name,exact).click({timeout:5000});
+const centre=name=>async p=>{
+ const control=p.getByRole('button',{name}).first();
+ await control.scrollIntoViewIfNeeded({timeout:5000});
+ await control.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+};
 const cases=[
  ['route-today-to-paths',{act:tap('Paths',true)}],
  ['route-warm-today-to-paths',{setup:async p=>{await tap('Paths',true)(p);await p.waitForTimeout(1200);await tap('Today',true)(p);await p.waitForTimeout(1200)},act:tap('Paths',true)}],
@@ -82,8 +97,8 @@ const cases=[
  ['seg-paths-filter-paused',{hash:'/projects',act:tap('Paused')}],
  ['seg-calendar-day-to-week',{hash:`/calendar?view=day&date=2026-11-09`,setup:null,act:async p=>{await step(p,'calendarChoices');await p.waitForTimeout(300);await tap('Week',true)(p)}}],
  ['seg-progress-range-30d',{hash:'/insights?range=7',act:tap('30 days')}],
- ['expand-today-daily-targets',{act:tap('Daily targets')}],
- ['expand-path-stage',{hash:'/p/real-analysis',act:tap('MAJOR THEOREMS')}],
+ ['expand-today-daily-targets',{setup:centre('Daily targets'),act:tap('Daily targets')}],
+ ['expand-path-stage',{hash:'/p/real-analysis',setup:centre('MAJOR THEOREMS'),act:tap('MAJOR THEOREMS')}],
  ['toggle-task-complete',{hash:'/tasks',act:p=>p.getByRole('checkbox',{name:/Complete Work on eigenvectors/}).first().click()}],
  ['toggle-review-switch',{hash:'/review',act:p=>p.getByRole('switch').first().click()}],
  ['review-show-answer',{hash:'/review',setup:async p=>{await tap('Start review')(p);await p.waitForTimeout(900)},act:tap('Show answer')}],
