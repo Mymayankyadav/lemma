@@ -431,6 +431,11 @@
 .lemma-tutor .tutor-tool-label {overflow-wrap:anywhere;}
 .lemma-tutor .tutor-more-tools .v7-button {min-block-size:var(--v7-touch);}
 .lemma-tutor .tutor-more-tools .v7-button > span:first-child {white-space:normal;overflow:visible;}
+.lemma-tutor[data-ui-screens] .tutor-header-title :is(strong,small) {
+ overflow:visible;white-space:normal;overflow-wrap:anywhere;
+}
+.lemma-tutor[data-ui-screens] .msg.a .bd {max-inline-size:min(100%,var(--v7-reading),72ch);}
+.lemma-tutor[data-ui-screens] .tutor-session-actions > .v7-button > span:first-child {overflow:visible;white-space:normal;}
 
 /* N221 (Owner report) · the session header is the app's detail header: edge to edge, 52 px, Back and actions at the
    screen's sides and the title centred at body size, instead of a narrower bar with a small title. */

@@ -2,7 +2,7 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from '
 import {getApi} from '../../data';
 import {useAtlas,useHome} from '../../data/hooks';
 import {getTaskApi} from '../../data/tasks';
-import {Button} from '../../ui/v7/components';
+import {Button} from '../../ui/v7/Controls';
 import {tutorHref} from '../../features/tutor/tutorHref';
 import {chatLink} from '../../lib/chat';
 import {FastTex} from '../../ui/FastTex';

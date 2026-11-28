@@ -13,13 +13,15 @@ import {getApi} from '../../../data';
 import {useDeckTree,useHome,useInsightData,useReviewItems,useSettings} from '../../../data/hooks';
 import type {DeckNode,QueueFilter} from '../../../data/types';
 import {HubHeader} from '../../../app/v7/PageHeaders';
-import {Button,Sheet,Switch} from '../../../ui/v7/components';
+import {Button,Switch} from '../../../ui/v7/Controls';
+import {Sheet} from '../../../ui/v7/Sheet';
 import {Chart} from '../../../ui/v7/Chart';
 import {SubjectMark,subjectClass,type Subject} from '../../../ui/v7/Subject';
-import {StatMeasure} from '../../../ui/v7/KitPrimitives';
+import {StatMeasure} from '../../../ui/v7/StatusDisplay';
 import {AsOf} from '../../../ui/v7/AsOf';
 import {useSavedCopyAt} from '../../../ui/v7/savedCopy';
 import {useAnimatedNumber} from '../../../ui/v7/useAnimatedNumber';
+import {useMotionReduced} from '../../../ui/v7/effects';
 import {ChartColumn,ChevronRight,Library} from 'lucide-react';
 import {kitSubject} from '../../atlas/v7/model';
 import {resumeRun,type DurableRun} from '../../review-run/v6/adapter';
@@ -40,6 +42,7 @@ export function roundSplit(count:number,fresh:number):string{return (count-fresh
 export default function ReviewHubV7(){
  const repair=useStudyUi();
  const combineRounds=isFlagOn('uiScreens')||isFlagOn('uiFoundations');
+ const reduceCounts=useMotionReduced()&&isFlagOn('uiFoundations');
  const navigate=useNavigate(),[params]=useSearchParams(),pathSlug=params.get('path');
  const decks=useDeckTree(),cards=useReviewItems(allFilter),settings=useSettings(),home=useHome(),insights=useInsightData(30);
  // A successful deck/settings refresh also refreshes scheduling buckets. This
@@ -169,7 +172,10 @@ export default function ReviewHubV7(){
     {shortRound&&<h2 className="v7-card-title">A manageable round</h2>}
     {/* A2 · IL-03: all caught up. */}
     {count===0&&totalDue===0&&<Illustration name="review" width={120} className="v7-rv-art"/>}
-    <p className="v7-rv-figure"><strong aria-label="Cards in this round">{shownCount}</strong><span>{count===1?'card':'cards'}{shortRound?'':' today'}</span></p>
+    <p className="v7-rv-figure" key={reduceCounts?[...enabled].join(','):undefined}
+     data-v7-panel-motion={reduceCounts?'':undefined} data-motion-opacity={reduceCounts?'':undefined}>
+     <strong aria-label="Cards in this round">{shownCount}</strong><span>{count===1?'card':'cards'}{shortRound?'':' today'}</span>
+    </p>
     {/* R0 · F05: when the round includes new cards, the hero says so, so it agrees with Today's and the tab's due count. */}
     {repair&&count===0&&totalDue===0&&nextDue.data&&<p className="v7-rv-note" role="status">
      Next review · <time dateTime={nextDue.data.day}>{new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(nextDue.data.day+'T12:00:00Z'))}</time>

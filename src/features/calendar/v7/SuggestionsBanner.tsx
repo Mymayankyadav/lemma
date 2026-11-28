@@ -1,14 +1,14 @@
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {Suspense,useEffect,useRef,useState,type ReactNode} from 'react';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import {getDayPlanApi} from '../../../data/day-plans';
 import {getStudyApi} from '../../../data/study';
 import {getTaskApi} from '../../../data/tasks';
-import {Button} from '../../../ui/v7/components';
-import {StatusIcon} from '../../../ui/v7/KitPrimitives';
+import {Button} from '../../../ui/v7/Controls';
+import {StatusIcon} from '../../../ui/v7/StatusDisplay';
 import {formatShortDate} from '../../../lib/format';
 import {dayKey} from '../model';
 import {useToast} from '../../../ui/Toast';
-import PlannerLaunch from '../../planner/Sheet';
+import {retryLazy} from '../../../app/lazyModule';
 import {commitPlannerSelection} from '../../planner/commit';
 import {selectPlannerPlacements} from '../../planner/selection';
 import {loadSuggestions,type Suggestions} from './suggestions';
@@ -16,6 +16,8 @@ import {suggestionLabel} from './quickAddModel';
 import type {SuggestedBlock} from './DayGrid';
 import {acceptSuggestion} from './acceptSuggestion';
 import {isFlagOn} from '../../../flags';
+
+const PlannerLaunch=retryLazy(()=>import('../../planner/Sheet'));
 
 /** PLAN §6.6: the planner's one-day preview as a banner. Add all commits it atomically; Adjust opens the planner. */
 export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPlannerClosed,onSuggest,inline=false,suggestedTimes}:{
@@ -68,6 +70,6 @@ export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPla
    <p>{suggestionLabel(count)}{date===dayKey(new Date(),zone)?'':' for '+formatShortDate(date,{zone})} · <button type="button" className="v7-link-button" onClick={()=>setAdjusting(true)}>Adjust</button></p>
    <Button small variant="secondary" disabled={busy} onClick={()=>{void addAll();}}>{busy?'Adding…':addLabel}</Button>
   </div>}
-  {(openPlanner||adjusting)&&<PlannerLaunch v7 suggestedTimes={suggestedTimes} date={date} zone={zone} autoOpen hideTrigger onChanged={repair?onChanged:undefined} onClosed={()=>{setAdjusting(false);onPlannerClosed();onChanged();}}/>}
+  {(openPlanner||adjusting)&&<Suspense fallback={null}><PlannerLaunch v7 suggestedTimes={suggestedTimes} date={date} zone={zone} autoOpen hideTrigger onChanged={repair?onChanged:undefined} onClosed={()=>{setAdjusting(false);onPlannerClosed();onChanged();}}/></Suspense>}
  </>;
 }

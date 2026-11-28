@@ -2,7 +2,7 @@ import type {ReactNode} from 'react';
 import {Link} from 'react-router';
 import {CalendarDays,CircleDashed,Clock3,History,Plus} from 'lucide-react';
 import {MEANING_ICON} from './meanings';
-import {StatusIcon,type Tone} from './KitPrimitives';
+import {StatusIcon,type Tone} from './StatusDisplay';
 
 /** KC1: the kit's one Badge — 8 px corners, 24 px tall, a filled status icon, "Label · meaning" in the status colour on its
  *  tint. Status is never shown without its icon. Where a badge opens something it becomes a button or link that keeps the

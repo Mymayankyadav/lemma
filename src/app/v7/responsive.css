@@ -102,3 +102,8 @@
   :where(html[data-v7]) .v7-shell:not([data-immersive="true"]) > .v7-dock {overflow-y:auto;}
  }
 }
+
+/* Preserve complete labels as the text grows inside fixed navigation and list columns. */
+:where(html[data-v7])[data-ui-screens] :is(.v7-detail-title,.v7-cards-text small,.v7-paths-now,.v7-path-sessions em,.v7-log-range) {
+ overflow:visible;white-space:normal;overflow-wrap:anywhere;
+}

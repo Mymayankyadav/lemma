@@ -1,5 +1,7 @@
 import {Component,createContext,lazy,Suspense,useContext,useLayoutEffect,useMemo,useRef,useState,type ComponentType,type ReactNode} from 'react';
-import {Button,Sheet,Skeleton} from '../../ui/v7/components';
+import {Button} from '../../ui/v7/Controls';
+import {Skeleton} from '../../ui/v7/SurfaceContent';
+import {Sheet} from '../../ui/v7/Sheet';
 
 export type OverlayFrameProps={
  title:ReactNode;eyebrow?:string;footer?:ReactNode;children?:ReactNode;dirty?:boolean;onBack?:()=>void;full?:boolean;

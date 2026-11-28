@@ -15,7 +15,7 @@ import type {Settings,Subject as DataSubject,UiPreferences} from '../../../data/
 import {getMode} from '../../../data/mode';
 import {usePlanRelease} from '../../../data/usePlanRelease';
 import {applyAppearance,readAppearance} from '../../../styles/appearance';
-import {setSurfaceBeta,useSurfaceBeta} from '../../../app/surfaceBeta';
+import {setSurfaceBeta,useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
 import {DetailHeader,HubHeader} from '../../../app/v7/PageHeaders';
 import {chooseForSession,chosenColours,effectiveColours} from '../../../app/v7/subjectColours';
 import {Button,Field,Sheet,Skeleton,Switch} from '../../../ui/v7/components';
@@ -215,6 +215,9 @@ export default function SettingsV7(){
  const [params,setParams]=useSearchParams(),navigate=useNavigate(),settings=useSettings(),subjects=useSubjects(),signOut=useSignOut();
  const tutorReleased=usePlanRelease('tutorThreads');
  const section=sectionOf(params.get('section'));
+ const animatePanel=useBaseSurfaceMotion();
+ const panelKey=animatePanel?(section??'index')+(section==='study'&&params.get('advanced')==='1'?'-advanced':''):undefined;
+ const panelMotion=animatePanel?{'data-v7-panel-motion':'','data-motion-opacity':''}:{};
  const location=useLocation(),navigation=useNavigationType(),heading=useRef<HTMLHeadingElement>(null);
  const focusResult=location.state?.v7SearchDestination===true&&navigation!=='POP';
  useEffect(()=>{
@@ -261,18 +264,18 @@ export default function SettingsV7(){
    <HubHeader title="Settings" headingRef={section?undefined:heading}/>
    <div className="v7-settings-split">
     <nav className="v7-settings-index" aria-label="Settings sections">{index(shown)}</nav>
-    <section className="v7-settings-pane" aria-labelledby="v7-settings-pane-title">
+    <section key={panelKey} className="v7-settings-pane" aria-labelledby="v7-settings-pane-title" {...panelMotion}>
      <h2 ref={section?heading:undefined} tabIndex={-1} id="v7-settings-pane-title" className="v7-settings-pane-title">{sectionTitle[shown]}</h2>
      {content(shown)}
     </section>
    </div>
   </main>;
  }
- if(!section)return <main id="main-content" className="v7-page v7-settings" aria-label="Settings">
+ if(!section)return <main key={panelKey} id="main-content" className="v7-page v7-settings" aria-label="Settings" {...panelMotion}>
   <HubHeader title="Settings" headingRef={section?undefined:heading}/>
   {index(null)}
  </main>;
- return <main id="main-content" className="v7-page v7-settings" aria-label={sectionTitle[section]}>
+ return <main key={panelKey} id="main-content" className="v7-page v7-settings" aria-label={sectionTitle[section]} {...panelMotion}>
   <DetailHeader title={sectionTitle[section]} back="/settings"/>
   <h1 ref={heading} tabIndex={-1} className="v7-learn-title">{sectionTitle[section]}</h1>
   {content(section)}

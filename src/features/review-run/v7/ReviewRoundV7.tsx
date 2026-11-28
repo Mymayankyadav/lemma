@@ -78,13 +78,27 @@ function ReviewCard({softExit,signature,...props}:HTMLMotionProps<'article'>&{so
 }
 
 export default function ReviewRoundV7(){
+ const signature=useSignatureElement('review'),queries=useQueryClient();
+ const previewNumber=(useLocation().state as {reviewPreviewCardNo?:number}|null)?.reviewPreviewCardNo;
+ const detail=signature&&Number.isSafeInteger(previewNumber)?queries.getQueryData<CardDetail>(['card',previewNumber]):undefined;
+ if(!detail)return <ActiveReviewRound signature={signature}/>;
+ const {note,cards}=detail,front=note.type==='reverse'&&cards[0]?.ord===2?note.back:note.front;
+ return <main id="main-content" className="v7-review" aria-label="Review round" data-spread={isFlagOn('v7Spread')?'':undefined}>
+  <h1 className="v7-sr-only">Review round</h1><p role="status" className="v7-sr-only">Restoring your review…</p>
+  <div className="v7-review-stage" aria-hidden="true">
+   <article className="v7-review-card" data-v7-signature={signature}>
+    <div className="v7-review-card-meta"><p className="v7-eyebrow">{noteKindText(note.kind)}</p></div>
+    <div className="v7-review-front"><ReviewMath source={front} variant="card"/></div>
+   </article>
+  </div>
+ </main>;
+}
+
+function ActiveReviewRound({signature}:{signature?:string}){
  const studyRepair=useStudyUi(),reviewMotion=useBaseSurfaceMotion();
- const signature=useSignatureElement('review'),foundations=isFlagOn('uiFoundations');
+ const foundations=isFlagOn('uiFoundations');
  const notify=useToast();
  const navigate=useNavigate(),[search]=useSearchParams(),queries=useQueryClient(),home=useHome();
- const previewNumber=(useLocation().state as {reviewPreviewCardNo?:number}|null)?.reviewPreviewCardNo;
- const previewDetail=signature&&Number.isSafeInteger(previewNumber)?queries.getQueryData<CardDetail>(['card',previewNumber]):undefined;
- const previewCard=previewDetail?.note;
  const settings=useSettings(),cards=useReviewItems(filter),record=useRecordReview();
  const [run,setRun]=useState<DurableRun|null>(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [failedGrade,setFailedGrade]=useState<FailedGrade|null>(null);
@@ -111,6 +125,7 @@ export default function ReviewRoundV7(){
  const alive=useRef(true);
  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;};},[]);
  const runId=search.get('run'),link=search.toString(),repair=studyRepair;
+ const reducedPanel=foundations&&reduced?'':undefined;
  const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration),signedIn=authOwner();
  const atomic=studyRepair&&getMode()==='live';
  const [frozen,setFrozen]=useState<GradeIntent|null>(null),[changedItem,setChangedItem]=useState<string|null>(null);
@@ -420,15 +435,7 @@ export default function ReviewRoundV7(){
  };
  const swiping=drag&&revealed?swipeGrade(drag.dx,drag.dy,48):null;
  const project=home.data?.projects.find(entry=>entry.slug===card?.projectSlug),subject=kitSubject(project?.subject.name??'');
- if(loading||previewCard&&run&&item&&!card&&lookup.isPending)return <main id="main-content" className="v7-review" aria-label="Review round" data-spread={isFlagOn('v7Spread')?'':undefined}>
-  <h1 className="v7-sr-only">Review round</h1><Loader className="v7-review-state" label="Restoring your review…"/>
-  {previewCard&&<div className="v7-review-stage" aria-hidden="true">
-   <article className="v7-review-card" data-v7-signature={signature}>
-    <div className="v7-review-card-meta"><p className="v7-eyebrow">{noteKindText(previewCard.kind)}</p></div>
-    <div className="v7-review-front"><ReviewMath source={previewCard.type==='reverse'&&previewDetail.cards[0]?.ord===2?previewCard.back:previewCard.front} variant="card"/></div>
-   </article>
-  </div>}
- </main>;
+ if(loading)return <main id="main-content" className="v7-review" aria-label="Review round"><h1 className="v7-sr-only">Review round</h1><Loader className="v7-review-state" label="Restoring your review…"/></main>;
  if(!run)return <main id="main-content" className="v7-review" aria-label="Review round">
   <ImmersiveHeader leave={<button type="button" className="v7-icon-button" aria-label="Leave" onClick={()=>navigate('/review')}><X aria-hidden="true"/></button>} center={<span className="v7-meta">Review</span>}/>
   <div className="v7-review-state"><h1 className="v7-hub-title">No review in progress</h1>
@@ -479,7 +486,8 @@ export default function ReviewRoundV7(){
        options={(['sure','unsure','guess'] as const).map(value=>({
         value,className:'v7-filter-chip',children:value[0].toUpperCase()+value.slice(1),
        }))}/></div>
-     :<div className="v7-review-back" tabIndex={-1} role="group" aria-labelledby={answerHeading}>
+     :<div className="v7-review-back" tabIndex={-1} role="group" aria-labelledby={answerHeading}
+      data-v7-panel-motion={reducedPanel} data-motion-opacity={reducedPanel}>
       <p className="v7-eyebrow" id={answerHeading}>Answer</p><ReviewMath source={faces.back} variant="answer" interactiveMath/>
       <p className="v7-review-source">{card.sourceShort&&<span className="v7-meta">{card.sourceShort}{card.pageLabel?' p. '+card.pageLabel:''}</span>}
        {confidence&&<span className="v7-meta">You: {confidence[0].toUpperCase()+confidence.slice(1)}</span>}</p></div>}
@@ -493,7 +501,8 @@ export default function ReviewRoundV7(){
   </>:null}
   {item&&card&&changedItem!==item.id&&(!(pending||frozen)||busy)&&run.status==='running'&&!run.progress.done&&<Dock className="v7-review-dock">
    {!revealed?<Button variant="primary" onClick={reveal}>Show answer<kbd className="v7-review-key" aria-hidden="true">Space</kbd></Button>
-   :<div className="v7-review-grades" role="group" aria-label="Grade answer">{gradeNames.map((label,index)=>{const choice=choices?.[(index+1) as Rating];
+   :<div className="v7-review-grades" role="group" aria-label="Grade answer"
+    data-v7-panel-motion={reducedPanel} data-motion-opacity={reducedPanel}>{gradeNames.map((label,index)=>{const choice=choices?.[(index+1) as Rating];
     return <button key={label} type="button" data-grade={label.toLowerCase()} data-pending={savingGrade?.rating===index+1||undefined}
      disabled={busy||!choices} onClick={()=>{void grade((index+1) as Rating);}}
      aria-label={label+(choice?', next in '+formatInterval(choice.delay/86_400_000):'')+' ('+(index+1)+')'}>

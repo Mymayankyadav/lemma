@@ -4,7 +4,8 @@ import {getApi} from '../../data'
 import {useQuery} from '@tanstack/react-query'
 import type {CardIdea} from '../../data/exam/contract'
 import {getExamApi,useRefreshExam} from '../../data/exam/queries'
-import {Button,Field,Sheet} from '../../ui/v7/components'
+import {Button,Field} from '../../ui/v7/Controls';
+import {Sheet} from '../../ui/v7/Sheet';
 import {useToast} from '../../ui/Toast'
 
 type Edit = 'draft'|'link'|'update'

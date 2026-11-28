@@ -25,7 +25,7 @@ export default function WeekGrid({weekStart,date,today,zone,clock,entries,blocks
  anchor?:RefObject<number|null>;pendingId?:string;
  onWindowShift?:(direction:1|-1)=>void;
 }){
- const scroll=useRef<HTMLDivElement>(null);
+ const scroll=useRef<HTMLDivElement>(null),screens=isFlagOn('uiScreens');
  const swipe=useRef<{id:number;x:number;y:number}|null>(null),suppressClick=useRef(false);
  const compact=onWindowShift!==undefined;
  const startDay=compact?weekWindowStart(date):weekStart,dayCount=compact?WEEK_COMPACT_DAYS:7;
@@ -64,8 +64,8 @@ export default function WeekGrid({weekStart,date,today,zone,clock,entries,blocks
   node.scrollTop=Math.max(0,(minute-first)*WEEK_HOUR_PX/60);
   const applied=node.scrollTop;
   programmaticScroll.current=applied;
-  if(!isFlagOn('uiScreens')&&timeAnchor&&timeAnchor.current==null)timeAnchor.current=wallMinuteAt(from+(first+applied*60/WEEK_HOUR_PX)*MINUTE,zone);
- },[weekStart,date,zone,from,first,timeAnchor,openingAnchor,anchored]);
+  if(!screens&&timeAnchor&&timeAnchor.current==null)timeAnchor.current=wallMinuteAt(from+(first+applied*60/WEEK_HOUR_PX)*MINUTE,zone);
+ },[weekStart,date,zone,from,first,timeAnchor,openingAnchor,anchored,screens]);
  return <section className="v7-wk" aria-label="Week calendar" data-compact={compact||undefined}>
   <div className="v7-wk-head" role="group" aria-label="Week">
    <span aria-hidden="true"/>
@@ -125,15 +125,16 @@ export default function WeekGrid({weekStart,date,today,zone,clock,entries,blocks
        const look=block?lookOf(block):entry?lookOf({projectId:entry.projectId} as CalendarBlockRecord):{subjectClass:'',path:''};
        const kind=block?(block.kind==='busy'?'busy':block.status==='done'?'done':'study'):'logged';
        const label=block?.title??(entry?.intent.trim()||'Saved study');
+       const hint=screens?label:undefined;
        const spoken=label+', '+(kind==='busy'?'Busy':kind==='logged'?'Logged study'+(session?', '+sessionCaption(session,formatDuration):''):kind==='done'?'Completed study':'Planned study')+(look.path?', '+look.path:'')+', '+time;
        const past=Date.parse(item.end)<now&&now>=Date.parse(range.start)&&now<Date.parse(range.end);
        const inner=<span className="v7-wk-title" data-overlap={item.lanes>1||undefined} aria-hidden="true">{label}</span>;
        return block?<button key={item.id} type="button" data-calendar-block={block.id} data-pending={block.id===pendingId||undefined} aria-busy={block.id===pendingId||undefined} data-kind={kind} data-past={past?'true':'false'} data-v7-state="row" aria-label={spoken+'. Enter for details.'}
-        className={'v7-wk-block '+look.subjectClass} style={style} onClick={()=>{if(block.id!==pendingId)onEdit(block);}}>{inner}</button>
+        className={'v7-wk-block '+look.subjectClass} style={style} title={hint} onClick={()=>{if(block.id!==pendingId)onEdit(block);}}>{inner}</button>
        :session?<button key={item.id} type="button" data-logged-entry={session.entry.id} data-kind={kind} data-past={past?'true':'false'} data-v7-state="row" aria-label={spoken+'. Open for details.'}
-        className={'v7-wk-block '+look.subjectClass} style={style} onClick={()=>onOpenEntry?.(session.entry)}>
+        className={'v7-wk-block '+look.subjectClass} style={style} title={hint} onClick={()=>onOpenEntry?.(session.entry)}>
         <SessionGaps session={session} from={Math.max(Date.parse(range.start),Date.parse(session.start))} height={item.height} hourPx={WEEK_HOUR_PX}/>{inner}</button>
-       :<div key={item.id} role="img" aria-label={spoken} data-kind={kind} className={'v7-wk-block '+look.subjectClass} style={style}>{inner}</div>;
+       :<div key={item.id} role="img" aria-label={spoken} data-kind={kind} className={'v7-wk-block '+look.subjectClass} style={style} title={hint}>{inner}</div>;
       })}
      </div>)}
     </div>

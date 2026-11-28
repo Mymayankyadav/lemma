@@ -25,6 +25,7 @@ import {useToast} from '../../../ui/Toast';
 import {kitSubject} from '../../atlas/v7/model';
 import {useOverdueSummary} from '../../calendar/v7/overdue';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
+import {useBaseSurfaceMotion} from '../../../app/surfaceBeta';
 import TaskSheet from './TaskSheetV7';
 import {readCapturedTaskDraft} from '../taskDraft';
 import {applyFilter,civilDay,dayWord,dueChip,estimateText,groupTodo,isOverdue,noFilter,reorderedTasks,segmentOf,segments,swipeIntent,type Segment,type TaskFilter} from './tasksModel';
@@ -46,6 +47,7 @@ const merge=(old:TaskRecord[],next:readonly TaskRecord[])=>{
 /** PLAN §6.6: tasks as To do / Doing / Done, one card per group, rows with chips, swipe right to complete. */
 export default function TasksV7(){
  const room=isFlagOn('v7Room'),repair=useStudyUi();
+ const segmentMotion=useBaseSurfaceMotion();
  const navigate=useNavigate(),notify=useToast(),home=useHome(),settings=useSettings();
  const location=useLocation(),initialDraft=readCapturedTaskDraft(location.state);
  const [filtersOpen,setFiltersOpen]=useState(false);
@@ -191,11 +193,12 @@ export default function TasksV7(){
     const doingBlock=doing.length?<section className="v7-tk-card" aria-label="Doing"><h2 className="v7-eyebrow">Doing · {doing.length}</h2><ul>{doing.map(task=>rowFor(task,doing))}</ul></section>:<EmptyMoment title="Nothing in progress">Move a task here from its ⋯ menu when you start it.</EmptyMoment>;
     const doneBlock=<>{done.length?<section className="v7-tk-card" aria-label="Done"><h2 className="v7-eyebrow">Done · {done.length}</h2><ul>{done.map(task=>rowFor(task,done))}</ul></section>:<EmptyMoment title="Nothing completed yet">Finished tasks gather here.</EmptyMoment>}
     {cancelled.length>0&&<Disclosure label={'Cancelled ('+cancelled.length+')'}><section className="v7-tk-card" aria-label="Cancelled"><ul>{cancelled.map(task=>rowFor(task,cancelled))}</ul></section></Disclosure>}</>;
+    const column=segment==='To do'?todoBlock:segment==='Doing'?doingBlock:doneBlock;
     return board?<div className="v7-tk-board">
      <div className="v7-tk-column" data-tk-column="backlog"><h2 className="v7-tk-column-title">To do</h2>{todoBlock}</div>
      <div className="v7-tk-column" data-tk-column="in_progress"><h2 className="v7-tk-column-title">Doing</h2>{doingBlock}</div>
      <div className="v7-tk-column" data-tk-column="completed"><h2 className="v7-tk-column-title">Done</h2>{doneBlock}</div>
-    </div>:<>{segment==='To do'&&todoBlock}{segment==='Doing'&&doingBlock}{segment==='Done'&&doneBlock}</>;
+    </div>:segmentMotion?<div key={segment} className="v7-tk-segment-content" data-v7-panel-motion="" data-motion-opacity="">{column}</div>:column;
    })()}
    {cursor&&<div className="v7-tk-more"><span>{rows.length} of {total} tasks shown</span><Button variant="secondary" small loading={busy} onClick={()=>{void more();}}>Load more</Button></div>}
   </>}

@@ -4,7 +4,7 @@ import {ChevronLeft,Inbox,Search,Settings} from 'lucide-react';
 import {useHome} from '../../data/hooks';
 import {isFlagOn} from '../../flags';
 import {useDevicePrefValue} from '../../platform/useDevicePref';
-import {IconButton} from '../../ui/v7/components';
+import {IconButton} from '../../ui/v7/Controls';
 import {ShortcutHint} from '../../ui/KeyHints';
 import {EllMark} from '../../ui/v7/marks';
 import {SyncMark} from '../../ui/v7/SyncMark';

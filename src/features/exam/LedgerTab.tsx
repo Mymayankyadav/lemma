@@ -3,7 +3,8 @@ import {Link} from 'react-router'
 import type {ExamPlan,ExamRow} from '../../../supabase/functions/_shared/exam/plan'
 import type {BlueprintRow,SittingChange,SittingRecord} from '../../data/exam/contract'
 import type {ProjectDetail} from '../../data/types'
-import {Button,Field,Sheet} from '../../ui/v7/components'
+import {Button,Field} from '../../ui/v7/Controls';
+import {Sheet} from '../../ui/v7/Sheet';
 import {InfoTip} from '../../ui/v7/InfoTip'
 import {BlueprintRowSheet} from './BlueprintRowSheet'
 import {TopicReview} from './TopicReview'

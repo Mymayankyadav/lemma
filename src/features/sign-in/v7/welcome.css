@@ -26,4 +26,5 @@
  :where(html[data-v7][data-ui-screens]) .v7-welcome {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;}
  :where(html[data-v7][data-ui-screens]) .v7-welcome-foot {flex-wrap:wrap;}
  :where(html[data-v7][data-ui-screens]) .v7-welcome-body > p {max-inline-size:min(34em,72ch);}
+ :where(html[data-v7][data-ui-screens]) .v7-signin-rose {inline-size:min(100%,520px);}
 }

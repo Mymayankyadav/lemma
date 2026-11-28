@@ -65,7 +65,12 @@ export async function step(page, instruction) {
       if(await picker.isVisible())return picker.click();
       return segments.scrollIntoViewIfNeeded();
     }
-    case 'search': return page.keyboard.press('Control+k');
+    case 'search': {
+      await page.keyboard.press('Control+k');
+      const dialog=page.getByRole('dialog',{name:'Search',exact:true});
+      await dialog.waitFor({state:'visible'});
+      return dialog.getByRole('combobox').waitFor({state:'visible'});
+    }
     case 'tapCss': return page.locator(value).filter({visible:true}).first().click();
     case 'show': return page.locator(value).filter({visible:true}).first().scrollIntoViewIfNeeded();
     case 'fill': {

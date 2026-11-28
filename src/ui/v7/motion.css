@@ -162,6 +162,8 @@
 :where(html[data-v7][data-v7-theme-turn]:not([data-motion="reduced"]))::view-transition-new(root) {animation-duration: var(--motion-base); animation-timing-function: linear;}
 
 /* Native snapshots preserve the identity of the object that opened the next screen. */
+/* The moving element is the shared surface. Leave the surrounding page live. */
+:where(html[data-v7][data-ui-screens][data-v7-route-signature]:not([data-motion="reduced"])) {view-transition-name:none;}
 :where(html[data-v7][data-ui-screens][data-v7-route-signature]:not([data-motion="reduced"])) [data-v7-signature="path"] {view-transition-name:lemma-path;}
 :where(html[data-v7][data-ui-screens][data-v7-route-signature]:not([data-motion="reduced"])) [data-v7-signature="focus"] {view-transition-name:lemma-focus;}
 :where(html[data-v7][data-ui-screens][data-v7-route-signature]:not([data-motion="reduced"])) [data-v7-signature="review"] {view-transition-name:lemma-review;}

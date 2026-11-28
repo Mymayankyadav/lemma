@@ -3,7 +3,9 @@ import {ChevronDown} from 'lucide-react'
 import type {BlueprintRow,CardMode,ExamSetup} from '../../data/exam/contract'
 import {cardModes} from '../../data/exam/contract'
 import type {ProjectDetail} from '../../data/types'
-import {Button,Field,Picker,Segmented,Sheet} from '../../ui/v7/components'
+import {Button,Field} from '../../ui/v7/Controls';
+import {Sheet} from '../../ui/v7/Sheet';
+import {Picker,Segmented} from '../../ui/v7/components';
 import {zoneLongName} from '../../lib/format'
 import BlockSheet,{instantInZone,zonedInput} from '../calendar/block-sheet/BlockSheet'
 import {BlueprintRowSheet} from './BlueprintRowSheet'

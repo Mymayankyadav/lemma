@@ -178,6 +178,17 @@
  }
 }
 
+/* Controls with their own unlayered surface paints still use the shared hover layer. */
+@media (hover:hover) {
+ :where(html[data-v7])[data-ui-screens] :is(.v7-today-up-next .v7-row-action,.v7-progress-week-link,.v7-exam-switch > button,.tutor-composer-tools .v7-icon-button) {
+  background-image:linear-gradient(var(--v7-state-overlay),var(--v7-state-overlay));
+ }
+ :where(html[data-v7])[data-ui-screens] [data-v7-state="mark"]:hover:not(:disabled,:focus-visible) {
+  outline:var(--v7-hairline) solid var(--v7-role-border-strong);
+  outline-offset:calc(-1 * var(--v7-hairline));
+ }
+}
+
 @layer v7-states {
  @media (hover:hover) {
   /* Screen-specific controls share the state layer used by the kit. */

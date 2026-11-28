@@ -9,10 +9,12 @@ import {useDeckTree,useProjects,useUpdateProject} from '../../../data/hooks';
 import type {ProjectStatus,ProjectSummary} from '../../../data/types';
 import {HubHeader} from '../../../app/v7/PageHeaders';
 import {useReadingIntent} from '../../../app/v7/readingIntent';
+import {useBaseSurfaceMotion} from '../../../app/surfaceBeta';
 import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
 import {createLazyModule} from '../../../app/lazyModule';
 import LazyOverlay from '../../../app/v7/LazyOverlay';
-import {Button,Skeleton} from '../../../ui/v7/components';
+import {Button} from '../../../ui/v7/Controls';
+import {Skeleton} from '../../../ui/v7/SurfaceContent';
 import {useOnline} from '../../../ui/v7/savedCopy';
 import {RowMenu} from '../../../ui/v7/RowMenu';
 import {StatusBadge} from '../../../ui/v7/Status';
@@ -84,6 +86,7 @@ function PathCard({project,due,pinnedCount,selected}:{project:ProjectSummary;due
 export default function PathsV7({embedded=false,selected}:{embedded?:boolean;selected?:string}={}){
  const online=useOnline();
  const studyRepair=useStudyUi();
+ const animate=useBaseSurfaceMotion();
  const projects=useProjects(),decks=useDeckTree(),location=useLocation(),navigate=useNavigate();
  const [filter,setFilter]=useState<PathFilter>('active'),[query,setQuery]=useState(''),[limit,setLimit]=useState(PAGE);
  const all=useMemo(()=>ownPaths(projects.data),[projects.data]);
@@ -94,6 +97,14 @@ export default function PathsV7({embedded=false,selected}:{embedded?:boolean;sel
  const pinned=all.filter(row=>row.pinned&&row.status!=='archived').length;
  const creating=location.pathname==='/projects/new';
  const Tag=embedded?'section':'main';
+ const results=visible.length===0?(all.length===0
+   ?<EmptyMoment art="paths" title="Every proof starts somewhere" action={{label:'Start a new path',to:'/projects/new'}}>Start a path and your tutor will plan it with you.</EmptyMoment>
+   :query.trim()?<EmptyMoment title={'No paths match “'+query.trim()+'”'} action={{label:'Clear search',onClick:()=>setQuery('')}}/>
+   :<EmptyMoment title={'Nothing '+filterWord[filter].toLowerCase()+'.'}/>)
+  :<div className="v7-paths-groups">{groups.map(group=><section key={group.key} className="v7-paths-group" aria-label={group.subject+' paths'}>
+    {group.heading&&<h2 className={'v7-eyebrow v7-paths-heading '+subjectClass(kitSubject(group.subject))}><SubjectMark subject={kitSubject(group.subject)}/>{group.subject}</h2>}
+    <ul className="v7-paths-list">{group.items.map(project=><PathCard key={project.id} project={project} due={due.get(project.slug)??0} pinnedCount={pinned} selected={selected}/>)}</ul>
+   </section>)}</div>;
  return <Tag id={embedded?undefined:'main-content'} className="v7-page v7-paths" aria-label="Paths">
   <HubHeader title="Paths">
    <PathsTabs current="paths"/>
@@ -107,14 +118,7 @@ export default function PathsV7({embedded=false,selected}:{embedded?:boolean;sel
    :projects.isPending?<><Skeleton/><Skeleton/></>:<div role="alert" className="v7-paths-empty"><p>Erratum: your paths didn’t load. Try again.</p><Button onClick={()=>{void projects.refetch();}}>Try again</Button></div>)}
   {projects.data&&<>
    <p className="v7-sr-only" aria-live="polite">{visible.length} {visible.length===1?'path':'paths'} shown</p>
-   {visible.length===0?(all.length===0
-     ?<EmptyMoment art="paths" title="Every proof starts somewhere" action={{label:'Start a new path',to:'/projects/new'}}>Start a path and your tutor will plan it with you.</EmptyMoment>
-     :query.trim()?<EmptyMoment title={'No paths match “'+query.trim()+'”'} action={{label:'Clear search',onClick:()=>setQuery('')}}/>
-     :<EmptyMoment title={'Nothing '+filterWord[filter].toLowerCase()+'.'}/>)
-   :<div className="v7-paths-groups">{groups.map(group=><section key={group.key} className="v7-paths-group" aria-label={group.subject+' paths'}>
-     {group.heading&&<h2 className={'v7-eyebrow v7-paths-heading '+subjectClass(kitSubject(group.subject))}><SubjectMark subject={kitSubject(group.subject)}/>{group.subject}</h2>}
-     <ul className="v7-paths-list">{group.items.map(project=><PathCard key={project.id} project={project} due={due.get(project.slug)??0} pinnedCount={pinned} selected={selected}/>)}</ul>
-    </section>)}</div>}
+   {animate?<div key={filter} data-v7-panel-motion="" data-motion-opacity="">{results}</div>:results}
    {shown.length<visible.length&&<Button className="v7-paths-moreButton" onClick={()=>setLimit(value=>value+PAGE)}>Show {Math.min(PAGE,visible.length-shown.length)} more</Button>}
   </>}
   {filter==='active'&&all.length>0&&<Link className="v7-paths-new" to="/projects/new"><Plus aria-hidden="true"/><span>Start a new path</span></Link>}

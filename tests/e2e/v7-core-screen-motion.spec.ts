@@ -73,9 +73,10 @@ async function recordNative(page:Page,mark:string){
      effect instanceof KeyframeEffect&&effect.pseudoElement==='::view-transition-group(lemma-'+mark+')');
     const effect=currentEffect();
     if(effect)measured.duration=Number(effect.getComputedTiming().duration);
-    const frame=(at:number)=>{
+    measured.frames.push(performance.now());
+    const frame=()=>{
      if(measured.finished)return;
-     measured.frames.push(at);
+     measured.frames.push(performance.now());
      const progress=currentEffect()?.getComputedTiming().progress;
      if(typeof progress==='number')measured.progress.push(progress);
      requestAnimationFrame(frame);
@@ -130,8 +131,8 @@ for(const transition of transitions){
   const connection=await recordNative(page,transition.mark);
   try{
    await transition.act(page);
-   await expect(transition.next(page)).toBeVisible();
    await expect.poll(()=>page.evaluate(()=>Boolean((window as unknown as {lemmaSignature:SignatureRun}).lemmaSignature?.finished))).toBe(true);
+   await expect(transition.next(page)).toBeVisible();
    const result=await page.evaluate(()=>(window as unknown as {lemmaSignature:SignatureRun}).lemmaSignature);
    await attachMotion(info,transition.mark,result);
    const name='lemma-'+transition.mark;

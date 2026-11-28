@@ -1,9 +1,11 @@
 import {expect,test,type Locator,type Page} from '@playwright/test';
 import {setExamDate} from './helpers/exam';
+import {nativeFixture} from '../../scripts/v7/approval-native.mjs';
 
 const now=new Date('2026-11-09T08:13:00Z');
 const url=(path:string,demo='1')=>`/lemma/?demo=${demo}&flags=v7Shell,v6Shell,uiFoundations,uiScreens#${path}`;
 const nativeControls='select,input[type="date"],input[type="time"],input[type="datetime-local"]';
+test.use({locale:'en-IN',timezoneId:'Asia/Kolkata'});
 
 async function prepare(page:Page,width:number,height:number,text=100){
  await page.setViewportSize({width,height});
@@ -47,6 +49,38 @@ for(const width of [820,960,1180]){
  });
 }
 
+test('Android Inbox reminder kinds are static tags and fit the landscape Settings index',async({page})=>{
+ await prepare(page,960,600);
+ await page.addInitScript({content:`(${nativeFixture.toString()})();`});
+ await page.goto(url('/settings?section=reminders'));
+ await expect(page.locator('html')).toHaveAttribute('data-native-app','');
+ const section=page.getByRole('region',{name:'In your Inbox on this phone'});
+ const tags=section.locator('.v7-static-tag');
+ await expect(tags.first()).toBeVisible();
+ const styles=await tags.evaluateAll(nodes=>nodes.map(node=>{
+  const style=getComputedStyle(node);
+  return [style.backgroundColor,style.borderTopWidth];
+ }));
+ expect(styles.length).toBeGreaterThan(0);
+ expect(styles.every(([fill,border])=>fill==='rgba(0, 0, 0, 0)'&&border==='0px')).toBe(true);
+ await expect(section.locator('li').locator('button,a,input,[tabindex]')).toHaveCount(0);
+ await expect.poll(()=>page.locator('.v7-settings-index small').evaluateAll(nodes=>nodes.filter(el=>el.scrollWidth>el.clientWidth+1).length)).toBe(0);
+});
+
+test('Inbox previews a session batch before allowing approval',async({page})=>{
+ await prepare(page,390,844);
+ await page.goto(url('/proposals'));
+ const preview=page.getByRole('button',{name:/^Review \d+ cards from Session \d+$/});
+ await expect(preview).toHaveClass(/v7-secondary/);
+ const position=page.locator('.v7-inbox-position');
+ const before=await position.textContent();
+ await preview.click();
+ const confirm=page.getByRole('dialog',{name:/^Approve \d+ cards\?$/});
+ await expect(confirm.getByRole('listitem').first()).toBeVisible();
+ await confirm.getByRole('button',{name:'Cancel'}).click();
+ await expect(position).toHaveText(before!);
+});
+
 for(const [name,width,height] of [['iPad',1180,788],['desktop',1440,900]] as const){
  test(`pointer states and hardware shortcuts at ${name} dimensions`,async({page})=>{
   await prepare(page,width,height);
@@ -85,6 +119,7 @@ test('Exam setup, ledger and Welcome use readable kit fields and labels',async({
  await page.getByRole('menuitem',{name:'Prepare for an exam…'}).click();
  const setup=page.getByRole('dialog',{name:'Prepare for an exam'});
  await expect(setup.locator(nativeControls)).toHaveCount(0);
+ await expect(setup.getByText('India Standard Time',{exact:true})).toBeVisible();
  await expect(setup).not.toContainText(/Asia\/(Calcutta|Kolkata)/);
  await expect(setup.getByRole('radiogroup',{name:'Goal'}).getByRole('radio',{name:'Most marks'})).toBeChecked();
  await setup.getByRole('radio',{name:'Reach a pass mark'}).click();

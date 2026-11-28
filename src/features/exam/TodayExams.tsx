@@ -5,7 +5,7 @@ import {useRefreshExam,getExamApi} from '../../data/exam/queries'
 import {authOwner} from '../../data/authBoundary'
 import {getMode} from '../../data/mode'
 import {useOnline} from '../../ui/v7/savedCopy'
-import {ListRow} from '../../ui/v7/components'
+import {ListRow} from '../../ui/v7/SurfaceContent';
 import {MEANING_ICON} from '../../ui/v7/meanings'
 import {recentExamReturn} from '../../../supabase/functions/_shared/exam/return'
 import {CountdownCard} from './CountdownCard'

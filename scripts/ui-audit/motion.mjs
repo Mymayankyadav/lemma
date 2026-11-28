@@ -23,13 +23,17 @@ async function runCase(browser,name,{hash='/',demo='1',setup,act,wait=500,cold=f
  try{
   await applyInsets(ctx,page,dev);
   const cdp=await ctx.newCDPSession(page),frames=[],strip=wantsImage(dev,'motion',name);
+  const cpu=Number(process.env.AUDIT_MOTION_CPU??1);
+  if(!Number.isFinite(cpu)||cpu<1)throw new Error('AUDIT_MOTION_CPU must be at least 1');
   const size=DEVICES[dev].viewport;
   cdp.on('Page.screencastFrame',event=>{
    if(event.metadata.timestamp!=null)frames.push({t:event.metadata.timestamp*1000,data:event.data});
    void cdp.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(()=>{});
   });
   if(cold){await page.clock.setFixedTime(NOW);await page.addInitScript(startTrace);}
-  else{await openHash(page,hash,{demo});await setup?.(page);await settle(page);await page.evaluate(startTrace);}
+  else{await openHash(page,hash,{demo});await setup?.(page);await settle(page);}
+  if(cpu>1)await cdp.send('Emulation.setCPUThrottlingRate',{rate:cpu});
+  if(!cold)await page.evaluate(startTrace);
   await cdp.send('Page.startScreencast',{format:'jpeg',quality:strip?86:65,maxWidth:strip?size.width:192,maxHeight:strip?size.height:Math.round(192*size.height/size.width),everyNthFrame:1});
   await page.waitForTimeout(85);
   if(cold){
@@ -45,7 +49,7 @@ async function runCase(browser,name,{hash='/',demo='1',setup,act,wait=500,cold=f
    mkdirSync(out+'/strips',{recursive:true});
    writeFileSync(out+'/strips/'+dev+'-'+name+'.png',Buffer.from(image,'base64'));
   }
-  results[name]={name,dev,profile,hash,finalHash:await page.evaluate(()=>location.hash),...trace,visual};
+  results[name]={name,dev,profile,cpu,hash,finalHash:await page.evaluate(()=>location.hash),...trace,visual};
   console.log(dev,name,visual.frames,'frames',trace.animations.length,'animations');
  }catch(e){results[name]={error:e.message.split('\n')[0]};console.error(dev,name,results[name].error);process.exitCode=1;}
  finally{await ctx.close();writeFileSync(file,JSON.stringify(results));}
@@ -77,7 +81,7 @@ const cases=[
  ['seg-tasks-todo-to-doing',{hash:'/tasks',act:p=>step(p,'taskColumn:Doing')}],
  ['seg-paths-filter-paused',{hash:'/projects',act:tap('Paused')}],
  ['seg-calendar-day-to-week',{hash:`/calendar?view=day&date=2026-11-09`,setup:null,act:async p=>{await step(p,'calendarChoices');await p.waitForTimeout(300);await tap('Week',true)(p)}}],
- ['seg-progress-range-30d',{hash:'/insights',act:tap('30 days')}],
+ ['seg-progress-range-30d',{hash:'/insights?range=7',act:tap('30 days')}],
  ['expand-today-daily-targets',{act:tap('Daily targets')}],
  ['expand-path-stage',{hash:'/p/real-analysis',act:tap('MAJOR THEOREMS')}],
  ['toggle-task-complete',{hash:'/tasks',act:p=>p.getByRole('checkbox',{name:/Complete Work on eigenvectors/}).first().click()}],
@@ -95,6 +99,18 @@ const cases=[
  ['press-card-link',{hash:'/projects',act:async p=>{const b=p.getByRole('link',{name:/^Real Analysis/}).first();await b.scrollIntoViewIfNeeded();const r=await b.boundingBox();await p.mouse.move(r.x+r.width/2,r.y+Math.min(30,r.height/2));await p.mouse.down();await p.waitForTimeout(450);await p.mouse.move(2,2);await p.mouse.up();}}],
  ['press-task-row-menu',{hash:'/tasks',act:async p=>{const b=p.getByRole('button',{name:/More actions for Work on eigenvectors/}).first();const r=await b.boundingBox();await p.mouse.move(r.x+r.width/2,r.y+r.height/2);await p.mouse.down();await p.waitForTimeout(450);await p.mouse.move(2,2);await p.mouse.up();}}],
 ];
+const core=new Set(cases.map(([name])=>name));
+const signatures=[
+ ['signature-path',{hash:'/projects',act:tap('Real Analysis',true)}],
+ ['signature-focus',{setup:async page=>{
+  await startFocus(page);
+  await page.getByTestId('focus-clock').waitFor();
+  await tap('Minimise',true)(page);
+  await target(page,'Return to focus',true).waitFor();
+ },act:tap('Return to focus',true)}],
+ ['signature-review',{hash:'/cards/1',act:tap('Review now',true)}],
+];
+cases.push(...signatures);
 
 // Input-specific paths that a control click cannot replay.
 const tutor='/p/real-analysis/cp/CP4/tutor';
@@ -160,6 +176,10 @@ for(const sc of scenes){
  }]);
 }
 if(filters.some(f=>!cases.some(([id])=>id===f)))throw new Error('Unknown motion case');
+const requested=process.env.AUDIT_MOTION_SET??'all';
+const selected=(id)=>requested==='all'||requested==='core'&&core.has(id)||
+ requested==='signatures'&&signatures.some(([name])=>name===id)||requested==='core-and-signatures'&&(core.has(id)||signatures.some(([name])=>name===id));
+if(!cases.some(([id])=>selected(id)))throw new Error('Unknown motion set '+requested);
 const browser=await launchBrowser();
-try{for(const [id,spec] of cases)if(!filters.length||filters.includes(id))await runCase(browser,id,spec);}
+try{for(const [id,spec] of cases)if(filters.length?filters.includes(id):selected(id))await runCase(browser,id,spec);}
 finally{await browser.close();}

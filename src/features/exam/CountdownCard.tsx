@@ -2,7 +2,7 @@ import {Link} from 'react-router'
 import type {ExamHomeSitting} from '../../data/exam/contract'
 import {marks,remainingTime} from './model'
 import {tutorHref} from '../tutor/tutorHref'
-import {ListRow} from '../../ui/v7/components'
+import {ListRow} from '../../ui/v7/SurfaceContent';
 import {MEANING_ICON} from '../../ui/v7/meanings'
 
 export function CountdownCard({sitting,now,online,row=false}:{sitting:ExamHomeSitting;now:number;online:boolean;row?:boolean}){

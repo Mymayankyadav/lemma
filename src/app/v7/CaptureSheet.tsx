@@ -18,7 +18,8 @@ import {localClockInstant} from '../../features/time-log/local-time';
 import {useStudyUi} from '../../data/StudyUiRelease';
 import TaskSheetV7 from '../../features/tasks/v7/TaskSheetV7';
 import {taskInput,type CapturedTaskDraft} from '../../features/tasks/taskDraft';
-import {Button,Segmented} from '../../ui/v7/components';
+import {Button} from '../../ui/v7/Controls';
+import {Segmented} from '../../ui/v7/components';
 import {useToast} from '../../ui/Toast';
 import {useActiveFocus} from './focus';
 import {addLabel,captureKinds,captureTaskDraft,defaultStart,kindLabel,parseCapture,type CaptureKind} from './captureModel';
@@ -33,6 +34,7 @@ import BlockSheet from '../../features/calendar/block-sheet/BlockSheet';
 import {getDemoProfile,getMode} from '../../data/mode';
 import {dayKey} from '../../features/calendar/model';
 import {authOwner} from '../../data/authBoundary';
+import {useBaseSurfaceMotion} from '../surfaceBeta';
 
 type Details={type:'task';draft:CapturedTaskDraft}|{type:'block';draft:CalendarBlockDraft}|{type:'card'|'first-card'|'thought'};
 
@@ -56,6 +58,7 @@ export function instantAt(date:string,time:string,zone:string):string{
 /** Explicit capture types, removable tokens and a footer that names the result. */
 export default function CaptureSheet({onClose,initialKind=null,picker=false}:{onClose:()=>void;initialKind?:CaptureKind|null;picker?:boolean}){
  const calendar=useCalendarRangeCache(useCalendarIdentity()),cache=useQueryClient();
+ const panelMotion=useBaseSurfaceMotion()?'':undefined;
  const refreshBlocks=()=>{void calendar.refresh();void cache.invalidateQueries({queryKey:['home','today-day']});};
  const home=useHome(),settings=useSettings(),{entry}=useActiveFocus(),navigate=useNavigate(),notify=useToast();
  const zone=settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
@@ -204,11 +207,13 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
  </CaptureStep.Provider>:<OverlayFrame title="Capture" dirty={dirty}
   footer={<><Button variant="ghost" className="v7-action-tertiary" onClick={more} disabled={busy||waitingToExpand} title={waitingToExpand?'Waiting for your time zone':undefined}>Add details</Button>
    {reason&&(hasInput||kind==='card')&&<p id="v7-capture-reason" className="v7-disabled-reason v7-footer-reason">{reason}</p>}
-   <Button variant="primary" disabled={!!reason||busy} aria-describedby={reason&&(hasInput||kind==='card')?'v7-capture-reason':undefined} onClick={()=>{void save();}}>{addLabel[kind]}</Button></>}>
+   <Button variant="primary" disabled={!!reason||busy} aria-describedby={reason&&(hasInput||kind==='card')?'v7-capture-reason':undefined} onClick={()=>{void save();}}>
+    {panelMotion!==undefined?<span key={kind} data-v7-panel-motion="" data-motion-opacity="">{addLabel[kind]}</span>:addLabel[kind]}
+   </Button></>}>
   <div className="v7-capture-step">
   {chooseType&&<div className="v7-capture-types" role="group" aria-label="Choose a type">{captureKinds.map(item=>{const Icon=icons[item];
    return <button key={item} type="button" aria-pressed={chosen===item} onClick={()=>setChosen(item)}><Icon aria-hidden="true"/>{kindLabel[item]}</button>;})}</div>}
-  {kind==='card'?<div className="v7-form-stack">
+  {kind==='card'?<div className="v7-form-stack" data-v7-panel-motion={panelMotion} data-motion-opacity={panelMotion}>
    <label className="v7-field-group">Front<textarea ref={field} data-v7-autofocus="true" className="v7-capture-field" rows={2} maxLength={500} value={faces.front}
     onSelect={rememberCaret} onChange={event=>setCard({...faces,front:event.target.value})}/></label>
    <label className="v7-field-group">Back<textarea className="v7-capture-field" rows={2} maxLength={500} value={faces.back}
@@ -234,7 +239,7 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
     setChosen(parse.suggestion);requestAnimationFrame(()=>field.current?.focus({preventScroll:true}));
    }}>{parse.suggestion==='block'?'Make it a time block':'Make it a card'}</button>
   </div>}
-  {repair&&kind==='block'&&<div className="v7-form-stack">
+  {repair&&kind==='block'&&<div className="v7-form-stack" data-v7-panel-motion={panelMotion} data-motion-opacity={panelMotion}>
    <Segmented label="Block kind" options={['Study','Busy']} value={blockKind==='study'?'Study':'Busy'} onChange={value=>setBlockKind(value==='Busy'?'busy':'study')}/>
 
   </div>}

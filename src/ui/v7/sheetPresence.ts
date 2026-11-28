@@ -43,9 +43,10 @@ export function prepareSheetStep(dialog: HTMLDialogElement, direction: 1 | -1) {
       const duration = (reduced?durations.reduced:durations.quick)*1000;
       const incoming = reduced?{opacity:0}:{opacity:0,translate:direction*8+'px 0'};
       const outgoing = reduced?{opacity:0}:{opacity:0,translate:-direction*8+'px 0'};
+      const resting = reduced?{opacity:1}:{opacity:1,translate:'0 0'};
       dialog.append(copy);copy.scrollTop = scrollTop;
-      frames.push(entering.animate([incoming,{opacity:1,translate:'0 0'}],{duration,easing}));
-      frames.push(copy.animate([{opacity:1,translate:'0 0'},outgoing],{duration,easing,fill:'forwards'}));
+      frames.push(entering.animate([incoming,resting],{duration,easing}));
+      frames.push(copy.animate([resting,outgoing],{duration,easing,fill:'forwards'}));
       void Promise.allSettled(frames.map(animation=>animation.finished)).then(finish);
     });
     function finish() {

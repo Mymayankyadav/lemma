@@ -7,7 +7,8 @@ import {dueForDay,type CalendarDues} from '../deadlines/DueDayItems';
 import type {BlockLook} from './DayGrid';
 import {dotClasses,heatLegend,monthHeatLegend,tintStep} from './viewModel';
 import {SubjectGlyph} from '../../../ui/v7/Subject';
-import {IconButton,Sheet} from '../../../ui/v7/components';
+import {IconButton} from '../../../ui/v7/Controls';
+import {Sheet} from '../../../ui/v7/Sheet';
 import {isFlagOn} from '../../../flags';
 
 /** PLAN §6.5 Month: a tinted grid with subject dots and a flag for due items. No cell prints "0". */

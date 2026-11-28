@@ -1,4 +1,5 @@
 @layer theme, base, components, utilities, lemma-app, v7-tokens, v7-reset, v7-components, v7-gallery, v7-states, v7-accessibility;
+:where(html[data-v7]) .v7-tk-segment-content {display:grid;gap:inherit;}
 /* PLAN §6.6 Tasks. One card per group, rows inside, no boxes inside boxes. Role tokens only. */
 @layer v7-components {
 :where(html[data-v7]) .v7-tk {--v7-gap:var(--v7-space-4);display:grid;gap:var(--v7-gap);align-content:start;}

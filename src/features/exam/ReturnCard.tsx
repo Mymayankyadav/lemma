@@ -1,7 +1,7 @@
 import {Link} from 'react-router'
 import type {SittingRecord} from '../../data/exam/contract'
 import {tutorHref} from '../tutor/tutorHref'
-import {ListRow} from '../../ui/v7/components'
+import {ListRow} from '../../ui/v7/SurfaceContent';
 import {MEANING_ICON} from '../../ui/v7/meanings'
 
 export function ReturnCard({sitting,slug,projectTitle,next,whatChanged,ideaCount,deferredCount,row=false}:{

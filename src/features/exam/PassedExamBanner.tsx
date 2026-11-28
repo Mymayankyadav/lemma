@@ -1,5 +1,6 @@
 import {useId,useState,type FormEvent} from 'react'
-import {Button,Sheet} from '../../ui/v7/components'
+import {Button} from '../../ui/v7/Controls';
+import {Sheet} from '../../ui/v7/Sheet';
 import {Disclosure} from '../../ui/v7/Disclosure'
 import type {SittingChange,SittingRecord} from '../../data/exam/contract'
 import {zoneLongName} from '../../lib/format'

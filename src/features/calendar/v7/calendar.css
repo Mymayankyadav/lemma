@@ -406,6 +406,12 @@
  :where(html[data-v7])[data-ui-screens] .v7-cal-block[data-kind="suggested"] :is(.v7-cal-suggestion-status,button > small) {
   color:var(--v7-role-text-secondary);font-weight:600;
  }
+ :where(html[data-v7])[data-ui-screens] .v7-cal-suggestion-copy {flex-direction:column;align-items:flex-start;gap:0;}
+ :where(html[data-v7])[data-ui-screens] .v7-cal-suggested strong {display:block;white-space:normal;overflow:visible;overflow-wrap:anywhere;}
+ :where(html[data-v7])[data-ui-screens] .v7-cal-block[data-kind="suggested"] {container:v7-day-suggestion / size;}
+ @container v7-day-suggestion (height < 2.5rem) {
+  :where(html[data-v7])[data-ui-screens] .v7-cal-suggestion-status {display:none;}
+ }
  @media (hover:hover) {
   :where(html[data-v7])[data-ui-screens] .v7-cal-block[data-kind="suggested"] button:hover > small {color:var(--v7-role-link-fg);}
  }
@@ -423,6 +429,13 @@
  :where(html[data-v7])[data-ui-screens] .v7-mo :is(.v7-mo-grid button:not([data-outside]),.v7-mo-swatches i)[data-tint]:not([data-tint="0"]) {
   background-color:color-mix(in oklab,var(--v7-role-viz-neutral) var(--v7-mo-heat-strength,58%),var(--v7-role-surface-page));
   color:var(--v7-role-text-primary);
+ }
+}
+
+@layer v7-components {
+ @container v7-wk-event (width < 3rem) or (height < 1.75rem) {
+  /* Narrow intervals keep their time and lane. The labeled card still opens the full event. */
+  :where(html[data-v7])[data-ui-screens] .v7-wk-title {display:none;}
  }
 }
 
