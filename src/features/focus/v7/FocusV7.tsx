@@ -254,8 +254,8 @@ export default function FocusV7(){
     <RulerSlider label="Focused time" value={minutes} min={1} max={1440} step={1} onChange={setMinutes} format={formatDuration}/>
     <Stepper label="Adjust focused time" unit="min" value={minutes} min={1} max={1440} onChange={setMinutes}/>
     <fieldset className="v7-focus-rating"><legend>How did it go?</legend>
-     <div role="radiogroup" aria-label="How did it go?">{ratings.map((label,index)=><button key={label} type="button" role="radio" aria-checked={rating===index+1} aria-label={label} onClick={()=>setRating(index+1)}>
-      <span aria-hidden="true"/></button>)}</div>
+     <RadioGroup label="How did it go?" value={rating??undefined} onChange={setRating}
+      options={ratings.map((label,index)=>({value:index+1,'aria-label':label,children:<span aria-hidden="true"/>}))}/>
      <p className="v7-meta"><span>Rough</span><span>Great</span></p></fieldset>
     <label className="v7-today-field">What did you learn? <span className="v7-meta">Optional</span>
      <textarea rows={3} value={learned} onChange={event=>setLearned(event.target.value)}/></label>
@@ -267,3 +267,4 @@ export default function FocusV7(){
   </Sheet>}
  </main>;
 }
+import {RadioGroup} from '../../../ui/v7/RadioGroup';

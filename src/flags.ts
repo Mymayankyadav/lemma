@@ -125,8 +125,18 @@ function currentEnv(): FlagEnv {
   };
 }
 
+let overrides: {search?:string;envFlags?:string;flags:ReturnType<typeof resolveFlags>} | undefined;
+
+function activeFlags(): Readonly<Record<FlagName, boolean>> {
+  const env=currentEnv();
+  if(!env.allowOverrides)return FLAG_DEFAULTS;
+  if(!overrides||overrides.search!==env.search||overrides.envFlags!==env.envFlags)
+    overrides={search:env.search,envFlags:env.envFlags,flags:resolveFlags(env)};
+  return overrides.flags;
+}
+
 export function isFlagOn(name: FlagName): boolean {
-  return resolveFlags(currentEnv())[name];
+  return activeFlags()[name];
 }
 
 /** Select one visual shell without changing the independently resolved flags. */
@@ -136,5 +146,5 @@ export function resolveEffectiveShell(flags: Pick<Record<FlagName, boolean>, 'v6
 }
 
 export function currentEffectiveShell(): EffectiveShell {
-  return resolveEffectiveShell(resolveFlags(currentEnv()));
+  return resolveEffectiveShell(activeFlags());
 }

@@ -73,6 +73,7 @@ export default function V7Today(){
  const left=blocks.filter(block=>block.kind==='study'&&block.status==='planned'&&Date.parse(block.endsAt)>now).length;
  const due=home.data?.due??0,pending=home.data?.pendingProposals??0;
  const ready=!!home.data&&!!data;
+ const partial=!!home.data&&(!canLoad||error);
  // N151 · AN3: "as of HH:MM" beside the briefing when any of its numbers come from the saved copy, not the server.
  const asOf=useSavedCopyAt([home,settings,dayQuery]);
  // V03: the same estimate the Review hub prints ("About n min at your pace"); asked for after first paint.
@@ -161,16 +162,16 @@ export default function V7Today(){
   <HubHeader title={firstRun?'Welcome to Lemma':nextStepEnabled&&localMinute(date,zone)<240?'Still up?':todayGreeting(date,zone)} date={nextStepEnabled?formatShortDate(day,{zone}):todayLabel} settings display>
    {!nextStepEnabled&&<p className="v7-today-briefing">{ready?briefing:' '}{ready&&asOf!==null&&<> <AsOf at={asOf} zone={zone}/></>}</p>}
   </HubHeader>
-  {isFlagOn('examMode')&&!!home.data?.exam?.sittings.length&&<TodayExams home={home.data} now={now}/>}
+  {(ready||partial)&&isFlagOn('examMode')&&!!home.data?.exam?.sittings.length&&<TodayExams home={home.data} now={now}/>}
   {!ready?<>
-   {home.data&&<>
+   {partial&&home.data&&<>
     <p className="v7-today-briefing">{home.data.due} {home.data.due===1?'card':'cards'} due{home.dataUpdatedAt>0&&<> <AsOf at={home.dataUpdatedAt} zone={zone}/></>}</p>
     {continuePaths}
    </>}
    {!canLoad?<p className="v7-subhead">{home.data?'Connect to load today’s schedule.':'Connect once to save Today on this device.'}</p>
     :error||home.error?<div className="v7-alert" role="alert">Couldn't load Today. Your study data is safe.
      <Button small onClick={()=>{void home.refetch();void reload();}}>Retry</Button></div>
-    :!home.data&&<div className="v7-today-skeleton" role="status" aria-label="Today loading"><span/><span/><span/></div>}
+    :<div className="v7-today-skeleton" role="status" aria-label="Today loading"><span/><span/><span/></div>}
   </>:<>
    {nextStepEnabled?firstRun?<TodayFirstRun configured={Boolean(typeof weekday.data==='number'?weekday.data:weekday.data?.some(value=>value>0))} tutor={Boolean(settings.data?.connectorLastSeenAt)} onFocus={()=>setQuick(true)}/>
     :<NextStep now={now} day={day} zone={zone} localMinute={localMinute(date,zone)} logged={logged} focusMinutes={settings.data?.focusDefaults?.focus_minutes??25}
@@ -279,16 +280,17 @@ export default function V7Today(){
    footer={<Button variant="primary" disabled={busy||!!entry} onClick={()=>{void startQuick();}}>Start focus</Button>}>
    {entry&&<p role="status" className="v7-disabled-reason">Unavailable · Finish or resume your running session first.</p>}
    <label className="v7-today-field">Intention<input data-v7-autofocus="true" maxLength={200} placeholder="What will you understand?" value={intention} onChange={event=>setIntention(event.target.value)}/></label>
-   <div className="v7-today-presets" role="radiogroup" aria-label="Session style">
-    {[{id:null as string|null,line:QUICK_NO_TIMER.line,label:QUICK_NO_TIMER.label},...presets.map(preset=>({id:preset.id as string|null,line:presetLine(preset),label:preset.label}))].map(card=>
-     <button key={card.id??'open'} type="button" role="radio" aria-checked={presetId===card.id} className="v7-today-preset" onClick={()=>setPresetId(card.id)}>
-      <strong>{card.line}</strong><small>{card.label}</small></button>)}
-   </div>
-   {projects.length>0&&<div className="v7-today-path-chips" role="radiogroup" aria-label="Path">
-    {projects.map(project=><button key={project.id} type="button" role="radio" aria-checked={pathId===project.id} className="v7-filter-chip"
-     onClick={()=>setPathId(pathId===project.id?null:project.id)}><SubjectMark subject={kitSubject(project.subject.name)}/>{project.title}</button>)}
-   </div>}
+   <RadioGroup label="Session style" className="v7-today-presets" value={presetId} onChange={setPresetId}
+    options={[{id:null,...QUICK_NO_TIMER},...presets.map(preset=>({id:preset.id,line:presetLine(preset),label:preset.label}))].map(card=>({
+     value:card.id,className:'v7-today-preset',children:<><strong>{card.line}</strong><small>{card.label}</small></>,
+    }))}/>
+   <RadioGroup label="Path" className="v7-today-path-chips" value={pathId??undefined} onChange={setPathId}
+    onActivate={id=>setPathId(pathId===id?null:id)}
+    options={projects.map(project=>({value:project.id,className:'v7-filter-chip',
+     children:<><SubjectMark subject={kitSubject(project.subject.name)}/>{project.title}</>,
+    }))}/>
    {!!actionError&&<p role="alert" className="v7-alert">{actionError}</p>}
   </Sheet>
  </main>;
 }
+import {RadioGroup} from '../../../ui/v7/RadioGroup';

@@ -151,7 +151,9 @@ export default function ReviewHubV7(){
     {nextDue.data&&<>Next review · <time dateTime={nextDue.data.day}>{formatShortDate(nextDue.data.day,{zone:settings.data?.timeZone})}</time>
      {' · '+nextDue.data.count+(nextDue.data.count===1?' card':' cards')}</>}
    </EmptyMoment>)}
-  {(waitingForRound||checkingLibrary)&&<p role="status" className="v7-rv-note">Loading review decks…</p>}
+  {(waitingForRound||checkingLibrary)&&<div role="status" className="v7-rv-hero v7-rv-pending">
+   <p className="v7-rv-note">Loading review decks…</p><span aria-hidden="true"/><span aria-hidden="true"/>
+  </div>}
   {!waitingForRound&&failed&&<div role="alert" className="v7-rv-error"><p>Erratum: your review decks didn’t load. Try again.</p>
    <Button onClick={()=>{void decks.refetch();void cards.refetch();void settings.refetch();}}>Retry</Button></div>}
   {!waitingForRound&&!failed&&!empty&&<>

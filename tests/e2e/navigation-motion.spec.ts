@@ -19,10 +19,12 @@ for(const width of [390,1000])test('Capture keeps one dialog, the text, tokens a
   ['Thought','Return to this idea later'],
  ]){
   await capture.click();
-  const field=captureField(page);
-  await field.fill(text);
+  await captureField(page).fill(text);
   const dialog=page.locator('dialog.v7-sheet[open]');
   await dialog.getByRole('radio',{name:kind,exact:true}).click();
+  const field=kind==='Card'?dialog.getByRole('textbox',{name:'Front',exact:true}):captureField(page);
+  const [front,back]=text.split(' :: ');
+  if(kind==='Card')await expect(dialog.getByRole('textbox',{name:'Back',exact:true})).toHaveValue(back);
   await dialog.evaluate(node=>node.setAttribute('data-flow-test','capture'));
   const tokens=await page.getByRole('list',{name:'Recognised'}).getByRole('button').allTextContents();
   await field.evaluate((input:HTMLTextAreaElement)=>{input.focus();input.setSelectionRange(2,6,'forward');});
@@ -33,7 +35,8 @@ for(const width of [390,1000])test('Capture keeps one dialog, the text, tokens a
   await expect(page).toHaveURL(/#\/$/);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveAttribute('data-flow-test','capture');
-  await expect(field).toHaveValue(text);
+  await expect(field).toHaveValue(front);
+  if(kind==='Card')await expect(dialog.getByRole('textbox',{name:'Back',exact:true})).toHaveValue(back);
   await expect(field).toBeFocused();
   expect(await field.evaluate((input:HTMLTextAreaElement)=>[input.selectionStart,input.selectionEnd])).toEqual([2,6]);
   expect(await page.getByRole('list',{name:'Recognised'}).getByRole('button').allTextContents()).toEqual(tokens);
@@ -47,6 +50,8 @@ test('Place in Calendar preserves edited block details across the explicit route
  await page.goto(at('/'));
  await page.getByRole('button',{name:'Capture',exact:true}).click();
  await captureField(page).fill('Read tomorrow 4pm 50m');
+ await expect(page.getByRole('button',{name:'Add task',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'Make it a time block',exact:true}).click();
  await page.getByRole('button',{name:'Add details',exact:true}).click();
  const editor=page.getByRole('dialog',{name:'New time block'});
  await editor.getByRole('textbox',{name:'Calendar block title'}).fill('Revised reading');

@@ -23,15 +23,15 @@ import {Button,DatePicker,IconButton,Segmented,Sheet} from '../../../ui/v7/compo
 import {SubjectGlyph,subjectClass} from '../../../ui/v7/Subject';
 import {StatusBadge} from '../../../ui/v7/Status';
 import {formatDuration,formatShortDate} from '../../../lib/format';
-import {useOverdueSummary} from './overdue';
+import {overdueSummary} from './overdue';
+import {readTasks} from '../../planner/readTasks';
 import {useToast} from '../../../ui/Toast';
 import {kitSubject} from '../../atlas/v7/model';
 import BlockSheetActions from '../block-sheet/BlockSheetActions';
 import {dueForDay,emptyCalendarDues,type CalendarDues} from '../deadlines/DueDayItems';
 import {loadCalendarDues} from '../deadlines/load';
 import {calendarRange,dayKey,savedSlices,shiftDay,validDayKey,weekStartDay} from '../model';
-import {calendarTimeFormatter} from '../views/WeekView';
-import {civilRangeLabel} from '../views/labels';
+import {calendarTimeFormatter,civilRangeLabel} from '../views/labels';
 import DayGrid,{type BlockLook,type SuggestedBlock} from './DayGrid';
 import WeekGrid from './WeekGrid';
 import MonthGrid from './MonthGrid';
@@ -70,14 +70,17 @@ export default function V7CalendarDay(){
  const schedule=useCalendarRange(identity,range,continuity);
  const dueQuery=useQuery({queryKey:['calendar-dues',identity],enabled:()=>!authSignedOut(),staleTime:30_000,
   queryFn:()=>loadCalendarDues().catch(()=>emptyCalendarDues)});
+ const showsOverdue=desktop||view!=='month';
+ const overdueTasks=useQuery({queryKey:['calendar-dues',identity,'tasks'],enabled:()=>showsOverdue&&!authSignedOut(),
+  staleTime:30_000,queryFn:()=>readTasks().catch(()=>[])});
  const lastPage=useRef<PageAnchor|null>(null);
  const last=lastPage.current?.identity===identity?lastPage.current:null;
  const data=schedule.data??(continuity?last?.data:undefined);
  const entries=data?.entries??noEntries,dues=dueQuery.data??emptyCalendarDues;
- const [reload,setReload]=useState(0),[saving,setSaving]=useState(false),[actionError,setActionError]=useState('');
+ const [saving,setSaving]=useState(false),[actionError,setActionError]=useState('');
  const undoVersions=useRef(new Map<string,CalendarBlockRecord>());
  const [pendingMove,setPendingMove]=useState<Move|null>(null),[rollback,setRollback]=useState<Move|null>(null),moving=useRef(false);
- const refresh=()=>{setReload(value=>value+1);void cache.refresh();void client.invalidateQueries({queryKey:['calendar-dues',identity]});};
+ const refresh=()=>{void cache.refresh();void client.invalidateQueries({queryKey:['calendar-dues',identity]});};
  const rawBlocks=data?.blocks??noBlocks;
  const blocks=useMemo(()=>{
   if(!pendingMove||pendingMove.identity!==identity)return rawBlocks;
@@ -90,7 +93,10 @@ export default function V7CalendarDay(){
  const [pickingDate,setPickingDate]=useState(false),[browse,setBrowse]=useState(false),[collapsed,setCollapsed]=useState(false);
  const [addedSlots,setAddedSlots]=useState<ReadonlyMap<string,CalendarBlockRecord>>(new Map()),changingSlot=useRef(false);
  const opener=useRef<HTMLElement|null>(null),[overdueOpen,setOverdueOpen]=useState(false);
- const ready=!!schedule.data&&!schedule.isPlaceholderData;
+ // The initial action row and grid commit together. Cached or paused reads can
+ // still display the saved calendar before network access resumes.
+ const waitingOnActions=dueQuery.isPending&&dueQuery.isFetching||overdueTasks.isPending&&overdueTasks.isFetching;
+ const ready=!!schedule.data&&!schedule.isPlaceholderData&&(!!last||!waitingOnActions);
  const shown=ready?{view,date}:continuity?last:null;
  const swap=useRef<'earlier'|'later'|'view'>('view');
  if(ready&&last){
@@ -156,7 +162,7 @@ export default function V7CalendarDay(){
  const dayRange=useMemo(()=>calendarRange(shownDay,zone),[shownDay,zone]);
  const dayBlocks=useMemo(()=>blocks.filter(block=>block.status!=='cancelled'&&Date.parse(block.endsAt)>Date.parse(dayRange.start)&&Date.parse(block.startsAt)<Date.parse(dayRange.end)),[blocks,dayRange]);
  // B3: one shared overdue count — tasks, deadlines and practice topics together, the same number Today and Tasks show.
- const overdueCount=useOverdueSummary(zone,reload).total;
+ const overdueCount=useMemo(()=>overdueSummary({tasks:overdueTasks.data??[],dues},zone).total,[overdueTasks.data,dues,zone]);
  const dueToday=useMemo(()=>dueForDay(date,date,zone,dues),[date,zone,dues]);
  const displayedDues=useMemo(()=>shownDay===date?dueToday:dueForDay(shownDay,date,zone,dues),[shownDay,date,zone,dues,dueToday]);
  const currentPage=useRef({date,view,params});currentPage.current={date,view,params};

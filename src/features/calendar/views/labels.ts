@@ -1,5 +1,10 @@
 import type {CSSProperties} from 'react';
 
+export function calendarTimeFormatter(zone:string,clock24h=true):(instant:string)=>string{
+ const formatter=new Intl.DateTimeFormat('en',{timeZone:zone,hour:'numeric',minute:'2-digit',hourCycle:clock24h?'h23':'h12'});
+ return instant=>formatter.format(new Date(instant));
+}
+
 const utc=(day:string)=>new Date(day+'T12:00:00Z');
 const thisYear=()=>new Date().getUTCFullYear();
 /** "Mon, Nov 9" for a civil day key; the year only when it is not this year (#1331, mockup order). */

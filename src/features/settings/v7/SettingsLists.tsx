@@ -5,7 +5,7 @@ import {InfoTip} from '../../../ui/v7/InfoTip';
 import {RulerTime} from '../../../ui/v7/RulerTime';
 import {RulerSlider} from '../../../ui/v7/RulerSlider';
 import {WeekdayCapacity} from '../../adaptive/WeekdayCapacity';
-import {Suspense,useLayoutEffect,useRef,useState,type KeyboardEvent,type MouseEvent,type ReactNode} from 'react';
+import {Suspense,useLayoutEffect,useRef,useState,type MouseEvent,type ReactNode} from 'react';
 import {Check,ChevronLeft,ChevronRight} from 'lucide-react';
 import {useUpdateSettings} from '../../../data/hooks';
 import {usePlanRelease} from '../../../data/usePlanRelease';
@@ -15,6 +15,7 @@ import type {FocusDefaultsPrefs,NotifyPrefs,PlanningPrefs,ReviewBudgetPrefs,Sett
 import {notifyUndo} from '../../../data/notify';
 import {useToast} from '../../../ui/Toast';
 import {Button,Field,Sheet,Slider,Stepper,Switch} from '../../../ui/v7/components';
+import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {requestLayerClose} from '../../../ui/v7/layers';
 import {formatDuration,zoneLongName} from '../../../lib/format';
 import {validateFocusValues,validateReviewBudgetValues} from '../v6/Focus';
@@ -71,27 +72,16 @@ export function useSaveSettings(){
  }};
 }
 
-/** Immediate choices apply on activation. Arrow keys move the radio focus without committing. */
+/** Arrow keys select a draft. Activating an option saves it and closes the sheet. */
 export function PickSheet<T extends string|number>({title,eyebrow,options,value,onPick,onClose}:{title:string;eyebrow?:string;options:{value:T;label:string;hint?:string}[];value:T;onPick:(value:T)=>void;onClose:()=>void}){
- const [focused,setFocused]=useState(value);
- const move=(event:KeyboardEvent<HTMLDivElement>)=>{
-  const current=options.findIndex(option=>option.value===focused), last=options.length-1;
-  const next=event.key==='Home'?0:event.key==='End'?last:
-   event.key==='ArrowDown'||event.key==='ArrowRight'?(current+1)%options.length:
-   event.key==='ArrowUp'||event.key==='ArrowLeft'?(current+last)%options.length:-1;
-  if(next<0||!options[next])return;
-  event.preventDefault();
-  event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
- };
+ const [draft,setDraft]=useState(value);
  return <Sheet open onClose={onClose} title={title} eyebrow={eyebrow}>
-  <div className="v7-pick-list" role="radiogroup" aria-label={title} onKeyDown={move}>
-   {options.map(option=><button key={String(option.value)} type="button" role="radio" aria-checked={option.value===value} className="v7-pick-row"
-    tabIndex={option.value===focused?0:-1} onFocus={()=>setFocused(option.value)}
-    data-v7-autofocus={option.value===value?'true':undefined}
-    onClick={()=>{onClose();if(option.value!==value)onPick(option.value);}}>
-    <span className="v7-set-text"><span className="v7-set-label">{option.label}</span>{option.hint&&<small>{option.hint}</small>}</span>
-    {option.value===value&&<Check aria-hidden="true"/>}</button>)}
-  </div>
+  <RadioGroup label={title} className="v7-pick-list" value={draft} onChange={setDraft}
+   onActivate={next=>{onClose();if(next!==value)onPick(next);}}
+   options={options.map(option=>({value:option.value,className:'v7-pick-row','data-v7-autofocus':option.value===draft?'true':undefined,
+    children:<><span className="v7-set-text"><span className="v7-set-label">{option.label}</span>{option.hint&&<small>{option.hint}</small>}</span>
+     {option.value===draft&&<Check aria-hidden="true"/>}</>,
+   }))}/>
  </Sheet>;
 }
 

@@ -1,7 +1,7 @@
 import {useId,useState,type FormEvent} from 'react'
 import {Button,Field,Sheet} from '../../ui/v7/components'
 import type {SittingChange,SittingRecord} from '../../data/exam/contract'
-import {instantInZone} from '../calendar/block-sheet/BlockSheet'
+import {instantInZone} from '../calendar/block-sheet/blockTime'
 
 const SIX_HOURS=6*3600000
 function deferKey(owner:string,sitting:SittingRecord){

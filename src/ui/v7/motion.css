@@ -46,13 +46,13 @@
   --duration-grade: var(--motion-base-exit);
 }
 
-/* Foundations use five duration roles. Compatibility names resolve onto that ladder. */
+/* Foundations use five base durations. Interaction timings derive the shorter state, layout and sheet exits. */
 :root[data-ui-foundations] {
   --motion-scenic: 600ms;
   --motion-quick-exit: var(--motion-reduced);
   --motion-base-exit: var(--motion-quick);
   --motion-layout: calc((var(--motion-quick) + var(--motion-base)) / 2);
-  --motion-slow: calc(var(--motion-quick) * 2);
+  --motion-slow: var(--motion-sheet);
   --motion-draw: var(--motion-scenic);
   --motion-camera-min: var(--motion-base);
   --motion-camera-max: var(--motion-scenic);
@@ -104,7 +104,7 @@
 :where(html[data-v7][data-motion="reduced"]) *::after {backdrop-filter: none !important;}
 :where(html[data-v7][data-motion="reduced"]) .v7-emblem path {stroke-dasharray: none;}
 
-/* The sheet may fade in without moving under reduced motion. Its exit is immediate. */
+/* Reduced-motion sheets fade in place. The layer manager retains only their exit pixels. */
 :where(html[data-v7][data-motion="reduced"]) .v7-sheet[open] {
   transition: opacity var(--motion-reduced) var(--ease-enter) !important;
 }

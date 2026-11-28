@@ -1,5 +1,6 @@
 import {Button} from '../../ui/v7/components';
-import {useId, useRef, useState, type KeyboardEvent, type PointerEvent} from 'react';
+import {moveRovingFocus} from '../../ui/v7/RadioGroup';
+import {useId, useRef, useState, type PointerEvent} from 'react';
 import {PAD_SYMBOLS, type PadSymbol, type PadTemplate} from './padEdit';
 import './pad-math-keyboard.css';
 
@@ -48,18 +49,9 @@ interface Props {
  * keyboard is covered by a fixed overlay. The key area has its own bounded scroll. */
 export function PadMathKeyboard(props: Props) {
   const [group, setGroup] = useState('Symbols'), id = useId();
-  const tabs = useRef<HTMLDivElement>(null);
+  const tabs = useRef<(HTMLButtonElement|null)[]>([]);
+  const names = Object.keys(groups);
   const expanded = props.shown && !props.nativeKeyboardOpen;
-  function tabKey(event: KeyboardEvent<HTMLButtonElement>) {
-    const names = Object.keys(groups), index = names.indexOf(group);
-    const next = event.key === 'ArrowRight' ? (index + 1) % names.length
-      : event.key === 'ArrowLeft' ? (index + names.length - 1) % names.length
-      : event.key === 'Home' ? 0 : event.key === 'End' ? names.length - 1 : -1;
-    if (next < 0) return;
-    event.preventDefault(); setGroup(names[next]);
-    const tab = tabs.current?.querySelectorAll<HTMLButtonElement>('button')[next];
-    tab?.focus(); tab?.scrollIntoView?.({block:'nearest', inline:'nearest'});
-  }
   return <section aria-label="Math keyboard" className="pad-math-keyboard" data-mode={props.mode}>
     <div className="pad-keyboard-bar">
       <strong>Math keyboard</strong>
@@ -78,10 +70,14 @@ export function PadMathKeyboard(props: Props) {
       : props.mode === 'math' ? 'Math keyboard selected. Hardware typing still works.'
       : 'Native typing is available. Math keys insert at your selection.'}</p>
     <div id={id + '-keys'} hidden={!expanded} className="pad-keyboard-body">
-      <div ref={tabs} role="tablist" aria-label="Math key groups" className="pad-keyboard-tabs">
-        {Object.keys(groups).map(name => <Button key={name} type="button" role="tab" id={id + '-' + name}
+      <div role="tablist" aria-label="Math key groups" className="pad-keyboard-tabs">
+        {names.map((name,index) => <Button key={name} type="button" role="tab" id={id + '-' + name}
+          ref={node=>{tabs.current[index]=node;}}
           aria-selected={name === group} aria-controls={id + '-panel'} tabIndex={name === group ? 0 : -1}
-          onPointerDown={props.keepSelection} onKeyDown={tabKey} onClick={() => setGroup(name)}>{name}</Button>)}
+          onPointerDown={props.keepSelection} onKeyDown={event=>{
+            const next=moveRovingFocus(event,tabs.current);
+            if(next!==null){setGroup(names[next]);tabs.current[next]?.scrollIntoView?.({block:'nearest',inline:'nearest'});}
+          }} onClick={() => setGroup(name)}>{name}</Button>)}
       </div>
       <div id={id + '-panel'} role="tabpanel" aria-labelledby={id + '-' + group}>
         <div role="group" aria-label="Math symbols" className="pad-keyboard-grid">

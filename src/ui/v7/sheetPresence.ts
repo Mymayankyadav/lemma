@@ -95,6 +95,7 @@ export function retainSheetExit(dialog: HTMLDialogElement) {
     panel.setAttribute('data-v7-lifted','');
     curtain.dataset.child = '';
   }
+  panel.toggleAttribute('data-choice-step',dialog.hasAttribute('data-choice-step'));
   const distance = dialog.style.getPropertyValue('--v7-release-distance');
   if (distance) {
     curtain.dataset.release = '';

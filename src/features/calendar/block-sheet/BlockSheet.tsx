@@ -1,4 +1,4 @@
-import {useEffect,useId,useRef, useState, type ComponentType, type FormEvent, type ReactElement, type ReactNode} from 'react';
+import {useEffect,useId,useLayoutEffect,useRef, useState, type ComponentType, type FormEvent, type ReactElement, type ReactNode} from 'react';
 import {getApi} from '../../../data';
 import {getTaskApi} from '../../../data/tasks';
 import type {TaskRecord} from '../../../data/tasks/contract';
@@ -17,42 +17,15 @@ import type {
   NewCalendarBlock, StudyApi,
 } from '../../../data/study/contract';
 import {useToast} from '../../../ui/Toast';
-import {dayKey} from '../model';
 import type {CalendarBlockDraft} from './blockDraft';
+import {instantInZone,suggestedBlockStart,zonedInput} from './blockTime';
+export {instantInZone,suggestedBlockStart,zonedInput} from './blockTime';
 
 /** N220: the block lengths offered as one-tap presets. */
 const BLOCK_LENGTHS:readonly number[]=[25,50,90,120];
 const field='min-h-11 w-full min-w-0 rounded-ctl border border-edge bg-fill-1 px-3 py-2 text-body text-ink';
 const action='min-h-11 rounded-ctl border border-edge px-3 text-label font-semibold text-ink';
 
-/** Convert an instant to wall-clock input in the owner's IANA zone, not device UTC. */
-export function zonedInput(instant:string, zone:string):string {
- const parts=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',
-   day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(instant));
- const field=(key:string)=>parts.find(p=>p.type===key)?.value??'';
- return `${field('year')}-${field('month')}-${field('day')}T${field('hour')}:${field('minute')}`;
-}
-
-/** Reject invalid wall times and DST gaps; select the first occurrence at a fall-back overlap. */
-export function instantInZone(input:string,zone:string):string|null {
- if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(input))return null;
- const [y,m,d,h,min]=input.split(/[-T:]/).map(Number);
- const naive=Date.UTC(y,m-1,d,h,min);
- if(!Number.isFinite(naive)||new Date(naive).toISOString().slice(0,16)!==input)return null;
- try {
-  const offsets=new Set<number>();
-  for(const delta of [-36,-12,0,12,36]){
-   const probe=naive+delta*3600000;
-   const parts=zonedInput(new Date(probe).toISOString(),zone);
-   const [py,pm,pd,ph,pmin]=parts.split(/[-T:]/).map(Number);
-   offsets.add(Date.UTC(py,pm-1,pd,ph,pmin)-probe);
-  }
-  const matches=[...offsets].map(offset=>naive-offset)
-   .filter(time=>zonedInput(new Date(time).toISOString(),zone)===input)
-   .sort((a,b)=>a-b);
-  return matches.length?new Date(matches[0]).toISOString():null;
- }catch{return null}
-}
 export function blockFormInput(values:{
  title:string;kind:CalendarBlockKind;start:string;end:string;zone:string;
  original?:Pick<CalendarBlockDraft,'startsAt'|'endsAt'>;
@@ -84,16 +57,6 @@ function originalInput(block:CalendarBlockRecord,zone:string) {
    end:zonedInput(block.endsAt,zone),status:block.status};
 }
 
-/** Prefer the next 30-minute slot, not the already elapsed 09:00 default. */
-export function suggestedBlockStart(date:string,zone:string,now:Date=new Date()):string{
- if(date!==dayKey(now,zone))return date+'T09:00';
- const wall=zonedInput(now.toISOString(),zone);
- const [day,hour,minute]=[wall.slice(0,10),Number(wall.slice(11,13)),Number(wall.slice(14,16))];
- const next=Math.floor((hour*60+minute)/30+1)*30;
- if(next<1440)return day+'T'+String(Math.floor(next/60)).padStart(2,'0')+':'+String(next%60).padStart(2,'0');
- const following=new Date(Date.parse(day+'T12:00:00Z')+86400000).toISOString().slice(0,10);
- return following+'T00:00';
-}
 function oneHourLater(wall:string):string{
  const [day,hour,minute]=[wall.slice(0,10),Number(wall.slice(11,13)),Number(wall.slice(14,16))];
  const plus=hour*60+minute+60;
@@ -180,6 +143,12 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
  },[projectId,projects]);
  const [saving,setSaving]=useState(false);
  const [confirmDelete,setConfirmDelete]=useState(false);
+ const confirmation=useRef<HTMLDivElement>(null),deleteAction=useRef<HTMLDivElement>(null);
+ useLayoutEffect(()=>{
+  if(!v7||!confirmDelete||!confirmation.current)return;
+  confirmation.current.querySelector('button')?.focus({preventScroll:true});
+  confirmation.current.scrollIntoView?.({block:'end',inline:'nearest'});
+ },[v7,confirmDelete]);
  const [error,setError]=useState('');
  const newBaseline=useRef({title:initialTitle??'',kind:draft?.kind??'study',start,end,
   projectId:draft?.projectId??initialProjectId??'',checkpointId:draft?.checkpointId??'',taskId:draft?.taskId??initialTaskId??'',status:'planned'});
@@ -347,10 +316,12 @@ const day=start.slice(0,10);
     </Disclosure>
     {error&&<p role="alert" className="v7-alert">{error}</p>}
     {current&&onShowInCalendar&&<Button variant="secondary" disabled={saving} onClick={showInCalendar}>Show in Calendar</Button>}
-    {current&&!confirmDelete&&<div className="v7-sheet-danger-zone"><Button small variant="ghost" destructive disabled={saving} onClick={()=>setConfirmDelete(true)}>Delete</Button></div>}
-    {current&&confirmDelete&&<div className="v7-bs-confirm">
+    {current&&!confirmDelete&&<div ref={deleteAction} className="v7-sheet-danger-zone"><Button small variant="ghost" destructive disabled={saving} onClick={()=>setConfirmDelete(true)}>Delete</Button></div>}
+    {current&&confirmDelete&&<div ref={confirmation} className="v7-bs-confirm">
      <p>Delete this block? You can restore it with Undo.</p>
-     <div className="v7-od-actions"><Button small disabled={saving} onClick={()=>setConfirmDelete(false)}>Keep block</Button>
+     <div className="v7-od-actions"><Button small disabled={saving} onClick={()=>{
+      setConfirmDelete(false);requestAnimationFrame(()=>deleteAction.current?.querySelector('button')?.focus());
+     }}>Keep block</Button>
       <Button small destructive disabled={saving} onClick={()=>{void remove();}}>Confirm delete block</Button></div>
     </div>}
    </form>
@@ -371,12 +342,8 @@ const day=start.slice(0,10);
      <input aria-label="Calendar block title" className={look.field} placeholder="e.g. Compactness problems" autoFocus maxLength={200} value={title}
        onChange={event=>setTitle(event.target.value)}/>
     </label>
-    <div role="radiogroup" aria-label="Calendar block type" className={look.seg}>
-     {(['study','busy'] as const).map(value=><button key={value} type="button" role="radio" aria-checked={kind===value}
-      onClick={()=>setKind(value)}
-      className={kind===value?look.segOn:look.segOff}>
-      {value==='study'?'Study':'Busy'}</button>)}
-    </div>
+    <RadioGroup label="Calendar block type" className={look.seg} value={kind} onChange={setKind}
+     options={(['study','busy'] as const).map(value=>({value,className:kind===value?look.segOn:look.segOff,children:value==='study'?'Study':'Busy'}))}/>
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
      <label className={look.label}>Date
       <input aria-label="Calendar block date" type="date" className={look.field}
@@ -444,3 +411,4 @@ const day=start.slice(0,10);
    </form>
  </Frame>;
 }
+import {RadioGroup} from '../../../ui/v7/RadioGroup';

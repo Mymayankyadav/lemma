@@ -200,10 +200,10 @@ export default function TasksV7(){
   </>}
   <Sheet open={picker} onClose={()=>setPicker(false)} title="Filter by path" footer={<Button variant="primary" onClick={()=>setPicker(false)}>Done</Button>}>
    {projects.length>8&&<input type="search" className="v7-field v7-picker-search" placeholder="Search paths" aria-label="Search paths" value={pathQuery} onChange={event=>setPathQuery(event.target.value)}/>}
-   <div className="v7-tk-picker" role="radiogroup" aria-label="Path">
-    <button type="button" role="radio" aria-checked={!filter.projectId} className="v7-filter-chip" onClick={()=>setFilter(old=>({...old,projectId:null}))}>All paths</button>
-    {projects.filter(project=>!pathQuery.trim()||project.title.toLowerCase().includes(pathQuery.trim().toLowerCase())||project.id===filter.projectId).map(project=><button key={project.id} type="button" role="radio" aria-checked={filter.projectId===project.id} className="v7-filter-chip" onClick={()=>setFilter(old=>({...old,projectId:project.id}))}>{project.title}</button>)}
-   </div>
+   <RadioGroup label="Path" className="v7-tk-picker" value={filter.projectId} onChange={projectId=>setFilter(old=>({...old,projectId}))}
+    options={[{value:null,className:'v7-filter-chip',children:'All paths'},...projects
+     .filter(project=>!pathQuery.trim()||project.title.toLowerCase().includes(pathQuery.trim().toLowerCase())||project.id===filter.projectId)
+     .map(project=>({value:project.id,className:'v7-filter-chip',children:project.title}))]}/>
   </Sheet>
   {editing&&<TaskSheet key={editing.id+':'+editing.version} task={editing} onDismiss={()=>setEditing(null)} onSaved={put}
    onConflict={()=>{setMessage('Task changed elsewhere. The latest version was loaded.');setReload(value=>value+1);setEditing(null);}}/>}
@@ -311,3 +311,4 @@ function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,on
  </li>;
 }
 
+import {RadioGroup} from '../../../ui/v7/RadioGroup';

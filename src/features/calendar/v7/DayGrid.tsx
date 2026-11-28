@@ -88,6 +88,7 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
  const ghosts=useMemo(()=>suggested.filter(item=>Date.parse(item.start)>=from+first*MINUTE&&Date.parse(item.end)<=until),[suggested,from,until,first]);
  const earliest=Math.min(items[0]?.startMinute??Infinity,...ghosts.map(item=>(Date.parse(item.start)-from)/MINUTE));
  const openingMinute=screens?dayOpeningMinute(Number.isFinite(earliest)?earliest:undefined):null;
+ const openingRoom=openingMinute===null?undefined:{'--v7-cal-day-remaining':((whole-openingMinute)*HOUR_PX/60)+'px'} as CSSProperties;
  const slots=useMemo(()=>openDaySlots(first,whole,[
   ...items,...ghosts.filter(item=>item.onAccept).map(item=>({startMinute:(Date.parse(item.start)-from)/MINUTE,endMinute:(Date.parse(item.end)-from)/MINUTE})),
  ]),[first,whole,items,ghosts,from]);
@@ -161,10 +162,9 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
  }
  function chooseKeyboardSlot(event:KeyboardEvent<HTMLButtonElement>){
   if(event.altKey||event.ctrlKey||event.metaKey)return;
-  const target: number|undefined = ({
-   ArrowUp:slotIndex-1,ArrowDown:slotIndex+1,Home:0,End:slots.length-1,
-  } as Record<string,number|undefined>)[event.key];
-  if(target===undefined)return;
+  const {key}=event;
+  if(key!=='ArrowUp'&&key!=='ArrowDown'&&key!=='Home'&&key!=='End')return;
+  const target=key==='Home'?0:key==='End'?slots.length-1:slotIndex+(key==='ArrowUp'?-1:1);
   event.preventDefault();
   positionedByReader.current=true;
   setSlotMinute(slots[Math.min(slots.length-1,Math.max(0,target))]);
@@ -289,7 +289,7 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
  return <section className="v7-cal-grid" aria-label="Day calendar" data-day-minutes={whole}
   onKeyDown={event=>{if(event.key==='Escape'&&movingByTap){event.stopPropagation();setMovingByTap(null);}}}>
   {movingByTap&&<p className="v7-cal-move-hint v7-meta" role="status">Choose a time for {blockOf(movingByTap)?.title}.</p>}
-  <div ref={scroll} role="region" aria-label="Day time grid" tabIndex={0} className="v7-cal-scroll"
+  <div ref={scroll} role="region" aria-label="Day time grid" tabIndex={0} className="v7-cal-scroll" style={openingRoom}
    onScroll={event=>{
     const scrollTop=event.currentTarget.scrollTop;
     if(programmaticScroll.current===scrollTop){programmaticScroll.current=null;return;}

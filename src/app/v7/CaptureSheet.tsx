@@ -26,9 +26,8 @@ import {takeCaptureText} from '../../platform/share';
 import {useNativeVoice} from '../../platform/voice';
 import {OverlayFrame} from './LazyOverlay';
 import type {SheetProps} from '../../ui/v7/Sheet';
-import {surfaceBetaEnabled} from '../surfaceBeta';
-import {motionReduced} from '../../ui/v7/effects';
-import {durations,easings} from '../../ui/v7/motion';
+import {prepareSheetStep} from '../../ui/v7/sheetPresence';
+import {isFlagOn} from '../../flags';
 import {openCalendarAfterSheet} from './calendarHandoff';
 import BlockSheet from '../../features/calendar/block-sheet/BlockSheet';
 import {getDemoProfile,getMode} from '../../data/mode';
@@ -39,9 +38,10 @@ type Details={type:'task';draft:CapturedTaskDraft}|{type:'block';draft:CalendarB
 
 const CaptureStep=createContext<{onBack:()=>void;dirty:boolean}|null>(null);
 
-function CaptureDetailFrame({title,children,eyebrow,footer,dirty}:SheetProps){
+function CaptureDetailFrame({title,children,eyebrow,footer,dirty,full}:SheetProps){
  const step=useContext(CaptureStep);
- return <OverlayFrame title={title} eyebrow={eyebrow} footer={footer} onBack={step?.onBack} dirty={step?.dirty||dirty}>
+ return <OverlayFrame title={title} eyebrow={eyebrow} footer={footer} onBack={step?.onBack} dirty={step?.dirty||dirty}
+  full={isFlagOn('uiFoundations')&&full}>
   <div className="v7-capture-step">{children}</div>
  </OverlayFrame>;
 }
@@ -65,64 +65,24 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
  const chooseType=picker&&!text&&!chosen;
  const repair=useStudyUi();
  const firstCardEnabled=getMode()==='demo'?getDemoProfile()==='first-use':repair&&!!authOwner();
- const [beta]=useState(surfaceBetaEnabled);
  const [details,setDetails]=useState<Details|null>(null);
  const [thought,setThought]=useState('');
  const [blockKind,setBlockKind]=useState<'study'|'busy'>('study');
  const field=useRef<HTMLTextAreaElement>(null),panel=useRef<HTMLDivElement>(null);
  const caret=useRef<[number,number,'forward'|'backward'|'none']|null>(null);
- const outgoing=useRef<{height:number;copy:HTMLElement;easing:string;layoutMs:number;fadeMs:number}|null>(null);
- const heightMotion=useRef<Animation|null>(null),observedHeight=useRef(0);
- useLayoutEffect(()=>{
-  const node=panel.current;
-  if(!beta||!node||typeof ResizeObserver==='undefined')return;
-  const observer=new ResizeObserver(([entry])=>{observedHeight.current=entry.borderBoxSize?.[0]?.blockSize??entry.contentRect.height;});
-  observer.observe(node);return ()=>observer.disconnect();
- },[beta]);
+ const pendingStep=useRef<(() => void)|undefined>(undefined);
  function showDetails(next:Details|null){
-  const node=panel.current,content=node?.firstElementChild;
-  if(beta&&node&&content instanceof HTMLElement&&!motionReduced()&&typeof node.animate==='function'){
-   const copy=content.cloneNode(true) as HTMLElement;
-   copy.inert=true;copy.setAttribute('aria-hidden','true');copy.classList.add('v7-capture-step-exit');
-   copy.querySelectorAll('[id], [name], [autofocus]').forEach(element=>{
-    element.removeAttribute('id');element.removeAttribute('name');element.removeAttribute('autofocus');
-   });
-   outgoing.current={height:observedHeight.current||node.offsetHeight,copy,easing:'cubic-bezier('+easings.standard.join(',')+')',
-    layoutMs:durations.layout*1000,fadeMs:durations.instant*1000};
-  }
-  if(beta&&node)node.dataset.stepTransition='';
+  const host=panel.current?.closest<HTMLDialogElement>('dialog[open]');
+  pendingStep.current=host?prepareSheetStep(host,next?1:-1):undefined;
   setDetails(next);
  }
  useLayoutEffect(()=>{
-  const node=panel.current;
-  if(!node)return;
-  const previous=outgoing.current;
-  outgoing.current=null;
-  heightMotion.current?.cancel();
-  if(details){
-   const target=node.querySelector<HTMLElement>('input:not([type=hidden]),textarea');
-   if(target&&!target.closest('dialog:not([open])')&&document.activeElement!==target)target.focus({preventScroll:true});
-  }else if(field.current){
+  pendingStep.current?.();
+  pendingStep.current=undefined;
+  if(!details&&field.current){
    if(!field.current.closest('dialog:not([open])')&&document.activeElement!==field.current)field.current.focus({preventScroll:true});
    if(caret.current)field.current.setSelectionRange(...caret.current);
   }
-  if(!previous)return;
-  const {height:oldHeight,easing,layoutMs,fadeMs}=previous;
-  const morph=(height:number)=>{
-   if(Math.abs(oldHeight-height)>1&&!motionReduced())
-    heightMotion.current=node.animate([{height:oldHeight+'px'},{height:height+'px'}],{duration:layoutMs,easing});
-  };
-  // The browser supplies the incoming size after its normal layout, before paint.
-  // Measuring immediately after replacing the form would synchronously lay out the whole dialog again.
-  const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(([entry])=>{
-   observer?.disconnect();morph(entry.borderBoxSize?.[0]?.blockSize??entry.contentRect.height);
-  });
-  if(observer)observer.observe(node);else morph(node.offsetHeight);
-  node.append(previous.copy);
-  const fade=previous.copy.animate([{opacity:1},{opacity:0}],{duration:fadeMs,easing});
-  const remove=()=>previous.copy.remove();
-  void fade.finished.then(remove,remove);
-  return ()=>{observer?.disconnect();fade.cancel();remove();heightMotion.current?.cancel();};
  },[details]);
  const saving=useRef(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const paths=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system&&project.status!=='archived').map(project=>({id:project.id,slug:project.slug,title:project.title})),[home.data]);
@@ -245,7 +205,7 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
   footer={<><Button variant="ghost" className="v7-action-tertiary" onClick={more} disabled={busy||waitingToExpand} title={waitingToExpand?'Waiting for your time zone':undefined}>Add details</Button>
    {reason&&(hasInput||kind==='card')&&<p id="v7-capture-reason" className="v7-disabled-reason v7-footer-reason">{reason}</p>}
    <Button variant="primary" disabled={!!reason||busy} aria-describedby={reason&&(hasInput||kind==='card')?'v7-capture-reason':undefined} onClick={()=>{void save();}}>{addLabel[kind]}</Button></>}>
-  <div className="v7-capture-step" data-direction="back">
+  <div className="v7-capture-step">
   {chooseType&&<div className="v7-capture-types" role="group" aria-label="Choose a type">{captureKinds.map(item=>{const Icon=icons[item];
    return <button key={item} type="button" aria-pressed={chosen===item} onClick={()=>setChosen(item)}><Icon aria-hidden="true"/>{kindLabel[item]}</button>;})}</div>}
   {kind==='card'?<div className="v7-form-stack">
@@ -257,9 +217,13 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
    <textarea ref={field} data-v7-autofocus="true" className="v7-capture-field" rows={3} maxLength={500} aria-label="What do you want to add?" placeholder="What do you want to add?"
     value={text} onSelect={rememberCaret} onChange={event=>{setText(event.target.value);}}
     onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void save();}}}/>
-   {voice.available&&<Button small variant="ghost" onClick={()=>{void voice.listen().then(spoken=>{if(spoken)setText(previous=>(previous.trim()?previous.trim()+' ':'')+spoken);}).catch(()=>setError('Voice input is not available right now.'));}}><Mic aria-hidden="true"/>Speak</Button>}
    <FirstUseHint name="capture">{!text&&<p className="v7-capture-hint">Try “Rudin ch 4 tomorrow 4pm 90m”</p>}</FirstUseHint>
   </>}
+  {voice.available&&<Button small variant="ghost" onClick={()=>{void voice.listen().then(spoken=>{
+   if(!spoken)return;
+   if(kind==='card')setCard(previous=>({...(previous??faces),front:[(previous??faces).front.trim(),spoken].filter(Boolean).join(' ')}));
+   else setText(previous=>[previous.trim(),spoken].filter(Boolean).join(' '));
+  }).catch(()=>setError('Voice input is not available right now.'));}}><Mic aria-hidden="true"/>Speak</Button>}
   <p className="v7-sr-only" aria-live="polite">Adds {kind==='block'?'a time block':'a '+kind}</p>
   {tokens.length>0&&<ul className="v7-capture-tokens" aria-label="Recognised">{tokens.map(token=><li key={token.id}>
    <button type="button" aria-label={'Remove '+token.label} onClick={()=>setIgnored(new Set([...ignored,token.id]))}><span>{token.label}</span><X aria-hidden="true"/></button></li>)}</ul>}

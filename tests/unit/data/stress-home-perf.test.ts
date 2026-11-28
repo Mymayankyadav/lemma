@@ -249,7 +249,7 @@ describe('FIX #507: cold Today stress summary',()=>{
  },30_000);
 
  it('keeps the browser stress adapter on the deferred-card path',()=>{
-  const entry=readFileSync('src/data/index.ts','utf8');
+  const entry=readFileSync('src/data/demo/entry.ts','utf8');
   expect(entry).toContain('{deferSessions:true,deferNotes:true,deferAtlas:true,deferSources:true}');
   expect(entry).toContain('deferAtlas:');
  });
@@ -312,7 +312,7 @@ describe('FIX #507: cold Today stress summary',()=>{
  },30_000);
 
  it('configures demand-driven source deferral for every cold document',()=>{
-  const entry=readFileSync('src/data/index.ts','utf8');
+  const entry=readFileSync('src/data/demo/entry.ts','utf8');
   expect(entry).toContain('deferSources:true');
   expect(entry).not.toContain('deferSources:initialToday');
  });

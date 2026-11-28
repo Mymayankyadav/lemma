@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {heatmapDays} from '../../../src/ui/v7/Chart';
-import {weekShortTitle} from '../../../src/features/calendar/v7/viewModel';
+import {weekCells} from '../../../src/features/calendar/v7/dayModel';
 import {nameCodes} from '../../../src/lib/codeNames';
 import {zoneLongName} from '../../../src/lib/format';
 import {editorKeys,insertAt,macroKeys} from '../../../src/features/cards/v7/editorModel';
@@ -34,12 +34,12 @@ describe('V16 · the almanac starts where the record starts',()=>{
  });
 });
 
-describe('V42 · a week block on a phone shows its first two words',()=>{
- it('two words, one per line',()=>{
-  expect(weekShortTitle('Real analysis: compactness')).toEqual(['Real','analysis:']);
-  expect(weekShortTitle('Topology')).toEqual(['Topology']);
-  expect(weekShortTitle('  — Saved   study ')).toEqual(['Saved','study']);
-  expect(weekShortTitle('')).toEqual(['Study']);
+describe('N269 · the phone Week shows three labelled dates',()=>{
+ it('keeps adjacent weekdays across a month boundary',()=>{
+  const dates=weekCells('2026-11-30',3);
+  expect(dates.map(cell=>cell.day)).toEqual(['2026-11-30','2026-12-01','2026-12-02']);
+  expect(dates.map(cell=>cell.short)).toEqual(['Mon','Tue','Wed']);
+  expect(dates[1].long).toMatch(/Tuesday.*December/);
  });
 });
 

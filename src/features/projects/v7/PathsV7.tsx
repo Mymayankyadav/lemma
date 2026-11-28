@@ -94,10 +94,9 @@ export default function PathsV7({embedded=false,selected}:{embedded?:boolean;sel
    <input type="search" className="v7-field" aria-label="Search paths and checkpoints"
     placeholder="Search paths" value={query} onChange={event=>{setQuery(event.target.value);setLimit(PAGE);}}/>
   </HubHeader>
-  {(all.length>0||projects.isPending)&&<div className="v7-paths-filters" role="radiogroup" aria-label="Path status">
-   {pathFilters.map(item=><button key={item} type="button" role="radio" aria-checked={filter===item} className="v7-filter-chip"
-    onClick={()=>{setFilter(item);setLimit(PAGE);}}>{filterWord[item]}{counts[item]>0?' '+counts[item]:''}</button>)}
-  </div>}
+  {(all.length>0||projects.isPending)&&<RadioGroup label="Path status" className="v7-paths-filters" value={filter}
+   onChange={item=>{setFilter(item);setLimit(PAGE);}}
+   options={pathFilters.map(item=>({value:item,className:'v7-filter-chip',children:filterWord[item]+(counts[item]>0?' '+counts[item]:'')}))}/>}
   {!projects.data&&(!online?<p className="v7-paths-empty">Connect to load Paths on this device.</p>
    :projects.isPending?<><Skeleton/><Skeleton/></>:<div role="alert" className="v7-paths-empty"><p>Erratum: your paths didn’t load. Try again.</p><Button onClick={()=>{void projects.refetch();}}>Try again</Button></div>)}
   {projects.data&&<>
@@ -116,3 +115,4 @@ export default function PathsV7({embedded=false,selected}:{embedded?:boolean;sel
   {creating&&<LazyOverlay title="New path" onClose={()=>navigate('/projects')} source={newPathModule} bodyProps={{}}/>}
  </Tag>;
 }
+import {RadioGroup} from '../../../ui/v7/RadioGroup';

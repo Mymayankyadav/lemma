@@ -74,7 +74,13 @@ async function seedFromStudy():Promise<Snapshot>{
     }
     return undefined;
   };
-  const pristine=saved.length===3&&entries.length===3&&blocks.length===2&&
+  // Both versions of the default study fixture are valid. The newer fixture
+  // adds a second busy block inside the existing commitment for Calendar Week.
+  const meeting=blocks.find(block=>block.kind==='busy'&&block.title==='Project meeting');
+  const commitment=blocks.find(block=>block.kind==='busy'&&block.title==='Other commitment');
+  const seededCalendar=blocks.length===2||blocks.length===3&&!!meeting&&!!commitment&&
+    Date.parse(meeting.startsAt)-Date.parse(commitment.startsAt)===15*60_000&&meeting.endsAt===commitment.endsAt;
+  const pristine=saved.length===3&&entries.length===3&&seededCalendar&&
     entries.every(e=>e.version===1)&&blocks.every(b=>b.version===1);
   const matches:Match[]=[];
   for(const entry of saved){

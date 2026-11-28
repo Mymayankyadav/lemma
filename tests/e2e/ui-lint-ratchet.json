@@ -5,5 +5,4390 @@
     "rawZIndex": 134,
     "unguardedHover": 48
   },
-  "scenes": {}
+  "scenes": {
+    "desktop/dark/atlas-list": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "desktop/dark/atlas-map": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "desktop/dark/block-editor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 11,
+      "extraButtonStyles": 4
+    },
+    "desktop/dark/block-pick-date": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1
+    },
+    "desktop/dark/calendar-agenda": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 50,
+      "extraButtonStyles": 8
+    },
+    "desktop/dark/calendar-block-sheet": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 11,
+      "extraButtonStyles": 5
+    },
+    "desktop/dark/calendar-day": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 53,
+      "extraButtonStyles": 11
+    },
+    "desktop/dark/calendar-month": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 50,
+      "extraButtonStyles": 12,
+      "actionColorEdge": 1
+    },
+    "desktop/dark/calendar-overdue-day": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/dark/calendar-planner": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 2,
+      "extraPrimaryActions": 3,
+      "actionColorEdge": 3
+    },
+    "desktop/dark/calendar-quick-add": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 11,
+      "extraButtonStyles": 5
+    },
+    "desktop/dark/calendar-quick-task": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 11,
+      "extraButtonStyles": 5
+    },
+    "desktop/dark/calendar-week": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 54,
+      "extraButtonStyles": 13
+    },
+    "desktop/dark/capture-block-busy": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/capture-card": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/capture-discard": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 2
+    },
+    "desktop/dark/capture-empty": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/capture-task-typed": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 2
+    },
+    "desktop/dark/capture-thought": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/capture-time-block": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/card-detail": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 7
+    },
+    "desktop/dark/card-editor-from-capture": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 5
+    },
+    "desktop/dark/card-new": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4
+    },
+    "desktop/dark/card-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "desktop/dark/cards": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 8
+    },
+    "desktop/dark/checkpoint": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "desktop/dark/checkpoint-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "desktop/dark/checkpoint-sub": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "desktop/dark/close-day": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "offScaleText": 1
+    },
+    "desktop/dark/design-kit": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/dark/exam-session-actions": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 13
+    },
+    "desktop/dark/exam-tutor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "extraButtonStyles": 4
+    },
+    "desktop/dark/focus-direct": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/dark/inbox-cards": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 8,
+      "extraButtonStyles": 12
+    },
+    "desktop/dark/inbox-list": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 4
+    },
+    "desktop/dark/inbox-plans": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 10,
+      "extraButtonStyles": 7
+    },
+    "desktop/dark/inbox-plans-list": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 10,
+      "extraButtonStyles": 7
+    },
+    "desktop/dark/new-path": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2
+    },
+    "desktop/dark/not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 9,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/pad": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "offScaleText": 1
+    },
+    "desktop/dark/pad-checkpoint-address": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "offScaleText": 1
+    },
+    "desktop/dark/pad-drawing": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 9,
+      "offScaleText": 32
+    },
+    "desktop/dark/pad-missing-checkpoint": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1,
+      "offScaleText": 1
+    },
+    "desktop/dark/pad-path": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "offScaleText": 1
+    },
+    "desktop/dark/path-card-ideas": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 7
+    },
+    "desktop/dark/path-exam": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "desktop/dark/path-exam-sitting": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "desktop/dark/path-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "desktop/dark/path-plan": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 6,
+      "extraButtonStyles": 6
+    },
+    "desktop/dark/path-tab-cards": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 5
+    },
+    "desktop/dark/path-tab-exam": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 2
+    },
+    "desktop/dark/path-tab-sessions": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 4
+    },
+    "desktop/dark/path-tab-sources": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 6
+    },
+    "desktop/dark/path-topology": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 6
+    },
+    "desktop/dark/paths": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 2,
+      "groupTabStops": 1
+    },
+    "desktop/dark/plan-proposal-direct": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2
+    },
+    "desktop/dark/practice": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 2,
+      "nearMissKeylines": 1
+    },
+    "desktop/dark/progress-learning": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 37,
+      "extraButtonStyles": 5
+    },
+    "desktop/dark/progress-overview": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 8,
+      "extraButtonStyles": 7
+    },
+    "desktop/dark/progress-range-day": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 4
+    },
+    "desktop/dark/progress-range-quarter": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 21,
+      "extraButtonStyles": 6
+    },
+    "desktop/dark/progress-range-week": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 8,
+      "extraButtonStyles": 6
+    },
+    "desktop/dark/progress-unknown-tab-fallback": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 8,
+      "extraButtonStyles": 7
+    },
+    "desktop/dark/proposal-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/dark/review-done": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/review-hub": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 23,
+      "extraButtonStyles": 5
+    },
+    "desktop/dark/review-run-direct": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/dark/review-run-target-path": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 1,
+      "groupTabStops": 1
+    },
+    "desktop/dark/search-no-results": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/dark/search-query": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/dark/search-sheet": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/dark/session": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/session-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/dark/settings-advanced": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "desktop/dark/settings-appearance": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 4,
+      "actionColorEdge": 1,
+      "groupTabStops": 3
+    },
+    "desktop/dark/settings-data": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 4
+    },
+    "desktop/dark/settings-index": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 3,
+      "actionColorEdge": 1,
+      "groupTabStops": 3
+    },
+    "desktop/dark/settings-planning": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 8,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/settings-planning-capacity": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2
+    },
+    "desktop/dark/settings-reminders": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "desktop/dark/settings-study": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "desktop/dark/settings-study-advanced": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 12,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/settings-subjects": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "desktop/dark/settings-tutor": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "desktop/dark/sign-in": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "offScaleText": 1
+    },
+    "desktop/dark/task-editor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 5,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/task-editor-due": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 5,
+      "extraButtonStyles": 3
+    },
+    "desktop/dark/task-editor-more": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/task-editor-path": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 5,
+      "extraButtonStyles": 3
+    },
+    "desktop/dark/task-editor-priority": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 3
+    },
+    "desktop/dark/task-editor-subject": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 3
+    },
+    "desktop/dark/tasks-new": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 5,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/tasks-todo": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 16,
+      "extraButtonStyles": 4
+    },
+    "desktop/dark/thought-editor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/dark/time-log": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 2
+    },
+    "desktop/dark/today": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 12,
+      "extraButtonStyles": 4
+    },
+    "desktop/dark/today-quick-direct": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 1,
+      "groupTabStops": 2
+    },
+    "desktop/dark/tutor-path": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "desktop/dark/tutor-start": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "desktop/dark/week-page": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 2
+    },
+    "desktop/dark/welcome": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3
+    },
+    "desktop/light/atlas-list": {
+      "fillVersusGrid": 1
+    },
+    "desktop/light/atlas-map": {
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "desktop/light/block-editor": {
+      "fillVersusGrid": 1,
+      "shortTargets": 11,
+      "extraButtonStyles": 4
+    },
+    "desktop/light/block-pick-date": {
+      "fillVersusGrid": 1
+    },
+    "desktop/light/calendar-agenda": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 50,
+      "extraButtonStyles": 8
+    },
+    "desktop/light/calendar-block-sheet": {
+      "fillVersusGrid": 1,
+      "shortTargets": 11,
+      "extraButtonStyles": 5
+    },
+    "desktop/light/calendar-day": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 53,
+      "extraButtonStyles": 11
+    },
+    "desktop/light/calendar-month": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 50,
+      "extraButtonStyles": 12,
+      "actionColorEdge": 1
+    },
+    "desktop/light/calendar-overdue-day": {
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/light/calendar-planner": {
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 2,
+      "extraPrimaryActions": 3,
+      "actionColorEdge": 3
+    },
+    "desktop/light/calendar-quick-add": {
+      "fillVersusGrid": 1,
+      "textBelowAA": 6,
+      "shortTargets": 11,
+      "extraButtonStyles": 5
+    },
+    "desktop/light/calendar-quick-task": {
+      "fillVersusGrid": 1,
+      "shortTargets": 11,
+      "extraButtonStyles": 5
+    },
+    "desktop/light/calendar-week": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 54,
+      "extraButtonStyles": 13
+    },
+    "desktop/light/capture-block-busy": {
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "desktop/light/capture-card": {
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "desktop/light/capture-discard": {
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 2
+    },
+    "desktop/light/capture-empty": {
+      "fillVersusGrid": 1
+    },
+    "desktop/light/capture-task-typed": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 2
+    },
+    "desktop/light/capture-thought": {
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "desktop/light/capture-time-block": {
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "desktop/light/card-detail": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 6
+    },
+    "desktop/light/card-editor-from-capture": {
+      "fillVersusGrid": 1,
+      "shortTargets": 5
+    },
+    "desktop/light/card-new": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4
+    },
+    "desktop/light/card-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "desktop/light/cards": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 8
+    },
+    "desktop/light/checkpoint": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1
+    },
+    "desktop/light/checkpoint-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "desktop/light/checkpoint-sub": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1
+    },
+    "desktop/light/close-day": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "offScaleText": 1
+    },
+    "desktop/light/design-kit": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/light/exam-session-actions": {
+      "fillVersusGrid": 1,
+      "shortTargets": 13
+    },
+    "desktop/light/exam-tutor": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "desktop/light/focus-direct": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/light/inbox-cards": {
+      "fillVersusGrid": 1,
+      "shortTargets": 8,
+      "extraButtonStyles": 12
+    },
+    "desktop/light/inbox-list": {
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 4
+    },
+    "desktop/light/inbox-plans": {
+      "fillVersusGrid": 1,
+      "shortTargets": 10,
+      "extraButtonStyles": 8
+    },
+    "desktop/light/inbox-plans-list": {
+      "fillVersusGrid": 1,
+      "shortTargets": 10,
+      "extraButtonStyles": 7
+    },
+    "desktop/light/new-path": {
+      "fillVersusGrid": 1,
+      "shortTargets": 2
+    },
+    "desktop/light/not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 9,
+      "extraButtonStyles": 1
+    },
+    "desktop/light/pad": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "offScaleText": 1
+    },
+    "desktop/light/pad-checkpoint-address": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "offScaleText": 1
+    },
+    "desktop/light/pad-drawing": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 9,
+      "offScaleText": 32
+    },
+    "desktop/light/pad-missing-checkpoint": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1,
+      "offScaleText": 1
+    },
+    "desktop/light/pad-path": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "offScaleText": 1
+    },
+    "desktop/light/path-card-ideas": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 8
+    },
+    "desktop/light/path-exam": {
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "desktop/light/path-exam-sitting": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "desktop/light/path-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "desktop/light/path-plan": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 6,
+      "extraButtonStyles": 6
+    },
+    "desktop/light/path-tab-cards": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 5
+    },
+    "desktop/light/path-tab-exam": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 2
+    },
+    "desktop/light/path-tab-sessions": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 4
+    },
+    "desktop/light/path-tab-sources": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 6
+    },
+    "desktop/light/path-topology": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 7
+    },
+    "desktop/light/paths": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 2,
+      "groupTabStops": 1
+    },
+    "desktop/light/plan-proposal-direct": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "desktop/light/practice": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 2,
+      "shortTargets": 7,
+      "extraButtonStyles": 2,
+      "nearMissKeylines": 1
+    },
+    "desktop/light/progress-learning": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 37,
+      "extraButtonStyles": 5
+    },
+    "desktop/light/progress-overview": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 8,
+      "extraButtonStyles": 7
+    },
+    "desktop/light/progress-range-day": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 4
+    },
+    "desktop/light/progress-range-quarter": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 21,
+      "extraButtonStyles": 6
+    },
+    "desktop/light/progress-range-week": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 8,
+      "extraButtonStyles": 6
+    },
+    "desktop/light/progress-unknown-tab-fallback": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 8,
+      "extraButtonStyles": 7
+    },
+    "desktop/light/proposal-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/light/review-done": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "desktop/light/review-hub": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 23,
+      "extraButtonStyles": 5
+    },
+    "desktop/light/review-run-direct": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/light/review-run-target-path": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 2,
+      "groupTabStops": 1
+    },
+    "desktop/light/search-no-results": {
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/light/search-query": {
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/light/search-sheet": {
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/light/session": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 1
+    },
+    "desktop/light/session-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/light/settings-advanced": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "desktop/light/settings-appearance": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 3,
+      "actionColorEdge": 1,
+      "groupTabStops": 3
+    },
+    "desktop/light/settings-data": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 3
+    },
+    "desktop/light/settings-index": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 3,
+      "actionColorEdge": 1,
+      "groupTabStops": 3
+    },
+    "desktop/light/settings-planning": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 8,
+      "extraButtonStyles": 1
+    },
+    "desktop/light/settings-planning-capacity": {
+      "fillVersusGrid": 1,
+      "shortTargets": 2
+    },
+    "desktop/light/settings-reminders": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "desktop/light/settings-study": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "desktop/light/settings-study-advanced": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 12,
+      "extraButtonStyles": 1
+    },
+    "desktop/light/settings-subjects": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "desktop/light/settings-tutor": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "desktop/light/sign-in": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "offScaleText": 1
+    },
+    "desktop/light/task-editor": {
+      "fillVersusGrid": 1,
+      "shortTargets": 5,
+      "extraButtonStyles": 1
+    },
+    "desktop/light/task-editor-due": {
+      "fillVersusGrid": 1,
+      "shortTargets": 5,
+      "extraButtonStyles": 3
+    },
+    "desktop/light/task-editor-more": {
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 1
+    },
+    "desktop/light/task-editor-path": {
+      "fillVersusGrid": 1,
+      "shortTargets": 5,
+      "extraButtonStyles": 3
+    },
+    "desktop/light/task-editor-priority": {
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 3
+    },
+    "desktop/light/task-editor-subject": {
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 3
+    },
+    "desktop/light/tasks-new": {
+      "fillVersusGrid": 1,
+      "shortTargets": 5,
+      "extraButtonStyles": 1
+    },
+    "desktop/light/tasks-todo": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 16,
+      "extraButtonStyles": 4
+    },
+    "desktop/light/thought-editor": {
+      "fillVersusGrid": 1,
+      "shortTargets": 1
+    },
+    "desktop/light/time-log": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 2
+    },
+    "desktop/light/today": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 12,
+      "extraButtonStyles": 4
+    },
+    "desktop/light/today-quick-direct": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 1,
+      "groupTabStops": 2
+    },
+    "desktop/light/tutor-path": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "desktop/light/tutor-start": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "desktop/light/week-page": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 2
+    },
+    "desktop/light/welcome": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3
+    },
+    "ipad-l/dark/atlas-list": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/atlas-map": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/block-editor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/dark/block-pick-date": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1
+    },
+    "ipad-l/dark/calendar-agenda": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 44,
+      "extraButtonStyles": 8
+    },
+    "ipad-l/dark/calendar-block-sheet": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/dark/calendar-day": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 48,
+      "extraButtonStyles": 12
+    },
+    "ipad-l/dark/calendar-month": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 43,
+      "extraButtonStyles": 12,
+      "actionColorEdge": 1
+    },
+    "ipad-l/dark/calendar-overdue-day": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/calendar-planner": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2,
+      "extraPrimaryActions": 3,
+      "actionColorEdge": 3
+    },
+    "ipad-l/dark/calendar-quick-add": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/dark/calendar-quick-task": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/dark/calendar-week": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 48,
+      "extraButtonStyles": 13
+    },
+    "ipad-l/dark/capture-block-busy": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/capture-card": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/capture-discard": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1
+    },
+    "ipad-l/dark/capture-empty": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/capture-task-typed": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/dark/capture-thought": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/capture-time-block": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/card-detail": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 6
+    },
+    "ipad-l/dark/card-editor-from-capture": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/card-new": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/card-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/cards": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/checkpoint": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/checkpoint-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/checkpoint-sub": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/close-day": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-l/dark/design-kit": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/exam-session-actions": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/exam-tutor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/dark/focus-direct": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/inbox-cards": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 12
+    },
+    "ipad-l/dark/inbox-list": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/dark/inbox-plans": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/dark/inbox-plans-list": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/dark/new-path": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/pad": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "offScaleText": 1
+    },
+    "ipad-l/dark/pad-checkpoint-address": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "offScaleText": 1
+    },
+    "ipad-l/dark/pad-drawing": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 8,
+      "offScaleText": 32
+    },
+    "ipad-l/dark/pad-missing-checkpoint": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-l/dark/pad-path": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-l/dark/path-card-ideas": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 8
+    },
+    "ipad-l/dark/path-exam": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/dark/path-exam-sitting": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/dark/path-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/path-plan": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 6
+    },
+    "ipad-l/dark/path-tab-cards": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/dark/path-tab-exam": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/dark/path-tab-sessions": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/dark/path-tab-sources": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/dark/path-topology": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-l/dark/paths": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 6,
+      "extraButtonStyles": 2,
+      "groupTabStops": 1
+    },
+    "ipad-l/dark/plan-proposal-direct": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/practice": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2,
+      "nearMissKeylines": 1
+    },
+    "ipad-l/dark/progress-learning": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 30,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/dark/progress-overview": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 7
+    },
+    "ipad-l/dark/progress-range-day": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/dark/progress-range-quarter": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 6
+    },
+    "ipad-l/dark/progress-range-week": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-l/dark/progress-unknown-tab-fallback": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 7
+    },
+    "ipad-l/dark/proposal-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/review-done": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/review-hub": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/dark/review-run-direct": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/review-run-target-path": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 2,
+      "groupTabStops": 1
+    },
+    "ipad-l/dark/search-no-results": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/search-query": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/search-sheet": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/session": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/session-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/settings-advanced": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/settings-appearance": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 3,
+      "actionColorEdge": 1,
+      "groupTabStops": 2
+    },
+    "ipad-l/dark/settings-data": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-l/dark/settings-index": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 3,
+      "actionColorEdge": 1,
+      "groupTabStops": 2
+    },
+    "ipad-l/dark/settings-planning": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/settings-planning-capacity": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/settings-reminders": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/settings-study": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/settings-study-advanced": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/dark/settings-subjects": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/settings-tutor": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/sign-in": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-l/dark/task-editor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/task-editor-due": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-l/dark/task-editor-more": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/task-editor-path": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-l/dark/task-editor-priority": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-l/dark/task-editor-subject": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-l/dark/tasks-new": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/dark/tasks-todo": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/dark/thought-editor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/dark/time-log": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/dark/today": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 3
+    },
+    "ipad-l/dark/today-quick-direct": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 1,
+      "groupTabStops": 2
+    },
+    "ipad-l/dark/tutor-path": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/dark/tutor-start": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/dark/week-page": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/dark/welcome": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/atlas-list": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/atlas-map": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/block-editor": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/light/block-pick-date": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/calendar-agenda": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 43,
+      "extraButtonStyles": 8
+    },
+    "ipad-l/light/calendar-block-sheet": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/light/calendar-day": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 47,
+      "extraButtonStyles": 12
+    },
+    "ipad-l/light/calendar-month": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 43,
+      "extraButtonStyles": 12,
+      "actionColorEdge": 1
+    },
+    "ipad-l/light/calendar-overdue-day": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/calendar-planner": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2,
+      "extraPrimaryActions": 3,
+      "actionColorEdge": 3
+    },
+    "ipad-l/light/calendar-quick-add": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/light/calendar-quick-task": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/light/calendar-week": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 47,
+      "extraButtonStyles": 13
+    },
+    "ipad-l/light/capture-block-busy": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/capture-card": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/capture-discard": {
+      "fillVersusGrid": 1,
+      "textBelowAA": 1
+    },
+    "ipad-l/light/capture-empty": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/capture-task-typed": {
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/light/capture-thought": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/capture-time-block": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/card-detail": {
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 6
+    },
+    "ipad-l/light/card-editor-from-capture": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/card-new": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/card-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/cards": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/checkpoint": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/checkpoint-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/checkpoint-sub": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/close-day": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-l/light/design-kit": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/exam-session-actions": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/exam-tutor": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/light/focus-direct": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/inbox-cards": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 12
+    },
+    "ipad-l/light/inbox-list": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/light/inbox-plans": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/light/inbox-plans-list": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/light/new-path": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/pad": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-l/light/pad-checkpoint-address": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "offScaleText": 1
+    },
+    "ipad-l/light/pad-drawing": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 8,
+      "offScaleText": 32
+    },
+    "ipad-l/light/pad-missing-checkpoint": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1,
+      "offScaleText": 1
+    },
+    "ipad-l/light/pad-path": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-l/light/path-card-ideas": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 8
+    },
+    "ipad-l/light/path-exam": {
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/light/path-exam-sitting": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/light/path-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/path-plan": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 6
+    },
+    "ipad-l/light/path-tab-cards": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/light/path-tab-exam": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/light/path-tab-sessions": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/light/path-tab-sources": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/light/path-topology": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-l/light/paths": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 6,
+      "extraButtonStyles": 2,
+      "groupTabStops": 1
+    },
+    "ipad-l/light/plan-proposal-direct": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/practice": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "extraButtonStyles": 2,
+      "nearMissKeylines": 1
+    },
+    "ipad-l/light/progress-learning": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 30,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/light/progress-overview": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 7
+    },
+    "ipad-l/light/progress-range-day": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/light/progress-range-quarter": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 6
+    },
+    "ipad-l/light/progress-range-week": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 7
+    },
+    "ipad-l/light/progress-unknown-tab-fallback": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 7
+    },
+    "ipad-l/light/proposal-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/review-done": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/review-hub": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/light/review-run-direct": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/review-run-target-path": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 2,
+      "groupTabStops": 1
+    },
+    "ipad-l/light/search-no-results": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/search-query": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/search-sheet": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/session": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/session-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/settings-advanced": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/settings-appearance": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 3,
+      "actionColorEdge": 1,
+      "groupTabStops": 2
+    },
+    "ipad-l/light/settings-data": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-l/light/settings-index": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4,
+      "actionColorEdge": 1,
+      "groupTabStops": 2
+    },
+    "ipad-l/light/settings-planning": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/light/settings-planning-capacity": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/settings-reminders": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/settings-study": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/settings-study-advanced": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/light/settings-subjects": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/settings-tutor": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/sign-in": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-l/light/task-editor": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/task-editor-due": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-l/light/task-editor-more": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/task-editor-path": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-l/light/task-editor-priority": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-l/light/task-editor-subject": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-l/light/tasks-new": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-l/light/tasks-todo": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-l/light/thought-editor": {
+      "fillVersusGrid": 1
+    },
+    "ipad-l/light/time-log": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-l/light/today": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 5
+    },
+    "ipad-l/light/today-quick-direct": {
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 1,
+      "groupTabStops": 2
+    },
+    "ipad-l/light/tutor-path": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/light/tutor-start": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/light/week-page": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-l/light/welcome": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/atlas-list": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/atlas-map": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/block-editor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/dark/block-pick-date": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1
+    },
+    "ipad-p/dark/calendar-agenda": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/dark/calendar-block-sheet": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 5
+    },
+    "ipad-p/dark/calendar-day": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 7
+    },
+    "ipad-p/dark/calendar-month": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 7,
+      "actionColorEdge": 1
+    },
+    "ipad-p/dark/calendar-overdue-day": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/calendar-planner": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2,
+      "extraPrimaryActions": 3,
+      "actionColorEdge": 3
+    },
+    "ipad-p/dark/calendar-quick-add": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 5
+    },
+    "ipad-p/dark/calendar-quick-task": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 5
+    },
+    "ipad-p/dark/calendar-week": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 5,
+      "extraButtonStyles": 8
+    },
+    "ipad-p/dark/capture-block-busy": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/capture-card": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/capture-discard": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1
+    },
+    "ipad-p/dark/capture-empty": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/capture-task-typed": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 2
+    },
+    "ipad-p/dark/capture-thought": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/capture-time-block": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/card-detail": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 6
+    },
+    "ipad-p/dark/card-editor-from-capture": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/card-new": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/card-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/cards": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/checkpoint": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2,
+      "nearMissKeylines": 1
+    },
+    "ipad-p/dark/checkpoint-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/checkpoint-sub": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/close-day": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-p/dark/design-kit": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/exam-session-actions": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/exam-tutor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/dark/focus-direct": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/inbox-cards": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 11
+    },
+    "ipad-p/dark/inbox-list": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/dark/inbox-plans": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-p/dark/inbox-plans-list": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-p/dark/new-path": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/pad": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-p/dark/pad-checkpoint-address": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "offScaleText": 1
+    },
+    "ipad-p/dark/pad-drawing": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 8,
+      "offScaleText": 32
+    },
+    "ipad-p/dark/pad-missing-checkpoint": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-p/dark/pad-path": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-p/dark/path-card-ideas": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 8
+    },
+    "ipad-p/dark/path-exam": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 7
+    },
+    "ipad-p/dark/path-exam-sitting": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 7
+    },
+    "ipad-p/dark/path-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/path-plan": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 7
+    },
+    "ipad-p/dark/path-tab-cards": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-p/dark/path-tab-exam": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-p/dark/path-tab-sessions": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/dark/path-tab-sources": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-p/dark/path-topology": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 7
+    },
+    "ipad-p/dark/paths": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 6,
+      "extraButtonStyles": 1,
+      "groupTabStops": 1
+    },
+    "ipad-p/dark/plan-proposal-direct": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/practice": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1,
+      "nearMissKeylines": 1
+    },
+    "ipad-p/dark/progress-learning": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 30,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/dark/progress-overview": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-p/dark/progress-range-day": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/dark/progress-range-quarter": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-p/dark/progress-range-week": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-p/dark/progress-unknown-tab-fallback": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-p/dark/proposal-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/review-done": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/review-hub": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 5
+    },
+    "ipad-p/dark/review-run-direct": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/review-run-target-path": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 2,
+      "groupTabStops": 1
+    },
+    "ipad-p/dark/search-no-results": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/search-query": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/search-sheet": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/session": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/session-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/settings-advanced": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/settings-appearance": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 3,
+      "actionColorEdge": 1,
+      "groupTabStops": 3
+    },
+    "ipad-p/dark/settings-data": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/dark/settings-index": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/settings-planning": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/dark/settings-planning-capacity": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/settings-reminders": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/settings-study": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/settings-study-advanced": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/settings-subjects": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/settings-tutor": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1,
+      "nearMissKeylines": 1
+    },
+    "ipad-p/dark/sign-in": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-p/dark/task-editor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/task-editor-due": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/dark/task-editor-more": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/task-editor-path": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/dark/task-editor-priority": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/dark/task-editor-subject": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/dark/tasks-new": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/tasks-todo": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/dark/thought-editor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/dark/time-log": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/today": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 4,
+      "nearMissKeylines": 1
+    },
+    "ipad-p/dark/today-quick-direct": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 1,
+      "groupTabStops": 2
+    },
+    "ipad-p/dark/tutor-path": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-p/dark/tutor-start": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-p/dark/week-page": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/dark/welcome": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/atlas-list": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/atlas-map": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/block-editor": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/light/block-pick-date": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/calendar-agenda": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/light/calendar-block-sheet": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 5
+    },
+    "ipad-p/light/calendar-day": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 7
+    },
+    "ipad-p/light/calendar-month": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 7,
+      "actionColorEdge": 1
+    },
+    "ipad-p/light/calendar-overdue-day": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/calendar-planner": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2,
+      "extraPrimaryActions": 3,
+      "actionColorEdge": 3
+    },
+    "ipad-p/light/calendar-quick-add": {
+      "fillVersusGrid": 1,
+      "textBelowAA": 6,
+      "shortTargets": 4,
+      "extraButtonStyles": 5
+    },
+    "ipad-p/light/calendar-quick-task": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 7,
+      "actionColorEdge": 1
+    },
+    "ipad-p/light/calendar-week": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 5,
+      "extraButtonStyles": 8
+    },
+    "ipad-p/light/capture-block-busy": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/capture-card": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/capture-discard": {
+      "fillVersusGrid": 1,
+      "textBelowAA": 1
+    },
+    "ipad-p/light/capture-empty": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/capture-task-typed": {
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 2
+    },
+    "ipad-p/light/capture-thought": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/capture-time-block": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/card-detail": {
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 6
+    },
+    "ipad-p/light/card-editor-from-capture": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/card-new": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/card-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/cards": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/checkpoint": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "extraButtonStyles": 2,
+      "nearMissKeylines": 1
+    },
+    "ipad-p/light/checkpoint-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/checkpoint-sub": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/close-day": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-p/light/design-kit": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/exam-session-actions": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/exam-tutor": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/light/focus-direct": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/inbox-cards": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 11
+    },
+    "ipad-p/light/inbox-list": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/light/inbox-plans": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-p/light/inbox-plans-list": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-p/light/new-path": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/pad": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-p/light/pad-checkpoint-address": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "offScaleText": 1
+    },
+    "ipad-p/light/pad-drawing": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 8,
+      "offScaleText": 32
+    },
+    "ipad-p/light/pad-missing-checkpoint": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1,
+      "offScaleText": 1
+    },
+    "ipad-p/light/pad-path": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-p/light/path-card-ideas": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 8
+    },
+    "ipad-p/light/path-exam": {
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 7
+    },
+    "ipad-p/light/path-exam-sitting": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 7
+    },
+    "ipad-p/light/path-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/path-plan": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 7
+    },
+    "ipad-p/light/path-tab-cards": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-p/light/path-tab-exam": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-p/light/path-tab-sessions": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/light/path-tab-sources": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-p/light/path-topology": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 7
+    },
+    "ipad-p/light/paths": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 6,
+      "extraButtonStyles": 1,
+      "groupTabStops": 1
+    },
+    "ipad-p/light/plan-proposal-direct": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/practice": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 2,
+      "extraButtonStyles": 1,
+      "nearMissKeylines": 1
+    },
+    "ipad-p/light/progress-learning": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 30,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/light/progress-overview": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-p/light/progress-range-day": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/light/progress-range-quarter": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-p/light/progress-range-week": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "ipad-p/light/progress-unknown-tab-fallback": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "ipad-p/light/proposal-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/review-done": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/review-hub": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 5
+    },
+    "ipad-p/light/review-run-direct": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/review-run-target-path": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 2,
+      "groupTabStops": 1
+    },
+    "ipad-p/light/search-no-results": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/search-query": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/search-sheet": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/session": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/session-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/settings-advanced": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/settings-appearance": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 3,
+      "actionColorEdge": 1,
+      "groupTabStops": 3
+    },
+    "ipad-p/light/settings-data": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "ipad-p/light/settings-index": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/settings-planning": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/light/settings-planning-capacity": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/settings-reminders": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/settings-study": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/settings-study-advanced": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/settings-subjects": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/settings-tutor": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2,
+      "nearMissKeylines": 1
+    },
+    "ipad-p/light/sign-in": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "ipad-p/light/task-editor": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/task-editor-due": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/light/task-editor-more": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/task-editor-path": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/light/task-editor-priority": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/light/task-editor-subject": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/light/tasks-new": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/tasks-todo": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "ipad-p/light/thought-editor": {
+      "fillVersusGrid": 1
+    },
+    "ipad-p/light/time-log": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/today": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 4,
+      "nearMissKeylines": 1
+    },
+    "ipad-p/light/today-quick-direct": {
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 1,
+      "groupTabStops": 2
+    },
+    "ipad-p/light/tutor-path": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "ipad-p/light/tutor-start": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/week-page": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "ipad-p/light/welcome": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/atlas-list": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/atlas-map": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/block-editor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "phone-p/dark/block-pick-date": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1
+    },
+    "phone-p/dark/calendar-agenda": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "phone-p/dark/calendar-block-sheet": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "phone-p/dark/calendar-day": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 6
+    },
+    "phone-p/dark/calendar-month": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 6,
+      "actionColorEdge": 1
+    },
+    "phone-p/dark/calendar-overdue-day": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/calendar-planner": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2,
+      "extraPrimaryActions": 3,
+      "actionColorEdge": 3
+    },
+    "phone-p/dark/calendar-quick-add": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "phone-p/dark/calendar-quick-task": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "phone-p/dark/calendar-week": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 7
+    },
+    "phone-p/dark/capture-block-busy": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/capture-card": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/capture-discard": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/capture-empty": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/capture-task-typed": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 2
+    },
+    "phone-p/dark/capture-thought": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/capture-time-block": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/card-detail": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 7
+    },
+    "phone-p/dark/card-editor-from-capture": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/card-new": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/card-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/cards": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/checkpoint": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/checkpoint-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/checkpoint-sub": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/close-day": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "phone-p/dark/design-kit": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/exam-session-actions": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/exam-tutor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "phone-p/dark/focus-direct": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/inbox-cards": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 6
+    },
+    "phone-p/dark/inbox-list": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "phone-p/dark/inbox-plans": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 6,
+      "nearMissKeylines": 1
+    },
+    "phone-p/dark/inbox-plans-list": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 5,
+      "nearMissKeylines": 1
+    },
+    "phone-p/dark/new-path": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/pad": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "phone-p/dark/pad-checkpoint-address": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "offScaleText": 1
+    },
+    "phone-p/dark/pad-drawing": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 7,
+      "offScaleText": 26
+    },
+    "phone-p/dark/pad-missing-checkpoint": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1,
+      "offScaleText": 1
+    },
+    "phone-p/dark/pad-path": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "phone-p/dark/path-card-ideas": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 8
+    },
+    "phone-p/dark/path-exam": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "phone-p/dark/path-exam-sitting": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "phone-p/dark/path-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/path-plan": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 6
+    },
+    "phone-p/dark/path-tab-cards": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "phone-p/dark/path-tab-exam": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 2
+    },
+    "phone-p/dark/path-tab-sessions": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 4
+    },
+    "phone-p/dark/path-tab-sources": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "phone-p/dark/path-topology": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 6
+    },
+    "phone-p/dark/paths": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 6,
+      "extraButtonStyles": 1,
+      "groupTabStops": 1
+    },
+    "phone-p/dark/plan-proposal-direct": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/practice": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1,
+      "nearMissKeylines": 1
+    },
+    "phone-p/dark/progress-learning": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 30,
+      "extraButtonStyles": 4
+    },
+    "phone-p/dark/progress-overview": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "phone-p/dark/progress-range-day": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "phone-p/dark/progress-range-quarter": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 5
+    },
+    "phone-p/dark/progress-range-week": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 8,
+      "extraButtonStyles": 5
+    },
+    "phone-p/dark/progress-unknown-tab-fallback": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "phone-p/dark/proposal-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/review-done": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/review-hub": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 4
+    },
+    "phone-p/dark/review-run-direct": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/review-run-target-path": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 2,
+      "groupTabStops": 1
+    },
+    "phone-p/dark/search-no-results": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/search-query": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/search-sheet": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/session": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/session-not-found": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/settings-advanced": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/settings-appearance": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 3,
+      "actionColorEdge": 1,
+      "groupTabStops": 3
+    },
+    "phone-p/dark/settings-data": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "phone-p/dark/settings-index": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/settings-planning": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "phone-p/dark/settings-planning-capacity": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/settings-reminders": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/settings-study": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/settings-study-advanced": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/settings-subjects": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/settings-tutor": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/sign-in": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "offScaleText": 1
+    },
+    "phone-p/dark/task-editor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/task-editor-due": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "actionColorEdge": 1
+    },
+    "phone-p/dark/task-editor-more": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/task-editor-path": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "actionColorEdge": 1
+    },
+    "phone-p/dark/task-editor-priority": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "actionColorEdge": 1
+    },
+    "phone-p/dark/task-editor-subject": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "actionColorEdge": 1
+    },
+    "phone-p/dark/tasks-new": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/tasks-todo": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "phone-p/dark/thought-editor": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/dark/time-log": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/dark/today": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "phone-p/dark/today-quick-direct": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 1,
+      "groupTabStops": 2
+    },
+    "phone-p/dark/tutor-path": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "phone-p/dark/tutor-start": {
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "phone-p/dark/week-page": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "phone-p/dark/welcome": {
+      "nonControlRing": 1,
+      "edgeVersusGrid": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/atlas-list": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/atlas-map": {
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/block-editor": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "phone-p/light/block-pick-date": {
+      "fillVersusGrid": 1,
+      "textBelowAA": 8
+    },
+    "phone-p/light/calendar-agenda": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "phone-p/light/calendar-block-sheet": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "phone-p/light/calendar-day": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 6
+    },
+    "phone-p/light/calendar-month": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 7,
+      "actionColorEdge": 1
+    },
+    "phone-p/light/calendar-overdue-day": {
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/calendar-planner": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2,
+      "extraPrimaryActions": 3,
+      "actionColorEdge": 3
+    },
+    "phone-p/light/calendar-quick-add": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "phone-p/light/calendar-quick-task": {
+      "fillVersusGrid": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 4
+    },
+    "phone-p/light/calendar-week": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 7
+    },
+    "phone-p/light/capture-block-busy": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/capture-card": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/capture-discard": {
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/capture-empty": {
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/capture-task-typed": {
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 2
+    },
+    "phone-p/light/capture-thought": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/capture-time-block": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/card-detail": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 6
+    },
+    "phone-p/light/card-editor-from-capture": {
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/card-new": {
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/card-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/cards": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/checkpoint": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/checkpoint-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/checkpoint-sub": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/close-day": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "phone-p/light/design-kit": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/exam-session-actions": {
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/exam-tutor": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 4
+    },
+    "phone-p/light/focus-direct": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/inbox-cards": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 6
+    },
+    "phone-p/light/inbox-list": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "phone-p/light/inbox-plans": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 5,
+      "nearMissKeylines": 1
+    },
+    "phone-p/light/inbox-plans-list": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 5,
+      "nearMissKeylines": 1
+    },
+    "phone-p/light/new-path": {
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/pad": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "phone-p/light/pad-checkpoint-address": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "offScaleText": 1
+    },
+    "phone-p/light/pad-drawing": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 7,
+      "offScaleText": 26
+    },
+    "phone-p/light/pad-missing-checkpoint": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "phone-p/light/pad-path": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "phone-p/light/path-card-ideas": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 8
+    },
+    "phone-p/light/path-exam": {
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "phone-p/light/path-exam-sitting": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "phone-p/light/path-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/path-plan": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 4,
+      "extraButtonStyles": 6
+    },
+    "phone-p/light/path-tab-cards": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 5
+    },
+    "phone-p/light/path-tab-exam": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 2
+    },
+    "phone-p/light/path-tab-sessions": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 4
+    },
+    "phone-p/light/path-tab-sources": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "phone-p/light/path-topology": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 6
+    },
+    "phone-p/light/paths": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 6,
+      "extraButtonStyles": 1,
+      "groupTabStops": 1
+    },
+    "phone-p/light/plan-proposal-direct": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/practice": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "extraButtonStyles": 1,
+      "nearMissKeylines": 1
+    },
+    "phone-p/light/progress-learning": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 30,
+      "extraButtonStyles": 4
+    },
+    "phone-p/light/progress-overview": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "phone-p/light/progress-range-day": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "phone-p/light/progress-range-quarter": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 5
+    },
+    "phone-p/light/progress-range-week": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 8,
+      "extraButtonStyles": 5
+    },
+    "phone-p/light/progress-unknown-tab-fallback": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 1,
+      "extraButtonStyles": 6
+    },
+    "phone-p/light/proposal-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1
+    },
+    "phone-p/light/review-done": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/review-hub": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 14,
+      "extraButtonStyles": 4
+    },
+    "phone-p/light/review-run-direct": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/review-run-target-path": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 1,
+      "groupTabStops": 1
+    },
+    "phone-p/light/search-no-results": {
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/search-query": {
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/search-sheet": {
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/session": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/session-not-found": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/settings-advanced": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/settings-appearance": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7,
+      "extraButtonStyles": 3,
+      "actionColorEdge": 1,
+      "groupTabStops": 3
+    },
+    "phone-p/light/settings-data": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "phone-p/light/settings-index": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/settings-planning": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "phone-p/light/settings-planning-capacity": {
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/settings-reminders": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/settings-study": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/settings-study-advanced": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/settings-subjects": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/settings-tutor": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/sign-in": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "offScaleText": 1
+    },
+    "phone-p/light/task-editor": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/task-editor-due": {
+      "fillVersusGrid": 1,
+      "actionColorEdge": 1
+    },
+    "phone-p/light/task-editor-more": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/task-editor-path": {
+      "fillVersusGrid": 1,
+      "actionColorEdge": 1
+    },
+    "phone-p/light/task-editor-priority": {
+      "fillVersusGrid": 1,
+      "actionColorEdge": 1
+    },
+    "phone-p/light/task-editor-subject": {
+      "fillVersusGrid": 1,
+      "actionColorEdge": 1
+    },
+    "phone-p/light/tasks-new": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/tasks-todo": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 3
+    },
+    "phone-p/light/thought-editor": {
+      "fillVersusGrid": 1
+    },
+    "phone-p/light/time-log": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
+    },
+    "phone-p/light/today": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "textBelowAA": 1,
+      "extraButtonStyles": 2
+    },
+    "phone-p/light/today-quick-direct": {
+      "fillVersusGrid": 1,
+      "shortTargets": 3,
+      "extraButtonStyles": 1,
+      "groupTabStops": 2
+    },
+    "phone-p/light/tutor-path": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "phone-p/light/tutor-start": {
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 2
+    },
+    "phone-p/light/week-page": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1,
+      "shortTargets": 7
+    },
+    "phone-p/light/welcome": {
+      "nonControlRing": 1,
+      "fillVersusGrid": 1
+    }
+  }
 }

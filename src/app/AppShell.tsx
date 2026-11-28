@@ -14,7 +14,6 @@ import {LibrarySplit} from './v7/libraryChunk';
 import {V7Shell} from './shellChunks';
 import BootReady from './BootReady';
 // Only the selected shell and its styles are needed on the first route.
-const LegacyStyles=retryLazy(()=>import('./LegacyStyles'));
 const LegacyShell=retryLazy(()=>import('./LegacyShell'));
 export default function AppShell(){
  const outlet=useOutlet(),location=useLocation();
@@ -30,5 +29,5 @@ export default function AppShell(){
  if(v7)return <Suspense fallback={<RouteFallback/>}><V7Shell immersive={V7_DETAIL_SCREENS.has(screen)} capture={screen!=='atlas'&&screen!=='path'&&screen!=='checkpoint'&&screen!=='tutor'&&screen!=='session'&&screen!=='card'}>
   <Suspense fallback={<RouteFallback/>}>{isFlagOn('v7Room')&&!matches.some(match=>isRouteChunkFailure(match.loaderData))&&/^(?:\/projects(?:\/new)?|\/p\/[^/]+|\/cards(?:\/\d+)?)$/.test(location.pathname)?<LibrarySplit>{outlet}</LibrarySplit>:outlet}</Suspense>
  </V7Shell></Suspense>;
- return <Suspense fallback={null}><LegacyStyles><LegacyShell v6={v6}>{outlet}</LegacyShell></LegacyStyles></Suspense>;
+ return <Suspense fallback={null}><LegacyShell v6={v6}>{outlet}</LegacyShell></Suspense>;
 }

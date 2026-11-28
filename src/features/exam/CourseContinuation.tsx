@@ -2,7 +2,7 @@ import {useId,useState,type FormEvent} from 'react'
 import {Button,Field,Sheet} from '../../ui/v7/components'
 import {getApi} from '../../data'
 import type {Project} from '../../data/types'
-import {instantInZone} from '../calendar/block-sheet/BlockSheet'
+import {instantInZone} from '../calendar/block-sheet/blockTime'
 import {localDate,modeOf,projectTime,studyDay} from '../../../supabase/functions/_shared/adaptive/time'
 
 export function coursePastDeadline(project:Project,zone:string,rollover:number,now:number){

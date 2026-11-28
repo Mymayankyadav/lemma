@@ -75,6 +75,8 @@ test('B10 announces a capture type and Add details follows the learner’s choic
   await page.getByRole('button',{name:'Capture',exact:true}).click();
   const capture=page.getByRole('dialog',{name:'Capture'});
   await capture.getByRole('textbox',{name:'What do you want to add?'}).fill('Rudin tomorrow 4pm 90m');
+  await expect(capture.locator('[aria-live=polite]')).toHaveText('Adds a task');
+  await capture.getByRole('button',{name:'Make it a time block',exact:true}).click();
   await expect(capture.locator('[aria-live=polite]')).toHaveText('Adds a time block');
   await frame(page,info,'B10-type-announcement');
   await capture.getByRole('radio',{name:'Task',exact:true}).click();

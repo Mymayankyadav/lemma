@@ -4,7 +4,7 @@ import {DueDayItems,dueForDay,type CalendarDues} from '../deadlines/DueDayItems'
 import {OverlapMarkers,useCalendarOverlaps} from '../overlaps/OverlapMarkers';
 import {overlapWindows} from '../overlaps/model';
 import WeekTimeGrid from '../grid/WeekTimeGrid';
-import {civilDayLabel} from './labels';
+import {calendarTimeFormatter,civilDayLabel} from './labels';
 import {formatDuration} from '../../../lib/format';
 
 export interface WeekViewProps {
@@ -26,11 +26,7 @@ function label(date: string, zone: string): string {
 export function formatCalendarTime(instant: string, zone: string, clock24h = true): string {
   return calendarTimeFormatter(zone,clock24h)(instant);
 }
-export function calendarTimeFormatter(zone: string, clock24h = true): (instant: string) => string {
-  const formatter = new Intl.DateTimeFormat('en', {timeZone: zone, hour:'numeric',
-    minute:'2-digit', hourCycle:clock24h?'h23':'h12'});
-  return instant=>formatter.format(new Date(instant));
-}
+export {calendarTimeFormatter} from './labels';
 /** Seven civil days; each block is rendered independently even if times overlap. */
 export function WeekView({date,zone,entries,blocks,dues={deadlines:[],topics:[]},
   onDay,firstDay=1,clock24h=true,onEdit,onAdjust}:WeekViewProps) {

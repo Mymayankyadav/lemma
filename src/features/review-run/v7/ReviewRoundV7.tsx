@@ -376,7 +376,7 @@ export default function ReviewRoundV7(){
   const handler=(event:KeyboardEvent)=>{
    const target=event.target as HTMLElement|null;
    if(event.repeat||event.metaKey||event.ctrlKey||event.altKey||target?.closest('input,textarea,select,[contenteditable],dialog'))return;
-   if(event.key===' '&&!keys.current.revealed){event.preventDefault();keys.current.reveal();}
+   if(event.key===' '&&!keys.current.revealed&&!target?.closest('button,a[href],[tabindex="0"]')){event.preventDefault();keys.current.reveal();}
    else if(/^[1-4]$/.test(event.key)&&keys.current.revealed){event.preventDefault();void keys.current.grade(Number(event.key) as Rating);}
    else if(event.key==='u'||event.key==='U'){void keys.current.undo();}
   };
@@ -413,7 +413,7 @@ export default function ReviewRoundV7(){
  };
  const swiping=drag&&revealed?swipeGrade(drag.dx,drag.dy,48):null;
  const project=home.data?.projects.find(entry=>entry.slug===card?.projectSlug),subject=kitSubject(project?.subject.name??'');
- if(loading)return <main id="main-content" className="v7-review" aria-label="Review round"><Loader className="v7-review-state" label="Restoring your review…"/></main>;
+ if(loading)return <main id="main-content" className="v7-review" aria-label="Review round"><h1 className="v7-sr-only">Review round</h1><Loader className="v7-review-state" label="Restoring your review…"/></main>;
  if(!run)return <main id="main-content" className="v7-review" aria-label="Review round">
   <ImmersiveHeader leave={<button type="button" className="v7-icon-button" aria-label="Leave" onClick={()=>navigate('/review')}><X aria-hidden="true"/></button>} center={<span className="v7-meta">Review</span>}/>
   <div className="v7-review-state"><h1 className="v7-hub-title">No review in progress</h1>
@@ -428,7 +428,7 @@ export default function ReviewRoundV7(){
    center={<p className="v7-review-count" role="progressbar" aria-label="Review progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={run.progress.position}>{shown} of {run.progress.total}</p>}
    more={<button type="button" className="v7-icon-button" aria-label="Undo last answer" title="Undo last answer (U)" disabled={!canQueueUndo&&(busy||!!pending||!!frozen||!lastGraded(run))} onClick={()=>{void undo();}}><Undo2 aria-hidden="true"/></button>}/>
   <ol className="v7-review-progress" aria-hidden="true">{progressMarks}</ol>
-  {run.scopeLabel&&<p className="v7-review-message">{run.scopeLabel}</p>}
+  <h1 className={run.scopeLabel?'v7-review-message':'v7-sr-only'}>{run.scopeLabel||'Review round'}</h1>
   {(message||failed)&&<p role="alert" className="v7-review-message">{message??failed?.message}</p>}
   {failed&&revealed&&!pending&&!frozen&&<Button small disabled={busy} onClick={retrySavingAnswer}>Retry saving answer</Button>}
   {/* N157 · U1 S11 (flag v7Margin): why this card and its source, beside the round; never the answer. */}
@@ -459,8 +459,11 @@ export default function ReviewRoundV7(){
      </div>
      <div className="v7-review-front" tabIndex={-1} role="group" aria-label="Question"><ReviewMath source={faces.front} variant="card" interactiveMath/></div>
      {!revealed?<div className="v7-review-confidence"><p>How sure? <span className="v7-meta">Optional</span></p>
-      <div role="radiogroup" aria-label="How sure?">{(['sure','unsure','guess'] as const).map(value=><button key={value} type="button" role="radio" aria-checked={confidence===value}
-       className="v7-filter-chip" onClick={()=>setConfidence(confidence===value?null:value)}>{value[0].toUpperCase()+value.slice(1)}</button>)}</div></div>
+      <RadioGroup label="How sure?" value={confidence??undefined} onChange={setConfidence}
+       onActivate={value=>setConfidence(confidence===value?null:value)}
+       options={(['sure','unsure','guess'] as const).map(value=>({
+        value,className:'v7-filter-chip',children:value[0].toUpperCase()+value.slice(1),
+       }))}/></div>
      :<div className="v7-review-back" tabIndex={-1} role="group" aria-labelledby={answerHeading}>
       <p className="v7-eyebrow" id={answerHeading}>Answer</p><ReviewMath source={faces.back} variant="answer" interactiveMath/>
       <p className="v7-review-source">{card.sourceShort&&<span className="v7-meta">{card.sourceShort}{card.pageLabel?' p. '+card.pageLabel:''}</span>}
@@ -483,3 +486,4 @@ export default function ReviewRoundV7(){
   </Dock>}
  </main>;
 }
+import {RadioGroup} from '../../../ui/v7/RadioGroup';

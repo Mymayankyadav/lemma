@@ -19,6 +19,7 @@ import {setSurfaceBeta,useSurfaceBeta} from '../../../app/surfaceBeta';
 import {DetailHeader,HubHeader} from '../../../app/v7/PageHeaders';
 import {chooseForSession,chosenColours,effectiveColours} from '../../../app/v7/subjectColours';
 import {Button,Field,Sheet,Skeleton,Switch} from '../../../ui/v7/components';
+import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {SubjectMark,subjectClass,subjects as kitSubjects,type Subject} from '../../../ui/v7/Subject';
 import {Emblem} from '../../../ui/v7/Emblem';
 import {formatDuration} from '../../../lib/format';
@@ -65,11 +66,11 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
 const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,advanced:Shapes};
 const groups:Section[][]=[['appearance','tutor'],['study','planning','reminders'],['subjects','data','advanced']];
 
-function ThemeCard({mode,selected,onSelect}:{mode:Mode;selected:boolean;onSelect:()=>void}){
- return <button type="button" role="radio" aria-checked={selected} className="v7-theme-card" onClick={onSelect}>
+function ThemeCard({mode}:{mode:Mode}){
+ return <>
   <span className="v7-theme-preview" data-preview={mode} aria-hidden="true"><i/><i/><i/></span>
   <strong>{modeWord[mode]}</strong><small>{mode==='auto'?'Follows your device':mode==='day'?'Light paper':'Dark sky'}</small>
- </button>;
+ </>;
 }
 /** N157 · U4 S14 (flag v7Paper): one paper by day and one sky by night, kept on this device. */
 function PaperChoice(){
@@ -77,9 +78,13 @@ function PaperChoice(){
  const word=(value:string)=>value[0].toUpperCase()+value.slice(1);
  return <div className="v7-settings-card">
   <p className="v7-set-label">Paper by day</p>
-  <div className="v7-tk-picker" role="radiogroup" aria-label="Paper by day">{PAPERS.map(item=><button key={item} type="button" role="radio" aria-checked={paper===item} className="v7-filter-chip" onClick={()=>{setPaper(item);choosePaper(item);}}>{word(item)}</button>)}</div>
+  <RadioGroup label="Paper by day" className="v7-tk-picker" value={paper}
+   options={PAPERS.map(value=>({value,className:'v7-filter-chip',children:word(value)}))}
+   onChange={value=>{setPaper(value);choosePaper(value);}}/>
   <p className="v7-set-label">Sky by night</p>
-  <div className="v7-tk-picker" role="radiogroup" aria-label="Sky by night">{SKIES.map(item=><button key={item} type="button" role="radio" aria-checked={sky===item} className="v7-filter-chip" onClick={()=>{setSky(item);chooseSky(item);}}>{word(item)}</button>)}</div>
+  <RadioGroup label="Sky by night" className="v7-tk-picker" value={sky}
+   options={SKIES.map(value=>({value,className:'v7-filter-chip',children:word(value)}))}
+   onChange={value=>{setSky(value);chooseSky(value);}}/>
   <p className="v7-meta">Each theme keeps its own background. Reduce effects hides the pattern.</p>
  </div>;
 }
@@ -105,7 +110,8 @@ function Appearance({settings}:{settings:Settings}){
   if(!await save({[key]:value})){setFlags(old=>({...old,[key]:!value}));if(key==='reduceEffects')applyReduceEffects(!value);if(key==='haptics')setHapticsEnabled(!value);}
  }
  return <div className="v7-settings-body">
-  <div className="v7-theme-cards" role="radiogroup" aria-label="Theme">{(['auto','day','night'] as Mode[]).map(item=><ThemeCard key={item} mode={item} selected={mode===item} onSelect={()=>{void choose(item);}}/>)}</div>
+  <RadioGroup label="Theme" className="v7-theme-cards" value={mode} onChange={value=>{void choose(value);}}
+   options={(['auto','day','night'] as const).map(value=>({value,className:'v7-theme-card',children:<ThemeCard mode={value}/> }))}/>
   <div className="v7-settings-card">
    <Switch label="Reduce effects" checked={flag('reduceEffects')} onChange={value=>{void toggle('reduceEffects',value);}}/>
    <p className="v7-meta">No movement, blur or glow.</p>
@@ -137,9 +143,11 @@ function SubjectSheet({subject,taken,current,onClose}:{subject:DataSubject;taken
   footer={<SettingsSaveButtons changed={dirty&&!!glyph.trim()} busy={busy} onSave={()=>void save()}/>}>
   <div className={'v7-subject-preview '+subjectClass(colour)} aria-label="Preview"><Emblem subject={colour} seed={'subject-'+subject.id} size={96} animate={false}/><span className="v7-tag"><SubjectMark subject={colour}/><span>{subject.name}</span></span></div>
   <fieldset className="v7-subject-colours"><legend>Colour and emblem</legend>
-   {kitSubjects.map(item=>{const owner=taken.get(item);const other=owner&&owner!==subject.id;
-    return <button key={item} type="button" role="radio" aria-checked={colour===item} className={'v7-subject-swatch '+subjectClass(item)} onClick={()=>setColour(item)}
-     aria-label={item+(other?' · taken':'')}><SubjectMark subject={item}/><span>{item}</span>{other&&<small>Taken</small>}</button>;})}
+   <RadioGroup label="Colour and emblem" className="v7-subject-options" value={colour} onChange={setColour}
+    options={kitSubjects.map(value=>{const owner=taken.get(value);const other=owner&&owner!==subject.id;
+     return {value,className:'v7-subject-swatch '+subjectClass(value),'aria-label':value+(other?' · taken':''),
+      children:<><SubjectMark subject={value}/><span>{value}</span>{other&&<small>Taken</small>}</>,
+     };})}/>
   </fieldset>
   <Field label="Glyph" value={glyph} maxLength={4} onChange={event=>setGlyph(event.target.value)}/>
  </Sheet>;

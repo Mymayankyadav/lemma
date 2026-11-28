@@ -180,8 +180,9 @@
 :where(html[data-v7]) .v7-search-field {width:100%;min-height:var(--v7-field);padding:0 var(--v7-space-4);border:var(--v7-hairline) solid var(--v7-role-border-default);border-radius:var(--v7-radius-2);
   background:var(--v7-role-surface-sunken);color:var(--v7-role-text-primary);font:400 var(--v7-type-body)/var(--v7-leading-body) var(--v7-sans);}
  :where(html[data-v7]) .v7-search-groups {display:grid;gap:var(--v7-space-4);margin-top:var(--v7-space-4);}
+ :where(html[data-v7]) .v7-search-listbox {display:grid;gap:var(--v7-space-4);}
  :where(html[data-v7]) .v7-search-group {display:grid;gap:var(--v7-space-1);}
- :where(html[data-v7]) .v7-search-group > ul {list-style:none;margin:0;padding:0;display:grid;}
+ :where(html[data-v7]) .v7-search-options {display:grid;}
  :where(html[data-v7]) .v7-search-row {width:100%;min-height:var(--v7-touch);display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--v7-space-3);padding:0 var(--v7-space-2);border:0;border-radius:var(--v7-radius-2);background:transparent;color:var(--v7-role-text-primary);text-align:left;}
  :where(html[data-v7]) .v7-search-row[data-active="true"] {background:var(--v7-role-selection-subtle);}
  :where(html[data-v7]) .v7-search-row svg {width:18px;height:18px;color:var(--v7-role-text-secondary);}
@@ -349,18 +350,7 @@
 
 
 @layer v7-components {
- :where(html[data-v7]) .v7-capture-flow {position:relative;}
- :where(html[data-v7]) .v7-capture-flow[data-step-transition] {contain:layout style;}
  :where(html[data-v7]) .v7-capture-step {display:grid;gap:var(--v7-space-4);}
- :where(html[data-v7]) .v7-capture-step-exit {position:absolute;inset:0 0 auto;pointer-events:none;background:var(--v7-role-surface-overlay);}
- :where(html[data-v7]:not([data-motion="reduced"])) .v7-capture-flow[data-step-transition] > .v7-capture-step:not(.v7-capture-step-exit) {
-  animation:v7-capture-step var(--motion-quick) var(--ease-enter) both;
- }
- :where(html[data-v7]) .v7-capture-flow .v7-capture-step-exit {animation:none;}
- :where(html[data-v7]) .v7-capture-step[data-direction="back"] {--step-shift:-8px;}
- :where(html[data-v7][data-motion="reduced"]) .v7-capture-flow[data-step-transition] > .v7-capture-step:not(.v7-capture-step-exit) {animation:v7-capture-fade var(--motion-reduced) linear both;}
- @keyframes v7-capture-fade {from {opacity:0;}}
- @keyframes v7-capture-step {from {opacity:0;translate:var(--step-shift,8px) 0;}to {opacity:1;translate:0 0;}}
  :where(html[data-v7]) .v7-overlay-pending {min-height:9rem;}
  :where(html[data-v7]) .v7-search-dialog > .v7-sheet-body {display:block;}
  :where(html[data-v7]) .v7-search-dialog .v7-search-entry {
@@ -380,6 +370,16 @@
   border:var(--v7-hairline) solid var(--v7-role-border-subtle);color:var(--v7-role-text-primary);
  }
  :where(html[data-v7]) .v7-switch-path-list a[aria-current="page"] {background:var(--v7-role-selection-subtle);}
+}
+
+:where(html[data-v7]) .v7-capture-suggestion > button {min-height:var(--v7-touch);max-width:100%;white-space:normal;}
+:where(html[data-v7][data-ui-screens]) .v7-capture-kinds {container-type:inline-size;}
+:where(html[data-v7][data-ui-screens]) .v7-capture-kinds .v7-segmented button {white-space:normal;overflow-wrap:anywhere;text-overflow:clip;}
+:where(html[data-v7][data-ui-screens]) .v7-capture-types {grid-template-columns:repeat(2,minmax(0,1fr));}
+:where(html[data-v7][data-ui-screens]) .v7-capture-types button {overflow-wrap:anywhere;text-align:start;}
+:where(html[data-v7][data-ui-screens]) .v7-capture-field {max-inline-size:100%;}
+@container (width < 21rem) {
+ :where(html[data-v7][data-ui-screens]) .v7-capture-kinds .v7-segmented {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
 }
 
 /* The activated link acknowledges a detail navigation while the current page is still visible. */

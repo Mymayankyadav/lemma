@@ -33,6 +33,7 @@ import { SubjectMark, subjects, subjectClass, type Subject } from "./Subject";
 import { InfoTip } from "./InfoTip";
 import { Sheet } from "./Sheet";
 import { Picker } from "./Picker";
+import { moveRovingFocus } from "./RadioGroup";
 import { ChoiceSurface } from "./ChoiceSurface";
 import { handoffLayer } from "./layers";
 export { Sheet } from "./Sheet";
@@ -240,17 +241,9 @@ export function Segmented({
           aria-checked={tabSemantics ? undefined : option === value}
           tabIndex={index === Math.max(0, selectedIndex) ? 0 : -1}
           onClick={() => onChange(option)}
-          onKeyDown={(e) => {
-            let i = index;
-            if (e.key === "ArrowRight" || e.key === "ArrowDown") i = (index + 1) % options.length;
-            else if (e.key === "ArrowLeft" || e.key === "ArrowUp")
-              i = (index + options.length - 1) % options.length;
-            else if (e.key === "Home") i = 0;
-            else if (e.key === "End") i = options.length - 1;
-            else return;
-            e.preventDefault();
-            onChange(options[i]);
-            refs.current[i]?.focus();
+          onKeyDown={(event) => {
+            const next = moveRovingFocus(event, refs.current);
+            if (next !== null && options[next] !== value) onChange(options[next]);
           }}
         >
           {option}

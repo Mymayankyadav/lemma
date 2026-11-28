@@ -17,6 +17,7 @@ interface Props{
  model:AtlasModel; layout:LayoutResult; source:LayoutSource; selected:number|null; reduced:boolean; paused?:boolean; insets:Insets;
  /** N220: where floating controls cover the map; labels keep out without changing the framing. */
  labelMargin?:Insets;
+ readable?:boolean;
  onSelect:(index:number|null)=>void; onPan?:(panning:boolean)=>void; ref?:Ref<AtlasMapHandle>;
  /** N227: Atlas V3 typed links to draw (the Layers sheet's Typed links). */
  typedLinks?:readonly TypedEdge[];
@@ -45,9 +46,10 @@ const ease=(t:number)=>1-Math.pow(1-t,3);
 /** The Atlas sky: canvas only, hidden from assistive technology (the List view is the accessible path). */
 const NO_MARGIN:Insets={top:0,right:0,bottom:0,left:0};
 const NO_LINKS:readonly TypedEdge[]=[];
-export default function AtlasMap({model,layout,source,selected,reduced,paused=false,insets,labelMargin=NO_MARGIN,onSelect,onPan,ref,focusCluster=null,focusSelected=true,highlighted=null,typedLinks=NO_LINKS}:Props){
+export default function AtlasMap({model,layout,source,selected,reduced,paused=false,insets,labelMargin=NO_MARGIN,readable=false,onSelect,onPan,ref,focusCluster=null,focusSelected=true,highlighted=null,typedLinks=NO_LINKS}:Props){
  const studyRepair=useStudyUi();
  const wrap=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null),scene=useRef<AtlasScene|null>(null);
+ const labels=useRef<SVGSVGElement>(null);
  const frame=useRef(0),animation=useRef<{from:Camera;to:Camera;start:number;duration:number;fadeIn:number;fadeOut:number}|null>(null);
  const [zoom,setZoom]=useState(1);
  const latest=useRef({onSelect,onPan,reduced,paused});latest.current={onSelect,onPan,reduced,paused};
@@ -83,7 +85,7 @@ export default function AtlasMap({model,layout,source,selected,reduced,paused=fa
   paint();
  };
  useImperativeHandle(ref,()=>({
-  recentre:()=>{const current=scene.current;if(current)moveTo(focusCluster!==null?current.clusterCamera(focusCluster):current.fitCamera());},
+  recentre:()=>{const current=scene.current;if(current){if(readable)current.labelCluster=focusCluster;moveTo(focusCluster!==null?current.clusterCamera(focusCluster):current.fitCamera());}},
   zoomBy:factor=>{const current=scene.current,box=wrap.current?.getBoundingClientRect();if(current&&box)moveTo(current.zoomCamera(box.width/2,box.height/2,factor),zoomDuration());},
   flyToCluster:cluster=>{const current=scene.current;if(current){current.labelCluster=cluster;moveTo(current.clusterCamera(cluster));}},
   flyTo:(index,inspector)=>{
@@ -98,7 +100,7 @@ export default function AtlasMap({model,layout,source,selected,reduced,paused=fa
  // One scene per model and layout; theme and size changes only update it.
  useEffect(()=>{
   const element=canvas.current,box=wrap.current;if(!element||!box)return;
-  const created=new AtlasScene(element,model,layout,readPalette(box,model));
+  const created=new AtlasScene(element,model,layout,readPalette(box,model),labels.current);
   created.strongEdges=studyRepair;
   scene.current=created;created.setInsets(insets);created.labelMargin=labelMargin;created.select(selected);created.labelCluster=focusCluster;created.highlighted=highlighted?new Set(highlighted):null;created.typedLinks=typedLinks;
   const measure=()=>{const rect=box.getBoundingClientRect();created.setSize(rect.width,rect.height,Math.min(2,window.devicePixelRatio||1));};
@@ -108,9 +110,11 @@ export default function AtlasMap({model,layout,source,selected,reduced,paused=fa
   const resize=new ResizeObserver(()=>{if(!latest.current.paused){measure();paint();}});resize.observe(box);
   const theme=new MutationObserver(()=>{created.setPalette(readPalette(box,model));paint();});
   theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-contrast']});
-  return ()=>{resize.disconnect();theme.disconnect();cancelFlight();cancelAnimationFrame(frame.current);frame.current=0;scene.current=null;};
+  const labelLayer=labels.current;
+  if(labelLayer)void document.fonts?.ready.then(()=>{if(scene.current===created)paint();});
+  return ()=>{resize.disconnect();theme.disconnect();cancelFlight();cancelAnimationFrame(frame.current);frame.current=0;labelLayer?.replaceChildren();scene.current=null;};
   // Selection and insets are applied by their own effects below.
- },[model,layout,focusCluster,focusSelected,studyRepair]);
+ },[model,layout,focusCluster,focusSelected,studyRepair,readable]);
  useEffect(()=>{if(scene.current){scene.current.highlighted=highlighted?new Set(highlighted):null;paint();}},[highlighted]);
  useEffect(()=>{if(scene.current){scene.current.typedLinks=typedLinks;paint();}},[typedLinks]);
  useEffect(()=>{scene.current?.setInsets(insets);paint();},[insets.top,insets.right,insets.bottom,insets.left]);
@@ -185,5 +189,6 @@ export default function AtlasMap({model,layout,source,selected,reduced,paused=fa
   data-demonstrated={model.counts.demonstrated} data-layout={source} data-zoom={zoom.toFixed(2)} data-zoom-range={MIN_ZOOM+'-'+MAX_ZOOM}
   data-paused={paused||undefined} data-motion={reduced?'reduced':'full'} data-selected={selected===null?'':model.stars[selected].id}>
   <canvas ref={canvas} aria-hidden="true"/>
+  {readable&&<svg ref={labels} className="v7-atlas-labels" aria-hidden="true"/>}
  </div>;
 }

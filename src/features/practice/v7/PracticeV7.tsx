@@ -116,8 +116,8 @@ function RecordSheet({topic,busy,onClose,onSave}:{topic:PracticeTopicRecord;busy
  return <Sheet open onClose={onClose} title={'Practice: '+topic.title} eyebrow="How did it go?"
   footer={<Button variant="primary" loading={busy} disabled={rating===null} onClick={save}>Save</Button>}>
   <div className="v7-pr-sheet">
-   <div className="v7-pr-ratings" role="radiogroup" aria-label="How did it go?">{ratings.map(value=>
-    <button key={value} type="button" role="radio" aria-checked={rating===value} className="v7-filter-chip" onClick={()=>setRating(value)}>{ratingNames[value]}</button>)}</div>
+   <RadioGroup label="How did it go?" className="v7-pr-ratings" value={rating??undefined} onChange={setRating}
+    options={ratings.map(value=>({value,className:'v7-filter-chip',children:ratingNames[value]}))}/>
    <label className="v7-pr-field">Notes (optional)
     <textarea rows={3} maxLength={4000} value={notes} onChange={event=>setNotes(event.target.value)}/></label>
    {/* N220 (Owner report): the time row is one line of equal-height controls: elapsed time, the timer, then minutes
@@ -170,3 +170,4 @@ function ManageSheet({topic,busy,onClose,onCadence,onArchive}:{topic:PracticeTop
   </div>
  </Sheet>;
 }
+import {RadioGroup} from '../../../ui/v7/RadioGroup';

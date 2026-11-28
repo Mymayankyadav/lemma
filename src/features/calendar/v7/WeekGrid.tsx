@@ -127,7 +127,7 @@ export default function WeekGrid({weekStart,date,today,zone,clock,entries,blocks
        const label=block?.title??(entry?.intent.trim()||'Saved study');
        const spoken=label+', '+(kind==='busy'?'Busy':kind==='logged'?'Logged study'+(session?', '+sessionCaption(session,formatDuration):''):kind==='done'?'Completed study':'Planned study')+(look.path?', '+look.path:'')+', '+time;
        const past=Date.parse(item.end)<now&&now>=Date.parse(range.start)&&now<Date.parse(range.end);
-       const inner=<span className="v7-wk-title" data-single-line={item.height<30||undefined} data-overlap={item.lanes>1||undefined} aria-hidden="true">{label}</span>;
+       const inner=<span className="v7-wk-title" data-overlap={item.lanes>1||undefined} aria-hidden="true">{label}</span>;
        return block?<button key={item.id} type="button" data-calendar-block={block.id} data-pending={block.id===pendingId||undefined} aria-busy={block.id===pendingId||undefined} data-kind={kind} data-past={past?'true':'false'} data-v7-state="row" aria-label={spoken+'. Enter for details.'}
         className={'v7-wk-block '+look.subjectClass} style={style} onClick={()=>{if(block.id!==pendingId)onEdit(block);}}>{inner}</button>
        :session?<button key={item.id} type="button" data-logged-entry={session.entry.id} data-kind={kind} data-past={past?'true':'false'} data-v7-state="row" aria-label={spoken+'. Open for details.'}
