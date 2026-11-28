@@ -1,4 +1,4 @@
-import {memo,useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode} from 'react';
+import {memo,useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode,type RefObject} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowUp,Camera,ChevronDown,ChevronUp,Ellipsis,Hand,ImagePlus,Minus,Pencil,Plus,Redo2,ScanText,Trash2,Undo2,Maximize2,Minimize2} from 'lucide-react';
 import {Button,IconButton,Sheet} from '../../ui/v7/components';
@@ -11,6 +11,7 @@ import {TUTOR_ATTACHMENT_COUNT,type TutorAttachment,type TutorDrawingInk,type Tu
 import {assertTutorInkScope,editInkDraft,emptyInk,finishStagedDrawing,keepDraftImage,readInkDraft,readTutorImage,writeInkDraft,
   type InkDraft,type InkRecovery,type TutorInkScope} from '../../data/tutor/ink-storage';
 import {MathText} from '../../ui/MathText';
+import {isFlagOn} from '../../flags';
 import {EQUATION_MODEL,EQUATION_MODEL_BYTES} from './input/equationModel';
 import {EquationDownloadRequired,equationModelCached,recognizeEquation} from './input/equationRecognizer';
 import './scratchpad.css';
@@ -83,6 +84,7 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
   onMigrateImages:(ids:string[])=>boolean;editingImageId:string|null;referencedImageIds:readonly string[];
   canInsertImage:boolean;canMigrate:boolean;answerLength:number;
 }) {
+  const screens=isFlagOn('uiScreens');
   const {draft}=ink;
   const editingAsset=draft.photos.find(image=>image.id===editingImageId);
   const working=editingImageId&&draft.editingDrawing?.id===editingImageId
@@ -390,10 +392,16 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
     {full&&<p role="status" className="composer-status">The drawing is full. Insert it, or clear it, to keep drawing.</p>}
     {!editingImageId&&!canInsertImage&&<p role="status" className="composer-status">Shorten the answer to insert another image.</p>}
   </section>;
+  function photoButton(label:string,icon:ReactNode,input:RefObject<HTMLInputElement|null>) {
+    const disabled=photoDisabled||!ink.ready||queued||preparing||!canInsertImage||count>=TUTOR_ATTACHMENT_COUNT;
+    const onClick=()=>{onPickPhoto();input.current?.click();};
+    return screens?<Button disabled={disabled} onClick={onClick}>{icon}{label}</Button>:
+      <IconButton label={label} disabled={disabled} onPointerDown={event=>event.preventDefault()} onClick={onClick}>{icon}</IconButton>;
+  }
   return <>
     {pad&&<FullscreenPaper active={fullscreen} onExit={()=>{flushDot();setFullscreen(false);}} label="Scratch pad, full screen">{pad}</FullscreenPaper>}
     <Sheet open={Boolean(reading)&&shown} onClose={closeReading} title="Recognize equation">
-      <div className="tutor-equation-reading" aria-live="polite">
+      <div className={screens?'tutor-equation-recognition':'tutor-equation-reading'} aria-live="polite">
         {reading?.phase==='ask'&&<>
           <p>Lemma reads your handwriting on this device with {EQUATION_MODEL.name} ({EQUATION_MODEL.license} licence). It downloads
             the model once, about {megabytes} MB, and works offline after that.</p>
@@ -458,10 +466,8 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
       const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)void photo(file);
     }}/>
     {photoActions&&createPortal(<>
-      <IconButton label="Upload image" disabled={photoDisabled||!ink.ready||queued||preparing||!canInsertImage||count>=TUTOR_ATTACHMENT_COUNT}
-        onPointerDown={event=>event.preventDefault()} onClick={()=>{onPickPhoto();picker.current?.click();}}><ImagePlus aria-hidden="true"/></IconButton>
-      <IconButton label="Take photo" disabled={photoDisabled||!ink.ready||queued||preparing||!canInsertImage||count>=TUTOR_ATTACHMENT_COUNT}
-        onPointerDown={event=>event.preventDefault()} onClick={()=>{onPickPhoto();camera.current?.click();}}><Camera aria-hidden="true"/></IconButton>
+      {photoButton('Upload image',<ImagePlus aria-hidden="true"/>,picker)}
+      {photoButton('Take photo',<Camera aria-hidden="true"/>,camera)}
     </>,photoActions)}
     {(error||ink.error)&&<p role="alert" className="composer-status">{error||ink.error}</p>}
   </>;

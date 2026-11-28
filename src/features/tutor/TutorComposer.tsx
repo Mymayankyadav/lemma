@@ -2,7 +2,7 @@ import {menuFeatures, menuScore, type MenuSource, type WordTrace} from './writin
 import {applyMenuEdit, learnerAuthored, type MenuEdit} from './writingAid/menuEdit';
 import {startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ComponentProps, type KeyboardEvent, type PointerEvent} from 'react';
 import {createPortal, flushSync} from 'react-dom';
-import {ArrowDown, ArrowUp, ChevronDown, Eye, EyeOff, HelpCircle, Keyboard, MoveRight, Paperclip, PenLine, Pin, Radical, Undo2, Redo2, SlidersHorizontal, RefreshCw, Signature, X} from 'lucide-react';
+import {ArrowDown, ArrowUp, ChevronDown, Ellipsis, Eye, EyeOff, HelpCircle, Keyboard, MoveRight, Paperclip, PenLine, Pin, Radical, Undo2, Redo2, SlidersHorizontal, RefreshCw, Signature, X} from 'lucide-react';
 import {isFlagOn} from '../../flags';
 import {needsTutorInkMigration,TutorInkTray,type TutorInkState} from './TutorInk';
 import {Button,IconButton,Sheet} from '../../ui/v7/components';
@@ -107,6 +107,7 @@ interface Props {
 type Surface = 'keys' | 'symbol' | 'equation' | 'scratch';
 
 export function TutorComposer(props: Props) {
+  const screens = isFlagOn('uiScreens');
   const editMenu = props.sessionActionsOpen;
   const field = useRef<HTMLTextAreaElement>(null);
   const richField = useRef<HTMLDivElement>(null);
@@ -157,12 +158,15 @@ export function TutorComposer(props: Props) {
   const scopeKey = props.inputScopeKey ?? 'tutor-preview';
   const sheetScope = scopeKey + '|' + authGeneration();
   const [settingsScope, setSettingsScope] = useState<string | null>(null);
+  const [moreScope,setMoreScope] = useState<string | null>(null);
   /** N221: the equation chip being edited: its $…$ source at `offset`, and the LaTeX in the sheet. */
   const [equationDraft, setEquationEdit] = useState<{scope: string; source: string; offset: number; tex: string; acceptedSpans: readonly TutorAcceptedSpan[]; remainingSlots: number; error?: string} | null>(null);
   const aidSettings = !props.suspended && settingsScope === sheetScope;
+  const moreTools = screens && !props.suspended && moreScope === sheetScope;
   const equationEdit = !props.suspended && equationDraft?.scope === sheetScope ? equationDraft : null;
   useLayoutEffect(() => {
     setSettingsScope(scope => !props.suspended && scope === sheetScope ? scope : null);
+    setMoreScope(scope => !props.suspended && scope === sheetScope ? scope : null);
     setEquationEdit(draft => !props.suspended && draft?.scope === sheetScope ? draft : null);
   }, [props.suspended, sheetScope]);
   /** N221 (Owner): equation mode, where the keys give way to paper; `writeReplace` is the equation it will replace, if any. */
@@ -1454,7 +1458,7 @@ export function TutorComposer(props: Props) {
   // Pending photo and migration actions must use the latest committed edit within their original owner and source.
   useLayoutEffect(() => {
     inkActions.current = {binding: inkBinding, scope: scopeKey, generation: inkGeneration, actions: {
-      onPickPhoto: () => {remember(); assist.stop(); drawingSelection.current = history.current.present;},
+      onPickPhoto: () => {remember(); assist.stop(); drawingSelection.current = history.current.present; setMoreScope(null);},
       onInsertImage: insertImage, onCloseDrawing: closeDrawing, onMigrateImages: migrateImages,
       onInsertEquation: insertEquation, showKeys: () => {haptic('snap'); selectSurface('keys');},
     }};
@@ -1492,6 +1496,10 @@ export function TutorComposer(props: Props) {
     };
   }, [keyboardVisible, symbolKeysVisible]);
 
+  const canPin = props.ink && !deviceKeyboard && (keyboardLayout !== 'ipad' || !shown || surface !== 'keys');
+  const headerLabel = props.headerHidden ? 'Show header' : 'Hide header';
+  const sendLabel = queue ? 'Queue answer' : 'Send';
+  const toolLabel = (text:string) => screens && <span className="tutor-tool-label">{text}</span>;
   return <div ref={composerRoot} className="keyboard-composer" hidden={props.suspended} data-keyboard={keyboardVisible ? 'math' : 'hidden'} data-symbols={symbolKeysVisible || undefined}>
     {value.includes('$') && !props.ink && <div className="composer-preview"><MathText source={tutorAnswerParts(value).map(part=>part.type==='text'?part.text:' ').join('')}/></div>}
     {answerError && <p className="composer-status" role="alert">{answerError}</p>}
@@ -1568,29 +1576,41 @@ export function TutorComposer(props: Props) {
           }}
           onDrop={event => event.preventDefault()}
           onKeyDown={keyDown}/></div>}
-        <div className="tutor-composer-tools">
+        <div className="tutor-composer-tools" data-ui-screens={screens?'':undefined} role={screens?'group':undefined} aria-label={screens?'Composer tools':undefined}>
           {!props.ink && !shown && !deviceKeyboard ? <IconButton label="Keys" disabled={editingDisabled} onPointerDown={keepSelection}
-            onClick={keys}><Keyboard aria-hidden="true"/></IconButton> :
+            onClick={keys}><Keyboard aria-hidden="true"/>{toolLabel('Keys')}</IconButton> :
             <IconButton label={deviceKeyboard ? 'Use Lemma keyboard' : 'Use device keyboard'} disabled={editingDisabled}
-              onPointerDown={keepSelection} onClick={switchKeyboard}><Keyboard aria-hidden="true"/></IconButton>}
-          {props.ink && !deviceKeyboard && (keyboardLayout !== 'ipad' || !shown || surface !== 'keys') &&
+              onPointerDown={keepSelection} onClick={switchKeyboard}><Keyboard aria-hidden="true"/>{toolLabel('Keyboard')}</IconButton>}
+          {!screens && canPin &&
             <IconButton label="Keep keyboard open" aria-pressed={pinned} disabled={editingDisabled}
               onPointerDown={keepSelection} onClick={pinKeys}><Pin aria-hidden="true"/></IconButton>}
-          {props.ink && <div className="tutor-composer-photos" ref={setPhotoActions}/>}
+          {!screens && props.ink && <div className="tutor-composer-photos" ref={setPhotoActions}/>}
           <IconButton label="Attach context" aria-haspopup="dialog" aria-pressed={props.hasContext} disabled={inkDraft?.queuedText!==undefined}
-            onPointerDown={keepSelection} onClick={props.onContext}><Paperclip aria-hidden="true"/></IconButton>
+            onPointerDown={keepSelection} onClick={props.onContext}><Paperclip aria-hidden="true"/>{toolLabel('Context')}</IconButton>
           {!scratch && unfinished && <IconButton label="Unfinished drawing" title="Open unfinished drawing. Double-tap to discard."
-            data-unfinished-drawing="" disabled={editingDisabled} onPointerDown={keepSelection} onClick={tapUnfinishedDrawing}><PenLine aria-hidden="true"/></IconButton>}
-          {props.onToggleHeader && <IconButton label={props.headerHidden?'Show header':'Hide header'} data-tutor-header-toggle=""
+            data-unfinished-drawing="" disabled={editingDisabled} onPointerDown={keepSelection} onClick={tapUnfinishedDrawing}><PenLine aria-hidden="true"/>{toolLabel('Drawing')}</IconButton>}
+          {!screens && props.onToggleHeader && <IconButton label={headerLabel} data-tutor-header-toggle=""
             aria-pressed={props.headerHidden} onPointerDown={keepSelection} onClick={props.onToggleHeader}>
             {props.headerHidden?<EyeOff aria-hidden="true"/>:<Eye aria-hidden="true"/>}
           </IconButton>}
-          <IconButton label={queue?'Queue answer':'Send'} data-tutor-send="" type="submit" disabled={blocked || !value.trim()&&!hasImage}
-            onPointerDown={keepSelection}><ArrowUp aria-hidden="true"/></IconButton>
+          {screens && (props.ink || props.onToggleHeader) && <IconButton label="More composer tools" aria-haspopup="dialog" aria-expanded={moreTools}
+            data-tutor-more="" onPointerDown={keepSelection} onClick={()=>{remember();setMoreScope(sheetScope);}}><Ellipsis aria-hidden="true"/>{toolLabel('More')}</IconButton>}
+          <IconButton label={sendLabel} data-tutor-send="" type="submit" disabled={blocked || !value.trim()&&!hasImage}
+            onPointerDown={keepSelection}><ArrowUp aria-hidden="true"/>{toolLabel(sendLabel)}</IconButton>
         </div>
       </div>
       </div>
     </form>
+    {screens && <Sheet open={moreTools} onClose={()=>setMoreScope(null)} title="More composer tools"
+      returnTarget={()=>composerRoot.current?.querySelector<HTMLButtonElement>('[data-tutor-more]')??null}>
+      {moreTools && <div className="tutor-session-actions tutor-more-tools">
+        {props.ink && <div className="tutor-composer-photos" ref={setPhotoActions}/>}
+        {canPin && <Button aria-pressed={pinned} disabled={editingDisabled} onClick={()=>{setMoreScope(null);requestAnimationFrame(pinKeys);}}>
+          <Pin aria-hidden="true"/>Keep keyboard open</Button>}
+        {props.onToggleHeader && <Button aria-pressed={props.headerHidden} data-tutor-header-toggle=""
+          onClick={()=>{setMoreScope(null);props.onToggleHeader?.();}}>{props.headerHidden?<EyeOff aria-hidden="true"/>:<Eye aria-hidden="true"/>}{headerLabel}</Button>}
+      </div>}
+    </Sheet>}
     {editMenu && props.answerActions && createPortal(<>
         {isFlagOn('writingAidSettings') && <Button onClick={() => {props.onCloseActions(); setSettingsScope(sheetScope);}}><SlidersHorizontal aria-hidden="true"/>Writing assistance</Button>}
         {refreshable && <Button disabled={editingDisabled} onClick={() => {

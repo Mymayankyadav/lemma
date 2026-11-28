@@ -1,6 +1,6 @@
 import {Button} from '../../ui/v7/components';
 import {moveRovingFocus} from '../../ui/v7/RadioGroup';
-import {useId, useRef, useState, type PointerEvent} from 'react';
+import {useId, useState, type PointerEvent} from 'react';
 import {PAD_SYMBOLS, type PadSymbol, type PadTemplate} from './padEdit';
 import './pad-math-keyboard.css';
 
@@ -49,7 +49,6 @@ interface Props {
  * keyboard is covered by a fixed overlay. The key area has its own bounded scroll. */
 export function PadMathKeyboard(props: Props) {
   const [group, setGroup] = useState('Symbols'), id = useId();
-  const tabs = useRef<(HTMLButtonElement|null)[]>([]);
   const names = Object.keys(groups);
   const expanded = props.shown && !props.nativeKeyboardOpen;
   return <section aria-label="Math keyboard" className="pad-math-keyboard" data-mode={props.mode}>
@@ -71,12 +70,12 @@ export function PadMathKeyboard(props: Props) {
       : 'Native typing is available. Math keys insert at your selection.'}</p>
     <div id={id + '-keys'} hidden={!expanded} className="pad-keyboard-body">
       <div role="tablist" aria-label="Math key groups" className="pad-keyboard-tabs">
-        {names.map((name,index) => <Button key={name} type="button" role="tab" id={id + '-' + name}
-          ref={node=>{tabs.current[index]=node;}}
+        {names.map(name => <Button key={name} type="button" role="tab" id={id + '-' + name}
           aria-selected={name === group} aria-controls={id + '-panel'} tabIndex={name === group ? 0 : -1}
           onPointerDown={props.keepSelection} onKeyDown={event=>{
-            const next=moveRovingFocus(event,tabs.current);
-            if(next!==null){setGroup(names[next]);tabs.current[next]?.scrollIntoView?.({block:'nearest',inline:'nearest'});}
+            const members=[...event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+            const next=moveRovingFocus(event,members);
+            if(next!==null){setGroup(names[next]);members[next].scrollIntoView?.({block:'nearest',inline:'nearest'});}
           }} onClick={() => setGroup(name)}>{name}</Button>)}
       </div>
       <div id={id + '-panel'} role="tabpanel" aria-labelledby={id + '-' + group}>

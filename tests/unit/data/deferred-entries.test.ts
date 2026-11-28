@@ -72,4 +72,16 @@ describe('deferred data entries',()=>{
   expect(read).not.toHaveBeenCalled();
   await expect(api.read()).resolves.toBe('owner-b');
  });
+
+ it('keeps methods stable and allows a failing-refresh replacement without loading the adapter',async()=>{
+  const load=vi.fn(async()=>({mode:'demo' as const,async read(){return 'saved';}}));
+  const api=deferredApi('demo',load);
+  const replacement=vi.spyOn(api,'read').mockRejectedValueOnce(new Error('Refresh failed'));
+  expect(api.read).toBe(api.read);
+  await expect(api.read()).rejects.toThrow('Refresh failed');
+  expect(load).not.toHaveBeenCalled();
+  replacement.mockRestore();
+  await expect(api.read()).resolves.toBe('saved');
+  expect(load).toHaveBeenCalledTimes(1);
+ });
 });

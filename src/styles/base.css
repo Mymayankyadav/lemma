@@ -20,7 +20,8 @@ body:has(nav[aria-label="Main navigation"]) .lemma-lab-fab { bottom: calc(var(--
 
 .lemma-route-error {display:grid;align-content:start;gap:1rem;padding:clamp(24px,5vw,56px);color:var(--v7-role-text-primary,var(--ink));}
 .lemma-route-error h1 {font:400 var(--v7-type-title,2rem)/1.15 var(--v7-serif,serif);overflow-wrap:anywhere;}
-.lemma-route-error > div {display:flex;align-items:center;flex-wrap:wrap;gap:1rem;}
+.lemma-route-error-copy {display:grid;gap:1rem;}
+.lemma-route-error-actions {display:flex;align-items:center;flex-wrap:wrap;gap:1rem;}
 .lemma-route-fallback {padding:clamp(24px,5vw,56px);}
 .lemma-route-skeleton {display:grid;gap:1rem;}
 .lemma-route-skeleton > span {display:block;height:5rem;border-radius:var(--v7-radius-2,8px);background:var(--v7-role-surface-track,var(--progress-track));}

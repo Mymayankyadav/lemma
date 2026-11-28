@@ -1,3 +1,4 @@
+import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import {reviewHref} from '../../../data/review-target';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
@@ -7,6 +8,8 @@ import {Archive,Pause,Pin,PinOff,Play,Plus,RotateCcw,CircleCheck} from 'lucide-r
 import {useDeckTree,useProjects,useUpdateProject} from '../../../data/hooks';
 import type {ProjectStatus,ProjectSummary} from '../../../data/types';
 import {HubHeader} from '../../../app/v7/PageHeaders';
+import {useReadingIntent} from '../../../app/v7/readingIntent';
+import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
 import {createLazyModule} from '../../../app/lazyModule';
 import LazyOverlay from '../../../app/v7/LazyOverlay';
 import {Button,Skeleton} from '../../../ui/v7/components';
@@ -34,6 +37,8 @@ export function PathsTabs({current}:{current:'paths'|'cards'|'atlas'}){
 
 function PathCard({project,due,pinnedCount,selected}:{project:ProjectSummary;due:number;pinnedCount:number;selected?:string}){
  const studyRepair=useStudyUi();
+ const signature=useSignatureElement('path',project.slug,'list'),sharedNavigation=useSignatureNavigation();
+ const readingIntent=useReadingIntent()(project.slug);
  const subject=kitSubject(project.subject?.name??''),klass=subjectClass(subject),update=useUpdateProject(),notify=useToast();
  const schedule=scheduleTone(project.scheduleHeadline),href='/p/'+encodeURIComponent(project.slug);
  async function change(patch:{pinned?:boolean;status?:ProjectStatus},message:string,undo:{pinned?:boolean;status?:ProjectStatus}){
@@ -53,11 +58,12 @@ function PathCard({project,due,pinnedCount,selected}:{project:ProjectSummary;due
    ...(project.status!=='done'?[{label:'Mark done',icon:<CircleCheck aria-hidden="true"/>,onClick:()=>{void change({status:'done'},'Path marked done',{status:project.status});}}]:[]),
    {label:'Archive',icon:<Archive aria-hidden="true"/>,onClick:()=>{void change({status:'archived'},'Path archived',{status:project.status});}},
   ];
- return <li className={'v7-paths-card '+klass} data-path={project.slug}>
-  <Link className="v7-paths-cover" to={href} tabIndex={-1} aria-hidden="true"><Emblem subject={subject} seed={project.id} size={72} animate={false}/></Link>
+ return <li className={'v7-paths-card '+klass} data-path={project.slug} data-v7-signature={signature} data-v7-layer="raised">
+  <Link className="v7-paths-cover" to={href} viewTransition={sharedNavigation} {...readingIntent} tabIndex={-1} aria-hidden="true"><Emblem subject={subject} seed={project.id} size={72} animate={false}/></Link>
   <div className="v7-paths-body">
    <div className="v7-paths-title-row">
-    <Link className="v7-paths-title" to={href} aria-current={selected===project.slug?'page':undefined}>{project.title}</Link>
+    <Link className="v7-paths-title v7-target" data-v7-state="card" to={href} viewTransition={sharedNavigation} {...readingIntent}
+     aria-current={selected===project.slug?'page':undefined}>{project.title}</Link>
     <RowMenu label={'More for '+project.title} title={project.title} items={items}/>
    </div>
    <p className="v7-paths-subject"><SubjectMark subject={subject}/><span>{project.subject?.name??'Unassigned'}</span>{project.pinned&&<span className="v7-paths-pinned"> · Pinned</span>}</p>
@@ -67,7 +73,7 @@ function PathCard({project,due,pinnedCount,selected}:{project:ProjectSummary;due
     <small>{project.done} of {project.total}</small></div>
    <div className="v7-paths-chips">
     {schedule&&<StatusBadge tone={schedule.tone}>{schedule.text}</StatusBadge>}
-    {due>0&&<Link className="v7-paths-due" to={studyRepair?reviewHref({kind:'path',id:project.id}):'/review?path='+encodeURIComponent(project.slug)} aria-label={'Review '+due+' due on '+project.title}>{due} due</Link>}
+    {due>0&&<Link className="v7-paths-due v7-target" data-v7-state="chip" to={studyRepair?reviewHref({kind:'path',id:project.id}):'/review?path='+encodeURIComponent(project.slug)} aria-label={'Review '+due+' due on '+project.title}>{due} due</Link>}
     {project.status==='paused'&&<StatusBadge tone="warning">Paused</StatusBadge>}
    </div>
   </div>
@@ -115,4 +121,3 @@ export default function PathsV7({embedded=false,selected}:{embedded?:boolean;sel
   {creating&&<LazyOverlay title="New path" onClose={()=>navigate('/projects')} source={newPathModule} bodyProps={{}}/>}
  </Tag>;
 }
-import {RadioGroup} from '../../../ui/v7/RadioGroup';

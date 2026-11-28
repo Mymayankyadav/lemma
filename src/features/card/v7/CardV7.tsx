@@ -9,6 +9,7 @@ import {useNavigate,useParams,Link} from 'react-router';
 import {MoreHorizontal,Pause,Play,Trash2,BookOpen} from 'lucide-react';
 import {useAddComment,useCard,useDismissComment,useProjects,useSetNoteStatus,useSettings,useUpdateNote} from '../../../data/hooks';
 import {DetailHeader} from '../../../app/v7/PageHeaders';
+import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
 import {isFlagOn} from '../../../flags';
 import {plainMath} from '../../../lib/plain-math';
 import {Margin} from '../../../app/v7/Margin';
@@ -39,6 +40,7 @@ const confidenceWord={sure:'Sure',unsure:'Unsure',guess:'Guess'} as const;
  *  and a sticky bar: "Review now" when the card is due, and "Edit card" (V38). */
 export default function CardV7({selectedNo}:{selectedNo?:number}={}){
  const studyRepair=useStudyUi();
+ const signature=useSignatureElement('review'),sharedNavigation=useSignatureNavigation();
  const {no='0'}=useParams(),number=selectedNo??Number(no),query=useCard(number),projects=useProjects(),settings=useSettings(),notify=useToast(),navigate=useNavigate();
  const update=useUpdateNote(),status=useSetNoteStatus(),add=useAddComment(),dismiss=useDismissComment();
  const [editing,setEditing]=useState(false),[more,setMore]=useState(false),[deleting,setDeleting]=useState(false),[message,setMessage]=useState('');
@@ -49,8 +51,8 @@ export default function CardV7({selectedNo}:{selectedNo?:number}={}){
  const project=projects.data?.find(row=>row.slug===note?.projectSlug),subject=kitSubject(project?.subject.name??'');
  if(query.isPending)return <main id="main-content" className="v7-page v7-learn" aria-label="Card"><DetailHeader title="Card" back="/cards"/><Skeleton/><Skeleton/></main>;
  if(query.isError||!note)return <main id="main-content" className="v7-page v7-learn" aria-label="Card"><DetailHeader title="Card" back="/cards"/>
-  {query.error instanceof LemmaError&&query.error.code==='not_found'?<EmptyMoment title={"Card #"+number+" doesn't exist."} action={{label:'Back to Cards',to:'/cards'}}/>
-   :<div role="alert" className="v7-learn-empty"><p>{navigator.onLine?'Could not open this card.':'You’re offline.'}</p><Button onClick={()=>{void query.refetch();}}>Try again</Button></div>}</main>;
+  {query.error instanceof LemmaError&&query.error.code==='not_found'?<EmptyMoment heading="h1" title={"Card #"+number+" doesn't exist."} action={{label:'Back to Cards',to:'/cards'}}/>
+   :<div role="alert" className="v7-learn-empty"><h1>{navigator.onLine?'Could not open this card.':'You’re offline.'}</h1><Button onClick={()=>{void query.refetch();}}>Try again</Button></div>}</main>;
  const paused=note.status==='suspended';
  const due=note.status==='active'&&!!card&&(card.state===0||Date.parse(card.due)<=now);
  async function reviewNow(){
@@ -60,7 +62,8 @@ export default function CardV7({selectedNo}:{selectedNo?:number}={}){
   try{
    const run=studyRepair?await openStudyTarget({kind:'card',id:first.cardId}):await startExactCard(first.cardId);
    if(!run)throw Error('No eligible card');
-   navigate('/review/run?run='+encodeURIComponent(run.id));
+   navigate('/review/run?run='+encodeURIComponent(run.id),{viewTransition:sharedNavigation,
+    state:sharedNavigation?{reviewPreviewCardNo:number}:undefined});
   }catch{notify('Could not start review for this card. Check that it is due and you have room in today’s review limit.',{tone:'danger'});}
   finally{starting.current=false;setReviewing(false);}
  }
@@ -116,7 +119,7 @@ export default function CardV7({selectedNo}:{selectedNo?:number}={}){
     <li key={row.reviewedAt+index}>{formatShortDate(row.reviewedAt,{zone})} · {gradeWord[row.rating-1]}</li>)}</ul>}]:[]),
   ]}/>
   <h1 className="v7-sr-only">{isFlagOn('v7Room')?plainMath(note.front):'Card in '+(project?.title??'your library')}</h1>
-  <article className="v7-card-face" aria-label="Card">
+  <article className="v7-card-face" aria-label="Card" data-v7-signature={signature}>
    <div className="v7-card-face-head"><Tag subject={subject}/>{paused&&<StatusBadge tone="warning">Paused</StatusBadge>}</div>
    <p className="v7-eyebrow">{noteKindText(note.kind)}</p>
    <div className="v7-card-face-front"><MathText source={note.front}/></div>

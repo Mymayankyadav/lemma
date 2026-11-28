@@ -16,6 +16,8 @@ import {kitSubject} from '../atlas/v7/model';
 import type {SittingRecord} from '../../data/exam/contract';
 import {BackToStudy,ExamChatNotice,TutorExamControl,TutorExamHeader,type TutorExamPanel} from '../exam/TutorExamTools';
 import {currentStudyStep} from '../project/v7/pathModel';
+import {isFlagOn} from '../../flags';
+import {formatShortDate} from '../../lib/format';
 
 
 export type TutorPageContext = {project: ProjectDetail; detail: CheckpointDetail; client: 'claude' | 'chatgpt';exam?:SittingRecord;activeExam?:SittingRecord};
@@ -69,14 +71,14 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
     setActionsOpen(false);
     action();
   };
-  return <main id="main-content" className="v7-page lemma-tutor w-full" aria-label={page.exam?'Exam tutor':'Checkpoint tutor'} data-subject={subject} data-header-hidden={headerHidden || undefined}>
+  return <main id="main-content" className="v7-page lemma-tutor w-full" aria-label={page.exam?'Exam tutor':'Checkpoint tutor'} data-ui-screens={isFlagOn('uiScreens')?'':undefined} data-subject={subject} data-header-hidden={headerHidden || undefined}>
     <header className="tutor-header" inert={headerHidden}>
       <IconButton label="Back" onClick={goBack}><ChevronLeft aria-hidden="true"/></IconButton>
       <div className="tutor-header-title">{page.exam?<TutorExamHeader sitting={page.exam} open={examView==='ledger'} onOpen={()=>startExamPanel('ledger')}/>:<strong>{detail.view.title}</strong>}<TutorPresence seenAt={listenerSeenAt} expiresAt={claimExpiresAt} offline={offline}/></div>
       <IconButton label="Session actions" onClick={() => setActionsOpen(true)} aria-haspopup="dialog" aria-expanded={actionsOpen} data-tutor-session-actions="" data-v7-search-opener=""><Ellipsis aria-hidden="true"/></IconButton>
     </header>
-    {!overview&&!page.exam&&<div className="tutor-session-progress" aria-label="Session parts" inert={headerHidden}>
-      {['Checks','Learn','Practice','Close'].map((part,index)=><span key={part} aria-label={part} data-reached={index<2||undefined}/>)}
+    {!overview&&!page.exam&&<div className="tutor-session-progress" role="list" aria-label="Session parts" inert={headerHidden}>
+      {['Checks','Learn','Practice','Close'].map((part,index)=><span key={part} role="listitem" aria-label={part} aria-current={index===1?'step':undefined} data-reached={index<2||undefined}/>)}
     </div>}
     <h1 className="v7-sr-only">{project.project.title} · {detail.view.code} · {detail.view.title}{offline && ' · Offline'}</h1>
     {overview && <nav className="rail" aria-label="Session parts">
@@ -167,8 +169,8 @@ function TutorPresence({seenAt,expiresAt,offline}:{seenAt?:string|null;expiresAt
 export function TutorOverview({page, busy, hasTurns, onBegin, onContinue, onWrite}: {
   page: TutorPageContext; busy: boolean; hasTurns: boolean; onBegin: () => void; onContinue: () => void; onWrite?: () => void;
 }) {
-  const {detail} = page;
-  return <section className="tutor-start">
+  const {detail} = page, screens = isFlagOn('uiScreens');
+  const start = <section className="tutor-start" data-v7-layer={screens?'raised':undefined}>
     <div><p className="v7-eyebrow">On the table</p><h2>{detail.view.title}</h2>
       <div className="tutor-start-goal"><MathText source={detail.criterion || detail.objective}/></div></div>
     <div className="tutor-start-actions">
@@ -178,4 +180,31 @@ export function TutorOverview({page, busy, hasTurns, onBegin, onContinue, onWrit
       {onWrite && <Button variant="ghost" small onClick={onWrite}>Write a question</Button>}
     </div>
   </section>;
+  if (!screens) return start;
+  const current = currentStudyStep(detail.view);
+  const last = detail.sessions.reduce<CheckpointDetail['sessions'][number] | undefined>((latest, session) =>
+    !latest || Date.parse(session.lastActivityAt) > Date.parse(latest.lastActivityAt) ? session : latest, undefined);
+  const status = last && {live:'In progress',paused:'Paused',ended:'Ended'}[last.display];
+  return <div className="tutor-overview-canvas">
+    {start}
+    <section className="tutor-start-info" data-v7-layer="raised">
+      <h2>Plan steps</h2>
+      {detail.steps.length ? <ol>{detail.steps.map((step,index) => <li key={index} aria-current={index === current.index ? 'step' : undefined}>
+        <MathText source={step}/>{index === current.index && <small>Current step</small>}
+      </li>)}</ol> : <p>No steps have been saved for this checkpoint yet.</p>}
+    </section>
+    <section className="tutor-start-info" data-v7-layer="raised">
+      <h2>What counts as unaided?</h2>
+      <p>Try the proof or example in your own words, without notes, hints, or a worked solution. Explain why each step follows.</p>
+      <p>If you need a hint while learning, try a fresh attempt on your own afterward.</p>
+    </section>
+    <section className="tutor-start-info" data-v7-layer="raised">
+      <h2>Last session</h2>
+      {last ? <>
+        <p className="v7-meta"><time dateTime={last.lastActivityAt}>{formatShortDate(last.lastActivityAt)}</time> · {status}{last.minutes===null?'':' · '+last.minutes+' min'}</p>
+        <MathText source={last.goal}/>
+        <Link className="v7-button v7-secondary v7-small" to={'/s/'+encodeURIComponent(last.projectSlug)+'/'+last.number}>Open last session<ArrowRight aria-hidden="true"/></Link>
+      </> : <p>No session has been saved for this checkpoint yet.</p>}
+    </section>
+  </div>;
 }

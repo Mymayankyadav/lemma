@@ -270,8 +270,8 @@
  :where(html[data-v7]) .v7-length-chips {display:flex;flex-wrap:wrap;align-items:center;gap:var(--v7-space-2);}
 }
 
-html[data-v7][data-native-app] {--v7-touch:48px;}
-
 @layer v7-accessibility {
  :where(html[data-v7]) [data-reading-anchor]:focus {outline:none;box-shadow:none;}
 }
+
+html[data-v7][data-native-app] {--v7-touch:48px;}

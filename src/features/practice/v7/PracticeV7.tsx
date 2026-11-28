@@ -1,3 +1,4 @@
+import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {isFlagOn} from '../../../flags';
 import {TopicReview} from '../../exam/TopicReview';
 import '../../exam/exam.css';
@@ -170,4 +171,3 @@ function ManageSheet({topic,busy,onClose,onCadence,onArchive}:{topic:PracticeTop
   </div>
  </Sheet>;
 }
-import {RadioGroup} from '../../../ui/v7/RadioGroup';

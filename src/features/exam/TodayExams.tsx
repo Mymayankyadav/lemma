@@ -1,16 +1,19 @@
 import {Link} from 'react-router'
+import {Fragment} from 'react'
 import type {HomeSummary} from '../../data/types'
 import {useRefreshExam,getExamApi} from '../../data/exam/queries'
 import {authOwner} from '../../data/authBoundary'
 import {getMode} from '../../data/mode'
 import {useOnline} from '../../ui/v7/savedCopy'
+import {ListRow} from '../../ui/v7/components'
+import {MEANING_ICON} from '../../ui/v7/meanings'
 import {recentExamReturn} from '../../../supabase/functions/_shared/exam/return'
 import {CountdownCard} from './CountdownCard'
 import {PassedExamBanner} from './PassedExamBanner'
 import {ReturnCard} from './ReturnCard'
 import './exam.css'
 
-export function TodayExams({home,now}:{home:HomeSummary;now:number}){
+export function TodayExams({home,now,rows=false}:{home:HomeSummary;now:number;rows?:boolean}){
  const online=useOnline(),refresh=useRefreshExam()
  const owner=getMode()==='demo'?'demo':authOwner()??''
  return <>{home.exam?.sittings.map(sitting=>{
@@ -20,18 +23,25 @@ export function TodayExams({home,now}:{home:HomeSummary;now:number}){
   const next=sitting.nextStudy??(pathNext?.checkpointCode?{
    code:pathNext.checkpointCode,label:pathNext.checkpointCode+' · '+(pathNext.checkpointTitle??'Continue the course'),
   }:undefined)
-  return <div className="v7-exam-ledger" key={sitting.id}>
-   {Number.isFinite(starts)&&starts>now&&starts-now<=7*86400000&&sitting.status!=='finished'&&<CountdownCard sitting={sitting} now={now} online={online}/>}
-   <PassedExamBanner key={sitting.starts_at} sitting={sitting} owner={owner} now={now} disabled={!online} onChange={async change=>{
+  const countdown=Number.isFinite(starts)&&starts>now&&starts-now<=7*86400000&&sitting.status!=='finished'
+   ?<CountdownCard sitting={sitting} now={now} online={online} row={rows}/>:null
+  const passed=<PassedExamBanner key={sitting.starts_at} sitting={sitting} owner={owner} now={now} disabled={!online} onChange={async change=>{
     try{await getExamApi().change(sitting,change)}finally{await refresh()}
    }}/>
-   {recentExamReturn(sitting,now)&&<ReturnCard sitting={sitting} slug={sitting.slug} projectTitle={project?.title??sitting.title}
-    next={next} whatChanged={sitting.whatChanged} ideaCount={sitting.ideaCount??0} deferredCount={sitting.deferredCount}/>}
-   {sitting.status==='finished'&&sitting.coursePastDeadline&&<div className="v7-exam-actions">
-    <Link className="v7-button v7-secondary" to={'/p/'+encodeURIComponent(sitting.slug)+'?examSitting='+encodeURIComponent(sitting.id)}>
-     <span>Choose the course’s next date</span>
-    </Link>
-   </div>}
+  const returned=recentExamReturn(sitting,now)?<ReturnCard sitting={sitting} slug={sitting.slug} projectTitle={project?.title??sitting.title}
+   next={next} whatChanged={sitting.whatChanged} ideaCount={sitting.ideaCount??0} deferredCount={sitting.deferredCount} row={rows}/>:null
+  const nextDate=sitting.status==='finished'&&sitting.coursePastDeadline
+   ?'/p/'+encodeURIComponent(sitting.slug)+'?examSitting='+encodeURIComponent(sitting.id):null
+  if(rows)return <Fragment key={sitting.id}>
+   {countdown&&<li>{countdown}</li>}
+   {Number.isFinite(starts)&&starts<=now&&!['finished','cancelled'].includes(sitting.status)&&<li>{passed}</li>}
+   {returned&&<li>{returned}</li>}
+   {nextDate&&<li><ListRow to={nextDate} title="Choose the course’s next date" meta={project?.title}
+    lead={<MEANING_ICON.targetDate width={20} height={20} aria-hidden="true"/>}/></li>}
+  </Fragment>
+  return <div className="v7-exam-ledger" key={sitting.id}>
+   {countdown}{passed}{returned}
+   {nextDate&&<div className="v7-exam-actions"><Link className="v7-button v7-secondary" to={nextDate}><span>Choose the course’s next date</span></Link></div>}
   </div>
  })}</>
 }

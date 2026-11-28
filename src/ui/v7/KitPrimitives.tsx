@@ -192,7 +192,7 @@ export function StatementCard({ kind = "Lemma", subject = "Topology", number = "
   return <article className={`v7-statement v7-statement-${kind.toLowerCase()} ${subjectClass(subject)}`}>
     <p className="v7-eyebrow"><SubjectMark subject={subject} />{kind} {number} · {subject}</p>
     <h3 className="v7-subhead">{copy[kind][0]}</h3><p className="v7-reading">{copy[kind][1]}</p>
-    {(kind === "Theorem" || kind === "Lemma" || kind === "Proof") && <p className="v7-reading"><em>Proof.</em> {kind === "Lemma" ? <>Adjoin the open complement to a cover of the closed subset. A finite subcover of the whole space restricts to one of the subset.</> : <>Apply the defining property of compactness to the given open cover.</>}{demonstrated && <span aria-label="End of demonstrated proof" className="v7-qed">∎</span>}</p>}
+    {(kind === "Theorem" || kind === "Lemma" || kind === "Proof") && <p className="v7-reading"><em>Proof.</em> {kind === "Lemma" ? <>Adjoin the open complement to a cover of the closed subset. A finite subcover of the whole space restricts to one of the subset.</> : <>Apply the defining property of compactness to the given open cover.</>}{demonstrated && <span role="img" aria-label="End of demonstrated proof" className="v7-qed">∎</span>}</p>}
   </article>;
 }
 export function StatMeasure({ label, value, unit, change }: { label: string; value: string; unit: string; change?: string }) {

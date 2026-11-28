@@ -11,14 +11,15 @@ const browser = await launchBrowser();
 const results = {};
 
 function groups() {
-  const controls = '[role="radio"],[role="tab"]';
+  const controls = '[role="radio"],[role="tab"],input[type="radio"]';
   const visible = node => node.checkVisibility({checkVisibilityCSS: true, checkOpacity: true}) &&
     !node.closest('[inert],[aria-hidden="true"]') && !node.matches('[aria-disabled="true"],:disabled');
+  const foreground = [...document.querySelectorAll('dialog[open]')].filter(visible).at(-1) ?? document;
   const buckets = new Map();
-  for (const node of document.querySelectorAll(controls)) {
+  for (const node of foreground.querySelectorAll(controls)) {
     if (!visible(node)) continue;
-    const semanticParent = node.closest('[role="radiogroup"],[role="tablist"]');
-    const parent = semanticParent ?? node.closest('[role="group"],fieldset,nav') ?? node.parentElement;
+    const parent = node.closest('[role="radiogroup"],[role="tablist"]');
+    if (!parent) continue;
     const members = buckets.get(parent) ?? [];
     members.push(node);
     buckets.set(parent, members);
@@ -30,7 +31,7 @@ function groups() {
     parent.setAttribute('data-audit-key-group', id);
     for (const member of members) member.setAttribute('data-audit-key-member', id);
     groups.push({
-      id, role: members[0].getAttribute('role'),
+      id, role: members[0].getAttribute('role') ?? 'radio',
       label: parent.getAttribute('aria-label') ?? '',
       items: members.map(item => (item.getAttribute('aria-label') ?? item.textContent ?? '').trim()),
       tabStops: members.filter(item => item.tabIndex >= 0).length,
@@ -43,7 +44,7 @@ function state(id) {
   const members = [...document.querySelectorAll('[data-audit-key-member="' + id + '"]')];
   return {
     focus: members.indexOf(document.activeElement),
-    selected: members.findIndex(item => item.matches('[aria-checked="true"],[aria-selected="true"]')),
+    selected: members.findIndex(item => item.matches('[aria-checked="true"],[aria-selected="true"],:checked')),
   };
 }
 
@@ -62,7 +63,7 @@ try {
         const after = await page.evaluate(state, group.id);
         group.arrowMovesFocus = after.focus >= 0 && after.focus !== before.focus;
         group.arrowMovesSelection = after.selected >= 0 && after.selected !== before.selected;
-        group.apgOk = group.tabStops === 1 && group.arrowMovesFocus && (group.role === 'tab' || group.arrowMovesSelection);
+        group.apgOk = group.tabStops === 1 && group.arrowMovesFocus && group.arrowMovesSelection;
         await openScene(page, scene);
         await page.evaluate(groups);
       }

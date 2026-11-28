@@ -7,6 +7,7 @@ export default function BootReady(){
   const splash=document.querySelector<HTMLElement>('.lemma-splash');
   if(!splash)return;
   if(!surfaceBetaEnabled()){splash.remove();return;}
+  splash.inert=true;
   splash.dataset.ready='true';
   const remove=()=>splash.remove();
   splash.addEventListener('transitionend',remove,{once:true});

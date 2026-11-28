@@ -21,6 +21,7 @@ import {subjectClass} from '../../../ui/v7/Subject';
 import {MathText} from '../../../ui/MathText';
 import {haptic} from '../../../ui/v7/haptics';
 import {noteKindText} from '../../../lib/labels';
+import {spokenMath} from '../../../lib/plain-math';
 import {kitSubject} from '../../atlas/v7/model';
 import {CardEditorSheet} from '../../cards/v7/CardEditorSheet';
 import {proposalCitations} from '../v6/Evidence';
@@ -38,6 +39,15 @@ const changeIcon:Record<ChangeIcon,typeof Plus>={add:Plus,link:LinkIcon,unlink:U
 const isCloze=(p:Proposal)=>(p.card?.type??p.cardEdit?.type)==='cloze';
 const faces=(p:Proposal)=>p.kind==='card_edit'&&p.cardEdit?{front:p.cardEdit.front??p.cardEdit.current.front,back:p.cardEdit.back??p.cardEdit.current.back,kind:'Edit to N'+p.cardEdit.note_no}
  :{front:p.card?.front??'',back:p.card?.back??'',kind:noteKindText(p.card?.kind??'other')};
+
+export function ProposalQueueButton({proposal,title,current,onClick}:{proposal:Proposal;title:string;current:boolean;onClick:()=>void}){
+ const front=firstProposalFrontLine(faces(proposal).front);
+ const context=title+(proposal.sessionNumber!==null?' · Session '+proposal.sessionNumber:'');
+ return <button type="button" aria-current={current?'true':undefined}
+  aria-label={(spokenMath(front)||'Card proposal')+' · '+context} onClick={onClick}>
+  <span><MathText source={front} cloze={isCloze(proposal)?{ord:1,revealed:true}:undefined}/></span><small>{context}</small>
+ </button>;
+}
 
 /** The top card: the review-card design with its subject and session, the type as an eyebrow, front, hairline, back, and
  *  "Why this card?". Swipe right approves, left rejects, up skips; below the threshold it springs back. */
@@ -94,7 +104,7 @@ function PlanCard({proposal,project,onDecide}:{proposal:Proposal;project:Project
  return <li className={'v7-inbox-plan '+subjectClass(subject)}>
   <div className="v7-inbox-plan-head">
    <span className="v7-inbox-plan-cover" aria-hidden="true"><Emblem subject={subject} seed={project?.id??proposal.projectSlug} size={56} animate={false}/></span>
-   <span><strong>{project?.title??proposal.projectSlug}</strong><small>{(proposal.kind==='plan'?'New plan':'Plan change')+(proposal.sessionNumber!==null?' · from Session '+proposal.sessionNumber:'')}</small></span>
+   <div><h2>{project?.title??proposal.projectSlug}</h2><small>{(proposal.kind==='plan'?'New plan':'Plan change')+(proposal.sessionNumber!==null?' · from Session '+proposal.sessionNumber:'')}</small></div>
   </div>
   <h3 className="v7-eyebrow">What changes</h3>
   {rows.length?<ul className="v7-inbox-changes">{rows.map((row,index)=>{const Icon=changeIcon[row.icon];return <li key={index}><Icon aria-hidden="true"/><span>{row.text}</span></li>;})}</ul>
@@ -192,9 +202,10 @@ export default function InboxV7(){
    {query.isPending&&<Skeleton/>}
    {query.isError&&<div role="alert" className="v7-inbox-empty"><p>Erratum: proposals didn’t load. Try again.</p><Button onClick={()=>{void query.refetch();}}>Try again</Button></div>}
    {query.isSuccess&&tab==='cards'&&!list&&(top?<div className={desk?'v7-inbox-desk':'v7-inbox-panel'}>
-    {desk&&<ol className="v7-inbox-queue" aria-label="Queue">{queue.map(p=><li key={p.id}><button type="button" aria-current={p.id===top.id?'true':undefined}
-     onClick={()=>setOrder(previous=>[p.id,...mergeOrder(previous,cards.map(item=>item.id)).filter(id=>id!==p.id)])}>
-     <span><MathText source={firstProposalFrontLine(faces(p).front)} cloze={isCloze(p)?{ord:1,revealed:true}:undefined}/></span><small>{titleOf(p.projectSlug)+(p.sessionNumber!==null?' · Session '+p.sessionNumber:'')}</small></button></li>)}</ol>}
+    {desk&&<ol className="v7-inbox-queue" aria-label="Queue">{queue.map(p=><li key={p.id}>
+     <ProposalQueueButton proposal={p} title={titleOf(p.projectSlug)} current={p.id===top.id}
+      onClick={()=>setOrder(previous=>[p.id,...mergeOrder(previous,cards.map(item=>item.id)).filter(id=>id!==p.id)])}/>
+    </li>)}</ol>}
     <div className="v7-inbox-panel">
     <div className="v7-inbox-stack" data-count={Math.min(3,queue.length)}>
      {queue.slice(1,3).reverse().map((p,index,rest)=><div key={p.id} className="v7-inbox-peek" data-depth={rest.length-index} aria-hidden="true"/>)}
@@ -212,9 +223,10 @@ export default function InboxV7(){
    {query.isSuccess&&tab==='cards'&&list&&(queue.length?<>
     {groupBySession(queue,titleOf).map(group=><section key={group.key} className="v7-inbox-group" aria-label={group.label}>
      <h2 className="v7-eyebrow">{group.label} · {group.items.length}</h2>
-     <ul>{group.items.map(p=><li key={p.id}>
-      <Checkbox label={<MathText source={firstProposalFrontLine(faces(p).front)} cloze={isCloze(p)?{ord:1,revealed:true}:undefined}/>} checked={selected.has(p.id)} onChange={checked=>setSelected(previous=>{const next=new Set(previous);if(checked)next.add(p.id);else next.delete(p.id);return next;})}/>
-     </li>)}</ul>
+     <ul>{group.items.map(p=>{const front=firstProposalFrontLine(faces(p).front);return <li key={p.id}>
+      <Checkbox accessibleName={spokenMath(front)||'Card proposal'} label={<MathText source={front} cloze={isCloze(p)?{ord:1,revealed:true}:undefined}/>}
+       checked={selected.has(p.id)} onChange={checked=>setSelected(previous=>{const next=new Set(previous);if(checked)next.add(p.id);else next.delete(p.id);return next;})}/>
+     </li>;})}</ul>
     </section>)}
     {!!selected.size&&<div className="v7-inbox-batch" role="group" aria-label="Batch decision">
      <Button disabled={!selected.size} onClick={()=>{act('reject',queue.filter(p=>selected.has(p.id)));setSelected(new Set());}}>{'Reject '+selected.size}</Button>

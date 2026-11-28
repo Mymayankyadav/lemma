@@ -1,7 +1,7 @@
 import LazyOverlay from '../../../app/v7/LazyOverlay';
 import {createLazyModule,retryNamed} from '../../../app/lazyModule';
 import {useReadingIntent} from '../../../app/v7/readingIntent';
-import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
+import {useSignatureElement} from '../../../app/v7/signatureTransition';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
 import {useBaseSurfaceMotion} from '../../../app/surfaceBeta';
 import {CourseContinuation,coursePastDeadline} from '../../exam/CourseContinuation';
@@ -33,7 +33,7 @@ import {useOnline} from '../../../ui/v7/savedCopy';
 import {MoreActions} from '../../../ui/v7/ActionSheet';
 import {MetaChip,StatusBadge} from '../../../ui/v7/Status';
 import {Emblem} from '../../../ui/v7/Emblem';
-import {subjectClass} from '../../../ui/v7/Subject';
+import {subjectClass,subjects} from '../../../ui/v7/Subject';
 import {planPrompt} from '../../../lib/chat';
 import {tutorHref} from '../../tutor/tutorHref';
 import {formatMinutes} from '../../../lib/text';
@@ -134,12 +134,12 @@ function PathMeter({title,done,total}:{title:string;done:number;total:number}){
   <span style={{width:(total?Math.min(100,done/total*100):0)+'%'}}/></span><strong aria-hidden="true">{done}/{total}</strong></div>;
 }
 
-function PlanOverview({slug,title,done,total,sessions,sources,onTab}:{slug:string;title:string;done:number;total:number;
+function PlanOverview({slug,title,subject,done,total,sessions,sources,onTab}:{slug:string;title:string;subject:number;done:number;total:number;
  sessions:SessionSummary[];sources:Source[];onTab:(value:Tab)=>void;
 }){
  const recent=[...sessions].sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)||b.number-a.number).slice(0,3);
  return <aside className="v7-path-overview" aria-label="Path overview">
-  <Card heading="h2" title="Progress"><PathMeter title={title} done={done} total={total}/></Card>
+  <Card heading="h2" title="Progress" subject={subject}><PathMeter title={title} done={done} total={total}/></Card>
   <Card heading="h2" title="Sessions" action={recent.length>0?<Button variant="ghost" size="small" onClick={()=>onTab('Sessions')}>All sessions</Button>:undefined}>
    {recent.length>0?<ul>{recent.map(session=><li key={session.id}>
     <Link className="v7-target" data-v7-state="row" to={'/s/'+encodeURIComponent(slug)+'/'+session.number}>
@@ -178,7 +178,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
  const studyRepair=useStudyUi(),readingIntent=useReadingIntent();
  const room=isFlagOn('v7Room');
  const {slug:raw}=useParams(),slug=selectedSlug??raw??'',query=useProject(slug),home=useHome(),settings=useSettings(),notify=useToast();
- const signature=useSignatureElement('path',slug,'detail'),sharedNavigation=useSignatureNavigation();
+ const signature=useSignatureElement('path',slug,'detail');
  const wide=useMinWidth(1100),sectionMotion=useBaseSurfaceMotion();
  const [params,setParams]=useSearchParams(),navigate=useNavigate(),queryClient=useQueryClient();
  const pathRoot=useRef<HTMLElement>(null);
@@ -187,7 +187,6 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
  const sitting=exam.sitting,hasExam=examEnabled&&!!sitting;
  const ideas=useExamIdeas(query.data?.project.id??'',exam.owner,examEnabled);
  const visibleIdeas=ideas.data?.filter(idea=>idea.status!=='dismissed')??[];
- const ideaCount=visibleIdeas.filter(idea=>idea.status==='saved'||idea.status==='drafted').length;
  const showIdeas=examEnabled&&(visibleIdeas.length>0||exam.sittings.some(item=>item.status==='active')||params.get('cards')==='ideas');
  const inIdeas=showIdeas&&params.get('cards')==='ideas';
  const requested=params.get('tab');
@@ -217,10 +216,10 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
    <span className="v7-path-emblem" aria-hidden="true"><Emblem subject={kitSubject(signaturePath.subject.name)} seed={signaturePath.id} size={40} tier="tile" animate={false}/></span>
    <h1 className="v7-hub-title">{signaturePath.title}</h1>
   </header>}
-  {!online?<EmptyMoment title="Connect to open this path." action={{label:'Back to Paths',to:'/projects'}}/>
+  {!online?<EmptyMoment heading="h1" title="Connect to open this path." action={{label:'Back to Paths',to:'/projects'}}/>
    :query.isPending?<><Skeleton/><Skeleton/></>
-   :query.error instanceof LemmaError&&query.error.code==='not_found'?<EmptyMoment title="This path doesn't exist." action={{label:'Back to Paths',to:'/projects'}}/>
-   :<div role="alert" className="v7-path-empty"><p>Could not open this path.</p><Button onClick={()=>{void query.refetch();}}>Try again</Button></div>}</main>;
+   :query.error instanceof LemmaError&&query.error.code==='not_found'?<EmptyMoment heading="h1" title="This path doesn't exist." action={{label:'Back to Paths',to:'/projects'}}/>
+   :<div role="alert" className="v7-path-empty"><h1>Could not open this path.</h1><Button onClick={()=>{void query.refetch();}}>Try again</Button></div>}</main>;
  const project=data.project,subject=kitSubject(data.subject.name),klass=subjectClass(subject);
  const end=lineEnd(cps),flags=settings.data?.flags;
  const due=dueTotal(cps),cards=home.data?.projects.find(item=>item.id===project.id)?.cardsCount??0;
@@ -273,7 +272,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
   setParams(next);
  }
  return <main id="main-content" ref={pathRoot} className={'v7-page v7-path '+klass} aria-label="Path">
-  <DetailHeader title={project.title} back="/projects" backViewTransition={sharedNavigation} compact={<><Emblem subject={subject} seed={project.id} size={24} tier="glyph" animate={false}/><ProgressRing done={data.done} total={data.total}/></>}
+  <DetailHeader title={project.title} back="/projects" compact={<><Emblem subject={subject} seed={project.id} size={24} tier="glyph" animate={false}/><ProgressRing done={data.done} total={data.total}/></>}
    extraAction={<MoreActions label="More path actions" title={project.title} items={[
    {label:'Switch path',hint:'Open another path in the same place',icon:<MEANING_ICON.switchPath aria-hidden="true"/>,onClick:()=>setSwitcher(true)},
    ...(examEnabled&&online&&!exam.pendingSetup?[{label:'Prepare for an exam…',icon:<Clock3 aria-hidden="true"/>,onClick:()=>setSetup(true)}]:[]),
@@ -368,7 +367,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
     :!online?<p className="v7-path-note">Connect to load this exam ledger.</p>
     :exam.loadError?<p role="alert">Could not load the exam ledger.</p>:<Skeleton/>)}
   </section>
-  {sideOverview&&<PlanOverview slug={slug} title={project.title} done={data.done} total={data.total}
+  {sideOverview&&<PlanOverview slug={slug} title={project.title} subject={subject==='Other'?0:subjects.indexOf(subject)+1} done={data.done} total={data.total}
    sessions={data.sessions} sources={data.sources} onTab={setTab}/>}
   </div>
   </>}

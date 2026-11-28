@@ -1,3 +1,4 @@
+import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {deviceToken} from '../../../data/study/live';
 import {focusedMilliseconds} from '../../../lib/studyTime';
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
@@ -19,6 +20,7 @@ import {formatDuration} from '../../../lib/format';
 import {Emblem} from '../../../ui/v7/Emblem';
 import {SubjectMark,subjectClass} from '../../../ui/v7/Subject';
 import {ImmersiveHeader} from '../../../app/v7/PageHeaders';
+import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
 import {DriftCard} from './DriftCard';
 import {timedPhase} from '../../../data/study/phase';
 import {announceFocusChange,focusClock,focusEyebrow,focusWord,useActiveFocus,useNow} from '../../../app/v7/focus';
@@ -67,6 +69,7 @@ function FocusOrbit({entry,now,paused,drifted,reduced}:{entry:StudyEntryRecord;n
 /** PLAN §6.3: one session, nothing else on screen. */
 export default function FocusV7(){
  const {entry,loading}=useActiveFocus(),now=useNow(entry&&entry.status!=='paused'?1000:null),navigate=useNavigate(),home=useHome(),notify=useToast();
+ const signature=useSignatureElement('focus'),sharedNavigation=useSignatureNavigation();
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[menu,setMenu]=useState(false);
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState(''),[thought,setThought]=useState(''),[noted,setNoted]=useState<string|null>(null);
  const [finishing,setFinishing]=useState(false),[minutes,setMinutes]=useState(25),[rating,setRating]=useState<number|null>(null),[learned,setLearned]=useState('');
@@ -190,7 +193,7 @@ export default function FocusV7(){
   onBlurCapture={event=>{if(!(event.relatedTarget instanceof Element)||!event.relatedTarget.closest('.v7-immersive-header,.v7-focus-bottom'))setChromeFocused(false);}}
   onClick={desk?event=>{if(!(event.target as Element).closest('button,a,input,form,dialog,[role="dialog"]'))setDeskControls(true);}:undefined}>
   {desk&&<p className="v7-sr-only" role="status">Desk clock. Tap anywhere for the controls.</p>}
-  <ImmersiveHeader leave={<Link className="v7-icon-button" to="/" aria-label="Minimise"><ChevronDown aria-hidden="true"/></Link>}
+  <ImmersiveHeader leave={<Link className="v7-icon-button" to="/" viewTransition={sharedNavigation} aria-label="Minimise"><ChevronDown aria-hidden="true"/></Link>}
    center={project?<span className="v7-focus-subject"><span className={'v7-tag '+subjectClass(subject)}><SubjectMark subject={subject}/><span>{subject==='Other'?project.subject.name:subject}</span></span><span className="v7-meta">{project.title}</span></span>:<span className="v7-meta">Focus</span>}
    more={<div className="v7-focus-more"><button type="button" className="v7-icon-button" aria-label="Timer details" aria-haspopup="menu" aria-expanded={menu}
     onClick={event=>{event.currentTarget.focus();setDeskControls(true);setMenu(true);}}><MoreHorizontal aria-hidden="true"/></button></div>}/>
@@ -203,7 +206,7 @@ export default function FocusV7(){
    ]}/>
   <h1 className="v7-sr-only">Focus · {word}</h1>
   <DriftCard entryId={entry.id}/>
-  <section ref={clockSurface} className="v7-focus-centre" aria-label="Timer">
+  <section ref={clockSurface} className="v7-focus-centre" aria-label="Timer" data-v7-signature={signature}>
    {/* FO1/KC23: the emblem is centred on the timer, with the kit's Night hero glow; eyebrow, timer and intention are one block. */}
    <div className="v7-focus-emblem" aria-hidden="true" data-still={reduced||onBreak?'true':undefined}>
     {onBreak?<span className="v7-focus-breath" data-still={reduced?'true':undefined}/>:<Emblem subject={subject} seed={entry.projectId??entry.id} size={520} animate={false}/>}
@@ -267,4 +270,3 @@ export default function FocusV7(){
   </Sheet>}
  </main>;
 }
-import {RadioGroup} from '../../../ui/v7/RadioGroup';

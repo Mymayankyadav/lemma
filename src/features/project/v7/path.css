@@ -5,7 +5,6 @@
  :where(html[data-v7]) .v7-path-head {position:relative;display:grid;gap:var(--v7-space-2);padding-top:var(--v7-space-4);isolation:isolate;overflow:hidden;}
  /* KC11: the emblem is ornament — 164 px, bottom-right at 10%, cropped by the header, never behind the title. */
  :where(html[data-v7]) .v7-path-emblem {position:absolute;z-index:-1;bottom:-64px;right:-72px;width:var(--v7-emblem-hero);height:var(--v7-emblem-hero);opacity:var(--v7-hero-alpha);color:var(--v7-subject,var(--v7-role-text-secondary));pointer-events:none;}
- :where(html[data-v7]) .v7-path-goal {max-width:34ch;color:var(--v7-role-text-secondary);font:400 var(--v7-type-supporting)/var(--v7-leading-supporting) var(--v7-sans);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;}
  :where(html[data-v7]) .v7-path-meter {display:flex;align-items:center;gap:var(--v7-space-3);font:600 var(--v7-type-supporting)/1 var(--v7-sans);font-variant-numeric:tabular-nums;}
  :where(html[data-v7]) .v7-path-meter > [role="meter"] {flex:1;max-width:240px;height:6px;border-radius:var(--v7-round);background:var(--progress-track);overflow:hidden;}
  :where(html[data-v7]) .v7-path-meter > [role="meter"] > span {display:block;height:100%;background:var(--v7-subject,var(--v7-role-text-secondary));}
@@ -71,7 +70,6 @@
 }
 :where(html[data-v7]) .v7-path-head .v7-path-emblem {grid-row:1 / span 2;position:static;width:40px;height:40px;}
 :where(html[data-v7]) .v7-path-head .v7-hub-title {margin:0;font-size:var(--v7-type-title);}
-:where(html[data-v7]) .v7-path-goal {margin:0;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;}
 :where(html[data-v7]) .v7-path-head :is(.v7-path-meter,.v7-path-chips) {grid-column:1 / -1;}
 :where(html[data-v7]) .v7-path-chips {font-size:var(--v7-type-caption);gap:var(--v7-space-2);}
 :where(html[data-v7]) .v7-path-chips > span {display:inline-flex;align-items:center;gap:var(--v7-space-1);}
@@ -82,8 +80,6 @@
 :where(html[data-v7]) .v7-path-source-list li button {display:grid;text-align:left;flex:1;min-height:44px;}
 :where(html[data-v7]) .v7-path-source-list li small {font-size:var(--v7-type-caption);color:var(--v7-role-text-secondary);}
 
-:where(html[data-v7]) .v7-path-head > :is(h1,.v7-path-goal) {max-width:100%;min-width:0;}
-:where(html[data-v7]) .v7-path-goal {display:block;white-space:nowrap;text-overflow:ellipsis;}
 :where(html[data-v7]) .v7-path-head > .v7-disclosure {min-width:0;}
 :where(html[data-v7]) .v7-path-head .v7-disclosure-trigger > span {min-width:0;flex:1;}
 :where(html[data-v7]) .v7-path-head .v7-disclosure-trigger > svg {flex:none;}
@@ -94,25 +90,40 @@ html[data-v7][data-v7-room] .v7-path-head {grid-template-columns:minmax(0,1fr);}
  :where(html[data-v7]) .v7-path-bar .v7-button {padding-inline:var(--v7-space-2);}
 }
 
-/* N220 (Owner report) · the path header: the emblem beside the title at full strength, the goal as one line that opens in
-   place, the meter, then the dates as chips (no loose plain-text row). */
+/* The emblem sits beside the title. The goal expands in place. */
 :where(html[data-v7]) .v7-path-head,
 html[data-v7][data-v7-room] .v7-path-head {grid-template-columns:40px minmax(0,1fr);column-gap:var(--v7-space-3);row-gap:var(--v7-space-2);align-items:center;overflow:visible;}
 :where(html[data-v7]) .v7-path-head > .v7-path-emblem {grid-row:auto;grid-column:1;position:static;display:grid;place-items:center;width:40px;height:40px;opacity:1;z-index:auto;}
-:where(html[data-v7]) .v7-path-head > .v7-hub-title {grid-column:2;}
+:where(html[data-v7]) .v7-path-head > .v7-hub-title {grid-column:2;max-inline-size:90ch;overflow-wrap:anywhere;}
 :where(html[data-v7]) .v7-path-head > :not(.v7-path-emblem):not(.v7-hub-title) {grid-column:1 / -1;}
-:where(html[data-v7]) .v7-path-goal-line {display:flex;align-items:flex-start;gap:var(--v7-space-1);width:100%;min-height:var(--v7-touch);margin:calc(var(--v7-space-1) * -1) 0;padding:var(--v7-space-2) 0;
- border:0;background:transparent;color:var(--v7-role-text-secondary);text-align:start;cursor:pointer;}
-:where(html[data-v7]) .v7-path-goal-line > svg {flex:none;width:18px;height:18px;margin-top:1px;transition:transform var(--v7-fast) var(--v7-ease-out);}
-:where(html[data-v7]) .v7-path-goal-line[aria-expanded="true"] > svg {transform:rotate(180deg);}
-:where(html[data-v7]) .v7-path-goal-line > .v7-path-goal {flex:1;min-width:0;max-width:none;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
- font:400 var(--v7-type-supporting)/var(--v7-leading-supporting) var(--v7-sans);}
-:where(html[data-v7]) .v7-path-goal-line > .v7-path-goal[data-open] {white-space:normal;overflow:visible;overflow-wrap:anywhere;}
+:where(html[data-v7]) .v7-path-goal-line {display:grid;justify-items:start;min-inline-size:0;}
+:where(html[data-v7]) .v7-path-goal {
+ max-inline-size:72ch;margin:0;color:var(--v7-role-text-secondary);overflow-wrap:anywhere;
+ font:400 var(--v7-type-supporting)/var(--v7-leading-supporting) var(--v7-sans);
+}
+:where(html[data-v7]) .v7-path-goal:not([data-open]) {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;}
+:where(html[data-v7]) .v7-path-goal-more {padding-inline:var(--v7-space-1);min-block-size:var(--v7-touch);}
+:where(html[data-v7]) .v7-path-goal-more[aria-expanded="true"] svg {rotate:180deg;}
+:where(html[data-v7]) .v7-path-layout {min-inline-size:0;}
+:where(html[data-v7]) .v7-path-panel :is(h2,h3,p,strong,small,em,button,a) {max-inline-size:90ch;overflow-wrap:anywhere;}
+:where(html[data-v7]) .v7-path-overview {display:grid;min-inline-size:0;gap:var(--v7-space-3);}
+:where(html[data-v7]) .v7-path-overview > .v7-card {display:grid;min-inline-size:0;justify-items:start;gap:var(--v7-space-2);overflow-wrap:anywhere;}
+:where(html[data-v7]) .v7-path-overview .v7-path-meter {width:100%;}
+:where(html[data-v7]) .v7-path-overview ul {list-style:none;display:grid;width:100%;gap:var(--v7-space-1);margin:0;padding:0;}
+:where(html[data-v7]) .v7-path-overview a {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:var(--v7-space-1);min-block-size:var(--v7-touch);}
+:where(html[data-v7]) .v7-path-overview a small {color:var(--v7-role-text-secondary);font-size:var(--v7-type-caption);}
+@media (min-width:1100px) {
+ :where(html[data-v7]) .v7-shell:not([data-immersive="true"]) > .v7-page.v7-path {max-width:none;}
+ :where(html[data-v7]) .v7-path-layout[data-plan-overview] {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:var(--v7-space-6);align-items:start;}
+ :where(html[data-v7]) .v7-path-panel {max-inline-size:90ch;}
+}
 :where(html[data-v7]) .v7-path-chips {display:flex;flex-wrap:wrap;align-items:center;gap:var(--v7-space-2);}
 :where(html[data-v7]) .v7-path-chips > :is(span,a) {display:inline-flex;align-items:center;gap:var(--v7-space-1);min-height:28px;padding:0 var(--v7-space-3);border:var(--v7-hairline) solid var(--v7-role-border-default);border-radius:var(--v7-round);
  background:var(--v7-role-surface-raised);color:var(--v7-role-text-secondary);font:500 var(--v7-type-caption)/1 var(--v7-sans);font-variant-numeric:tabular-nums;text-decoration:none;}
 :where(html[data-v7]) .v7-path-chips > a.v7-path-chip-action {position:relative;background:var(--v7-role-selection-subtle);color:var(--v7-role-selection-fg);}
 :where(html[data-v7]) .v7-path-chips > a.v7-path-chip-action::after {content:"";position:absolute;inset:calc((28px - var(--v7-touch)) / 2) 0;}
+:where(html[data-v7][data-ui-foundations]) .v7-path-chips > a.v7-path-chip-action {min-block-size:var(--v7-touch);}
+:where(html[data-v7][data-ui-foundations]) .v7-path-chips > a.v7-path-chip-action::after {content:none;}
 :where(html[data-v7]) .v7-path-chips > .v7-badge {min-height:28px;}
 
 /* N220 · stages share one header style: a quiet label row, open or collapsible, with a hairline between stages. */

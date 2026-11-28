@@ -39,6 +39,7 @@ export function roundSplit(count:number,fresh:number):string{return (count-fresh
 /** PLAN §6.4 A: the review hub. One count, one button, then the shape of the week and the decks behind it. */
 export default function ReviewHubV7(){
  const repair=useStudyUi();
+ const combineRounds=isFlagOn('uiScreens')||isFlagOn('uiFoundations');
  const navigate=useNavigate(),[params]=useSearchParams(),pathSlug=params.get('path');
  const decks=useDeckTree(),cards=useReviewItems(allFilter),settings=useSettings(),home=useHome(),insights=useInsightData(30);
  // A successful deck/settings refresh also refreshes scheduling buckets. This
@@ -49,6 +50,7 @@ export default function ReviewHubV7(){
  const [restored,setRestored]=useState(false),[autoStarted,setAutoStarted]=useState(false);
  const [details,setDetails]=useState(false);
  const [active,setActive]=useState<DurableRun|null>(null),[selected,setSelected]=useState<Set<string>|null>(null),[sheet,setSheet]=useState(false);
+ const [fullRound,setFullRound]=useState(false);
  const {start,busy,issue}=useStartRound();
  useEffect(()=>{
   let live=true;
@@ -66,16 +68,24 @@ export default function ReviewHubV7(){
  },[selected,nodes,pathSlug,repair]);
  const quota=settings.data?.reviewsPerDay??0;
  const result=useMemo(()=>reviewBatch(nodes,cards.data??[],enabled,quota),[nodes,cards.data,enabled,quota]);
+ const minutes=useReviewEstimate(result.batch.length);
+ const examEnabled=isFlagOn('examMode');
+ const afterExam=examEnabled&&home.data?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,Date.now()));
+ const secondsPerCard=minutes&&result.batch.length?Math.max(10,Math.ceil(minutes*60/result.batch.length)):45;
+ const roundMinutes=settings.data?.reviewBudget?.minutes??10, roundCards=settings.data?.reviewBudget?.cards??20;
+ const manageable=useMemo(()=>result.batch.slice(0,Math.min(roundCards,Math.floor(roundMinutes*60/secondsPerCard))),
+  [result.batch,roundCards,roundMinutes,secondsPerCard]);
+ const offerManageable=!!afterExam&&!active&&manageable.length>0;
+ const shortRound=combineRounds&&offerManageable&&!fullRound;
+ const batch=shortRound?manageable:result.batch;
  const segments=useMemo(()=>{
   const counts=new Map<Subject,number>();
-  for(const card of result.batch){const subject=subjectOf(card.projectSlug);counts.set(subject,(counts.get(subject)??0)+1);}
+  for(const card of batch){const subject=subjectOf(card.projectSlug);counts.set(subject,(counts.get(subject)??0)+1);}
   return [...counts].map(([subject,due])=>({subject,due})).sort((a,b)=>b.due-a.due||a.subject.localeCompare(b.subject));
- },[result.batch,subjectOf]);
+ },[batch,subjectOf]);
  const current=useMemo(()=>activeSubject(nodes,subjectOf,enabled),[nodes,subjectOf,enabled]);
- const minutes=useReviewEstimate(result.batch.length);
  const memory=useMemo(()=>memoryStats(insights.data?.reviews??[]),[insights.data]);
  const outlook=useMemo(()=>subjectForecast(forecast.data??[]),[forecast.data]);
- const examEnabled=isFlagOn('examMode');
  // Home already includes the after-exam state. Commit the round and its hero together.
  const waitingForExam=examEnabled&&home.isPending&&home.fetchStatus!=='paused';
  const loading=decks.isPending||cards.isPending||settings.isPending||waitingForExam;
@@ -94,12 +104,8 @@ export default function ReviewHubV7(){
   if(project.children.filter(node=>node.due>0).every(node=>next.has(node.key)))next.add(project.key);else next.delete(project.key);
   setSelected(next);
  }
- const afterExam=examEnabled&&home.data?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,Date.now()));
  const waitingForRound=loading||!!afterExam&&!restored;
- const secondsPerCard=minutes&&result.batch.length?Math.max(10,Math.ceil(minutes*60/result.batch.length)):45;
- const roundMinutes=settings.data?.reviewBudget?.minutes??10, roundCards=settings.data?.reviewBudget?.cards??20;
- const manageable=result.batch.slice(0,Math.min(roundCards,Math.floor(roundMinutes*60/secondsPerCard)));
- const count=result.batch.length,totalDue=result.allDue,fresh=result.batch.filter(card=>card.state.state===0).length;
+ const count=batch.length,totalDue=result.allDue,fresh=batch.filter(card=>card.state.state===0).length;
  const nextDue=useQuery({queryKey:['next-study-due',decks.dataUpdatedAt,settings.dataUpdatedAt],
   enabled:repair&&!pathSlug&&!loading&&!failed&&totalDue===0,queryFn:async()=>await getApi().getNextStudyDue?.()??null});
  // V20: the count counts to its new value when the round changes (a subject, a deck, a refresh); shown at once on load.
@@ -112,8 +118,8 @@ export default function ReviewHubV7(){
   if(params.get('start')!=='1'||autoStarted||!restored||loading||failed)return;
   setAutoStarted(true);
   if(active)navigate('/review/run?run='+encodeURIComponent(active.id),{replace:true});
-  else if(result.batch.length)void start(result.batch,[...enabled]);
- },[params,autoStarted,restored,loading,failed,active,result.batch,enabled,navigate,start]);
+  else if(batch.length)void start(batch,[...enabled]);
+ },[params,autoStarted,restored,loading,failed,active,batch,enabled,navigate,start]);
  const reviewDetails=<>   <div className="v7-rv-section">
     {forecast.isError&&forecast.data===undefined?<div role="alert"><p className="v7-rv-note">Erratum: the forecast didn’t load. Try again.</p><Button small onClick={()=>{void forecast.refetch();}}>Retry forecast</Button></div>
      :outlook.data.length>0?<Chart compact title="Due each day" kind="stacked" data={outlook.data}
@@ -131,7 +137,9 @@ export default function ReviewHubV7(){
     </div>
    </section>
 </>;
- const note=count?(minutes===null?'Estimating time…':'About '+minutes+' min at your pace'):totalDue>0?'Choose decks to review in Customise this round':'Nothing is due right now';
+ const time=shortRound?Math.max(1,Math.ceil(count*secondsPerCard/60)):minutes;
+ const note=count?(time===null?'Estimating time…':'About '+time+' min at your pace'):totalDue>0?'Choose decks to review in Customise this round':'Nothing is due right now';
+ const startLabel=shortRound?'Start manageable round':'Start review';
  return <main id="main-content" className="v7-page v7-rv" aria-label="Review">
   <HubHeader title="Review" extraAction={<MoreActions label="Review actions" title="Review" items={[
     {label:'Forecast and memory',icon:<ChartColumn/>,onClick:()=>setDetails(true)},
@@ -140,7 +148,7 @@ export default function ReviewHubV7(){
    {/* PA1/RV6: "Cards" means only the library under Paths, so the hub's tabs are Due and Practice. */}
    <nav className="v7-hub-tabs" aria-label="Review sections"><Link to="/review" aria-current="page">Due</Link><Link to="/practice">Practice</Link></nav>
   </HubHeader>
-  {!waitingForRound&&afterExam&&!active&&manageable.length>0&&<section className="v7-exam-panel" aria-label="After-exam review">
+  {!combineRounds&&!waitingForRound&&offerManageable&&<section className="v7-exam-panel" aria-label="After-exam review">
    <h2 className="v7-subhead">A manageable round</h2>
    <p>{manageable.length} cards · about {Math.max(1,Math.ceil(manageable.length*secondsPerCard/60))} min</p>
    <div className="v7-exam-actions"><Button disabled={busy} onClick={()=>{void start(manageable,[...enabled])}}>Start manageable round</Button></div>
@@ -157,10 +165,11 @@ export default function ReviewHubV7(){
   {!waitingForRound&&failed&&<div role="alert" className="v7-rv-error"><p>Erratum: your review decks didn’t load. Try again.</p>
    <Button onClick={()=>{void decks.refetch();void cards.refetch();void settings.refetch();}}>Retry</Button></div>}
   {!waitingForRound&&!failed&&!empty&&<>
-   <section className="v7-rv-hero" aria-label="Review counts">
+   <section className="v7-rv-hero" aria-label="Review counts" data-v7-layer="raised">
+    {shortRound&&<h2 className="v7-card-title">A manageable round</h2>}
     {/* A2 · IL-03: all caught up. */}
     {count===0&&totalDue===0&&<Illustration name="review" width={120} className="v7-rv-art"/>}
-    <p className="v7-rv-figure"><strong aria-label="Cards in this round">{shownCount}</strong><span>{count===1?'card':'cards'} today</span></p>
+    <p className="v7-rv-figure"><strong aria-label="Cards in this round">{shownCount}</strong><span>{count===1?'card':'cards'}{shortRound?'':' today'}</span></p>
     {/* R0 · F05: when the round includes new cards, the hero says so, so it agrees with Today's and the tab's due count. */}
     {repair&&count===0&&totalDue===0&&nextDue.data&&<p className="v7-rv-note" role="status">
      Next review · <time dateTime={nextDue.data.day}>{new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(nextDue.data.day+'T12:00:00Z'))}</time>
@@ -182,8 +191,8 @@ export default function ReviewHubV7(){
     {issue&&<p role="alert" className="v7-rv-note">{issue}</p>}
     {active&&!(repair&&pathSlug)?<Button variant="primary" onClick={()=>navigate('/review/run?run='+encodeURIComponent(active.id))}>
      {'Resume · '+Math.min(active.progress.total,active.progress.position+1)+' of '+active.progress.total}</Button>
-    :<Button variant="primary" aria-label={repair?'Start review, '+count+(count===1?' card':' cards'):'Start '+count+' cards'} disabled={count===0} loading={busy}
-     onClick={()=>{void start(result.batch,[...enabled]);}}>Start review</Button>}
+    :<Button variant="primary" aria-label={repair||shortRound?startLabel+', '+count+(count===1?' card':' cards'):'Start '+count+' cards'} disabled={count===0} loading={busy}
+     onClick={()=>{void start(batch,[...enabled]);}}>{startLabel}</Button>}
     <Button variant="ghost" className="v7-rv-customise" onClick={()=>setSheet(true)} disabled={nodes.length===0}>Customise this round</Button>
    </section>
    {pathSlug&&scoped&&selected===null&&<p className="v7-rv-note">Showing this path only. <button type="button" className="v7-rv-link" onClick={()=>{setSelected(null);navigate('/review',{replace:true});}}>Show all decks</button></p>}
@@ -211,6 +220,7 @@ export default function ReviewHubV7(){
   <Sheet open={sheet} onClose={()=>setSheet(false)} title="Customise this round" eyebrow={count+' cards · '+note}
    footer={<Button variant="primary" onClick={()=>setSheet(false)}>Done</Button>}>
    <div className="v7-rv-sheet">
+    {combineRounds&&offerManageable&&manageable.length<result.batch.length&&<Switch label={'Use all '+result.batch.length+' eligible cards'} checked={fullRound} onChange={setFullRound}/>}
     <p className="v7-rv-note">Choose which decks and checkpoints feed this round. The daily limit is {Math.max(0,quota)} cards.</p>
     {nodes.map(node=><div key={node.key} className="v7-rv-group">
      <Switch label={node.label} checked={keysFor(node).every(key=>enabled.has(key))} onChange={value=>toggleProject(node,value)}/>

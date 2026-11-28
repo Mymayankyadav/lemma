@@ -340,7 +340,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   {searching?.key===key&&<LazyOverlay key={key} title="Search" full className="v7-search-dialog"
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule}
    bodyProps={{onPick:pickSearchItem,initial:searching.initial}}/>}
-  {!immersive&&<Dock className="v7-dock" navigation>
+  {!immersive&&<Dock className="v7-dock" navigation role="complementary" aria-label="App controls">
    <div className="v7-rail-head"><Link to="/" className="v7-rail-brand" aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link><button type="button" data-v7-search-opener="" onClick={openSearch}><Search aria-hidden="true"/><span>Search</span><kbd>⌘ / Ctrl K</kbd></button></div>
    <div className="v7-dock-row">
    <nav ref={tabbar} aria-label="Main navigation" className="v7-tabbar" data-labels={labelsFit?'all':'selected'} style={{'--v7-tab-index':Math.max(0,active)} as CSSProperties}>

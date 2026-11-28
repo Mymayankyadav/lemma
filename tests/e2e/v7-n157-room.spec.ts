@@ -92,7 +92,7 @@ test('Search shows the three last opened things, action chips and keyboard navig
   await expect(page.getByRole('heading',{name:heading,level:1})).toBeVisible();
  }
  await page.keyboard.press('Control+k');
- const recent=page.getByRole('region',{name:'Jump back in'});
+ const recent=page.getByRole('group',{name:'Jump back in'});
  await expect(recent.getByRole('option')).toHaveCount(3);
  await expect(page.locator('.v7-search-actions')).toBeVisible();
  await page.getByRole('combobox',{name:'Search'}).fill('compact');
@@ -108,7 +108,7 @@ test('Jump back in keeps the checkpoint link after opening its tutor',async({pag
  await expect(tutor.getByRole('heading',{name:'Compactness',exact:true})).toBeVisible();
  await tutor.getByRole('button',{name:'Session actions',exact:true}).click();
  await page.getByRole('dialog',{name:'Study session',exact:true}).getByRole('button',{name:'Search',exact:true}).click();
- const recent=page.getByRole('region',{name:'Jump back in'}).getByRole('option');
+ const recent=page.getByRole('group',{name:'Jump back in'}).getByRole('option');
  await expect(recent).toHaveCount(1);
  await expect(recent).toContainText('Compactness');
  await recent.click();

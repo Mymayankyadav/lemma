@@ -1,5 +1,6 @@
 import { formatDay, formatShortDate } from "../../lib/format";
 import { isFlagOn } from "../../flags";
+import { Link } from "react-router";
 /** "Today · Mon 9 Nov" or "Sat 7 Nov". */
 export function pickerDate(value: string): string {
   const word = formatDay(value);
@@ -15,6 +16,7 @@ import {
   type ReactNode,
   type InputHTMLAttributes,
   type CSSProperties,
+  type MouseEvent,
 } from "react";
 import {
   Check,
@@ -416,6 +418,7 @@ export function TimePicker({
 }
 export function Checkbox({
   label,
+  accessibleName,
   checked,
   onChange,
   disabled = false,
@@ -423,6 +426,7 @@ export function Checkbox({
 }: {
   /** Usually text; a row may pass rendered maths. */
   label: ReactNode;
+  accessibleName?: string;
   checked: boolean;
   onChange: (v: boolean) => void;
   disabled?: boolean;
@@ -432,6 +436,7 @@ export function Checkbox({
     <label className="v7-check-choice">
       <input
         type="checkbox"
+        aria-label={accessibleName}
         checked={checked}
         disabled={disabled}
         aria-checked={mixed ? "mixed" : checked}
@@ -633,14 +638,18 @@ export function ListRow({
   title,
   meta,
   trailing,
+  to,
   onClick,
+  "aria-haspopup": hasPopup,
 }: {
   lead?: ReactNode;
   title: ReactNode;
   meta?: ReactNode;
   /** Visual only when the entire row is a button. */
   trailing?: ReactNode;
-  onClick?: () => void;
+  to?: string;
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
+  "aria-haspopup"?: ButtonHTMLAttributes<HTMLButtonElement>["aria-haspopup"];
 }) {
   const content = <>
     {lead !== undefined && <span className="v7-lead v7-row-lead">{lead}</span>}
@@ -650,8 +659,9 @@ export function ListRow({
     </span>
     {trailing ?? <ChevronRight aria-hidden="true" />}
   </>;
+  if (to) return <Link className="v7-list-row v7-row v7-row-action v7-target" data-v7-state="row" to={to}>{content}</Link>;
   return onClick
-    ? <button className="v7-list-row v7-row v7-row-action" data-v7-state="row" type="button" onClick={onClick}>{content}</button>
+    ? <button className="v7-list-row v7-row v7-row-action" data-v7-state="row" type="button" aria-haspopup={hasPopup} onClick={onClick}>{content}</button>
     : <div className="v7-list-row v7-row">{content}</div>;
 }
 export function Meter({

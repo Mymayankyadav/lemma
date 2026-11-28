@@ -1,4 +1,4 @@
-import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {getApi} from '../../data';
 import {useAtlas,useHome} from '../../data/hooks';
 import {getTaskApi} from '../../data/tasks';
@@ -6,7 +6,7 @@ import {Button} from '../../ui/v7/components';
 import {tutorHref} from '../../features/tutor/tutorHref';
 import {chatLink} from '../../lib/chat';
 import {FastTex} from '../../ui/FastTex';
-import {plainCardText} from '../../features/proposals/v6/plain-card-text';
+import {spokenMath} from '../../lib/plain-math';
 import {canonicalSearchItem,search,settingResults,type Matched,type SearchGroupName,type SearchItem,type SearchSnapshot} from './searchModel';
 import {searchActionIcon,searchGroupIcon} from './searchIcons';
 import {isFlagOn} from '../../flags';
@@ -76,13 +76,13 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
  useLayoutEffect(()=>{fieldRef.current?.focus();},[]);
  function updateQuery(value:string){
   setQuery(value);setActiveId(null);setKeepActiveVisible(false);
-  const body=resultsRef.current?.parentElement;
+  const body=resultsRef.current?.closest<HTMLElement>('.v7-sheet-body');
   if(body)body.scrollTop=0;
  }
  // Checkpoint and card results can arrive above a restored selection, moving it after the modal opens.
  // Scroll the sheet body, not the page, and leave space for the sticky search field.
  useEffect(()=>{
-  const field=fieldRef.current,results=resultsRef.current,body=results?.parentElement;
+  const field=fieldRef.current,results=resultsRef.current,body=results?.closest<HTMLElement>('.v7-sheet-body');
   if(!open||!keepActiveVisible||!activeItem||!field||!results||!body)return;
   let frame=0;
   const reveal=()=>{
@@ -114,7 +114,7 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
   onPick(item,{query,activeId:item.id,expanded:[...expanded]});
  }
  const row=(item:SearchItem,index:number,hit?:Matched)=>{const Icon=(item.group==='Actions'?searchActionIcon[item.id]:undefined)??searchGroupIcon[item.group];
-  const name=item.group==='Cards'?[plainCardText(item.title),item.parent].filter(Boolean).join(' · '):undefined;
+  const name=item.group==='Cards'?[spokenMath(item.title)||'Card',item.parent].filter(Boolean).join(' · '):undefined;
   return <button key={item.id+index} type="button" role="option" tabIndex={-1} aria-label={name} id={'v7-search-'+index} aria-selected={index===active} data-active={index===active?'true':'false'} className="v7-search-row"
    onMouseDown={event=>event.preventDefault()} onClick={()=>openItem(item)} onPointerMove={()=>{setKeepActiveVisible(false);setActiveId(item.id);}}>
    <Icon aria-hidden="true"/>
@@ -122,11 +122,11 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
    {item.parent&&<small>{item.parent}</small>}
   </button>;};
  let cursor=0;
- function group(name:string,children:React.ReactNode,actions=false){
+ function group(name:string,children:ReactNode,actions=false){
   const label='v7-search-group-'+name.toLowerCase().replaceAll(' ','-');
   return <div key={name} className="v7-search-group" role="group" aria-labelledby={label}>
    <span id={label} className="v7-eyebrow" aria-hidden="true">{name}</span>
-   <div className={'v7-search-options'+(actions?' v7-search-actions':'')}>{children}</div>
+   <div className={'v7-search-options'+(actions?' v7-search-actions':'')} role="presentation">{children}</div>
   </div>;
  }
  return <>

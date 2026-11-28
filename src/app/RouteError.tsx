@@ -16,11 +16,13 @@ export default function RouteError(){
 
 export function RouteErrorScreen({onRetry,busy=false}:{onRetry:()=>void;busy?:boolean}){
  const v7=isFlagOn('v7Shell');
- return <main id="main-content" className={v7?'v7-page lemma-route-error':'lemma-route-error'} role="alert">
+ return <main id="main-content" className={v7?'v7-page lemma-route-error':'lemma-route-error'} aria-labelledby="route-error-title">
   <BootReady/>
-  <h1>Couldn’t open this screen</h1>
-  <p>Try opening this screen again. If it still won’t open, reload the app.</p>
-  <div>
+  <div className="lemma-route-error-copy" role="alert">
+   <h1 id="route-error-title">Couldn’t open this screen</h1>
+   <p>Try opening this screen again. If it still won’t open, reload the app.</p>
+  </div>
+  <div className="lemma-route-error-actions">
    <button type="button" className={v7?'v7-button v7-primary':'lit min-h-11 px-4'} disabled={busy} aria-busy={busy} onClick={onRetry}><span>Retry</span></button>
    <button type="button" className={v7?'v7-button':'ghost min-h-11 rounded-ctl px-4'} disabled={busy} onClick={()=>{
     if(window.confirm('Reload Lemma? Unsaved changes may be lost.'))window.location.reload();
@@ -68,11 +70,12 @@ export function RouteFallback(){
   const timer=window.setTimeout(()=>setVisible(true),durations.skeletonDelay*1000);
   return()=>window.clearTimeout(timer);
  },[beta,foundations]);
- if(!beta&&!foundations)return <main className={v7?'v7-page lemma-route-fallback':'lemma-route-fallback'} role="status" data-loading-surface="route-generic"><h1>Loading screen…</h1></main>;
+ if(!beta&&!foundations)return <main className={v7?'v7-page lemma-route-fallback':'lemma-route-fallback'} data-loading-surface="route-generic"><div role="status"><h1>Loading screen…</h1></div></main>;
  return <main className="v7-page lemma-route-fallback" aria-label="Opening screen" data-route-fallback="" aria-busy="true">
   {foundations&&<BootReady/>}
+  <h1 className="sr-only">{routeLoadingLabel(pathname)}</h1>
   {(foundations||visible)&&<div ref={markLoadingSurface} data-loading-surface="route-skeleton" role="status">
-   <h1 className="sr-only">{routeLoadingLabel(pathname)}</h1><RouteSkeleton path={pathname}/>
+   <RouteSkeleton path={pathname}/>
   </div>}
  </main>;
 }

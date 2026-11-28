@@ -40,7 +40,7 @@ export default function LazyOverlay<P extends object>({title,onClose,source,body
   <BodyBoundary key={version} fallback={<div role="alert" className="v7-alert">
    <span>Couldn’t open {title}.</span><Button onClick={retry}>Retry</Button>
   </div>}>
-   <Suspense fallback={<div className="v7-overlay-pending" aria-label={'Opening '+title} aria-busy="true"><Skeleton surface="sheet"/></div>}>
+   <Suspense fallback={<div className="v7-overlay-pending" role="group" aria-label={'Opening '+title} aria-busy="true"><Skeleton surface="sheet"/></div>}>
     <div ref={panel}>{body}</div>
    </Suspense>
   </BodyBoundary>

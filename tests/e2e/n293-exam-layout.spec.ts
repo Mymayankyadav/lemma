@@ -5,7 +5,7 @@ test.use({serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,h
 const scenes=[
  {name:'Today',path:'/',region:'Upcoming exam',delay:/\/assets\/(TodayExams|home-demo)-/},
  {name:'Review',path:'/review',region:'After-exam review',delay:/\/assets\/home-demo-/},
- {name:'Path',path:'/p/real-analysis',region:'Return to study',delay:/\/assets\/(demo-api|home-demo)-/},
+ {name:'Path',path:'/p/real-analysis?tab=exam',region:'Coverage ledger',delay:/\/assets\/(demo-api|home-demo)-/},
 ] as const;
 
 async function observeLayout(page:Page){
@@ -40,7 +40,7 @@ for(const scene of scenes)test(`${scene.name} cold exam content stays within the
   await route.fulfill({response});
  });
  await page.goto('/lemma/?demo=1&flags=v7Shell,examMode#'+scene.path);
- await expect(page.getByRole('region',{name:scene.region,exact:true})).toBeVisible();
+ await expect(page.getByRole(scene.name==='Path'?'heading':'region',{name:scene.region,exact:true})).toBeVisible();
  if(scene.name==='Today')await expect(page.getByRole('region',{name:'Your next step'})).toBeVisible();
  if(scene.name==='Review')await expect(page.getByRole('region',{name:'Review counts'})).toBeVisible();
  if(scene.name==='Path')await expect(page.getByRole('tab',{name:'Exam'})).toBeVisible();

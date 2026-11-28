@@ -138,3 +138,26 @@
  content:counter(setup);display:inline-grid;place-items:center;margin-right:var(--v7-space-2);
  width:22px;height:22px;border-radius:50%;border:1px solid var(--v7-role-border-subtle);font-size:var(--v7-type-caption);
 }
+
+:where(html[data-v7][data-ui-screens]) .v7-today[data-recommended-step] {row-gap:var(--v7-space-4);}
+:where(html[data-v7][data-ui-screens]) .v7-today-next[data-lead] {margin-top:0;}
+:where(html[data-v7][data-ui-screens]) .v7-today-next[data-lead] .v7-today-next-actions {flex-wrap:wrap;}
+:where(html[data-v7][data-ui-screens]) .v7-today-next[data-lead] .v7-button {min-height:var(--v7-touch);white-space:normal;}
+:where(html[data-v7][data-ui-screens]) .v7-today-next[data-lead] .v7-primary {min-block-size:var(--v7-button-large);}
+:where(html[data-v7][data-ui-screens]) .v7-today-up-next {display:grid;gap:var(--v7-space-2);}
+:where(html[data-v7][data-ui-screens]) .v7-today-up-next:not(:has(> ul > li > *)),
+:where(html[data-v7][data-ui-screens]) .v7-today-up-next li:empty {display:none;}
+:where(html[data-v7][data-ui-screens]) .v7-today-up-next h2 {font:600 var(--v7-type-body)/var(--v7-leading-body) var(--v7-sans);}
+:where(html[data-v7][data-ui-screens]) .v7-today-up-next ul {display:grid;list-style:none;margin:0;padding:0;}
+:where(html[data-v7][data-ui-screens]) .v7-today-up-next li + li {border-block-start:var(--v7-hairline) solid var(--v7-role-border-subtle);}
+:where(html[data-v7][data-ui-screens]) .v7-today-up-next .v7-row-action {
+ min-block-size:var(--v7-touch);width:100%;padding-block:var(--v7-space-2);background:transparent;text-align:start;text-decoration:none;
+}
+:where(html[data-v7][data-ui-screens]) .v7-today-up-next .v7-list-copy {display:grid;min-inline-size:0;overflow-wrap:anywhere;}
+:where(html[data-v7][data-ui-screens]) .v7-today-up-next .v7-row-action > svg {width:18px;height:18px;flex:none;}
+:where(html[data-v7][data-ui-screens]:not([data-motion="reduced"])) .v7-today-target-track > span {transition:width var(--motion-base) var(--ease-standard);}
+
+@media (max-height:480px) and (orientation:landscape) {
+ :where(html[data-v7][data-ui-screens]) .v7-today[data-recommended-step] {row-gap:var(--v7-space-2);}
+ :where(html[data-v7][data-ui-screens]) .v7-today-next[data-lead] {gap:var(--v7-space-2);padding-block:var(--v7-space-3);}
+}

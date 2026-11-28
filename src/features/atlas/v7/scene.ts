@@ -1,7 +1,7 @@
 import type {LayoutResult} from './layout';
 import {TYPED_LINK_STYLE,type TypedEdge} from './typedLinks';
 import type {AtlasModel,StarState} from './model';
-import {roomLabelSpot} from './roomLabels';
+import {roomLabelSpot,type LabelBox} from './roomLabels';
 
 /**
  * Canvas renderer for the v7 Atlas sky (PLAN §6.12). It draws only what is in view,
@@ -27,6 +27,7 @@ const GRID=24,DUST=120,HIT_SLOP=22;
 
 type Ctx=CanvasRenderingContext2D&{letterSpacing?:string};
 interface Sprite{canvas:HTMLCanvasElement; half:number}
+interface ScreenLabel {text:string;box:LabelBox;size:number;weight:number;opacity:number;kind:'concept'|'subject'|'checkpoint'|'selected'}
 
 function seeded(seed:number):()=>number{let a=seed|0;return ()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};}
 function starPath(ctx:CanvasRenderingContext2D,cx:number,cy:number,outer:number,inner:number){
@@ -74,7 +75,8 @@ export class AtlasScene{
  private extent:number[];
  private topLabels:Set<number>;
  private neighbourSet=new Set<number>();
- constructor(private canvas:HTMLCanvasElement,private model:AtlasModel,private layout:LayoutResult,private palette:ScenePalette){
+ private satellites:{text:string;x:number;y:number}[]=[];
+ constructor(private canvas:HTMLCanvasElement,private model:AtlasModel,private layout:LayoutResult,private palette:ScenePalette,private labelLayer:SVGSVGElement|null=null){
   const ctx=canvas.getContext('2d');
   if(!ctx)throw new Error('Canvas 2D is unavailable');
   this.ctx=ctx as Ctx;
@@ -270,8 +272,10 @@ export class AtlasScene{
    ctx.drawImage(sprite.canvas,sx-half,sy-half,half*2,half*2);
   }
   ctx.globalAlpha=1;
+  if(this.labelLayer)this.satellites.length=0;
   if(selected!==null&&visible.includes(selected))this.drawSelection(selected,scale);
-  if(this.labelOpacity>0)this.drawLabels(visible,scale);
+  if(this.labelLayer)this.drawReadableLabels(this.labelLayer,visible,scale);
+  else if(this.labelOpacity>0)this.drawLabels(visible,scale);
  }
  private drawSky(){
   const {ctx,palette,camera}=this;
@@ -300,8 +304,78 @@ export class AtlasScene{
    const a=-Math.PI/2+n*2*Math.PI/Math.max(items.length,1),x=sx+Math.cos(a)*orbit,y=sy+Math.sin(a)*orbit;
    if(item.kind==='checkpoint'){
     ctx.fillStyle=colour;ctx.fillRect(x-4,y-4,8,8);
-    ctx.fillStyle=palette.textSecondary;ctx.fillText(item.label,x,y+(Math.sin(a)>=0?14:-14));
+    const yLabel=y+(Math.sin(a)>=0?14:-14);
+    if(this.labelLayer)this.satellites.push({text:item.label,x,y:yLabel});
+    else{ctx.fillStyle=palette.textSecondary;ctx.fillText(item.label,x,yLabel);}
    }else{ctx.fillStyle=colour;ctx.beginPath();ctx.arc(x,y,2.5,0,Math.PI*2);ctx.fill();}
+  });
+ }
+ private drawReadableLabels(layer:SVGSVGElement,visible:number[],scale:number){
+  const {ctx,model,layout,palette,camera,labelMargin:margin}=this;
+  const labels:ScreenLabel[]=[];
+  const occupied=visible.map(i=>{
+   const [x,y]=this.toScreen(layout.x[i],layout.y[i]),r=model.stars[i].radius*1.6*scale+3;
+   return {x:x-r,y:y-r,width:r*2,height:r*2};
+  });
+  const bounds={x:margin.left+6,y:margin.top+6,width:this.width-margin.right-margin.left-12,height:this.height-margin.bottom-margin.top-12};
+  const right=bounds.x+bounds.width,bottom=bounds.y+bounds.height;
+  const fits=(x:number,y:number,w:number,h:number)=>x>=bounds.x&&y>=bounds.y&&x+w<=right&&y+h<=bottom
+   &&!occupied.some(box=>x<box.x+box.width&&x+w>box.x&&y<box.y+box.height&&y+h>box.y);
+  const measure=(text:string,size:number,weight:number)=>{
+   ctx.font=weight+' '+size+'px '+palette.sans;
+   return Math.ceil(ctx.measureText(text).width)+6;
+  };
+  const place=(text:string,size:number,weight:number,width:number,kind:ScreenLabel['kind'],opacity:number,preferred:[number,number][],pack=false,anchor?:[number,number])=>{
+   const height=size+8;
+   const natural=preferred.find(([x,y])=>fits(x,y,width,height));
+   const point=natural??(pack?roomLabelSpot(preferred,width,height,bounds,occupied):null);
+   if(!point)return false;
+   const [x,y]=point,box={x,y,width,height};
+   occupied.push(box);
+   labels.push({text,box,size,weight,opacity,kind});
+   if(!natural&&anchor){
+    ctx.globalAlpha=opacity*.35;ctx.strokeStyle=palette.textSecondary;ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(...anchor);ctx.lineTo(Math.max(x,Math.min(x+width,anchor[0])),y+height/2);ctx.stroke();ctx.globalAlpha=1;
+   }
+   return !natural;
+  };
+  const concept=(i:number,selected:boolean,pack:boolean)=>{
+   const star=model.stars[i],[x,y]=this.toScreen(layout.x[i],layout.y[i]);
+   if(x<0||x>this.width||y<0||y>this.height)return false;
+   const text=star.label,size=selected?16:13,weight=selected?600:500,w=measure(text,size,weight),h=size+8;
+   const gap=star.radius*1.6*scale+7;
+   const muted=!selected&&(this.highlighted&&!this.highlighted.has(i)||this.selected!==null&&!this.neighbourSet.has(i));
+   return place(text,size,weight,w,selected?'selected':'concept',this.labelOpacity*(muted?.45:1),
+    [[x+gap,y-h/2],[x-gap-w,y-h/2],[x-w/2,y-gap-h],[x-w/2,y+gap]],pack,[x,y]);
+  };
+  if(this.labelOpacity>0){
+   if(this.selected!==null&&visible.includes(this.selected))concept(this.selected,true,true);
+   for(const info of model.clusters){
+    const [cx,cy]=layout.centres[info.index]??[0,0],size=12,weight=650,w=measure(info.name,size,weight);
+    const [x,y]=this.toScreen(cx,cy-(this.extent[info.index]??0)-18);
+    const focused=info.index===this.labelCluster&&visible.some(i=>model.stars[i].cluster===info.index);
+    if(!focused&&(x+w/2<0||x-w/2>this.width||y<0||y>this.height))continue;
+    const left=Math.max(bounds.x,Math.min(right-w,x-w/2));
+    const top=Math.max(bounds.y,Math.min(bottom-size-8,y-(size+8)/2));
+    place(info.name,size,weight,w,'subject',this.labelOpacity,[[left,top]],true);
+   }
+   for(const {text,x,y} of this.satellites){
+    const w=measure(text,12,600);
+    place(text,12,600,w,'checkpoint',this.labelOpacity,[[x-w/2,y-10]]);
+   }
+   let packedLeft=camera.k>=FAR_ZOOM?MAX_PACKED_LABELS:0;
+   const candidates=visible.filter(i=>i!==this.selected&&(this.labelCluster!==null?model.stars[i].cluster===this.labelCluster:camera.k>=FAR_ZOOM||this.topLabels.has(i)))
+    .sort((a,b)=>model.stars[b].radius-model.stars[a].radius||a-b).slice(0,220);
+   for(const i of candidates)if(concept(i,false,this.labelCluster!==null&&packedLeft>0))packedLeft--;
+  }
+  while(layer.children.length>labels.length)layer.lastElementChild?.remove();
+  labels.forEach(({text,box,size,weight,opacity,kind},i)=>{
+   let node=layer.children[i];
+   if(!node){node=document.createElementNS('http://www.w3.org/2000/svg','text');layer.append(node);}
+   if(node.textContent!==text)node.textContent=text;
+   node.setAttribute('x',String(box.x+3));node.setAttribute('y',String(box.y+box.height/2));
+   node.setAttribute('font-size',String(size));node.setAttribute('font-weight',String(weight));
+   node.setAttribute('data-kind',kind);node.setAttribute('opacity',String(opacity));
   });
  }
  private drawLabels(visible:number[],scale:number){

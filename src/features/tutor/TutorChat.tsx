@@ -14,6 +14,7 @@ import {TutorComposer} from './TutorComposer';
 import type {TutorAnswerAid} from '../../../supabase/functions/_shared/tutor-answer-aids';
 import {TutorLayout, TutorOverview, type TutorPageContext} from './TutorLayout';
 import {TutorSelection, type TutorSelectedMessage} from './TutorMessageSelection';
+import {isFlagOn} from '../../flags';
 
 export type SendOptions = {includeObjective?: boolean; keepDraft?: boolean; acceptedSpans?: readonly TutorAcceptedSpan[]};
 const hints = [
@@ -85,6 +86,7 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
     (refs?inkDraft?.photos.some(image=>refs.has(image.id))||inkDraft?.editingDrawing&&refs.has(inkDraft.editingDrawing.id)
       :inkDraft?.photos.length));
   const overview = (view ?? (last || draft || hasInk || page.exam ? 'chat' : 'overview')) === 'overview';
+  const startCanvas = overview && isFlagOn('uiScreens');
   const latestCompleted = turns.filter(turn => turn.status === 'completed').at(-1);
   const latestReply = latestCompleted?.replyDeleted ? undefined : latestCompleted;
   const question = latestReply?.status === 'completed' ? latestReply.finalReply.nextQuestion || questionPreview(latestReply.finalReply.body) : '';
@@ -197,7 +199,7 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
     {!overview && question && <button className="tutor-pinned" type="button" aria-haspopup="dialog" inert={hideHeader} onClick={()=>setPanel('question')}>
       <span>On the table</span><strong><Tex source={question}/></strong>
     </button>}
-    <div className="chat" ref={chat} role="log" aria-label="Conversation" aria-live={selecting ? 'off' : 'polite'} data-selecting={selecting || undefined}
+    <div className="chat" ref={chat} role={startCanvas?'region':'log'} aria-label={startCanvas?'Session overview':'Conversation'} aria-live={startCanvas?undefined:selecting?'off':'polite'} data-selecting={selecting || undefined}
       onScroll={event => {const node = event.currentTarget; follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;}}>
       {status}
       {overview ? <TutorOverview page={page} busy={!last && !canSend} hasTurns={!!last}

@@ -61,10 +61,10 @@ export default function CheckpointV7(){
   queryFn:async()=>await getApi().getStudyTargetDue?.({kind:'checkpoint',id:view!.id})??0});
  const unavailable=query.error instanceof LemmaError&&['not_found','auth'].includes(query.error.code);
  if(!detail||!view||unavailable)return <main id="main-content" className="v7-page v7-learn" aria-label="Checkpoint"><DetailHeader title="Checkpoint" back={back}/>
-  {!online?<EmptyMoment title="Connect to open this checkpoint." action={{label:'Back to the path',to:back}}/>
+  {!online?<EmptyMoment heading="h1" title="Connect to open this checkpoint." action={{label:'Back to the path',to:back}}/>
    :query.isPending?<><Skeleton/><Skeleton/></>
-   :query.error instanceof LemmaError&&query.error.code==='not_found'?<EmptyMoment title="This checkpoint doesn't exist." action={{label:'Back to the path',to:back}}/>
-   :<div role="alert" className="v7-learn-empty"><p>Could not open this checkpoint.</p><Button onClick={()=>{void query.refetch();}}>Try again</Button></div>}</main>;
+   :query.error instanceof LemmaError&&query.error.code==='not_found'?<EmptyMoment heading="h1" title="This checkpoint doesn't exist." action={{label:'Back to the path',to:back}}/>
+   :<div role="alert" className="v7-learn-empty"><h1>Could not open this checkpoint.</h1><Button onClick={()=>{void query.refetch();}}>Try again</Button></div>}</main>;
  const step=currentStudyStep(view).index;
  const lockedAfter=detail.prereqs.map(code=>project.data?.checkpoints.find(cp=>cp.code===code)).find(cp=>cp&&cp.ui!=='done'&&cp.ui!=='revisit');
  return <main id="main-content" className={'v7-page v7-learn '+klass} aria-label="Checkpoint">

@@ -289,14 +289,14 @@ function ChartsPanel(){
  const weekday=(new Date(end).getUTCDay()+6)%7,start=end-(13*7+weekday)*86400000;
  const activity=Array.from({length:Math.floor((end-start)/86400000)+1},(_,index)=>({date:new Date(start+index*86400000).toISOString().slice(0,10),value:[0,6,22,45,75][index%5]}));
  return <div className="v7-compare-group">
-  <div className="v7-viz-card"><Chart title="Study time" kind="stacked" data={[
+  <div className="v7-viz-card"><Chart title="Study time" heading="h3" kind="stacked" data={[
     {label:"Mon",values:[2,1]},{label:"Tue",values:[3,2]},{label:"Wed",values:[1,2]}]}
     series={[{label:"Analysis",color:"var(--v7-role-subject-analysis)"},{label:"Algebra",color:"var(--v7-role-subject-algebra)"}]} format={n=>n+" h"}/></div>
-  <div className="v7-viz-card"><Chart title="Recall" kind="line" area data={[
+  <div className="v7-viz-card"><Chart title="Recall" heading="h3" kind="line" area data={[
     {label:"Mon",values:[72]},{label:"Tue",values:[86]},{label:"Wed",values:[91]}]}
     series={[{label:"Recall",color:"var(--v7-role-viz-heat4)"}]} format={n=>Math.round(n)+"%"}/></div>
-  <div className="v7-viz-card"><Heatmap title="Activity" data={activity} format={n=>n+" min"}/></div>
-  <div className="v7-viz-card"><HorizontalBars title="Time by subject" data={[
+  <div className="v7-viz-card"><Heatmap title="Activity" heading="h3" data={activity} format={n=>n+" min"}/></div>
+  <div className="v7-viz-card"><HorizontalBars title="Time by subject" heading="h3" data={[
     {label:"Analysis",value:6,color:"var(--v7-role-subject-analysis)"},
     {label:"Algebra",value:4,color:"var(--v7-role-subject-algebra)"},
     {label:"Topology",value:3,color:"var(--v7-role-subject-topology)"}]} format={n=>n+" h"}/></div>

@@ -1,3 +1,4 @@
+import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {fromEdge} from '../../../ui/v7/edges';
@@ -310,5 +311,3 @@ function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,on
    <Button small destructive onClick={()=>{void onDelete(task);}}>Delete</Button></div>}
  </li>;
 }
-
-import {RadioGroup} from '../../../ui/v7/RadioGroup';

@@ -19,12 +19,13 @@ export function usedBridges(model?: Pick<AtlasReadModel,'links'|'bridges'>) {
 }
 
 export function AtlasLayers({open,onClose,view,onView,filter,onFilter,kind,onKind,stale,onStale,model,legend,subset,onSubset,subjects,onSubject,
-  typedLinks=[],typedOn=false,onTyped}: {
+  typedLinks=[],typedOn=false,onTyped,navigation}: {
   subset:'All'|'Tonight'|'Shaky'|'Demonstrated';onSubset:(subset:'All'|'Tonight'|'Shaky'|'Demonstrated')=>void;
   subjects:{id:number;name:string}[];onSubject:(id:number)=>void;
   open:boolean;onClose:()=>void;view:AtlasLayer;onView:(view:AtlasLayer)=>void;
   filter:AtlasFilter;onFilter:(filter:AtlasFilter)=>void;kind:string;onKind:(kind:string)=>void;
   stale:boolean;onStale:(stale:boolean)=>void;model?:AtlasReadModel;legend:ReactNode;
+  navigation?:ReactNode;
   /** N227: Atlas V3's typed links on the map (an optional view) and their colour key. */
   typedLinks?:readonly TypedEdge[];typedOn?:boolean;onTyped?:(on:boolean)=>void;
 }) {
@@ -39,6 +40,7 @@ export function AtlasLayers({open,onClose,view,onView,filter,onFilter,kind,onKin
       <p className="v7-eyebrow">Map type</p>
       <div className="v7-atlas-layer-tiles">{layers.filter(layer=>layer.enabled).map(({value,label,icon:Icon})=>
         <button key={value} type="button" aria-pressed={view===value} onClick={()=>{onView(value);onClose();}}><Icon aria-hidden="true"/>{label}</button>)}</div>
+      {navigation}
       <p className="v7-eyebrow">Study state</p>
       <div className="v7-atlas-row" role="group" aria-label="Concept subsets">{(['All','Tonight','Shaky','Demonstrated'] as const).map(value=>
        <Chip key={value} selected={subset===value} onClick={()=>onSubset(value)}>{value==='All'?'All concepts':value}</Chip>)}</div>

@@ -30,7 +30,7 @@ test("Search lists Recent and Actions before typing and groups results while typ
  await page.getByRole("button",{name:"Search",exact:true}).click();
  const field=page.getByRole("combobox",{name:"Search"});
  await expect(field).toBeFocused();
- await expect(page.getByRole("region",{name:"Actions"})).toBeVisible();
+ await expect(page.getByRole("group",{name:"Actions"})).toBeVisible();
  await field.fill("a");
  const groups=page.locator(".v7-search-group");
  expect(await groups.count()).toBeGreaterThan(0);
