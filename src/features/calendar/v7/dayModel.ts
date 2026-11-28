@@ -3,14 +3,29 @@ import type {CalendarBlockRecord} from '../../../data/study/contract';
 import {shiftDay} from '../model';
 
 /** Pure rules for the v7 Calendar Day, so the strip, drops and toasts are testable from data. */
-export interface WeekCell{day:string;initial:string;number:number;long:string}
+export interface WeekCell{day:string;initial:string;short:string;number:number;long:string}
 const weekdayInitial=new Intl.DateTimeFormat('en',{timeZone:'UTC',weekday:'narrow'});
+const weekdayShort=new Intl.DateTimeFormat('en',{timeZone:'UTC',weekday:'short'});
 const dayDescription=new Intl.DateTimeFormat('en',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long'});
-export function weekCells(weekStart:string):WeekCell[]{
- return Array.from({length:7},(_,index)=>{
+export function weekCells(weekStart:string,count=7):WeekCell[]{
+ return Array.from({length:count},(_,index)=>{
   const day=shiftDay(weekStart,index),at=new Date(day+'T00:00:00.000Z');
-  return {day,initial:weekdayInitial.format(at),number:at.getUTCDate(),long:dayDescription.format(at)};
+  return {day,initial:weekdayInitial.format(at),short:weekdayShort.format(at),number:at.getUTCDate(),long:dayDescription.format(at)};
  });
+}
+
+/** Begin one elapsed hour before the earliest item, clipped to the civil day. */
+export function dayOpeningMinute(earliest:number|undefined):number {
+ return earliest===undefined?480:Math.max(0,earliest-60);
+}
+
+/** Keyboard choices use the same 15-minute increments as a pointer click. */
+export function openDaySlots(first:number,whole:number,occupied:readonly {startMinute:number;endMinute:number}[]):number[]{
+ const slots:number[]=[];
+ for(let minute=first;minute+15<=whole;minute+=15){
+  if(!occupied.some(item=>item.startMinute<minute+15&&item.endMinute>minute))slots.push(minute);
+ }
+ return slots;
 }
 export function monthLabel(day:string):string{
  return new Intl.DateTimeFormat('en',{timeZone:'UTC',month:'long',year:'numeric'}).format(new Date(day+'T00:00:00.000Z'));

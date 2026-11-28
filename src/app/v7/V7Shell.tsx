@@ -80,7 +80,7 @@ function Capture(){
  const [mode,setMode]=useState<'closed'|'sheet'|'picker'>('closed'),location=useLocation();
  const timer=useRef<number|null>(null),long=useRef(false),opener=useRef<HTMLButtonElement>(null);
  useEffect(()=>{const open=()=>{opener.current?.focus({preventScroll:true});setMode('sheet');};window.addEventListener('v7:capture',open);return()=>window.removeEventListener('v7:capture',open);},[]);
- const down=()=>{long.current=false;timer.current=window.setTimeout(()=>{long.current=true;setMode('picker');},350);};
+ const down=()=>{if(!onCards)captureModule.warm();long.current=false;timer.current=window.setTimeout(()=>{long.current=true;setMode('picker');},350);};
  const up=()=>{if(timer.current)window.clearTimeout(timer.current);timer.current=null;};
  const onCalendar=location.pathname.startsWith('/calendar');
  // On the card library Capture writes a new card (PLAN §6.11).
@@ -91,6 +91,7 @@ function Capture(){
  useEffect(()=>clearToasts(item=>item.tone==='danger'),[location.pathname]);
  return <>
   <button ref={opener} type="button" className="v7-capture" aria-label="Capture" title="Capture" aria-haspopup="dialog"
+   onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
    onClick={()=>{if(long.current){long.current=false;return;}if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}setMode('sheet');}}
    onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();setMode('picker');}}}><Plus aria-hidden="true"/>
@@ -179,10 +180,6 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  const beta=useSurfaceBeta(),foundations=isFlagOn('uiFoundations'),baseMotion=beta||foundations;
  const intent=useRouteIntent(baseMotion),warm=useRef(intent.warm);
  warm.current=intent.warm;
- useEffect(()=>afterPaintOnIdle(()=>{
-  if(navigator.onLine===false)return;
-  captureModule.warm();searchModule.warm();
- }),[]);
  useEffect(()=>{
   if(!baseMotion)return;
   const destinations=tabs.map(tab=>tab.to);
@@ -312,9 +309,10 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   };
   window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
  },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab]);
- return <div ref={shell} className="v7-shell" data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onPointerOverCapture={event=>{if(event.pointerType==='mouse')intent.warmLink(event.target,false);}}
-  onPointerDownCapture={event=>{if(event.button===0)intent.warmLink(event.target);}}
-  onFocusCapture={event=>intent.warmLink(event.target)} onClickCapture={event=>{
+ function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest('[data-v7-search-opener]'))searchModule.warm();}
+ return <div ref={shell} className="v7-shell" data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onPointerOverCapture={event=>{if(event.pointerType==='mouse'){intent.warmLink(event.target,false);warmSearch(event.target);}}}
+  onPointerDownCapture={event=>{if(event.button===0){intent.warmLink(event.target);warmSearch(event.target);}}}
+  onFocusCapture={event=>{intent.warmLink(event.target);warmSearch(event.target);}} onClickCapture={event=>{
    const link=remember(event);
    if(link)routePending.current?.preview(link.hash.slice(1).split(/[?#]/,1)[0]);
    const previous=routeTrigger.current;

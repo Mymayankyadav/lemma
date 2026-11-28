@@ -39,10 +39,10 @@ export function ViewMenu({value,options,onChange}:{value:string;options:readonly
   }
  };
  return <div ref={root} className="v7-cal-viewmenu" onKeyDown={keys}>
-  <button ref={button} type="button" className="v7-cal-viewmenu-button" aria-haspopup="menu" aria-expanded={open}
+  <button ref={button} type="button" className="v7-cal-viewmenu-button" data-v7-state="button" aria-haspopup="menu" aria-expanded={open}
    aria-label={'Calendar view: '+value} onClick={()=>setOpen(state=>!state)}><span>{value}</span><ChevronDown aria-hidden="true"/></button>
-  {open&&<div ref={menu} role="menu" aria-label="Calendar view" data-surface-role="S4" data-v7-lifted="" className="v7-cal-viewmenu-list">
-   {options.map(option=><button key={option} type="button" role="menuitemradio" aria-checked={option===value}
+  {open&&<div ref={menu} role="menu" aria-label="Calendar view" data-surface-role="S4" data-v7-layer="lifted" data-v7-lifted="" className="v7-cal-viewmenu-list">
+   {options.map(option=><button key={option} type="button" role="menuitemradio" data-v7-state="row" aria-checked={option===value}
     onClick={()=>{setOpen(false);button.current?.focus();if(option!==value)onChange(option);}}>
     <span>{option}</span>{option===value&&<Check aria-hidden="true"/>}</button>)}
   </div>}

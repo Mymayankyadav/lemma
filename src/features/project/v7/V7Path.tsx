@@ -154,6 +154,8 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
  const tab:Tab=tabs.find(item=>item.toLowerCase()===requested&&(item!=='Exam'||examEnabled&&(hasExam||exam.loading||!!exam.loadError)))??'Plan';
  useEffect(()=>{if(tab==='Sources')sourcesModule.warm();},[tab]);
  const online=useOnline(),data=query.data,cps=useMemo(()=>data?.checkpoints??[],[data]);
+ const waitingForExam=examEnabled&&online&&!!exam.owner&&(exam.loading||exam.evidencePending||
+  !!sitting&&recentExamReturn(sitting,exam.now)&&ideas.isPending);
  const estimates=usePathEstimates(cps),stages=useMemo(()=>groupCheckpointStages(cps),[cps]);
  const currentIndex=cps.findIndex(cp=>cp.ui==='now'),current=currentIndex>=0?cps[currentIndex]:null;
  const needsDetail=!!current&&(hasExam||current.currentStepText===undefined);
@@ -257,6 +259,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
     {!!estimates.total&&!estimates.hasCapacity&&<Link className="v7-path-chip-action" to="/settings?section=planning&capacity=1">Set time<ChevronRight size={14} aria-hidden="true"/></Link>}{project.status==='paused'&&<StatusBadge tone="warning">Paused</StatusBadge>}</div>}
    {isFlagOn('v7Qed')&&(project.status==='done'||data.total>0&&data.done>=data.total)&&<p className="v7-subhead"><ProofEnd/> Q.E.D.</p>}
   </header>
+  {waitingForExam?<div role="status" aria-label="Loading path sections"><Skeleton/><Skeleton/></div>:<>
   {params.get('new')==='1'&&cps.length>0&&<section className="v7-path-tell" aria-label="Tell your tutor">
    <p className="v7-eyebrow">Plan with your tutor</p>
    <Button variant="primary" onClick={()=>{void navigator.clipboard?.writeText(planPrompt(project.title)).then(()=>notify('Prompt copied',{tone:'success'})).catch(()=>notify('Copy was unavailable'));}}><Copy aria-hidden="true"/>Copy prompt</Button>
@@ -325,6 +328,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
     :!online?<p className="v7-path-note">Connect to load this exam ledger.</p>
     :exam.loadError?<p role="alert">Could not load the exam ledger.</p>:<Skeleton/>)}
   </section>
+  </>}
   {/* R2 · F11: one floating layer above the tab bar — the Continue pill; Review lives in the header actions. */}
   {setup&&<ExamSetupSheet key={project.id} data={data} zone={settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone}
    mode={cardMode(settings.data?.planning?.exam_card_mode)} disabled={!online} allowActivate={!exam.sittings.some(item=>item.status==='active')} onClose={()=>setSetup(false)} onSave={async(input,draft)=>{
@@ -333,7 +337,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
     finally{await exam.refresh();}
     if(draft)navigate(examTutorHref(data,id,'draft'));else setTab('Exam',id);
    }}/>}
-  {cps.length>0&&tab!=='Exam'&&<Dock className="v7-path-bar" role="group" aria-label="Path actions">
+  {!waitingForExam&&cps.length>0&&tab!=='Exam'&&<Dock className="v7-path-bar" role="group" aria-label="Path actions">
    <Button variant="primary" {...readingIntent(slug,sitting?.status==='active'?undefined:current?.code,'tutor')} onClick={()=>navigate(sitting?.status==='active'?examTutorHref(data,sitting.id,'next'):tutorHref(slug,current?.code))}>
     {sitting?.status==='active'?'Continue exam prep':'Continue with tutor'}
    </Button>

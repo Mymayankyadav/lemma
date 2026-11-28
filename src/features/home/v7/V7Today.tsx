@@ -15,7 +15,6 @@ import {getStudyApi} from '../../../data/study';
 import {getTaskApi,type TaskRecord} from '../../../data/tasks';
 import type {PresetRecord} from '../../../data/presets/contract';
 import {useToast} from '../../../ui/Toast';
-import {loadActiveFocusPresets} from '../../focus/PresetPicker';
 import type {CalendarBlockRecord,StudyEntryRecord} from '../../../data/study/contract';
 import {Button,Sheet} from '../../../ui/v7/components';
 import {LiveChip,MetaChip,StatusBadge} from '../../../ui/v7/Status';
@@ -25,7 +24,7 @@ import {DEFAULT_PLANNING} from '../../planner/model';
 import {Emblem} from '../../../ui/v7/Emblem';
 import {SubjectMark,subjectClass,type Subject} from '../../../ui/v7/Subject';
 import {openCalendarAfterSheet} from '../../../app/v7/calendarHandoff';
-import BlockSheet from '../../calendar/block-sheet/BlockSheet';
+import {TodayExams} from '../../exam/TodayExams';
 import {HubHeader} from '../../../app/v7/PageHeaders';
 import {useReadingIntent} from '../../../app/v7/readingIntent';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
@@ -41,7 +40,7 @@ import {useTodayDay} from './useTodayDay';
 import './today.css';
 
 const StudyDetails=retryNamed(()=>import('../../adaptive/panels/LearningDetails'),module=>module.StudyModelDetailsContent);
-const TodayExams=retryNamed(()=>import('../../exam/TodayExams'),module=>module.TodayExams);
+const BlockSheet=retryLazy(()=>import('../../calendar/block-sheet/BlockSheet'));
 const DesktopDayGrid=retryLazy(()=>import('../../calendar/v7/DayGrid'));
 function SubjectChip({subject,name}:{subject:Subject;name:string}){
  return <span className={'v7-tag '+subjectClass(subject)}><SubjectMark subject={subject}/><span>{name}</span></span>;
@@ -63,7 +62,7 @@ export default function V7Today(){
  const [presets,setPresets]=useState<PresetRecord[]>([]),[presetId,setPresetId]=useState<string|null>(null),[showAll,setShowAll]=useState(false);
  const [params,setParams]=useSearchParams();
  useEffect(()=>{if(params.get('quick')!=='1')return;setQuick(true);const next=new URLSearchParams(params);next.delete('quick');setParams(next,{replace:true});},[params,setParams]);
- useEffect(()=>{if(!quick)return;let live=true;void loadActiveFocusPresets().then(rows=>{if(live)setPresets(rows);}).catch(()=>{});return()=>{live=false;};},[quick]);
+ useEffect(()=>{if(!quick)return;let live=true;void import('../../focus/PresetPicker').then(module=>module.loadActiveFocusPresets()).then(rows=>{if(live)setPresets(rows);}).catch(()=>{});return()=>{live=false;};},[quick]);
  const dayQuery=useTodayDay(day,zone,canLoad);
  const {data,isError:error,refetch:reload}=dayQuery;
  const projects=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system&&project.status!=='archived'),[home.data]);
@@ -162,7 +161,7 @@ export default function V7Today(){
   <HubHeader title={firstRun?'Welcome to Lemma':nextStepEnabled&&localMinute(date,zone)<240?'Still up?':todayGreeting(date,zone)} date={nextStepEnabled?formatShortDate(day,{zone}):todayLabel} settings display>
    {!nextStepEnabled&&<p className="v7-today-briefing">{ready?briefing:' '}{ready&&asOf!==null&&<> <AsOf at={asOf} zone={zone}/></>}</p>}
   </HubHeader>
-  {isFlagOn('examMode')&&!!home.data?.exam?.sittings.length&&<Suspense fallback={<p role="status">Loading exams…</p>}><TodayExams home={home.data} now={now}/></Suspense>}
+  {isFlagOn('examMode')&&!!home.data?.exam?.sittings.length&&<TodayExams home={home.data} now={now}/>}
   {!ready?<>
    {home.data&&<>
     <p className="v7-today-briefing">{home.data.due} {home.data.due===1?'card':'cards'} due{home.dataUpdatedAt>0&&<> <AsOf at={home.dataUpdatedAt} zone={zone}/></>}</p>
@@ -270,12 +269,12 @@ export default function V7Today(){
     onAdjust={(block,patch)=>{void act(()=>getStudyApi().updateCalendarBlock(block.id,block.version,patch));}}
     onDropDay={()=>{}} onSwipe={()=>navigate('/calendar?view=day&date='+day)}/></Suspense>
   </aside>}
-  {editingBlock&&<BlockSheet v7 focusTitle returnTarget={()=>blockOpener.current} block={editingBlock} date={day} zone={zone}
+  {editingBlock&&<Suspense fallback={null}><BlockSheet v7 focusTitle returnTarget={()=>blockOpener.current} block={editingBlock} date={day} zone={zone}
    onClose={()=>setEditingBlock(null)} onRefresh={()=>{void reload();}}
    onShowInCalendar={(block,draft)=>openCalendarAfterSheet(()=>setEditingBlock(null),()=>{
     const date=localDay(zone,new Date(block.startsAt));
     void navigate('/calendar?view=day&date='+date+'&edit='+encodeURIComponent(block.id),{state:{calendarBlockDraft:draft}});
-   })}/>}
+   })}/></Suspense>}
   <Sheet open={quick} onClose={()=>setQuick(false)} title="Start a focus session" eyebrow="Quick focus"
    footer={<Button variant="primary" disabled={busy||!!entry} onClick={()=>{void startQuick();}}>Start focus</Button>}>
    {entry&&<p role="status" className="v7-disabled-reason">Unavailable · Finish or resume your running session first.</p>}

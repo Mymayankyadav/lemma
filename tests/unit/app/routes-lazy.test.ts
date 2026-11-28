@@ -16,14 +16,10 @@ const screens=[
 ] as const;
 
 describe('FIX #632: Today entry does not eagerly import unrelated routes',()=>{
- it('keeps the established eager legacy pages and lazily imports every other route',()=>{
-  expect(routes).toContain("import HomePage from '../features/home/Page'");
-  expect(routes).toContain("import ProjectsPage from '../features/projects/Page'");
-  expect(routes).toContain("import AtlasPage from '../features/atlas/Page'");
+ it('lazily imports every alternate-shell screen through its canonical route',()=>{
   const paths=readFileSync('src/features/projects/Page.tsx','utf8');
   expect(paths).toContain("void import('../cards/Page').catch(()=>{})");
   for(const [,feature] of screens){
-   if(['home','projects','atlas'].includes(feature))continue;
    expect(routes,feature).toContain("createLazyModule(()=>import('../features/"+feature+"/Page'))");
    expect(routes,feature).not.toContain("from '../features/"+feature+"/Page'");
   }

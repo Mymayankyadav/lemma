@@ -18,14 +18,16 @@ function paint(locator: Locator) {
  });
 }
 
-async function paintedMenuContrast(row: Locator) {
- const [color, background] = await row.evaluate(async el => {
+async function paintedContrast(item: Locator, surfaceSelector: string) {
+ const [color, background] = await item.evaluate(async (el, surface) => {
   await Promise.all(el.getAnimations().map(animation => animation.finished.catch(() => undefined)));
   const style = getComputedStyle(el);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = getComputedStyle(el.closest('.v7-popover')!).backgroundColor;
+  ctx.fillStyle = getComputedStyle(document.body).backgroundColor;
+  ctx.fillRect(0, 0, 1, 1);
+  ctx.fillStyle = getComputedStyle(el.closest(surface)!).backgroundColor;
   ctx.fillRect(0, 0, 1, 1);
   ctx.fillStyle = style.backgroundColor;
   ctx.fillRect(0, 0, 1, 1);
@@ -36,7 +38,7 @@ async function paintedMenuContrast(row: Locator) {
   }
   const pixel = ctx.getImageData(0, 0, 1, 1).data;
   return [style.color, `rgb(${pixel[0]}, ${pixel[1]}, ${pixel[2]})`];
- });
+ }, surfaceSelector);
  return contrast(color, background);
 }
 
@@ -96,23 +98,43 @@ for (const theme of ['graph', 'graph-night']) {
   await expect(option).toHaveAttribute('aria-selected', 'true');
   await page.mouse.move(0, 0);
   const rest = await paint(option);
-  expect(await paintedMenuContrast(option)).toBeGreaterThanOrEqual(4.5);
+  expect(await paintedContrast(option, '.v7-popover')).toBeGreaterThanOrEqual(4.5);
   await option.hover();
   await expect.poll(async () => (await paint(option)).backgroundColor).not.toBe(rest.backgroundColor);
-  expect(await paintedMenuContrast(option)).toBeGreaterThanOrEqual(4.5);
+  expect(await paintedContrast(option, '.v7-popover')).toBeGreaterThanOrEqual(4.5);
   await page.keyboard.press('Escape');
 
   await page.goto(base + '/tasks');
   await page.getByRole('button', { name: /^More actions for / }).first().click();
   const destructive = page.getByRole('menuitem', { name: 'Delete task', exact: true });
   await expect(destructive).toBeVisible();
-  expect(await paintedMenuContrast(destructive)).toBeGreaterThanOrEqual(4.5);
+  expect(await paintedContrast(destructive, '.v7-popover')).toBeGreaterThanOrEqual(4.5);
   await destructive.hover();
-  expect(await paintedMenuContrast(destructive)).toBeGreaterThanOrEqual(4.5);
+  expect(await paintedContrast(destructive, '.v7-popover')).toBeGreaterThanOrEqual(4.5);
   await page.mouse.down();
-  expect(await paintedMenuContrast(destructive)).toBeGreaterThanOrEqual(4.5);
+  expect(await paintedContrast(destructive, '.v7-popover')).toBeGreaterThanOrEqual(4.5);
   await page.mouse.move(0, 0);
   await page.mouse.up();
+ });
+}
+
+for (const theme of ['graph', 'graph-night']) {
+ test(`released Review hints and disabled Pad labels are readable in ${theme}`, async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  const base = `/lemma/?demo=1&flags=v7Shell,v7Spread,padLocal,-uiFoundations&theme=${theme}#`;
+  await page.goto(base + '/review');
+  await page.getByRole('button', { name: /^(Start review, \d+ cards?|Resume)/ }).first().click();
+  const hint = page.getByRole('button', { name: 'Show answer' }).locator('kbd');
+  await expect(hint).toBeVisible();
+  expect(await paintedContrast(hint, '.v7-primary')).toBeGreaterThanOrEqual(4.5);
+
+  await page.goto(base + '/pad?path=real-analysis&checkpoint=CP4');
+  for (const [label, surface] of [['Undo text', '.pad-math-keyboard'], ['Redo text', '.pad-math-keyboard'], ['Next slot', '.pad-math-keyboard'], ['Undo ink', '.local-pad-controls'], ['Clear ink', '.local-pad-controls']]) {
+   const tool = page.getByRole('button', { name: label, exact: true });
+   await expect(tool).toBeDisabled();
+   await expect(tool).toHaveCSS('opacity', '1');
+   expect(await paintedContrast(tool, surface)).toBeGreaterThanOrEqual(3);
+  }
  });
 }
 
@@ -157,6 +179,13 @@ test('shared controls use keyboard semantics, real targets and the phone keyline
  await remove.press('Enter');
  await expect(kit.getByRole('button', { name: 'Add Topology' })).toBeVisible();
  await expect(kit.getByText('Read-only label')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
+ await page.emulateMedia({ reducedMotion: 'reduce' });
+ const primary = kit.getByRole('group', { name: 'medium buttons' }).getByRole('button', { name: 'primary' });
+ await primary.hover();
+ await page.mouse.down();
+ expect((await paint(primary)).scale).toBe('none');
+ await page.mouse.up();
 });
 
 test('the released kit keeps its surface ladder with the foundations disabled', async ({ page }) => {

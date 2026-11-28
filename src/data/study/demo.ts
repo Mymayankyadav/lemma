@@ -44,8 +44,8 @@ function links(input: { subjectId?: string | null; projectId?: string | null; ch
     checkpointId: input.checkpointId ?? null, sessionId: input.sessionId ?? null,
   };
 }
-/** N121 G1: saved focus is seeded only in the past (never overlapping "now"), and the
- * calendar has one study block later today and one busy block tomorrow. */
+/** Saved focus is seeded only in the past. The two commitments tomorrow
+ * exercise overlapping calendar lanes while keeping the same busy time. */
 export function weekSeed(now: Date): Snapshot {
   // Local calendar dates keep the example on sensible wall-clock hours in any zone.
   const at = (dayOffset: number, hour: number, minute = 0): string =>
@@ -71,6 +71,9 @@ export function weekSeed(now: Date): Snapshot {
     ...links({}), id: id(), kind: 'busy', title: 'Other commitment', startsAt: at(1, 15), endsAt: at(1, 16),
     timeZone: zone, status: 'planned', version: 1,
   };
+  const overlapping: CalendarBlockRecord = {
+    ...busy, id: id(), title: 'Project meeting', startsAt: at(1, 15, 15),
+  };
   return {
     schema: 1,
     entries: [
@@ -78,7 +81,7 @@ export function weekSeed(now: Date): Snapshot {
       saved(-3, 11, 40, 'Practice linear algebra', 'subject-linear', 'project-linear'),
       saved(-5, 14, 30, 'Review topology', 'subject-topology', 'project-topology'),
     ],
-    blocks: [study, busy],
+    blocks: [study, busy, overlapping],
   };
 }
 function load(key: string): Snapshot | null {

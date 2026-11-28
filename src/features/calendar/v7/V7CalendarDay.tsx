@@ -3,7 +3,7 @@ import {AnimatePresence,motion,useIsPresent} from 'motion/react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {authSignedOut} from '../../../data/authBoundary';
 import {calendarRangeQuery,useCalendarIdentity,useCalendarRange,useCalendarRangeCache,type CalendarRangeData} from '../../../data/study/calendarRange';
-import {useSurfaceBeta} from '../../../app/surfaceBeta';
+import {useBaseSurfaceMotion} from '../../../app/surfaceBeta';
 import {useMotionReduced} from '../../../ui/v7/effects';
 import {distances,durations,easings} from '../../../ui/v7/motion';
 import {Disclosure} from '../../../ui/v7/Disclosure';
@@ -31,6 +31,7 @@ import {dueForDay,emptyCalendarDues,type CalendarDues} from '../deadlines/DueDay
 import {loadCalendarDues} from '../deadlines/load';
 import {calendarRange,dayKey,savedSlices,shiftDay,validDayKey,weekStartDay} from '../model';
 import {calendarTimeFormatter} from '../views/WeekView';
+import {civilRangeLabel} from '../views/labels';
 import DayGrid,{type BlockLook,type SuggestedBlock} from './DayGrid';
 import WeekGrid from './WeekGrid';
 import MonthGrid from './MonthGrid';
@@ -38,7 +39,7 @@ import AgendaList,{DueRow} from './AgendaList';
 import OverdueSheetV7 from './OverdueSheetV7';
 import SuggestionsBanner from './SuggestionsBanner';
 import {DEFAULT_LENGTH,lengthFromParam,quickStart} from './quickAddModel';
-import {adjacentPeriod,dotClasses,loadRange,parseView,viewLabel,type CalendarView} from './viewModel';
+import {adjacentPeriod,dotClasses,loadRange,parseView,viewLabel,WEEK_COMPACT_BREAKPOINT,weekWindowStart,type CalendarView} from './viewModel';
 import {weekCells,monthLabel,moveToDay,movedLabel} from './dayModel';
 import {useEnterMarks} from '../../../ui/v7/useEnterMarks';
 import './calendar.css';
@@ -54,17 +55,18 @@ type PageAnchor={view:CalendarView;date:string;identity:string;data:CalendarRang
 
 /** PLAN §6.5: the shape of the day, with a week strip above and a time grid below. */
 export default function V7CalendarDay(){
- const atlas=useAtlasModel(),continuity=useSurfaceBeta();
+ const atlas=useAtlasModel(),continuity=useBaseSurfaceMotion();
  const navigate=useNavigate(),location=useLocation();
  const home=useHome(),settings=useSettings(),notify=useToast();
  const [params,setParams]=useSearchParams();
  const zone=settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
  const firstDay=settings.data?.weekStart??1,clock24h=settings.data?.clock24h??true;
- const desktop=useMinWidth(1100),wideControls=useMinWidth(700);
+ const desktop=useMinWidth(1100),wideControls=useMinWidth(700),compactWeek=!useMinWidth(WEEK_COMPACT_BREAKPOINT);
  const raw=params.get('date'),today=dayKey(new Date(),zone),date=validDayKey(raw)?raw:today,view=parseView(params.get('view')??(desktop?'week':'day'));
+ const compactWindow=view==='week'&&compactWeek;
  const identity=useCalendarIdentity(),currentIdentity=useRef(identity);currentIdentity.current=identity;
  const client=useQueryClient(),cache=useCalendarRangeCache(identity);
- const range=useMemo(()=>loadRange(view,date,zone,firstDay),[view,date,zone,firstDay]);
+ const range=useMemo(()=>loadRange(view,date,zone,firstDay,compactWindow),[view,date,zone,firstDay,compactWindow]);
  const schedule=useCalendarRange(identity,range,continuity);
  const dueQuery=useQuery({queryKey:['calendar-dues',identity],enabled:()=>!authSignedOut(),staleTime:30_000,
   queryFn:()=>loadCalendarDues().catch(()=>emptyCalendarDues)});
@@ -133,7 +135,7 @@ export default function V7CalendarDay(){
   if(!continuity||!ready||authSignedOut())return;
   const prefetch=()=>{
    for(const direction of [-1,1]){
-    const adjacent=loadRange(view,adjacentPeriod(view,date,direction),zone,firstDay);
+    const adjacent=loadRange(view,adjacentPeriod(view,date,direction),zone,firstDay,compactWindow);
     void client.prefetchQuery(calendarRangeQuery(identity,adjacent));
    }
   };
@@ -143,7 +145,7 @@ export default function V7CalendarDay(){
   }
   const id=window.setTimeout(prefetch,0);
   return ()=>window.clearTimeout(id);
- },[continuity,ready,view,date,zone,firstDay,identity,client]);
+ },[continuity,ready,view,date,zone,firstDay,compactWindow,identity,client]);
  const projects=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system),[home.data]);
  const lookOf=useCallback((block:CalendarBlockRecord):BlockLook=>{
   const project=projects.find(candidate=>candidate.id===block.projectId);
@@ -170,6 +172,7 @@ export default function V7CalendarDay(){
   const next=new URLSearchParams(params);next.set('view','day');next.set('date',day);next.delete('new');next.delete('edit');next.delete('start');setParams(next);
  }
  function sheetParams(startsAt?:string,edit?:string){
+  opener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
   const next=new URLSearchParams(params);next.set('view',view);next.set('date',date);
   if(edit){next.set('edit',edit);next.delete('new');next.delete('start');}
   else{next.set('new','block');next.delete('edit');if(startsAt)next.set('start',startsAt);else next.delete('start');}
@@ -263,11 +266,13 @@ export default function V7CalendarDay(){
   catch{notify('That local time does not exist on the selected day.',{tone:'danger'});}
  };
  const monthWord=monthLabel(date);
- const movePeriod=(direction:number)=>go('date',adjacentPeriod(view,date,direction));
+ const shiftWindow=(direction:1|-1)=>go('date',shiftDay(date,direction));
+ const movePeriod=(direction:1|-1)=>compactWindow?shiftWindow(direction):go('date',adjacentPeriod(view,date,direction));
+ const periodName=view==='month'?'month':compactWindow?'day':'week';
  useEffect(()=>setCollapsed(false),[view]);
  const rankedSlots=(atlas.data?.slots??[]).filter(({slot})=>addedSlots.has(slot.id)
   ||!blocks.some(block=>block.status!=='cancelled'&&Date.parse(block.startsAt)<Date.parse(slot.ends_at)&&Date.parse(block.endsAt)>Date.parse(slot.starts_at)));
- const slotRange=view==='week'?loadRange(view,date,zone,firstDay):dayRange;
+ const slotRange=view==='week'?range:dayRange;
  const visibleSlots=rankedSlots.flatMap(({slot}):SuggestedBlock[]=>{
   if(addedSlots.has(slot.id)||Date.parse(slot.starts_at)<Date.parse(slotRange.start)||Date.parse(slot.ends_at)>Date.parse(slotRange.end)
    ||suggested.some(item=>Date.parse(item.start)<Date.parse(slot.ends_at)&&Date.parse(item.end)>Date.parse(slot.starts_at)))return [];
@@ -311,17 +316,18 @@ export default function V7CalendarDay(){
   </HubHeader>
   <div className="v7-cal-toolbar" role="group" aria-label="Calendar navigation">
    <CalendarViewControls value={viewLabel(view)} onChange={chooseView} wide={wideControls} continuity={continuity}/>
+   {compactWindow&&<span className="v7-cal-period-label" aria-live="polite">{civilRangeLabel(weekWindowStart(date),shiftDay(date,1))}</span>}
    {loadingAt!==null&&shown&&!showSkeleton&&<span className="v7-cal-updating v7-meta" role="status">Updating…</span>}
    <span className="v7-cal-toolbar-gap" aria-hidden="true"/>
    {view==='day'&&<IconButton label="Browse day" onClick={()=>setBrowse(true)}><Clock aria-hidden="true"/></IconButton>}
-   <IconButton label={view==='month'?'Previous month':'Previous week'} onClick={()=>movePeriod(-1)}><ChevronLeft aria-hidden="true"/></IconButton>
-   <IconButton label={view==='month'?'Next month':'Next week'} onClick={()=>movePeriod(1)}><ChevronRight aria-hidden="true"/></IconButton>
+   <IconButton label={'Previous '+periodName} onClick={()=>movePeriod(-1)}><ChevronLeft aria-hidden="true"/></IconButton>
+   <IconButton label={'Next '+periodName} onClick={()=>movePeriod(1)}><ChevronRight aria-hidden="true"/></IconButton>
   </div>
   <DatePicker hideTrigger compact open={pickingDate} onOpenChange={setPickingDate} label="Calendar date" value={date} today={today} onChange={day=>go('date',day)}/>
-  {desktop&&<aside className="v7-cal-desktop-panel" aria-label="Selected day">
+  {desktop&&<aside className="v7-cal-desktop-panel" data-v7-layer="raised" aria-label="Selected day">
    <h2 className="v7-headline">{monthWord}</h2>
    <div className="v7-mini-month" role="group" aria-label="Choose a date">
-    {miniMonth.map(({day,label})=><button key={day} type="button" aria-pressed={day===date} aria-current={day===today?'date':undefined}
+    {miniMonth.map(({day,label})=><button key={day} type="button" className="v7-target" data-v7-state="chip" aria-pressed={day===date} aria-current={day===today?'date':undefined}
      data-outside={day.slice(0,7)!==date.slice(0,7)||undefined} aria-label={label} onClick={()=>go('date',day)}>{Number(day.slice(8))}</button>)}
    </div>
    <h3 className="v7-subhead">{formatShortDate(date,{zone})}</h3>
@@ -330,7 +336,7 @@ export default function V7CalendarDay(){
   </aside>}
   {view==='day'&&!collapsed&&<nav className="v7-cal-strip" aria-label="Week">
    {cells.map(cell=>{const dots=stripDots(cell.day);
-    return <button key={cell.day} type="button" data-strip-day={cell.day} aria-label={cell.long+(cell.day===today?', today':'')} aria-pressed={cell.day===date}
+    return <button key={cell.day} type="button" data-strip-day={cell.day} data-v7-state="chip" aria-label={cell.long+(cell.day===today?', today':'')} aria-pressed={cell.day===date}
      data-today={cell.day===today?'true':'false'} className="v7-cal-cell" onClick={()=>go('date',cell.day)}>
      <small aria-hidden="true">{cell.initial}</small><span>{cell.number}</span>
      <i aria-hidden="true">{dots.map(klass=><SubjectGlyph key={klass} klass={klass}/>)}</i>
@@ -363,10 +369,11 @@ export default function V7CalendarDay(){
   </Sheet>
   <div className="v7-cal-content-slot" data-updating={loadingAt!==null&&shown&&!showSkeleton?true:undefined}>
    <AnimatePresence initial={false} custom={paneMotion}>
-    {showSkeleton?<CalendarPane key={'loading:'+view} transition={paneMotion}><CalendarSkeleton view={view} shownAt={loadingAt} shaped={continuity}/></CalendarPane>
+    {showSkeleton?<CalendarPane key={'loading:'+view} transition={paneMotion}><CalendarSkeleton view={view} compactWeek={compactWindow} shownAt={loadingAt} shaped={continuity}/></CalendarPane>
     :shown&&<CalendarPane key={shownView+'|'+shownDay} transition={paneMotion} busy={!ready}>
      {shownView==='week'&&<WeekGrid weekStart={weekStartDay(shownDay,firstDay)} date={shownDay} today={today} zone={zone} clock={clock} entries={entries} blocks={blocks} now={now} lookOf={lookOf}
-      anchor={continuity?anchor:undefined} pendingId={pendingMove?.identity===identity?pendingMove.block.id:undefined} suggested={[...suggested,...visibleSlots]} onDay={openDay} onEdit={block=>sheetParams(undefined,block.id)} onOpenEntry={openEntry}/>}
+      anchor={continuity?anchor:undefined} pendingId={pendingMove?.identity===identity?pendingMove.block.id:undefined} suggested={[...suggested,...visibleSlots]}
+      onWindowShift={compactWeek?shiftWindow:undefined} onDay={openDay} onEdit={block=>sheetParams(undefined,block.id)} onOpenEntry={openEntry}/>}
      {shownView==='month'&&<MonthSection date={shownDay} today={today} zone={zone} firstDay={firstDay} clock={clock} entries={entries} blocks={blocks} dues={dues} lookOf={lookOf}
       onPick={day=>go('date',day)} onOpen={openDay} onEdit={block=>sheetParams(undefined,block.id)}/>}
      {shownView==='agenda'&&<AgendaList date={shownDay} today={today} zone={zone} clock={clock} clock24h={clock24h} entries={entries} blocks={blocks} dues={dues} projects={projects}
@@ -419,9 +426,9 @@ function CalendarPane({children,busy=false,transition}: {children:ReactNode;busy
   aria-hidden={!present||undefined} aria-busy={busy||undefined}
   custom={transition} variants={paneVariants} initial="enter" animate="ready" exit="exit">{children}</motion.div>;
 }
-function CalendarSkeleton({view,shownAt,shaped}:{view:CalendarView;shownAt:number|null;shaped:boolean}){
- const cells=!shaped?3:view==='month'?42:view==='week'?49:view==='day'?7:4;
- return <div className="v7-cal-skeleton" data-view={shaped?view:undefined} data-loading-surface={shaped?'section':undefined} data-shown-at={shownAt??undefined} role="status" aria-label={shaped?viewLabel(view)+' calendar loading':'Loading calendar'}>
+function CalendarSkeleton({view,compactWeek,shownAt,shaped}:{view:CalendarView;compactWeek:boolean;shownAt:number|null;shaped:boolean}){
+ const cells=!shaped?3:view==='month'?42:view==='week'?(compactWeek?21:49):view==='day'?7:4;
+ return <div className="v7-cal-skeleton" data-view={shaped?view:undefined} data-compact={compactWeek||undefined} data-loading-surface={shaped?'section':undefined} data-shown-at={shownAt??undefined} role="status" aria-label={shaped?viewLabel(view)+' calendar loading':'Loading calendar'}>
   {Array.from({length:cells},(_,index)=><span key={index} aria-hidden="true"/>)}
  </div>;
 }

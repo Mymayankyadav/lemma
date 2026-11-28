@@ -98,12 +98,12 @@
  :where(html[data-v7])[data-ui-foundations] :is(.v7-icon-button,[data-v7-state="icon"]) > svg {transition:scale var(--motion-state-out) var(--ease-standard);}
 
  @media (hover:hover) {
-  :where(html[data-v7])[data-ui-foundations] :is(
+  :where(html[data-v7])[data-ui-foundations] :where(
    [data-v7-state]:not([data-v7-state="field"],[data-v7-state="mark"],[data-v7-state="toggle"]),
    .v7-button,.v7-state-button,.v7-icon-button,.v7-filter-chip,.v7-toggle-button,.v7-badge-action,.v7-action-row,
    .v7-path-row,.v7-app-toast-action,.v7-app-toast-close,a.v7-card,.v7-segmented > button,.v7-tabs > button,
    .v7-calendar > button,.v7-menu > button,.v7-time-wheel > button,[data-v7-lifted] [role="option"]
-  ):hover:not(:disabled,[aria-disabled="true"],[inert] *) {
+  ):hover:not(:where(:disabled,[aria-disabled="true"],[inert] *)) {
    --v7-state-overlay:color-mix(in srgb,var(--v7-state-ink) var(--v7-state-hover-alpha),transparent);
    transition-duration:var(--motion-instant);
   }

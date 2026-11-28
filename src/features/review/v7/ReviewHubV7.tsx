@@ -75,7 +75,10 @@ export default function ReviewHubV7(){
  const minutes=useReviewEstimate(result.batch.length);
  const memory=useMemo(()=>memoryStats(insights.data?.reviews??[]),[insights.data]);
  const outlook=useMemo(()=>subjectForecast(forecast.data??[]),[forecast.data]);
- const loading=decks.isPending||cards.isPending||settings.isPending;
+ const examEnabled=isFlagOn('examMode');
+ // Home already includes the after-exam state. Commit the round and its hero together.
+ const waitingForExam=examEnabled&&home.isPending&&home.fetchStatus!=='paused';
+ const loading=decks.isPending||cards.isPending||settings.isPending||waitingForExam;
  // N151: a failed refresh with older numbers still in hand shows them with "as of", not the error.
  const failed=[decks,cards,settings].some(query=>query.isError&&query.data===undefined);
  // N151 · AN3: "as of HH:MM" beside the hub's numbers when any of them come from the saved copy, not the server.
@@ -91,7 +94,8 @@ export default function ReviewHubV7(){
   if(project.children.filter(node=>node.due>0).every(node=>next.has(node.key)))next.add(project.key);else next.delete(project.key);
   setSelected(next);
  }
- const afterExam=isFlagOn('examMode')&&home.data?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,Date.now()));
+ const afterExam=examEnabled&&home.data?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,Date.now()));
+ const waitingForRound=loading||!!afterExam&&!restored;
  const secondsPerCard=minutes&&result.batch.length?Math.max(10,Math.ceil(minutes*60/result.batch.length)):45;
  const roundMinutes=settings.data?.reviewBudget?.minutes??10, roundCards=settings.data?.reviewBudget?.cards??20;
  const manageable=result.batch.slice(0,Math.min(roundCards,Math.floor(roundMinutes*60/secondsPerCard)));
@@ -136,7 +140,7 @@ export default function ReviewHubV7(){
    {/* PA1/RV6: "Cards" means only the library under Paths, so the hub's tabs are Due and Practice. */}
    <nav className="v7-hub-tabs" aria-label="Review sections"><Link to="/review" aria-current="page">Due</Link><Link to="/practice">Practice</Link></nav>
   </HubHeader>
-  {afterExam&&!active&&manageable.length>0&&<section className="v7-exam-panel" aria-label="After-exam review">
+  {!waitingForRound&&afterExam&&!active&&manageable.length>0&&<section className="v7-exam-panel" aria-label="After-exam review">
    <h2 className="v7-subhead">A manageable round</h2>
    <p>{manageable.length} cards · about {Math.max(1,Math.ceil(manageable.length*secondsPerCard/60))} min</p>
    <div className="v7-exam-actions"><Button disabled={busy} onClick={()=>{void start(manageable,[...enabled])}}>Start manageable round</Button></div>
@@ -147,10 +151,10 @@ export default function ReviewHubV7(){
     {nextDue.data&&<>Next review · <time dateTime={nextDue.data.day}>{formatShortDate(nextDue.data.day,{zone:settings.data?.timeZone})}</time>
      {' · '+nextDue.data.count+(nextDue.data.count===1?' card':' cards')}</>}
    </EmptyMoment>)}
-  {(loading||checkingLibrary)&&<p role="status" className="v7-rv-note">Loading review decks…</p>}
-  {!loading&&failed&&<div role="alert" className="v7-rv-error"><p>Erratum: your review decks didn’t load. Try again.</p>
+  {(waitingForRound||checkingLibrary)&&<p role="status" className="v7-rv-note">Loading review decks…</p>}
+  {!waitingForRound&&failed&&<div role="alert" className="v7-rv-error"><p>Erratum: your review decks didn’t load. Try again.</p>
    <Button onClick={()=>{void decks.refetch();void cards.refetch();void settings.refetch();}}>Retry</Button></div>}
-  {!loading&&!failed&&!empty&&<>
+  {!waitingForRound&&!failed&&!empty&&<>
    <section className="v7-rv-hero" aria-label="Review counts">
     {/* A2 · IL-03: all caught up. */}
     {count===0&&totalDue===0&&<Illustration name="review" width={120} className="v7-rv-art"/>}

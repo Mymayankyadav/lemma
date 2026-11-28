@@ -2209,7 +2209,7 @@ export class DemoAdapter implements LemmaApi {
   async getReviewTargetItems(target:import('../review-target').ReviewDomainTarget){
     return clone(this.eligible(target.kind==='card'?target.id:undefined,target));
   }
-  getReviewTargetLabel(target:import('../review-target').ReviewDomainTarget){
+  async getReviewTargetLabel(target:import('../review-target').ReviewDomainTarget){
     switch(target.kind){
       case 'card':return 'Saved card';
       case 'path':return this.store.projects.find(row=>row.id===target.id)?.title;

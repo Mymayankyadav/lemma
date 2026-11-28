@@ -1,7 +1,7 @@
 import {execFileSync} from 'node:child_process';
 import {readFileSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
-import {countsOf, increases} from './ratchet.mjs';
+import {countsOf, increases, validateRatchet} from './ratchet.mjs';
 import {scanSource} from './design-static.mjs';
 import {baselineDevices, scenesFor, schemes} from './gate-scenes.mjs';
 
@@ -12,8 +12,8 @@ if (command === 'compare') {
   execFileSync('git', ['rev-parse', '--verify', arg + '^{commit}'], {stdio: 'ignore'});
   const files = execFileSync('git', ['ls-tree', '--name-only', arg, file], {encoding: 'utf8'});
   if (files.trim()) {
-    const previous = JSON.parse(execFileSync('git', ['show', arg + ':' + file], {encoding: 'utf8'}));
-    const next = JSON.parse(readFileSync(file, 'utf8'));
+    const previous = validateRatchet(JSON.parse(execFileSync('git', ['show', arg + ':' + file], {encoding: 'utf8'})));
+    const next = validateRatchet(JSON.parse(readFileSync(file, 'utf8')));
     const raised = increases(previous, next);
     if (raised.length) throw new Error('UI lint ratchet increased:\n' + JSON.stringify(raised, null, 2));
   }

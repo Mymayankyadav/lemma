@@ -2,11 +2,11 @@ import { test, expect, type TestInfo } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { measureDesignLint } from '../../scripts/ui-audit/design-computed.mjs';
 import { scanSource, scanStyles } from '../../scripts/ui-audit/design-static.mjs';
-import { countsOf, regressions } from '../../scripts/ui-audit/ratchet.mjs';
+import { countsOf, regressions, validateRatchet } from '../../scripts/ui-audit/ratchet.mjs';
 import { auditOptions, baselineDevices, scenesFor, schemes, visitAuditScene } from './helpers/ui-audit';
 type Counts = Record<string, number>;
 const baseline: { static: Counts; scenes: Record<string, Counts> } =
-  JSON.parse(readFileSync(new URL('./ui-lint-ratchet.json', import.meta.url), 'utf8'));
+  validateRatchet(JSON.parse(readFileSync(new URL('./ui-lint-ratchet.json', import.meta.url), 'utf8')));
 
 async function assertRatchet(testInfo: TestInfo, key: string, violations: Record<string, unknown[]>, limit: Counts | undefined) {
   const counts = countsOf(violations);

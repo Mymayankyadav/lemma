@@ -53,13 +53,15 @@ export function instantAt(date:string,time:string,zone:string):string{
  if(!instant)throw new Error('Choose a valid local date and time.');
  return instant;
 }
-/** PLAN §6.1 F: one field, four types chosen from the text, removable tokens, a footer that names the result. */
+/** Explicit capture types, removable tokens and a footer that names the result. */
 export default function CaptureSheet({onClose,initialKind=null,picker=false}:{onClose:()=>void;initialKind?:CaptureKind|null;picker?:boolean}){
  const calendar=useCalendarRangeCache(useCalendarIdentity()),cache=useQueryClient();
  const refreshBlocks=()=>{void calendar.refresh();void cache.invalidateQueries({queryKey:['home','today-day']});};
  const home=useHome(),settings=useSettings(),{entry}=useActiveFocus(),navigate=useNavigate(),notify=useToast();
  const zone=settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
  const [text,setText]=useState(()=>takeCaptureText()??''),voice=useNativeVoice(),[chosen,setChosen]=useState<CaptureKind|null>(initialKind),[ignored,setIgnored]=useState<ReadonlySet<string>>(new Set());
+ const [defaultKind]=useState<CaptureKind>(()=>entry?'thought':'task');
+ const [card,setCard]=useState<{front:string;back:string}|null>(null);
  const chooseType=picker&&!text&&!chosen;
  const repair=useStudyUi();
  const firstCardEnabled=getMode()==='demo'?getDemoProfile()==='first-use':repair&&!!authOwner();
@@ -124,19 +126,23 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
  },[details]);
  const saving=useRef(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const paths=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system&&project.status!=='archived').map(project=>({id:project.id,slug:project.slug,title:project.title})),[home.data]);
- const parse=useMemo(()=>parseCapture(text,{now:new Date(),zone,paths,session:!!entry},ignored,chosen),[text,zone,paths,entry,ignored,chosen]);
+ const selectedKind=chosen??defaultKind;
+ const parse=useMemo(()=>parseCapture(text,{now:new Date(),zone,paths,session:defaultKind==='thought'},ignored,selectedKind),[text,zone,paths,defaultKind,ignored,selectedKind]);
  const kind=parse.kind,project=home.data?.projects.find(item=>item.id===parse.path?.id);
+ const faces=card??{front:text.includes('::')?parse.front:text,back:parse.back};
+ const front=faces.front.trim(),cardBack=faces.back.trim();
+ const hasInput=kind==='card'?!!(front||cardBack):!!text.trim();
  const tokens=repair&&kind==='block'&&blockKind==='busy'?parse.tokens.filter(token=>token.type!=='path'):parse.tokens;
  const start=defaultStart(parse.date,parse.time,{now:new Date(),zone});
- const title=kind==='card'?parse.front:parse.title;
+ const title=parse.title;
  const taskDraft=()=>captureTaskDraft(parse,start.date,zone,project?.subject.id??null);
  // Every block needs a zoned start, even without explicit tokens. Task expansion
  // also binds a wall-clock zone because the owner may add a due time in the full form.
  const hasOwnerZone=!!settings.data?.timeZone;
  const waitingToSave=!hasOwnerZone&&(kind==='block'||(kind==='task'&&!!(parse.date||parse.time)));
  const waitingToExpand=!hasOwnerZone&&(kind==='task'||kind==='block');
- const reason=waitingToSave?'Your time zone must load before saving a scheduled item.':!text.trim()?'Type something to add.':kind==='card'&&(!parse.front||!parse.back)?'Write the card as front :: back.':kind!=='block'&&!title?'Add a title.':'';
- function reset(){setText('');setChosen(initialKind);setBlockKind('study');setIgnored(new Set());setError('');}
+ const reason=waitingToSave?'Your time zone must load before saving a scheduled item.':kind==='card'?front&&cardBack?'':'Write the front and back of the card.':!hasInput?'Type something to add.':kind!=='block'&&!title?'Add a title.':'';
+ function reset(){setText('');setCard(null);setChosen(initialKind);setBlockKind('study');setIgnored(new Set());setError('');}
  function close(){reset();onClose();}
  function back(){showDetails(null);setThought('');setError('');}
  function rememberCaret(){
@@ -177,7 +183,7 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
     if(firstCardEnabled&&await emptyLibrary()){rememberCaret();showDetails({type:'first-card'});return;}
     const target=project??home.data?.projects.find(item=>!item.system);
     if(!target)throw Error('Add a path before adding cards.');
-    const api=getApi(),made=await api.createNote({projectSlug:target.slug,front:parse.front,back:parse.back,type:'basic',kind:'other'});
+    const api=getApi(),made=await api.createNote({projectSlug:target.slug,front,back:cardBack,type:'basic',kind:'other'});
     notify('Card added to '+target.title,{tone:'success',action:{label:'Undo',onClick:()=>{void api.setNoteStatus(made.noteNo,'deleted');}}});
    }else{
     await parkThought(parse.title||text.trim());
@@ -220,8 +226,8 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
   const date=dayKey(new Date(draft.startsAt),draft.zone);
   openCalendarAfterSheet(close,()=>{void navigate('/calendar?view=day&date='+date+'&new=block',{state:{calendarBlockDraft:draft}});});
  }
- const cardDraft={front:parse.front,back:parse.back,projectSlug:project?.slug??paths[0]?.slug??''};
- const dirty=!!text.trim()||!!thought.trim();
+ const cardDraft={front,back:cardBack,projectSlug:project?.slug??paths[0]?.slug??''};
+ const dirty=!!text.trim()||!!card?.front.trim()||!!card?.back.trim()||!!thought.trim();
  const fullCardForm=<CardEditorSheet open onClose={back} frame={CaptureDetailFrame} draft={cardDraft}
   busy={busy} submitError={error} onSubmit={value=>{void fullCard(value);}}/>;
  return <div ref={panel} className="v7-capture-flow">{details?<CaptureStep.Provider value={{onBack:back,dirty}}>
@@ -237,21 +243,33 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
    </CaptureDetailFrame>}
  </CaptureStep.Provider>:<OverlayFrame title="Capture" dirty={dirty}
   footer={<><Button variant="ghost" className="v7-action-tertiary" onClick={more} disabled={busy||waitingToExpand} title={waitingToExpand?'Waiting for your time zone':undefined}>Add details</Button>
-   {reason&&text.trim()&&<p id="v7-capture-reason" className="v7-disabled-reason v7-footer-reason">{reason}</p>}
-   <Button variant="primary" disabled={!!reason||busy} aria-describedby={reason&&text.trim()?'v7-capture-reason':undefined} onClick={()=>{void save();}}>{addLabel[kind]}</Button></>}>
+   {reason&&(hasInput||kind==='card')&&<p id="v7-capture-reason" className="v7-disabled-reason v7-footer-reason">{reason}</p>}
+   <Button variant="primary" disabled={!!reason||busy} aria-describedby={reason&&(hasInput||kind==='card')?'v7-capture-reason':undefined} onClick={()=>{void save();}}>{addLabel[kind]}</Button></>}>
   <div className="v7-capture-step" data-direction="back">
   {chooseType&&<div className="v7-capture-types" role="group" aria-label="Choose a type">{captureKinds.map(item=>{const Icon=icons[item];
    return <button key={item} type="button" aria-pressed={chosen===item} onClick={()=>setChosen(item)}><Icon aria-hidden="true"/>{kindLabel[item]}</button>;})}</div>}
-  <textarea ref={field} data-v7-autofocus="true" className="v7-capture-field" rows={3} maxLength={500} aria-label="What do you want to add?" placeholder="What do you want to add?"
-   value={text} onSelect={rememberCaret} onChange={event=>{setText(event.target.value);}}
-   onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void save();}}}/>
-  {voice.available&&<Button small variant="ghost" onClick={()=>{void voice.listen().then(spoken=>{if(spoken)setText(previous=>(previous.trim()?previous.trim()+' ':'')+spoken);}).catch(()=>setError('Voice input is not available right now.'));}}><Mic aria-hidden="true"/>Speak</Button>}
-  <FirstUseHint name="capture">{!text&&<p className="v7-capture-hint">Try “Rudin ch 4 tomorrow 4pm 90m”</p>}</FirstUseHint>
+  {kind==='card'?<div className="v7-form-stack">
+   <label className="v7-field-group">Front<textarea ref={field} data-v7-autofocus="true" className="v7-capture-field" rows={2} maxLength={500} value={faces.front}
+    onSelect={rememberCaret} onChange={event=>setCard({...faces,front:event.target.value})}/></label>
+   <label className="v7-field-group">Back<textarea className="v7-capture-field" rows={2} maxLength={500} value={faces.back}
+    onChange={event=>setCard({...faces,back:event.target.value})}/></label>
+  </div>:<>
+   <textarea ref={field} data-v7-autofocus="true" className="v7-capture-field" rows={3} maxLength={500} aria-label="What do you want to add?" placeholder="What do you want to add?"
+    value={text} onSelect={rememberCaret} onChange={event=>{setText(event.target.value);}}
+    onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void save();}}}/>
+   {voice.available&&<Button small variant="ghost" onClick={()=>{void voice.listen().then(spoken=>{if(spoken)setText(previous=>(previous.trim()?previous.trim()+' ':'')+spoken);}).catch(()=>setError('Voice input is not available right now.'));}}><Mic aria-hidden="true"/>Speak</Button>}
+   <FirstUseHint name="capture">{!text&&<p className="v7-capture-hint">Try “Rudin ch 4 tomorrow 4pm 90m”</p>}</FirstUseHint>
+  </>}
   <p className="v7-sr-only" aria-live="polite">Adds {kind==='block'?'a time block':'a '+kind}</p>
   {tokens.length>0&&<ul className="v7-capture-tokens" aria-label="Recognised">{tokens.map(token=><li key={token.id}>
    <button type="button" aria-label={'Remove '+token.label} onClick={()=>setIgnored(new Set([...ignored,token.id]))}><span>{token.label}</span><X aria-hidden="true"/></button></li>)}</ul>}
   {!chooseType&&<div className="v7-capture-kinds" data-selected-kind={kind}><Segmented label="Type" options={captureKinds.map(item=>kindLabel[item])} value={kindLabel[kind]}
    onChange={label=>{const next=captureKinds.find(item=>kindLabel[item]===label);if(next)setChosen(next);}}/></div>}
+  {kind!=='card'&&parse.suggestion&&<div className="v7-capture-suggestion">
+   <button type="button" className="v7-filter-chip v7-target44" data-v7-state="chip" onClick={()=>{
+    setChosen(parse.suggestion);requestAnimationFrame(()=>field.current?.focus({preventScroll:true}));
+   }}>{parse.suggestion==='block'?'Make it a time block':'Make it a card'}</button>
+  </div>}
   {repair&&kind==='block'&&<div className="v7-form-stack">
    <Segmented label="Block kind" options={['Study','Busy']} value={blockKind==='study'?'Study':'Busy'} onChange={value=>setBlockKind(value==='Busy'?'busy':'study')}/>
 
