@@ -15,6 +15,7 @@ import type {FocusDefaultsPrefs,NotifyPrefs,PlanningPrefs,ReviewBudgetPrefs,Sett
 import {notifyUndo} from '../../../data/notify';
 import {useToast} from '../../../ui/Toast';
 import {Button,Field,Sheet,Slider,Stepper,Switch} from '../../../ui/v7/components';
+import {StaticTag} from '../../../ui/v7/KitPrimitives';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {requestLayerClose} from '../../../ui/v7/layers';
 import {formatDuration,zoneLongName} from '../../../lib/format';
@@ -324,8 +325,8 @@ export function ReminderLists({settings}:{settings:Settings}){
   {server&&<Group title="Test"><LinkRow label="Send a test reminder" onOpen={sendTest}/></Group>}
   {app&&<Suspense fallback={null}><PhoneReminders/></Suspense>}
   {app&&!server&&<Group title="In your Inbox on this phone" info="Lemma for Android has no push service, so these wait in your Inbox instead of arriving as notifications.">
-   {/* N220 (Owner report): what waits in the Inbox is a set of chips, not a column of rows that look tappable. */}
-   <li className="v7-set-chips">{rows.inbox.map(label=><span key={label} className="v7-meta-chip">{label}</span>)}</li>
+   <li className="v7-set-chips">{rows.inbox.map(label=>isFlagOn('uiFoundations')
+    ?<StaticTag key={label}>{label}</StaticTag>:<span key={label} className="v7-meta-chip">{label}</span>)}</li>
   </Group>}
   <Group title="Quiet hours">
    <ValueRow label="Starts" value={quiet.start} onOpen={()=>editor.setOpen({kind:'time',title:'Quiet hours start',value:quiet.start,onSave:start=>put({quiet:{start,end:quiet.end}})})}/>

@@ -136,16 +136,26 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
   if(drag.current?.frame!=null)cancelAnimationFrame(drag.current.frame);
  },[]);
  const draftTop=draft?(Date.parse(draft.start)-from)/MINUTE*HOUR_PX/60-first*HOUR_PX/60:null;
- useEffect(()=>{
+ useLayoutEffect(()=>{
   const node=scroll.current;if(!node||draftTop===null)return;
-  const timer=window.setTimeout(()=>{
+  const calendar=node.closest<HTMLElement>('.v7-cal');
+  let live=true;
+  const measure=()=>{
+   if(!live)return;
    node.scrollTop=Math.max(0,draftTop-HOUR_PX/4);
-   const sheet=document.querySelector<HTMLElement>('dialog[open].v7-sheet'),limit=sheet?sheet.getBoundingClientRect().top:innerHeight*.5;
    const box=node.querySelector<HTMLElement>('[data-kind="draft"]')?.getBoundingClientRect();
-   if(box&&box.bottom>limit-8)window.scrollBy({top:box.bottom-limit+16});
-  },60);
-  return()=>window.clearTimeout(timer);
- },[draftTop]);
+   // The modal locks the page, so scrolling window cannot clear its top edge.
+   // Reserve the measured preview, including wrapped action/header rows.
+   if(box&&calendar)calendar.style.setProperty('--v7-calendar-draft-bottom',Math.ceil(box.bottom)+'px');
+  };
+  measure();
+  const frame=requestAnimationFrame(measure);
+  const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);
+  observer?.observe(node);if(calendar)observer?.observe(calendar);
+  window.addEventListener('resize',measure);
+  void document.fonts?.ready.then(measure);
+  return()=>{live=false;cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener('resize',measure);calendar?.style.removeProperty('--v7-calendar-draft-bottom');};
+ },[draftTop,draft?.minutes,HOUR_PX]);
  function createAt(event:MouseEvent<HTMLDivElement>){
   if(event.target!==event.currentTarget||busy||suppress.current)return;
   const bounds=event.currentTarget.getBoundingClientRect();

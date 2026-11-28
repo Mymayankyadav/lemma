@@ -63,7 +63,7 @@
   }
  }
 
- :where(html[data-v7])[data-ui-foundations] :where(
+ :where(html[data-v7]):is([data-ui-foundations],[data-ui-screens]) :where(
   [data-v7-state]:not([data-v7-state="field"],[data-v7-state="mark"],[data-v7-state="toggle"]),
   .v7-button,.v7-state-button,.v7-icon-button,.v7-filter-chip,.v7-toggle-button,.v7-badge-action,.v7-action-row,
   .v7-path-row,.v7-app-toast-action,.v7-app-toast-close,a.v7-card,.v7-segmented > button,.v7-tabs > button,
@@ -98,7 +98,7 @@
  :where(html[data-v7])[data-ui-foundations] :is(.v7-icon-button,[data-v7-state="icon"]) > svg {transition:scale var(--motion-state-out) var(--ease-standard);}
 
  @media (hover:hover) {
-  :where(html[data-v7])[data-ui-foundations] :where(
+  :where(html[data-v7]):is([data-ui-foundations],[data-ui-screens]) :where(
    [data-v7-state]:not([data-v7-state="field"],[data-v7-state="mark"],[data-v7-state="toggle"]),
    .v7-button,.v7-state-button,.v7-icon-button,.v7-filter-chip,.v7-toggle-button,.v7-badge-action,.v7-action-row,
    .v7-path-row,.v7-app-toast-action,.v7-app-toast-close,a.v7-card,.v7-segmented > button,.v7-tabs > button,
@@ -107,8 +107,8 @@
    --v7-state-overlay:color-mix(in srgb,var(--v7-state-ink) var(--v7-state-hover-alpha),transparent);
    transition-duration:var(--motion-instant);
   }
-  :where(html[data-v7])[data-ui-foundations] :is([data-v7-state="card"],a.v7-card):hover {border-color:var(--v7-role-border-default);}
-  :where(html[data-v7])[data-ui-foundations] :is([data-v7-state="field"],.v7-field,.v7-field-frame input):hover:not(:disabled,[readonly]) {border-color:var(--v7-role-border-strong);}
+  :where(html[data-v7]):is([data-ui-foundations],[data-ui-screens]) :is([data-v7-state="card"],a.v7-card):hover {border-color:var(--v7-role-border-default);}
+  :where(html[data-v7]):is([data-ui-foundations],[data-ui-screens]) :is([data-v7-state="field"],.v7-field,.v7-field-frame input):hover:not(:disabled,[readonly]) {border-color:var(--v7-role-border-strong);}
   :where(html[data-v7])[data-ui-foundations] :is([data-v7-state="chip"],[data-v7-state="icon"],[data-v7-state="tab"],.v7-icon-button,.v7-segmented > button,.v7-tabs > button,.v7-filter-chip,.v7-toggle-button,.v7-calendar > button,.v7-time-wheel > button,[data-v7-lifted] [role="option"]):is([aria-current="page"],[aria-checked="true"],[aria-pressed="true"],[aria-selected="true"]):hover:not(:disabled,[aria-disabled="true"]) {
    --v7-state-overlay:transparent;
    background-color:var(--v7-role-selection-hover);
@@ -175,6 +175,31 @@
   :where(html[data-v7])[data-ui-foundations] :is([data-v7-state],.v7-button,.v7-state-button,.v7-icon-button,.v7-filter-chip,.v7-toggle-button,a.v7-card):is(:active,.v7-force-press *) {scale:none;}
   :where(html[data-v7])[data-ui-foundations] :is(.v7-icon-button,[data-v7-state="icon"]) > svg {scale:none;transition:none;}
   :where(html[data-v7])[data-ui-foundations] .v7-switch-visual > span {transition:none;}
+ }
+}
+
+@layer v7-states {
+ @media (hover:hover) {
+  /* Screen-specific controls share the state layer used by the kit. */
+  :where(html[data-v7][data-ui-screens]) :where(button,a[href],summary,[role="button"],[role="tab"],[role="radio"],[role="checkbox"],[role="switch"],[role="option"],[role="menuitem"]):not(:where(
+   [data-v7-state]:not([data-v7-state="mark"]),.v7-button,.v7-icon-button,.v7-state-button,.v7-filter-chip,.v7-toggle-button,.v7-picker,
+   .v7-calendar > button,.v7-menu > button,.v7-time-wheel > button,[data-v7-lifted] [role="option"]
+  )) {
+   --v7-state-overlay:transparent;
+   background-image:linear-gradient(var(--v7-state-overlay),var(--v7-state-overlay));
+   transition:--v7-state-overlay var(--motion-state-out) var(--ease-standard);
+
+   &:hover:not(:where(:disabled,[aria-disabled="true"],[inert] *)) {
+    --v7-state-overlay:color-mix(in srgb,currentColor 8%,transparent);
+    transition-duration:var(--motion-instant);
+   }
+  }
+  :where(html[data-v7][data-ui-screens]) :is(textarea,select,[contenteditable="true"],input:not([type="hidden"],[type="radio"],[type="checkbox"],[type="range"])):hover:not(:disabled,[readonly]),
+  :where(html[data-v7][data-ui-screens]) .v7-time-input:has(input:hover:not(:disabled)) {border-color:var(--v7-role-border-strong);}
+  :where(html[data-v7][data-ui-screens]) input:is([type="checkbox"],[type="radio"],[type="range"]):hover:not(:disabled),
+  :where(html[data-v7][data-ui-screens]) .v7-switch-choice:hover input:not(:disabled) + .v7-switch-visual {
+   box-shadow:0 0 0 var(--v7-space-1) color-mix(in srgb,currentColor 8%,transparent);
+  }
  }
 }
 

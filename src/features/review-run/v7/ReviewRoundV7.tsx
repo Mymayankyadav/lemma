@@ -83,7 +83,8 @@ export default function ReviewRoundV7(){
  const notify=useToast();
  const navigate=useNavigate(),[search]=useSearchParams(),queries=useQueryClient(),home=useHome();
  const previewNumber=(useLocation().state as {reviewPreviewCardNo?:number}|null)?.reviewPreviewCardNo;
- const previewCard=signature&&Number.isSafeInteger(previewNumber)?queries.getQueryData<CardDetail>(['card',previewNumber])?.note:undefined;
+ const previewDetail=signature&&Number.isSafeInteger(previewNumber)?queries.getQueryData<CardDetail>(['card',previewNumber]):undefined;
+ const previewCard=previewDetail?.note;
  const settings=useSettings(),cards=useReviewItems(filter),record=useRecordReview();
  const [run,setRun]=useState<DurableRun|null>(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [failedGrade,setFailedGrade]=useState<FailedGrade|null>(null);
@@ -419,12 +420,12 @@ export default function ReviewRoundV7(){
  };
  const swiping=drag&&revealed?swipeGrade(drag.dx,drag.dy,48):null;
  const project=home.data?.projects.find(entry=>entry.slug===card?.projectSlug),subject=kitSubject(project?.subject.name??'');
- if(loading)return <main id="main-content" className="v7-review" aria-label="Review round" data-spread={isFlagOn('v7Spread')?'':undefined}>
+ if(loading||previewCard&&run&&item&&!card&&lookup.isPending)return <main id="main-content" className="v7-review" aria-label="Review round" data-spread={isFlagOn('v7Spread')?'':undefined}>
   <h1 className="v7-sr-only">Review round</h1><Loader className="v7-review-state" label="Restoring your review…"/>
   {previewCard&&<div className="v7-review-stage" aria-hidden="true">
    <article className="v7-review-card" data-v7-signature={signature}>
     <div className="v7-review-card-meta"><p className="v7-eyebrow">{noteKindText(previewCard.kind)}</p></div>
-    <div className="v7-review-front"><ReviewMath source={previewCard.front} variant="card"/></div>
+    <div className="v7-review-front"><ReviewMath source={previewCard.type==='reverse'&&previewDetail.cards[0]?.ord===2?previewCard.back:previewCard.front} variant="card"/></div>
    </article>
   </div>}
  </main>;

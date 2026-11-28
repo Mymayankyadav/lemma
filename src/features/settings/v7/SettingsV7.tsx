@@ -226,7 +226,7 @@ export default function SettingsV7(){
  const mode=((settings.data?.ui?.mode as Mode|undefined)??readAppearance().mode);
  const systemNight=typeof matchMedia!=='undefined'&&matchMedia('(prefers-color-scheme: dark)').matches;
  // N157 · U1: from 840 px the index stays on the left and the section opens on the right (the first one when none is chosen).
- const split=useMinWidth(840);
+ const split=useMinWidth(isFlagOn('uiScreens')?820:840);
  const data=settings.data;
  const index=(current:Section|null)=><>
   {settings.isPending&&<Skeleton/>}

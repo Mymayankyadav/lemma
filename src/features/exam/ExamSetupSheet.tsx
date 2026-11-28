@@ -3,22 +3,28 @@ import {ChevronDown} from 'lucide-react'
 import type {BlueprintRow,CardMode,ExamSetup} from '../../data/exam/contract'
 import {cardModes} from '../../data/exam/contract'
 import type {ProjectDetail} from '../../data/types'
-import {Button,Field,Sheet} from '../../ui/v7/components'
+import {Button,Field,Picker,Segmented,Sheet} from '../../ui/v7/components'
+import {zoneLongName} from '../../lib/format'
 import BlockSheet,{instantInZone,zonedInput} from '../calendar/block-sheet/BlockSheet'
 import {BlueprintRowSheet} from './BlueprintRowSheet'
+import {ExamDateTimeFields} from './ExamDateTimeFields'
 
 const WEEK=7*86400000
+const MARKS_GOAL='Most marks',PASS_GOAL='Reach a pass mark'
 export function ExamSetupSheet({data,zone,mode,disabled,allowActivate,onSave,onClose}:{
  data:ProjectDetail;zone:string;mode:CardMode;disabled:boolean;allowActivate:boolean
  onSave:(setup:ExamSetup,draft:boolean)=>Promise<void>;onClose:()=>void
 }){
  const formId=useId()
- const [starts,setStarts]=useState('')
+ const [starts,setStarts]=useState(''),[lastStudy,setLastStudy]=useState('')
+ const [cardCreation,setCardCreation]=useState(mode)
  const [pass,setPass]=useState(false),[activate,setActivate]=useState<boolean>()
  const [rows,setRows]=useState<BlueprintRow[]>([])
  const [editing,setEditing]=useState<number|null>(null),[block,setBlock]=useState(false)
  const [error,setError]=useState(''),[busy,setBusy]=useState(false)
  const start=instantInZone(starts,zone)
+ const zoneLabel=zoneLongName(zone,start?new Date(start):undefined)
+ const today=zonedInput(new Date().toISOString(),zone).slice(0,10)
  const withinWeek=start!==null&&Date.parse(start)>Date.now()&&Date.parse(start)-Date.now()<=WEEK
  const selectSources=data.sources.filter(source=>source.status==='ready')
  function reorder(index:number,delta:number){
@@ -34,13 +40,13 @@ export function ExamSetupSheet({data,zone,mode,disabled,allowActivate,onSave,onC
   const draft=(event.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='draft'
   try{
    const title=String(fields.get('title')).trim()
-   if(!title||!start)throw new Error('Enter an exam title and a valid start in '+zone+'.')
+   if(!title||!start)throw new Error('Enter an exam title and a valid start in '+zoneLabel+'.')
    const total=Number(fields.get('marks'))
    const passMarks=pass?Number(fields.get('pass')):undefined
    if(passMarks!==undefined&&passMarks>total)throw new Error('The pass mark cannot exceed the total marks.')
-   const wall=String(fields.get('last'))
-   const last=wall?instantInZone(wall,zone):null
-   if(wall&&(!last||Date.parse(last)>Date.parse(start)))throw new Error('The last study block must end by the exam start.')
+   const last=lastStudy?instantInZone(lastStudy,zone):null
+   if(lastStudy&&!last)throw new Error('Enter a valid date and time for the last study block in '+zoneLabel+'.')
+   if(last&&Date.parse(last)>Date.parse(start))throw new Error('The last study block must end by the exam start.')
    const sourceIds=fields.getAll('source')
    if(sourceIds.length>20)throw new Error('Choose up to 20 sources.')
    const sourceRows=selectSources.filter(source=>sourceIds.includes(source.id)).map(source=>({
@@ -53,7 +59,7 @@ export function ExamSetupSheet({data,zone,mode,disabled,allowActivate,onSave,onC
     study_minutes:Math.round(Number(fields.get('hours'))*60),total_marks:total,
     objective:pass?'pass_threshold':'expected_marks',...(passMarks!==undefined?{pass_marks:passMarks}:{}),
     ...(last?{last_study_at:last}:{}),...(format?{format}:{}),sources:sourceRows,
-    blueprint:rows,card_mode:fields.get('cardMode') as CardMode,activate:allowActivate&&(activate??withinWeek),
+    blueprint:rows,card_mode:cardCreation,activate:allowActivate&&(activate??withinWeek),
    },draft)
    onClose()
   }catch(reason){setError(reason instanceof Error?reason.message:'Could not save the exam.')}
@@ -68,16 +74,15 @@ export function ExamSetupSheet({data,zone,mode,disabled,allowActivate,onSave,onC
      <legend>The exam</legend>
      <div className="v7-exam-form">
       <Field name="title" label="Exam title" maxLength={120} defaultValue={data.project.title+' exam'} required/>
-      <Field name="starts" label="Exam date and start time" type="datetime-local" hint={zone} value={starts} onChange={event=>setStarts(event.target.value)} required/>
+      <ExamDateTimeFields dateLabel="Exam date" timeLabel="Start time" today={today} value={starts} onChange={setStarts}/>
+      <p className="v7-meta">{zoneLabel}</p>
       <div className="v7-exam-form-pair">
        <Field name="duration" label="Duration (minutes)" type="number" min="5" max="600" defaultValue={120} required/>
        <Field name="marks" label="Total marks" type="number" min="0.01" max="10000" step="any" defaultValue={100} required/>
       </div>
-      <label className="v7-field-group"><span>Goal</span>
-       <select className="v7-field" value={pass?'pass':'marks'} onChange={event=>setPass(event.target.value==='pass')}>
-        <option value="marks">Most marks</option><option value="pass">Reach a pass mark</option>
-       </select>
-      </label>
+      <div className="v7-field-group"><span>Goal</span>
+       <Segmented label="Goal" options={[MARKS_GOAL,PASS_GOAL]} value={pass?PASS_GOAL:MARKS_GOAL} onChange={value=>setPass(value===PASS_GOAL)}/>
+      </div>
       {pass&&<Field name="pass" label="Pass mark" type="number" min="0" max="10000" step="any" required/>}
       <label className="v7-field-group"><span>Format notes</span><textarea className="v7-field" name="format" placeholder="Sections, choice rules or allowed aids" maxLength={1000}/></label>
       {selectSources.length>0&&<details className="v7-exam-disclosure"><summary><span>Exam sources</span><ChevronDown size={16} aria-hidden="true"/></summary>
@@ -90,7 +95,10 @@ export function ExamSetupSheet({data,zone,mode,disabled,allowActivate,onSave,onC
      <legend>Time to prepare</legend>
      <div className="v7-exam-form">
       <Field name="hours" label="Hours you can really study before it" type="number" min="0" max="333.33" step="any" defaultValue={6} required/>
-      <Field name="last" label="Last study block ends" type="datetime-local" optional/>
+      <div className="v7-field-group"><span>Last study block ends <span className="v7-field-optional">· Optional</span></span>
+       <ExamDateTimeFields dateLabel="Last study date" timeLabel="End time" today={today} value={lastStudy} onChange={setLastStudy}/>
+       {lastStudy&&<Button variant="ghost" onClick={()=>setLastStudy('')}>Clear last study time</Button>}
+      </div>
       <div className="v7-exam-actions"><Button onClick={()=>setBlock(true)}>Block time in Calendar</Button></div>
      </div>
     </fieldset>
@@ -113,11 +121,9 @@ export function ExamSetupSheet({data,zone,mode,disabled,allowActivate,onSave,onC
     <fieldset disabled={busy||disabled}>
      <legend>Cards during prep</legend>
      <div className="v7-exam-form">
-      <label className="v7-field-group"><span>Card creation</span>
-       <select className="v7-field" name="cardMode" defaultValue={mode}>
-        {cardModes.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}
-       </select>
-      </label>
+      <Picker label="Card creation" options={cardModes.map(option=>option.label)}
+       value={cardModes.find(option=>option.value===cardCreation)?.label??cardModes[0].label}
+       onChange={label=>setCardCreation(cardModes.find(option=>option.label===label)?.value??mode)}/>
       <label className="v7-exam-check v7-check-choice"><input type="checkbox" disabled={!allowActivate} checked={allowActivate&&(activate??withinWeek)} onChange={event=>setActivate(event.target.checked)}/><span>Start prep now</span></label>
      </div>
     </fieldset>
@@ -127,6 +133,6 @@ export function ExamSetupSheet({data,zone,mode,disabled,allowActivate,onSave,onC
   {editing!==null&&<BlueprintRowSheet row={rows[editing]} checkpoints={data.checkpoints} disabled={disabled}
    onClose={()=>setEditing(null)} onSave={row=>setRows(list=>editing===list.length?[...list,row]:list.map((old,index)=>index===editing?row:old))}/>}
   {block&&<BlockSheet v7 block={null} initialProjectId={data.project.id} initialTitle={'Exam prep: '+data.project.title}
-   date={zonedInput(new Date().toISOString(),zone).slice(0,10)} zone={zone} onClose={()=>setBlock(false)} onRefresh={()=>{}}/>}
+   date={today} zone={zone} onClose={()=>setBlock(false)} onRefresh={()=>{}}/>}
  </>
 }

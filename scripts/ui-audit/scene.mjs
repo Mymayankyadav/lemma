@@ -3,12 +3,29 @@ import {installFixture,uploadFixture} from './fixtures.mjs';
 
 const roles = ['button','link','radio','tab','menuitem','menuitemradio','switch','option','checkbox','combobox'];
 export function control(page, name, exact=false) {
+  if(name==='Start review')name=/^Start (?:review|manageable round)(?:\b|$)/;
   return roles.map(role => page.getByRole(role, {name, exact})).reduce((a,b) => a.or(b)).filter({visible:true}).first();
+}
+export async function startFocus(page) {
+  const legacy=control(page,'Start now',true);
+  if(await legacy.isVisible())return legacy.click();
+  await control(page,'Quick focus',true).click();
+  await page.getByRole('dialog',{name:'Start a focus session'}).getByRole('button',{name:'Start focus',exact:true}).click();
 }
 export async function step(page, instruction) {
   const i=instruction.indexOf(':');
   const kind=i<0?instruction:instruction.slice(0,i), value=i<0?'':instruction.slice(i+1);
   switch(kind) {
+    case 'startFocus': return startFocus(page);
+    case 'expandPathGoal': {
+      const goal=page.locator('.v7-path-goal');
+      await goal.waitFor({state:'visible'});
+      if(await goal.evaluate(node=>node instanceof HTMLButtonElement))return goal.click();
+      const more=page.locator('.v7-path-goal-more');
+      if(await more.isVisible())return more.click();
+      if(await goal.evaluate(node=>node.scrollHeight>node.clientHeight+1))throw new Error('Clipped Path goal has no More action');
+      return;
+    }
     case 'advance': return page.clock.setFixedTime(new Date(await page.evaluate(()=>Date.now())+Number(value)));
     case 'draw': {
       const paper=page.getByRole('img',{name:'Draw your answer'});

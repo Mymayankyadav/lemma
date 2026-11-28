@@ -51,7 +51,9 @@ export function RadioGroup<T extends Value>({label, options, value, onChange, on
       onClick={() => { if (!unavailable) onActivate(option); }} onKeyDown={event => {
         if (unavailable) return;
         const next = moveRovingFocus(event, members.current);
-        if (next !== null && options[next].value !== value) onChange(options[next].value);
+        // A controlled save may not have rendered its new value yet. Moving
+        // back from a different focused option must still select the target.
+        if (next !== null && (next !== index || options[next].value !== value)) onChange(options[next].value);
       }}/>)}
   </div>;
 }

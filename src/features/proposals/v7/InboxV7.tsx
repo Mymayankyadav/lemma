@@ -31,6 +31,7 @@ import {changeRows,groupBySession,isCardProposal,isPlanProposal,mergeOrder,miniW
 import {useInboxDecisions} from './useInboxDecisions';
 import {useInboxKeys,type InboxKeyAction} from './useInboxKeys';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
+import {ShortcutHint} from '../../../ui/KeyHints';
 import {useMotionReduced} from '../../../ui/v7/effects';
 import '../../project/v7/learning.css';
 import './inbox.css';
@@ -194,6 +195,7 @@ export default function InboxV7(){
  function toggleList(){const next=new URLSearchParams(params);if(list)next.delete('view');else next.set('view','list');setParams(next);setSelected(new Set());}
  const titleOf=(slug:string)=>bySlug.get(slug)?.title??slug;
  const tabs=['Cards '+cards.length,'Plans '+plans.length];
+ const screens=isFlagOn('uiScreens');
  return <main id="main-content" className="v7-page v7-inbox" aria-label="Inbox">
   <DetailHeader title="Inbox" back="/" action={tab==='cards'?<IconButton label={list?'Show the stack':'Show as a list'} aria-pressed={list} onClick={toggleList}>{list?<GalleryVerticalEnd aria-hidden="true"/>:<LayoutList aria-hidden="true"/>}</IconButton>:undefined}/>
   <h1 className="v7-sr-only">Inbox</h1>
@@ -213,12 +215,14 @@ export default function InboxV7(){
     </div>
     <p className="v7-inbox-position" aria-live="polite">1 of {queue.length}</p>
     <div className="v7-inbox-decide" role="group" aria-label="Decide on this card">
-     <span><button type="button" className="v7-inbox-round" data-kind="reject" aria-label="Reject" onClick={()=>act('reject')}><X aria-hidden="true"/></button><small aria-hidden="true">Reject</small></span>
-     <span><button type="button" className="v7-inbox-round" data-kind="edit" aria-label="Edit" onClick={()=>setEditing(top)}><Pencil aria-hidden="true"/></button><small aria-hidden="true">Edit</small></span>
-     <span><button type="button" className="v7-inbox-round" data-kind="approve" aria-label="Approve" onClick={()=>act('approve')}><Check aria-hidden="true"/></button><small aria-hidden="true">Approve</small></span>
+     <span><button type="button" className="v7-inbox-round" data-kind="reject" aria-label="Reject" aria-keyshortcuts={screens?'R ArrowLeft':undefined} onClick={()=>act('reject')}><X aria-hidden="true"/>{screens&&<ShortcutHint keys="R / ←"/>}</button><small aria-hidden="true">Reject</small></span>
+     <span><button type="button" className="v7-inbox-round" data-kind="edit" aria-label="Edit" aria-keyshortcuts={screens?'E':undefined} onClick={()=>setEditing(top)}><Pencil aria-hidden="true"/>{screens&&<ShortcutHint keys="E"/>}</button><small aria-hidden="true">Edit</small></span>
+     <span><button type="button" className="v7-inbox-round" data-kind="approve" aria-label="Approve" aria-keyshortcuts={screens?'A ArrowRight':undefined} onClick={()=>act('approve')}><Check aria-hidden="true"/>{screens&&<ShortcutHint keys="A / →"/>}</button><small aria-hidden="true">Approve</small></span>
     </div>
-    {peers.length>1&&<Button variant="ghost" className="v7-inbox-all" onClick={()=>setBatch(peers)}>{'Approve all '+peers.length+' from Session '+top.sessionNumber}</Button>}
-    <p className="v7-fine-pointer-hint">Keys: A or Right approves, R or Left rejects, E edits, Up skips to the end.</p>
+    {peers.length>1&&<Button variant={screens?'secondary':'ghost'} className="v7-inbox-all" aria-haspopup="dialog" onClick={()=>setBatch(peers)}>
+     {screens?`Review ${peers.length} cards from Session ${top.sessionNumber}`:`Approve all ${peers.length} from Session ${top.sessionNumber}`}
+    </Button>}
+    {!screens&&<p className="v7-fine-pointer-hint">Keys: A or Right approves, R or Left rejects, E edits, Up skips to the end.</p>}
    </div></div>:<div className="v7-inbox-empty v7-inbox-zero"><LottieMoment name="inbox" animation="inbox-zero" className="v7-inbox-zero-art" feel={hadCards.current}/>{cardEnd}</div>)}
    {query.isSuccess&&tab==='cards'&&list&&(queue.length?<>
     {groupBySession(queue,titleOf).map(group=><section key={group.key} className="v7-inbox-group" aria-label={group.label}>

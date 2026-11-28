@@ -45,7 +45,7 @@ export const scenes=[
  {id:'path-exam',group:'Path detail',hash:'/p/linear-algebra',steps:['clickx:Exam']},
  {id:'path-actions-menu',group:'Path detail',hash:'/p/real-analysis',steps:['click:More path actions']},
  {id:'path-plan-estimates',group:'Path detail',hash:'/p/real-analysis',steps:['click:Plan estimates']},
- {id:'path-goal',group:'Path detail',hash:'/p/real-analysis',steps:['click:Prove the main theorems']},
+ {id:'path-goal',group:'Path detail',hash:'/p/real-analysis',steps:['expandPathGoal']},
  {id:'path-set-time',group:'Path detail',hash:'/p/real-analysis',steps:['click:Set time']},
  {id:'path-linear-algebra',group:'Path detail',hash:'/p/linear-algebra'},
  {id:'path-topology',group:'Path detail',hash:'/p/topology'},
@@ -135,7 +135,7 @@ export const scenes=[
  {id:'settings-advanced',group:'Settings',hash:'/settings?section=advanced'},
  {id:'pad',group:'Settings',hash:'/pad'},
  // ───────── Focus / ritual / entry
- {id:'focus-running',group:'Focus & ritual',hash:'/',steps:['click:Start now','wait:1200']},
+ {id:'focus-running',group:'Focus & ritual',hash:'/',steps:['startFocus','wait:1200']},
  {id:'focus-direct',group:'Focus & ritual',hash:'/focus'},
  {id:'close-day',group:'Focus & ritual',hash:'/today/close'},
  {id:'close-day-intention',group:'Focus & ritual',hash:'/today/close',steps:['fill:Compactness via sequences']},
@@ -213,7 +213,7 @@ for(const [id,actions] of [
  ['break',['advance:60000','clickx:Take a break']],['timer-menu',['click:Timer details']],
  ['desk-clock',['click:Timer details','click:Desk clock']],['finish',['clickx:Finish']],
  ['intention',['click:Intention:']],
-])add('Focus & ritual','focus-'+id,'/',['click:Start now',...actions]);
+])add('Focus & ritual','focus-'+id,'/',['startFocus',...actions]);
 add('Focus & ritual','day-closed','/today/close',['click:Close the day'],{expect:'main[aria-label="Day closed"]'});
 add('Entry & errors','welcome-create-path','/welcome',['click:Skip this step']);
 add('Entry & errors','welcome-study-day','/welcome',['click:Skip this step','click:Skip this step']);
@@ -250,8 +250,8 @@ add('Pad','pad-import-preview',pad,['padBackup'],{expect:'[aria-label="Review Pa
 add('Pad','pad-dirty-leave',pad,['fill:Unsaved notes','click:Return to checkpoint'],{expect:'dialog[open]'});
 add('Review','review-completed-round','/review',['click:Start review','finishReview']);
 add('Review','review-paused-round','/review',['click:Start review','clickx:Leave']);
-add('Focus & ritual','focus-log-session','/',['click:Start now','advance:120000','clickx:Finish'],{expect:'dialog[open]'});
-add('Focus & ritual','focus-discard-confirm','/',['click:Start now','advance:120000','clickx:Finish','clickx:Discard session']);
+add('Focus & ritual','focus-log-session','/',['startFocus','advance:120000','clickx:Finish'],{expect:'dialog[open]'});
+add('Focus & ritual','focus-discard-confirm','/',['startFocus','advance:120000','clickx:Finish','clickx:Discard session']);
 add('Tutor','tutor-attachment-menu',tutor,['click:Write a question','click:Attach context']);
 add('Tutor','tutor-eraser-choices',tutor,[...scratch,'click:Eraser type']);
 add('Cards & Atlas','atlas-edit-concept','/atlas',['click:Search concepts','fill:compact','click:Compactness','click:Edit concept']);

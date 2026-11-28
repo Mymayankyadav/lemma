@@ -24,6 +24,7 @@
  :where(html[data-v7]) .v7-path-ring {fill:var(--v7-role-surface-page);stroke:var(--v7-subject,var(--v7-role-text-secondary));stroke-width:2;}
  :where(html[data-v7]) .v7-path-core {fill:var(--v7-subject,var(--v7-role-text-secondary));}
  :where(html[data-v7]) .v7-path-halo {fill:var(--v7-subject,var(--v7-role-text-secondary));opacity:.18;transform-origin:center;animation:v7-path-halo var(--motion-ambient) var(--ease-standard);}
+ :where(html[data-v7]:is([data-ui-foundations],[data-ui-screens]):not([data-motion="reduced"])) .v7-path-halo {animation-duration:var(--motion-base);}
  :where(html[data-v7]) .v7-path-dashed {fill:none;stroke:var(--v7-subject,var(--v7-role-text-secondary));stroke-width:1.8;stroke-dasharray:3 2.4;}
  :where(html[data-v7]) .v7-path-hollow {fill:none;stroke:var(--v7-role-text-secondary);stroke-width:1.8;}
  :where(html[data-v7]) .v7-path-dim {fill:var(--v7-role-border-strong,var(--v7-role-border-default));}
@@ -105,13 +106,14 @@ html[data-v7][data-v7-room] .v7-path-head {grid-template-columns:40px minmax(0,1
 :where(html[data-v7]) .v7-path-goal-more {padding-inline:var(--v7-space-1);min-block-size:var(--v7-touch);}
 :where(html[data-v7]) .v7-path-goal-more[aria-expanded="true"] svg {rotate:180deg;}
 :where(html[data-v7]) .v7-path-layout {min-inline-size:0;}
-:where(html[data-v7]) .v7-path-panel :is(h2,h3,p,strong,small,em,button,a) {max-inline-size:90ch;overflow-wrap:anywhere;}
+:where(html[data-v7]) .v7-path :is(h2,h3,p,strong,small,em,button,a):not(.v7-path-goal,.v7-button) {max-inline-size:90ch;overflow-wrap:anywhere;}
 :where(html[data-v7]) .v7-path-overview {display:grid;min-inline-size:0;gap:var(--v7-space-3);}
 :where(html[data-v7]) .v7-path-overview > .v7-card {display:grid;min-inline-size:0;justify-items:start;gap:var(--v7-space-2);overflow-wrap:anywhere;}
 :where(html[data-v7]) .v7-path-overview .v7-path-meter {width:100%;}
 :where(html[data-v7]) .v7-path-overview ul {list-style:none;display:grid;width:100%;gap:var(--v7-space-1);margin:0;padding:0;}
 :where(html[data-v7]) .v7-path-overview a {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:var(--v7-space-1);min-block-size:var(--v7-touch);}
 :where(html[data-v7]) .v7-path-overview a small {color:var(--v7-role-text-secondary);font-size:var(--v7-type-caption);}
+:where(html[data-v7][data-ui-foundations]) .v7-path :is(.v7-path-body,.v7-path-sessions a,.v7-path-cardlist a,.v7-path-cards a).v7-target {display:grid;}
 @media (min-width:1100px) {
  :where(html[data-v7]) .v7-shell:not([data-immersive="true"]) > .v7-page.v7-path {max-width:none;}
  :where(html[data-v7]) .v7-path-layout[data-plan-overview] {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:var(--v7-space-6);align-items:start;}

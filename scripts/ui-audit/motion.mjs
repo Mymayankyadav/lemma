@@ -1,5 +1,5 @@
 import {launchBrowser,newCtx,openHash,address,SCRATCH,DEVICES,NOW,pickDevices,applyInsets,profile} from './lib.mjs';
-import {control as target,step} from './scene.mjs';
+import {control as target,step,startFocus} from './scene.mjs';
 import {startTrace,settle} from './trace.mjs';
 import {summariseFrames} from './frames.mjs';
 import {scenes} from './catalog.mjs';
@@ -84,13 +84,13 @@ const cases=[
  ['toggle-review-switch',{hash:'/review',act:p=>p.getByRole('switch').first().click()}],
  ['review-show-answer',{hash:'/review',setup:async p=>{await tap('Start review')(p);await p.waitForTimeout(900)},act:tap('Show answer')}],
  ['review-grade-next',{hash:'/review',setup:async p=>{await tap('Start review')(p);await p.waitForTimeout(900);await tap('Show answer')(p);await p.waitForTimeout(700)},act:p=>p.getByRole('group',{name:'Grade answer'}).getByRole('button').nth(2).click()}],
- ['focus-start-now',{act:tap('Start now')}],
+ ['focus-start-now',{act:startFocus}],
  ['calendar-day-chip',{hash:`/calendar?view=day&date=2026-11-09`,act:tap('Wednesday, November 11')}],
  ['calendar-open-block',{hash:`/calendar?view=day&date=2026-11-09`,act:tap('Solve analysis problems, Planned')}],
  ['atlas-open',{hash:'/projects',act:tap('Atlas',true),wait:1800}],
  ['atlas-concept-peek',{hash:'/atlas',setup:p=>p.waitForTimeout(1500),act:async p=>{await tap('Search concepts')(p);await p.waitForTimeout(350);await p.locator('input').first().fill('compact');await p.waitForTimeout(350);await tap('Compactness')(p)}}],
- ['press-primary-button',{hash:'/review',act:async p=>{const b=p.getByRole('button',{name:/^Start review/}).first();await b.scrollIntoViewIfNeeded();await p.waitForTimeout(200);const r=await b.boundingBox();await p.mouse.move(r.x+r.width/2,r.y+r.height/2);await p.mouse.down();await p.waitForTimeout(450);await p.mouse.move(2,2);await p.mouse.up();}}],
- ['press-secondary-button',{act:async p=>{const b=p.getByRole('link',{name:'Continue studying'}).first();await b.scrollIntoViewIfNeeded();await p.waitForTimeout(200);const r=await b.boundingBox();await p.mouse.move(r.x+r.width/2,r.y+r.height/2);await p.mouse.down();await p.waitForTimeout(450);await p.mouse.move(2,2);await p.mouse.up();}}],
+ ['press-primary-button',{hash:'/review',act:async p=>{const b=p.getByRole('button',{name:/^Start (?:review|manageable round)/}).first();await b.scrollIntoViewIfNeeded();await p.waitForTimeout(200);const r=await b.boundingBox();await p.mouse.move(r.x+r.width/2,r.y+r.height/2);await p.mouse.down();await p.waitForTimeout(450);await p.mouse.move(2,2);await p.mouse.up();}}],
+ ['press-secondary-button',{act:async p=>{const b=p.getByRole('link',{name:/^(?:Continue studying|Back to Real Analysis)/}).first();await b.scrollIntoViewIfNeeded();await p.waitForTimeout(200);const r=await b.boundingBox();await p.mouse.move(r.x+r.width/2,r.y+r.height/2);await p.mouse.down();await p.waitForTimeout(450);await p.mouse.move(2,2);await p.mouse.up();}}],
  ['press-nav-tab',{act:async p=>{const b=p.getByRole('link',{name:'Calendar'}).first();const r=await b.boundingBox();await p.mouse.move(r.x+r.width/2,r.y+r.height/2);await p.mouse.down();await p.waitForTimeout(450);await p.mouse.move(2,2);await p.mouse.up();}}],
  ['press-card-link',{hash:'/projects',act:async p=>{const b=p.getByRole('link',{name:/^Real Analysis/}).first();await b.scrollIntoViewIfNeeded();const r=await b.boundingBox();await p.mouse.move(r.x+r.width/2,r.y+Math.min(30,r.height/2));await p.mouse.down();await p.waitForTimeout(450);await p.mouse.move(2,2);await p.mouse.up();}}],
  ['press-task-row-menu',{hash:'/tasks',act:async p=>{const b=p.getByRole('button',{name:/More actions for Work on eigenvectors/}).first();const r=await b.boundingBox();await p.mouse.move(r.x+r.width/2,r.y+r.height/2);await p.mouse.down();await p.waitForTimeout(450);await p.mouse.move(2,2);await p.mouse.up();}}],
@@ -120,7 +120,7 @@ cases.push(
  ['capture-discard-back',{setup:async p=>{await tap('Capture',true)(p);await step(p,'fill:An unfinished task');},act:p=>p.keyboard.press('Escape')}],
  ['capture-type-context-menu',{act:async p=>{await target(p,'Capture',true).focus();await p.keyboard.press('ContextMenu');}}],
  ['sheet-dismiss-drag',{setup:tap('Capture',true),act:async p=>{const dialog=p.locator('dialog[open]');const box=await dialog.boundingBox();if(box.y+box.height<p.viewportSize().height-1)await p.keyboard.press('Escape');else await drag(p,dialog.locator('.v7-grabber,.v7-sheet-header').filter({visible:true}).first(),0,box.height*.65);await dialog.waitFor({state:'hidden'});}}],
- ['workspace-history-back',{setup:async p=>{await tap('Start now')(p);await p.waitForURL(/#\/focus(?:\?|$)/);},act:p=>p.goBack()}],
+ ['workspace-history-back',{setup:async p=>{await startFocus(p);await p.waitForURL(/#\/focus(?:\?|$)/);},act:p=>p.goBack()}],
  ['review-grade-swipe',{hash:'/review',setup:answer,act:p=>drag(p,p.locator('.v7-review-card').first(),230,0)}],
  ['tutor-keyboard-maths',{hash:tutor,setup:composer,act:tap('Maths symbols',true)}],
  ['tutor-keyboard-hide',{hash:tutor,setup:composer,act:tap('Hide keyboard',true)}],

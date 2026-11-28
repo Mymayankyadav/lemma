@@ -6,7 +6,6 @@ import {NOW} from './v7-scenes';
 const route=(path:string,flags='uiScreens,uiFoundations',theme='graph-night')=>
  '/lemma/?demo=1&flags=v7Shell,v6Shell,'+flags+'&theme='+theme+'#'+path;
 
-test.describe.configure({mode:'serial'});
 
 for(const [name,device] of Object.entries(DEVICES))test('Today has one clear primary on '+name,async({browser},info)=>{
  const context=await browser.newContext({baseURL:info.project.use.baseURL,viewport:device.viewport,userAgent:device.ua,
@@ -35,6 +34,7 @@ for(const [name,device] of Object.entries(DEVICES))test('Today has one clear pri
     bottom:primary[0]?.getBoundingClientRect().bottom??0,limit:innerHeight*.6,
     top:primary[0]?.getBoundingClientRect().top??-1};
   });
+  await info.attach('Today geometry',{body:JSON.stringify({device:name,viewport:device.viewport,...geometry}),contentType:'application/json'});
   expect(geometry.count).toBe(1);
   expect(geometry.top).toBeGreaterThanOrEqual(0);
   expect(geometry.bottom).toBeLessThanOrEqual(geometry.limit);
@@ -100,6 +100,23 @@ test('Review has one after-exam action and reports the round it starts',async({p
  const count=(await start.getAttribute('aria-label'))!.match(/\d+/)![0];
  await start.click();
  await expect(page.getByRole('progressbar',{name:'Review progress'})).toHaveText('1 of '+count);
+});
+
+test('Path titles, due links, checkpoint rows and chip actions have full touch targets',async({page})=>{
+ await page.goto(route('/projects','uiFoundations'));
+ const card=page.locator('.v7-paths-card[data-path="real-analysis"]');
+ const title=card.getByRole('link',{name:'Real Analysis',exact:true});
+ const due=card.getByRole('link',{name:/Review \d+ due on Real Analysis/});
+ await expect(title).toBeVisible();
+ await expect(due).toBeVisible();
+ const boxes=[await title.boundingBox(),await due.boundingBox()];
+ await title.click();
+ const chip=page.getByRole('link',{name:'Set time',exact:true});
+ const checkpoint=page.locator('.v7-path-row[data-state="current"] .v7-path-body');
+ await expect(chip).toBeVisible();
+ await expect(checkpoint).toBeVisible();
+ boxes.push(await chip.boundingBox(),await checkpoint.boundingBox());
+ expect(boxes.every(box=>box&&box.width>=44&&box.height>=44)).toBe(true);
 });
 
 async function checkPlot(page:Page,title:string){

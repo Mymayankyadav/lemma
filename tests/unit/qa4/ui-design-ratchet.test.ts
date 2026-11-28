@@ -1,4 +1,8 @@
 import { expect, test } from 'vitest';
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
 import { increases, regressions } from '../../../scripts/ui-audit/ratchet.mjs';
 import { scanStyles } from '../../../scripts/ui-audit/design-static.mjs';
 
@@ -30,4 +34,18 @@ test('detects raw values and unguarded hover while accepting role references and
   expect(component.rawHex.map(item => item.value)).toEqual(['#dedede']);
   expect(component.rawZIndex.map(item => item.value)).toEqual(['z-10', '99']);
   expect(component.unguardedHover.map(item => item.value)).toEqual(['hover:bg-[#dedede]']);
+});
+
+test('a missing comparison base fails and reaches the normal CI feedback artifact', () => {
+  const dir=mkdtempSync(join(tmpdir(),'ui-ratchet-report-'));
+  try {
+    const result=spawnSync(process.execPath,['scripts/ui-audit/ratchet-files.mjs','compare','refs/heads/ui-audit-base-does-not-exist'],
+      {encoding:'utf8',env:{...process.env,CI_JUNIT_DIR:dir}});
+    expect(result.status).not.toBe(0);
+    const report=new DOMParser().parseFromString(readFileSync(join(dir,'ui-audit-ratchet.xml'),'utf8'),'application/xml');
+    expect(report.querySelector('parsererror')).toBeNull();
+    expect(report.querySelector('testsuites')?.getAttribute('failures')).toBe('1');
+    expect(report.querySelector('testcase')?.getAttribute('classname')).toBe('scripts/ui-audit/ratchet-files.mjs');
+    expect(report.querySelector('failure')?.textContent).toMatch(/revision|unknown|ambiguous/i);
+  } finally {rmSync(dir,{recursive:true,force:true});}
 });

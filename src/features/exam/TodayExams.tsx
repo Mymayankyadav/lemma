@@ -25,7 +25,7 @@ export function TodayExams({home,now,rows=false}:{home:HomeSummary;now:number;ro
   }:undefined)
   const countdown=Number.isFinite(starts)&&starts>now&&starts-now<=7*86400000&&sitting.status!=='finished'
    ?<CountdownCard sitting={sitting} now={now} online={online} row={rows}/>:null
-  const passed=<PassedExamBanner key={sitting.starts_at} sitting={sitting} owner={owner} now={now} disabled={!online} onChange={async change=>{
+  const passed=<PassedExamBanner key={sitting.starts_at} sitting={sitting} owner={owner} now={now} disabled={!online} row={rows} onChange={async change=>{
     try{await getExamApi().change(sitting,change)}finally{await refresh()}
    }}/>
   const returned=recentExamReturn(sitting,now)?<ReturnCard sitting={sitting} slug={sitting.slug} projectTitle={project?.title??sitting.title}

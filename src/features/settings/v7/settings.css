@@ -67,7 +67,7 @@
  :where(html[data-v7]) .v7-settings-embedded :is(.rounded-slab,.settings-section-card) {border:0;padding-inline:0;background:transparent;}
  :where(html[data-v7]) .v7-set-switch .v7-switch-choice > span {font:500 var(--v7-type-body)/1.3 var(--v7-sans);}
  /* N157 · U1: from 840 px the index stays on the left (280 px) and the chosen section opens on the right. */
- :where(html[data-v7]) .v7-settings-split {display:grid;grid-template-columns:minmax(240px,280px) minmax(0,1fr);gap:var(--v7-space-6);align-items:start;}
+ :where(html[data-v7]) .v7-settings-split {display:grid;grid-template-columns:var(--v7-split-columns,minmax(240px,280px) minmax(0,1fr));gap:var(--v7-space-6);align-items:start;}
  :where(html[data-v7]) .v7-settings-index {position:sticky;top:var(--v7-space-4);display:grid;gap:var(--v7-space-3);}
  :where(html[data-v7]) .v7-settings-index .v7-settings-row[aria-current="page"] {color:var(--v7-role-selection-fg);}
  :where(html[data-v7]) .v7-settings-index li:has(> [aria-current="page"]) {margin-inline:calc(-1 * var(--v7-space-3));padding-inline:var(--v7-space-3);border-radius:var(--v7-radius-2);background:var(--v7-role-selection-subtle);}
@@ -75,6 +75,22 @@
  :where(html[data-v7]) .v7-settings-pane {display:grid;gap:var(--v7-space-4);align-content:start;min-width:0;}
   /* Row values stay within 320 px of their labels: the section is read at most 560 px wide. */
  :where(html[data-v7]) .v7-settings-pane > :not(h2) {max-width:560px;}
+ :where(html[data-v7][data-ui-screens]) .v7-settings-index {max-block-size:calc(100dvh - 2 * var(--v7-space-4));overflow:auto;}
+ :where(html[data-v7][data-ui-screens]) .v7-settings-row {
+  grid-template-columns:24px minmax(0,1fr) 20px;
+  column-gap:calc(var(--v7-keyline-row-indent) - 24px);
+  overflow-wrap:anywhere;
+ }
+ :where(html[data-v7][data-ui-screens]) ul.v7-settings-card:has(.v7-settings-row) {padding-inline:0;}
+ :where(html[data-v7][data-ui-screens]) .v7-settings-card {padding-inline:calc(var(--v7-keyline-card-inset) - var(--v7-hairline));}
+ :where(html[data-v7][data-ui-screens]) .v7-settings-card .v7-settings-row {padding-inline:calc(var(--v7-keyline-card-inset) - var(--v7-hairline));}
+ :where(html[data-v7][data-ui-screens]) .v7-settings-index ul.v7-settings-card li:has(> [aria-current="page"]) {padding-inline:0;margin-inline:0;}
+ :where(html[data-v7][data-ui-screens]) .v7-settings-row > :is(.v7-settings-icon,.v7-subject-dot) {inline-size:24px;block-size:24px;}
+ :where(html[data-v7][data-ui-screens]) .v7-settings-row > .v7-settings-icon svg {inline-size:18px;block-size:18px;}
+ :where(html[data-v7][data-ui-screens]) :is(.v7-settings-row small,.v7-set-value) {overflow:visible;white-space:normal;overflow-wrap:anywhere;}
+ :where(html[data-v7][data-ui-screens]) :is(.v7-settings-body,.v7-settings-pane,.v7-settings-card,.v7-set-group) {min-inline-size:0;grid-template-columns:minmax(0,1fr);}
+ :where(html[data-v7][data-ui-screens]) .v7-settings-pane > :not(h2) {max-inline-size:min(100%,560px,72ch);}
+ :where(html[data-v7][data-ui-screens]) .v7-settings .v7-theme-card {min-inline-size:0;overflow-wrap:anywhere;}
  @media (min-width:840px) {:where(html[data-v7]) .v7-shell:not([data-immersive="true"]) > .v7-page.v7-settings[data-split] {max-width:1200px;}}
 }
 
@@ -130,5 +146,5 @@
 :where(html[data-v7]:not([data-motion="reduced"])) .v7-settings-step > .v7-form-stack {animation:v7-settings-step-in var(--motion-quick) var(--ease-enter) both;}
 :where(html[data-v7]) .v7-settings-staged-field {display:grid;gap:var(--v7-space-2);}
 :where(html[data-v7]) .v7-settings-staged-field textarea {min-height:8rem;resize:vertical;}
-:where(html[data-v7]) .v7-pick-row:hover {background:var(--v7-role-state-hover);}
+@media (hover:hover) {:where(html[data-v7]) .v7-pick-row:hover {background:var(--v7-role-state-hover);}}
 @keyframes v7-settings-step-in {from{opacity:0;translate:calc(2 * var(--nudge)) 0;}}

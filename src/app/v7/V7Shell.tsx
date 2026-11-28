@@ -37,6 +37,7 @@ import {isFlagOn} from '../../flags';
 import {markReadingAnchor} from './useRouteReadingFocus';
 import {haptic} from '../../ui/v7/haptics';
 import {useActiveRouteSignature} from './signatureTransition';
+import {ShortcutHint} from '../../ui/KeyHints';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const searchModule=createLazyModule(()=>import('./SearchSheet'));
 
@@ -78,6 +79,7 @@ type SearchVisit={key:string;opener:HTMLElement|null;initial?:SearchSnapshot};
 /** F. Capture: a tap opens the sheet (a block on Calendar, a thought during a session); a 350 ms press offers the four types. */
 function Capture(){
  const [mode,setMode]=useState<'closed'|'sheet'|'picker'>('closed'),location=useLocation();
+ const screens=isFlagOn('uiScreens');
  const timer=useRef<number|null>(null),long=useRef(false),opener=useRef<HTMLButtonElement>(null);
  useEffect(()=>{const open=()=>{opener.current?.focus({preventScroll:true});setMode('sheet');};window.addEventListener('v7:capture',open);return()=>window.removeEventListener('v7:capture',open);},[]);
  const down=()=>{if(!onCards)captureModule.warm();long.current=false;timer.current=window.setTimeout(()=>{long.current=true;setMode('picker');},350);};
@@ -90,13 +92,13 @@ function Capture(){
  // R0 · F13: an error toast belongs to the screen that raised it.
  useEffect(()=>clearToasts(item=>item.tone==='danger'),[location.pathname]);
  return <>
-  <button ref={opener} type="button" className="v7-capture" aria-label="Capture" title="Capture" aria-haspopup="dialog"
+  <button ref={opener} type="button" className="v7-capture" aria-label="Capture" title="Capture" aria-haspopup="dialog" aria-keyshortcuts={screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
    onClick={()=>{if(long.current){long.current=false;return;}if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}setMode('sheet');}}
    onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();setMode('picker');}}}><Plus aria-hidden="true"/>
    {/* N252: shown only as the iPad's wide rail row (ipad.css). */}
-   <span className="v7-capture-label" aria-hidden="true">Capture</span></button>
+   <span className="v7-capture-label" aria-hidden="true">Capture</span>{screens&&!onCards&&<ShortcutHint keys="N"/>}</button>
   {mode!=='closed'&&<LazyOverlay key={mode} title="Capture" onClose={()=>setMode('closed')} source={captureModule} returnTarget={()=>opener.current}
    bodyProps={{onClose:()=>setMode('closed'),picker:mode==='picker',initialKind:onCalendar&&mode==='sheet'?'block':null}}/>}
  </>;
@@ -177,7 +179,7 @@ function OfflineSetupNotice(){
 export default function V7Shell({children,immersive=false,capture=true}:{children:ReactNode;immersive?:boolean;capture?:boolean}){
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome(),{entry}=useActiveFocus();
  const dataRouter=useContext(UNSAFE_DataRouterContext);
- const beta=useSurfaceBeta(),foundations=isFlagOn('uiFoundations'),baseMotion=beta||foundations;
+ const beta=useSurfaceBeta(),foundations=isFlagOn('uiFoundations'),screens=isFlagOn('uiScreens'),baseMotion=beta||foundations;
  const intent=useRouteIntent(baseMotion),warm=useRef(intent.warm);
  warm.current=intent.warm;
  useEffect(()=>{
@@ -341,12 +343,13 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule}
    bodyProps={{onPick:pickSearchItem,initial:searching.initial}}/>}
   {!immersive&&<Dock className="v7-dock" navigation role="complementary" aria-label="App controls">
-   <div className="v7-rail-head"><Link to="/" className="v7-rail-brand" aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link><button type="button" data-v7-search-opener="" onClick={openSearch}><Search aria-hidden="true"/><span>Search</span><kbd>⌘ / Ctrl K</kbd></button></div>
+   <div className="v7-rail-head"><Link to="/" className="v7-rail-brand" aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link><button type="button" data-v7-search-opener="" onClick={openSearch} aria-keyshortcuts={screens?'Control+K Meta+K':undefined}><Search aria-hidden="true"/><span>Search</span>{screens?<ShortcutHint keys="⌘ / Ctrl K"/>:<kbd>⌘ / Ctrl K</kbd>}</button></div>
    <div className="v7-dock-row">
    <nav ref={tabbar} aria-label="Main navigation" className="v7-tabbar" data-labels={labelsFit?'all':'selected'} style={{'--v7-tab-index':Math.max(0,active)} as CSSProperties}>
     {active>=0&&<span className="v7-tab-pill" aria-hidden="true"/>}
-    {tabs.map(({to,label,Icon},index)=><Link key={label} to={to} className="v7-tab" data-v7-state="tab" aria-current={index===active?'page':undefined}>
+    {tabs.map(({to,label,Icon},index)=><Link key={label} to={to} className="v7-tab" data-v7-state="tab" aria-current={index===active?'page':undefined} aria-keyshortcuts={screens&&wide?String(index+1):undefined}>
      <span className="v7-tab-icon"><Icon aria-hidden="true"/>{label==='Review'&&due>0&&<span className="v7-tab-pip" aria-label={due+' cards due'}>{due>99?'99+':due}</span>}</span>
+     {screens&&<ShortcutHint keys={String(index+1)}/>}
      <span className="v7-tab-label">{label}</span>
     </Link>)}
    </nav>

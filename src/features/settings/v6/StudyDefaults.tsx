@@ -56,7 +56,7 @@ export default function StudyDefaults({ settings, part = 'all', v7 = false }: { 
   }
   const selectedStyle = busy ? update.variables?.defaultStyle ?? settings.defaultStyle : settings.defaultStyle;
   function chooseStyle(key: string) {
-    if (key === settings.defaultStyle || busy) return;
+    if (busy) return;
     const name = styles.data?.find(style => style.key === key)?.name;
     void save({defaultStyle:key},v7?'Teaching style set to '+name:undefined,v7?{defaultStyle:settings.defaultStyle}:undefined);
   }
@@ -139,7 +139,7 @@ export default function StudyDefaults({ settings, part = 'all', v7 = false }: { 
           <Control type="button" className={button} onClick={() => void styles.refetch()}>Retry styles</Control>
         </div> : !styles.data?.length ? <p>No teaching styles available.</p> :
         <RadioGroup label="Teaching style" data-teaching-styles className="flex flex-col gap-2" aria-disabled={busy || undefined}
-          value={selectedStyle} onChange={chooseStyle}
+          value={selectedStyle} onChange={chooseStyle} onActivate={key => { if (key !== selectedStyle) chooseStyle(key); }}
           options={styles.data.map(style => ({
             value: style.key,
             className: 'flex min-h-11 w-full items-center gap-3 rounded-[8px] px-2 text-left text-body settings-section-text settings-section-radio focus-visible:outline-2' + (busy ? ' opacity-50' : ''),

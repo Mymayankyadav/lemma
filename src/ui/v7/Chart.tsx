@@ -173,7 +173,7 @@ export function Chart({ title, heading: Heading = "h2", data, series, kind = "ba
     <span ref={caption} className="v7-chart-caption-probe" aria-hidden="true" />
     <div className="v7-chart-heading"><Heading id={id} className="v7-headline">{title}</Heading></div>
     <p id={`${id}-summary`} className="v7-chart-summary v7-sr-only">{summary}</p>
-    {(screens||!!data.length&&series.length>3)&&<ul className="v7-chart-legend" aria-label={`${title} legend`} data-mark={kind === 'line'?'line':'bar'}>
+    {(screens||!!data.length&&series.length>3)&&<ul className="v7-chart-legend" role="list" aria-label={`${title} legend`} data-mark={kind === 'line'?'line':'bar'}>
       {series.map((item,index)=>{
         const subject=item.subject??subjectFor(item.label);
         return <li key={item.label}>{subject&&<SubjectMark subject={subject}/>}<span>{item.label}</span><i style={{background:color(index)}} aria-hidden="true"/></li>;
@@ -216,7 +216,7 @@ export function HorizontalBars({ title, heading: Heading = "h2", data, format = 
     <div className="v7-chart-heading"><Heading id={id} className="v7-headline">{title}</Heading></div>
     <p id={`${id}-summary`} className="v7-chart-summary v7-sr-only">{summary??countText}</p>
     <div className="v7-sr-only"><table><thead><tr><th scope="col">{seriesLabel}</th><th scope="col">{valueLabel}</th></tr></thead><tbody>{data.map(item => <tr key={item.label}><th scope="row">{item.label}</th><td>{format(item.value)}</td></tr>)}</tbody></table></div>
-    {<ul className="v7-horizontal-bars" aria-label={screens?`${title} legend`:undefined}>{data.map((item, index) => <li key={item.label}><button type="button" data-chart-point="" data-v7-state="mark"
+    {<ul className="v7-horizontal-bars" role="list" aria-label={screens?`${title} legend`:undefined}>{data.map((item, index) => <li key={item.label}><button type="button" data-chart-point="" data-v7-state="mark"
       tabIndex={screens?(selected===index||selected===null&&index===0?0:-1):undefined}
       onKeyDown={event => { movePoint(event, index, data.length); }} onClick={() => setSelected(index)} onFocus={() => setSelected(index)} onMouseEnter={() => setSelected(index)}>
         <span className="v7-subject-label">{(item.subject??subjectFor(item.label)) && <SubjectMark subject={(item.subject??subjectFor(item.label))!} />}{item.label}</span><span>{format(item.value)}</span>
@@ -295,7 +295,7 @@ export function Heatmap({ title, heading: Heading = "h2", data: all, format = St
         </div>
       </div></div>
       <p className="v7-caption">Last {weeks} weeks, today ringed.</p>
-      <div className="v7-heat-swatches" aria-label="Heatmap legend">{["0", "1–15", "16–30", "31–60", "60+ min"].map((label, index) => <span key={label}><i style={{background:fill(index)}} aria-hidden="true"/>{label}</span>)}</div>
+      <div className="v7-heat-swatches" role="group" aria-label="Heatmap legend">{["0", "1–15", "16–30", "31–60", "60+ min"].map((label, index) => <span key={label}><i style={{background:fill(index)}} aria-hidden="true"/>{label}</span>)}</div>
     </>
     {selected !== null && data[selected] && <p role="status" className="v7-chart-tooltip">{format(data[selected].value)} · <strong>{displayHeatmapDate(data[selected].date)}</strong></p>}
   </section>;

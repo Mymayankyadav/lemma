@@ -22,6 +22,7 @@ export function topicReviewHref(row:BlueprintRow|undefined,projectId:string,chec
 
 export const marks=(value:number)=>new Intl.NumberFormat(undefined,{maximumFractionDigits:1}).format(value)
 export const titleCase=(value:string)=>value.charAt(0).toUpperCase()+value.slice(1).replaceAll('_',' ')
+export const ledgerRiskLabel=(value:number)=>marks(value)+' marks at risk'
 export function remainingTime(startsAt:string|null,now=Date.now()){
  if(!startsAt)return null
  const hours=Math.max(0,Math.floor((Date.parse(startsAt)-now)/3600000))

@@ -23,8 +23,6 @@ import type {
 import { LemmaError } from "../api";
 import { makeDemoNotifyData } from "./notify-fixture";
 import { mergeNotifyPrefs } from "../notify";
-import {createDemoConcept,updateDemoConcept,reparentDemoConcept,editDemoLink,
- previewDemoConceptMerge,mergeDemoConcept,demoConceptVersion} from './atlas-command';
 import {decodeCardPageCursor,encodeCardPageCursor,olderThanKey} from "../card-cursor";
 import type {
   AtlasGraph,
@@ -69,6 +67,7 @@ import type {
   DemoSource,
   DemoStore,
 } from "./model";
+import {demoConceptVersion} from './model';
 import fixtureText from "./fixture.json?raw";
 import {SOURCE_SEARCH_LIMIT,sourceSearchTerm} from '../source-search';
 import { hydrateFixture } from "./hydrate";
@@ -2690,24 +2689,31 @@ export class DemoAdapter implements LemmaApi {
     return demoConceptVersion(concept);
   }
   async createConcept(...args:Parameters<LemmaApi['createConcept']>):ReturnType<LemmaApi['createConcept']>{
+    const {createDemoConcept}=await import('./atlas-command');
     return this.transaction(()=>createDemoConcept(this.store,args[0]));
   }
   async updateConcept(...args:Parameters<LemmaApi['updateConcept']>):ReturnType<LemmaApi['updateConcept']>{
+    const {updateDemoConcept}=await import('./atlas-command');
     return this.transaction(()=>updateDemoConcept(this.store,args[0],args[1],args[2]));
   }
   async reparentConcept(...args:Parameters<LemmaApi['reparentConcept']>):ReturnType<LemmaApi['reparentConcept']>{
+    const {reparentDemoConcept}=await import('./atlas-command');
     return this.transaction(()=>reparentDemoConcept(this.store,args[0],args[1],args[2]));
   }
   async linkConcept(...args:Parameters<LemmaApi['linkConcept']>):ReturnType<LemmaApi['linkConcept']>{
+    const {editDemoLink}=await import('./atlas-command');
     return this.transaction(()=>editDemoLink(this.store,'link',args[0],args[1],args[2],args[3]));
   }
   async unlinkConcept(...args:Parameters<LemmaApi['unlinkConcept']>):ReturnType<LemmaApi['unlinkConcept']>{
+    const {editDemoLink}=await import('./atlas-command');
     return this.transaction(()=>editDemoLink(this.store,'unlink',args[0],args[1],args[2],args[3]));
   }
   async previewConceptMerge(...args:Parameters<LemmaApi['previewConceptMerge']>):ReturnType<LemmaApi['previewConceptMerge']>{
+    const {previewDemoConceptMerge}=await import('./atlas-command');
     return previewDemoConceptMerge(this.store,args[0],args[1]);
   }
   async mergeConcept(...args:Parameters<LemmaApi['mergeConcept']>):ReturnType<LemmaApi['mergeConcept']>{
+    const {mergeDemoConcept}=await import('./atlas-command');
     return this.transaction(()=>mergeDemoConcept(this.store,args[0],args[1],args[2],args[3]));
   }
   async pinConcept(id: string, x: number | null, y: number | null) {
@@ -2732,23 +2738,15 @@ export class DemoAdapter implements LemmaApi {
   }
   async getInsightData(days: InsightDays): Promise<InsightData> {
     if (![1, 7, 30, 90].includes(days)) invalid("Invalid insight range");
-    const aggregate = makeStressInsightAggregate(this.store,days,this.now(),this.store.settings.timeZone,this.store.settings.rolloverHour);
+    const now=this.now(),{timeZone,rolloverHour}=this.store.settings;
+    const aggregate = makeStressInsightAggregate(this.store,days,now,timeZone,rolloverHour);
     // Match ST-5 live semantics: the browser receives bounded aggregates, not raw history.
     if (aggregate) return {aggregate,reviews:[],sessions:[],checkpointEvents:[],projects:[],misconceptions:[]};
-    const bounds = studyDayBounds(
-        this.now(),
-        this.store.settings.timeZone,
-        this.store.settings.rolloverHour,
-      ),
-      startDay = bounds.index - days + 1;
-    const start = new Date(startDay * DAY).toISOString().slice(0, 10),
-      within = (at: string) =>
-        Date.parse(at) <= this.now() &&
-        studyDay(
-          Date.parse(at),
-          this.store.settings.timeZone,
-          this.store.settings.rolloverHour,
-        ) >= start;
+    const clock=studyClock(rolloverHour,timeZone),startDay=clock.dayIndex(now)-days+1;
+    const within=(at:string)=>{
+      const instant=Date.parse(at);
+      return instant<=now&&clock.dayIndex(instant)>=startDay;
+    };
     return {
       reviews: this.store.reviews
         .filter((r) => !r.undoneAt && within(r.reviewedAt))

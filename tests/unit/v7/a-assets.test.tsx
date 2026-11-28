@@ -66,9 +66,13 @@ describe('A3 coded moments', () => {
     const page = new DOMParser().parseFromString(readFileSync('index.html', 'utf8'), 'text/html');
     const splash = page.body.querySelector('.lemma-splash');
     expect(splash?.previousElementSibling).toBe(page.getElementById('root'));
-    expect(splash?.getAttribute('aria-hidden')).toBe('true');
+    expect(splash?.getAttribute('aria-hidden')).not.toBe('true');
+    expect(splash?.getAttribute('role')).toBe('main');
+    expect(splash?.getAttribute('aria-labelledby')).toBe('lemma-boot-heading');
+    expect(splash?.querySelector('h1')?.textContent).toBe('Loading Lemma');
     expect(splash?.getAttribute('data-loading-surface')).toBe('boot');
     const mark = splash?.querySelector('svg');
+    expect(mark?.getAttribute('aria-hidden')).toBe('true');
     expect(mark?.getAttribute('viewBox')).toBe('0 0 1024 1024');
     expect([mark?.getAttribute('width'), mark?.getAttribute('height')]).toEqual(['72', '72']);
     expect(mark?.querySelector('animate, animateTransform')).toBeNull();

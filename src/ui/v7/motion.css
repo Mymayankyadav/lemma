@@ -152,7 +152,8 @@
 @keyframes v7-m-rise {from {opacity: 0; translate: 0 var(--rise-small);}}
 @keyframes v7-m-fade {from {opacity: 0;}}
 
-:where(html[data-v7]) [data-v7-panel-motion] {animation:v7-m-fade var(--motion-reduced) var(--ease-standard) both;}
+:where(html[data-v7]:not([data-motion="reduced"])) [data-v7-panel-motion] {animation:v7-m-fade var(--motion-reduced) var(--ease-standard) both;}
+:where(html[data-v7][data-motion="reduced"]) [data-v7-panel-motion][data-motion-opacity] {animation:v7-m-fade var(--motion-reduced) var(--ease-standard) both;}
 @keyframes v7-m-check {from {stroke-dashoffset: 24;} to {stroke-dashoffset: 0;}}
 
 /* N131 · L-16 theme transition (v7 UX plan r3, `04` §7: "a cross-fade"): a learner-made Day/Night switch cross-fades over

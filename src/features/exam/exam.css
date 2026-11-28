@@ -23,13 +23,14 @@
 .v7-exam-mode p,.v7-exam-summary p,.v7-exam-row-detail p {
  font-size:var(--v7-type-supporting);
 }
-.v7-exam-actions,.v7-exam-ledger-heading,.v7-exam-metrics {
+.v7-exam-actions,.v7-exam-ledger-heading,.v7-exam-metrics,.v7-exam-summary-title {
  display:flex;
  align-items:center;
  flex-wrap:wrap;
  gap:var(--v7-space-2);
 }
 .v7-exam-ledger-heading {justify-content:space-between;margin-block-end:var(--v7-space-2);}
+.v7-exam-summary-title {display:grid;grid-template-columns:minmax(0,1fr) auto;}
 .v7-exam-actions>.v7-button,.v7-exam-ledger-heading>.v7-button,.v7-exam-setup-rows .v7-button {
  min-height:44px;
  max-width:100%;
@@ -115,6 +116,9 @@
 }
 .v7-exam-form legend {font-weight:600;}
 .v7-exam-form-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--v7-space-2);}
+.v7-exam-date-time {align-items:end;grid-template-columns:minmax(0,3fr) minmax(0,2fr);}
+.v7-exam-date-time .v7-picker {white-space:normal;text-align:start;}
+.v7-exam-date-time .v7-picker svg {flex:none;}
 .v7-exam-form .v7-field {width:100%;min-width:0;min-height:44px;}
 .v7-exam-check,.v7-exam-form summary {
  min-height:44px;
@@ -139,6 +143,10 @@
   z-index:6;
  }
  #exam-ledger-rows {scroll-margin-top:15rem;}
+}
+@media (max-width:699px) {
+ :where(html[data-ui-screens]) .v7-exam-summary {position:static;}
+ :where(html[data-ui-screens]) .v7-exam-row-toggle {grid-template-columns:minmax(0,3fr) minmax(0,2fr);}
 }
 /* N251: the exam tutor's title matches the checkpoint tutor's (tutor.css .tutor-header-title strong); the phase
    colours only the status line. */

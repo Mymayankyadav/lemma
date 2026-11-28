@@ -4,18 +4,19 @@ import type {ExamPlan,ExamRow} from '../../../supabase/functions/_shared/exam/pl
 import type {BlueprintRow,SittingChange,SittingRecord} from '../../data/exam/contract'
 import type {ProjectDetail} from '../../data/types'
 import {Button,Field,Sheet} from '../../ui/v7/components'
+import {InfoTip} from '../../ui/v7/InfoTip'
 import {BlueprintRowSheet} from './BlueprintRowSheet'
 import {TopicReview} from './TopicReview'
 import {NextCard} from './NextCard'
-import {examTutorHref,marks,remainingTime,titleCase} from './model'
+import {examTutorHref,ledgerRiskLabel,marks,remainingTime,titleCase} from './model'
 import {formatDuration} from '../../lib/format'
 
 type Editor = {kind:'row';base:SittingRecord;row?:BlueprintRow} | {kind:'skip'|'defer';row:BlueprintRow} | {kind:'time'} | {kind:'review';row:BlueprintRow;exposure:number}
 
-/** N251: the shared planner's sentence ("Compulsory <row>: 17.0 marks exposed.") as the app writes numbers elsewhere. */
+/** Present the shared planner's conflict with the ledger's visible label. */
 function conflictText(conflict:string){
  const match=/^Compulsory (.+): (\d+(?:\.\d+)?) marks exposed\.$/.exec(conflict)
- return match?<><strong>{match[1]}</strong> is compulsory · {marks(Number(match[2]))} marks exposed</>:conflict
+ return match?<><strong>{match[1]}</strong> is compulsory · {ledgerRiskLabel(Number(match[2]))}</>:conflict
 }
 
 export function LedgerTab({sitting,plan,project,now,disabled,onChange}:{
@@ -71,13 +72,15 @@ export function LedgerTab({sitting,plan,project,now,disabled,onChange}:{
  }
  return <div className="v7-exam-ledger">
   <section className="v7-exam-summary" aria-label="Exam coverage summary">
-   <h2 className="v7-subhead">{sitting.title}</h2>
+   <div className="v7-exam-summary-title"><h2 className="v7-subhead">{sitting.title}</h2>
+    <InfoTip label="exam coverage" align="end">Marks mapped are the marks in your plan, weighted by how likely each topic is to appear. Marks backed by independent practice use topics with recent successful answers without help. Marks at risk estimate what each topic could still cost you. These estimates can include fractions.</InfoTip>
+   </div>
    {closed&&<p>Exam finished</p>}
    <ul className="v7-exam-metrics">
     {sitting.total_marks!=null&&<li><strong>{marks(sitting.total_marks)}</strong> total marks</li>}
-    <li><strong>{marks(plan.coverage.accounted)}{sitting.total_marks!=null?'/'+marks(sitting.total_marks):''}</strong> accounted</li>
-    <li><strong>{marks(plan.coverage.secure)}</strong> independently covered</li>
-    <li><strong>{marks(plan.coverage.deferred)}</strong> deferred</li>
+    <li><strong>{marks(plan.coverage.accounted)}{sitting.total_marks!=null?' / '+marks(sitting.total_marks):''}</strong> marks mapped</li>
+    <li><strong>{marks(plan.coverage.secure)}</strong> marks backed by independent practice</li>
+    <li><strong>{marks(plan.coverage.deferred)}</strong> marks set aside</li>
    </ul>
    <p>{plan.minutes===null?'Study time unplanned':(formatDuration(plan.minutes)||'0 min')+' left'}{time?' · '+time:''}</p>
   </section>
@@ -107,7 +110,7 @@ export function LedgerTab({sitting,plan,project,now,disabled,onChange}:{
       <strong>{row.title}</strong><span>{marks(row.marks)} marks</span>
       <span className="v7-exam-row-chips"><span className="v7-exam-chip" data-status={status}>{titleCase(status)}</span>
        {disposition&&<span className="v7-exam-chip">{titleCase(disposition.disposition)}</span>}</span>
-      <small>{marks(item.exposure)} exposed</small>
+      <small>{ledgerRiskLabel(item.exposure)}</small>
      </button>
      {openRow&&<div className="v7-exam-row-detail">
       <p>{titleCase(item.fact)}</p>

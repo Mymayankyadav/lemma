@@ -85,7 +85,7 @@ function StageRows({slug,cps,stage,currentIndex,step,end,flags,readingIntent}:{
   return <li key={cp.id} className="v7-path-row" data-adaptive-state={inactive?cp.planState:undefined}
    data-checkpoint-code={cp.code} data-state={text.state} data-reached={index<=end?'true':'false'}>
    <NodeMark state={text.state}/>
-   <Link className="v7-path-body" to={href} {...readingIntent(slug,cp.code)}>
+   <Link className="v7-path-body v7-target" data-v7-state="row" to={href} {...readingIntent(slug,cp.code)}>
     <strong>{cp.title}</strong>
     {text.state!=='up_next'&&text.state!=='proposed'&&<small>{checkpointLabel(cp,flags,text.detail.replace(/^Step (\d+) of (\d+):/,'$1/$2 ·'))}</small>}
     {flags?.scheduler_v2&&<PlanDisposition view={cp}/>}
@@ -100,7 +100,7 @@ function SessionRows({slug,sessions}:{slug:string;sessions:SessionSummary[]}){
  if(!sessions.length)return <EmptyMoment title="No sessions yet">Continue with your tutor to start an evidence trail.</EmptyMoment>;
  const sorted=[...sessions].sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)||b.number-a.number).slice(0,40);
  return <ul className="v7-path-sessions" aria-label="Sessions">{sorted.map(session=><li key={session.id}>
-  <Link to={'/s/'+encodeURIComponent(slug)+'/'+session.number}>
+  <Link className="v7-target" data-v7-state="row" to={'/s/'+encodeURIComponent(slug)+'/'+session.number}>
    <span><strong>{'Session '+session.number+' · '+(session.minutes===null?session.display:formatMinutes(session.minutes))+' · '+(session.client==='chatgpt'?'ChatGPT':session.client==='claude'?'Claude':'Other')}</strong>
     <small>{shortDate(session.startedAt)}</small></span>
    <em>{session.goal}</em>
@@ -163,7 +163,7 @@ function PathCards({slug}:{slug:string}){
  const rows=cards.data??[];
  if(!rows.length)return <p className="v7-path-cards-empty">No cards on this path yet.</p>;
  return <ul className="v7-path-cardlist" aria-label="Cards on this path">{rows.slice(0,12).map(card=><li key={card.noteNo}>
-  <Link to={'/cards/'+card.noteNo}><span className="v7-path-card-front"><MathText source={card.front}/></span>
+  <Link className="v7-target" data-v7-state="row" to={'/cards/'+card.noteNo}><span className="v7-path-card-front"><MathText source={card.front}/></span>
    <small>{card.checkpointCode&&cpTitle(card.checkpointCode)?cpTitle(card.checkpointCode)+' · ':''}{card.due?'due '+shortDate(card.due):'new'}</small></Link></li>)}
   {rows.length>12&&<li className="v7-path-cards-empty">{rows.length-12} more in the card library.</li>}</ul>;
 }
@@ -194,7 +194,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
  useEffect(()=>{if(tab==='Sources')sourcesModule.warm();},[tab]);
  const online=useOnline(),data=query.data,cps=useMemo(()=>data?.checkpoints??[],[data]);
  const waitingForExam=examEnabled&&online&&!!exam.owner&&(exam.loading||exam.evidencePending);
- const sideOverview=wide&&tab==='Plan'&&!waitingForExam;
+ const sideOverview=wide&&tab==='Plan';
  const estimates=usePathEstimates(cps),stages=useMemo(()=>groupCheckpointStages(cps),[cps]);
  const currentIndex=cps.findIndex(cp=>cp.ui==='now'),current=currentIndex>=0?cps[currentIndex]:null;
  const needsDetail=!!current&&(hasExam||current.currentStepText===undefined);
@@ -358,7 +358,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
     concepts={nextConcepts} cardBudget={Math.max(0,Math.floor(estimates.cardQuota??settings.data?.newPerDay??0))}/>}
    {tab==='Cards'&&!inIdeas&&<ul className="v7-path-cards" aria-label="Cards by checkpoint">
     <li className="v7-path-cards-total"><strong>{cards} {cards===1?'card':'cards'}</strong><Link className="v7-button v7-secondary v7-small" to="/cards"><span>Browse cards</span></Link></li>
-    {cps.filter(cp=>cp.dueCards>0).map(cp=><li key={cp.id}><Link to={'/p/'+encodeURIComponent(slug)+'/cp/'+encodeURIComponent(cp.code)}><span>{cp.title}</span><small>{cp.dueCards} due</small></Link></li>)}
+    {cps.filter(cp=>cp.dueCards>0).map(cp=><li key={cp.id}><Link className="v7-target" data-v7-state="row" to={'/p/'+encodeURIComponent(slug)+'/cp/'+encodeURIComponent(cp.code)}><span>{cp.title}</span><small>{cp.dueCards} due</small></Link></li>)}
     {due===0&&<li className="v7-path-cards-empty">Nothing due on this path.</li>}
    </ul>}
    {tab==='Cards'&&!inIdeas&&<PathCards slug={slug}/>}

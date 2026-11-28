@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process';
-import {readFileSync, readdirSync} from 'node:fs';
+import {readFileSync, readdirSync, mkdirSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {countsOf, increases, validateRatchet} from './ratchet.mjs';
 import {scanSource} from './design-static.mjs';
@@ -8,8 +8,9 @@ import {baselineDevices, scenesFor, schemes} from './gate-scenes.mjs';
 const file = 'tests/e2e/ui-lint-ratchet.json';
 const [,, command, arg, sourceCheckout] = process.argv;
 if (command === 'compare') {
+ try {
   if (!arg) throw new Error('Provide the base ref for the ratchet comparison');
-  execFileSync('git', ['rev-parse', '--verify', arg + '^{commit}'], {stdio: 'ignore'});
+  execFileSync('git', ['rev-parse', '--verify', arg + '^{commit}'], {encoding:'utf8',stdio:'pipe'});
   const files = execFileSync('git', ['ls-tree', '--name-only', arg, file], {encoding: 'utf8'});
   if (files.trim()) {
     const previous = validateRatchet(JSON.parse(execFileSync('git', ['show', arg + ':' + file], {encoding: 'utf8'})));
@@ -17,6 +18,18 @@ if (command === 'compare') {
     const raised = increases(previous, next);
     if (raised.length) throw new Error('UI lint ratchet increased:\n' + JSON.stringify(raised, null, 2));
   }
+ } catch(error) {
+   // This check precedes Playwright. Give the normal CI feedback collector a
+   // structured failure as well, so a bad base/ref cannot disappear from JUnit.
+   if(process.env.CI_JUNIT_DIR) {
+     const escape=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+     const detail=String(error.stderr??error.message).trim();
+     mkdirSync(process.env.CI_JUNIT_DIR,{recursive:true});
+     writeFileSync(join(process.env.CI_JUNIT_DIR,'ui-audit-ratchet.xml'),
+       '<testsuites tests="1" failures="1"><testsuite name="UI design ratchet" tests="1" failures="1"><testcase classname="scripts/ui-audit/ratchet-files.mjs" name="Compare design limits to the base"><failure message="'+escape(detail.split('\n')[0])+'">'+escape(detail)+'</failure></testcase></testsuite></testsuites>');
+   }
+   throw error;
+ }
 } else if (command === 'collect') {
   if (!arg) throw new Error('Provide the Playwright output directory');
   const rows = readdirSync(arg, {recursive: true, withFileTypes: true})

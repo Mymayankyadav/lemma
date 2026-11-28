@@ -1,6 +1,7 @@
 import {expect,test,type Locator,type Page} from '@playwright/test';
 import {selectScenes} from '../../scripts/ui-audit/selection.mjs';
 import {openScene} from '../../scripts/ui-audit/scene.mjs';
+import {scanAccessibility} from '../../scripts/ui-audit/accessibility.mjs';
 
 test.use({viewport:{width:1180,height:788},reducedMotion:'reduce'});
 
@@ -86,6 +87,21 @@ test('Review confidence accepts Space without revealing the answer',async({page,
  await sure.press('Space');
  await expect(sure).toBeChecked();
  await expect(page.getByRole('button',{name:'Show answer'})).toBeVisible();
+});
+
+for(const scene of ['task-editor-due','task-editor-path'])test(`${scene} has a keyboard-reachable scrolling chooser`,async({page,baseURL})=>{
+ await open(page,baseURL!,scene);
+ const chooser=page.locator('.v7-popover').filter({visible:true});
+ await expect(chooser).toBeVisible();
+ const rows=chooser.getByRole('option');
+ const stops=()=>rows.evaluateAll(nodes=>nodes.filter(node=>(node as HTMLElement).tabIndex===0).length);
+ expect(await stops()).toBe(1);
+ const start=await rows.evaluateAll(nodes=>nodes.findIndex(node=>node===document.activeElement));
+ expect(start).toBeGreaterThanOrEqual(0);
+ await page.keyboard.press('ArrowDown');
+ await expect(rows.nth((start+1)%await rows.count())).toBeFocused();
+ expect(await stops()).toBe(1);
+ expect(await scanAccessibility(page,['scrollable-region-focusable'])).toEqual([]);
 });
 
 test('Search options are owned by labelled groups and empty actions are outside the listbox',async({page,baseURL})=>{

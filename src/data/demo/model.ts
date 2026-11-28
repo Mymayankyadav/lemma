@@ -91,7 +91,12 @@ export type DemoConcept = Omit<
   level?: "cluster" | "galaxy" | "system" | "planet" | "moon";
   parentId?: string | null;
   isStar?: boolean;
+  version?: number;
 };
+export function demoConceptVersion(concept:DemoConcept):number{
+ const version=concept.version;
+ return typeof version==='number'&&Number.isSafeInteger(version)&&version>0?version:1;
+}
 export interface DemoSource extends Source {
   kind?: "book" | "notes" | "slides" | "problems" | "syllabus" | "exam" | "other";
   addedAt?: string;

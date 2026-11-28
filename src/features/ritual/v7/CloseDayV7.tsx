@@ -158,7 +158,7 @@ export default function CloseDayV7(){
  const already=data?.plan?.status==='closed';
  return <main id="main-content" className="v7-cd" aria-label="Close the day">
   <ImmersiveHeader leave={leave} center={page?<span className="v7-meta">{dayName}</span>:dots}/>
-  {page&&data&&<h1 className="v7-hub-title v7-cd-page-title">Close the day</h1>}
+  {(page||!data)&&<h1 className={'v7-hub-title v7-cd-page-title'+(!data?' v7-sr-only':'')}>Close the day</h1>}
   {invalid&&<p role="alert" className="v7-alert">Choose a real YYYY-MM-DD date.</p>}
   {!!error&&<p role="alert" className="v7-alert">{error}</p>}
   {!invalid&&!data&&!error&&<Loader className="v7-meta" label="Loading your day…"/>}

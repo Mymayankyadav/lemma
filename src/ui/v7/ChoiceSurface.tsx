@@ -20,6 +20,12 @@ function findStart(panel: HTMLElement) {
   return panel.querySelector<HTMLElement>('[data-v7-autofocus="true"],[aria-selected="true"],input:checked') ??
     panel.querySelector<HTMLElement>(rowSelector) ?? panel.querySelector<HTMLElement>('input,button');
 }
+function focusRow(panel:HTMLElement, next:HTMLElement) {
+  if(next.matches(rowSelector)) {
+    for(const row of panel.querySelectorAll<HTMLElement>(rowSelector)) row.tabIndex=row===next?0:-1;
+  }
+  next.focus({preventScroll:true});
+}
 function positionMenu(panel: HTMLElement, trigger: HTMLElement, name: string) {
   const win = panel.ownerDocument.defaultView!;
   const oldAnchor = trigger.style.getPropertyValue('anchor-name');
@@ -112,7 +118,7 @@ function OpenChoice({title, onClose, anchor, children, role = 'dialog', classNam
     }});
     if (latest.current.autoFocus || step) {
       const first = step && role!=='menu' ? doc.getElementById(id) : findStart(panel);
-      (first ?? panel).focus({preventScroll:true});
+      focusRow(panel,first ?? panel);
       first?.scrollIntoView?.({block:'nearest'});
     }
     const outside = (event: PointerEvent) => {
@@ -157,7 +163,7 @@ function OpenChoice({title, onClose, anchor, children, role = 'dialog', classNam
           : !event.shiftKey && active === search ? option : undefined;
         if (next) {
           event.preventDefault(); event.stopPropagation();
-          next.focus({preventScroll:true}); next.scrollIntoView?.({block:'nearest'});
+          focusRow(panel,next); next.scrollIntoView?.({block:'nearest'});
           return;
         }
       }
@@ -184,13 +190,13 @@ function OpenChoice({title, onClose, anchor, children, role = 'dialog', classNam
       typeAhead.current = {value:prefix, at:now};
       next = rows.slice(index+1).concat(rows.slice(0,index+1)).find(row => (row.getAttribute('aria-label') ?? row.textContent ?? '').trim().toLocaleLowerCase().startsWith(prefix));
     }
-    if (next) { event.preventDefault(); event.stopPropagation(); next.focus({preventScroll:true}); next.scrollIntoView?.({block:'nearest'}); }
+    if (next) { event.preventDefault(); event.stopPropagation(); focusRow(panel,next); next.scrollIntoView?.({block:'nearest'}); }
   }
   if (!wide && !step) return <Sheet open title={title} onClose={onClose} focusTitle={role!=='menu'} containFocus={containFocus}>
     <div onKeyDown={keys} role={role === 'menu' ? 'menu' : undefined} aria-label={role === 'menu' ? title : undefined}>{children}</div>
   </Sheet>;
   const content = <div ref={ref} className={step ? 'v7-choice-step' : 'v7-popover '+className} tabIndex={-1}
-    role={step || role === 'listbox' ? 'group' : role} aria-label={title} data-v7-lifted={wide ? '' : undefined} data-v7-layer={wide ? 'lifted' : 'overlay'}
+    role={step ? 'group' : role === 'listbox' ? 'region' : role} aria-label={title} data-v7-lifted={wide ? '' : undefined} data-v7-layer={wide ? 'lifted' : 'overlay'}
     data-surface-role={step ? 'step' : 'S4'} onKeyDown={keys}>
     {step && <SheetHeader title={title} id={id} onBack={onClose} onClose={foundations?onClose:undefined}/>}
     <div className={step ? 'v7-sheet-body' : 'v7-popover-body'}>{children}</div>

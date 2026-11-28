@@ -12,7 +12,10 @@ vi.mock('../../../src/data/study',()=>({getStudyApi:()=>({mode:'demo',listStudyE
 vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:{projects:[]}}),useSettings:()=>({data:{timeZone:'UTC'}})}));
 vi.mock('../../../src/data/adaptive/atlas-api',()=>({useAtlasModel:()=>({data:null})}));
 vi.mock('../../../src/app/v7/PageHeaders',()=>({HubHeader:()=>null}));
-vi.mock('../../../src/features/calendar/v7/overdue',()=>({useOverdueSummary:()=>({total:0})}));
+vi.mock('../../../src/features/calendar/v7/overdue',()=>({
+ useOverdueSummary:()=>({tasks:0,deadlines:0,topics:0,total:0}),
+ overdueSummary:()=>({tasks:0,deadlines:0,topics:0,total:0}),
+}));
 vi.mock('../../../src/features/calendar/deadlines/load',()=>({loadCalendarDues:async()=>({deadlines:[],topics:[]})}));
 vi.mock('../../../src/features/calendar/block-sheet/BlockSheetActions',()=>({default:()=>null}));
 vi.mock('../../../src/ui/Toast',()=>({useToast:()=>api.notify}));

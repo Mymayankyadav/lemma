@@ -19,6 +19,7 @@ test('pauses exam prep, resumes its separate conversation, finishes and drafts a
  const actions=await examActions(page)
  await actions.getByRole('button',{name:'Finish exam…'}).click()
  await page.getByRole('dialog',{name:'Finish exam',exact:true}).getByRole('button',{name:'Yes',exact:true}).click()
+ await page.waitForURL(/#\/p\/linear-algebra(?:\?|$)/)
  await page.goto(examPath('/'))
  const returned=page.getByRole('region',{name:'Return to study'}).filter({hasText:'Back to Linear Algebra'})
  await expect(returned).toBeVisible()

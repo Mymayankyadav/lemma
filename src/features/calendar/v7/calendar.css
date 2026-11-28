@@ -8,7 +8,7 @@
  --v7-z-calendar-drag:4;
  --v7-z-calendar-control:5;
 }
-:where(html[data-v7]) .v7-cal {--v7-gap:6px;display:grid;gap:var(--v7-gap);align-content:start;}
+ :where(html[data-v7]) .v7-cal {--v7-gap:6px;--v7-calendar-draft-bottom:0px;display:grid;gap:var(--v7-gap);align-content:start;}
 :where(html[data-v7]) .v7-cal-content-slot {position:relative;min-width:0;}
 :where(html[data-v7]) .v7-cal-pane[data-exiting] {position:absolute;inset:0 0 auto;pointer-events:none;}
 :where(html[data-v7]) .v7-cal-navigation {display:flex;align-items:center;justify-content:space-between;gap:var(--v7-space-2);}
@@ -322,7 +322,7 @@
 }
 @media (max-width:699px) {
  /* Leave the selected time visible above the creation form. The form body scrolls. */
- :where(html[data-v7]) .v7-cal:has(.v7-cal-suggested[data-kind="draft"]) .v7-sheet:has(.v7-bs) {max-height:64dvh;}
+ :where(html[data-v7]) .v7-cal:has(.v7-cal-suggested[data-kind="draft"]) .v7-sheet:has(.v7-bs) {max-height:min(64dvh,calc(100dvh - var(--v7-calendar-draft-bottom,0px) - var(--v7-space-4)));}
 }
 :where(html[data-v7]) .v7-cal-day-stack {display:grid;min-width:0;position:relative;}
 :where(html[data-v7]) .v7-cal-empty-state {pointer-events:none;}
