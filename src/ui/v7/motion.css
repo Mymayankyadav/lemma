@@ -45,6 +45,21 @@
   --duration-grade: var(--motion-base-exit);
 }
 
+/* Foundations use five duration roles. Compatibility names resolve onto that ladder. */
+:root[data-ui-foundations] {
+  --motion-scenic: 600ms;
+  --motion-quick-exit: var(--motion-reduced);
+  --motion-base-exit: var(--motion-quick);
+  --motion-layout: calc((var(--motion-quick) + var(--motion-base)) / 2);
+  --motion-slow: calc(var(--motion-quick) * 2);
+  --motion-draw: var(--motion-scenic);
+  --motion-camera-min: var(--motion-base);
+  --motion-camera-max: var(--motion-scenic);
+  --motion-progress-delay: var(--motion-reduced);
+  --motion-dismiss-max: calc(var(--motion-base) * 11 / 12);
+  --ease-draw: var(--ease-standard);
+}
+
 :where(html[data-v7]) {
   --v7-m-instant: var(--motion-instant);
   --v7-instant: var(--motion-instant);
@@ -104,6 +119,7 @@
   :where(html[data-v7]:not([data-motion="reduced"])) .v7-sheet[open] {opacity: 0; translate: 0 var(--rise);}
 }
 :where(html[data-v7]:not([data-motion="reduced"])) .v7-sheet[open]::backdrop {transition: opacity var(--motion-base) linear;}
+:where(html[data-v7][data-ui-foundations]:not([data-motion="reduced"])) .v7-sheet[open]::backdrop {transition-timing-function:var(--ease-standard);}
 @starting-style {
   :where(html[data-v7]:not([data-motion="reduced"])) .v7-sheet[open]::backdrop {opacity: 0;}
 }
@@ -118,6 +134,7 @@
 
 /* Check-draw: a task completed here draws its tick (lucide Check, path length ~23). */
 :where(html[data-v7]:not([data-motion="reduced"])) [data-v7-draw] svg path {stroke-dasharray: 24; animation: v7-m-check var(--motion-base) var(--ease-draw) both;}
+:where(html[data-v7][data-ui-foundations]:not([data-motion="reduced"])) [data-v7-draw] svg path {animation-duration:var(--motion-quick);}
 :where(html[data-v7]:not([data-motion="reduced"])) .v7-tk-check[aria-checked="true"] > span {transition: background-color var(--motion-instant) var(--ease-standard), border-color var(--motion-instant) var(--ease-standard);}
 
 /* Review: the answer and the grade buttons rise into place when the card is revealed. */
@@ -139,3 +156,13 @@
  the base duration as a View Transition (src/styles/appearance.ts; never under reduced motion or Reduce effects). */
 :where(html[data-v7][data-v7-theme-turn]:not([data-motion="reduced"]))::view-transition-old(root),
 :where(html[data-v7][data-v7-theme-turn]:not([data-motion="reduced"]))::view-transition-new(root) {animation-duration: var(--motion-base); animation-timing-function: linear;}
+
+/* Native snapshots preserve the identity of the object that opened the next screen. */
+:where(html[data-v7][data-ui-screens][data-v7-route-signature]:not([data-motion="reduced"])) [data-v7-signature="path"] {view-transition-name:lemma-path;}
+:where(html[data-v7][data-ui-screens][data-v7-route-signature]:not([data-motion="reduced"])) [data-v7-signature="focus"] {view-transition-name:lemma-focus;}
+:where(html[data-v7][data-ui-screens][data-v7-route-signature]:not([data-motion="reduced"])) [data-v7-signature="review"] {view-transition-name:lemma-review;}
+:where(html[data-v7][data-v7-route-signature])::view-transition {pointer-events:none;}
+:where(html[data-v7][data-v7-route-signature]:not([data-motion="reduced"]))::view-transition-group(*) {
+  animation-duration:var(--motion-base);animation-timing-function:var(--ease-standard);
+}
+:where(html[data-v7][data-motion="reduced"][data-v7-route-signature])::view-transition-group(*) {animation-duration:var(--motion-reduced);}

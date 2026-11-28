@@ -6,7 +6,7 @@ import { getMode } from '../data/mode'
 import AppShell from './AppShell'
 import AuthGate from './AuthGate'
 import ErrorBoundary from './ErrorBoundary'
-import RouteError from './RouteError'
+import RouteError,{RouteFallback} from './RouteError'
 import ToastHost from './ToastHost'
 import PwaStatus from './PwaStatus'
 import { screenRoutes } from './routes'
@@ -25,7 +25,6 @@ const OfflinePadPage=createLazyModule(()=>import('../features/pad/OfflinePadPage
 const PracticePage=createLazyModule(()=>import('../features/practice/Page'))
 const DayRitual=createLazyModule(()=>import('../features/ritual/Page'))
 const TimeLog=createLazyModule(()=>import('../features/time-log/Page'))
-const FocusV7=createLazyModule(()=>import('../features/focus/v7/FocusV7'))
 const WelcomeV7=createLazyModule(()=>import('../features/sign-in/v7/WelcomeV7'))
 const NotFoundV7=createLazyModule(()=>import('./v7/NotFoundV7'))
 // TanStack's online listener can miss the event that preceded a cold offline launch.
@@ -50,7 +49,7 @@ const routes = [{element: <AuthGate><StudyUiRelease><AppShell /></StudyUiRelease
  ]:[]),
  ...(v7?[
   ...['/p/:slug/tutor','/p/:slug/cp/:code/tutor'].map(path=>lazyRoute(path,v7Modules.tutor)),
-  lazyRoute('/focus',FocusV7),
+  lazyRoute('/focus',v7Modules.focus),
   lazyRoute('/welcome',WelcomeV7),
  ]:[]),
  // V32: v7 explains unknown addresses; legacy goes to Today.
@@ -59,7 +58,7 @@ const routes = [{element: <AuthGate><StudyUiRelease><AppShell /></StudyUiRelease
  element:<><BootReady/><Outlet/></>,HydrateFallback:()=>null,
  children:[lazyRoute('/pad/:checkpointId?',OfflinePadPage)],
 }]:[])] satisfies RouteObject[]
-const router = createHashRouter(v7?[{element:<RouteHandoff/>,HydrateFallback:()=>null,children:routes}]:routes)
+const router = createHashRouter(v7?[{element:<RouteHandoff/>,HydrateFallback:isFlagOn('uiFoundations')?RouteFallback:()=>null,children:routes}]:routes)
 router.subscribe(({navigation,location})=>trackPendingInbox(navigation.location?.pathname,location.pathname));
 export default function App(){
  return <ErrorBoundary><QueryClientProvider client={queryClient}><V7MotionConfig>

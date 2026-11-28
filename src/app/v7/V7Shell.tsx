@@ -5,12 +5,12 @@ import LazyOverlay from './LazyOverlay';
 import RoutePending,{updatePendingTab} from './RoutePending';
 import {useRouteIntent} from './routeIntent';
 import {dismissTopLayer,hasOpenLayer,restoreLayerFocus,topLayerOwnsHistory} from '../../ui/v7/layers';
-import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode,type RefObject} from 'react';
+import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type ReactNode,type RefObject} from 'react';
 import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
 import {useDeviceCommands} from '../../platform/useDeviceCommands';
 import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
 import {clearToasts} from '../../ui/Toast';
-import {CalendarDays,ChartColumn,House,Pause,Play,Plus,Route,Search,Settings} from 'lucide-react';
+import {CalendarDays,ChartColumn,ChevronDown,House,Pause,Play,Plus,Route,Search,Settings} from 'lucide-react';
 import {MEANING_ICON} from '../../ui/v7/meanings';
 import {useHome} from '../../data/hooks';
 import {getStudyApi} from '../../data/study';
@@ -23,6 +23,7 @@ import {useRouteLinkFocus} from './useRouteLinkFocus';
 import {Button,Sheet} from '../../ui/v7/components';
 import {Dock} from '../../ui/v7/Dock';
 import OfflineBanner from '../OfflineBanner';
+import {OFFLINE_SETUP_MESSAGE,offlineSetupFailed,subscribeOfflineSetup} from '../pwa-notice';
 import {EllMark} from '../../ui/v7/marks';
 import {useMinWidth} from './useMinWidth';
 import {openSearch} from './PageHeaders';
@@ -33,6 +34,8 @@ import type {SearchItem,SearchSnapshot} from './searchModel';
 import {needsWelcome} from '../../features/sign-in/v7/welcomeRule';
 import {rememberRoomItem} from '../../ui/v7/room';
 import {isFlagOn} from '../../flags';
+import {markReadingAnchor} from './useRouteReadingFocus';
+import {haptic} from '../../ui/v7/haptics';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const searchModule=createLazyModule(()=>import('./SearchSheet'));
 
@@ -133,31 +136,70 @@ function useTabLabelsFit(ref:RefObject<HTMLElement|null>,wide:boolean,enabled:bo
  return fit;
 }
 
+function LibraryNav({path,pending}:{path:string;pending:number}){
+ const scroll=useRef<HTMLElement>(null),[more,setMore]=useState(false);
+ useLayoutEffect(()=>{
+  const nav=scroll.current;
+  if(!nav)return;
+  const measure=()=>setMore(nav.clientHeight>0&&nav.scrollTop+nav.clientHeight<nav.scrollHeight-1);
+  measure();
+  const resize=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);
+  resize?.observe(nav);
+  for(const child of nav.children)resize?.observe(child);
+  nav.addEventListener('scroll',measure,{passive:true});
+  return()=>{resize?.disconnect();nav.removeEventListener('scroll',measure);};
+ },[]);
+ function showMore(){
+  const nav=scroll.current;
+  if(!nav)return;
+  const end=nav.getBoundingClientRect().bottom;
+  const next=[...nav.querySelectorAll('a')].find(link=>link.getBoundingClientRect().bottom>end-1);
+  next?.scrollIntoView({block:'nearest',inline:'nearest'});
+  next?.focus({preventScroll:true});
+ }
+ return <div className="v7-rail-library-frame" data-library-more={more||undefined}>
+  <nav ref={scroll} id="v7-rail-library" className="v7-rail-library" aria-label="Library"><p className="v7-eyebrow">Library</p>
+   {([['/proposals','Inbox'+(pending?' · '+pending:'')],['/cards','Cards'],['/atlas','Atlas'],['/tasks','Tasks'],['/practice','Practice'],['/log','Time log']] as const).map(([to,label])=><Link key={to} to={to} data-v7-state="row" aria-current={path===to||path.startsWith(to+'/')?'page':undefined}>{label}</Link>)}
+  </nav>
+  {more&&<button type="button" className="v7-rail-library-more" aria-controls="v7-rail-library" onClick={showMore}>More <ChevronDown aria-hidden="true" size={16}/></button>}
+ </div>;
+}
+
+function OfflineSetupNotice(){
+ const failed=useSyncExternalStore(subscribeOfflineSetup,offlineSetupFailed,()=>false);
+ if(!failed)return null;
+ return <p className="v7-offline-notice mx-auto max-w-[656px] px-4 py-2" role="status">{OFFLINE_SETUP_MESSAGE}</p>;
+}
+
 /** Wraps every v7 route except the kit. Immersive screens provide their own navigation and actions. */
 export default function V7Shell({children,immersive=false,capture=true}:{children:ReactNode;immersive?:boolean;capture?:boolean}){
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome(),{entry}=useActiveFocus();
  const dataRouter=useContext(UNSAFE_DataRouterContext);
- const beta=useSurfaceBeta(),intent=useRouteIntent(beta),warm=useRef(intent.warm);
+ const beta=useSurfaceBeta(),foundations=isFlagOn('uiFoundations'),baseMotion=beta||foundations;
+ const intent=useRouteIntent(baseMotion),warm=useRef(intent.warm);
  warm.current=intent.warm;
  useEffect(()=>afterPaintOnIdle(()=>{
   if(navigator.onLine===false)return;
   captureModule.warm();searchModule.warm();
  }),[]);
- useEffect(()=>{if(beta)return afterPaintOnIdle(()=>{for(const {to} of tabs)warm.current(to);});},[beta]);
+ useEffect(()=>{
+  if(baseMotion)return afterPaintOnIdle(()=>{for(const {to} of tabs)warm.current(to,beta);});
+ },[baseMotion,beta]);
  useFocusChangeListener();
  const shell=useRef<HTMLDivElement>(null),routeTrigger=useRef<HTMLAnchorElement|null>(null);
- const presentation=useRoutePresentation(shell,location.pathname,location.key,navigation,beta);
- const {announcement,remember,prepareKeyboardNavigation}=useRouteLinkFocus(shell,location.pathname,location.key,navigation,beta);
+ const presentation=useRoutePresentation(shell,location.pathname,location.key,navigation,baseMotion);
+ const {announcement,remember,prepareKeyboardNavigation}=useRouteLinkFocus(shell,location.pathname,location.key,navigation,baseMotion);
  const [searching,setSearching]=useState<SearchVisit|null>(null),[shortcuts,setShortcuts]=useState(false);
  const key=location.pathname+location.search+'\n'+location.key;
  const searchBack=useRef(new Map<string,SearchVisit>()),previousKey=useRef(key);
  const wide=useMinWidth(700);
  const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide,!immersive,Boolean(entry),capture);
  const indicateTab=useCallback((path:string)=>{
-  if(!beta)return;
+  if(isFlagOn('uiScreens')&&path!==location.pathname)haptic('select');
+  if(!baseMotion)return;
   updatePendingTab(tabbar.current,tabs.findIndex(tab=>tab.to===path),tabs.some(tab=>tab.to===location.pathname)&&path!==location.pathname);
- },[beta,location.pathname]);
- useLayoutEffect(()=>{updatePendingTab(tabbar.current,-1,false);},[beta,location.key]);
+ },[baseMotion,location.pathname]);
+ useLayoutEffect(()=>{updatePendingTab(tabbar.current,-1,false);},[baseMotion,location.key]);
  // A subject colour chosen in Settings redraws every screen in that colour (PLAN §6.14).
  const colours=useSubjectColours();
  // PLAN §6.15: a new owner (no paths, first run neither finished nor skipped) starts on the first-run steps, once.
@@ -222,8 +264,9 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   function focus(){
    if(!root||hasOpenLayer())return;
    const heading=root.querySelector<HTMLElement>('main h1');
-   if(!heading||heading.getClientRects().length===0)return;
+   if(!heading||heading.getClientRects().length===0||heading.closest('[data-loading-surface],[data-route-fallback]'))return;
    observer.disconnect();
+   markReadingAnchor(heading);
    restoreLayerFocus(heading);
   }
   function schedule(){cancelAnimationFrame(frame);frame=requestAnimationFrame(focus);}
@@ -277,21 +320,22 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
    }
   }}
   data-session={entry?'true':'false'} data-route-motion={presentation.motion}
-  data-route-alternate={presentation.alternate&&beta?'':undefined} data-travel={presentation.travel}>
+  data-route-alternate={presentation.alternate&&presentation.motion?'':undefined} data-travel={presentation.travel}>
   <BootReady/>
   <OfflineBanner/>
-  {beta&&<div ref={announcement} className="v7-sr-only" aria-live="polite"/>}
-  {dataRouter&&<><LayerBack/>{beta&&<RoutePending shell={shell} trigger={routeTrigger} tabs={tabs}/>}</>}
+  {location.pathname==='/settings'&&<OfflineSetupNotice/>}
+  {baseMotion&&<div ref={announcement} className="v7-sr-only" aria-live="polite"/>}
+  {dataRouter&&<><LayerBack/>{baseMotion&&<RoutePending shell={shell} trigger={routeTrigger} tabs={tabs} immediate={foundations}/>}</>}
   <Fragment key={colours}>{children}</Fragment>
   {searching?.key===key&&<LazyOverlay key={key} title="Search" full className="v7-search-dialog"
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule}
    bodyProps={{onPick:pickSearchItem,initial:searching.initial}}/>}
-  {!immersive&&<Dock className="v7-dock">
+  {!immersive&&<Dock className="v7-dock" navigation>
    <div className="v7-rail-head"><Link to="/" className="v7-rail-brand" aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link><button type="button" data-v7-search-opener="" onClick={openSearch}><Search aria-hidden="true"/><span>Search</span><kbd>⌘ / Ctrl K</kbd></button></div>
    <div className="v7-dock-row">
    <nav ref={tabbar} aria-label="Main navigation" className="v7-tabbar" data-labels={labelsFit?'all':'selected'} style={{'--v7-tab-index':Math.max(0,active)} as CSSProperties}>
     {active>=0&&<span className="v7-tab-pill" aria-hidden="true"/>}
-    {tabs.map(({to,label,Icon},index)=><Link key={label} to={to} className="v7-tab" aria-current={index===active?'page':undefined}>
+    {tabs.map(({to,label,Icon},index)=><Link key={label} to={to} className="v7-tab" data-v7-state="tab" aria-current={index===active?'page':undefined}>
      <span className="v7-tab-icon"><Icon aria-hidden="true"/>{label==='Review'&&due>0&&<span className="v7-tab-pip" aria-label={due+' cards due'}>{due>99?'99+':due}</span>}</span>
      <span className="v7-tab-label">{label}</span>
     </Link>)}
@@ -299,10 +343,8 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
    {entry&&<SessionRow entry={entry}/>}
    {capture&&<Capture/>}
    </div>
-   <nav className="v7-rail-library" aria-label="Library"><p className="v7-eyebrow">Library</p>
-    {([['/proposals','Inbox'+(home.data?.pendingProposals?' · '+home.data.pendingProposals:'')],['/cards','Cards'],['/atlas','Atlas'],['/tasks','Tasks'],['/practice','Practice'],['/log','Time log']] as const).map(([to,label])=><Link key={to} to={to} aria-current={location.pathname===to||location.pathname.startsWith(to+'/')?'page':undefined}>{label}</Link>)}
-   </nav>
-   <Link className="v7-rail-settings" to="/settings"><Settings aria-hidden="true"/><span>Settings</span></Link>
+   <LibraryNav path={location.pathname} pending={home.data?.pendingProposals??0}/>
+   <Link className="v7-rail-settings" to="/settings" data-v7-state="row"><Settings aria-hidden="true"/><span>Settings</span></Link>
   </Dock>}
   <Sheet open={shortcuts} onClose={()=>setShortcuts(false)} title="Keyboard shortcuts" footer={<Button variant="primary" onClick={()=>setShortcuts(false)}>Done</Button>}>
    <dl className="v7-shortcuts">{[['⌘ / Ctrl K','Search'],['N','Capture'],['1–5','Switch destinations'],['F','Start or return to focus'],['Space','Pause focus / reveal answer'],['1–4','Grade an answer'],['U','Undo last answer'],['Esc','Close the top layer'],['?','Show shortcuts']].map(([key,label])=><div key={key}><dt><kbd>{key}</kbd></dt><dd>{label}</dd></div>)}</dl>

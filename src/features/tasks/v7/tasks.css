@@ -11,6 +11,7 @@
  :where(html[data-v7]) .v7-tk-card ul {list-style:none;margin:0;padding:0;display:grid;}
  :where(html[data-v7]) .v7-tk-row {display:grid;border-top:var(--v7-hairline) solid var(--v7-role-border-subtle);overflow:hidden;}
  :where(html[data-v7]) .v7-tk-row:first-child {border-top:0;}
+ :where(html[data-v7]) .v7-tk-row[data-v7-task-exit] {pointer-events:none;}
  :where(html[data-v7]) .v7-tk-reorder {flex:none;width:var(--v7-touch);height:var(--v7-touch);display:grid;place-items:center;border:0;background:transparent;color:var(--v7-role-text-secondary);touch-action:none;cursor:grab;}
  :where(html[data-v7]) .v7-tk-reorder svg {width:18px;height:18px;}
  :where(html[data-v7]) .v7-tk-main {display:flex;align-items:flex-start;gap:var(--v7-space-2);min-height:64px;padding:var(--v7-space-2) 0;touch-action:pan-y;transition:transform var(--v7-fast) var(--v7-ease-out);}

@@ -1,6 +1,7 @@
 import {useId,useLayoutEffect,useRef,useState,type ComponentPropsWithRef,type ReactNode} from 'react';
 import {ChevronDown} from 'lucide-react';
-import {useSurfaceBeta} from '../../app/surfaceBeta';
+import {useBaseSurfaceMotion} from '../../app/surfaceBeta';
+import {isFlagOn} from '../../flags';
 import {useMotionReduced} from './effects';
 import {durations} from './motion';
 import './disclosure.css';
@@ -10,17 +11,18 @@ export function ExpandPanel({open,children,mountWhenOpen=false,...props}:Compone
  open:boolean;mountWhenOpen?:boolean;
 }){
  const [retained,setRetained]=useState(open);
- const beta=useSurfaceBeta(),reduced=useMotionReduced();
- const animate=beta&&!reduced;
+ const enabled=useBaseSurfaceMotion(),reduced=useMotionReduced();
+ const fade=isFlagOn('uiFoundations')&&reduced;
+ const exit=fade?durations.reduced:enabled&&!reduced?durations.layout:0;
  useLayoutEffect(()=>{
-  if(!mountWhenOpen)return;
+  if(!mountWhenOpen&&!fade)return;
   if(open){setRetained(true);return;}
   if(!retained)return;
-  if(!animate){setRetained(false);return;}
-  const timer=window.setTimeout(()=>setRetained(false),durations.layout*1000);
+  if(!exit){setRetained(false);return;}
+  const timer=window.setTimeout(()=>setRetained(false),exit*1000);
   return()=>window.clearTimeout(timer);
- },[open,mountWhenOpen,retained,animate]);
- return <div {...props} className="v7-expand-panel" data-open={open} inert={!open} aria-hidden={!open||undefined}>
+ },[open,mountWhenOpen,retained,fade,exit]);
+ return <div {...props} className="v7-expand-panel" data-open={open} data-fade-exit={fade&&retained&&!open||undefined} data-motion-opacity={fade?'':undefined} inert={!open} aria-hidden={!open||undefined}>
   <div>{(open||retained||!mountWhenOpen)&&children}</div>
  </div>;
 }

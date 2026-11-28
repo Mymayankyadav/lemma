@@ -18,7 +18,7 @@
 :where(html[data-v7]) body {
   background-color:var(--v7-role-surface-page);
   /* Settings supplies a texture; without a choice the released 24px graph is the default. */
-  --v7-default-grid:linear-gradient(to right,var(--v7-role-border-subtle) var(--v7-hairline),transparent var(--v7-hairline)),linear-gradient(to bottom,var(--v7-role-border-subtle) var(--v7-hairline),transparent var(--v7-hairline));
+  --v7-default-grid:linear-gradient(to right,var(--v7-role-paper-line) var(--v7-hairline),transparent var(--v7-hairline)),linear-gradient(to bottom,var(--v7-role-paper-line) var(--v7-hairline),transparent var(--v7-hairline));
   background-image:var(--v7-paper-image,var(--v7-default-grid));
   background-size:var(--v7-paper-size,var(--v7-space-6) var(--v7-space-6));
 }
@@ -27,7 +27,7 @@
 :where(html[data-v7])[data-contrast="high"] body {background-image:none;}
 /* Every focusable element uses the palette's accent focus ring. */
 :where(html[data-v7]) :focus-visible {outline-color:var(--v7-role-focus-ring);}
-:where(html[data-v7]) :is(button,input,select,textarea,a,summary,[tabindex]):focus-visible {outline:var(--v7-focus-width) solid var(--v7-role-focus-ring);outline-offset:var(--v7-focus-gap);box-shadow:0 0 0 var(--v7-focus-gap) var(--v7-role-surface-page);}
+:where(html[data-v7]:not([data-ui-foundations])) :is(button,input,select,textarea,a,summary,[tabindex]):focus-visible {outline:var(--v7-focus-width) solid var(--v7-role-focus-ring);outline-offset:var(--v7-focus-gap);box-shadow:0 0 0 var(--v7-focus-gap) var(--v7-role-surface-page);}
 :where(html[data-v7]) :is(button,input,select) {font-family:var(--v7-sans);}
 :where(html[data-v7]) :is(button,input):disabled {opacity:1;}
 :where(html[data-v7]) .v7-kit {display:grid;max-width:var(--v7-content);padding:var(--v7-space-12) var(--v7-page-margin) var(--v7-space-20);gap:var(--v7-section-gap);background:transparent;margin-inline:auto;min-width:0;font-variant-numeric:tabular-nums lining-nums;}
@@ -87,7 +87,7 @@
 :where(html[data-v7]) .v7-subject-8 {--v7-subject:var(--v7-role-subject-combinatorics);--v7-subject-subtle:var(--v7-role-subject-combinatorics-subtle);}
 :where(html[data-v7]) .v7-tag {border-radius:var(--v7-round);display:inline-flex;align-items:center;gap:var(--v7-space-2);min-height:var(--v7-chip);padding:var(--v7-space-1) var(--v7-space-3);background:var(--v7-subject-subtle);color:var(--v7-role-text-primary);font:500 var(--v7-type-caption)/var(--v7-leading-caption) var(--v7-sans);}
 :where(html[data-v7]) .v7-badge {border-radius:var(--v7-radius-1);display:inline-flex;align-items:center;gap:var(--v7-helper-gap);min-height:var(--v7-space-6);padding:var(--v7-space-1) var(--v7-space-2);font:600 var(--v7-type-caption)/var(--v7-leading-caption) var(--v7-sans);max-width:100%;width:fit-content;}
-:where(html[data-v7]) .v7-tone-info {--v7-tone:var(--info);--v7-tone-bg:color-mix(in srgb,var(--info) 8%,var(--v7-role-surface-page));}
+:where(html[data-v7]) .v7-tone-info {--v7-tone:var(--v7-role-status-info);--v7-tone-bg:var(--v7-role-status-info-subtle);}
 :where(html[data-v7]) .v7-tone-success {--v7-tone:var(--v7-role-status-success);--v7-tone-bg:var(--v7-role-status-success-subtle);}
 :where(html[data-v7]) .v7-tone-warning {--v7-tone:var(--v7-role-status-warning);--v7-tone-bg:var(--v7-role-status-warning-subtle);}
 :where(html[data-v7]) .v7-tone-danger {--v7-tone:var(--v7-role-status-danger);--v7-tone-bg:var(--v7-role-status-danger-subtle);}
@@ -115,7 +115,7 @@
 :where(html[data-v7]) .v7-action-danger {border-color:var(--v7-role-status-danger);margin-inline:0;color:var(--v7-role-status-danger);}
 :where(html[data-v7]) .v7-action-confirm {background:var(--v7-role-status-danger-solid);color:var(--v7-role-text-on-action);}
 
-:where(html[data-v7]) .v7-action-primary:not(:disabled):active {background:var(--v7-role-action-pressed);}
+:where(html[data-v7]:not([data-ui-foundations])) .v7-action-primary:not(:disabled):active {background:var(--v7-role-action-pressed);}
 :where(html[data-v7]) :is(.v7-state-button,.v7-filter-chip,.v7-toggle-button):disabled {background:transparent;color:var(--v7-role-text-disabled);border:var(--v7-hairline) solid var(--v7-role-border-subtle);cursor:not-allowed;}
 :where(html[data-v7]) .v7-state-button[aria-busy="true"] {cursor:progress;}
 :where(html[data-v7]) .v7-state-button[aria-busy="true"]:disabled {background:var(--v7-role-surface-track);color:var(--v7-role-text-primary);border-color:transparent;}

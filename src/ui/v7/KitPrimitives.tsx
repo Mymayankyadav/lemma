@@ -1,8 +1,8 @@
-import { createElement, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createElement, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
 import { motionReduced } from "./effects";
-import { Check, ChevronRight, Clock3, LockKeyhole, LoaderCircle, Minus } from "lucide-react";
+import { Check, ChevronRight, Clock3, LockKeyhole, LoaderCircle, Minus, X } from "lucide-react";
 import { Emblem } from "./Emblem";
-import { Toast } from "./components";
+import { IconButton, Toast } from "./components";
 import { haptic } from "./haptics";
 import { RulerTime } from "./RulerTime";
 
@@ -10,6 +10,18 @@ import { SubjectMark, subjectClass, type Subject } from "./Subject";
 export { subjects, SubjectMark, subjectClass, type Subject } from "./Subject";
 export function Tag({ subject }: { subject: Subject }) {
   return <span className={`v7-tag ${subjectClass(subject)}`}><SubjectMark subject={subject} /><span>{subject}</span></span>;
+}
+export function StaticTag({ children }: { children: ReactNode }) {
+  return <span className="v7-tag v7-static-tag">{children}</span>;
+}
+export function AssistChip({ className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" {...props} data-v7-state="chip" className={`v7-filter-chip v7-assist-chip ${className}`.trim()} />;
+}
+export function InputChip({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return <span className="v7-tag v7-input-chip">
+    <span>{label}</span>
+    <IconButton label={`Remove ${label}`} onClick={onRemove}><X aria-hidden="true" /></IconButton>
+  </span>;
 }
 export type ProofState = "conjecture" | "progress" | "demonstrated" | "review";
 export type Tone = "info" | "success" | "warning" | "danger";
@@ -31,12 +43,12 @@ export function ProofBadge({ state }: { state: ProofState }) {
   return <span className={`v7-badge v7-proof-${state}`}><span className="v7-proof-symbol" aria-hidden="true">{marks[state]}</span>{labels[state]}</span>;
 }
 export function FilterChip({ children, selected, onChange, disabledReason }: { children: ReactNode; selected: boolean; onChange: (next: boolean) => void; disabledReason?: string }) {
-  return <button className="v7-filter-chip" type="button" aria-pressed={selected} disabled={!!disabledReason} title={disabledReason} onClick={() => onChange(!selected)}>
+  return <button className="v7-filter-chip" type="button" data-v7-state="chip" aria-pressed={selected} disabled={!!disabledReason} title={disabledReason} onClick={() => onChange(!selected)}>
     {children}
   </button>;
 }
 export function ToggleButton({ children, selected, onChange, disabledReason }: { children: ReactNode; selected: boolean; onChange: (next: boolean) => void; disabledReason?: string }) {
-  return <button className="v7-toggle-button" type="button" aria-pressed={selected} disabled={!!disabledReason} title={disabledReason} onClick={() => onChange(!selected)}>
+  return <button className="v7-toggle-button" type="button" data-v7-state="chip" aria-pressed={selected} disabled={!!disabledReason} title={disabledReason} onClick={() => onChange(!selected)}>
     {selected && <Check size={20} aria-hidden="true" />}{children}
   </button>;
 }

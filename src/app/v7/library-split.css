@@ -1,6 +1,6 @@
 @layer v7-components {
  html[data-v7] .v7-library-split {--v7-library-width:clamp(200px,26vw,320px);--v7-page-margin:16px;display:grid;grid-template-columns:var(--v7-library-width) minmax(0,1fr);width:100%;min-width:0;align-items:start;}
- html[data-v7] .v7-library-list {position:sticky;top:0;max-height:calc(100dvh - var(--v7-dock-height,80px));overflow:auto;border-right:1px solid var(--v7-role-border-subtle);}
+ html[data-v7] .v7-library-list {position:sticky;top:0;max-height:calc(100dvh - max(var(--v7-dock-height,0px),var(--v7-bottom-chrome,0px)));overflow:auto;scroll-padding-block-end:16px;border-right:1px solid var(--v7-role-border-subtle);}
  html[data-v7] .v7-library-list > .v7-page {max-width:none;padding:0 12px 24px;gap:12px;}
  html[data-v7] .v7-library-list .v7-hub-title {font-size:var(--v7-type-title);}
  html[data-v7] .v7-library-list :is(.v7-paths-list,.v7-paths-groups) {display:grid;grid-template-columns:minmax(0,1fr);}

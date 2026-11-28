@@ -1,4 +1,4 @@
-import type {EffectiveShell} from '../flags';
+import {isFlagOn,type EffectiveShell} from '../flags';
 
 /** Apply before the first shell paint; root scope also reaches body portals. */
 export function setShellRoot(shell:EffectiveShell, root:Element=document.documentElement):void {
@@ -6,6 +6,8 @@ export function setShellRoot(shell:EffectiveShell, root:Element=document.documen
   root.removeAttribute('data-v7');
   if (shell === 'v6') root.setAttribute('data-v6', '');
   if (shell === 'v7') root.setAttribute('data-v7', '');
+  root.toggleAttribute('data-ui-foundations', shell === 'v7' && isFlagOn('uiFoundations'));
+  root.toggleAttribute('data-ui-screens', shell === 'v7' && isFlagOn('uiScreens'));
   if (shell === 'v7') {
     if (root.hasAttribute('data-legacy-default-calm')) {
       root.removeAttribute('data-effects');

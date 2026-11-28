@@ -1,7 +1,7 @@
 import {useEffect,useLayoutEffect,useState} from 'react';
 import {durations} from '../ui/v7/motion';
 import {Link,useLocation,useNavigate} from 'react-router';
-import {v7ScreenFor} from './v7Kit';
+import {v7ScreenFor,type V7Screen} from './v7Kit';
 import BootReady from './BootReady';
 import {useSurfaceBeta} from './surfaceBeta';
 import {isFlagOn} from '../flags';
@@ -30,12 +30,27 @@ export function RouteErrorScreen({onRetry,busy=false}:{onRetry:()=>void;busy?:bo
  </main>;
 }
 
+const loadingTitles:Partial<Record<V7Screen,string>>={
+ today:'Today',paths:'Paths',path:'Path',calendar:'Calendar',progress:'Progress',review:'Review',
+ 'review-run':'Review','review-done':'Review',checkpoint:'Checkpoint',focus:'Focus',cards:'Cards',card:'Card',
+ inbox:'Inbox',tasks:'Tasks',settings:'Settings',atlas:'Atlas',practice:'Practice',log:'Time log',
+ 'close-day':'Close the day',tutor:'Tutor',session:'Session',
+};
+
+export function routeLoadingLabel(path:string){
+ const screen=v7ScreenFor(path);
+ const title=screen&&loadingTitles[screen];
+ return title?'Opening '+title+'…':'Opening screen…';
+}
+
 export function RouteSkeleton({path}:{path:string}){
  const screen=v7ScreenFor(path);
  const shape=screen==='calendar'?'calendar':screen==='atlas'?'atlas':
-  screen==='paths'||screen==='tasks'||screen==='cards'||screen==='inbox'?'list':'page';
+  screen==='paths'?'cards':screen==='path'||screen==='checkpoint'||screen==='card'?'detail':
+  screen==='today'?'today':screen==='review'||screen==='review-run'?'review':
+  screen==='tasks'||screen==='cards'||screen==='inbox'?'list':'page';
  return <div className="lemma-route-skeleton" data-shape={shape} aria-hidden="true">
-  <span/><span/><span/><span/>
+  <span className="lemma-route-skeleton-heading"/><span/><span/><span/>
  </div>;
 }
 
@@ -46,14 +61,18 @@ export function markLoadingSurface(element:HTMLElement|null){
 export function RouteFallback(){
  const {pathname}=useLocation(),preference=useSurfaceBeta(),v7=isFlagOn('v7Shell');
  const beta=v7&&preference;
+ const foundations=v7&&isFlagOn('uiFoundations');
  const [visible,setVisible]=useState(false);
  useEffect(()=>{
-  if(!beta)return;
+  if(!beta||foundations)return;
   const timer=window.setTimeout(()=>setVisible(true),durations.skeletonDelay*1000);
   return()=>window.clearTimeout(timer);
- },[beta]);
- if(!beta)return <main className={v7?'v7-page lemma-route-fallback':'lemma-route-fallback'} role="status" data-loading-surface="route-generic"><h1>Loading screen…</h1></main>;
- return <main className="v7-page lemma-route-fallback" aria-label="Opening screen" aria-busy="true">
-  {visible&&<div ref={markLoadingSurface} data-loading-surface="route-skeleton"><RouteSkeleton path={pathname}/></div>}
+ },[beta,foundations]);
+ if(!beta&&!foundations)return <main className={v7?'v7-page lemma-route-fallback':'lemma-route-fallback'} role="status" data-loading-surface="route-generic"><h1>Loading screen…</h1></main>;
+ return <main className="v7-page lemma-route-fallback" aria-label="Opening screen" data-route-fallback="" aria-busy="true">
+  {foundations&&<BootReady/>}
+  {(foundations||visible)&&<div ref={markLoadingSurface} data-loading-surface="route-skeleton" role="status">
+   <h1 className="v7-sr-only">{routeLoadingLabel(pathname)}</h1><RouteSkeleton path={pathname}/>
+  </div>}
  </main>;
 }

@@ -163,7 +163,7 @@ export default function CloseDayV7(){
   {!!error&&<p role="alert" className="v7-alert">{error}</p>}
   {!invalid&&!data&&!error&&<Loader className="v7-meta" label="Loading your day…"/>}
   {data&&(page||step===0)&&<section className="v7-cd-step" aria-label={page?'Today':'Today'}>
-   <p className="v7-eyebrow">{date===today?'Today · ':''}{dayName}</p>
+   {!page&&<p className="v7-eyebrow">{dayName}</p>}
    {page?<h2 className="v7-subhead">Today</h2>:<h1 className="v7-hub-title">Today</h1>}
    <p className="v7-cd-figure" aria-label={lead.value+' '+lead.unit+' '+lead.line}>{lead.value}<small>{'\u00a0'+lead.unit}</small></p>
    <p className="v7-meta">{lead.line}</p>

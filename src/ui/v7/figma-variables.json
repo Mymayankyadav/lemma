@@ -214,30 +214,30 @@
           "name": "selection/subtle",
           "type": "COLOR",
           "modes": {
-            "day": "#F2E7E7",
-            "night": "#423538",
-            "day-hc": "#F2E7E7",
-            "night-hc": "#423538"
+            "day": "#F3E4E8",
+            "night": "#443138",
+            "day-hc": "#F3E4E8",
+            "night-hc": "#443138"
           }
         },
         {
           "name": "selection/hover",
           "type": "COLOR",
           "modes": {
-            "day": "#EDDDDF",
-            "night": "#4D3B40",
-            "day-hc": "#EDDDDF",
-            "night-hc": "#4D3B40"
+            "day": "#E6D7DB",
+            "night": "#4F3B42",
+            "day-hc": "#E6D7DB",
+            "night-hc": "#4F3B42"
           }
         },
         {
           "name": "selection/fg",
           "type": "COLOR",
           "modes": {
-            "day": "#8F3A5B",
-            "night": "#E3A0B8",
-            "day-hc": "#8F3A5B",
-            "night-hc": "#E3A0B8"
+            "day": "#7E3150",
+            "night": "#F2B8CB",
+            "day-hc": "#7E3150",
+            "night-hc": "#F2B8CB"
           }
         },
         {
@@ -578,6 +578,166 @@
             "night": "#6A9BCC",
             "day-hc": "#3B74AB",
             "night-hc": "#6A9BCC"
+          }
+        },
+        {
+          "name": "selection/on-page",
+          "type": "COLOR",
+          "modes": {
+            "day": "#F3E4E8",
+            "night": "#443138",
+            "day-hc": "#F3E4E8",
+            "night-hc": "#443138"
+          }
+        },
+        {
+          "name": "selection/on-page-hover",
+          "type": "COLOR",
+          "modes": {
+            "day": "#E6D7DB",
+            "night": "#4F3B42",
+            "day-hc": "#E6D7DB",
+            "night-hc": "#4F3B42"
+          }
+        },
+        {
+          "name": "selection/on-page-fg",
+          "type": "COLOR",
+          "modes": {
+            "day": "#7E3150",
+            "night": "#F2B8CB",
+            "day-hc": "#7E3150",
+            "night-hc": "#F2B8CB"
+          }
+        },
+        {
+          "name": "selection/on-raised",
+          "type": "COLOR",
+          "modes": {
+            "day": "#F6E8EC",
+            "night": "#533F46",
+            "day-hc": "#F6E8EC",
+            "night-hc": "#533F46"
+          }
+        },
+        {
+          "name": "selection/on-raised-hover",
+          "type": "COLOR",
+          "modes": {
+            "day": "#E9DBDF",
+            "night": "#5E4A51",
+            "day-hc": "#E9DBDF",
+            "night-hc": "#5E4A51"
+          }
+        },
+        {
+          "name": "selection/on-raised-fg",
+          "type": "COLOR",
+          "modes": {
+            "day": "#7E3150",
+            "night": "#F2B8CB",
+            "day-hc": "#7E3150",
+            "night-hc": "#F2B8CB"
+          }
+        },
+        {
+          "name": "selection/on-overlay",
+          "type": "COLOR",
+          "modes": {
+            "day": "#F4E5EA",
+            "night": "#59424B",
+            "day-hc": "#F4E5EA",
+            "night-hc": "#59424B"
+          }
+        },
+        {
+          "name": "selection/on-overlay-hover",
+          "type": "COLOR",
+          "modes": {
+            "day": "#E7D8DD",
+            "night": "#644D56",
+            "day-hc": "#E7D8DD",
+            "night-hc": "#644D56"
+          }
+        },
+        {
+          "name": "selection/on-overlay-fg",
+          "type": "COLOR",
+          "modes": {
+            "day": "#7E3150",
+            "night": "#F2B8CB",
+            "day-hc": "#7E3150",
+            "night-hc": "#F2B8CB"
+          }
+        },
+        {
+          "name": "selection/on-lifted",
+          "type": "COLOR",
+          "modes": {
+            "day": "#F0DDE3",
+            "night": "#614952",
+            "day-hc": "#F0DDE3",
+            "night-hc": "#614952"
+          }
+        },
+        {
+          "name": "selection/on-lifted-hover",
+          "type": "COLOR",
+          "modes": {
+            "day": "#E3D0D6",
+            "night": "#6D545D",
+            "day-hc": "#E3D0D6",
+            "night-hc": "#6D545D"
+          }
+        },
+        {
+          "name": "selection/on-lifted-fg",
+          "type": "COLOR",
+          "modes": {
+            "day": "#7E3150",
+            "night": "#F9F9F5",
+            "day-hc": "#7E3150",
+            "night-hc": "#F9F9F5"
+          }
+        },
+        {
+          "name": "paper/line",
+          "type": "COLOR",
+          "modes": {
+            "day": "#E8E6DC",
+            "night": "#3D3D3A",
+            "day-hc": "#E8E6DC",
+            "night-hc": "#3D3D3A"
+          }
+        },
+        {
+          "name": "status/info",
+          "type": "COLOR",
+          "modes": {
+            "day": "#2B5C85",
+            "night": "#96BDE6",
+            "day-hc": "#2B5C85",
+            "night-hc": "#96BDE6"
+          }
+        },
+        {
+          "name": "status/info-subtle",
+          "type": "COLOR",
+          "modes": {
+            "day": "#E8EFF7",
+            "night": "#333C47",
+            "day-hc": "#E8EFF7",
+            "night-hc": "#333C47"
+          }
+        },
+        {
+          "name": "status/danger-menu",
+          "type": "COLOR",
+          "modes": {
+            "day": "#A63227",
+            "night": "#FFB19F",
+            "day-hc": "#A63227",
+            "night-hc": "#FFB19F"
           }
         },
         {
@@ -1026,6 +1186,41 @@
           "value": "1.5px"
         },
         {
+          "name": "foundation/keyline-page",
+          "type": "dimension",
+          "value": "16px"
+        },
+        {
+          "name": "foundation/keyline-card-inset",
+          "type": "dimension",
+          "value": "16px"
+        },
+        {
+          "name": "foundation/keyline-row-indent",
+          "type": "dimension",
+          "value": "36px"
+        },
+        {
+          "name": "foundation/target-dense",
+          "type": "dimension",
+          "value": "24px"
+        },
+        {
+          "name": "foundation/button-large",
+          "type": "dimension",
+          "value": "48px"
+        },
+        {
+          "name": "foundation/button-medium",
+          "type": "dimension",
+          "value": "44px"
+        },
+        {
+          "name": "foundation/button-small",
+          "type": "dimension",
+          "value": "36px"
+        },
+        {
           "name": "effects/backdrop",
           "type": "STRING",
           "modes": {
@@ -1106,7 +1301,7 @@
         {
           "name": "surface/overlay",
           "type": "COLOR",
-          "description": "Menus, sheets and notifications",
+          "description": "Dock, dialogs and sheets.",
           "modes": {
             "day": "#FFFFFF",
             "night": "#30302E",
@@ -1128,7 +1323,7 @@
         {
           "name": "surface/lifted",
           "type": "COLOR",
-          "description": "Popover, child dialog and toast fill above a sheet.",
+          "description": "Menus, popovers and toasts above the overlay layer.",
           "modes": {
             "day": "#ffffff",
             "night": "#393937",
@@ -1293,34 +1488,34 @@
         {
           "name": "selection/subtle",
           "type": "COLOR",
-          "description": "State selection only",
+          "description": "Current layer’s opaque selected fill. Defaults to the page selection.",
           "modes": {
-            "day": "#F2E7E7",
-            "night": "#423538",
-            "day-hc": "#F2E7E7",
-            "night-hc": "#423538"
+            "day": "#F3E4E8",
+            "night": "#443138",
+            "day-hc": "#F3E4E8",
+            "night-hc": "#443138"
           }
         },
         {
           "name": "selection/hover",
           "type": "COLOR",
-          "description": "Semantic selection hover role",
+          "description": "Current layer’s opaque selected hover fill. Defaults to page selection.",
           "modes": {
-            "day": "#EDDDDF",
-            "night": "#4D3B40",
-            "day-hc": "#EDDDDF",
-            "night-hc": "#4D3B40"
+            "day": "#E6D7DB",
+            "night": "#4F3B42",
+            "day-hc": "#E6D7DB",
+            "night-hc": "#4F3B42"
           }
         },
         {
           "name": "selection/fg",
           "type": "COLOR",
-          "description": "Semantic selection fg role",
+          "description": "Current layer’s selected content colour. Defaults to page selection.",
           "modes": {
-            "day": "#8F3A5B",
-            "night": "#E3A0B8",
-            "day-hc": "#8F3A5B",
-            "night-hc": "#E3A0B8"
+            "day": "#7E3150",
+            "night": "#F2B8CB",
+            "day-hc": "#7E3150",
+            "night-hc": "#F2B8CB"
           }
         },
         {
@@ -1695,6 +1890,182 @@
             "night": "#6A9BCC",
             "day-hc": "#3B74AB",
             "night-hc": "#6A9BCC"
+          }
+        },
+        {
+          "name": "selection/on-page",
+          "type": "COLOR",
+          "description": "Opaque selection fill on page surfaces.",
+          "modes": {
+            "day": "#F3E4E8",
+            "night": "#443138",
+            "day-hc": "#F3E4E8",
+            "night-hc": "#443138"
+          }
+        },
+        {
+          "name": "selection/on-page-hover",
+          "type": "COLOR",
+          "description": "Selected hover on page surfaces, adjusted by four OKLCH lightness points.",
+          "modes": {
+            "day": "#E6D7DB",
+            "night": "#4F3B42",
+            "day-hc": "#E6D7DB",
+            "night-hc": "#4F3B42"
+          }
+        },
+        {
+          "name": "selection/on-page-fg",
+          "type": "COLOR",
+          "description": "Selected content on page surfaces.",
+          "modes": {
+            "day": "#7E3150",
+            "night": "#F2B8CB",
+            "day-hc": "#7E3150",
+            "night-hc": "#F2B8CB"
+          }
+        },
+        {
+          "name": "selection/on-raised",
+          "type": "COLOR",
+          "description": "Opaque selection fill on raised surfaces.",
+          "modes": {
+            "day": "#F6E8EC",
+            "night": "#533F46",
+            "day-hc": "#F6E8EC",
+            "night-hc": "#533F46"
+          }
+        },
+        {
+          "name": "selection/on-raised-hover",
+          "type": "COLOR",
+          "description": "Selected hover on raised surfaces, adjusted by four OKLCH lightness points.",
+          "modes": {
+            "day": "#E9DBDF",
+            "night": "#5E4A51",
+            "day-hc": "#E9DBDF",
+            "night-hc": "#5E4A51"
+          }
+        },
+        {
+          "name": "selection/on-raised-fg",
+          "type": "COLOR",
+          "description": "Selected content on raised surfaces.",
+          "modes": {
+            "day": "#7E3150",
+            "night": "#F2B8CB",
+            "day-hc": "#7E3150",
+            "night-hc": "#F2B8CB"
+          }
+        },
+        {
+          "name": "selection/on-overlay",
+          "type": "COLOR",
+          "description": "Opaque selection fill on overlay surfaces.",
+          "modes": {
+            "day": "#F4E5EA",
+            "night": "#59424B",
+            "day-hc": "#F4E5EA",
+            "night-hc": "#59424B"
+          }
+        },
+        {
+          "name": "selection/on-overlay-hover",
+          "type": "COLOR",
+          "description": "Selected hover on overlay surfaces, adjusted by four OKLCH lightness points.",
+          "modes": {
+            "day": "#E7D8DD",
+            "night": "#644D56",
+            "day-hc": "#E7D8DD",
+            "night-hc": "#644D56"
+          }
+        },
+        {
+          "name": "selection/on-overlay-fg",
+          "type": "COLOR",
+          "description": "Selected content on overlay surfaces.",
+          "modes": {
+            "day": "#7E3150",
+            "night": "#F2B8CB",
+            "day-hc": "#7E3150",
+            "night-hc": "#F2B8CB"
+          }
+        },
+        {
+          "name": "selection/on-lifted",
+          "type": "COLOR",
+          "description": "Opaque selection fill on lifted surfaces.",
+          "modes": {
+            "day": "#F0DDE3",
+            "night": "#614952",
+            "day-hc": "#F0DDE3",
+            "night-hc": "#614952"
+          }
+        },
+        {
+          "name": "selection/on-lifted-hover",
+          "type": "COLOR",
+          "description": "Selected hover on lifted surfaces, adjusted by four OKLCH lightness points.",
+          "modes": {
+            "day": "#E3D0D6",
+            "night": "#6D545D",
+            "day-hc": "#E3D0D6",
+            "night-hc": "#6D545D"
+          }
+        },
+        {
+          "name": "selection/on-lifted-fg",
+          "type": "COLOR",
+          "description": "Selected content on lifted surfaces.",
+          "modes": {
+            "day": "#7E3150",
+            "night": "#F9F9F5",
+            "day-hc": "#7E3150",
+            "night-hc": "#F9F9F5"
+          }
+        },
+        {
+          "name": "paper/line",
+          "type": "COLOR",
+          "description": "Decorative paper grid and ruled lines, independent of card borders.",
+          "modes": {
+            "day": "#E8E6DC",
+            "night": "#3D3D3A",
+            "day-hc": "#E8E6DC",
+            "night-hc": "#3D3D3A"
+          }
+        },
+        {
+          "name": "status/info",
+          "type": "COLOR",
+          "description": "Informational label on a quiet tinted surface.",
+          "modes": {
+            "day": "#2B5C85",
+            "night": "#96BDE6",
+            "day-hc": "#2B5C85",
+            "night-hc": "#96BDE6"
+          }
+        },
+        {
+          "name": "status/info-subtle",
+          "type": "COLOR",
+          "description": "Opaque background of an informational badge.",
+          "modes": {
+            "day": "#E8EFF7",
+            "night": "#333C47",
+            "day-hc": "#E8EFF7",
+            "night-hc": "#333C47"
+          }
+        },
+        {
+          "name": "status/danger-menu",
+          "type": "COLOR",
+          "description": "Destructive menu label with contrast on lifted paper.",
+          "modes": {
+            "day": "#A63227",
+            "night": "#FFB19F",
+            "day-hc": "#A63227",
+            "night-hc": "#FFB19F"
           }
         },
         {
@@ -2232,6 +2603,48 @@
           "description": "Shared texture star foundation."
         },
         {
+          "name": "foundation/keyline-page",
+          "type": "dimension",
+          "alias": "{foundation.raw.keyline-page}",
+          "description": "K0 page inset from the visible content column."
+        },
+        {
+          "name": "foundation/keyline-card-inset",
+          "type": "dimension",
+          "alias": "{foundation.raw.keyline-card-inset}",
+          "description": "K1 inset from the edge of a card."
+        },
+        {
+          "name": "foundation/keyline-row-indent",
+          "type": "dimension",
+          "alias": "{foundation.raw.keyline-row-indent}",
+          "description": "K2 text indent from the card content edge."
+        },
+        {
+          "name": "foundation/target-dense",
+          "type": "dimension",
+          "alias": "{foundation.raw.target-dense}",
+          "description": "Minimum size of an independently focusable dense-grid target."
+        },
+        {
+          "name": "foundation/button-large",
+          "type": "dimension",
+          "alias": "{foundation.raw.button-large}",
+          "description": "Large action height."
+        },
+        {
+          "name": "foundation/button-medium",
+          "type": "dimension",
+          "alias": "{foundation.raw.button-medium}",
+          "description": "Medium action height."
+        },
+        {
+          "name": "foundation/button-small",
+          "type": "dimension",
+          "alias": "{foundation.raw.button-small}",
+          "description": "Small action visual height within a 44px hit area."
+        },
+        {
           "name": "effects/backdrop",
           "type": "STRING",
           "alias": "{foundation.effects.backdrop}"
@@ -2256,6 +2669,165 @@
     {
       "name": "Component",
       "variables": []
+    },
+    {
+      "name": "UI Foundations",
+      "variables": [
+        {
+          "name": "surface/page",
+          "type": "COLOR",
+          "description": "Page canvas, never a control",
+          "modes": {
+            "day": "#F5F3EF",
+            "night": "#262624",
+            "day-hc": "#F5F3EF",
+            "night-hc": "#262624"
+          }
+        },
+        {
+          "name": "surface/sunken",
+          "type": "COLOR",
+          "description": "Editable wells",
+          "modes": {
+            "day": "#F1EFE9",
+            "night": "#1C1C1A",
+            "day-hc": "#F1EFE9",
+            "night-hc": "#1C1C1A"
+          }
+        },
+        {
+          "name": "surface/muted",
+          "type": "COLOR",
+          "description": "Secondary controls and neutral tags",
+          "modes": {
+            "day": "#F5F3EF",
+            "night": "#343432",
+            "day-hc": "#F5F3EF",
+            "night-hc": "#343432"
+          }
+        },
+        {
+          "name": "border/subtle",
+          "type": "COLOR",
+          "description": "Semantic border subtle role",
+          "modes": {
+            "day": "#D4D1C9",
+            "night": "#50504D",
+            "day-hc": "#D4D1C9",
+            "night-hc": "#50504D"
+          }
+        },
+        {
+          "name": "border/default",
+          "type": "COLOR",
+          "description": "Visible non-text edges, at least 3:1 on adjacent surfaces",
+          "modes": {
+            "day": "#7D7C76",
+            "night": "#93938B",
+            "day-hc": "#5E5D59",
+            "night-hc": "#C2C0B6"
+          }
+        },
+        {
+          "name": "paper/line",
+          "type": "COLOR",
+          "description": "Decorative paper grid and ruled lines, independent of card borders.",
+          "modes": {
+            "day": "#EFEDE7",
+            "night": "#2B2B29",
+            "day-hc": "#EFEDE7",
+            "night-hc": "#2B2B29"
+          }
+        },
+        {
+          "name": "text/primary",
+          "type": "COLOR",
+          "description": "Primary readable copy",
+          "modes": {
+            "day": "#181716",
+            "night": "#F9F9F5",
+            "day-hc": "#181716",
+            "night-hc": "#F9F9F5"
+          }
+        },
+        {
+          "name": "text/tertiary",
+          "type": "COLOR",
+          "description": "Placeholder and supporting details",
+          "modes": {
+            "day": "#706F6A",
+            "night": "#A7A79F",
+            "day-hc": "#181716",
+            "night-hc": "#F9F9F5"
+          }
+        },
+        {
+          "name": "focus/ring",
+          "type": "COLOR",
+          "description": "Keyboard focus, non-text contrast",
+          "modes": {
+            "day": "#181716",
+            "night": "#F9F9F5",
+            "day-hc": "#181716",
+            "night-hc": "#F9F9F5"
+          }
+        },
+        {
+          "name": "viz/neutral",
+          "type": "COLOR",
+          "description": "Single-series amounts and meters that are not about a subject (never indigo, never a subject colour).",
+          "modes": {
+            "day": "#787771",
+            "night": "#7E7D76",
+            "day-hc": "#787771",
+            "night-hc": "#7E7D76"
+          }
+        },
+        {
+          "name": "surface/raised",
+          "type": "COLOR",
+          "description": "Ordinary paper/card",
+          "modes": {
+            "day": "#FFFFFF",
+            "night": "#343432",
+            "day-hc": "#FFFFFF",
+            "night-hc": "#343432"
+          }
+        },
+        {
+          "name": "surface/overlay",
+          "type": "COLOR",
+          "description": "Dock, dialogs and sheets.",
+          "modes": {
+            "day": "#FFFFFF",
+            "night": "#3B3B39",
+            "day-hc": "#FFFFFF",
+            "night-hc": "#3B3B39"
+          }
+        },
+        {
+          "name": "surface/lifted",
+          "type": "COLOR",
+          "description": "Menus, popovers and toasts above the overlay layer.",
+          "modes": {
+            "day": "#ffffff",
+            "night": "#444341",
+            "day-hc": "#ffffff",
+            "night-hc": "#444341"
+          }
+        },
+        {
+          "name": "text/secondary",
+          "type": "COLOR",
+          "description": "Secondary readable copy",
+          "modes": {
+            "day": "#5E5D59",
+            "night": "#CAC9C1",
+            "day-hc": "#181716",
+            "night-hc": "#F9F9F5"
+          }
+        }
+      ]
     }
   ]
 }

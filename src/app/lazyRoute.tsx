@@ -1,11 +1,11 @@
 import {lazy,Suspense,useState,type ComponentType} from 'react';
 import {useLoaderData,useRevalidator,type RouteObject} from 'react-router';
 import RouteError,{RouteErrorScreen,RouteFallback} from './RouteError';
-import {surfaceBetaEnabled} from './surfaceBeta';
+import {baseSurfaceMotionEnabled} from './surfaceBeta';
 import {isFlagOn} from '../flags';
 
 type RouteModule={default:ComponentType};
-type RouteChunk={read:()=>Promise<RouteModule>};
+type RouteChunk={read:()=>Promise<RouteModule>;peek?:()=>RouteModule|undefined};
 const failed={routeChunkFailed:true} as const;
 type LoadResult=typeof failed|null;
 export const isRouteChunkFailure=(data:unknown)=>Boolean(data&&typeof data==='object'&&'routeChunkFailed' in data);
@@ -13,8 +13,10 @@ export const isRouteChunkFailure=(data:unknown)=>Boolean(data&&typeof data==='ob
 /** Share evaluation between the browser's loader and the instant-navigation fallback. */
 export function lazyRoute(path:string,chunk:RouteChunk,prepare?:()=>Promise<unknown>):RouteObject{
  let loaded:ComponentType|undefined;
+ function ready(){return loaded??(!prepare?chunk.peek?.()?.default:undefined);}
  async function load(){
-  if(loaded)return loaded;
+  const Screen=ready();
+  if(Screen)return Screen;
   const [module]=await Promise.all([chunk.read(),prepare?.()]);
   loaded=module.default;
   return loaded;
@@ -37,14 +39,14 @@ export function lazyRoute(path:string,chunk:RouteChunk,prepare?:()=>Promise<unkn
  });
  function Screen(){
   const result=useLoaderData<LoadResult>();
-  // The current component stays mounted when Settings toggles Beta testing.
-  const [Body]=useState<ComponentType>(()=>loaded??LazyBody);
+  // Keep a mounted screen stable when the navigation preference changes.
+  const [Body]=useState<ComponentType>(()=>ready()??LazyBody);
   if(result?.routeChunkFailed&&!loaded)return <RetryRoute/>;
   return <Suspense fallback={<RouteFallback/>}><Body/></Suspense>;
  }
- // Beta testing changes v7 navigation only. Legacy waits for its module as before.
+ // The loader holds the current screen while a cold destination paints its preview.
  return {path,errorElement:<RouteError/>,Component:Screen,
-  loader:():LoadResult|Promise<LoadResult>=>!isFlagOn('v7Shell')||surfaceBetaEnabled()
+  loader:():LoadResult|Promise<LoadResult>=>!isFlagOn('v7Shell')||baseSurfaceMotionEnabled()||isFlagOn('uiScreens')
    ?load().then(()=>null,()=>failed)
    :null};
 }

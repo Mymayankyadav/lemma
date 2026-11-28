@@ -1,14 +1,21 @@
 :where(html[data-v7]) :is(.v7-sheet,.v7-layer-exit) {--v7-pull-scrim:1;--v7-release-duration:var(--motion-base-exit);--v7-release-distance:0px;}
+@layer v7-components {
 :where(html[data-v7]) .v7-popover {
   box-sizing:border-box; position:fixed; inset:auto; margin:0; z-index:var(--v7-menu-layer);
   top:var(--v7-space-2); left:var(--v7-space-2); width:min(360px,calc(100vw - 16px)); max-height:min(60vh,420px);
   overflow:auto; overscroll-behavior:contain; padding:var(--v7-space-2); color:var(--v7-role-text-primary);
   border:var(--v7-hairline) solid var(--v7-role-border-default); border-radius:var(--v7-radius-2);
-  background:var(--v7-role-surface-overlay); box-shadow:var(--v7-shadow-2); position-try-fallbacks:flip-block;
+  background:var(--v7-role-surface-lifted); box-shadow:var(--v7-shadow-2); position-try-fallbacks:flip-block;
 }
 :where(html[data-v7]) .v7-popover-body {display:grid; gap:var(--v7-space-1);}
 :where(html[data-v7]) .v7-popover button:is([role=option],[role=menuitem]):not(.v7-action-row) {display:flex;align-items:center;gap:var(--v7-space-2);min-height:var(--v7-touch);padding:var(--v7-space-2);border:0;border-radius:var(--v7-radius-1);background:transparent;color:var(--v7-role-text-primary);text-align:start;}
-:where(html[data-v7]) .v7-popover button:is([role=option],[role=menuitem]):is(:focus,:hover) {background:var(--v7-role-state-hover);}
+:where(html[data-v7]) .v7-popover button[role=option][aria-selected="true"] {background:var(--v7-role-selection-subtle);color:var(--v7-role-selection-fg);}
+:where(html[data-v7]) .v7-popover button.v7-menu-danger:not(:disabled) {color:var(--v7-role-status-danger-menu);}
+:where(html[data-v7]:not([data-ui-foundations])) .v7-popover button:is([role=option],[role=menuitem]):not([aria-selected="true"]):focus {background:var(--v7-role-state-hover);}
+@media (hover:hover) {
+ :where(html[data-v7]:not([data-ui-foundations])) .v7-popover button:is([role=option],[role=menuitem]):not([aria-selected="true"]):hover {background:var(--v7-role-state-hover);}
+}
+}
 :where(html[data-v7]) .v7-sheet[data-v7-lifted]::backdrop {background:rgb(0 0 0 / 16%);}
 :where(html[data-v7][data-theme=graph-night]) .v7-sheet[data-v7-lifted]::backdrop {background:rgb(0 0 0 / 24%);}
 :where(html[data-v7]) .v7-sheet[data-choice-step] > :is(.v7-sheet-header,.v7-sheet-body,.v7-sheet-footer) {display:none;}

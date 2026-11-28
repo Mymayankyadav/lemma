@@ -1,7 +1,8 @@
-import {useEffect,useLayoutEffect,useState,type RefObject} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import {useLocation,useNavigation} from 'react-router';
 import {durations} from '../../ui/v7/motion';
-import {markLoadingSurface,RouteSkeleton} from '../RouteError';
+import {markLoadingSurface,routeLoadingLabel,RouteSkeleton} from '../RouteError';
+import {routeModule} from './routeScreens';
 
 export function updatePendingTab(bar:HTMLElement|null|undefined,index:number,changing:boolean){
  if(!bar)return;
@@ -12,7 +13,7 @@ export function updatePendingTab(bar:HTMLElement|null|undefined,index:number,cha
  bar.querySelectorAll('.v7-tab').forEach((link,position)=>link.toggleAttribute('data-tab-destination',position===intended));
 }
 
-export default function RoutePending({shell,trigger,tabs}:{shell:RefObject<HTMLDivElement|null>;trigger:RefObject<HTMLAnchorElement|null>;tabs:readonly {to:string}[]}){
+export default function RoutePending({shell,trigger,tabs,immediate}:{shell:RefObject<HTMLDivElement|null>;trigger:RefObject<HTMLAnchorElement|null>;tabs:readonly {to:string}[];immediate:boolean}){
  const navigation=useNavigation(),{pathname}=useLocation();
  const path=navigation.location?.pathname,key=navigation.location?.key;
  useLayoutEffect(()=>{
@@ -33,17 +34,23 @@ export default function RoutePending({shell,trigger,tabs}:{shell:RefObject<HTMLD
  useEffect(()=>{
   if(!key||!path||path===pathname)return;
   const progressTimer=window.setTimeout(()=>setProgress(key),durations.progressDelay*1000);
-  const skeletonTimer=window.setTimeout(()=>setSkeleton(key),durations.skeletonDelay*1000);
+  const skeletonTimer=immediate?undefined:window.setTimeout(()=>setSkeleton(key),durations.skeletonDelay*1000);
   return ()=>{
    window.clearTimeout(progressTimer);window.clearTimeout(skeletonTimer);
    setProgress(null);setSkeleton(null);
   };
- },[key,path,pathname]);
+ },[key,path,pathname,immediate]);
+ // Keep a cold preview mounted until the route commits, even if the chunk settles mid-render.
+ const coldVisit=useRef<string|null>(null);
+ const cold=!!(immediate&&path&&path!==pathname&&key&&(coldVisit.current===key||!routeModule(path)?.peek()));
+ useLayoutEffect(()=>{
+  coldVisit.current=cold?key??null:null;
+ },[cold,key]);
  if(!key||!path||path===pathname)return null;
  return <>
   {progress===key&&<div ref={markLoadingSurface} className="lemma-route-progress" aria-hidden="true" data-loading-surface="route-progress"/>}
-  {skeleton===key&&<div ref={markLoadingSurface} className="lemma-route-preview" role="status" data-loading-surface="route-skeleton">
-   <span className="v7-sr-only">Opening screen…</span><RouteSkeleton path={path}/>
+  {(cold||skeleton===key)&&<div ref={markLoadingSurface} className="lemma-route-preview" role="status" data-loading-surface="route-skeleton" data-immediate={cold||undefined}>
+   <span className="v7-sr-only">{routeLoadingLabel(path)}</span><RouteSkeleton path={path}/>
   </div>}
  </>;
 }

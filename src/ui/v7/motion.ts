@@ -1,4 +1,5 @@
 /** Motion duration values are seconds in JavaScript. Fallbacks mirror motion.css for SSR and tests. */
+const foundations=()=>typeof document!=='undefined'&&document.documentElement.hasAttribute('data-ui-foundations');
 function readToken(name: string): string {
   return typeof document === 'undefined' ? '' : getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
@@ -26,8 +27,8 @@ export const durations = {
   get layout() {return duration('layout', 200);},
   get slow() {return duration('slow', 320);},
   get sheet() {return duration('sheet', 350);},
-  get draw() {return duration('draw', 700);},
-  get scenic() {return duration('scenic', 900);},
+  get draw() {return duration('draw', foundations()?600:700);},
+  get scenic() {return duration('scenic', foundations()?600:900);},
   get cameraMin() {return duration('camera-min', 240);},
   get cameraMax() {return duration('camera-max', 600);},
   get stagger() {return duration('stagger', 30);},
@@ -40,7 +41,7 @@ export const easings = {
   get standard() {return bezier('standard', [.2, 0, 0, 1]);},
   get enter() {return bezier('enter', [0, 0, 0, 1]);},
   get exit() {return bezier('exit', [.3, 0, 1, 1]);},
-  get draw() {return bezier('draw', [.65, 0, .35, 1]);},
+  get draw() {return bezier('draw', foundations()?this.standard:[.65, 0, .35, 1]);},
   get out() {return this.enter;},
   get in() {return this.exit;},
 };

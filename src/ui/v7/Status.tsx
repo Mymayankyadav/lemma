@@ -12,8 +12,8 @@ export function StatusBadge({tone='info',children,onClick,to,label,className=''}
 }){
  const klass=`v7-badge v7-tone-${tone}${onClick||to?' v7-badge-action':''}${className?' '+className:''}`;
  const body=<><StatusIcon tone={tone} size={14}/><span>{children}</span></>;
- if(to)return <Link className={klass} to={to} aria-label={label}>{body}</Link>;
- if(onClick)return <button type="button" className={klass} onClick={onClick} aria-label={label}>{body}</button>;
+ if(to)return <Link className={klass} data-v7-state="chip" to={to} aria-label={label}>{body}</Link>;
+ if(onClick)return <button type="button" className={klass} data-v7-state="chip" onClick={onClick} aria-label={label}>{body}</button>;
  return <span className={klass}>{body}</span>;
 }
 /**
@@ -26,7 +26,7 @@ const metaIcon={target:MEANING_ICON.targetDate,date:CalendarDays,next:CircleDash
 export function MetaChip({kind,children,to,className=''}:{kind:MetaKind;children:ReactNode;to?:string;className?:string}){
  const Icon=metaIcon[kind],klass='v7-meta-chip'+(className?' '+className:'');
  const body=<><Icon aria-hidden="true"/><span>{children}</span></>;
- return to?<Link className={klass} data-kind={kind} to={to}>{body}</Link>:<span className={klass} data-kind={kind}>{body}</span>;
+ return to?<Link className={klass+' v7-target'} data-v7-state="chip" data-kind={kind} to={to}>{body}</Link>:<span className={klass} data-kind={kind}>{body}</span>;
 }
 /** KA7: a "live" time chip ("in 1 h 55 min", "Now · until 16:30") — an info badge with a clock icon. */
 export function LiveChip({children}:{children:ReactNode}){

@@ -2,6 +2,7 @@
 @import "./tokens.css";
 @import "./kit-system.css";
 @import "./states.css";
+@import "./foundations.css";
 @layer v7-reset {
  :where(html[data-v7]) *, :where(html[data-v7]) *::before, :where(html[data-v7]) *::after {box-sizing:border-box;}
  :where(html[data-v7]) body {margin:0;background-color:var(--v7-role-surface-page);color:var(--v7-role-text-primary);font:inherit;font-variant-numeric:tabular-nums lining-nums;}

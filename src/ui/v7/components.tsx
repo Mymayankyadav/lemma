@@ -1,4 +1,5 @@
 import { formatDay, formatShortDate } from "../../lib/format";
+import { isFlagOn } from "../../flags";
 /** "Today · Mon 9 Nov" or "Sat 7 Nov". */
 export function pickerDate(value: string): string {
   const word = formatDay(value);
@@ -37,33 +38,39 @@ import { handoffLayer } from "./layers";
 export { Sheet } from "./Sheet";
 import "./components.css";
 import "./motion.css";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonSize = "large" | "medium" | "small";
 export function Button({
   variant = "secondary",
   small = false,
+  size = small ? "small" : "medium",
   loading = false,
   destructive = false,
   children,
   className = "",
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "secondary" | "ghost";
+  variant?: ButtonVariant;
+  size?: ButtonSize;
   small?: boolean;
   loading?: boolean;
   destructive?: boolean;
 }) {
   return (
     <button
-        type="button"
+      type="button"
       {...props}
+      data-v7-state="button"
+      data-v7-button-size={size}
       disabled={props.disabled || loading}
       aria-busy={loading || undefined}
       aria-label={
         props["aria-label"] ??
         (loading && typeof children === "string" ? children : undefined)
       }
-      className={`v7-button v7-${variant} ${small ? "v7-small" : ""} ${destructive ? "v7-danger" : ""} ${className}`}
+      className={`v7-button v7-${variant} ${size === "small" ? "v7-small" : ""} ${destructive ? "v7-danger" : ""} ${className}`}
     >
-      <span>{children}</span>
+      <span className="v7-button-label">{children}</span>
       <span className="v7-button-progress" aria-hidden="true">
         {loading && <LoaderCircle className="v7-spinner" aria-hidden="true" />}
       </span>
@@ -73,15 +80,17 @@ export function Button({
 export function IconButton({
   label,
   children,
+  className = "",
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return (
     <button
         type="button"
       {...props}
+      data-v7-state="icon"
       aria-label={label}
       title={props.title ?? label}
-      className="v7-icon-button"
+      className={`v7-icon-button ${className}`.trim()}
     >
       {children}
     </button>
@@ -103,7 +112,7 @@ export function Chip({
   const name:Subject=subjects[Math.max(0,Math.min(subjects.length-1,subject-1))] ?? "Other";
   const content=<>{kind==="subject"&&<SubjectMark subject={name}/>} {kind==="status"&&<CircleCheck aria-hidden="true"/>}{kind==="ready"&&<CircleDot aria-hidden="true"/>}{kind==="mastery"&&<span className="v7-proof" aria-hidden="true">∎</span>}{children}</>;
   // N125: a selected filter chip already draws its tick in CSS (components.css); a second <Check/> showed "✓ ✓ 50 min".
-  return onClick?<button type="button" className="v7-filter-chip" aria-pressed={!!selected} onClick={onClick}>{content}</button>:
+  return onClick?<button type="button" className="v7-filter-chip" data-v7-state="chip" aria-pressed={!!selected} onClick={onClick}>{content}</button>:
    <span className={kind==="subject"?"v7-tag "+subjectClass(name):"v7-badge "+(kind==="gold"?"v7-tone-warning":kind==="mastery"||kind==="status"?"v7-tone-success":"v7-tone-info")}>{content}</span>;
 }
 
@@ -167,16 +176,46 @@ export function Segmented({
   measureUnwrapped?: boolean;
 }) {
   const tabSemantics=tabs&&!!panelId;
+  const foundations = isFlagOn("uiFoundations");
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const indicator = useRef<HTMLSpanElement>(null);
   // V11: labels never overlap. When they do not fit (large text, a narrow phone), a choice of more than three becomes
   // the kit's Picker menu and up to three wrap onto two lines. A hidden copy keeps measuring, so it switches back.
   const box = useRef<HTMLDivElement>(null), [mode, setMode] = useState("segments");
   // The measured element moves when the mode flips, so the key includes the mode and the observer follows it.
-  const fit = useSegmentsFit(box, options.join("\u0000") + "|" + mode, measureUnwrapped), menu = !tabs && !fit && options.length > 3;
+  const optionsKey = options.join("\u0000");
+  const fit = useSegmentsFit(box, optionsKey + "|" + mode, measureUnwrapped), menu = !tabs && !fit && options.length > 3;
+  const selectedIndex = options.indexOf(value);
   useEffect(() => setMode(menu ? "menu" : "segments"), [menu]);
+  useLayoutEffect(() => {
+    const track = box.current;
+    const thumb = indicator.current;
+    const selected = refs.current[selectedIndex];
+    if (!track || !thumb || !selected) return;
+    let frame = 0;
+    function update() {
+      if (!selected || !thumb || !selected.offsetWidth) return;
+      const top = tabs ? selected.offsetTop + selected.offsetHeight - thumb.offsetHeight : selected.offsetTop;
+      thumb.style.setProperty("--v7-indicator-left", `${selected.offsetLeft}px`);
+      thumb.style.setProperty("--v7-indicator-top", `${top}px`);
+      thumb.style.setProperty("--v7-indicator-width", `${selected.offsetWidth}px`);
+      thumb.style.setProperty("--v7-indicator-height", `${selected.offsetHeight}px`);
+      if (!thumb.hasAttribute("data-ready") && !frame) {
+        frame = requestAnimationFrame(() => { thumb.setAttribute("data-ready", ""); });
+      }
+    }
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(track);
+    refs.current.slice(0, options.length).forEach(option => { if (option) observer?.observe(option); });
+    return () => {
+      observer?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [foundations, menu, options.length, optionsKey, selectedIndex, tabs]);
   const control = (measure: boolean) => (
     <div
-      ref={measure && !tabs ? box : undefined}
+      ref={measure && (!tabs || foundations) ? box : undefined}
       className={(tabs ? "v7-tabs" : "v7-segmented") + (measure && menu ? " v7-segmented-measure" : "")}
       role={measure && menu ? undefined : tabSemantics ? "tablist" : "radiogroup"}
       aria-label={measure && menu ? undefined : label}
@@ -184,20 +223,22 @@ export function Segmented({
       inert={measure && menu ? true : undefined}
       data-wrap={!tabs && !fit && !menu ? "" : undefined}
     >
+      {foundations && !menu && selectedIndex >= 0 && <span ref={indicator} className="v7-selection-indicator" aria-hidden="true" />}
       {options.map((option, index) => (
         <button
-        type="button"
+          type="button"
           key={option}
           ref={(el) => {
             refs.current[index] = el;
           }}
           disabled={disabled}
+          data-v7-state="tab"
           role={tabSemantics ? "tab" : "radio"}
           id={tabSemantics ? `${panelId}-tab-${index}` : undefined}
           aria-controls={tabSemantics ? panelId : undefined}
           aria-selected={tabSemantics ? option === value : undefined}
           aria-checked={tabSemantics ? undefined : option === value}
-          tabIndex={option === value ? 0 : -1}
+          tabIndex={index === Math.max(0, selectedIndex) ? 0 : -1}
           onClick={() => onChange(option)}
           onKeyDown={(e) => {
             let i = index;
@@ -567,16 +608,30 @@ export function Card({
   children,
   hero = false,
   subject = 1,
+  title,
+  heading: Heading = "h3",
+  meta,
+  action,
+  className = "",
 }: {
-  children: ReactNode;
+  children?: ReactNode;
   hero?: boolean;
   subject?: number;
+  title?: ReactNode;
+  heading?: "h2" | "h3" | "h4";
+  meta?: ReactNode;
+  action?: ReactNode;
+  className?: string;
 }) {
+  const hasAnatomy = title !== undefined || meta !== undefined || action !== undefined;
   return (
     <article
-      className={`${hero ? "v7-hero" : "v7-card"} v7-subject-${subject}`}
+      className={`${hero ? "v7-hero" : "v7-card"} v7-subject-${subject}${hasAnatomy ? " v7-card-anatomy" : ""} ${className}`.trim()}
     >
+      {title !== undefined && <Heading className="v7-card-title">{title}</Heading>}
+      {meta !== undefined && <div className="v7-meta">{meta}</div>}
       {children}
+      {action}
     </article>
   );
 }
@@ -585,22 +640,26 @@ export function ListRow({
   title,
   meta,
   trailing,
+  onClick,
 }: {
-  lead: ReactNode;
-  title: string;
-  meta: string;
+  lead?: ReactNode;
+  title: ReactNode;
+  meta?: ReactNode;
+  /** Visual only when the entire row is a button. */
   trailing?: ReactNode;
+  onClick?: () => void;
 }) {
-  return (
-    <div className="v7-list-row">
-      <span className="v7-lead">{lead}</span>
-      <div className="v7-grow">
-        <p className="v7-label">{title}</p>
-        <p className="v7-meta">{meta}</p>
-      </div>
-      {trailing ?? <ChevronRight aria-hidden="true" />}
-    </div>
-  );
+  const content = <>
+    {lead !== undefined && <span className="v7-lead v7-row-lead">{lead}</span>}
+    <span className="v7-grow v7-list-copy">
+      <span className="v7-label v7-list-title">{title}</span>
+      {meta !== undefined && <span className="v7-meta">{meta}</span>}
+    </span>
+    {trailing ?? <ChevronRight aria-hidden="true" />}
+  </>;
+  return onClick
+    ? <button className="v7-list-row v7-row v7-row-action" data-v7-state="row" type="button" onClick={onClick}>{content}</button>
+    : <div className="v7-list-row v7-row">{content}</div>;
 }
 export function Meter({
   label,
@@ -676,7 +735,7 @@ export function Menu({
     <ChoiceSurface title={label} role="menu" anchor={()=>ref.current?.querySelector('button')??null}
       open={open} onClose={()=>setOpen(false)} autoFocus={interacted.current}>
       <div className="v7-menu-content" role="group" aria-label={label}>
-        {items.map(item=><button type="button" role="menuitem" className={/delete|remove/i.test(item.label)?'v7-menu-danger':undefined}
+        {items.map(item=><button type="button" role="menuitem" data-v7-state="row" className={/delete|remove/i.test(item.label)?'v7-menu-danger':undefined}
           key={item.label} onClick={()=>handoffLayer(()=>{setOpen(false);item.onClick();})}>{item.icon}{item.label}</button>)}
       </div>
     </ChoiceSurface>
@@ -782,17 +841,20 @@ export function Skeleton({surface="section"}: {surface?: "sheet" | "section"} = 
   );
 }
 export function EmptyState({
+  title,
   children,
   action,
   onAction,
 }: {
+  title?: string;
   children: ReactNode;
   action: string;
   onAction: () => void;
 }) {
   return (
-    <div className="v7-empty-emblem">
+    <div className="v7-empty-emblem v7-empty-state">
       <SubjectMark subject="Analysis" size="hero"/>
+      {title && <h3 className="v7-card-title">{title}</h3>}
       <p>{children}</p>
       <Button onClick={onAction}>{action}</Button>
     </div>

@@ -1,5 +1,10 @@
 import {useEffect} from 'react';
 
+export function markReadingAnchor(anchor: HTMLElement) {
+  anchor.dataset.readingAnchor = '';
+  if (!anchor.hasAttribute('tabindex')) anchor.tabIndex = -1;
+}
+
 /** A committed screen provides a reading position when its previous control was removed. */
 export function useRouteReadingFocus(path: string, enabled: boolean) {
   useEffect(() => {
@@ -25,13 +30,13 @@ export function useRouteReadingFocus(path: string, enabled: boolean) {
         return;
       }
       const main = root.querySelector<HTMLElement>('main#main-content') ?? root.querySelector<HTMLElement>('main');
-      if (!main || !main.getClientRects().length || main.closest('[hidden],[inert],[data-loading-surface]')) {
+      if (!main || !main.getClientRects().length || main.closest('[hidden],[inert],[data-loading-surface],[data-route-fallback]')) {
         observer.observe(root, {childList: true, subtree: true});
         return;
       }
       const title = main.querySelector<HTMLElement>('h1');
       anchor = title?.getClientRects().length ? title : main;
-      if (!anchor.hasAttribute('tabindex')) anchor.tabIndex = -1;
+      markReadingAnchor(anchor);
       anchor.focus({preventScroll: true});
       // Loading data or applying saved appearance can replace the initial landmark.
       // Only watch its ancestor chain until the reader focuses another control.

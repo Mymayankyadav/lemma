@@ -41,6 +41,10 @@ export const FLAG_DEFAULTS = {
   /** Constellation, on by default since the Owner's release of 12 Nov 2026 (release gates waived by the Owner). v6Shell
    *  stays on underneath it as the rollback: changing this default back to false restores v6 with no data change. */
   v7Shell: true,
+  /** N273–N280: v7 design tokens, shared interactions, layout and components. */
+  uiFoundations: false,
+  /** N281–N289: v7 screen changes from the UI audit. */
+  uiScreens: false,
   /** N131 · A4 the focus orbit (an SVG prototype, plan r3 §7): open-mode sessions trace a ring once a minute; paused and drifted states show on it. */
   focusOrbit: false,
   /** N157 · U1 S11 the margin: a 292 px notes column beside Path, Checkpoint, Session, Card and Review (a sheet below 1100 px). */
