@@ -92,7 +92,7 @@ export default function TasksV7(){
   const api=getTaskApi();
   try{
    const receipt=await api.updateTask(task.id,task.version,patch);
-   await done?.beforeApply?.();
+   if(done?.beforeApply)await done.beforeApply().catch(()=>undefined);
    put(receipt.record);
    if(done)notify(done.message,{tone:'success',undoConflictKey:'task:'+task.id,action:{label:'Undo',onClick:()=>
     api.updateTask(receipt.record.id,receipt.record.version,done.undo).then(back=>put(back.record)).catch(()=>{setReload(value=>value+1);})}});

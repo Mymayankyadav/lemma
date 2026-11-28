@@ -3,6 +3,7 @@
   --motion-none: 0ms;
   --motion-instant: 90ms;
   --motion-quick: 160ms;
+  --motion-state-out: calc(var(--motion-quick) - 10ms);
   --motion-quick-exit: 120ms;
   --motion-base: 240ms;
   --motion-base-exit: 160ms;
@@ -165,4 +166,6 @@
 :where(html[data-v7][data-v7-route-signature]:not([data-motion="reduced"]))::view-transition-group(*) {
   animation-duration:var(--motion-base);animation-timing-function:var(--ease-standard);
 }
-:where(html[data-v7][data-motion="reduced"][data-v7-route-signature])::view-transition-group(*) {animation-duration:var(--motion-reduced);}
+:where(html[data-v7][data-motion="reduced"][data-v7-route-signature])::view-transition-group(*) {animation-name:none;}
+:where(html[data-v7][data-motion="reduced"][data-v7-route-signature])::view-transition-old(root),
+:where(html[data-v7][data-motion="reduced"][data-v7-route-signature])::view-transition-new(root) {animation-duration:var(--motion-reduced);}

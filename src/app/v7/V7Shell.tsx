@@ -2,7 +2,7 @@ import {afterPaintOnIdle,createLazyModule} from '../lazyModule';
 import BootReady from '../BootReady';
 import {useSurfaceBeta} from '../surfaceBeta';
 import LazyOverlay from './LazyOverlay';
-import RoutePending,{updatePendingTab} from './RoutePending';
+import RoutePending,{updatePendingTab,type RoutePendingHandle} from './RoutePending';
 import {useRouteIntent} from './routeIntent';
 import {dismissTopLayer,hasOpenLayer,restoreLayerFocus,topLayerOwnsHistory} from '../../ui/v7/layers';
 import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type ReactNode,type RefObject} from 'react';
@@ -36,6 +36,7 @@ import {rememberRoomItem} from '../../ui/v7/room';
 import {isFlagOn} from '../../flags';
 import {markReadingAnchor} from './useRouteReadingFocus';
 import {haptic} from '../../ui/v7/haptics';
+import {useActiveRouteSignature} from './signatureTransition';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const searchModule=createLazyModule(()=>import('./SearchSheet'));
 
@@ -153,7 +154,7 @@ function LibraryNav({path,pending}:{path:string;pending:number}){
   const nav=scroll.current;
   if(!nav)return;
   const end=nav.getBoundingClientRect().bottom;
-  const next=[...nav.querySelectorAll('a')].find(link=>link.getBoundingClientRect().bottom>end-1);
+ const next=[...nav.querySelectorAll('a')].find(link=>link.getBoundingClientRect().bottom>end+1);
   next?.scrollIntoView({block:'nearest',inline:'nearest'});
   next?.focus({preventScroll:true});
  }
@@ -183,11 +184,21 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   captureModule.warm();searchModule.warm();
  }),[]);
  useEffect(()=>{
-  if(baseMotion)return afterPaintOnIdle(()=>{for(const {to} of tabs)warm.current(to,beta);});
+  if(!baseMotion)return;
+  const destinations=tabs.map(tab=>tab.to);
+  let cancel=()=>{};
+  function next(){
+   const to=destinations.shift();
+   if(to)cancel=afterPaintOnIdle(()=>{warm.current(to,beta);next();});
+  }
+  next();
+  return()=>cancel();
  },[baseMotion,beta]);
  useFocusChangeListener();
  const shell=useRef<HTMLDivElement>(null),routeTrigger=useRef<HTMLAnchorElement|null>(null);
- const presentation=useRoutePresentation(shell,location.pathname,location.key,navigation,baseMotion);
+ const routePending=useRef<RoutePendingHandle>(null);
+ const signature=!!useActiveRouteSignature();
+ const presentation=useRoutePresentation(shell,location.pathname,location.key,navigation,baseMotion,signature);
  const {announcement,remember,prepareKeyboardNavigation}=useRouteLinkFocus(shell,location.pathname,location.key,navigation,baseMotion);
  const [searching,setSearching]=useState<SearchVisit|null>(null),[shortcuts,setShortcuts]=useState(false);
  const key=location.pathname+location.search+'\n'+location.key;
@@ -305,6 +316,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   onPointerDownCapture={event=>{if(event.button===0)intent.warmLink(event.target);}}
   onFocusCapture={event=>intent.warmLink(event.target)} onClickCapture={event=>{
    const link=remember(event);
+   if(link)routePending.current?.preview(link.hash.slice(1).split(/[?#]/,1)[0]);
    const previous=routeTrigger.current;
    if(previous)delete previous.dataset.routeDestination;
    routeTrigger.current=link??null;
@@ -325,7 +337,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   <OfflineBanner/>
   {location.pathname==='/settings'&&<OfflineSetupNotice/>}
   {baseMotion&&<div ref={announcement} className="v7-sr-only" aria-live="polite"/>}
-  {dataRouter&&<><LayerBack/>{baseMotion&&<RoutePending shell={shell} trigger={routeTrigger} tabs={tabs} immediate={foundations}/>}</>}
+  {dataRouter&&<><LayerBack/>{baseMotion&&<RoutePending ref={routePending} shell={shell} trigger={routeTrigger} tabs={tabs} immediate={foundations}/>}</>}
   <Fragment key={colours}>{children}</Fragment>
   {searching?.key===key&&<LazyOverlay key={key} title="Search" full className="v7-search-dialog"
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule}

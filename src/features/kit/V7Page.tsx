@@ -8,7 +8,7 @@ import * as UI from "../../ui/v7/components";
 import { Chart, Heatmap, HorizontalBars } from "../../ui/v7/Chart";
 import { Emblem } from "../../ui/v7/Emblem";
 import {
-  subjects, SubjectMark, Tag, Badge, ProofBadge, FilterChip, ToggleButton, StateButton,
+  subjects, SubjectMark, Tag, StaticTag, InputChip, AssistChip, Badge, ProofBadge, FilterChip, ToggleButton, StateButton,
   FormField, TimeRangeField, RadioGroup, CheckChoice, SwitchChoice, RangeSlider,
   MasteryBar, StatementCard, StatMeasure, FeedbackBanner,
   SampleToast, EmptyEmblem, ErrorEmblem, CompletionPattern, PathRow, subjectClass, type Subject
@@ -22,7 +22,9 @@ type Theme = "graph" | "graph-night";
 const modes:Theme[]=["graph","graph-night"];
 const name=(theme:Theme)=>theme==="graph"?"Day · paper":"Night · observatory";
 const selectedTokens=Object.keys(tokens.role).filter(key=>!key.startsWith("state."));
-const tokenSource=tokens as unknown as {raw:Record<string,Record<string,{$value:string}>>;role:Record<string,{$description:string;$extensions:{"lemma.contrastWith":string[];"lemma.decorative"?:boolean;"lemma.contrastPairs":{foreground:string;background:string;minimum:number;kind:string}[]}}>};
+const releasedTokens=selectedTokens.filter(key=>!key.startsWith("selection.on-")&&!['paper.line','status.info','status.info-subtle','status.danger-menu'].includes(key));
+type TokenValues = Record<string, Record<string, { $value: string }>>;
+const tokenSource=tokens as unknown as {raw:TokenValues;uiFoundations:{raw:TokenValues};role:Record<string,{$description:string;$extensions:{"lemma.contrastWith":string[];"lemma.decorative"?:boolean;"lemma.contrastPairs":{foreground:string;background:string;minimum:number;kind:string}[]}}>};
 function lum(hex:string){const rgb=hex.slice(1).match(/.{2}/g)!.map(x=>parseInt(x,16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;}
 function contrast(a:string,b:string){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
 /** Page order is the navigation order (audit polish: the nav must follow the page). */
@@ -42,7 +44,7 @@ function Section({number,title,description,children}:{number:string;title:string
 }
 function Compare({children,high=false,density="comfortable"}:{children:(theme:Theme)=>ReactNode;high?:boolean;density?:string}){
  return <div className="v7-split" aria-label="Day and Night side-by-side comparison">
-  {modes.map(theme=><div key={theme} data-v7="" data-theme={theme} data-contrast={high?"high":undefined} data-v7-density={density} className="v7-split-panel">
+  {modes.map(theme=><div key={theme} data-v7="" data-theme={theme} data-contrast={high?"high":undefined} data-v7-density={density} data-ui-foundations={isFlagOn("uiFoundations")?"true":undefined} className="v7-split-panel">
    <div className="v7-panel-label"><span>{name(theme)}</span><span>{high?"High contrast":"Standard"}</span></div>
    <div className="v7-panel-content">{children(theme)}</div>
   </div>)}
@@ -50,9 +52,13 @@ function Compare({children,high=false,density="comfortable"}:{children:(theme:Th
 }
 function DemoNote({children}:{children:ReactNode}){return <p className="v7-kit-notes">{children}</p>;}
 function TokenPalette({theme,high=false}:{theme:Theme;high?:boolean}){
- const data=tokenSource.raw[theme==="graph"?"day":"night"];
- const resolve=(key:string)=>data[high&&["text.secondary","text.tertiary"].includes(key)?"text.primary":high&&key==="border.default"?"border.strong":key].$value;
- return <div className="v7-token-grid">{selectedTokens.map(key=>{
+ const mode=theme==="graph"?"day":"night";
+ const override=isFlagOn("uiFoundations")?tokenSource.uiFoundations.raw[mode]:undefined;
+ const resolve=(key:string)=>{
+  const role=high&&["text.secondary","text.tertiary"].includes(key)?"text.primary":high&&key==="border.default"?"border.strong":key;
+  return (override?.[role]??tokenSource.raw[mode][role]).$value;
+ };
+ return <div className="v7-token-grid">{(override?selectedTokens:releasedTokens).map(key=>{
   const metadata=tokenSource.role[key].$extensions;
   return <div className="v7-token-card" key={key}>
     <span className="v7-token-swatch" style={{"--token-color":"var(--v7-role-"+key.replaceAll(".","-")+")"} as CSSProperties}/>
@@ -105,12 +111,33 @@ function SaveExample(){
  useEffect(()=>{if(state==="idle")return;const timer=setTimeout(()=>setState(state==="saving"?"saved":"idle"),state==="saving"?600:1200);return()=>clearTimeout(timer);},[state]);
  return <StateButton variant="primary" loading={state==="saving"} saved={state==="saved"} onClick={()=>setState("saving")}>Save changes</StateButton>;
 }
+function FoundationsSpecimens() {
+ const [topic, setTopic] = useState(true);
+ const variants = ["primary", "secondary", "ghost", "danger"] as const;
+ const sizes = ["large", "medium", "small"] as const;
+ return <div className="v7-compare-group v7-foundations-specimens">
+   <h3 className="v7-subhead">Shared actions and surfaces</h3>
+   {sizes.map(size => <div key={size} className="v7-demo-row" role="group" aria-label={`${size} buttons`}>
+     {variants.map(variant => <UI.Button key={variant} size={size} variant={variant}>{variant}</UI.Button>)}
+   </div>)}
+   <div className="v7-demo-row">
+     <StaticTag>Read-only label</StaticTag>
+     {topic ? <InputChip label="Topology" onRemove={() => setTopic(false)} /> : <AssistChip onClick={() => setTopic(true)}>Add Topology</AssistChip>}
+     <AssistChip>See related cards</AssistChip>
+   </div>
+   <UI.Card title="Path check-in" meta="Topology · Next session" action={<UI.Button variant="ghost">Open path</UI.Button>}>
+     <UI.ListRow title="Compactness" meta="Checkpoint 4" lead={<SubjectMark subject="Topology" />} onClick={() => setTopic(true)} />
+   </UI.Card>
+   <UI.EmptyState title="No saved checkpoints" action="Find checkpoints" onAction={() => setTopic(true)}>Pinned checkpoints appear here.</UI.EmptyState>
+ </div>;
+}
 function ComponentsPanel(){
  const progressId=useId(),libraryId=useId();
  const [filter,setFilter]=useState(true),[all,setAll]=useState(false),[toggle,setToggle]=useState(true),[duration,setDuration]=useState(45);
  const [menuSheet,setMenuSheet]=useState(false);
  const [selection,setSelection]=useState("Overview"),[tab,setTab]=useState("Cards"),[subject,setSubject]=useState("Analysis");
  return <>
+  {isFlagOn("uiFoundations") && <FoundationsSpecimens/>}
   <div className="v7-compare-group"><h3 className="v7-subhead">Actions and button states</h3>
    <div className="v7-demo-row"><SaveExample/><StateButton>Preview</StateButton>
     <StateButton variant="tertiary">View details</StateButton><StateButton variant="danger">Delete session</StateButton></div>

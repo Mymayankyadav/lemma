@@ -153,7 +153,7 @@
   --v7-role-paper-line: #3D3D3A;
   --v7-role-status-info: #96BDE6;
   --v7-role-status-info-subtle: #333C47;
-  --v7-role-status-danger-menu: #FFB19F;
+  --v7-role-status-danger-menu: #FFC1B1;
   --v7-backdrop: rgb(0 0 0 / 60%);
   --v7-shadow-1: inset 0 1px rgb(255 255 255 / 5%);
   --v7-shadow-2: inset 0 1px rgb(255 255 255 / 5%),0 12px 32px rgb(0 0 0 / 50%);
@@ -307,19 +307,22 @@
   --v7-role-paper-line: #3D3D3A;
   --v7-role-status-info: #96BDE6;
   --v7-role-status-info-subtle: #333C47;
-  --v7-role-status-danger-menu: #FFB19F;
+  --v7-role-status-danger-menu: #FFC1B1;
 }
 [data-v7][data-theme="graph"][data-ui-foundations] {
   --v7-role-surface-page: #F5F3EF;
-  --v7-role-surface-sunken: #F1EFE9;
+  --v7-role-surface-sunken: #F3F1ED;
   --v7-role-surface-muted: #F5F3EF;
   --v7-role-border-subtle: #D4D1C9;
   --v7-role-border-default: #7D7C76;
   --v7-role-paper-line: #EFEDE7;
   --v7-role-text-primary: #181716;
-  --v7-role-text-tertiary: #706F6A;
+  --v7-role-text-tertiary: #6F6E69;
   --v7-role-focus-ring: #181716;
   --v7-role-viz-neutral: #787771;
+  --v7-role-status-success: #55753A;
+  --v7-role-status-danger: #BA3D31;
+  --v7-role-link-fg: #A14469;
   --v7-shadow-1: 0 1px 2px rgb(20 20 19 / 6%), 0 0 0 1px var(--v7-role-border-subtle);
 }
 [data-v7][data-theme="graph-night"][data-ui-foundations] {
@@ -336,10 +339,13 @@
   --v7-role-text-tertiary: #A7A79F;
   --v7-role-focus-ring: #F9F9F5;
   --v7-role-viz-neutral: #7E7D76;
+  --v7-role-status-success: #99BF86;
+  --v7-role-status-danger: #FF9985;
+  --v7-role-link-fg: #F2B8CB;
 }
 [data-v7][data-theme="graph"][data-contrast="high"][data-ui-foundations] {
   --v7-role-surface-page: #F5F3EF;
-  --v7-role-surface-sunken: #F1EFE9;
+  --v7-role-surface-sunken: #F3F1ED;
   --v7-role-surface-muted: #F5F3EF;
   --v7-role-border-subtle: #D4D1C9;
   --v7-role-border-default: #5E5D59;
@@ -348,6 +354,9 @@
   --v7-role-text-tertiary: #181716;
   --v7-role-focus-ring: #181716;
   --v7-role-viz-neutral: #787771;
+  --v7-role-status-success: #55753A;
+  --v7-role-status-danger: #BA3D31;
+  --v7-role-link-fg: #A14469;
 }
 [data-v7][data-theme="graph-night"][data-contrast="high"][data-ui-foundations] {
   --v7-role-surface-sunken: #1C1C1A;
@@ -363,6 +372,9 @@
   --v7-role-text-tertiary: #F9F9F5;
   --v7-role-focus-ring: #F9F9F5;
   --v7-role-viz-neutral: #7E7D76;
+  --v7-role-status-success: #99BF86;
+  --v7-role-status-danger: #FF9985;
+  --v7-role-link-fg: #F2B8CB;
 }
 [data-v7][data-theme="graph-night"]:not([data-ui-foundations]) :where([data-v7-lifted],.v7-menu,.v7-picker-list,.v7-toast,.v7-app-toast,.v7-info-tip) {
   --v7-role-surface-overlay: var(--v7-role-surface-lifted);

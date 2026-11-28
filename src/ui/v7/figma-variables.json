@@ -735,9 +735,9 @@
           "type": "COLOR",
           "modes": {
             "day": "#A63227",
-            "night": "#FFB19F",
+            "night": "#FFC1B1",
             "day-hc": "#A63227",
-            "night-hc": "#FFB19F"
+            "night-hc": "#FFC1B1"
           }
         },
         {
@@ -2063,9 +2063,9 @@
           "description": "Destructive menu label with contrast on lifted paper.",
           "modes": {
             "day": "#A63227",
-            "night": "#FFB19F",
+            "night": "#FFC1B1",
             "day-hc": "#A63227",
-            "night-hc": "#FFB19F"
+            "night-hc": "#FFC1B1"
           }
         },
         {
@@ -2689,9 +2689,9 @@
           "type": "COLOR",
           "description": "Editable wells",
           "modes": {
-            "day": "#F1EFE9",
+            "day": "#F3F1ED",
             "night": "#1C1C1A",
-            "day-hc": "#F1EFE9",
+            "day-hc": "#F3F1ED",
             "night-hc": "#1C1C1A"
           }
         },
@@ -2755,7 +2755,7 @@
           "type": "COLOR",
           "description": "Placeholder and supporting details",
           "modes": {
-            "day": "#706F6A",
+            "day": "#6F6E69",
             "night": "#A7A79F",
             "day-hc": "#181716",
             "night-hc": "#F9F9F5"
@@ -2781,6 +2781,39 @@
             "night": "#7E7D76",
             "day-hc": "#787771",
             "night-hc": "#7E7D76"
+          }
+        },
+        {
+          "name": "status/success",
+          "type": "COLOR",
+          "description": "Completed or successful state",
+          "modes": {
+            "day": "#55753A",
+            "night": "#99BF86",
+            "day-hc": "#55753A",
+            "night-hc": "#99BF86"
+          }
+        },
+        {
+          "name": "status/danger",
+          "type": "COLOR",
+          "description": "Destructive or failed state",
+          "modes": {
+            "day": "#BA3D31",
+            "night": "#FF9985",
+            "day-hc": "#BA3D31",
+            "night-hc": "#FF9985"
+          }
+        },
+        {
+          "name": "link/fg",
+          "type": "COLOR",
+          "description": "Semantic link fg role",
+          "modes": {
+            "day": "#A14469",
+            "night": "#F2B8CB",
+            "day-hc": "#A14469",
+            "night-hc": "#F2B8CB"
           }
         },
         {

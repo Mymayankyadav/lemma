@@ -14,7 +14,8 @@ const perf: string[] = process.env.LEMMA_PERF === 'off'
 const junit = process.env.CI_JUNIT_DIR
 export default defineConfig({
  testDir: './tests/e2e', fullyParallel: true, forbidOnly: !!process.env.CI,
- testIgnore: perf,
+ // The UI audit specs run separately with the shipped production defaults and both browsers.
+ testIgnore: [...perf, '**/ui-baselines.spec.ts', '**/ui-design-lint.spec.ts', '**/ui-accessibility.spec.ts'],
  retries: process.env.CI ? 2 : 0, workers: process.env.CI ? 1 : undefined,
  reporter: [['list'], ['html', {open: 'never'}], ...(junit ? [['junit', {outputFile: `${junit}/e2e-${process.env.CI_JUNIT_NAME ?? 'e2e'}.xml`}] as ['junit', {outputFile: string}]] : [])],
  use: {

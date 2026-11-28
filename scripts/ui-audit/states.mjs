@@ -1,13 +1,13 @@
 // Pointer rest, hover, press and keyboard focus on each distinct control style in each prepared scene.
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {applyInsets,DEVICES,launchBrowser,newCtx,openHash,SCRATCH} from './lib.mjs';
-import {scenes} from './catalog.mjs';
+import {selectScenes} from './selection.mjs';
 import {applies,openScene} from './scene.mjs';
 import {settle,traceAction} from './trace.mjs';
 import {wantsImage} from './evidence.mjs';
 const dev=process.argv[2]??'ipad-l',ids=process.argv.slice(3);
 if(!DEVICES[dev])throw new Error('Unknown device '+dev);
-const selected=scenes.filter(sc=>applies(sc,dev)&&!sc.loading&&(!ids.length||ids.includes(sc.id)));
+const selected=selectScenes(ids).filter(sc=>applies(sc,dev)&&!sc.loading);
 if(!selected.length)throw new Error('No scenes match '+ids);
 const out=SCRATCH+'/states',dir=out+'/'+dev,report={};
 mkdirSync(out,{recursive:true});
@@ -59,7 +59,7 @@ try{
   }catch(e){report[sc.id]={controls:rows,error:e.message.split('\n')[0]};process.exitCode=1;}
   finally{await ctx.close();writeFileSync(out+'/'+dev+'.json',JSON.stringify(report));}
  }
- if(DEVICES[dev].touch&&(!ids.length||ids.includes('paths'))){
+ if(DEVICES[dev].touch&&selected.some(scene=>scene.id==='paths')){
   const ctx=await newCtx(browser,dev),p=await ctx.newPage();
   try{
    await applyInsets(ctx,p,dev);await openHash(p,'/projects');

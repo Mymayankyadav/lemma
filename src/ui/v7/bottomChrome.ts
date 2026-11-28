@@ -34,6 +34,17 @@ function clearFocusedControl(event:FocusEvent){
    const edge=bottomBarBox(bar);
    if(edge&&box.left<edge.right&&box.right>edge.left&&box.bottom>edge.top)advance=Math.max(advance,box.bottom-edge.top+16);
   }
+  // Scroll an inner panel first, limited by its available scroll range and visible top.
+  let top=box.top;
+  for(let panel=control.parentElement;advance>0&&panel&&panel!==document.body;panel=panel.parentElement){
+   if(!['auto','scroll'].includes(getComputedStyle(panel).overflowY))continue;
+   const range=panel.scrollHeight-panel.clientHeight-panel.scrollTop;
+   const room=top-panel.getBoundingClientRect().top;
+   const step=Math.min(advance,range,room);
+   if(step<=0)continue;
+   panel.scrollBy({top:step,behavior:'instant'});
+   advance-=step;top-=step;
+  }
   if(advance)window.scrollBy({top:advance,behavior:'instant'});
  });
 }

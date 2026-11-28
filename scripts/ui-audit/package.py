@@ -36,7 +36,7 @@ def main():
 
     try:
         for profile in profiles:
-            prefix = '' if profile == root else profile.relative_to(root).as_posix()+'/'
+            prefix = '' if profile == root else (profile.relative_to(root).as_posix() if schemes else profile.name)+'/'
             for stage in ('audit', 'shots', 'keyboard', 'sweep', 'motion', 'states', 'palette',
                           'extra', 'kbdgroups', 'perf', 'preview'):
                 for file in sorted((profile/stage).rglob('*')):

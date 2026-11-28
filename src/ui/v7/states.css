@@ -63,7 +63,7 @@
   }
  }
 
- :where(html[data-v7])[data-ui-foundations] :is(
+ :where(html[data-v7])[data-ui-foundations] :where(
   [data-v7-state]:not([data-v7-state="field"],[data-v7-state="mark"],[data-v7-state="toggle"]),
   .v7-button,.v7-state-button,.v7-icon-button,.v7-filter-chip,.v7-toggle-button,.v7-badge-action,.v7-action-row,
   .v7-path-row,.v7-app-toast-action,.v7-app-toast-close,a.v7-card,.v7-segmented > button,.v7-tabs > button,
@@ -71,11 +71,12 @@
  ) {
   --v7-state-overlay:transparent;
   --v7-state-ink:currentColor;
+  --v7-state-press-ink:var(--v7-state-ink);
   --v7-state-hover-alpha:8%;
   --v7-state-press-alpha:12%;
   --v7-state-press-scale:1;
   background-image:linear-gradient(var(--v7-state-overlay),var(--v7-state-overlay));
-  transition:--v7-state-overlay 150ms var(--ease-standard),background-color 150ms var(--ease-standard),border-color 150ms var(--ease-standard),scale 150ms var(--ease-standard);
+  transition:--v7-state-overlay var(--motion-state-out) var(--ease-standard),background-color var(--motion-state-out) var(--ease-standard),border-color var(--motion-state-out) var(--ease-standard),scale var(--motion-state-out) var(--ease-standard);
  }
  :where(html[data-v7])[data-ui-foundations] .v7-button[data-v7-button-size="small"] {background-image:none;}
  :where(html[data-v7])[data-ui-foundations] :is([data-v7-state="row"],.v7-path-row,.v7-action-row) {
@@ -87,14 +88,14 @@
   --v7-state-press-scale:.99;
  }
  :where(html[data-v7])[data-ui-foundations] :is(.v7-button,.v7-state-button,.v7-filter-chip,.v7-toggle-button,[data-v7-state="chip"],[data-v7-state="button"]) {--v7-state-press-scale:var(--v7-pressed);}
- :where(html[data-v7])[data-ui-foundations] .v7-action-row.v7-action-danger {
-  /* A large light-red tint under the light-red action label would erode contrast on Night paper. */
-  --v7-state-ink:var(--v7-role-text-primary);
+ :where([data-v7][data-theme="graph"])[data-ui-foundations] {--v7-state-action-press-ink:var(--v7-role-text-primary);}
+ :where([data-v7][data-theme="graph-night"])[data-ui-foundations] {--v7-state-action-press-ink:var(--v7-role-text-on-action);}
+ :where(html[data-v7])[data-ui-foundations] :is(.v7-button.v7-primary,.v7-action-primary,.v7-action-confirm) {
+  /* Darkening the solid action during press keeps its label above AA in Day. */
+  --v7-state-press-ink:var(--v7-state-action-press-ink);
  }
- :where(html[data-v7])[data-ui-foundations] :is(.v7-button.v7-danger,.v7-action-danger,.v7-action-confirm) {--v7-state-ink:var(--v7-role-text-primary);}
- :where(html[data-v7][data-theme="graph"])[data-ui-foundations] :is(.v7-button.v7-primary,.v7-action-primary,.v7-action-confirm) {--v7-state-ink:var(--v7-role-text-primary);}
- :where(html[data-v7][data-theme="graph-night"])[data-ui-foundations] :is(.v7-primary.v7-danger,.v7-action-confirm) {--v7-state-ink:var(--v7-role-text-on-action);}
- :where(html[data-v7])[data-ui-foundations] :is(.v7-icon-button,[data-v7-state="icon"]) > svg {transition:scale 150ms var(--ease-standard);}
+ :where(html[data-v7])[data-ui-foundations] :is(.v7-primary.v7-danger,.v7-action-confirm) {--v7-state-ink:var(--v7-state-action-press-ink);}
+ :where(html[data-v7])[data-ui-foundations] :is(.v7-icon-button,[data-v7-state="icon"]) > svg {transition:scale var(--motion-state-out) var(--ease-standard);}
 
  @media (hover:hover) {
   :where(html[data-v7])[data-ui-foundations] :is(
@@ -104,7 +105,7 @@
    .v7-calendar > button,.v7-menu > button,.v7-time-wheel > button,[data-v7-lifted] [role="option"]
   ):hover:not(:disabled,[aria-disabled="true"],[inert] *) {
    --v7-state-overlay:color-mix(in srgb,var(--v7-state-ink) var(--v7-state-hover-alpha),transparent);
-   transition-duration:90ms;
+   transition-duration:var(--motion-instant);
   }
   :where(html[data-v7])[data-ui-foundations] :is([data-v7-state="card"],a.v7-card):hover {border-color:var(--v7-role-border-default);}
   :where(html[data-v7])[data-ui-foundations] :is([data-v7-state="field"],.v7-field,.v7-field-frame input):hover:not(:disabled,[readonly]) {border-color:var(--v7-role-border-strong);}
@@ -115,17 +116,17 @@
  }
 
  /* :active begins on native pointerdown and releases on cancellation, without changing click semantics. */
- :where(html[data-v7])[data-ui-foundations] :is(
+ :where(html[data-v7])[data-ui-foundations] :where(
   [data-v7-state]:not([data-v7-state="field"],[data-v7-state="mark"],[data-v7-state="toggle"]),
   .v7-button,.v7-state-button,.v7-icon-button,.v7-filter-chip,.v7-toggle-button,.v7-badge-action,.v7-action-row,
   .v7-path-row,.v7-app-toast-action,.v7-app-toast-close,a.v7-card,.v7-segmented > button,.v7-tabs > button,
   .v7-calendar > button,.v7-menu > button,.v7-time-wheel > button,[data-v7-lifted] [role="option"]
- ):active:not(:disabled,[aria-disabled="true"],[inert] *) {
-  --v7-state-overlay:color-mix(in srgb,var(--v7-state-ink) var(--v7-state-press-alpha),transparent);
+ ):active:not(:where(:disabled,[aria-disabled="true"],[inert] *)) {
+  --v7-state-overlay:color-mix(in srgb,var(--v7-state-press-ink) var(--v7-state-press-alpha),transparent);
   scale:var(--v7-state-press-scale);
-  transition-duration:90ms,90ms,90ms,0ms;
+  transition-duration:var(--motion-instant),var(--motion-instant),var(--motion-instant),var(--motion-none);
  }
- :where(html[data-v7])[data-ui-foundations] :is(.v7-icon-button,[data-v7-state="icon"]):active:not(:disabled,[aria-disabled="true"]) > svg {scale:.94;transition-duration:0ms;}
+ :where(html[data-v7])[data-ui-foundations] :is(.v7-icon-button,[data-v7-state="icon"]):where(:active:not(:disabled,[aria-disabled="true"])) > svg {scale:.94;transition-duration:var(--motion-none);}
  :where(html[data-v7])[data-ui-foundations] :is([data-v7-state="chip"],[data-v7-state="icon"],[data-v7-state="tab"],.v7-icon-button,.v7-segmented > button,.v7-tabs > button,.v7-filter-chip,.v7-toggle-button,.v7-calendar > button,.v7-time-wheel > button,[data-v7-lifted] [role="option"]):is([aria-current="page"],[aria-checked="true"],[aria-pressed="true"],[aria-selected="true"]):active:not(:disabled,[aria-disabled="true"]) {
   --v7-state-overlay:color-mix(in srgb,var(--v7-role-current-surface) 12%,transparent);
   background-color:var(--v7-role-selection-hover);
@@ -133,27 +134,30 @@
  :where(html[data-v7])[data-ui-foundations] :is(.v7-icon-button,[data-v7-state="chip"],[data-v7-state="tab"],[data-v7-state="icon"]):is([aria-current="page"],[aria-selected="true"],[aria-pressed="true"],[aria-checked="true"]):not(:disabled,[aria-disabled="true"]) {
   color:var(--v7-role-selection-fg);
  }
+ :where(html[data-v7])[data-ui-foundations] :is(.v7-icon-button,[data-v7-state="icon"])[aria-pressed="true"]:not(:disabled,[aria-disabled="true"]) {
+  background-color:var(--v7-role-selection-subtle);
+ }
  :where(html[data-v7])[data-ui-foundations] .v7-force-hover :is(.v7-button,.v7-state-button,.v7-filter-chip,.v7-toggle-button,.v7-icon-button):not(:disabled) {
   --v7-state-overlay:color-mix(in srgb,var(--v7-state-ink) var(--v7-state-hover-alpha),transparent);
  }
  :where(html[data-v7])[data-ui-foundations] .v7-force-press :is(.v7-button,.v7-state-button,.v7-filter-chip,.v7-toggle-button,.v7-icon-button):not(:disabled) {
-  --v7-state-overlay:color-mix(in srgb,var(--v7-state-ink) var(--v7-state-press-alpha),transparent);
+  --v7-state-overlay:color-mix(in srgb,var(--v7-state-press-ink) var(--v7-state-press-alpha),transparent);
   scale:var(--v7-state-press-scale);
  }
  :where(html[data-v7])[data-ui-foundations] .v7-force-focus :is(.v7-button,.v7-state-button,.v7-filter-chip,.v7-toggle-button,.v7-icon-button) {box-shadow:0 0 0 var(--v7-focus-gap) var(--v7-role-current-surface);}
 
- :where(html[data-v7])[data-ui-foundations] :is(.v7-check-choice input,.v7-radio-choice input,.v7-switch-visual) {transition:box-shadow 150ms var(--ease-standard);}
+ :where(html[data-v7])[data-ui-foundations] :is(.v7-check-choice input,.v7-radio-choice input,.v7-switch-visual) {transition:box-shadow var(--motion-state-out) var(--ease-standard);}
  @media (hover:hover) {
   :where(html[data-v7])[data-ui-foundations] :is(.v7-check-choice,.v7-radio-choice):hover input:not(:disabled),
   :where(html[data-v7])[data-ui-foundations] .v7-switch-choice:hover input:not(:disabled) + .v7-switch-visual {
    box-shadow:0 0 0 var(--v7-space-1) color-mix(in srgb,currentColor 8%,transparent);
-   transition-duration:90ms;
+   transition-duration:var(--motion-instant);
   }
  }
  :where(html[data-v7])[data-ui-foundations] :is(.v7-check-choice,.v7-radio-choice):active input:not(:disabled),
  :where(html[data-v7])[data-ui-foundations] .v7-switch-choice:active input:not(:disabled) + .v7-switch-visual {
   box-shadow:0 0 0 var(--v7-space-1) color-mix(in srgb,currentColor 12%,transparent);
-  transition-duration:90ms;
+  transition-duration:var(--motion-instant);
  }
  :where(html[data-v7])[data-ui-foundations] .v7-switch-visual > span {transition:translate var(--motion-quick) var(--ease-standard);}
  :where(html[data-v7])[data-ui-foundations] .v7-switch-choice input:checked + .v7-switch-visual > span {

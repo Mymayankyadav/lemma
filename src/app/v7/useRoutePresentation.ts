@@ -12,15 +12,15 @@ function routeRole(from:string,to:string,navigation:string){
 }
 
 /** Preserve the reading position of an individual history entry, including when its content arrives late. */
-export function useRoutePresentation(shell:RefObject<HTMLDivElement|null>,path:string,key:string,navigation:string,enabled:boolean){
+export function useRoutePresentation(shell:RefObject<HTMLDivElement|null>,path:string,key:string,navigation:string,enabled:boolean,signature:boolean){
  const positions=useRef(new Map<string,number>());
  const previous=useRef<{path:string;motion?:ReturnType<typeof routeRole>;alternate:boolean;travel?:'back'|'forward'}>({path,alternate:false});
  const changed=previous.current.path!==path;
  const screens=isFlagOn('uiScreens');
  const signatureFallback=screens&&signatureForRoutes(previous.current.path,path);
- const motion=changed
+ const motion=signature?undefined:changed
   ?(enabled||signatureFallback?routeRole(previous.current.path,path,navigation):undefined)
-  :enabled||screens?previous.current.motion:undefined;
+  :(enabled||screens?previous.current.motion:undefined);
  // Alternate animation names for reused screens without measuring the committed page.
  const alternate=changed?!previous.current.alternate:previous.current.alternate;
  const travel=changed?(navigation==='POP'?'back':'forward'):previous.current.travel;

@@ -46,14 +46,67 @@ test('discovery replays the thirteenth control, replacement dialogs and query-va
   assert.deepEqual(readdirSync(process.env.AUDIT_OUT),[]);
 });
 
-test('the default plan schedules every stage on every layout for all four motion profiles',async()=>{
+test('the default plan schedules every stage on every layout for both schemes and all four motion profiles',async()=>{
   const {spawnSync}=await import('node:child_process');
-  const {DEVICES,profiles}=await import('./lib.mjs');
-  const cmd=spawnSync(process.execPath,['scripts/ui-audit/run-all.mjs','--dry','--devices=all','--profiles='+profiles.join(',')],{encoding:'utf8'});
+  const {DEVICES,profiles,schemes}=await import('./lib.mjs');
+  const cmd=spawnSync(process.execPath,['scripts/ui-audit/run-all.mjs','--dry','--devices=all','--profiles='+profiles.join(','),'--schemes='+schemes.join(',')],{encoding:'utf8'});
   assert.equal(cmd.status,0,cmd.stderr);
-  for(const profile of profiles)for(const device of Object.keys(DEVICES))for(const stage of ['capture','keyboard','sweep','motion','states']){
-    assert.ok(cmd.stdout.includes('/'+stage+'.mjs '+device+' '+profile+'\n'),[stage,device,profile].join(' '));
+  for(const scheme of schemes)for(const profile of profiles)for(const device of Object.keys(DEVICES))for(const stage of ['capture','keyboard','sweep','motion','states']){
+    assert.ok(cmd.stdout.includes('/'+stage+'.mjs '+device+' '+profile+' '+scheme+'\n'),[stage,device,profile,scheme].join(' '));
   }
+});
+
+test('core keeps Today before the boot scene and gives Atlas its ready scene',async()=>{
+  const {coreScenes,selectScenes}=await import('./selection.mjs');
+  const core=coreScenes();
+  const ids=new Set(core.map(scene=>scene.id));
+  assert.ok(ids.has('today'));
+  assert.ok(ids.has('atlas-map'));
+  assert.ok(ids.has('capture-empty'));
+  assert.ok(!ids.has('loading-boot'));
+  assert.ok(selectScenes(['core','loading-boot']).some(scene=>scene.id==='loading-boot'));
+  assert.throws(()=>selectScenes(['unknown-scene']), /Unknown audit scene/);
+});
+
+test('coverage rejects an app route without a scene',async t=>{
+  const {spawnSync}=await import('node:child_process');
+  const {cpSync,mkdirSync,rmSync,writeFileSync}=await import('node:fs');
+  const {resolve}=await import('node:path');
+  const root=mkdtempSync(join(tmpdir(),'lemma-audit-coverage-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  cpSync('src',join(root,'src'),{recursive:true});
+  mkdirSync(join(root,'src/app'),{recursive:true});
+  writeFileSync(join(root,'src/app/ui-audit-exercise.ts'),"const route = {path: '/unmeasured-audit-route', element: null};");
+  const cmd=spawnSync(process.execPath,[resolve('scripts/ui-audit/coverage.mjs')],{cwd:root,encoding:'utf8'});
+  assert.equal(cmd.status,1,cmd.stdout+cmd.stderr);
+  assert.match(cmd.stdout+cmd.stderr,/\/unmeasured-audit-route/);
+});
+
+test('analyzer keeps failed scenes separate and aggregates measured counts and contrast',async t=>{
+  const {execFileSync}=await import('node:child_process');
+  const {mkdirSync,readFileSync,rmSync,writeFileSync}=await import('node:fs');
+  const root=mkdtempSync(join(tmpdir(),'lemma-audit-summary-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const out=join(root,'light');
+  mkdirSync(join(out,'audit'),{recursive:true});
+  const metrics={focus:{el:'h1#main-content',focusVisible:true,outline:'1px solid black'}, pinkEdgeCount:0,overflowX:false,
+    targets:{under44:2,under32:1,samples:[]},text:{count:3,fail:1,median:5.5,tiny:0,worst:[],sizes:[12,16]},
+    layers:{medianSurface:1.2,medianBorder:1.5,weakSeparation:0},pageBg:'#faf9f5',
+    alignment:{nearMisses:[]},clipped:[],radii:[],shadowCount:0,fonts:['Lemma v7 Sans']};
+  writeFileSync(join(out,'audit/phone-p.json'),JSON.stringify({
+    today:{metrics}, capture:{metrics:{...metrics,focus:null,text:{...metrics.text,fail:0,median:7.5}},endClear:{clearance:4}},
+    other:{error:'missing fixture'},
+  }));
+  execFileSync('python3',['scripts/ui-audit/analyze.py',out],{env:{...process.env,AUDIT_OUT:root}});
+  const result=JSON.parse(readFileSync(join(root,'summary.json'))).light['phone-p'];
+  assert.equal(result.scenes,3);
+  assert.equal(result.measured,2);
+  assert.equal(result.headingRingPct,50);
+  assert.equal(result.targetsUnder44,4);
+  assert.equal(result.textFail,1);
+  assert.equal(result.textMedian,6.5);
+  assert.deepEqual(result.errors,['other']);
+  assert.deepEqual(result.endClearFails,[['capture',4]]);
 });
 
 test('compact packaging uses the same eight examples even in a directory with extra images',async()=>{

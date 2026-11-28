@@ -48,9 +48,11 @@ async function main() {
   save();
   if (!node('coverage')) return;
   if (!process.env.AUDIT_URL) {
-    if (!run('npm', ['run', 'build'], {VITE_ALLOW_FLAG_OVERRIDES: '1', VITE_FLAGS: ''})) return;
+    const build = join(out, 'build');
+    if (!run('npm', ['run', 'prebuild'])) return;
+    if (!run(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', build], {VITE_ALLOW_FLAG_OVERRIDES: '1', VITE_FLAGS: ''})) return;
     if (!dry) {
-      server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4177', '--strictPort'], {stdio: 'inherit'});
+      server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--outDir', build, '--host', '127.0.0.1', '--port', '4177', '--strictPort'], {stdio: 'inherit'});
       let ready = false;
       for (let attempt = 0; attempt < 80 && server.exitCode === null; attempt++) {
         if (await fetch('http://127.0.0.1:4177/lemma/').then(response => response.ok).catch(() => false)) {

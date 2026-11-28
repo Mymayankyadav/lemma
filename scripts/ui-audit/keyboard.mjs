@@ -7,7 +7,7 @@ import {mkdirSync,writeFileSync,existsSync,readFileSync} from 'node:fs';
 import {wantsImage,imageMode} from './evidence.mjs';
 import {startTrace} from './trace.mjs';
 import {applies,openScene} from './scene.mjs';
-import {scenes} from './catalog.mjs';
+import {selectScenes} from './selection.mjs';
 import {focusCycle} from './focus.mjs';
 import {spawnSync} from 'node:child_process';
 const [,,devArg,...parts]=process.argv;
@@ -107,7 +107,8 @@ if(want('tutor')){
    await step('hide keyboard',async()=>{await kb.getByRole('button',{name:/^Hide keyboard$/}).first().click({timeout:2500});await shot(p,'16-hidden',KB);await field.click({timeout:2000});await shot(p,'17-shown-again',KB);});
    await step('device keyboard',async()=>{await p.getByRole('button',{name:'Use device keyboard',exact:true}).click({timeout:2500});await shot(p,'18-device-keyboard-mode',KB);await p.getByRole('button',{name:/Use Lemma keyboard/}).click({timeout:1500}).catch(()=>{});});
    await step('equation / ink tools',async()=>{const t=p.getByRole('button',{name:/equation|formula|handwriting|draw/i}).first();await t.click({timeout:1800});await shot(p,'19-equation-mode',KB);});
-  }else report.missing.push('tutor keyboard did not appear on '+dev+' (native keyboard expected, e.g. desktop)');
+  }else if(!DEVICES[dev].touch)report.tutorKeyboardBoundary='This desktop uses the native hardware keyboard';
+  else report.missing.push('tutor keyboard did not appear on '+dev);
  }catch(e){report.missing.push('tutor: '+String(e.message).split('\n')[0]);}
  await ctx.close();
 }
@@ -138,7 +139,7 @@ if(want('hardware')){
  // Hardware keyboard: Tab through every stop of each screen and record the focus ring; then shortcuts.
  report.hardware={};
  const ids=process.env.AUDIT_SCENES?.split(',').filter(Boolean)??[];
- for(const sc of scenes.filter(s=>applies(s,dev)&&!s.loading&&(!ids.length||ids.includes(s.id)))){
+ for(const sc of selectScenes(ids).filter(s=>applies(s,dev)&&!s.loading)){
   const {ctx,p}=await newPage();
   try{
    await openScene(p,sc);

@@ -1,0 +1,47 @@
+import { expect, type BrowserContextOptions, type Page } from '@playwright/test';
+import { applyInsets, deviceOptions, themeFor } from '../../../scripts/ui-audit/lib.mjs';
+import { openScene } from '../../../scripts/ui-audit/scene.mjs';
+import { baselineDevices as devices, schemes as colorSchemes, scenesFor as deviceScenes } from '../../../scripts/ui-audit/gate-scenes.mjs';
+
+export type AuditDevice = 'phone-p' | 'ipad-p' | 'ipad-l' | 'desktop';
+export type AuditScheme = 'light' | 'dark';
+export const baselineDevices: readonly AuditDevice[] = devices;
+export const schemes: readonly AuditScheme[] = colorSchemes;
+
+type Scene = {
+  id: string;
+  hash: string;
+  steps?: string[];
+};
+
+export function auditOptions(device: AuditDevice, colorScheme: AuditScheme): BrowserContextOptions {
+  return deviceOptions(device, { motion: false, colorScheme });
+}
+
+export function scenesFor(device: AuditDevice): Scene[] {
+  return deviceScenes(device);
+}
+
+export async function visitAuditScene(
+  page: Page, browser: string, baseURL: string, device: AuditDevice, colorScheme: AuditScheme, scene: Scene,
+) {
+  const url = new URL(baseURL);
+  if (url.searchParams.has('flags')) throw new Error('UI gates require the shipped flag defaults');
+  // Demo fixtures and their fonts are served by the preview. Never send external requests
+  // from a gate, so live data or third-party fonts cannot affect the baseline.
+  await page.route('**/*', route => {
+    const request = route.request();
+    const requestUrl = new URL(request.url());
+    return requestUrl.origin === url.origin && ['GET', 'HEAD'].includes(request.method())
+      ? route.continue()
+      : route.abort();
+  });
+  if (browser === 'chromium') await applyInsets(page.context(), page, device);
+  await openScene(page, scene, undefined, undefined, { baseURL, colorScheme });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', themeFor(colorScheme));
+  await expect(page.locator('main.lemma-route-error')).toHaveCount(0);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+}

@@ -36,14 +36,15 @@ describe('FIX #632: Today entry does not eagerly import unrelated routes',()=>{
 });
 
 describe('route loading with a pending screen module',()=>{
- afterEach(()=>vi.restoreAllMocks());
+ afterEach(()=>{preferences.setSurfaceBeta(false);vi.restoreAllMocks();});
  it.each([
-  {shell:'legacy',v7:false,beta:false,waits:true},
-  {shell:'v7 with Beta testing',v7:true,beta:true,waits:true},
-  {shell:'v7 with Beta testing off',v7:true,beta:false,waits:false},
- ])('$shell follows its loading preference',async({v7,beta,waits})=>{
-  vi.spyOn(flags,'isFlagOn').mockReturnValue(v7);
-  vi.spyOn(preferences,'surfaceBetaEnabled').mockReturnValue(beta);
+  {shell:'legacy',v7:false,beta:false,foundations:false,waits:true},
+  {shell:'v7 with Beta testing',v7:true,beta:true,foundations:false,waits:true},
+  {shell:'v7 with Beta testing off',v7:true,beta:false,foundations:false,waits:false},
+  {shell:'v7 foundations independently of Beta',v7:true,beta:false,foundations:true,waits:true},
+ ])('$shell follows its loading preference',async({v7,beta,foundations,waits})=>{
+  vi.spyOn(flags,'isFlagOn').mockImplementation(name=>name==='v7Shell'?v7:name==='uiFoundations'&&foundations);
+  preferences.setSurfaceBeta(beta);
   const Screen=()=>null;
   let resolve!:()=>void;
   const module=new Promise<{default:typeof Screen}>(done=>{resolve=()=>done({default:Screen});});
@@ -65,5 +66,16 @@ describe('route loading with a pending screen module',()=>{
    await navigation;
    expect(router.state.location.pathname).toBe('/detail');
   }finally{resolve();router.dispose();}
+ });
+ it('uses a successful intent import rather than reading the route chunk again',async()=>{
+  vi.spyOn(flags,'isFlagOn').mockImplementation(name=>name==='v7Shell'||name==='uiFoundations');
+  const Screen=()=>null;
+  const read=vi.fn(async()=>({default:Screen}));
+  const router=createMemoryRouter([{path:'/',Component:Screen},lazyRoute('/detail',{read,peek:()=>({default:Screen})})]);
+  try{
+   await router.navigate('/detail');
+   expect(router.state.location.pathname).toBe('/detail');
+   expect(read).not.toHaveBeenCalled();
+  }finally{router.dispose();}
  });
 });

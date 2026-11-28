@@ -18,7 +18,9 @@
     "emblem": "tsx scripts/brand/emblem-export.mjs",
     "build:android": "node scripts/generate-icons.mjs && node scripts/brand/android-colors.mjs && node scripts/android-icons.mjs && tsc -b && vite build --mode android --outDir dist-android/lemma --emptyOutDir && node scripts/android-web.mjs && cap sync android",
     "audit:ui": "node scripts/v7/ui-audit.mjs",
-    "audit:motion": "playwright test --config scripts/v7/motion-audit.config.ts"
+    "audit:motion": "playwright test --config scripts/v7/motion-audit.config.ts",
+    "audit:ui:full": "node scripts/ui-audit/run-all.mjs",
+    "audit:ui:gates": "playwright test --config scripts/ui-audit/playwright.config.ts"
   },
   "dependencies": {
     "@capacitor/android": "8.6.0",

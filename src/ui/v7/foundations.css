@@ -46,10 +46,7 @@
   --v7-paper-image:linear-gradient(to bottom,transparent calc(100% - var(--v7-hairline)),var(--v7-role-paper-line) calc(100% - var(--v7-hairline)));
  }
  :where(html[data-v7])[data-ui-foundations] :is(.v7-card,.v7-hero) {
-  padding-inline:var(--v7-keyline-card-inset);
-  /* The border is painted inside the surface so the text lands on K1. */
-  border-inline-width:0;
-  box-shadow:inset 1px 0 var(--v7-role-border-subtle),inset -1px 0 var(--v7-role-border-subtle),var(--v7-shadow-1);
+  padding-inline:calc(var(--v7-keyline-card-inset) - var(--v7-hairline));
  }
  :where(html[data-v7])[data-ui-foundations] .v7-row {
   display:flex;
@@ -87,10 +84,7 @@
  :where(html[data-v7])[data-ui-foundations] a.v7-target:where(:not(.v7-card,.v7-row,.v7-button)) {display:inline-flex;align-items:center;}
  :where(html[data-v7])[data-ui-foundations] .v7-target-dense {min-inline-size:var(--v7-target-dense);min-block-size:var(--v7-target-dense);}
  :where(html[data-v7])[data-ui-foundations] .v7-badge-action::after {content:none;}
- :where(html[data-v7])[data-ui-foundations] .v7-calendar > button {min-inline-size:var(--v7-target-dense);}
- @media (min-width:360px) {
-  :where(html[data-v7])[data-ui-foundations] .v7-calendar > button {min-inline-size:min(100%,var(--v7-touch));}
- }
+ :where(html[data-v7])[data-ui-foundations] .v7-calendar > button {min-inline-size:clamp(var(--v7-target-dense),100%,var(--v7-touch));}
 
  :where(html[data-v7])[data-ui-foundations] :is(.v7-menu,.v7-toast,.v7-app-toast,.v7-info-tip) {background-color:var(--v7-role-surface-lifted);color:var(--v7-role-text-primary);}
  :where(html[data-v7])[data-ui-foundations] .v7-app-toast-action {color:var(--v7-role-link-fg);}
@@ -141,7 +135,7 @@
  :where(html[data-v7])[data-ui-foundations] .v7-button[data-v7-button-size="small"]::before {
   content:"";
   position:absolute;
-  z-index:-1;
+  z-index:var(--v7-z-base);
   inset:calc((var(--v7-touch) - var(--v7-button-small)) / 2 - var(--v7-hairline)) calc(-1 * var(--v7-hairline));
   border:var(--v7-hairline) solid var(--v7-button-edge);
   border-radius:inherit;
@@ -159,10 +153,11 @@
   display:inline-grid;
   grid-template-areas:"content";
  }
- :where(html[data-v7])[data-ui-foundations] .v7-button > :is(.v7-button-label,.v7-button-progress) {grid-area:content;justify-self:center;}
+ :where(html[data-v7])[data-ui-foundations] .v7-button > :is(.v7-button-label,.v7-button-progress) {position:relative;z-index:var(--v7-z-base);grid-area:content;justify-self:center;}
  :where(html[data-v7])[data-ui-foundations] .v7-button[aria-busy="true"] > .v7-button-label {opacity:0;}
 
  :where(html[data-v7])[data-ui-foundations] :is(.v7-segmented,.v7-tabs):has(.v7-selection-indicator) {position:relative;isolation:isolate;}
+ :where(html[data-v7])[data-ui-foundations] :is(.v7-segmented,.v7-tabs):has(.v7-selection-indicator) > button {position:relative;z-index:var(--v7-z-base);}
  :where(html[data-v7])[data-ui-foundations] .v7-segmented:has(.v7-selection-indicator) > [aria-checked="true"] {
   background:transparent;
   box-shadow:none;
@@ -176,7 +171,7 @@
   --v7-indicator-left:0px;
   --v7-indicator-top:0px;
   position:absolute;
-  z-index:-1;
+  z-index:var(--v7-z-base);
   inset:0 auto auto 0;
   inset-block-start:0;
   inline-size:var(--v7-indicator-width);

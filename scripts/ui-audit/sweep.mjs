@@ -3,10 +3,11 @@ import {createHash} from 'node:crypto';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
-import {BASE,SCRATCH,applyInsets,launchBrowser,newCtx,pickDevices,profile} from './lib.mjs';
+import {BASE,SCRATCH,applyInsets,launchBrowser,newCtx,pickDevices,profile,scheme,themeFor} from './lib.mjs';
 import {uploadFixture} from './fixtures.mjs';
 import {openScene,applies} from './scene.mjs';
 import {scenes} from './catalog.mjs';
+import {selectScenes} from './selection.mjs';
 import {traceAction,settle,startTrace} from './trace.mjs';
 import {wantsImage} from './evidence.mjs';
 
@@ -161,7 +162,7 @@ export async function crawl(browser,dev,seeds,{maxControls=Infinity,maxStates=In
           for(const pending of session.uploads.splice(0)){const error=await pending;if(error)throw error;}
           const next=await session.page.evaluate(inspect);
           // Only queue local demo screens. The address and active layer both distinguish consecutive dialogs.
-          if(next.theme==='graph'){edge.boundary='Day appearance';continue;}
+          if(next.theme&&next.theme!==themeFor(scheme)){edge.boundary='Appearance change to '+next.theme;continue;}
           edge.to=enqueue(seed,[...path,action],next);
           if(edge.to!==key&&wantsImage(dev,'sweep',edge.to)){
             const dir=SCRATCH+'/sweep/'+dev;mkdirSync(dir,{recursive:true});
@@ -188,7 +189,7 @@ async function main(){
   }
   function limit(name){const arg=args.find(a=>a.startsWith('--'+name+'='));if(!arg)return Infinity;const n=Number(arg.split('=')[1]);if(!Number.isInteger(n)||n<1)throw new Error('Invalid '+name);return n;}
   const ids=pos.slice(1);const device=devices[0];
-  const seeds=scenes.filter(s=>applies(s,device)&&!s.loading&&(!ids.length||ids.includes(s.id)||ids.includes(s.group)));
+  const seeds=selectScenes(ids).filter(s=>applies(s,device)&&!s.loading);
   if(!seeds.length)throw new Error('No sweep scenes selected');
   mkdirSync(SCRATCH+'/sweep',{recursive:true});
   const file=SCRATCH+'/sweep/'+device+'.json',browser=await launchBrowser();

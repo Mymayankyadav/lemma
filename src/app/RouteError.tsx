@@ -72,7 +72,7 @@ export function RouteFallback(){
  return <main className="v7-page lemma-route-fallback" aria-label="Opening screen" data-route-fallback="" aria-busy="true">
   {foundations&&<BootReady/>}
   {(foundations||visible)&&<div ref={markLoadingSurface} data-loading-surface="route-skeleton" role="status">
-   <h1 className="v7-sr-only">{routeLoadingLabel(pathname)}</h1><RouteSkeleton path={pathname}/>
+   <h1 className="sr-only">{routeLoadingLabel(pathname)}</h1><RouteSkeleton path={pathname}/>
   </div>}
  </main>;
 }

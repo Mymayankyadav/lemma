@@ -16,7 +16,7 @@
 .local-pad-controls button {
   min-width:44px; min-height:44px; padding-inline:.5rem;
 }
-.local-pad-controls button:disabled {opacity:.55}
+.local-pad-controls button:disabled {color:var(--v7-role-text-disabled);border-style:dashed;opacity:1}
 /* The checkpoint's floating tutor bar must not cover Save or the ink controls.
    Keep its actions in the document while this editor is open; putting the Pad
    away restores the checkpoint's normal floating bar without unmounting work. */

@@ -587,7 +587,7 @@
       },
       "status.danger-menu": {
         "$type": "color",
-        "$value": "#FFB19F"
+        "$value": "#FFC1B1"
       }
     }
   },
@@ -2022,7 +2022,7 @@
         "lemma.contrastWith": [
           "surface.page",
           "surface.raised",
-          "border.subtle"
+          "paper.line"
         ],
         "lemma.modes": {
           "night": "{raw.night.viz.neutral}"
@@ -2035,7 +2035,7 @@
           },
           {
             "foreground": "viz.neutral",
-            "background": "border.subtle",
+            "background": "paper.line",
             "minimum": 3
           }
         ]
@@ -2049,7 +2049,7 @@
         "lemma.contrastWith": [
           "surface.page",
           "surface.raised",
-          "border.subtle"
+          "paper.line"
         ],
         "lemma.modes": {
           "night": "{raw.night.viz.easy}"
@@ -2062,7 +2062,7 @@
           },
           {
             "foreground": "viz.easy",
-            "background": "border.subtle",
+            "background": "paper.line",
             "minimum": 3
           }
         ]
@@ -3589,7 +3589,7 @@
         },
         "surface.sunken": {
           "$type": "color",
-          "$value": "#F1EFE9"
+          "$value": "#F3F1ED"
         },
         "surface.muted": {
           "$type": "color",
@@ -3613,7 +3613,7 @@
         },
         "text.tertiary": {
           "$type": "color",
-          "$value": "#706F6A"
+          "$value": "#6F6E69"
         },
         "focus.ring": {
           "$type": "color",
@@ -3622,6 +3622,18 @@
         "viz.neutral": {
           "$type": "color",
           "$value": "#787771"
+        },
+        "status.success": {
+          "$type": "color",
+          "$value": "#55753A"
+        },
+        "status.danger": {
+          "$type": "color",
+          "$value": "#BA3D31"
+        },
+        "link.fg": {
+          "$type": "color",
+          "$value": "#A14469"
         }
       },
       "night": {
@@ -3676,6 +3688,18 @@
         "viz.neutral": {
           "$type": "color",
           "$value": "#7E7D76"
+        },
+        "status.success": {
+          "$type": "color",
+          "$value": "#99BF86"
+        },
+        "status.danger": {
+          "$type": "color",
+          "$value": "#FF9985"
+        },
+        "link.fg": {
+          "$type": "color",
+          "$value": "#F2B8CB"
         }
       }
     },
