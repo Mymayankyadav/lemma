@@ -181,7 +181,7 @@ test('Path tabs and Progress ranges have visible intermediate frames in Beta',as
  await expect(indicator).toHaveAttribute('data-ready','');
  const from=await indicator.evaluate(node=>getComputedStyle(node).translate);
  await recordFade(page);
- await page.getByRole('tab',{name:'Sessions',exact:true}).click();
+ await page.getByRole('tab',{name:/^Sessions \d+$/}).click();
  await expect(page.getByRole('tabpanel',{name:'Sessions'})).toBeVisible();
  const fades=()=>page.evaluate(()=>(window as unknown as {lemmaFades:FadeRun[]}).lemmaFades);
  await expect.poll(async()=>(await fades()).some(fade=>fade.name==='v7-m-fade'&&fade.progress.some(value=>value>0&&value<1))).toBe(true);
@@ -198,7 +198,7 @@ test('Path switches tabs with a 120 ms opacity fade in reduced motion',async({pa
  await page.goto(route('/p/real-analysis',''));
  await expect(page.getByRole('tabpanel',{name:'Plan'})).toBeVisible();
  await recordFade(page);
- await page.getByRole('tab',{name:'Sessions',exact:true}).click();
+ await page.getByRole('tab',{name:/^Sessions \d+$/}).click();
  await expect(page.getByRole('tabpanel',{name:'Sessions'})).toBeVisible();
  await expect.poll(()=>page.evaluate(()=>(window as unknown as {lemmaFades:FadeRun[]}).lemmaFades.some(fade=>
   fade.name==='v7-m-fade'&&fade.duration===120&&fade.keys.includes('opacity')&&fade.progress.some(value=>value>0&&value<1)))).toBe(true);
@@ -209,6 +209,7 @@ test('Today daily targets interpolate height in Beta',async({page})=>{
  await page.goto(route('/'));
  const button=page.getByRole('button',{name:'Daily targets',exact:true});
  await expect(button).toHaveAttribute('aria-expanded','false');
+ await button.scrollIntoViewIfNeeded();
  const id=await button.getAttribute('aria-controls');
  const heights=page.evaluate(async id=>{
   const panel=document.getElementById(id!)!;

@@ -1,4 +1,4 @@
-import {PAD_INK_LIMIT, type PadPoint, type PadStroke, type PadStrokes} from './ink';
+import {PAD_INK_LIMIT, withPadStrokeBrush, type PadPoint, type PadStroke, type PadStrokes} from './ink';
 
 type Interval = [number, number];
 const EPSILON = 1e-9;
@@ -70,7 +70,7 @@ function pointAt(a: PadPoint, b: PadPoint, t: number): PadPoint {
 }
 
 function cut(stroke: PadStroke, from: PadPoint, to: PadPoint, radius: number): PadStrokes {
-  const parts: PadPoint[][] = [];
+  const parts: PadStroke[] = [];
   let current: PadPoint[] = [], changed = false;
   const append = (point: PadPoint) => {
     const last = current.at(-1);
@@ -80,7 +80,7 @@ function cut(stroke: PadStroke, from: PadPoint, to: PadPoint, radius: number): P
     if (current.length) {
       // Clipping can add boundary points. Preserve all geometry at the point cap.
       for (let i = 0; i < current.length; i += PAD_INK_LIMIT.points - 1) {
-        parts.push(current.slice(i, i + PAD_INK_LIMIT.points));
+        parts.push(withPadStrokeBrush(current.slice(i, i + PAD_INK_LIMIT.points), stroke[0].brush));
         if (i + PAD_INK_LIMIT.points >= current.length) break;
       }
     }
@@ -107,7 +107,7 @@ function cut(stroke: PadStroke, from: PadPoint, to: PadPoint, radius: number): P
 /**
  * Remove only centerline portions under a swept circular eraser. This is geometric
  * partial erasing, not destructive rasterization: surviving points and untouched
- * strokes keep their references (the current model contains XY only, no IDs or pressure).
+ * strokes keep their references. Cut pieces inherit their source stroke's brush.
  * Work is O(total points) worst case, independent of sweep length. Cached bounds
  * reject untouched distant strokes in O(strokes) after the first pass. No input is mutated.
  *

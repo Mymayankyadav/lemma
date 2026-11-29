@@ -865,6 +865,7 @@ export class DemoAdapter implements LemmaApi {
       title: cp.title,
       position: cp.position,
       stage: cp.stage ?? null,
+      ...(cp.proposalId?{proposalId:cp.proposalId}:{}),
       dueOn: cp.dueOn ?? null,
       demonstratedAt: cp.demonstratedAt ?? null,
       ui: uiOverride??this.cpUi(cp),
@@ -1482,6 +1483,7 @@ export class DemoAdapter implements LemmaApi {
         if (op.op === "add") {
           const cp: DemoCheckpoint = {
             id: `proposed-${proposal.id}-${i}`,
+            proposalId: proposal.id,
             projectId: p.id,
             code: op.code ?? this.code(p.id, op.after, rows),
             title: op.title,

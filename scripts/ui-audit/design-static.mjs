@@ -7,7 +7,9 @@ import ts from 'typescript';
 const require = createRequire(import.meta.url);
 const {parse} = createRequire(require.resolve('vite/package.json'))('postcss');
 
-const tokenFiles = new Set(['src/ui/v7/tokens.css', 'src/styles/palette.css']);
+// All three are generated from design-tokens.json and checked for drift by check-kit.
+// The small TypeScript catalogue supplies the same tokens to pre-paint and Settings previews.
+const tokenFiles = new Set(['src/ui/v7/tokens.css', 'src/styles/palette.css', 'src/styles/colourThemes.ts']);
 const hex = /#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\da-z_-])/gi;
 const hoverMedia = /\(\s*hover\s*:\s*hover\s*\)/i;
 const stackValue = /(?:^|[\s(,])[-+]?\d+(?=$|[\s),])/;
@@ -59,7 +61,7 @@ export function scanStyles(file, source) {
     if (strings.includes(node.kind)) {
       const value = node.text;
       const line = code.getLineAndCharacterOfPosition(node.getStart(code)).line + 1;
-      for (const match of stripUrls(value).matchAll(hex)) {
+      for (const match of hasTokens ? [] : stripUrls(value).matchAll(hex)) {
         if (match[0] === value || value[match.index - 1] === '[') report('rawHex', line, match[0]);
       }
       for (const token of value.split(/\s+/)) {

@@ -45,6 +45,7 @@ export function Ruler({blocks, window, now, summary, compact=false, children}: {
   // N161: on a phone the labels every two hours ran into each other; space them by the ruler's real width.
   const [labelEvery, setLabelEvery] = useState(120);
   useLayoutEffect(() => {
+    if (compact) return;
     const node = track.current; if (!node) return;
     const measure = () => {
       // The labels' real rendered width (the font, its size and the device decide it), not an estimate.
@@ -55,7 +56,7 @@ export function Ruler({blocks, window, now, summary, compact=false, children}: {
     // The card grows with the text size even when the ruler's width does not, so watch both.
     const observer = new ResizeObserver(measure); observer.observe(node); if (node.parentElement) observer.observe(node.parentElement);
     return () => observer.disconnect();
-  }, [window[0], window[1]]);
+  }, [compact,window[0],window[1]]);
   const at = probe ?? now, [from, to] = window, left = (minute: number) => (Math.min(to, Math.max(from, minute)) - from) / (to - from) * 100;
   const next = nextAfter(blocks, at);
   const set = (minute: number) => {const snapped = rulerSnap(minute, window); setProbe(previous => {if (previous !== snapped) haptic('snap'); return snapped;});};
@@ -71,11 +72,15 @@ export function Ruler({blocks, window, now, summary, compact=false, children}: {
     else if (event.key === 'Escape') setProbe(null);
   };
   const preview = probe === null ? null : next ? 'next at ' + rulerTime(next.start) + ' · ' + next.title : 'nothing after ' + rulerTime(probe);
-  const marker = next && left(next.start)>=23 && left(next.start)<=77 ? next.start : Math.round((from+to)/120)*60;
+  const upcoming = compact ? nextAfter(blocks,now) : null;
+  const marker = upcoming && left(upcoming.start)>=23 && left(upcoming.start)<=77 ? upcoming.start : Math.round((from+to)/120)*60;
   const compactTicks = [from,marker,to].map(minute=>({minute,left:left(minute),label:rulerTime(minute),hour:true}));
+  const message = <p className={'v7-ruler-preview'+(compact&&!preview?' v7-sr-only':'')} aria-live="polite">
+    {preview ?? (next ? 'Next at ' + rulerTime(next.start) + ' · ' + next.title : 'Nothing else planned today')}
+  </p>;
   return <section className="v7-card v7-ruler-card" aria-label="Today" data-compact={compact||undefined}>
     <span className="v7-card-heading"><h2>Today</h2><Link to="/calendar?view=day">{summary}</Link></span>
-    <p className={'v7-ruler-preview'+(compact&&!preview?' v7-sr-only':'')} aria-live="polite">{preview ?? (next ? 'Next at ' + rulerTime(next.start) + ' · ' + next.title : 'Nothing else planned today')}</p>
+    {!compact&&message}
     <div ref={track} className="v7-ruler" onPointerDown={event => {dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); fromPointer(event);}}
       onPointerMove={event => {if (dragging.current) fromPointer(event);}} onPointerUp={() => {dragging.current = false; setProbe(null);}} onPointerCancel={() => {dragging.current = false; setProbe(null);}}>
       {(compact?compactTicks:rulerTicks(window, labelEvery)).map(tick => <span key={tick.minute} className="v7-ruler-tick" data-hour={tick.hour || undefined} data-edge={tick.left < 4 ? 'start' : tick.left > 96 ? 'end' : undefined} style={{left: tick.left + '%'}} aria-hidden="true">
@@ -85,6 +90,7 @@ export function Ruler({blocks, window, now, summary, compact=false, children}: {
       <div className="v7-ruler-needle" role="slider" tabIndex={0} aria-label="Time" aria-valuemin={from} aria-valuemax={to} aria-valuenow={at}
         aria-valuetext={rulerTime(at) + (preview ? ', ' + preview : '')} style={{left: left(at) + '%'}} onKeyDown={key} onBlur={() => setProbe(null)}/>
     </div>
+    {compact&&message}
     {children}
   </section>;
 }

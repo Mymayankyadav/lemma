@@ -1,7 +1,9 @@
 import {expect,test,type Locator} from '@playwright/test';
 import {openScratch} from './helpers/scratch';
 import {setBetaTesting} from './helpers/beta';
-import {showTutorReading} from './helpers/tutor-reading';
+import {chooseTutorBrush,drawTutorStroke,showTutorReading} from './helpers/tutor-reading';
+import {liveTutorFixtureResponse,prepareLiveTutor} from './helpers/live-tutor';
+import type {TutorThreadView} from '../../src/data/tutor/manual-api';
 
 const tutor='/lemma/?demo=1&flags=v7Shell,tutorScratch#/p/real-analysis/cp/CP4/tutor';
 
@@ -91,7 +93,7 @@ test('the equation consent explanation fits in the sheet and declining leaves th
 
 test('a drawing sends from the scratch composer and the latest question stays available',async({page})=>{
  await page.goto(tutor);
- await showTutorReading(page);
+ await showTutorReading(page,false);
  const transcript=page.getByRole('log',{name:'Conversation'});
  const drawing=transcript.getByRole('button',{name:'View drawing 1',exact:true});
  await expect(drawing).toContainText('Saved with your answer');
@@ -103,4 +105,87 @@ test('a drawing sends from the scratch composer and the latest question stays av
  await page.keyboard.press('Escape');
  await expect(question).toHaveCount(0);
  await expect(page.getByRole('button',{name:'On the table',exact:true})).toBeFocused();
+});
+
+test('Tutor presence follows the connector and offers a copyable handoff when idle',async({page,context})=>{
+ const {threadId,payload}=await prepareLiveTutor(page);
+ await context.grantPermissions(['clipboard-read','clipboard-write']);
+ const now=Date.now(), id='77777777-7777-4777-8777-777777777777';
+ const turn={id,threadId,sequence:1,version:1,status:'awaiting-tutor' as const,snapshot:{question:'What should I try next?',selectedContext:[]}};
+ const thread:TutorThreadView={head:{threadId,lastSequence:1,pendingTurnId:id},turns:[turn],recoveredDrafts:[],canSubmit:true,canConnect:true,
+  listenerSeenAt:new Date(now).toISOString()};
+ await page.clock.install({time:now});
+ await page.route('**/rest/v1/**',route=>{
+  const request=route.request(),endpoint=new URL(request.url()).pathname.split('/rest/v1/')[1];
+  return route.fulfill({json:endpoint==='rpc/tutor_thread_state'?thread:liveTutorFixtureResponse(payload,endpoint,request.headers().accept)});
+ });
+ await page.goto('/lemma/?demo=0&flags=v7Shell,tutorThreads,-tutorScratch#/p/logic/cp/CP1/tutor');
+ const status=(label:string)=>page.getByRole('button',{name:'Tutor status: '+label,exact:true});
+ await expect(status('Listening')).toBeVisible();
+ thread.turns=[{...turn,claimExpiresAt:new Date(now+25_000).toISOString()}];
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await expect(status('Replying')).toContainText('Replying…');
+ await page.clock.fastForward(31_000);
+ await expect(status('Not listening')).toBeVisible();
+ const copy=page.getByRole('button',{name:'Copy prompt for your tutor',exact:true});
+ await expect(page.getByText('Claude isn’t listening')).toBeVisible();
+ await copy.click();
+ expect(await page.evaluate(()=>navigator.clipboard.readText())).toContain('Continue my Lemma tutor session.');
+});
+
+test('the photo shortcut stages a real image and the attachment can be removed and restored',async({page})=>{
+ await page.goto(tutor);
+ await page.getByRole('button',{name:'Write a question',exact:true}).click();
+ const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.getByRole('button',{name:'Photo',exact:true}).click()]);
+ const data=await page.evaluate(()=>{
+  const surface=document.createElement('canvas');
+  surface.width=4;surface.height=4;
+  surface.getContext('2d')!.fillRect(0,0,4,4);
+  return surface.toDataURL().split(',')[1];
+ });
+ await chooser.setFiles({name:'notes.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
+ const attachments=page.getByRole('group',{name:'Answer attachments',exact:true});
+ await expect(attachments).toContainText('Sends with your answer');
+ await expect(attachments.locator('img')).toHaveAttribute('src',/^blob:/);
+ await attachments.getByRole('button',{name:'Remove photo',exact:true}).click();
+ await expect(attachments).toHaveCount(0);
+ await page.getByRole('button',{name:'Undo',exact:true}).click();
+ await expect(attachments).toContainText('Photo');
+});
+
+test('changing the pen brush preserves existing strokes and both colors survive reload and send',async({page})=>{
+ await page.goto(tutor);
+ await page.getByRole('button',{name:'Write a question',exact:true}).click();
+ await openScratch(page);
+ await drawTutorStroke(page,40);
+ await chooseTutorBrush(page,true,7);
+ await drawTutorStroke(page,100);
+ const paths=page.getByRole('img',{name:'Draw your answer',exact:true}).locator('path');
+ const verifyBrushes=async()=>{
+  await expect(paths).toHaveCount(2);
+  await expect(paths.first()).toHaveAttribute('stroke','currentColor');
+  await expect(paths.first()).toHaveAttribute('stroke-width','3');
+  await expect(paths.last()).toHaveAttribute('stroke','var(--v7-role-action-bg)');
+  await expect(paths.last()).toHaveAttribute('stroke-width','7');
+ };
+ await verifyBrushes();
+ await page.reload();
+ await openScratch(page);
+ await verifyBrushes();
+ await page.getByRole('button',{name:'Send',exact:true}).click();
+ const image=page.getByRole('button',{name:'View drawing 1',exact:true}).locator('img');
+ await expect(image).toHaveAttribute('src',/^data:image\/png/);
+ const colors=await image.evaluate(async(node:HTMLImageElement)=>{
+  await node.decode();
+  const surface=document.createElement('canvas');surface.width=node.naturalWidth;surface.height=node.naturalHeight;
+  const context=surface.getContext('2d')!;context.drawImage(node,0,0);
+  const {data}=context.getImageData(0,0,surface.width,surface.height);
+  let neutral=false,accent=false;
+  for(let i=0;i<data.length;i+=4){
+   neutral ||= data[i]===20&&data[i+1]===20&&data[i+2]===19;
+   accent ||= data[i]===168&&data[i+1]===71&&data[i+2]===109;
+  }
+  return {neutral,accent};
+ });
+ expect(colors).toEqual({neutral:true,accent:true});
 });

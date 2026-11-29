@@ -5,8 +5,8 @@ import {Button,IconButton,Sheet} from '../../ui/v7/components';
 import {InkCanvas,type InkCanvasHandle} from '../../ui/v7/ink/InkCanvas';
 import {PaperEraserControl,PencilOnlyControl,usePaperInput} from './PaperInputTools';
 import {FullscreenPaper} from './FullscreenPaper';
-import {clearPadInk,initializePadInk,padStrokePath,replacePadStrokes,undoPadInk,type PadInkHistory,type PadStrokes} from '../../ui/v7/ink/ink';
-import {inkBounds,rasterizeInk,reencodePhoto} from '../../ui/v7/ink/images';
+import {clearPadInk,initializePadInk,padStrokePath,replacePadStrokes,undoPadInk,withPadStrokeBrush,type PadInkHistory,type PadStrokes} from '../../ui/v7/ink/ink';
+import {drawingStrokeColor,inkBounds,rasterizeInk,reencodePhoto} from '../../ui/v7/ink/images';
 import {TUTOR_ATTACHMENT_COUNT,type TutorAttachment,type TutorDrawingInk,type TutorImageDraft} from '../../data/tutor/attachment-types';
 import {assertTutorInkScope,editInkDraft,emptyInk,finishStagedDrawing,keepDraftImage,readInkDraft,readTutorImage,writeInkDraft,
   type InkDraft,type InkRecovery,type TutorInkScope} from '../../data/tutor/ink-storage';
@@ -255,6 +255,20 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
     setRedo(forward);
     editWorking({strokes:next.strokes});
   }
+  function selectBrush(change:Partial<Pick<TutorDrawingInk,'width'|'accent'>>) {
+    if(!screens) {editWorking(change);return;}
+    const current=flushDot(), previous={width:working.width,accent:working.accent};
+    // Give older XY-only strokes the brush that already appears on screen before changing the default.
+    const freeze=(source:PadStrokes)=>source.every(stroke=>stroke[0].brush) ? source : source.map(stroke=>
+      stroke[0].brush ? stroke : withPadStrokeBrush(stroke,previous));
+    const styled=freeze(current.strokes);
+    if(styled!==current.strokes) {
+      strokes.current=styled;
+      setHistory({strokes:styled,undo:current.undo.map(freeze)});
+    }
+    setRedo(redo.map(freeze));
+    editWorking({...change,strokes:styled});
+  }
 
   async function prepare(action:()=>Promise<void>,failure:string) {
     if(pending.current)return;
@@ -400,7 +414,7 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
             viewport.scrollLeft-=dx;
             viewport.scrollTop-=dy;
           }
-        }} mode={canDraw&&!preparing?mode:'hand'} width={working.width} accent={working.accent} label="Draw your answer"/>
+        }} mode={canDraw&&!preparing?mode:'hand'} width={working.width} accent={working.accent} recordBrush={screens} label="Draw your answer"/>
     </div>
     <p id={hintId} className="tutor-scratch-hint">{screens?'Two fingers to scroll':'Two fingers to move paper · Three to scroll chat'}</p>
     </div>
@@ -468,8 +482,12 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
       </div>
       <div className="tutor-ink-settings" role="group" aria-label="Pen settings">
         {[2,3,4,7].map(width=><button className="v7-filter-chip" key={width} type="button" aria-label={'Pen width '+width}
-          aria-pressed={working.width===width} disabled={!canDraw||preparing} onClick={()=>editWorking({width})}><span style={{inlineSize:width+3,blockSize:width+3}}/></button>)}
-        <button className="v7-filter-chip" type="button" aria-pressed={working.accent} disabled={!canDraw||preparing} onClick={()=>editWorking({accent:!working.accent})}>Accent</button>
+          aria-pressed={working.width===width} disabled={!canDraw||preparing} onClick={()=>selectBrush({width})}><span style={{inlineSize:width+3,blockSize:width+3}}/></button>)}
+        {screens ? <>
+          <button className="v7-filter-chip" type="button" aria-pressed={!working.accent} disabled={!canDraw||preparing} onClick={()=>selectBrush({accent:false})}>Neutral ink</button>
+          <button className="v7-filter-chip" type="button" aria-pressed={working.accent} disabled={!canDraw||preparing} onClick={()=>selectBrush({accent:true})}>Accent ink</button>
+        </> : <button className="v7-filter-chip" type="button" aria-pressed={working.accent} disabled={!canDraw||preparing}
+          onClick={()=>selectBrush({accent:!working.accent})}>Accent</button>}
       </div>
       {screens&&<div className="tutor-ink-settings" role="group" aria-label="Eraser type">
         {(['stroke','pixel'] as const).map(option=><Button key={option} small aria-pressed={input.eraserKind===option}
@@ -541,8 +559,9 @@ export function TutorDraftAttachment({image,ink,label,description,onOpen,onRemov
   const bounds=useMemo(()=>strokes?inkBounds(strokes):null,[strokes]);
   const contents=<>
     <span className="tutor-draft-thumb" aria-hidden="true">
-      {ink&&bounds?<svg data-accent={ink.accent||undefined} viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`} fill="none" stroke="currentColor" strokeWidth={ink.width} strokeLinecap="round" strokeLinejoin="round">
-        {ink.strokes.map((stroke,index)=><path key={index} d={padStrokePath(stroke)}/>)}
+      {ink&&bounds?<svg viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`} fill="none" stroke={drawingStrokeColor(ink.accent)} strokeWidth={ink.width} strokeLinecap="round" strokeLinejoin="round">
+        {ink.strokes.map((stroke,index)=><path key={index} d={padStrokePath(stroke)} strokeWidth={stroke[0].brush?.width}
+          stroke={stroke[0].brush&&drawingStrokeColor(stroke[0].brush.accent)}/>)}
       </svg>:src?<img src={src} alt=""/>:<Camera/>}
     </span>
     <span><strong>{label}</strong><small>{description}</small></span>

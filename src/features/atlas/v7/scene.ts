@@ -13,6 +13,7 @@ export interface Camera{x:number; y:number; k:number}
 export interface Insets{top:number; right:number; bottom:number; left:number}
 export interface ScenePalette{
  night:boolean; sky:string; grid:string; dust:string; text:string; textSecondary:string; mark:string;
+ texture?:boolean;
  link:string; selection:string; focus:string; warning:string; subjects:string[]; sans:string;
  /** N227: each Atlas V3 typed-link kind's colour. */
  kinds?:Partial<Record<TypedEdge['kind'],string>>;
@@ -100,6 +101,7 @@ export class AtlasScene{
  /** N220: screen areas covered by floating controls (the option rail, Back, the concept peek). Labels stay out of them;
   *  unlike the insets, they never change the camera's framing. */
  labelMargin:Insets={top:0,right:0,bottom:0,left:0};
+ labelObstacles:LabelBox[]=[];
  setSize(width:number,height:number,dpr:number){
   this.width=Math.max(1,width);this.height=Math.max(1,height);
   if(dpr!==this.dpr)this.sprites.clear();
@@ -283,8 +285,9 @@ export class AtlasScene{
    ctx.globalAlpha=this.highlighted&&!this.highlighted.has(i)?.15:!this.focus&&dimmed&&i!==selected&&!this.neighbourSet.has(i)?.4:1;
    if(this.focus){
     if(this.focus.supports.includes(i)){
-     if(selected!==null){
-      const [ax,ay]=this.toScreen(layout.x[selected],layout.y[selected]),angle=Math.atan2(ay-sy,ax-sx);
+     const anchor=this.focus.anchor;
+     if(visible.includes(anchor)){
+      const [ax,ay]=this.toScreen(layout.x[anchor],layout.y[anchor]),angle=Math.atan2(ay-sy,ax-sx);
       ctx.strokeStyle=palette.selection;ctx.lineWidth=1.25;ctx.setLineDash([4,3]);
       ctx.beginPath();ctx.moveTo(ax+Math.cos(angle+Math.PI)*15,ay+Math.sin(angle+Math.PI)*15);
       ctx.lineTo(sx+Math.cos(angle)*10,sy+Math.sin(angle)*10);ctx.stroke();
@@ -308,6 +311,7 @@ export class AtlasScene{
  }
  private drawSky(){
   const {ctx,palette,camera}=this;
+  if(palette.texture===false)return;
   if(palette.night){
    ctx.fillStyle=palette.dust;
    for(const [u,v,r,a] of this.dust){ctx.globalAlpha=a;ctx.beginPath();ctx.arc(u*this.width,v*this.height,r,0,Math.PI*2);ctx.fill();}
@@ -347,7 +351,7 @@ export class AtlasScene{
    const [x,y]=this.toScreen(layout.x[i],layout.y[i]),r=this.focus?(i===this.selected?27:12):model.stars[i].radius*1.6*scale+3;
    return {x:x-r,y:y-r,width:r*2,height:r*2};
   });
-  occupied.push({x:this.width-margin.right-66,y:margin.top-12,width:70,height:124});
+  occupied.push(...this.labelObstacles);
   const bounds={x:margin.left+6,y:margin.top+6,width:this.width-margin.right-margin.left-12,height:this.height-margin.bottom-margin.top-12};
   const right=bounds.x+bounds.width,bottom=bounds.y+bounds.height;
   const fits=(x:number,y:number,w:number,h:number)=>x>=bounds.x&&y>=bounds.y&&x+w<=right&&y+h<=bottom

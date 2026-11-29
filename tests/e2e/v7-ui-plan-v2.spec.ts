@@ -31,6 +31,7 @@ test('Today exposes the plan, time ruler and the first-run steps',async({page})=
   await page.goto(pageAt('/').replace('demo=1','demo=first-use'));
   await expect(page.getByRole('heading',{name:'Welcome to Lemma'})).toBeVisible();
   const setup=page.getByRole('region',{name:'Get started'});
+  await expect(setup.getByRole('progressbar',{name:'Setup progress'})).toHaveAttribute('aria-valuenow','0');
   await expect(setup.getByRole('link',{name:'Start a path'})).toHaveAttribute('href','#/projects/new');
   await expect(setup.getByRole('link',{name:/Connect your tutor/})).toHaveAttribute('href','#/settings?section=tutor');
   await expect(setup.getByRole('link',{name:/Set your study time/})).toHaveAttribute('href','#/settings?section=planning&capacity=1');
@@ -40,6 +41,29 @@ test('Today exposes the plan, time ruler and the first-run steps',async({page})=
   await setup.getByRole('link',{name:'Use the example'}).click();
   await expect(page).toHaveURL(/\?demo=1#\/$/);
   await expect(page.locator('a[href="#/p/real-analysis"]').first()).toBeVisible();
+});
+
+test('Today starts the number of reviews it previews',async({page})=>{
+  await setBetaTesting(page);
+  await page.clock.setFixedTime(NOW);
+  await page.goto(pageAt('/'));
+  const hero=page.getByRole('region',{name:'Your next step'});
+  const title=hero.getByRole('heading',{name:/^Review \d+ cards$/});
+  await expect(title).toBeVisible();
+  const count=(await title.textContent())!.match(/\d+/)![0];
+  await hero.getByRole('link',{name:'Start review',exact:true}).click();
+  await expect(page.getByRole('progressbar',{name:'Review progress'})).toHaveText('1 of '+count);
+});
+
+test('Today preserves whole study loop labels with larger text',async({page})=>{
+  await setBetaTesting(page);
+  await page.clock.setFixedTime(NOW);
+  await page.goto(pageAt('/'));
+  await page.locator('html').evaluate(node=>node.style.fontSize='200%');
+  const ribbon=page.getByRole('list',{name:'Study loop'});
+  await expect(ribbon.getByRole('listitem')).toHaveCount(4);
+  await expect.poll(()=>ribbon.evaluate(node=>getComputedStyle(node).gridTemplateColumns.split(' ').length)).toBe(2);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test('Today offers evening, late-night and running-session actions',async({page})=>{

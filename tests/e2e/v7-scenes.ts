@@ -1,6 +1,6 @@
-import {setBetaTesting} from './helpers/beta';
+import {setBetaTesting} from './helpers/beta.ts';
 import {expect,type Page} from "@playwright/test";
-import {showTutorReading,showTutorScratch} from './helpers/tutor-reading';
+import {showTutorReading,showTutorScratch} from './helpers/tutor-reading.ts';
 // The v7 scenes shared by the screen captures (v7-screens.spec.ts) and the rendered design lint (v7-design-lint.spec.ts).
 // Audit seed, clock frozen at Mon 9 Nov 2026, 13:43 IST (en-IN, Asia/Kolkata), as in v7 PLAN §8.
 export const NOW=new Date("2026-11-09T13:43:00+05:30");

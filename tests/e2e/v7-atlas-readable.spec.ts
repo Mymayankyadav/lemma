@@ -17,6 +17,8 @@ for(const [width,height] of [[390,844],[1180,788]])for(const theme of ['graph','
   await page.evaluate(()=>document.fonts.ready);
   const layout=await labels.evaluate(layer=>{
    const canvas=layer.parentElement!.querySelector('canvas')!.getBoundingClientRect();
+   const controls=Array.from(layer.closest('main')!.querySelectorAll('.v7-atlas-toolbar-actions,.v7-atlas-nearby-subject'))
+    .map(node=>node.getBoundingClientRect());
    const boxes=Array.from(layer.querySelectorAll('text')).map(node=>{
     const rect=node.getBoundingClientRect(),style=getComputedStyle(node),halo=parseFloat(style.strokeWidth)/2;
     return {name:node.textContent,left:rect.left-halo,right:rect.right+halo,top:rect.top-halo,bottom:rect.bottom+halo,
@@ -25,10 +27,11 @@ for(const [width,height] of [[390,844],[1180,788]])for(const theme of ['graph','
    return {
     clipped:boxes.filter(b=>b.left<Math.max(0,canvas.left)||b.right>Math.min(innerWidth,canvas.right)||b.top<Math.max(0,canvas.top)||b.bottom>Math.min(innerHeight,canvas.bottom)),
     overlaps:boxes.flatMap((a,i)=>boxes.slice(i+1).filter(b=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom).map(b=>[a.name,b.name])),
+    underControls:boxes.filter(a=>controls.some(b=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom)),
     unreadable:boxes.filter(b=>b.font<12||b.halo<1||b.stroke==='none'||!b.visible),
    };
   });
-  expect(layout).toEqual({clipped:[],overlaps:[],unreadable:[]});
+  expect(layout).toEqual({clipped:[],overlaps:[],underControls:[],unreadable:[]});
  });
 }
 

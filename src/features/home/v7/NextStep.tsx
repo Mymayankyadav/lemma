@@ -185,7 +185,7 @@ export function NextStep(props: Props) {
         </li>}
       </ul>}
       {capacity&&<div className="v7-today-capacity" aria-busy={saving}>
-        <RulerSlider label="Time you have now" min={0} max={90} value={minutes} format={value=>value+' min'} tickFormat={String}
+        <RulerSlider label="Time you have now" min={0} max={90} value={minutes} majorEvery={30} format={value=>value+' min'} tickFormat={String}
           disabled={saving} onChange={value=>{setChosen(value);setSaved(false);}} onCommit={value=>{void plan(value);}}/>
         {error?<p role="alert">{error} <button type="button" onClick={()=>{void plan(minutes);}}>Retry</button></p>:
           <p className="v7-meta" role="status">{saved?'Plan updated for '+formatDuration(minutes):fit}</p>}

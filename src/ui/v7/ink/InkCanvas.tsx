@@ -1,7 +1,7 @@
 import {memo,useEffect,useImperativeHandle,useLayoutEffect,useRef,useState,type PointerEvent,type Ref} from 'react';
 import {
-  PAD_INK_LIMIT,PAD_PAPER,erasePadStroke,matrixPoint,paperDelta,paperPoint,padStrokePath,replacePadStrokes,simplifyPadStroke,
-  type PadMatrix,
+  PAD_INK_LIMIT,PAD_PAPER,erasePadStroke,matrixPoint,paperDelta,paperPoint,padStrokePath,replacePadStrokes,simplifyPadStroke,withPadStrokeBrush,
+  type PadMatrix,type PadBrush,
   type PadInkHistory,type PadPoint,type PadStroke,type PadStrokes,
 } from './ink';
 import {eraseStrokesPartial} from './pixelEraser';
@@ -20,7 +20,7 @@ const DOUBLE_TAP_MS=300;
 const TIP_SLOP=4;
 const DOUBLE_TAP_SLOP=20;
 type Interaction = {input:string} & (
-  | {pointer:number;type:'pen';rect:DOMRect;turned:PadMatrix|null;stroke:PadPoint[];done:PadStroke[];prefix:string;tip?:TipContact}
+  | {pointer:number;type:'pen';rect:DOMRect;turned:PadMatrix|null;stroke:PadPoint[];done:PadStroke[];prefix:string;tip?:TipContact;brush?:PadBrush}
   | {pointer:number;type:'eraser';rect:DOMRect;turned:PadMatrix|null;history:PadInkHistory;last:PadPoint;pixel:boolean;temporary:boolean;queued:PadPoint[];frame:number}
   | {pointer:number;type:'hand';at:Contact});
 const contact = (event: PointerEvent<SVGSVGElement>):Contact => ({x:event.clientX,y:event.clientY});
@@ -48,8 +48,12 @@ const strokePath = (stroke:PadStroke) => {
   return d;
 };
 const Strokes = memo(function Strokes({strokes}:{strokes:PadStrokes}) {
-  return <>{strokes.map((stroke,index)=><path key={index} d={strokePath(stroke)}/>)}</>;
+  return <>{strokes.map((stroke,index)=><path key={index} d={strokePath(stroke)} {...brushAttributes(stroke[0]?.brush)}/>)}</>;
 });
+
+function brushAttributes(brush?:PadBrush) {
+  return brush ? {strokeWidth:brush.width,stroke:brush.accent?'var(--v7-role-action-bg)':'currentColor'} : {};
+}
 
 /**
  * N228 (Owner: "drawing in both the scratch pads is laggy and unreliable"). Drawing no longer renders React per move:
@@ -58,10 +62,10 @@ const Strokes = memo(function Strokes({strokes}:{strokes:PadStrokes}) {
  * continues as another stroke (it used to stop silently at 256 points); a resting palm or a second finger below the
  * pan count no longer cancels it; a cancelled pointer keeps what was drawn; and a full paper says so up front.
  */
-export function InkCanvas({history,onChange,mode='pen',width=3,accent=false,label,className='',
+export function InkCanvas({history,onChange,mode='pen',width=3,accent=false,recordBrush=false,label,className='',
   onStroke,onStrokeEnd,onPan,onFull,panTouches=3,pencilOnly=false,pencilTipEraser=false,eraserKind='stroke',apiRef,onPendingDot}: {
   history:PadInkHistory;onChange:(history:PadInkHistory)=>void;mode?:'pen'|'eraser'|'hand';
-  width?:number;accent?:boolean;label:string;className?:string;onStroke?:()=>void;onStrokeEnd?:()=>void;
+  width?:number;accent?:boolean;recordBrush?:boolean;label:string;className?:string;onStroke?:()=>void;onStrokeEnd?:()=>void;
   /** `fingers` is how many touch the paper in a touch pan (N227: two scroll the paper, three the chat). */
   onPan?:(dx:number,dy:number,gesture:'hand'|'touch',fingers?:number)=>void;
   /** The paper holds as many strokes as it can; the stroke just drawn (or started) was not kept. */
@@ -294,7 +298,8 @@ export function InkCanvas({history,onChange,mode='pen',width=3,accent=false,labe
       active.current=interaction;
       erase(interaction,[at]);
     } else {
-      const interaction={input:event.pointerType,pointer:event.pointerId,type:'pen' as const,rect,turned,stroke:[at],done:[],prefix:'',tip:tap};
+      const interaction={input:event.pointerType,pointer:event.pointerId,type:'pen' as const,rect,turned,stroke:[at],done:[],prefix:'',tip:tap,
+        brush:recordBrush?{width,accent}:undefined};
       active.current=interaction;
       onStroke?.();
       paintLive(penPath(interaction));
@@ -369,7 +374,7 @@ export function InkCanvas({history,onChange,mode='pen',width=3,accent=false,labe
         if (pendingDot.current) {
           takeDot();
           setTipArmed(true);
-        } else queueDot({at,time:performance.now(),stroke:simplifyPadStroke(interaction.stroke)});
+        } else queueDot({at,time:performance.now(),stroke:withPadStrokeBrush(simplifyPadStroke(interaction.stroke),interaction.brush)});
         reset();
         return;
       }
@@ -379,7 +384,7 @@ export function InkCanvas({history,onChange,mode='pen',width=3,accent=false,labe
     const {history:current,onChange:change,onFull:full}=latest.current;
     if (interaction.type==='pen') {
       if (final&&!interaction.tip) addPoints(interaction,points(event,interaction.rect,interaction.turned));
-      const segments=[...interaction.done,simplifyPadStroke(interaction.stroke)];
+      const segments=[...interaction.done,simplifyPadStroke(interaction.stroke)].map(stroke=>withPadStrokeBrush(stroke,interaction.brush));
       const room=PAD_INK_LIMIT.strokes-current.strokes.length;
       if (segments.length>room) full?.();
       if (room>0) change(replacePadStrokes(current,[...current.strokes,...segments.slice(0,room)]));
@@ -404,8 +409,8 @@ export function InkCanvas({history,onChange,mode='pen',width=3,accent=false,labe
     onPointerCancel={event=>end(event,false)} onLostPointerCapture={event=>end(event,false)}>
     <g fill="none" stroke={accent?'var(--v7-role-selection-fg)':'currentColor'} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round">
       <Strokes strokes={erasing??history.strokes}/>
-      {dotPreview&&<path data-live-stroke="" d={strokePath(dotPreview)}/>}
-      {drawing&&<path ref={live} data-live-stroke="" d={liveD.current}/>}
+      {dotPreview&&<path data-live-stroke="" d={strokePath(dotPreview)} {...brushAttributes(dotPreview[0].brush)}/>}
+      {drawing&&<path ref={live} data-live-stroke="" d={liveD.current} {...brushAttributes(active.current?.type==='pen'?active.current.brush:undefined)}/>}
     </g>
   </svg>;
 }

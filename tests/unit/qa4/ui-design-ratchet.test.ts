@@ -38,6 +38,9 @@ test('detects raw values and unguarded hover while accepting role references and
   expect(css.rawZIndex.map(item => item.value)).toEqual(['999']);
   expect(css.unguardedHover.map(item => item.value)).toEqual(['.label:hover', '.item:hover']);
   expect(scanStyles('src/ui/v7/tokens.css', ':root{--token:#00ff00}').rawHex).toEqual([]);
+  const catalogue = 'export const themes = [{preview: {page: "#EFF1F5"}}];';
+  expect(scanStyles('src/styles/colourThemes.ts', catalogue).rawHex).toEqual([]);
+  expect(scanStyles('src/scene.ts', catalogue).rawHex.map(item => item.value)).toEqual(['#EFF1F5']);
 
   const component = scanStyles('src/scene.tsx', `<div className="z-10 hover:bg-[#dedede]" style={{zIndex: 99}} />`);
   expect(component.rawHex.map(item => item.value)).toEqual(['#dedede']);

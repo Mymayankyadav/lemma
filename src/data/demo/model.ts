@@ -24,6 +24,7 @@ export interface DemoCheckpoint {
   code: string;
   /** V3 Metro data: hydrated relative to the demo study day. */
   stage?: string;
+  proposalId?: string;
   dueOn?: string | null;
   demonstratedAt?: string | null;
   title: string;

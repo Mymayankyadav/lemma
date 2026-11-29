@@ -131,6 +131,7 @@ export interface CheckpointView {
  stepMeta?: {state?:string;tier?:string;deferred_reason?:string|null;deferred_at?:string|null}[];
  dueOn?: IsoDate | null; demonstratedAt?: IsoDate | null
  stage?: string | null
+ proposalId?: string
  id: string; code: string; title: string; position: number; ui: CheckpointUi; currentStep: number; stepsTotal: number
  /** Current step from the path read. Existing saved snapshots can omit it. */
  currentStepText?: string | null;

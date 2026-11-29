@@ -1,5 +1,5 @@
 import {useStudyUi} from '../../../data/StudyUiRelease';
-import {useEffect,useImperativeHandle,useRef,useState,type Ref} from 'react';
+import {useEffect,useImperativeHandle,useRef,useState,type Ref,type RefObject} from 'react';
 import {durations} from '../../../ui/v7/motion';
 import type {LayoutResult} from './layout';
 import type {FocusedAtlas} from './focusedLayout';
@@ -18,8 +18,10 @@ interface Props{
  model:AtlasModel; layout:LayoutResult; source:LayoutSource; selected:number|null; reduced:boolean; paused?:boolean; insets:Insets;
  /** N220: where floating controls cover the map; labels keep out without changing the framing. */
  labelMargin?:Insets;
+ labelObstacles?:readonly RefObject<HTMLElement|null>[];
  readable?:boolean;
  focus?:FocusedAtlas|null;
+ arriveFrom?:AtlasCamera|null;
  onSelect:(index:number|null)=>void; onPan?:(panning:boolean)=>void; ref?:Ref<AtlasMapHandle>;
  /** N227: Atlas V3 typed links to draw (the Layers sheet's Typed links). */
  typedLinks?:readonly TypedEdge[];
@@ -35,8 +37,9 @@ export function cameraFlight(from:Camera,to:Camera,width:number,height:number){
 
 function readPalette(element:Element,model:AtlasModel,readable:boolean):ScenePalette{
  const css=getComputedStyle(element),token=(name:string)=>css.getPropertyValue(name).trim();
- const night=document.documentElement.dataset.theme==='graph-night';
- return {night,sky:token(readable?'--v7-role-surface-page':'--v7-role-surface-sunken'),grid:token(readable?'--v7-role-paper-line':'--v7-role-border-subtle'),dust:token('--v7-role-text-primary'),
+ const root=document.documentElement,night=root.dataset.theme==='graph-night';
+ const texture=!readable||!root.hasAttribute('data-v7-reduce-effects')&&(night?root.dataset.v7Sky!=='clear':root.dataset.v7Paper!=='plain');
+ return {night,texture,sky:token(readable?'--v7-role-surface-page':'--v7-role-surface-sunken'),grid:token(readable?'--v7-role-paper-line':'--v7-role-border-subtle'),dust:token('--v7-role-text-primary'),
   text:token('--v7-role-text-primary'),textSecondary:token('--v7-role-text-secondary'),mark:token('--v7-role-border-default'),
   link:token('--v7-role-border-default'),selection:token('--v7-role-selection-fg'),focus:token('--v7-role-focus-ring'),
   warning:token('--v7-role-status-warning'),sans:token('--v7-sans')||'sans-serif',
@@ -48,10 +51,13 @@ const ease=(t:number)=>1-Math.pow(1-t,3);
 /** The Atlas sky: canvas only, hidden from assistive technology (the List view is the accessible path). */
 const NO_MARGIN:Insets={top:0,right:0,bottom:0,left:0};
 const NO_LINKS:readonly TypedEdge[]=[];
-export default function AtlasMap({model,layout,source,selected,reduced,paused=false,insets,labelMargin=NO_MARGIN,readable=false,focus=null,onSelect,onPan,ref,focusCluster=null,focusSelected=true,highlighted=null,typedLinks=NO_LINKS}:Props){
+const NO_OBSTACLES:readonly RefObject<HTMLElement|null>[]=[];
+export default function AtlasMap({model,layout,source,selected,reduced,paused=false,insets,labelMargin=NO_MARGIN,labelObstacles=NO_OBSTACLES,
+ readable=false,focus=null,arriveFrom=null,onSelect,onPan,ref,focusCluster=null,focusSelected=true,highlighted=null,typedLinks=NO_LINKS}:Props){
  const studyRepair=useStudyUi();
  const wrap=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null),scene=useRef<AtlasScene|null>(null);
  const labels=useRef<SVGSVGElement>(null);
+ const previousArrival=useRef<AtlasCamera|null>(null);
  const frame=useRef(0),animation=useRef<{from:Camera;to:Camera;start:number;duration:number;fadeIn:number;fadeOut:number}|null>(null);
  const [zoom,setZoom]=useState(1);
  const latest=useRef({onSelect,onPan,reduced,paused});latest.current={onSelect,onPan,reduced,paused};
@@ -105,18 +111,30 @@ export default function AtlasMap({model,layout,source,selected,reduced,paused=fa
   const created=new AtlasScene(element,model,focus?.layout??layout,readPalette(box,model,readable),labels.current,focus);
   created.strongEdges=studyRepair;
   scene.current=created;created.setInsets(insets);created.labelMargin=labelMargin;created.select(selected);created.labelCluster=focusCluster;created.highlighted=highlighted?new Set(highlighted):null;created.typedLinks=typedLinks;
-  const measure=()=>{const rect=box.getBoundingClientRect();created.setSize(rect.width,rect.height,Math.min(2,window.devicePixelRatio||1));};
+  const measure=()=>{
+   const rect=box.getBoundingClientRect();
+   created.setSize(rect.width,rect.height,Math.min(2,window.devicePixelRatio||1));
+   created.labelObstacles=labelObstacles.flatMap(obstacle=>{
+    const bounds=obstacle.current?.getBoundingClientRect();
+    return bounds?[{x:bounds.left-rect.left-4,y:bounds.top-rect.top-4,width:bounds.width+8,height:bounds.height+8}]:[];
+   });
+  };
   measure();
-  created.camera=focus?created.focusedCamera():focusSelected&&selected!==null?created.focusCamera(selected,1.4):focusCluster!==null?created.clusterCamera(focusCluster):created.fitCamera();
+  const destination=focus?created.focusedCamera():focusSelected&&selected!==null?created.focusCamera(selected,1.4):focusCluster!==null?created.clusterCamera(focusCluster):created.fitCamera();
+  if(arriveFrom&&previousArrival.current!==arriveFrom){
+   created.camera={...arriveFrom.camera};moveTo(destination);
+  }else created.camera=destination;
+  previousArrival.current=arriveFrom;
   paint();
   const resize=new ResizeObserver(()=>{if(!latest.current.paused){measure();paint();}});resize.observe(box);
+  labelObstacles.forEach(obstacle=>{if(obstacle.current)resize.observe(obstacle.current);});
   const theme=new MutationObserver(()=>{created.setPalette(readPalette(box,model,readable));paint();});
-  theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-contrast']});
+  theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-contrast','data-v7-sky','data-v7-paper','data-v7-reduce-effects']});
   const labelLayer=labels.current;
   if(labelLayer)void document.fonts?.ready.then(()=>{if(scene.current===created)paint();});
   return ()=>{resize.disconnect();theme.disconnect();cancelFlight();cancelAnimationFrame(frame.current);frame.current=0;labelLayer?.replaceChildren();scene.current=null;};
   // Selection and insets are applied by their own effects below.
- },[model,layout,focus,focusCluster,focusSelected,studyRepair,readable]);
+ },[model,layout,focus,arriveFrom,focusCluster,focusSelected,studyRepair,readable,labelObstacles]);
  useEffect(()=>{if(scene.current){scene.current.highlighted=highlighted?new Set(highlighted):null;paint();}},[highlighted]);
  useEffect(()=>{if(scene.current){scene.current.typedLinks=typedLinks;paint();}},[typedLinks]);
  useEffect(()=>{scene.current?.setInsets(insets);paint();},[insets.top,insets.right,insets.bottom,insets.left]);

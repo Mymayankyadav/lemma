@@ -89,6 +89,11 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
       :inkDraft?.photos.length));
   const overview = (view ?? (last || draft || hasInk || page.exam ? 'chat' : 'overview')) === 'overview';
   const startCanvas = overview && beta;
+  useLayoutEffect(() => {
+    // Saving a restored drawing can clear its working ink before the text's image reference reaches this view.
+    // Keep the composer mounted for that handoff once a restored conversation has opened it.
+    if (beta && view === undefined && !overview) setView('chat');
+  }, [beta,view,overview]);
   const latestCompleted = turns.filter(turn => turn.status === 'completed').at(-1);
   const latestReply = latestCompleted?.replyDeleted ? undefined : latestCompleted;
   const question = latestReply?.status === 'completed' ? latestReply.finalReply.nextQuestion || questionPreview(latestReply.finalReply.body) : '';
@@ -120,10 +125,12 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
     if (!element || overview || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
       if (follow.current) element.scrollTop = element.scrollHeight;
+      previousHeight.current = element.scrollHeight;
     });
     observer.observe(element);
+    for (const child of element.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [overview]);
+  }, [overview,first,last?.id,last?.version]);
   useEffect(() => {
     if (!selecting || confirmDelete) return;
     function escape(event: KeyboardEvent) {

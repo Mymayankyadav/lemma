@@ -219,7 +219,8 @@ export default function AtlasV7(){
  const [typedOn,setTypedOn]=useState(()=>{try{return localStorage.getItem(TYPED_LINKS_KEY)==='1';}catch{return false;}});
  const showTyped=(on:boolean)=>{setTypedOn(on);try{localStorage.setItem(TYPED_LINKS_KEY,on?'1':'0');}catch{/* the view still changes */}};
  const [mapFrame,setMapFrame]=useState<'initial'|'here'|'all'>('initial'),allSky=mapFrame==='all';
- const [mapCluster,setMapCluster]=useState<number|null>(null);
+ const [subjectVisit,setSubjectVisit]=useState<{cluster:number;camera:AtlasCamera|null}|null>(null);
+ const [frameAnchor,setFrameAnchor]=useState<string|null>(null);
  const [panning,setPanning]=useState(false);
  const query=useAtlas(),navigate=useNavigate(),location=useLocation(),[params,setParams]=useSearchParams();
  const repair=studyRepair,urlView=params.get('view');
@@ -264,6 +265,8 @@ export default function AtlasV7(){
  const appliedLocation=useRef<string|null>(null);
  const listButton=useRef<HTMLButtonElement>(null),optionToggle=useRef<HTMLButtonElement>(null),returnFocusToList=useRef(false);
  const layerButton=useRef<HTMLButtonElement>(null);
+ const toolbarActions=useRef<HTMLDivElement>(null),subjectShortcut=useRef<HTMLButtonElement>(null);
+ const labelObstacles=useMemo(()=>[toolbarActions,subjectShortcut],[]);
  useEffect(()=>{
   if(!model||!mapVisible||layout?.model===model)return;
   const job=new AbortController();
@@ -284,8 +287,9 @@ export default function AtlasV7(){
   if(screens&&initialPeek&&mapVisible&&!allSky&&!id&&!slug&&activeConcept)return model.index.get(activeConcept.id)??null;
   return null;
  },[activeConcept,allSky,atlasView,initialPeek,mapVisible,model,params,screens]);
- const focus=useMemo(()=>screens&&mapFrame==='initial'&&highlighted===null&&model&&layout?.model===model&&selected!==null
-  ?focusAtlas(model,layout.result,selected):null,[highlighted,layout,mapFrame,model,screens,selected]);
+ const anchor=frameAnchor?model?.index.get(frameAnchor)??selected:selected;
+ const focus=useMemo(()=>screens&&mapFrame==='initial'&&highlighted===null&&model&&layout?.model===model&&anchor!==null
+  ?focusAtlas(model,layout.result,anchor):null,[anchor,highlighted,layout,mapFrame,model,screens]);
  const update=(next:{view?:'map'|'list';id?:string|null},neighbour=false)=>{
   const out=new URLSearchParams(params);
   if(next.view)out.set('view',next.view);
@@ -296,6 +300,7 @@ export default function AtlasV7(){
  const select=(index:number|null,fly=false,openActions=false)=>{
   if(!model)return;
   setInitialPeek(false);
+  if(screens)setFrameAnchor(index===null?null:model.stars[focus?.members.has(index)?focus.anchor:index].id);
   setExpanded(index!==null&&(view==='list'||openActions));
   if(room&&index!==null)rememberRoomItem({id:'concept:'+model.stars[index].id,group:'Concepts',title:model.stars[index].name,to:'/atlas?id='+encodeURIComponent(model.stars[index].id)});
   update({id:index===null?null:model.stars[index].id});
@@ -304,6 +309,7 @@ export default function AtlasV7(){
  const pickNeighbour=(index:number)=>{
   if(!model||selected===null||index===selected)return;
   const target=model.stars[index];
+  if(screens)setFrameAnchor(focus?.members.has(index)?model.stars[focus.anchor].id:target.id);
   inspectorHistory.current.set(location.key,{id:model.stars[selected].id,camera:map.current?.camera()??null,expanded});
   if(inspectorHistory.current.size>30){
    const oldest=inspectorHistory.current.keys().next().value;
@@ -386,13 +392,13 @@ export default function AtlasV7(){
  },[mapVisible,optionsShown,screens]);
  const openList=()=>{setSearching(false);setTerm('');if(!repair&&!screens&&requestedLayer!=='map')setAtlasView('map');update({view:'list'});};
  const recentre=()=>{
-  if(allSky||mapCluster!==null){setMapFrame('initial');setMapCluster(null);}
+  if(allSky||subjectVisit){setMapFrame('initial');setSubjectVisit(null);}
   else map.current?.recentre();
  };
  const goToSubject=(id:number)=>{
   setLayers(false);
   if(view==='map'){
-   if(screens){setMapFrame('here');setMapCluster(id);select(null);}
+   if(screens){setMapFrame('here');setSubjectVisit({cluster:id,camera:map.current?.camera()??null});select(null);}
    else map.current?.flyToCluster(id);
   }else{
    setShown(rows.length);
@@ -417,7 +423,7 @@ export default function AtlasV7(){
     {searching?closeSearchButton:view==='list'&&atlasView==='map'?
      <IconButton label="Show map" onClick={back}><MapIcon aria-hidden="true"/></IconButton>:listControl}
    </div>
-   <div className="v7-atlas-toolbar-actions" role="group" aria-label="Map controls">
+   <div ref={toolbarActions} className="v7-atlas-toolbar-actions" role="group" aria-label="Map controls">
     <button type="button" ref={layerButton} className="v7-icon-button" data-v7-state="icon" aria-label="Layers" title="Layers"
      aria-haspopup="dialog" aria-expanded={layers} disabled={!model?.stars.length} onClick={()=>setLayers(true)}><Layers2 aria-hidden="true"/></button>
     {mapVisible&&!!model?.stars.length&&<IconButton label="Recentre map" onClick={recentre}><Crosshair aria-hidden="true"/></IconButton>}
@@ -498,17 +504,18 @@ export default function AtlasV7(){
   {atlasView==='map'&&(mapVisible||layout?.model===model)&&<section className="v7-atlas-map" aria-label="Atlas map" aria-describedby="v7-atlas-map-summary" data-covered={!mapVisible||undefined} inert={!mapVisible} aria-hidden={!mapVisible||undefined}>
    <p id="v7-atlas-map-summary" className="v7-sr-only">{summary}. Use List view to browse concepts with assistive technology.</p>
    {layout?.model===model?<AtlasMap ref={map} model={model} layout={layout.result} source={layout.source} selected={selected} reduced={reduced} paused={!mapVisible}
-     focusCluster={allSky?null:mapCluster??focusCluster} focusSelected={mapFrame==='initial'} focus={focus} highlighted={highlighted} typedLinks={typedOn?typed:undefined}
+     focusCluster={allSky?null:subjectVisit?.cluster??focusCluster} focusSelected={mapFrame==='initial'} focus={focus}
+     arriveFrom={allSky?null:subjectVisit?.camera} highlighted={highlighted} typedLinks={typedOn?typed:undefined}
      readable={screens} insets={{top:screens?88:64,right:8,bottom:selectedStar?(screens?peekHeight:PEEK):0,left:8}}
-     labelMargin={{top:screens?86:56,right:screens?8:optionsShown?72:12,bottom:selectedStar?(screens?peekHeight:PEEK)+16:8,left:8}}
+     labelMargin={{top:screens?86:56,right:screens?8:optionsShown?72:12,bottom:selectedStar?(screens?peekHeight:PEEK)+16:8,left:8}} labelObstacles={screens?labelObstacles:undefined}
      onSelect={index=>select(index,index!==null)} onPan={setPanning}/>
     :layoutError?<div className="v7-atlas-state" role="alert"><p>Couldn't arrange the map. The List view still works.</p>
       <Button onClick={()=>update({view:'list'})}>Show the list</Button></div>
     :<p role="status" className="v7-atlas-state">Arranging the sky…</p>}
+   {mapVisible&&nearbySubject&&<button ref={subjectShortcut} type="button" className="v7-atlas-nearby-subject" data-v7-state="chip" onClick={()=>goToSubject(nearbySubject.index)}>
+    <SubjectMark subject={nearbySubject.subject}/><span>{nearbySubject.name}</span><ChevronRight size={16} aria-hidden="true"/>
+   </button>}
   </section>}
-  {mapVisible&&nearbySubject&&<button type="button" className="v7-atlas-nearby-subject" data-v7-state="chip" onClick={()=>goToSubject(nearbySubject.index)}>
-   <SubjectMark subject={nearbySubject.subject}/><span>{nearbySubject.name}</span><ChevronRight size={16} aria-hidden="true"/>
-  </button>}
   {atlasView!=='map'?<AtlasLayerContent view={atlasView} model={atlasModel.data}/>:view==='list'?<section className="v7-atlas-list" aria-label="Concept list">
    {model.clusters.map(cluster=>{
     const members=rows.slice(0,shown).filter(index=>model.stars[index].cluster===cluster.index);

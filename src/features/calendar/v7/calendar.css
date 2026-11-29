@@ -108,7 +108,8 @@
   :where(html[data-v7]) .v7-cal-block > .v7-cal-move[aria-pressed=true] {background:var(--v7-role-selection-subtle);color:var(--v7-role-selection-fg);}
   :where(html[data-v7])[data-v7-beta] .v7-cal-block:has(> .v7-cal-move) > [data-calendar-block] {padding-inline-end:var(--v7-touch);}
   :where(html[data-v7])[data-v7-beta] .v7-cal-block > .v7-cal-move {
-   width:var(--v7-touch);height:var(--v7-touch);inset-inline-end:0;border:0;padding:0;background:transparent;
+   width:var(--v7-touch);height:var(--v7-touch);inset-inline-end:0;border:0;padding:0;
+   align-content:center;background:transparent;box-shadow:none;
   }
   :where(html[data-v7])[data-v7-beta] .v7-cal-block > .v7-cal-move::before {
    display:block;inset:calc((var(--v7-touch) - var(--v7-small)) / 2);width:auto;
@@ -498,7 +499,10 @@
 :where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-slots > i {
  inset-inline-start:calc(-1 * var(--v7-cal-day-gutter));inset-inline-end:calc(-1 * var(--v7-page-margin));
 }
-:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-gutter time {z-index:var(--v7-z-calendar-event);}
+:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-gutter time {
+ z-index:var(--v7-z-calendar-event);background:var(--v7-role-surface-page);
+}
+:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-now {inset-inline-end:calc(-1 * var(--v7-page-margin));}
 :where(html[data-v7][data-v7-beta]) .v7-cal-now {background:var(--v7-role-status-danger);}
 :where(html[data-v7][data-v7-beta]) .v7-cal-gutter .v7-cal-now-pill {
  transform:translateY(-50%);border-radius:var(--v7-radius-xs);
@@ -512,6 +516,11 @@
  flex-flow:row wrap;align-items:baseline;gap:0 var(--v7-space-2);
 }
 :where(html[data-v7][data-v7-beta]) .v7-cal-block[data-kind="suggested"] strong {color:var(--v7-role-link-fg);}
+:where(html[data-v7]) .v7-cal-font-measure {position:absolute;inline-size:1rem;block-size:0;visibility:hidden;pointer-events:none;}
+:where(html[data-v7]) .v7-cal-grid[data-large-text] .v7-cal-block[data-kind="suggested"] strong {line-height:1.2;}
+@container v7-day-suggestion (height < 3.4rem) {
+ :where(html[data-v7]) .v7-cal-grid[data-large-text] .v7-cal-suggestion-status {display:none;}
+}
 :where(html[data-v7][data-v7-beta]) .v7-cal-block[data-kind="suggested"] .v7-cal-suggestion-status {
  min-inline-size:0;white-space:normal;overflow-wrap:anywhere;font-weight:400;
 }
@@ -527,3 +536,4 @@
  border:var(--v7-hairline) solid var(--v7-role-border-subtle);border-radius:var(--v7-radius-2);background:var(--v7-role-surface-raised);
 }
 :where(html[data-v7][data-v7-beta]) .v7-mo-swatches > strong {flex-basis:100%;font-weight:600;}
+:where(html[data-v7][data-v7-beta]) .v7-mo-grid i .v7-subject-symbol {font-size:12px;}

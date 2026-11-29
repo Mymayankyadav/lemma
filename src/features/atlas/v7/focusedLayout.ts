@@ -6,12 +6,14 @@ export interface FocusedAtlas {
  members:ReadonlySet<number>;
  supports:readonly number[];
  cluster:number;
+ anchor:number;
 }
 
 /** Frame the selected concept's prerequisites above it and what it opens below.
  * The full constellation still uses the worker's positions and stored pins. */
 export function focusAtlas(model:AtlasModel,layout:LayoutResult,selected:number):FocusedAtlas|null {
  const centre=model.stars[selected];
+ if(!centre)return null;
  const ranks=new Map([[selected,0]]);
  for(const direction of [-1,1]){
   let row=[selected];
@@ -32,17 +34,18 @@ export function focusAtlas(model:AtlasModel,layout:LayoutResult,selected:number)
  const members=new Set(ranks.keys());
  if([...members].some(index=>model.stars[index].pin))return null;
  const x=[...layout.x],y=[...layout.y];
- const [cx,cy]=layout.centres[centre.cluster];
- for(const rank of [-2,-1,0,1,2]){
-  const row=[...ranks.keys()].filter(index=>ranks.get(index)===rank);
-  row.sort((a,b)=>rank===0?(a===selected?-1:b===selected?1:a-b):layout.x[a]-layout.x[b]);
+ const [cx,cy]=layout.centres[centre.cluster]??[x[selected],y[selected]];
+ x[selected]=cx;y[selected]=cy;
+ supports.forEach((index,column)=>{x[index]=cx+(column===0?118:-118);y[index]=cy-36;});
+ for(const rank of [-2,-1,1,2]){
+  const row=[...ranks.keys()].filter(index=>ranks.get(index)===rank).sort((a,b)=>layout.x[a]-layout.x[b]);
   row.forEach((index,column)=>{
-   x[index]=cx+(rank===0?column===0?0:column===1?118:-118:(column-(row.length-1)/2)*126);
-   y[index]=cy+rank*104-(rank===0&&column>0?36:0)-(rank===-1&&column>0?22:0);
+   x[index]=cx+(column-(row.length-1)/2)*126;
+   y[index]=cy+rank*104-(rank===-1&&column>0?22:0);
   });
  }
  const values=[...members];
  const bounds={minX:Math.min(...values.map(index=>x[index])),maxX:Math.max(...values.map(index=>x[index])),
   minY:Math.min(...values.map(index=>y[index])),maxY:Math.max(...values.map(index=>y[index]))};
- return {layout:{...layout,x,y,bounds},members,supports,cluster:centre.cluster};
+ return {layout:{...layout,x,y,bounds},members,supports,cluster:centre.cluster,anchor:selected};
 }

@@ -14,7 +14,10 @@ export function rulerLabelValues(ticks: readonly number[], span: number, trackWi
 }
 
 /** The same half-hour ruler for a duration or a point in the day. The native slider owns keyboard and touch access. */
-export function RulerSlider({label,value,min,max,onChange,onCommit,format,disabled=false,tickFormat=format,step=5,stops}:{label:string;value:number;min:number;max:number;step?:number;onChange:(value:number)=>void;onCommit?:(value:number)=>void;disabled?:boolean;format:(value:number)=>string;tickFormat?:(value:number)=>string;stops?:readonly number[]}){
+export function RulerSlider({label,value,min,max,onChange,onCommit,format,disabled=false,tickFormat=format,step=5,stops,majorEvery}:{
+ label:string;value:number;min:number;max:number;step?:number;onChange:(value:number)=>void;onCommit?:(value:number)=>void;
+ disabled?:boolean;format:(value:number)=>string;tickFormat?:(value:number)=>string;stops?:readonly number[];majorEvery?:number;
+}){
  const id=useId(),last=useRef(value),span=Math.max(1,max-min),ticks:number[]=[];
  const divisions=span<=120?5:30;
  const root=useRef<HTMLDivElement>(null),[layout,setLayout]=useState({trackWidth:0,labelWidth:36,characterWidth:8});
@@ -35,7 +38,9 @@ export function RulerSlider({label,value,min,max,onChange,onCommit,format,disabl
  },[firstTick,lastTick,tickFormat]);
  if(stops)ticks.push(...stops.filter(at=>at>=min&&at<=max));
  else for(let at=firstTick;at<=lastTick;at+=divisions)ticks.push(at);
- const labels=stops?new Set<number>():rulerLabelValues(ticks,span,layout.trackWidth,layout.labelWidth);
+ const labels=stops?new Set<number>():majorEvery
+  ?new Set(ticks.filter(at=>at===min||at===max||at%majorEvery===0))
+  :rulerLabelValues(ticks,span,layout.trackWidth,layout.labelWidth);
  if(stops){
   let right=-Infinity;
   for(const at of ticks){
@@ -49,7 +54,7 @@ export function RulerSlider({label,value,min,max,onChange,onCommit,format,disabl
   <label htmlFor={id}>{label}<output htmlFor={id}>{format(current)}</output></label>
   <div className="v7-ruler v7-ruler-input-track">
    <span className="v7-ruler-rail" style={progress} aria-hidden="true"><span className="v7-ruler-fill"/></span>
-   {ticks.map(at=><span key={at} className="v7-ruler-tick" data-hour={stops||at%60===0?true:undefined}
+   {ticks.map(at=><span key={at} className="v7-ruler-tick" data-hour={stops||(majorEvery?labels.has(at):at%60===0)?true:undefined}
     data-edge={at===min?'start':at===max?'end':undefined} style={{left:(at-min)/span*100+'%'}} aria-hidden="true">
     {labels.has(at)&&<span className="v7-ruler-label">{tickFormat(at)}</span>}
    </span>)}

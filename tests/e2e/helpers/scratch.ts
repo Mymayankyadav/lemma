@@ -2,7 +2,7 @@ import type {Page} from '@playwright/test';
 
 export async function openScratch(page: Page) {
   const shortcut = page.getByRole('group', {name: 'Composer tools', exact: true}).getByRole('button', {name: 'Scratch', exact: true});
-  if (await shortcut.isVisible()) {
+  if (await page.locator('html').getAttribute('data-v7-beta') !== null) {
     await shortcut.click();
     return;
   }

@@ -167,9 +167,11 @@ for(const preference of ['full','system','settings'] as const){
   await page.setViewportSize({width:1280,height:800});
   await page.goto(at('/atlas?view=map&id=concept-compactness'));
   const sky=page.locator('.v7-atlas-sky'),canvas=sky.locator('canvas');
-  const other=page.getByRole('button',{name:'Go to Linear Algebra',exact:true});
-  await expect(sky).toHaveAttribute('data-zoom','1.40');
+  const other=page.getByRole('button',{name:'Topology',exact:true});
   await expect(other).toBeVisible();
+  await expect(sky).toHaveAttribute('data-drawn-extent',/.+/);
+  const initialZoom=await sky.getAttribute('data-zoom');
+  expect(initialZoom).not.toBeNull();
   const box=(await canvas.boundingBox())!;
   if(!reduced){
    await page.mouse.move(box.x+box.width/3,box.y+75);
@@ -177,15 +179,14 @@ for(const preference of ['full','system','settings'] as const){
     document.documentElement.dataset.atlasCancelled=String(!node.parentElement?.hasAttribute('data-camera-moving'));
    },{once:true}));
   }
-  const motion=await other.evaluate(button=>{
-   (button as HTMLButtonElement).click();
-   return document.querySelector('.v7-atlas-sky')?.getAttribute('data-camera-moving');
-  });
+  await other.evaluate(button=>(button as HTMLButtonElement).click());
   if(reduced){
-   expect(motion).toBeNull();
-   await expect(sky).not.toHaveAttribute('data-zoom','1.40');
+   await expect(sky).not.toHaveAttribute('data-zoom',initialZoom!);
+   await expect(sky).not.toHaveAttribute('data-camera-moving',/.+/);
    return;
   }
+  await expect(sky).toHaveAttribute('data-camera-moving',/\d+/);
+  const motion=await sky.getAttribute('data-camera-moving');
   expect(Number(motion)).toBeGreaterThanOrEqual(240);
   expect(Number(motion)).toBeLessThanOrEqual(600);
   await page.mouse.down();

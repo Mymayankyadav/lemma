@@ -139,6 +139,25 @@ test('Day leads the first item by one hour and identifies unbooked suggestions',
  })).toBeLessThanOrEqual(1);
 });
 
+test('Day suggestion titles and Add labels fit at 200% text in Beta',async({page})=>{
+ await open(page,'day',true);
+ await page.locator('html').evaluate(node=>node.style.fontSize='200%');
+ const day=page.getByRole('region',{name:'Day calendar'});
+ await expect(day).toHaveAttribute('data-large-text','true');
+ const suggestions=day.getByRole('button',{name:/^Add suggested block /});
+ await expect(suggestions.first()).toBeVisible();
+ const clipped=await suggestions.evaluateAll(buttons=>buttons.flatMap(button=>{
+  const bounds=button.getBoundingClientRect();
+  return [...button.querySelectorAll('strong,button > small')].filter(title=>{
+   const range=document.createRange();range.selectNodeContents(title);
+   return [...range.getClientRects()].some(rect=>rect.left<bounds.left-1||rect.right>bounds.right+1||
+    rect.top<bounds.top-1||rect.bottom>bounds.bottom+1);
+  }).map(title=>title.textContent);
+ }));
+ expect(clipped).toEqual([]);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
 test('Month shows its heat key inline and keeps every date at least 44px',async({page})=>{
  await page.setViewportSize({width:320,height:740});
  await open(page,'day',true);

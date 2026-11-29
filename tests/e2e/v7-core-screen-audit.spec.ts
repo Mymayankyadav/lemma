@@ -105,7 +105,7 @@ test('Review has one after-exam action and reports the round it starts',async({p
  await expect(page.getByRole('progressbar',{name:'Review progress'})).toHaveText('1 of '+count);
 });
 
-test('Path titles, due links, checkpoint rows and chip actions have full touch targets',async({page})=>{
+test('Path titles, due links, checkpoint rows and plan actions have full touch targets',async({page})=>{
  await page.goto(route('/projects',''));
  const card=page.locator('.v7-paths-card[data-path="real-analysis"]');
  const title=card.getByRole('link',{name:'Real Analysis',exact:true});
@@ -114,12 +114,17 @@ test('Path titles, due links, checkpoint rows and chip actions have full touch t
  await expect(due).toBeVisible();
  const boxes=[await title.boundingBox(),await due.boundingBox()];
  await title.click();
- const chip=page.getByRole('link',{name:'Set time',exact:true});
  const checkpoint=page.locator('.v7-path-row[data-state="current"] .v7-path-body');
- await expect(chip).toBeVisible();
  await expect(checkpoint).toBeVisible();
- boxes.push(await chip.boundingBox(),await checkpoint.boundingBox());
+ const more=page.getByRole('button',{name:'More path actions',exact:true});
+ boxes.push(await checkpoint.boundingBox(),await more.boundingBox());
+ await more.click();
+ const setTime=page.getByRole('menuitem',{name:'Set time',exact:true});
+ await expect(setTime).toBeVisible();
+ boxes.push(await setTime.boundingBox());
  expect(boxes.every(box=>box&&box.width>=44&&box.height>=44)).toBe(true);
+ await setTime.click();
+ await expect(page.getByRole('dialog',{name:'Weekday study minutes'})).toBeVisible();
 });
 
 async function checkPlot(page:Page,title:string){

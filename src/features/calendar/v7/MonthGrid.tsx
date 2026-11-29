@@ -27,7 +27,7 @@ export default function MonthGrid({date,today,zone,firstDay,entries,blocks,dues,
  </div>;
  return <section className="v7-mo" aria-label="Month calendar">
   <div className="v7-mo-dates">
-  <div className="v7-mo-names" aria-hidden="true">{names.map((name,index)=><span key={index}>{name}</span>)}</div>
+  <div className="v7-mo-names" aria-hidden="true">{names.map((name,index)=><span key={index}>{screens?name.slice(0,2):name}</span>)}</div>
   <div className="v7-mo-grid" role="group" aria-label="Month date grid">
    {grid.days.map(day=>{
     const logged=Math.round(day.capacity.logged),dots=dotClasses(day.blocks,block=>lookOf(block).subjectClass),due=dueForDay(day.day,grid.first,zone,dues).length;
