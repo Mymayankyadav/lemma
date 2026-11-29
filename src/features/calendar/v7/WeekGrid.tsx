@@ -137,7 +137,7 @@ export default function WeekGrid({weekStart,date,today,zone,clock,entries,blocks
         const className="v7-wk-block v7-cal-suggested";
         const copy=textList?<><span className="v7-wk-title">{suggestion.title}</span><small>Suggested · {time}</small></>:<Plus aria-hidden="true"/>;
         return suggestion.onAccept?<button key={item.id} type="button" className={className} data-kind="suggested" data-accept="" data-v7-state="icon"
-         style={style} disabled={suggestion.busy} onClick={suggestion.onAccept} aria-label={'Add suggested block '+suggestion.title+', '+time}>{copy}</button>
+         style={style} disabled={suggestion.busy} onClick={suggestion.onAccept} aria-label={'Add suggested block '+suggestion.title} title={time}>{copy}</button>
          :<div key={item.id} className={className} data-kind="suggested" style={style} role="img" aria-label={'Suggested block: '+suggestion.title+', '+time}>{copy}</div>;
        }
        const id=item.id.startsWith('block:')?item.id.slice(6):null,block=id?byId.get(id):undefined;

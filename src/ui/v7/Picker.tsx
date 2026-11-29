@@ -29,8 +29,8 @@ export function Picker({label,value,options,onChange,disabled=false,disabledReas
       {searchable && <input type="search" className="v7-field v7-picker-search" placeholder={'Search '+label.toLowerCase()}
         aria-label={'Search '+label.toLowerCase()} value={query} onChange={event=>setQuery(event.target.value)}/>}
       {!shown.length && <p role="status" className="v7-meta">No matches.</p>}
-      {shown.length>0 && (wide ? <div role="listbox" aria-label={label}>{shown.map(option=><button type="button" role="option" tabIndex={-1} aria-selected={value===option} key={option}
-        onClick={()=>choose(option)}><Check aria-hidden="true" className={value===option?'':'v7-hidden-label'}/>{option}</button>)}</div>
+      {shown.length>0 && (wide ? shown.map(option=><button type="button" role="option" tabIndex={-1} aria-selected={value===option} key={option}
+        onClick={()=>choose(option)}><Check aria-hidden="true" className={value===option?'':'v7-hidden-label'}/>{option}</button>)
         : <div role="radiogroup" aria-label={label}>{shown.map((option,index)=><label className="v7-radio-row" key={option}>
           <input type="radio" name={id} ref={node=>{radios.current[index]=node;}} tabIndex={option===tabStop?0:-1}
             data-v7-autofocus={option===tabStop?'true':undefined} checked={selected===option} onChange={()=>setDraft(option)}

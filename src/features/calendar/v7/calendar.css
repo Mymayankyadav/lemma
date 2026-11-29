@@ -168,6 +168,11 @@
  @container v7-wk-event (min-height:2.6rem) {
   :where(html[data-v7]) .v7-wk-title {-webkit-line-clamp:3;line-clamp:3;}
  }
+ /* An overlap lane too narrow for four readable characters at the current text size keeps its colour and spoken
+    name; a two-letter stub would only look broken. Tap or Enter still opens the block. */
+ @container v7-wk-event (max-width:2.6rem) {
+  :where(html[data-v7]) .v7-wk-title[data-overlap] {display:none;}
+ }
  /* Month: tint on a five-step ramp, three subject dots, a flag when something is due. */
  :where(html[data-v7]) .v7-mo {display:grid;gap:var(--v7-space-2);}
  :where(html[data-v7]) .v7-mo-dates {display:grid;gap:var(--v7-space-2);min-width:0;}

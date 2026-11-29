@@ -244,7 +244,32 @@ export function ToastHost(){
  }
  const finish=useCallback((id:number)=>setPrevious(state=>({...state,departing:state.departing.filter(item=>item.id!==id)})),[]);
  const Item=v7?V7ToastItem:ToastItem;
- return <div aria-live="polite" aria-atomic="false" className={v7?'v7-toast-host':'pointer-events-none fixed inset-x-4 bottom-[calc(108px+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-[480px] flex-col gap-2'}>
+ const host=useRef<HTMLDivElement>(null),shown=active.length+previous.departing.length;
+ // Fixed docks publish --v7-bottom-chrome. In-flow bottom bars (the tutor composer and its selection bar) mark
+ // themselves with data-v7-toast-clear, so a toast never covers the action it confirms.
+ useLayoutEffect(()=>{
+  const node=host.current;
+  if(!v7||!node||!shown)return;
+  let frame=0;
+  const measure=()=>{
+   frame=0;
+   let clearance=0;
+   if(!document.querySelector('dialog[open]'))for(const bar of document.querySelectorAll<HTMLElement>('[data-v7-toast-clear]')){
+    const box=bar.getBoundingClientRect();
+    if(box.width&&box.height&&box.top>innerHeight/2&&box.top<innerHeight&&getComputedStyle(bar).visibility!=='hidden')
+     clearance=Math.max(clearance,innerHeight-box.top);
+   }
+   const value=Math.ceil(clearance)+'px';
+   if(node.style.getPropertyValue('--v7-toast-clearance')!==value)node.style.setProperty('--v7-toast-clearance',value);
+  };
+  const schedule=()=>{if(!frame)frame=requestAnimationFrame(measure);};
+  const mutations=new MutationObserver(schedule);
+  mutations.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden']});
+  window.addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',schedule);
+  measure();
+  return()=>{cancelAnimationFrame(frame);mutations.disconnect();window.removeEventListener('resize',schedule);window.visualViewport?.removeEventListener('resize',schedule);};
+ },[v7,shown]);
+ return <div ref={host} aria-live="polite" aria-atomic="false" className={v7?'v7-toast-host':'pointer-events-none fixed inset-x-4 bottom-[calc(108px+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-[480px] flex-col gap-2'}>
   {previous.departing.map(item=><Item key={item.id} item={item} reduce={reduce} present={false} finish={finish}/>)}
   {active.map(item=><Item key={item.id} item={item} reduce={reduce} present finish={finish}/>)}
  </div>;

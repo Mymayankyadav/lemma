@@ -83,6 +83,7 @@ export function measureDesignLint() {
     {selector: 'a[href]', condition: node => getComputedStyle(node).display === 'inline' && Boolean(node.closest('p,li,span'))},
     {selector: '.v7-wk-day,.v7-cal-cell,.v7-date-cell,.v7-chart-mark,[data-v7-chart-mark]', condition: (_node, size) => size >= 24},
   ];
+  const textFields = 'textarea,input:not([type]),input[type=text],input[type=search],input[type=email],input[type=url],input[type=number],[contenteditable=true]';
   const buttonStyles = new Map();
   const primary = [];
   const keylines = new Set();
@@ -95,7 +96,9 @@ export function measureDesignLint() {
     const focusedShadow = node.matches(':focus') && style.boxShadow !== 'none';
     if (!isControl && (outline || focusedShadow)) results.nonControlRing.push(label);
     if ((outline && style.outlineColor === action && !(node.matches(':focus-visible') && focus === action)) ||
-        (parseFloat(style.borderTopWidth) > 0 && style.borderTopColor === action)) results.actionColorEdge.push(label);
+        (parseFloat(style.borderTopWidth) > 0 && style.borderTopColor === action &&
+         // N265: a focused text field shows focus with its own border instead of an outline; that is the focus ring.
+         !(node.matches(':focus-visible') && node.matches(textFields) && focus === action))) results.actionColorEdge.push(label);
     if (isControl) {
       const sizeBox = node.matches('input[type="checkbox"],input[type="radio"]') && node.closest('label')
         ? node.closest('label').getBoundingClientRect() : box;

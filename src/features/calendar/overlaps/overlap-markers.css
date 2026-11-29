@@ -5,3 +5,6 @@
   background:var(--v7-role-status-warning-subtle);
   color:var(--v7-role-text-primary);
 }
+/* A long event name keeps the button at its touch height on a narrow phone; the accessible name stays whole. */
+.v7-overlap-marker .v7-button {max-width:100%;min-width:0;}
+.v7-overlap-action {display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}

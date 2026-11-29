@@ -117,7 +117,8 @@ function OpenChoice({title, onClose, anchor, children, role = 'dialog', classNam
       latest.current.onClose();
     }});
     if (latest.current.autoFocus || step) {
-      const first = step && role!=='menu' ? doc.getElementById(id) : findStart(panel);
+      // The foundations release reads the step title first; the earlier beta lands on the current choice.
+      const first = step && foundations && role!=='menu' ? doc.getElementById(id) : findStart(panel);
       focusRow(panel,first ?? panel);
       first?.scrollIntoView?.({block:'nearest'});
     }
@@ -145,7 +146,7 @@ function OpenChoice({title, onClose, anchor, children, role = 'dialog', classNam
       restoreStep?.();
       release(!ignoreReturn.current);
     };
-  }, [host, wide, step, id, motion, role]);
+  }, [host, wide, step, id, motion, role, foundations]);
 
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented) return;
@@ -196,7 +197,7 @@ function OpenChoice({title, onClose, anchor, children, role = 'dialog', classNam
     <div onKeyDown={keys} role={role === 'menu' ? 'menu' : undefined} aria-label={role === 'menu' ? title : undefined}>{children}</div>
   </Sheet>;
   const content = <div ref={ref} className={step ? 'v7-choice-step' : 'v7-popover '+className} tabIndex={-1}
-    role={step ? 'group' : role === 'listbox' ? 'region' : role} aria-label={title} data-v7-lifted={wide ? '' : undefined} data-v7-layer={wide ? 'lifted' : 'overlay'}
+    role={step ? 'group' : role} aria-label={title} data-v7-lifted={wide ? '' : undefined} data-v7-layer={wide ? 'lifted' : 'overlay'}
     data-surface-role={step ? 'step' : 'S4'} onKeyDown={keys}>
     {step && <SheetHeader title={title} id={id} onBack={onClose} onClose={foundations?onClose:undefined}/>}
     <div className={step ? 'v7-sheet-body' : 'v7-popover-body'}>{children}</div>

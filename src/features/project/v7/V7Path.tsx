@@ -1,5 +1,5 @@
 import LazyOverlay from '../../../app/v7/LazyOverlay';
-import {createLazyModule,retryNamed} from '../../../app/lazyModule';
+import {afterPaintOnIdle,createLazyModule,lazyFromModule} from '../../../app/lazyModule';
 import {useReadingIntent} from '../../../app/v7/readingIntent';
 import {useSignatureElement} from '../../../app/v7/signatureTransition';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
@@ -17,7 +17,7 @@ import {LemmaError} from '../../../data/api';
 import {ProjectScheduler,PlanDisposition,checkpointLabel,inactiveCheckpoint} from '../../adaptive/Views';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {ProofEnd} from '../../../ui/v7/ProofEnd';
-import {lazy,Suspense,useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {lazy,Suspense,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type ComponentProps} from 'react';
 import {Link,useNavigate,useParams,useSearchParams} from 'react-router';
 import {useQueryClient} from '@tanstack/react-query';
 import {getApi} from '../../../data';
@@ -57,7 +57,14 @@ const sourcesModule=createLazyModule(()=>import('./SourcesV7'));
 const SourcesPanel=lazy(sourcesModule.read);
 export const warmSources=sourcesModule.warm;
 const switchPath=createLazyModule(()=>import('../ProjectSwitcher'));
-const ExamSetupSheet=retryNamed(()=>import('../../exam/ExamSetupSheet'),module=>module.ExamSetupSheet);
+const examSetupModule=createLazyModule(()=>import('../../exam/ExamSetupSheet'));
+const LazyExamSetupSheet=lazyFromModule(()=>examSetupModule.read().then(module=>({default:module.ExamSetupSheet})));
+/** The exam editor takes over the path menu's scrim. Once its chunk is warm it renders in the same commit as the menu
+ *  closes, so the scrim never drops while a module downloads. */
+function ExamSetupSheet(props:ComponentProps<typeof LazyExamSetupSheet>){
+ const loaded=examSetupModule.peek();
+ return loaded?<loaded.ExamSetupSheet {...props}/>:<LazyExamSetupSheet {...props}/>;
+}
 const tabs=['Plan','Sessions','Sources','Cards','Exam'] as const;
 type Tab=typeof tabs[number];
 const star='M10 2.2l2.2 5 5.4.5-4.1 3.6 1.2 5.3L10 13.9l-4.7 2.7 1.2-5.3-4.1-3.6 5.4-.5z';
@@ -193,6 +200,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
  const tab:Tab=tabs.find(item=>item.toLowerCase()===requested&&(item!=='Exam'||examEnabled&&(hasExam||exam.loading||!!exam.loadError)))??'Plan';
  useEffect(()=>{if(tab==='Sources')sourcesModule.warm();},[tab]);
  const online=useOnline(),data=query.data,cps=useMemo(()=>data?.checkpoints??[],[data]);
+ useEffect(()=>examEnabled&&online?afterPaintOnIdle(examSetupModule.warm):undefined,[examEnabled,online]);
  const waitingForExam=examEnabled&&online&&!!exam.owner&&(exam.loading||exam.evidencePending);
  const sideOverview=wide&&tab==='Plan';
  const estimates=usePathEstimates(cps),stages=useMemo(()=>groupCheckpointStages(cps),[cps]);

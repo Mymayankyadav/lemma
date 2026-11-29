@@ -59,7 +59,8 @@ for(const view of ["Day","Week","Month"])test(`B4 · Calendar ${view} period act
  const menu=page.getByRole("button",{name:`Calendar view: ${view}`,exact:true});
  const sections=page.getByRole("navigation",{name:"Calendar sections"});
  const navigation=page.getByRole("group",{name:"Calendar navigation"});
- const period=view==="Month"?"month":"week";
+ // N269: below 600 px Week is a three-day window whose arrows move by one day.
+ const period=view==="Month"?"month":view==="Week"?"day":"week";
  const controls=[navigation.getByRole("button",{name:`Previous ${period}`,exact:true}),
   navigation.getByRole("button",{name:`Next ${period}`,exact:true})];
  const header=page.locator(".v7-hub-bar"),more=header.getByRole("navigation",{name:"Page actions"}).getByRole("button",{name:"Calendar actions",exact:true});

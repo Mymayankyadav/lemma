@@ -40,8 +40,22 @@ export async function visitAuditScene(
   await openScene(page, scene, undefined, undefined, { baseURL, colorScheme });
   await expect(page.locator('html')).toHaveAttribute('data-theme', themeFor(colorScheme));
   await expect(page.locator('main.lemma-route-error')).toHaveCount(0);
+  // Deep-linked sheets and route panels mount from lazy chunks after `main` is visible. Measure only once those
+  // requests are done and finite entrance animations have finished, so a gate never reads a half-open layer.
+  // Atlas cancels covered layout workers, which can leave Chromium's network-idle bookkeeping pending; wait for
+  // its drawn sky instead and bound the idle wait.
+  if (scene.hash.startsWith('/atlas') && !scene.hash.includes('view=list')) {
+    await page.locator('.v7-atlas-sky[data-drawn-extent]').first().waitFor({ timeout: 15_000 });
+  }
+  await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
   await page.evaluate(async () => {
     await document.fonts.ready;
+    const finite = () => document.getAnimations().filter(animation =>
+      animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity));
+    await Promise.race([
+      Promise.allSettled(finite().map(animation => animation.finished)),
+      new Promise(resolve => setTimeout(resolve, 2000)),
+    ]);
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   });
 }

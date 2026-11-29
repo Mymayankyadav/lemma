@@ -247,7 +247,7 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
         aidStep={page.detail.view.code + ':' + page.detail.view.currentStep} answerAid={answerAid} mastery={mastery} readOnly={readOnly} pending={pending} hasContext={hasContext}
         onContext={() => setPanel('context')}/>
     }
-    {!overview && selecting && <div className="tutor-selection-bar" role="group" aria-label="Selected messages">
+    {!overview && selecting && <div className="tutor-selection-bar" role="group" aria-label="Selected messages" data-v7-toast-clear="">
       <IconButton label="Exit message selection" onClick={() => setSelected(new Map())}><X aria-hidden="true"/></IconButton>
       <span className="tutor-selection-count" role="status">{selected.size} selected</span>
       <Button variant="ghost" onClick={() => void copyMessages()}><Copy aria-hidden="true"/>Copy</Button>

@@ -12,6 +12,7 @@ const statusWord:Record<string,string>={queued:'Waiting',reading:'Reading',uploa
 /** PLAN §6.8 New path: a name, a dashed Sources drop zone, one note and a primary "Create path". The new path then opens
  *  with a "Tell your tutor" card (?new=1). */
 export default function NewPathSheet(){
+ // N265: a sheet opened for typing focuses its field rather than its title.
  const navigate=useNavigate(),notify=useToast(),input=useRef<HTMLInputElement>(null),uploading=useRef(false);
  const {name,setName,items,error,saving,created,remaining,enqueue,remove,submit}=useNewPath();
  // N123: files shared to the Android app arrive here as sources; the first one's name suggests the path's name.
@@ -31,7 +32,7 @@ export default function NewPathSheet(){
  const label=saving?'Saving path and sources':created&&remaining?'Retry remaining uploads':'Create path';
  return <OverlayFrame title="New path" footer={<>{!name.trim()&&!saving&&<p className="v7-disabled-reason v7-footer-reason" id="v7-new-path-reason">Name your path to create it</p>}<Button variant="primary" form="v7-new-path" type="submit" loading={saving} disabled={!name.trim()} aria-describedby={!name.trim()?'v7-new-path-reason':undefined}>{label}</Button></>}>
   <form id="v7-new-path" className="v7-newpath" onSubmit={event=>{event.preventDefault();void create();}}>
-   <Field label="Name" placeholder="e.g. Abstract Algebra" required maxLength={100} autoComplete="off"
+   <Field label="Name" placeholder="e.g. Abstract Algebra" required maxLength={100} autoFocus autoComplete="off"
     value={name} onChange={event=>setName(event.target.value)} disabled={saving||!!created}/>
    <section aria-label="Sources" className="v7-newpath" onDragOver={event=>event.preventDefault()}
     onDrop={event=>{event.preventDefault();if(!saving)enqueue(event.dataTransfer.files);}}>

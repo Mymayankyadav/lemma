@@ -26,6 +26,9 @@
  :where(html[data-v7]) .v7-danger {border-color:var(--v7-role-status-danger);background:transparent;color:var(--v7-role-status-danger);}
  :where(html[data-v7]) .v7-primary.v7-danger {background:var(--v7-role-status-danger-solid);color:var(--v7-role-text-on-action);}
  :where(html[data-v7]) :is(.v7-sheet,.v7-actions):has(.v7-primary:not(.v7-danger)) .v7-primary.v7-danger {background:transparent;color:var(--v7-role-status-danger);}
+ /* N266: destructive text on a lifted sheet (a confirmation over another sheet) keeps 4.5:1 on the lifted surface. */
+ :where(html[data-v7]) .v7-sheet[data-v7-lifted] .v7-button.v7-danger:not(:is(.v7-primary,:disabled)),
+ :where(html[data-v7]) .v7-sheet[data-v7-lifted]:has(.v7-primary:not(.v7-danger)) .v7-primary.v7-danger {color:var(--v7-role-status-danger-menu);}
  :where(html[data-v7]) .v7-button.v7-small {min-height:var(--v7-touch);font-size:var(--v7-type-supporting);padding-inline:var(--v7-space-3);}
  :where(html[data-v7]) .v7-button svg {width:var(--v7-space-5);height:var(--v7-space-5);}
  :where(html[data-v7]) .v7-icon-button {display:inline-flex;align-items:center;justify-content:center;min-width:var(--v7-touch);min-height:var(--v7-touch);padding:var(--v7-space-2);border:var(--v7-hairline) solid transparent;border-radius:var(--v7-radius-1);background:transparent;color:var(--v7-role-text-secondary);}
@@ -143,7 +146,7 @@
 :where(html[data-v7]) .v7-interval-times {display:grid;grid-template-columns:1fr 1fr;gap:var(--v7-space-3);}
 /* R0 · F04/F13/F40: one toast, docked 12 px above the top-most bottom layer (tab bar, session row or sticky action bar),
    never over a primary action; an ink pill in Day, a raised navy pill in Night. */
-:where(html[data-v7]) .v7-toast-host {position:fixed;left:var(--v7-space-4);right:var(--v7-space-4);bottom:calc(max(var(--v7-bottom-chrome,0px),var(--v7-safe-bottom,0px)) + var(--v7-space-3));z-index:var(--v7-toast-layer);max-width:var(--v7-toast-max);margin-inline:auto;display:grid;pointer-events:none;}
+:where(html[data-v7]) .v7-toast-host {position:fixed;left:var(--v7-space-4);right:var(--v7-space-4);bottom:calc(max(var(--v7-bottom-chrome,0px),var(--v7-toast-clearance,0px),var(--v7-safe-bottom,0px)) + var(--v7-space-3));z-index:var(--v7-toast-layer);max-width:var(--v7-toast-max);margin-inline:auto;display:grid;pointer-events:none;}
 :where(html[data-v7] body[data-v7-modal],html[data-v7]:has(dialog[open])) .v7-toast-host {bottom:calc(max(var(--v7-safe-bottom,0px),var(--v7-space-4)) + var(--v7-space-3));}
 :where(html[data-v7]) .v7-app-toast {position:relative;pointer-events:auto;display:flex;align-items:center;gap:var(--v7-space-2);min-height:48px;padding:var(--v7-space-1) var(--v7-space-1) var(--v7-space-1) var(--v7-space-4);border-radius:var(--v7-round);overflow:hidden;
   background:var(--v7-role-text-primary);color:var(--v7-role-surface-page);box-shadow:var(--v7-shadow-3);font:500 var(--v7-type-supporting)/var(--v7-leading-supporting) var(--v7-sans);}
