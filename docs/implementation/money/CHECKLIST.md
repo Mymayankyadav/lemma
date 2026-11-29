@@ -1,6 +1,6 @@
 # Lemma Money implementation checklist
 
-Owner task N261 consolidates the supplied nine-phase plan into one PR. Source-plan IDs below are traceability labels, not separate PRs.
+Owner task N296 consolidates the supplied nine-phase plan into one PR. Source-plan IDs below are traceability labels, not separate PRs. The internal item was corrected after CI identified N261 as an existing unrelated UI-audit claim.
 
 ## Done
 

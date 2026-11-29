@@ -1,0 +1,20 @@
+{
+  "table": "money_currencies",
+  "version": 1,
+  "columns": {
+    "code": {
+      "classification": "derived",
+      "appPath": "Money reference data used by the applicable ledger and investment read models",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Shared reference data is outside the owner export",
+      "deletionPolicy": "Shared reference data is retained independently of owner deletion"
+    },
+    "exponent": {
+      "classification": "derived",
+      "appPath": "Money reference data used by the applicable ledger and investment read models",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Shared reference data is outside the owner export",
+      "deletionPolicy": "Shared reference data is retained independently of owner deletion"
+    }
+  }
+}

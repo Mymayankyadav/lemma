@@ -6,6 +6,7 @@ revoke all on function lemma_money.digest(text) from public, anon, authenticated
 
 create function lemma_money.import_preview(p_owner uuid,p jsonb,p_grade text) returns jsonb
 language plpgsql set search_path = '' as $$
+<<local_state>>
 declare
   data_row jsonb;
   prior_batch public.money_import_batches%rowtype;
@@ -43,7 +44,7 @@ begin
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('lemma-money:'||p_owner,0));
   select * into account from public.money_accounts where user_id=p_owner and id=(p->>'accountId')::uuid and status='active';
   if not found then raise exception 'Choose an active account for this statement' using errcode='22023'; end if;
-  select * into prior_batch from public.money_import_batches where user_id=p_owner and money_import_batches.file_hash=import_preview.file_hash;
+  select * into prior_batch from public.money_import_batches where user_id=p_owner and money_import_batches.file_hash=local_state.file_hash;
   if found then
     if prior_batch.account_id<>account.id then raise exception 'This file already belongs to another account' using errcode='22023'; end if;
     return lemma_money.import_json(p_owner,prior_batch,1500);
@@ -103,7 +104,7 @@ begin
     pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object('key','p3','label','Statement dates','passed',invalid_date_row is null,
       'detail',case when invalid_date_row is null then 'Rows are in period and date order.' else 'A row is out of period or date order.' end,'row',invalid_date_row)),
     pg_catalog.jsonb_build_object('key','p4','label','File deduplication','passed',true,'detail','The file checksum is unique for this account owner.'));
-  update public.money_import_batches set proofs=import_preview.proofs,status=case
+  update public.money_import_batches set proofs=local_state.proofs,status=case
     when invalid_running_row is not null or invalid_date_row is not null or running<>closing then 'failed'
     when exists(select 1 from public.money_import_rows where user_id=p_owner and batch_id=batch.id and disposition='review') then 'needs_review'
     else 'parsed' end where user_id=p_owner and id=batch.id returning * into batch;
@@ -135,6 +136,7 @@ grant execute on function public.money_import_preview_service(uuid,jsonb) to ser
 
 create function lemma_money.record_alert(p_owner uuid,item jsonb) returns uuid
 language plpgsql set search_path = '' as $$
+<<local_state>>
 declare
   alert_id uuid:=(item->>'id')::uuid;
   alert_source text:=item->>'source';
@@ -159,12 +161,12 @@ begin
   end if;
   source_kind:=case alert_source when 'sms' then 'sms_intake' else 'notification_intake' end;
   select case when count(*)=1 then min(a.id::text)::uuid end into account_id
-    from public.money_accounts a where a.user_id=p_owner and a.status='active' and a.mask=record_alert.mask;
+    from public.money_accounts a where a.user_id=p_owner and a.status='active' and a.mask=local_state.mask;
   insert into public.money_sources(user_id,kind,label,account_id)
     values(p_owner,source_kind,case alert_source when 'sms' then 'Bank SMS' else 'Bank notification' end,account_id)
     on conflict(user_id,kind,account_id) do nothing;
   select s.id into source_id from public.money_sources s where s.user_id=p_owner and s.kind=source_kind
-    and s.account_id is not distinct from record_alert.account_id order by s.created_at,s.id limit 1;
+    and s.account_id is not distinct from local_state.account_id order by s.created_at,s.id limit 1;
   if exists(select 1 from public.money_observations o where o.user_id=p_owner and o.raw_hash=body_hash
     and o.kind=alert_source) then return alert_id; end if;
   insert into public.money_observations(id,user_id,source_id,account_id,kind,observed_at,value_on,amount_minor,
@@ -210,6 +212,7 @@ grant execute on function public.money_ingest_alerts(jsonb) to authenticated;
 create function lemma_money.command_evidence(p_owner uuid,p_resource text,p_op text,p_id uuid,p_expected integer,
   p_patch jsonb,p_source text,p_client text)
 returns jsonb language plpgsql set search_path = '' as $$
+<<local_state>>
 declare
   original public.money_import_batches%rowtype;
   batch public.money_import_batches%rowtype;
@@ -257,8 +260,8 @@ begin
         and not exists(select 1 from public.money_import_rows r where r.user_id=p_owner and r.batch_id=p_id
           and r.id<>line.id and r.linked_entry_id=e.id)
     )) then raise exception 'Choose an eligible entry with the same account and amount' using errcode='22023'; end if;
-    update public.money_import_rows r set disposition=command_evidence.disposition,
-      linked_entry_id=case when command_evidence.disposition='link' then command_evidence.entry_id end,
+    update public.money_import_rows r set disposition=local_state.disposition,
+      linked_entry_id=case when local_state.disposition='link' then local_state.entry_id end,
       version=version+1,updated_at=pg_catalog.now() where r.user_id=p_owner and r.id=target_line;
     update public.money_import_batches set version=version+1,updated_at=pg_catalog.now(),status=case
       when exists(select 1 from public.money_import_rows r where r.user_id=p_owner and r.batch_id=p_id and r.disposition='review')
@@ -321,7 +324,7 @@ begin
     for line in select * from public.money_import_rows where user_id=p_owner and batch_id=p_id order by row_number loop
       entry_id:=coalesce(line.created_entry_id,line.linked_entry_id);
       if entry_id is null then continue; end if;
-      delete from public.money_links where user_id=p_owner and batch_id=p_id and money_links.entry_id=command_evidence.entry_id;
+      delete from public.money_links where user_id=p_owner and batch_id=p_id and money_links.entry_id=local_state.entry_id;
       if line.created_entry_id is not null and exists(
         select 1 from public.money_entries where user_id=p_owner and id=entry_id and status='posted'
       ) then
@@ -331,7 +334,7 @@ begin
           lemma_money.change('money_entries',reversal,1)); end if;
       end if;
       if not exists(select 1 from public.money_links l join public.money_observations o on o.user_id=l.user_id and o.id=l.observation_id
-        where l.user_id=p_owner and l.entry_id=command_evidence.entry_id and o.grade='confirmed') then
+        where l.user_id=p_owner and l.entry_id=local_state.entry_id and o.grade='confirmed') then
         update public.money_entries set grade='reported',updated_at=pg_catalog.now(),version=version+1
           where user_id=p_owner and id=entry_id and grade='confirmed';
       end if;

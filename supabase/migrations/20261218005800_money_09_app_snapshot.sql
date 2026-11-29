@@ -154,11 +154,15 @@ begin
       from (select * from public.supply_list_items where user_id=owner_id order by needed_on nulls last,created_at,id limit 50) l
       join public.supply_items i on i.user_id=l.user_id and i.id=l.item_id),'[]'::jsonb),
     'holdings',lemma_money.holdings(owner_id),
+    'investTargets',(select pg_catalog.to_jsonb(t)-'user_id' from public.invest_targets t where t.user_id=owner_id),
     'goals',lemma_money.recent_rows(owner_id,'money_goals','priority desc,id'),
     'decisions',coalesce((select pg_catalog.jsonb_agg(lemma_money.proof_json(d) order by d.created_at desc,d.id desc)
       from (select * from public.money_decisions where user_id=owner_id order by created_at desc,id desc limit 50) d),'[]'::jsonb),
     'proposals',lemma_money.recent_rows(owner_id,'money_proposals','created_at desc,id desc'),
     'connections',lemma_money.connections(owner_id),
+    'payees',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'id',p.id,'version',p.version,'label',p.label,'source',p.source) order by p.label,p.id)
+      from (select * from public.money_payees where user_id=owner_id order by label,id limit 50) p),'[]'::jsonb),
     'imports',coalesce((select pg_catalog.jsonb_agg(lemma_money.import_json(owner_id,b,50) order by b.created_at desc,b.id desc)
       from (select * from public.money_import_batches where user_id=owner_id order by created_at desc,id desc limit 10) b),'[]'::jsonb),
     'notices',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',r.id,'label',r.label,
@@ -218,6 +222,20 @@ begin
   loop
     execute pg_catalog.format('select coalesce(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(t)-''user_id''),''[]''::jsonb)
       from public.%I t where user_id=$1',t) into item using owner_id;
+    if t='money_payees' then
+      select coalesce(pg_catalog.jsonb_agg(value-'vpa'),'[]'::jsonb) into item
+        from pg_catalog.jsonb_array_elements(item);
+    elsif t='money_mandates' then
+      select coalesce(pg_catalog.jsonb_agg(value#-'{cart,vpa}'),'[]'::jsonb) into item
+        from pg_catalog.jsonb_array_elements(item);
+    elsif t='money_action_history' then
+      select coalesce(pg_catalog.jsonb_agg(value#-'{before_data,vpa}'#-'{after_data,vpa}'
+        #-'{before_data,vpa_text}'#-'{after_data,vpa_text}'),'[]'::jsonb) into item
+        from pg_catalog.jsonb_array_elements(item);
+    elsif t='money_counterparties' then
+      select coalesce(pg_catalog.jsonb_agg(value-'vpa_text'),'[]'::jsonb) into item
+        from pg_catalog.jsonb_array_elements(item);
+    end if;
     output:=output||pg_catalog.jsonb_build_object(t,item);
   end loop;
   return pg_catalog.jsonb_build_object('schemaVersion',1,'exportedAt',pg_catalog.now(),'tables',output,

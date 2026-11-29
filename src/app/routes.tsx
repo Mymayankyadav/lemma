@@ -37,4 +37,5 @@ export const screenRoutes=[
  lazyRoute('/settings',v7?v7Modules.settings:createLazyModule(()=>import('../features/settings/Page'))),
  lazyRoute('/sign-in',v7?v7Modules.signIn:createLazyModule(()=>import('../features/sign-in/Page'))),
  lazyRoute('/kit',v7?v7Modules.kit:createLazyModule(()=>import('../features/kit/Page'))),
+ ...(isFlagOn('money') ? [lazyRoute('/money/*', createLazyModule(() => import('../features/money/Page')))] : []),
 ];

@@ -222,7 +222,9 @@ begin
   if not found or original.status<>'posted' then
     raise exception 'Only a posted entry can be reversed' using errcode='22023';
   end if;
-  if original.kind='opening' then raise exception 'Use a correcting entry for an opening balance' using errcode='22023'; end if;
+  if original.kind in ('opening','invest_buy','invest_sell') then
+    raise exception 'Use an opening or investment correction to preserve account and lot history' using errcode='22023';
+  end if;
   insert into public.money_entries(id,user_id,kind,value_on,reverses_entry_id,reversal_reason_text,
     grade,created_via,created_by_client)
   values(reversal_id,p_owner,'reversal',greatest(lemma_money.today(),original.value_on),p_id,p_reason,
@@ -270,6 +272,7 @@ declare
   second_id uuid;
   new_splits jsonb;
   note_value text;
+  classification_change jsonb;
 begin
   if p_resource='money_accounts' then
     if p_op='create' then
@@ -391,6 +394,15 @@ begin
           second_id:=lemma_money.create_entry(p_owner,pg_catalog.gen_random_uuid(),p_patch - array['reasonText','reason'],p_source,p_client);
           changed:=changed||pg_catalog.jsonb_build_array(lemma_money.change(p_resource,second_id,1));
         end if;
+      elsif p_op in ('classify','add_note','add_tags') then
+        select * into c from public.money_classifications where user_id=p_owner and entry_id=p_id for update;
+        if not found then raise exception 'Entry has no classification' using errcode='P0002'; end if;
+        classification_change:=lemma_money.command_ledger(p_owner,'money_classifications',p_op,c.id,
+          c.version,p_patch,p_source,p_client);
+        update public.money_entries set version=version+1,updated_at=pg_catalog.now()
+          where user_id=p_owner and id=p_id;
+        changed:=pg_catalog.jsonb_build_array(lemma_money.change(p_resource,p_id,e.version+1))
+          || (classification_change -> 'changed');
       elsif p_op='mark_refund' then
         perform lemma_money.only_keys(p_patch,array['refundOfEntryId'],'patch');
         first_id:=(p_patch ->> 'refundOfEntryId')::uuid;
@@ -613,9 +625,9 @@ begin
     get stacked diagnostics error_message=message_text,error_detail=pg_exception_detail;
     receipt:=pg_catalog.jsonb_build_object('operationId',request_id,'status','conflict','changed','[]'::jsonb,'actionNo',null,
       'conflict',pg_catalog.jsonb_build_object('message',error_message,'currentVersion',error_detail::integer));
-  when data_exception or integrity_constraint_violation or no_data_found or insufficient_privilege then
+  when data_exception or integrity_constraint_violation or no_data_found or insufficient_privilege or sqlstate 'P4102' then
     get stacked diagnostics error_message=message_text,error_state=returned_sqlstate;
-    if error_state not in ('22023','42501','P0002') then error_message:='Invalid or unavailable Money fields'; end if;
+    if error_state not in ('22023','42501','P0002','P4102') then error_message:='Invalid or unavailable Money fields'; end if;
     receipt:=pg_catalog.jsonb_build_object('operationId',request_id,'status','rejected','changed','[]'::jsonb,'actionNo',null,
       'conflict',null,'message',error_message);
   end;

@@ -1,3 +1,4 @@
+import MoneyCalendar from '../../../app/v7/MoneyCalendar';
 import {startTransition,useCallback,useEffect,useLayoutEffect,useMemo,useOptimistic,useRef,useState,type ReactNode} from 'react';
 import {AnimatePresence,motion,useIsPresent} from 'motion/react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
@@ -317,6 +318,7 @@ export default function V7CalendarDay(){
    <IconButton label={view==='month'?'Previous month':'Previous week'} onClick={()=>movePeriod(-1)}><ChevronLeft aria-hidden="true"/></IconButton>
    <IconButton label={view==='month'?'Next month':'Next week'} onClick={()=>movePeriod(1)}><ChevronRight aria-hidden="true"/></IconButton>
   </div>
+  {isFlagOn('money')&&<MoneyCalendar date={date} view={view} firstDay={firstDay}/>}
   <DatePicker hideTrigger compact open={pickingDate} onOpenChange={setPickingDate} label="Calendar date" value={date} today={today} onChange={day=>go('date',day)}/>
   {desktop&&<aside className="v7-cal-desktop-panel" aria-label="Selected day">
    <h2 className="v7-headline">{monthWord}</h2>

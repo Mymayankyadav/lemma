@@ -14,15 +14,24 @@ export interface MoneyCapture {
 export function parseMoneyCapture(text: string, accounts: readonly Account[], categories: readonly Category[], today = moneyToday()): MoneyCapture {
   civilDate(today);
   const normalized = text.normalize('NFKC').replace(/[०-९]/g, digit => String(digit.charCodeAt(0) - 0x0966));
-  const amount = /(?:₹|\brs\.?\s*|\binr\s*)?(-?\d[\d,]*(?:\.\d{1,2})?\s*(?:lakh|lac|crore|cr|k|l)?)(?![\d.])/i.exec(normalized);
+  // Dates, account suffixes and quantities must not win over a stated price.
+  const searchable = normalized.replace(/\b\d{4}-\d{2}-\d{2}\b|(?:[*•x]{2,}|ending\s+(?:in\s+)?)[0-9]{2,4}\b/gi, value => ' '.repeat(value.length));
+  const number = '-?\\d[\\d,]*(?:\\.\\d+)?(?:\\s*(?:lakh|lac|crore|cr|k|l)\\b)?';
+  const currency = new RegExp('(?:₹|\\b(?:rs\\.?|inr)\\s*)\\s*(' + number + ')(?![\\d.,])', 'gi');
+  const prices = [...searchable.matchAll(currency)];
+  const cue = new RegExp('\\b(?:for|paid|spent|received|cost|salary|refund|credited)\\s+(' + number + ')(?![\\d.,])', 'gi');
+  const cues = [...searchable.matchAll(cue)];
+  const numbers = [...searchable.matchAll(new RegExp('(?<![\\p{L}\\d.,])(' + number + ')(?![\\d.,])', 'giu'))];
+  const amountCandidates = prices.length ? prices : cues.length ? cues : numbers;
+  const amount = amountCandidates.length === 1 ? amountCandidates[0] : null;
   const warnings: string[] = [];
   let amountMinor: number | null = null;
   if (amount) { try { amountMinor = Math.abs(parseMoney(amount[1])); } catch { warnings.push('Check the amount.'); } }
-  else warnings.push('Add the amount.');
+  else warnings.push(amountCandidates.length > 1 ? 'More than one amount was found. Enter the total price.' : 'Add the amount.');
   const income = /\b(received|salary|income|refund|credited)\b|वापस|मिले|वेतन/i.test(normalized);
   const lower = normalized.toLocaleLowerCase('en-IN');
   const active = accounts.filter(row => !row.archived);
-  const direct = active.filter(row => lower.includes(row.label.toLocaleLowerCase('en-IN')) || Boolean(row.mask && new RegExp(`(?:\\*|•|x){2}${row.mask}\\b`, 'i').test(normalized)));
+  const direct = active.filter(row => lower.includes(row.label.toLocaleLowerCase('en-IN')) || Boolean(row.mask && /^\d{2,4}$/.test(row.mask) && new RegExp(`(?:\\*|•|x){2,}${row.mask}\\b`, 'i').test(normalized)));
   const kind = /upi\s*lite/i.test(normalized) ? 'upi_lite' : /\bcash\b|नकद/i.test(normalized) ? 'cash' : /\bcard\b/i.test(normalized) ? 'credit_card' : /\bupi\b/i.test(normalized) ? 'bank' : null;
   const candidates = direct.length ? direct : kind ? active.filter(row => row.kind === kind) : active.length === 1 ? active : [];
   const accountId = candidates.length === 1 ? candidates[0].id : null;
@@ -38,9 +47,10 @@ export function parseMoneyCapture(text: string, accounts: readonly Account[], ca
   let valueOn = today;
   const explicitDate = /\b\d{4}-\d{2}-\d{2}\b/.exec(normalized)?.[0];
   if (explicitDate) { try { valueOn = civilDate(explicitDate); } catch { warnings.push('Check the date.'); } }
-  else if (/\byesterday\b|कल/i.test(normalized)) {
+  else if (/\byesterday\b/i.test(normalized)) {
     const date = new Date(`${today}T12:00:00Z`); date.setUTCDate(date.getUTCDate() - 1); valueOn = date.toISOString().slice(0, 10);
   }
+  else if (/कल/i.test(normalized)) warnings.push('“कल” can mean yesterday or tomorrow. Check the date.');
   const noteText = cleanMoneyText(amount ? normalized.slice(0, amount.index) + normalized.slice(amount.index + amount[0].length) : normalized);
   return { amountMinor: amountMinor === null ? null : income ? amountMinor : -amountMinor, accountId, categoryId, valueOn, noteText, income, warnings };
 }

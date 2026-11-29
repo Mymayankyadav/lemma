@@ -1,0 +1,244 @@
+import { ChartPie, ChevronRight, Mountain, Plus, Shield } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { allocateCashflow, allocationDrift } from '../../../supabase/functions/_shared/money/rebalance';
+import type { Holding, InvestmentGoal, MoneySnapshot } from '../../data/money/contract';
+import { makeMoneyCommand } from '../../data/money/value';
+import { Button, Field, Sheet } from '../../ui/v7/components';
+import { InfoTip } from '../../ui/v7/InfoTip';
+import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
+import { accountName } from './Accounts';
+import { useMoneyAction } from './actions';
+import { formText, SelectField } from './forms';
+import { moneyDate, parseRupees } from './format';
+
+type Class = Holding['assetClass'];
+const classes = ['equity', 'debt', 'gold', 'cash'] satisfies Class[];
+const classNames: Record<Class, string> = { equity: 'Equity', debt: 'Debt', gold: 'Gold', cash: 'Cash' };
+const holdingKinds: Record<Holding['kind'], string> = { mutual_fund: 'Mutual fund', stock: 'Stock', etf: 'ETF', epf: 'EPF', ppf: 'PPF', fd: 'Fixed deposit' };
+const percentages = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 1 });
+const percent = (value: number) => percentages.format(value);
+const demoTarget = { equity: .45, debt: .50, gold: .05, cash: 0 };
+function allocationInput(snapshot: MoneySnapshot) {
+  const targets = snapshot.investTargets?.targets ?? (snapshot.mode === 'demo' ? demoTarget : null);
+  const includeLocked = snapshot.investTargets?.includeLocked !== false;
+  const data = classes.map(asset => {
+    const holdings = snapshot.holdings.filter(row => row.assetClass === asset);
+    const valueMinor = holdings.reduce((sum, row) => sum + row.valueMinor, 0);
+    const lockedMinor = holdings.filter(row => row.kind === 'epf' || row.kind === 'ppf' || (row.lockedUntil && row.lockedUntil > snapshot.asOf.slice(0, 10)))
+      .reduce((sum, row) => sum + row.valueMinor, 0);
+    return { asset, valueMinor, target: targets?.[asset] ?? 0, lockedMinor };
+  });
+  return { targets, includeLocked, data };
+}
+
+function Allocation({ snapshot }: { snapshot: MoneySnapshot }) {
+  const { hidden } = useMoneyPrivacy();
+  const { data, targets, includeLocked } = allocationInput(snapshot);
+  const rows = allocationDrift(data, includeLocked).map(row => {
+    const kind = row.asset as Class;
+    const custom = snapshot.investTargets?.bands?.[kind];
+    const band = Array.isArray(custom) && custom.length === 2 ? custom : [row.lower, row.upper];
+    const status = targets ? row.weight < band[0] ? 'Below band' : row.weight > band[1] ? 'Above band' : 'Within band' : null;
+    return { kind, amount: row.valueMinor, share: row.weight, target: targets ? row.target : null, band, status };
+  }).filter(row => row.share > 0 || (row.target ?? 0) > 0);
+  const ticks = rows.map((_, index) => rows.slice(0, index + 1).reduce((sum, row) => sum + (row.target ?? 0), 0)).filter((value, index, all) => value > 0 && value < 1 && all.indexOf(value) === index);
+  if (!rows.length) return null;
+  return <div className="v7-card money-stack">
+    <h2 className="money-label">{ticks.length ? 'Allocation vs your targets' : 'Allocation'}</h2>
+    {!hidden && <div className="money-allocation" role="img" aria-label={rows.map(row => `${classNames[row.kind]} ${percent(row.share)}`).join(', ')}>
+      {rows.map(row => <span key={row.kind} data-asset={row.kind} style={{ width: percent(row.share) }}/>) }
+      {ticks.map(value => <i key={value} className="money-allocation-tick" style={{ left: percent(value) }}/>) }
+    </div>}
+    <div className="money-list money-invest-allocation-list">{rows.map(row => <MoneyRow key={row.kind}
+      title={<>{classNames[row.kind]}{!hidden ? ` ${percent(row.share)}` : ''}</>}
+      meta={row.target !== null && row.band ? `Target ${percent(row.target)} · band ${percent(row.band[0])}–${percent(row.band[1])}` : undefined}
+      trailing={row.status ? <span className="money-chip" data-tone={row.status === 'Within band' ? 'good' : 'warning'}>{row.status}</span> : <Amount minor={row.amount}/>}/>)}</div>
+    {snapshot.lockedValue && <p className="money-meta">Includes <Amount minor={snapshot.lockedValue.value} compact/> in locked holdings.</p>}
+  </div>;
+}
+
+export function Portfolio({ snapshot }: { snapshot: MoneySnapshot }) {
+  const [sort, setSort] = useState('value');
+  const rows = [...snapshot.holdings].sort((a, b) => sort === 'name' ? a.label.localeCompare(b.label) : sort === 'gain' ? b.valueMinor - b.costMinor - (a.valueMinor - a.costMinor) : b.valueMinor - a.valueMinor);
+  if (!rows.length) return <MoneyEmpty title="No holdings yet" action={<MoneyLink primary to="/money/invest/add">Add holding</MoneyLink>}>Bring your holdings into one view to see their allocation and value.</MoneyEmpty>;
+  return <div className="money-stack">
+    <MoneyFigure hero label="Portfolio value" fact={snapshot.investmentValue} subtitle={`Prices as of ${moneyDate(snapshot.investmentValue.asOf)}`}/>
+    <div className="money-two-columns">
+      <Allocation snapshot={snapshot}/>
+      <MoneySection title="Holdings">
+        <div className="money-form"><SelectField label="Sort holdings" value={sort} onChange={event => setSort(event.target.value)}><option value="value">Value</option><option value="name">Name</option><option value="gain">Gain since cost</option></SelectField></div>
+        <div className="v7-card money-list">{rows.slice(0, 40).map(row => <MoneyRow key={row.id} title={<PrivateText>{row.label}</PrivateText>}
+          meta={`${holdingKinds[row.kind]} · ${classNames[row.assetClass]}`} to={`/money/invest/h/${row.id}`}
+          trailing={<><Amount minor={row.valueMinor}/><Grade grade={row.grade} asOf={row.asOf}/></>}/>)}</div>
+      </MoneySection>
+    </div>
+    <div className="money-actions"><MoneyLink to="/money/invest/add"><Plus aria-hidden="true"/> Add holding</MoneyLink><MoneyLink to="/money/import">Import bank statement</MoneyLink></div>
+  </div>;
+}
+
+function tradeAccount(account: MoneySnapshot['accounts'][number]) { return !account.archived && (account.kind === 'bank' || account.kind === 'cash' || account.kind === 'wallet' || account.kind === 'upi_lite'); }
+
+export function HoldingDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: string }) {
+  const [edit, setEdit] = useState(false);
+  const action = useMoneyAction();
+  const holding = snapshot.holdings.find(row => row.id === id || row.instrumentId === id);
+  const cash = snapshot.accounts.filter(tradeAccount);
+  if (!holding) return <MoneyEmpty title="Holding unavailable" action={<MoneyLink to="/money/invest">See portfolio</MoneyLink>}/>;
+  const { label, valueMinor, costMinor, asOf, grade, units, lockedUntil } = holding;
+  async function record(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const fields = new FormData(event.currentTarget);
+    const feeMinor = parseRupees(formText(fields, 'fees') || '0');
+    if (feeMinor == null || feeMinor < 0) { action.setError('Enter fees as a non-negative amount.'); return; }
+    const result = await action.doCommand(makeMoneyCommand('invest_trades', 'record_trade', {
+      holdingId: holding!.id, cashAccountId: formText(fields, 'cashAccountId'), tradeOn: formText(fields, 'tradeOn'), units: formText(fields, 'units'),
+      price: formText(fields, 'price'), side: formText(fields, 'side'), feeMinor,
+    }), { label: 'Trade recorded' });
+    if (result) setEdit(false);
+  }
+  return <div className="money-stack"><MoneyFigure hero label={label} fact={{ value: valueMinor, unit: 'INR_minor', grade, asOf, basis: ['Latest holding valuation'] }} detail/>
+    <p className="money-meta">{units} units · {classNames[holding.assetClass]}{lockedUntil ? ` · locked until ${moneyDate(lockedUntil)}` : ''}</p>
+    <div className="money-two-columns">
+      <MoneySection title="Valuation"><div className="v7-card money-list"><MoneyRow title="Cost" trailing={<Amount minor={costMinor} detail/>}/>
+        <MoneyRow title="Change since cost" trailing={<Amount minor={valueMinor - costMinor} detail signed/>} meta={<Grade grade={grade}/>}/></div></MoneySection>
+      <MoneySection title="Performance"><div className="v7-card money-list"><MoneyRow title={<span className="money-wrap">XIRR <InfoTip label="XIRR">An annual return that accounts for when you added and withdrew money.</InfoTip></span>}
+        trailing="—" meta="A dated cash-flow history is needed."/></div></MoneySection>
+    </div>
+    {cash.length > 0 && <Button onClick={() => { action.setError(null); setEdit(true); }}>Record a trade</Button>}
+    {edit && <Sheet open title="Record a trade" onClose={() => { if (!action.busy) setEdit(false); }} className="money-sheet">
+      <form className="money-form" onSubmit={record}>
+        <div className="money-form-columns"><SelectField label="Trade" name="side"><option value="buy">Bought</option><option value="sell">Sold</option></SelectField>
+          <Field label="Trade date" name="tradeOn" type="date" defaultValue={snapshot.asOf.slice(0, 10)} required/></div>
+        <SelectField label="Cash account" name="cashAccountId" required>{cash.map(row => <option key={row.id} value={row.id}>{accountName(row)}</option>)}</SelectField>
+        <div className="money-form-columns"><Field label="Units" name="units" type="number" step="any" min="0.0000000001" required/><Field label="Price per unit (₹)" name="price" type="number" step="any" min="0.0000000001" required/></div>
+        <Field label="Fees (₹)" name="fees" inputMode="decimal" optional/>
+        {action.error && <MoneyError>{action.error}</MoneyError>}<Button variant="primary" type="submit" loading={action.busy}>Save recorded trade</Button>
+      </form>
+    </Sheet>}
+  </div>;
+}
+
+export function HoldingEditor({ snapshot }: { snapshot: MoneySnapshot }) {
+  const action = useMoneyAction(), navigate = useNavigate();
+  const accounts = snapshot.accounts.filter(row => !row.archived && row.kind === 'investment');
+  if (!accounts.length) return <MoneyEmpty title="Add an investment account" action={<MoneyLink to="/money/accounts/new" primary>Add account</MoneyLink>}>Choose the account that holds the investment.</MoneyEmpty>;
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const fields = new FormData(event.currentTarget);
+    const label = formText(fields, 'label'), price = formText(fields, 'price'), units = formText(fields, 'units');
+    const costMinor = parseRupees(formText(fields, 'costMinor')), valueMinor = parseRupees(formText(fields, 'valueMinor'));
+    if (!label || costMinor == null || costMinor < 0 || valueMinor == null || valueMinor < 0) { action.setError('Enter the holding name, cost and current value.'); return; }
+    const command = makeMoneyCommand('invest_holdings', 'create', { label, accountId: formText(fields, 'accountId'), kind: formText(fields, 'kind'),
+      assetClass: formText(fields, 'assetClass'), units, price, costMinor, valueMinor, asOf: new Date().toISOString() });
+    const result = await action.doCommand(command, { label: 'Holding added' });
+    if (result) navigate(`/money/invest/h/${command.target.id}`, { replace: true });
+  }
+  return <form className="v7-card money-form" onSubmit={save}>
+    <Field name="label" label="Holding name" required maxLength={120} autoFocus/>
+    <SelectField name="accountId" label="Investment account">{accounts.map(row => <option key={row.id} value={row.id}>{accountName(row)}</option>)}</SelectField>
+    <div className="money-form-columns"><SelectField name="kind" label="Type">{Object.entries(holdingKinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField>
+      <SelectField name="assetClass" label="Asset class">{classes.map(kind => <option key={kind} value={kind}>{classNames[kind]}</option>)}</SelectField></div>
+    <div className="money-form-columns"><Field label="Units" name="units" type="number" step="any" min={0} required/><Field label="Price per unit (₹)" name="price" type="number" step="any" min={0} required/></div>
+    <div className="money-form-columns"><Field label="Cost (₹)" name="costMinor" inputMode="decimal" required/><Field label="Current value (₹)" name="valueMinor" inputMode="decimal" required/></div>
+    {action.error && <MoneyError>{action.error}</MoneyError>}<Button variant="primary" type="submit" loading={action.busy}>Add holding</Button>
+  </form>;
+}
+
+function GoalValue({ goal }: { goal: InvestmentGoal }) {
+  const { hidden } = useMoneyPrivacy();
+  const progress = Math.min(1, goal.targetMinor > 0 ? goal.allocatedMinor / goal.targetMinor : 0);
+  return <div className="money-stack"><p><Amount minor={goal.allocatedMinor}/> of <Amount minor={goal.targetMinor}/></p>
+    {!hidden && <div className="money-goal-progress" role="img" aria-label={`${percent(progress)} of the amount funded`}><span style={{ width: percent(progress) }}/></div>}
+    <p className="money-meta">{goal.probability != null ? `${percent(goal.probability)} estimated probability of reaching this goal` : 'Probability unavailable until there is enough history.'}</p>
+  </div>;
+}
+
+export function Goals({ snapshot, id }: { snapshot: MoneySnapshot; id?: string }) {
+  const [editing, setEditing] = useState<InvestmentGoal | 'new' | null>(null);
+  const { hidden } = useMoneyPrivacy();
+  const action = useMoneyAction(), navigate = useNavigate();
+  const current = id ? snapshot.goals.find(goal => goal.id === id) : undefined;
+  const proposed = editing === 'new' ? null : editing;
+  if (id && !current) return <MoneyEmpty title="Goal unavailable" action={<MoneyLink to="/money/invest/goals">See goals</MoneyLink>}/>;
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const fields = new FormData(event.currentTarget);
+    const label = formText(fields, 'label'), targetOn = formText(fields, 'targetOn'), targetMinor = parseRupees(formText(fields, 'targetMinor'));
+    const allocated = formText(fields, 'allocatedMinor'), monthly = formText(fields, 'monthlyMinor');
+    const allocatedMinor = allocated ? parseRupees(allocated) : proposed?.allocatedMinor ?? 0;
+    const monthlyMinor = monthly ? parseRupees(monthly) : proposed?.monthlyMinor ?? 0;
+    if (!label || !targetOn || targetMinor == null || targetMinor <= 0 || allocatedMinor == null || allocatedMinor < 0 || monthlyMinor == null || monthlyMinor < 0) {
+      action.setError('Enter a name, target date and valid amounts.'); return;
+    }
+    const command = makeMoneyCommand('invest_goals', proposed ? 'update' : 'create', { label, targetOn, targetMinor, allocatedMinor, monthlyMinor, priority: proposed?.priority ?? 1 }, proposed?.id, proposed?.version);
+    const result = await action.doCommand(command, { label: 'Goal saved' });
+    if (result) { setEditing(null); if (!proposed) navigate(`/money/invest/goals/${command.target.id}`); }
+  }
+  return <div className="money-stack"><div className="money-between"><ShowAmounts/><Button onClick={() => { action.setError(null); setEditing(current ?? 'new'); }}>{current ? 'Edit goal' : 'New goal'}</Button></div>
+    <div className="money-two-columns">{(current ? [current] : [...snapshot.goals].sort((a, b) => a.priority - b.priority)).map(goal => <article key={goal.id} className="v7-card money-stack">
+      <div className="money-between"><h2 className="money-wrap">{goal.label.toLowerCase().includes('emergency') ? <Shield size={19} aria-hidden="true"/> : <Mountain size={19} aria-hidden="true"/>}<PrivateText>{goal.label}</PrivateText></h2>
+        {!current && <Link className="money-action" aria-label={`Open ${goal.label}`} to={`/money/invest/goals/${goal.id}`}><ChevronRight aria-hidden="true" size={19}/></Link>}</div>
+      <p className="money-meta">By {moneyDate(goal.targetOn)} · <Amount minor={goal.monthlyMinor}/> each month</p><GoalValue goal={goal}/>
+    </article>)}</div>
+    {!snapshot.goals.length && <MoneyEmpty title="No investment goals yet">Set an amount and date to track your progress.</MoneyEmpty>}
+    {editing && <Sheet open title={proposed ? 'Edit goal' : 'New goal'} onClose={() => { if (!action.busy) setEditing(null); }} className="money-sheet">
+      <form className="money-form" onSubmit={save}><Field label="Goal name" name="label" defaultValue={proposed?.label} required maxLength={120} autoFocus/>
+        <div className="money-form-columns"><Field label="Target date" name="targetOn" type="date" defaultValue={proposed?.targetOn} required/>
+          <Field key={`target-${hidden}`} label="Target amount (₹)" name="targetMinor" inputMode="decimal" defaultValue={proposed && !hidden ? String(proposed.targetMinor / 100) : ''} required/></div>
+        <div className="money-form-columns"><Field key={`allocated-${hidden}`} label="Already allocated (₹)" name="allocatedMinor" inputMode="decimal" defaultValue={proposed && !hidden ? String(proposed.allocatedMinor / 100) : ''}/>
+          <Field key={`monthly-${hidden}`} label="Monthly contribution (₹)" name="monthlyMinor" inputMode="decimal" defaultValue={proposed && !hidden ? String(proposed.monthlyMinor / 100) : ''}/></div>
+        {proposed && hidden && <ShowAmounts>Show existing amounts</ShowAmounts>}
+        {action.error && <MoneyError>{action.error}</MoneyError>}<Button variant="primary" type="submit" loading={action.busy}>Save goal</Button>
+      </form>
+    </Sheet>}
+  </div>;
+}
+
+export function LookThrough({ snapshot }: { snapshot: MoneySnapshot }) {
+  return <div className="money-stack"><ShowAmounts/>
+    <MoneyEmpty title="Fund disclosures needed">Look-through holdings, overlap and sector exposure need dated disclosures for the funds in your portfolio.</MoneyEmpty>
+    {snapshot.holdings.length > 0 && <MoneySection title="Recorded asset classes"><Allocation snapshot={snapshot}/></MoneySection>}
+  </div>;
+}
+
+export function Rebalance({ snapshot }: { snapshot: MoneySnapshot }) {
+  const [input, setInput] = useState('');
+  const [preview, setPreview] = useState<number | null>(null);
+  const [editTargets, setEditTargets] = useState(false);
+  const action = useMoneyAction();
+  const { data, targets, includeLocked } = allocationInput(snapshot);
+  const valid = targets && Math.abs(data.reduce((sum, row) => sum + row.target, 0) - 1) < 1e-8;
+  const pending = preview !== null && valid && Number.isSafeInteger(data.reduce((sum, row) => sum + row.valueMinor, preview))
+    ? allocateCashflow(data, preview, includeLocked).filter(row => row.addMinor > 0).sort((a, b) => b.addMinor - a.addMinor) : [];
+  const amount = parseRupees(input);
+  async function saveTargets(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const fields = new FormData(event.currentTarget);
+    const entries = classes.map(kind => [kind, Number(formText(fields, kind))] as const);
+    if (entries.some(([, number]) => !Number.isInteger(number) || number < 0 || number > 100) || entries.reduce((sum, [, number]) => sum + number, 0) !== 100) {
+      action.setError('Enter whole percentages that add up to 100.'); return;
+    }
+    const next = Object.fromEntries(entries.map(([kind, number]) => [kind, number / 100]));
+    const result = await action.doCommand(makeMoneyCommand('invest_targets', 'set', { targets: next, bands: {}, includeLocked: fields.get('includeLocked') === 'on' }, snapshot.investTargets?.id, snapshot.investTargets?.version), { label: 'Allocation targets saved' });
+    if (result) { setEditTargets(false); setPreview(null); }
+  }
+  return <div className="money-stack"><div className="money-between"><ShowAmounts/><Button onClick={() => { action.setError(null); setEditTargets(true); }}>Edit targets</Button></div>
+    <Allocation snapshot={snapshot}/>
+    {valid ? <MoneySection title="Rebalance with new money"><form className="v7-card money-form" onSubmit={event => { event.preventDefault(); if (amount != null && amount > 0 && Number.isSafeInteger(data.reduce((sum, row) => sum + row.valueMinor, amount))) setPreview(amount); }}>
+      <Field label="New money (₹)" inputMode="decimal" value={input} onChange={event => { setInput(event.target.value); setPreview(null); }} required/>
+      <Button type="submit" disabled={amount == null || amount <= 0}>Preview allocation</Button>
+      {preview !== null && !!pending.length && <div className="money-list">{pending.map(row => <MoneyRow key={row.asset} title={classNames[row.asset as Class]} meta={`Estimated allocation ${percent(row.weightAfter)}`} trailing={<Amount minor={row.addMinor}/>}/>)}</div>}
+    </form></MoneySection> : <MoneyEmpty title="No allocation targets">Set portfolio target weights to preview where new money could go.</MoneyEmpty>}
+    {editTargets && <Sheet open title="Edit allocation targets" onClose={() => { if (!action.busy) setEditTargets(false); }} className="money-sheet">
+      <form className="money-form" onSubmit={saveTargets}><div className="money-form-columns">{classes.map(kind => <Field key={kind} label={`${classNames[kind]} (%)`} name={kind} type="number" min={0} max={100} defaultValue={Math.round((targets?.[kind] ?? 0) * 100)} required/>)}</div>
+        <label className="money-check"><input type="checkbox" name="includeLocked" defaultChecked={includeLocked}/> Include locked holdings</label>
+        {action.error && <MoneyError>{action.error}</MoneyError>}<Button variant="primary" type="submit" loading={action.busy}>Save targets</Button>
+      </form>
+    </Sheet>}
+  </div>;
+}
+
+export function Tax({ snapshot }: { snapshot: MoneySnapshot }) {
+  const year = Number(snapshot.asOf.slice(0, 4)) - (Number(snapshot.asOf.slice(5, 7)) < 4 ? 1 : 0);
+  return <div className="money-stack"><p className="money-meta">Tax year {year}–{String(year + 1).slice(-2)} · Estimates</p>
+    <MoneyEmpty title="No realised gains proven for this year">Tax estimates need matched purchase lots and sale records. Record trades in your portfolio to build that history.</MoneyEmpty>
+    <MoneyLink to="/money/invest"><ChartPie aria-hidden="true"/>Open portfolio</MoneyLink>
+  </div>;
+}

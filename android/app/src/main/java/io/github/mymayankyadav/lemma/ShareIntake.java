@@ -32,7 +32,7 @@ public final class ShareIntake {
         String n = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
         String m = mime == null ? "" : mime.toLowerCase(java.util.Locale.ROOT);
         return m.equals("application/pdf") || m.equals("application/x-tex") || m.equals("text/x-tex") || m.equals("text/markdown")
-            || m.equals("text/x-markdown") || n.endsWith(".pdf") || n.endsWith(".tex") || n.endsWith(".latex") || n.endsWith(".ltx")
+            || m.equals("text/x-markdown") || m.equals("text/csv") || m.equals("application/csv") || n.endsWith(".csv") || n.endsWith(".pdf") || n.endsWith(".tex") || n.endsWith(".latex") || n.endsWith(".ltx")
             || n.endsWith(".md") || n.endsWith(".markdown");
     }
 

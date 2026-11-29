@@ -1,3 +1,5 @@
+import {isFlagOn} from '../../flags';
+import {setMoneyCaptureText} from '../../data/money/capture';
 import {FirstUseHint} from '../../ui/v7/FirstUseHint';
 import FirstCardPanel from '../../features/cards/v7/FirstCardPanel';
 import {CardEditorSheet} from '../../features/cards/v7/CardEditorSheet';
@@ -220,6 +222,7 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
   const date=dayKey(new Date(draft.startsAt),draft.zone);
   openCalendarAfterSheet(close,()=>{void navigate('/calendar?view=day&date='+date+'&new=block',{state:{calendarBlockDraft:draft}});});
  }
+ function moneyCapture(path:string){setMoneyCaptureText(text);close();void navigate(path);}
  const cardDraft={front:parse.front,back:parse.back,projectSlug:project?.slug??paths[0]?.slug??''};
  const dirty=!!text.trim()||!!thought.trim();
  const fullCardForm=<CardEditorSheet open onClose={back} frame={CaptureDetailFrame} draft={cardDraft}
@@ -245,6 +248,7 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
   <textarea ref={field} data-v7-autofocus="true" className="v7-capture-field" rows={3} maxLength={500} aria-label="What do you want to add?" placeholder="What do you want to add?"
    value={text} onSelect={rememberCaret} onChange={event=>{setText(event.target.value);}}
    onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void save();}}}/>
+  {isFlagOn('money')&&<div className="v7-capture-types" role="group" aria-label="Money capture"><Button variant="ghost" onClick={()=>moneyCapture('/money/log')}>Spend</Button>{isFlagOn('moneySupplies')&&<Button variant="ghost" onClick={()=>moneyCapture('/money/supplies/add')}>Stock</Button>}</div>}
   {voice.available&&<Button small variant="ghost" onClick={()=>{void voice.listen().then(spoken=>{if(spoken)setText(previous=>(previous.trim()?previous.trim()+' ':'')+spoken);}).catch(()=>setError('Voice input is not available right now.'));}}><Mic aria-hidden="true"/>Speak</Button>}
   <FirstUseHint name="capture">{!text&&<p className="v7-capture-hint">Try “Rudin ch 4 tomorrow 4pm 90m”</p>}</FirstUseHint>
   <p className="v7-sr-only" aria-live="polite">Adds {kind==='block'?'a time block':'a '+kind}</p>

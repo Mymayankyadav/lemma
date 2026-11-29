@@ -1,0 +1,97 @@
+{
+  "table": "money_grants",
+  "version": 1,
+  "columns": {
+    "created_at": {
+      "classification": "derived",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Only nonsecret connection metadata in the owner export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "expires_at": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Only nonsecret connection metadata in the owner export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "id": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Only nonsecret connection metadata in the owner export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "label": {
+      "classification": "owner-editable",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Only nonsecret connection metadata in the owner export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "last_used_at": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Only nonsecret connection metadata in the owner export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "oauth_client_id": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Only nonsecret connection metadata in the owner export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "purposes": {
+      "classification": "owner-editable",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Only nonsecret connection metadata in the owner export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "revoked_at": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Only nonsecret connection metadata in the owner export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "scopes": {
+      "classification": "owner-editable",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Only nonsecret connection metadata in the owner export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "token_hash": {
+      "classification": "credential",
+      "appPath": "Connection creation returns the bearer once; the stored hash stays internal",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Excluded from the portable Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "updated_at": {
+      "classification": "derived",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Only nonsecret connection metadata in the owner export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "user_id": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Only nonsecret connection metadata in the owner export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "version": {
+      "classification": "derived",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Only nonsecret connection metadata in the owner export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    }
+  }
+}

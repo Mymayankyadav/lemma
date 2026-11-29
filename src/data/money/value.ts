@@ -7,7 +7,9 @@ export function minor(value: unknown, label = 'Amount'): number {
 }
 /** Decimal parsing avoids multiplying a binary floating point amount by 100. */
 export function parseMoney(text: string): number {
-  const cleaned = text.normalize('NFKC').replace(/[₹,\s]/g, '').replace(/^rs\.?/i, '');
+  const raw = text.normalize('NFKC').trim().replace(/^(?:₹|rs\.?|inr)\s*/i, '');
+  if (raw.includes(',') && !/^-?(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d{1,2})?\s*(?:k|lakh|lac|l|crore|cr)?$/i.test(raw)) throw new Error('Check the amount separators');
+  const cleaned = raw.replace(/[,\s]/g, '');
   const match = /^(-?)(\d+)(?:\.(\d{1,2}))?(k|lakh|lac|l|crore|cr)?$/i.exec(cleaned);
   if (!match) throw new Error('Enter an amount with at most two decimal places');
   const scale = ({ k: 1000n, lakh: 100000n, lac: 100000n, l: 100000n, crore: 10000000n, cr: 10000000n } as Record<string, bigint>)[match[4]?.toLowerCase()] ?? 1n;

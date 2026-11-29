@@ -17,8 +17,10 @@ export function crps(samples: readonly number[], actual: number): number | null 
 }
 
 export function reliability(observations: readonly { probability: number; happened: boolean }[], bins = 10) {
+  if (!Number.isInteger(bins) || bins < 1 || bins > 100) throw new RangeError('Invalid reliability bins')
   const grouped = Array.from({ length: bins }, () => ({ count: 0, expected: 0, actual: 0 }))
   for (const row of observations) {
+    if (!Number.isFinite(row.probability) || row.probability < 0 || row.probability > 1) continue
     const bin = grouped[Math.min(bins - 1, Math.floor(clamp(row.probability) * bins))]
     bin.count++
     bin.expected += row.probability
@@ -55,12 +57,22 @@ export interface MoneyLiveMetrics {
   shadowWeeks: number; hardViolations: number;
 }
 export function moneyReleaseGate(harness: MoneyHarnessMetrics | null, live: MoneyLiveMetrics | null, alpha = .05) {
-  if (!harness || !live) return { open: false, reasons: ['Harness and live shadow evidence are required.'] }
+  if (!harness || !live || !Number.isFinite(alpha) || alpha <= 0 || alpha >= 1) return { open: false, reasons: ['Harness and live shadow evidence are required.'] }
   const inRange = (value: number, low: number, high: number) => Number.isFinite(value) && value >= low - 1e-12 && value <= high + 1e-12
-  const windows = [...new Map(live.safeOrigins.filter(row => Number.isFinite(dayNumber(row.on))).map(row => [row.on,row])).values()]
-    .sort((a, b) => a.on.localeCompare(b.on)).slice(-26)
+  const weekly = new Map<number, { on: string; missed: boolean }>()
+  for (const row of live.safeOrigins) {
+    const day = dayNumber(row.on)
+    if (!Number.isFinite(day)) continue
+    const week = Math.floor((day + 3) / 7)
+    const previous = weekly.get(week)
+    weekly.set(week, { on: !previous || previous.on < row.on ? row.on : previous.on, missed: Boolean(row.missed || previous?.missed) })
+  }
+  const windows = [...weekly.values()].sort((a, b) => a.on.localeCompare(b.on)).slice(-26)
   const miss = average(windows.map(row => Number(row.missed)))
-  const worstEight = Math.max(0, ...windows.slice(7).map((_, i) => average(windows.slice(i, i + 8).map(row => Number(row.missed)))))
+  const worstEight = Math.max(0, ...windows.slice(7).map((_, i) => sum(windows.slice(i, i + 8).map(row => Number(row.missed)))))
+  // A window of eight Bernoulli outcomes cannot express a 10% miss threshold.
+  // Use the first attainable event count at or above the specified rate.
+  const eightWeekLimit = Math.ceil(8 * (alpha + .05) - 1e-12)
   const checks = [
     ['Matching needs stronger evidence.', harness.matchingPrecision >= .998 && harness.matchingRecall >= .99 && harness.duplicateRate <= .005 &&
       live.autoLinks >= 200 && live.reversedLinks / live.autoLinks <= .005],
@@ -69,7 +81,7 @@ export function moneyReleaseGate(harness: MoneyHarnessMetrics | null, live: Mone
     ['Forecasts must beat Simple on enough closed origins.', harness.forecastSkillShare >= .6 && inRange(harness.forecastCoverage, .87, .93) &&
       live.forecastOrigins >= 12 && live.forecastSkillShare >= .6 && inRange(live.forecastCoverage, .87, .93)],
     ['Reserve misses are outside the accepted range.', harness.reserveBreachRate <= alpha + .01 && harness.timingRobust &&
-      windows.length >= 26 && inRange(miss, Math.max(0, alpha - .02), alpha + .02) && worstEight <= alpha + .05 + 1e-12],
+      windows.length >= 26 && inRange(miss, Math.max(0, alpha - .02), alpha + .02) && worstEight <= eightWeekLimit],
     ['Supply run-out coverage is outside its target.', inRange(harness.supplyCoverage, .72, .88)],
     ['Arrival probabilities need more closed trips.', inRange(harness.transportReliabilitySlope, .8, 1.2) &&
       live.transportTrips >= 10 && inRange(live.transportReliabilitySlope, .8, 1.2)],

@@ -291,6 +291,7 @@ export interface InsightData {
  projects: {id: string; title: string; subject: Subject}[]; misconceptions: {label: string; times: number; conceptName: string | null}[]
 }
 export interface HomeSummary {
+ money?:import('./money/contract').MoneyTodayCard
  exam?:{sittings:import('./exam/contract').ExamHomeSitting[]}
  resume: {projectSlug: string; projectTitle: string; glyph: Glyph; checkpointCode: string | null; checkpointTitle: string | null
  step: number; stepsTotal: number; question: string | null; objective: string | null; pausedAt: IsoDate | null; sessionNumber: number | null} | null

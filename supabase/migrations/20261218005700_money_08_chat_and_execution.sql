@@ -82,7 +82,7 @@ create table public.money_payees (
 );
 create unique index money_payees_owner_vpa on public.money_payees(user_id,lower(vpa));
 alter table public.money_payees enable row level security;
-revoke insert, update, delete, truncate on public.money_payees from anon, authenticated;
+revoke all on public.money_payees from public, anon, authenticated;
 
 create table public.money_mandates (
   id uuid primary key default gen_random_uuid(),
@@ -103,7 +103,7 @@ create table public.money_mandates (
   foreign key(user_id,decision_id) references public.money_decisions(user_id,id) deferrable
 );
 alter table public.money_mandates enable row level security;
-revoke insert, update, delete, truncate on public.money_mandates from anon, authenticated;
+revoke all on public.money_mandates from public, anon, authenticated;
 
 create table public.money_executions (
   id uuid primary key default gen_random_uuid(),
@@ -134,7 +134,7 @@ alter table public.money_snapshots add foreign key(user_id,grant_id)
 do $policies$
 declare t text;
 begin
-  foreach t in array array['money_proposals','money_payees','money_mandates','money_executions'] loop
+  foreach t in array array['money_proposals','money_executions'] loop
     execute format('grant select on public.%I to authenticated',t);
     execute format('create policy money_owner_select on public.%I for select to authenticated using
       (user_id=(select auth.uid()) and not (select public.money_has_oauth_client()))',t);

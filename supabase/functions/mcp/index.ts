@@ -8,6 +8,9 @@ import { selftest } from './selftest.ts';
 import { mcpCorsHeaders as cors,mcpPreflight } from './http-cors.ts';
 import {serveTutor} from './tutor-profile.ts';
 import {tutorConnector} from './tutor-connector.ts';
+import { serveMoney, serveMoneyAppEvaluation, validatedMoneyCaller } from './money-profile.ts';
+import { handleMoneyWorker } from '../money-engine/handler.ts';
+import { handleMoneySync } from '../money-sync/handler.ts';
 
 const cache=new Map<string,{userId:string;until:number}>();
 function equal(a:string,b:string):boolean{
@@ -30,9 +33,11 @@ async function owner(secret:string):Promise<string|null>{
   return match.user_id;
 }
 Deno.serve(async (req:Request)=>{
-  if(req.method==='OPTIONS')return mcpPreflight();
   const path=new URL(req.url).pathname.split('/');
   const i=path.indexOf('mcp');
+  if (i >= 0 && path[i + 1] === 'money-sync') return handleMoneySync(req);
+  if (i >= 0 && path[i + 1] === 'money-worker' && path.length === i + 2) return handleMoneyWorker(req);
+  if(req.method==='OPTIONS')return mcpPreflight();
   if(i>=0&&path.length===i+2&&['agenda','practice-question','practice-result'].includes(path[i+1])){
     const verify=async (token:string)=>{const {data,error}=await adminClient().auth.getUser(token);return error?null:data.user?.id??null;};
     if(path[i+1]==='practice-result')return browserPracticeResult(req,{verify,
@@ -46,6 +51,16 @@ Deno.serve(async (req:Request)=>{
   }
   const secret=i>=0?path[i+1]:null;
   try{
+    if ((secret === 'money' || secret === 'money-app-evaluate') && path.length === i + 2) {
+      if (secret === 'money' && Deno.env.get('MONEY_MCP_ENABLED') === 'false') return new Response(null, { status: 404, headers: cors });
+      const verify = (token: string) => validatedMoneyCaller(token, candidate => adminClient().auth.getUser(candidate));
+      const response = secret === 'money'
+        ? await serveMoney(req, admin(), verify) : await serveMoneyAppEvaluation(req, admin(), verify);
+      const headers = new Headers(response.headers);
+      for (const [key, value] of Object.entries(cors)) headers.set(key, value);
+      headers.set('Cache-Control', 'no-store');
+      return new Response(response.body, { status: response.status, headers });
+    }
     if(secret==='tutor'&&path.length===i+2){
       const response=await serveTutor(req,admin());
       const headers=new Headers(response.headers);

@@ -3,9 +3,9 @@ import { isFlagOn } from "../flags";
  * Screens rebuilt for v7 so far. Every other route keeps the v6/legacy shell until it is
  * migrated, so v7 can be turned off (or a screen rolled back) by one flag.
  */
-export type V7Screen = "not-found" | "kit" | "atlas" | "today" | "focus" | "review" | "review-run" | "review-done" | "practice" | "tasks" | "close-day" | "calendar" | "path" | "paths" | "checkpoint" | "tutor" | "pad" | "session" | "cards" | "card" | "inbox" | "plan-proposal" | "progress" | "log" | "settings" | "sign-in" | "welcome" | "week";
+export type V7Screen = "not-found" | "kit" | "atlas" | "today" | "focus" | "review" | "review-run" | "review-done" | "practice" | "tasks" | "close-day" | "calendar" | "path" | "paths" | "checkpoint" | "tutor" | "pad" | "session" | "cards" | "card" | "inbox" | "plan-proposal" | "progress" | "log" | "settings" | "sign-in" | "welcome" | "week" | "money";
 export const V7_DETAIL_SCREENS: ReadonlySet<V7Screen> = new Set([
-  "path", "checkpoint", "card", "session", "plan-proposal", "tutor", "focus", "close-day", "review-run", "review-done", "pad",
+  "money", "path", "checkpoint", "card", "session", "plan-proposal", "tutor", "focus", "close-day", "review-run", "review-done", "pad",
 ]);
 const hashLocation = () => {
   if (typeof location === "undefined") return { path: "", search: "" };
@@ -14,6 +14,7 @@ const hashLocation = () => {
 };
 /** Which v7 screen owns a route, regardless of the flag. */
 export function v7ScreenFor(path: string, _search = ""): V7Screen | null {
+  if (path === "/money" || path.startsWith("/money/")) return "money";
   if (path === "/kit") return "kit";
   if (path === "/atlas") return "atlas";
   if (path === "/" || path === "") return "today";
@@ -48,6 +49,7 @@ export function v7Screen(path?: string, search?: string): V7Screen | null {
   if (!isFlagOn("v7Shell")) return null;
   const current = hashLocation();
   const screen = v7ScreenFor(path ?? current.path, search ?? (path === undefined ? current.search : ""));
+  if (screen === "money" && !isFlagOn("money")) return null;
   return screen === "pad" && !isFlagOn("padLocal") ? null : screen;
 }
 export function isV7Route(path?: string, search?: string): boolean {

@@ -1621,8 +1621,13 @@ export class DemoAdapter implements LemmaApi {
       projects.filter(project=>['linear-algebra','topology','real-analysis'].includes(project.slug)||
        this.store.projects.some(row=>row.id===project.id&&!row.id.startsWith('project-stress-'))),
     ):undefined
+    const money=isFlagOn('money')?await (async()=>{
+      const {getDemoMoneyApi}=await import('../money/api');
+      const {todayCardFromSnapshot}=await import('../money/value');
+      return todayCardFromSnapshot(await getDemoMoneyApi().snapshot());
+    })():undefined;
     return {
-      exam,
+      exam, money,
       resume:
         p && cp
           ? {

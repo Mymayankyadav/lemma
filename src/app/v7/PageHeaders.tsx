@@ -1,6 +1,6 @@
 import {Children,isValidElement,useEffect,useRef,useState,type MouseEvent,type ReactNode,type RefObject} from 'react';
 import {Link,useLocation} from 'react-router';
-import {ChevronLeft,Inbox,Search,Settings} from 'lucide-react';
+import {ChevronLeft,Inbox,Search,Settings,IndianRupee} from 'lucide-react';
 import {useHome} from '../../data/hooks';
 import {isFlagOn} from '../../flags';
 import {useDevicePrefValue} from '../../platform/useDevicePref';
@@ -42,6 +42,7 @@ export function HubHeader({title,date,settings=false,display=false,control,title
     <button type="button" aria-label="Search" title="Search" aria-haspopup="dialog" data-v7-search-opener="" onClick={openSearch}><Search aria-hidden="true"/></button>
     <Link to="/proposals" aria-label={'Inbox'+(pending?', '+pending+' pending':'')} title="Inbox"><Inbox aria-hidden="true"/>{pending>0&&<span className="v7-count-badge" aria-hidden="true">{pending>99?'99+':pending}</span>}</Link>
     {settings&&<Link to="/settings" aria-label={update!==null?'Settings, a newer version is available':'Settings'} title="Settings"><Settings aria-hidden="true"/>{update!==null&&<span className="v7-update-dot" aria-hidden="true"/>}</Link>}
+    {display&&isFlagOn('money')&&<Link to="/money" aria-label="Money" title="Money"><IndianRupee aria-hidden="true"/></Link>}
     {extraAction}
    </nav>;
  if(!display)return <>

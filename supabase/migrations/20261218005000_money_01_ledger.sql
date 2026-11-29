@@ -253,7 +253,7 @@ alter table public.money_command_resources enable row level security;
 revoke insert, update, delete, truncate on public.money_command_resources from anon, authenticated;
 insert into public.money_command_resources(resource,operations) values
   ('money_accounts',array['create','update','archive','observe_balance']),
-  ('money_entries',array['create_manual','create_transfer','reverse','replace','mark_refund']),
+  ('money_entries',array['create_manual','create_transfer','reverse','replace','mark_refund','classify','add_note','add_tags']),
   ('money_classifications',array['classify','add_note','add_tags','restore']),
   ('money_categories',array['create','rename','move','archive','set_need']),
   ('money_counterparties',array['create','rename','add_alias','set_default_category']);

@@ -137,7 +137,7 @@ create function lemma_money.watermark(p_owner uuid) returns text
 language sql stable set search_path = '' as $$
   select 'wm:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
     coalesce((select max(no) from public.money_action_history
-      where user_id=p_owner and resource not in ('money_grants','money_proposals','money_decisions','money_review_items')),0)::text
+      where user_id=p_owner and resource not in ('money_grants','money_proposals','money_decisions','money_review_items','money_executions','invest_plans')),0)::text
     ||':'|| coalesce((select max(updated_at)::text from public.money_entries where user_id=p_owner),'')
     ||':'|| coalesce((select max(observed_at)::text from public.money_observations where user_id=p_owner),'')
     ||':'|| coalesce((select max(as_of)::text from public.invest_holdings where user_id=p_owner),'')
@@ -273,19 +273,20 @@ declare
   category_id_filter uuid := (p_filters ->> 'categoryId')::uuid;
   text_filter text := lower(lemma_money.text_value(p_filters,'text',120));
   kind_filter text := p_filters ->> 'kind';
+  grade_filter text := p_filters ->> 'grade';
   token text;
   cursor_value jsonb;
   cursor_day date;
   cursor_id uuid;
   output jsonb;
 begin
-  perform lemma_money.only_keys(p_filters,array['fromOn','toOn','accountId','categoryId','text','kind','cursor','limit'],'filters');
+  perform lemma_money.only_keys(p_filters,array['fromOn','toOn','accountId','categoryId','text','kind','grade','cursor','limit'],'filters');
   if p_limit is null or p_limit not between 1 and 50 or date_to<date_from or date_to-date_from>399
     or (kind_filter is not null and kind_filter not in ('expense','income','transfer','opening','reversal')) then
     raise exception 'Money entry query requires up to 400 days and 1 to 50 rows' using errcode='22023';
   end if;
   token:=pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.jsonb_build_array(
-    p_owner,date_from,date_to,account_id_filter,category_id_filter,text_filter,kind_filter)::text,'UTF8')),'hex');
+    p_owner,date_from,date_to,account_id_filter,category_id_filter,text_filter,kind_filter,grade_filter)::text,'UTF8')),'hex');
   if p_cursor is not null then
     if p_cursor !~ '^m1:[A-Za-z0-9+/=]{20,400}$' then raise exception 'Invalid Money cursor' using errcode='22023'; end if;
     cursor_value:=pg_catalog.convert_from(pg_catalog.decode(substr(p_cursor,4),'base64'),'UTF8')::jsonb;
@@ -303,6 +304,7 @@ begin
       and x.account_id is not null and (account_id_filter is null or x.account_id=account_id_filter)
       order by x.amount_minor,x.id limit 1) p on true
     where e.user_id=p_owner and e.value_on between date_from and date_to
+      and (grade_filter is null or e.grade=grade_filter)
       and (account_id_filter is null or p.amount_minor is not null)
       and (kind_filter is null or e.kind=kind_filter or kind_filter='expense' and e.kind in ('purchase','fee')
         or kind_filter='income' and e.kind in ('interest','dividend','refund')

@@ -26,10 +26,12 @@ import {createPushRegistrar, resetPushRegistration, serverDelivers, syncPushToke
 import {whenRootPainted} from './splash';
 import {planReminders} from './reminders';
 import {calendarEvents, SYNC_AHEAD_MS, SYNC_BACK_MS} from './calendar';
-import {holdCaptureText, holdSharedSources, routeShare, sharedItems} from './share';
+import {holdCaptureText, holdMoneyShare, holdSharedSources, routeShare, sharedItems} from './share';
+import {isFlagOn} from '../flags';
 import {offerNotificationsOnce} from './permissions';
 import {askDrift} from './drift';
 import {createNativeSessionSync} from './session';
+import {drainMoneyIntake} from './money';
 
 const DRIFT_MS = 2 * 60_000;
 let native: LemmaNativePlugin;
@@ -147,21 +149,30 @@ async function takeShares(): Promise<void> {
   const items = await sharedItems(native);
   for (const item of items) {
     try {
-      const target = routeShare(item);
+      const epoch = authGeneration();
+      const target = routeShare(item, {money: isFlagOn('money')});
       if (target.kind === 'capture') {
         holdCaptureText(target.text);
         go('/');
         openCapture();
-      } else if (target.kind === 'new-path') {
+      } else if (target.kind === 'new-path' || target.kind === 'money-import' || target.kind === 'money-share') {
+        if (target.files.length > 10 || target.files.some(file => file.size > 20 * 1024 * 1024)) throw new Error('Shared file limit exceeded');
         const {Capacitor} = await import('@capacitor/core');
         const files = await Promise.all(target.files.map(async file => {
           const blob = await (await fetch(Capacitor.convertFileSrc(file.path))).blob();
+          if (blob.size > 20 * 1024 * 1024) throw new Error('Shared file limit exceeded');
           return new File([blob], file.name, {type: file.mime || blob.type});
         }));
-        holdSharedSources(files);
+        if (epoch !== authGeneration()) continue;
         await native.shareAck({paths:target.files.map(file=>file.path)}).catch(()=>undefined);
-        go('/projects/new');
-      } else toast(target.reason, {tone: 'danger'});
+        if (epoch !== authGeneration()) continue;
+        if (target.kind === 'money-import') {
+          const {setMoneyImportFile} = await import('../features/money/importFile');
+          if (epoch !== authGeneration()) continue;
+          setMoneyImportFile(files[0]); go('/money/import');
+        } else if (target.kind === 'money-share') { holdMoneyShare(files); go('/money/share'); }
+        else { holdSharedSources(files); go('/projects/new'); }
+      } else if (target.kind === 'unsupported') toast(target.reason, {tone: 'danger'});
     } catch {toast('Lemma could not open what was shared. Try again.', {tone: 'danger'});}
   }
 }
@@ -248,7 +259,7 @@ async function connectSession(): Promise<void> {
       onReady: target => {
         dismissFailure?.(); dismissFailure = undefined;
         if (!target.session) return;
-        void syncPush(); void replayActions(); void scheduleReminders(); void syncCalendar();
+        void syncPush(); void replayActions(); void scheduleReminders(); void syncCalendar(); void drainMoneyIntake();
       },
       onFailure: (target, retry) => {
         dismissFailure?.();
@@ -341,6 +352,7 @@ export async function startNative(): Promise<void> {
     void replayActions();
     void syncPush();
     void takeShares();
+    void drainMoneyIntake();
     void syncCalendar();
     void checkDrift();
   });
@@ -350,6 +362,7 @@ export async function startNative(): Promise<void> {
   // N163: Firebase issued (or changed) this phone's token; a push changed the timer notification while the app was closed.
   await native.addListener('pushToken', () => {void syncPush();});
   await native.addListener('timerChanged', () => {announceFocusChange();});
+  await native.addListener('moneyObservation', () => {void drainMoneyIntake();});
   void syncPush();
   window.addEventListener(FOCUS_CHANGED, () => {void syncTimer();});
   window.addEventListener(DEVICE_PREFS_CHANGED, () => {void syncCalendar();});

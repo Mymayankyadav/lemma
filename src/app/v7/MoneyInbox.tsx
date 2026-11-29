@@ -1,0 +1,38 @@
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { getMoneyApi } from '../../data/money/api';
+import type { MoneyProposal } from '../../data/money/contract';
+import { useMoneySnapshot, useRefreshMoney } from '../../data/money/queries';
+import { makeMoneyCommand } from '../../data/money/value';
+import { Button } from '../../ui/v7/components';
+
+/** Separate Money rows share the Inbox surface, without granting the study approval path access. */
+export default function MoneyInbox() {
+  const query = useMoneySnapshot(), refresh = useRefreshMoney();
+  const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState('');
+  const proposals = (query.data?.proposals ?? []).filter(row => row.status === 'pending');
+  async function decide(proposal: MoneyProposal, accept: boolean) {
+    if (busy) return;
+    setBusy(proposal.id); setError('');
+    try {
+      const receipt = await getMoneyApi().command(makeMoneyCommand('money_proposals', accept ? 'approve' : 'reject', {}, proposal.id, proposal.version));
+      if (!['applied', 'replayed'].includes(receipt.status)) throw new Error(receipt.message ?? receipt.conflict?.message ?? 'The proposal changed. Refresh and review it again.');
+      await refresh();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not record that decision.'); }
+    finally { setBusy(null); }
+  }
+  return <section className="v7-card" aria-label="Money proposals">
+    <h2>Money proposals</h2>
+    {query.isPending && <p role="status">Checking money proposals…</p>}
+    {query.isError && <p role="alert">Money proposals could not load. <Button variant="ghost" onClick={() => { void query.refetch(); }}>Try again</Button></p>}
+    {query.data && !proposals.length && <p>No money proposals waiting.</p>}
+    {error && <p role="alert">{error}</p>}
+    <ul>{proposals.slice(0, 20).map(proposal => <li key={proposal.id}>
+      <h3><Link to={`/money/proposals/${proposal.id}`}>{query.data?.settings.blurAmounts ? 'Review money proposal' : proposal.title}</Link></h3>
+      {!query.data?.settings.blurAmounts && <><p>{proposal.reason}</p><ul>{proposal.effects.map((effect, i) => <li key={i}>{effect}</li>)}</ul></>}
+      <p>Approval records the proposed changes. Payment handoffs need a separate confirmation.</p>
+      <Button disabled={busy !== null} onClick={() => { void decide(proposal, false); }}>Reject</Button>
+      <Link className="v7-button v7-secondary" to={`/money/proposals/${proposal.id}`}>Review changes</Link>
+    </li>)}</ul>
+  </section>;
+}

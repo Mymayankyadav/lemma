@@ -12,6 +12,11 @@ export function useMoneySnapshot(enabled = true) {
   const client = useQueryClient();
   const [owner, setOwner] = useState(moneyOwner);
   useEffect(() => onAccountChange(() => { client.removeQueries({ queryKey: ['money'] }); setOwner(moneyOwner()); }), [client]);
+  useEffect(() => {
+    const changed = () => { void client.invalidateQueries({ queryKey: ['money'] }); void client.invalidateQueries({ queryKey: ['home'] }); };
+    window.addEventListener('lemma:money-changed', changed);
+    return () => window.removeEventListener('lemma:money-changed', changed);
+  }, [client]);
   return useQuery({ queryKey: ['money', owner, 'snapshot'], enabled: enabled && isFlagOn('money') && !!owner,
     staleTime: 15_000, gcTime: 60_000, retry: false, queryFn: () => getMoneyApi().snapshot() });
 }

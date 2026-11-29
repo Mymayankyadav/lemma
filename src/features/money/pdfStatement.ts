@@ -1,0 +1,71 @@
+import { getDocument, GlobalWorkerOptions, PasswordException } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import { parseStatementDate } from '../../../supabase/functions/_shared/money/evidence';
+
+GlobalWorkerOptions.workerSrc = workerUrl;
+export const PASSWORD_REQUIRED = 'This statement needs its PDF password.';
+
+type Part = { str: string; x: number; end: number; y: number };
+function xColumns(parts: Part[]) {
+  const cells: { text: string; x: number; end: number }[] = [];
+  for (const part of parts) {
+    const last = cells.at(-1);
+    if (last && part.x - last.end < 10) { last.text += ` ${part.str}`; last.end = Math.max(last.end, part.end); }
+    else cells.push({ text: part.str, x: part.x, end: part.end });
+  }
+  return cells;
+}
+
+/** Preserve the horizontal position of empty debit and credit cells. */
+export async function readStatementPdf(bytes: ArrayBuffer, password: string, signal: AbortSignal): Promise<string[][]> {
+  const task = getDocument({ data: new Uint8Array(bytes), password, useSystemFonts: true });
+  const abort = () => { void task.destroy().catch(() => undefined); };
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    const pdf = await task.promise;
+    if (pdf.numPages > 75) throw new Error('Use a statement with 75 pages or fewer.');
+    const table: string[][] = [];
+    let anchors: { x: number; end: number }[] = [];
+    for (let number = 1; number <= pdf.numPages; number++) {
+      if (signal.aborted) throw new Error('Reading cancelled.');
+      const page = await pdf.getPage(number);
+      try {
+        const text = await page.getTextContent();
+        const parts = text.items.flatMap(item => 'str' in item && item.str.trim() ? [{ str: item.str.trim(), x: item.transform[4],
+          end: item.transform[4] + item.width, y: item.transform[5] }] : []).sort((a, b) => b.y - a.y || a.x - b.x);
+        const lines: Part[][] = [];
+        for (const part of parts) {
+          const last = lines.at(-1);
+          if (last && Math.abs(last[0].y - part.y) <= 2) last.push(part); else lines.push([part]);
+        }
+        for (const line of lines) {
+          line.sort((a, b) => a.x - b.x);
+          const rawCells = xColumns(line);
+          const all = rawCells.map(cell => cell.text).join(' ');
+          if (rawCells.length >= 4 && /\bdate\b/i.test(all) && /\b(?:narration|description|particulars|remarks)\b/i.test(all) && /\bbalance\b/i.test(all)) {
+            anchors = rawCells; table.push(rawCells.map(cell => cell.text));
+          } else if (anchors.length && parseStatementDate(rawCells[0]?.text ?? '')) {
+            const row = anchors.map(() => '');
+            for (const part of line) {
+              const column = anchors.reduce((index, anchor, candidate) => part.x >= anchor.x - 6 ? candidate : index, 0);
+              row[column] += `${row[column] ? ' ' : ''}${part.str}`;
+            }
+            table.push(row);
+          } else if (!anchors.length || /^(?:closing balance|statement balance|period to|total|page \d+)\b/i.test(all)) table.push(rawCells.map(cell => cell.text));
+          else if (rawCells.some(cell => /\d/.test(cell.text)) && /\d{1,4}[\/-]\d{1,2}/.test(all)) {
+            // Preserve a potential failed row so the parser rejects rather than silently dropping it.
+            table.push(rawCells.map(cell => cell.text));
+          }
+        }
+      } finally { page.cleanup(); }
+    }
+    if (!table.length) throw new Error('This PDF has no selectable text. Try a CSV statement from your bank.');
+    return table;
+  } catch (error) {
+    if (error instanceof PasswordException) throw new Error(PASSWORD_REQUIRED);
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', abort);
+    await task.destroy().catch(() => undefined);
+  }
+}

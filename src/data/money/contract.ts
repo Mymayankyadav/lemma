@@ -132,6 +132,8 @@ export interface ImportRow {
 export interface ImportBatch {
   id: string; version: number; accountId: string; fileName: string; fileHash: string;
   template: string; status: 'parsed' | 'needs_review' | 'committed' | 'rolled_back' | 'failed';
+  summary?: { rowCount: number; creditMinor: MoneyMinor; debitMinor: MoneyMinor; linkedCount: number; newCount: number; ignoredCount: number; reviewCount: number };
+  nextCursor?: string | null;
   openingMinor: MoneyMinor; closingMinor: MoneyMinor; fromOn: CivilDate; toOn: CivilDate;
   proofs: ImportProof[]; rows: ImportRow[]; createdAt: string;
 }
@@ -149,14 +151,20 @@ export interface MoneySnapshot {
   obligations: Obligation[]; series: RecurringSeries[]; envelopes: Envelope[];
   policies: MoneyPolicy[]; reservations: Reservation[]; wishlist: WishlistItem[];
   supplies: SupplyItem[]; shoppingList?: ShoppingItem[]; holdings: Holding[]; goals: InvestmentGoal[];
-  decisions: ProofCard[]; proposals: MoneyProposal[]; connections: MoneyConnection[];
+  investTargets?: InvestmentsTargets;
+  decisions: ProofCard[]; proposals: MoneyProposal[]; connections: MoneyConnection[]; payees?: MoneyPayee[];
   imports: ImportBatch[]; forecast: ForecastView | null;
   notices: { id: string; label: string; detail: string; href: string; severity: 'info' | 'warning' }[];
 }
 export type MoneyResource = 'money_accounts' | 'money_entries' | 'money_categories' | 'money_settings' |
   'money_obligations' | 'money_series' | 'money_envelopes' | 'money_policies' | 'money_reservations' |
-  'money_wishlist' | 'money_import_batches' | 'money_decisions' | 'money_proposals' | 'money_grants' |
-  'supply_items' | 'supply_observations' | 'supply_list_items' | 'invest_holdings' | 'invest_goals' | 'invest_trades' | 'money_executions';
+  'money_wishlist' | 'money_import_batches' | 'money_decisions' | 'money_proposals' | 'money_grants' | 'money_payees' |
+  'supply_items' | 'supply_observations' | 'supply_list_items' | 'invest_holdings' | 'invest_goals' | 'invest_trades' | 'invest_targets' | 'money_executions';
+export interface InvestmentsTargets {
+  id: string; version: number; targets: Partial<Record<Holding['assetClass'], number>>;
+  bands?: Partial<Record<Holding['assetClass'], [number, number]>>; includeLocked: boolean;
+}
+export interface MoneyPayee { id: string; version: number; label: string; source: 'saved' | 'scanned_qr'; }
 export interface ShoppingItem {
   id: string; version: number; supplyId: string | null; title: string;
   status: 'needed' | 'bought' | 'dismissed'; quantity: string; neededOn: CivilDate | null;
@@ -198,6 +206,7 @@ export interface MoneyApi {
   getEntry(id: string): Promise<Entry | null>;
   evaluate(request: EvaluateRequest): Promise<ProofCard>;
   previewImport(request: ImportRequest): Promise<ImportBatch>;
+  getImport(id: string, after?: string): Promise<ImportBatch | null>;
   exportAll(): Promise<string>;
   grantAudit(id: string): Promise<{ at: string; tool: string; purpose: string; summary: string }[]>;
 }

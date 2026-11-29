@@ -61,6 +61,15 @@ export interface DeviceCalendar {id: string; name: string; account: string; colo
 export interface SharedItem {kind: 'text' | 'file'; text?: string; subject?: string; files?: {path: string; name: string; mime: string; size: number}[]}
 
 export type PermissionWord = 'granted' | 'denied' | 'prompt';
+export interface NativeMoneyObservation {
+  id: string; source: 'sms' | 'notification'; sender: string; accountMask: string | null;
+  amountMinor: number; currency: 'INR'; occurredAt: string; reference: string | null;
+  merchantText: string; bodyHash: string; templateVersion: 'in-bank-v1';
+}
+export interface NativeMoneyIntakeStatus {
+  smsPermission: PermissionWord; notificationAccess: boolean; smsEnabled: boolean;
+  notificationsEnabled: boolean; pending: number;
+}
 
 export interface LemmaNativePlugin {
   setSession(session: NativeSession): Promise<void>;
@@ -96,13 +105,22 @@ export interface LemmaNativePlugin {
   /** AW2: write `text` to the app's cache as `name` and open Android's share sheet with it. */
   shareFile(options: {name: string; mime: string; text: string; title?: string}): Promise<{shared: boolean}>;
 
+  moneyIntakeStatus(): Promise<NativeMoneyIntakeStatus>;
+  moneyIntakeSet(options: {ownerId: string; sms: boolean; notifications: boolean}): Promise<void>;
+  openMoneyNotificationSettings(): Promise<void>;
+  moneyIntakePending(): Promise<{ownerId: string; items: NativeMoneyObservation[]}>;
+  moneyIntakeAck(options: {ownerId: string; ids: string[]}): Promise<void>;
+  moneyIntakeBackfill(options: {days: number}): Promise<{pending: number}>;
+  moneyUnlock(): Promise<{authenticated: boolean}>;
+  moneyOpenUpi(options: {url: string}): Promise<{opened: boolean}>;
+
   /** N163: this phone's Firebase Cloud Messaging token. `configured` is false when the app has no Firebase values; `token` is null until Firebase issues one (a `pushToken` event follows). */
   pushToken(): Promise<{configured: boolean; token: string | null}>;
 
   /** N220: the system keyboard-tap haptic (HapticFeedbackConstants.KEYBOARD_TAP) on the web view. */
   keyTap(): Promise<void>;
 
-  addListener(event: 'timerAction' | 'shareReceived' | 'pushToken' | 'timerChanged', handler: () => void): Promise<{remove: () => Promise<void>}>;
+  addListener(event: 'timerAction' | 'shareReceived' | 'pushToken' | 'timerChanged' | 'moneyObservation', handler: () => void): Promise<{remove: () => Promise<void>}>;
 }
 
 /**

@@ -1,3 +1,4 @@
+import MoneyTodayCard from '../../money/MoneyTodayCard';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {formatShortDate} from '../../../lib/format';
 import {NextStep,TodayFirstRun} from './NextStep';
@@ -239,6 +240,7 @@ export default function V7Today(){
       <span style={{width:Math.min(100,row.value/row.max*100)+'%'}}/></span>
     </div>)}
    </section></Disclosure>}
+   {isFlagOn('money')&&home.data?.money&&<MoneyTodayCard card={home.data.money}/>}
    {!nextStepEnabled&&(needs.total>0||pending>0)&&<section className="v7-card v7-today-needs" aria-label="Needs you">
     <h2>Needs you</h2>
     {needs.rows.map(row=>row.kind==='overdue'?<div key="overdue" className="v7-today-need"><StatusBadge tone="warning">{row.count} overdue</StatusBadge><span/>

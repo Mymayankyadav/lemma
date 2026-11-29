@@ -1,6 +1,10 @@
 import type { Account, Entry, EntryPage, EntryQuery, EvaluateRequest, ImportBatch, ImportRequest, MoneyApi, MoneyCommand, MoneyReceipt, MoneyResource, MoneySnapshot, ProofCard } from './contract';
 import { buildMoneyPersona, emptyMoneySnapshot, MONEY_PERSONA_AS_OF } from './persona';
-import { civilDate, cleanMoneyText, makeMoneyCommand, minor, moneyFact } from './value';
+import { civilDate, cleanMoneyText, makeMoneyCommand, minor, moneyFact, moneyToday } from './value';
+import { evaluatePurchase } from '../../../supabase/functions/_shared/money/decisions';
+import { countStockProbability } from '../../../supabase/functions/_shared/money/supplies';
+import { simpleCashflow, summarizeCashflow, pacedAllowance } from '../../../supabase/functions/_shared/money/forecast';
+import { moneyRound } from '../../../supabase/functions/_shared/money/stats';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const collections: Partial<Record<MoneyResource, keyof MoneySnapshot>> = {
@@ -80,18 +84,43 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   const account = (id: unknown) => state.accounts.find(row => row.id === id && !row.archived) ?? reject('Choose an active account');
   function recalculate(): void {
     for (const row of state.accounts) {
-      row.balanceMinor = minor(state.entries.filter(entry => entry.status !== 'draft').flatMap(entry => entry.postings).filter(post => post.accountId === row.id).reduce((sum, post) => sum + post.amountMinor, 0));
+      row.balanceMinor = minor(state.entries.filter(entry => entry.status !== 'draft' && entry.valueOn <= moneyToday(state.settings.timeZone)).flatMap(entry => entry.postings).filter(post => post.accountId === row.id).reduce((sum, post) => minor(sum + post.amountMinor), 0));
       row.availableMinor = row.kind === 'credit_card' ? null : row.balanceMinor;
     }
     const balance = state.accounts.filter(row => !row.archived && row.includeInAvailable && row.liquidity === 'instant').reduce((sum, row) => sum + row.balanceMinor, 0);
     state.availableNow = moneyFact(balance, now(), state.accounts.length ? 'derived' : 'missing', state.accounts.map(row => `account:${row.id}@${row.version}`));
     state.investmentValue = moneyFact(state.holdings.reduce((sum, row) => sum + row.valueMinor, 0), now(), state.holdings.length ? 'derived' : 'missing', state.holdings.map(row => `holding:${row.id}@${row.version}`));
     for (const envelope of state.envelopes) {
-      envelope.spentMinor = -state.entries.filter(entry => entry.status !== 'draft' && entry.categoryId === envelope.categoryId && entry.valueOn.startsWith(envelope.period)).reduce((sum, entry) => sum + entry.amountMinor, 0);
+      envelope.spentMinor = -state.entries.filter(entry => entry.status !== 'draft' && !['opening', 'transfer', 'income'].includes(entry.kind) && entry.valueOn.startsWith(envelope.period))
+        .reduce((sum, entry) => minor(sum + (entry.splits.length ? Math.sign(entry.amountMinor) * entry.splits.filter(split => split.categoryId === envelope.categoryId).reduce((part, split) => minor(part + split.amountMinor), 0) : entry.categoryId === envelope.categoryId ? entry.amountMinor : 0)), 0);
     }
-    // Once inputs change, an old forecast cannot remain an apparently current proof.
+    // Recompute against the new watermark; a previous proof never silently becomes current.
     state.forecast = null; state.safeToSpend = null;
+    state.todayAllowance = undefined; state.committed = undefined; state.netWorth = undefined; state.lockedValue = undefined;
     state.asOf = now(); state.watermark = `demo:${++sequence}`;
+    if (state.accounts.some(row => row.includeInAvailable && !row.archived)) {
+      const startOn = moneyToday(state.settings.timeZone), days = Math.min(366, Math.max(2, state.settings.horizonDays + 1));
+      const essential = -state.entries.filter(entry => entry.kind === 'expense' && state.categories.some(category => category.id === entry.categoryId && category.essential)
+        && entry.valueOn <= startOn && Date.parse(startOn) - Date.parse(entry.valueOn) < 28 * 86400000).reduce((total, entry) => minor(total + entry.amountMinor), 0);
+      const input = { owner: 'synthetic-demo', watermark: state.watermark, policyVersion: String(state.settings.version), startOn, days,
+        startingMinor: balance, reserveMinor: state.settings.reserveMinor, countExpectedIncome: state.settings.countExpectedIncome,
+        nominalHorizonDays: days - 1, fallbackHorizonDays: days - 1,
+        essentials: [{ id: 'observed-essential', rate: 1, amount: { meanMinor: moneyRound(essential / 28) }, learning: true }],
+        events: state.obligations.filter(row => row.status === 'scheduled' && row.dueOn >= startOn).map(row => ({ id: row.id, on: row.dueOn,
+          kind: row.kind === 'income' ? 'income' as const : row.kind === 'sip' ? 'sip' as const : 'bill' as const,
+          amountMinor: row.amountMinor, confirmed: row.grade === 'confirmed', horizonAnchor: row.kind === 'income' })),
+      };
+      const summary = summarizeCashflow(input, [simpleCashflow(input)]);
+      const limit = summary.safeToSpend[`0.${state.settings.certainty}` as '0.90' | '0.95' | '0.99'];
+      state.safeToSpend = { ...moneyFact(limit, state.asOf, 'estimated', [state.watermark]), note: 'Synthetic Simple estimate from entered balances, commitments and observed essentials.' };
+      state.todayAllowance = moneyFact(pacedAllowance(limit, startOn, summary.horizonEnd), state.asOf, 'estimated');
+      state.forecast = { asOf: state.asOf, watermark: state.watermark, engine: 'simple', seed: summary.seed, horizonOn: summary.horizonEnd,
+        points: summary.daily.map(day => ({ date: day.on, p05: day.q05, p50: day.q50, p95: day.q95, reserveMinor: state.settings.reserveMinor })),
+        safeToSpend: [90, 95, 99].map(certainty => ({ certainty: certainty as 90 | 95 | 99, amountMinor: summary.safeToSpend[`0.${certainty}` as '0.90' | '0.95' | '0.99'] })),
+        calibration: { periods: 0, breaches: 0, status: 'learning', note: 'Synthetic deterministic baseline; no calibrated probability claim.' },
+        assumptions: ['Entered obligations and the last 28 days of observed essentials.', 'A single deterministic path has no calibrated uncertainty band.'], grade: 'estimated',
+      };
+    }
   }
   function addEntry(id: string, patch: Record<string, unknown>, kind?: Entry['kind'], reverseOf?: Entry): Entry {
     const target = account(patch.accountId), amount = minor(patch.amountMinor);
@@ -121,8 +150,9 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   }
   function reversal(entry: Entry, reason: unknown): Entry {
     if (entry.status !== 'posted') return reject('Only a posted entry can be reversed');
-    const reversed = addEntry(crypto.randomUUID(), { accountId: entry.accountId, amountMinor: -entry.amountMinor, valueOn: entry.valueOn,
+    const reversed = addEntry(crypto.randomUUID(), { accountId: entry.accountId, amountMinor: -entry.amountMinor, valueOn: moneyToday(state.settings.timeZone),
       categoryId: entry.categoryId, merchantText: entry.merchantText, noteText: label(reason ?? 'Reversed by you') }, 'reversal', entry);
+    reversed.splits = structuredClone(entry.splits);
     entry.status = 'reversed'; entry.version++; return reversed;
   }
   function importProofs(input: ImportRequest): void {
@@ -248,6 +278,14 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       const proposal = state.proposals.find(value => value.id === target.id)!;
       if (proposal.status !== 'pending' || Date.parse(proposal.expiresAt) <= Date.now()) reject('This proposal is no longer pending');
       if (operation !== 'reject' && proposal.snapshotHash !== state.watermark) reject('This proposal is stale. Review an updated proposal');
+      if (operation !== 'reject') {
+        const effect = proposal.patch;
+        if (!['money_policies', 'money_envelopes', 'money_wishlist', 'money_reservations', 'supply_items', 'supply_list_items', 'invest_goals'].includes(String(effect.resource)) ||
+          !effect.target || typeof effect.target !== 'object' || typeof (effect.target as Record<string, unknown>).id !== 'string' || !effect.patch || typeof effect.patch !== 'object') reject('This proposal has no supported, reviewable change');
+        const applied = execute(makeMoneyCommand(effect.resource as MoneyResource, String(effect.operation), effect.patch as Record<string, unknown>, String((effect.target as Record<string, unknown>).id), Number(effect.expectedVersion)));
+        if (applied.status !== 'applied') reject(applied.conflict?.message ?? 'The proposed record changed');
+        receipt.changed.push(...applied.changed);
+      }
       proposal.status = operation === 'reject' ? 'rejected' : 'accepted'; proposal.version++; mark(proposal.id, proposal.version);
     } else if (resource === 'money_grants' && (operation === 'revoke' || operation === 'revoke_all')) {
       for (const grant of state.connections.filter(value => operation === 'revoke_all' || value.id === target.id)) { grant.revokedAt = now(); grant.version++; mark(grant.id, grant.version); }
@@ -309,23 +347,42 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
     },
     async listEntries(query) { return entriesPage(state.entries, query); },
     async getEntry(id) { return structuredClone(state.entries.find(row => row.id === id) ?? null); },
+    async getImport(id, after) {
+      const batch = state.imports.find(row => row.id === id); if (!batch) return null;
+      const offset = after ? Number(after) : 0;
+      if (!Number.isSafeInteger(offset) || offset < 0) reject('Invalid import cursor');
+      return { ...structuredClone(batch), rows: structuredClone(batch.rows.slice(offset, offset + 50)), nextCursor: offset + 50 < batch.rows.length ? String(offset + 50) : null,
+        summary: { rowCount: batch.rows.length, creditMinor: batch.rows.reduce((sum, row) => minor(sum + Math.max(0, row.amountMinor)), 0),
+          debitMinor: batch.rows.reduce((sum, row) => minor(sum + Math.max(0, -row.amountMinor)), 0),
+          linkedCount: batch.rows.filter(row => row.disposition === 'link').length, newCount: batch.rows.filter(row => row.disposition === 'create').length,
+          ignoredCount: batch.rows.filter(row => row.disposition === 'ignore').length, reviewCount: batch.rows.filter(row => row.disposition === 'review').length } };
+    },
     async evaluate(request: EvaluateRequest) {
       const amount = minor(request.amountMinor); if (amount < 0) reject('Purchase amount must not be negative');
-      const safe = Math.max(0, state.safeToSpend?.value ?? state.availableNow.value - state.settings.reserveMinor);
+      const safe = state.safeToSpend?.value ?? null;
       const supply = state.supplies.find(row => row.id === request.supplyId);
-      const reservePass = amount <= safe;
-      const enough = supply ? Number(request.usableCount ?? supply.estimatedQuantity) > supply.reorderAt && !request.replacement : false;
-      const cap = state.policies.filter(row => row.enabled && row.effect === 'block' && row.kind === 'purchase_cap' && row.limitMinor !== null).every(row => amount <= row.limitMinor!);
-      const verdict = !reservePass || !cap ? 'blocked' : enough ? 'wait' : 'buy';
+      const reservePass = safe !== null && amount <= safe;
+      const envelope = state.envelopes.find(row => row.categoryId === request.categoryId && row.period === moneyToday(state.settings.timeZone).slice(0, 7));
+      const policies = state.policies.filter(row => row.enabled && (!row.categoryId || row.categoryId === request.categoryId));
+      const cap = policies.filter(row => row.effect === 'block' && row.kind === 'purchase_cap' && row.limitMinor !== null).every(row => amount <= row.limitMinor!);
+      const minimum = supply ? Math.floor(supply.reorderAt) + 1 : 0;
+      const elapsedDays = supply ? Math.max(0, Math.floor((Date.parse(moneyToday(state.settings.timeZone)) - Date.parse(supply.observedOn)) / 86400000)) : 0;
+      const stock = supply && Number.isSafeInteger(Number(supply.quantity)) ? request.usableCount !== undefined ? Number(request.usableCount >= minimum)
+        : countStockProbability({ units: Number(supply.quantity), shape: 5, rate: 5 / Math.max(.001, supply.dailyRate), elapsedDays }, minimum) : undefined;
+      const result = evaluatePurchase({ amountMinor: amount, safeToSpendMinor: safe, envelopeRemainingMinor: envelope ? envelope.budgetMinor - envelope.spentMinor : undefined,
+        envelopeHard: envelope?.hard, blocked: !cap, replacement: request.replacement,
+        duplicate: stock === undefined ? undefined : { minimum, probability: stock }, questionsAvailable: request.usableCount === undefined,
+        waitingDays: policies.filter(row => row.kind === 'cooldown' && row.days).reduce((days, row) => Math.max(days, row.days!), 0) });
+      const verdict: ProofCard['verdict'] = result.strength === 'block_in_lemma' ? 'blocked' : result.verdict === 'need_info' ? 'needs_input' : result.verdict === 'replacement' ? 'buy' : result.verdict;
       const evaluatedAt = now(), id = request.decisionId ?? crypto.randomUUID();
       const old = state.decisions.find(row => row.id === id);
       const proof: ProofCard = { id, version: (old?.version ?? 0) + 1, code: `D-${state.decisions.length + (old ? 0 : 1)}`, kind: request.kind,
-        title: label(request.title), status: 'evaluated', verdict, summary: verdict === 'blocked' ? 'This would break a protected limit.' : verdict === 'wait' ? 'You appear to have enough. Check your stock before buying.' : 'This fits the current cash and policy checks.',
+        title: label(request.title), status: 'evaluated', verdict, summary: result.reason,
         amountMinor: amount, currency: 'INR', asOf: evaluatedAt, watermark: state.watermark, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), grade: 'estimated',
-        facts: [{ label: 'Available now', fact: state.availableNow }, { label: 'Protected reserve', fact: moneyFact(state.settings.reserveMinor, evaluatedAt, 'reported') }, { label: 'Current spending limit', fact: moneyFact(safe, evaluatedAt, 'estimated') }],
-        options: [{ key: 'buy', label: 'Buy', amountMinor: amount, feasible: reservePass && cap, reasons: [], utility: null }, { key: 'wait', label: 'Wait', amountMinor: 0, feasible: true, reasons: [], utility: null }],
-        rules: [{ label: 'Protected reserve', passed: reservePass, hard: true }, { label: 'Purchase cap', passed: cap, hard: true }],
-        assumptions: ['Synthetic demo evaluation. A proof records assumptions, not a payment or a guarantee.'], questions: supply ? ['How many usable items do you have now?'] : [], chosenKey: null, evidenceIds: [] };
+        facts: [{ label: 'Available now', fact: state.availableNow }, { label: 'Protected reserve', fact: moneyFact(state.settings.reserveMinor, evaluatedAt, 'reported') }, ...(safe === null ? [] : [{ label: 'Current spending limit', fact: moneyFact(safe, evaluatedAt, 'estimated') }])],
+        options: [{ key: 'buy', label: 'Buy', amountMinor: amount, feasible: reservePass && cap && result.strength !== 'block_in_lemma' && result.verdict !== 'need_info', reasons: [], utility: null }, { key: 'wait', label: 'Wait', amountMinor: 0, feasible: true, reasons: [], utility: null }, { key: 'skip', label: 'Skip', amountMinor: 0, feasible: true, reasons: [], utility: null }],
+        rules: [{ label: 'Protected reserve', passed: reservePass, hard: true }, { label: 'Purchase cap', passed: cap, hard: true }, ...(envelope ? [{ label: envelope.label, passed: amount <= envelope.budgetMinor - envelope.spentMinor, hard: envelope.hard }] : [])],
+        assumptions: ['Synthetic demo evaluation. A proof records assumptions, not a payment or a guarantee.', ...(result.unless ? [`Unless ${result.unless.text}.`] : [])], questions: result.question ? [result.question] : supply ? ['How many usable items do you have now?'] : [], chosenKey: null, evidenceIds: [] };
       if (old) state.decisions[state.decisions.indexOf(old)] = proof; else state.decisions.push(proof);
       save(); return structuredClone(proof);
     },

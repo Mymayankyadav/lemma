@@ -20,6 +20,22 @@ public final class Links {
         return ORIGIN + "#" + safe;
     }
 
+    /** Accept only the bounded UPI pay shape constructed by Money's guarded handoff. */
+    public static boolean validUpi(String value) {
+        if(value==null || value.length()>2048) return false;
+        try {
+            Uri uri=Uri.parse(value);
+            if(!"upi".equals(uri.getScheme()) || !"pay".equals(uri.getHost()) || uri.getFragment()!=null || (uri.getPath()!=null && !uri.getPath().isEmpty())) return false;
+            java.util.Set<String> allowed=new java.util.HashSet<>(java.util.Arrays.asList("pa","pn","am","cu","tn","tr"));
+            for(String name:uri.getQueryParameterNames()) if(!allowed.contains(name) || uri.getQueryParameters(name).size()!=1) return false;
+            String payee=uri.getQueryParameter("pa"),amount=uri.getQueryParameter("am");
+            if(payee==null || !payee.matches("[a-zA-Z0-9._-]{2,128}@[a-zA-Z0-9.-]{2,64}") || !"INR".equals(uri.getQueryParameter("cu"))) return false;
+            if(amount==null || !amount.matches("[0-9]{1,9}(?:\\.[0-9]{1,2})?")) return false;
+            java.math.BigDecimal number=new java.math.BigDecimal(amount);
+            return number.signum()>0 && number.compareTo(new java.math.BigDecimal("5000"))<=0;
+        } catch(Exception invalid) { return false; }
+    }
+
     public static Intent intent(Context context, String route) {
         return new Intent(Intent.ACTION_VIEW, Uri.parse(url(route)))
             .setClass(context, MainActivity.class)

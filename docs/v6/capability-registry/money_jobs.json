@@ -1,0 +1,111 @@
+{
+  "table": "money_jobs",
+  "version": 1,
+  "columns": {
+    "attempts": {
+      "classification": "command-managed",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "cpu_ms_last": {
+      "classification": "command-managed",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "cursor": {
+      "classification": "command-managed",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "id": {
+      "classification": "command-managed",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "idempotency_key": {
+      "classification": "command-managed",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "kind": {
+      "classification": "command-managed",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "lease_id": {
+      "classification": "command-managed",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "lease_until": {
+      "classification": "command-managed",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "max_attempts": {
+      "classification": "command-managed",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "not_before": {
+      "classification": "command-managed",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "payload": {
+      "classification": "command-managed",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "status": {
+      "classification": "command-managed",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "updated_at": {
+      "classification": "derived",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    },
+    "user_id": {
+      "classification": "command-managed",
+      "appPath": "Private Money command, worker or audit machinery",
+      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
+      "exportPolicy": "Operational metadata outside the portable export",
+      "deletionPolicy": "Removed with the owner or by the applicable job lifecycle"
+    }
+  }
+}

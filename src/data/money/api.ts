@@ -53,9 +53,10 @@ function entryRow(value: unknown): Entry {
 export function normalizeMoneySnapshot(value: unknown): MoneySnapshot {
   const row = record(camel(value));
   const asOf = String(row.asOf ?? new Date().toISOString()), base = emptyMoneySnapshot('live', asOf);
-  const arrays = ['categories', 'evidence', 'obligations', 'series', 'envelopes', 'policies', 'reservations', 'wishlist', 'supplies', 'shoppingList', 'holdings', 'goals', 'decisions', 'proposals', 'connections', 'imports', 'notices'] as const;
+  const arrays = ['categories', 'evidence', 'obligations', 'series', 'envelopes', 'policies', 'reservations', 'wishlist', 'supplies', 'shoppingList', 'holdings', 'goals', 'decisions', 'proposals', 'connections', 'payees', 'imports', 'notices'] as const;
   const result = { ...base, asOf, watermark: String(row.watermark ?? asOf), settings: { ...base.settings, ...record(row.settings) } };
   for (const key of arrays) if (Array.isArray(row[key])) Object.assign(result, { [key]: row[key] });
+  if (row.investTargets && typeof row.investTargets === 'object') Object.assign(result, { investTargets: row.investTargets });
   result.accounts = Array.isArray(row.accounts) ? row.accounts.map(value => accountRow(value, asOf)) : [];
   result.entries = Array.isArray(row.entries) ? row.entries.map(entryRow) : [];
   result.availableNow = fact(row.availableNow ?? row.availableNowMinor, base.availableNow);
@@ -117,6 +118,7 @@ export function createLiveMoneyApi(): MoneyApi {
       return data as Awaited<ReturnType<MoneyApi['evaluate']>>;
     },
     async previewImport(request) { return await rpc('money_import_preview', { p: request }) as Awaited<ReturnType<MoneyApi['previewImport']>>; },
+    async getImport(id, after) { return await rpc('money_import_read', { p_id: id, p_after: after ?? null, p_limit: 50 }) as Awaited<ReturnType<MoneyApi['getImport']>>; },
     async exportAll() { return JSON.stringify(await rpc('money_export'), null, 2); },
     async grantAudit(id) { return await rpc('money_grant_audit', { p_id: id }) as Awaited<ReturnType<MoneyApi['grantAudit']>>; },
   };
