@@ -1,12 +1,12 @@
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {Disclosure} from '../../../ui/v7/Disclosure';
-import {formatShortDate} from '../../../lib/format';
+import {formatClock,formatShortDate} from '../../../lib/format';
 import {NextStep,TodayFirstRun,TodayUpNext} from './NextStep';
 import {retryLazy,retryNamed} from '../../../app/lazyModule';
 import {Suspense,useEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {haptic} from '../../../ui/v7/haptics';
 import {Link,useNavigate,useSearchParams} from 'react-router';
-import {Check,ChevronRight,Pause,Play} from 'lucide-react';
+import {Check,ChevronRight,CircleAlert,Inbox,ListChecks,Pause,Play} from 'lucide-react';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {readWeekdayMinutes,weekdayOwner} from '../../../data/study-weekdays';
 import {useQuery} from '@tanstack/react-query';
@@ -27,10 +27,12 @@ import {Emblem} from '../../../ui/v7/Emblem';
 import {SubjectMark,subjectClass,type Subject} from '../../../ui/v7/Subject';
 import {openCalendarAfterSheet} from '../../../app/v7/calendarHandoff';
 import {TodayExams} from '../../exam/TodayExams';
+import {recentExamReturn} from '../../../../supabase/functions/_shared/exam/return';
 import {HubHeader} from '../../../app/v7/PageHeaders';
 import {useReadingIntent} from '../../../app/v7/readingIntent';
 import {useSignatureElement,useSignatureNavigation} from '../../../app/v7/signatureTransition';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {announceFocusChange,focusClock,focusWord,useActiveFocus,useNow} from '../../../app/v7/focus';
 import {kitSubject} from '../../atlas/v7/model';
 import {practiceProgress} from '../../practice/progress';
@@ -53,7 +55,7 @@ export default function V7Today(){
  const home=useHome(),settings=useSettings(),navigate=useNavigate(),notify=useToast();
  const readingIntent=useReadingIntent();
  const online=useOnline(),canLoad=online||getMode()==='demo';
- const desktop=useMinWidth(1100),screens=isFlagOn('uiScreens'),nextStepEnabled=screens||isFlagOn('todayNextStep');
+ const desktop=useMinWidth(1100),beta=useSurfaceBeta();
  const {entry,remember}=useActiveFocus();
  const signature=useSignatureElement('focus'),sharedNavigation=useSignatureNavigation();
  const openFocus=()=>navigate('/focus',{viewTransition:sharedNavigation});
@@ -150,28 +152,43 @@ export default function V7Today(){
   first:{chip:'First path',title:'Start your first path',line:'A path gives your ideas a place to grow.'},
  };
  const copy=heroCopy[state];
- const weekday=useQuery({queryKey:['study-weekdays',weekdayOwner()],queryFn:readWeekdayMinutes,enabled:nextStepEnabled&&!!weekdayOwner()});
- const firstRun=nextStepEnabled&&state==='first'&&!!home.data&&canLoad;
+ const firstRun=beta&&state==='first'&&!!home.data&&canLoad;
+ const weekday=useQuery({queryKey:['study-weekdays',weekdayOwner()],queryFn:readWeekdayMinutes,enabled:firstRun&&!!weekdayOwner()});
  const examHome=(ready||partial)&&isFlagOn('examMode')&&home.data?.exam?.sittings.length?home.data:undefined;
- const examRows=screens&&examHome?<TodayExams home={examHome} now={now} rows/>:undefined;
+ const examRows=beta&&examHome?<TodayExams home={examHome} now={now} rows/>:undefined;
  const nextCommitment=blocks.find(block=>block.status==='planned'&&Date.parse(block.startsAt)>now);
- const todayLabel=new Intl.DateTimeFormat('en-GB',{timeZone:zone,weekday:'long',day:'numeric',month:'long'}).format(date);
+ const shortDate=formatShortDate(day,{zone});
+ const todayLabel=beta?shortDate+(firstRun?'':' · '+formatClock(date,{zone,clock24h:settings.data?.clock24h})):
+  new Intl.DateTimeFormat('en-GB',{timeZone:zone,weekday:'long',day:'numeric',month:'long'}).format(date);
  const nowLeft=stripSegment(localMinute(date,zone),localMinute(date,zone),windowMinutes).left;
  const continuePaths=projects.length>0&&<section className="v7-today-continue" aria-label="Continue">
   <div className="v7-card-heading"><h2>Continue</h2><Link to="/projects">All paths<ChevronRight aria-hidden="true"/></Link></div>
-  <div className="v7-today-tiles">{projects.slice(0,nextStepEnabled?3:6).map(project=>{const subject=kitSubject(project.subject.name);
+  <div className="v7-today-tiles">{projects.slice(0,beta?3:6).map(project=>{const subject=kitSubject(project.subject.name);
    return <Link key={project.id} className={'v7-today-tile '+subjectClass(subject)} to={'/p/'+encodeURIComponent(project.slug)} {...readingIntent(project.slug)}>
-    <span className="v7-today-tile-cover"><Emblem subject={subject} seed={project.id} size={96} tier="tile" animate={false}/></span>
-    <strong>{project.title}</strong><small>{project.current?'Now: '+project.current.title:'Explore the next checkpoint'}</small>
+    {beta?<span className="v7-today-tile-progress"><SubjectMark subject={subject}/>{project.done} / {project.total}</span>:
+     <span className="v7-today-tile-cover"><Emblem subject={subject} seed={project.id} size={96} tier="tile" animate={false}/></span>}
+    <strong>{project.title}</strong><small>{project.current?(beta?'':'Now: ')+project.current.title:'Explore the next checkpoint'}</small>
     <span className="v7-today-tile-meter" role="meter" aria-label={project.title+' progress'} aria-valuemin={0} aria-valuemax={Math.max(1,project.total)} aria-valuenow={project.done}>
      <span style={{width:(project.total?Math.min(100,project.done/project.total*100):0)+'%'}}/></span>
    </Link>;})}</div>
  </section>;
- return <main id="main-content" className="v7-page v7-today" aria-label="Today" data-recommended-step={screens||undefined}>
-  <HubHeader title={firstRun?'Welcome to Lemma':nextStepEnabled&&localMinute(date,zone)<240?'Still up?':todayGreeting(date,zone)} date={nextStepEnabled?formatShortDate(day,{zone}):todayLabel} settings display>
-   {!nextStepEnabled&&<p className="v7-today-briefing">{ready?briefing:' '}{ready&&asOf!==null&&<> <AsOf at={asOf} zone={zone}/></>}</p>}
+ const dailyTargets=targets.length>0&&<Disclosure label="Daily targets" defaultOpen={!beta} animate={beta}><section className="v7-card" aria-label="Targets">
+  {targets.map(row=><div key={row.key} className="v7-today-target"><span>{row.label}</span>
+   {targetDone(row)?<span className="v7-notice"><Check aria-hidden="true"/>Done</span>:<span className="v7-meta">{row.value} of {row.max}{row.key==='focus'?' min':''}{row.key==='reviews'&&row.max>row.value?' · '+(row.max-row.value)+' left':''}</span>}
+   <span className="v7-today-target-track" data-complete={targetDone(row)?'true':undefined} role="meter" aria-label={row.label} aria-valuemin={0} aria-valuemax={row.max} aria-valuenow={Math.min(row.value,row.max)}>
+    <span style={{width:Math.min(100,row.value/row.max*100)+'%'}}/></span>
+  </div>)}
+ </section></Disclosure>;
+ const overview=targets.filter(row=>row.key!=='practice').map(row=>{
+  if(row.key==='focus')return 'Focus '+row.value+' / '+row.max+' min';
+  return getMode()==='demo'?'Reviews '+row.value+' / '+row.max:row.max+' due for review';
+ }).join(' · ');
+ return <main id="main-content" className="v7-page v7-today" aria-label="Today" data-recommended-step={beta||undefined}>
+  <HubHeader title={firstRun?'Welcome to Lemma':beta&&localMinute(date,zone)<240?'Still up?':todayGreeting(date,zone)} date={todayLabel} inbox={!firstRun||pending>0} settings display>
+   {firstRun&&<p className="v7-today-briefing">Three steps to your first study session.</p>}
+   {!beta&&<p className="v7-today-briefing">{ready?briefing:' '}{ready&&asOf!==null&&<> <AsOf at={asOf} zone={zone}/></>}</p>}
   </HubHeader>
-  {!screens&&examHome&&<TodayExams home={examHome} now={now}/>}
+  {!beta&&examHome&&<TodayExams home={examHome} now={now}/>}
   {!ready?<>
    {partial&&home.data&&<>
     <p className="v7-today-briefing">{home.data.due} {home.data.due===1?'card':'cards'} due{home.dataUpdatedAt>0&&<> <AsOf at={home.dataUpdatedAt} zone={zone}/></>}</p>
@@ -183,11 +200,12 @@ export default function V7Today(){
      <Button small onClick={()=>{void home.refetch();void reload();}}>Retry</Button></div>
     :<div className="v7-today-skeleton" role="status" aria-label="Today loading"><span/><span/><span/></div>}
   </>:<>
-   {nextStepEnabled?firstRun?<TodayFirstRun configured={Boolean(typeof weekday.data==='number'?weekday.data:weekday.data?.some(value=>value>0))} tutor={Boolean(settings.data?.connectorLastSeenAt)} onFocus={()=>setQuick(true)} lead={screens} signature={signature}/>
-    :<NextStep now={now} day={day} zone={zone} localMinute={localMinute(date,zone)} logged={logged} focusMinutes={settings.data?.focusDefaults?.focus_minutes??25}
+   {beta?firstRun?<TodayFirstRun configured={Boolean(typeof weekday.data==='number'?weekday.data:weekday.data?.some(value=>value>0))} tutor={Boolean(settings.data?.connectorLastSeenAt)} onFocus={()=>setQuick(true)} signature={signature}/>
+    :<NextStep key={day} now={now} day={day} zone={zone} clock24h={settings.data?.clock24h??true} localMinute={localMinute(date,zone)} logged={logged} focusMinutes={settings.data?.focusDefaults?.focus_minutes??25}
       due={due} reviewMinutes={reviewMinutes??10} pending={!!entry} closed={!!data?.closed}
-      projects={projects} tasks={data?.tasks??[]} commitment={nextCommitment} onCommitmentDetails={nextCommitment?opener=>{blockOpener.current=opener;setEditingBlock(nextCommitment);}:undefined}
-      lead={screens} signature={signature} examRows={examRows} startingFocus={busy}
+      afterExam={!!examHome?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,now))}
+      projects={projects} tasks={data?.tasks??[]} commitment={nextCommitment} onCommitmentDetails={(block,opener)=>{blockOpener.current=opener;setEditingBlock(block);}}
+      signature={signature} startingFocus={busy}
       onFocus={()=>setQuick(true)} onStartFocus={(title,links)=>{void act(async()=>{
         const study=getStudyApi();
         if(await study.activeStudyEntry())throw Error('A focus session is already running.');
@@ -223,9 +241,17 @@ export default function V7Today(){
     <h2>Three ways to begin</h2>
     <ol><li>Start a path for what you want to prove.</li><li>Connect your tutor and approve its plan in the Inbox.</li><li>Put a study block on today's calendar.</li></ol>
    </section>:<>
-   {(nextStepEnabled||isFlagOn('v7Ruler'))?<Ruler window={windowMinutes} now={localMinute(date,zone)} summary={minutesLabel(planned)+' planned · '+minutesLabel(logged)+' done'}
+   {(beta||isFlagOn('v7Ruler'))?<Ruler window={windowMinutes} now={localMinute(date,zone)}
+    compact={beta} summary={beta&&overview?overview:minutesLabel(planned)+' planned · '+minutesLabel(logged)+' done'}
     blocks={blocks.map(block=>{const start=localMinute(block.startsAt,zone);return {id:block.id,start,end:start+(Date.parse(block.endsAt)-Date.parse(block.startsAt))/60_000,
-     klass:subjectClass(subjectOf(block.projectId).subject),past:Date.parse(block.endsAt)<=now,title:block.title};})}/>:
+     klass:subjectClass(subjectOf(block.projectId).subject),past:Date.parse(block.endsAt)<=now,title:block.title,busy:block.kind==='busy'};})}>
+     {beta&&<nav className="v7-today-glance" aria-label="Needs you">
+      {(data?.overdue??0)>0&&<Link className="v7-meta-chip v7-target" data-v7-state="chip" data-tone="warning" to="/calendar?view=day&overdue=1"><CircleAlert aria-hidden="true"/>{data?.overdue} overdue</Link>}
+      {needTasks.length>0&&<Link className="v7-meta-chip v7-target" data-v7-state="chip" aria-label={needTasks.length+' tasks due'} to="/tasks"><ListChecks aria-hidden="true"/>{needTasks.length} due</Link>}
+      {practice.due.length>0&&<Link className="v7-meta-chip v7-target" data-v7-state="chip" to="/practice"><MEANING_ICON.practice aria-hidden="true"/>Practice due</Link>}
+      {pending>0&&<Link className="v7-meta-chip v7-target" data-v7-state="chip" to="/proposals"><Inbox aria-hidden="true"/>{pending} to approve</Link>}
+     </nav>}
+   </Ruler>:
    <Link to="/calendar?view=day" className="v7-card v7-today-strip-card" aria-label={'Today: '+minutesLabel(planned)+' planned, '+minutesLabel(logged)+' done. Open Calendar Day.'}>
     <span className="v7-card-heading"><h2>Today</h2><span>{minutesLabel(planned)} planned · {minutesLabel(logged)} done<ChevronRight aria-hidden="true"/></span></span>
     <span className="v7-today-strip" aria-hidden="true">
@@ -236,21 +262,8 @@ export default function V7Today(){
     </span>
     <span className="v7-today-hours" aria-hidden="true">{stripTicks(windowMinutes).map(tick=><span key={tick.label} style={{left:tick.left+'%'}}>{tick.label}</span>)}</span>
    </Link>}
-   {nextStepEnabled&&<nav className="v7-today-glance" aria-label="Needs you">
-    {(data?.overdue??0)>0&&<Link className="v7-meta-chip v7-target" data-v7-state="chip" to="/calendar?view=day&overdue=1">{data?.overdue} overdue</Link>}
-    {needTasks.length>0&&<Link className="v7-meta-chip v7-target" data-v7-state="chip" to="/tasks">Tasks due</Link>}
-    {practice.due.length>0&&<Link className="v7-meta-chip v7-target" data-v7-state="chip" to="/practice">Practice due</Link>}
-    {due>0&&<Link className="v7-meta-chip v7-target" data-v7-state="chip" to="/review">{due} due</Link>}
-    {pending>0&&<Link className="v7-meta-chip v7-target" data-v7-state="chip" to="/proposals">{pending} to approve</Link>}
-   </nav>}
-   {targets.length>0&&<Disclosure label="Daily targets" defaultOpen={!nextStepEnabled} animate={screens}><section className="v7-card" aria-label="Targets">
-    {targets.map(row=><div key={row.key} className="v7-today-target"><span>{row.label}</span>
-     {targetDone(row)?<span className="v7-notice"><Check aria-hidden="true"/>Done</span>:<span className="v7-meta">{row.value} of {row.max}{row.key==='focus'?' min':''}{row.key==='reviews'&&row.max>row.value?' · '+(row.max-row.value)+' left':''}</span>}
-     <span className="v7-today-target-track" data-complete={targetDone(row)?'true':undefined} role="meter" aria-label={row.label} aria-valuemin={0} aria-valuemax={row.max} aria-valuenow={Math.min(row.value,row.max)}>
-      <span style={{width:Math.min(100,row.value/row.max*100)+'%'}}/></span>
-    </div>)}
-   </section></Disclosure>}
-   {!nextStepEnabled&&(needs.total>0||pending>0)&&<section className="v7-card v7-today-needs" aria-label="Needs you">
+   {!beta&&dailyTargets}
+   {!beta&&(needs.total>0||pending>0)&&<section className="v7-card v7-today-needs" aria-label="Needs you">
     <h2>Needs you</h2>
     {needs.rows.map(row=>row.kind==='overdue'?<div key="overdue" className="v7-today-need"><StatusBadge tone="warning">{row.count} overdue</StatusBadge><span/>
       <Link className="v7-button v7-ghost v7-small v7-target" data-v7-state="button" data-v7-button-size="small" to="/calendar?view=day&overdue=1"><span className="v7-button-label">Triage</span></Link></div>
@@ -264,15 +277,17 @@ export default function V7Today(){
     {pending>0&&<Link className="v7-today-need" to="/proposals"><span className="v7-today-fan" aria-hidden="true"><i/><i/><i/></span><span><strong>{pending} {pending===1?'proposal':'proposals'} from your tutor</strong><small>Decide in the Inbox.</small></span><ChevronRight aria-hidden="true"/></Link>}
    </section>}
    {continuePaths}
+   {examRows&&<TodayUpNext>{examRows}</TodayUpNext>}
+   {beta&&dailyTargets}
    <Disclosure label="Study details" mountWhenOpen>
     <Suspense fallback={<p role="status">Loading study details…</p>}><StudyDetails/></Suspense>
    </Disclosure>
-   {!nextStepEnabled&&offerClose(hourNow,!!data?.closed)&&<section className="v7-card v7-today-close" aria-label="Close the day">
+   {!beta&&offerClose(hourNow,!!data?.closed)&&<section className="v7-card v7-today-close" aria-label="Close the day">
     <span><strong>{minutesLabel(logged)} studied today</strong><small>Look back and set up tomorrow.</small></span>
     <Link className="v7-button v7-secondary" to="/today/close"><span>Close the day</span></Link></section>}
    </>}
   </>}
-  {desktop&&data&&<aside className="v7-today-desktop-grid" aria-label="Today's calendar">
+  {desktop&&data&&!firstRun&&<aside className="v7-today-desktop-grid" aria-label="Today's calendar">
    <div className="v7-card-heading"><h2 className="v7-headline">Today</h2><Link to="/calendar?view=day">Open calendar</Link></div>
    <Suspense fallback={<p role="status">Loading today's grid…</p>}><DesktopDayGrid date={day} zone={zone} clock={instant=>clockTime(instant,zone)} entries={data.entries} blocks={data.blocks} now={now} busy={busy}
     lookOf={block=>({subjectClass:subjectClass(subjectOf(block.projectId).subject),path:projectOf(block.projectId)?.title??''})}

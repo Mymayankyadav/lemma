@@ -1,5 +1,4 @@
-import {useEffect,useLayoutEffect,useState} from 'react';
-import {durations} from '../ui/v7/motion';
+import {useLayoutEffect} from 'react';
 import {Link,useLocation,useNavigate} from 'react-router';
 import {v7ScreenFor,type V7Screen} from './v7Kit';
 import BootReady from './BootReady';
@@ -61,22 +60,13 @@ export function markLoadingSurface(element:HTMLElement|null){
 }
 
 export function RouteFallback(){
- const uiBeta=useSurfaceBeta();
- const {pathname}=useLocation(),preference=useSurfaceBeta(),v7=isFlagOn('v7Shell');
- const beta=v7&&preference;
- const foundations=v7&&uiBeta;
- const [visible,setVisible]=useState(false);
- useEffect(()=>{
-  if(!beta||foundations)return;
-  const timer=window.setTimeout(()=>setVisible(true),durations.skeletonDelay*1000);
-  return()=>window.clearTimeout(timer);
- },[beta,foundations]);
- if(!beta&&!foundations)return <main className={v7?'v7-page lemma-route-fallback':'lemma-route-fallback'} data-loading-surface="route-generic"><div role="status"><h1>Loading screen…</h1></div></main>;
+ const beta=useSurfaceBeta(),{pathname}=useLocation(),v7=isFlagOn('v7Shell');
+ if(!v7||!beta)return <main className={v7?'v7-page lemma-route-fallback':'lemma-route-fallback'} data-loading-surface="route-generic"><div role="status"><h1>Loading screen…</h1></div></main>;
  return <main className="v7-page lemma-route-fallback" aria-label="Opening screen" data-route-fallback="" aria-busy="true">
-  {foundations&&<BootReady/>}
+  <BootReady/>
   <h1 className="sr-only">{routeLoadingLabel(pathname)}</h1>
-  {(foundations||visible)&&<div ref={markLoadingSurface} data-loading-surface="route-skeleton" role="status">
+  <div ref={markLoadingSurface} data-loading-surface="route-skeleton" role="status">
    <RouteSkeleton path={pathname}/>
-  </div>}
+  </div>
  </main>;
 }

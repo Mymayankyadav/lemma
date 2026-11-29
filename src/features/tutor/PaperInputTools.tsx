@@ -40,8 +40,8 @@ export function PencilOnlyControl({enabled,onToggle}:{enabled:boolean;onToggle:(
     onClick={onToggle}><Pencil aria-hidden="true"/><span>Pencil only</span></button>;
 }
 
-export function PaperEraserControl({kind,active,disabled,onSelect,onKind}:{
-  kind:'stroke'|'pixel';active:boolean;disabled:boolean;onSelect:()=>void;onKind:(kind:'stroke'|'pixel')=>void;
+export function PaperEraserControl({kind,active,disabled,onSelect,onKind,compact=false}:{
+  kind:'stroke'|'pixel';active:boolean;disabled:boolean;onSelect:()=>void;onKind:(kind:'stroke'|'pixel')=>void;compact?:boolean;
 }) {
   const id=useId(), ref=useRef<HTMLDivElement>(null);
   const [open,setOpen]=useState(false);
@@ -63,8 +63,8 @@ export function PaperEraserControl({kind,active,disabled,onSelect,onKind}:{
       onClick={event=>{if(event.detail===0||!held.current){onSelect();setOpen(false);}held.current=false;}}>
       <Eraser aria-hidden="true"/>
     </button>
-    <button type="button" className="tutor-paper-input-button tutor-paper-eraser-more" aria-label="Eraser type" title="Eraser type"
-      aria-expanded={open} aria-controls={id} disabled={disabled} onClick={()=>setOpen(value=>!value)}><ChevronDown aria-hidden="true"/></button>
+    {!compact&&<button type="button" className="tutor-paper-input-button tutor-paper-eraser-more" aria-label="Eraser type" title="Eraser type"
+      aria-expanded={open} aria-controls={id} disabled={disabled} onClick={()=>setOpen(value=>!value)}><ChevronDown aria-hidden="true"/></button>}
     <Sheet open={open} onClose={()=>setOpen(false)} title="Eraser types" containFocus>
     <div id={id} className="tutor-paper-eraser-choices" role="group" aria-label="Eraser choices">
       {(['stroke','pixel'] as const).map(option=><button key={option} type="button" aria-pressed={kind===option}

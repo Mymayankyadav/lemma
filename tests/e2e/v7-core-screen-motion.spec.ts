@@ -1,13 +1,14 @@
+import {setBetaTesting} from './helpers/beta';
 import {expect,test,type Page,type TestInfo} from '@playwright/test';
 import {NOW} from './v7-scenes';
 
-const route=(path:string,flags='uiScreens')=>'/lemma/?demo=1&flags=v7Shell,v6Shell,'+flags+'#'+path;
+const route=(path:string,flags='')=>'/lemma/?demo=1&flags=v7Shell,v6Shell,'+flags+'#'+path;
 const throttled=process.env.LEMMA_SIGNATURE_PERF==='1';
 type Mark={name:string;tag:string};
 type SignatureRun={old:Mark[];next:Mark[];frames:number[];progress:number[];duration:number;cls:number;finished:boolean;failure?:string};
 type FadeRun={name:string;duration:number;keys:string[];progress:number[]};
 
-test.beforeEach(async({page})=>{
+test.beforeEach(async({page})=>{await setBetaTesting(page);
  await page.clock.setFixedTime(NOW);
 });
 
@@ -15,7 +16,7 @@ const transitions=[
  {
   name:'Paths card to Path header',mark:'path',before:async(page:Page)=>{
    await page.setViewportSize({width:1180,height:788});
-   await page.goto(route('/projects','uiScreens,v7Room'));
+   await page.goto(route('/projects','v7Room'));
    await expect(page.getByRole('link',{name:'Linear Algebra',exact:true})).toBeVisible();
   },
   act:(page:Page)=>page.getByRole('link',{name:'Linear Algebra',exact:true}).click(),
@@ -172,10 +173,10 @@ test('Path uses shared-axis CSS when View Transitions are unavailable',async({pa
   .some(fade=>fade.name.startsWith('v7-route-fade')&&fade.progress.some(value=>value>0&&value<1)))).toBe(true);
 });
 
-test('Path tabs and Progress ranges have visible intermediate frames with Beta off',async({page})=>{
+test('Path tabs and Progress ranges have visible intermediate frames in Beta',async({page})=>{
  await page.emulateMedia({reducedMotion:'no-preference'});
- await page.goto(route('/p/real-analysis','uiFoundations'));
- await expect(page.locator('html')).not.toHaveAttribute('data-v7-beta','');
+ await page.goto(route('/p/real-analysis',''));
+ await expect(page.locator('html')).toHaveAttribute('data-v7-beta','');
  const indicator=page.locator('.v7-path-tabs .v7-selection-indicator');
  await expect(indicator).toHaveAttribute('data-ready','');
  const from=await indicator.evaluate(node=>getComputedStyle(node).translate);
@@ -185,7 +186,7 @@ test('Path tabs and Progress ranges have visible intermediate frames with Beta o
  const fades=()=>page.evaluate(()=>(window as unknown as {lemmaFades:FadeRun[]}).lemmaFades);
  await expect.poll(async()=>(await fades()).some(fade=>fade.name==='v7-m-fade'&&fade.progress.some(value=>value>0&&value<1))).toBe(true);
  await expect.poll(()=>indicator.evaluate(node=>getComputedStyle(node).translate)).not.toBe(from);
- await page.goto(route('/insights?range=7','uiFoundations'));
+ await page.goto(route('/insights?range=7',''));
  await expect(page.getByRole('region',{name:'Focused time'})).toBeVisible();
  await recordFade(page);
  await page.getByRole('radio',{name:'30 days',exact:true}).click();
@@ -194,7 +195,7 @@ test('Path tabs and Progress ranges have visible intermediate frames with Beta o
 
 test('Path switches tabs with a 120 ms opacity fade in reduced motion',async({page})=>{
  await page.emulateMedia({reducedMotion:'reduce'});
- await page.goto(route('/p/real-analysis','uiFoundations'));
+ await page.goto(route('/p/real-analysis',''));
  await expect(page.getByRole('tabpanel',{name:'Plan'})).toBeVisible();
  await recordFade(page);
  await page.getByRole('tab',{name:'Sessions',exact:true}).click();
@@ -203,7 +204,7 @@ test('Path switches tabs with a 120 ms opacity fade in reduced motion',async({pa
   fade.name==='v7-m-fade'&&fade.duration===120&&fade.keys.includes('opacity')&&fade.progress.some(value=>value>0&&value<1)))).toBe(true);
 });
 
-test('Today daily targets interpolate height with Screens alone',async({page})=>{
+test('Today daily targets interpolate height in Beta',async({page})=>{
  await page.emulateMedia({reducedMotion:'no-preference'});
  await page.goto(route('/'));
  const button=page.getByRole('button',{name:'Daily targets',exact:true});
@@ -229,7 +230,7 @@ test('Today daily targets interpolate height with Screens alone',async({page})=>
 
 for(const reduced of ['no-preference','reduce'] as const)test('Review advance has intermediate '+reduced+' frames without Beta',async({page},info)=>{
  await page.emulateMedia({reducedMotion:reduced});
- await page.goto(route('/review','uiFoundations'));
+ await page.goto(route('/review',''));
  await page.getByRole('button',{name:/^Start (review|manageable round),/}).click();
  await page.getByRole('button',{name:'Show answer',exact:true}).click();
  const card=page.getByRole('article',{name:'Review card',exact:true});

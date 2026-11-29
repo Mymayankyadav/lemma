@@ -64,7 +64,7 @@ export interface SheetProps {
 }
 function presentation(open:boolean,owner:HTMLDialogElement|null) {
   const beta = open && surfaceBetaEnabled();
-  const foundations = open && surfaceBetaEnabled();
+  const foundations = beta;
   const phone = typeof matchMedia === 'function' && !matchMedia('(min-width:700px)').matches;
   const current = beta ? topLayerElement()?.closest<HTMLDialogElement>('dialog[open]') : null;
   const parent = current?.hasAttribute('data-v7-lifted') ? current : beta ? owner : null;

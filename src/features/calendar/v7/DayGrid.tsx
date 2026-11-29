@@ -15,6 +15,7 @@ import {dayMinutes,layoutDayIntervals,moveInterval,resizeInterval,snapDragMinute
 import type {EnterMark} from '../../../ui/v7/useEnterMarks';
 import './calendar.css';
 import {isFlagOn} from '../../../flags';
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {formatDuration} from '../../../lib/format';
 import {loggedSessions,sessionCaption,type LoggedSession} from './loggedSessions';
 
@@ -63,8 +64,8 @@ export function openingScroll(input:{sameDay:boolean;nowY:number;viewport:number
 }
 export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,lookOf,onCreate,onEdit,onOpenEntry,onAdjust,onDropDay,onSwipe,suggested=[],draft=null,enterOf,scrubTo=null,anchor,pendingId,rollback}:Props){
  // Room's one-tap suggestions need room for a full touch target without covering the next suggested interval.
- const screens=isFlagOn('uiScreens');
- const HOUR_PX=screens||isFlagOn('v7Room')||suggested.some(item=>item.onAccept)?96:64;
+ const beta=useSurfaceBeta();
+ const HOUR_PX=beta||isFlagOn('v7Room')||suggested.some(item=>item.onAccept)?96:64;
  const scroll=useRef<HTMLDivElement>(null),drag=useRef<Drag|null>(null),suppress=useRef(false),swipe=useRef<{x:number;y:number}|null>(null);
  const slotButton=useRef<HTMLButtonElement>(null),positionedByReader=useRef(false),slotHelp=useId();
  const [slotMinute,setSlotMinute]=useState<number|null>(null);
@@ -82,12 +83,12 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
  const openingAnchor=useRef(anchor?.current);
  const anchored=openingAnchor.current!=null?elapsedMinuteAt(date,zone,from,openingAnchor.current):null;
  const programmaticScroll=useRef<number|null>(null);
- const first=screens?0:Math.min(anchored===null?360:Math.floor(anchored/60)*60,360,...items.map(item=>Math.floor(item.startMinute/60)*60),scrubTo===null?360:Math.floor(scrubTo/60)*60);
+ const first=beta?0:Math.min(anchored===null?360:Math.floor(anchored/60)*60,360,...items.map(item=>Math.floor(item.startMinute/60)*60),scrubTo===null?360:Math.floor(scrubTo/60)*60);
  const height=(whole-first)*HOUR_PX/60;
  const ticks=Array.from({length:Math.ceil((whole-first)/60)+1},(_,index)=>first+index*60).filter(minute=>minute<whole);
  const ghosts=useMemo(()=>suggested.filter(item=>Date.parse(item.start)>=from+first*MINUTE&&Date.parse(item.end)<=until),[suggested,from,until,first]);
  const earliest=Math.min(items[0]?.startMinute??Infinity,...ghosts.map(item=>(Date.parse(item.start)-from)/MINUTE));
- const openingMinute=screens?dayOpeningMinute(Number.isFinite(earliest)?earliest:undefined):null;
+ const openingMinute=beta?dayOpeningMinute(Number.isFinite(earliest)?earliest:undefined):null;
  const openingRoom=openingMinute===null?undefined:{'--v7-cal-day-remaining':((whole-openingMinute)*HOUR_PX/60)+'px'} as CSSProperties;
  const slots=useMemo(()=>openDaySlots(first,whole,[
   ...items,...ghosts.filter(item=>item.onAccept).map(item=>({startMinute:(Date.parse(item.start)-from)/MINUTE,endMinute:(Date.parse(item.end)-from)/MINUTE})),
@@ -121,16 +122,16 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
  },[anchor,openingMinute]);
  useLayoutEffect(()=>{
   const node=scroll.current;if(!node)return;
-  if(screens&&positionedByReader.current)return;
+  if(beta&&positionedByReader.current)return;
   if(anchor?.current!=null)node.scrollTop=Math.max(0,(elapsedMinuteAt(date,zone,from,anchor.current)-first)*HOUR_PX/60);
   else if(openingMinute!==null)node.scrollTop=(openingMinute-first)*HOUR_PX/60;
   else node.scrollTop=openingTarget.current(node.clientHeight||480);
   programmaticScroll.current=node.scrollTop;
   setSlotMinute(first+Math.ceil(node.scrollTop*4/HOUR_PX)*15);
-  if(!screens&&anchor&&anchor.current==null)anchor.current=wallMinuteAt(from+(first+node.scrollTop*60/HOUR_PX)*MINUTE,zone);
+  if(!beta&&anchor&&anchor.current==null)anchor.current=wallMinuteAt(from+(first+node.scrollTop*60/HOUR_PX)*MINUTE,zone);
   // Clock ticks must not steal the reader's scroll.
   // eslint-disable-next-line react-hooks/exhaustive-deps
- },[date,zone,first,HOUR_PX,anchor,screens,openingMinute]);
+ },[date,zone,first,HOUR_PX,anchor,beta,openingMinute]);
  useLayoutEffect(()=>{
   const control=slotButton.current;
   if(control&&document.activeElement===control)control.scrollIntoView?.({block:'nearest',inline:'nearest'});
@@ -285,12 +286,12 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
   const look=block?lookOf(block):entry?lookOf({projectId:entry.projectId} as CalendarBlockRecord):{subjectClass:'',path:''};
   const done=block?.status==='done',past=sameDay&&Date.parse(item.end)<now;
   const kind=block?(block.kind==='busy'?'busy':done?'done':'study'):'logged';
-  const label=block?.title??entry?.intent??'Saved study',fullBusy=kind==='busy'&&!screens;
+  const label=block?.title??entry?.intent??'Saved study',fullBusy=kind==='busy'&&!beta;
   const lane:CSSProperties={top,height:shown,left:fullBusy?1:'calc('+item.lane/item.lanes*100+'% + 1px)',width:fullBusy?'calc(100% - 2px)':'calc('+100/item.lanes+'% - 2px)'};
   const range=clock(item.start)+'–'+clock(item.end);
   const body=<>
    {kind==='logged'||done?<Check className="v7-cal-check" aria-hidden="true"/>:null}
-   <strong>{label}</strong>
+   <strong>{label}{beta&&kind==='busy'&&<> · Busy</>}</strong>
    {size!=='title'&&<small>{session?sessionCaption(session,formatDuration):range}</small>}
    {size==='full'&&(session?<small>{range}{look.path?' · '+look.path:''}</small>:look.path&&<small>{look.path}</small>)}
    {block?.checkpointId&&size!=='title'&&<MEANING_ICON.checkpoint className="v7-cal-link" aria-hidden="true"/>}
@@ -341,7 +342,7 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
    <div className="v7-cal-plane" style={{height}}>
     <div className="v7-cal-gutter" aria-hidden="true">
      {ticks.map(minute=><time key={minute} dateTime={new Date(from+minute*MINUTE).toISOString()} style={{top:(minute-first)*HOUR_PX/60-7}}>{clock(new Date(from+minute*MINUTE).toISOString())}</time>)}
-     {sameDay&&nowY>=0&&nowY<=height&&<span className="v7-cal-now-pill" style={{top:nowY-11}}>{clock(new Date(now).toISOString())}</span>}
+     {sameDay&&nowY>=0&&nowY<=height&&<span className="v7-cal-now-pill" style={{top:beta?nowY:nowY-11}}>{clock(new Date(now).toISOString())}</span>}
     </div>
     <div className="v7-cal-slots" onClick={createAt}>
      {ticks.map(minute=><i key={minute} aria-hidden="true" style={{top:(minute-first)*HOUR_PX/60}}/>)}
@@ -359,7 +360,10 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
       aria-label={'Suggested block: '+item.title+', '+clock(item.start)+'–'+clock(item.end)}
       style={{top:(Date.parse(item.start)-from)/MINUTE*HOUR_PX/60-first*HOUR_PX/60,height:Math.max(15,(Date.parse(item.end)-Date.parse(item.start))/MINUTE*HOUR_PX/60),left:1,width:'calc(100% - 2px)'}}>
       {item.onAccept?<button type="button" data-v7-state="row" disabled={item.busy} onClick={item.onAccept} aria-label={'Add suggested block '+item.title+', '+clock(item.start)+'–'+clock(item.end)}>
-       <span className="v7-cal-suggestion-copy">{screens&&<small className="v7-cal-suggestion-status">Suggested</small>}<strong>{item.title}</strong></span>
+       <span className="v7-cal-suggestion-copy">
+        <strong>{item.title}</strong>
+        {beta&&<small className="v7-cal-suggestion-status">Suggested · {clock(item.start)}–{clock(item.end)}</small>}
+       </span>
        <small>{item.busy?'Adding…':'Add'}</small>
       </button>
        :<div><span className="v7-cal-suggested-line"><MetaChip kind="suggested" className="v7-cal-suggested-badge">Suggested</MetaChip><strong>{item.title}</strong></span></div>}</div>)}

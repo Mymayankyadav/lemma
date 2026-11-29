@@ -1,6 +1,8 @@
+import {setBetaTesting} from './helpers/beta';
 import { expect, test, type Locator } from '@playwright/test';
 
 test.use({ reducedMotion: 'no-preference' });
+test.beforeEach(async({page})=>{await setBetaTesting(page);});
 
 const channels = (color: string) => color.match(/[\d.]+/g)?.map(Number) ?? [];
 function luminance(color: string) {
@@ -44,8 +46,8 @@ async function paintedContrast(item: Locator, surfaceSelector: string) {
 
 for (const theme of ['graph', 'graph-night']) {
  test(`foundation colour and interaction on the ${theme} kit`, async ({ page }) => {
-  await page.goto('/lemma/?demo=1&flags=v7Shell,uiFoundations#/kit');
-  await expect(page.locator('html[data-ui-foundations]')).toHaveCount(1);
+  await page.goto('/lemma/?demo=1&flags=v7Shell#/kit');
+  await expect(page.locator('html[data-v7-beta]')).toHaveCount(1);
   const kit = page.locator(`.v7-split-panel[data-theme="${theme}"]`).filter({ has: page.getByRole('group', { name: 'medium buttons' }) });
   const selected = kit.getByRole('button', { name: 'Due today', exact: true });
   await expect(selected).toHaveAttribute('aria-pressed', 'true');
@@ -90,7 +92,7 @@ for (const theme of ['graph', 'graph-night']) {
 for (const theme of ['graph', 'graph-night']) {
  test(`lifted selection and destructive task actions retain contrast in ${theme}`, async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 900 });
-  const base = `/lemma/?demo=1&flags=v7Shell,uiFoundations&theme=${theme}#`;
+  const base = `/lemma/?demo=1&flags=v7Shell&theme=${theme}#`;
   await page.goto(base + '/kit');
   const specimen = page.locator(`.v7-split-panel[data-theme="${theme}"]`).filter({ has: page.getByRole('group', { name: 'medium buttons' }) });
   await specimen.getByRole('button', { name: 'Subject: Analysis', exact: true }).click();
@@ -120,8 +122,9 @@ for (const theme of ['graph', 'graph-night']) {
 
 for (const theme of ['graph', 'graph-night']) {
  test(`released Review hints and disabled Pad labels are readable in ${theme}`, async ({ page }) => {
+  await setBetaTesting(page,false);
   await page.setViewportSize({ width: 1180, height: 900 });
-  const base = `/lemma/?demo=1&flags=v7Shell,v7Spread,padLocal,-uiFoundations&theme=${theme}#`;
+  const base = `/lemma/?demo=1&flags=v7Shell,v7Spread,padLocal&theme=${theme}#`;
   await page.goto(base + '/review');
   await page.getByRole('button', { name: /^(Start review, \d+ cards?|Resume)/ }).first().click();
   const hint = page.getByRole('button', { name: 'Show answer' }).locator('kbd');
@@ -139,7 +142,7 @@ for (const theme of ['graph', 'graph-night']) {
 }
 
 test('shared controls use keyboard semantics, real targets and the phone keylines', async ({ page }) => {
- await page.goto('/lemma/?demo=1&flags=v7Shell,uiFoundations#/kit');
+ await page.goto('/lemma/?demo=1&flags=v7Shell#/kit');
  const kit = page.locator('.v7-split-panel[data-theme="graph"]').filter({ has: page.getByRole('group', { name: 'medium buttons' }) });
  for (const [size, height] of [['large', 48], ['medium', 44], ['small', 44]] as const) {
   const button = kit.getByRole('group', { name: `${size} buttons` }).getByRole('button', { name: 'primary' });
@@ -188,9 +191,10 @@ test('shared controls use keyboard semantics, real targets and the phone keyline
  await page.mouse.up();
 });
 
-test('the released kit keeps its surface ladder with the foundations disabled', async ({ page }) => {
- await page.goto('/lemma/?demo=1&flags=v7Shell,-uiFoundations#/kit');
- await expect(page.locator('html')).not.toHaveAttribute('data-ui-foundations');
+test('the released kit keeps its surface ladder with Beta testing disabled', async ({ page }) => {
+ await setBetaTesting(page,false);
+ await page.goto('/lemma/?demo=1&flags=v7Shell#/kit');
+ await expect(page.locator('html')).not.toHaveAttribute('data-v7-beta');
  await expect(page.locator('.v7-foundations-specimens')).toHaveCount(0);
  const night = page.locator('.v7-split-panel[data-theme="graph-night"]').first();
  await expect(night).toBeVisible();

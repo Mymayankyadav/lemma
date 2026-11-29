@@ -71,7 +71,7 @@ function usePlotMetrics(hasData: boolean) {
 }
 export function Chart({ title, heading: Heading = "h2", data, series, kind = "bars", area = false, target, format = String, summary: suppliedSummary, compact = false, animate=false, totalFormat = format }: ChartProps) {
  const uiBeta=useSurfaceBeta();
-  const studyRepair=useStudyUi(),screens=uiBeta,htmlMarks=screens||uiBeta;
+  const studyRepair=useStudyUi(),screens=uiBeta,htmlMarks=screens;
   const [selected, setSelected] = useState<number | null>(null), id = useId();
   const [scrollLeft,setScrollLeft]=useState(0);
   const {ref: measureRef, caption, width:viewportWidth, captionSize} = usePlotMetrics(data.length > 0);
@@ -254,7 +254,7 @@ export function heatmapIndexAt({x, y, width, height, gapX = 0, gapY = 0, weeks, 
 }
 export function Heatmap({ title, heading: Heading = "h2", data: all, format = String }: { title: string; heading?: "h2" | "h3"; data: { date: string; value: number }[]; format?: (value: number) => string }) {
  const uiBeta=useSurfaceBeta();
-  const screens=uiBeta,htmlMarks=screens||uiBeta;
+  const screens=uiBeta,htmlMarks=screens;
   const id = useId(), [selected, setSelected] = useState<number | null>(null);
   const data = heatmapDays(all), scroller = useRef<HTMLDivElement>(null);
   const activeDays = data.filter(item => item.value > 0).length, today = new Date().toLocaleDateString("en-CA");

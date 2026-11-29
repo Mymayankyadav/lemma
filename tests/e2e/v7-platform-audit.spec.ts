@@ -1,13 +1,15 @@
+import {setBetaTesting} from './helpers/beta';
 import {expect,test,type Locator,type Page} from '@playwright/test';
 import {setExamDate} from './helpers/exam';
 import {nativeFixture} from '../../scripts/v7/approval-native.mjs';
 
 const now=new Date('2026-11-09T08:13:00Z');
-const url=(path:string,demo='1')=>`/lemma/?demo=${demo}&flags=v7Shell,v6Shell,uiFoundations,uiScreens#${path}`;
+const url=(path:string,demo='1')=>`/lemma/?demo=${demo}&flags=v7Shell,v6Shell#${path}`;
 const nativeControls='select,input[type="date"],input[type="time"],input[type="datetime-local"]';
 test.use({locale:'en-IN',timezoneId:'Asia/Kolkata'});
 
 async function prepare(page:Page,width:number,height:number,text=100){
+ await setBetaTesting(page);
  await page.setViewportSize({width,height});
  await page.clock.setFixedTime(now);
  if(text!==100)await page.addInitScript(scale=>{

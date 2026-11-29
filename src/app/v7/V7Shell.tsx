@@ -30,6 +30,8 @@ import {useMinWidth} from './useMinWidth';
 import {openSearch} from './PageHeaders';
 import {useSubjectColours} from './subjectColours';
 import {useSettings} from '../../data/hooks';
+import {applyAppearance} from '../../styles/appearance';
+import {getMode} from '../../data/mode';
 import {applyReduceEffects} from '../../ui/v7/effects';
 import type {SearchItem,SearchSnapshot} from './searchModel';
 import {needsWelcome} from '../../features/sign-in/v7/welcomeRule';
@@ -240,6 +242,11 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  },[location.pathname,location.search,home.data]);
  // A1: Reduce effects follows the account (set on another device) once settings load; the device copy applied at start.
  const reduceEffects=settings.data?.ui?.reduceEffects;
+ const appearanceMode=settings.data?.ui?.mode,colourFamily=settings.data?.ui?.family;
+ useEffect(()=>{
+  if(getMode()==='demo'||!appearanceMode)return;
+  applyAppearance({mode:appearanceMode,family:colourFamily??'warm'});
+ },[appearanceMode,colourFamily]);
  // AW6: haptic() follows Lemma's Haptics switch everywhere in v7.
  useHapticsSetting();
  useDeviceCommands();

@@ -33,8 +33,8 @@ export function useSessions(...args: Parameters<LemmaApi['listSessions']>) {
 export function useSession(...args: Parameters<LemmaApi['getSession']>) {
  return useQuery({ ...queryDefaults, queryKey: ['session', args[0], args[1]], queryFn: () => getApi().getSession(args[0], args[1]) })
 }
-export function useProposals(...args: Parameters<LemmaApi['listProposals']>) {
- return useQuery({ ...queryDefaults, queryKey: ['proposals'], queryFn: () => getApi().listProposals() })
+export function useProposals(enabled=true) {
+ return useQuery({ ...queryDefaults, enabled:()=>enabled&&!authSignedOut(), queryKey: ['proposals'], queryFn: () => getApi().listProposals() })
 }
 export function useProposal(...args: Parameters<LemmaApi['getProposal']>) {
  return useQuery({ ...queryDefaults, queryKey: ['proposal', args[0]], queryFn: () => getApi().getProposal(args[0]) })

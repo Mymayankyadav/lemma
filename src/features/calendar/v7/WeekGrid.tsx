@@ -10,7 +10,7 @@ import {loggedSessions,sessionCaption} from './loggedSessions';
 import {formatDuration} from '../../../lib/format';
 import {loggedCaption,WEEK_COMPACT_DAYS,weekWindowStart} from './viewModel';
 import {fromEdge} from '../../../ui/v7/edges';
-import {isFlagOn} from '../../../flags';
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 
 export const WEEK_HOUR_PX=48;
 const MINUTE=60_000;
@@ -25,7 +25,7 @@ export default function WeekGrid({weekStart,date,today,zone,clock,entries,blocks
  anchor?:RefObject<number|null>;pendingId?:string;
  onWindowShift?:(direction:1|-1)=>void;
 }){
- const scroll=useRef<HTMLDivElement>(null),screens=isFlagOn('uiScreens');
+ const scroll=useRef<HTMLDivElement>(null),screens=useSurfaceBeta();
  const week=useRef<HTMLElement>(null),fontMeasure=useRef<HTMLSpanElement>(null);
  const [textList,setTextList]=useState(false);
  const swipe=useRef<{id:number;x:number;y:number}|null>(null),suppressClick=useRef(false);

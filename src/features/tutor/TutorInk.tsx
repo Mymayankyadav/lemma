@@ -1,17 +1,17 @@
-import {memo,useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode,type RefObject} from 'react';
+import {memo,useCallback,useEffect,useId,useImperativeHandle,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode,type Ref,type RefObject} from 'react';
 import {createPortal} from 'react-dom';
-import {ArrowUp,Camera,ChevronDown,ChevronUp,Ellipsis,Hand,ImagePlus,Minus,Pencil,Plus,Redo2,ScanText,Trash2,Undo2,Maximize2,Minimize2} from 'lucide-react';
+import {ArrowUp,Camera,ChevronDown,ChevronUp,Ellipsis,Hand,ImagePlus,Minus,Paperclip,PenLine,Plus,Redo2,ScanText,Trash2,Undo2,Maximize2,Minimize2,X} from 'lucide-react';
 import {Button,IconButton,Sheet} from '../../ui/v7/components';
 import {InkCanvas,type InkCanvasHandle} from '../../ui/v7/ink/InkCanvas';
 import {PaperEraserControl,PencilOnlyControl,usePaperInput} from './PaperInputTools';
 import {FullscreenPaper} from './FullscreenPaper';
-import {clearPadInk,initializePadInk,replacePadStrokes,undoPadInk,type PadInkHistory,type PadStrokes} from '../../ui/v7/ink/ink';
-import {rasterizeInk,reencodePhoto} from '../../ui/v7/ink/images';
+import {clearPadInk,initializePadInk,padStrokePath,replacePadStrokes,undoPadInk,type PadInkHistory,type PadStrokes} from '../../ui/v7/ink/ink';
+import {inkBounds,rasterizeInk,reencodePhoto} from '../../ui/v7/ink/images';
 import {TUTOR_ATTACHMENT_COUNT,type TutorAttachment,type TutorDrawingInk,type TutorImageDraft} from '../../data/tutor/attachment-types';
 import {assertTutorInkScope,editInkDraft,emptyInk,finishStagedDrawing,keepDraftImage,readInkDraft,readTutorImage,writeInkDraft,
   type InkDraft,type InkRecovery,type TutorInkScope} from '../../data/tutor/ink-storage';
 import {MathText} from '../../ui/MathText';
-import {isFlagOn} from '../../flags';
+import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {EQUATION_MODEL,EQUATION_MODEL_BYTES} from './input/equationModel';
 import {EquationDownloadRequired,equationModelCached,recognizeEquation} from './input/equationRecognizer';
 import './scratchpad.css';
@@ -73,10 +73,14 @@ export function needsTutorInkMigration(draft?:InkDraft):boolean {
   return Boolean(draft&&!draft.inlineImages&&(draft.photos.length||draft.strokes.length));
 }
 
-export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,photoDisabled,onPickPhoto,onInsertImage,onCloseDrawing,onInsertEquation,leading,
+export type TutorInkTrayHandle = {sendDrawing: (answer: string) => void};
+
+export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,photoShortcut,photoTile,photoDisabled,onPickPhoto,onInsertImage,onCloseDrawing,onInsertEquation,leading,
+  drawingActions,onSendDrawing,onCollapse,
   onMigrateImages,editingImageId,referencedImageIds,canInsertImage,canMigrate,answerLength}: {
-  ink:TutorInkState;shown:boolean;photoActions:HTMLElement|null;photoDisabled:boolean;onPickPhoto:()=>void;
-  onInsertImage:(id:string,replacesId?:string)=>boolean;onCloseDrawing:()=>void;
+  ink:TutorInkState;shown:boolean;photoActions:HTMLElement|null;photoShortcut?:HTMLElement|null;photoTile?:HTMLElement|null;photoDisabled:boolean;onPickPhoto:()=>void;
+  onInsertImage:(id:string,replacesId?:string,sendAnswer?:string)=>boolean;onCloseDrawing:()=>void;
+  drawingActions?:Ref<TutorInkTrayHandle>;onSendDrawing?:(id:string)=>void;onCollapse?:()=>void;
   /** N221: insert recognised LaTeX at the answer's caret. */
   onInsertEquation?:(latex:string)=>boolean;
   /** N221 (Owner): the way back to the keys, at the left end of the scratch pad's one row of tools. */
@@ -84,7 +88,7 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
   onMigrateImages:(ids:string[])=>boolean;editingImageId:string|null;referencedImageIds:readonly string[];
   canInsertImage:boolean;canMigrate:boolean;answerLength:number;
 }) {
-  const screens=isFlagOn('uiScreens');
+  const screens=useSurfaceBeta();
   const {draft}=ink;
   const editingAsset=draft.photos.find(image=>image.id===editingImageId);
   const working=editingImageId&&draft.editingDrawing?.id===editingImageId
@@ -280,7 +284,7 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
       if(!onInsertImage(image.id))rollbackImage(image.id);
     },'Could not add that photo.');
   }
-  async function insertDrawing() {
+  async function insertDrawing(sendAnswer?: string) {
     if(!canDraw||started||(!editingImageId&&!canInsertImage))return;
     const source=flushDot().strokes;
     if(!source.length)return;
@@ -299,13 +303,15 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
         });
       }catch(error){if(inserted)rollbackImage(image.id);throw error;}
       if(!inserted)return;
-      if(!onInsertImage(image.id,editingImageId??undefined)){rollbackImage(image.id);return;}
+      if(!onInsertImage(image.id,editingImageId??undefined,sendAnswer)){rollbackImage(image.id);return;}
       paperOffset.current=0;
       paperLeft.current=0;
       setMode('pen');
-      await ink.update(current=>finishStagedDrawing(current,image.id)).catch(()=>{});
-    },'Could not save the image on this device. Your drawing is still here. Try Insert drawing again.');
+      await ink.update(current=>finishStagedDrawing(current,image.id));
+      if(sendAnswer!==undefined)onSendDrawing?.(image.id);
+    },'Could not save the image on this device. Your drawing is still here.');
   }
+  useImperativeHandle(drawingActions,()=>({sendDrawing:(answer)=>{void insertDrawing(answer);}}));
   function size(next:number) {
     const viewport=window.visualViewport?.height??window.innerHeight;
     setHeight(Math.max(96,Math.min(next,viewport*.48,512)));
@@ -327,29 +333,38 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
     setToolsOpen(false);
     onCloseDrawing();
   }
+  const recognizeDisabled=preparing||(!working.strokes.length&&!pendingDot)||!onInsertEquation;
+  const expand=<IconButton label={fullscreen?'Exit full screen':'Full screen'} className="tutor-paper-expand" aria-pressed={fullscreen}
+    data-fullscreen-toggle="" onClick={()=>{flushDot();setFullscreen(on=>!on);}}>
+    {fullscreen?<Minimize2 aria-hidden="true"/>:<Maximize2 aria-hidden="true"/>}
+  </IconButton>;
   const pad=shown&&(!editingAsset||editingAsset.ink)&&<section className="tutor-scratchpad" aria-label="Scratch pad" data-fullscreen={fullscreen||undefined}
     style={{'--scratch-height':height===undefined?undefined:height+'px'} as CSSProperties}>
     <div className="tutor-ink-tools" role="group" aria-label="Drawing tools">
-      {leading}
-      <IconButton label="Pen" disabled={!canDraw||preparing} aria-pressed={mode==='pen'} onClick={()=>setMode('pen')}><Pencil aria-hidden="true"/></IconButton>
+      {!screens&&leading}
+      <IconButton label="Pen" disabled={!canDraw||preparing} aria-pressed={mode==='pen'} onClick={()=>setMode('pen')}><PenLine aria-hidden="true"/></IconButton>
+      {screens&&<IconButton label="Scratch pad actions" className="tutor-pen-options" aria-haspopup="dialog" aria-expanded={toolsOpen} onClick={()=>setToolsOpen(true)}>
+        <span aria-hidden="true"/><span aria-hidden="true"/><span aria-hidden="true"/>
+      </IconButton>}
       <PaperEraserControl kind={input.eraserKind} active={mode==='eraser'} disabled={!canDraw||preparing}
-        onSelect={()=>setMode('eraser')} onKind={input.setEraserKind}/>
-      {input.isIPad&&<PencilOnlyControl enabled={input.enabled} onToggle={input.toggle}/>}
+        onSelect={()=>setMode('eraser')} onKind={input.setEraserKind} compact={screens}/>
+      {!screens&&input.isIPad&&<PencilOnlyControl enabled={input.enabled} onToggle={input.toggle}/>}
       <IconButton label="Hand" aria-pressed={mode==='hand'} onClick={()=>setMode('hand')}><Hand aria-hidden="true"/></IconButton>
       <IconButton label="Undo stroke" disabled={!canDraw||preparing||(!history.undo.length&&!pendingDot)} onClick={()=>{const current=flushDot();saveInk(undoPadInk(current),[...(pendingDot?[]:redo),current.strokes]);}}><Undo2 aria-hidden="true"/></IconButton>
-      <IconButton label="Recognize equation" aria-haspopup="dialog" disabled={preparing||(!working.strokes.length&&!pendingDot)||!onInsertEquation}
-        onClick={()=>{void openReading();}}><ScanText aria-hidden="true"/></IconButton>
-      <IconButton label="Scratch pad actions" aria-haspopup="dialog" onClick={()=>setToolsOpen(true)}><Ellipsis aria-hidden="true"/></IconButton>
+      {!screens&&<>
+        <IconButton label="Recognize equation" aria-haspopup="dialog" disabled={recognizeDisabled}
+          onClick={()=>{void openReading();}}><ScanText aria-hidden="true"/></IconButton>
+        <IconButton label="Scratch pad actions" aria-haspopup="dialog" onClick={()=>setToolsOpen(true)}><Ellipsis aria-hidden="true"/></IconButton>
+      </>}
       <IconButton label={editingImageId?'Update drawing':'Insert drawing'} className="tutor-insert-drawing"
         disabled={!canDraw||preparing||started||(!working.strokes.length&&!pendingDot)||(!editingImageId&&!canInsertImage)}
-        onClick={()=>{void insertDrawing();}}><ArrowUp aria-hidden="true"/></IconButton>
+        onClick={()=>{void insertDrawing();}}>{screens?<Paperclip aria-hidden="true"/>:<ArrowUp aria-hidden="true"/>}</IconButton>
+      {screens&&<>{expand}{!fullscreen&&<IconButton label="Close scratch pad" onClick={()=>{flushDot();onCollapse?.();}}><ChevronDown aria-hidden="true"/></IconButton>}</>}
     </div>
     {/* N221 (Owner): below the one row of tools, the rest is paper. It is wider and taller than the pad and scrolls
         both ways with the Hand; the resize grip sits on its top edge and the hint inside it, so neither takes a row. */}
     <div className="tutor-scratch-sheet">
-      <button type="button" className="tutor-paper-expand" aria-label={fullscreen?'Exit full screen':'Full screen'} title={fullscreen?'Exit full screen':'Full screen'}
-        data-fullscreen-toggle="" aria-pressed={fullscreen} onClick={()=>{flushDot();setFullscreen(on=>!on);}}
-      >{fullscreen?<Minimize2 aria-hidden="true"/>:<Maximize2 aria-hidden="true"/>}</button>
+      {!screens&&expand}
       <div className="tutor-scratch-resize" role="separator" tabIndex={0} aria-label="Resize scratch pad"
         aria-orientation="horizontal" aria-controls={paperId} aria-valuenow={Math.round(paperHeight/window.innerHeight*100)}
         aria-valuetext={paperHeight+' pixels'}
@@ -387,7 +402,7 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
           }
         }} mode={canDraw&&!preparing?mode:'hand'} width={working.width} accent={working.accent} label="Draw your answer"/>
     </div>
-    <p id={hintId} className="tutor-scratch-hint">Two fingers to move paper · Three to scroll chat</p>
+    <p id={hintId} className="tutor-scratch-hint">{screens?'Two fingers to scroll':'Two fingers to move paper · Three to scroll chat'}</p>
     </div>
     {full&&<p role="status" className="composer-status">The drawing is full. Insert it, or clear it, to keep drawing.</p>}
     {!editingImageId&&!canInsertImage&&<p role="status" className="composer-status">Shorten the answer to insert another image.</p>}
@@ -398,6 +413,8 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
     return screens?<Button disabled={disabled} onClick={onClick}>{icon}{label}</Button>:
       <IconButton label={label} disabled={disabled} onPointerDown={event=>event.preventDefault()} onClick={onClick}>{icon}</IconButton>;
   }
+  const openPhoto=()=>{onPickPhoto();camera.current?.click();};
+  const photoUnavailable=photoDisabled||!ink.ready||queued||preparing||!canInsertImage||count>=TUTOR_ATTACHMENT_COUNT;
   return <>
     {pad&&<FullscreenPaper active={fullscreen} onExit={()=>{flushDot();setFullscreen(false);}} label="Scratch pad, full screen">{pad}</FullscreenPaper>}
     <Sheet open={Boolean(reading)&&shown} onClose={closeReading} title="Recognize equation">
@@ -440,6 +457,7 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
     <Sheet open={toolsOpen&&shown} onClose={()=>setToolsOpen(false)} title="Scratch pad actions">
       {toolsOpen&&shown&&<>
       <div className="tutor-session-actions">
+        {screens&&<Button small aria-haspopup="dialog" disabled={recognizeDisabled} onClick={()=>{setToolsOpen(false);void openReading();}}><ScanText aria-hidden="true"/>Recognize equation</Button>}
         <Button small disabled={!canDraw||preparing||pendingDot||!redo.length} onClick={()=>{redoStroke();setToolsOpen(false);}}><Redo2 aria-hidden="true"/>Redo stroke</Button>
         <Button small disabled={!canDraw||preparing||(!history.strokes.length&&!pendingDot)} onClick={()=>{const current=flushDot();saveInk(clearPadInk(current));setToolsOpen(false);}}><Trash2 aria-hidden="true"/>Clear scratch pad</Button>
         {editingImageId?draft.editingDrawing?.id===editingImageId&&
@@ -453,6 +471,11 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
           aria-pressed={working.width===width} disabled={!canDraw||preparing} onClick={()=>editWorking({width})}><span style={{inlineSize:width+3,blockSize:width+3}}/></button>)}
         <button className="v7-filter-chip" type="button" aria-pressed={working.accent} disabled={!canDraw||preparing} onClick={()=>editWorking({accent:!working.accent})}>Accent</button>
       </div>
+      {screens&&<div className="tutor-ink-settings" role="group" aria-label="Eraser type">
+        {(['stroke','pixel'] as const).map(option=><Button key={option} small aria-pressed={input.eraserKind===option}
+          onClick={()=>{input.setEraserKind(option);setMode('eraser');setToolsOpen(false);}}>{option==='stroke'?'Whole stroke':'Pixel eraser'}</Button>)}
+        {input.isIPad&&<PencilOnlyControl enabled={input.enabled} onToggle={input.toggle}/>}
+      </div>}
       {count>=TUTOR_ATTACHMENT_COUNT&&<p>Up to three images per answer.</p>}
       </>}
     </Sheet>
@@ -469,11 +492,16 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
       {photoButton('Upload image',<ImagePlus aria-hidden="true"/>,picker)}
       {photoButton('Take photo',<Camera aria-hidden="true"/>,camera)}
     </>,photoActions)}
+    {photoShortcut&&createPortal(<IconButton label="Photo" disabled={photoUnavailable} onPointerDown={event=>event.preventDefault()} onClick={openPhoto}>
+      <Camera aria-hidden="true"/><span className="tutor-tool-label">Photo</span>
+    </IconButton>,photoShortcut)}
+    {photoTile&&createPortal(<IconButton label="Add photo" className="tutor-photo-tile" disabled={photoUnavailable}
+      onPointerDown={event=>event.preventDefault()} onClick={openPhoto}><Camera aria-hidden="true"/></IconButton>,photoTile)}
     {(error||ink.error)&&<p role="alert" className="composer-status">{error||ink.error}</p>}
   </>;
 });
 
-export function TutorImage({owner,attachment,label:customLabel}: {owner:string;attachment:TutorAttachment;label?:string}) {
+export function TutorImage({owner,attachment,label:customLabel,status}: {owner:string;attachment:TutorAttachment;label?:string;status?:string}) {
   const [src,setSrc]=useState(''),[open,setOpen]=useState(false),[error,setError]=useState(false);
   const [zoom,setZoom]=useState(1);
   useEffect(()=>{
@@ -488,7 +516,7 @@ export function TutorImage({owner,attachment,label:customLabel}: {owner:string;a
   const label=customLabel??(attachment.kind==='drawing'?'Drawing':'Photo');
   return <>
     <button className="tutor-image-thumb" type="button" aria-label={'View '+label.toLowerCase()} disabled={!src} onClick={()=>setOpen(true)}>
-      {src&&<img src={src} alt={label}/>}<span>{error?label+' unavailable':label}</span>
+      {src&&<img src={src} alt={label}/>}<span>{error?label+' unavailable':label}{!error&&status&&<span className="tutor-image-status"> · {status}</span>}</span>
     </button>
     <Sheet open={open} onClose={()=>{setOpen(false);setZoom(1);}} title={label} footer={<>
       <IconButton label="Zoom out" disabled={zoom<=1} onClick={()=>setZoom(value=>Math.max(1,value-.5))}><Minus aria-hidden="true"/></IconButton>
@@ -497,4 +525,31 @@ export function TutorImage({owner,attachment,label:customLabel}: {owner:string;a
       {open&&src&&<div className="tutor-image-view"><img src={src} alt={label} style={{width:zoom*100+'%'}}/></div>}
     </Sheet>
   </>;
+}
+
+export function TutorDraftAttachment({image,ink,label,description,onOpen,onRemove}: {
+  image?: TutorImageDraft; ink?: TutorDrawingInk; label: string; description: string; onOpen?: () => void; onRemove?: () => void;
+}) {
+  const [src,setSrc]=useState('');
+  useEffect(()=>{
+    if(!image)return;
+    const url=URL.createObjectURL(image.blob);
+    setSrc(url);
+    return ()=>URL.revokeObjectURL(url);
+  },[image]);
+  const strokes=ink?.strokes;
+  const bounds=useMemo(()=>strokes?inkBounds(strokes):null,[strokes]);
+  const contents=<>
+    <span className="tutor-draft-thumb" aria-hidden="true">
+      {ink&&bounds?<svg data-accent={ink.accent||undefined} viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`} fill="none" stroke="currentColor" strokeWidth={ink.width} strokeLinecap="round" strokeLinejoin="round">
+        {ink.strokes.map((stroke,index)=><path key={index} d={padStrokePath(stroke)}/>)}
+      </svg>:src?<img src={src} alt=""/>:<Camera/>}
+    </span>
+    <span><strong>{label}</strong><small>{description}</small></span>
+  </>;
+  return <div className="tutor-draft-attachment">
+    {onOpen?<button type="button" data-v7-state="row" className="tutor-draft-attachment-open"
+      onPointerDown={event=>event.preventDefault()} onClick={onOpen}>{contents}</button>:<div className="tutor-draft-attachment-open">{contents}</div>}
+    {onRemove&&<IconButton label={'Remove '+label.toLowerCase()} onPointerDown={event=>event.preventDefault()} onClick={onRemove}><X aria-hidden="true"/></IconButton>}
+  </div>;
 }

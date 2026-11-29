@@ -411,3 +411,29 @@
   background:var(--v7-role-selection-subtle);
   box-shadow:inset 0 -2px var(--v7-role-action-bg);
 }
+
+/* The supplied phone screens place Capture beside the five-destination navigation surface. */
+@layer v7-components {
+ @media (max-width:699px) {
+  :where(html[data-v7][data-v7-beta]) .v7-shell > .v7-dock {
+   background:transparent;border:0;box-shadow:none;overflow:visible;
+  }
+  :where(html[data-v7][data-v7-beta]) .v7-dock-row {gap:var(--v7-space-2);padding-inline:0;}
+  :where(html[data-v7][data-v7-beta]) .v7-dock-row > .v7-tabbar {
+   border:var(--v7-hairline) solid var(--v7-role-border-subtle);border-radius:var(--v7-radius-4);
+   background:var(--v7-role-surface-overlay);box-shadow:var(--v7-shadow-2);padding-inline:var(--v7-space-1);
+  }
+  :where(html[data-v7][data-v7-beta]) .v7-dock-row > .v7-capture {
+   width:52px;height:52px;border-radius:var(--v7-radius-3);color:var(--v7-role-text-primary);box-shadow:var(--v7-shadow-1);
+  }
+  :where(html[data-v7][data-v7-beta]) .v7-tab-pill {background:transparent;}
+  :where(html[data-v7][data-v7-beta]) .v7-tab {font-weight:500;}
+  :where(html[data-v7][data-v7-beta]) .v7-tab[aria-current="page"] svg {color:var(--v7-role-text-primary);}
+  :where(html[data-v7][data-v7-beta]) .v7-tab-icon svg {width:24px;height:24px;}
+ }
+}
+@layer v7-states {
+ @media (max-width:699px) {
+  :where(html[data-v7])[data-v7-beta] .v7-tab[data-v7-state="tab"][aria-current="page"] {color:var(--v7-role-text-primary);}
+ }
+}

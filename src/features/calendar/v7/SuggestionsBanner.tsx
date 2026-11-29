@@ -1,4 +1,5 @@
 import {Suspense,useEffect,useRef,useState,type ReactNode} from 'react';
+import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import {getDayPlanApi} from '../../../data/day-plans';
 import {getStudyApi} from '../../../data/study';
@@ -15,7 +16,7 @@ import {loadSuggestions,type Suggestions} from './suggestions';
 import {suggestionLabel} from './quickAddModel';
 import type {SuggestedBlock} from './DayGrid';
 import {acceptSuggestion} from './acceptSuggestion';
-import {isFlagOn} from '../../../flags';
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 
 const PlannerLaunch=retryLazy(()=>import('../../planner/Sheet'));
 
@@ -34,7 +35,8 @@ export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPla
   return()=>{live=false;};
  },[date,zone,repair]);
  const count=data?.result.placements.length??0;
- const addLabel=isFlagOn('uiScreens')?'Add '+count+' suggested '+(count===1?'block':'blocks'):'Add all';
+ const beta=useSurfaceBeta();
+ const addLabel=beta?'Add '+count+' suggested '+(count===1?'block':'blocks'):'Add all';
  useEffect(()=>{
   onSuggest?.((data?.result.placements??[]).map(place=>({id:place.taskId+':'+place.part,start:place.start,end:place.end,title:data!.tasks.find(task=>task.id===place.taskId)?.title??'Study task',...(inline?{busy,onAccept:()=>{void addAll(place.taskId+':'+place.part);}}:{})})));
   return()=>onSuggest?.([]);
@@ -64,7 +66,10 @@ export default function SuggestionsBanner({date,zone,openPlanner,onChanged,onPla
  }
  return <>
   {/* KC15/CD1: an info-tone banner in one 44 px row — a suggestion is not a success. "Adjust" stays an underlined link. */}
-  {inline?<>{count>0?<Button small variant="secondary" aria-label={addLabel==='Add all'?'Add all '+count+' suggested blocks':undefined} loading={busy} onClick={()=>{void addAll();}}>{addLabel}</Button>
+  {inline?<>{count>0?<Button small variant={beta?'ghost':'secondary'} className={beta?'v7-cal-add-suggestions':undefined}
+    aria-label={beta?addLabel:'Add all '+count+' suggested blocks'} loading={busy} onClick={()=>{void addAll();}}>
+    {beta?<><MEANING_ICON.suggested width={15} height={15} aria-hidden="true"/>{count} good {count===1?'time':'times'} · Add all</>:addLabel}
+   </Button>
     :<Button small variant="ghost" onClick={()=>setAdjusting(true)}>Plan day</Button>}</>:count>0&&<div className="v7-cal-suggest v7-tone-info" role="region" aria-label="Suggested blocks">
    <StatusIcon tone="info" size={16}/>
    <p>{suggestionLabel(count)}{date===dayKey(new Date(),zone)?'':' for '+formatShortDate(date,{zone})} · <button type="button" className="v7-link-button" onClick={()=>setAdjusting(true)}>Adjust</button></p>

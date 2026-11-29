@@ -1,4 +1,5 @@
 import type {LayoutResult} from './layout';
+import type {FocusedAtlas} from './focusedLayout';
 import {TYPED_LINK_STYLE,type TypedEdge} from './typedLinks';
 import type {AtlasModel,StarState} from './model';
 import {roomLabelSpot,type LabelBox} from './roomLabels';
@@ -27,7 +28,7 @@ const GRID=24,DUST=120,HIT_SLOP=22;
 
 type Ctx=CanvasRenderingContext2D&{letterSpacing?:string};
 interface Sprite{canvas:HTMLCanvasElement; half:number}
-interface ScreenLabel {text:string;box:LabelBox;size:number;weight:number;opacity:number;kind:'concept'|'subject'|'checkpoint'|'selected'}
+interface ScreenLabel {text:string;box:LabelBox;size:number;weight:number;opacity:number;kind:'concept'|'subject'|'checkpoint'|'selected'|'support'}
 
 function seeded(seed:number):()=>number{let a=seed|0;return ()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};}
 function starPath(ctx:CanvasRenderingContext2D,cx:number,cy:number,outer:number,inner:number){
@@ -76,7 +77,8 @@ export class AtlasScene{
  private topLabels:Set<number>;
  private neighbourSet=new Set<number>();
  private satellites:{text:string;x:number;y:number}[]=[];
- constructor(private canvas:HTMLCanvasElement,private model:AtlasModel,private layout:LayoutResult,private palette:ScenePalette,private labelLayer:SVGSVGElement|null=null){
+ constructor(private canvas:HTMLCanvasElement,private model:AtlasModel,private layout:LayoutResult,private palette:ScenePalette,private labelLayer:SVGSVGElement|null=null,
+  private focus:FocusedAtlas|null=null){
   const ctx=canvas.getContext('2d');
   if(!ctx)throw new Error('Canvas 2D is unavailable');
   this.ctx=ctx as Ctx;
@@ -86,6 +88,7 @@ export class AtlasScene{
   this.extent=layout.centres.map(()=>0);
   const byCluster=new Map<number,number[]>();
   model.stars.forEach((star,i)=>{
+   if(focus&&!focus.members.has(i))return;
    const [cx,cy]=layout.centres[star.cluster]??[0,0];
    this.extent[star.cluster]=Math.max(this.extent[star.cluster]??0,Math.hypot(layout.x[i]-cx,layout.y[i]-cy));
    byCluster.set(star.cluster,[...(byCluster.get(star.cluster)??[]),i]);
@@ -135,6 +138,13 @@ export class AtlasScene{
  }
  /** Camera centred on one star, close enough to read its neighbourhood. */
  focusCamera(index:number,k=Math.max(this.camera.k,1.4)):Camera{return {x:this.layout.x[index],y:this.layout.y[index],k:Math.min(MAX_ZOOM,k)};}
+ focusedCamera():Camera{
+  const {minX,minY,maxX,maxY}=this.layout.bounds,margin=this.insets;
+  const w=Math.max(1,this.width-margin.left-margin.right-100);
+  const h=Math.max(1,this.height-margin.top-margin.bottom-80);
+  const k=Math.max(MIN_ZOOM,Math.min(1.65,w/Math.max(1,maxX-minX),h/Math.max(1,maxY-minY)));
+  return {x:(minX+maxX)/2,y:(minY+maxY)/2,k};
+ }
  /** Pan only far enough to keep the selected point clear of the inspector and controls. */
  revealCamera(index:number,sheet:Insets):Camera{
   const [x,y]=this.toScreen(this.layout.x[index],this.layout.y[index]);
@@ -208,15 +218,18 @@ export class AtlasScene{
   const [x0,y0]=this.toWorld(-40,-40),[x1,y1]=this.toWorld(this.width+40,this.height+40);
   // Constellation tints and names.
   layout.centres.forEach(([cx,cy],cluster)=>{
+   if(this.focus&&cluster!==this.focus.cluster)return;
    const reach=(this.extent[cluster]??0)+48,[sx,sy]=this.toScreen(cx,cy),radius=reach*camera.k;
    if(sx+radius<0||sy+radius<0||sx-radius>this.width||sy-radius>this.height)return;
    const gradient=ctx.createRadialGradient(sx,sy,0,sx,sy,radius);
    gradient.addColorStop(0,this.colour(cluster));gradient.addColorStop(1,'transparent');
-   ctx.globalAlpha=palette.night?.1:.06;ctx.fillStyle=gradient;ctx.beginPath();ctx.arc(sx,sy,radius,0,Math.PI*2);ctx.fill();
+   ctx.globalAlpha=this.focus?(palette.night?.17:.1):palette.night?.1:.06;
+   ctx.fillStyle=gradient;ctx.beginPath();ctx.arc(sx,sy,radius,0,Math.PI*2);ctx.fill();
   });
   ctx.globalAlpha=1;
   // Links: prerequisite = solid with an arrowhead at the dependent concept; related = dotted.
   for(const edge of model.edges){
+   if(this.focus&&(!this.focus.members.has(edge.from)||!this.focus.members.has(edge.to)))continue;
    const ax=layout.x[edge.from],ay=layout.y[edge.from],bx=layout.x[edge.to],by=layout.y[edge.to];
    if(Math.max(ax,bx)<x0||Math.min(ax,bx)>x1||Math.max(ay,by)<y0||Math.min(ay,by)>y1)continue;
    const active=selected!==null&&(edge.from===selected||edge.to===selected);
@@ -224,13 +237,13 @@ export class AtlasScene{
    if(length<1)continue;
    const ux=(ex-sx)/length,uy=(ey-sy)/length,startGap=model.stars[edge.from].radius*camera.k+3,endGap=model.stars[edge.to].radius*camera.k+4;
    if(length<=startGap+endGap)continue;
-   ctx.globalAlpha=this.strongEdges?1:active?1:dimmed?.4*.6:.6;
-   ctx.strokeStyle=active?palette.selection:this.strongEdges?palette.textSecondary:palette.link;
-   ctx.lineWidth=this.strongEdges?(active?2:1.5):(active?1.5:1);
+   ctx.globalAlpha=this.focus?(edge.kind==='related'?.35:.85):this.strongEdges?1:active?1:dimmed?.4*.6:.6;
+   ctx.strokeStyle=this.focus?palette.link:active?palette.selection:this.strongEdges?palette.textSecondary:palette.link;
+   ctx.lineWidth=this.focus?1.25:this.strongEdges?(active?2:1.5):(active?1.5:1);
    ctx.setLineDash(edge.kind==='related'?[2,3]:[]);
    const tx=ex-ux*endGap,ty=ey-uy*endGap;
    ctx.beginPath();ctx.moveTo(sx+ux*startGap,sy+uy*startGap);ctx.lineTo(tx,ty);ctx.stroke();
-   if(edge.kind==='prereq'&&(this.strongEdges||active||camera.k>=NEAR_ZOOM)){
+   if(edge.kind==='prereq'&&(this.focus||this.strongEdges||active||camera.k>=NEAR_ZOOM)){
     ctx.setLineDash([]);const head=active?6:5;
     ctx.beginPath();ctx.moveTo(tx,ty);ctx.lineTo(tx-ux*head-uy*head*.55,ty-uy*head+ux*head*.55);ctx.lineTo(tx-ux*head+uy*head*.55,ty-uy*head-ux*head*.55);ctx.closePath();
     ctx.fillStyle=ctx.strokeStyle;ctx.fill();
@@ -239,6 +252,7 @@ export class AtlasScene{
   // N227: typed links as gentle arcs in their kind's colour and dash, so they never sit on a prerequisite line; proposed
   // links are fainter than approved ones.
   for(const link of this.typedLinks){
+   if(this.focus&&(!this.focus.members.has(link.from)||!this.focus.members.has(link.to)))continue;
    const ax=layout.x[link.from],ay=layout.y[link.from],bx=layout.x[link.to],by=layout.y[link.to];
    if(Math.max(ax,bx)<x0||Math.min(ax,bx)>x1||Math.max(ay,by)<y0||Math.min(ay,by)>y1)continue;
    const [sx,sy]=this.toScreen(ax,ay),[ex,ey]=this.toScreen(bx,by),length=Math.hypot(ex-sx,ey-sy);
@@ -256,6 +270,7 @@ export class AtlasScene{
   // Stars in view.
   const visible:number[]=[];
   for(let i=0;i<model.stars.length;i++){
+   if(this.focus&&!this.focus.members.has(i))continue;
    const x=layout.x[i],y=layout.y[i];
    if(x<x0||x>x1||y<y0||y>y1)continue;
    visible.push(i);
@@ -263,9 +278,23 @@ export class AtlasScene{
   this.visible=visible;
   const scale=Math.min(1.6,Math.max(.75,Math.sqrt(camera.k)));
   for(const i of visible){
-   const sprite=this.sprite(i),[sx,sy]=this.toScreen(layout.x[i],layout.y[i]),half=sprite.half*scale;
-   ctx.globalAlpha=this.highlighted&&!this.highlighted.has(i)?.15:dimmed&&i!==selected&&!this.neighbourSet.has(i)?.4:1;
    const node=this.model.stars[i];
+   const [sx,sy]=this.toScreen(layout.x[i],layout.y[i]);
+   ctx.globalAlpha=this.highlighted&&!this.highlighted.has(i)?.15:!this.focus&&dimmed&&i!==selected&&!this.neighbourSet.has(i)?.4:1;
+   if(this.focus){
+    if(this.focus.supports.includes(i)){
+     if(selected!==null){
+      const [ax,ay]=this.toScreen(layout.x[selected],layout.y[selected]),angle=Math.atan2(ay-sy,ax-sx);
+      ctx.strokeStyle=palette.selection;ctx.lineWidth=1.25;ctx.setLineDash([4,3]);
+      ctx.beginPath();ctx.moveTo(ax+Math.cos(angle+Math.PI)*15,ay+Math.sin(angle+Math.PI)*15);
+      ctx.lineTo(sx+Math.cos(angle)*10,sy+Math.sin(angle)*10);ctx.stroke();
+     }
+     ctx.strokeStyle=palette.selection;ctx.lineWidth=1.5;ctx.setLineDash([3,2]);
+     ctx.beginPath();ctx.arc(sx,sy,7,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
+    }else drawStarMark(ctx,node.state,sx,sy,i===selected?12:node.state==='not_started'?8:7,this.colour(node.cluster),palette);
+    continue;
+   }
+   const sprite=this.sprite(i),half=sprite.half*scale;
    if(node.uncertainty!=null){ctx.save();ctx.globalAlpha*=Math.min(.22,node.uncertainty*.12);ctx.fillStyle=palette.mark;ctx.beginPath();ctx.arc(sx,sy,half*.65,0,Math.PI*2);ctx.fill();ctx.restore();}
    if((node.gap??0)>.2){ctx.save();ctx.setLineDash([3,3]);ctx.strokeStyle=palette.mark;ctx.lineWidth=1;ctx.beginPath();ctx.arc(sx,sy,8*scale,0,Math.PI*2);ctx.stroke();ctx.restore();}
    if(node.certified?.some(Boolean)){ctx.save();ctx.strokeStyle=palette.mark;ctx.lineWidth=1.75;node.certified.forEach((yes,j)=>{if(yes){ctx.beginPath();const n=node.certified!.length;ctx.arc(sx,sy,9*scale,j*2*Math.PI/n+.06,(j+1)*2*Math.PI/n-.06);ctx.stroke();}});ctx.restore();}
@@ -294,8 +323,9 @@ export class AtlasScene{
  }
  private drawSelection(i:number,scale:number){
   const {ctx,model,layout,palette,camera}=this,star=model.stars[i],[sx,sy]=this.toScreen(layout.x[i],layout.y[i]);
-  ctx.strokeStyle=palette.focus;ctx.lineWidth=2;ctx.beginPath();ctx.arc(sx,sy,star.radius*1.6*scale+5,0,Math.PI*2);ctx.stroke();
-  if(camera.k<NEAR_ZOOM)return;
+  ctx.strokeStyle=this.focus?palette.selection:palette.focus;ctx.lineWidth=2;ctx.beginPath();
+  ctx.arc(sx,sy,this.focus?25:star.radius*1.6*scale+5,0,Math.PI*2);ctx.stroke();
+  if(this.focus||camera.k<NEAR_ZOOM)return;
   // Closest zoom: checkpoints (squares) and due cards (dots) orbit the selected concept.
   const items=[...star.checkpoints.map(cp=>({kind:'checkpoint' as const,label:cp.code})),...Array.from({length:Math.min(star.due,12)},()=>({kind:'card' as const,label:''}))];
   const orbit=star.radius*1.6*scale+22,colour=this.colour(star.cluster);
@@ -314,9 +344,10 @@ export class AtlasScene{
   const {ctx,model,layout,palette,camera,labelMargin:margin}=this;
   const labels:ScreenLabel[]=[];
   const occupied=visible.map(i=>{
-   const [x,y]=this.toScreen(layout.x[i],layout.y[i]),r=model.stars[i].radius*1.6*scale+3;
+   const [x,y]=this.toScreen(layout.x[i],layout.y[i]),r=this.focus?(i===this.selected?27:12):model.stars[i].radius*1.6*scale+3;
    return {x:x-r,y:y-r,width:r*2,height:r*2};
   });
+  occupied.push({x:this.width-margin.right-66,y:margin.top-12,width:70,height:124});
   const bounds={x:margin.left+6,y:margin.top+6,width:this.width-margin.right-margin.left-12,height:this.height-margin.bottom-margin.top-12};
   const right=bounds.x+bounds.width,bottom=bounds.y+bounds.height;
   const fits=(x:number,y:number,w:number,h:number)=>x>=bounds.x&&y>=bounds.y&&x+w<=right&&y+h<=bottom
@@ -343,16 +374,18 @@ export class AtlasScene{
    const star=model.stars[i],[x,y]=this.toScreen(layout.x[i],layout.y[i]);
    if(x<0||x>this.width||y<0||y>this.height)return false;
    const text=star.label,size=selected?16:13,weight=selected?600:500,w=measure(text,size,weight),h=size+8;
-   const gap=star.radius*1.6*scale+7;
-   const muted=!selected&&(this.highlighted&&!this.highlighted.has(i)||this.selected!==null&&!this.neighbourSet.has(i));
-   return place(text,size,weight,w,selected?'selected':'concept',this.labelOpacity*(muted?.45:1),
+   const gap=this.focus?(selected?30:15):star.radius*1.6*scale+7;
+   const muted=!selected&&(this.highlighted&&!this.highlighted.has(i)||!this.focus&&this.selected!==null&&!this.neighbourSet.has(i));
+   const kind=selected?'selected':this.focus?.supports.includes(i)?'support':'concept';
+   return place(text,size,weight,w,kind,this.labelOpacity*(muted?.45:1),
     [[x+gap,y-h/2],[x-gap-w,y-h/2],[x-w/2,y-gap-h],[x-w/2,y+gap]],pack,[x,y]);
   };
   if(this.labelOpacity>0){
    if(this.selected!==null&&visible.includes(this.selected))concept(this.selected,true,true);
    for(const info of model.clusters){
-    const [cx,cy]=layout.centres[info.index]??[0,0],size=12,weight=650,w=measure(info.name,size,weight);
-    const [x,y]=this.toScreen(cx,cy-(this.extent[info.index]??0)-18);
+    if(this.focus&&info.index!==this.focus.cluster)continue;
+    const [cx,cy]=layout.centres[info.index]??[0,0],size=12,weight=650,w=measure(info.name.toUpperCase(),size,weight)+info.name.length*2;
+    const [x,y]=this.focus?[this.width/2,Math.max(bounds.y+10,this.toScreen(cx,layout.bounds.minY)[1]-48)]:this.toScreen(cx,cy-(this.extent[info.index]??0)-18);
     const focused=info.index===this.labelCluster&&visible.some(i=>model.stars[i].cluster===info.index);
     if(!focused&&(x+w/2<0||x-w/2>this.width||y<0||y>this.height))continue;
     const left=Math.max(bounds.x,Math.min(right-w,x-w/2));
@@ -364,7 +397,7 @@ export class AtlasScene{
     place(text,12,600,w,'checkpoint',this.labelOpacity,[[x-w/2,y-10]]);
    }
    let packedLeft=camera.k>=FAR_ZOOM?MAX_PACKED_LABELS:0;
-   const candidates=visible.filter(i=>i!==this.selected&&(this.labelCluster!==null?model.stars[i].cluster===this.labelCluster:camera.k>=FAR_ZOOM||this.topLabels.has(i)))
+   const candidates=visible.filter(i=>i!==this.selected&&(this.focus|| (this.labelCluster!==null?model.stars[i].cluster===this.labelCluster:camera.k>=FAR_ZOOM||this.topLabels.has(i))))
     .sort((a,b)=>model.stars[b].radius-model.stars[a].radius||a-b).slice(0,220);
    for(const i of candidates)if(concept(i,false,this.labelCluster!==null&&packedLeft>0))packedLeft--;
   }

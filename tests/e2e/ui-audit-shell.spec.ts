@@ -1,10 +1,11 @@
+import {setBetaTesting} from './helpers/beta';
 import {expect,test,type Page} from '@playwright/test';
 import {at,NOW} from './v7-scenes';
 
 test.use({serviceWorkers:'block',timezoneId:'Asia/Kolkata'});
-test.beforeEach(async({page})=>{await page.clock.setFixedTime(NOW);});
+test.beforeEach(async({page})=>{await setBetaTesting(page);await page.clock.setFixedTime(NOW);});
 
-const visit=(path:string)=>at(path).replace('v7Shell,v6Shell#','v7Shell,v6Shell,uiFoundations#');
+const visit=(path:string)=>at(path).replace('v7Shell,v6Shell#','v7Shell,v6Shell#');
 const tabs=(page:Page)=>page.getByRole('navigation',{name:'Main navigation'});
 
 async function expectReadingFocus(page:Page){
@@ -21,8 +22,8 @@ test('reading focus is available without a ring on initial, keyboard and Back na
  await page.setViewportSize({width:1000,height:844});
  await page.goto(visit('/'));
  await expectReadingFocus(page);
- await expect(page.locator('html')).toHaveAttribute('data-ui-foundations','');
- await expect(page.locator('html[data-v7-beta]')).toHaveCount(0);
+ await expect(page.locator('html')).toHaveAttribute('data-v7-beta','');
+ await expect(page.locator('html[data-v7-beta]')).toHaveCount(1);
  await page.keyboard.press('2');
  await expect(page).toHaveURL(/#\/projects$/);
  await expectReadingFocus(page);

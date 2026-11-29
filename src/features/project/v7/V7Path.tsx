@@ -3,7 +3,7 @@ import {afterPaintOnIdle,createLazyModule,lazyFromModule} from '../../../app/laz
 import {useReadingIntent} from '../../../app/v7/readingIntent';
 import {useSignatureElement} from '../../../app/v7/signatureTransition';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
-import {useBaseSurfaceMotion} from '../../../app/surfaceBeta';
+import {useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
 import {CourseContinuation,coursePastDeadline} from '../../exam/CourseContinuation';
 import {useExamIdeas} from '../../../data/exam/queries';
 import {IdeasList} from '../../exam/IdeasList';
@@ -17,15 +17,15 @@ import {LemmaError} from '../../../data/api';
 import {ProjectScheduler,PlanDisposition,checkpointLabel,inactiveCheckpoint} from '../../adaptive/Views';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {ProofEnd} from '../../../ui/v7/ProofEnd';
-import {lazy,Suspense,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type ComponentProps} from 'react';
+import {Fragment,lazy,Suspense,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type ComponentProps,type ReactNode} from 'react';
 import {Link,useNavigate,useParams,useSearchParams} from 'react-router';
 import {useQueryClient} from '@tanstack/react-query';
 import {getApi} from '../../../data';
-import {Archive,ChevronDown,ChevronRight,Clock3,Copy,Pause,Play,Share2} from 'lucide-react';
+import {Archive,ChevronDown,ChevronRight,Clock3,Copy,MessageCircle,Pause,Play,RotateCw,Share2} from 'lucide-react';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
-import {useCheckpoint,useHome,useProject,useSearchCards,useSettings} from '../../../data/hooks';
+import {useCheckpoint,useHome,useProject,useProposals,useSearchCards,useSettings} from '../../../data/hooks';
 import {MathText} from '../../../ui/MathText';
-import type {CheckpointView,ProjectSummary,SessionSummary,Settings,Source} from '../../../data/types';
+import type {CheckpointView,ProjectSummary,Proposal,SessionSummary,Settings,Source} from '../../../data/types';
 import {DetailHeader} from '../../../app/v7/PageHeaders';
 import {Margin} from '../../../app/v7/Margin';
 import {Button,Card,Chip,Segmented,Skeleton} from '../../../ui/v7/components';
@@ -33,14 +33,14 @@ import {useOnline} from '../../../ui/v7/savedCopy';
 import {MoreActions} from '../../../ui/v7/ActionSheet';
 import {MetaChip,StatusBadge} from '../../../ui/v7/Status';
 import {Emblem} from '../../../ui/v7/Emblem';
-import {subjectClass,subjects} from '../../../ui/v7/Subject';
+import {SubjectMark,subjectClass,subjects} from '../../../ui/v7/Subject';
 import {planPrompt} from '../../../lib/chat';
 import {tutorHref} from '../../tutor/tutorHref';
 import {formatMinutes} from '../../../lib/text';
 import {groupCheckpointStages,type ProgressStage} from '../../../ui/timeline/progress';
 import {useToast} from '../../../ui/Toast';
 import {kitSubject} from '../../atlas/v7/model';
-import {currentStudyStep,dueTotal,isDemonstrated,lineEnd,nodeSize,nodeText,shortDate,stageLabel,type NodeState} from './pathModel';
+import {currentStudyStep,dueTotal,lineEnd,nodeSize,nodeText,shortDate,stageCount,stageLabel,type NodeState} from './pathModel';
 import './path.css';
 import {isFlagOn} from '../../../flags';
 import {cardMode} from '../../../data/exam/contract';
@@ -68,40 +68,87 @@ function ExamSetupSheet(props:ComponentProps<typeof LazyExamSetupSheet>){
 const tabs=['Plan','Sessions','Sources','Cards','Exam'] as const;
 type Tab=typeof tabs[number];
 const star='M10 2.2l2.2 5 5.4.5-4.1 3.6 1.2 5.3L10 13.9l-4.7 2.7 1.2-5.3-4.1-3.6 5.4-.5z';
+type SuggestedCheckpoint={key:string;title:string;proposalId:string};
+
+function addedCheckpoints(proposals:readonly Proposal[],slug:string,checkpoints:readonly CheckpointView[],fallback?:string){
+ const additions=new Map<string,SuggestedCheckpoint[]>();
+ const codes=new Set(checkpoints.map(cp=>cp.code));
+ for(const proposal of proposals){
+  if(proposal.projectSlug!==slug||!proposal.planChange)continue;
+  const anchors=new Map<string,string>();
+  proposal.planChange.ops.forEach((op,index)=>{
+   if(op.op!=='add'||op.code&&codes.has(op.code))return;
+   const after=op.after&&(codes.has(op.after)?op.after:anchors.get(op.after));
+   const stage=op.stage?.trim();
+   const anchor=after||(stage?[...checkpoints].reverse().find(cp=>cp.stage?.trim()===stage)?.code:undefined)||fallback;
+   if(!anchor)return;
+   if(op.code)anchors.set(op.code,anchor);
+   const group=additions.get(anchor)??[];
+   group.push({key:proposal.id+':'+index,title:op.title,proposalId:proposal.id});
+   additions.set(anchor,group);
+  });
+ }
+ return additions;
+}
 
 /** The five node marks, each readable by shape before colour. */
-function NodeMark({state}:{state:NodeState}){
- const size=nodeSize[state];
+function NodeMark({state,beta=false}:{state:NodeState;beta?:boolean}){
+ const size=beta?22:nodeSize[state];
  return <svg className="v7-path-node" data-state={state} width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
   {state==='demonstrated'&&<path d={star} className="v7-path-demonstrated"/>}
-  {state==='current'&&<><circle cx="10" cy="10" r="8" className="v7-path-halo"/><circle cx="10" cy="10" r="6.5" className="v7-path-ring"/><circle cx="10" cy="10" r="2.6" className="v7-path-core"/></>}
+  {state==='current'&&(beta?<><circle cx="10" cy="10" r="7.3" className="v7-path-ring"/><path d="M10 2.7a7.3 7.3 0 0 0 0 14.6z" className="v7-path-core"/></>:
+   <><circle cx="10" cy="10" r="8" className="v7-path-halo"/><circle cx="10" cy="10" r="6.5" className="v7-path-ring"/><circle cx="10" cy="10" r="2.6" className="v7-path-core"/></>)}
   {state==='proposed'&&<circle cx="10" cy="10" r="7" className="v7-path-dashed"/>}
-  {state==='up_next'&&<circle cx="10" cy="10" r="6.5" className="v7-path-hollow"/>}
-  {state==='locked'&&<circle cx="10" cy="10" r="4" className="v7-path-dim"/>}
+  {state==='up_next'&&(beta?<path d={star} className="v7-path-hollow"/>:<circle cx="10" cy="10" r="6.5" className="v7-path-hollow"/>)}
+  {state==='locked'&&<circle cx="10" cy="10" r={beta?5:4} className="v7-path-dim"/>}
  </svg>;
 }
 /** A folded stage does not build its checkpoint rows until the learner opens it. */
-function StageRows({slug,cps,stage,currentIndex,step,end,flags,readingIntent}:{
+function StageRows({slug,cps,stage,currentIndex,step,end,flags,readingIntent,beta,estimate,additions}:{
  slug:string;cps:CheckpointView[];stage:ProgressStage;currentIndex:number;step:string|null;end:number;
  flags:Settings['flags'];readingIntent:ReturnType<typeof useReadingIntent>;
+ beta:boolean;estimate:(checkpoints:readonly CheckpointView[])=>number;
+ additions:ReadonlyMap<string,readonly SuggestedCheckpoint[]>;
 }){
  return <ol>{stage.checkpoints.map((cp,offset)=>{
   const index=stage.start+offset,text=nodeText(cps,index,index===currentIndex?step:null);
   const inactive=inactiveCheckpoint(cp,flags),current=text.state==='current'&&!inactive;
   const href='/p/'+encodeURIComponent(slug)+'/cp/'+encodeURIComponent(cp.code);
-  return <li key={cp.id} className="v7-path-row" data-adaptive-state={inactive?cp.planState:undefined}
+  const minutes=beta&&text.state==='up_next'?estimate([cp]):0;
+  const supporting=beta?text.detail.replace(/^(Step \d+ of \d+):/,'$1 ·')+(minutes>0?' · ~'+hoursEstimate(minutes):''):
+   text.detail.replace(/^Step (\d+) of (\d+):/,'$1/$2 ·');
+  return <Fragment key={cp.id}><li className="v7-path-row" data-adaptive-state={inactive?cp.planState:undefined}
    data-checkpoint-code={cp.code} data-state={text.state} data-reached={index<=end?'true':'false'}>
-   <NodeMark state={text.state}/>
+   <NodeMark state={text.state} beta={beta}/>
    <Link className="v7-path-body v7-target" data-v7-state="row" to={href} {...readingIntent(slug,cp.code)}>
     <strong>{cp.title}</strong>
-    {text.state!=='up_next'&&text.state!=='proposed'&&<small>{checkpointLabel(cp,flags,text.detail.replace(/^Step (\d+) of (\d+):/,'$1/$2 ·'))}</small>}
+    {(beta||text.state!=='up_next'&&text.state!=='proposed')&&<small>{checkpointLabel(cp,flags,supporting)}</small>}
     {flags?.scheduler_v2&&<PlanDisposition view={cp}/>}
    </Link>
-   {text.state==='proposed'&&<StatusBadge tone="info" to="/proposals?tab=plan">Review</StatusBadge>}
-   {current&&cp.dueCards>0&&<span className="v7-meta-chip">{cp.dueCards} due</span>}
+   {text.state==='proposed'&&(beta?<Link className="v7-path-proposal v7-target" data-v7-state="row" to="/proposals?tab=plan">Review</Link>:
+    <StatusBadge tone="info" to="/proposals?tab=plan">Review</StatusBadge>)}
+   {current&&cp.dueCards>0&&<span className={'v7-meta-chip'+(beta?' v7-path-due':'')}>{beta&&<RotateCw size={14} aria-hidden="true"/>}{cp.dueCards} due</span>}
    <span className="v7-sr-only">{checkpointLabel(cp,flags,text.label)}</span>
-  </li>;
+  </li>
+  {additions.get(cp.code)?.map(proposal=><li key={proposal.key} className="v7-path-row" data-state="proposed">
+   <NodeMark state="proposed" beta/>
+   <span className="v7-path-body"><strong>{proposal.title}</strong><small>Proposed by your tutor</small></span>
+   <Link className="v7-path-proposal v7-target" data-v7-state="row" to={'/proposals/'+encodeURIComponent(proposal.proposalId)}>Review</Link>
+  </li>)}</Fragment>;
  })}</ol>;
+}
+function StageSummary({stage,active,minutes,suggestions}:{stage:ProgressStage;active:boolean;minutes:number;suggestions:number}){
+ const {done,total}=stageCount(stage.checkpoints),completed=done===total;
+ const count=done+' of '+(total+suggestions),estimate=minutes>0?'~'+hoursEstimate(minutes):null;
+ if(active)return <h2 className="v7-path-stage-heading"><span>{stage.name}</span><small>{[count,estimate].filter(Boolean).join(' · ')}</small></h2>;
+ const summary=stage.checkpoints.slice(0,3).map(checkpoint=>checkpoint.title);
+ if(stage.checkpoints.length>summary.length)summary.push('+'+(stage.checkpoints.length-summary.length)+' more');
+ if(estimate&&!completed)summary.push(estimate);
+ return <span className="v7-path-stage-summary">
+  <NodeMark state={completed?'demonstrated':'locked'} beta/>
+  <span><strong>{stage.name}</strong><small>{summary.join(' · ')}</small></span>
+  {completed&&!suggestions&&<span className="v7-path-stage-done">{count}</span>}
+ </span>;
 }
 function SessionRows({slug,sessions}:{slug:string;sessions:SessionSummary[]}){
  if(!sessions.length)return <EmptyMoment title="No sessions yet">Continue with your tutor to start an evidence trail.</EmptyMoment>;
@@ -135,10 +182,15 @@ function GoalLine({goal}:{goal:string}){
  </div>;
 }
 
-function PathMeter({title,done,total}:{title:string;done:number;total:number}){
- return <div className="v7-path-meter"><span role="meter" aria-label={title+' progress'} aria-valuemin={0}
-  aria-valuemax={Math.max(1,total)} aria-valuenow={done} aria-valuetext={done+' of '+total}>
-  <span style={{width:(total?Math.min(100,done/total*100):0)+'%'}}/></span><strong aria-hidden="true">{done}/{total}</strong></div>;
+function PathMeter({title,done,total,summary,beta=false}:{title:string;done:number;total:number;summary?:ReactNode;beta?:boolean}){
+ const count=done+' of '+total;
+ return <div className="v7-path-meter">
+  {beta&&<div className="v7-path-progress-label"><span aria-hidden="true">{count}</span>{summary}</div>}
+  <span role="meter" aria-label={title+' progress'} aria-valuemin={0} aria-valuemax={Math.max(1,total)} aria-valuenow={done} aria-valuetext={count}>
+   <span style={{width:(total?Math.min(100,done/total*100):0)+'%'}}/>
+  </span>
+  {!beta&&<strong aria-hidden="true">{done}/{total}</strong>}
+ </div>;
 }
 
 function PlanOverview({slug,title,subject,done,total,sessions,sources,onTab}:{slug:string;title:string;subject:number;done:number;total:number;
@@ -183,6 +235,7 @@ function ProgressRing({done,total}:{done:number;total:number}){
 }
 export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
  const studyRepair=useStudyUi(),readingIntent=useReadingIntent();
+ const beta=useSurfaceBeta();
  const room=isFlagOn('v7Room');
  const {slug:raw}=useParams(),slug=selectedSlug??raw??'',query=useProject(slug),home=useHome(),settings=useSettings(),notify=useToast();
  const signature=useSignatureElement('path',slug,'detail');
@@ -201,22 +254,24 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
  useEffect(()=>{if(tab==='Sources')sourcesModule.warm();},[tab]);
  const online=useOnline(),data=query.data,cps=useMemo(()=>data?.checkpoints??[],[data]);
  useEffect(()=>examEnabled&&online?afterPaintOnIdle(examSetupModule.warm):undefined,[examEnabled,online]);
- const waitingForExam=examEnabled&&online&&!!exam.owner&&(exam.loading||exam.evidencePending);
+ const waitingForExam=examEnabled&&online&&!!exam.owner&&(exam.loading||exam.evidencePending)&&(!beta||tab==='Exam');
  const sideOverview=wide&&tab==='Plan';
  const estimates=usePathEstimates(cps),stages=useMemo(()=>groupCheckpointStages(cps),[cps]);
  const currentIndex=cps.findIndex(cp=>cp.ui==='now'),current=currentIndex>=0?cps[currentIndex]:null;
+ const proposals=useProposals(beta&&tab==='Plan'&&!!data?.pendingProposals);
+ const additions=useMemo(()=>addedCheckpoints(beta?proposals.data??[]:[],slug,cps,current?.code??cps.at(-1)?.code),[beta,proposals.data,slug,cps,current?.code]);
  const needsDetail=!!current&&(hasExam||current.currentStepText===undefined);
  const detail=useCheckpoint(slug,needsDetail?current.code:'');
  const step=current?(current.currentStepText??detail.data?.steps[currentStudyStep(current).index]??null):null;
  useEffect(()=>{
-  if(!room||!data||tab!=='Plan'||!current||window.innerWidth<700)return;
+  if(!room||!data||tab!=='Plan'||!current||window.innerWidth<700||beta)return;
   const frame=requestAnimationFrame(()=>{
    const row=document.querySelector<HTMLElement>('.v7-path-row[data-state="current"]'),box=row?.getBoundingClientRect();
    // Keep the current checkpoint in view without scrolling when it already fits.
    if(row&&box&&(box.top<56||box.bottom>innerHeight-92))row.scrollIntoView({block:'nearest',behavior:'instant'});
   });
   return()=>cancelAnimationFrame(frame);
- },[room,!!data,slug,tab,current?.id]);
+ },[room,!!data,slug,tab,current?.id,beta]);
  const unavailable=query.error instanceof LemmaError&&['not_found','auth'].includes(query.error.code);
  const signaturePath=signature&&query.isPending?queryClient.getQueryData<ProjectSummary[]>(['projects'])?.find(project=>project.slug===slug):undefined;
  if(!data||unavailable)return <main id="main-content" ref={pathRoot} className="v7-page v7-path" aria-label="Path"><DetailHeader title="Path" back="/projects"/>
@@ -233,6 +288,9 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
  const due=dueTotal(cps),cards=home.data?.projects.find(item=>item.id===project.id)?.cardsCount??0;
  const targetDate=(examEnabled?project.deadlineAt:null)??project.targetDate;
  const target=targetDate?shortDate(targetDate):'';
+ const remaining=estimates.total>0?'about '+hoursEstimate(estimates.total)+' left':null;
+ const pathTiming=[target?'Target '+target:null,remaining].filter(Boolean).join(' · ');
+ const scheduleHref='/settings?section=planning&capacity=1';
  async function setStatus(status:'active'|'paused'|'archived',message:string){
   const prior=project.status,apply=async(value:typeof status|typeof prior)=>{
    await getApi().updateProject(project.id,{status:value as 'active'|'paused'|'archived'});
@@ -267,7 +325,8 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
   finally{setModeBusy(false);}
  }
  const visibleTabs=tabs.filter(item=>item!=='Exam'||hasExam||tab==='Exam');
- const counts:Record<Tab,string>={Plan:'Plan',Sessions:'Sessions',Sources:'Sources',Cards:'Cards',Exam:'Exam'};
+ const counts:Record<Tab,string>={Plan:'Plan',Sessions:beta?'Sessions '+data.sessions.length:'Sessions',
+  Sources:beta?'Sources '+data.sources.length:'Sources',Cards:beta?'Cards '+cards:'Cards',Exam:'Exam'};
  const label=counts[tab];
  const studyZone=settings.data?.timeZone??sitting?.time_zone??Intl.DateTimeFormat().resolvedOptions().timeZone;
  const needsNextCourseDate=sitting?.status==='finished'&&coursePastDeadline(project,studyZone,settings.data?.rolloverHour??4,exam.now);
@@ -283,6 +342,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
   <DetailHeader title={project.title} back="/projects" compact={<><Emblem subject={subject} seed={project.id} size={24} tier="glyph" animate={false}/><ProgressRing done={data.done} total={data.total}/></>}
    extraAction={<MoreActions label="More path actions" title={project.title} items={[
    {label:'Switch path',hint:'Open another path in the same place',icon:<MEANING_ICON.switchPath aria-hidden="true"/>,onClick:()=>setSwitcher(true)},
+   ...(beta&&estimates.total>0&&!estimates.hasCapacity?[{label:'Set time',icon:<Clock3 aria-hidden="true"/>,onClick:()=>navigate(scheduleHref)}]:[]),
    ...(examEnabled&&online&&!exam.pendingSetup?[{label:'Prepare for an exam…',icon:<Clock3 aria-hidden="true"/>,onClick:()=>setSetup(true)}]:[]),
    {label:'View in Atlas',icon:<MEANING_ICON.concepts aria-hidden="true"/>,onClick:()=>{window.location.assign('#/atlas');}},
    ...(data.total>0&&data.done>=data.total?[{label:'Share this path',hint:'An image of the completed path',icon:<Share2 aria-hidden="true"/>,onClick:()=>{void sharePath();}}]:[]),
@@ -298,13 +358,16 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
     <li key={session.id}><Link to={'/s/'+encodeURIComponent(slug)+'/'+session.number}>{'Session '+session.number}</Link> · {shortDate(session.startedAt)}</li>)}</ul>}]:[]),
   ]}/>}
   <header className="v7-path-head" data-v7-signature={signature}>
-   <span className="v7-path-emblem" aria-hidden="true"><Emblem subject={subject} seed={project.id} size={40} tier="tile" animate={false}/></span>
-   <h1 className="v7-hub-title">{project.title}</h1>
-   {project.goal?.trim()&&<GoalLine key={slug} goal={project.goal.trim()}/>}
-   {!sideOverview&&<PathMeter title={project.title} done={data.done} total={data.total}/>}
-   {(target||!!estimates.total||project.status==='paused')&&<div className="v7-path-chips">{target&&<span title="Target date"><MEANING_ICON.targetDate size={14} aria-label="Target date"/> {target}</span>}
+   <span className="v7-path-emblem" aria-hidden="true">{beta?<SubjectMark subject={subject} size="glyph"/>:<Emblem subject={subject} seed={project.id} size={40} tier="tile" animate={false}/>}</span>
+   {beta?<div className="v7-path-heading"><h1 className="v7-hub-title">{project.title}</h1>
+    {project.goal?.trim()&&<GoalLine key={slug} goal={project.goal.trim()}/>}
+   </div>:<><h1 className="v7-hub-title">{project.title}</h1>{project.goal?.trim()&&<GoalLine key={slug} goal={project.goal.trim()}/>}</>}
+   {(beta||!sideOverview)&&<PathMeter title={project.title} done={data.done} total={data.total} beta={beta}
+    summary={pathTiming?<small>{pathTiming}</small>:undefined}/>}
+   {beta?project.status==='paused'&&<div className="v7-path-chips"><StatusBadge tone="warning">Paused</StatusBadge></div>:
+    (target||!!estimates.total||project.status==='paused')&&<div className="v7-path-chips">{target&&<span title="Target date"><MEANING_ICON.targetDate size={14} aria-label="Target date"/> {target}</span>}
     {!!estimates.total&&<span title={'About '+hoursEstimate(estimates.total)+' left'}><Clock3 size={14} aria-hidden="true"/>~{hoursEstimate(estimates.total).replace(' ','')} left</span>}
-    {!!estimates.total&&!estimates.hasCapacity&&<Link className="v7-path-chip-action v7-target" data-v7-state="chip" to="/settings?section=planning&capacity=1">Set time<ChevronRight size={14} aria-hidden="true"/></Link>}{project.status==='paused'&&<StatusBadge tone="warning">Paused</StatusBadge>}</div>}
+    {!!estimates.total&&!estimates.hasCapacity&&<Link className="v7-path-chip-action v7-target" data-v7-state="chip" to={scheduleHref}>Set time<ChevronRight size={14} aria-hidden="true"/></Link>}{project.status==='paused'&&<StatusBadge tone="warning">Paused</StatusBadge>}</div>}
    {isFlagOn('v7Qed')&&(project.status==='done'||data.total>0&&data.done>=data.total)&&<p className="v7-subhead"><ProofEnd/> Q.E.D.</p>}
   </header>
   {waitingForExam?<div role="status" aria-label="Loading path sections"><Skeleton/><Skeleton/></div>:<>
@@ -328,7 +391,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
   {needsNextCourseDate&&<CourseContinuation project={project} zone={studyZone} online={online}
    onChanged={async()=>{await Promise.all([query.refetch(),exam.refresh(),queryClient.invalidateQueries({queryKey:['projects']})]);}}
    onArchive={()=>setStatus('archived','Path archived')}/>}
-  {sitting&&<>
+  {sitting&&(!beta||tab==='Exam'||sitting.status==='active')&&<>
    {exam.sittings.length>1&&<label className="v7-exam-picker v7-field-group">Exam sitting
     <select className="v7-field" value={sitting.id} onChange={event=>setTab(tab,event.target.value)}>
      {exam.sittings.map(item=><option key={item.id} value={item.id}>{item.title} · {item.status}</option>)}
@@ -346,12 +409,16 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
    data-v7-panel-motion={sectionMotion?'':undefined} data-motion-opacity={sectionMotion?'':undefined}>
    {tab==='Plan'&&(cps.length?<ol className="v7-path-map" aria-label="Checkpoints" data-line-end={end}>
     {stages.map(stage=>{
-     const active=stage.checkpoints.some(cp=>cp.id===current?.id),minutes=estimates.minutes(stage.checkpoints);
+     const activeIndex=beta&&currentIndex<0?end:currentIndex;
+     const active=activeIndex>=stage.start&&activeIndex<=stage.end&&(currentIndex>=0||data.done<data.total),minutes=estimates.minutes(stage.checkpoints);
      const title=stageLabel(stage.name,stage.checkpoints).replace(/(\d+) of (\d+)$/,'$1/$2')+(minutes>0?' · ~'+hoursEstimate(minutes).replace(' ',''):'');
-     const rows=<StageRows slug={slug} cps={cps} stage={stage} currentIndex={currentIndex} step={step} end={end} flags={flags} readingIntent={readingIntent}/>;
+     const suggestions=stage.checkpoints.reduce((sum,checkpoint)=>sum+(additions.get(checkpoint.code)?.length??0),0);
+     const summary=<StageSummary stage={stage} active={active} minutes={minutes} suggestions={suggestions}/>;
+     const rows=<StageRows slug={slug} cps={cps} stage={stage} currentIndex={currentIndex} step={step} end={end} flags={flags} readingIntent={readingIntent}
+      beta={beta} estimate={estimates.minutes} additions={additions}/>;
      const outlineKey=['path-stage-open',project.id,stage.key];
-     return <li key={project.id+':'+stage.key} className="v7-path-stage">
-      {active?<><h2 className="v7-eyebrow">{title}</h2>{rows}</>:<Disclosure label={title} mountWhenOpen
+     return <li key={project.id+':'+stage.key} className="v7-path-stage" data-current-stage={active||undefined}>
+      {active?<>{beta?summary:<h2 className="v7-eyebrow">{title}</h2>}{rows}</>:<Disclosure label={beta?summary:title} mountWhenOpen
        defaultOpen={queryClient.getQueryData<boolean>(outlineKey)} onOpen={open=>queryClient.setQueryData(outlineKey,open)}>{rows}</Disclosure>}
      </li>;
     })}
@@ -379,7 +446,6 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
    sessions={data.sessions} sources={data.sources} onTab={setTab}/>}
   </div>
   </>}
-  {/* R2 · F11: one floating layer above the tab bar — the Continue pill; Review lives in the header actions. */}
   {setup&&<Suspense fallback={null}><ExamSetupSheet key={project.id} data={data} zone={settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone}
    mode={cardMode(settings.data?.planning?.exam_card_mode)} disabled={!online} allowActivate={!exam.sittings.some(item=>item.status==='active')} onClose={()=>setSetup(false)} onSave={async(input,draft)=>{
     let id:string;
@@ -389,7 +455,8 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
    }}/></Suspense>}
   {!waitingForExam&&cps.length>0&&tab!=='Exam'&&<Dock className="v7-path-bar" role="group" aria-label="Path actions">
    <Button variant="primary" {...readingIntent(slug,sitting?.status==='active'?undefined:current?.code,'tutor')} onClick={()=>navigate(sitting?.status==='active'?examTutorHref(data,sitting.id,'next'):tutorHref(slug,current?.code))}>
-    {sitting?.status==='active'?'Continue exam prep':'Continue with tutor'}
+    {beta?<><MessageCircle aria-hidden="true"/><span>{sitting?.status==='active'?'Continue exam prep':'Continue with tutor'}</span></>:
+     sitting?.status==='active'?'Continue exam prep':'Continue with tutor'}
    </Button>
    {due>0&&<Link className="v7-button v7-secondary" to={studyRepair?reviewHref({kind:'path',id:project.id}):'/review?path='+encodeURIComponent(slug)}>Review {due}</Link>}
   </Dock>}

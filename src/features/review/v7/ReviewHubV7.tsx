@@ -27,7 +27,7 @@ import {ChartColumn,ChevronRight,Library} from 'lucide-react';
 import {kitSubject} from '../../atlas/v7/model';
 import {resumeRun,type DurableRun} from '../../review-run/v6/adapter';
 import {useReviewEstimate} from '../v6/estimate';
-import {defaultSelection,reviewBatch} from '../v6/selection';
+import {defaultSelection,manageableReviewBatch,reviewBatch} from '../v6/selection';
 import {activeSubject,subjectForecast,memoryStats,selectionFor,selectionForSlug,slugOf} from './reviewModel';
 import {useStartRound} from './useStartRound';
 import FirstCardPanel from '../../cards/v7/FirstCardPanel';
@@ -43,7 +43,7 @@ export function roundSplit(count:number,fresh:number):string{return (count-fresh
 export default function ReviewHubV7(){
  const uiBeta=useSurfaceBeta();
  const repair=useStudyUi();
- const combineRounds=uiBeta||uiBeta;
+ const combineRounds=uiBeta;
  const reduceCounts=useMotionReduced()&&uiBeta;
  const navigate=useNavigate(),[params]=useSearchParams(),pathSlug=params.get('path');
  const decks=useDeckTree(),cards=useReviewItems(allFilter),settings=useSettings(),home=useHome(),insights=useInsightData(30);
@@ -76,10 +76,9 @@ export default function ReviewHubV7(){
  const minutes=useReviewEstimate(result.batch.length);
  const examEnabled=isFlagOn('examMode');
  const afterExam=examEnabled&&home.data?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,Date.now()));
- const secondsPerCard=minutes&&result.batch.length?Math.max(10,Math.ceil(minutes*60/result.batch.length)):45;
  const roundMinutes=settings.data?.reviewBudget?.minutes??10, roundCards=settings.data?.reviewBudget?.cards??20;
- const manageable=useMemo(()=>result.batch.slice(0,Math.min(roundCards,Math.floor(roundMinutes*60/secondsPerCard))),
-  [result.batch,roundCards,roundMinutes,secondsPerCard]);
+ const {batch:manageable,secondsPerCard}=useMemo(()=>manageableReviewBatch(result.batch,minutes,roundCards,roundMinutes),
+  [result.batch,minutes,roundCards,roundMinutes]);
  const offerManageable=!!afterExam&&!active&&manageable.length>0;
  const shortRound=combineRounds&&offerManageable&&!fullRound;
  const batch=shortRound?manageable:result.batch;

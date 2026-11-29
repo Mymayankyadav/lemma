@@ -2,7 +2,7 @@ import {Suspense,startTransition,useCallback,useEffect,useLayoutEffect,useMemo,u
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {authSignedOut} from '../../../data/authBoundary';
 import {calendarRangeQuery,useCalendarIdentity,useCalendarRange,useCalendarRangeCache,type CalendarRangeData} from '../../../data/study/calendarRange';
-import {useBaseSurfaceMotion} from '../../../app/surfaceBeta';
+import {useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
 import {useMotionReduced} from '../../../ui/v7/effects';
 import {durations} from '../../../ui/v7/motion';
 import {Disclosure} from '../../../ui/v7/Disclosure';
@@ -10,8 +10,8 @@ import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {ViewMenu} from './ViewMenu';
 import {useAtlasModel} from '../../../data/adaptive/atlas-api';
 import {Link,useLocation,useNavigate,useSearchParams} from 'react-router';
-import {CalendarDays,ChevronLeft,ChevronRight,Clock,ListTodo,RotateCcw} from 'lucide-react';
-import {MoreActions} from '../../../ui/v7/ActionSheet';
+import {CalendarDays,ChevronDown,ChevronLeft,ChevronRight,Clock,ListTodo,RotateCcw} from 'lucide-react';
+import {MoreActions,type ActionItem} from '../../../ui/v7/ActionSheet';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {useHome,useSettings} from '../../../data/hooks';
 import {getStudyApi} from '../../../data/study';
@@ -63,7 +63,7 @@ type PageAnchor={view:CalendarView;date:string;identity:string;data:CalendarRang
 
 /** PLAN §6.5: the shape of the day, with a week strip above and a time grid below. */
 export default function V7CalendarDay(){
- const atlas=useAtlasModel(),continuity=useBaseSurfaceMotion();
+ const atlas=useAtlasModel(),continuity=useBaseSurfaceMotion(),beta=useSurfaceBeta();
  const navigate=useNavigate(),location=useLocation();
  const home=useHome(),settings=useSettings(),notify=useToast();
  const [params,setParams]=useSearchParams();
@@ -71,6 +71,7 @@ export default function V7CalendarDay(){
  const firstDay=settings.data?.weekStart??1,clock24h=settings.data?.clock24h??true;
  const desktop=useMinWidth(1100),wideControls=useMinWidth(700),compactWeek=!useMinWidth(WEEK_COMPACT_BREAKPOINT);
  const raw=params.get('date'),today=dayKey(new Date(),zone),date=validDayKey(raw)?raw:today,view=parseView(params.get('view')??(desktop?'week':'day'));
+ const compactHeader=beta&&!wideControls&&(view==='day'||view==='month');
  useEffect(()=>{if(view!=='day')viewChunks[view].warm();},[view]);
  const compactWindow=view==='week'&&compactWeek;
  const identity=useCalendarIdentity(),currentIdentity=useRef(identity);currentIdentity.current=identity;
@@ -80,7 +81,7 @@ export default function V7CalendarDay(){
  const dueQuery=useQuery({queryKey:['calendar-dues',identity],enabled:()=>!authSignedOut(),staleTime:30_000,
   queryFn:()=>loadCalendarDues().catch(()=>emptyCalendarDues)});
  const showsOverdue=desktop||view!=='month';
- const overdueTasks=useQuery({queryKey:['calendar-dues',identity,'tasks'],enabled:()=>showsOverdue&&!authSignedOut(),
+ const overdueTasks=useQuery({queryKey:['calendar-dues',identity,'tasks'],enabled:()=>(showsOverdue||compactHeader)&&!authSignedOut(),
   staleTime:30_000,queryFn:()=>readTasks().catch(()=>[])});
  const lastPage=useRef<PageAnchor|null>(null);
  const last=lastPage.current?.identity===identity?lastPage.current:null;
@@ -317,6 +318,19 @@ export default function V7CalendarDay(){
   const range=calendarRange(day,zone);
   return dotClasses(blocks.filter(block=>Date.parse(block.startsAt)<Date.parse(range.end)&&Date.parse(block.endsAt)>Date.parse(range.start)),block=>lookOf(block).subjectClass);
  };
+ const taskCount=overdueTasks.data?.filter(task=>task.status==='backlog'||task.status==='in_progress').length??0;
+ const dateText=view==='month'?monthWord:formatShortDate(date,{zone});
+ const dateButtonText=view==='month'?monthLabel(date,'short'):dateText;
+ const calendarActions:ActionItem[]=[
+  {label:'Go to today',icon:<RotateCcw/>,onClick:()=>go('date',today)},
+  {label:'Browse day',icon:<Clock/>,onClick:()=>{if(view!=='day')openDay(date);setBrowse(true);}},
+  {label:'Plan study tasks',icon:<ListTodo/>,onClick:()=>{const next=new URLSearchParams(params);next.set('plan','1');setParams(next);}},
+ ];
+ const compactActions:ActionItem[]=[
+  {label:'Previous '+periodName,icon:<ChevronLeft/>,onClick:()=>movePeriod(-1)},
+  {label:'Next '+periodName,icon:<ChevronRight/>,onClick:()=>movePeriod(1)},
+  ...calendarActions.slice(1),
+ ];
 
  const paneKey=showSkeleton?'loading:'+view:shown?shownView+'|'+shownDay:null;
  const skeleton=<CalendarSkeleton view={view} compactWeek={compactWindow} shownAt={loadingAt} shaped={continuity}/>;
@@ -329,7 +343,8 @@ export default function V7CalendarDay(){
      {shownView==='agenda'&&<AgendaList date={shownDay} today={today} zone={zone} clock={clock} clock24h={clock24h} entries={entries} blocks={blocks} dues={dues} projects={projects}
       lookOf={lookOf} onEdit={block=>sheetParams(undefined,block.id)} onOpenEntry={openEntry} onAdd={day=>{
        const next=new URLSearchParams(params);next.set('view','day');next.set('date',day);next.set('quick','1');next.delete('new');next.delete('edit');next.delete('start');setParams(next);}}/>}
-     {shownView==='day'&&<div className="v7-cal-day-stack" onWheel={()=>setCollapsed(true)} onTouchMove={event=>{if(!(event.target as Element).closest('[data-grid-move],[data-grid-resize]'))setCollapsed(true);}}>
+     {shownView==='day'&&<div className="v7-cal-day-stack" onWheel={()=>{if(!compactHeader)setCollapsed(true);}}
+      onTouchMove={event=>{if(!compactHeader&&!(event.target as Element).closest('[data-grid-move],[data-grid-resize]'))setCollapsed(true);}}>
       <DayGrid scrubTo={scrub?.date===shownDay?scrub.minute:null} enterOf={enter} suggested={[...suggested,...visibleSlots]}
        draft={ready&&params.get('new')==='block'?{start:quickStart(date,zone,params.get('start')),minutes:blockMinutes}:null}
        date={shownDay} zone={zone} clock={clock} entries={entries} blocks={blocks} busy={saving} now={now} lookOf={lookOf}
@@ -340,18 +355,22 @@ export default function V7CalendarDay(){
        <div className="v7-cal-empty-state"><EmptyMoment art="calendar" title="Nothing planned" action={{label:'Add a block',onClick:()=>sheetParams()}}/></div>}
      </div>}
  </Suspense>;
- return <main id="main-content" className="v7-page v7-cal" aria-label="Calendar" data-calendar-view={view} data-calendar-continuity={continuity||undefined}>
-  {/* N220 (Owner report): the same header as every hub (title, Search, Inbox, then the page's ⋯), the sections as tabs
-      beneath it, and the view and the period arrows on their own toolbar row. */}
-  <HubHeader title="Calendar" titleFollowsTab={false} extraAction={<MoreActions label="Calendar actions" title="Calendar" items={[
-    {label:'Go to today',icon:<RotateCcw/>,onClick:()=>go('date',today)},
-    {label:'Browse day',icon:<Clock/>,onClick:()=>{if(view!=='day')openDay(date);setBrowse(true);}},
-    {label:'Plan study tasks',icon:<ListTodo/>,onClick:()=>{const next=new URLSearchParams(params);next.set('plan','1');setParams(next);}},
-    {label:'Choose date',icon:<CalendarDays/>,onClick:()=>setPickingDate(true)},
+ return <main id="main-content" className="v7-page v7-cal" aria-label="Calendar" data-calendar-view={view}
+  data-calendar-continuity={continuity||undefined} data-compact-header={compactHeader||undefined}>
+  <HubHeader title="Calendar" titleFollowsTab={false}
+   titleControl={compactHeader&&<button type="button" className="v7-cal-date-picker" data-v7-state="button"
+    aria-label={'Choose date: '+dateText} aria-haspopup="dialog" aria-expanded={!!pickingDate}
+    onClick={event=>{event.currentTarget.focus({preventScroll:true});setPickingDate(true);}}><span>{dateButtonText}</span><ChevronDown aria-hidden="true"/></button>}
+   control={compactHeader&&<CalendarViewControls value={viewLabel(view)} onChange={chooseView} wide={false} continuity={continuity} actions={compactActions}/>}
+   extraAction={!compactHeader&&<MoreActions label="Calendar actions" title="Calendar" items={[
+    ...calendarActions,{label:'Choose date',icon:<CalendarDays/>,onClick:()=>setPickingDate(true)},
    ]}/>}>
-   <nav className="v7-hub-tabs" aria-label="Calendar sections"><Link to="/calendar" aria-current="page">Schedule</Link><Link to="/tasks">Tasks</Link></nav>
+   <nav className="v7-hub-tabs" aria-label="Calendar sections">
+    <Link to="/calendar" aria-current="page">Schedule</Link>
+    <Link to="/tasks" aria-label={compactHeader&&taskCount?'Tasks, '+taskCount+' open':undefined}>Tasks{compactHeader&&taskCount>0&&<> {taskCount}</>}</Link>
+   </nav>
   </HubHeader>
-  <div className="v7-cal-toolbar" role="group" aria-label="Calendar navigation">
+  {!compactHeader&&<div className="v7-cal-toolbar" role="group" aria-label="Calendar navigation">
    <CalendarViewControls value={viewLabel(view)} onChange={chooseView} wide={wideControls} continuity={continuity}/>
    {compactWindow&&<span className="v7-cal-period-label" aria-live="polite">{civilRangeLabel(weekWindowStart(date),shiftDay(date,1))}</span>}
    {loadingAt!==null&&shown&&!showSkeleton&&<span className="v7-cal-updating v7-meta" role="status">Updating…</span>}
@@ -359,7 +378,8 @@ export default function V7CalendarDay(){
    {view==='day'&&<IconButton label="Browse day" onClick={()=>setBrowse(true)}><Clock aria-hidden="true"/></IconButton>}
    <IconButton label={'Previous '+periodName} onClick={()=>movePeriod(-1)}><ChevronLeft aria-hidden="true"/></IconButton>
    <IconButton label={'Next '+periodName} onClick={()=>movePeriod(1)}><ChevronRight aria-hidden="true"/></IconButton>
-  </div>
+  </div>}
+  {compactHeader&&loadingAt!==null&&shown&&!showSkeleton&&<span className="v7-sr-only" role="status">Updating calendar…</span>}
   {pickingDate!==null&&<Suspense fallback={null}><DatePicker hideTrigger compact open={pickingDate} onOpenChange={setPickingDate} label="Calendar date" value={date} today={today} onChange={day=>go('date',day)}/></Suspense>}
   {desktop&&<aside className="v7-cal-desktop-panel" data-v7-layer="raised" aria-label="Selected day">
    <h2 className="v7-headline">{monthWord}</h2>
@@ -371,12 +391,15 @@ export default function V7CalendarDay(){
    {dueQuery.isPending?null:dueToday.length?<ul className="v7-mini-dues">{dueRows}</ul>:<p className="v7-meta">Nothing due on this day.</p>}
    {overdueCount>0&&<StatusBadge tone="warning" onClick={()=>setOverdueOpen(true)} label={overdueCount+' overdue. Triage'}>{overdueCount} overdue · Triage</StatusBadge>}
   </aside>}
-  {view==='day'&&!collapsed&&<nav className="v7-cal-strip" aria-label="Week">
-   {cells.map(cell=>{const dots=stripDots(cell.day);
-    return <button key={cell.day} type="button" data-strip-day={cell.day} data-v7-state="chip" aria-label={cell.long+(cell.day===today?', today':'')} aria-pressed={cell.day===date}
+  {view==='day'&&(compactHeader||!collapsed)&&<nav className="v7-cal-strip" aria-label="Week">
+   {cells.map(cell=>{const dots=stripDots(cell.day),due=compactHeader&&dueForDay(cell.day,date,zone,dues).length>0;
+    return <button key={cell.day} type="button" data-strip-day={cell.day} data-v7-state="chip" aria-label={cell.long+(cell.day===today?', today':'')+(due?', due items':'')} aria-pressed={cell.day===date}
      data-today={cell.day===today?'true':'false'} className="v7-cal-cell" onClick={()=>go('date',cell.day)}>
      <small aria-hidden="true">{cell.initial}</small><span>{cell.number}</span>
-     <i aria-hidden="true">{dots.map(klass=><SubjectGlyph key={klass} klass={klass}/>)}</i>
+     <i aria-hidden="true">{compactHeader?<>
+      {dots.map(klass=><span key={klass} className={'v7-cal-day-dot '+klass}/>)}
+      {due&&<span className="v7-cal-day-dot" data-due="true"/>}
+     </>:dots.map(klass=><SubjectGlyph key={klass} klass={klass}/>)}</i>
     </button>;})}
   </nav>}
   {(view==='day'||view==='week'||view==='agenda'&&!desktop&&overdueCount>0||planOpen)&&<div className="v7-cal-grid-actions" data-view={view}>
@@ -418,7 +441,9 @@ export default function V7CalendarDay(){
  </main>;
 }
 
-function CalendarViewControls({value,onChange,wide,continuity}:{value:string;onChange:(value:string)=>void|Promise<void>;wide:boolean;continuity:boolean}){
+function CalendarViewControls({value,onChange,wide,continuity,actions}:{
+ value:string;onChange:(value:string)=>void|Promise<void>;wide:boolean;continuity:boolean;actions?:ActionItem[];
+}){
  const [choice,setChoice]=useOptimistic(value);
  const choose=(next:string)=>{
   if(next===choice)return;
@@ -428,7 +453,7 @@ function CalendarViewControls({value,onChange,wide,continuity}:{value:string;onC
   startTransition(async()=>{setChoice(next);await onChange(next);});
  };
  return wide?<Segmented label="Calendar view" options={[...views]} value={choice} onChange={choose}/>
-  :<ViewMenu value={choice} options={views} onChange={choose}/>;
+  :<ViewMenu value={choice} options={views} onChange={choose} actions={actions}/>;
 }
 function CalendarSkeleton({view,compactWeek,shownAt,shaped}:{view:CalendarView;compactWeek:boolean;shownAt:number|null;shaped:boolean}){
  const cells=!shaped?3:view==='month'?42:view==='week'?(compactWeek?21:49):view==='day'?7:4;

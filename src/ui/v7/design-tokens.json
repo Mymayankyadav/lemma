@@ -3830,7 +3830,7 @@
         },
         "surface.sunken": {
           "$type": "color",
-          "$value": "#E6E9EF"
+          "$value": "#EFF1F5"
         },
         "surface.track": {
           "$type": "color",
@@ -3866,7 +3866,7 @@
         },
         "selection.hover": {
           "$type": "color",
-          "$value": "#EBDDFC"
+          "$value": "#F2E9FD"
         },
         "state.hover": {
           "$type": "color",
@@ -3890,7 +3890,7 @@
         },
         "viz.neutral": {
           "$type": "color",
-          "$value": "#83869B"
+          "$value": "#797D94"
         },
         "viz.easy": {
           "$type": "color",
@@ -3914,15 +3914,15 @@
         },
         "viz.heat1": {
           "$type": "color",
-          "$value": "#D5C3F4"
+          "$value": "#A56DF1"
         },
         "viz.heat2": {
           "$type": "color",
-          "$value": "#C19EF2"
+          "$value": "#9C5CF0"
         },
         "viz.heat3": {
           "$type": "color",
-          "$value": "#A770F1"
+          "$value": "#924BF0"
         },
         "viz.heat4": {
           "$type": "color",
@@ -3934,7 +3934,7 @@
         },
         "selection.on-page-hover": {
           "$type": "color",
-          "$value": "#EDE0FC"
+          "$value": "#F2E9FD"
         },
         "selection.on-page-fg": {
           "$type": "color",
@@ -3946,7 +3946,7 @@
         },
         "selection.on-raised-hover": {
           "$type": "color",
-          "$value": "#EDE0FC"
+          "$value": "#F2E9FD"
         },
         "selection.on-raised-fg": {
           "$type": "color",
@@ -3958,7 +3958,7 @@
         },
         "selection.on-overlay-hover": {
           "$type": "color",
-          "$value": "#F0E5FC"
+          "$value": "#F5EEFD"
         },
         "selection.on-overlay-fg": {
           "$type": "color",
@@ -3970,7 +3970,7 @@
         },
         "selection.on-lifted-hover": {
           "$type": "color",
-          "$value": "#F0E5FC"
+          "$value": "#F5EEFD"
         },
         "selection.on-lifted-fg": {
           "$type": "color",
@@ -4156,15 +4156,15 @@
         },
         "viz.heat1": {
           "$type": "color",
-          "$value": "#43395E"
+          "$value": "#725C9F"
         },
         "viz.heat2": {
           "$type": "color",
-          "$value": "#635189"
+          "$value": "#8A6EBF"
         },
         "viz.heat3": {
           "$type": "color",
-          "$value": "#8A6EBF"
+          "$value": "#A180DF"
         },
         "viz.heat4": {
           "$type": "color",

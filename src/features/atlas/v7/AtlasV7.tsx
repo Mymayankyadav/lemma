@@ -1,12 +1,14 @@
 import {useStudyUi} from '../../../data/StudyUiRelease';
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {reviewHref} from '../../../data/review-target';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,type KeyboardEvent,type ReactNode,type RefObject,type PointerEvent as ReactPointerEvent} from 'react';
 import {useMotionReduced} from '../../../ui/v7/effects';
 import {durations} from '../../../ui/v7/motion';
 import {AnimatePresence,motion,useIsPresent} from 'motion/react';
 import {Link,useLocation,useNavigate,useSearchParams} from 'react-router';
-import {ChevronDown,ChevronLeft,ChevronRight,ChevronUp,Crosshair,Eye,EyeOff,Layers2,List,Minus,Plus,Search,X} from 'lucide-react';
-import {useAtlas,useHome} from '../../../data/hooks';
+import {ChevronDown,ChevronLeft,ChevronRight,ChevronUp,Crosshair,Eye,EyeOff,Layers2,List,Map as MapIcon,Minus,Plus,RotateCw,Search,X} from 'lucide-react';
+import {useAtlas,useCheckpoint,useHome} from '../../../data/hooks';
+import type {HomeSummary} from '../../../data/types';
 import {getApi} from '../../../data';
 import {FastTex} from '../../../ui/FastTex';
 import {Button,IconButton} from '../../../ui/v7/components';
@@ -14,12 +16,14 @@ import {Dock} from '../../../ui/v7/Dock';
 import {ErrorEmblem} from '../../../ui/v7/KitPrimitives';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {tutorHref} from '../../tutor/tutorHref';
+import {currentStudyStep} from '../../project/v7/pathModel';
 import {SubjectMark,subjectClass} from '../../../ui/v7/Subject';
 import ConceptPin from '../v6/ConceptPin';
 import AtlasCommands from '../v6/AtlasCommands';
 import AtlasImpactPreview from '../v6/ImpactPreview';
 import AtlasMap,{type AtlasCamera,type AtlasMapHandle} from './AtlasMap';
 import {computeLayout,layoutInput,type LayoutSource} from './layoutClient';
+import {focusAtlas} from './focusedLayout';
 import type {LayoutResult} from './layout';
 import {alphabetical,atlasSummary,buildAtlasModel,checkpointName,searchStars,starCounts,stateLabel,type AtlasModel,type StarState} from './model';
 import './atlas.css';
@@ -49,10 +53,10 @@ export function StarMark({state,subjectClassName}:{state:StarState;subjectClassN
   {state==='not_started'&&<circle cx="10" cy="10" r="4.5" className="v7-atlas-mark-hollow"/>}
  </svg>;
 }
-function StateChip({state}:{state:StarState}){
+function StateChip({state,detail}:{state:StarState;detail?:string}){
  const tone=state==='demonstrated'?'demonstrated':state==='revisit'?'review':state==='in_progress'?'progress':'conjecture';
  const symbol={demonstrated:'∎',in_progress:'◐',up_next:'☆',revisit:'↻',not_started:'○'}[state];
- return <span className={'v7-badge v7-proof-'+tone}><span className="v7-proof-symbol" aria-hidden="true">{symbol}</span><span>{stateLabel[state]}</span></span>;
+ return <span className={'v7-badge v7-proof-'+tone}><span className="v7-proof-symbol" aria-hidden="true">{symbol}</span><span>{stateLabel[state]}{detail&&' · '+detail}</span></span>;
 }
 function SubjectTag({model,index}:{model:AtlasModel;index:number}){
  const cluster=model.clusters.find(entry=>entry.index===model.stars[index].cluster);
@@ -65,12 +69,20 @@ const stateSummary:Record<StarState,string>={
  up_next:'You’re ready to study this concept.',not_started:'You haven’t started studying this concept.',revisit:'This concept is due for review.',
 };
 
-function ConceptSheet({model,index,expanded,onExpand,onClose,onPick,onPin,onEdit,onPreview,sheetRef,reduced,screens,onHeight}:{
+function ConceptSheet({model,index,expanded,onExpand,onClose,onPick,onPin,onEdit,onPreview,sheetRef,reduced,screens,onHeight,home}:{
  model:AtlasModel;index:number;expanded:boolean;onExpand:(open:boolean)=>void;onClose:()=>void;onPick:(index:number)=>void;
  onPin:()=>void;onEdit:()=>void;onPreview:()=>void;sheetRef:RefObject<HTMLElement|null>;reduced:boolean;screens:boolean;onHeight?:(height:number)=>void;
+ home?:HomeSummary;
 }){
  const studyRepair=useStudyUi();
  const star=model.stars[index],checkpoint=star.checkpoints[0];
+ const resume=home?.resume,fromResume=!!checkpoint&&checkpoint.projectSlug===resume?.projectSlug&&checkpoint.code===resume.checkpointCode;
+ const detail=useCheckpoint(screens&&!fromResume&&star.state==='in_progress'?(checkpoint?.projectSlug??''):'',
+  screens&&!fromResume&&star.state==='in_progress'?(checkpoint?.code??''):'');
+ const progress=fromResume&&resume?currentStudyStep({currentStep:resume.step,stepsTotal:resume.stepsTotal}):
+  detail.data?currentStudyStep(detail.data.view):null;
+ const step=progress?.ordinal?('step '+progress.ordinal+' of '+progress.total):undefined;
+ const projectTitle=home?.projects.find(path=>path.slug===checkpoint?.projectSlug)?.title;
  const drag=useRef<{y:number;moved:boolean}|null>(null),dragged=useRef(false),[offset,setOffset]=useState(0);
  const [diagnostics,setDiagnostics]=useState<string|null>(null);
  const detentTop=useRef<number|null>(null);
@@ -104,7 +116,8 @@ function ConceptSheet({model,index,expanded,onExpand,onClose,onPick,onPin,onEdit
  const needs=model.edges.filter(edge=>edge.to===index&&edge.kind==='prereq').map(edge=>edge.from);
  const opens=model.edges.filter(edge=>edge.from===index&&edge.kind==='prereq').map(edge=>edge.to);
  const related=model.neighbours[index].filter(other=>!needs.includes(other)&&!opens.includes(other));
- const nextStep=star.due>0||star.state==='revisit'?'Try to recall it before checking the answer.':
+ const nextStep=screens&&star.state==='in_progress'&&checkpoint?(detail.data?.steps[progress?.index??0]??'Work through the next checkpoint step with your tutor.'):
+  star.due>0||star.state==='revisit'?'Try to recall it before checking the answer.':
   star.state==='demonstrated'?'Try using it in a proof.':
   star.state==='not_started'&&needs.some(i=>model.stars[i].state!=='demonstrated')?'Start with its prerequisite concepts.':
   checkpoint?'Work through the next checkpoint step with your tutor.':'Try stating it in your own words.';
@@ -122,41 +135,49 @@ function ConceptSheet({model,index,expanded,onExpand,onClose,onPick,onPin,onEdit
    <StarMark state={model.stars[other].state} subjectClassName={subjectClass(model.clusters.find(c=>c.index===model.stars[other].cluster)?.subject??'Other')}/>
    <span className="v7-atlas-row-name"><FastTex source={model.stars[other].name}/></span><ChevronRight aria-hidden="true"/></button></li>)}</ul>
  </div>;
- const quietOpening=isFlagOn('uiFoundations')&&reduced?'':undefined;
+ const quietOpening=screens&&reduced?'':undefined;
+ const moreId='v7-atlas-sheet-more-'+star.id;
+ const handle=<button type="button" className="v7-icon-button v7-atlas-handle" aria-expanded={expanded} aria-controls={expanded?moreId:undefined}
+  aria-label={expanded?'Show less':'Show neighbours and actions'} onPointerDown={handleDown} onPointerMove={handleMove} onPointerUp={handleUp}
+  onPointerCancel={()=>{drag.current=null;setOffset(0);}}
+  onClick={()=>{if(dragged.current){dragged.current=false;return;}changeDetent(!expanded);}}>
+  {expanded?<ChevronDown aria-hidden="true"/>:<ChevronUp aria-hidden="true"/>}
+ </button>;
  return <section ref={sheetRef} className="v7-atlas-sheet" data-surface-role="S2" data-v7-layer={screens?'overlay':undefined} data-expanded={expanded} data-dragging={offset!==0||undefined} aria-labelledby="v7-atlas-sheet-title"
   data-v7-panel-motion={quietOpening} data-motion-opacity={quietOpening}
+  onKeyDown={event=>{if(screens&&event.key==='Escape'&&!event.defaultPrevented){event.stopPropagation();if(expanded)changeDetent(false);else onClose();}}}
   style={offset?{transform:`translateY(${offset}px)`}:undefined}>
+  {screens&&<div className="v7-atlas-peek-grabber" aria-hidden="true"/>}
   <div className="v7-atlas-sheet-head">
-   <h2 id="v7-atlas-sheet-title" tabIndex={-1} className="v7-atlas-sheet-title">
+   <h2 id="v7-atlas-sheet-title" tabIndex={-1} data-reading-anchor="" className="v7-atlas-sheet-title">
     <AnimatePresence initial={false}><InspectorTitle key={star.id} name={star.name} reduced={reduced}/></AnimatePresence>
    </h2>
-   <div className="v7-atlas-sheet-controls">
-    <button type="button" className="v7-icon-button v7-atlas-handle" aria-expanded={expanded} aria-controls={expanded?`v7-atlas-sheet-more-${star.id}`:undefined}
-     aria-label={expanded?'Show less':'Show neighbours and actions'} onPointerDown={handleDown} onPointerMove={handleMove} onPointerUp={handleUp}
-     onPointerCancel={()=>{drag.current=null;setOffset(0);}}
-     onClick={()=>{if(dragged.current){dragged.current=false;return;}changeDetent(!expanded);}}>
-     {expanded?<ChevronDown aria-hidden="true"/>:<ChevronUp aria-hidden="true"/>}
-    </button>
+   {screens&&checkpoint&&<span className="v7-atlas-peek-path">{checkpoint.code}{projectTitle&&' · '+projectTitle}</span>}
+   {(!screens||expanded)&&<div className="v7-atlas-sheet-controls">
+    {!screens&&handle}
     <IconButton label="Close details" onClick={onClose}><X aria-hidden="true"/></IconButton>
-   </div>
+   </div>}
   </div>
   <div className="v7-atlas-sheet-swap">
   <AnimatePresence initial={false}>
   <InspectorContent key={star.id} reduced={reduced}>
-  {screens?<div className="v7-atlas-peek-summary"><p>{stateSummary[star.state]}</p><p><strong>Next step</strong> {nextStep}</p></div>:
-   <div className="v7-atlas-sheet-meta"><StateChip state={star.state}/><SubjectTag model={model} index={index}/></div>}
+  <div className="v7-atlas-sheet-meta"><StateChip state={star.state} detail={screens&&star.state==='in_progress'?step:undefined}/>
+   {screens?star.due>0&&<span className="v7-badge v7-tone-warning"><RotateCw size={14} aria-hidden="true"/>{star.due} due</span>:<SubjectTag model={model} index={index}/>}
+  </div>
   <p className={expanded?"v7-atlas-counts":"v7-sr-only"} data-testid="atlas-counts">{starCounts(model,index)}</p>
   <div className="v7-atlas-actions">
    {checkpoint&&<Link className="v7-button v7-primary v7-small" to={tutorHref(checkpoint.projectSlug,checkpoint.code)}>Continue with tutor</Link>}
-   {star.due>0&&<Link className="v7-button v7-secondary v7-small" to={studyRepair?reviewHref({kind:'concept',id:star.id}):'/review/run?concept='+encodeURIComponent(star.slug)}>Review {star.due}</Link>}
-   {expanded&&checkpoint&&<Link className="v7-button v7-secondary v7-small" to={'/p/'+checkpoint.projectSlug+'/cp/'+checkpoint.code}
+   {star.due>0&&<Link className={'v7-button v7-small '+(screens?'v7-ghost':'v7-secondary')} to={studyRepair?reviewHref({kind:'concept',id:star.id}):'/review/run?concept='+encodeURIComponent(star.slug)}>Review {star.due}</Link>}
+   {screens&&handle}
+   {!screens&&expanded&&checkpoint&&<Link className="v7-button v7-secondary v7-small" to={'/p/'+checkpoint.projectSlug+'/cp/'+checkpoint.code}
      aria-label={'Open '+checkpointName(checkpoint.code)}>Open checkpoint</Link>}
   </div>
-  {screens&&<ConceptFacets id={star.id} disclosure={{open:diagnostics===star.id,onOpen:open=>{
-   setDiagnostics(open?star.id:null);if(open)changeDetent(true);
-  }}}/>}
-  {expanded&&<div id={`v7-atlas-sheet-more-${star.id}`} className="v7-atlas-sheet-more">
-   {!screens&&<ConceptFacets id={star.id}/>}
+  {expanded&&<div id={moreId} className="v7-atlas-sheet-more">
+   {screens?<><div className="v7-atlas-peek-summary"><p>{stateSummary[star.state]}</p><p><strong>Next step</strong> {nextStep}</p></div>
+    {checkpoint&&<div><Link className="v7-button v7-secondary v7-small" to={'/p/'+checkpoint.projectSlug+'/cp/'+checkpoint.code}
+     aria-label={'Open '+checkpointName(checkpoint.code)}>Open checkpoint</Link></div>}
+    <ConceptFacets id={star.id} disclosure={{open:diagnostics===star.id,onOpen:open=>setDiagnostics(open?star.id:null)}}/>
+   </>:<ConceptFacets id={star.id}/>}
    {group('Needs',needs)}{group('Opens up',opens)}{group('Related',related)}
    {model.neighbours[index].length===0&&<p className="v7-atlas-meta">No connections yet.</p>}
    <div className="v7-atlas-more-actions">
@@ -189,7 +210,7 @@ export function atlasTooDense(stars:number,edges:number):boolean{return stars>25
 /** v7 Atlas (PLAN §6.12): a seeded, searchable star map with a list view for assistive technology. */
 export default function AtlasV7(){
  const studyRepair=useStudyUi();
- const screens=isFlagOn('uiScreens');
+ const screens=useSurfaceBeta();
  const [legacyView,setLegacyView]=useState<'map'|'themes'|'bridges'>('map'),[atlasFilter,setAtlasFilter]=useState<AtlasFilter>('all'),[atlasKind,setAtlasKind]=useState<string>('any');
  const room=isFlagOn('v7Room'),home=useHome();
  const [subset,setSubset]=useState<'All'|'Tonight'|'Shaky'|'Demonstrated'>('All');
@@ -198,27 +219,28 @@ export default function AtlasV7(){
  const [typedOn,setTypedOn]=useState(()=>{try{return localStorage.getItem(TYPED_LINKS_KEY)==='1';}catch{return false;}});
  const showTyped=(on:boolean)=>{setTypedOn(on);try{localStorage.setItem(TYPED_LINKS_KEY,on?'1':'0');}catch{/* the view still changes */}};
  const [mapFrame,setMapFrame]=useState<'initial'|'here'|'all'>('initial'),allSky=mapFrame==='all';
+ const [mapCluster,setMapCluster]=useState<number|null>(null);
  const [panning,setPanning]=useState(false);
  const query=useAtlas(),navigate=useNavigate(),location=useLocation(),[params,setParams]=useSearchParams();
  const repair=studyRepair,urlView=params.get('view');
- const requestedLayer=repair?(urlView==='themes'||urlView==='bridges'?urlView:'map'):legacyView;
+ const requestedLayer=repair||screens?(urlView==='themes'||urlView==='bridges'?urlView:'map'):legacyView;
  const setAtlasView=(value:'map'|'themes'|'bridges')=>{
-  if(!repair){setLegacyView(value);return;}
+  if(!repair&&!screens){setLegacyView(value);return;}
   const next=new URLSearchParams(params);next.set('view',value);setParams(next);
  };
  const atlasModel=useAtlasModel();
- const atlasView=requestedLayer==='themes'&&atlasModel.data?.themes.length?'themes':
+ const atlasView=screens?requestedLayer:requestedLayer==='themes'&&atlasModel.data?.themes.length?'themes':
   requestedLayer==='bridges'&&usedBridges(atlasModel.data).length?'bridges':'map';
  const reduced=useReducedMotion();
  const model=useMemo(()=>query.data?buildAtlasModel({...query.data,concepts:query.data.concepts.map(c=>({...c,kind:atlasModel.data?.model.index[c.id]?.kind??c.kind,facets:atlasModel.data?.facets[c.id],gap:atlasModel.data?{p:Math.max(.05,...(atlasModel.data.facets[c.id]??[]).map(f=>f.gap)),lastAt:(d=>d?.length?new Date(d[d.length-1].at).toISOString():null)(atlasModel.data.model.direct[c.id])}:undefined}))}):null,[query.data,atlasModel.data]);
  const typed=useMemo(()=>model&&atlasModel.data?typedEdges(model.stars,atlasModel.data.links??[]):[],[model,atlasModel.data]);
- const focusCluster=useMemo(()=>{
-  if(!model)return null;
+ const activeConcept=useMemo(()=>{
+  if(!model)return undefined;
   const resume=home.data?.resume;
-  return model.stars.find(star=>star.state==='in_progress'&&star.checkpoints.some(cp=>cp.projectSlug===resume?.projectSlug))?.cluster
-   ??model.stars.find(star=>star.state==='in_progress')?.cluster
-   ??model.clusters[0]?.index??null;
+  return model.stars.find(star=>star.state==='in_progress'&&star.checkpoints.some(cp=>cp.projectSlug===resume?.projectSlug&&cp.code===resume.checkpointCode))
+   ??model.stars.find(star=>star.state==='in_progress');
  },[model,home.data?.resume]);
+ const focusCluster=activeConcept?.cluster??model?.clusters[0]?.index??null;
  const highlighted=useMemo(()=>{
   if(!model||atlasFilter==='all'&&atlasKind==='any'&&!stale&&subset==='All')return null;
   return model.stars.flatMap((star,index)=>matchesFilter(star,atlasFilter,atlasKind)&&(!stale||star.stale)&&(subset==='All'||(subset==='Tonight'?(star.due>0||star.state==='in_progress'||star.state==='up_next'):subset==='Shaky'?star.state==='revisit':star.state==='demonstrated'))?[index]:[]);
@@ -230,7 +252,8 @@ export default function AtlasV7(){
  const [layout,setLayout]=useState<{model:AtlasModel;result:LayoutResult;source:LayoutSource}|null>(null);
  const [layoutError,setLayoutError]=useState(false);
  const [optionsShown,setOptionsShown]=useState(true);
- const [peekHeight,setPeekHeight]=useState(PEEK);
+ const [peekHeight,setPeekHeight]=useState(screens?140:PEEK);
+ const [initialPeek,setInitialPeek]=useState(true);
  const [searching,setSearching]=useState(false),[term,setTerm]=useState(''),[expanded,setExpanded]=useState(false);
  const [shown,setShown]=useState(PAGE);
  const [dialog,setDialog]=useState<null|'pin'|'edit'|'preview'|'new'>(null);
@@ -252,13 +275,17 @@ export default function AtlasV7(){
  },[model,mapVisible,layout?.model]);
  // Deep links: ?id=<concept id>, or the legacy ?focus=<slug>.
  const selected=useMemo(()=>{
-  if(!model)return null;
+  if(!model||screens&&atlasView!=='map')return null;
   const id=params.get('id'),slug=params.get('focus');
   const byId=id?model.index.get(id):undefined;
   if(byId!==undefined)return byId;
   const bySlug=slug?model.stars.findIndex(star=>star.slug===slug):-1;
-  return bySlug>=0?bySlug:null;
- },[model,params]);
+  if(bySlug>=0)return bySlug;
+  if(screens&&initialPeek&&mapVisible&&!allSky&&!id&&!slug&&activeConcept)return model.index.get(activeConcept.id)??null;
+  return null;
+ },[activeConcept,allSky,atlasView,initialPeek,mapVisible,model,params,screens]);
+ const focus=useMemo(()=>screens&&mapFrame==='initial'&&highlighted===null&&model&&layout?.model===model&&selected!==null
+  ?focusAtlas(model,layout.result,selected):null,[highlighted,layout,mapFrame,model,screens,selected]);
  const update=(next:{view?:'map'|'list';id?:string|null},neighbour=false)=>{
   const out=new URLSearchParams(params);
   if(next.view)out.set('view',next.view);
@@ -268,6 +295,7 @@ export default function AtlasV7(){
  };
  const select=(index:number|null,fly=false,openActions=false)=>{
   if(!model)return;
+  setInitialPeek(false);
   setExpanded(index!==null&&(view==='list'||openActions));
   if(room&&index!==null)rememberRoomItem({id:'concept:'+model.stars[index].id,group:'Concepts',title:model.stars[index].name,to:'/atlas?id='+encodeURIComponent(model.stars[index].id)});
   update({id:index===null?null:model.stars[index].id});
@@ -306,7 +334,7 @@ export default function AtlasV7(){
  const pickSearchResult=(index:number)=>{
   if(!model)return;
   setSearching(false);setTerm('');focusResult.current=model.stars[index].id;
-  select(index,true,true);
+  select(index,true,!screens);
  };
  const onSearchKey=(event:KeyboardEvent<HTMLDivElement>)=>{
   if(event.nativeEvent.isComposing)return;
@@ -344,7 +372,7 @@ export default function AtlasV7(){
   if(!mapVisible){
    returnFocusToList.current=true;
    setSearching(false);setTerm('');
-   if(!repair&&requestedLayer!=='map')setAtlasView('map');
+   if(!repair&&!screens&&requestedLayer!=='map')setAtlasView('map');
    if(location.state?.atlasListFromMap&&urlView==='list')navigate(-1);
    else update({view:'map'});
   }else if(location.key!=='default')navigate(-1);
@@ -353,21 +381,48 @@ export default function AtlasV7(){
  useEffect(()=>{
   if(mapVisible&&returnFocusToList.current){
    returnFocusToList.current=false;
-   (screens?layerButton.current:optionsShown?listButton.current:optionToggle.current)?.focus();
+   (screens||optionsShown?listButton.current:optionToggle.current)?.focus();
   }
  },[mapVisible,optionsShown,screens]);
- const openList=()=>{setSearching(false);setTerm('');if(!repair&&requestedLayer!=='map')setAtlasView('map');update({view:'list'});};
+ const openList=()=>{setSearching(false);setTerm('');if(!repair&&!screens&&requestedLayer!=='map')setAtlasView('map');update({view:'list'});};
+ const recentre=()=>{
+  if(allSky||mapCluster!==null){setMapFrame('initial');setMapCluster(null);}
+  else map.current?.recentre();
+ };
+ const goToSubject=(id:number)=>{
+  setLayers(false);
+  if(view==='map'){
+   if(screens){setMapFrame('here');setMapCluster(id);select(null);}
+   else map.current?.flyToCluster(id);
+  }else{
+   setShown(rows.length);
+   requestAnimationFrame(()=>document.getElementById('atlas-subject-'+id)?.scrollIntoView({block:'start'}));
+  }
+ };
  const refetch=async()=>{await query.refetch();};
+ const backControl=<IconButton label={mapVisible||location.state?.atlasInspectorNeighbour?'Back':'Back to map'} onClick={back}><ChevronLeft aria-hidden="true"/></IconButton>;
+ const searchField=<input ref={searchInput} type="search" aria-label="Find a concept" placeholder={screens?'Search the Atlas':'Find a concept'} value={term} aria-controls="v7-atlas-search-results"
+  onChange={event=>setTerm(event.target.value)}/>;
+ const closeSearchButton=<IconButton label="Close search" onClick={closeSearch}><X aria-hidden="true"/></IconButton>;
+ const listControl=<button type="button" ref={listButton} className="v7-icon-button" data-v7-state="icon" aria-label="List" title="Concept list"
+  onClick={openList} disabled={!model?.stars.length}><List aria-hidden="true"/></button>;
  const header=<header className="v7-atlas-bar">
-  <IconButton label={mapVisible||location.state?.atlasInspectorNeighbour?'Back':'Back to map'} onClick={back}><ChevronLeft aria-hidden="true"/></IconButton>
   <h1 className="v7-sr-only">Atlas</h1>
-  {screens?<div className="v7-atlas-toolbar" role="group" aria-label="Atlas options">
-   <button type="button" ref={searchButton} className="v7-icon-button" data-v7-state="icon" aria-label="Search concepts" title="Search concepts"
-    aria-expanded={searching} onClick={()=>searching?closeSearch():setSearching(true)} disabled={!model?.stars.length}><Search aria-hidden="true"/></button>
-   <button type="button" ref={layerButton} className="v7-icon-button" data-v7-state="icon" aria-label="Layers" title="Layers"
-    aria-haspopup="dialog" aria-expanded={layers} disabled={!model?.stars.length} onClick={()=>setLayers(true)}><Layers2 aria-hidden="true"/></button>
-   {mapVisible&&!!model?.stars.length&&<IconButton label="Recentre map" onClick={()=>allSky?setMapFrame('here'):map.current?.recentre()}><Crosshair aria-hidden="true"/></IconButton>}
-  </div>:<div className="v7-atlas-option-rail" role="group" aria-label="Atlas options">
+  {screens?<div className="v7-atlas-toolbar">
+   <div className="v7-atlas-search-bar" data-searching={searching||undefined} onKeyDown={searching?onSearchKey:undefined}>
+    {backControl}
+    {searching?<div className="v7-atlas-inline-search" role="search">{searchField}</div>:
+     <button type="button" ref={searchButton} className="v7-atlas-search-trigger" data-v7-state="row" aria-expanded={false}
+      onClick={()=>setSearching(true)} disabled={!model?.stars.length}>Search the Atlas</button>}
+    {searching?closeSearchButton:view==='list'&&atlasView==='map'?
+     <IconButton label="Show map" onClick={back}><MapIcon aria-hidden="true"/></IconButton>:listControl}
+   </div>
+   <div className="v7-atlas-toolbar-actions" role="group" aria-label="Map controls">
+    <button type="button" ref={layerButton} className="v7-icon-button" data-v7-state="icon" aria-label="Layers" title="Layers"
+     aria-haspopup="dialog" aria-expanded={layers} disabled={!model?.stars.length} onClick={()=>setLayers(true)}><Layers2 aria-hidden="true"/></button>
+    {mapVisible&&!!model?.stars.length&&<IconButton label="Recentre map" onClick={recentre}><Crosshair aria-hidden="true"/></IconButton>}
+   </div>
+  </div>:<>{backControl}<div className="v7-atlas-option-rail" role="group" aria-label="Atlas options">
    <button type="button" ref={optionToggle} className="v7-icon-button" aria-label={optionsShown?'Hide options':'Show options'}
     title={optionsShown?'Hide options':'Show options'} aria-expanded={optionsShown} aria-controls="v7-atlas-options"
     onClick={()=>{if(optionsShown){setSearching(false);setTerm('');}setOptionsShown(shown=>!shown);}}>
@@ -394,14 +449,13 @@ export default function AtlasV7(){
      </nav>}
     </>}
    </div>
-  </div>}
-  {searching&&model&&<div className="v7-atlas-search" role="search" onKeyDown={onSearchKey}>
-   <div className="v7-atlas-search-field">
+  </div></>}
+  {searching&&model&&<div className="v7-atlas-search" role={screens?undefined:'search'} onKeyDown={onSearchKey}>
+   {!screens&&<div className="v7-atlas-search-field">
     <Search aria-hidden="true"/>
-    <input ref={searchInput} type="search" aria-label="Find a concept" placeholder="Find a concept" value={term} aria-controls="v7-atlas-search-results"
-     onChange={event=>setTerm(event.target.value)}/>
-    <IconButton label="Close search" onClick={closeSearch}><X aria-hidden="true"/></IconButton>
-   </div>
+    {searchField}
+    {closeSearchButton}
+   </div>}
    <div className="v7-atlas-suggestions">
     {term.trim()&&<p className="v7-atlas-meta" role="status">{results.length} matching {results.length===1?'concept':'concepts'}</p>}
     <ul ref={searchResults} id="v7-atlas-search-results" aria-label="Matching concepts">{results.map(i=><li key={model.stars[i].id}>
@@ -413,11 +467,11 @@ export default function AtlasV7(){
    </div>
   </div>}
  </header>;
- if(query.isPending)return <main id="main-content" className="v7-atlas" data-ui-screens={screens?'':undefined} aria-label="Atlas" aria-busy="true">{header}
+ if(query.isPending)return <main id="main-content" className="v7-atlas" aria-label="Atlas" aria-busy="true">{header}
   <p role="status" className="v7-atlas-state">Loading the Atlas…</p></main>;
- if(query.error||!model)return <main id="main-content" className="v7-atlas" data-ui-screens={screens?'':undefined} aria-label="Atlas">{header}
+ if(query.error||!model)return <main id="main-content" className="v7-atlas" aria-label="Atlas">{header}
   <div className="v7-atlas-state" role="alert"><ErrorEmblem/><Button onClick={()=>{void query.refetch();}}>Retry loading the Atlas</Button></div></main>;
- if(model.stars.length===0)return <main id="main-content" className="v7-atlas" data-ui-screens={screens?'':undefined} aria-label="Atlas" data-view={view} data-options={!screens&&optionsShown||undefined} data-atlas-layer={view==='list'||dialog!==null||undefined}>{header}
+ if(model.stars.length===0)return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-view={view} data-options={!screens&&optionsShown||undefined} data-atlas-layer={view==='list'||dialog!==null||undefined}>{header}
   <div className="v7-atlas-state"><EmptyMoment art="atlas" title="No concepts yet"
    action={home.data?.projects.some(path=>!path.system)?{label:'New concept',onClick:()=>setDialog('new')}
     :{label:'Start a path',to:'/projects/new'}}/></div>
@@ -426,11 +480,15 @@ export default function AtlasV7(){
 
  const summary=atlasSummary(model);
  const selectedStar=selected===null?null:model.stars[selected];
+ const nearbySubject=focus&&selected!==null?model.clusters.find(cluster=>cluster.index!==focus.cluster&&model.neighbours[selected]
+  .some(index=>model.stars[index].cluster===cluster.index)):undefined;
  const details=selected!==null&&<ConceptSheet sheetRef={inspector} reduced={reduced} model={model} index={selected} expanded={expanded} onExpand={setExpanded}
-   screens={screens} onHeight={screens?setPeekHeight:undefined}
+   screens={screens} onHeight={screens?setPeekHeight:undefined} home={home.data}
    onClose={()=>select(null)} onPick={pickNeighbour}
    onPin={()=>setDialog('pin')} onEdit={()=>setDialog('edit')} onPreview={()=>setDialog('preview')}/>;
- return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-ui-screens={screens?'':undefined} data-study-ui={repair?'':undefined} data-view={mapVisible?'map':'list'} data-options={!screens&&optionsShown||undefined} data-atlas-layer={!mapVisible||selectedStar!==null||layers||dialog!==null||undefined} data-panning={panning||undefined} data-sheet={selectedStar?(expanded?'expanded':'peek'):'closed'}>
+ return <main id="main-content" className="v7-atlas" aria-label="Atlas" data-study-ui={repair?'':undefined} data-view={mapVisible?'map':'list'} data-options={!screens&&optionsShown||undefined}
+  data-atlas-layer={(!mapVisible||dialog!==null||!screens&&(selectedStar!==null||layers))||undefined}
+  data-panning={panning||undefined} data-sheet={selectedStar?(expanded?'expanded':'peek'):'closed'}>
   {header}
   <p className="v7-sr-only" data-testid="atlas-summary">{summary}</p>
   {(repair||screens)&&highlighted!==null&&<div className="v7-atlas-filter-summary" role="status">
@@ -438,16 +496,19 @@ export default function AtlasV7(){
    {rows.length===0&&<Button small onClick={()=>{setAtlasFilter('all');setAtlasKind('any');setStale(false);setSubset('All');}}>Clear filters</Button>}
   </div>}
   {atlasView==='map'&&(mapVisible||layout?.model===model)&&<section className="v7-atlas-map" aria-label="Atlas map" aria-describedby="v7-atlas-map-summary" data-covered={!mapVisible||undefined} inert={!mapVisible} aria-hidden={!mapVisible||undefined}>
-   <p id="v7-atlas-map-summary" className="v7-sr-only">{summary}. {screens?'Open Layers, then List, to browse concepts with assistive technology.':'The map is visual; use List view to browse concepts with assistive technology.'}</p>
+   <p id="v7-atlas-map-summary" className="v7-sr-only">{summary}. Use List view to browse concepts with assistive technology.</p>
    {layout?.model===model?<AtlasMap ref={map} model={model} layout={layout.result} source={layout.source} selected={selected} reduced={reduced} paused={!mapVisible}
-     focusCluster={allSky?null:focusCluster} focusSelected={mapFrame==='initial'} highlighted={highlighted} typedLinks={typedOn?typed:undefined}
-     readable={screens} insets={{top:64,right:8,bottom:selectedStar?PEEK:0,left:8}}
-     labelMargin={{top:screens?70:56,right:screens?8:optionsShown?72:12,bottom:selectedStar?(screens?peekHeight:PEEK)+16:8,left:8}}
+     focusCluster={allSky?null:mapCluster??focusCluster} focusSelected={mapFrame==='initial'} focus={focus} highlighted={highlighted} typedLinks={typedOn?typed:undefined}
+     readable={screens} insets={{top:screens?88:64,right:8,bottom:selectedStar?(screens?peekHeight:PEEK):0,left:8}}
+     labelMargin={{top:screens?86:56,right:screens?8:optionsShown?72:12,bottom:selectedStar?(screens?peekHeight:PEEK)+16:8,left:8}}
      onSelect={index=>select(index,index!==null)} onPan={setPanning}/>
     :layoutError?<div className="v7-atlas-state" role="alert"><p>Couldn't arrange the map. The List view still works.</p>
       <Button onClick={()=>update({view:'list'})}>Show the list</Button></div>
     :<p role="status" className="v7-atlas-state">Arranging the sky…</p>}
   </section>}
+  {mapVisible&&nearbySubject&&<button type="button" className="v7-atlas-nearby-subject" data-v7-state="chip" onClick={()=>goToSubject(nearbySubject.index)}>
+   <SubjectMark subject={nearbySubject.subject}/><span>{nearbySubject.name}</span><ChevronRight size={16} aria-hidden="true"/>
+  </button>}
   {atlasView!=='map'?<AtlasLayerContent view={atlasView} model={atlasModel.data}/>:view==='list'?<section className="v7-atlas-list" aria-label="Concept list">
    {model.clusters.map(cluster=>{
     const members=rows.slice(0,shown).filter(index=>model.stars[index].cluster===cluster.index);
@@ -466,11 +527,9 @@ export default function AtlasV7(){
    {rows.length>shown&&<Button onClick={()=>setShown(count=>count+PAGE)}>Show more concepts ({rows.length-shown} left)</Button>}
    <Button onClick={()=>setDialog('new')}>New concept</Button>
   </section>:null}
-  <AtlasLayers subset={subset} onSubset={setSubset} subjects={atlasView==='map'?model.clusters.filter(cluster=>view!=='list'||listedClusters.has(cluster.index)).map(cluster=>({id:cluster.index,name:cluster.name})):[]} onSubject={id=>{setLayers(false);if(view==='map')map.current?.flyToCluster(id);else{setShown(rows.length);requestAnimationFrame(()=>document.getElementById('atlas-subject-'+id)?.scrollIntoView({block:'start'}));}}} open={layers} onClose={()=>setLayers(false)} view={atlasView} onView={setAtlasView} filter={atlasFilter}
+  <AtlasLayers subset={subset} onSubset={setSubset} subjects={atlasView==='map'?model.clusters.filter(cluster=>view!=='list'||listedClusters.has(cluster.index)).map(cluster=>({id:cluster.index,name:cluster.name})):[]} onSubject={goToSubject} open={layers} onClose={()=>setLayers(false)} view={atlasView} onView={setAtlasView} filter={atlasFilter}
    onFilter={setAtlasFilter} kind={atlasKind} onKind={setAtlasKind} stale={stale} onStale={setStale} model={atlasModel.data} typedLinks={typed} typedOn={typedOn} onTyped={showTyped}
    navigation={screens&&<div className="v7-atlas-layer-navigation" role="group" aria-label="Browse the Atlas">
-    {view==='list'?<Button onClick={()=>{setLayers(false);update({view:'map'});}}>Show map</Button>:
-     <Button onClick={()=>{setLayers(false);openList();}}><List aria-hidden="true"/>List</Button>}
     {mapVisible&&<>
      <Button onClick={()=>{setLayers(false);if(allSky)map.current?.recentre();else setMapFrame('all');}}>Show all subjects</Button>
      <IconButton label="Zoom in" onClick={()=>{setLayers(false);map.current?.zoomBy(1.5);}}><Plus aria-hidden="true"/></IconButton>
@@ -478,9 +537,10 @@ export default function AtlasV7(){
     </>}
    </div>}
    legend={<ul className="v7-atlas-key">
-    {legendOrder.map(state=><li key={state}><StarMark state={state} subjectClassName={subjectClass('Other')}/>{stateLabel[state]}</li>)}
-    <li><svg viewBox="0 0 20 20" className="v7-atlas-mark" aria-hidden="true"><path d="M2 10h12M10 6l5 4-5 4" className="v7-atlas-mark-link"/></svg>Needs (prerequisite)</li>
-    <li><svg viewBox="0 0 20 20" className="v7-atlas-mark" aria-hidden="true"><path d="M2 10h16" className="v7-atlas-mark-link v7-atlas-mark-dotted"/></svg>Related</li>
+    {legendOrder.map(state=><li key={state}><StarMark state={state} subjectClassName={subjectClass(screens?'Analysis':'Other')}/>
+     {screens&&state==='not_started'?'Not started':stateLabel[state]}</li>)}
+    <li><svg viewBox="0 0 20 20" className="v7-atlas-mark" aria-hidden="true"><path d="M2 10h12M10 6l5 4-5 4" className="v7-atlas-mark-link"/></svg>{screens?'Needs':'Needs (prerequisite)'}</li>
+    {!screens&&<li><svg viewBox="0 0 20 20" className="v7-atlas-mark" aria-hidden="true"><path d="M2 10h16" className="v7-atlas-mark-link v7-atlas-mark-dotted"/></svg>Related</li>}
    </ul>}/>
   {details&&(mapVisible?details:<Dock inset="edge" className="v7-atlas-detail-dock">{details}</Dock>)}
   {dialog==='pin'&&selectedStar&&<ConceptPin kit key={'concept-pin:'+selectedStar.id} id={selectedStar.id} name={selectedStar.name}

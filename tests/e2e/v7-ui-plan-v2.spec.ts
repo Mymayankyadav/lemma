@@ -6,6 +6,7 @@ import type {TutorThreadView} from '../../src/data/tutor/manual-api';
 import type {TutorAttachment} from '../../src/data/tutor/attachment-types';
 import {referencedImageIds} from '../../supabase/functions/_shared/tutor-answer';
 import {measureV7Design} from './helpers/v7-design';
+import {setBetaTesting} from './helpers/beta';
 
 const pageAt=(route:string,flags='')=>at(route).replace(/(?=#)/,flags?','+flags:'');
 const photoFixture={name:'answer.png',mimeType:'image/png',
@@ -13,8 +14,9 @@ const photoFixture={name:'answer.png',mimeType:'image/png',
 test.use({locale:'en-IN',timezoneId:'Asia/Kolkata',viewport:{width:390,height:844}});
 
 test('Today exposes the plan, time ruler and the first-run steps',async({page})=>{
+  await setBetaTesting(page);
   await page.clock.setFixedTime(NOW);
-  await page.goto(pageAt('/','todayNextStep,v7Ruler'));
+  await page.goto(pageAt('/'));
   const hero=page.getByRole('region',{name:'Your next step'});
   await expect(hero).toBeVisible({timeout:12000});
   await expect(hero.getByRole('list',{name:'Study loop'})).toContainText('Checks');
@@ -26,13 +28,23 @@ test('Today exposes the plan, time ruler and the first-run steps',async({page})=
   await ruler.press('ArrowRight');
   await expect(hero.getByText('Plan updated for', {exact:false})).toBeVisible();
   expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('lemma.demo.capacity-overrides')??'{}')['2026-11-09'])).toBeGreaterThan(0);
-  await page.goto(pageAt('/','todayNextStep,v7Ruler').replace('demo=1','demo=first-use'));
+  await page.goto(pageAt('/').replace('demo=1','demo=first-use'));
   await expect(page.getByRole('heading',{name:'Welcome to Lemma'})).toBeVisible();
-  await expect(page.getByRole('region',{name:'Get started'}).getByRole('link')).toHaveCount(3);
+  const setup=page.getByRole('region',{name:'Get started'});
+  await expect(setup.getByRole('link',{name:'Start a path'})).toHaveAttribute('href','#/projects/new');
+  await expect(setup.getByRole('link',{name:/Connect your tutor/})).toHaveAttribute('href','#/settings?section=tutor');
+  await expect(setup.getByRole('link',{name:/Set your study time/})).toHaveAttribute('href','#/settings?section=planning&capacity=1');
+  await page.getByRole('region',{name:'Quick study'}).getByRole('button',{name:'Quick focus'}).click();
+  await expect(page.getByRole('dialog',{name:'Start a focus session'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await setup.getByRole('link',{name:'Use the example'}).click();
+  await expect(page).toHaveURL(/\?demo=1#\/$/);
+  await expect(page.locator('a[href="#/p/real-analysis"]').first()).toBeVisible();
 });
 
 test('Today offers evening, late-night and running-session actions',async({page})=>{
-  const today=pageAt('/','todayNextStep');
+  await setBetaTesting(page);
+  const today=pageAt('/');
   const hero=page.getByRole('region',{name:'Your next step'});
   await page.clock.setFixedTime(new Date('2026-11-09T21:15:00+05:30'));
   await page.goto(today);

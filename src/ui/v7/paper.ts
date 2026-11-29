@@ -1,4 +1,5 @@
 import {isFlagOn} from '../../flags';
+import {SURFACE_BETA_CHANGED,surfaceBetaEnabled} from '../../app/surfaceBeta';
 import './paper.css';
 
 /** N157 · U4 S14 paper and sky (flag v7Paper): one choice per theme, kept on this device. */
@@ -12,7 +13,7 @@ function read<T extends string>(key: string, allowed: readonly T[], fallback: T)
   try {const value = localStorage.getItem(key) as T | null; return value && allowed.includes(value) ? value : fallback;} catch {return fallback;}
 }
 export const readPaper = () => read<Paper>(PAPER_KEY, PAPERS, 'graph');
-export const readSky = () => read<Sky>(SKY_KEY, SKIES, 'graph');
+export const readSky = () => read<Sky>(SKY_KEY, SKIES, surfaceBetaEnabled()?'clear':'graph');
 
 /** Put the chosen paper and sky on <html> (the stylesheet draws them; Reduce effects turns them off). */
 export function applyPaper(paper: Paper = readPaper(), sky: Sky = readSky()) {
@@ -29,3 +30,5 @@ export function chooseSky(sky: Sky) {
   try {localStorage.setItem(SKY_KEY, sky);} catch {/* this visit only */}
   applyPaper(readPaper(), sky);
 }
+// Switching the preview updates its default sky while respecting an explicit texture choice.
+if(typeof window!=='undefined')window.addEventListener(SURFACE_BETA_CHANGED,()=>applyPaper());

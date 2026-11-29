@@ -1,15 +1,16 @@
+import {setBetaTesting} from './helpers/beta';
 import {expect,test,type Locator} from '@playwright/test';
 import {contrastAt} from './helpers/contrast';
 import {at,DATE,NOW} from './v7-scenes';
 
-const foundations=(route:string)=>at(route).replace('flags=','flags=uiFoundations,uiScreens,uiRepairV1,');
+const foundations=(route:string)=>at(route).replace('flags=','flags=uiRepairV1,');
 const pointHits=(control: Locator)=>control.evaluate(element=>{
  const {x,y,width,height}=element.getBoundingClientRect();
  return document.elementFromPoint(x+width/2,y+height/2)?.closest('button')===element;
 });
 
 test.use({timezoneId:'Asia/Kolkata'});
-test.beforeEach(async({page})=>{await page.clock.setFixedTime(NOW);});
+test.beforeEach(async({page})=>{await setBetaTesting(page);await page.clock.setFixedTime(NOW);});
 
 test('Card Capture exposes both sides and can save them without delimiter syntax',async({page})=>{
  await page.goto(at('/'));
@@ -68,7 +69,7 @@ async function observeStep(sheet: Locator,label: string) {
 test('Phone Capture, editor and picker morph the same dialog and restore the draft',async({page})=>{
  await page.emulateMedia({reducedMotion:'no-preference'});
  await page.goto(foundations('/'));
- await expect(page.locator('html[data-v7-beta]')).toHaveCount(0);
+ await expect(page.locator('html[data-v7-beta]')).toHaveCount(1);
  await page.getByRole('button',{name:'Capture',exact:true}).click();
  const sheet=page.locator('dialog[open]'),capture=sheet.getByRole('textbox',{name:'What do you want to add?'});
  await capture.fill('Read Rudin chapter 4 tomorrow 5pm');

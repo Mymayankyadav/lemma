@@ -1,12 +1,13 @@
 import {expect,test,type Page} from '@playwright/test';
 import {at,DATE,NOW} from './v7-scenes';
+import {setBetaTesting} from './helpers/beta';
 
 test.use({locale:'en-IN',timezoneId:'Asia/Kolkata'});
 test.beforeEach(async({page})=>{await page.clock.setFixedTime(NOW);});
 
-function open(page:Page,view:'day'|'week'|'month',flags=''){
- const address=at('/calendar?view='+view+'&date='+DATE);
- return page.goto(flags?address.replace('#',','+flags+'#'):address);
+async function open(page:Page,view:'day'|'week'|'month',beta=false){
+ if(beta)await setBetaTesting(page);
+ return page.goto(at('/calendar?view='+view+'&date='+DATE));
 }
 
 for(const [width,height] of [[390,844],[820,1148],[1180,788]]){
@@ -117,11 +118,16 @@ test('Day opens an exact free slot from the keyboard and returns focus to the sl
 });
 
 test('Day leads the first item by one hour and identifies unbooked suggestions',async({page})=>{
- await open(page,'day','uiScreens');
+ await open(page,'day',true);
+ const date=page.getByRole('button',{name:'Choose date: Mon 9 Nov'});
+ await date.click();
+ await expect(page.getByRole('dialog',{name:'Choose a date'})).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(date).toBeFocused();
  const grid=page.getByRole('region',{name:'Day time grid'});
  const offer=page.getByRole('button',{name:/^Add \d+ suggested blocks?$/});
  await expect(offer).toBeVisible();
- await expect(offer).toHaveText(/^Add \d+ suggested blocks?$/);
+ await expect(offer).toHaveText(/^\d+ good times? · Add all$/);
  const suggestions=grid.getByRole('button',{name:/^Add suggested block /});
  await expect(suggestions.first()).toContainText('Suggested');
  expect(await suggestions.first().evaluate(node=>getComputedStyle(node).borderTopStyle)).toBe('dashed');
@@ -135,7 +141,10 @@ test('Day leads the first item by one hour and identifies unbooked suggestions',
 
 test('Month shows its heat key inline and keeps every date at least 44px',async({page})=>{
  await page.setViewportSize({width:320,height:740});
- await open(page,'month','uiFoundations,uiScreens');
+ await open(page,'day',true);
+ await page.getByRole('button',{name:'Calendar view: Day'}).click();
+ await page.getByRole('menuitemradio',{name:'Month'}).click();
+ await expect(page.getByRole('button',{name:'Choose date: November 2026'})).toBeVisible();
  const grid=page.getByRole('group',{name:'Month date grid'});
  const key=page.locator('.v7-mo-legend');
  await expect(key).toBeVisible();
@@ -155,9 +164,9 @@ test('Month shows its heat key inline and keeps every date at least 44px',async(
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
-test('desktop mini-month dates use a full touch target under foundations',async({page})=>{
+test('desktop mini-month dates use a full touch target in beta',async({page})=>{
  await page.setViewportSize({width:1180,height:788});
- await open(page,'week','uiFoundations');
+ await open(page,'week',true);
  const date=page.getByRole('group',{name:'Choose a date'}).getByRole('button',{pressed:true});
  await expect(date).toBeVisible();
  const box=(await date.boundingBox())!;
@@ -167,8 +176,8 @@ test('desktop mini-month dates use a full touch target under foundations',async(
 
 test.describe('Calendar touch editing',()=>{
  test.use({hasTouch:true,isMobile:true});
- test('Day move handle has a 44px button and still starts tap-to-move under foundations',async({page})=>{
-  await open(page,'day','uiFoundations');
+ test('Day move handle has a 44px button and still starts tap-to-move in beta',async({page})=>{
+  await open(page,'day',true);
   const handle=page.getByRole('button',{name:'Move Solve analysis problems',exact:true});
   await expect(handle).toBeVisible();
   const box=(await handle.boundingBox())!;

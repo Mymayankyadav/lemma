@@ -363,10 +363,6 @@
 .lemma-tutor .tutor-image-thumb img {max-width:100%;max-height:160px;border-radius:var(--v7-radius-2);object-fit:contain;}
 .lemma-tutor .tutor-image-view {max-height:70dvh;overflow:auto;}
 .lemma-tutor .tutor-image-view img {max-width:none;min-width:100%;object-fit:contain;}
-@media (max-width:699px) {
- /* N221: the phone keyboard's row, strip and bottom sizes live in keyboard.css (Gboard's measured geometry). */
- .lemma-tutor .tutor-header-clock {display:none;}
-}
 
 @container tutor-composer (max-width:17.5rem) {
  .lemma-tutor .tbar {grid-template-columns:repeat(3,minmax(0,1fr));}
@@ -419,23 +415,6 @@
 .lemma-tutor .tutor-composer-tools [data-unfinished-drawing] {color:var(--v7-role-selection-fg);}
 .lemma-tutor .tutor-composer-tools [data-unfinished-drawing]::after {content:"";position:absolute;inset-block-start:8px;inset-inline-end:7px;
  width:6px;height:6px;border-radius:50%;background:currentColor;}
-.lemma-tutor .tutor-composer-tools[data-ui-screens] {gap:var(--v7-space-1);}
-.lemma-tutor .tutor-composer-tools[data-ui-screens] .v7-icon-button {
- display:inline-flex;gap:var(--v7-space-1);inline-size:auto;block-size:auto;
- min-inline-size:var(--v7-touch);min-block-size:var(--v7-touch);max-inline-size:100%;
- padding-inline:var(--v7-space-2);font:600 var(--v7-type-supporting)/var(--v7-leading-supporting) var(--v7-sans);
-}
-.lemma-tutor .tutor-composer-tools[data-ui-screens] .v7-icon-button svg {flex:none;inline-size:var(--v7-space-4);block-size:var(--v7-space-4);}
-.lemma-tutor .tutor-composer-tools[data-ui-screens] [data-tutor-send] {padding-inline:var(--v7-space-3);}
-.lemma-tutor .tutor-composer-tools[data-ui-screens] [data-tutor-send]:disabled {color:var(--v7-role-text-disabled);}
-.lemma-tutor .tutor-tool-label {overflow-wrap:anywhere;}
-.lemma-tutor .tutor-more-tools .v7-button {min-block-size:var(--v7-touch);}
-.lemma-tutor .tutor-more-tools .v7-button > span:first-child {white-space:normal;overflow:visible;}
-.lemma-tutor[data-ui-screens] .tutor-header-title :is(strong,small) {
- overflow:visible;white-space:normal;overflow-wrap:anywhere;
-}
-.lemma-tutor[data-ui-screens] .msg.a .bd {max-inline-size:min(100%,var(--v7-reading),72ch);}
-.lemma-tutor[data-ui-screens] .tutor-session-actions > .v7-button > span:first-child {overflow:visible;white-space:normal;}
 
 /* N221 (Owner report) · the session header is the app's detail header: edge to edge, 52 px, Back and actions at the
    screen's sides and the title centred at body size, instead of a narrower bar with a small title. */
@@ -486,3 +465,5 @@
 
 .lemma-tutor .note button:hover,
 .lemma-tutor :is(.chip,.btn):not(:disabled):hover {background:var(--v7-role-state-hover);}
+
+.lemma-tutor :is(.who,.tutor-image-status) {display:none;}

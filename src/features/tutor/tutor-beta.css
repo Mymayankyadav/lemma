@@ -1,0 +1,325 @@
+:where(html[data-v7-beta]) .lemma-tutor {
+  --tutor-page-inset: max(var(--v7-page-margin), var(--safe-area-inset-left, 0px), var(--safe-area-inset-right, 0px));
+  --tutor-control-inset: max(12px, calc(var(--v7-page-margin) - 4px), var(--safe-area-inset-left, 0px), var(--safe-area-inset-right, 0px));
+  background: var(--v7-role-surface-page);
+}
+
+:where(html[data-v7-beta]) .lemma-tutor .tutor-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v7-space-1);
+  min-block-size: 56px;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-header-title {
+  flex: 1 1 6.2em;
+  justify-content: flex-start;
+  min-inline-size: 0;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-header-checkpoint {
+  display: grid;
+  min-inline-size: 0;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-header-title :is(strong, small) {
+  overflow: visible;
+  white-space: normal;
+  line-height: inherit;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-header-checkpoint small {
+  color: var(--v7-role-text-tertiary);
+  font-size: var(--v7-type-caption);
+}
+:where(html[data-v7-beta]) .lemma-tutor :is(.tutor-presence-pill, .tutor-header-clock) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  isolation: isolate;
+  min-block-size: var(--v7-touch);
+  min-inline-size: var(--v7-touch);
+  gap: 6px;
+  padding: 0 9px;
+  border-radius: var(--v7-round);
+  color: var(--v7-role-text-primary);
+  font: 600 var(--v7-type-caption)/1.2 var(--v7-sans);
+}
+:where(html[data-v7-beta]) .lemma-tutor :is(.tutor-presence-pill, .tutor-header-clock)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 7px 0;
+  border-radius: inherit;
+  background: var(--tutor-pill-surface, var(--v7-role-surface-raised));
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-header-clock {
+  font: 600 var(--v7-type-supporting)/1.2 var(--v7-mono);
+  font-variant-numeric: tabular-nums;
+}
+:where(html[data-v7-beta]) .lemma-tutor :is(.tutor-presence-pill, .tutor-header-clock) svg {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-presence-pill {color: var(--v7-role-text-secondary);}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-presence-pill[data-presence="Listening"] {
+  color: var(--v7-role-status-success);
+  --tutor-pill-surface: var(--v7-role-status-success-subtle);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-presence-pill[data-presence="Replying"] {
+  color: var(--v7-role-link-fg);
+  --tutor-pill-surface: var(--v7-role-selection-subtle);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-presence-dot {
+  flex: none;
+  inline-size: 7px;
+  block-size: 7px;
+  background: currentColor;
+  border-radius: var(--v7-round);
+}
+
+:where(html[data-v7-beta]) .lemma-tutor .tutor-session-progress {
+  height: 3px;
+  margin-block-start: 6px;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-session-progress span {
+  background: var(--v7-role-surface-raised);
+  border-radius: var(--v7-round);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-session-progress [data-reached] {background: var(--v7-role-action-bg);}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-pinned {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--v7-space-3);
+  min-block-size: var(--v7-touch);
+  padding-inline: var(--v7-space-3);
+  border: var(--v7-hairline) solid var(--v7-role-border-subtle);
+  border-radius: var(--v7-radius-3);
+  font-size: var(--v7-type-supporting);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-pinned > span {
+  color: var(--v7-role-link-fg);
+  font-size: var(--v7-type-caption);
+  letter-spacing: .055em;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-pinned svg {inline-size: 18px; block-size: 18px; color: var(--v7-role-text-secondary);}
+
+:where(html[data-v7-beta]) .lemma-tutor .chat {
+  --tutor-message-gap: var(--v7-space-5);
+  padding: var(--v7-space-5) 0 var(--v7-space-4);
+  scrollbar-width: thin;
+}
+:where(html[data-v7-beta]) .lemma-tutor .turn .ans + .msg.a {margin-block-start: var(--v7-space-4);}
+:where(html[data-v7-beta]) .lemma-tutor .msg.a {
+  max-inline-size: min(100%, 34em, var(--v7-reading));
+  color: var(--v7-role-text-primary);
+  font: 400 var(--v7-type-reading)/1.55 var(--v7-serif);
+}
+:where(html[data-v7-beta]) .lemma-tutor .msg.a .who {display: block;}
+:where(html[data-v7-beta]) .lemma-tutor .msg.u:not([role="checkbox"]) {
+  max-inline-size: min(77%, 36rem);
+  margin-inline-end: var(--v7-space-3);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+:where(html[data-v7-beta]) .lemma-tutor .msg.u:has(.tutor-image-thumb):not([role="checkbox"]) {inline-size: min(77%, 36rem);}
+:where(html[data-v7-beta]) .lemma-tutor .msg .bd .lemma-math {font: inherit; color: inherit;}
+:where(html[data-v7-beta]) .lemma-tutor .msg[data-tutor-message]:focus-visible {outline-color: var(--v7-role-focus-ring);}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-image-thumb {
+  inline-size: 100%;
+  gap: var(--v7-space-2);
+  margin-block: var(--v7-space-2);
+  color: var(--v7-role-text-secondary);
+  text-align: start;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-image-thumb img {
+  inline-size: 100%;
+  max-block-size: min(16rem, 32dvh);
+  border-radius: var(--v7-radius-3);
+  object-fit: contain;
+  background: white;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-image-status {display: inline;}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-handoff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v7-space-2);
+  padding: var(--v7-space-3);
+  border: var(--v7-hairline) solid var(--v7-role-border-subtle);
+  border-radius: var(--v7-radius-3);
+  background: var(--v7-role-surface-raised);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-handoff > div {flex: 1 1 11em;}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-handoff p {
+  margin: 2px 0 0;
+  color: var(--v7-role-text-secondary);
+  font-size: var(--v7-type-supporting);
+}
+
+:where(html[data-v7-beta]) .lemma-tutor[data-tutor-overview] .chat {padding-block-start: var(--v7-space-4);}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-overview-canvas {gap: var(--v7-space-3);}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-overview-canvas :is(.tutor-start, .tutor-start-info) {
+  gap: var(--v7-space-2);
+  padding: var(--v7-space-3);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-overview-canvas .tutor-start h2 {
+  font: 500 var(--v7-type-title)/1.15 var(--v7-serif);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-start-info ol {padding-inline-start: 1.5em;}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-start-info li {padding-block: 2px;}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-start-info li > .lemma-math {display: inline-block;}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-session-actions > .v7-button > span:first-child {
+  overflow: visible;
+  white-space: normal;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-more-tools .v7-button {min-block-size: var(--v7-touch);}
+
+:where(html[data-v7-beta]) .lemma-tutor .composer {
+  margin-inline: calc(var(--tutor-page-inset) * -1);
+  padding: var(--v7-space-2) var(--tutor-control-inset) var(--v7-space-3);
+  border-block-start: var(--v7-hairline) solid var(--v7-role-border-subtle);
+  background: var(--v7-role-surface-page);
+}
+:where(html[data-v7-beta]) .lemma-tutor .writing-composer-card {
+  border-color: var(--v7-role-border-default);
+  border-radius: 26px;
+}
+:where(html[data-v7-beta]) .lemma-tutor .writing-composer-card .field {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--v7-space-1);
+  min-block-size: 50px;
+  padding: 2px var(--v7-space-1);
+}
+:where(html[data-v7-beta]) .lemma-tutor .writing-composer-card:has(:is(textarea,.tutor-answer-editor):focus-visible) {
+  border-color: var(--v7-role-focus-ring);
+  box-shadow: 0 0 0 1px var(--v7-role-focus-ring);
+}
+:where(html[data-v7-beta]) .lemma-tutor .writing-composer-card .field > :is(.writing-editor-wrap,.tutor-answer-editor) {
+  margin-inline: var(--v7-space-3) 0;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-field-actions {display: flex; align-items: center;}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-field-actions .v7-icon-button {
+  position: relative;
+  color: var(--v7-role-text-secondary);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-field-actions [data-tutor-send] {
+  isolation: isolate;
+  color: var(--v7-role-text-on-action);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-field-actions [data-tutor-send]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 2px;
+  border-radius: var(--v7-round);
+  background: var(--v7-role-action-bg);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-field-actions [data-tutor-send]:disabled {
+  opacity: 1;
+  color: var(--v7-role-text-disabled);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-field-actions [data-tutor-send]:disabled::before {background: var(--v7-role-surface-muted-hover);}
+
+:where(html[data-v7-beta]) .lemma-tutor .tutor-labelled-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(var(--v7-touch), calc(var(--v7-type-caption) * 3.8)), 1fr));
+  gap: 0;
+  margin-block-start: var(--v7-space-2);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-labelled-tools .v7-icon-button {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  inline-size: 100%;
+  block-size: auto;
+  min-block-size: var(--v7-touch);
+  padding: var(--v7-space-1) 2px;
+  border-radius: var(--v7-radius-2);
+  font: 500 var(--v7-type-caption)/1.2 var(--v7-sans);
+  text-align: center;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-labelled-tools .v7-icon-button[aria-pressed="true"] {font-weight: 700;}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-tool-label {overflow-wrap: anywhere;}
+
+:where(html[data-v7-beta]) .lemma-tutor .tutor-draft-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v7-space-2);
+  margin-block-end: var(--v7-space-2);
+  max-block-size: min(10rem, 26dvh);
+  overflow-y: auto;
+}
+:where(html[data-v7-beta]) .lemma-tutor :is(.tutor-draft-attachment, .tutor-attached-source, .tutor-photo-tile) {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--v7-touch);
+  border-radius: var(--v7-radius-2);
+  border: var(--v7-hairline) solid var(--v7-role-border-subtle);
+  background: var(--v7-role-surface-raised);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-draft-attachment {
+  flex: 0 1 min(15.5rem, calc(100% - var(--v7-touch) - var(--v7-space-2)));
+  min-inline-size: min(100%, 9rem);
+}
+:where(html[data-v7-beta]) .lemma-tutor :is(.tutor-draft-attachment-open, .tutor-attached-source) {
+  display: flex;
+  align-items: center;
+  gap: var(--v7-space-2);
+  flex: 1;
+  min-inline-size: 0;
+  padding: 4px;
+  text-align: start;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-attached-source {flex: 0 1 auto; padding-inline: var(--v7-space-2);}
+:where(html[data-v7-beta]) .lemma-tutor :is(.tutor-draft-attachment-open, .tutor-attached-source) span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+:where(html[data-v7-beta]) .lemma-tutor :is(.tutor-draft-attachment-open, .tutor-attached-source) small {
+  display: block;
+  color: var(--v7-role-text-secondary);
+  font-size: var(--v7-type-caption);
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-draft-thumb {
+  display: grid;
+  place-items: center;
+  flex: 0 0 54px;
+  block-size: 38px;
+  overflow: hidden;
+  border-radius: var(--v7-radius-1);
+  background: white;
+  color: black;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-draft-thumb :is(img, svg) {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-draft-thumb svg {padding: 4px;}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-draft-thumb svg[data-accent] {color: var(--v7-role-link-fg);}
+:where(html[data-v7-beta]) .lemma-tutor .tutor-photo-tile {
+  align-self: stretch;
+  border-style: dashed;
+}
+
+:where(html[data-v7-beta]) .lemma-tutor:has(.keyboard-composer[data-scratch]) :is(.tutor-pinned, .tutor-session-progress) {display: none;}
+:where(html[data-v7-beta]) .lemma-tutor:has(.keyboard-composer[data-scratch]) .chat {
+  flex: 0 0 auto;
+  min-block-size: 4rem;
+  max-block-size: clamp(5rem, 13dvh, 10rem);
+  padding-block: var(--v7-space-3);
+}
+:where(html[data-v7-beta]) .lemma-tutor:has(.keyboard-composer[data-scratch]) .chat .tutor-details {display: none;}
+:where(html[data-v7-beta]) .lemma-tutor .keyboard-composer[data-scratch] {flex: 1 0 auto;}
+:where(html[data-v7-beta]) .lemma-tutor .keyboard-composer[data-scratch] .composer {border-block-start: 0;}
+
+@media (min-width: 560px) and (max-height: 559px) and (orientation: landscape) {
+  :where(html[data-v7-beta]) .lemma-tutor .keyboard-composer[data-keyboard="math"] .composer {
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+}

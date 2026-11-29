@@ -107,7 +107,7 @@
   }
 }
 :root[data-theme][data-colour-theme="catppuccin-latte"], [data-v7][data-theme][data-colour-theme="catppuccin-latte"] {
-  --bg-sidebar: #E6E9EF;
+  --bg-sidebar: #EFF1F5;
   --bg-page: #EFF1F5;
   --bg-card: #FFFFFF;
   --bg-hover: #FFFFFF;

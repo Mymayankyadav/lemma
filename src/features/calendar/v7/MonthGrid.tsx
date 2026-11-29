@@ -9,7 +9,7 @@ import {dotClasses,heatLegend,monthHeatLegend,tintStep} from './viewModel';
 import {SubjectGlyph} from '../../../ui/v7/Subject';
 import {IconButton} from '../../../ui/v7/Controls';
 import {Sheet} from '../../../ui/v7/Sheet';
-import {isFlagOn} from '../../../flags';
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 
 /** PLAN §6.5 Month: a tinted grid with subject dots and a flag for due items. No cell prints "0". */
 export default function MonthGrid({date,today,zone,firstDay,entries,blocks,dues,lookOf,onPick}:{
@@ -18,10 +18,11 @@ export default function MonthGrid({date,today,zone,firstDay,entries,blocks,dues,
 }){
  const grid=useMemo(()=>monthDays(date,zone,entries,blocks,firstDay),[date,zone,entries,blocks,firstDay]);
  const [legend,setLegend]=useState(false);
- const screens=isFlagOn('uiScreens');
+ const screens=useSurfaceBeta();
  const names=grid.days.slice(0,7).map(day=>new Intl.DateTimeFormat('en',{timeZone:'UTC',weekday:'short'}).format(new Date(day.day+'T12:00:00Z')));
  const key=<div className="v7-mo-legend">
-  <span className="v7-mo-swatches">{screens?'Logged study (min)':'Logged'} {(screens?monthHeatLegend:heatLegend).map((label,index)=><span key={label}><i data-tint={index} aria-hidden="true"/>{label}</span>)}</span>
+  <span className="v7-mo-swatches"><strong>{screens?'Logged study (min)':'Logged'}</strong>
+   {(screens?monthHeatLegend:heatLegend).map((label,index)=><span key={label}><i data-tint={index} aria-hidden="true"/>{label}</span>)}</span>
   <span>Glyphs mark planned study · <MEANING_ICON.deadline aria-hidden="true"/> something due</span>
  </div>;
  return <section className="v7-mo" aria-label="Month calendar">

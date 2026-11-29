@@ -89,7 +89,7 @@ describe('A3 coded moments', () => {
     }
     expect(styles).not.toMatch(/background:\s*#/);
     expect(page.head.querySelector('script:not([type])')?.textContent)
-      .toContain("document.documentElement.style.setProperty('--lemma-paper',colors[actual]);");
+      .toContain("document.documentElement.style.setProperty('--lemma-paper',paperColour||colors[actual]);");
   });
 });
 

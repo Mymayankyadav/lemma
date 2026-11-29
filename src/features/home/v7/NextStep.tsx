@@ -1,148 +1,254 @@
-import {useEffect,useState,type ReactNode} from 'react';
+import {useRef,useState,type ReactNode} from 'react';
 import {Link} from 'react-router';
 import {useQuery} from '@tanstack/react-query';
-import {CircleHelp, Clock, Play} from 'lucide-react';
+import {CalendarClock,Check,ChevronRight,CircleDashed,Info,Play,Plus,Timer} from 'lucide-react';
 import {Button,IconButton} from '../../../ui/v7/Controls';
-import {ListRow} from '../../../ui/v7/SurfaceContent';
 import {Sheet} from '../../../ui/v7/Sheet';
-import {Disclosure} from '../../../ui/v7/Disclosure';
-import {MEANING_ICON} from '../../../ui/v7/meanings';
+import {SubjectMark,subjectClass} from '../../../ui/v7/Subject';
 import {useSignatureNavigation} from '../../../app/v7/signatureTransition';
 import {RulerSlider} from '../../../ui/v7/RulerSlider';
 import {useAgenda} from '../../../data/adaptive/agenda-api';
 import {setDayCapacity} from '../../../data/adaptive/capacity-override';
 import {authGeneration,authSignedOut} from '../../../data/authBoundary';
+import {projectQuery} from '../../../data/hooks';
 import {getMode} from '../../../data/mode';
 import {useStudyUi} from '../../../data/StudyUiRelease';
-import type {StudyLinks} from '../../../data/study/contract';
+import type {CalendarBlockRecord,StudyLinks} from '../../../data/study/contract';
 import type {TaskRecord} from '../../../data/tasks/contract';
-import type {ProjectSummary} from '../../../data/types';
-import {formatDuration} from '../../../lib/format';
+import type {ProjectSummary,ReviewItem} from '../../../data/types';
+import {formatClock,formatDuration} from '../../../lib/format';
+import {kitSubject} from '../../atlas/v7/model';
 import {courseAction,fallbackTutor,freeMinutes,nextStep} from './nextStepModel';
 import {readScheduledCheckpoint} from './scheduledCheckpoint';
-import {clockTime} from './todayModel';
+import {startsIn} from './todayModel';
+import {useTodayReviewRound} from './useTodayReviewRound';
 
 const parts = ['Checks','Learn','Practice','Close'] as const;
+type Part = typeof parts[number];
 type Props = {
-  now: number; day: string; zone: string; localMinute: number; logged: number;
-  focusMinutes: number; due: number; reviewMinutes: number; pending: boolean; closed: boolean;
+  now: number; day: string; zone: string; localMinute: number; logged: number; clock24h: boolean;
+  focusMinutes: number; due: number; reviewMinutes: number; pending: boolean; closed: boolean; afterExam: boolean;
   projects: readonly ProjectSummary[]; tasks: readonly TaskRecord[];
-  commitment?: {title:string;startsAt:string};
-  lead?: boolean;
+  commitment?: CalendarBlockRecord;
   signature?: string;
-  examRows?: ReactNode;
   startingFocus?: boolean;
   onFocus: () => void;
-  onCommitmentDetails?:(opener:HTMLElement)=>void;
+  onCommitmentDetails: (block:CalendarBlockRecord,opener:HTMLElement) => void;
   onStartFocus: (title: string, links?: StudyLinks) => void;
 };
+
+function LoopRibbon({part,closed,due}:{part:Part;closed:boolean;due:number}) {
+  const active = parts.indexOf(part);
+  return <ol className="v7-loop-ribbon" aria-label="Study loop">{parts.map((label,index)=>{
+    const complete = label==='Checks'&&due===0&&index<active || label==='Close'&&closed;
+    return <li key={label} aria-current={!closed && index === active ? 'step' : undefined} data-complete={complete || undefined}>
+      {complete ? <Check aria-hidden="true"/> : !closed&&index === active ? <CircleDashed aria-hidden="true"/> : null}
+      {label}
+    </li>;
+  })}</ol>;
+}
+
+function ReviewBreakdown({projects,cards}:{projects:readonly ProjectSummary[];cards:readonly ReviewItem[]}) {
+  const subjects=new Map(projects.map(project=>[project.slug,project.subject.name]));
+  const counts = new Map<string,number>();
+  for (const card of cards) {
+    const name=subjects.get(card.projectSlug)??'Other';
+    counts.set(name,(counts.get(name)??0)+1);
+  }
+  return <>{[...counts].sort((a,b)=>b[1]-a[1]).map(([name,count])=><span className="v7-today-review-count" key={name}>
+    <SubjectMark subject={kitSubject(name)}/><span aria-hidden="true">{count}</span>
+    <span className="v7-sr-only">{count} in {name}</span>
+  </span>)}</>;
+}
+
+function NextTutorRow({project,href}:{project:ProjectSummary & {current:NonNullable<ProjectSummary['current']>};href:string}) {
+  const {data} = useQuery(projectQuery(project.slug));
+  const subject = kitSubject(project.subject.name);
+  const step = data?.checkpoints.find(checkpoint=>checkpoint.code===project.current.code)?.currentStepText;
+  return <li>
+    <Link to={href} className="v7-today-next-row" data-v7-state="row">
+      <span className="v7-today-next-time">Then</span>
+      <span className={'v7-today-next-mark '+subjectClass(subject)}><SubjectMark subject={subject}/></span>
+      <span className="v7-today-next-copy">
+        <strong>{step || project.current.title}</strong>
+        <small>{step ? project.current.title+' · ' : ''}Step {Math.min(project.current.step+1,project.current.stepsTotal)} · with tutor</small>
+      </span>
+      <ChevronRight aria-hidden="true"/>
+    </Link>
+  </li>;
+}
 
 export function NextStep(props: Props) {
   const {enabled,query} = useAgenda();
   const sharedNavigation = useSignatureNavigation();
   const scopedReview = useStudyUi();
   const [why,setWhy] = useState(false), [chosen,setChosen] = useState<number | null>(null);
-  const [saving,setSaving] = useState(false), [error,setError] = useState('');
+  const [saving,setSaving] = useState(false), [saved,setSaved] = useState(false), [error,setError] = useState('');
+  const writing = useRef(false);
   const read = query.data;
-  const course=courseAction(read);
-  const target=props.projects.find(project=>project.id===course?.projectId);
-  const checkpoint=useQuery({queryKey:['today-scheduled-checkpoint',getMode(),authGeneration(),target?.id,target?.slug,course?.kind,course?.id],
-    enabled:!authSignedOut()&&!!target&&!!course&&course.kind!=='practice'&&!props.pending&&!props.closed&&props.localMinute>=240&&props.localMinute<1260,
-    queryFn:()=>readScheduledCheckpoint(course!,target!.slug),staleTime:30_000});
+  const course = courseAction(read);
+  const target = props.projects.find(project=>project.id===course?.projectId);
+  const checkpoint = useQuery({
+    queryKey:['today-scheduled-checkpoint',getMode(),authGeneration(),target?.id,target?.slug,course?.kind,course?.id],
+    enabled:!authSignedOut() && !!target && !!course && course.kind!=='practice' && !props.pending && !props.closed && props.localMinute>=240 && props.localMinute<1260,
+    queryFn:()=>readScheduledCheckpoint(course!,target!.slug),
+    staleTime:30_000,
+  });
   const waitingForAgenda = enabled && query.isPending;
-  const step = nextStep(read,{...props,active:props.pending,scopedReview,checkpoint:checkpoint.data,
+  const recommendation = nextStep(read,{...props,active:props.pending,scopedReview,checkpoint:checkpoint.data,
     loadingCheckpoint:checkpoint.isFetching&&!checkpoint.data,waitingForAgenda});
+  const automaticReview = recommendation.href==='/review?start=1';
+  const review = useTodayReviewRound(automaticReview,props.afterExam);
+  const reviewCount = review.cards?.length;
+  const step = automaticReview ? {...recommendation,
+    title:review.resuming?'Review in progress':reviewCount?`Review ${reviewCount} ${reviewCount===1?'card':'cards'}`:
+      reviewCount===0?`${props.due} ${props.due===1?'card':'cards'} due`:'Review cards',
+    action:review.resuming?'Resume review':reviewCount===0?'Open review':'Start review',
+    href:!review.resuming&&reviewCount===0?'/review':recommendation.href,
+    minutes:review.resuming?undefined:review.minutes??undefined,
+  } : recommendation;
   const tutor = fallbackTutor(read,props.projects,waitingForAgenda);
-  const thenTutor = tutor?.href===step.href?undefined:tutor;
-  const index = parts.indexOf(step.part);
+  const tutorPath = props.projects.find(project=>project.current);
+  const thenTutor = !props.pending && step.part!=='Close' && tutor?.href!==step.href ? tutor : undefined;
   const minutes = chosen ?? freeMinutes(props.now,props.commitment?.startsAt,props.focusMinutes);
-  const quickAvailable=step.action!=='Quick focus'&&!props.pending;
-  useEffect(()=>{setChosen(null);setError('');},[props.day]);
+  const clock = (instant:string|Date)=>formatClock(instant,{zone:props.zone,clock24h:props.clock24h});
+  const commitment = props.commitment;
+  const capacity = !props.pending && step.part!=='Close';
+  const hasTutor = !!thenTutor && !!tutorPath?.current;
+  const wrapsBeforeCommitment = !commitment || props.now+minutes*60_000<=Date.parse(commitment.startsAt);
+  const finish = new Date(props.now+minutes*60_000);
+  const fit = step.minutes===undefined ? '' : step.minutes>minutes
+    ? 'Your next step needs about '+formatDuration(step.minutes)
+    : wrapsBeforeCommitment ? 'Fits your next step · until '+clock(finish) : 'Your next step takes about '+formatDuration(step.minutes);
 
   async function plan(value: number) {
+    if (writing.current) return;
+    writing.current = true;
     setSaving(true);
+    setSaved(false);
     setError('');
-    try{
+    try {
       await setDayCapacity(props.day,Math.min(1440,Math.round(props.logged)+value));
       await query.refetch();
-    }catch{
+      setSaved(true);
+    } catch {
       setError('Could not update your study time.');
-    }finally{
+    } finally {
+      writing.current = false;
       setSaving(false);
     }
   }
 
-  const capacity = !props.pending&&step.part!=='Close'&&<div className="v7-today-capacity" aria-busy={saving}>
-    <RulerSlider label="Time you have now" min={10} max={90} value={minutes} format={formatDuration} tickFormat={String}
-      onChange={setChosen} onCommit={value=>{void plan(value);}}/>
-    {chosen!==null&&!saving&&!error&&<p className="v7-meta" role="status">Plan updated for {formatDuration(chosen)}</p>}
-    {error&&<p role="alert">{error} <button type="button" onClick={()=>{void plan(minutes);}}>Retry</button></p>}
-  </div>;
+  function start() {
+    if (step.action==='Find a step') void plan(minutes);
+    else if (step.action==='Start focus') props.onStartFocus(step.title,step.focus);
+    else props.onFocus();
+  }
+
   return <>
-  <section className="v7-today-next v7-card" aria-label="Your next step" data-lead={props.lead||undefined}
-   data-v7-layer="raised" data-v7-signature={props.signature}>
-    {!props.lead&&<ol className="v7-loop-ribbon" aria-label="Study loop">{parts.map((part,at)=><li key={part}
-      aria-current={at===index?'step':undefined} data-step={at<=index?'reached':undefined}>{part}</li>)}</ol>}
-    <div className="v7-today-now-heading">
-      <div><p className="v7-eyebrow">Now · {step.part}</p><h2>{step.title}</h2>
-        {step.minutes!==undefined&&<p className="v7-meta">About {formatDuration(step.minutes)}</p>}</div>
-      {!props.lead&&<IconButton label="Why this" onClick={()=>setWhy(true)} aria-haspopup="dialog"><CircleHelp aria-hidden="true"/></IconButton>}
-    </div>
-    <div className="v7-today-next-actions">
-      {step.href?<Link className="v7-button v7-primary" data-v7-state="button" data-v7-button-size="large" to={step.href}
-        viewTransition={sharedNavigation&&step.href==='/focus'}>{step.action==='Start review'&&<Play size={16} aria-hidden="true"/>}{step.action}</Link>
-        :<Button variant="primary" size="large" loading={saving||step.action==='Start focus'&&props.startingFocus} onClick={()=>step.action==='Find a step'?void plan(minutes):
-          step.action==='Start focus'?props.onStartFocus(step.title,step.focus):props.onFocus()}>{step.action}</Button>}
-      {props.lead?<Button variant="ghost" onClick={()=>setWhy(true)} aria-haspopup="dialog">Why this</Button>
-       :step.action!=='Quick focus'&&<IconButton label="Quick focus" onClick={()=>props.onFocus()}><Clock aria-hidden="true"/></IconButton>}
-    </div>
-    {!props.lead&&(thenTutor||props.commitment)&&<div className="v7-today-then">
-      <p className="v7-eyebrow">Then</p>
-      {thenTutor&&<Link to={thenTutor.href}><strong>{thenTutor.title}</strong><small>With tutor</small></Link>}
-      {props.commitment&&(props.onCommitmentDetails?
-       <button type="button" aria-haspopup="dialog" onClick={event=>props.onCommitmentDetails?.(event.currentTarget)}><strong>{props.commitment.title}</strong>
-        <small>{clockTime(props.commitment.startsAt,props.zone)} · Details</small></button>:
-       <Link to="/calendar?view=day"><strong>{props.commitment.title}</strong><small>{clockTime(props.commitment.startsAt,props.zone)}</small></Link>)}
-    </div>}
-    {!props.lead&&capacity}
-    <Sheet open={why} onClose={()=>setWhy(false)} title="Why this">
-      <p>{step.why}</p>
-      {step.successChance!==undefined&&<p>Estimated success · {step.successChance}%</p>}
-    </Sheet>
-  </section>
-  {props.lead&&(props.examRows||thenTutor||props.commitment||quickAvailable)&&<TodayUpNext>
-   {props.examRows}
-   {thenTutor&&<li><ListRow to={thenTutor.href} title={thenTutor.title} meta="With tutor" lead={<MEANING_ICON.study width={20} height={20} aria-hidden="true"/>}/></li>}
-   {props.commitment&&<li>{props.onCommitmentDetails?
-    <ListRow title={props.commitment.title} meta={clockTime(props.commitment.startsAt,props.zone)} aria-haspopup="dialog"
-     lead={<MEANING_ICON.targetDate width={20} height={20} aria-hidden="true"/>} onClick={event=>props.onCommitmentDetails?.(event.currentTarget)}/>:
-    <ListRow to="/calendar?view=day" title={props.commitment.title} meta={clockTime(props.commitment.startsAt,props.zone)}
-     lead={<MEANING_ICON.targetDate width={20} height={20} aria-hidden="true"/>}/>}
-   </li>}
-   {quickAvailable&&<li><ListRow title="Quick focus" lead={<Clock size={20} aria-hidden="true"/>} onClick={props.onFocus} aria-haspopup="dialog"/></li>}
-  </TodayUpNext>}
-  {props.lead&&capacity&&<Disclosure label="Time you have now" animate defaultOpen={step.action==='Find a step'}>{capacity}</Disclosure>}
+    <section className="v7-today-next v7-card" aria-label="Your next step"
+      data-v7-layer="raised" data-v7-signature={props.signature}>
+      <LoopRibbon part={step.part} closed={props.closed} due={props.due}/>
+      <div className="v7-today-now-heading">
+        <p className="v7-eyebrow">Now · {step.part}</p>
+        <button type="button" className="v7-today-why" data-v7-state="button" onClick={()=>setWhy(true)} aria-haspopup="dialog">
+          <Info size={14} aria-hidden="true"/>Why this
+        </button>
+        <h2>{step.title}</h2>
+        {(step.minutes!==undefined||automaticReview&&!review.resuming&&reviewCount!==0)&&<p className="v7-today-next-meta">
+          {step.minutes!==undefined?<span>About {formatDuration(step.minutes)}</span>:<span>{props.due} due</span>}
+          {!review.resuming&&review.cards&&<ReviewBreakdown projects={props.projects} cards={review.cards}/>}
+        </p>}
+      </div>
+      <div className="v7-today-next-actions">
+        {step.href?<Link className="v7-button v7-primary" data-v7-state="button" data-v7-button-size="large" to={step.href}
+          viewTransition={sharedNavigation&&step.href==='/focus'}>
+          <span className="v7-button-label">{step.action==='Start review'&&<Play size={18} aria-hidden="true"/>}{step.action}</span>
+        </Link>:<Button variant="primary" size="large" loading={saving||step.action==='Start focus'&&props.startingFocus}
+          onClick={start}>{step.action}</Button>}
+        {step.action!=='Quick focus'&&!props.pending&&<IconButton label="Quick focus" onClick={props.onFocus} aria-haspopup="dialog">
+          <Timer aria-hidden="true"/>
+        </IconButton>}
+      </div>
+      {(hasTutor||commitment)&&<ul className="v7-today-then" aria-label="Upcoming study">
+        {thenTutor&&tutorPath?.current&&<NextTutorRow project={{...tutorPath,current:tutorPath.current}} href={thenTutor.href}/>}
+        {commitment&&<li>
+          <button type="button" className="v7-today-next-row" data-v7-state="row" aria-haspopup="dialog"
+            onClick={event=>props.onCommitmentDetails(commitment,event.currentTarget)}>
+            <span className="v7-today-next-time">{clock(commitment.startsAt)}</span>
+            <span className="v7-today-next-mark"><CalendarClock size={18} aria-hidden="true"/></span>
+            <span className="v7-today-next-copy"><strong>{commitment.title}</strong><small>
+              {commitment.kind==='busy'?'Busy':'Planned block'} · {formatDuration((Date.parse(commitment.endsAt)-Date.parse(commitment.startsAt))/60_000)}
+            </small></span>
+            <small>{startsIn(commitment.startsAt,props.now)}</small>
+          </button>
+        </li>}
+      </ul>}
+      {capacity&&<div className="v7-today-capacity" aria-busy={saving}>
+        <RulerSlider label="Time you have now" min={0} max={90} value={minutes} format={value=>value+' min'} tickFormat={String}
+          disabled={saving} onChange={value=>{setChosen(value);setSaved(false);}} onCommit={value=>{void plan(value);}}/>
+        {error?<p role="alert">{error} <button type="button" onClick={()=>{void plan(minutes);}}>Retry</button></p>:
+          <p className="v7-meta" role="status">{saved?'Plan updated for '+formatDuration(minutes):fit}</p>}
+      </div>}
+      <Sheet open={why} onClose={()=>setWhy(false)} title="Why this">
+        <p>{step.why}</p>
+        {step.successChance!==undefined&&<p>Estimated success · {step.successChance}%</p>}
+      </Sheet>
+    </section>
   </>;
 }
 
-export function TodayUpNext({children}:{children:ReactNode}){
- return <section className="v7-today-up-next v7-card" aria-label="Up next" data-v7-layer="raised"><h2 className="v7-card-title">Up next</h2>
-  <ul>{children}</ul>
- </section>;
+export function TodayUpNext({children}:{children:ReactNode}) {
+  return <section className="v7-today-up-next v7-card" aria-label="Up next" data-v7-layer="raised">
+    <h2 className="v7-card-title">Up next</h2>
+    <ul>{children}</ul>
+  </section>;
 }
 
-export function TodayFirstRun({configured,tutor,onFocus,lead,signature}: {configured:boolean;tutor:boolean;onFocus:()=>void;lead?:boolean;signature?:string}) {
+export function TodayFirstRun({configured,tutor,onFocus,signature}: {configured:boolean;tutor:boolean;onFocus:()=>void;signature?:string}) {
   const done = Number(configured)+Number(tutor);
-  return <section aria-label="Get started" className="v7-today-next v7-card v7-first-steps" data-lead={lead||undefined} data-v7-signature={signature}>
-    <p className="v7-eyebrow">Get started · {done} of 3</p>
-    <span className="v7-setup-ring" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={3} aria-valuenow={done} data-completed={done}/>
-    {lead&&<div className="v7-today-next-actions"><Link to="/projects/new" className="v7-button v7-primary" data-v7-state="button">Start a path</Link>
-     <Button variant="ghost" onClick={onFocus} aria-haspopup="dialog">Quick focus</Button></div>}
-    <ol>
-      {!lead&&<li><Link to="/projects/new"><strong>Start a path</strong><small>Choose a goal</small></Link></li>}
-      <li data-done={tutor||undefined}><Link to="/settings?section=tutor"><strong>Connect your tutor</strong><small>Plan a path together.</small></Link></li>
-      <li data-done={configured||undefined}><Link to="/settings?section=planning&capacity=1"><strong>Set your study time</strong><small>Find a next step that fits.</small></Link></li>
-    </ol>
-    {!lead&&<Button onClick={onFocus}>Quick focus</Button>}
-  </section>;
+  const steps = [
+    {title:'Connect your tutor',line:'Claude or ChatGPT plans the path with you.',to:'/settings?section=tutor',done:tutor},
+    {title:'Set your study time',line:'So Lemma can pick your next step.',to:'/settings?section=planning&capacity=1',done:configured},
+  ];
+  return <>
+    <section aria-label="Get started" className="v7-first-steps v7-card" data-v7-signature={signature}>
+      <div className="v7-first-steps-heading">
+        <p className="v7-eyebrow">Get started · {done} of 3</p>
+        <div className="v7-setup-ring" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={3} aria-valuenow={done}>
+          <svg viewBox="0 0 56 56" width="52" height="52" aria-hidden="true">
+            <circle cx="28" cy="28" r="25" fill="none" stroke="var(--v7-role-border-subtle)" strokeWidth="4"/>
+            <circle cx="28" cy="28" r="25" fill="none" stroke="var(--v7-role-action-bg)" strokeWidth="4"
+              pathLength="100" strokeDasharray={`${done ? done/3*100 : 5} 100`} transform="rotate(-90 28 28)"/>
+          </svg>
+        </div>
+      </div>
+      <ol>
+        <li className="v7-first-primary">
+          <span className="v7-first-number" aria-hidden="true">1</span>
+          <div className="v7-first-copy">
+            <h2>Start a path</h2>
+            <p>What do you want to prove? Add a book if you have one.</p>
+            <div className="v7-first-actions">
+              <Link to="/projects/new" className="v7-button v7-primary" data-v7-state="button">
+                <span className="v7-button-label"><Plus size={16} aria-hidden="true"/>Start a path</span>
+              </Link>
+              <a className="v7-button v7-ghost" data-v7-state="button" href="?demo=1#/"><span className="v7-button-label">Use the example</span></a>
+            </div>
+          </div>
+        </li>
+        {steps.map((item,index)=><li key={item.to}>
+          <Link to={item.to} className="v7-first-link" data-v7-state="row">
+            <span className="v7-first-number" data-complete={item.done||undefined} aria-hidden="true">{item.done?<Check size={15}/>:index+2}</span>
+            <span className="v7-first-copy"><strong>{item.title}</strong><small>{item.line}</small>{item.done&&<span className="v7-sr-only">Complete</span>}</span>
+            <ChevronRight size={16} aria-hidden="true"/>
+          </Link>
+        </li>)}
+      </ol>
+    </section>
+    <section className="v7-first-quick v7-card" aria-label="Quick study">
+      <div><h2>Just want to study?</h2><p>A timed session, no setup.</p></div>
+      <Button variant="ghost" onClick={onFocus} aria-haspopup="dialog"><Timer size={18} aria-hidden="true"/>Quick focus</Button>
+    </section>
+  </>;
 }

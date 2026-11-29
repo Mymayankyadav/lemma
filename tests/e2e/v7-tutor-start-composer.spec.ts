@@ -1,7 +1,11 @@
 import {expect,test,type Locator} from '@playwright/test';
 import {openScratch} from './helpers/scratch';
+import {setBetaTesting} from './helpers/beta';
+import {showTutorReading} from './helpers/tutor-reading';
 
-const tutor='/lemma/?demo=1&flags=v7Shell,uiScreens,uiFoundations,tutorScratch#/p/real-analysis/cp/CP4/tutor';
+const tutor='/lemma/?demo=1&flags=v7Shell,tutorScratch#/p/real-analysis/cp/CP4/tutor';
+
+test.beforeEach(async ({page}) => {await setBetaTesting(page);});
 
 async function usableTool(button:Locator,name:string,visibleLabel:string){
  await expect(button).toHaveAccessibleName(name);
@@ -34,14 +38,16 @@ for(const [width,height] of [[390,844],[820,1148]]){
 
   await overview.getByRole('button',{name:'Write a question'}).click();
   const tools=page.getByRole('group',{name:'Composer tools'});
-  await expect(tools.getByRole('button')).toHaveCount(4);
-  for(const [name,label] of [['Use device keyboard','Keyboard'],['Attach context','Context'],['More composer tools','More'],['Send','Send']]){
-   await usableTool(tools.getByRole('button',{name,exact:true}),name,label);
+  await expect(tools.getByRole('button')).toHaveCount(6);
+  for(const name of ['Scratch','Photo','Hint 1/4','Stuck','Symbols','Keys']){
+   await usableTool(tools.getByRole('button',{name,exact:true}),name,name);
   }
-  const more=tools.getByRole('button',{name:'More composer tools'});
+  const more=page.getByRole('button',{name:'More composer tools'});
+  await expect(more).toHaveAttribute('title','More composer tools');
+  await expect(page.getByRole('button',{name:'Send',exact:true})).toHaveAttribute('title','Send');
   await more.click();
   const dialog=page.getByRole('dialog',{name:'More composer tools'});
-  for(const name of ['Upload image','Take photo','Keep keyboard open','Hide header'])await usableTool(dialog.getByRole('button',{name,exact:true}),name,name);
+  for(const name of ['Upload image','Take photo','Attach context','Use device keyboard','Keep keyboard open','Hide header'])await usableTool(dialog.getByRole('button',{name,exact:true}),name,name);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(more).toBeFocused();
@@ -63,8 +69,8 @@ test('the equation consent explanation fits in the sheet and declining leaves th
  await page.mouse.down();
  await page.mouse.move(box.x+100,box.y+75,{steps:6});
  await page.mouse.up();
- const recognize=page.getByRole('button',{name:'Recognize equation',exact:true});
- await recognize.click();
+ await page.getByRole('button',{name:'Scratch pad actions',exact:true}).click();
+ await page.getByRole('dialog',{name:'Scratch pad actions',exact:true}).getByRole('button',{name:'Recognize equation',exact:true}).click();
  const consent=page.getByRole('dialog',{name:'Recognize equation'});
  const explanation=consent.getByText(/Lemma reads your handwriting on this device/);
  await expect(explanation).toHaveText(/Pix2Text MFR \(MIT licence\).*downloads the model once, about 118 MB, and works offline after that\./);
@@ -81,4 +87,20 @@ test('the equation consent explanation fits in the sheet and declining leaves th
  await expect(consent).toHaveCount(0);
  await expect(paper.getByRole('img',{name:'Draw your answer'}).locator('path')).toHaveCount(1);
  expect(requests).toEqual([]);
+});
+
+test('a drawing sends from the scratch composer and the latest question stays available',async({page})=>{
+ await page.goto(tutor);
+ await showTutorReading(page);
+ const transcript=page.getByRole('log',{name:'Conversation'});
+ const drawing=transcript.getByRole('button',{name:'View drawing 1',exact:true});
+ await expect(drawing).toContainText('Saved with your answer');
+ await expect(drawing.locator('img')).toHaveAttribute('src',/^data:image\/png/);
+ await expect(transcript.locator('[data-latest-reply]')).toContainText('What open set around');
+ await page.getByRole('button',{name:'On the table',exact:true}).click();
+ const question=page.getByRole('dialog',{name:'On the table',exact:true});
+ await expect(question).toContainText('misses');
+ await page.keyboard.press('Escape');
+ await expect(question).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'On the table',exact:true})).toBeFocused();
 });

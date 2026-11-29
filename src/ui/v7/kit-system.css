@@ -74,6 +74,9 @@
 :where(html[data-v7]) .v7-subject-mark {color:var(--v7-subject,var(--v7-role-text-secondary));flex:none;display:inline-grid;place-items:center;vertical-align:middle;}
 :where(html[data-v7]) .v7-mark-glyph,:where(html[data-v7]) .v7-mark-glyph > svg {width:var(--v7-space-4);height:var(--v7-space-4);}
 :where(html[data-v7]) .v7-mark-tile {width:var(--v7-space-12);height:var(--v7-space-12);background:var(--v7-subject-subtle);border-radius:var(--v7-radius-2);}
+:where(html[data-v7][data-v7-beta]) .v7-subject-symbol {display:grid;place-items:center;font:500 1em/1 var(--v7-glyph);}
+:where(html[data-v7][data-v7-beta]) .v7-mark-glyph .v7-subject-symbol {font-size:var(--v7-type-body);}
+:where(html[data-v7][data-v7-beta]) .v7-mark-tile .v7-subject-symbol {font-size:var(--v7-type-title);}
 :where(html[data-v7]) .v7-mark-hero {width:var(--v7-emblem-hero);height:var(--v7-emblem-hero);}
 :where(html[data-v7]) .v7-math-glyph {font-family:var(--v7-glyph);}
 :where(html[data-v7]) .v7-subject-0 {--v7-subject:var(--v7-role-text-secondary);--v7-subject-subtle:var(--v7-role-surface-muted);}

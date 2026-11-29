@@ -27,8 +27,8 @@ export function openDaySlots(first:number,whole:number,occupied:readonly {startM
  }
  return slots;
 }
-export function monthLabel(day:string):string{
- return new Intl.DateTimeFormat('en',{timeZone:'UTC',month:'long',year:'numeric'}).format(new Date(day+'T00:00:00.000Z'));
+export function monthLabel(day:string,month:'long'|'short'='long'):string{
+ return new Intl.DateTimeFormat('en',{timeZone:'UTC',month,year:'numeric'}).format(new Date(day+'T00:00:00.000Z'));
 }
 /** Dropping on another day keeps the time of day (by elapsed time from that day's start) and any pending 15-minute shift. */
 export function moveToDay(block:Pick<CalendarBlockRecord,'startsAt'|'endsAt'>,from:string,to:string,deltaMinutes:number,zone:string):{startsAt:string;endsAt:string}{

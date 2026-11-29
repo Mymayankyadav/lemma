@@ -1,9 +1,10 @@
+import {setBetaTesting} from './helpers/beta';
 import {expect,test,type Page} from '@playwright/test';
 import {DEVICES,applyInsets} from '../../scripts/ui-audit/lib.mjs';
 import {scanAccessibility} from '../../scripts/ui-audit/accessibility.mjs';
 import {NOW} from './v7-scenes';
 
-const route=(path:string,flags='uiScreens,uiFoundations',theme='graph-night')=>
+const route=(path:string,flags='',theme='graph-night')=>
  '/lemma/?demo=1&flags=v7Shell,v6Shell,'+flags+'&theme='+theme+'#'+path;
 
 
@@ -12,10 +13,11 @@ for(const [name,device] of Object.entries(DEVICES))test('Today has one clear pri
   isMobile:device.touch,hasTouch:device.touch,timeZone:'Asia/Kolkata',locale:'en-IN',
   colorScheme:'dark',reducedMotion:'reduce',serviceWorkers:'block'});
  try{
+  await setBetaTesting(context);
   const page=await context.newPage();
   await applyInsets(context,page,name);
   await page.clock.setFixedTime(NOW);
-  await page.goto(route('/','uiScreens'));
+  await page.goto(route('/',''));
   const hero=page.getByRole('region',{name:'Your next step'});
   await expect(hero.locator('.v7-primary')).toBeVisible();
   await page.evaluate(()=>document.fonts.ready);
@@ -57,10 +59,11 @@ for(const [name,device] of Object.entries(DEVICES))test('Today has one clear pri
  }finally{await context.close();}
 });
 
-test.beforeEach(async({page})=>{await page.clock.setFixedTime(NOW);});
+test.beforeEach(async({page})=>{await setBetaTesting(page);await page.clock.setFixedTime(NOW);});
 
 test('Path opens its two-line goal and lays out Plan beside its overview at 1180 px',async({page})=>{
- await page.goto(route('/p/real-analysis','-uiFoundations,-uiScreens'));
+ await setBetaTesting(page,false);
+ await page.goto(route('/p/real-analysis'));
  const goal=page.locator('.v7-path-goal');
  await expect(goal).toBeVisible();
  await page.evaluate(()=>document.fonts.ready);
@@ -103,7 +106,7 @@ test('Review has one after-exam action and reports the round it starts',async({p
 });
 
 test('Path titles, due links, checkpoint rows and chip actions have full touch targets',async({page})=>{
- await page.goto(route('/projects','uiFoundations'));
+ await page.goto(route('/projects',''));
  const card=page.locator('.v7-paths-card[data-path="real-analysis"]');
  const title=card.getByRole('link',{name:'Real Analysis',exact:true});
  const due=card.getByRole('link',{name:/Review \d+ due on Real Analysis/});
@@ -142,7 +145,7 @@ async function checkPlot(page:Page,title:string){
 
 for(const theme of ['graph','graph-night'])for(const width of [390,1180])test('Chart targets and semantics at '+width+' px in '+theme,async({page})=>{
  await page.setViewportSize({width,height:width===390?844:788});
- await page.goto(route('/review','uiScreens,uiFoundations',theme));
+ await page.goto(route('/review','',theme));
  const forecast=await checkPlot(page,'Due each day');
  expect(await forecast.locator('.v7-chart-grid').first().evaluate(node=>{
   const color=getComputedStyle(node).stroke;
@@ -151,11 +154,11 @@ for(const theme of ['graph','graph-night'])for(const width of [390,1180])test('C
  })).toBe(true);
  const rules=['svg-img-alt','nested-interactive','scrollable-region-focusable'];
  expect(await scanAccessibility(page,rules)).toEqual([]);
- await page.goto(route('/insights?tab=learning','uiScreens,uiFoundations',theme));
+ await page.goto(route('/insights?tab=learning','',theme));
  await checkPlot(page,'Reviews by day');
  await expect(page.getByRole('list',{name:'Recall over time legend'})).toBeVisible();
  expect(await scanAccessibility(page,rules)).toEqual([]);
- await page.goto(route('/insights','uiScreens,uiFoundations',theme));
+ await page.goto(route('/insights','',theme));
  const heat=page.getByRole('region',{name:'Study almanac'}),day=heat.locator('[data-chart-point][tabindex="0"]');
  await expect(day).toBeVisible();
  const box=await day.boundingBox();
