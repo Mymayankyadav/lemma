@@ -25,15 +25,9 @@ describe('IL6 · ✓ means nothing is waiting, ∎ means you finished something'
     expect(art.round.replace(/<rect class="w"[^>]*>/, '')).toBe(art.review.replace(/<path class="w"[^>]*>/, ''));
     expect(css).toContain('.v7-il rect.w {fill:var(--v7-role-surface-page);}');
   });
-  it('Review results use the 64 px kit mark and the earlier motion asset preserves its proof mark', () => {
+  it('Review results use the 64 px kit mark', () => {
     expect(readFileSync('src/features/review-done/v7/RoundCompleteV7.tsx', 'utf8')).toContain('run?.progress.done?<ProofEnd large/>');
     expect(readFileSync('src/features/review/v7/review-hub.css', 'utf8')).toContain('.v7-rc .v7-proof-end-large {width:64px;height:64px;');
-    const data = JSON.parse(readFileSync('src/ui/v7/lottie/round-complete.json', 'utf8')) as {layers: {nm: string; shapes: unknown[]}[]};
-    const badge = JSON.stringify(data.layers.find(layer => layer.nm === 'badge')!.shapes);
-    // The ∎: one straight stroke as wide as the square (9 units), with square ends, centred where the still's ∎ is.
-    expect(badge).toContain('"v":[[149.5,114],[158.5,114]]');
-    expect(badge).toMatch(/"w":\{"a":0,"k":9\},"lc":1/);
-    expect(badge).not.toContain('[148,114],[152,118],[160,110]');
   });
 });
 
@@ -71,7 +65,7 @@ describe('IL7 · two sizes', () => {
     expect(widths.length).toBeGreaterThan(3);
     for (const entry of widths) expect(['120', '160'], entry).toContain(entry.split(' ').at(-1));
     expect(source).toContain('export function Illustration({name, width = 160, className}');
-    expect(readFileSync('src/ui/v7/LottieMoment.tsx', 'utf8')).toContain("width = 160, className, feel = false");
+
     expect(readFileSync('src/ui/v7/EmptyMoment.tsx', 'utf8')).toMatch(/<Illustration name=\{art\} className="v7-empty-art"\/>/);
   });
 });

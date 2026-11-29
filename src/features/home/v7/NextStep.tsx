@@ -1,3 +1,5 @@
+import {plateUrl} from '../../../ui/v7/Illustration';
+import {Emblem} from '../../../ui/v7/Emblem';
 import {useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {Link} from 'react-router';
 import {useQuery} from '@tanstack/react-query';
@@ -147,9 +149,15 @@ export function NextStep(props: Props) {
     else props.onFocus();
   }
 
+  // The lead subject: the one with most cards in this review round, else the path the tutor continues. Its emblem
+  // bleeds off the card's corner, as on the earlier hero.
+  const leadCounts=new Map<string,number>();
+  for(const card of review.cards??[]){const name=props.projects.find(project=>project.slug===card.projectSlug)?.subject.name;if(name)leadCounts.set(name,(leadCounts.get(name)??0)+1);}
+  const lead=[...leadCounts].sort((a,b)=>b[1]-a[1])[0]?.[0]??tutorPath?.subject.name;
   return <>
-    <section className="v7-today-next v7-card" aria-label="Your next step"
+    <section className={'v7-today-next v7-card'+(lead?' '+subjectClass(kitSubject(lead)):'')} aria-label="Your next step"
       data-v7-layer="raised" data-v7-signature={props.signature}>
+      {lead&&<div className="v7-today-next-emblem" aria-hidden="true"><Emblem subject={lead} seed={'today-'+lead} size={164} animate={false}/></div>}
       <LoopRibbon part={step.part} closed={props.closed} due={props.due} reviewed={props.reviewed}/>
       <div className="v7-today-now-heading">
         <p className="v7-eyebrow">Now · {step.part}</p>
@@ -172,7 +180,14 @@ export function NextStep(props: Props) {
           <Timer aria-hidden="true"/>
         </IconButton>}
       </div>
-      {(hasTutor||commitment)&&<ul className="v7-today-then" aria-label="Upcoming study">
+      <Sheet open={why} onClose={()=>setWhy(false)} title="Why this">
+        <p>{step.why}</p>
+        {step.successChance!==undefined&&<p>Estimated success · {step.successChance}%</p>}
+      </Sheet>
+    </section>
+    {(hasTutor||commitment)&&<section className="v7-today-later v7-card" aria-label="Later today" data-v7-layer="raised">
+      <h2 className="v7-card-title">Later today</h2>
+      <ul className="v7-today-then">
         {thenTutor&&tutorPath?.current&&<NextTutorRow project={{...tutorPath,current:tutorPath.current}} href={thenTutor.href}/>}
         {commitment&&<li>
           <button type="button" className="v7-today-next-row" data-v7-state="row" aria-haspopup="dialog"
@@ -185,18 +200,17 @@ export function NextStep(props: Props) {
             <small>{startsIn(commitment.startsAt,props.now)}</small>
           </button>
         </li>}
-      </ul>}
-      {capacity&&<div className="v7-today-capacity" aria-busy={saving}>
+      </ul>
+    </section>}
+    {capacity&&<details className="v7-today-time v7-card" data-v7-layer="raised">
+      <summary><span>Time you have now</span><strong>{minutes} min</strong><ChevronRight size={16} aria-hidden="true"/></summary>
+      <div className="v7-today-capacity" aria-busy={saving}>
         <RulerSlider label="Time you have now" min={0} max={90} value={minutes} majorEvery={30} format={value=>value+' min'} tickFormat={String}
           disabled={saving} onChange={value=>{setChosen(value);setSaved(false);}} onCommit={value=>{void plan(value);}}/>
         {error?<p role="alert">{error} <button type="button" onClick={()=>{void plan(minutes);}}>Retry</button></p>:
           <p className="v7-meta" role="status">{saved?'Plan updated for '+formatDuration(minutes):fit}</p>}
-      </div>}
-      <Sheet open={why} onClose={()=>setWhy(false)} title="Why this">
-        <p>{step.why}</p>
-        {step.successChance!==undefined&&<p>Estimated success · {step.successChance}%</p>}
-      </Sheet>
-    </section>
+      </div>
+    </details>}
   </>;
 }
 
@@ -252,5 +266,7 @@ export function TodayFirstRun({configured,tutor,onFocus,signature}: {configured:
       <div><h2>Just want to study?</h2><p>A timed session, no setup.</p></div>
       <Button variant="ghost" onClick={onFocus} aria-haspopup="dialog"><Timer size={18} aria-hidden="true"/>Quick focus</Button>
     </section>
+    {/* First light: a quiet first-run plate in the otherwise empty space below the steps (Beta testing only). */}
+    <img className="v7-il-plate v7-first-art" src={plateUrl('01-today')} alt="" width={260} height={195} decoding="async" draggable={false}/>
   </>;
 }

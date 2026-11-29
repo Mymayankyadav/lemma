@@ -129,7 +129,7 @@ function Appearance({settings}:{settings:Settings}){
  }
  return <div className="v7-settings-body">
   <section className="v7-colour-section" aria-labelledby="v7-colour-title">
-   <div><h2 id="v7-colour-title" className="v7-subhead">Colour theme</h2><p className="v7-meta">Two families, each with a day and night palette.</p></div>
+   <div><h2 id="v7-colour-title" className="v7-subhead">Colour theme</h2><p className="v7-meta">Two families, each with a day and night palette. The OLED versions use true black at night and their family's day palette by day.</p></div>
    <RadioGroup label="Colour theme" className="v7-colour-themes" value={resolveColourTheme({mode,family})} onChange={value=>{void chooseColour(value);}}
     options={colourThemes.map(theme=>({value:theme.id,className:'v7-colour-theme',disabled:update.isPending,'aria-label':theme.name,
      children:<><span className="v7-colour-preview" aria-hidden="true" style={{'--preview-page':theme.preview.page,'--preview-surface':theme.preview.surface,'--preview-accent':theme.preview.accent,'--preview-ink':theme.preview.ink} as CSSProperties}>

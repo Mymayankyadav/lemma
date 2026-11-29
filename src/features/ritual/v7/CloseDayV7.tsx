@@ -24,7 +24,8 @@ import {practiceProgress} from '../../practice/progress';
 import {ownerCivilDate,savedFocusTouchesOwnerDay} from '../model';
 import {civilDay} from '../../tasks/v7/tasksModel';
 import {STEPS,blockTomorrow,closeDayRecord,focusMinutes,looseEnds,meters,nextDay,type CloseStep,type LooseEnd} from './closeModel';
-import {LottieMoment,warmMoment} from '../../../ui/v7/LottieMoment';
+import {Illustration} from '../../../ui/v7/Illustration';
+import {haptic} from '../../../ui/v7/haptics';
 import {playSound,soundsOn} from '../../../ui/v7/sounds';
 import './close.css';
 import {Loader} from '../../../ui/v7/Loader';
@@ -58,12 +59,13 @@ export default function CloseDayV7(){
  // N157 · U4 S3 / V25 (flag v7Qed): Close the day as one page written like a proof: Today, Left open, Tomorrow
  // opens with, and one button "Close the day ∎". Without the flag, the three steps as before.
  const page=isFlagOn('v7Qed');
+ // The day closing lands with the completion haptic (it used to ride on the day-closed animation).
+ useEffect(()=>{haptic('complete');},[]);
  const [step,setStep]=useState<CloseStep>(0),[data,setData]=useState<DayData|null>(null),[error,setError]=useState(''),[reload,setReload]=useState(0);
  const [busy,setBusy]=useState(false),[closed,setClosed]=useState(false),[aim,setAim]=useState(''),[first,setFirst]=useState('');
  const timer=useRef<number|null>(null);
  useEffect(()=>()=>{if(timer.current)window.clearTimeout(timer.current);},[]);
  // LT7: Day closed is one tap away on this page: fetch its player in idle time.
- useEffect(()=>{warmMoment('day-closed');},[]);
  useEffect(()=>{
   if(invalid||settings.isPending)return;
   let live=true;
@@ -151,7 +153,7 @@ export default function CloseDayV7(){
  const leave=<Link className="v7-icon-button" to="/" aria-label="Close"><X aria-hidden="true"/></Link>;
  const dots=<ol className="v7-cd-dots" aria-label={'Step '+(step+1)+' of 3: '+STEPS[step]}>{STEPS.map((name,index)=><li key={name} data-state={index<step?'done':index===step?'now':'next'}><span className="v7-sr-only">{name}</span></li>)}</ol>;
  if(closed)return <main id="main-content" className="v7-cd v7-cd-closed" aria-label="Day closed"><ImmersiveHeader leave={leave} center={dots}/>
-  {page?<ProofEnd large/>:<LottieMoment name="closed" animation="day-closed" width={160} className="v7-cd-art" feel/>}<h1 className="v7-hub-title">Day closed</h1><p className="v7-meta" role="status">See you tomorrow.</p>
+  {page?<ProofEnd large/>:<Illustration name="closed" width={160} className="v7-cd-art"/>}<h1 className="v7-hub-title">Day closed</h1><p className="v7-meta" role="status">See you tomorrow.</p>
   {page&&<div className="v7-progress-stats" aria-label="Day statistics">{[[String(Math.round(studied)),'Minutes'],[String(data?.reviewsDone??0),'Reviews'],[String(data?.practice?.done??0),'Practice topics']].map(([value,label])=><div key={label}><p className="v7-figure-m">{value}</p><p className="v7-meta">{label}</p></div>)}</div>}
   <Button variant="ghost" className="v7-cd-share" onClick={()=>{void shareDay();}}><Share2 aria-hidden="true"/>Share the page</Button>
   <Button variant="primary" className="v7-cd-done" onClick={()=>{if(timer.current)window.clearTimeout(timer.current);navigate('/');}}>Done</Button></main>;

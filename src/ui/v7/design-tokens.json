@@ -1179,7 +1179,7 @@
     "selection.subtle": {
       "$type": "color",
       "$value": "{raw.day.selection.subtle}",
-      "$description": "Current layer\u2019s opaque selected fill. Defaults to the page selection.",
+      "$description": "Current layer’s opaque selected fill. Defaults to the page selection.",
       "$extensions": {
         "lemma.modes": {
           "night": "{raw.night.selection.subtle}",
@@ -1200,7 +1200,7 @@
     "selection.hover": {
       "$type": "color",
       "$value": "{raw.day.selection.hover}",
-      "$description": "Current layer\u2019s opaque selected hover fill. Defaults to page selection.",
+      "$description": "Current layer’s opaque selected hover fill. Defaults to page selection.",
       "$extensions": {
         "lemma.modes": {
           "night": "{raw.night.selection.hover}",
@@ -1221,7 +1221,7 @@
     "selection.fg": {
       "$type": "color",
       "$value": "{raw.day.selection.fg}",
-      "$description": "Current layer\u2019s selected content colour. Defaults to page selection.",
+      "$description": "Current layer’s selected content colour. Defaults to page selection.",
       "$extensions": {
         "lemma.modes": {
           "night": "{raw.night.selection.fg}",
@@ -3714,7 +3714,7 @@
       "name": "Warm Paper",
       "mode": "day",
       "family": "warm",
-      "description": "Lemma\u2019s warm white ground and rose accent.",
+      "description": "Lemma’s warm white ground and rose accent.",
       "preview": {
         "page": "#FAF9F5",
         "surface": "#FFFFFF",
@@ -3727,7 +3727,7 @@
       "name": "Warm Graphite",
       "mode": "night",
       "family": "warm",
-      "description": "Warm charcoal with Lemma\u2019s signature rose.",
+      "description": "Warm charcoal with Lemma’s signature rose.",
       "preview": {
         "page": "#262624",
         "surface": "#30302E",
@@ -3735,6 +3735,248 @@
         "ink": "#FAF9F5"
       },
       "raw": {}
+    },
+    "warm-graphite-oled": {
+      "name": "Warm Graphite OLED",
+      "mode": "night",
+      "family": "warm-oled",
+      "description": "True black for OLED screens, with warm text and Lemma’s rose. Day uses Warm Paper.",
+      "preview": {
+        "page": "#000000",
+        "surface": "#151514",
+        "accent": "#D885A2",
+        "ink": "#F2EFE7"
+      },
+      "raw": {
+        "surface.page": {
+          "$type": "color",
+          "$value": "#000000"
+        },
+        "surface.sunken": {
+          "$type": "color",
+          "$value": "#000000"
+        },
+        "surface.raised": {
+          "$type": "color",
+          "$value": "#151514"
+        },
+        "surface.overlay": {
+          "$type": "color",
+          "$value": "#1D1D1B"
+        },
+        "surface.lifted": {
+          "$type": "color",
+          "$value": "#262624"
+        },
+        "state.lifted-hover": {
+          "$type": "color",
+          "$value": "#2E2E2C"
+        },
+        "border.subtle": {
+          "$type": "color",
+          "$value": "#3C3B38"
+        },
+        "border.default": {
+          "$type": "color",
+          "$value": "#8D8C85"
+        },
+        "paper.line": {
+          "$type": "color",
+          "$value": "#0E0E0D"
+        },
+        "text.primary": {
+          "$type": "color",
+          "$value": "#F2EFE7"
+        },
+        "text.secondary": {
+          "$type": "color",
+          "$value": "#C9C6BC"
+        },
+        "text.tertiary": {
+          "$type": "color",
+          "$value": "#A6A398"
+        },
+        "action.bg": {
+          "$type": "color",
+          "$value": "#D885A2"
+        },
+        "text.on-action": {
+          "$type": "color",
+          "$value": "#141413"
+        },
+        "link.fg": {
+          "$type": "color",
+          "$value": "#EA95B2"
+        },
+        "selection.fg": {
+          "$type": "color",
+          "$value": "#F2B8CB"
+        },
+        "status.success": {
+          "$type": "color",
+          "$value": "#94B880"
+        },
+        "status.warning": {
+          "$type": "color",
+          "$value": "#E0A84F"
+        },
+        "status.danger": {
+          "$type": "color",
+          "$value": "#FF8E76"
+        },
+        "status.info": {
+          "$type": "color",
+          "$value": "#7BB3ED"
+        },
+        "surface.track": {
+          "$type": "color",
+          "$value": "#2E2E2C"
+        },
+        "surface.muted": {
+          "$type": "color",
+          "$value": "#151514"
+        },
+        "surface.muted-hover": {
+          "$type": "color",
+          "$value": "#222221"
+        },
+        "border.strong": {
+          "$type": "color",
+          "$value": "#C9C6BC"
+        },
+        "text.disabled": {
+          "$type": "color",
+          "$value": "#A6A398"
+        },
+        "action.hover": {
+          "$type": "color",
+          "$value": "#DE97B0"
+        },
+        "action.pressed": {
+          "$type": "color",
+          "$value": "#E2A4B9"
+        },
+        "focus.ring": {
+          "$type": "color",
+          "$value": "#F2EFE7"
+        },
+        "selection.subtle": {
+          "$type": "color",
+          "$value": "#402E33"
+        },
+        "selection.hover": {
+          "$type": "color",
+          "$value": "#4C343C"
+        },
+        "state.hover": {
+          "$type": "color",
+          "$value": "#222221"
+        },
+        "state.pressed": {
+          "$type": "color",
+          "$value": "#2B2B29"
+        },
+        "status.danger-solid": {
+          "$type": "color",
+          "$value": "#FF8E76"
+        },
+        "status.danger-hover": {
+          "$type": "color",
+          "$value": "#FF9F8B"
+        },
+        "status.danger-menu": {
+          "$type": "color",
+          "$value": "#FF8E76"
+        },
+        "viz.neutral": {
+          "$type": "color",
+          "$value": "#666560"
+        },
+        "viz.easy": {
+          "$type": "color",
+          "$value": "#7BB3ED"
+        },
+        "status.success-subtle": {
+          "$type": "color",
+          "$value": "#292F25"
+        },
+        "status.warning-subtle": {
+          "$type": "color",
+          "$value": "#352D1D"
+        },
+        "status.danger-subtle": {
+          "$type": "color",
+          "$value": "#3A2824"
+        },
+        "status.info-subtle": {
+          "$type": "color",
+          "$value": "#252E37"
+        },
+        "viz.heat1": {
+          "$type": "color",
+          "$value": "#6D4754"
+        },
+        "viz.heat2": {
+          "$type": "color",
+          "$value": "#8A5869"
+        },
+        "viz.heat3": {
+          "$type": "color",
+          "$value": "#B16F86"
+        },
+        "viz.heat4": {
+          "$type": "color",
+          "$value": "#D885A2"
+        },
+        "selection.on-page": {
+          "$type": "color",
+          "$value": "#301D24"
+        },
+        "selection.on-page-hover": {
+          "$type": "color",
+          "$value": "#3C252D"
+        },
+        "selection.on-page-fg": {
+          "$type": "color",
+          "$value": "#F2B8CB"
+        },
+        "selection.on-raised": {
+          "$type": "color",
+          "$value": "#402E33"
+        },
+        "selection.on-raised-hover": {
+          "$type": "color",
+          "$value": "#4C343C"
+        },
+        "selection.on-raised-fg": {
+          "$type": "color",
+          "$value": "#F2B8CB"
+        },
+        "selection.on-overlay": {
+          "$type": "color",
+          "$value": "#463439"
+        },
+        "selection.on-overlay-hover": {
+          "$type": "color",
+          "$value": "#513A41"
+        },
+        "selection.on-overlay-fg": {
+          "$type": "color",
+          "$value": "#F2B8CB"
+        },
+        "selection.on-lifted": {
+          "$type": "color",
+          "$value": "#4D3B40"
+        },
+        "selection.on-lifted-hover": {
+          "$type": "color",
+          "$value": "#584147"
+        },
+        "selection.on-lifted-fg": {
+          "$type": "color",
+          "$value": "#F2B8CB"
+        }
+      }
     },
     "catppuccin-latte": {
       "name": "Catppuccin Latte",
@@ -3982,7 +4224,7 @@
       "name": "Catppuccin Latte Dark",
       "mode": "night",
       "family": "catppuccin",
-      "description": "A muted indigo ground with a brighter version of Latte\u2019s mauve.",
+      "description": "A muted indigo ground with a brighter version of Latte’s mauve.",
       "preview": {
         "page": "#1C1B29",
         "surface": "#272738",
@@ -4213,6 +4455,248 @@
         "selection.on-lifted-hover": {
           "$type": "color",
           "$value": "#44375A"
+        },
+        "selection.on-lifted-fg": {
+          "$type": "color",
+          "$value": "#DDCCFF"
+        }
+      }
+    },
+    "catppuccin-latte-dark-oled": {
+      "name": "Catppuccin Latte Dark OLED",
+      "mode": "night",
+      "family": "catppuccin-oled",
+      "description": "True black for OLED screens with Latte’s mauve. Day uses Catppuccin Latte.",
+      "preview": {
+        "page": "#000000",
+        "surface": "#14131D",
+        "accent": "#B992FF",
+        "ink": "#ECEAF8"
+      },
+      "raw": {
+        "surface.page": {
+          "$type": "color",
+          "$value": "#000000"
+        },
+        "surface.sunken": {
+          "$type": "color",
+          "$value": "#000000"
+        },
+        "surface.raised": {
+          "$type": "color",
+          "$value": "#14131D"
+        },
+        "surface.overlay": {
+          "$type": "color",
+          "$value": "#1C1B28"
+        },
+        "surface.lifted": {
+          "$type": "color",
+          "$value": "#252433"
+        },
+        "state.lifted-hover": {
+          "$type": "color",
+          "$value": "#2E2C3F"
+        },
+        "border.subtle": {
+          "$type": "color",
+          "$value": "#3C3A52"
+        },
+        "border.default": {
+          "$type": "color",
+          "$value": "#8986A4"
+        },
+        "paper.line": {
+          "$type": "color",
+          "$value": "#0D0C13"
+        },
+        "text.primary": {
+          "$type": "color",
+          "$value": "#ECEAF8"
+        },
+        "text.secondary": {
+          "$type": "color",
+          "$value": "#C5C3D8"
+        },
+        "text.tertiary": {
+          "$type": "color",
+          "$value": "#AAA8BF"
+        },
+        "action.bg": {
+          "$type": "color",
+          "$value": "#B992FF"
+        },
+        "text.on-action": {
+          "$type": "color",
+          "$value": "#231537"
+        },
+        "link.fg": {
+          "$type": "color",
+          "$value": "#C1A3FF"
+        },
+        "selection.fg": {
+          "$type": "color",
+          "$value": "#DDCCFF"
+        },
+        "status.success": {
+          "$type": "color",
+          "$value": "#96CE78"
+        },
+        "status.warning": {
+          "$type": "color",
+          "$value": "#F0B46E"
+        },
+        "status.danger": {
+          "$type": "color",
+          "$value": "#FF91AA"
+        },
+        "status.info": {
+          "$type": "color",
+          "$value": "#8CB5FF"
+        },
+        "surface.track": {
+          "$type": "color",
+          "$value": "#2E2C3F"
+        },
+        "surface.muted": {
+          "$type": "color",
+          "$value": "#14131D"
+        },
+        "surface.muted-hover": {
+          "$type": "color",
+          "$value": "#21202A"
+        },
+        "border.strong": {
+          "$type": "color",
+          "$value": "#C5C3D8"
+        },
+        "text.disabled": {
+          "$type": "color",
+          "$value": "#AAA8BF"
+        },
+        "action.hover": {
+          "$type": "color",
+          "$value": "#C4A2FF"
+        },
+        "action.pressed": {
+          "$type": "color",
+          "$value": "#CAADFF"
+        },
+        "focus.ring": {
+          "$type": "color",
+          "$value": "#ECEAF8"
+        },
+        "selection.subtle": {
+          "$type": "color",
+          "$value": "#382F4F"
+        },
+        "selection.hover": {
+          "$type": "color",
+          "$value": "#42375C"
+        },
+        "state.hover": {
+          "$type": "color",
+          "$value": "#21202A"
+        },
+        "state.pressed": {
+          "$type": "color",
+          "$value": "#2A2833"
+        },
+        "status.danger-solid": {
+          "$type": "color",
+          "$value": "#FF91AA"
+        },
+        "status.danger-hover": {
+          "$type": "color",
+          "$value": "#FFA2B7"
+        },
+        "status.danger-menu": {
+          "$type": "color",
+          "$value": "#FF91AA"
+        },
+        "viz.neutral": {
+          "$type": "color",
+          "$value": "#646271"
+        },
+        "viz.easy": {
+          "$type": "color",
+          "$value": "#8CB5FF"
+        },
+        "status.success-subtle": {
+          "$type": "color",
+          "$value": "#29312C"
+        },
+        "status.warning-subtle": {
+          "$type": "color",
+          "$value": "#372D2A"
+        },
+        "status.danger-subtle": {
+          "$type": "color",
+          "$value": "#3A2734"
+        },
+        "status.info-subtle": {
+          "$type": "color",
+          "$value": "#272D41"
+        },
+        "viz.heat1": {
+          "$type": "color",
+          "$value": "#5E4C83"
+        },
+        "viz.heat2": {
+          "$type": "color",
+          "$value": "#775FA5"
+        },
+        "viz.heat3": {
+          "$type": "color",
+          "$value": "#9879D2"
+        },
+        "viz.heat4": {
+          "$type": "color",
+          "$value": "#B992FF"
+        },
+        "selection.on-page": {
+          "$type": "color",
+          "$value": "#292038"
+        },
+        "selection.on-page-hover": {
+          "$type": "color",
+          "$value": "#342947"
+        },
+        "selection.on-page-fg": {
+          "$type": "color",
+          "$value": "#DDCCFF"
+        },
+        "selection.on-raised": {
+          "$type": "color",
+          "$value": "#382F4F"
+        },
+        "selection.on-raised-hover": {
+          "$type": "color",
+          "$value": "#42375C"
+        },
+        "selection.on-raised-fg": {
+          "$type": "color",
+          "$value": "#DDCCFF"
+        },
+        "selection.on-overlay": {
+          "$type": "color",
+          "$value": "#3F3557"
+        },
+        "selection.on-overlay-hover": {
+          "$type": "color",
+          "$value": "#483C64"
+        },
+        "selection.on-overlay-fg": {
+          "$type": "color",
+          "$value": "#DDCCFF"
+        },
+        "selection.on-lifted": {
+          "$type": "color",
+          "$value": "#463C60"
+        },
+        "selection.on-lifted-hover": {
+          "$type": "color",
+          "$value": "#4E436C"
         },
         "selection.on-lifted-fg": {
           "$type": "color",

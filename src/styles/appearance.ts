@@ -21,7 +21,8 @@ function normalize(value:unknown):Appearance {
  const old=value&&typeof value==='object'?value as Record<string,unknown>:{};
  const theme=colourThemes.find(theme=>theme.id===old.theme);
  const mode=valid(old.mode)?old.mode:theme?.mode??(old.theme==='graph'?'day':old.theme==='graph-night'?'night':'auto');
- const family=old.family==='catppuccin'||theme?.family==='catppuccin'?'catppuccin':undefined;
+ const known=(value:unknown):value is ColourFamily=>colourThemes.some(item=>item.family===value);
+ const family=known(old.family)&&old.family!=='warm'?old.family:theme&&theme.family!=='warm'?theme.family:undefined;
  return {mode,...(family?{family}:{})};
 }
 export function resolveTheme(mode:AppearanceMode):ThemeId {
@@ -32,7 +33,9 @@ export function readAppearance():Appearance {
 }
 export function resolveColourTheme(appearance:Appearance):ColourThemeId {
  const mode=resolveTheme(appearance.mode)==='graph-night'?'night':'day';
- return colourThemes.find(theme=>theme.family===(appearance.family??'warm')&&theme.mode===mode)!.id;
+ const family=appearance.family??'warm';
+ // OLED families only define a night palette; by day they use their base family's palette.
+ return (colourThemes.find(theme=>theme.family===family&&theme.mode===mode)??colourThemes.find(theme=>theme.family===family.replace(/-oled$/,'')&&theme.mode===mode))!.id;
 }
 function updateTheme(appearance:Appearance){
  const {mode}=appearance,theme=resolveTheme(mode),root=document.documentElement;

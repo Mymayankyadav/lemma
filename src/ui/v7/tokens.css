@@ -511,6 +511,70 @@
 }}
 [data-v7][data-v7-density="compact"]{--v7-button:40px;--v7-field:40px;--v7-row:56px;}
 [data-v7][data-contrast="high"]{--v7-focus-width:3px;}
+[data-v7][data-theme][data-colour-theme="warm-graphite-oled"], [data-v7][data-theme][data-colour-theme="warm-graphite-oled"][data-v7-beta] {
+  --v7-role-surface-page: #000000;
+  --v7-role-surface-sunken: #000000;
+  --v7-role-surface-raised: #151514;
+  --v7-role-surface-overlay: #1D1D1B;
+  --v7-role-surface-lifted: #262624;
+  --v7-role-state-lifted-hover: #2E2E2C;
+  --v7-role-border-subtle: #3C3B38;
+  --v7-role-border-default: #8D8C85;
+  --v7-role-paper-line: #0E0E0D;
+  --v7-role-text-primary: #F2EFE7;
+  --v7-role-text-secondary: #C9C6BC;
+  --v7-role-text-tertiary: #A6A398;
+  --v7-role-action-bg: #D885A2;
+  --v7-role-text-on-action: #141413;
+  --v7-role-link-fg: #EA95B2;
+  --v7-role-selection-fg: #F2B8CB;
+  --v7-role-status-success: #94B880;
+  --v7-role-status-warning: #E0A84F;
+  --v7-role-status-danger: #FF8E76;
+  --v7-role-status-info: #7BB3ED;
+  --v7-role-surface-track: #2E2E2C;
+  --v7-role-surface-muted: #151514;
+  --v7-role-surface-muted-hover: #222221;
+  --v7-role-border-strong: #C9C6BC;
+  --v7-role-text-disabled: #A6A398;
+  --v7-role-action-hover: #DE97B0;
+  --v7-role-action-pressed: #E2A4B9;
+  --v7-role-focus-ring: #F2EFE7;
+  --v7-role-selection-subtle: #402E33;
+  --v7-role-selection-hover: #4C343C;
+  --v7-role-state-hover: #222221;
+  --v7-role-state-pressed: #2B2B29;
+  --v7-role-status-danger-solid: #FF8E76;
+  --v7-role-status-danger-hover: #FF9F8B;
+  --v7-role-status-danger-menu: #FF8E76;
+  --v7-role-viz-neutral: #666560;
+  --v7-role-viz-easy: #7BB3ED;
+  --v7-role-status-success-subtle: #292F25;
+  --v7-role-status-warning-subtle: #352D1D;
+  --v7-role-status-danger-subtle: #3A2824;
+  --v7-role-status-info-subtle: #252E37;
+  --v7-role-viz-heat1: #6D4754;
+  --v7-role-viz-heat2: #8A5869;
+  --v7-role-viz-heat3: #B16F86;
+  --v7-role-viz-heat4: #D885A2;
+  --v7-role-selection-on-page: #301D24;
+  --v7-role-selection-on-page-hover: #3C252D;
+  --v7-role-selection-on-page-fg: #F2B8CB;
+  --v7-role-selection-on-raised: #402E33;
+  --v7-role-selection-on-raised-hover: #4C343C;
+  --v7-role-selection-on-raised-fg: #F2B8CB;
+  --v7-role-selection-on-overlay: #463439;
+  --v7-role-selection-on-overlay-hover: #513A41;
+  --v7-role-selection-on-overlay-fg: #F2B8CB;
+  --v7-role-selection-on-lifted: #4D3B40;
+  --v7-role-selection-on-lifted-hover: #584147;
+  --v7-role-selection-on-lifted-fg: #F2B8CB;
+}
+[data-v7][data-theme][data-colour-theme="warm-graphite-oled"][data-contrast="high"], [data-v7][data-theme][data-colour-theme="warm-graphite-oled"][data-v7-beta][data-contrast="high"] {
+  --v7-role-text-secondary: #F2EFE7;
+  --v7-role-text-tertiary: #F2EFE7;
+  --v7-role-border-default: #C9C6BC;
+}
 [data-v7][data-theme][data-colour-theme="catppuccin-latte"], [data-v7][data-theme][data-colour-theme="catppuccin-latte"][data-v7-beta] {
   --v7-role-surface-page: #EFF1F5;
   --v7-role-surface-raised: #FFFFFF;
@@ -635,6 +699,70 @@
   --v7-role-selection-on-lifted-fg: #DDCCFF;
 }
 [data-v7][data-theme][data-colour-theme="catppuccin-latte-dark"][data-contrast="high"], [data-v7][data-theme][data-colour-theme="catppuccin-latte-dark"][data-v7-beta][data-contrast="high"] {
+  --v7-role-text-secondary: #ECEAF8;
+  --v7-role-text-tertiary: #ECEAF8;
+  --v7-role-border-default: #C5C3D8;
+}
+[data-v7][data-theme][data-colour-theme="catppuccin-latte-dark-oled"], [data-v7][data-theme][data-colour-theme="catppuccin-latte-dark-oled"][data-v7-beta] {
+  --v7-role-surface-page: #000000;
+  --v7-role-surface-sunken: #000000;
+  --v7-role-surface-raised: #14131D;
+  --v7-role-surface-overlay: #1C1B28;
+  --v7-role-surface-lifted: #252433;
+  --v7-role-state-lifted-hover: #2E2C3F;
+  --v7-role-border-subtle: #3C3A52;
+  --v7-role-border-default: #8986A4;
+  --v7-role-paper-line: #0D0C13;
+  --v7-role-text-primary: #ECEAF8;
+  --v7-role-text-secondary: #C5C3D8;
+  --v7-role-text-tertiary: #AAA8BF;
+  --v7-role-action-bg: #B992FF;
+  --v7-role-text-on-action: #231537;
+  --v7-role-link-fg: #C1A3FF;
+  --v7-role-selection-fg: #DDCCFF;
+  --v7-role-status-success: #96CE78;
+  --v7-role-status-warning: #F0B46E;
+  --v7-role-status-danger: #FF91AA;
+  --v7-role-status-info: #8CB5FF;
+  --v7-role-surface-track: #2E2C3F;
+  --v7-role-surface-muted: #14131D;
+  --v7-role-surface-muted-hover: #21202A;
+  --v7-role-border-strong: #C5C3D8;
+  --v7-role-text-disabled: #AAA8BF;
+  --v7-role-action-hover: #C4A2FF;
+  --v7-role-action-pressed: #CAADFF;
+  --v7-role-focus-ring: #ECEAF8;
+  --v7-role-selection-subtle: #382F4F;
+  --v7-role-selection-hover: #42375C;
+  --v7-role-state-hover: #21202A;
+  --v7-role-state-pressed: #2A2833;
+  --v7-role-status-danger-solid: #FF91AA;
+  --v7-role-status-danger-hover: #FFA2B7;
+  --v7-role-status-danger-menu: #FF91AA;
+  --v7-role-viz-neutral: #646271;
+  --v7-role-viz-easy: #8CB5FF;
+  --v7-role-status-success-subtle: #29312C;
+  --v7-role-status-warning-subtle: #372D2A;
+  --v7-role-status-danger-subtle: #3A2734;
+  --v7-role-status-info-subtle: #272D41;
+  --v7-role-viz-heat1: #5E4C83;
+  --v7-role-viz-heat2: #775FA5;
+  --v7-role-viz-heat3: #9879D2;
+  --v7-role-viz-heat4: #B992FF;
+  --v7-role-selection-on-page: #292038;
+  --v7-role-selection-on-page-hover: #342947;
+  --v7-role-selection-on-page-fg: #DDCCFF;
+  --v7-role-selection-on-raised: #382F4F;
+  --v7-role-selection-on-raised-hover: #42375C;
+  --v7-role-selection-on-raised-fg: #DDCCFF;
+  --v7-role-selection-on-overlay: #3F3557;
+  --v7-role-selection-on-overlay-hover: #483C64;
+  --v7-role-selection-on-overlay-fg: #DDCCFF;
+  --v7-role-selection-on-lifted: #463C60;
+  --v7-role-selection-on-lifted-hover: #4E436C;
+  --v7-role-selection-on-lifted-fg: #DDCCFF;
+}
+[data-v7][data-theme][data-colour-theme="catppuccin-latte-dark-oled"][data-contrast="high"], [data-v7][data-theme][data-colour-theme="catppuccin-latte-dark-oled"][data-v7-beta][data-contrast="high"] {
   --v7-role-text-secondary: #ECEAF8;
   --v7-role-text-tertiary: #ECEAF8;
   --v7-role-border-default: #C5C3D8;

@@ -27,6 +27,19 @@ export const colourThemes = [
     }
   },
   {
+    "id": "warm-graphite-oled",
+    "name": "Warm Graphite OLED",
+    "mode": "night",
+    "family": "warm-oled",
+    "description": "True black for OLED screens, with warm text and Lemma’s rose. Day uses Warm Paper.",
+    "preview": {
+      "page": "#000000",
+      "surface": "#151514",
+      "accent": "#D885A2",
+      "ink": "#F2EFE7"
+    }
+  },
+  {
     "id": "catppuccin-latte",
     "name": "Catppuccin Latte",
     "mode": "day",
@@ -48,6 +61,19 @@ export const colourThemes = [
     "preview": {
       "page": "#1C1B29",
       "surface": "#272738",
+      "accent": "#B992FF",
+      "ink": "#ECEAF8"
+    }
+  },
+  {
+    "id": "catppuccin-latte-dark-oled",
+    "name": "Catppuccin Latte Dark OLED",
+    "mode": "night",
+    "family": "catppuccin-oled",
+    "description": "True black for OLED screens with Latte’s mauve. Day uses Catppuccin Latte.",
+    "preview": {
+      "page": "#000000",
+      "surface": "#14131D",
       "accent": "#B992FF",
       "ink": "#ECEAF8"
     }

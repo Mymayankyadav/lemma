@@ -20,7 +20,7 @@ export interface OfflineSettings {
  newPerDay:number
 }
 const validMode=(value:unknown):value is NonNullable<UiPreferences['mode']>=>value==='auto'||value==='day'||value==='night'
-const validFamily=(value:unknown):value is NonNullable<UiPreferences['family']>=>value==='warm'||value==='catppuccin'
+const validFamily=(value:unknown):value is NonNullable<UiPreferences['family']>=>value==='warm'||value==='catppuccin'||value==='warm-oled'||value==='catppuccin-oled'
 /** Reject unknown or malformed persisted fields before hydration, not just on write. */
 export function isOfflineSettings(value:unknown):value is OfflineSettings {
  if(!value||typeof value!=='object'||Array.isArray(value))return false

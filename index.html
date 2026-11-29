@@ -19,7 +19,7 @@
             if(['auto','day','night'].includes(saved.mode))mode=saved.mode;
             else if(saved.theme==='graph')mode='day';
             else if(saved.theme==='graph-night')mode='night';
-            if(saved.family==='catppuccin')family='catppuccin';
+            if(colourThemes.some(function(theme){return theme.family===saved.family;}))family=saved.family;
             var savedTheme=colourThemes.find(function(theme){return theme.id===saved.theme;});
             if(savedTheme){family=savedTheme.family;if(!['auto','day','night'].includes(saved.mode))mode=savedTheme.mode;}
           }}catch(_){}
@@ -31,7 +31,8 @@
         var queriedTheme=colourThemes.find(function(theme){return theme.id===query.get('theme');});
         if(queriedTheme){family=queriedTheme.family;mode=queriedTheme.mode;}
         var actual=mode==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'graph-night':'graph'):mode==='day'?'graph':'graph-night';
-        var colourTheme=colourThemes.find(function(theme){return theme.family===family&&theme.mode===(actual==='graph-night'?'night':'day');});
+        var wanted=actual==='graph-night'?'night':'day';
+        var colourTheme=colourThemes.find(function(theme){return theme.family===family&&theme.mode===wanted;})||colourThemes.find(function(theme){return theme.family===family.replace(/-oled$/,'')&&theme.mode===wanted;});
         var paperColour=colourTheme.preview.page;
         document.documentElement.dataset.theme=actual;
         document.documentElement.dataset.colourTheme=colourTheme.id;
