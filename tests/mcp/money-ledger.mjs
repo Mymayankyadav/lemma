@@ -81,6 +81,20 @@ try {
   await assert.rejects(query('select * from money_command_receipts'), /permission denied/);
   await db.exec('reset role');
   await assert.rejects(query('update money_postings set amount_minor=1 where entry_id=$1', [expense]), /immutable/);
+  const foreignLedger = randomUUID();
+  await query("insert into money_ledger_accounts(id,user_id,type,path) values($1,$2,'asset','foreign')", [foreignLedger, other]);
+  const orgLedger = (await query('select ledger_account_id from money_accounts where id=$1', [bank]))[0].ledger_account_id;
+  await assert.rejects(db.transaction(async tx => {
+    const id = randomUUID();
+    await tx.query("insert into money_entries(id,user_id,kind,value_on) values($1,$2,'purchase','2026-06-01')", [id,owner]);
+    await tx.query('insert into money_postings(user_id,entry_id,ledger_account_id,account_id,amount_minor) values($1,$2,$3,$4,-100)',
+      [owner,id,orgLedger,bank]);
+    await tx.query("update money_entries set status='posted',posted_at=now() where id=$1", [id]);
+  }), /unbalanced/);
+  await assert.rejects(query("insert into money_accounts(user_id,kind,label_text,liquidity,ledger_account_id,opened_on) values($1,'cash','Cross-owner','liquid',$2,'2026-06-01')",
+    [owner,foreignLedger]), /foreign key/);
+  await assert.rejects(query("insert into money_accounts(user_id,kind,label_text,liquidity,ledger_account_id,opened_on,currency) values($1,'cash','Currency','liquid',$2,'2026-06-01','USD')",
+    [other,foreignLedger]), /foreign key/);
   console.log('Money ledger isolation, command idempotency and historical reversal passed');
 } finally {
   await db.close();

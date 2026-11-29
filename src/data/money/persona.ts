@@ -81,6 +81,10 @@ export function buildMoneyPersona(): MoneySnapshot {
   snapshot.goals = [{ id: moneyId(701), version: 1, label: 'Emergency fund', targetMinor: 18_000_000, targetOn: '2027-11-28', allocatedMinor: 5_000_000, monthlyMinor: 1_000_000, probability: null, priority: 1 }];
   snapshot.availableNow = moneyFact(1_720_000, at, 'derived', snapshot.accounts.map(row => `account:${row.id}@1`));
   snapshot.investmentValue = moneyFact(99_938_000, at, 'derived', snapshot.holdings.map(row => `holding:${row.id}@1`));
+  snapshot.committed = moneyFact(2_058_900, at, 'derived', snapshot.obligations.filter(row => row.kind !== 'income').map(row => `obligation:${row.id}@1`));
+  snapshot.netWorth = moneyFact(101_658_000, at, 'derived', ['demo:available', 'demo:investments']);
+  snapshot.lockedValue = moneyFact(62_820_000, at, 'derived', ['demo:epf', 'demo:ppf']);
+  snapshot.todayAllowance = { ...moneyFact(56_000, at, 'estimated', ['demo:persona-daily-allowance']), note: 'Synthetic daily allowance from the supplied persona' };
   snapshot.safeToSpend = { ...moneyFact(334_000, at, 'estimated', ['demo:persona-forecast-v1']), note: 'Synthetic persona · 95% certainty until 3 Dec' };
   snapshot.forecast = { asOf: at, watermark: 'demo:persona:1', engine: 'simple', seed: 1000, horizonOn: '2026-12-03', grade: 'estimated',
     points: [

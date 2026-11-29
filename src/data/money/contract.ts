@@ -29,6 +29,7 @@ export interface Entry {
   status: 'draft' | 'posted' | 'reversed'; categoryId: string | null; merchantText: string;
   noteText: string; grade: EvidenceGrade; createdAt: string; reversesEntryId: string | null;
   importBatchId?: string | null; postings: Posting[]; splits: { categoryId: string; amountMinor: MoneyMinor }[];
+  classificationId?: string | null; classificationVersion?: number;
 }
 export interface Category { id: string; label: string; essential: boolean; }
 export interface Evidence {
@@ -147,7 +148,7 @@ export interface MoneySnapshot {
   accounts: Account[]; entries: Entry[]; categories: Category[]; evidence: Evidence[];
   obligations: Obligation[]; series: RecurringSeries[]; envelopes: Envelope[];
   policies: MoneyPolicy[]; reservations: Reservation[]; wishlist: WishlistItem[];
-  supplies: SupplyItem[]; holdings: Holding[]; goals: InvestmentGoal[];
+  supplies: SupplyItem[]; shoppingList?: ShoppingItem[]; holdings: Holding[]; goals: InvestmentGoal[];
   decisions: ProofCard[]; proposals: MoneyProposal[]; connections: MoneyConnection[];
   imports: ImportBatch[]; forecast: ForecastView | null;
   notices: { id: string; label: string; detail: string; href: string; severity: 'info' | 'warning' }[];
@@ -155,7 +156,11 @@ export interface MoneySnapshot {
 export type MoneyResource = 'money_accounts' | 'money_entries' | 'money_categories' | 'money_settings' |
   'money_obligations' | 'money_series' | 'money_envelopes' | 'money_policies' | 'money_reservations' |
   'money_wishlist' | 'money_import_batches' | 'money_decisions' | 'money_proposals' | 'money_grants' |
-  'supply_items' | 'supply_observations' | 'invest_holdings' | 'invest_goals' | 'invest_trades' | 'money_executions';
+  'supply_items' | 'supply_observations' | 'supply_list_items' | 'invest_holdings' | 'invest_goals' | 'invest_trades' | 'money_executions';
+export interface ShoppingItem {
+  id: string; version: number; supplyId: string | null; title: string;
+  status: 'needed' | 'bought' | 'dismissed'; quantity: string; neededOn: CivilDate | null;
+}
 export interface MoneyCommand {
   operationId: string; schemaVersion: 1; resource: MoneyResource; operation: string;
   target: { id: string }; expectedVersion: number; patch: Record<string, unknown>;
@@ -190,6 +195,7 @@ export interface MoneyApi {
   snapshot(): Promise<MoneySnapshot>;
   command(command: MoneyCommand): Promise<MoneyReceipt>;
   listEntries(query?: EntryQuery): Promise<EntryPage>;
+  getEntry(id: string): Promise<Entry | null>;
   evaluate(request: EvaluateRequest): Promise<ProofCard>;
   previewImport(request: ImportRequest): Promise<ImportBatch>;
   exportAll(): Promise<string>;

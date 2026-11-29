@@ -29,7 +29,7 @@ export function civilDate(value: string): string {
 export function moneyToday(timeZone = 'Asia/Kolkata'): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
-export function makeMoneyCommand(resource: MoneyResource, operation: string, patch: Record<string, unknown>, targetId = crypto.randomUUID(), expectedVersion = 0): MoneyCommand {
+export function makeMoneyCommand(resource: MoneyResource, operation: string, patch: Record<string, unknown>, targetId: string = crypto.randomUUID(), expectedVersion = 0): MoneyCommand {
   return { operationId: crypto.randomUUID(), schemaVersion: 1, resource, operation, target: { id: targetId }, expectedVersion, patch };
 }
 export function moneyFact(value: number, asOf: string, grade: Fact['grade'] = 'derived', basis: string[] = []): Fact {
@@ -38,6 +38,7 @@ export function moneyFact(value: number, asOf: string, grade: Fact['grade'] = 'd
 export function todayCardFromSnapshot(snapshot: MoneySnapshot): MoneyTodayCard {
   const due = snapshot.obligations.filter(row => row.status === 'scheduled' && row.kind !== 'income').sort((a, b) => a.dueOn.localeCompare(b.dueOn))[0];
   return { availableNow: snapshot.availableNow, safeToSpend: snapshot.safeToSpend,
-    urgent: due ? { label: due.label, dueOn: due.dueOn, amountMinor: due.amountMinor, href: '/money/spend/bills' } : null,
-    hidden: snapshot.settings.hideOnToday, blurAmounts: snapshot.settings.blurAmounts, asOf: snapshot.asOf };
+    urgent: due ? { label: due.label, dueOn: due.dueOn, amountMinor: due.amountMinor, href: '/money/bills' } : null,
+    hidden: snapshot.settings.hideOnToday, blurAmounts: snapshot.settings.blurAmounts, asOf: snapshot.asOf,
+    todayAllowance: snapshot.todayAllowance, horizonOn: snapshot.forecast?.horizonOn };
 }

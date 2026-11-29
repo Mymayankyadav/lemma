@@ -1,0 +1,228 @@
+create function lemma_money.recent_rows(p_owner uuid,p_table text,p_order text default 'updated_at desc,id desc',p_limit integer default 50)
+returns jsonb language plpgsql stable set search_path = '' as $$
+declare payload jsonb;
+begin
+  -- Table and order are fixed at private call sites. Accept only this exact
+  -- catalog and never evaluate a public payload as an identifier.
+  if p_table not in ('money_obligations','money_series','money_policies','money_reservations','money_wishlist_items',
+    'money_goals','money_review_items','money_proposals','invest_holdings')
+    or p_order not in ('updated_at desc,id desc','due_on,id','next_on,id','priority desc,id','created_at desc,id desc')
+    or p_limit not between 1 and 100 then raise exception 'Invalid Money projection'; end if;
+  execute pg_catalog.format('select coalesce(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(t)-''user_id''),''[]''::jsonb)
+    from (select * from public.%I where user_id=$1 order by %s limit $2) t',p_table,p_order)
+  into payload using p_owner,p_limit;
+  return payload;
+end;
+$$;
+revoke all on function lemma_money.recent_rows(uuid,text,text,integer) from public, anon, authenticated, service_role;
+
+create function lemma_money.supplies(p_owner uuid) returns jsonb
+language sql stable set search_path = '' as $$
+  select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',s.id,'version',s.version,
+    'label',s.label,'area',s.area,'unit',s.unit,'quantity',coalesce(o.quantity,0)::text,
+    'observedOn',coalesce(o.observed_on,s.created_at::date),'estimatedQuantity',coalesce(t.estimated,0)::text,
+    'dailyRate',s.daily_rate,'reorderAt',s.reorder_at,'expiresOn',s.expires_on,'archived',s.archived,
+    'status',case when o.id is null then 'check' when t.estimated<=0 then 'out'
+      when t.estimated<=s.reorder_at then 'low'
+      when lemma_money.owner_day(p_owner)-o.observed_on>case when s.expires_on is null then 60 else 14 end then 'check'
+      else 'enough' end,
+    'grade',case when o.id is null then 'missing' when lemma_money.owner_day(p_owner)=o.observed_on then 'reported'
+      when lemma_money.owner_day(p_owner)-o.observed_on>case when s.expires_on is null then 60 else 14 end then 'stale'
+      else 'estimated' end) order by s.archived,s.area,s.label,s.id),'[]'::jsonb)
+  from (select * from public.supply_items where user_id=p_owner order by archived,area,label,id limit 50) s
+  left join lateral (
+    select * from public.supply_observations where user_id=p_owner and item_id=s.id
+      and observed_on<=lemma_money.owner_day(p_owner)
+    order by observed_on desc,observed_at desc,id desc limit 1
+  ) o on true
+  left join lateral (
+    select case when o.id is not null then greatest(0,o.quantity-s.daily_rate*(lemma_money.owner_day(p_owner)-o.observed_on)) end estimated
+  ) t on true;
+$$;
+revoke all on function lemma_money.supplies(uuid) from public, anon, authenticated, service_role;
+
+create function lemma_money.holdings(p_owner uuid) returns jsonb
+language sql stable set search_path = '' as $$
+  select coalesce(pg_catalog.jsonb_agg((pg_catalog.to_jsonb(h)-'user_id')
+    || pg_catalog.jsonb_build_object('units',h.units::text,'price',h.price::text,'grade',
+      case when h.as_of < pg_catalog.now()-interval '7 days' and h.grade in ('confirmed','derived') then 'stale' else h.grade end)
+    order by h.value_minor desc,h.id),'[]'::jsonb)
+  from (select * from public.invest_holdings where user_id=p_owner order by value_minor desc,id limit 50) h;
+$$;
+revoke all on function lemma_money.holdings(uuid) from public, anon, authenticated, service_role;
+
+create function lemma_money.investment_value(p_owner uuid) returns jsonb
+language sql stable set search_path = '' as $$
+  select lemma_money.fact(sum(value_minor),case when count(*)=0 then 'missing'
+    when bool_or(grade='stale' or as_of<pg_catalog.now()-interval '7 days') then 'stale'
+    when bool_and(grade in ('confirmed','derived')) then 'derived'
+    when bool_or(grade='estimated') then 'estimated' else 'reported' end,
+    coalesce(min(as_of),pg_catalog.now()),array['portfolio-holdings'])
+  from public.invest_holdings where user_id=p_owner;
+$$;
+revoke all on function lemma_money.investment_value(uuid) from public, anon, authenticated, service_role;
+
+create function lemma_money.proof_json(d public.money_decisions) returns jsonb
+language sql immutable set search_path = '' as $$
+  select d.proof || pg_catalog.jsonb_build_object('id',d.id,'version',d.version,'code','#'||d.decision_no,
+    'chosenKey',d.chosen_key,'status',d.status);
+$$;
+revoke all on function lemma_money.proof_json(public.money_decisions) from public, anon, authenticated, service_role;
+
+create function lemma_money.import_json(p_owner uuid,b public.money_import_batches,p_limit integer default 100) returns jsonb
+language sql stable set search_path = '' as $$
+  select pg_catalog.jsonb_build_object('id',b.id,'version',b.version,'accountId',b.account_id,
+    'fileName',b.file_name,'fileHash',b.file_hash,'template',b.template,'status',b.status,
+    'openingMinor',b.opening_minor,'closingMinor',b.closing_minor,'fromOn',b.from_on,'toOn',b.to_on,
+    'proofs',b.proofs,'createdAt',b.created_at,'rows',coalesce((select pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object('id',r.id,'valueOn',o.value_on,'amountMinor',o.amount_minor,
+        'balanceMinor',o.balance_after_minor,'narrationText',coalesce(o.counterparty_text,''),
+        'reference',o.ref_text,'disposition',r.disposition,'linkedEntryId',coalesce(r.linked_entry_id,r.created_entry_id))
+      order by r.row_number)
+      from (select * from public.money_import_rows where user_id=p_owner and batch_id=b.id order by row_number limit p_limit) r
+      join public.money_observations o on o.user_id=r.user_id and o.id=r.observation_id),'[]'::jsonb));
+$$;
+revoke all on function lemma_money.import_json(uuid,public.money_import_batches,integer) from public, anon, authenticated, service_role;
+
+create function public.money_import_read(p_id uuid,p_after integer default 0,p_limit integer default 50) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare owner_id uuid:=lemma_money.owner(); output jsonb;
+begin
+  if p_after is null or p_after<0 or p_limit is null or p_limit not between 1 and 50 then
+    raise exception 'Use an import page size between 1 and 50' using errcode='22023';
+  end if;
+  select lemma_money.import_json(owner_id,b,0) ||
+    pg_catalog.jsonb_build_object('rows',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'id',r.id,'valueOn',o.value_on,'amountMinor',o.amount_minor,'balanceMinor',o.balance_after_minor,
+      'narrationText',coalesce(o.counterparty_text,''),'reference',o.ref_text,'disposition',r.disposition,
+      'linkedEntryId',coalesce(r.linked_entry_id,r.created_entry_id),'rowNumber',r.row_number) order by r.row_number)
+      from (select * from public.money_import_rows where user_id=owner_id and batch_id=p_id and row_number>p_after
+        order by row_number limit p_limit) r join public.money_observations o on o.user_id=r.user_id and o.id=r.observation_id
+    ),'[]'::jsonb)) into output
+  from public.money_import_batches b where b.user_id=owner_id and b.id=p_id;
+  return output;
+end;
+$$;
+revoke all on function public.money_import_read(uuid,integer,integer) from public, anon, authenticated, service_role;
+grant execute on function public.money_import_read(uuid,integer,integer) to authenticated;
+
+create function lemma_money.overview(p_owner uuid) returns jsonb
+language sql stable set search_path = '' as $$
+  select pg_catalog.jsonb_build_object(
+    'asOf',pg_catalog.now(),'watermark',lemma_money.watermark(p_owner),'mode','live','settings',lemma_money.settings(p_owner),
+    'availableNow',lemma_money.available_now(p_owner),'investmentValue',lemma_money.investment_value(p_owner),
+    'safeToSpend',lemma_money.safe_to_spend(p_owner),'forecast',lemma_money.forecast(p_owner),
+    'accounts',lemma_money.accounts(p_owner));
+$$;
+revoke all on function lemma_money.overview(uuid) from public, anon, authenticated, service_role;
+
+create function public.money_overview_read() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  return lemma_money.overview(lemma_money.owner());
+end;
+$$;
+revoke all on function public.money_overview_read() from public, anon, authenticated, service_role;
+grant execute on function public.money_overview_read() to authenticated;
+
+create function public.money_snapshot() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare owner_id uuid:=lemma_money.owner();
+begin
+  return lemma_money.overview(owner_id) || pg_catalog.jsonb_build_object(
+    'entries',lemma_money.entries_page(owner_id,'{}',null,50) -> 'items',
+    'categories',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',c.id,'label',c.label_text,
+      'essential',c.need='essential','key',c.key) order by c.label_text,c.id)
+      from (select * from public.money_categories where user_id=owner_id and not archived order by label_text,id limit 100) c),'[]'::jsonb),
+    'evidence',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',o.id,'kind',
+      case o.kind when 'statement_row' then 'statement' when 'card_row' then 'statement' when 'cas_txn' then 'cas' when 'cas_holding' then 'cas'
+       when 'api_holding' then 'provider' when 'sms' then 'sms' when 'notification' then 'notification'
+       when 'receipt' then 'receipt' when 'receipt_line' then 'receipt' else 'manual' end,
+      'grade',o.grade,'asOf',o.observed_at,'label',coalesce(o.counterparty_text,o.kind),'accountId',o.account_id,'hash',o.raw_hash)
+      order by o.observed_at desc,o.id desc)
+      from (select * from public.money_observations where user_id=owner_id order by observed_at desc,id desc limit 50) o),'[]'::jsonb),
+    'obligations',lemma_money.recent_rows(owner_id,'money_obligations','due_on,id'),
+    'series',lemma_money.recent_rows(owner_id,'money_series','next_on,id'),
+    'envelopes',lemma_money.envelopes(owner_id,lemma_money.owner_day(owner_id)),
+    'policies',lemma_money.recent_rows(owner_id,'money_policies'),
+    'reservations',lemma_money.recent_rows(owner_id,'money_reservations','due_on,id'),
+    'wishlist',lemma_money.recent_rows(owner_id,'money_wishlist_items'),
+    'supplies',lemma_money.supplies(owner_id),
+    'shoppingList',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'id',l.id,'version',l.version,'supplyId',l.item_id,'title',i.label,'status',l.status,
+      'quantity',l.quantity::text,'neededOn',l.needed_on) order by l.needed_on nulls last,l.created_at,l.id)
+      from (select * from public.supply_list_items where user_id=owner_id order by needed_on nulls last,created_at,id limit 50) l
+      join public.supply_items i on i.user_id=l.user_id and i.id=l.item_id),'[]'::jsonb),
+    'holdings',lemma_money.holdings(owner_id),
+    'goals',lemma_money.recent_rows(owner_id,'money_goals','priority desc,id'),
+    'decisions',coalesce((select pg_catalog.jsonb_agg(lemma_money.proof_json(d) order by d.created_at desc,d.id desc)
+      from (select * from public.money_decisions where user_id=owner_id order by created_at desc,id desc limit 50) d),'[]'::jsonb),
+    'proposals',lemma_money.recent_rows(owner_id,'money_proposals','created_at desc,id desc'),
+    'connections',lemma_money.connections(owner_id),
+    'imports',coalesce((select pg_catalog.jsonb_agg(lemma_money.import_json(owner_id,b,50) order by b.created_at desc,b.id desc)
+      from (select * from public.money_import_batches where user_id=owner_id order by created_at desc,id desc limit 10) b),'[]'::jsonb),
+    'notices',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',r.id,'label',r.label,
+      'detail',r.detail,'href','/money/imports','severity','warning') order by r.priority desc,r.id)
+      from (select * from public.money_review_items where user_id=owner_id and status='open' order by priority desc,id limit 5) r),'[]'::jsonb));
+end;
+$$;
+revoke all on function public.money_snapshot() from public, anon, authenticated, service_role;
+grant execute on function public.money_snapshot() to authenticated;
+
+create function public.money_today_card() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  owner_id uuid:=lemma_money.owner();
+  settings jsonb:=lemma_money.settings(owner_id);
+  hidden boolean:=(settings ->> 'hideOnToday')::boolean;
+begin
+  return pg_catalog.jsonb_build_object('availableNow',case when not hidden then lemma_money.available_now(owner_id) end,
+    'safeToSpend',case when not hidden then lemma_money.safe_to_spend(owner_id) end,
+    'urgent',case when not hidden then (select pg_catalog.jsonb_build_object('label',o.label,
+      'dueOn',o.due_on,'amountMinor',o.amount_minor,'href','/money/bills')
+      from public.money_obligations o where o.user_id=owner_id and o.status='scheduled' and o.kind<>'income'
+        and o.due_on<=lemma_money.owner_day(owner_id)+7 order by o.due_on,o.id limit 1) end,
+    'hidden',hidden,'blurAmounts',(settings ->> 'blurAmounts')::boolean,'asOf',pg_catalog.now());
+end;
+$$;
+revoke all on function public.money_today_card() from public, anon, authenticated, service_role;
+grant execute on function public.money_today_card() to authenticated;
+
+create function public.money_home_summary(p_include_exam boolean default false) returns jsonb
+language plpgsql stable security invoker set search_path = '' as $$
+declare summary jsonb;
+begin
+  summary:=case when p_include_exam then public.exam_home_summary() else public.home_summary() end;
+  return coalesce(summary,'{}'::jsonb)||pg_catalog.jsonb_build_object('money',public.money_today_card());
+end;
+$$;
+revoke all on function public.money_home_summary(boolean) from public, anon, authenticated, service_role;
+grant execute on function public.money_home_summary(boolean) to authenticated;
+
+create function public.money_export() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  owner_id uuid:=lemma_money.owner();
+  output jsonb:='{}'::jsonb;
+  item jsonb;
+  t text;
+begin
+  foreach t in array array['money_settings','money_accounts','money_institutions','money_categories','money_ledger_accounts',
+    'money_counterparties','money_counterparty_aliases','money_entries','money_postings','money_classifications',
+    'money_balance_observations','money_sources','money_import_batches','money_observations','money_import_rows',
+    'money_links','money_reconciliations','money_review_items','money_series','money_obligations','money_reservations',
+    'money_envelopes','money_policies','money_wishlist_items','money_snapshots','money_decisions','money_forecast_runs',
+    'money_model_state','money_calibration','money_proposals','money_payees','money_mandates','money_executions',
+    'supply_items','supply_observations','supply_list_items','invest_holdings','invest_trades','invest_lots','invest_disposals',
+    'money_goals','invest_targets','invest_plans','money_action_history']
+  loop
+    execute pg_catalog.format('select coalesce(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(t)-''user_id''),''[]''::jsonb)
+      from public.%I t where user_id=$1',t) into item using owner_id;
+    output:=output||pg_catalog.jsonb_build_object(t,item);
+  end loop;
+  return pg_catalog.jsonb_build_object('schemaVersion',1,'exportedAt',pg_catalog.now(),'tables',output,
+    'connections',lemma_money.connections(owner_id));
+end;
+$$;
+revoke all on function public.money_export() from public, anon, authenticated, service_role;
+grant execute on function public.money_export() to authenticated;

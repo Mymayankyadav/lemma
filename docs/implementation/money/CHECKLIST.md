@@ -21,6 +21,12 @@ Owner task N261 consolidates the supplied nine-phase plan into one PR. Source-pl
 
 ## Remaining implementation
 
+Checkpoint 2 adds domain schemas/read models, shared deterministic forecasting, statement proof and matching routines, supplies estimation, accruals/performance/risk/goals, and guarded app adapters. Whole-phase checks remain open until the UI, server boundary and self-review agree.
+
+- [x] App TypeScript check passed after initial Money screens and integration.
+- [x] Domain SQL applied in focused PostgreSQL harness; deferred unbalanced writes and cross-account/currency constraints exercised.
+- [x] Shared forecast/evidence/supplies and investment calculation modules pass strict TypeScript checks.
+
 - [ ] Foundations: flags, contracts, persona, owner-scoped ledger, command receipts/undo and seeded harness (plan N261–N264).
 - [ ] Ledger: Money hub, accounts, entries/categories, Capture and Today integration (N265–N267).
 - [ ] Evidence: CSV/PDF, proof checks, matching, categorisation and reconciliation (N268–N271).

@@ -44,7 +44,7 @@ function entryRow(value: unknown): Entry {
   const real = postings.find(post => post.accountId);
   return { ...row, id: String(row.id), version: Number(row.version ?? 1), accountId: String(row.accountId ?? real?.accountId ?? ''),
     valueOn: String(row.valueOn ?? row.occurredOn), amountMinor: minor(row.amountMinor ?? real?.amountMinor ?? 0), currency: 'INR',
-    kind: (row.kind ?? 'expense') as Entry['kind'], status: (row.status ?? 'posted') as Entry['status'], categoryId: row.categoryId ? String(row.categoryId) : null,
+    kind: (row.kind === 'purchase' ? 'expense' : row.kind ?? 'expense') as Entry['kind'], status: (row.status === 'pending' ? 'draft' : row.status ?? 'posted') as Entry['status'], categoryId: row.categoryId ? String(row.categoryId) : null,
     merchantText: String(row.merchantText ?? row.counterpartyText ?? ''), noteText: String(row.noteText ?? ''), grade: (row.grade ?? 'reported') as Entry['grade'],
     createdAt: String(row.createdAt), reversesEntryId: row.reversesEntryId ? String(row.reversesEntryId) : null, postings,
     splits: Array.isArray(row.splits) ? row.splits.map(value => { const split = record(value); return { categoryId: String(split.categoryId), amountMinor: minor(split.amountMinor) }; }) : [] };
@@ -53,7 +53,7 @@ function entryRow(value: unknown): Entry {
 export function normalizeMoneySnapshot(value: unknown): MoneySnapshot {
   const row = record(camel(value));
   const asOf = String(row.asOf ?? new Date().toISOString()), base = emptyMoneySnapshot('live', asOf);
-  const arrays = ['categories', 'evidence', 'obligations', 'series', 'envelopes', 'policies', 'reservations', 'wishlist', 'supplies', 'holdings', 'goals', 'decisions', 'proposals', 'connections', 'imports', 'notices'] as const;
+  const arrays = ['categories', 'evidence', 'obligations', 'series', 'envelopes', 'policies', 'reservations', 'wishlist', 'supplies', 'shoppingList', 'holdings', 'goals', 'decisions', 'proposals', 'connections', 'imports', 'notices'] as const;
   const result = { ...base, asOf, watermark: String(row.watermark ?? asOf), settings: { ...base.settings, ...record(row.settings) } };
   for (const key of arrays) if (Array.isArray(row[key])) Object.assign(result, { [key]: row[key] });
   result.accounts = Array.isArray(row.accounts) ? row.accounts.map(value => accountRow(value, asOf)) : [];
@@ -100,12 +100,22 @@ export function createLiveMoneyApi(): MoneyApi {
     async snapshot() { return normalizeMoneySnapshot(await rpc('money_snapshot')); },
     async command(command: MoneyCommand) { return await rpc('money_command', { p: command }) as Awaited<ReturnType<MoneyApi['command']>>; },
     async listEntries(query = {}) {
-      const raw = record(camel(await rpc('money_entries_page', { p_filters: query, p_cursor: query.cursor ?? null, p_limit: Math.min(50, query.limit ?? 50) })));
+      const { cursor, limit, ...filters } = query;
+      const raw = record(camel(await rpc('money_entries_page', { p_filters: filters, p_cursor: cursor ?? null, p_limit: Math.min(50, limit ?? 50) })));
       const items = Array.isArray(raw.items) ? raw.items.map(entryRow) : [];
       return { items, total: Number(raw.total ?? items.length), nextCursor: raw.nextCursor ? String(raw.nextCursor) : null,
         totals: { debitMinor: minor(record(raw.totals).debitMinor ?? 0), creditMinor: minor(record(raw.totals).creditMinor ?? 0) } } as EntryPage;
     },
-    async evaluate(request) { return await rpc('money_evaluate', { p: request }) as Awaited<ReturnType<MoneyApi['evaluate']>>; },
+    async getEntry(id) { const value = await rpc('money_entry_read', { p_id: id }); return value ? entryRow(record(value).entry ?? value) : null; },
+    async evaluate(request) {
+      const generation = authGeneration(), db = (await import('../live/client')).liveClient();
+      const { data: { session }, error: authError } = await db.auth.getSession();
+      if (authError || !session || generation !== authGeneration()) throw new LemmaError('auth', 'Sign in to evaluate a money decision.');
+      const { data, error } = await db.functions.invoke('mcp/money-app-evaluate', { body: request });
+      if (generation !== authGeneration() || (authOwner() && authOwner() !== session.user.id)) throw new LemmaError('auth', 'The signed-in account changed.');
+      if (error) throw new LemmaError('server', 'The money check could not complete. Refresh and try again.');
+      return data as Awaited<ReturnType<MoneyApi['evaluate']>>;
+    },
     async previewImport(request) { return await rpc('money_import_preview', { p: request }) as Awaited<ReturnType<MoneyApi['previewImport']>>; },
     async exportAll() { return JSON.stringify(await rpc('money_export'), null, 2); },
     async grantAudit(id) { return await rpc('money_grant_audit', { p_id: id }) as Awaited<ReturnType<MoneyApi['grantAudit']>>; },

@@ -6,7 +6,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const collections: Partial<Record<MoneyResource, keyof MoneySnapshot>> = {
   money_accounts: 'accounts', money_entries: 'entries', money_categories: 'categories', money_obligations: 'obligations',
   money_series: 'series', money_envelopes: 'envelopes', money_policies: 'policies', money_reservations: 'reservations',
-  money_wishlist: 'wishlist', supply_items: 'supplies', invest_holdings: 'holdings', invest_goals: 'goals',
+  money_wishlist: 'wishlist', supply_items: 'supplies', supply_list_items: 'shoppingList', invest_holdings: 'holdings', invest_goals: 'goals',
   money_decisions: 'decisions', money_proposals: 'proposals', money_grants: 'connections', money_import_batches: 'imports',
 };
 const mutable: Record<string, readonly string[]> = {
@@ -18,6 +18,7 @@ const mutable: Record<string, readonly string[]> = {
   money_reservations: ['label', 'amountMinor', 'dueOn', 'decisionId'],
   money_wishlist: ['title', 'amountMinor', 'checkOn'],
   supply_items: ['label', 'area', 'unit', 'quantity', 'observedOn', 'dailyRate', 'reorderAt', 'expiresOn'],
+  supply_list_items: ['title', 'supplyId', 'quantity', 'neededOn'],
   invest_goals: ['label', 'targetMinor', 'targetOn', 'allocatedMinor', 'monthlyMinor', 'priority'],
   invest_holdings: ['label', 'units', 'price', 'costMinor', 'valueMinor', 'kind', 'assetClass', 'accountId', 'instrumentId', 'asOf'],
   money_categories: ['label', 'essential'],
@@ -141,6 +142,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   }
   function execute(command: MoneyCommand): MoneyReceipt {
     const { resource, operation, target, patch, expectedVersion } = command;
+    state.shoppingList ??= [];
     const receipt: MoneyReceipt = { operationId: command.operationId, status: 'applied', changed: [], actionNo: sequence + 1, conflict: null };
     const collection = collections[resource];
     const rows = collection ? state[collection] as unknown as { id: string; version?: number; [key: string]: unknown }[] : [];
@@ -166,7 +168,8 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
     } else if (resource === 'money_accounts' && operation === 'create') {
       const kind = String(patch.kind) as Account['kind'];
       if (!['bank', 'cash', 'upi_lite', 'credit_card', 'wallet', 'investment', 'loan'].includes(kind)) reject('Choose an account kind');
-      const balance = minor(patch.openingBalanceMinor ?? patch.balanceMinor ?? 0);
+      const opening = minor(patch.openingBalanceMinor ?? patch.balanceMinor ?? 0);
+      const balance = kind === 'credit_card' || kind === 'loan' ? -Math.abs(opening) : opening;
       const accountRow: Account = { id: target.id, version: 1, label: label(patch.label ?? patch.labelText), kind, mask: patch.mask ? cleanMoneyText(patch.mask, 4) : null,
         currency: 'INR', balanceMinor: 0, availableMinor: 0, includeInAvailable: kind !== 'investment' && kind !== 'loan', liquidity: kind === 'investment' ? 'locked' : 'instant',
         grade: 'reported', asOf: now(), coverage: 'Your entries', archived: false, statementDay: null, dueDay: null };
@@ -174,6 +177,15 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       state.accounts.push(accountRow);
       if (balance) addEntry(crypto.randomUUID(), { accountId: target.id, amountMinor: balance, valueOn: patch.openingOn ?? state.asOf.slice(0, 10), merchantText: 'Opening balance' }, 'opening');
       mark(target.id, 1);
+    } else if (resource === 'money_accounts' && operation === 'observe_balance') {
+      const observed = state.accounts.find(value => value.id === target.id)!;
+      const observedMinor = minor(patch.ledgerMinor ?? patch.balanceMinor);
+      state.evidence.push({ id: crypto.randomUUID(), kind: 'manual', grade: 'reported', asOf: String(patch.asOf ?? now()),
+        label: `Reported balance for ${observed.label}`, accountId: observed.id, hash: null });
+      // An observation is evidence of a mismatch, never an invented balancing entry.
+      if (observedMinor !== observed.balanceMinor) state.notices.push({ id: `balance:${observed.id}:${sequence}`, label: 'Balance needs reconciliation',
+        detail: 'Your reported balance differs from the ledger. Import a statement or add the missing entries.', href: `/money/accounts/${observed.id}`, severity: 'warning' });
+      observed.version++; mark(observed.id, observed.version);
     } else if (resource === 'money_entries') {
       if (operation === 'create_manual') { addEntry(target.id, patch); mark(target.id, 1); }
       else if (operation === 'create_transfer' || operation === 'transfer') {
@@ -224,8 +236,14 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       if (Date.parse(decision.expiresAt) <= Date.now() || decision.watermark !== state.watermark) reject('This proof is stale. Recalculate before choosing');
       if (decision.status !== 'evaluated') reject('This decision has already been chosen');
       const option = decision.options.find(value => value.key === patch.chosenKey) ?? reject('Choose an option');
-      if (!option.feasible || decision.rules.some(rule => rule.hard && !rule.passed)) reject('A hard policy blocks this choice');
+      if (!option.feasible || (option.amountMinor > 0 && decision.rules.some(rule => rule.hard && !rule.passed))) reject('A hard policy blocks this choice');
       decision.chosenKey = option.key; decision.status = 'chosen'; decision.version++; mark(decision.id, decision.version);
+      if (patch.saveWishlist === true && ['wait', 'skip'].includes(option.key)) {
+        const id = crypto.randomUUID();
+        const check = new Date(now()); check.setUTCDate(check.getUTCDate() + 3);
+        state.wishlist.push({ id, version: 1, title: decision.title, amountMinor: decision.amountMinor, status: 'waiting', addedOn: now().slice(0, 10), checkOn: check.toISOString().slice(0, 10) });
+        mark(id, 1, 'money_wishlist');
+      }
     } else if (resource === 'money_proposals' && ['approve', 'accept', 'reject'].includes(operation)) {
       const proposal = state.proposals.find(value => value.id === target.id)!;
       if (proposal.status !== 'pending' || Date.parse(proposal.expiresAt) <= Date.now()) reject('This proposal is no longer pending');
@@ -252,6 +270,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
         money_reservations: { status: 'active', decisionId: null },
         money_wishlist: { status: 'waiting', addedOn: state.asOf.slice(0, 10), checkOn: state.asOf.slice(0, 10) },
         supply_items: { area: 'Home', unit: 'items', quantity: '0', estimatedQuantity: '0', observedOn: state.asOf.slice(0, 10), dailyRate: 0, reorderAt: 1, expiresOn: null, status: 'check', grade: 'reported', archived: false },
+        supply_list_items: { supplyId: null, status: 'needed', quantity: '1', neededOn: null },
         invest_goals: { allocatedMinor: 0, monthlyMinor: 0, probability: null, priority: 1 },
         invest_holdings: { units: '1', price: '0', costMinor: 0, valueMinor: 0, grade: 'reported', asOf: now() },
         money_categories: { essential: false },
@@ -265,6 +284,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
         money_obligations: { mark_paid: 'paid', skip: 'skipped' }, money_series: { confirm: 'active', pause: 'paused', end: 'ended' },
         money_reservations: { release: 'released' }, money_wishlist: { mark_bought: 'bought', drop: 'dropped', answer_check: 'ready' },
         money_accounts: { archive: true }, supply_items: { archive: true },
+        supply_list_items: { mark_bought: 'bought', dismiss: 'dismissed' },
       };
       const next = transitions[resource]?.[operation];
       if (next === undefined) reject('Unsupported Money operation');
@@ -288,6 +308,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       receipts.set(command.operationId, { fingerprint, receipt }); save(); return structuredClone(receipt);
     },
     async listEntries(query) { return entriesPage(state.entries, query); },
+    async getEntry(id) { return structuredClone(state.entries.find(row => row.id === id) ?? null); },
     async evaluate(request: EvaluateRequest) {
       const amount = minor(request.amountMinor); if (amount < 0) reject('Purchase amount must not be negative');
       const safe = Math.max(0, state.safeToSpend?.value ?? state.availableNow.value - state.settings.reserveMinor);
