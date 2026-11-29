@@ -27,6 +27,23 @@ describe('AND-8 strict offline snapshot',()=>{
   expect(JSON.stringify(projection)).not.toMatch(/density|motion/)
   expect(JSON.stringify(projection)).not.toContain('SENTINEL-SECRET')
  })
+ it.each([['mode-only',undefined],['warm','warm'],['catppuccin','catppuccin']] as const)(
+  'round-trips a %s appearance through the offline handoff',async(_label,family)=>{
+   const client=new QueryClient(),owner='appearance-handoff-fixture'
+   const source={...settings,ui:{...settings.ui,mode:'night' as const,family}}
+   const ui=family===undefined?{mode:'night'}:{mode:'night',family}
+   const expected={...projectOfflineSettings(settings),ui}
+   expect(projectOfflineSettings(source)).toEqual(expected)
+   try{
+    stageOfflineHandoff(owner,['settings'],source,now,now)
+    expect(await hydrateOfflineSnapshot(owner,client,now)).toBe(now)
+    expect(client.getQueryData(['settings'])).toEqual(expected)
+   }finally{
+    clearOfflineHandoff(owner)
+    client.clear()
+   }
+  }
+ )
  it('rejects tampered offline settings on read before they reach React Query',()=>{
   const good=projectOfflineSettings(settings)
   expect(isOfflineSettings(good)).toBe(true)
@@ -36,6 +53,11 @@ describe('AND-8 strict offline snapshot',()=>{
   expect(isOfflineSettings({...good,ui:{mode:'night',motion:'lively'}})).toBe(false)
   expect(isOfflineSettings({...good,ui:{}})).toBe(false)
   expect(isOfflineSettings({...good,ui:{mode:'obsolete'}})).toBe(false)
+  expect(isOfflineSettings({...good,ui:{mode:['night']}})).toBe(false)
+  for(const family of ['obsolete',null,undefined,['catppuccin'],{name:'warm'}]){
+   expect(isOfflineSettings({...good,ui:{mode:'night',family}})).toBe(false)
+  }
+  expect(isOfflineSettings({...good,ui:{mode:'night',family:'catppuccin',density:'compact'}})).toBe(false)
   expect(isOfflineSettings({...good,rolloverHour:'four'})).toBe(false)
   expect(isOfflineSettings({...good,v:2})).toBe(false)
   const entries=[
@@ -54,6 +76,8 @@ describe('AND-8 strict offline snapshot',()=>{
   const good=projectOfflineSettings(settings)
   const snapshot={v:1,savedAt:now,entries:[
    {key:['settings'],savedAt:now,data:{...good,ui:{mode:'night',density:'compact'}}},
+   {key:['settings'],savedAt:now,data:{...good,ui:{mode:'night',family:['catppuccin']}}},
+   {key:['settings'],savedAt:now,data:{...good,ui:{mode:'night',family:'warm',motion:'lively'}}},
    {key:['decks'],savedAt:now,data:[{key:'project:analysis',due:3}]},
    {key:['home'],savedAt:now,data:{title:'Today',push_key:'opaque-push-credential',
     nested:{widget_key:'opaque-widget-credential',author:'Ada',
