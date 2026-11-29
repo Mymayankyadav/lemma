@@ -8,7 +8,7 @@ import {join} from 'node:path';
 
 const base=(process.env.BASE_URL||'http://localhost:4173/lemma/').replace(/\/$/,'')+'/';
 const themeCss=readFileSync('src/styles/themes.css','utf8');
-const known=[...themeCss.matchAll(/html\[data-theme="([^"]+)"\]/g)].map(m=>m[1]);
+const known=[...themeCss.matchAll(/\[data-theme="([^"]+)"\]/g)].map(m=>m[1]);
 if(known.length!==2||!known.includes('graph')||!known.includes('graph-night'))throw new Error('Expected approved Graph day/night themes');
 const request=process.env.THEMES||'all';
 const chosen=request==='all'?known:request.split(',').map(t=>t.trim()).filter(Boolean);

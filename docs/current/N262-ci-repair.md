@@ -29,3 +29,11 @@ The full two-browser matrix was recorded once in that image (808 scenes each, ab
 The Owner then chose to narrow the gates. The full matrix was not committed; 60 core-screen Chromium images are, as a non-blocking report. See the 29 Nov sections of `N263.md` and `N290.md`.
 
 A final settled run re-recorded two blocking entries that had been measured while their panels were still loading. On iPad landscape at Night, Today now always includes its Day grid, so it has 2 short targets, as in Day. Desktop Night Capture now has 2 short targets, as Desktop Day already had. In that image every blocking design-lint and axe test passed, and the four affected scenes passed 32 of 32 repeats.
+
+### 29 Nov — repair after `f88ffac` CI (chat-7305#m4xq)
+
+- The token check reported the missing CSS declaration of `--v7-toast-clearance`. The toast host now declares its zero-pixel default; its existing runtime measurement still overrides it inline.
+- Atlas action-sheet Tab/Shift+Tab failed on all three CI attempts. The focus trap now queries the live step only and excludes inert descendants, including the animated outgoing copies that still have layout rectangles and tab indices. The existing failing keyboard regression is unchanged.
+- The legacy review screenshot runner's theme discovery assumed an unqualified `html[data-theme]` selector, but the generator emits `html:not([data-v7])[data-theme]`. It now reads the theme attribute regardless of the qualifier, still requiring exactly the two approved themes. The QA-4 matrix workflow builds the legacy shell explicitly using the same test-only flags as `playwright.config.ts`; the full route and image assertions remain unchanged. Production flag defaults and the new N290 audit gates are unchanged.
+
+CI logs confirmed these three failures on `f88ffac`; the four blocking UI-audit shards, smoke, unit, SQL, Android and gallery jobs passed. The new commit was prepared via the GitHub connector: no local checkout or browser validation was available. Fresh CI is required; physical-device, owner visual and performance acceptance remain open.

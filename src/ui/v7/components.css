@@ -146,7 +146,7 @@
 :where(html[data-v7]) .v7-interval-times {display:grid;grid-template-columns:1fr 1fr;gap:var(--v7-space-3);}
 /* R0 · F04/F13/F40: one toast, docked 12 px above the top-most bottom layer (tab bar, session row or sticky action bar),
    never over a primary action; an ink pill in Day, a raised navy pill in Night. */
-:where(html[data-v7]) .v7-toast-host {position:fixed;left:var(--v7-space-4);right:var(--v7-space-4);bottom:calc(max(var(--v7-bottom-chrome,0px),var(--v7-toast-clearance,0px),var(--v7-safe-bottom,0px)) + var(--v7-space-3));z-index:var(--v7-toast-layer);max-width:var(--v7-toast-max);margin-inline:auto;display:grid;pointer-events:none;}
+:where(html[data-v7]) .v7-toast-host {--v7-toast-clearance:0px;position:fixed;left:var(--v7-space-4);right:var(--v7-space-4);bottom:calc(max(var(--v7-bottom-chrome,0px),var(--v7-toast-clearance,0px),var(--v7-safe-bottom,0px)) + var(--v7-space-3));z-index:var(--v7-toast-layer);max-width:var(--v7-toast-max);margin-inline:auto;display:grid;pointer-events:none;}
 :where(html[data-v7] body[data-v7-modal],html[data-v7]:has(dialog[open])) .v7-toast-host {bottom:calc(max(var(--v7-safe-bottom,0px),var(--v7-space-4)) + var(--v7-space-3));}
 :where(html[data-v7]) .v7-app-toast {position:relative;pointer-events:auto;display:flex;align-items:center;gap:var(--v7-space-2);min-height:48px;padding:var(--v7-space-1) var(--v7-space-1) var(--v7-space-1) var(--v7-space-4);border-radius:var(--v7-round);overflow:hidden;
   background:var(--v7-role-text-primary);color:var(--v7-role-surface-page);box-shadow:var(--v7-shadow-3);font:500 var(--v7-type-supporting)/var(--v7-leading-supporting) var(--v7-sans);}

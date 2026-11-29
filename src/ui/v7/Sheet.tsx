@@ -39,8 +39,11 @@ export function presentSheetStep(host: HTMLDialogElement, panel: HTMLElement, ti
 function trapTab(event: KeyboardEvent<HTMLDialogElement>) {
   const dialog = event.currentTarget, active = dialog.ownerDocument.activeElement;
   if (active?.closest('dialog') !== dialog) return;
-  const controls = Array.from(dialog.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]'))
-    .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.closest('dialog') === dialog
+  // Only the live step participates in the tab cycle. Animated exit copies are inert,
+  // but their descendants still have client rects and tabIndex values.
+  const scope = dialog.querySelector<HTMLElement>(':scope > [data-current-step]') ?? dialog;
+  const controls = Array.from(scope.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]'))
+    .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') && el.closest('dialog') === dialog
       && el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible');
   const radio = (el: Element | null | undefined) => el instanceof HTMLInputElement && el.type === 'radio' ? el.name : '';
   const first = controls[0], last = controls.at(-1), edge = event.shiftKey ? first : last;
