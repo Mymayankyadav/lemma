@@ -3651,7 +3651,7 @@
         },
         "surface.lifted": {
           "$type": "color",
-          "$value": "#444341"
+          "$value": "#454442"
         },
         "surface.muted": {
           "$type": "color",

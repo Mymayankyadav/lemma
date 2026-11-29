@@ -10,7 +10,7 @@ const route=(path:string,flags='',theme='graph-night')=>
 
 for(const [name,device] of Object.entries(DEVICES))test('Today has one clear primary on '+name,async({browser},info)=>{
  const context=await browser.newContext({baseURL:info.project.use.baseURL,viewport:device.viewport,userAgent:device.ua,
-  isMobile:device.touch,hasTouch:device.touch,timeZone:'Asia/Kolkata',locale:'en-IN',
+  isMobile:device.touch,hasTouch:device.touch,timezoneId:'Asia/Kolkata',locale:'en-IN',
   colorScheme:'dark',reducedMotion:'reduce',serviceWorkers:'block'});
  try{
   await setBetaTesting(context);
@@ -19,6 +19,7 @@ for(const [name,device] of Object.entries(DEVICES))test('Today has one clear pri
   await page.clock.setFixedTime(NOW);
   await page.goto(route('/',''));
   const hero=page.getByRole('region',{name:'Your next step'});
+  await expect(hero.getByRole('heading',{name:/^Review \d+ cards$/})).toBeVisible();
   await expect(hero.locator('.v7-primary')).toBeVisible();
   await page.evaluate(()=>document.fonts.ready);
   const geometry=await page.evaluate(()=>{

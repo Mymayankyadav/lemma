@@ -2844,9 +2844,9 @@
           "description": "Menus, popovers and toasts above the overlay layer.",
           "modes": {
             "day": "#ffffff",
-            "night": "#444341",
+            "night": "#454442",
             "day-hc": "#ffffff",
-            "night-hc": "#444341"
+            "night-hc": "#454442"
           }
         },
         {

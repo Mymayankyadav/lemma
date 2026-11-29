@@ -143,6 +143,10 @@
   background-image:linear-gradient(var(--v7-state-overlay),var(--v7-state-overlay));
  }
  :where(html[data-v7])[data-v7-beta] .v7-sheet-footer > .v7-button {min-block-size:var(--v7-button-size);}
+ :where(html[data-v7])[data-v7-beta] .v7-sheet-footer > .v7-button.v7-ghost:where(:not(.v7-danger,:disabled)) {
+  --v7-button-fill:var(--v7-role-surface-raised);
+  --v7-button-edge:var(--v7-role-border-default);
+ }
  :where(html[data-v7])[data-v7-beta] .v7-button:disabled:not([aria-busy="true"]) {
   --v7-button-fill:transparent;
   --v7-button-edge:var(--v7-role-border-subtle);

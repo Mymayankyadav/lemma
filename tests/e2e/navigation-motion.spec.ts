@@ -142,7 +142,7 @@ async function recordRouteStages(page:Page){
  },routeMarker);
 }
 
-for(const width of [390,1440])test('a cold route holds Today with correctly delayed indicators at '+width+' px',async({page})=>{
+for(const width of [390,1440])test('a cold route keeps Today behind an immediate destination shell at '+width+' px',async({page})=>{
  await enableSurfaceBeta(page);
  await page.setViewportSize({width,height:900});
  let release!:()=>void;
@@ -154,17 +154,21 @@ for(const width of [390,1440])test('a cold route holds Today with correctly dela
   await recordRouteStages(page);
   await progressLink(page).click();
   await expect(page.getByRole('main',{name:'Today'})).toBeVisible();
+  const skeleton=page.locator('[data-loading-surface="route-skeleton"]');
+  await expect(skeleton).toBeVisible();
+  await expect(skeleton).toHaveAttribute('data-immediate','true');
+  await expect(skeleton.locator('[data-shape="page"]')).toBeVisible();
   await expect(page.locator('[data-loading-surface="route-progress"]')).toBeVisible();
-  await expect(page.locator('[data-loading-surface="route-skeleton"]')).toBeVisible();
  }finally{release();}
  await expect(page.getByRole('heading',{name:'Progress',level:1})).toBeVisible();
  await expect(page.locator(routeMarker)).toHaveCount(0);
  const [input,stages]=await page.evaluate((): [number,string[]]=>[
   Number(document.documentElement.dataset.routeInput),JSON.parse(document.documentElement.dataset.routeStages??'[]'),
  ]);
- expect(stages.map(stage=>stage.split(' ')[0])).toEqual(['route-progress','route-skeleton']);
- expect(Number(stages[0].split(' ')[1])-input).toBeGreaterThanOrEqual(119);
- expect(Number(stages[1].split(' ')[1])-input).toBeGreaterThanOrEqual(299);
+ expect(stages.map(stage=>stage.split(' ')[0])).toEqual(['route-skeleton','route-progress']);
+ expect(Number(stages[0].split(' ')[1])-input).toBeGreaterThanOrEqual(0);
+ expect(Number(stages[0].split(' ')[1])-input).toBeLessThan(120);
+ expect(Number(stages[1].split(' ')[1])-input).toBeGreaterThanOrEqual(119);
 });
 
 for(const width of [390,1440])test('a warm route never paints a loading marker at '+width+' px',async({page})=>{
@@ -348,8 +352,11 @@ test.describe('outgoing route motion',()=>{
   await expect(page.locator('[data-route-departure]')).toHaveCount(0);
  });
 
- test('the desktop rail fades when a Path detail removes its navigation',async({page})=>{
+ test('the fallback desktop rail fades when a Path detail removes its navigation',async({page})=>{
   await enableSurfaceBeta(page);
+  // Native shared-element Path navigation is exercised in v7-core-screen-motion.
+  // Without that API, the outgoing rail still owns its bounded opacity exit.
+  await page.addInitScript(()=>Object.defineProperty(document,'startViewTransition',{configurable:true,value:undefined}));
   await page.setViewportSize({width:1440,height:900});
   await page.goto(at('/projects'));
   await expect(page.getByRole('navigation',{name:'Main navigation'})).toBeVisible();
