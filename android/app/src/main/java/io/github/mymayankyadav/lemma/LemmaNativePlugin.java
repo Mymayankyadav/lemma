@@ -204,7 +204,7 @@ public class LemmaNativePlugin extends Plugin {
                     SessionStore.Session current=SessionStore.load(getContext());
                     if(current==null || !owner.equals(current.ownerId) || !MoneyIntake.enabled(getContext(),"sms")) break;
                     String sender=cursor.getString(0);
-                    if(MoneyMessageParser.allowedSender(sender)) MoneyIntake.receive(getContext(),"sms",sender,cursor.getString(1),cursor.getLong(2));
+                    if(MoneyMessageParser.allowedSender(sender)) MoneyIntake.receive(getContext(),"sms",sender,cursor.getString(1),cursor.getLong(2),owner);
                 }
                 JSObject result=new JSObject();result.put("pending",MoneyIntake.pending(getContext()).length());call.resolve(result);
             } catch(Exception denied) { call.reject("The device did not allow the requested SMS history read."); }

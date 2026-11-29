@@ -15,17 +15,18 @@ export function MoneyTodayCard({ card }: { card: TodayCardModel }) {
   }, []);
   if (card.hidden) return null;
   const hidden = card.blurAmounts && !revealed;
-  const fact = card.todayAllowance ?? card.safeToSpend ?? card.availableNow;
-  const hasFigure = fact.grade !== 'missing';
+  const usable = (fact: TodayCardModel['safeToSpend'] | undefined) => fact && typeof fact.value === 'number' && fact.grade !== 'missing' ? fact : null;
+  const allowance = usable(card.todayAllowance), safe = usable(card.safeToSpend);
+  const fact = allowance ?? safe ?? usable(card.availableNow);
   const urgent = card.urgent;
   return <section className="v7-card money-today-card" aria-label="Money">
     <Link to="/money" className="money-today-link"><IndianRupee aria-hidden="true"/><strong>Money</strong><ChevronRight aria-hidden="true"/></Link>
-    {hasFigure && <div className="money-today-amount">
+    {fact && <div className="money-today-amount">
       {hidden ? <button type="button" className="money-today-reveal" onClick={() => setRevealed(true)} aria-label="Amount hidden. Double-tap to show">{hiddenAmount} <span>Show</span></button>
-        : <strong className="money-number">{moneyText(fact.value)} {card.todayAllowance ? 'safe today' : card.safeToSpend ? 'safe to spend' : 'available now'}</strong>}
+        : <strong className="money-number">{moneyText(fact.value)} {allowance ? 'safe today' : safe ? 'safe to spend' : 'available now'}</strong>}
       <Grade grade={fact.grade} asOf={fact.asOf}/>
     </div>}
-    {card.todayAllowance && card.safeToSpend && card.horizonOn && <p className="money-meta">{hidden ? hiddenAmount : moneyText(card.safeToSpend.value)} until {moneyDate(card.horizonOn)}</p>}
+    {allowance && safe && card.horizonOn && <p className="money-meta">{hidden ? hiddenAmount : moneyText(safe.value)} until {moneyDate(card.horizonOn)}</p>}
     {urgent && <p className="money-today-due"><CalendarClock aria-hidden="true"/>{hidden ? maskMoney(urgent.label) : urgent.label} {hidden ? hiddenAmount : moneyText(Math.abs(urgent.amountMinor))} · {moneyDate(urgent.dueOn)}</p>}
   </section>;
 }

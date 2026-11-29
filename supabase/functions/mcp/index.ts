@@ -52,7 +52,7 @@ Deno.serve(async (req:Request)=>{
   const secret=i>=0?path[i+1]:null;
   try{
     if ((secret === 'money' || secret === 'money-app-evaluate') && path.length === i + 2) {
-      if (secret === 'money' && Deno.env.get('MONEY_MCP_ENABLED') === 'false') return new Response(null, { status: 404, headers: cors });
+      if (secret === 'money' && Deno.env.get('MONEY_MCP_ENABLED') !== 'true') return new Response(null, { status: 404, headers: cors });
       const verify = (token: string) => validatedMoneyCaller(token, candidate => adminClient().auth.getUser(candidate));
       const response = secret === 'money'
         ? await serveMoney(req, admin(), verify) : await serveMoneyAppEvaluation(req, admin(), verify);

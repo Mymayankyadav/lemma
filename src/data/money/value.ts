@@ -35,7 +35,7 @@ export function makeMoneyCommand(resource: MoneyResource, operation: string, pat
   return { operationId: crypto.randomUUID(), schemaVersion: 1, resource, operation, target: { id: targetId }, expectedVersion, patch };
 }
 export function moneyFact(value: number, asOf: string, grade: Fact['grade'] = 'derived', basis: string[] = []): Fact {
-  return { value: minor(value), unit: 'INR_minor', grade, asOf, basis };
+  return { value: grade === 'missing' ? null : minor(value), unit: 'INR_minor', grade, asOf, basis };
 }
 export function todayCardFromSnapshot(snapshot: MoneySnapshot): MoneyTodayCard {
   const due = snapshot.obligations.filter(row => row.status === 'scheduled' && row.kind !== 'income').sort((a, b) => a.dueOn.localeCompare(b.dueOn))[0];

@@ -1,4 +1,5 @@
 import {useMoneySnapshot} from '../../data/money/queries';
+import {maskMoney} from '../../features/money/format';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {getApi} from '../../data';
 import {useAtlas,useHome} from '../../data/hooks';
@@ -65,10 +66,10 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
   ...(isFlagOn('money')?[{id:'money:home',group:'Money' as const,title:'Money',aliases:['spending','finances'],to:'/money'},
     {id:'money:log',group:'Money' as const,title:'Log a spend',to:'/money/log'},
     {id:'money:import',group:'Money' as const,title:'Import a statement',to:'/money/import'},
-    ...(money.data?.accounts??[]).filter(row=>!row.archived).map(row=>({id:'money:account:'+row.id,group:'Money' as const,title:row.label,to:'/money/accounts/'+row.id})),
-    ...(money.data?.entries??[]).filter(row=>row.kind!=='opening').slice(0,50).map(row=>({id:'money:entry:'+row.id,group:'Money' as const,title:row.merchantText||'Money entry',to:'/money/entries/'+row.id})),
-    ...(isFlagOn('moneySupplies')?(money.data?.supplies??[]).filter(row=>!row.archived).map(row=>({id:'money:supply:'+row.id,group:'Money' as const,title:row.label,to:'/money/supplies/'+row.id})):[]),
-    ...(isFlagOn('moneyInvest')?(money.data?.holdings??[]).map(row=>({id:'money:holding:'+row.id,group:'Money' as const,title:row.label,to:'/money/invest/holdings/'+row.id})):[]),
+    ...(money.data?.accounts??[]).filter(row=>!row.archived).map(row=>({id:'money:account:'+row.id,group:'Money' as const,title:money.data?.settings.blurAmounts ? maskMoney(row.label) : row.label,to:'/money/accounts/'+row.id})),
+    ...(money.data?.entries??[]).filter(row=>row.kind!=='opening').slice(0,50).map(row=>({id:'money:entry:'+row.id,group:'Money' as const,title:money.data?.settings.blurAmounts ? maskMoney(row.merchantText||'Money entry') : row.merchantText||'Money entry',to:'/money/spend/e/'+row.id})),
+    ...(isFlagOn('moneySupplies')?(money.data?.supplies??[]).filter(row=>!row.archived).map(row=>({id:'money:supply:'+row.id,group:'Money' as const,title:money.data?.settings.blurAmounts ? maskMoney(row.label) : row.label,to:'/money/supplies/'+row.id})):[]),
+    ...(isFlagOn('moneyInvest')?(money.data?.holdings??[]).map(row=>({id:'money:holding:'+row.id,group:'Money' as const,title:money.data?.settings.blurAmounts ? maskMoney(row.label) : row.label,to:'/money/invest/holdings/'+row.id})):[]),
   ]:[]),
   ...settingResults,
   ...actions(home.data?.due??0),

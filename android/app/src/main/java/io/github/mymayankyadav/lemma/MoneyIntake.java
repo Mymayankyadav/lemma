@@ -63,6 +63,11 @@ public final class MoneyIntake {
         } catch(Exception failed) { throw new IllegalStateException("Money observation could not be encrypted"); }
     }
     public static synchronized void receive(Context c,String source,String sender,String raw,long at) {
+        receive(c,source,sender,raw,at,null);
+    }
+    public static synchronized void receive(Context c,String source,String sender,String raw,long at,String expectedOwner) {
+        SessionStore.Session current=SessionStore.load(c);
+        if(expectedOwner!=null && (current==null || !expectedOwner.equals(current.ownerId))) return;
         if(!enabled(c,source)) return;
         MoneyMessageParser.Alert alert=MoneyMessageParser.parse(source,sender,raw,at);
         if(alert==null) return;

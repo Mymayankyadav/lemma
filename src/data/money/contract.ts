@@ -1,9 +1,11 @@
+import type { InvestmentReport } from './investment-report';
+
 /** Money values cross a boundary as safe integer paise; units and rates remain decimal strings. */
 export type MoneyMinor = number;
 export type CivilDate = string;
 export type EvidenceGrade = 'confirmed' | 'derived' | 'alert' | 'reported' | 'estimated' | 'stale' | 'missing';
 export interface Fact<T = number> {
-  value: T;
+  value: T | null;
   unit: string;
   grade: EvidenceGrade;
   asOf: string;
@@ -181,7 +183,7 @@ export interface MoneyReceipt {
 }
 export interface EntryQuery {
   fromOn?: CivilDate; toOn?: CivilDate; accountId?: string; categoryId?: string;
-  text?: string; kind?: Entry['kind']; cursor?: string; limit?: number;
+  text?: string; kind?: Entry['kind']; grade?: EvidenceGrade; cursor?: string; limit?: number;
 }
 export interface EntryPage {
   items: Entry[]; total: number; nextCursor: string | null;
@@ -207,6 +209,7 @@ export interface MoneyApi {
   evaluate(request: EvaluateRequest): Promise<ProofCard>;
   previewImport(request: ImportRequest): Promise<ImportBatch>;
   getImport(id: string, after?: string): Promise<ImportBatch | null>;
+  investReport(holdingId?: string, fromOn?: CivilDate, toOn?: CivilDate): Promise<InvestmentReport>;
   exportAll(): Promise<string>;
   grantAudit(id: string): Promise<{ at: string; tool: string; purpose: string; summary: string }[]>;
 }

@@ -1,9 +1,8 @@
 import { CalendarClock, Plus, Repeat, Scale, Shield } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
 import type { Envelope, MoneyPolicy, MoneySnapshot, Obligation, RecurringSeries } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
-import { Button, Field, Sheet, Switch } from '../../ui/v7/components';
+import { Button, Field, Sheet } from '../../ui/v7/components';
 import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
@@ -87,7 +86,8 @@ export function Rules({ snapshot }: { snapshot: MoneySnapshot }) {
   return <div className="money-stack">
     <div className="money-between"><ShowAmounts/><Button onClick={() => edit('new')}><Plus size={18} aria-hidden="true"/> New rule</Button></div>
     {snapshot.policies.length ? <div className="v7-card money-list">{snapshot.policies.map(row => <MoneyRow key={row.id} leading={row.effect === 'block' ? <Shield/> : <Scale/>}
-      title={<PrivateText>{row.label}</PrivateText>} meta={`${policyLabels[row.kind]} · ${row.effect === 'block' ? 'Blocks in Lemma' : 'Advice'} · ${row.enabled ? 'On' : 'Off'}`} onClick={() => edit(row)}
+      title={<PrivateText>{row.label}</PrivateText>} meta={`${policyLabels[row.kind] ?? row.kind.replaceAll('_', ' ')} · ${row.effect === 'block' ? 'Blocks in Lemma' : 'Advice'} · ${row.enabled ? 'On' : 'Off'}`}
+      onClick={Object.hasOwn(policyLabels, row.kind) ? () => edit(row) : undefined}
       trailing={row.limitMinor != null ? <Amount minor={row.limitMinor}/> : row.days ? `${row.days} days` : undefined}/>)}</div>
       : <MoneyEmpty title="No rules yet">Set a spending limit or give a purchase a few days.</MoneyEmpty>}
     {editing && <Sheet open title={selected ? 'Edit rule' : 'New rule'} onClose={() => { if (!action.busy) setEditing(null); }} className="money-sheet">
@@ -122,7 +122,7 @@ export function Bills({ snapshot }: { snapshot: MoneySnapshot }) {
     const kind = formText(form, 'kind');
     if (!label || !dueOn || amount == null || amount <= 0) { action.setError('Enter a name, date and positive amount.'); return; }
     const result = await action.doCommand(makeMoneyCommand('money_obligations', bill ? 'update' : 'create', { label, dueOn, kind,
-      amountMinor: kind === 'income' ? amount : -amount, accountId: formText(form, 'accountId') || null, autopay: form.get('autopay') === 'on' }, bill?.id, bill?.version), { label: 'Commitment saved' });
+      amountMinor: amount, accountId: formText(form, 'accountId') || null, autopay: form.get('autopay') === 'on' }, bill?.id, bill?.version), { label: 'Commitment saved' });
     if (result) setSelected(null);
   }
   async function changeBill(operation: 'skip' | 'mark_paid') {
@@ -140,7 +140,7 @@ export function Bills({ snapshot }: { snapshot: MoneySnapshot }) {
       <MoneySection title="Commitments">{rows.length ? <div className="v7-card money-list">{rows.slice(0, 40).map(row => <ObligationRow key={row.id} row={row} onClick={() => { action.setError(null); setSelected(row); }}/>)}</div>
         : <MoneyEmpty title="No upcoming commitments">Add a bill or expected income.</MoneyEmpty>}</MoneySection>
       <MoneySection title="Recurring payments">{series.length ? <div className="v7-card money-list">{series.map(row => <MoneyRow key={row.id} leading={<Repeat/>}
-        title={<PrivateText>{row.label}</PrivateText>} trailing={<Amount minor={row.amountMinor} signed/>} meta={`${row.cadence} · ${moneyDate(row.nextOn)} · ${row.status}`}
+        title={<PrivateText>{row.label}</PrivateText>} trailing={<Amount minor={Math.abs(row.amountMinor) * (row.kind === 'income' ? 1 : -1)} signed/>} meta={`${row.cadence} · ${moneyDate(row.nextOn)} · ${row.status}`}
         onClick={() => { action.setError(null); setSelectedSeries(row); }}/>)}</div> : <MoneyEmpty title="No recurring payments">Confirmed series will show here.</MoneyEmpty>}</MoneySection>
     </div>
     {selected && <Sheet open title={bill ? <PrivateText>{bill.label}</PrivateText> : 'Add commitment'} onClose={() => { if (!action.busy) setSelected(null); }} className="money-sheet">

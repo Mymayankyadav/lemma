@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useMoneySnapshot } from '../../data/money/queries';
 import { moneyText } from '../../data/money/value';
 import { Button } from '../../ui/v7/components';
+import { maskMoney } from '../../features/money/format';
 
 function windowFor(date: string, view: string, firstDay: number): [string, string] {
   const origin = new Date(`${date}T12:00:00Z`), start = new Date(origin), end = new Date(origin);
@@ -29,7 +30,7 @@ export default function MoneyCalendar({ date, view, firstDay }: { date: string; 
       {query.isPending && <p role="status">Loading money dates…</p>}
       {query.isError && <p role="alert">Money dates could not load. <Button variant="ghost" onClick={() => { void query.refetch(); }}>Try again</Button></p>}
       {query.data && rows.length === 0 && <p>No money dates in this period.</p>}
-      {rows.length > 0 && <ul>{rows.map(row => <li key={row.id}><Link to="/money/bills">{row.dueOn} · {row.label}</Link> · {hidden ? 'Amount hidden' : moneyText(row.amountMinor)}{row.autopay ? ' · Autopay' : ''}</li>)}</ul>}
+      {rows.length > 0 && <ul>{rows.map(row => <li key={row.id}><Link to="/money/bills">{row.dueOn} · {hidden ? maskMoney(row.label) : row.label}</Link> · {hidden ? 'Amount hidden' : moneyText(row.amountMinor)}{row.autopay ? ' · Autopay' : ''}</li>)}</ul>}
       {rows.length > 0 && hidden && <Button variant="ghost" onClick={() => setRevealed(true)}>Show amounts for this visit</Button>}
     </>}
   </section>;

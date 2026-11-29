@@ -1,4 +1,4 @@
-import { parseMinor, parseStatementDate, readDelimited } from './evidence.ts'
+import { parseMinor, parseStatementDate, proveCardStatement, readDelimited } from './evidence.ts'
 import type { ImportProof } from './evidence.ts'
 import { cleanText, dayNumber, moneyAdd, moneyInt, moneyRound, positiveMoney, sum } from './stats.ts'
 
@@ -179,4 +179,143 @@ export function parseAmfiNav(text: string, previousSchemeCount?: number) {
     return { ok:false as const,reason:'source_drift' as const,rows:[],count,malformed }
   }
   return { ok:true as const,rows,count,malformed }
+}
+
+interface CasDraft {
+  isin: string
+  scheme: string
+  folio: string
+  openingUnits: number | null
+  closingUnits: number | null
+  navMinor: number | null
+  valuationMinor: number | null
+  transactions: CasTransaction[]
+  failedRows: number[]
+}
+const datePrefix = /^(\d{4}-\d{2}-\d{2}|\d{1,2}[-\/. ][\w]{1,9}[-\/. ]\d{2,4})\s+/
+const numericCell = '(?:\\(?[+-]?\\d[\\d,]*(?:\\.\\d+)?\\)?)'
+const numericTail = new RegExp(`^(.*?)\\s+(${numericCell})\\s+(${numericCell})\\s+(${numericCell})\\s+(${numericCell})$`)
+const statementDecimal = (raw: string): number | null => {
+  const value=raw.trim().replace(/,/g,'')
+  if(!/^\(?[+-]?\d+(?:\.\d{1,10})?\)?$/.test(value)) return null
+  const parsed=Number(value.replace(/[()]/g,''))
+  return Number.isFinite(parsed)?(value.includes('(')?-Math.abs(parsed):parsed):null
+}
+const readTailNumber = (raw: string) => statementDecimal(raw.match(new RegExp(`${numericCell}$`))?.[0]??'')
+
+function readCasTransaction(line: string): CasTransaction | null {
+  const match=datePrefix.exec(line)
+  if(!match) return null
+  const on=parseStatementDate(match[1])
+  const raw=line.slice(match[0].length)
+  const amounts=numericTail.exec(raw)
+  if(!on || !amounts) return null
+  const [,narration,amountText,unitText,navText,balanceText]=amounts
+  const amountMinor=parseMinor(amountText)
+  const units=statementDecimal(unitText)
+  const nav=statementDecimal(navText)
+  const balanceUnits=statementDecimal(balanceText)
+  if(amountMinor===null||units===null||nav===null||balanceUnits===null) return null
+  const type = /switch(?:ed)?[- ]+out/i.test(narration) ? 'switch_out' : /switch(?:ed)?[- ]+in/i.test(narration) ? 'switch_in'
+    : /reinvest/i.test(narration) ? 'reinvest' : /dividend|idcw/i.test(narration) ? 'dividend'
+      : /redemption|sell/i.test(narration) ? 'sell' : /purchase|allotment|systematic investment|sip/i.test(narration) ? 'buy' : 'other'
+  const direction = type==='switch_out'||type==='sell'?-1:1
+  const duty=/stamp duty\s*(?:of|:)?\s*(?:₹|rs\.?|inr)?\s*([\d,.]+)/i.exec(narration)?.[1]
+  return {
+    on,kind:type,amountMinor:Math.abs(amountMinor)*direction,
+    units:type==='other'?units:Math.abs(units)*direction,navMinor:nav*100,balanceUnits,
+    stampDutyMinor:duty?Math.abs(parseMinor(duty)??0):undefined,text:cleanText(narration,240),
+  }
+}
+
+/** Parse selectable-text Detailed CAS folios. Missing declared fields fail the proof. */
+export function parseDetailedCasText(text: string) {
+  if(text.length>4*1024*1024) throw new RangeError('CAS text is too large')
+  const lines=text.split(/\r?\n/).map(line=>line.replace(/\s+/g,' ').trim()).filter(Boolean)
+  const drafts:CasDraft[]=[]
+  let folio=''
+  let active=-1
+  let name=''
+  for(const [index,line] of lines.entries()) {
+    const folioPattern=/\bfolio\s*(?:no\.?|number)?\s*[:#]\s*([a-z0-9\/-]{2,40})/i.exec(line)
+    if(folioPattern) {
+      folio=folioPattern[1]
+      active=-1
+      name=''
+    }
+    const current:CasDraft|undefined=drafts[active]
+    const isinPattern=/\b(?:ISIN\s*[:#]?\s*)?([A-Z]{2}[A-Z0-9]{9}[0-9])\b/.exec(line)
+    if(isinPattern && (folio || current) && current?.isin!==isinPattern[1]) {
+      const prefix=line.slice(0,isinPattern.index).replace(/\s*[-–:]?\s*ISIN\s*[:#]?\s*$/i,'').trim()
+      active=drafts.length
+      drafts.push({isin:isinPattern[1],folio:folio||current?.folio||'',scheme:cleanText(prefix||name,160),openingUnits:null,
+        closingUnits:null,navMinor:null,valuationMinor:null,transactions:[],failedRows:[]})
+      continue
+    }
+    if(!current) {
+      if(folio && !folioPattern && !datePrefix.test(line) && alphabeticLabel(line)) name=line
+      continue
+    }
+    if(/^open(?:ing)?\s+(?:unit\s+)?balance\b/i.test(line)) { current.openingUnits=readTailNumber(line); continue }
+    if(/^clos(?:e|ing)\s+(?:unit\s+)?balance\b/i.test(line)) { current.closingUnits=readTailNumber(line); continue }
+    if(/^(?:NAV|net asset value)\b/i.test(line)) { const nav=readTailNumber(line); current.navMinor=nav===null?null:nav*100; continue }
+    if(/^(?:market value|valuation|current value)\b/i.test(line)) {
+      const candidate=line.match(new RegExp(`${numericCell}$`))?.[0]
+      current.valuationMinor=candidate?parseMinor(candidate):null
+      continue
+    }
+    if(/^\*+\s*(?:Stamp Duty Amount|Stamp Duty)\b/i.test(line) && current.transactions.length) {
+      const duty=readTailNumber(line)
+      const row=current.transactions[current.transactions.length-1]
+      if(duty!==null && duty>=0) row.stampDutyMinor=moneyRound(duty*100)
+      continue
+    }
+    if(datePrefix.test(line)) {
+      const transaction=readCasTransaction(line)
+      if(transaction) current.transactions.push(transaction)
+      else current.failedRows.push(index+1)
+    }
+  }
+  const folios=drafts.map(draft=>{
+    const valid=Boolean(draft.scheme&&draft.folio)&&draft.openingUnits!==null&&draft.closingUnits!==null&&draft.navMinor!==null&&draft.valuationMinor!==null
+    const parsed:CasFolio|null=valid?{
+      isin:draft.isin,folio:draft.folio,scheme:draft.scheme,openingUnits:draft.openingUnits!,closingUnits:draft.closingUnits!,
+      navMinor:draft.navMinor!,valuationMinor:draft.valuationMinor!,transactions:draft.transactions,
+    }:null
+    const proofs:ImportProof[]=parsed?proveCasFolio(parsed):[{id:'header',label:'Opening, closing, NAV and valuation are required for each folio',ok:false}]
+    for(const row of draft.failedRows) proofs.push({id:'P8',label:'A dated CAS transaction could not be read',ok:false,row})
+    return {folio:parsed,proofs,valid:proofs.every(proof=>proof.ok)}
+  })
+  return {folios,valid:folios.length>0&&folios.every(row=>row.valid),template:'detailed-cas-text@1'}
+}
+
+function alphabeticLabel(line:string):boolean { return /[A-Za-z]{3}/.test(line)&&!/^\d/.test(line)&&line.length<=180 }
+
+export function parseCardStatementText(text: string) {
+  if(text.length>4*1024*1024) throw new RangeError('Card statement text is too large')
+  const amountLabels={
+    previousMinor:/^(?:previous balance|opening balance|previous statement balance)\b/i,
+    paymentsMinor:/^(?:payments(?: and credits)?|payments received|total payments)\b/i,
+    purchasesMinor:/^(?:purchases|total purchases|purchase debits)\b/i,
+    feesMinor:/^(?:fees(?: and charges)?|total fees|charges)\b/i,
+    interestMinor:/^(?:interest(?: charges)?|finance charges)\b/i,
+    dueMinor:/^(?:total amount due|total payment due|total due|closing balance)\b/i,
+  }
+  const extract = (pattern: RegExp) => lines.find(line=>pattern.test(line)) ?? ''
+  const lines=text.split(/\r?\n/).map(line=>line.replace(/\s+/g,' ').trim()).filter(Boolean)
+  const amounts=Object.fromEntries(Object.entries(amountLabels).map(([key,pattern])=>{
+    const line=extract(pattern)
+    const matched=line.match(new RegExp(`${numericCell}(?:\\s*[CD]R)?$`))?.[0]
+    const amount=matched?parseMinor(matched):null
+    return [key,amount===null?null:key==='paymentsMinor'?Math.abs(amount):amount]
+  })) as Record<keyof typeof amountLabels,number|null>
+  const date = (pattern:RegExp) => parseStatementDate(extract(pattern).replace(pattern,'').replace(/^\s*[:=]\s*/,'').trim())
+  const statementOn=date(/^(?:statement date|statement generated on)\b/i)
+  const dueOn=date(/^(?:payment due date|due date|pay by)\b/i)
+  if(!statementOn||!dueOn||Object.values(amounts).some(value=>value===null)) {
+    return {valid:false,statement:null,proofs:[{id:'P5',label:'Statement date, due date and the six totals are required',ok:false}]}
+  }
+  const statement={...amounts,statementOn,dueOn} as { [K in keyof typeof amounts]:number } & {statementOn:string;dueOn:string}
+  const proof=proveCardStatement(statement)
+  return {valid:proof.ok,statement,proofs:[proof]}
 }

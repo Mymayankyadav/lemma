@@ -1,24 +1,31 @@
 import { Check, FileUp, Landmark, TriangleAlert } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { parseStatementCsv, parseStatementRows, type StatementParseResult, type StatementHints } from '../../../supabase/functions/_shared/money/evidence';
+import { authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { ImportBatch, ImportProof, ImportRow, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field, Sheet } from '../../ui/v7/components';
 import { ProofEnd } from '../../ui/v7/ProofEnd';
 import { useOnline } from '../../ui/v7/savedCopy';
-import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts } from './components';
+import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts } from './components';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
-import { moneyDate, parseRupees } from './format';
+import { moneyDate, moneyText, parseRupees } from './format';
 import { takeMoneyImportFile } from './importFile';
 
 const statusLabels: Record<ImportBatch['status'], string> = { parsed: 'Ready for review', needs_review: 'Needs a look', committed: 'Committed', rolled_back: 'Rolled back', failed: 'Proof failed' };
 function proofRows(proofs: ImportProof[]) {
   return proofs.map(proof => <MoneyRow key={proof.key} title={proof.label} meta={proof.detail || proof.row ? <><PrivateText>{proof.detail}</PrivateText>{proof.row && <span> · Row {proof.row}</span>}</> : undefined}
     leading={proof.passed ? <Check/> : <TriangleAlert/>} trailing={<span className="money-chip" data-tone={proof.passed ? 'good' : 'warning'}>{proof.passed ? 'Pass' : 'Check'}</span>}/>);
+}
+
+function importProofs(parsed: StatementParseResult): ImportProof[] {
+  return parsed.proofs.map(proof => ({ key: proof.id, label: proof.label, passed: proof.ok,
+    detail: !proof.ok && proof.expected != null && proof.observed != null ? `Expected ${moneyText(proof.expected, { detail: true })} · Read ${moneyText(proof.observed, { detail: true })}` : '', row: proof.row }));
 }
 
 export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
@@ -77,7 +84,7 @@ export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
         balanceMinor: line.balanceMinor, narrationText: line.narration, reference: line.reference ?? null, disposition: 'create', linkedEntryId: null }));
       const batch = await getMoneyApi().previewImport({ accountId: account.id, fileName: file.name, fileHash: hash, template: statement.template,
         openingMinor: statement.openingMinor, closingMinor: statement.closingMinor, fromOn: statement.periodFrom, toOn: statement.periodTo, rows,
-        proofs: parsed.proofs.map(proof => ({ key: proof.id, label: proof.label, passed: proof.ok, detail: '', row: proof.row })) });
+        proofs: importProofs(parsed) });
       if (!controller.signal.aborted) { await action.refresh(); navigate(`/money/import/${batch.id}`, { replace: true }); }
     } catch (failure) {
       if (controller.signal.aborted) return;
@@ -102,7 +109,7 @@ export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
       {error && <MoneyError>{error}</MoneyError>}
       <Button type="submit" variant="primary" loading={busy} disabled={!online || !file}><FileUp size={18} aria-hidden="true"/> Preview statement</Button>
     </form> : <MoneyEmpty title="Add a statement account first" action={<MoneyLink to="/money/accounts/new" primary>Add account</MoneyLink>}>Choose the account whose balance this statement explains.</MoneyEmpty>}
-    {result && !result.valid && !!result.proofs.length && <MoneySection title="Proof"><div className="v7-card money-list">{proofRows(result.proofs.map(proof => ({ key: proof.id, label: proof.label, passed: proof.ok, detail: '', row: proof.row })))}</div></MoneySection>}
+    {result && !result.valid && !!result.proofs.length && <MoneySection title="Proof"><div className="v7-card money-list">{proofRows(importProofs(result))}</div></MoneySection>}
     {!!snapshot.imports.length && <MoneySection title="Recent imports"><div className="v7-card money-list">{[...snapshot.imports].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 30).map(batch => <MoneyRow key={batch.id} title={<PrivateText>{batch.fileName}</PrivateText>}
       meta={`${moneyDate(batch.fromOn)} to ${moneyDate(batch.toOn)} · ${statusLabels[batch.status]}`} leading={<FileUp/>} to={`/money/import/${batch.id}`}/>)}</div></MoneySection>}
   </div>;
@@ -111,19 +118,28 @@ export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
 export function ImportDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: string }) {
   const [reviewing, setReviewing] = useState<ImportRow | null>(null);
   const [rollback, setRollback] = useState(false);
+  const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const action = useMoneyAction();
   const online = useOnline();
-  const batch = snapshot.imports.find(row => row.id === id);
+  const cursor = cursors.at(-1);
+  const cached = snapshot.imports.find(row => row.id === id);
+  const query = useQuery({ queryKey: ['money', snapshot.mode === 'live' ? authOwner() : 'demo', 'import', id, cursor],
+    queryFn: () => getMoneyApi().getImport(id, cursor), enabled: online, retry: false });
+  const batch = query.data ?? cached;
+  if (!batch && online && query.isPending) return <MoneyLoading/>;
   if (!batch) return <MoneyEmpty title="Import unavailable" action={<MoneyLink to="/money/import">See imports</MoneyLink>}/>;
   const account = snapshot.accounts.find(a => a.id === batch.accountId);
   const open = batch.status === 'parsed' || batch.status === 'needs_review';
   const proofPassed = batch.proofs.length >= 4 && batch.proofs.every(proof => proof.passed);
   const review = batch.rows.filter(row => row.disposition === 'review');
-  const linked = batch.rows.filter(row => row.disposition === 'link').length;
-  const created = batch.rows.filter(row => row.disposition === 'create').length;
-  const ignored = batch.rows.filter(row => row.disposition === 'ignore').length;
-  const credit = batch.rows.reduce((sum, row) => sum + Math.max(0, row.amountMinor), 0);
-  const debit = batch.rows.reduce((sum, row) => sum + Math.max(0, -row.amountMinor), 0);
+  const complete = cached?.rows.length && (snapshot.mode === 'demo' || cached.rows.length < 50) ? cached.rows : null;
+  const summary = batch.summary ?? (complete && {
+    rowCount: complete.length, linkedCount: complete.filter(row => row.disposition === 'link').length,
+    newCount: complete.filter(row => row.disposition === 'create').length, ignoredCount: complete.filter(row => row.disposition === 'ignore').length,
+    reviewCount: complete.filter(row => row.disposition === 'review').length, creditMinor: complete.reduce((sum, row) => sum + Math.max(0, row.amountMinor), 0),
+    debitMinor: complete.reduce((sum, row) => sum + Math.max(0, -row.amountMinor), 0),
+  });
+  const needsReview = summary ? summary.reviewCount > 0 : batch.status === 'needs_review';
   async function command(operation: 'commit' | 'rollback', patch: Record<string, unknown> = {}) {
     const result = await action.doCommand(makeMoneyCommand('money_import_batches', operation, patch, id, batch!.version), { label: operation === 'commit' ? 'Statement committed' : 'Import rolled back' });
     if (result) setRollback(false);
@@ -138,22 +154,24 @@ export function ImportDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: st
   return <div className="money-stack">
     <div className="money-between"><p className="money-meta">{statusLabels[batch.status]}</p><ShowAmounts/></div>
     <div className="v7-card money-list"><MoneyRow title={<PrivateText>{accountName(account)}</PrivateText>} leading={<Landmark/>}
-      meta={`${moneyDate(batch.fromOn)} to ${moneyDate(batch.toOn)} · ${batch.rows.length} rows`}/></div>
+      meta={`${moneyDate(batch.fromOn)} to ${moneyDate(batch.toOn)}${summary ? ` · ${summary.rowCount} rows` : ''}`}/></div>
     <MoneySection title="Proof"><div className="v7-card money-list">
       {proofRows(batch.proofs)}
-      <MoneyRow title={<><Amount minor={batch.openingMinor} detail/> + <Amount minor={credit} detail/> − <Amount minor={debit} detail/> = <Amount minor={batch.closingMinor} detail/></>} meta={batch.template}/>
+      {summary && <MoneyRow title={<><Amount minor={batch.openingMinor} detail/> + <Amount minor={summary.creditMinor} detail/> − <Amount minor={summary.debitMinor} detail/> = <Amount minor={batch.closingMinor} detail/></>} meta={batch.template}/>}
     </div></MoneySection>
     <MoneySection title="Statement rows"><div className="v7-card money-list">
-      <MoneyRow title={`${linked} linked to existing entries`} meta={`${created} new · ${ignored} ignored · ${review.length} need a look`}/>
-      {open && review.slice(0, 15).map(row => <MoneyRow key={row.id} title={<PrivateText>{row.narrationText}</PrivateText>} meta={moneyDate(row.valueOn)}
+      {summary && <MoneyRow title={`${summary.linkedCount} linked to existing entries`} meta={`${summary.newCount} new · ${summary.ignoredCount} ignored · ${summary.reviewCount} need a look`}/>}
+      {open && review.map(row => <MoneyRow key={row.id} title={<PrivateText>{row.narrationText}</PrivateText>} meta={moneyDate(row.valueOn)}
         trailing={<Amount minor={row.amountMinor} signed detail/>} onClick={() => { action.setError(null); setReviewing(row); }}/>)}</div></MoneySection>
+    {open && (batch.nextCursor || cursors.length > 1) && <div className="money-actions"><Button disabled={cursors.length < 2 || query.isFetching} onClick={() => setCursors(old => old.slice(0, -1))}>Previous rows</Button>
+      <Button disabled={!batch.nextCursor || query.isFetching} onClick={() => setCursors(old => [...old, batch.nextCursor ?? undefined])}>More statement rows</Button></div>}
     {batch.status === 'committed' && <MoneySection title="Reconciliation"><div className="v7-card money-stack">
       <MoneyRow title="Opening" trailing={<Amount minor={batch.openingMinor} detail/>}/><MoneyRow title="Closing" trailing={<Amount minor={batch.closingMinor} detail/>}/>
-      {proofPassed && !ignored && <p className="money-balanced">Balanced <ProofEnd large/></p>}
+      {proofPassed && summary && !summary.ignoredCount && <p className="money-balanced">Balanced <ProofEnd large/></p>}
     </div></MoneySection>}
     {action.error && !reviewing && !rollback && <MoneyError>{action.error}</MoneyError>}
-    {open && <><Button variant="primary" loading={action.busy} disabled={!online || !proofPassed || !!review.length} onClick={() => void command('commit')}>Commit import</Button>
-      {(!online || !proofPassed || !!review.length) && <p className="money-meta">{!online ? 'Connect to commit the statement.' : !proofPassed ? 'Resolve the failed proofs before committing.' : 'Review all flagged statement rows before committing.'}</p>}</>}
+    {open && <><Button variant="primary" loading={action.busy} disabled={!online || !proofPassed || needsReview} onClick={() => void command('commit')}>Commit import</Button>
+      {(!online || !proofPassed || needsReview) && <p className="money-meta">{!online ? 'Connect to commit the statement.' : !proofPassed ? 'Resolve the failed proofs before committing.' : 'Review all flagged statement rows before committing.'}</p>}</>}
     {batch.status === 'committed' && <Button variant="ghost" onClick={() => { setRollback(true); action.setError(null); }}>Roll back import</Button>}
     {reviewing && <Sheet open title="Review statement row" onClose={() => { if (!action.busy) setReviewing(null); }} className="money-sheet">
       <form className="money-form" onSubmit={resolve}>

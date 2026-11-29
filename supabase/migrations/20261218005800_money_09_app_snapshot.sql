@@ -41,24 +41,76 @@ language sql stable set search_path = '' as $$
 $$;
 revoke all on function lemma_money.supplies(uuid) from public, anon, authenticated, service_role;
 
+create function lemma_money.round_even(p numeric) returns bigint
+language sql immutable strict set search_path = '' as $$
+  select (case when abs(p)-floor(abs(p))=0.5 then sign(p)*(
+    floor(abs(p))+mod(floor(abs(p)),2)) else round(p) end)::bigint;
+$$;
+revoke all on function lemma_money.round_even(numeric) from public, anon, authenticated, service_role;
+
+create function lemma_money.holding_priced(p_owner uuid,h public.invest_holdings) returns jsonb
+language plpgsql stable set search_path = '' as $$
+declare
+  quote public.invest_prices%rowtype;
+  owner_day date:=lemma_money.owner_day(p_owner);
+  zone text:=lemma_money.settings(p_owner)->>'timeZone';
+  balance_date date:=(h.as_of at time zone zone)::date;
+  mark numeric:=h.price;
+  valued_at timestamptz:=h.as_of;
+  value_minor numeric:=h.value_minor;
+  grade text:=h.grade;
+  provider_source text;
+begin
+  if h.kind in ('mutual_fund','stock','etf') then
+    select p.* into quote from public.invest_prices p
+    join public.invest_instruments i on i.id=p.instrument_id
+    where (i.id=h.instrument_id or h.isin is not null and i.isin=h.isin)
+      and p.price_on between balance_date and owner_day
+      and p.source in ('amfi','exchange','broker','statement')
+    order by p.price_on desc,case p.source when 'amfi' then 0 when 'exchange' then 1 when 'broker' then 2 else 3 end,p.id
+    limit 1;
+    if quote.id is not null then
+      mark:=quote.price;
+      provider_source:=quote.source;
+      value_minor:=case when h.units*quote.price*100 <= 9007199254740991 then lemma_money.round_even(h.units*quote.price*100) end;
+      valued_at:=quote.price_on::timestamp at time zone zone;
+      if h.grade='confirmed' then grade:='derived'; end if;
+    end if;
+  end if;
+  if value_minor is null then grade:='missing';
+  elsif grade in ('confirmed','derived') and owner_day-(valued_at at time zone zone)::date>
+      (case when h.kind in ('epf','ppf') then 400 when h.kind='fd' then 35 else 7 end) then grade:='stale';
+  end if;
+  return (pg_catalog.to_jsonb(h)-'user_id') || pg_catalog.jsonb_build_object('units',h.units::text,'price',mark::text,
+    'grade',grade,'value_minor',value_minor,'as_of',valued_at,'priceSource',provider_source);
+end;
+$$;
+revoke all on function lemma_money.holding_priced(uuid,public.invest_holdings) from public, anon, authenticated, service_role;
+
 create function lemma_money.holdings(p_owner uuid) returns jsonb
 language sql stable set search_path = '' as $$
-  select coalesce(pg_catalog.jsonb_agg((pg_catalog.to_jsonb(h)-'user_id')
-    || pg_catalog.jsonb_build_object('units',h.units::text,'price',h.price::text,'grade',
-      case when h.as_of < pg_catalog.now()-interval '7 days' and h.grade in ('confirmed','derived') then 'stale' else h.grade end)
-    order by h.value_minor desc,h.id),'[]'::jsonb)
-  from (select * from public.invest_holdings where user_id=p_owner order by value_minor desc,id limit 50) h;
+  select coalesce(pg_catalog.jsonb_agg(row.data order by (row.data->>'value_minor')::numeric desc nulls last,row.id),'[]'::jsonb)
+  from (
+    select h.id,lemma_money.holding_priced(p_owner,h) data
+    from public.invest_holdings h where h.user_id=p_owner
+    order by (lemma_money.holding_priced(p_owner,h)->>'value_minor')::numeric desc nulls last,h.id limit 50
+  ) row;
 $$;
 revoke all on function lemma_money.holdings(uuid) from public, anon, authenticated, service_role;
 
 create function lemma_money.investment_value(p_owner uuid) returns jsonb
 language sql stable set search_path = '' as $$
-  select lemma_money.fact(sum(value_minor),case when count(*)=0 then 'missing'
-    when bool_or(grade='stale' or as_of<pg_catalog.now()-interval '7 days') then 'stale'
-    when bool_and(grade in ('confirmed','derived')) then 'derived'
-    when bool_or(grade='estimated') then 'estimated' else 'reported' end,
-    coalesce(min(as_of),pg_catalog.now()),array['portfolio-holdings'])
-  from public.invest_holdings where user_id=p_owner;
+  with placed as materialized (
+    select lemma_money.holding_priced(p_owner,h) data from public.invest_holdings h where user_id=p_owner
+  )
+  select lemma_money.fact(case when bool_or(data->>'value_minor' is null) then null
+      else sum((data->>'value_minor')::numeric) end,
+    case when count(*)=0 or bool_or(data->>'grade'='missing') then 'missing'
+      when bool_or(data->>'grade'='stale') then 'stale'
+      when bool_and(data->>'grade' in ('confirmed','derived')) then 'derived'
+      when bool_or(data->>'grade'='estimated') then 'estimated' else 'reported' end,
+    coalesce(min((data->>'as_of')::timestamptz),pg_catalog.now()),array['portfolio-holdings'])
+    from placed;
 $$;
 revoke all on function lemma_money.investment_value(uuid) from public, anon, authenticated, service_role;
 
@@ -74,7 +126,16 @@ language sql stable set search_path = '' as $$
   select pg_catalog.jsonb_build_object('id',b.id,'version',b.version,'accountId',b.account_id,
     'fileName',b.file_name,'fileHash',b.file_hash,'template',b.template,'status',b.status,
     'openingMinor',b.opening_minor,'closingMinor',b.closing_minor,'fromOn',b.from_on,'toOn',b.to_on,
-    'proofs',b.proofs,'createdAt',b.created_at,'rows',coalesce((select pg_catalog.jsonb_agg(
+    'proofs',b.proofs,'createdAt',b.created_at,
+    'summary',(select pg_catalog.jsonb_build_object('rowCount',count(*),
+      'creditMinor',coalesce(sum(greatest(o.amount_minor,0)),0),'debitMinor',coalesce(sum(-least(o.amount_minor,0)),0),
+      'linkedCount',count(*) filter(where r.disposition='link'),'newCount',count(*) filter(where r.disposition='create'),
+      'ignoredCount',count(*) filter(where r.disposition='ignore'),'reviewCount',count(*) filter(where r.disposition='review'))
+      from public.money_import_rows r join public.money_observations o on o.user_id=r.user_id and o.id=r.observation_id
+      where r.user_id=p_owner and r.batch_id=b.id),
+    'nextCursor',case when exists(select 1 from public.money_import_rows r where r.user_id=p_owner and r.batch_id=b.id
+      and r.row_number>p_limit) then 'ir1:'||b.id||':'||p_limit end,
+    'rows',coalesce((select pg_catalog.jsonb_agg(
       pg_catalog.jsonb_build_object('id',r.id,'valueOn',o.value_on,'amountMinor',o.amount_minor,
         'balanceMinor',o.balance_after_minor,'narrationText',coalesce(o.counterparty_text,''),
         'reference',o.ref_text,'disposition',r.disposition,'linkedEntryId',coalesce(r.linked_entry_id,r.created_entry_id))
@@ -84,27 +145,39 @@ language sql stable set search_path = '' as $$
 $$;
 revoke all on function lemma_money.import_json(uuid,public.money_import_batches,integer) from public, anon, authenticated, service_role;
 
-create function public.money_import_read(p_id uuid,p_after integer default 0,p_limit integer default 50) returns jsonb
+create function public.money_import_read(p_id uuid,p_after text default null,p_limit integer default 50) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
-declare owner_id uuid:=lemma_money.owner(); output jsonb;
+declare
+  owner_id uuid:=lemma_money.owner();
+  output jsonb;
+  after_row integer:=0;
 begin
-  if p_after is null or p_after<0 or p_limit is null or p_limit not between 1 and 50 then
+  if p_after is not null then
+    if p_after !~ '^ir1:[0-9a-f-]{36}:[0-9]{1,4}$' or split_part(p_after,':',2)<>p_id::text then
+      raise exception 'Import cursor belongs to another batch' using errcode='22023';
+    end if;
+    after_row:=split_part(p_after,':',3)::integer;
+  end if;
+  if p_limit is null or p_limit not between 1 and 50 then
     raise exception 'Use an import page size between 1 and 50' using errcode='22023';
   end if;
   select lemma_money.import_json(owner_id,b,0) ||
-    pg_catalog.jsonb_build_object('rows',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+    pg_catalog.jsonb_build_object(
+      'nextCursor',case when exists(select 1 from public.money_import_rows where user_id=owner_id
+        and batch_id=p_id and row_number>after_row+p_limit) then 'ir1:'||p_id||':'||(after_row+p_limit) end,
+      'rows',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
       'id',r.id,'valueOn',o.value_on,'amountMinor',o.amount_minor,'balanceMinor',o.balance_after_minor,
       'narrationText',coalesce(o.counterparty_text,''),'reference',o.ref_text,'disposition',r.disposition,
       'linkedEntryId',coalesce(r.linked_entry_id,r.created_entry_id),'rowNumber',r.row_number) order by r.row_number)
-      from (select * from public.money_import_rows where user_id=owner_id and batch_id=p_id and row_number>p_after
+      from (select * from public.money_import_rows where user_id=owner_id and batch_id=p_id and row_number>after_row
         order by row_number limit p_limit) r join public.money_observations o on o.user_id=r.user_id and o.id=r.observation_id
     ),'[]'::jsonb)) into output
   from public.money_import_batches b where b.user_id=owner_id and b.id=p_id;
   return output;
 end;
 $$;
-revoke all on function public.money_import_read(uuid,integer,integer) from public, anon, authenticated, service_role;
-grant execute on function public.money_import_read(uuid,integer,integer) to authenticated;
+revoke all on function public.money_import_read(uuid,text,integer) from public, anon, authenticated, service_role;
+grant execute on function public.money_import_read(uuid,text,integer) to authenticated;
 
 create function lemma_money.overview(p_owner uuid) returns jsonb
 language sql stable set search_path = '' as $$

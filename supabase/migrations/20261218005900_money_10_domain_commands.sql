@@ -189,6 +189,9 @@ begin
   if p_resource in ('money_grants','money_proposals','money_decisions','money_executions') then
     return lemma_money.command_interaction(p_owner,p_resource,p_op,p_id,p_expected,p_patch,p_source,p_client);
   end if;
+  if p_resource='invest_import_batches' then
+    return lemma_money.command_invest_import(p_owner,p_op,p_id,p_expected,p_patch,p_source);
+  end if;
   if p_resource='invest_trades' then return lemma_money.record_trade(p_owner,p_id,p_expected,p_patch,p_source,p_client); end if;
 
   patch_keys:=case table_name
@@ -274,6 +277,10 @@ begin
     if is_create and not (normalized ? 'instrument_id') then
       normalized:=normalized||pg_catalog.jsonb_build_object('instrument_id',pg_catalog.gen_random_uuid());
     end if;
+  end if;
+  if is_create and table_name='money_envelopes' and
+      (select count(*) from public.money_envelopes where user_id=p_owner)>=50 then
+    raise exception 'You can keep up to 50 active envelopes' using errcode='22023';
   end if;
   if normalized='{}'::jsonb then raise exception 'Provide a Money field to update' using errcode='22023'; end if;
   result:=lemma_money.write_versioned(p_owner,table_name,p_id,p_expected,normalized,is_create);

@@ -5,6 +5,7 @@ import { buildMoneyPersona, moneyId } from '../../../src/data/money/persona';
 import { makeMoneyCommand, minor, parseMoney } from '../../../src/data/money/value';
 import { isOfflineKey, scrubOfflineData } from '../../../src/lib/offline-cache';
 import { routeShare } from '../../../src/platform/share';
+import { normalizeMoneySnapshot } from '../../../src/data/money/api';
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-28T12:25:00Z')); });
 afterEach(() => vi.useRealTimers());
@@ -100,6 +101,11 @@ describe('demo command economic invariants', () => {
 });
 
 describe('money privacy and share routing', () => {
+  it('opens an empty live snapshot without converting missing evidence into a zero balance', () => {
+    const snapshot = normalizeMoneySnapshot({ asOf: '2026-11-28T12:25:00Z', availableNow: { value: null, grade: 'missing', basis: ['no-accounts'] }, investmentValue: { value: null, grade: 'missing' } });
+    expect(snapshot.availableNow.value).toBeNull(); expect(snapshot.availableNow.grade).toBe('missing');
+    expect(snapshot.availableNow.basis).toEqual(['no-accounts']); expect(snapshot.settings.blurAmounts).toBe(true);
+  });
   it('excludes standalone and nested money records from the study offline cache', () => {
     expect(isOfflineKey(['money', 'owner', 'snapshot'])).toBe(false);
     expect(scrubOfflineData({ due: 3, money: { availableNow: 100000 }, nested: { money_snapshot: { payee: 'secret' }, title: 'Study' } }))

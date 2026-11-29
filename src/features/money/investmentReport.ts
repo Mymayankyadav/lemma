@@ -1,0 +1,162 @@
+import { displayInvestmentReturn, indexEquivalent, timeWeightedReturn, type PortfolioPoint } from '../../../supabase/functions/_shared/money/performance';
+import { drawdown, ewmaVolatility, lookThrough, riskContributions, shrinkageCovariance } from '../../../supabase/functions/_shared/money/risk';
+import { disposeFifo, estimateCapitalTax } from '../../../supabase/functions/_shared/money/rebalance';
+import { projectGoal } from '../../../supabase/functions/_shared/money/goals';
+import type { Holding, InvestmentGoal, MoneySnapshot } from '../../data/money/contract';
+import type { InvestmentDisposal, InvestmentPrice, InvestmentReport, InvestmentTrade, TaxClass } from '../../data/money/investment-report';
+
+const sources: Record<InvestmentPrice['source'], number> = { amfi: 4, exchange: 4, index: 4, broker: 3, statement: 2 };
+const safeSum = (values: readonly number[]): number | null => {
+  const result = values.reduce((sum, value) => sum + BigInt(value), 0n);
+  return Number.isSafeInteger(Number(result)) ? Number(result) : null;
+};
+const markedDate = (holding: Holding) => holding.asOf.slice(0, 10);
+const validDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date));
+const days = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
+
+function scaledUnits(value: string): bigint | null {
+  const parts = /^(\d{1,28})(?:\.(\d{1,10}))?$/.exec(value);
+  return parts ? BigInt(parts[1]) * 10_000_000_000n + BigInt((parts[2] ?? '').padEnd(10, '0')) : null;
+}
+
+export function pricesFor(report: InvestmentReport, holding: Holding) {
+  const best = new Map<string, InvestmentPrice>();
+  for (const price of report.prices.filter(row => row.instrumentId === holding.instrumentId && row.on <= report.toOn && validDate(row.on) && Number(row.price) > 0 && Number.isFinite(Number(row.price)))) {
+    const current = best.get(price.on);
+    if (!current || sources[price.source] > sources[current.source]) best.set(price.on, price);
+  }
+  return [...best.values()].sort((first, second) => first.on.localeCompare(second.on));
+}
+
+function flowsFor(report: InvestmentReport, holding: Holding) {
+  if (!report.complete || report.coverage.truncated || (report.coverage.includedHoldings.length && !report.coverage.includedHoldings.includes(holding.id))) return null;
+  const end = markedDate(holding);
+  const trades = report.trades.filter(trade => trade.holdingId === holding.id).sort((a, b) => a.on.localeCompare(b.on));
+  if (!trades.length || trades.some(trade => trade.on > end || !validDate(trade.on) || !Number.isSafeInteger(trade.netMinor) || trade.netMinor <= 0)) return null;
+  const expected = scaledUnits(holding.units);
+  if (expected === null) return null;
+  let units = 0n;
+  for (const trade of trades) {
+    const amount = scaledUnits(trade.units);
+    if (amount === null || amount <= 0n) return null;
+    units += trade.side === 'buy' ? amount : -amount;
+    if (units < 0n) return null;
+  }
+  if (units !== expected) return null;
+  return { trades, flows: trades.map(trade => ({ on: trade.on, amountMinor: trade.side === 'buy' ? trade.netMinor : -trade.netMinor })) };
+}
+
+function getMarks(prices: InvestmentPrice[], trades: InvestmentTrade[]): PortfolioPoint[] | undefined {
+  const quotes = new Set(prices.map(price => price.on));
+  if (prices.length < 2 || trades.some(trade => !quotes.has(trade.on))) return undefined;
+  let units = 0, position = 0;
+  const marks: PortfolioPoint[] = [];
+  for (const quote of prices.filter(price => price.on >= trades[0].on)) {
+    let contributionMinor = 0;
+    while (position < trades.length && trades[position].on <= quote.on) {
+      const trade = trades[position++], sign = trade.side === 'buy' ? 1 : -1;
+      units += sign * Number(trade.units); contributionMinor += sign * trade.netMinor;
+    }
+    const valueMinor = Math.round(Math.max(0, units) * Number(quote.price) * 100);
+    if (!Number.isSafeInteger(valueMinor) || !Number.isSafeInteger(contributionMinor)) return undefined;
+    marks.push({ on: quote.on, valueMinor, contributionMinor });
+  }
+  return marks.length >= 2 ? marks : undefined;
+}
+
+export function holdingPerformance(report: InvestmentReport, holding: Holding) {
+  const data = flowsFor(report, holding);
+  const endOn = markedDate(holding);
+  if (!data) return null;
+  const { trades, flows } = data, startOn = trades[0].on;
+  if (days(startOn, endOn) <= 0 || holding.grade === 'missing') return null;
+  const prices = pricesFor(report, holding).filter(quote => quote.on <= endOn);
+  const marks = prices.at(-1)?.on === endOn ? getMarks(prices, trades) : undefined;
+  const returns = displayInvestmentReturn({ flows, startOn, endOn, startMinor: 0, endMinor: holding.valueMinor, marks });
+  const benchmark = report.benchmarks.find(row => row.instrumentId === holding.instrumentId);
+  const comparison = benchmark && returns.annualised ? indexEquivalent(flows.map(row => ({ on: row.on, amountMinor: -row.amountMinor })),
+    { on: endOn, amountMinor: holding.valueMinor }, benchmark.points) : null;
+  const timeWeighted = marks ? timeWeightedReturn(marks) : null;
+  return { ...returns, startOn, endOn, years: days(startOn, endOn) / 365, timeWeighted, benchmark: benchmark?.label, comparison };
+}
+
+export function portfolioPerformance(report: InvestmentReport, holdings: Holding[]) {
+  const active = holdings.filter(item => item.valueMinor > 0 || report.trades.some(trade => trade.holdingId === item.id));
+  if (!active.length || active.some(holding => holding.grade === 'missing')) return null;
+  const groups = active.map(holding => flowsFor(report, holding));
+  if (groups.some(group => group == null)) return null;
+  const endOn = markedDate(active[0]);
+  if (active.some(holding => markedDate(holding) !== endOn)) return null;
+  const flows = groups.flatMap(group => group?.flows ?? []).sort((a, b) => a.on.localeCompare(b.on));
+  const endMinor = safeSum(active.map(row => row.valueMinor)), contributions = safeSum(flows.map(row => Math.abs(row.amountMinor)));
+  if (!flows.length || endMinor == null || contributions == null || !Number.isSafeInteger(endMinor + contributions) || days(flows[0].on, endOn) <= 0) return null;
+  return { ...displayInvestmentReturn({ flows, startOn: flows[0].on, endOn, startMinor: 0, endMinor }), startOn: flows[0].on, endOn };
+}
+
+export function representedExposure(report: InvestmentReport, holdings: Holding[]) {
+  const total = safeSum(holdings.map(row => row.valueMinor));
+  if (!total || total < 0) return null;
+  const stockLabels = new Map<string, string>();
+  const input = holdings.flatMap(holding => {
+    const exposure = report.exposures.filter(row => row.instrumentId === holding.instrumentId).sort((a, b) => b.on.localeCompare(a.on))[0];
+    if (!exposure && holding.kind !== 'stock') return [];
+    const parts = exposure?.stocks ?? [{ stockId: holding.instrumentId, label: holding.label, weight: 1 }];
+    parts.forEach(part => { if (part.label) stockLabels.set(part.stockId, part.label); });
+    return [{ instrument: holding.instrumentId, portfolioWeight: holding.valueMinor / total, disclosureOn: exposure?.on, exposures: parts }];
+  });
+  return input.length ? { ...lookThrough(input), stockLabels } : null;
+}
+
+export function portfolioRisk(report: InvestmentReport, holdings: Holding[]) {
+  const listed = holdings.filter(row => (row.kind === 'stock' || row.kind === 'etf' || row.kind === 'mutual_fund') && row.valueMinor > 0);
+  const total = safeSum(listed.map(holding => holding.valueMinor));
+  if (!listed.length || !total) return null;
+  const dated = listed.map(holding => {
+    const quotes = pricesFor(report, holding).filter(row => row.source !== 'statement');
+    return new Map(quotes.map(row => [row.on, Number(row.price)]));
+  });
+  const matched = [...dated[0].keys()].filter(date => dated.every(series => series.has(date))).sort();
+  if (matched.length < 16 || matched.some((on, index) => index > 0 && days(matched[index - 1], on) > 7)) return null;
+  const weights = listed.map(holding => holding.valueMinor / total);
+  const returns = matched.slice(1).map((on, index) => dated.map(series => series.get(on)! / series.get(matched[index])! - 1));
+  const joint = returns.map((values, index) => ({ on: matched[index + 1], value: values.reduce((sum, value, col) => sum + value * weights[col], 0) }));
+  const covariance = shrinkageCovariance(returns);
+  return { volatility: ewmaVolatility(joint.map(row => row.value)), drawdown: drawdown(joint), on: matched.at(-1)!,
+    contributions: covariance ? riskContributions(weights, covariance.covariance) : null };
+}
+
+export function goalProjection(report: InvestmentReport, snapshot: MoneySnapshot, goal: InvestmentGoal) {
+  const history = report.history;
+  const targets = snapshot.investTargets?.targets;
+  if (!history || history.rows.length < 24 || !targets) return null;
+  const months = Math.round(days(snapshot.asOf.slice(0, 10), goal.targetOn) / 30.4375);
+  if (months <= 0 || months > 600 || history.rows.some((row, index) => !validDate(row.on) || (index > 0 && days(history.rows[index - 1].on, row.on) > 33))) return null;
+  return projectGoal({ initialMinor: goal.allocatedMinor, targetMinor: goal.targetMinor, months, contributionsMinor: goal.monthlyMinor,
+    weights: history.assetClasses.map(kind => targets[kind] ?? 0), history: history.rows, paths: 350,
+    seed: `goal:${goal.id}:${goal.version}:${report.asOf}`, dateFlexMonths: Math.min(12, 600 - months), probabilityTarget: .8 });
+}
+
+export function taxEstimate(report: InvestmentReport, classifications: Record<string, TaxClass>, context: { marginalRate?: number }) {
+  if (!report.complete || report.coverage.truncated || !report.disposals.length) return null;
+  const sales = report.disposals.map(item => {
+    const taxClass = item.taxClass ?? classifications[item.holdingId];
+    if (!taxClass || item.proceedsMinor <= 0) return null;
+    // The ledger has already allocated cost and net proceeds to this single FIFO lot.
+    // A one-unit representation delegates dated tax rule selection without re-rounding these amounts.
+    return disposeFifo([{ id: item.id, account: item.holdingId, instrument: item.holdingId, acquiredOn: item.acquiredOn, units: 1,
+      costMinor: item.costMinor, taxClass }], { account: item.holdingId, instrument: item.holdingId, units: 1, priceMinorPerUnit: item.proceedsMinor, saleOn: item.on });
+  });
+  if (!sales.every((sale): sale is NonNullable<typeof sale> => sale != null)) return null;
+  return estimateCapitalTax(sales, context);
+}
+
+export function capitalGainsCsv(disposals: InvestmentDisposal[], holdings: Holding[]) {
+  function cell(text: string | number) {
+    // Spreadsheet viewers treat formula-prefixed strings as commands.
+    const value = typeof text === 'string' && /^[=+\-@\t\r]/.test(text) ? `'${text}` : String(text);
+    return `"${value.replaceAll('"', '""')}"`;
+  }
+  return ['Holding,Purchase date,Sale date,Units,Cost in paise,Net proceeds in paise,Gain in paise',
+    ...disposals.map(row => [holdings.find(holding => holding.id === row.holdingId)?.label ?? 'Holding',
+      row.acquiredOn, row.on, row.units, row.costMinor, row.proceedsMinor, row.gainMinor].map(cell).join(','))].join('\n');
+}

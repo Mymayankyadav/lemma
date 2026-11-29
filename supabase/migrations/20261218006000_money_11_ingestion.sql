@@ -47,7 +47,7 @@ begin
   select * into prior_batch from public.money_import_batches where user_id=p_owner and money_import_batches.file_hash=local_state.file_hash;
   if found then
     if prior_batch.account_id<>account.id then raise exception 'This file already belongs to another account' using errcode='22023'; end if;
-    return lemma_money.import_json(p_owner,prior_batch,1500);
+    return lemma_money.import_json(p_owner,prior_batch,50);
   end if;
 
   insert into public.money_sources(user_id,kind,label,account_id)
@@ -108,7 +108,7 @@ begin
     when invalid_running_row is not null or invalid_date_row is not null or running<>closing then 'failed'
     when exists(select 1 from public.money_import_rows where user_id=p_owner and batch_id=batch.id and disposition='review') then 'needs_review'
     else 'parsed' end where user_id=p_owner and id=batch.id returning * into batch;
-  return lemma_money.import_json(p_owner,batch,1500);
+  return lemma_money.import_json(p_owner,batch,50);
 end;
 $$;
 revoke all on function lemma_money.import_preview(uuid,jsonb,text) from public, anon, authenticated, service_role;
@@ -162,13 +162,15 @@ begin
   source_kind:=case alert_source when 'sms' then 'sms_intake' else 'notification_intake' end;
   select case when count(*)=1 then min(a.id::text)::uuid end into account_id
     from public.money_accounts a where a.user_id=p_owner and a.status='active' and a.mask=local_state.mask;
-  insert into public.money_sources(user_id,kind,label,account_id)
-    values(p_owner,source_kind,case alert_source when 'sms' then 'Bank SMS' else 'Bank notification' end,account_id)
-    on conflict(user_id,kind,account_id) do nothing;
-  select s.id into source_id from public.money_sources s where s.user_id=p_owner and s.kind=source_kind
-    and s.account_id is not distinct from local_state.account_id order by s.created_at,s.id limit 1;
   if exists(select 1 from public.money_observations o where o.user_id=p_owner and o.raw_hash=body_hash
     and o.kind=alert_source) then return alert_id; end if;
+  select s.id into source_id from public.money_sources s where s.user_id=p_owner and s.kind=source_kind
+    and s.account_id is not distinct from local_state.account_id order by s.created_at,s.id limit 1;
+  if source_id is null then
+    insert into public.money_sources(user_id,kind,label,account_id)
+      values(p_owner,source_kind,case alert_source when 'sms' then 'Bank SMS' else 'Bank notification' end,account_id)
+      returning id into source_id;
+  end if;
   insert into public.money_observations(id,user_id,source_id,account_id,kind,observed_at,value_on,amount_minor,
     account_hint,ref_text,counterparty_text,raw_hash,grade)
   values(alert_id,p_owner,source_id,account_id,alert_source,occurred_at,(occurred_at at time zone owner_zone)::date,

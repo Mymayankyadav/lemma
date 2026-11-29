@@ -83,6 +83,7 @@ create table public.money_accounts (
   mask text check (mask ~ '^[0-9]{2,4}$'),
   currency char(3) not null default 'INR' references public.money_currencies(code),
   liquidity text not null check (liquidity in ('liquid','near_liquid','locked','market','liability','illiquid')),
+  include_in_available boolean not null default true,
   ledger_account_id uuid not null,
   must_be_real boolean generated always as (true) stored,
   opened_on date not null,

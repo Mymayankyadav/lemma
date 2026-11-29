@@ -1,6 +1,8 @@
 import { Clock3, Download, Link2, Shield } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { authGeneration } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
+import { encryptMoneyBackup } from '../../data/money/backup';
 import type { MoneySettings, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
@@ -71,7 +73,7 @@ export function MoneySettingsPage({ snapshot }: { snapshot: MoneySnapshot }) {
   const { hidden } = useMoneyPrivacy();
   const action = useMoneyAction();
   const online = useOnline();
-  const [exporting, setExporting] = useState(false), [exportError, setExportError] = useState(false);
+  const [exporting, setExporting] = useState(false), [exportError, setExportError] = useState('');
   const [confirmExport, setConfirmExport] = useState(false);
   const advanced = isFlagOn('moneyAdvanced');
   async function update(patch: Partial<MoneySettings>) {
@@ -87,15 +89,25 @@ export function MoneySettingsPage({ snapshot }: { snapshot: MoneySnapshot }) {
     }
     await update({ reserveMinor, certainty, horizonDays, retentionYears });
   }
-  async function download() {
-    setExporting(true); setExportError(false);
+  async function download(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (exporting) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form), password = String(fields.get('password') ?? '');
+    if (password.length < 12 || password !== fields.get('confirmation')) { setExportError('Use at least 12 characters and enter the same password twice.'); return; }
+    form.reset();
+    const generation = authGeneration();
+    setExporting(true); setExportError('');
     try {
       const json = await getMoneyApi().exportAll();
-      const href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-      try { const link = document.createElement('a'); link.href = href; link.download = `lemma-money-${snapshot.asOf.slice(0, 10)}.json`; link.click(); }
+      if (generation !== authGeneration()) return;
+      const encrypted = await encryptMoneyBackup(json, password);
+      if (generation !== authGeneration()) return;
+      const href = URL.createObjectURL(new Blob([encrypted], { type: 'application/json' }));
+      try { const link = document.createElement('a'); link.href = href; link.download = `lemma-money-${snapshot.asOf.slice(0, 10)}.lemma-money`; link.click(); }
       finally { window.setTimeout(() => URL.revokeObjectURL(href), 1_000); }
       setConfirmExport(false);
-    } catch { setExportError(true); }
+    } catch { setExportError('Could not encrypt and download your data. Try again.'); }
     finally { setExporting(false); }
   }
   return <div className="money-stack">
@@ -127,13 +139,15 @@ export function MoneySettingsPage({ snapshot }: { snapshot: MoneySnapshot }) {
       {snapshot.accounts.filter(account => !account.archived).map(account => <MoneyRow key={account.id} leading={<Clock3/>} title={<PrivateText>{account.label}</PrivateText>}
         meta={`As of ${moneyDate(account.asOf)}`} to={`/money/accounts/${account.id}`} trailing={<Grade grade={account.grade} asOf={account.asOf}/>}/>)}
       {!snapshot.accounts.length && <MoneyRow title="No sources connected"/>}
-      <MoneyRow title="Money data export" meta={online ? 'Download your ledger as JSON' : 'Connect to export your money data'} leading={<Download/>} onClick={online ? () => setConfirmExport(true) : undefined}/>
+      <MoneyRow title="Money data export" meta={online ? 'Download a password-protected backup' : 'Connect to export your money data'} leading={<Download/>} onClick={online ? () => { setExportError(''); setConfirmExport(true); } : undefined}/>
     </div></MoneySection>
     {confirmExport && <Sheet open title="Export Money data?" onClose={() => { if (!exporting) setConfirmExport(false); }} className="money-sheet">
-      <div className="money-stack"><p>The JSON download contains your financial records. Save it somewhere you trust.</p>
-        {exportError && <MoneyError>Could not download your data. Try again.</MoneyError>}
-        <Button variant="primary" loading={exporting} onClick={() => void download()}>Download export</Button>
-      </div>
+      <form className="money-form" onSubmit={download}><p>Keep the password with your backup. You’ll need it to open your financial records.</p>
+        <Field label="Backup password" name="password" type="password" autoComplete="new-password" minLength={12} maxLength={120} required autoFocus/>
+        <Field label="Confirm backup password" name="confirmation" type="password" autoComplete="new-password" minLength={12} maxLength={120} required/>
+        {exportError && <MoneyError>{exportError}</MoneyError>}
+        <Button variant="primary" type="submit" loading={exporting}>Download export</Button>
+      </form>
     </Sheet>}
     <MoneyLink to="/money/accounts">Manage accounts</MoneyLink>
   </div>;

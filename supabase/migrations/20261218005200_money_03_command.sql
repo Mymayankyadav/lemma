@@ -298,10 +298,11 @@ begin
       insert into public.money_ledger_accounts(user_id,type,path)
       values(p_owner,case when liquidity='liability' then 'liability' else 'asset' end,'account:'||p_id) returning id into first_id;
       insert into public.money_accounts(id,user_id,institution_id,kind,label_text,mask,currency,liquidity,ledger_account_id,
-        opened_on,credit_limit_minor,statement_day,due_day,coverage)
+        opened_on,credit_limit_minor,statement_day,due_day,coverage,include_in_available)
       values(p_id,p_owner,(p_patch ->> 'institutionId')::uuid,kind,label,p_patch ->> 'mask',coalesce(p_patch ->> 'currency','INR'),
         liquidity,first_id,opened_on,lemma_money.minor(p_patch,'creditLimitMinor',false),(p_patch ->> 'statementDay')::smallint,
-        (p_patch ->> 'dueDay')::smallint,coalesce(p_patch ->> 'coverage','manual')) returning * into a;
+        (p_patch ->> 'dueDay')::smallint,coalesce(p_patch ->> 'coverage','manual'),
+        coalesce((p_patch ->> 'includeInAvailable')::boolean,liquidity='liquid')) returning * into a;
       -- Even zero is a reported starting balance, distinct from missing evidence.
       insert into public.money_ledger_accounts(user_id,type,path) values(p_owner,'equity','equity:opening')
         on conflict(user_id,path) do nothing;
@@ -327,6 +328,7 @@ begin
           statement_day=case when p_patch ? 'statementDay' then (p_patch ->> 'statementDay')::smallint else m.statement_day end,
           due_day=case when p_patch ? 'dueDay' then (p_patch ->> 'dueDay')::smallint else m.due_day end,
           credit_limit_minor=case when p_patch ? 'creditLimitMinor' then lemma_money.minor(p_patch,'creditLimitMinor',false) else m.credit_limit_minor end,
+          include_in_available=coalesce((p_patch ->> 'includeInAvailable')::boolean,m.include_in_available),
           liquidity=case when m.liquidity='liability' then m.liquidity
             when p_patch ->> 'liquidity'='instant' then 'liquid' when p_patch ->> 'liquidity'='delayed' then 'near_liquid'
             else coalesce(p_patch ->> 'liquidity',m.liquidity) end,
@@ -614,7 +616,9 @@ begin
       raise exception 'Command did not make a Money change' using errcode='22023';
     end if;
     insert into public.money_action_history(user_id,resource,operation,target_id,source,client,before_data,after_data)
-    values(p_owner,resource_name,operation_name,target_id,p_source,p_client,command_result -> 'before',command_result -> 'after')
+    values(p_owner,resource_name,operation_name,target_id,p_source,p_client,
+      case when resource_name='money_payees' and pg_catalog.jsonb_typeof(command_result -> 'before')='object' then (command_result -> 'before') - 'vpa'::text else command_result -> 'before' end,
+      case when resource_name='money_payees' and pg_catalog.jsonb_typeof(command_result -> 'after')='object' then (command_result -> 'after') - 'vpa'::text else command_result -> 'after' end)
     returning no into action_number;
     receipt := pg_catalog.jsonb_build_object('operationId',request_id,'status',coalesce(command_result ->> 'status','applied'),
       'changed',command_result -> 'changed','actionNo',action_number,'conflict',null);
@@ -634,8 +638,11 @@ begin
 
   -- A grant bearer is shown once. Never retain it in a receipt or journal.
   insert into public.money_command_receipts(user_id,operation_id,resource,request_hash,result)
-  values(p_owner,request_id,resource_name,fingerprint,case when resource_name='money_grants'
-    then receipt #- '{result,token}' else receipt end);
+  values(p_owner,request_id,resource_name,fingerprint,case
+    when resource_name='money_grants' then receipt #- '{result,token}'
+    when resource_name='money_executions' and operation_name='handoff'
+      then receipt #- '{result,vpa}' #- '{result,orders}' #- '{result,payeeLabel}' #- '{result,noteText}'
+    else receipt end);
   return receipt;
 end;
 $$;

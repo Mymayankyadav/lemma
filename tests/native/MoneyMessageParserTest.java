@@ -1,0 +1,37 @@
+package io.github.mymayankyadav.lemma;
+
+/** Pure-Java fixtures; no device SMS, permission or real bank message is accessed. */
+public final class MoneyMessageParserTest {
+    private static int checked=0;
+    private static void check(boolean value,String label) { checked++; if(!value) throw new AssertionError(label); }
+    public static void main(String[] args) {
+        long at=System.currentTimeMillis();
+        String[] senders={"HDFCBK","VM-HDFCBK","ICICIB","SBIUPI","AXISBK","KOTAKB","IDFCFB","PNBSMS"};
+        for(String sender:senders) {
+            MoneyMessageParser.Alert alert=MoneyMessageParser.parse("sms",sender,"INR 450.29 debited from A/c **1234 to CAMPUS STORE on 28-Nov. Ref 123456789012. Avl bal INR 21,480.00",at);
+            check(alert!=null && alert.amountMinor==-45029,"Exact transaction amount: "+sender);
+            check("1234".equals(alert.accountMask),"Only account suffix");
+            check(alert.bodyHash.length()==64 && !alert.bodyHash.contains("CAMPUS"),"Opaque hash");
+        }
+        MoneyMessageParser.Alert credit=MoneyMessageParser.parse("sms","HDFCBK","A/c XX1234 credited with INR 62,000.00 from SALARY on 28-Nov. Avl bal Rs 83,480.00",at);
+        check(credit!=null && credit.amountMinor==6200000,"Credit direction");
+        MoneyMessageParser.Alert reordered=MoneyMessageParser.parse("sms","HDFCBK","Avl bal INR 5,000. A/c XX1234 debited Rs 120 at CAFE",at);
+        check(reordered!=null && reordered.amountMinor==-12000,"Balance before amount is not transaction");
+        String[] rejected={
+            "OTP 123456 for INR 450 debited A/c XX1234", "Your PIN is 1234. INR 450 paid A/c XX1234",
+            "INR 450 payment request for A/c XX1234", "INR 450 debited failed for A/c XX1234",
+            "INR 450 due for card XX1234", "INR 1.234 debited A/c XX1234", "INR 1,2 debited A/c XX1234",
+            "INR 0 debited A/c XX1234", "INR 450 debited A/c 123456789012", "INR 450 debited and INR 450 credited A/c XX1234",
+            "INR 450 debited plus INR 20 fee A/c XX1234", "INR 450 paid cashback offer A/c XX1234",
+            "INR 90071992547410 debited A/c XX1234", "Your verification code: 123456. INR 450 paid A/c XX1234"
+        };
+        for(int i=0;i<rejected.length;i++) check(MoneyMessageParser.parse("sms","HDFCBK",rejected[i],at)==null,"Reject private/ambiguous fixture "+i);
+        check(MoneyMessageParser.parse("sms","MYFRND","INR 120 debited A/c XX1234",at)==null,"Untrusted SMS sender");
+        check(MoneyMessageParser.parse("notification","com.untrusted.app","Paid ₹120 to CAFE",at)==null,"Untrusted package");
+        MoneyMessageParser.Alert notification=MoneyMessageParser.parse("notification","com.phonepe.app","Paid ₹120 to CAFE",at);
+        check(notification!=null && notification.amountMinor==-12000,"Allowlisted notification");
+        check(MoneyMessageParser.parse("sms","HDFCBK","INR 120 debited A/c XX1234",at+86400000)==null,"Reject future observation");
+        check(MoneyMessageParser.parse("sms","HDFCBK","x".repeat(4097),at)==null,"Bound raw input");
+        System.out.println("Money parser passed "+checked+" synthetic checks");
+    }
+}

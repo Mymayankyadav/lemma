@@ -1,5 +1,6 @@
 create function lemma_money.evaluation_context(p_owner uuid,p jsonb,p_chat boolean default false) returns jsonb
 language plpgsql stable set search_path = '' as $$
+<<evaluation_state>>
 declare
   kind text:=p ->> 'kind';
   amount bigint:=lemma_money.minor(p,'amountMinor');
@@ -15,6 +16,7 @@ declare
   hard boolean;
   blocked boolean;
   wait_days integer;
+  hard_cap numeric;
   stock jsonb;
   facts jsonb:='[]'::jsonb;
   current_watermark text:=lemma_money.watermark(p_owner);
@@ -38,13 +40,16 @@ begin
   select v.remains,v.hard into remaining,hard
   from (select (e.value->>'budgetMinor')::numeric-(e.value->>'spentMinor')::numeric as remains,
     (e.value->>'hard')::boolean as hard from pg_catalog.jsonb_array_elements(lemma_money.envelopes(p_owner,day)) e(value)
-    where e.value->>'categoryId' is null or e.value->>'categoryId'=category_id::text) v
+    where e.value->>'categoryId' is null or e.value->>'categoryId'=evaluation_state.category_id::text) v
   order by v.hard desc,v.remains limit 1;
   select coalesce(bool_or((mp.kind in ('purchase_cap','category_cap') and mp.effect='block' and amount>mp.limit_minor)
-    or (mp.kind='reserve' and mp.effect='block' and (available->>'value')::numeric-amount<mp.limit_minor)),false),
-    max(mp.days) filter(where mp.kind='cooldown' and mp.effect in ('warn','block'))
-  into blocked,wait_days from public.money_policies mp where mp.user_id=p_owner and mp.enabled
-    and (mp.category_id is null or mp.category_id=category_id);
+    or (mp.kind='reserve' and mp.effect='block' and (available->>'value')::numeric-amount<mp.limit_minor)
+    or (mp.kind='cooldown' and mp.effect='block' and mp.days>0)),false),
+    max(mp.days) filter(where mp.kind='cooldown' and mp.effect in ('warn','block')),
+    min(case when mp.kind='reserve' then (available->>'value')::numeric-mp.limit_minor else mp.limit_minor end)
+      filter(where mp.effect='block' and mp.kind in ('reserve','purchase_cap','category_cap'))
+  into blocked,wait_days,hard_cap from public.money_policies mp where mp.user_id=p_owner and mp.enabled
+    and (mp.category_id is null or mp.category_id=evaluation_state.category_id);
   if category_id is null and (exists(select 1 from public.money_envelopes e
     where e.user_id=p_owner and e.category_id is not null and e.hard) or exists(select 1 from public.money_policies mp
     where mp.user_id=p_owner and mp.enabled and mp.category_id is not null and mp.effect='block')) then
@@ -52,6 +57,12 @@ begin
   end if;
   if not p_chat and supply_id is not null then
     select pg_catalog.jsonb_build_object('quantity',o.quantity,'ageDays',day-o.observed_on,'dailyRate',s.daily_rate,
+      'minimum',(
+        select case when p.params->>'minimum' ~ '^[1-9][0-9]{0,3}$' then (p.params->>'minimum')::integer end
+        from public.money_policies p where p.user_id=p_owner and p.kind='duplicate_check' and p.enabled
+          and (p.category_id is null or p.category_id=evaluation_state.category_id)
+          and (p.params->>'itemClass' is null or p.params->>'itemClass'=s.item_class)
+        order by (p.params->>'itemClass' is not null) desc,p.id limit 1),
       'grade',case when o.observed_on=day then 'reported'
         when day-o.observed_on<=case when s.expires_on is null then 60 else 14 end then 'estimated' else 'stale' end)
     into stock from public.supply_items s
@@ -74,6 +85,7 @@ begin
   return pg_catalog.jsonb_build_object('kind',kind,'title',label,'amountMinor',amount,'facts',facts,
     'watermark',current_watermark,'asOf',pg_catalog.now(),'expiresAt',pg_catalog.now()+interval '10 minutes',
     'grade',coalesce(cash->>'grade','missing'),'engine','simple','policyVersion','money-native-1','stock',stock,
+    'hardSpendMinor',hard_cap,
     'input',pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object('amountMinor',amount,
       'safeToSpendMinor',cash->'value','envelopeRemainingMinor',remaining,'envelopeHard',hard,'blocked',blocked,
       'blockReason',case when blocked then 'An owner spending rule blocks this option. Check the category and limit.' end,

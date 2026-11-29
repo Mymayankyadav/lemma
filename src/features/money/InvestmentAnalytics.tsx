@@ -1,0 +1,197 @@
+import { ChartPie, Download, FileText, Info, TriangleAlert } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { authGeneration, authOwner } from '../../data/authBoundary';
+import type { Holding, InvestmentGoal, MoneySnapshot } from '../../data/money/contract';
+import type { InvestmentReport, TaxClass } from '../../data/money/investment-report';
+import { getMoneyApi } from '../../data/money';
+import { Button, Field, Sheet } from '../../ui/v7/components';
+import { Chart } from '../../ui/v7/Chart';
+import { InfoTip } from '../../ui/v7/InfoTip';
+import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
+import { formText, SelectField } from './forms';
+import { moneyDate, moneyText } from './format';
+import { capitalGainsCsv, goalProjection, holdingPerformance, portfolioPerformance, portfolioRisk, pricesFor, representedExposure, taxEstimate } from './investmentReport';
+
+const percentage = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 2 });
+const percent = (value: number | null | undefined) => value != null && Number.isFinite(value) ? percentage.format(value) : '—';
+const gainClasses: Record<TaxClass, string> = { equity_stt: 'Equity with applicable STT', specified_debt: 'Specified debt fund', listed_other: 'Other listed asset', unlisted_other: 'Other unlisted asset', slab: 'Slab-taxed asset' };
+const reportDate = (value: string) => moneyDate(value);
+
+function useInvestReport(snapshot: MoneySnapshot, holdingId?: string, from?: string, to?: string, enabled = true) {
+  return useQuery({ queryKey: ['money', snapshot.mode === 'live' ? authOwner() : 'demo', 'invest-report', holdingId, from, to],
+    queryFn: () => getMoneyApi().investReport(holdingId, from, to), enabled, retry: false });
+}
+
+function ReportStatus({ query, children }: { query: ReturnType<typeof useInvestReport>; children: (report: InvestmentReport) => React.ReactNode }) {
+  if (query.isPending) return <MoneyLoading/>;
+  if (query.error || !query.data) return <MoneyError retry={() => void query.refetch()}>Investment evidence could not be loaded.</MoneyError>;
+  return <>{children(query.data)}</>;
+}
+
+export function PortfolioReturns({ snapshot }: { snapshot: MoneySnapshot }) {
+  const query = useInvestReport(snapshot);
+  const { hidden } = useMoneyPrivacy();
+  return <MoneySection title="Performance"><ReportStatus query={query}>{report => {
+    const metrics = portfolioPerformance(report, snapshot.holdings);
+    const tradeFees = report.trades.reduce((sum, row) => sum + row.feeMinor, 0);
+    return <div className="v7-card money-list"><MoneyRow title={metrics?.annualised ? <span className="money-wrap">XIRR <InfoTip label="XIRR">Annualised return weighted by the dates of your additions and withdrawals.</InfoTip></span> : 'Absolute return'}
+      meta={metrics ? `${reportDate(metrics.startOn)} to ${reportDate(metrics.endOn)}` : 'Complete dated cash flows and valuations on one date are needed.'}
+      trailing={hidden && metrics?.value != null ? '•••' : percent(metrics?.value)}/>
+      {report.trades.length > 0 && <MoneyRow title="Recorded trade charges" trailing={<Amount minor={tradeFees}/>} meta={<Grade grade="reported" asOf={report.asOf}/>}/>}
+      <MoneyRow title="Risk and concentration" to="/money/invest/look"/>
+    </div>;
+  }}</ReportStatus></MoneySection>;
+}
+
+export function HoldingAnalytics({ snapshot, holding }: { snapshot: MoneySnapshot; holding: Holding }) {
+  const query = useInvestReport(snapshot, holding.id);
+  return <ReportStatus query={query}>{report => <HoldingReport report={report} holding={holding}/>}</ReportStatus>;
+}
+
+function HoldingReport({ report, holding }: { report: InvestmentReport; holding: Holding }) {
+  const { hidden } = useMoneyPrivacy();
+  const metrics = useMemo(() => holdingPerformance(report, holding), [report, holding]);
+  const quotes = pricesFor(report, holding);
+  const series = quotes.filter((_, index) => index % Math.max(1, Math.ceil(quotes.length / 54)) === 0 || index === quotes.length - 1);
+  const lots = report.lots.filter(row => row.holdingId === holding.id && Number(row.unitsRemaining) > 0);
+  const trades = report.trades.filter(row => row.holdingId === holding.id);
+  const benchmark = report.benchmarks.find(row => row.instrumentId === holding.instrumentId);
+  const priceStart = series[0] ? Number(series[0].price) : 0;
+  const benchmarkMap = new Map(benchmark?.points.map(point => [point.on, point.level]));
+  const benchmarkStart = series.length >= 2 ? benchmarkMap.get(series[0].on) : undefined;
+  const chart = priceStart > 0 && series.length >= 2 ? series.map(quote => ({ label: reportDate(quote.on),
+    values: [Number(quote.price) / priceStart * 100] })) : [];
+  const compareChart = benchmarkStart !== undefined && series.every(quote => benchmarkMap.has(quote.on)) && chart.length > 0;
+  if (compareChart) chart.forEach((row, index) => row.values.push(benchmarkMap.get(series[index].on)! / benchmarkStart * 100));
+  return <div className="money-stack">
+    {chart.length > 0 && <MoneySection title="Price history">
+      {hidden ? <div className="v7-card money-chart-empty"><ShowAmounts>Show price history</ShowAmounts></div> : <Chart title="Price history" kind="line" data={chart}
+        format={value => Number.isFinite(value) ? value.toFixed(1) : '—'} summary={`Prices rebased to 100 on ${reportDate(series[0].on)}. Last quote ${reportDate(series.at(-1)!.on)}.`}
+        series={[{ label: holding.label, color: 'var(--v7-role-text-primary)' }, ...(compareChart ? [{ label: benchmark!.label, color: 'var(--v7-role-viz-neutral)' }] : [])]}/>}</MoneySection>}
+    <MoneySection title="Performance"><div className="v7-card money-list">
+      <MoneyRow title={metrics?.annualised ? <span className="money-wrap">XIRR <InfoTip label="XIRR">An annual return that accounts for when you bought or sold.</InfoTip></span> : 'Absolute return'}
+        trailing={hidden && metrics?.value != null ? '•••' : percent(metrics?.value)}
+        meta={metrics?.value != null ? `${metrics.basis === 'modified_dietz' ? 'Modified Dietz estimate' : metrics.basis === 'twr' ? 'Time-weighted return' : 'Money-weighted return'} · ${reportDate(metrics.endOn)}` : 'Available once dated trades reconcile to the current units and holdings value.'}/>
+      {metrics?.timeWeighted && <MoneyRow title="Time-weighted return" meta="Price and trade-date marks" trailing={hidden ? '•••' : percent(metrics.timeWeighted.return)}/>}
+      {metrics?.comparison && <><MoneyRow title="Index-equivalent XIRR" meta={`${metrics.benchmark} · same dates and cash flows`}
+        trailing={hidden ? '•••' : percent(metrics.comparison.benchmark)}/>
+      <MoneyRow title="Annual excess return" meta={metrics.years < 3 ? 'Early estimate · under three years' : 'Replay of your cash flows'} trailing={hidden ? '•••' : percent(metrics.comparison.excess)}/>
+      {metrics.comparison.kaplanSchoar != null && <MoneyRow title={<span className="money-wrap">PME <InfoTip label="PME">Portfolio distributions and ending value relative to contributions replayed in the benchmark.</InfoTip></span>}
+        trailing={hidden ? '•••' : metrics.comparison.kaplanSchoar.toFixed(2)}/>}</>}
+    </div></MoneySection>
+    {lots.length > 0 && <MoneySection title="Open lots (FIFO)"><div className="v7-card money-list">{lots.slice(0, 30).map(lot => <MoneyRow key={lot.id} title={reportDate(lot.acquiredOn)}
+      meta={`${lot.unitsRemaining} units`} trailing={<Amount minor={lot.costMinor} detail/>}/>)}</div></MoneySection>}
+    {trades.length > 0 && <MoneySection title="Trade history"><div className="v7-card money-list">{[...trades].reverse().slice(0, 20).map(trade => <MoneyRow key={trade.id}
+      title={`${trade.side === 'buy' ? 'Bought' : 'Sold'} ${trade.units} units`} meta={<>{reportDate(trade.on)} · Charges <Amount minor={trade.feeMinor} detail/></>} trailing={<Amount minor={trade.netMinor * (trade.side === 'buy' ? -1 : 1)} signed detail/>}/>)}</div></MoneySection>}
+  </div>;
+}
+
+export function InvestmentLookThrough({ snapshot }: { snapshot: MoneySnapshot }) {
+  const query = useInvestReport(snapshot);
+  const { hidden } = useMoneyPrivacy();
+  return <div className="money-stack"><ShowAmounts/><ReportStatus query={query}>{report => {
+    const exposure = representedExposure(report, snapshot.holdings), risk = portfolioRisk(report, snapshot.holdings);
+    const label = (id: string) => snapshot.holdings.find(row => row.instrumentId === id)?.label ?? 'Fund';
+    return <>
+      {exposure ? <MoneySection title="Underlying holdings"><div className="v7-card money-list">
+        <MoneyRow title="Exposure coverage" meta={report.coverage.disclosureMonth ? `Disclosures as of ${reportDate(report.coverage.disclosureMonth)}` : 'Recorded shares and dated fund disclosures'} trailing={hidden ? '•••' : percent(exposure.coveredWeight)}/>
+        {exposure.effectiveHoldings !== null && <MoneyRow title="Effective holdings" meta="Equally weighted holdings with the same concentration in the covered portion" trailing={hidden ? '•••' : exposure.effectiveHoldings.toFixed(1)}/>}
+        {exposure.stocks.slice(0, 10).map(stock => <MoneyRow key={stock.stockId} title={<PrivateText>{exposure.stockLabels.get(stock.stockId) ?? stock.stockId}</PrivateText>}
+          meta={[stock.sector, stock.size].filter(Boolean).join(' · ')} trailing={hidden ? '•••' : percent(stock.weight)}/>)}
+      </div></MoneySection> : <MoneyEmpty title="No exposure evidence yet">Tracked shares appear here. Fund overlap uses dated disclosures for the funds in your portfolio.</MoneyEmpty>}
+      {exposure && (exposure.sectors.length > 0 || exposure.sizes.length > 0) && <div className="money-two-columns">
+        {!!exposure.sectors.length && <MoneySection title="Sector exposure"><div className="v7-card money-list">{exposure.sectors.slice(0, 10).map(row => <MoneyRow key={row.name} title={row.name} trailing={hidden ? '•••' : percent(row.weight)}/>)}</div></MoneySection>}
+        {!!exposure.sizes.length && <MoneySection title="Market-cap exposure"><div className="v7-card money-list">{exposure.sizes.map(row => <MoneyRow key={row.name} title={row.name} trailing={hidden ? '•••' : percent(row.weight)}/>)}</div></MoneySection>}
+      </div>}
+      {exposure && exposure.overlap.length > 0 && <MoneySection title="Overlap"><div className="money-scroll-table v7-card"><table>
+        <caption>Share of underlying holdings common to each pair</caption><thead><tr><th scope="col">Holding</th><th scope="col">With</th><th scope="col">Overlap</th></tr></thead>
+        <tbody>{exposure.overlap.slice(0, 30).map(row => <tr key={`${row.a}/${row.b}`}><th scope="row"><PrivateText>{label(row.a)}</PrivateText></th><td><PrivateText>{label(row.b)}</PrivateText></td>
+          <td>{hidden ? '•••' : `${percent(row.weight)}${row.flagged ? ' · above 50%' : ''}`}</td></tr>)}</tbody>
+      </table></div></MoneySection>}
+      <MoneySection title="Risk"><div className="v7-card money-list">
+        {risk ? <><MoneyRow title="Monthly volatility" meta={`Market-linked holdings · quotes through ${reportDate(risk.on)}`} trailing={hidden ? '•••' : percent(risk.volatility?.monthly)}/>
+          <MoneyRow title="Largest drawdown" meta={risk.drawdown?.bottomOn ? `Low on ${reportDate(risk.drawdown.bottomOn)}` : 'Matched daily prices'} trailing={hidden ? '•••' : percent(risk.drawdown?.worst)}/></>
+          : <MoneyRow leading={<Info/>} title="Risk history unavailable" meta="Risk estimates need matched dated returns for the market-linked holdings."/>}
+      </div></MoneySection>
+    </>;
+  }}</ReportStatus></div>;
+}
+
+export function GoalAnalysis({ goal, snapshot }: { goal: InvestmentGoal; snapshot: MoneySnapshot }) {
+  const query = useInvestReport(snapshot);
+  const { hidden } = useMoneyPrivacy();
+  const projection = useMemo(() => query.data && goalProjection(query.data, snapshot, goal), [query.data, snapshot, goal]);
+  const [year, month] = goal.targetOn.split('-').map(Number), [currentYear, currentMonth] = snapshot.asOf.slice(0, 10).split('-').map(Number);
+  const months = Math.max(0, (year - currentYear) * 12 + month - currentMonth);
+  const contribution = months > 0 ? Math.ceil(Math.max(0, goal.targetMinor - goal.allocatedMinor) / months) : null;
+  const probability = projection?.probability ?? goal.probability;
+  return <MoneySection title="Goal outlook"><div className="v7-card money-stack">
+    {probability != null ? <><p>Estimated probability <strong>{percent(probability)}</strong>{projection && ` · range ${projection.probabilityRange.map(percent).join('–')}`}</p>
+      <div className="money-goal-progress" role="img" aria-label={`Estimated probability ${percent(probability)}`}><span style={{ width: `${probability * 100}%` }}/></div>
+      {projection && <><p className="money-meta">Based on {projection.assumptions.historyMonths} months of historical returns and inflation.</p>
+        {projection.requiredMonthlyMinor != null && <p>For 80% probability <Amount minor={projection.requiredMonthlyMinor}/> per month.</p>}
+        <p>Shortfall in the worst 10% of paths <Amount minor={projection.expectedShortfall10Minor}/>.</p></>}</>
+      : <p className="money-meta">A probability requires a return and inflation history for your target allocation.</p>}
+    {contribution !== null && <p className="money-meta">With no investment growth, set aside <Amount minor={contribution}/> each month for {months} months.</p>}
+    {hidden && projection && <ShowAmounts/>}
+  </div></MoneySection>;
+}
+
+export function CapitalGains({ snapshot }: { snapshot: MoneySnapshot }) {
+  const current = Number(snapshot.asOf.slice(0, 4)) - (Number(snapshot.asOf.slice(5, 7)) < 4 ? 1 : 0);
+  const [year, setYear] = useState(current);
+  const query = useInvestReport(snapshot, undefined, `${year}-04-01`, `${year + 1}-03-31`);
+  const { hidden } = useMoneyPrivacy();
+  const [classifying, setClassifying] = useState(false);
+  const [classification, setClassification] = useState<Record<string, TaxClass>>({});
+  const [rate, setRate] = useState<number | undefined>();
+  const [error, setError] = useState('');
+  const report = query.data;
+  const estimates = useMemo(() => report ? taxEstimate(report, classification, { marginalRate: rate }) : null, [report, classification, rate]);
+  const unclassified = Array.from(new Set(report?.disposals.filter(row => !row.taxClass).map(row => row.holdingId) ?? []));
+  function saveAssumptions(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const fields = new FormData(event.currentTarget);
+    const next = Object.fromEntries(unclassified.flatMap(id => {
+      const value = formText(fields, id);
+      return Object.hasOwn(gainClasses, value) ? [[id, value as TaxClass]] : [];
+    }));
+    const input = formText(fields, 'rate'), number = input ? Number(input) : undefined;
+    if (number !== undefined && (!Number.isFinite(number) || number < 0 || number > 100)) { setError('Enter a rate from 0% to 100%.'); return; }
+    setClassification(next); setRate(number === undefined ? undefined : number / 100); setClassifying(false);
+  }
+  function download() {
+    if (!report || hidden || !report.complete || report.coverage.truncated) return;
+    const owner = authGeneration(), csv = capitalGainsCsv(report.disposals, snapshot.holdings);
+    if (owner !== authGeneration()) return;
+    const href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    try { const link = document.createElement('a'); link.href = href; link.download = `lemma-capital-gains-${year}-${year + 1}.csv`; link.click(); }
+    finally { window.setTimeout(() => URL.revokeObjectURL(href), 1_000); }
+  }
+  return <div className="money-stack"><div className="money-between"><div className="money-form"><SelectField label="Tax year" value={year} onChange={event => { setYear(Number(event.target.value)); setClassification({}); }}>
+    {[current, current - 1, current - 2, current - 3].map(value => <option key={value} value={value}>{value}–{String(value + 1).slice(-2)}</option>)}</SelectField></div><ShowAmounts/></div>
+    <ReportStatus query={query}>{data => data.disposals.length ? <>
+      <MoneySection title="Recorded FIFO disposals"><div className="v7-card money-list">{data.disposals.slice(0, 25).map(row => <MoneyRow key={row.id} leading={<FileText/>}
+        title={<PrivateText>{snapshot.holdings.find(holding => holding.id === row.holdingId)?.label ?? 'Holding'}</PrivateText>}
+        meta={<>{reportDate(row.on)} · {row.units} units · Cost <Amount minor={row.costMinor} detail/></>} trailing={<Amount minor={row.gainMinor} detail signed/>}/>)}</div></MoneySection>
+      {!data.complete && <MoneyError>Results cover part of the trade history. Load the complete period before exporting or estimating tax.</MoneyError>}
+      {data.complete && <MoneySection title="Capital gains estimate">
+        <Button onClick={() => { setError(''); setClassifying(true); }}>Set tax assumptions</Button>
+        {estimates ? <div className="v7-card money-list">
+          {estimates.rows.map(row => <MoneyRow key={`${row.taxClass}-${row.term}-${row.source}`} title={`${gainClasses[row.taxClass]} · ${row.term === 'long' ? 'Long-term' : 'Short-term'}`}
+            meta={<>Taxable <Amount minor={row.taxableMinor}/> · <a href={row.source} target="_blank" rel="noreferrer">Rule source</a></>} trailing={<Amount minor={row.gainMinor} signed/>}/>)}
+          {estimates.rows.some(row => row.taxClass === 'equity_stt' && row.term === 'long') && <MoneyRow title="Remaining equity exemption" trailing={<Amount minor={estimates.remainingEquityExemptionMinor}/>}/>}
+          <MoneyRow title="Estimated tax" meta={<Grade grade="estimated"/>} trailing={<Amount minor={estimates.totalMinor}/>}/>
+        </div> : <div className="v7-card money-list"><MoneyRow leading={<TriangleAlert/>} title="Tax classification needed" meta="Choose the rule class for each disposal or record any missing cost evidence."/></div>}
+      </MoneySection>}
+      <Button disabled={hidden || !data.complete} onClick={download}><Download size={17} aria-hidden="true"/> Export capital-gains CSV</Button>
+    </> : <MoneyEmpty title="No realised gains recorded" action={<MoneyLink to="/money/invest"><ChartPie aria-hidden="true"/>Open portfolio</MoneyLink>}>Record trades and their FIFO costs to calculate realised gains.</MoneyEmpty>}</ReportStatus>
+    {classifying && <Sheet open title="Tax assumptions" onClose={() => setClassifying(false)} className="money-sheet"><form className="money-form" onSubmit={saveAssumptions}>
+      {unclassified.map(id => <SelectField key={id} name={id} label={snapshot.holdings.find(holding => holding.id === id)?.label ?? 'Holding'} defaultValue={classification[id] ?? ''} required>
+        <option value="">Choose class</option>{Object.entries(gainClasses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </SelectField>)}
+      <Field label="Marginal rate (%)" name="rate" type="number" min={0} max={100} step="0.01" defaultValue={rate === undefined ? '' : rate * 100} optional/>
+      {error && <MoneyError>{error}</MoneyError>}<Button type="submit" variant="primary">Estimate tax</Button>
+    </form></Sheet>}
+  </div>;
+}

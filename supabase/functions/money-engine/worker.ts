@@ -1,6 +1,6 @@
 import { fitEssentialSpend, simpleCashflow, simulateCashflow, summarizeCashflow } from '../_shared/money/forecast.ts'
 import type { CashEvent, CashPath, CashflowInput, CoverageGap, ForecastSummary } from '../_shared/money/forecast.ts'
-import { moneyInt, moneyRound } from '../_shared/money/stats.ts'
+import { moneyInt, moneyRound, quantile } from '../_shared/money/stats.ts'
 
 export interface ForecastPayload {
   owner: string
@@ -16,27 +16,51 @@ export interface ForecastPayload {
   history: { id: string; days: { on: string; amountsMinor: number[] }[] }[]
   gaps: CoverageGap[]
   historyDays: number
+  capturedAt?: string
+  targetAlpha?: number
 }
 
 export interface ForecastCursor { paths: CashPath[] }
+
+export interface ForecastQualification {
+  sourceSha256?: string
+  alpha?: number
+  periods?: number
+  breaches?: number
+}
 
 const nativeVersion = 'money-native-1'
 const advancedVersion = 'money-prob-1'
 const pathCount = 4000
 
-function readModel(engine: 'simple' | 'advanced', summary: ForecastSummary, payload: ForecastPayload, modelCount: number) {
+function readModel(
+  engine: 'simple' | 'advanced', summary: ForecastSummary, payload: ForecastPayload, modelCount: number,
+  paths: readonly CashPath[], qualification: ForecastQualification, elapsedMs: number,
+) {
+  const isAdvanced = engine === 'advanced'
+  const targetAlpha = payload.targetAlpha ?? .05
+  const alpha = qualification.alpha ?? targetAlpha
+  const prelog = isAdvanced && payload.capturedAt ? {
+    capturedAt:payload.capturedAt,startOn:payload.startOn, targetAlpha, appliedAlpha:alpha, openingMinor:payload.startingMinor,
+    startingGrade:payload.startingGrade,reserveMinor:payload.reserveMinor,
+    predictedMinimum:quantile(paths.map(path=>path.minimumMinor),alpha),
+  } : undefined
   return {
     engine, policyVersion: engine === 'simple' ? nativeVersion : advancedVersion,
     horizonOn: summary.horizonEnd, seed: summary.seed, grade: 'estimated',
-    points: summary.daily.map(day => ({
+    points: summary.daily.map((day,index) => ({
       date: day.on, p05: day.q05, p25: day.q25, p50: day.q50, p75: day.q75, p95: day.q95,
       reserveMinor: payload.reserveMinor, breachProbability: day.breachProbability,
+      ...(isAdvanced && index<14 ? {sample:paths.slice(0,64).map(path=>path.cashMinor[index])} : {}),
     })),
     safeToSpend: ([90,95,99] as const).map((certainty, i) => ({
       certainty, amountMinor: summary.safeToSpend[(['0.90','0.95','0.99'] as const)[i]],
     })),
-    calibration: { periods: 0, breaches: 0, status: 'learning', note: 'Live calibration needs closed weekly origins.',
-      sampleCount: summary.sampleCount, minima: summary.minima, lowestPoint: summary.lowestPoint, historyDays: payload.historyDays ?? 0 },
+    calibration: { periods: qualification.periods ?? 0, breaches: qualification.breaches ?? 0,
+      status: 'learning', note: 'Live calibration needs closed weekly origins.',
+      sampleCount: summary.sampleCount, minima: summary.minima, lowestPoint: summary.lowestPoint, historyDays: payload.historyDays ?? 0,
+      ...(isAdvanced ? { prelog, sourceSha256:qualification.sourceSha256,lastSliceElapsedMs:Math.ceil(elapsedMs) } : {}),
+    },
     assumptions: [
       'Scheduled bills and SIPs. Card dues and reservations are already in starting cash.',
       modelCount > 0 ? 'Essential spend uses classified history, including days with no expense.' : 'Material essential spend history is required.',
@@ -47,7 +71,9 @@ function readModel(engine: 'simple' | 'advanced', summary: ForecastSummary, payl
   }
 }
 
-export function runForecastSlice(payload: ForecastPayload, cursor: ForecastCursor | null, budgetMs = 450) {
+export function runForecastSlice(
+  payload: ForecastPayload, cursor: ForecastCursor | null, budgetMs = 450, qualification: ForecastQualification = {},
+) {
   if (!moneyInt(payload.startingMinor) || payload.startingGrade === 'missing' || !payload.history.length) {
     return { cursor: null, runs: [] }
   }
@@ -77,7 +103,8 @@ export function runForecastSlice(payload: ForecastPayload, cursor: ForecastCurso
   if (paths.length < pathCount) return { cursor: { paths }, runs: null }
   const baseline: CashflowInput = { ...input, policyVersion: nativeVersion }
   return { cursor: null, runs: [
-    readModel('simple', summarizeCashflow(baseline,[simpleCashflow(baseline)]), payload, models.length),
-    readModel('advanced', summarizeCashflow(input,paths), payload, models.length),
+    readModel('simple', summarizeCashflow(baseline,[simpleCashflow(baseline)]), payload, models.length, [],qualification,performance.now()-started),
+    readModel('advanced', summarizeCashflow(input,paths,qualification.alpha,payload.targetAlpha), payload, models.length,
+      paths,qualification,performance.now()-started),
   ] }
 }

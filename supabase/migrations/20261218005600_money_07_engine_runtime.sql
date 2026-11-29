@@ -158,7 +158,7 @@ begin
     'startingMinor',cash->'value','startingGrade',cash->'grade','reserveMinor',settings->'reserveMinor',
     'countExpectedIncome',settings->'countExpectedIncome','nominalHorizonDays',horizon,
     'days',least(62,greatest(horizon+10,30)),'events',events,'history',history,'gaps',gaps,
-    'historyDays',observed_days);
+    'historyDays',observed_days,'capturedAt',pg_catalog.now(),'targetAlpha',1-(settings->>'certainty')::numeric/100);
 end;
 $$;
 revoke all on function lemma_money.engine_input(uuid,text) from public,anon,authenticated,service_role;

@@ -285,7 +285,9 @@ export function safeToSpend(minimaMinor: readonly number[], reserveMinor: number
   return bound === null ? null : bound <= reserveMinor ? 0 : moneyAdd(bound, -reserveMinor)
 }
 
-export function summarizeCashflow(input: CashflowInput, paths: readonly CashPath[], adaptedAlpha?: number): ForecastSummary {
+export function summarizeCashflow(
+  input: CashflowInput, paths: readonly CashPath[], adaptedAlpha?: number, targetAlpha = .05,
+): ForecastSummary {
   if (!paths.length || paths.some(path => path.cashMinor.length !== input.days)) throw new RangeError('Forecast needs complete paths')
   const minima = sortNumbers(paths.map(path => path.minimumMinor))
   const horizons = sortNumbers(paths.map(path => path.horizonDay))
@@ -303,7 +305,7 @@ export function summarizeCashflow(input: CashflowInput, paths: readonly CashPath
   })
   const at = (probability: number) => sortedQuantile(minima, probability)!
   const maximum = (alpha: number) => {
-    const bound = at(alpha === .05 ? adaptedAlpha ?? alpha : alpha)
+    const bound = at(alpha === targetAlpha ? adaptedAlpha ?? alpha : alpha)
     return bound <= input.reserveMinor ? 0 : moneyAdd(bound, -input.reserveMinor)
   }
   return {

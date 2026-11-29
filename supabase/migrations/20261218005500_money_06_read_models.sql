@@ -54,7 +54,8 @@ begin
     join public.money_entries e on e.user_id=p.user_id and e.id=p.entry_id
     where p.user_id=p_owner and p.account_id=p_account.id and e.value_on<=p_on and e.posted_at is not null
       and (e.value_on>(observation.as_of at time zone zone)::date
-        or e.value_on=(observation.as_of at time zone zone)::date and e.occurred_at>observation.as_of);
+        or e.value_on=(observation.as_of at time zone zone)::date and coalesce(e.occurred_at,
+          case when e.created_via in ('app','mcp_money') and e.kind<>'opening' then e.created_at end)>observation.as_of);
     available := coalesce(observation.available_minor,observation.ledger_minor)+later;
     booked := coalesce(observation.ledger_minor+later,booked);
     last_grade := case when later<>0 then
@@ -92,7 +93,7 @@ language sql stable set search_path = '' as $$
         'kind',case when a.kind in ('credit_card','cash','upi_lite','wallet') then a.kind
           when a.kind in ('bnpl','loan','payable') then 'loan' when a.liquidity in ('market','locked') then 'investment'
           else 'bank' end,
-        'currency',a.currency,'mask',a.mask,'includeInAvailable',a.liquidity='liquid',
+        'currency',a.currency,'mask',a.mask,'includeInAvailable',a.liquidity='liquid' and a.include_in_available,
         'liquidity',case when a.liquidity='liquid' then 'instant' when a.liquidity='near_liquid' then 'delayed' else 'locked' end,
         'coverage',a.coverage,'archived',a.status='archived','statementDay',a.statement_day,'dueDay',a.due_day)
       || lemma_money.account_balance(p_owner,a,lemma_money.owner_day(p_owner)) as data
@@ -113,7 +114,7 @@ begin
   with balances as (
     select a.id,a.liquidity,a.kind,lemma_money.account_balance(p_owner,a,lemma_money.owner_day(p_owner)) b
     from public.money_accounts a where a.user_id=p_owner and a.status='active'
-      and (a.liquidity='liquid' or a.kind in ('credit_card','bnpl'))
+      and (a.liquidity='liquid' and a.include_in_available or a.kind in ('credit_card','bnpl'))
   )
   select case when bool_or(b->>'availableMinor' is null) then null else
       sum(case when liquidity='liquid' then (b->>'availableMinor')::numeric
@@ -139,7 +140,7 @@ language sql stable set search_path = '' as $$
     coalesce((select max(no) from public.money_action_history
       where user_id=p_owner and resource not in ('money_grants','money_proposals','money_decisions','money_review_items','money_executions','invest_plans')),0)::text
     ||':'|| coalesce((select max(updated_at)::text from public.money_entries where user_id=p_owner),'')
-    ||':'|| coalesce((select max(observed_at)::text from public.money_observations where user_id=p_owner),'')
+    ||':'|| (select count(*)||':'||coalesce(max(observed_at)::text,'') from public.money_observations where user_id=p_owner)
     ||':'|| coalesce((select max(as_of)::text from public.invest_holdings where user_id=p_owner),'')
     ||':'|| lemma_money.owner_day(p_owner)::text,'UTF8')),'hex');
 $$;
@@ -274,19 +275,30 @@ declare
   text_filter text := lower(lemma_money.text_value(p_filters,'text',120));
   kind_filter text := p_filters ->> 'kind';
   grade_filter text := p_filters ->> 'grade';
+  merchant_filter text := lower(lemma_money.text_value(p_filters,'merchantName',60));
+  merchant_text_filter text := lower(lemma_money.text_value(p_filters,'merchantText',120));
+  categories_filter text[] := case when p_filters ? 'categoryKeys' then
+    lemma_money.string_array(p_filters,'categoryKeys',20) end;
+  min_filter bigint:=lemma_money.minor(p_filters,'minMinor',false);
+  max_filter bigint:=lemma_money.minor(p_filters,'maxMinor',false);
+  posted_only boolean:=coalesce((p_filters->>'postedOnly')::boolean,false);
   token text;
   cursor_value jsonb;
   cursor_day date;
   cursor_id uuid;
   output jsonb;
 begin
-  perform lemma_money.only_keys(p_filters,array['fromOn','toOn','accountId','categoryId','text','kind','grade','cursor','limit'],'filters');
+  perform lemma_money.only_keys(p_filters,array['fromOn','toOn','accountId','categoryId','categoryKeys','text','kind','grade','merchantName',
+    'merchantText','minMinor','maxMinor','postedOnly','cursor','limit'],'filters');
   if p_limit is null or p_limit not between 1 and 50 or date_to<date_from or date_to-date_from>399
+    or min_filter<0 or max_filter<0 or min_filter>max_filter
+    or (grade_filter is not null and grade_filter not in ('confirmed','derived','alert','reported','estimated','stale','missing'))
     or (kind_filter is not null and kind_filter not in ('expense','income','transfer','opening','reversal')) then
     raise exception 'Money entry query requires up to 400 days and 1 to 50 rows' using errcode='22023';
   end if;
   token:=pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.jsonb_build_array(
-    p_owner,date_from,date_to,account_id_filter,category_id_filter,text_filter,kind_filter,grade_filter)::text,'UTF8')),'hex');
+    p_owner,date_from,date_to,account_id_filter,category_id_filter,categories_filter,text_filter,kind_filter,grade_filter,
+    merchant_filter,merchant_text_filter,min_filter,max_filter,posted_only)::text,'UTF8')),'hex');
   if p_cursor is not null then
     if p_cursor !~ '^m1:[A-Za-z0-9+/=]{20,400}$' then raise exception 'Invalid Money cursor' using errcode='22023'; end if;
     cursor_value:=pg_catalog.convert_from(pg_catalog.decode(substr(p_cursor,4),'base64'),'UTF8')::jsonb;
@@ -305,13 +317,22 @@ begin
       order by x.amount_minor,x.id limit 1) p on true
     where e.user_id=p_owner and e.value_on between date_from and date_to
       and (grade_filter is null or e.grade=grade_filter)
+      and (not posted_only or e.posted_at is not null)
       and (account_id_filter is null or p.amount_minor is not null)
+      and (min_filter is null or abs(p.amount_minor)>=min_filter)
+      and (max_filter is null or abs(p.amount_minor)<=max_filter)
+      and (merchant_filter is null or lower(lemma_money.chat_name(e.merchant_text))=merchant_filter)
+      and (merchant_text_filter is null or strpos(lower(lemma_money.chat_name(e.merchant_text)),merchant_text_filter)>0)
       and (kind_filter is null or e.kind=kind_filter or kind_filter='expense' and e.kind in ('purchase','fee')
         or kind_filter='income' and e.kind in ('interest','dividend','refund')
         or kind_filter='transfer' and e.kind in ('invest_buy','invest_sell'))
       and (category_id_filter is null or exists(select 1 from public.money_classifications c
         where c.user_id=p_owner and c.entry_id=e.id and c.splits @> pg_catalog.jsonb_build_array(
           pg_catalog.jsonb_build_object('categoryId',category_id_filter))))
+      and (categories_filter is null or exists(select 1 from public.money_classifications c
+        cross join lateral pg_catalog.jsonb_array_elements(c.splits) s(value)
+        join public.money_categories k on k.user_id=c.user_id and k.id::text=s.value->>'categoryId'
+        where c.user_id=p_owner and c.entry_id=e.id and k.key=any(categories_filter)))
       and (text_filter is null or strpos(lower(coalesce(e.description_text,'')||' '||coalesce(e.merchant_text,'')),text_filter)>0)
   ), slice as materialized (
     select f.* from filtered f where cursor_day is null or (f.value_on,f.id)<(cursor_day,cursor_id)

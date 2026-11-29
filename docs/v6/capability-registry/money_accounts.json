@@ -51,6 +51,13 @@
       "exportPolicy": "Included in the authenticated Money export with credential fields removed",
       "deletionPolicy": "Removed when the owning account is deleted"
     },
+    "include_in_available": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Included in the authenticated Money export with credential fields removed",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
     "institution_id": {
       "classification": "command-managed",
       "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",

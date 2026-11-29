@@ -137,25 +137,37 @@ declare
   merchant text;
   grade text;
   category text;
+  categories text[];
+  contains_merchant text;
+  min_minor bigint;
+  max_minor bigint;
 begin
   perform lemma_money.only_keys(p,array['resource','from','to','filters','groupBy','limit','cursor','purpose'],'query');
-  perform lemma_money.only_keys(filters,array['categoryKey','counterparty','grade'],'query filters');
+  perform lemma_money.only_keys(filters,array['categoryKey','categoryKeys','counterparty','grade',
+    'text','minMinor','maxMinor','status'],'query filters');
   merchant:=lower(lemma_money.text_value(filters,'counterparty',120));
   grade:=lemma_money.text_value(filters,'grade',20);
   category:=lemma_money.text_value(filters,'categoryKey',80);
+  categories:=case when filters ? 'categoryKeys' then lemma_money.string_array(filters,'categoryKeys',20)
+    when category is not null then array[category] end;
+  contains_merchant:=lower(lemma_money.text_value(filters,'text',120));
+  min_minor:=lemma_money.minor(filters,'minMinor',false);
+  max_minor:=lemma_money.minor(filters,'maxMinor',false);
+  if (filters ? 'status' and filters->>'status'<>'posted') or min_minor<0 or max_minor<0 or min_minor>max_minor then
+    raise exception 'Chat queries use posted facts and nonnegative amount bounds' using errcode='22023';
+  end if;
   if date_from is null or date_to is null or date_to-date_from not between 0 and 399
     or row_limit not between 1 and 50 or grouping not in ('none','day','week','month','category','counterparty') then
     raise exception 'Query requires dates within 400 days and at most 50 rows' using errcode='22023';
   end if;
-  if p_purpose not in ('review','general') and (p_purpose<>'purchase' or date_to-date_from>89 or category is null) then
+  if p_purpose not in ('review','general') and (p_purpose<>'purchase' or date_to-date_from>89 or cardinality(categories) is distinct from 1) then
     raise exception 'This purpose can read only similar purchases within 90 days' using errcode='42501';
   end if;
   if grouping='none' then
     records:=lemma_money.entries_page(p_owner,pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
-      'fromOn',date_from,'toOn',date_to,'text',merchant,'kind',case when p_purpose='purchase' then 'expense' end,
-      'categoryId',case when category is not null then coalesce((select id from public.money_categories
-        where user_id=p_owner and key=category),'00000000-0000-0000-0000-000000000000'::uuid) end,
-      'grade',grade)),p->>'cursor',row_limit);
+      'fromOn',date_from,'toOn',date_to,'merchantName',merchant,'merchantText',contains_merchant,
+      'kind',case when p_purpose='purchase' then 'expense' end,'categoryKeys',categories,'postedOnly',true,
+      'minMinor',min_minor,'maxMinor',max_minor,'grade',grade)),p->>'cursor',row_limit);
     select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('entryNo',r.value->'entryNo','valueOn',r.value->'valueOn',
       'amountMinor',abs((r.value->>'amountMinor')::numeric),'direction',case when (r.value->>'amountMinor')::numeric<0 then 'debit' else 'credit' end,
       'merchant',lemma_money.chat_name(r.value->>'merchantText'),'categoryKey',k.key,'grade',r.value->'grade','asOf',r.value->'createdAt')
@@ -166,20 +178,30 @@ begin
       'totals',records->'totals','untrusted',array['items[].merchant']);
   end if;
   if p->>'cursor' is not null then raise exception 'Aggregates do not use a cursor' using errcode='22023'; end if;
-  with rows as materialized (
+  with filtered as materialized (
     select e.value_on,e.grade,lemma_money.chat_name(e.merchant_text) as merchant,
-      c.key,k.amount_minor
+      k.amount_minor,coalesce(x.splits,'[]') as splits
     from public.money_entries e
     join lateral (select j.amount_minor from public.money_postings j where j.user_id=e.user_id and j.entry_id=e.id
       and j.account_id is not null order by j.amount_minor,j.id limit 1) k on true
     left join public.money_classifications x on x.user_id=e.user_id and x.entry_id=e.id
-    left join public.money_categories c on c.user_id=e.user_id and c.id::text=x.splits#>>'{0,categoryId}'
     where e.user_id=p_owner and e.value_on between date_from and date_to and e.posted_at is not null
       and e.kind not in ('opening','transfer','invest_buy','invest_sell')
       and (local_state.grade is null or e.grade=local_state.grade)
-      and (local_state.merchant is null or lower(e.merchant_text)=local_state.merchant)
-      and (category is null or c.key=category)
+      and (local_state.merchant is null or lower(lemma_money.chat_name(e.merchant_text))=local_state.merchant)
+      and (contains_merchant is null or strpos(lower(lemma_money.chat_name(e.merchant_text)),contains_merchant)>0)
+      and (min_minor is null or abs(k.amount_minor)>=min_minor)
+      and (max_minor is null or abs(k.amount_minor)<=max_minor)
+      and (categories is null or exists(select 1 from pg_catalog.jsonb_array_elements(x.splits) s(value)
+        join public.money_categories c on c.user_id=p_owner and c.id::text=s.value->>'categoryId' and c.key=any(categories)))
       and (p_purpose<>'purchase' or e.kind in ('purchase','fee'))
+  ), rows as (
+    select f.value_on,f.grade,f.merchant,null::text key,f.amount_minor::numeric from filtered f where grouping<>'category'
+    union all
+    select f.value_on,f.grade,f.merchant,c.key,-(s.value->>'amountBaseMinor')::numeric
+      from filtered f cross join lateral pg_catalog.jsonb_array_elements(f.splits) s(value)
+      join public.money_categories c on c.user_id=p_owner and c.id::text=s.value->>'categoryId'
+      where grouping='category' and (categories is null or c.key=any(categories))
   ), grouped as (
     select case grouping when 'category' then coalesce(key,'uncategorised')
       when 'counterparty' then coalesce(rows.merchant,'Other')
@@ -192,7 +214,7 @@ begin
     'groups',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('key',key,'debitMinor',debit,
       'creditMinor',credit,'count',count,'confirmedShare',confirmed) order by key desc) from grouped),'[]'),
     'totals',(select pg_catalog.jsonb_build_object('count',count(*),'debitMinor',coalesce(sum(-least(amount_minor,0)),0),
-      'creditMinor',coalesce(sum(greatest(amount_minor,0)),0)) from rows),
+      'creditMinor',coalesce(sum(greatest(amount_minor,0)),0)) from filtered),
     'untrusted',case when grouping='counterparty' then array['groups[].key'] else array[]::text[] end)
   into output;
   return output;
@@ -202,6 +224,7 @@ revoke all on function lemma_money.mcp_entries(uuid,text,jsonb) from public, ano
 
 create function public.money_mcp_call(p_token_hash text,p_oauth_owner uuid,p_oauth_client text,p_tool text,p_payload jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
+<<mcp_state>>
 declare
   grant_row public.money_grants%rowtype;
   snapshot public.money_snapshots%rowtype;
@@ -302,7 +325,7 @@ begin
       if not ('money.context.basic'=any(grant_row.scopes)) then raise exception 'Evaluation needs basic context' using errcode='42501'; end if;
       ref:=(p_payload->>'snapshotId')::uuid;
       select * into snapshot from public.money_snapshots s where s.user_id=grant_row.user_id and s.id=ref
-        and s.grant_id=grant_row.id and s.purpose=purpose and s.expires_at>pg_catalog.now();
+        and s.grant_id=grant_row.id and s.purpose=mcp_state.purpose and s.expires_at>pg_catalog.now();
       if snapshot.id is null or snapshot.watermark<>lemma_money.watermark(grant_row.user_id) then
         raise exception 'Refresh the Money context snapshot' using errcode='P4102';
       end if;
@@ -345,7 +368,7 @@ begin
       end if;
       if resource_name='money_decisions' and not exists(
         select 1 from public.money_decisions d join public.money_snapshots s on s.user_id=d.user_id and s.id=d.snapshot_id
-        where d.user_id=grant_row.user_id and d.id=(cmd#>>'{target,id}')::uuid and s.grant_id=grant_row.id and s.purpose=purpose
+        where d.user_id=grant_row.user_id and d.id=(cmd#>>'{target,id}')::uuid and s.grant_id=grant_row.id and s.purpose=mcp_state.purpose
       ) then raise exception 'This decision is unavailable to the connection' using errcode='42501'; end if;
       if resource_name='money_entries' and operation_name='create_manual' and
         (cmd#>'{patch,occurredAt}' is not null or cmd#>'{patch,valueOn}' is not null and
@@ -357,7 +380,7 @@ begin
       ref:=(p_payload->>'decisionId')::uuid;
       select d.* into decision from public.money_decisions d
         join public.money_snapshots s on s.user_id=d.user_id and s.id=d.snapshot_id
-        where d.user_id=grant_row.user_id and d.id=ref and s.grant_id=grant_row.id and s.purpose=purpose;
+        where d.user_id=grant_row.user_id and d.id=ref and s.grant_id=grant_row.id and s.purpose=mcp_state.purpose;
       if decision.id is null then raise exception 'This decision is unavailable to the connection' using errcode='42501'; end if;
       operation_name:=case p_payload->>'action' when 'choose' then 'choose' when 'outcome' then 'record_outcome' end;
       cmd:=pg_catalog.jsonb_build_object('operationId',p_payload->'operationId','schemaVersion',1,

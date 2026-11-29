@@ -56,7 +56,7 @@ export function PaymentHandoff({ snapshot, id }: { snapshot: MoneySnapshot; id: 
   const safe = snapshot.safeToSpend?.value;
   const allowed = proof && isNative() && snapshot.mode === 'live' && proof.kind === 'purchase' && proof.status === 'chosen' && proof.chosenKey === 'buy' &&
     Date.parse(proof.expiresAt) > Date.now() && proof.watermark === snapshot.watermark && proof.amountMinor > 0 && proof.amountMinor <= capMinor &&
-    safe !== undefined && proof.amountMinor <= safe && !proof.rules.some(rule => rule.hard && !rule.passed);
+    typeof safe === 'number' && proof.amountMinor <= safe && !proof.rules.some(rule => rule.hard && !rule.passed);
   async function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!allowed || !proof || hidden || !online || prepared) return;

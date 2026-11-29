@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
+import { sha256 } from '../_shared/money/evidence.ts'
 import { runForecastSlice } from './worker.ts'
 import type { ForecastCursor, ForecastPayload } from './worker.ts'
 
@@ -28,6 +29,35 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
   const requested = params.get('job')
   if (requested !== null && !uuid.test(requested)) return answer({ error: 'invalid_job' }, 400)
   const admin = createClient(url,service,{ auth: { persistSession:false, autoRefreshToken:false, detectSessionInUrl:false } })
+  const action = params.get('action')
+  const sourceSha256 = Deno.env.get('MONEY_ENGINE_SOURCE_SHA256')
+  if (action === 'attest-harness') {
+    if (!sourceSha256 || !/^[a-f0-9]{64}$/.test(sourceSha256)) return answer({error:'configuration'},503)
+    try {
+      const raw=await request.text()
+      if (raw.length>64000) return answer({error:'body_limit'},413)
+      const parsed=JSON.parse(raw)
+      const qualified=await admin.rpc('money_engine_attest_harness',{p:{
+        ...parsed,sourceSha256,policyVersion:'money-prob-1',targetAlpha:parsed.targetAlpha??.05,artifactSha256:await sha256(raw),
+      }})
+      return qualified.error ? answer({error:'invalid_attestation'},400) : answer({status:'recorded',passed:qualified.data})
+    } catch { return answer({error:'invalid_attestation'},400) }
+  }
+  if (action === 'attest-components') {
+    try {
+      const raw=await request.text()
+      if (raw.length>10000) return answer({error:'body_limit'},413)
+      const {owner,...parsed}=JSON.parse(raw)
+      if (!uuid.test(owner??'')) return answer({error:'invalid_owner'},400)
+      const stored=await admin.rpc('money_engine_attest_components',{p_user:owner,p:{...parsed,policyVersion:'money-prob-1'}})
+      return stored.error ? answer({error:'invalid_attestation'},400) : answer({status:'recorded',recorded:stored.data})
+    } catch { return answer({error:'invalid_attestation'},400) }
+  }
+  if (action === 'close' || params.get('enqueue') === 'daily') {
+    const closed=await admin.rpc('money_engine_close_origins',{p_limit:20})
+    if (closed.error) return answer({error:'calibration_unavailable'},503)
+    if (action === 'close') return answer({status:'ok',closed:closed.data})
+  }
   if (params.get('enqueue') === 'daily') {
     const queued = await admin.rpc('money_engine_enqueue_due',{ p_limit:25 })
     if (queued.error) return answer({ error: 'queue_unavailable' }, 503)
@@ -40,7 +70,10 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
   const job = claimed.data as { id: string; payload: ForecastPayload; cursor: ForecastCursor | null }
   const start = performance.now()
   try {
-    const result = runForecastSlice(job.payload, job.cursor)
+    const context = await admin.rpc('money_engine_live_context',{p_user:job.payload.owner,p_target_alpha:job.payload.targetAlpha??.05})
+    if (context.error) return answer({error:'calibration_unavailable'},503)
+    const qualification={ ...context.data,...(sourceSha256 && /^[a-f0-9]{64}$/.test(sourceSha256) ? {sourceSha256} : {}) }
+    const result = runForecastSlice(job.payload, job.cursor,450,qualification)
     const saved = await admin.rpc('money_engine_checkpoint',{
       p_job_id:job.id,p_lease_id:lease,p_cursor:result.cursor,p_result:result.runs,
       p_elapsed_ms:Math.ceil(performance.now()-start),

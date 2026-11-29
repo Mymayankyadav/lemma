@@ -1,10 +1,3 @@
-create function lemma_money.round_even(p numeric) returns bigint
-language sql immutable strict set search_path = '' as $$
-  select (case when abs(p)-floor(abs(p))=0.5 then sign(p)*(
-    floor(abs(p))+mod(floor(abs(p)),2)) else round(p) end)::bigint;
-$$;
-revoke all on function lemma_money.round_even(numeric) from public, anon, authenticated, service_role;
-
 create function lemma_money.record_trade(p_owner uuid,p_id uuid,p_expected integer,p jsonb,p_source text,p_client text)
 returns jsonb language plpgsql set search_path = '' as $$
 <<local_state>>
@@ -33,8 +26,8 @@ declare
   splits jsonb:='[]';
 begin
   perform lemma_money.require_version(0,p_expected);
-  perform lemma_money.only_keys(p,array['holdingId','cashAccountId','side','tradeOn','units','price','feeMinor'],'trade');
-  if p_source='mcp_money' or side is null or side not in ('buy','sell') or units<=0 or price<=0
+  perform lemma_money.only_keys(p,array['holdingId','cashAccountId','side','tradeOn','units','price','feeMinor','sourceRefHash'],'trade');
+  if p_source='mcp_money' or p_source<>'import' and p ? 'sourceRefHash' or side is null or side not in ('buy','sell') or units<=0 or price<=0
     or fee<0 or gross<=0 or trade_date is null or trade_date>lemma_money.owner_day(p_owner) or fee>=gross then
     raise exception 'Enter a valid manual trade, amount, price, and completed date' using errcode='22023';
   end if;
@@ -61,8 +54,8 @@ begin
 
   insert into public.money_entries(id,user_id,kind,value_on,merchant_text,created_via,created_by_client)
     values(entry_id,p_owner,case side when 'buy' then 'invest_buy' else 'invest_sell' end,trade_date,h.label,p_source,p_client);
-  insert into public.invest_trades(id,user_id,holding_id,entry_id,side,trade_on,units,price,gross_minor,fee_minor)
-    values(p_id,p_owner,h.id,entry_id,side,trade_date,units,price,gross,fee);
+  insert into public.invest_trades(id,user_id,holding_id,entry_id,side,trade_on,units,price,gross_minor,fee_minor,source_ref_hash)
+    values(p_id,p_owner,h.id,entry_id,side,trade_date,units,price,gross,fee,p->>'sourceRefHash');
   if side='buy' then
     insert into public.invest_lots(user_id,holding_id,trade_id,acquired_on,quantity_initial,quantity_open,original_cost_minor,cost_minor)
       values(p_owner,h.id,p_id,trade_date,units,units,gross,gross) returning * into lot;

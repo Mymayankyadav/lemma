@@ -20,7 +20,7 @@ function fact(value: unknown, fallback: Fact): Fact {
   if (typeof value === 'number' || typeof value === 'string') return moneyFact(minor(value), fallback.asOf, fallback.grade);
   if (row.value === undefined) return fallback;
   const grade = ['confirmed', 'derived', 'alert', 'reported', 'estimated', 'stale', 'missing'].includes(String(row.grade)) ? row.grade as Fact['grade'] : fallback.grade;
-  return { value: minor(row.value), unit: 'INR_minor', grade, asOf: String(row.asOf ?? fallback.asOf),
+  return { value: row.value === null ? null : minor(row.value), unit: 'INR_minor', grade: row.value === null ? 'missing' : grade, asOf: String(row.asOf ?? fallback.asOf),
     basis: Array.isArray(row.basis) ? row.basis.filter((x): x is string => typeof x === 'string') : [],
     ...(typeof row.note === 'string' ? { note: row.note } : {}),
     ...(row.range ? { range: { p05: minor(record(row.range).p05), p50: minor(record(row.range).p50), p95: minor(record(row.range).p95) } } : {}),
@@ -34,7 +34,8 @@ function accountRow(value: unknown, asOf: string): Account {
     mask: row.mask ? String(row.mask) : row.maskText ? String(row.maskText) : null, currency: 'INR', balanceMinor: minor(rawBalance),
     availableMinor: row.availableMinor === null ? null : minor(row.availableMinor ?? rawBalance), includeInAvailable: row.includeInAvailable !== false,
     liquidity: ['locked', 'illiquid'].includes(String(row.liquidity)) ? 'locked' : ['delayed', 'near_liquid'].includes(String(row.liquidity)) ? 'delayed' : 'instant',
-    grade: fact(row.balance ?? row, moneyFact(0, asOf, 'reported')).grade, asOf: String(row.asOf ?? asOf), coverage: String(row.coverage ?? row.coverageMode ?? 'Your entries'),
+    grade: ['confirmed', 'derived', 'alert', 'reported', 'estimated', 'stale', 'missing'].includes(String(row.grade)) ? row.grade as Account['grade'] : fact(row.balance, moneyFact(0, asOf, 'reported')).grade,
+    asOf: String(row.asOf ?? asOf), coverage: String(row.coverage ?? row.coverageMode ?? 'Your entries'),
     archived: row.archived === true || row.status === 'archived', statementDay: row.statementDay ? Number(row.statementDay) : null, dueDay: row.dueDay ? Number(row.dueDay) : null };
 }
 function entryRow(value: unknown): Entry {

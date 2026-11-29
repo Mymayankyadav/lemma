@@ -1,23 +1,24 @@
 import { Filter, Plus, ReceiptText } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import { parseMoneyCapture, takeMoneyCaptureText } from '../../data/money/capture';
-import type { Entry, EntryQuery, MoneySnapshot } from '../../data/money/contract';
+import type { Entry, EntryQuery, EvidenceGrade, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field, Segmented, Sheet } from '../../ui/v7/components';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
 import { formText, SelectField, TextareaField } from './forms';
-import { indiaToday, maskMoney, moneyClock, moneyDate, parseRupees } from './format';
+import { indiaToday, moneyClock, moneyDate, parseRupees } from './format';
 
 const dateFor = (snapshot: MoneySnapshot) => snapshot.mode === 'demo' ? snapshot.asOf.slice(0, 10) : indiaToday();
 const entryName = (entry: Entry) => entry.kind === 'transfer' ? 'Transfer' : entry.merchantText || (entry.kind === 'reversal' ? 'Reversal' : 'Entry');
 const categoryName = (snapshot: MoneySnapshot, id: string | null) => snapshot.categories.find(row => row.id === id)?.label ?? 'Uncategorised';
 const kindNames: Record<Entry['kind'], string> = { expense: 'Spent', income: 'Received', transfer: 'Transfer', opening: 'Opening balance', reversal: 'Reversal' };
+const grades: Record<EvidenceGrade, string> = { confirmed: 'Confirmed', derived: 'Derived', alert: 'Bank alert', reported: 'You said', estimated: 'Estimated', stale: 'Stale', missing: 'Missing' };
 
 export function EntryRow({ row, snapshot }: { row: Entry; snapshot: MoneySnapshot }) {
   const account = snapshot.accounts.find(account => account.id === row.accountId);
@@ -50,7 +51,8 @@ export function Entries({ snapshot }: { snapshot: MoneySnapshot }) {
     const fromOn = formText(fields, 'fromOn'), toOn = formText(fields, 'toOn');
     if (fromOn && toOn && (fromOn > toOn || Date.parse(toOn) - Date.parse(fromOn) > 400 * 86_400_000)) { setValidation('Choose dates in order, within 400 days.'); return; }
     setQuery({ fromOn: fromOn || undefined, toOn: toOn || undefined, accountId: formText(fields, 'accountId') || undefined,
-      categoryId: formText(fields, 'categoryId') || undefined, kind: (formText(fields, 'kind') || undefined) as Entry['kind'] | undefined, text: formText(fields, 'text') || undefined });
+      categoryId: formText(fields, 'categoryId') || undefined, kind: (formText(fields, 'kind') || undefined) as Entry['kind'] | undefined,
+      grade: (formText(fields, 'grade') || undefined) as EvidenceGrade | undefined, text: formText(fields, 'text') || undefined });
     setCursors([undefined]); setFilters(false);
   }
   return <div className="money-stack">
@@ -74,7 +76,8 @@ export function Entries({ snapshot }: { snapshot: MoneySnapshot }) {
         </SelectField><SelectField name="categoryId" label="Category" defaultValue={query.categoryId ?? ''}><option value="">All categories</option>
           {snapshot.categories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}
         </SelectField></div>
-        <SelectField name="kind" label="Entry type" defaultValue={query.kind ?? ''}><option value="">Every type</option>{Object.entries(kindNames).filter(([key]) => key !== 'opening').map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField>
+        <div className="money-form-columns"><SelectField name="kind" label="Entry type" defaultValue={query.kind ?? ''}><option value="">Every type</option>{Object.entries(kindNames).filter(([key]) => key !== 'opening').map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField>
+          <SelectField name="grade" label="Evidence grade" defaultValue={query.grade ?? ''}><option value="">Every grade</option>{Object.entries(grades).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField></div>
         {validation && <MoneyError>{validation}</MoneyError>}
         <div className="money-actions"><Button onClick={() => { setQuery({}); setCursors([undefined]); setFilters(false); }}>Clear filters</Button><Button variant="primary" type="submit">Apply filters</Button></div>
       </form>
@@ -98,7 +101,8 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     const accountId = formText(fields, 'accountId'), valueOn = formText(fields, 'valueOn');
     if (input === null || input <= 0 || !accountId || !valueOn) { action.setError('Enter a positive amount, an account and an entry date.'); return; }
     const amountMinor = type === 'Received' ? input : -input;
-    const raw = { accountId, valueOn, amountMinor, currency: 'INR', merchantText: formText(fields, 'merchantText'), noteText: formText(fields, 'noteText'), categoryId: formText(fields, 'categoryId') || null };
+    const raw = { accountId, valueOn, amountMinor, currency: 'INR', merchantText: formText(fields, 'merchantText') || (replace && hidden ? replace.merchantText : ''),
+      noteText: formText(fields, 'noteText') || (replace && hidden ? replace.noteText : ''), categoryId: formText(fields, 'categoryId') || null };
     const toAccountId = formText(fields, 'toAccountId');
     const reasonText = formText(fields, 'reasonText');
     if (type === 'Transfer' && (!toAccountId || accountId === toAccountId)) { action.setError('Choose two different accounts.'); return; }
@@ -125,7 +129,7 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
       </SelectField>{type === 'Transfer' ? <SelectField name="toAccountId" label="To account" required><option value="">Choose account</option>{accounts.map(account => <option key={account.id} value={account.id}>{accountName(account)}</option>)}</SelectField>
         : <SelectField name="categoryId" label="Category" defaultValue={replace?.categoryId ?? initial.categoryId ?? ''}><option value="">Uncategorised</option>{snapshot.categories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}</SelectField>}</div>
       {type !== 'Transfer' && <Field label={type === 'Received' ? 'From' : 'Merchant or item'} name="merchantText" maxLength={120}
-        defaultValue={replace ? (hidden ? maskMoney(replace.merchantText) : replace.merchantText) : initial.noteText} optional/>}
+        defaultValue={replace ? (hidden ? '' : replace.merchantText) : initial.noteText} optional/>}
       <TextareaField label="Note" name="noteText" maxLength={2000} defaultValue={replace && !hidden ? replace.noteText : ''}/>
       {replace && <Field name="reasonText" label="Reason for replacement" maxLength={600} required/>}
       {action.error && <MoneyError>{action.error}</MoneyError>}
@@ -145,15 +149,36 @@ export function EntryDetail({ snapshot, id, replace = false }: { snapshot: Money
   return <EntryContent snapshot={snapshot} row={row}/>;
 }
 
+function updateCategory(row: Entry, patch: Record<string, unknown>, version = row.version) {
+  return makeMoneyCommand('money_entries', 'classify', patch, row.id, version);
+}
+
+function restoreCategory(row: Entry, receipt: { changed: { resource: string; id: string; version: number }[] }) {
+  const version = receipt.changed.find(change => change.id === row.id && change.resource === 'money_entries')?.version;
+  return version ? updateCategory(row, row.splits.length ? { splits: row.splits } : { categoryId: row.categoryId }, version) : null;
+}
+
 function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }) {
-  const [editor, setEditor] = useState<'category' | 'reverse' | null>(null), navigate = useNavigate();
+  const [editor, setEditor] = useState<'category' | 'note' | 'split' | 'reverse' | null>(null), navigate = useNavigate();
   const action = useMoneyAction();
+  const { hidden } = useMoneyPrivacy();
   const account = snapshot.accounts.find(account => account.id === row.accountId);
   const editable = row.status === 'posted' && row.kind !== 'opening';
+  const categorisable = editable && row.kind !== 'transfer' && row.kind !== 'reversal';
+  function edit(kind: NonNullable<typeof editor>) { action.setError(null); setEditor(kind); }
   async function classify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const categoryId = formText(new FormData(event.currentTarget), 'categoryId') || null;
-    const result = await action.doCommand(makeMoneyCommand('money_entries', 'classify', { categoryId }, row.id, row.version), { label: 'Category updated' });
+    const result = await action.doCommand(updateCategory(row, { categoryId }), { label: 'Category updated', undo: receipt => restoreCategory(row, receipt) });
+    if (result) setEditor(null);
+  }
+  async function note(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const noteText = formText(new FormData(event.currentTarget), 'noteText');
+    const command = makeMoneyCommand('money_entries', 'add_note', { noteText }, row.id, row.version);
+    const result = await action.doCommand(command, { label: 'Note saved', undo: receipt => {
+      const version = receipt.changed.find(change => change.id === row.id && change.resource === 'money_entries')?.version;
+      return version ? makeMoneyCommand('money_entries', 'add_note', { noteText: row.noteText }, row.id, version) : null;
+    } });
     if (result) setEditor(null);
   }
   async function reverse(event: FormEvent<HTMLFormElement>) {
@@ -177,11 +202,11 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
       {row.importBatchId && <MoneyRow title="Statement proof" to={`/money/import/${row.importBatchId}`}/>}
     </div></MoneySection>
     <div className="v7-card money-list">
-      <MoneyRow title="Category" meta={categoryName(snapshot, row.categoryId)} onClick={editable && row.kind !== 'transfer' && row.kind !== 'reversal' ? () => { action.setError(null); setEditor('category'); } : undefined}/>
-      {!!row.splits.length && <MoneyRow title="Split" meta={row.splits.map(split => categoryName(snapshot, split.categoryId)).join(' · ')}/>}
-      {row.noteText && <MoneyRow title="Note" meta={<PrivateText>{row.noteText}</PrivateText>}/>}
+      <MoneyRow title="Category" meta={categoryName(snapshot, row.categoryId)} onClick={categorisable ? () => edit('category') : undefined}/>
+      {categorisable && <MoneyRow title="Split" meta={row.splits.length > 1 ? row.splits.map(split => categoryName(snapshot, split.categoryId)).join(' · ') : 'Split across categories'} onClick={() => edit('split')}/>}
+      {(row.noteText || categorisable) && <MoneyRow title="Note" meta={row.noteText ? <PrivateText>{row.noteText}</PrivateText> : undefined} onClick={categorisable ? () => edit('note') : undefined}/>}
     </div>
-    {editable && <div className="money-actions"><Button onClick={() => { action.setError(null); setEditor('reverse'); }}>Reverse…</Button>
+    {editable && <div className="money-actions"><Button onClick={() => edit('reverse')}>Reverse…</Button>
       {row.kind !== 'transfer' && row.kind !== 'reversal' && <MoneyLink to={`/money/spend/e/${row.id}/replace`}>Replace…</MoneyLink>}</div>}
     {editor === 'category' && <Sheet open title="Change category" onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet">
       <form className="money-form" onSubmit={classify}><SelectField label="Category" name="categoryId" defaultValue={row.categoryId ?? ''}><option value="">Uncategorised</option>
@@ -189,6 +214,13 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Save category</Button>
       </form>
     </Sheet>}
+    {editor === 'note' && <Sheet open title="Edit note" onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet">
+      <form className="money-form" onSubmit={note}><TextareaField key={String(hidden)} name="noteText" label="Note" defaultValue={hidden ? '' : row.noteText} maxLength={2000}/>
+        {hidden && row.noteText && <ShowAmounts>Show current note</ShowAmounts>}
+        {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Save note</Button>
+      </form>
+    </Sheet>}
+    {editor === 'split' && <SplitEditor row={row} snapshot={snapshot} close={() => setEditor(null)}/>}
     {editor === 'reverse' && <Sheet open title="Reverse this entry?" onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet" surfaceRole="S5">
       <form className="money-form" onSubmit={reverse}><p>The original and its reversal will both stay in your ledger.</p>
         <Field name="reasonText" label="Reason" autoFocus maxLength={600} required/>{action.error && <MoneyError>{action.error}</MoneyError>}
@@ -199,12 +231,67 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
   </div>;
 }
 
+function SplitEditor({ row, snapshot, close }: { row: Entry; snapshot: MoneySnapshot; close: () => void }) {
+  const nextId = useRef(row.splits.length + 2);
+  const [parts, setParts] = useState(() => row.splits.length > 1
+    ? row.splits.map((split, id) => ({ ...split, id })) : [{ id: 0, categoryId: row.categoryId ?? '', amountMinor: 0 }, { id: 1, categoryId: '', amountMinor: 0 }]);
+  const { hidden } = useMoneyPrivacy();
+  const action = useMoneyAction();
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const fields = new FormData(event.currentTarget);
+    const amounts = parts.map(part => ({ categoryId: formText(fields, `category-${part.id}`), amountMinor: parseRupees(formText(fields, `amount-${part.id}`)) ?? 0 }));
+    if (amounts.some(split => !split.categoryId || split.amountMinor <= 0) || amounts.reduce((sum, split) => sum + split.amountMinor, 0) !== Math.abs(row.amountMinor)) {
+      action.setError('Choose a category for each part and make the amounts equal the entry total.'); return;
+    }
+    const splits = amounts.map(split => ({ ...split, amountMinor: (row.amountMinor > 0 ? -1 : 1) * split.amountMinor }));
+    const result = await action.doCommand(updateCategory(row, { splits }), { label: 'Split saved', undo: receipt => restoreCategory(row, receipt) });
+    if (result) close();
+  }
+  return <Sheet open title="Split this entry" onClose={() => { if (!action.busy) close(); }} className="money-sheet">
+    <form className="money-form" onSubmit={save}><p>Entry total <Amount minor={Math.abs(row.amountMinor)} detail/></p>{hidden && <ShowAmounts/>}
+      {parts.map((part, index) => <div key={part.id} className="money-form-columns">
+        <SelectField name={`category-${part.id}`} label={`Category ${index + 1}`} defaultValue={part.categoryId} required><option value="">Choose category</option>{snapshot.categories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}</SelectField>
+        <Field key={String(hidden)} name={`amount-${part.id}`} label={`Amount ${index + 1} (₹)`} inputMode="decimal" defaultValue={!hidden && part.amountMinor ? String(Math.abs(part.amountMinor) / 100) : ''} required/>
+        {parts.length > 2 && <Button variant="ghost" onClick={() => setParts(old => old.filter(item => item.id !== part.id))}>Remove part {index + 1}</Button>}
+      </div>)}
+      <Button onClick={() => { const part = { id: nextId.current++, categoryId: '', amountMinor: 0 }; setParts(old => [...old, part]); }} disabled={parts.length >= 50}>Add a split</Button>
+      {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Save split</Button>
+    </form>
+  </Sheet>;
+}
+
 export function MoneyReview({ snapshot }: { snapshot: MoneySnapshot }) {
-  const pending = snapshot.entries.filter(row => row.status === 'draft' || row.status === 'posted' && row.kind === 'expense' && (!row.categoryId || categoryName(snapshot, row.categoryId) === 'Uncategorised')).slice(0, 5);
-  const recent = snapshot.wishlist.filter(row => row.status === 'waiting' && row.checkOn <= dateFor(snapshot)).slice(0, 5 - pending.length);
-  return <div className="money-stack"><div className="money-between"><p className="money-meta">{pending.length + recent.length} of 5 to review</p><ShowAmounts/></div>
-    {pending.length === 0 && recent.length === 0 ? <MoneyEmpty title="You’re caught up">New evidence and decisions that need you will appear here.</MoneyEmpty>
-      : <><div className="v7-card money-list">{pending.map(row => <EntryRow key={row.id} row={row} snapshot={snapshot}/>)}
-        {recent.map(row => <MoneyRow key={row.id} title={<PrivateText>{row.title}</PrivateText>} meta="Still want it?" to="/money/wishlist" trailing={<Amount minor={row.amountMinor}/>}/>)}</div></>}
+  const action = useMoneyAction();
+  const pending = snapshot.entries.filter(row => row.status === 'draft' || row.status === 'posted' && row.kind === 'expense' && (!row.categoryId || categoryName(snapshot, row.categoryId) === 'Uncategorised'));
+  const recent = snapshot.wishlist.filter(row => row.status === 'waiting' && row.checkOn <= dateFor(snapshot));
+  const [queue] = useState(() => [...pending, ...recent].slice(0, 5).map(row => row.id));
+  const [later, setLater] = useState<string[]>([]);
+  const next = queue.find(id => !later.includes(id) && (pending.some(row => row.id === id) || recent.some(row => row.id === id)));
+  const entry = pending.find(row => row.id === next);
+  const wish = recent.find(row => row.id === next);
+  const left = queue.filter(id => !later.includes(id) && (pending.some(row => row.id === id) || recent.some(row => row.id === id))).length;
+  async function answerEntry(event: FormEvent<HTMLFormElement>, row: Entry) {
+    event.preventDefault();
+    const categoryId = formText(new FormData(event.currentTarget), 'categoryId');
+    if (!categoryId) return;
+    await action.doCommand(updateCategory(row, { categoryId }), { label: 'Category saved', undo: receipt => restoreCategory(row, receipt) });
+  }
+  async function answerWishlist(id: string, version: number, answer: 'still_want' | 'drop') {
+    await action.doCommand(makeMoneyCommand('money_wishlist', answer === 'drop' ? 'drop' : 'answer_check', { ...(answer === 'still_want' ? { answer: 'yes' } : {}) }, id, version), { label: answer === 'drop' ? 'Item dropped' : 'Wishlist updated' });
+  }
+  return <div className="money-stack"><div className="money-between"><p className="money-meta">{left} of {queue.length || 5} to review</p><ShowAmounts/></div>
+    {entry ? <article className="v7-card money-stack" key={entry.id}><h2 className="money-proof-headline">{entry.status === 'draft' ? 'Check this evidence' : 'What was this for?'}</h2>
+      <div className="money-list"><EntryRow row={entry} snapshot={snapshot}/></div>
+      {entry.status === 'posted' ? <form className="money-form" onSubmit={event => void answerEntry(event, entry)}>
+        <SelectField label="Category" name="categoryId" required><option value="">Choose category</option>{snapshot.categories.filter(row => row.label !== 'Uncategorised').map(row => <option key={row.id} value={row.id}>{row.label}</option>)}</SelectField>
+        {action.error && <MoneyError>{action.error}</MoneyError>}
+        <div className="money-actions"><Button onClick={() => { action.setError(null); setLater(old => [...old, entry.id]); }}>Later</Button><Button type="submit" variant="primary" loading={action.busy}>Save category</Button></div>
+      </form> : <div className="money-actions"><Button onClick={() => setLater(old => [...old, entry.id])}>Later</Button><MoneyLink primary to={`/money/spend/e/${entry.id}`}>See evidence</MoneyLink></div>}
+    </article> : wish ? <article className="v7-card money-stack" key={wish.id}><h2 className="money-proof-headline">Still want it?</h2><p><PrivateText>{wish.title}</PrivateText> · <Amount minor={wish.amountMinor}/></p>
+      {action.error && <MoneyError>{action.error}</MoneyError>}
+      <div className="money-actions"><Button disabled={action.busy} onClick={() => void answerWishlist(wish.id, wish.version, 'drop')}>No</Button><Button variant="ghost" disabled={action.busy} onClick={() => setLater(old => [...old, wish.id])}>Later</Button>
+        <Button loading={action.busy} variant="primary" onClick={() => void answerWishlist(wish.id, wish.version, 'still_want')}>Yes</Button></div>
+    </article> : <MoneyEmpty title="You’re caught up">New evidence and decisions that need you will appear here.</MoneyEmpty>}
+    {snapshot.notices.some(notice => notice.href.includes('import')) && <MoneyLink to="/money/import">Review statement rows</MoneyLink>}
   </div>;
 }
