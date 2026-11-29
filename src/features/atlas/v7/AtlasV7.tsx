@@ -24,7 +24,7 @@ import AtlasImpactPreview from '../v6/ImpactPreview';
 import AtlasMap,{type AtlasCamera,type AtlasMapHandle} from './AtlasMap';
 import {computeLayout,layoutInput,type LayoutSource} from './layoutClient';
 import {focusAtlas} from './focusedLayout';
-import type {LayoutResult} from './layout';
+import {layoutKey,type LayoutResult} from './layout';
 import {alphabetical,atlasSummary,buildAtlasModel,checkpointName,searchStars,starCounts,stateLabel,type AtlasModel,type StarState} from './model';
 import './atlas.css';
 import {isFlagOn} from '../../../flags';
@@ -250,7 +250,11 @@ export default function AtlasV7(){
  const dense=!!model&&atlasTooDense(model.stars.length,model.edges.length);
  const view=urlView==='list'||(dense&&urlView!=='map')?'list':'map';
  const mapVisible=atlasView==='map'&&view==='map';
- const [layout,setLayout]=useState<{model:AtlasModel;result:LayoutResult;source:LayoutSource}|null>(null);
+ const [layout,setLayout]=useState<{result:LayoutResult;source:LayoutSource}|null>(null);
+ const geometry=useMemo(()=>model?layoutInput(model,'lemma-atlas',
+  typeof innerWidth==='number'&&innerWidth>0?Math.min(2,innerHeight/innerWidth):1):null,[model]);
+ const geometryKey=geometry?layoutKey(geometry):null;
+ const currentLayout=layout?.result.key===geometryKey?layout:null;
  const [layoutError,setLayoutError]=useState(false);
  const [optionsShown,setOptionsShown]=useState(true);
  const [peekHeight,setPeekHeight]=useState(screens?140:PEEK);
@@ -268,14 +272,14 @@ export default function AtlasV7(){
  const toolbarActions=useRef<HTMLDivElement>(null),subjectShortcut=useRef<HTMLButtonElement>(null);
  const labelObstacles=useMemo(()=>[toolbarActions,subjectShortcut],[]);
  useEffect(()=>{
-  if(!model||!mapVisible||layout?.model===model)return;
+  if(!geometry||!mapVisible||currentLayout)return;
   const job=new AbortController();
   setLayoutError(false);
-  // Portrait phones stack the constellations. Reuse the painted layout when returning from List.
-  computeLayout(layoutInput(model,'lemma-atlas',typeof innerWidth==='number'&&innerWidth>0?Math.min(2,innerHeight/innerWidth):1),job.signal)
-   .then(next=>{if(!job.signal.aborted)setLayout({model,...next});},()=>{if(!job.signal.aborted)setLayoutError(true);});
+  computeLayout(geometry,job.signal)
+   .then(next=>{if(!job.signal.aborted)setLayout(next);},()=>{if(!job.signal.aborted)setLayoutError(true);});
   return ()=>job.abort();
- },[model,mapVisible,layout?.model]);
+  // Pending facet data can change the model without changing its geometry.
+ },[geometryKey,mapVisible,currentLayout]);
  // Deep links: ?id=<concept id>, or the legacy ?focus=<slug>.
  const selected=useMemo(()=>{
   if(!model||screens&&atlasView!=='map')return null;
@@ -288,8 +292,8 @@ export default function AtlasV7(){
   return null;
  },[activeConcept,allSky,atlasView,initialPeek,mapVisible,model,params,screens]);
  const anchor=frameAnchor?model?.index.get(frameAnchor)??selected:selected;
- const focus=useMemo(()=>screens&&mapFrame==='initial'&&highlighted===null&&model&&layout?.model===model&&anchor!==null
-  ?focusAtlas(model,layout.result,anchor):null,[anchor,highlighted,layout,mapFrame,model,screens]);
+ const focus=useMemo(()=>screens&&mapFrame==='initial'&&highlighted===null&&model&&currentLayout&&anchor!==null
+  ?focusAtlas(model,currentLayout.result,anchor):null,[anchor,highlighted,currentLayout,mapFrame,model,screens]);
  const update=(next:{view?:'map'|'list';id?:string|null},neighbour=false)=>{
   const out=new URLSearchParams(params);
   if(next.view)out.set('view',next.view);
@@ -501,9 +505,9 @@ export default function AtlasV7(){
    {rows.length+' matching '+(rows.length===1?'concept':'concepts')}
    {rows.length===0&&<Button small onClick={()=>{setAtlasFilter('all');setAtlasKind('any');setStale(false);setSubset('All');}}>Clear filters</Button>}
   </div>}
-  {atlasView==='map'&&(mapVisible||layout?.model===model)&&<section className="v7-atlas-map" aria-label="Atlas map" aria-describedby="v7-atlas-map-summary" data-covered={!mapVisible||undefined} inert={!mapVisible} aria-hidden={!mapVisible||undefined}>
+  {atlasView==='map'&&(mapVisible||currentLayout)&&<section className="v7-atlas-map" aria-label="Atlas map" aria-describedby="v7-atlas-map-summary" data-covered={!mapVisible||undefined} inert={!mapVisible} aria-hidden={!mapVisible||undefined}>
    <p id="v7-atlas-map-summary" className="v7-sr-only">{summary}. Use List view to browse concepts with assistive technology.</p>
-   {layout?.model===model?<AtlasMap ref={map} model={model} layout={layout.result} source={layout.source} selected={selected} reduced={reduced} paused={!mapVisible}
+   {currentLayout?<AtlasMap ref={map} model={model} layout={currentLayout.result} source={currentLayout.source} selected={selected} reduced={reduced} paused={!mapVisible}
      focusCluster={allSky?null:subjectVisit?.cluster??focusCluster} focusSelected={mapFrame==='initial'} focus={focus}
      arriveFrom={allSky?null:subjectVisit?.camera} highlighted={highlighted} typedLinks={typedOn?typed:undefined}
      readable={screens} insets={{top:screens?88:64,right:8,bottom:selectedStar?(screens?peekHeight:PEEK):0,left:8}}

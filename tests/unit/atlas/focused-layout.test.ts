@@ -8,7 +8,7 @@ const concept=(id:string,subjectId='analysis',parentId?:string):AtlasGraph['conc
  id,slug:id,name:id,subjectId,parentId,blurb:null,status:'not_started',pinX:null,pinY:null,checkpointRefs:[],dueCards:0,
 });
 const graph:AtlasGraph={
- subjects:[{id:'analysis',name:'Analysis',glyph:'∫',hue:'blue',position:0},{id:'topology',name:'Topology',glyph:'τ',hue:'teal',position:1}],
+ subjects:[{id:'analysis',name:'Analysis',glyph:'∫',hue:'slate',position:0},{id:'topology',name:'Topology',glyph:'τ',hue:'lime',position:1}],
  concepts:[concept('metric'),concept('open'),concept('compactness'),concept('continuity'),
   concept('uniform'),concept('subcover','analysis','compactness'),concept('hausdorff','topology')],
  links:[

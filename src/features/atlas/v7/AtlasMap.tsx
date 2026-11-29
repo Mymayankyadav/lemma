@@ -129,7 +129,7 @@ export default function AtlasMap({model,layout,source,selected,reduced,paused=fa
   const resize=new ResizeObserver(()=>{if(!latest.current.paused){measure();paint();}});resize.observe(box);
   labelObstacles.forEach(obstacle=>{if(obstacle.current)resize.observe(obstacle.current);});
   const theme=new MutationObserver(()=>{created.setPalette(readPalette(box,model,readable));paint();});
-  theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-contrast','data-v7-sky','data-v7-paper','data-v7-reduce-effects']});
+  theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-colour-theme','data-contrast','data-v7-sky','data-v7-paper','data-v7-reduce-effects']});
   const labelLayer=labels.current;
   if(labelLayer)void document.fonts?.ready.then(()=>{if(scene.current===created)paint();});
   return ()=>{resize.disconnect();theme.disconnect();cancelFlight();cancelAnimationFrame(frame.current);frame.current=0;labelLayer?.replaceChildren();scene.current=null;};

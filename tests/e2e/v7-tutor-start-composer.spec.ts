@@ -4,6 +4,7 @@ import {setBetaTesting} from './helpers/beta';
 import {chooseTutorBrush,drawTutorStroke,showTutorReading} from './helpers/tutor-reading';
 import {liveTutorFixtureResponse,prepareLiveTutor} from './helpers/live-tutor';
 import type {TutorThreadView} from '../../src/data/tutor/manual-api';
+import {scanAccessibility} from '../../scripts/ui-audit/accessibility.mjs';
 
 const tutor='/lemma/?demo=1&flags=v7Shell,tutorScratch#/p/real-analysis/cp/CP4/tutor';
 
@@ -99,6 +100,12 @@ test('a drawing sends from the scratch composer and the latest question stays av
  await expect(drawing).toContainText('Saved with your answer');
  await expect(drawing.locator('img')).toHaveAttribute('src',/^data:image\/png/);
  await expect(transcript.locator('[data-latest-reply]')).toContainText('What open set around');
+ expect(await scanAccessibility(page,['scrollable-region-focusable'])).toEqual([]);
+ const fittingMath=await transcript.locator('.katex').evaluateAll(formulas=>formulas
+  .filter(node=>node.scrollWidth<=node.clientWidth&&node.scrollHeight<=node.clientHeight)
+  .map(node=>node.getAttribute('tabindex')));
+ expect(fittingMath.length).toBeGreaterThan(0);
+ expect(fittingMath).not.toContain('0');
  await page.getByRole('button',{name:'On the table',exact:true}).click();
  const question=page.getByRole('dialog',{name:'On the table',exact:true});
  await expect(question).toContainText('misses');
@@ -169,6 +176,15 @@ test('changing the pen brush preserves existing strokes and both colors survive 
   await expect(paths.last()).toHaveAttribute('stroke-width','7');
  };
  await verifyBrushes();
+ await expect.poll(()=>page.evaluate(()=>new Promise<number>((resolve,reject)=>{
+  const open=indexedDB.open('lemma-tutor-ink');
+  open.onerror=()=>reject(open.error);
+  open.onsuccess=()=>{
+   const db=open.result,read=db.transaction('drafts').objectStore('drafts').getAll();
+   read.onsuccess=()=>{db.close();resolve(Math.max(0,...read.result.map(draft=>draft.strokes.length)));};
+   read.onerror=()=>{db.close();reject(read.error);};
+  };
+ }))).toBe(2);
  await page.reload();
  await openScratch(page);
  await verifyBrushes();

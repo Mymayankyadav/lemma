@@ -106,7 +106,9 @@ export class AtlasScene{
   this.width=Math.max(1,width);this.height=Math.max(1,height);
   if(dpr!==this.dpr)this.sprites.clear();
   this.dpr=dpr;
-  this.canvas.width=Math.round(this.width*dpr);this.canvas.height=Math.round(this.height*dpr);
+  const pixelsWide=Math.round(this.width*dpr),pixelsHigh=Math.round(this.height*dpr);
+  if(this.canvas.width!==pixelsWide)this.canvas.width=pixelsWide;
+  if(this.canvas.height!==pixelsHigh)this.canvas.height=pixelsHigh;
  }
  select(index:number|null){this.selected=index;this.neighbourSet=new Set(index===null?[]:this.model.neighbours[index]);}
  /** The view centre, offset for the glass header and the sheet. */

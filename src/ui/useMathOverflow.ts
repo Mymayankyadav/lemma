@@ -9,8 +9,11 @@ export function useMathOverflow(ref: RefObject<HTMLElement | null>, html: string
     if (!formulas.length) return;
     function measure() {
       for (const formula of formulas) {
-        const overflow = getComputedStyle(formula).overflowX;
-        if ((overflow === 'auto' || overflow === 'scroll') && formula.scrollWidth > formula.clientWidth + 1) {
+        const {overflowX, overflowY} = getComputedStyle(formula);
+        const scrollsX = (overflowX === 'auto' || overflowX === 'scroll') && formula.scrollWidth > formula.clientWidth;
+        // Inline subscripts sometimes overflow a line box vertically when overflow-x also makes overflow-y automatic.
+        const scrollsY = (overflowY === 'auto' || overflowY === 'scroll') && formula.scrollHeight > formula.clientHeight;
+        if (scrollsX || scrollsY) {
           formula.tabIndex = 0;
           formula.dataset.mathScroll = '';
           formula.setAttribute('role', 'group');

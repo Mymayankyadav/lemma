@@ -12,6 +12,36 @@ The dedicated `uiFoundations`, `uiScreens` and `todayNextStep` flags are removed
 
 Settings → Appearance includes Warm Paper, Warm Graphite, Catppuccin Latte and Catppuccin Latte Dark from the owner's four-theme swatch attachment. Day/Night/Auto operates within the selected colour family. Palette roles and the small theme catalogue are generated from `design-tokens.json`; the saved palette is applied before the app paints and to browser chrome. The warm beta palette retains the earlier approved Option A surface hierarchy.
 
-### Implementation and validation
+### Implemented screens
 
-Progress checkpoint: shared beta integration and theme support are implemented; the three screen workstreams and integrated validation are in progress. A final section will record completed checks and concrete remaining limitations. No physical-device or assistive-technology pass is implied by desktop browser tests.
+| Reference | Implementation and actual actions | Rendered evidence |
+| --- | --- | --- |
+| Today, next step | Scheduler-backed Checks → Learn → Practice → Close ribbon; review round preview; next learning step; planned block; time ruler; compact day timeline; Continue paths. Start review uses the same batch selection as its preview. | [Today](N262-target-screens/01-today.png) |
+| Atlas map | Focused prerequisite and dependent neighbourhood, real supporting concepts, subject shortcut, Search/List bar, Layers/Recentre, compact checkpoint peek and the main navigation dock. Manual pins retain their stored positions. | [Atlas](N262-target-screens/02-atlas.png) |
+| Atlas Layers | Constellations/Themes/Bridges previews, Show and Kind filters, stale switch, status key, and the existing advanced map options. | [Layers](N262-target-screens/03-atlas-layers.png) |
+| Tutor reading, including ZIP reference 04 | Compact checkpoint/presence/timer header, pinned current question, readable maths, learner drawings and photos, reply actions, and the composer. | [Reading](N262-target-screens/04-tutor-reading.png) |
+| Tutor scratch | Attachment chip, labelled Scratch/Photo/Hint/Stuck/Symbols/Keys tools, pen controls, dotted paper, expand/collapse and direct drawing submission. Colours and widths belong to each stroke and survive recovery, erasing, undo and PNG export. | [Scratch](N262-target-screens/05-tutor-scratch.png) |
+| Path | Inline subject heading, progress/target, counted tabs, completed stage disclosure, active checkpoint, tutor proposal review, upcoming checkpoints, collapsed later stages and docked tutor/review actions. Exam setup remains available through More actions when there is no active exam. | [Path](N262-target-screens/06-path.png) |
+| Calendar Day | Date/view controls, Schedule/Tasks, week strip, overdue and suggested-time actions, inline suggested blocks, current-time line and overlapping booked/busy events. Month retains its date targets and logged-study legend. | [Day](N262-target-screens/07-calendar-day.png) |
+| Today, first run | Three real setup steps, Start a path, example workspace, tutor settings, study availability and Quick focus. Fresh-workspace state no longer inherits a demo connector heartbeat. | [First run](N262-target-screens/09-today-first-run.png) |
+
+Reference 08's shared elements are integrated into these flows: loop ribbon; reusable ruler pickers; weekday capacity painter; truthful tutor presence and copyable handoff; attachment chips and ink tray; map controls; docked action bars; Undo toasts; disclosure rows; and search actions that create a task or open a tutor handoff. The weekday painter follows the saved week-start preference, supports pointer dragging and one-minute keyboard steps, and preserves seven whole-minute values from 0 to 1440. Weekday/weekend presets and Copy last week use the existing save and conflict-handling paths.
+
+Displayed counts and estimates follow the saved workspace. For example, the seeded Today screenshot previews a 20-card review round under its existing after-exam cap while the dock reports 23 cards due. The preview and launched round agree.
+
+### Four-theme evidence
+
+[Settings selector](N262-target-screens/10-settings-themes.png) · [Warm Paper](N262-target-screens/11-today-warm-paper.png) · [Warm Graphite](N262-target-screens/01-today.png) · [Catppuccin Latte](N262-target-screens/12-today-catppuccin-latte.png) · [Catppuccin Latte Dark](N262-target-screens/13-today-catppuccin-latte-dark.png).
+
+The captured pages use the real Settings selection and application rendering. The phone viewport is 390 × 844; the demo clock is 9 November 2026 at 13:43 Asia/Kolkata to match the references. These are implementation review captures, separate from the approved-baseline workflow. The capture manifest records image dimensions and hashes.
+
+### Validation
+
+- The production build, PWA release-artifact verification, asset lint, TypeScript, source lint, generated-token drift check, semantic contrast checks and static design thresholds pass. The generated TypeScript theme catalogue is recognized as a token source alongside the generated CSS; the existing design thresholds are unchanged.
+- CI checkpoint `190b964` passed all 3,988 unit tests across 613 files. The local UI/shell suite also covered 575 tests; the heavy 600-concept layout passed in isolation after a loaded parallel run exceeded its normal test timeout. Route lifetime assertions now wait for the actual completed entrance, retaining the single-mount/no-unmount checks.
+- The 65-case shared browser sweep passed after the six reported integration issues were repaired and rechecked. Additional Atlas label, Layers, Path proposal, and dock checks pass on phone and tablet. Timing-sensitive Atlas and reduced-motion cases were rerun with one worker, without changing their assertions or timing limits.
+- Today/Calendar passed 25 production browser checks, five focused follow-ups including 200% text and animation, and both weekday save/copy flows. Tutor passed 21 targeted Chromium checks and 54 unit checks, including mixed-brush IndexedDB recovery and the colours in the submitted PNG.
+- Four-palette axe scans cover Today, first run, Calendar Day/Month, Tutor reading/scratch and Appearance. The painter modal is also checked. Scrollable maths now exposes keyboard focus for either overflowing axis while fitting formulas remain outside Tab order. Atlas/Layers/Path are checked on phone and tablet.
+- The old UI flag names are absent from the flag catalogue and ignored by overrides. Browser checks toggle the existing Beta switch, switch every colour theme, reload the page, and exercise Auto within the selected family.
+
+Physical iPad Safari/VoiceOver, Android WebView/TalkBack, desktop NVDA, Pencil and native dictation acceptance still require real-device verification. No physical-device approval or owner visual sign-off is claimed by these automated checks.

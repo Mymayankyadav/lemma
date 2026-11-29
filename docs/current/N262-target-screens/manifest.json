@@ -1,0 +1,86 @@
+{
+  "captured": "2026-11-29",
+  "implementation": "PR1903 target-screen follow-up",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "browser": "Chromium 158",
+  "seedClock": "2026-11-09T13:43:00+05:30",
+  "timeZone": "Asia/Kolkata",
+  "approvedVisualBaseline": false,
+  "images": [
+    {
+      "file": "01-today.png",
+      "width": 780,
+      "height": 1688,
+      "sha256": "93d601b61cc61a0771ae20fe34c0ba07097dbc6f513f61751a963db6cc2ea175"
+    },
+    {
+      "file": "02-atlas.png",
+      "width": 780,
+      "height": 1688,
+      "sha256": "4d33c5f06e5246687d043ed1f1d203c3699148dff77ce76508e80aec138d6bb6"
+    },
+    {
+      "file": "03-atlas-layers.png",
+      "width": 780,
+      "height": 1688,
+      "sha256": "a0fb0e616511fc3872214977f43c13117c536d53d52129905855d4ac451b7d68"
+    },
+    {
+      "file": "04-tutor-reading.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "24c53ff5fd3829fbacc5419ae79ae4a0ceeb01c93dc000c307a195b03825c100"
+    },
+    {
+      "file": "05-tutor-scratch.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "1d6c1c3c5fca97fe7087c8d9bdab8f8feff627dd51ad5762d2406a2b0d570456"
+    },
+    {
+      "file": "06-path.png",
+      "width": 780,
+      "height": 1688,
+      "sha256": "53ae87bb2780bf0891bee6bda0729ea39b0a17704c32a2e0fd76535584d323a5"
+    },
+    {
+      "file": "07-calendar-day.png",
+      "width": 780,
+      "height": 1688,
+      "sha256": "e0c78742688a1808cb9fd2c39d3a10cb0a416736039408f6206eff48e2e26e2e"
+    },
+    {
+      "file": "09-today-first-run.png",
+      "width": 780,
+      "height": 1688,
+      "sha256": "840860f0f94a795f1d37f55335da211f2452752daff4603c4ed103a00868de7f"
+    },
+    {
+      "file": "10-settings-themes.png",
+      "width": 716,
+      "height": 986,
+      "sha256": "55c4af0fd2d2200d3cef5de71194c2e7c5f5461accb6e03c27083048cd86079b"
+    },
+    {
+      "file": "11-today-warm-paper.png",
+      "width": 780,
+      "height": 1688,
+      "sha256": "d6a149fce5f16fe98585d61b3039494416257abcc67370264b33a1087a98a4cd"
+    },
+    {
+      "file": "12-today-catppuccin-latte.png",
+      "width": 780,
+      "height": 1688,
+      "sha256": "474c79b45ad02a76974a6c9495feaba68b1b17ece67defc699a22417766eecb8"
+    },
+    {
+      "file": "13-today-catppuccin-latte-dark.png",
+      "width": 780,
+      "height": 1688,
+      "sha256": "6c621e36db778742ee5f7cf5b9ca06e6172d01b84abcf02b0a2d06589ad42e72"
+    }
+  ]
+}
