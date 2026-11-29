@@ -28,7 +28,7 @@
     "timingRobust": true,
     "supplyCoverage": 0.8365384615384616,
     "transportReliabilitySlope": 0.8887059437072389,
-    "latencyP95Ms": 7.1111629999995785,
+    "latencyP95Ms": 6.678136999999879,
     "hardViolations": 0
   },
   "gates": {
@@ -40,6 +40,7 @@
     "transport": true,
     "speed": true
   },
+  "nextDateTrials": 60,
   "baselineReserveBreachRate": 0.5346153846153846,
   "baselineDisplayedMinor": 1351862175,
   "advancedDisplayedMinor": 458859649,
@@ -74,5 +75,5 @@
   "attestation": false,
   "policyVersion": "money-prob-1",
   "targetAlpha": 0.05,
-  "sourceSha256": "11ea81432f6e3d6c80bc7b2896ef81650975ca8577e7d826aa3198d9885a3fd6"
+  "sourceSha256": "27d496021bc3c4a659f3d4bf0cf48e534329ff882e23ebb063d631be798e96c7"
 }

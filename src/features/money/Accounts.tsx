@@ -123,7 +123,7 @@ export function AccountDetail({ account, snapshot }: { account: Account; snapsho
       </div></MoneySection>
     </div>
     <Interest account={account} snapshot={snapshot}/>
-    <div className="money-actions"><Button onClick={() => setEditor('edit')}>Edit account</Button>{account.balanceMinor === 0 && !account.archived && <Button variant="ghost" onClick={() => { action.setError(null); setEditor('archive'); }}>Archive account</Button>}</div>
+    <div className="money-actions"><Button onClick={() => setEditor('edit')}>Edit account</Button>{account.grade !== 'missing' && account.balanceMinor === 0 && !account.archived && <Button variant="ghost" onClick={() => { action.setError(null); setEditor('archive'); }}>Archive account</Button>}</div>
     {editor === 'edit' && <Sheet title="Edit account" open onClose={() => setEditor(null)} className="money-sheet"><AccountEditor snapshot={snapshot} account={account} close={() => setEditor(null)}/></Sheet>}
     {editor === 'observe' && <Sheet title="Type balance" open onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet">
       <form className="money-form" onSubmit={observe}><Field name="amount" label={liability(account) ? 'Amount owed (₹)' : 'Balance now (₹)'} inputMode="decimal" required autoFocus/>

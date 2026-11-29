@@ -133,35 +133,8 @@ revoke all on function public.money_accrual_inputs() from public, anon, authenti
 grant execute on function public.money_accrual_inputs() to authenticated;
 
 create function public.money_essentials_summary() returns jsonb
-language plpgsql stable security definer set search_path='' as $$
-declare
-  owner_id uuid:=lemma_money.owner();
-  day date:=lemma_money.owner_day(owner_id);
-  cutoff date:=pg_catalog.date_trunc('month',day::timestamp)::date;
-  output jsonb;
-begin
-  with history as (
-    select pg_catalog.date_trunc('month',e.value_on::timestamp)::date as month,
-      greatest(0,sum((s.value->>'amountBaseMinor')::numeric)) amount,
-      count(distinct e.id) entry_count,bool_and(e.grade='confirmed') fully_confirmed
-    from public.money_entries e join public.money_classifications c on c.user_id=e.user_id and c.entry_id=e.id
-    cross join lateral pg_catalog.jsonb_array_elements(c.splits) s(value)
-    join public.money_categories k on k.user_id=e.user_id and k.id::text=s.value->>'categoryId'
-    where e.user_id=owner_id and e.posted_at is not null and k.need='essential' and k.kind='expense'
-      and e.value_on>=(cutoff-interval '12 months')::date and e.value_on<cutoff
-    group by pg_catalog.date_trunc('month',e.value_on::timestamp)::date
-  )
-  select pg_catalog.jsonb_build_object('asOfOn',day,'months',coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-    'month',pg_catalog.to_char(month,'YYYY-MM'),'amountMinor',amount,'entryCount',entry_count) order by month),'[]'::jsonb),
-    'medianMinor',case when count(*)>=3 and max(amount)<=9007199254740991
-      then lemma_money.round_even((
-        (pg_catalog.percentile_disc(0.5) within group(order by amount))
-        +(pg_catalog.percentile_disc(0.5) within group(order by amount desc)))/2) end,
-    'grade',case when count(*)<3 or max(amount)>9007199254740991 then 'missing'
-      when bool_and(fully_confirmed) then 'derived' else 'reported' end)
-  into output from history;
-  return output;
-end;
+language sql stable security definer set search_path='' as $$
+  select lemma_money.essential_history(lemma_money.owner());
 $$;
 revoke all on function public.money_essentials_summary() from public, anon, authenticated, service_role;
 grant execute on function public.money_essentials_summary() to authenticated;

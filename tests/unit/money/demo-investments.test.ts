@@ -54,6 +54,38 @@ describe('Money demo investment journal', () => {
     expect(report.toOn).toBe('2026-11-29');
     expect(report.trades).toHaveLength(1);
   });
+  it('keeps dividends and matched switches as cash-flow evidence without reposting bank cash', async () => {
+    vi.useFakeTimers(); vi.setSystemTime('2026-11-29T12:00:00Z');
+    const api = createDemoMoneyApi({ firstUse: true });
+    const account = makeMoneyCommand('money_accounts', 'create', { kind: 'investment', label: 'CAS account', openingBalanceMinor: 0 });
+    await api.command(account);
+    const before = await api.snapshot();
+    const preview = await api.previewInvestmentImport({ kind: 'cas', accountId: account.target.id, fileHash: 'e'.repeat(64), asOfOn: '2026-11-28',
+      payload: { folios: [
+        { isin: 'INF000000001', label: 'Fund A', openingUnits: 0, closingUnits: 9, navMinor: 1000, valuationMinor: 9000, transactions: [
+          { on: '2026-10-01', kind: 'buy', amountMinor: 10000, units: 10, navMinor: 1000 },
+          { on: '2026-11-01', kind: 'dividend', amountMinor: 1000, units: 0, navMinor: 1000 },
+          { on: '2026-11-01', kind: 'reinvest', amountMinor: 1000, units: 1, navMinor: 1000 },
+          { on: '2026-11-10', kind: 'dividend', amountMinor: 200, units: 0, navMinor: 1000 },
+          { on: '2026-11-14', kind: 'switch_out', amountMinor: -2000, units: -2, navMinor: 1000 },
+        ] },
+        { isin: 'INF000000002', label: 'Fund B', openingUnits: 0, closingUnits: 2, navMinor: 1000, valuationMinor: 2000, transactions: [
+          { on: '2026-11-14', kind: 'switch_in', amountMinor: 2000, units: 2, navMinor: 1000 },
+        ] },
+      ] } });
+    expect(preview.status).toBe('parsed');
+    const commit = makeMoneyCommand('invest_import_batches', 'commit', {}, preview.id, preview.version);
+    expect((await api.command(commit)).status).toBe('applied');
+    await api.command(commit);
+    const report = await api.investReport();
+    expect(report.complete).toBe(true);
+    expect(report.cashFlows).toHaveLength(6);
+    expect(report.coverage.portfolioCashflowsComplete).toBe(true);
+    expect(report.cashFlows?.filter(flow => flow.kind.startsWith('switch')).map(flow => flow.portfolioFlowMinor)).toEqual([0, 0]);
+    expect(report.cashFlows?.find(flow => flow.kind === 'reinvest')).toMatchObject({ unitsDelta: '1', holdingFlowMinor: 0, portfolioFlowMinor: 0 });
+    expect(report.cashFlows?.find(flow => flow.on === '2026-11-10')).toMatchObject({ holdingFlowMinor: -200, portfolioFlowMinor: -200 });
+    expect((await api.snapshot()).entries).toEqual(before.entries);
+  });
 });
 
 it('keeps failed receipt proofs uncommittable and never treats a receipt as a second expense', async () => {

@@ -9,6 +9,7 @@ describe('Money demo budget and reserve parity', () => {
     const bank = crypto.randomUUID(), envelope = crypto.randomUUID(), category = snapshot.categories[0].id;
     const second = snapshot.categories[1].id, on = moneyToday(snapshot.settings.timeZone);
     await api.command(makeMoneyCommand('money_accounts', 'create', { label: 'Bank', kind: 'bank', openingBalanceMinor: 500_000, openingOn: on }, bank));
+    expect((await api.snapshot()).safeToSpend).toBeNull();
     await api.command(makeMoneyCommand('money_envelopes', 'create', { label: 'All weekly spending', period: 'week', categoryId: null, budgetMinor: 10_000, hard: true }, envelope));
     const expense = crypto.randomUUID();
     await api.command(makeMoneyCommand('money_entries', 'create_manual', { accountId: bank, amountMinor: -8_000, valueOn: on,

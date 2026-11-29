@@ -126,7 +126,7 @@ revoke all on function lemma_money.investment_value(uuid) from public, anon, aut
 create function lemma_money.proof_json(d public.money_decisions) returns jsonb
 language sql immutable set search_path = '' as $$
   select d.proof || pg_catalog.jsonb_build_object('id',d.id,'version',d.version,'code','#'||d.decision_no,
-    'chosenKey',d.chosen_key,'status',d.status);
+    'chosenKey',d.chosen_key,'status',d.status,'outcome',d.outcome);
 $$;
 revoke all on function lemma_money.proof_json(public.money_decisions) from public, anon, authenticated, service_role;
 
@@ -212,6 +212,7 @@ language plpgsql stable security definer set search_path = '' as $$
 declare owner_id uuid:=lemma_money.owner();
 begin
   return lemma_money.overview(owner_id) || pg_catalog.jsonb_build_object(
+    'categoryRules',lemma_money.category_rule_payload(owner_id,false),
     'entries',lemma_money.entries_page(owner_id,'{}',null,50) -> 'items',
     'categories',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',c.id,'label',c.label_text,
       'essential',c.need='essential','key',c.key) order by c.label_text,c.id)
@@ -297,12 +298,12 @@ declare
   item jsonb;
   t text;
 begin
-  foreach t in array array['money_settings','money_accounts','money_institutions','money_categories','money_ledger_accounts',
+  foreach t in array array['money_settings','money_accounts','money_institutions','money_categories','money_category_rules','money_ledger_accounts',
     'money_counterparties','money_counterparty_aliases','money_entries','money_postings','money_classifications',
     'money_balance_observations','money_sources','money_import_batches','money_observations','money_import_rows',
     'money_links','money_reconciliations','money_receipts','money_receipt_lines','money_review_items','money_series','money_obligations','money_reservations',
     'money_envelopes','money_policies','money_wishlist_items','money_snapshots','money_decisions','money_experiments','money_forecast_runs',
-    'money_model_state','money_calibration','money_engine_origins','money_preference_examples','money_proposals','money_payees','money_mandates','money_executions',
+    'money_model_state','money_calibration','money_engine_origins','money_preference_examples','money_proposals','money_payees','money_mandates','money_executions','money_broker_fills','money_execution_matches',
     'supply_items','supply_observations','supply_list_items','invest_holdings','invest_trades','invest_lots','invest_disposals',
     'money_goals','money_interest_rules','invest_targets','invest_plans','invest_import_batches','invest_external_cashflows','money_action_history']
   loop

@@ -110,14 +110,24 @@ export function readDemoInvestmentReport(report: InvestmentReport, holdings: Hol
   const ids = new Set(selected.map(holding => holding.id)), instruments = new Set(selected.map(holding => holding.instrumentId));
   const inRange = (on: string) => (!from || on >= from) && on <= to;
   const trades = report.trades.filter(trade => ids.has(trade.holdingId) && inRange(trade.on));
-  const complete = !report.coverage.truncated && selected.length > 0 && selected.every(holding => trades.filter(trade => trade.holdingId === holding.id)
-    .reduce((units, trade) => units + (trade.side === 'buy' ? 1n : -1n) * investmentDecimal(trade.units), 0n) === investmentDecimal(holding.units));
-  return structuredClone({ ...report, fromOn: from, toOn: to, complete, trades,
+  const reported = (report.cashFlows ?? []).filter(flow => ids.has(flow.holdingId) && inRange(flow.on));
+  const reportedIds = new Set(reported.map(flow => flow.id));
+  const cashFlows = [...reported, ...trades.filter(trade => !reportedIds.has(trade.id)).map(trade => ({
+    id: trade.id, holdingId: trade.holdingId, on: trade.on, kind: trade.side,
+    unitsDelta: `${trade.side === 'sell' ? '-' : ''}${trade.units}`,
+    holdingFlowMinor: trade.side === 'buy' ? trade.netMinor : -trade.netMinor,
+    portfolioFlowMinor: trade.side === 'buy' ? trade.netMinor : -trade.netMinor, source: 'ledger' as const,
+  }))].sort((a, b) => a.on.localeCompare(b.on));
+  const complete = !report.coverage.truncated && selected.length > 0 && cashFlows.every(flow => flow.holdingFlowMinor !== null) &&
+    selected.every(holding => cashFlows.filter(flow => flow.holdingId === holding.id).reduce((units, flow) =>
+      units + (flow.unitsDelta.startsWith('-') ? -investmentDecimal(flow.unitsDelta.slice(1)) : investmentDecimal(flow.unitsDelta)), 0n) === investmentDecimal(holding.units));
+  return structuredClone({ ...report, fromOn: from, toOn: to, complete, trades, cashFlows,
     lots: report.lots.filter(lot => ids.has(lot.holdingId) && lot.acquiredOn <= to && investmentDecimal(lot.unitsRemaining) > 0n),
     disposals: report.disposals.filter(disposal => ids.has(disposal.holdingId) && inRange(disposal.on)),
     prices: report.prices.filter(price => instruments.has(price.instrumentId) && inRange(price.on)),
     exposures: report.exposures.filter(exposure => instruments.has(exposure.instrumentId) && exposure.on <= to),
     benchmarks: report.benchmarks.filter(benchmark => instruments.has(benchmark.instrumentId)),
-    coverage: { ...report.coverage, includedHoldings: selected.map(holding => holding.id) },
+    coverage: { ...report.coverage, includedHoldings: selected.map(holding => holding.id),
+      portfolioCashflowsComplete: complete && cashFlows.every(flow => flow.portfolioFlowMinor !== null) },
   });
 }

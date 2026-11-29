@@ -14,6 +14,16 @@ export interface CasFolio {
 
 function exactUnits(amount: number): number { return moneyRound(amount * 1_000_000) }
 
+function validCasDirection(row:CasTransaction): boolean {
+  switch(row.kind) {
+    case 'buy': case 'switch_in': case 'reinvest': return row.units>0
+    case 'sell': case 'switch_out': return row.units<0
+    case 'dividend': return row.units===0
+    case 'other': return true
+    default: return false
+  }
+}
+
 export function proveCasFolio(folio: CasFolio): ImportProof[] {
   const allNumeric = [folio.openingUnits,folio.closingUnits,folio.navMinor].every(value => Number.isFinite(value) && value >= 0)
   if (!validIsin(folio.isin) || !folio.folio || !folio.scheme || !allNumeric || !moneyInt(folio.valuationMinor) || folio.valuationMinor < 0) {
@@ -36,7 +46,7 @@ export function proveCasFolio(folio: CasFolio): ImportProof[] {
       Math.abs(units-exactUnits(row.balanceUnits))>1000))) issue ??= index+1
     const allottedMinor = moneyRound(Math.abs(row.units) * row.navMinor)
     const target = Math.abs(row.amountMinor) - (row.stampDutyMinor ?? 0)
-    if ((row.kind === 'dividend' && row.units !== 0) || (row.kind !== 'dividend' && (row.units === 0 || Math.abs(allottedMinor-target)>100))) {
+    if (!validCasDirection(row) || row.kind !== 'dividend' && Math.abs(allottedMinor-target)>100) {
       mismatch ??= index+1
     }
   }

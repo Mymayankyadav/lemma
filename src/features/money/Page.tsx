@@ -2,19 +2,21 @@ import { Ellipsis, FileUp, Inbox, Landmark, Link2, Search, Settings, Smartphone 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { DetailHeader, openSearch } from '../../app/v7/PageHeaders';
+import { onAccountChange } from '../../data/authBoundary';
 import { getMode } from '../../data/mode';
 import type { MoneySnapshot } from '../../data/money/contract';
 import { useMoneySnapshot } from '../../data/money/queries';
 import { isFlagOn } from '../../flags';
 import { unlockMoney } from '../../platform/money';
 import { isNative } from '../../platform/native';
-import { Button, IconButton, Sheet } from '../../ui/v7/components';
+import { Button, Field, IconButton, Sheet } from '../../ui/v7/components';
 import { AccountDetail, AccountEditor, Accounts } from './Accounts';
 import { Bills, Budgets, Rules } from './Commitments';
 import { MoneyAsOf, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyPrivacyProvider, MoneyRow, MoneyTabs } from './components';
 import { Connections, MoneyProposalDetail } from './Connections';
 import { AskMoney, DecisionDetail, Decisions, Wishlist } from './Decisions';
 import { Payees, PaymentHandoff } from './Execution';
+import { ExecutionDetail, ExecutionHistory } from './ExecutionHistory';
 import { Experiments } from './Experiments';
 import { Forecast } from './Forecast';
 import { ImportDetail, Imports } from './Imports';
@@ -25,6 +27,7 @@ import { KiteSync } from './KiteSync';
 import { KiteBasket } from './KiteBasket';
 import { Overview } from './Overview';
 import { Receipt } from './Receipt';
+import { hasMoneyWebPin, unlockMoneyWeb } from './appLock';
 import { moneyDeviceLock, MoneySettingsPage } from './Settings';
 import { MoneyShareChoice } from './ShareChoice';
 import { Entries, EntryDetail, LogSpend, MoneyReview } from './Spend';
@@ -63,6 +66,7 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot }: { titl
         <MoneyRow title="Attach receipt" leading={<FileUp/>} to="/money/receipt"/>
         <MoneyRow title="Money settings" leading={<Settings/>} to="/money/settings"/>
         {chat && <MoneyRow title="Chat connections" leading={<Link2/>} to="/money/connections"/>}
+        {isFlagOn('moneyExecute') && snapshot?.mode === 'live' && <MoneyRow title="Handoff history" leading={<Smartphone/>} to="/money/executions"/>}
         {isFlagOn('moneyExecute') && isNative() && snapshot?.mode === 'live' && <MoneyRow title="Saved payees" leading={<Smartphone/>} to="/money/payees"/>}
       </div>
     </Sheet>}
@@ -130,7 +134,7 @@ function MoneyRoute({ snapshot, path }: { snapshot: MoneySnapshot; path: string 
   if (invest && path === '/money/invest/import') return <MoneyFrame title="Import investments" view="invest-import" back="/money/invest" snapshot={snapshot}><InvestmentImport snapshot={snapshot}/></MoneyFrame>;
   if (invest && path === '/money/invest/kite') return <MoneyFrame title="Sync Kite" view="invest-kite" back="/money/invest" snapshot={snapshot}><KiteSync snapshot={snapshot}/></MoneyFrame>;
   if (invest && path === '/money/invest/plans') return <MoneyFrame title="Investment plans" view="invest-plans" back="/money/invest/rebalance" snapshot={snapshot}><InvestmentPlanList snapshot={snapshot}/></MoneyFrame>;
-  if (invest && isFlagOn('moneyExecute') && path === '/money/invest/plans/new') return <MoneyFrame title="Draft Kite orders" view="invest-plan" back="/money/invest/rebalance" snapshot={snapshot}><DraftKitePlan snapshot={snapshot}/></MoneyFrame>;
+  if (invest && path === '/money/invest/plans/new') return <MoneyFrame title="Draft Kite orders" view="invest-plan" back="/money/invest/rebalance" snapshot={snapshot}><DraftKitePlan snapshot={snapshot}/></MoneyFrame>;
   const investPlan = /^\/money\/invest\/plans\/([^/]+)(\/basket)?$/.exec(path);
   if (invest && investPlan && (!investPlan[2] || execute)) return <MoneyFrame title={investPlan[2] ? 'Kite basket' : 'Investment plan'} view="invest-plan" back="/money/invest/plans" snapshot={snapshot}>
     {investPlan[2] ? <KiteBasket key={path} snapshot={snapshot} id={investPlan[1]}/> : <InvestmentPlanDetail key={path} snapshot={snapshot} id={investPlan[1]}/>}
@@ -144,19 +148,29 @@ function MoneyRoute({ snapshot, path }: { snapshot: MoneySnapshot; path: string 
   if (chat && path === '/money/connections') return <MoneyFrame title="Chat connections" view="connections" snapshot={snapshot}><Connections snapshot={snapshot}/></MoneyFrame>;
   const proposal = /^\/money\/(?:proposals|inbox)\/([^/]+)$/.exec(path);
   if (chat && proposal) return <MoneyFrame title="Money proposal" view="proposal" back="/proposals" snapshot={snapshot}><MoneyProposalDetail key={path} snapshot={snapshot} id={proposal[1]}/></MoneyFrame>;
+  const execution = /^\/money\/executions(?:\/([^/]+))?$/.exec(path);
+  if (isFlagOn('moneyExecute') && snapshot.mode === 'live' && execution) return <MoneyFrame title={execution[1] ? 'Handoff' : 'Handoff history'} view="execution"
+    back={execution[1] ? '/money/executions' : '/money'} snapshot={snapshot}>
+    {execution[1] ? <ExecutionDetail key={path} snapshot={snapshot} id={execution[1]}/> : <ExecutionHistory snapshot={snapshot}/>}
+  </MoneyFrame>;
   if (execute && path === '/money/payees') return <MoneyFrame title="Saved payees" view="payees" snapshot={snapshot}><Payees snapshot={snapshot}/></MoneyFrame>;
   return <MoneyFrame title="Money" view="unavailable" snapshot={snapshot}><MissingView/></MoneyFrame>;
 }
 
 export default function MoneyPage() {
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
   const enabled = isFlagOn('money');
-  const [locked, setLocked] = useState(() => getMode() === 'live' && moneyDeviceLock());
+  const [locked, setLocked] = useState(() => getMode() === 'live' && (moneyDeviceLock() || !isNative() && hasMoneyWebPin()));
   const [opening, setOpening] = useState(false), [unlockFailed, setUnlockFailed] = useState(false);
   const backgroundedAt = useRef<number | null>(null);
+  useEffect(() => onAccountChange(() => {
+    setLocked(getMode() === 'live' && (moneyDeviceLock() || !isNative() && hasMoneyWebPin()));
+    setUnlockFailed(false);
+    backgroundedAt.current = null;
+  }), []);
   useEffect(() => {
     function visibility() {
-      if (getMode() !== 'live' || !moneyDeviceLock()) return;
+      if (getMode() !== 'live' || !(isNative() ? moneyDeviceLock() : hasMoneyWebPin())) return;
       if (document.visibilityState === 'hidden') backgroundedAt.current = Date.now();
       else if (backgroundedAt.current !== null) {
         const elapsed = Date.now() - backgroundedAt.current;
@@ -171,15 +185,27 @@ export default function MoneyPage() {
   const cleaned = pathname.replace(/\/$/, ''), path = aliases[cleaned] ?? cleaned;
   if (!enabled) return null;
   if (locked) return <MoneyFrame title="Money" view="locked" back="/">
-    <MoneyEmpty title="Money is locked" action={<Button variant="primary" loading={opening} onClick={() => {
+    {isNative() ? <MoneyEmpty title="Money is locked" action={<Button variant="primary" loading={opening} onClick={() => {
       setOpening(true); setUnlockFailed(false);
       void unlockMoney().then(() => setLocked(false), () => setUnlockFailed(true)).finally(() => setOpening(false));
-    }}>Unlock Money</Button>}>Use your Android screen lock to continue.</MoneyEmpty>
-    {unlockFailed && <MoneyError>Device confirmation was cancelled or unavailable.</MoneyError>}
+    }}>Unlock Money</Button>}>Use your Android screen lock to continue.</MoneyEmpty> :
+      <form className="v7-card money-form" onSubmit={event => {
+        event.preventDefault();
+        if (opening) return;
+        const pin = String(new FormData(event.currentTarget).get('pin') ?? '');
+        event.currentTarget.reset();
+        setOpening(true); setUnlockFailed(false);
+        void unlockMoneyWeb(pin).then(matches => { if (matches) setLocked(false); else setUnlockFailed(true); }, () => setUnlockFailed(true))
+          .finally(() => setOpening(false));
+      }}>
+        <h2>Money is locked</h2><Field name="pin" label="Money PIN" type="password" inputMode="numeric" autoComplete="current-password" required minLength={6} maxLength={12}/>
+        <Button type="submit" variant="primary" loading={opening}>Unlock Money</Button>
+      </form>}
+    {unlockFailed && <MoneyError>{isNative() ? 'Device confirmation was cancelled or unavailable.' : 'Check your PIN. If there were several attempts, wait before trying again.'}</MoneyError>}
   </MoneyFrame>;
   if (path === '/money/share') return <MoneyFrame title="Shared file" view="share" back="/money"><MoneyShareChoice/></MoneyFrame>;
   if (!query.data) return <MoneyFrame title="Money" view="loading" back="/">
     {query.isPending ? <MoneyLoading/> : <MoneyError retry={() => void query.refetch()}>Could not open Money. Check your connection and try again.</MoneyError>}
   </MoneyFrame>;
-  return <MoneyPrivacyProvider blur={query.data.settings.blurAmounts !== false}><MoneyRoute snapshot={query.data} path={path}/></MoneyPrivacyProvider>;
+  return <MoneyPrivacyProvider key={key} blur={query.data.settings.blurAmounts !== false}><MoneyRoute snapshot={query.data} path={path}/></MoneyPrivacyProvider>;
 }

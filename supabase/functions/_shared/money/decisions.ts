@@ -32,9 +32,11 @@ export interface PurchaseResult {
 type Constraint = { key: string; value: number | string | boolean; passed: boolean }
 
 export function purchaseConstraints(input: PurchaseInput): Constraint[] {
-  if (!positiveMoney(input.amountMinor) || !moneyInt(input.safeToSpendMinor)) return []
+  if (!positiveMoney(input.amountMinor)) return []
   return [
-    { key: 'safe_to_spend', value: input.safeToSpendMinor, passed: input.safeToSpendMinor >= input.amountMinor },
+    ...(moneyInt(input.safeToSpendMinor) && input.safeToSpendMinor >= 0
+      ? [{ key: 'safe_to_spend', value: input.safeToSpendMinor, passed: input.safeToSpendMinor >= input.amountMinor }]
+      : []),
     ...(moneyInt(input.envelopeRemainingMinor)
       ? [{ key: 'envelope', value: input.envelopeRemainingMinor, passed: input.envelopeRemainingMinor >= input.amountMinor }]
       : []),
@@ -44,13 +46,13 @@ export function purchaseConstraints(input: PurchaseInput): Constraint[] {
 
 export function evaluatePurchase(input: PurchaseInput): PurchaseResult {
   if (!positiveMoney(input.amountMinor)) return { verdict: 'need_info', strength: 'inform', reason: 'Enter the total price.', premises: [] }
-  if (!moneyInt(input.safeToSpendMinor) || input.safeToSpendMinor < 0) {
-    return { verdict: 'need_info', strength: 'inform', reason: 'Safe to spend needs a confirmed starting balance.', premises: [] }
-  }
   const premises: PurchasePremise[] = purchaseConstraints(input)
   const finish = (
     verdict: PurchaseVerdict, strength: PurchaseStrength, reason: string, extra: Partial<Omit<PurchaseResult, 'verdict' | 'strength' | 'reason' | 'premises'>> = {},
   ): PurchaseResult => ({ verdict, strength, reason, ...extra, premises: premises.slice(0, 4) })
+  if (!moneyInt(input.safeToSpendMinor) || input.safeToSpendMinor < 0) {
+    return finish('need_info', 'inform', 'Safe to spend needs a recent balance and essential-spending history.')
+  }
   if (input.amountMinor > input.safeToSpendMinor) {
     return finish('skip', 'block_in_lemma', 'This purchase would exceed safe to spend.')
   }

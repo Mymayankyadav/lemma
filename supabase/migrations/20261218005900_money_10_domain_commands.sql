@@ -91,7 +91,8 @@ declare
   normalized jsonb;
 begin
   normalized:=lemma_money.translated_patch(p_patch,array['currency','timeZone','reserveMinor','certainty','horizonDays',
-    'countExpectedIncome','blurAmounts','hideOnToday','retentionYears','engine','intakeEnabled','remindersEnabled','reviewDay']);
+    'countExpectedIncome','blurAmounts','hideOnToday','retentionYears','engine','intakeEnabled','remindersEnabled','reviewDay',
+    'upiHandoffCapMinor','upiDailyCapMinor']);
   if normalized='{}'::jsonb then raise exception 'Provide a setting to update' using errcode='22023'; end if;
   if p_patch ? 'timeZone' and not exists(select 1 from pg_catalog.pg_timezone_names where name=p_patch ->> 'timeZone') then
     raise exception 'Choose a supported time zone' using errcode='22023';
@@ -104,7 +105,9 @@ begin
     reserve_minor=patched.reserve_minor,certainty=patched.certainty,horizon_days=patched.horizon_days,
     count_expected_income=patched.count_expected_income,blur_amounts=patched.blur_amounts,
     hide_on_today=patched.hide_on_today,retention_years=patched.retention_years,engine=patched.engine,
-    intake_enabled=patched.intake_enabled,reminders_enabled=patched.reminders_enabled,review_day=patched.review_day,version=version+1,updated_at=pg_catalog.now()
+    intake_enabled=patched.intake_enabled,reminders_enabled=patched.reminders_enabled,review_day=patched.review_day,
+    upi_handoff_cap_minor=patched.upi_handoff_cap_minor,upi_daily_cap_minor=patched.upi_daily_cap_minor,
+    version=version+1,updated_at=pg_catalog.now()
     where user_id=p_owner returning * into updated;
   return pg_catalog.jsonb_build_object('changed',pg_catalog.jsonb_build_array(lemma_money.change('money_settings',
     p_owner,updated.version)),'before',pg_catalog.to_jsonb(prior),'after',pg_catalog.to_jsonb(updated));
@@ -192,6 +195,18 @@ begin
   if p_resource in ('money_grants','money_proposals','money_decisions','money_executions') then
     return lemma_money.command_interaction(p_owner,p_resource,p_op,p_id,p_expected,p_patch,p_source,p_client);
   end if;
+  if p_resource='money_links' then
+    return lemma_money.command_unmatch(p_owner,p_id,p_expected,p_patch,p_source);
+  end if;
+  if p_resource='money_category_rules' then
+    return lemma_money.command_category_rule(p_owner,p_op,p_id,p_expected,p_patch,p_source);
+  end if;
+  if p_resource='money_review_items' and p_op='reopen' then
+    return lemma_money.reopen_money_review(p_owner,p_id,p_expected,p_patch,p_source);
+  end if;
+  if p_resource='money_review_items' and p_op in ('complete','snooze','dismiss') then
+    perform lemma_money.require_review_budget(p_owner,p_id);
+  end if;
   if p_resource='money_review_items' and p_op='accept' then
     return lemma_money.accept_review_item(p_owner,p_id,p_expected,p_patch,p_source);
   end if;
@@ -255,7 +270,11 @@ begin
     normalized:=normalized-'answer';
   elsif p_op='remove' then state:='removed';
   elsif p_op='complete' then state:='done';
-  elsif p_op='snooze' then state:='snoozed';
+  elsif p_op='snooze' then
+    if not coalesce(lemma_money.civil_date(p_patch,'dueOn') between today+1 and today+365,false) then
+      raise exception 'Choose a future review date' using errcode='22023';
+    end if;
+    state:='snoozed';
   elsif p_op='dismiss' then state:='dismissed';
   elsif p_op='accept' and table_name='invest_plans' then
     if not exists(select 1 from public.invest_plans where user_id=p_owner and id=p_id and status='proposed'

@@ -10,6 +10,7 @@ import { commitDemoInvestmentImport, previewDemoInvestmentImport, type DemoInves
 import type { ReceiptPreview } from './receipt';
 import { availableDemoCash, envelopeSpent, withinEnvelope } from './demo-budget';
 import { demoAccrualInputs, demoEssentialsSummary, type DemoInterestRule } from './demo-accruals';
+import { demoPlanDraft } from './demo-plans';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const collections: Partial<Record<MoneyResource, keyof MoneySnapshot>> = {
@@ -111,14 +112,13 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
     state.forecast = null; state.safeToSpend = null;
     state.todayAllowance = undefined; state.committed = undefined; state.netWorth = undefined; state.lockedValue = undefined;
     state.asOf = now(); state.watermark = `demo:${++sequence}`;
-    if (state.accounts.some(row => row.includeInAvailable && !row.archived)) {
+    const essentials = demoEssentialsSummary(state);
+    if (state.accounts.some(row => row.includeInAvailable && !row.archived) && essentials.medianMinor !== null) {
       const startOn = moneyToday(state.settings.timeZone), days = Math.min(366, Math.max(2, state.settings.horizonDays + 1));
-      const essential = -state.entries.filter(entry => entry.kind === 'expense' && state.categories.some(category => category.id === entry.categoryId && category.essential)
-        && entry.valueOn <= startOn && Date.parse(startOn) - Date.parse(entry.valueOn) < 28 * 86400000).reduce((total, entry) => minor(total + entry.amountMinor), 0);
       const input = { owner: 'synthetic-demo', watermark: state.watermark, policyVersion: String(state.settings.version), startOn, days,
         startingMinor: balance, reserveMinor: state.settings.reserveMinor, countExpectedIncome: state.settings.countExpectedIncome,
         nominalHorizonDays: days - 1, fallbackHorizonDays: days - 1,
-        essentials: [{ id: 'observed-essential', rate: 1, amount: { meanMinor: moneyRound(essential / 28) }, learning: true }],
+        essentials: [{ id: 'observed-essential', rate: 1, amount: { meanMinor: moneyRound(essentials.medianMinor / 30) }, learning: true }],
         events: state.obligations.filter(row => row.status === 'scheduled' && row.kind !== 'card_due' && (row.kind !== 'income' || row.dueOn >= startOn)).map(row => ({ id: row.id, on: row.dueOn < startOn ? startOn : row.dueOn,
           kind: row.kind === 'income' ? 'income' as const : row.kind === 'sip' ? 'sip' as const : 'bill' as const,
           amountMinor: row.amountMinor, confirmed: row.grade === 'confirmed', horizonAnchor: row.kind === 'income' })),
@@ -131,7 +131,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
         points: summary.daily.map(day => ({ date: day.on, p05: day.q05, p50: day.q50, p95: day.q95, reserveMinor: state.settings.reserveMinor })),
         safeToSpend: [90, 95, 99].map(certainty => ({ certainty: certainty as 90 | 95 | 99, amountMinor: summary.safeToSpend[`0.${certainty}` as '0.90' | '0.95' | '0.99'] })),
         calibration: { periods: 0, breaches: 0, status: 'learning', note: 'Synthetic deterministic baseline; no calibrated probability claim.' },
-        assumptions: ['Entered obligations and the last 28 days of observed essentials.', 'A single deterministic path has no calibrated uncertainty band.'], grade: 'estimated',
+        assumptions: ['Entered obligations and 120% of median essentials from at least three observed completed months.', 'A single deterministic path has no calibrated uncertainty band.'], grade: 'estimated',
       };
     }
   }
@@ -227,21 +227,9 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       if (experiment.status !== 'running') reject('This experiment has already stopped.');
       experiment.status = 'stopped'; experiment.stoppedOn = moneyToday(state.settings.timeZone); experiment.version++; mark(experiment.id, experiment.version);
     } else if (resource === 'invest_plans' && operation === 'create') {
-      if (!['rebalance', 'harvest_gain', 'harvest_loss', 'deploy'].includes(String(patch.kind)) || !Array.isArray(patch.legs) || patch.legs.length < 1 || patch.legs.length > 20) reject('Provide a supported plan with 1–20 legs.');
-      const legs = (patch.legs as Record<string, unknown>[]).map(leg => {
-        if (!leg || typeof leg !== 'object' || Array.isArray(leg)) return reject('Invalid investment leg.');
-        if (typeof leg.assetClass === 'string' && ['equity', 'debt', 'gold', 'cash'].includes(leg.assetClass)) {
-          const amountMinor = minor(leg.amountMinor); if (amountMinor <= 0) reject('Allocation amounts must be positive.');
-          return { assetClass: leg.assetClass as 'equity' | 'debt' | 'gold' | 'cash', amountMinor };
-        }
-        const priceMinor = minor(leg.priceMinor), quantity = minor(leg.quantity);
-        if (typeof leg.symbol !== 'string' || !/^[A-Z0-9&.-]{1,30}$/.test(leg.symbol) || !['NSE', 'BSE'].includes(String(leg.exchange))
-          || !['BUY', 'SELL'].includes(String(leg.side)) || quantity < 1 || quantity > 1_000_000 || priceMinor <= 0) reject('Enter a priced delivery order.');
-        minor(quantity * priceMinor);
-        return { symbol: leg.symbol, exchange: leg.exchange as 'NSE' | 'BSE', side: leg.side as 'BUY' | 'SELL', quantity, priceMinor };
-      });
-      state.investPlans.push({ id: target.id, version: 1, watermark: state.watermark, kind: patch.kind as NonNullable<MoneySnapshot['investPlans']>[number]['kind'],
-        legs, status: 'proposed', createdAt: now() }); mark(target.id, 1);
+      const draft = demoPlanDraft(patch, moneyToday(state.settings.timeZone));
+      state.investPlans.push({ id: target.id, version: 1, watermark: state.watermark, ...draft,
+        status: 'proposed', createdAt: now() }); mark(target.id, 1);
     } else if (resource === 'invest_plans' && operation === 'accept') {
       const plan = state.investPlans.find(plan => plan.id === target.id)!;
       if (plan.status !== 'proposed' || plan.watermark !== state.watermark) reject('This plan changed or its evidence is stale. Create a new plan.');
@@ -311,7 +299,8 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       mark(target.id, 1); mark(holding.id, holding.version, 'invest_holdings'); mark(entry.id, entry.version, 'money_entries');
     } else if (resource === 'money_settings') {
       if (operation !== 'update') reject('Settings only support update');
-      const allowed = ['reserveMinor', 'certainty', 'horizonDays', 'countExpectedIncome', 'blurAmounts', 'hideOnToday', 'retentionYears', 'engine', 'intakeEnabled', 'timeZone', 'remindersEnabled', 'reviewDay'];
+      let settingsPatch = patch;
+      const allowed = ['reserveMinor', 'certainty', 'horizonDays', 'countExpectedIncome', 'blurAmounts', 'hideOnToday', 'retentionYears', 'engine', 'intakeEnabled', 'timeZone', 'remindersEnabled', 'reviewDay', 'upiHandoffCapMinor', 'upiDailyCapMinor'];
       for (const name of Object.keys(patch)) if (!allowed.includes(name)) reject(`Unknown settings field: ${name}`);
       if ('reserveMinor' in patch && minor(patch.reserveMinor) < 0) reject('Reserve must not be negative');
       if ('certainty' in patch && ![90, 95, 99].includes(Number(patch.certainty))) reject('Choose 90%, 95% or 99% certainty');
@@ -320,8 +309,14 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       if (patch.engine === 'advanced') reject('The advanced engine needs live quality evidence before promotion');
       for (const name of ['countExpectedIncome', 'blurAmounts', 'hideOnToday', 'intakeEnabled', 'remindersEnabled']) if (name in patch && typeof patch[name] !== 'boolean') reject(`${name} must be a boolean`);
       if ('reviewDay' in patch && patch.reviewDay !== null && (!Number.isInteger(patch.reviewDay) || Number(patch.reviewDay) < 1 || Number(patch.reviewDay) > 31)) reject('Choose a monthly review day from 1 to 31.');
+      if ('upiHandoffCapMinor' in patch || 'upiDailyCapMinor' in patch) {
+        const single = minor(patch.upiHandoffCapMinor ?? state.settings.upiHandoffCapMinor ?? 1_000_000);
+        const daily = minor(patch.upiDailyCapMinor ?? state.settings.upiDailyCapMinor ?? 2_500_000);
+        if (single < 1 || single > 1_000_000 || daily < single || daily > 10_000_000) reject('Choose a per-payment cap up to ₹10,000 and a daily cap between that amount and ₹1,00,000.');
+        settingsPatch = { ...patch, upiHandoffCapMinor: single, upiDailyCapMinor: daily };
+      }
       if (patch.timeZone) new Intl.DateTimeFormat('en', { timeZone: String(patch.timeZone) }).format();
-      state.settings = { ...state.settings, ...patch, version: version + 1 }; mark();
+      state.settings = { ...state.settings, ...settingsPatch, version: version + 1 }; mark();
     } else if (resource === 'money_accounts' && operation === 'create') {
       const kind = String(patch.kind) as Account['kind'];
       if (!['bank', 'cash', 'upi_lite', 'credit_card', 'wallet', 'investment', 'loan', 'fd', 'rd', 'ppf', 'epf', 'nps', 'sgb', 'gold_physical', 'receivable', 'payable', 'property', 'other_asset', 'bnpl'].includes(kind)) reject('Choose an account kind');
@@ -401,6 +396,19 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
         imported.disposition = patch.disposition as 'create' | 'link' | 'ignore';
       } else reject('Unsupported import operation');
       batch.version++; mark(batch.id, batch.version);
+    } else if (resource === 'money_decisions' && operation === 'record_outcome') {
+      const decision = state.decisions.find(value => value.id === target.id)!;
+      const outcome = patch.outcome;
+      if (decision.status !== 'chosen' || !outcome || typeof outcome !== 'object' || Array.isArray(outcome) ||
+        Object.keys(patch).some(key => key !== 'outcome')) reject('Record an outcome for a chosen decision.');
+      const value = outcome as Record<string, unknown>;
+      if (Object.keys(value).some(key => !['kind', 'on', 'noteText'].includes(key)) ||
+        !['went_ahead', 'skipped', 'changed_plan'].includes(String(value.kind))) reject('Choose what happened after this decision.');
+      const on = civilDate(String(value.on));
+      if (on < decision.asOf.slice(0, 10) || on > moneyToday(state.settings.timeZone)) reject('Use a completed date after the decision.');
+      decision.outcome = { kind: value.kind as 'went_ahead' | 'skipped' | 'changed_plan', on,
+        ...(value.noteText == null ? {} : { noteText: cleanMoneyText(value.noteText) }) };
+      decision.version++; mark(decision.id, decision.version);
     } else if (resource === 'money_decisions' && operation === 'choose') {
       const decision = state.decisions.find(value => value.id === target.id)!;
       if (Date.parse(decision.expiresAt) <= Date.now() || decision.watermark !== state.watermark) reject('This proof is stale. Recalculate before choosing');
@@ -474,7 +482,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   }
   const api: MoneyApi = {
     mode: 'demo', async snapshot() { return structuredClone(state); },
-    async accrualInputs() { return demoAccrualInputs(state, interestRules); },
+    async accrualInputs() { return demoAccrualInputs(state, interestRules, investmentImports); },
     async essentialsSummary() { return demoEssentialsSummary(state); },
     async preferences(enabled) {
       if (enabled !== undefined) { if (typeof enabled !== 'boolean') reject('Preference consent must be explicit.'); preferencesEnabled = enabled; save(); }

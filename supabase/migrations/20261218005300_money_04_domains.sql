@@ -13,6 +13,8 @@ create table public.money_settings (
   intake_enabled boolean not null default false,
   reminders_enabled boolean not null default false,
   review_day smallint check (review_day between 1 and 31),
+  upi_handoff_cap_minor bigint not null default 1000000 check (upi_handoff_cap_minor between 1 and 1000000),
+  upi_daily_cap_minor bigint not null default 2500000 check (upi_daily_cap_minor between upi_handoff_cap_minor and 10000000),
   version integer not null default 1 check (version > 0),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

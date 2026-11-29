@@ -29,7 +29,7 @@ Owner task N296 consolidates the supplied nine-phase plan into one PR. Source-pl
 
 ## Remaining implementation
 
-Whole-phase checks remain open until their screen, server boundary and self-review agree. Current work is concentrated in receipt/import completion, insight jobs, reference data, and the last integrated review.
+Whole-phase checks remain open until their screen, server boundary and self-review agree. Current work is concentrated in the last live statistical integrations, handoff evidence and the final review.
 
 - [x] App TypeScript check passed after initial Money screens and integration.
 - [x] Domain SQL applied in focused PostgreSQL harness; deferred unbalanced writes and cross-account/currency constraints exercised.
@@ -68,8 +68,8 @@ Whole-phase checks remain open until their screen, server boundary and self-revi
 - Production build passed, including PWA artifacts and asset lint.
 - Route regression, exact decimal/FIFO accounting, receipt deduplication, owner-bound sessions, scoped MCP and private SQL interactions have focused regression coverage.
 - Worker paths exercised app ledger → insight review → forecast checkpoint and official-domain reference ingestion.
-- Remaining integrated review covers signed-out/share races, demo reserve/envelope parity, preferences/experiments controls, owner-bound offline manual entries and generic reminders.
-- GitHub omitted several later migration patches from its large PR diff. New capability JSON retains identical data with compact column formatting; scope will be rechecked without changing CI rules.
+- Signed-out/share races, demo reserve/envelope parity, preferences/experiments controls, owner-bound offline manual entries and generic reminders have connected implementations and focused checks.
+- GitHub's migration scope check passes on `b9f6dcc` after splitting new migrations into readable thematic files. CI rules were not changed.
 
 ### Owner/session and intake review
 
@@ -78,3 +78,12 @@ Whole-phase checks remain open until their screen, server boundary and self-revi
 - Budget calculations include global/weekly split expenses, refunds, active reservations and card liabilities exactly once.
 - The native parser passes 105 synthetic checks across bank sender formats, four UPI apps, Hindi digits/directions, ambiguous payments and credential exclusions.
 - Later migrations were split into thematic files for inspection. Remaining implementation review is concentrating on evidence-driven handoff reconciliation, CAS cash flows, factor analysis and the complete release harness.
+
+### Handoff and investment review
+
+- The live handoff history distinguishes preparation, provider handoff, observed evidence, reconciliation, mismatches and expiry. Owner outcome reports do not become payment evidence.
+- Kite baskets carry the server handoff reference through the provider's supported order tag; order-to-fill correlation prevents an unrelated same-symbol trade being claimed by a handoff.
+- CAS dividends, reinvestment and unambiguous paired switches have separate holding and portfolio cash flows. Unknown opening units or ambiguous flows withhold complete-return claims.
+- Demo harvesting plans preserve reported tax/fee assumptions and the separate rebuy review date, without executing trades.
+- Safe-to-spend stays missing during cold start until at least three completed months of observed essentials are available.
+- Remaining final wiring: calibrated owner-data matching, censored level-stock estimates, unaffected-category policy comparisons, expected-shortfall display and final source-matched validation/release reports.

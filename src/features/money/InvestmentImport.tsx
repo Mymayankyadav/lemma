@@ -101,10 +101,10 @@ export function InvestmentImport({ snapshot }: { snapshot: MoneySnapshot }) {
         {Object.entries(kindLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </SelectField>
       <SelectField key={kind} label="Investment account" name="accountId" defaultValue={accounts.length === 1 ? accounts[0].id : ''} required>
-        <option value="">Choose account</option>{accounts.map(account => <option key={account.id} value={account.id}>{accountName(account)}</option>)}
+        <option value="">Choose account</option>{accounts.map(account => <option key={account.id} value={account.id}><PrivateText>{accountName(account)}</PrivateText></option>)}
       </SelectField>
       {!accounts.length && <MoneyLink to="/money/accounts/new" state={{ kind: kind === 'epf' ? 'epf' : 'investment' }}>Add {kind === 'epf' ? 'EPF account' : 'investment account'}</MoneyLink>}
-      {kind === 'tradebook' && <SelectField label="Settlement cash account" name="cashAccountId" required><option value="">Choose account</option>{cash.map(account => <option key={account.id} value={account.id}>{accountName(account)}</option>)}</SelectField>}
+      {kind === 'tradebook' && <SelectField label="Settlement cash account" name="cashAccountId" required><option value="">Choose account</option>{cash.map(account => <option key={account.id} value={account.id}><PrivateText>{accountName(account)}</PrivateText></option>)}</SelectField>}
       <Field label="Valuation or statement date" name="asOfOn" type="date" required/>
       {kind === 'epf' && <div className="money-form-columns"><Field name="employee" label="Opening employee balance (₹)" inputMode="decimal" required/>
         <Field name="employer" label="Opening employer balance (₹)" inputMode="decimal" required/></div>}

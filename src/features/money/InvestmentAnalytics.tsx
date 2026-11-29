@@ -14,7 +14,7 @@ import { formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
 import { fundFactorAlpha } from '../../../supabase/functions/_shared/money/risk';
 import { feeCompounding } from '../../../supabase/functions/_shared/money/performance';
-import { capitalGainsCsv, goalAllocation, goalProjection, holdingPerformance, portfolioPerformance, portfolioRisk, pricesFor, representedExposure, taxEstimate } from './investmentReport';
+import { capitalGainsCsv, goalAllocation, goalProjection, holdingPerformance, portfolioPerformance, portfolioRisk, portfolioTailRisk, pricesFor, representedExposure, taxEstimate } from './investmentReport';
 
 const percentage = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 2 });
 const percent = (value: number | null | undefined) => value != null && Number.isFinite(value) ? percentage.format(value) : '—';
@@ -121,6 +121,7 @@ function HoldingReport({ report, holding }: { report: InvestmentReport; holding:
 export function InvestmentLookThrough({ snapshot }: { snapshot: MoneySnapshot }) {
   const query = useInvestReport(snapshot);
   const { hidden } = useMoneyPrivacy();
+  const tail = useMemo(() => query.data ? portfolioTailRisk(query.data, snapshot.holdings) : null, [query.data, snapshot.holdings]);
   return <div className="money-stack"><ShowAmounts/><ReportStatus query={query}>{report => {
     const exposure = representedExposure(report, snapshot.holdings), risk = portfolioRisk(report, snapshot.holdings);
     const label = (id: string) => snapshot.holdings.find(row => row.instrumentId === id)?.label ?? 'Fund';
@@ -144,7 +145,15 @@ export function InvestmentLookThrough({ snapshot }: { snapshot: MoneySnapshot })
         {risk ? <><MoneyRow title="Monthly volatility" meta={`Market-linked holdings · quotes through ${reportDate(risk.on)}`} trailing={hidden ? '•••' : percent(risk.volatility?.monthly)}/>
           <MoneyRow title="Largest drawdown" meta={risk.drawdown?.bottomOn ? `Low on ${reportDate(risk.drawdown.bottomOn)}` : 'Matched daily prices'} trailing={hidden ? '•••' : percent(risk.drawdown?.worst)}/></>
           : <MoneyRow leading={<Info/>} title="Risk history unavailable" meta="Risk estimates need matched dated returns for the market-linked holdings."/>}
+        {tail?.shortfall ? <MoneyRow title="Typical loss in the worst 1 in 40 months" meta={<>{tail.shortfall.observations} monthly asset-class returns through {reportDate(tail.through)} · <Grade grade="estimated"/></>}
+          trailing={<><Amount minor={tail.shortfall.expectedMinor} signed/><span>{hidden ? '•••' : percent(tail.shortfall.expected)}</span></>}/>
+          : <MoneyRow title="Bad-month loss estimate unavailable" meta="Needs at least 60 consecutive months of proxy returns covering the portfolio’s asset classes." trailing={<Grade grade="missing"/>}/>}
+        {tail?.stress && <MoneyRow title="February–April 2020 stress replay" meta="Lowest simulated point at today’s asset weights" trailing={<Amount minor={tail.stress.minimumChangeMinor} signed/>}/>}
       </div></MoneySection>
+      {tail?.contributions && <MoneySection title="Sources of estimated risk"><div className="v7-card money-list">
+        {tail.contributions.map((fraction, index) => <MoneyRow key={tail.classes[index]} title={tail.classes[index][0].toUpperCase() + tail.classes[index].slice(1)}
+          meta={<Grade grade="estimated"/>} trailing={hidden ? '•••' : percent(fraction)}/>)}
+      </div></MoneySection>}
     </>;
   }}</ReportStatus></div>;
 }
@@ -289,7 +298,7 @@ export function CapitalGains({ snapshot }: { snapshot: MoneySnapshot }) {
     {report && year === current && <TaxHarvest snapshot={snapshot} report={report}
       roomMinor={estimates?.rows.some(row => row.taxClass === 'equity_stt' && row.term === 'long') ? estimates.remainingEquityExemptionMinor : null}/>}
     {classifying && <Sheet open title="Tax assumptions" onClose={() => setClassifying(false)} className="money-sheet"><form className="money-form" onSubmit={saveAssumptions}>
-      {unclassified.map(id => <SelectField key={id} name={id} label={snapshot.holdings.find(holding => holding.id === id)?.label ?? 'Holding'} defaultValue={classification[id] ?? ''} required>
+      {unclassified.map(id => <SelectField key={id} name={id} label={hidden ? 'Holding' : snapshot.holdings.find(holding => holding.id === id)?.label ?? 'Holding'} defaultValue={classification[id] ?? ''} required>
         <option value="">Choose class</option>{Object.entries(gainClasses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </SelectField>)}
       <Field label="Marginal rate (%)" name="rate" type="number" min={0} max={100} step="0.01" defaultValue={rate === undefined ? '' : rate * 100} optional/>

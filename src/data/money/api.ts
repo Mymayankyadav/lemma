@@ -1,8 +1,10 @@
+import { normalizeMoneyReview } from './review';
+import { normalizeExecutions } from './execution-record';
 import { normalizeMoneyAccrualInputs, normalizeMoneyEssentialsSummary } from './accrual-inputs';
 import { LemmaError } from '../api';
 import { onAccountChange } from '../authBoundary';
 import { getDemoProfile, getMode } from '../mode';
-import type { Account, Entry, EntryPage, Fact, MoneyApi, MoneyCommand, MoneySnapshot, MoneyTodayCard } from './contract';
+import type { Account, Entry, EntryPage, Fact, MoneyApi, MoneyCategoryRule, MoneyCommand, MoneyExperiment, MoneySnapshot, MoneyTodayCard } from './contract';
 import { createDemoMoneyApi, entriesPage } from './demo';
 import { emptyMoneySnapshot } from './persona';
 import { minor, moneyFact } from './value';
@@ -59,10 +61,11 @@ function entryRow(value: unknown): Entry {
 export function normalizeMoneySnapshot(value: unknown): MoneySnapshot {
   const row = record(camel(value));
   const asOf = String(row.asOf ?? new Date().toISOString()), base = emptyMoneySnapshot('live', asOf);
-  const arrays = ['categories', 'evidence', 'obligations', 'series', 'envelopes', 'policies', 'experiments', 'reservations', 'wishlist', 'supplies', 'shoppingList', 'holdings', 'goals', 'investPlans', 'decisions', 'proposals', 'connections', 'payees', 'imports', 'notices'] as const;
+  const arrays = ['categories', 'evidence', 'obligations', 'series', 'envelopes', 'policies', 'categoryRules', 'experiments', 'reservations', 'wishlist', 'supplies', 'shoppingList', 'holdings', 'goals', 'investPlans', 'decisions', 'proposals', 'connections', 'payees', 'imports', 'notices'] as const;
   const result = { ...base, asOf, watermark: String(row.watermark ?? asOf), settings: { ...base.settings, ...record(row.settings) } };
   for (const key of arrays) if (Array.isArray(row[key])) Object.assign(result, { [key]: row[key] });
   if (row.investTargets && typeof row.investTargets === 'object') Object.assign(result, { investTargets: row.investTargets });
+  result.executions = normalizeExecutions(row.executions);
   result.accounts = Array.isArray(row.accounts) ? row.accounts.map(value => accountRow(value, asOf)) : [];
   result.entries = Array.isArray(row.entries) ? row.entries.map(entryRow) : [];
   result.availableNow = fact(row.availableNow ?? row.availableNowMinor, base.availableNow);
@@ -140,6 +143,30 @@ export function createLiveMoneyApi(): MoneyApi {
       if (error || typeof data?.apiKey !== 'string' || !/^[A-Za-z0-9]{6,64}$/.test(data.apiKey)) throw new LemmaError('server', 'Kite basket review is not configured for this account.');
       return data.apiKey;
     },
+    async categoryRules() {
+      const data = camel(await rpc('money_category_rules_read'));
+      return Array.isArray(data) ? data.flatMap(item => {
+        const row = record(item);
+        return typeof row.id === 'string' && typeof row.category === 'string' && Number.isSafeInteger(Number(row.version)) && Number.isSafeInteger(Number(row.priority))
+          ? [{ id: row.id, category: row.category, version: Number(row.version), priority: Number(row.priority), enabled: row.enabled === true,
+            merchant: typeof row.merchant === 'string' ? row.merchant : null, method: typeof row.method === 'string' ? row.method : null } satisfies MoneyCategoryRule] : [];
+      }) : [];
+    },
+    async reviewQueue() { return normalizeMoneyReview(camel(await rpc('money_review_queue', { p_limit: 5 }))); },
+    async evaluateExperiment(id) {
+      const session = await getMoneyOwnerSession();
+      const { data, error, response } = await session.client.functions.invoke('mcp/money-sync/experiments/evaluate', { body: { id } });
+      session.assertCurrent();
+      if (error) {
+        const payload = response?.status === 409 ? await response.json().catch(() => null) : null;
+        session.assertCurrent();
+        return { status: payload?.error === 'experiment_needs_complete_weeks' ? 'needs_data' : 'unavailable' };
+      }
+      const result = record(data);
+      return result.id === id && result.status === 'concluded' && result.result
+        ? { status: 'concluded', experiment: data as MoneyExperiment } : { status: 'unavailable' };
+    },
+    async executionHistory() { return normalizeExecutions(camel(await rpc('money_execution_history', { p_limit: 50 }))); },
     async accrualInputs() { return normalizeMoneyAccrualInputs(await rpc('money_accrual_inputs')); },
     async essentialsSummary() { return normalizeMoneyEssentialsSummary(await rpc('money_essentials_summary')); },
     async preferences(enabled) {

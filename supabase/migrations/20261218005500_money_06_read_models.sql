@@ -2,11 +2,12 @@ create function lemma_money.settings(p_owner uuid) returns jsonb
 language sql stable set search_path = '' as $$
   select pg_catalog.jsonb_build_object('version',1,'currency','INR','timeZone','Asia/Kolkata','reserveMinor',0,
     'certainty',95,'horizonDays',7,'countExpectedIncome',true,'blurAmounts',true,'hideOnToday',false,
-    'retentionYears',8,'engine','simple','intakeEnabled',false,'remindersEnabled',false,'reviewDay',null) || coalesce((
+    'retentionYears',8,'engine','simple','intakeEnabled',false,'remindersEnabled',false,'reviewDay',null,'upiHandoffCapMinor',1000000,'upiDailyCapMinor',2500000) || coalesce((
     select pg_catalog.jsonb_build_object('version',s.version,'currency',s.currency,'timeZone',s.time_zone,
       'reserveMinor',s.reserve_minor,'certainty',s.certainty,'horizonDays',s.horizon_days,
       'countExpectedIncome',s.count_expected_income,'blurAmounts',s.blur_amounts,
-      'hideOnToday',s.hide_on_today,'retentionYears',s.retention_years,'engine',s.engine,'intakeEnabled',s.intake_enabled,'remindersEnabled',s.reminders_enabled,'reviewDay',s.review_day)
+      'hideOnToday',s.hide_on_today,'retentionYears',s.retention_years,'engine',s.engine,'intakeEnabled',s.intake_enabled,'remindersEnabled',s.reminders_enabled,'reviewDay',s.review_day,
+      'upiHandoffCapMinor',s.upi_handoff_cap_minor,'upiDailyCapMinor',s.upi_daily_cap_minor)
     from public.money_settings s where s.user_id=p_owner
   ),'{}'::jsonb);
 $$;
@@ -178,6 +179,38 @@ language sql stable set search_path = '' as $$
 $$;
 revoke all on function lemma_money.forecast(uuid) from public, anon, authenticated, service_role;
 
+create function lemma_money.essential_history(owner_id uuid) returns jsonb
+language plpgsql stable set search_path='' as $$
+declare
+  day date:=lemma_money.owner_day(owner_id);
+  cutoff date:=pg_catalog.date_trunc('month',day::timestamp)::date;
+  output jsonb;
+begin
+  with history as (
+    select pg_catalog.date_trunc('month',e.value_on::timestamp)::date as month,
+      greatest(0,sum((s.value->>'amountBaseMinor')::numeric)) amount,
+      count(distinct e.id) entry_count,bool_and(e.grade='confirmed') fully_confirmed
+    from public.money_entries e join public.money_classifications c on c.user_id=e.user_id and c.entry_id=e.id
+    cross join lateral pg_catalog.jsonb_array_elements(c.splits) s(value)
+    join public.money_categories k on k.user_id=e.user_id and k.id::text=s.value->>'categoryId'
+    where e.user_id=owner_id and e.posted_at is not null and k.need='essential' and k.kind='expense'
+      and e.value_on>=(cutoff-interval '12 months')::date and e.value_on<cutoff
+    group by pg_catalog.date_trunc('month',e.value_on::timestamp)::date
+  )
+  select pg_catalog.jsonb_build_object('asOfOn',day,'months',coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+    'month',pg_catalog.to_char(month,'YYYY-MM'),'amountMinor',amount,'entryCount',entry_count) order by month),'[]'::jsonb),
+    'medianMinor',case when count(*)>=3 and max(amount)<=9007199254740991
+      then lemma_money.round_even((
+        (pg_catalog.percentile_disc(0.5) within group(order by amount))
+        +(pg_catalog.percentile_disc(0.5) within group(order by amount desc)))/2) end,
+    'grade',case when count(*)<3 or max(amount)>9007199254740991 then 'missing'
+      when bool_and(fully_confirmed) then 'derived' else 'reported' end)
+  into output from history;
+  return output;
+end;
+$$;
+revoke all on function lemma_money.essential_history(uuid) from public, anon, authenticated, service_role;
+
 create function lemma_money.safe_to_spend(p_owner uuid) returns jsonb
 language plpgsql stable set search_path = '' as $$
 declare
@@ -185,11 +218,12 @@ declare
   settings jsonb := lemma_money.settings(p_owner);
   cash jsonb := lemma_money.available_now(p_owner);
   value_minor numeric;
+  essentials_monthly numeric := (lemma_money.essential_history(p_owner)->>'medianMinor')::numeric;
   reserve numeric := (settings ->> 'reserveMinor')::numeric;
   today date := lemma_money.owner_day(p_owner);
   horizon date := today+(settings ->> 'horizonDays')::integer;
 begin
-  if cash->>'value' is null or cash->>'grade'='stale' then return null; end if;
+  if cash->>'value' is null or cash->>'grade'='stale' or essentials_monthly is null then return null; end if;
   if f is not null and f ->> 'grade' not in ('stale','missing') then
     select (row.value ->> 'amountMinor')::numeric into value_minor
     from pg_catalog.jsonb_array_elements(f -> 'safeToSpend') row(value)
@@ -198,12 +232,14 @@ begin
       (f ->> 'asOf')::timestamptz,array['forecast:' || (f ->> 'watermark')]); end if;
   end if;
   -- Deterministic reserve floor. Card dues and earmarks are already removed
-  -- from available; count bills/SIPs once and leave estimated inflows out.
-  select greatest(0,(cash ->> 'value')::numeric-reserve-coalesce(sum(amount_minor),0))
+  -- from available. Allow 120% of sampled monthly essentials over the horizon
+  -- and count scheduled bills/SIPs independently when their overlap is unknown.
+  select greatest(0,(cash ->> 'value')::numeric-reserve-coalesce(sum(amount_minor),0)
+    -ceil(essentials_monthly*1.2*(horizon-today)/30))
     into value_minor from public.money_obligations
     where user_id=p_owner and status='scheduled' and kind in ('bill','sip') and due_on<=horizon;
-  return lemma_money.fact(value_minor,'estimated',pg_catalog.now(),array['available-now','scheduled-outflows','reserve'])
-    || pg_catalog.jsonb_build_object('note','Simple baseline through '||horizon::text);
+  return lemma_money.fact(value_minor,'estimated',pg_catalog.now(),array['available-now','scheduled-outflows','reserve','classified-completed-months'])
+    || pg_catalog.jsonb_build_object('note','Simple baseline with 120% of observed median monthly essentials through '||horizon::text);
 end;
 $$;
 revoke all on function lemma_money.safe_to_spend(uuid) from public, anon, authenticated, service_role;

@@ -127,6 +127,7 @@ declare
   held_units numeric;
   matched_instrument uuid;
   cap_remaining numeric;
+  settings jsonb:=lemma_money.settings(p_owner);
   available jsonb;
 begin
   if channel not in ('manual','upi_intent','kite_basket') or channel is null then
@@ -144,16 +145,16 @@ begin
   if channel='upi_intent' then
     if p_decision.kind<>'purchase' then raise exception 'UPI handoff requires a purchase decision' using errcode='42501'; end if;
     select * into payee from public.money_payees where user_id=p_owner and id=(p->>'payeeId')::uuid;
-    if payee.id is null or p_decision.amount_minor not between 1 and 500000 then
-      raise exception 'Choose a saved payee and stay within the ₹5,000 handoff cap' using errcode='22023';
+    if payee.id is null or p_decision.amount_minor not between 1 and (settings->>'upiHandoffCapMinor')::bigint then
+      raise exception 'Choose a saved payee and stay within the owner handoff cap' using errcode='22023';
     end if;
     if available->>'value' is null or p_decision.amount_minor>(available->>'value')::numeric then
       raise exception 'The latest available cash would breach the protected reserve' using errcode='42501';
     end if;
-    select 2500000-coalesce(sum((m.cart->>'amountMinor')::numeric),0) into cap_remaining
+    select (settings->>'upiDailyCapMinor')::numeric-coalesce(sum((m.cart->>'amountMinor')::numeric),0) into cap_remaining
     from public.money_executions e join public.money_mandates m on m.user_id=e.user_id and m.id=e.mandate_id
     where e.user_id=p_owner and e.channel='upi_intent' and e.handed_off_at is not null
-      and (e.handed_off_at at time zone (lemma_money.settings(p_owner)->>'timeZone'))::date=lemma_money.owner_day(p_owner);
+      and (e.handed_off_at at time zone (settings->>'timeZone'))::date=lemma_money.owner_day(p_owner);
     if p_decision.amount_minor>cap_remaining then raise exception 'The daily handoff cap would be exceeded' using errcode='42501'; end if;
     return pg_catalog.jsonb_build_object('channel',channel,'payeeId',payee.id,'vpa',payee.vpa,'payeeLabel',payee.label,
       'amountMinor',p_decision.amount_minor,'noteText',note);
@@ -226,7 +227,7 @@ declare
   link_id uuid;
   observed_amount numeric;
 begin
-  if p_source not in ('app','sync','import') or p_op in ('prepare','handoff','cancel') and p_source<>'app' then
+  if p_source not in ('app','sync','import') or p_op in ('prepare','handoff','cancel','report_failed') and p_source<>'app' then
     raise exception 'Handoffs are available only in Lemma' using errcode='42501';
   end if;
   if p_op='prepare' then
@@ -263,24 +264,47 @@ begin
       update public.money_executions set status='handed_off',handed_off_at=pg_catalog.now(),version=version+1,updated_at=pg_catalog.now()
         where user_id=p_owner and id=p_id returning * into x;
       output:=m.cart||pg_catalog.jsonb_build_object('reference',x.reference,'state','handed_off');
+      if x.channel='kite_basket' then
+        output:=output||pg_catalog.jsonb_build_object('orders',(
+          select pg_catalog.jsonb_agg(order_element.value||pg_catalog.jsonb_build_object('tag',x.reference) order by order_element.seq)
+          from pg_catalog.jsonb_array_elements(m.cart->'orders') with ordinality order_element(value,seq)));
+      end if;
     elsif p_op='cancel' then
       perform lemma_money.only_keys(p,array[]::text[],'handoff');
-      if x.status not in ('prepared','handed_off') then raise exception 'This handoff cannot be cancelled' using errcode='22023'; end if;
+      if x.status<>'prepared' then raise exception 'Only a preparation can be cancelled' using errcode='22023'; end if;
       update public.money_executions set status='cancelled',version=version+1,updated_at=pg_catalog.now()
         where user_id=p_owner and id=p_id returning * into x;
       update public.money_mandates set status='cancelled',version=version+1,updated_at=pg_catalog.now()
         where user_id=p_owner and id=m.id;
+    elsif p_op='report_failed' then
+      perform lemma_money.only_keys(p,array[]::text[],'report');
+      if x.status not in ('handed_off','observed','expired') or x.handed_off_at is null or x.reported_failed_at is not null then
+        raise exception 'This handoff cannot accept a new outcome report' using errcode='22023';
+      end if;
+      update public.money_executions set reported_failed_at=pg_catalog.now(),version=version+1,updated_at=pg_catalog.now()
+        where user_id=p_owner and id=p_id returning * into x;
     else
       perform lemma_money.only_keys(p,array['evidenceLinkId'],'reconciliation');
       link_id:=(p->>'evidenceLinkId')::uuid;
       select obs.* into o from public.money_links l join public.money_observations obs
         on obs.user_id=l.user_id and obs.id=l.observation_id
-      where l.user_id=p_owner and l.id=link_id and obs.grade='confirmed';
+      where l.user_id=p_owner and l.id=link_id and obs.grade='confirmed'
+        and obs.kind in ('statement_row','card_row') and obs.amount_minor<0 and l.role in ('primary','confirms')
+        and lemma_money.has_posted_bank_evidence(obs);
       if x.status not in ('handed_off','observed','mismatch') or o.id is null or o.observed_at<x.handed_off_at-interval '5 minutes'
         or o.observed_at>x.handed_off_at+interval '30 minutes'
         or x.channel<>'upi_intent'
-        or not (o.ref_text=x.reference or lower(o.counterparty_text)=lower(m.cart->>'payeeLabel')) then
+        or o.ref_text is distinct from x.reference then
         raise exception 'Confirm with matching bank evidence after the handoff' using errcode='22023';
+      end if;
+      if exists(select 1 from public.money_execution_matches a where a.user_id=p_owner
+        and a.observation_id=o.id and a.execution_id<>x.id) then
+        raise exception 'This evidence belongs to a different handoff' using errcode='22023';
+      end if;
+      insert into public.money_execution_matches(user_id,execution_id,evidence_kind,observation_id)
+        values(p_owner,x.id,'bank_observation',o.id) on conflict(user_id,observation_id) do nothing;
+      if lemma_money.handoff_payee_differs(o,m.cart->>'vpa') then
+        raise exception 'The bank payee disagrees with the handoff' using errcode='22023';
       end if;
       observed_amount:=-o.amount_minor;
       update public.money_executions set status=case when observed_amount=(m.cart->>'amountMinor')::numeric

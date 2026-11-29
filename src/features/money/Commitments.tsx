@@ -4,6 +4,7 @@ import type { Envelope, MoneyPolicy, MoneySnapshot, Obligation, RecurringSeries 
 import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field, Sheet } from '../../ui/v7/components';
 import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
+import { CategoryRules } from './CategoryRules';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
@@ -56,7 +57,7 @@ export function Budgets({ snapshot }: { snapshot: MoneySnapshot }) {
         <div className="money-form-columns"><Field label="Month" name="period" type="month" defaultValue={selected?.period ?? snapshot.asOf.slice(0, 7)} required/>
           <Field key={`allowance-${hidden}`} label="Allowance (₹)" name="budgetMinor" inputMode="decimal" defaultValue={selected && !hidden ? String(selected.budgetMinor / 100) : ''} required/></div>
         {selected && hidden && <ShowAmounts>Show current allowance</ShowAmounts>}
-        <SelectField label="Category" name="categoryId" defaultValue={selected?.categoryId ?? ''}><option value="">All categories</option>{snapshot.categories.map(category => <option value={category.id} key={category.id}>{category.label}</option>)}</SelectField>
+        <SelectField label="Category" name="categoryId" defaultValue={selected?.categoryId ?? ''}><option value="">All categories</option>{snapshot.categories.map(category => <option value={category.id} key={category.id}><PrivateText>{category.label}</PrivateText></option>)}</SelectField>
         <label className="money-check"><input type="checkbox" name="hard" defaultChecked={selected?.hard}/> Hard limit</label>
         {action.error && <MoneyError>{action.error}</MoneyError>}
         <Button type="submit" variant="primary" loading={action.busy}>Save envelope</Button>
@@ -90,6 +91,7 @@ export function Rules({ snapshot }: { snapshot: MoneySnapshot }) {
       onClick={Object.hasOwn(policyLabels, row.kind) ? () => edit(row) : undefined}
       trailing={row.limitMinor != null ? <Amount minor={row.limitMinor}/> : row.days ? `${row.days} days` : undefined}/>)}</div>
       : <MoneyEmpty title="No rules yet">Set a spending limit or give a purchase a few days.</MoneyEmpty>}
+    <CategoryRules snapshot={snapshot}/>
     {editing && <Sheet open title={selected ? 'Edit rule' : 'New rule'} onClose={() => { if (!action.busy) setEditing(null); }} className="money-sheet">
       <form className="money-form" onSubmit={save}>
         <Field label="Rule name" name="label" defaultValue={selected?.label} required maxLength={120} autoFocus/>
@@ -99,7 +101,7 @@ export function Rules({ snapshot }: { snapshot: MoneySnapshot }) {
         {kind === 'cooldown' ? <Field label="Days to wait" name="days" type="number" min={1} max={365} defaultValue={selected?.days ?? 3} required/>
           : <Field key={`limit-${hidden}`} label="Limit (₹)" name="limitMinor" inputMode="decimal" defaultValue={!hidden && selected?.limitMinor != null ? String(selected.limitMinor / 100) : ''} required/>}
         {kind !== 'cooldown' && hidden && selected?.limitMinor != null && <ShowAmounts>Show current limit</ShowAmounts>}
-        {kind === 'category_cap' && <SelectField label="Category" name="categoryId" defaultValue={selected?.categoryId ?? ''} required><option value="">Choose category</option>{snapshot.categories.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}</SelectField>}
+        {kind === 'category_cap' && <SelectField label="Category" name="categoryId" defaultValue={selected?.categoryId ?? ''} required><option value="">Choose category</option>{snapshot.categories.map(row => <option key={row.id} value={row.id}><PrivateText>{row.label}</PrivateText></option>)}</SelectField>}
         <label className="money-check"><input type="checkbox" name="enabled" defaultChecked={selected?.enabled ?? true}/> Rule on</label>
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button variant="primary" type="submit" loading={action.busy}>Save rule</Button>
       </form>
@@ -149,7 +151,7 @@ export function Bills({ snapshot }: { snapshot: MoneySnapshot }) {
         <div className="money-form-columns"><SelectField label="Type" name="kind" defaultValue={bill?.kind ?? 'bill'}><option value="bill">Bill</option><option value="income">Income</option><option value="sip">SIP</option><option value="card_due">Card due</option></SelectField>
           <Field label="Due date" name="dueOn" type="date" required defaultValue={bill?.dueOn ?? snapshot.asOf.slice(0, 10)}/></div>
         <div className="money-form-columns"><Field key={`bill-${hidden}`} label="Amount (₹)" name="amountMinor" inputMode="decimal" required defaultValue={bill && !hidden ? String(Math.abs(bill.amountMinor) / 100) : ''}/>
-          <SelectField label="Account" name="accountId" defaultValue={bill?.accountId ?? ''}><option value="">Choose later</option>{snapshot.accounts.filter(row => !row.archived).map(row => <option key={row.id} value={row.id}>{accountName(row)}</option>)}</SelectField></div>
+          <SelectField label="Account" name="accountId" defaultValue={bill?.accountId ?? ''}><option value="">Choose later</option>{snapshot.accounts.filter(row => !row.archived).map(row => <option key={row.id} value={row.id}><PrivateText>{accountName(row)}</PrivateText></option>)}</SelectField></div>
         {bill && hidden && <ShowAmounts>Show current amount</ShowAmounts>}
         <label className="money-check"><input type="checkbox" name="autopay" defaultChecked={bill?.autopay}/> Pays automatically</label>
         {action.error && <MoneyError>{action.error}</MoneyError>}

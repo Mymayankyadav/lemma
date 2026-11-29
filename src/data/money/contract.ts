@@ -1,3 +1,5 @@
+import type { MoneyReviewItem } from './review';
+import type { ExecutionRecord } from './execution-record';
 import type { MoneyAccrualInputs, MoneyEssentialsSummary } from './accrual-inputs';
 import type { InvestmentImportPreview, InvestmentImportRequest, InvestmentPlan, InvestmentReport } from './investment-report';
 import type { ReceiptInput, ReceiptPreview } from './receipt';
@@ -36,7 +38,11 @@ export interface Entry {
   importBatchId?: string | null; postings: Posting[]; splits: { categoryId: string; amountMinor: MoneyMinor }[];
   classificationId?: string | null; classificationVersion?: number;
 }
-export interface Category { id: string; label: string; essential: boolean; }
+export interface Category { id: string; label: string; essential: boolean; kind?: 'income' | 'expense'; }
+export interface MoneyCategoryRule {
+  id: string; version: number; category: string; merchant?: string | null; method?: string | null;
+  priority: number; enabled: boolean;
+}
 export interface Evidence {
   id: string; kind: 'statement' | 'sms' | 'notification' | 'manual' | 'cas' | 'provider' | 'receipt';
   grade: EvidenceGrade; asOf: string; label: string; accountId: string | null; hash: string | null;
@@ -110,6 +116,9 @@ export interface ProofOption {
   key: string; label: string; amountMinor: MoneyMinor; feasible: boolean;
   reasons: string[]; utility: number | null;
 }
+export interface DecisionOutcome {
+  kind: 'went_ahead' | 'skipped' | 'changed_plan'; on: CivilDate; noteText?: string;
+}
 export interface ProofCard {
   id: string; version: number; code: string; kind: 'purchase' | 'meal' | 'transport' | 'rebalance';
   title: string; status: 'draft' | 'evaluated' | 'chosen' | 'expired';
@@ -118,7 +127,7 @@ export interface ProofCard {
   asOf: string; watermark: string; expiresAt: string; grade: EvidenceGrade;
   facts: { label: string; fact: Fact }[]; options: ProofOption[];
   rules: { label: string; passed: boolean; hard: boolean }[];
-  assumptions: string[]; questions: string[]; chosenKey: string | null; evidenceIds: string[];
+  assumptions: string[]; questions: string[]; chosenKey: string | null; evidenceIds: string[]; outcome?: DecisionOutcome | null;
 }
 export interface MoneyProposal {
   id: string; version: number; title: string; kind: string; status: 'pending' | 'accepted' | 'rejected' | 'expired';
@@ -134,6 +143,7 @@ export interface MoneySettings {
   certainty: 90 | 95 | 99; horizonDays: number; countExpectedIncome: boolean;
   blurAmounts: boolean; hideOnToday: boolean; retentionYears: number;
   engine: 'simple' | 'advanced'; intakeEnabled: boolean; remindersEnabled?: boolean; reviewDay?: number | null;
+  upiHandoffCapMinor?: MoneyMinor; upiDailyCapMinor?: MoneyMinor;
 }
 export interface ImportProof { key: string; label: string; passed: boolean; detail: string; row?: number; }
 export interface ImportRow {
@@ -161,15 +171,16 @@ export interface MoneySnapshot {
   committed?: Fact; netWorth?: Fact; lockedValue?: Fact; todayAllowance?: Fact;
   accounts: Account[]; entries: Entry[]; categories: Category[]; evidence: Evidence[];
   obligations: Obligation[]; series: RecurringSeries[]; envelopes: Envelope[];
-  policies: MoneyPolicy[]; experiments?: MoneyExperiment[]; reservations: Reservation[]; wishlist: WishlistItem[];
+  policies: MoneyPolicy[]; categoryRules?: MoneyCategoryRule[]; experiments?: MoneyExperiment[]; reservations: Reservation[]; wishlist: WishlistItem[];
   supplies: SupplyItem[]; shoppingList?: ShoppingItem[]; holdings: Holding[]; goals: InvestmentGoal[];
   investTargets?: InvestmentsTargets;
   investPlans?: InvestmentPlan[];
+  executions?: ExecutionRecord[];
   decisions: ProofCard[]; proposals: MoneyProposal[]; connections: MoneyConnection[]; payees?: MoneyPayee[];
   imports: ImportBatch[]; forecast: ForecastView | null;
   notices: { id: string; label: string; detail: string; href: string; severity: 'info' | 'warning' }[];
 }
-export type MoneyResource = 'money_accounts' | 'money_entries' | 'money_categories' | 'money_settings' |
+export type MoneyResource = 'money_accounts' | 'money_entries' | 'money_review_items' | 'money_categories' | 'money_category_rules' | 'money_settings' |
   'money_obligations' | 'money_series' | 'money_envelopes' | 'money_policies' | 'money_experiments' | 'money_interest_rules' | 'money_reservations' |
   'money_wishlist' | 'money_import_batches' | 'money_decisions' | 'money_proposals' | 'money_grants' | 'money_payees' | 'money_receipts' |
   'supply_items' | 'supply_observations' | 'supply_list_items' | 'invest_holdings' | 'invest_goals' | 'invest_trades' | 'invest_targets' | 'invest_plans' | 'invest_import_batches' | 'money_executions';
@@ -232,6 +243,10 @@ export interface MoneyApi {
   kitePublicKey(): Promise<string>;
   previewInvestmentImport(request: InvestmentImportRequest): Promise<InvestmentImportPreview>;
   previewReceipt(input: ReceiptInput): Promise<ReceiptPreview>;
+  categoryRules?(): Promise<MoneyCategoryRule[]>;
+  reviewQueue?(): Promise<MoneyReviewItem[]>;
+  evaluateExperiment?(id: string): Promise<{ status: 'concluded' | 'needs_data' | 'unavailable'; experiment?: MoneyExperiment }>;
+  executionHistory?(): Promise<ExecutionRecord[]>;
   accrualInputs(): Promise<MoneyAccrualInputs>;
   essentialsSummary(): Promise<MoneyEssentialsSummary>;
   preferences(enabled?: boolean): Promise<MoneyPreferences>;

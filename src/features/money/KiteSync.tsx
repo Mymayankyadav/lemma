@@ -8,7 +8,7 @@ import { useRefreshMoney } from '../../data/money/queries';
 import { isNative } from '../../platform/native';
 import { Button } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
-import { MoneyEmpty, MoneyError, MoneyLink, MoneyRow } from './components';
+import { MoneyEmpty, MoneyError, MoneyLink, MoneyRow, PrivateText } from './components';
 import { accountName } from './Accounts';
 import { formText, SelectField } from './forms';
 
@@ -79,7 +79,7 @@ export function KiteSync({ snapshot }: { snapshot: MoneySnapshot }) {
     </div> : <form className="v7-card money-form" onSubmit={prepare}>
       <p>Fetch holdings once from Kite. If quantities differ from your recorded lots, review the difference in Lemma.</p>
       <SelectField name="accountId" label="Brokerage account" required defaultValue={accounts.length === 1 ? accounts[0].id : ''}>
-        <option value="">Choose account</option>{accounts.map(row => <option key={row.id} value={row.id}>{accountName(row)}</option>)}
+        <option value="">Choose account</option>{accounts.map(row => <option key={row.id} value={row.id}><PrivateText>{accountName(row)}</PrivateText></option>)}
       </SelectField>
       {!online && <p className="money-meta">Connect to start a Kite sync.</p>}
       <Button type="submit" variant="primary" loading={opening} disabled={!online}>Prepare Kite sign-in</Button>

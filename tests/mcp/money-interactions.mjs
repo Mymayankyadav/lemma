@@ -61,6 +61,19 @@ try {
   let snapshot = await single('select money_snapshot() value');
   assert.equal(snapshot.availableNow.value, 1527000);
   assert.equal(snapshot.settings.blurAmounts, true);
+  assert.equal(snapshot.safeToSpend, null, 'cold-start cash cannot be treated as spendable');
+  const essential = (await query("select id from money_categories where key='home.rent'"))[0].id;
+  for (const historyOn of await query(`select
+    ((date_trunc('month',$1::date)-make_interval(months=>series))::date+7)::text as date
+    from generate_series(1,3) series`, [day])) {
+    await applied(command('money_entries', 'create_manual', randomUUID(), 0, {
+      accountId: main, valueOn: historyOn.date, amountMinor: -50000, categoryId: essential,
+    }));
+    await applied(command('money_entries', 'create_manual', randomUUID(), 0, {
+      accountId: main, valueOn: historyOn.date, amountMinor: 50000,
+    }));
+  }
+  assert.equal((await single('select money_snapshot() value')).safeToSpend.value, 1513000);
   assert.equal((await single('select money_home_summary(false) value')).study, true);
   assert.equal((await single('select money_home_summary(true) value')).exam, true);
 
@@ -112,7 +125,7 @@ try {
   await assert.rejects(single('select money_evaluation_context($1,$2::jsonb) value', [owner, JSON.stringify(appRequest)]), /permission denied/);
   await setRole('service_role');
   const evaluation = await single('select money_evaluation_context($1,$2::jsonb) value', [owner, JSON.stringify(appRequest)]);
-  assert.equal(evaluation.input.safeToSpendMinor, 1527000);
+  assert.equal(evaluation.input.safeToSpendMinor, 1513000);
   const proof = { kind: 'purchase', title: 'Book', amountMinor: 45000, watermark: evaluation.watermark,
     expiresAt: evaluation.expiresAt, verdict: 'blocked', rules: [{ label: 'Reserve', hard: true, passed: false }],
     options: [{ key: 'buy', feasible: false }, { key: 'wait', feasible: true }], questions: [] };
@@ -228,6 +241,7 @@ try {
   const basket = await applied(command('money_executions', 'handoff', basketId, 1));
   assert.equal(basket.result.orders[0].tradingsymbol, 'STOCK');
   assert.equal(basket.result.orders[0].order_type, 'LIMIT');
+  assert.equal(basket.result.orders[0].tag,basket.result.reference);
 
   await db.exec("reset role; update public.money_jobs set not_before=not_before-interval '1 day' where kind='insights'");
   await setRole('service_role');
@@ -275,6 +289,98 @@ try {
   assert.equal((await applied(handoff)).result.vpa, undefined, 'retry does not issue payment details again');
   assert.equal((await run(command('money_executions', 'handoff', execution, 2))).status, 'rejected');
   assert.equal((await query('select status from money_executions where id=$1', [execution]))[0].status, 'handed_off');
+  const failedReport = await applied(command('money_executions', 'report_failed', execution, 2));
+  assert.equal(failedReport.result.state, 'handed_off', 'owner report leaves the evidence state open');
+  const upiEvidence = { ...alert, id: randomUUID(), bodyHash: hash('handoff device alert'),
+    amountMinor: -45000, reference: handedOff.result.reference };
+  await ingest([upiEvidence]);
+  await assert.rejects(single('select money_execution_reconcile_due(20) value'), /permission denied/);
+  await setRole('service_role');
+  assert.equal((await single('select money_execution_reconcile_due(20) value')).changed, 1);
+  await setRole('authenticated', owner);
+  let histories = await single('select money_execution_history() value');
+  assert.equal(histories.find(row=>row.id===execution).status, 'observed');
+  assert.ok(histories.find(row=>row.id===execution).observations.some(row=>row.grade==='alert'));
+  assert.ok(histories.find(row=>row.id===execution).observations.some(row=>row.grade==='reported'));
+  assert.equal(histories.find(row=>row.id===basketId).planId, planId);
+  assert.equal(histories.find(row=>row.id===execution).amountMinor, 45000);
+  assert.ok(histories.find(row=>row.id===execution).createdAt);
+
+  // Only a trusted bank-source observation can change this handoff to reconciled.
+  await db.exec("reset role; update public.money_executions set last_checked_at=null");
+  const serviceStatement = randomUUID();
+  await query(`insert into money_sources(id,user_id,kind,label,account_id) values($1,$2,'statement_import','Bank evidence',$3)
+    on conflict(user_id,kind,account_id) do update set label=excluded.label`, [serviceStatement,owner,main]);
+  await query(`insert into money_observations(user_id,source_id,account_id,kind,value_on,amount_minor,ref_text,raw_hash,grade)
+    select $1,s.id,$2,'statement_row',$3,-45000,$4,$5,'confirmed' from money_sources s
+      where s.user_id=$1 and s.account_id=$2 and s.kind='statement_import'`, [owner,main,day,handedOff.result.reference,hash('trusted statement handoff')]);
+  const confirmedEntry = randomUUID();
+  await query("select lemma_money.create_entry($1,$2,$3::jsonb,'import',null,'confirmed')", [owner,confirmedEntry,
+    JSON.stringify({ accountId:main, valueOn:day, amountMinor:-45000, refText:handedOff.result.reference })]);
+  await query(`insert into money_links(user_id,entry_id,observation_id,role,statement_row)
+    select $1,$2,id,'primary',true from money_observations where user_id=$1 and raw_hash=$3`,
+    [owner,confirmedEntry,hash('trusted statement handoff')]);
+  await setRole('service_role');
+  const fillState = hash('Kite fill state');
+  const fillJob = await single('select money_sync_begin_kite($1,$2,$3) value', [owner,vault,fillState]);
+  const fillLease = randomUUID();
+  await single('select money_sync_claim_kite($1,$2) value', [fillState,fillLease]);
+  const providerFill = [{ kind:'trade',valueOn:day,occurredAt:new Date().toISOString(),amountMinor:-14982,
+    reference:'provider-trade',label:'STOCK',exchange:'NSE',side:'BUY',product:'CNC',basketTag:basket.result.reference,
+    orderReference:'verified-provider-order',units:1,priceMinor:14982,rowHash:hash('trusted broker fill') }];
+  assert.equal(await single('select money_sync_finish_kite($1,$2,$3::jsonb) value',[fillJob,fillLease,JSON.stringify(providerFill)]),1);
+  assert.equal((await single('select money_execution_reconcile_due(20) value')).changed,2);
+  assert.equal((await single('select money_execution_reconcile_due(20) value')).changed,0);
+  await setRole('authenticated', owner);
+  histories = await single('select money_execution_history() value');
+  assert.equal(histories.find(row=>row.id===execution).status,'reconciled');
+  assert.equal(histories.find(row=>row.id===basketId).status,'reconciled');
+  assert.ok(histories.find(row=>row.id===basketId).observations.some(row=>row.kind==='trade'&&row.grade==='confirmed'));
+  await setRole('authenticated', other);
+  assert.deepEqual(await single('select money_execution_history() value'),[]);
+  await setRole('authenticated', owner);
+
+
+  const ruleId = randomUUID();
+  await applied(command('money_category_rules','create',ruleId,0,{categoryId:essential,merchant:'  Utility  Store  ',priority:5}));
+  assert.equal((await single('select money_category_rules_read() value'))[0].merchant,'utility store');
+  const ruleEntry = randomUUID();
+  await applied(command('money_entries','create_manual',ruleEntry,0,{
+    accountId:main,valueOn:day,amountMinor:-500,merchantText:'Utility Store',
+  }));
+  assert.equal((await single('select money_entry_read($1) value',[ruleEntry])).categoryId,essential);
+  await applied(command('money_category_rules','update',ruleId,1,{enabled:false}));
+  const reported = await applied(command('money_decisions','record_outcome',safeDecision.id,2,{
+    outcome:{kind:'went_ahead',on:day,noteText:'Provider opened'},
+  }));
+  assert.equal(reported.changed[0].version,3);
+  assert.equal((await single('select money_snapshot() value')).decisions.find(d=>d.id===safeDecision.id).outcome.grade,'reported');
+
+  // Test both closed and eligible auto-match paths with local trusted-only fixtures.
+  const expectedMeta = { automaticProposed:true, exactReference:true,role:'primary',probability:.9999,sourceSha256:hash('matching-source'),
+    entryId:confirmedEntry };
+  await db.exec('reset role');
+  expectedMeta.existingObservationId=(await query('select id from money_observations where user_id=$1 and raw_hash=$2',[owner,hash('trusted statement handoff')]))[0].id;
+  const alertId=(await query('select id from money_observations where user_id=$1 and raw_hash=$2',[owner,upiEvidence.bodyHash]))[0].id;
+  const linkExact = () => single('select lemma_money.link_attested_exact_match($1,$2,$3::jsonb) value',
+    [owner,alertId,JSON.stringify(expectedMeta)]);
+  assert.equal(await linkExact(),false,'missing real matching attestations always keeps review');
+  for (const stage of ['validation','release']) {
+    await query(`insert into lemma_money.engine_harness_attestations(artifact_sha256,source_sha256,policy_version,stage,target_alpha,metrics,passed)
+      values($1,$2,'money-prob-1',$3,.05,'{"matchingPrecision":1,"matchingRecall":1,"duplicateRate":0}',false)`,
+      [hash(stage),expectedMeta.sourceSha256,stage]);
+  }
+  await query(`insert into public.money_model_state(user_id,model,key,model_version,updated_from,params)
+    values($1,'forecast-live-components','owner','money-prob-1',$2,$3::jsonb)`,
+    [owner,hash('local fixture'),JSON.stringify({observedThrough:day,autoLinks:200,reversedLinks:0})]);
+  assert.equal(await linkExact(),true);
+  assert.equal(await linkExact(),false,'a posted observation can match only once');
+  const automaticLink=(await query("select id from money_links where user_id=$1 and decided_by='auto'",[owner]))[0].id;
+  await setRole('authenticated',owner);
+  await applied(command('money_links','unmatch',automaticLink,1));
+  await db.exec('reset role');
+  assert.equal(await linkExact(),false,'explicitly questioned evidence never auto-matches again');
+  await setRole('authenticated',owner);
 
   const grantId = randomUUID();
   const createGrant = command('money_grants', 'create', grantId, 0, {

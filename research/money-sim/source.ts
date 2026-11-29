@@ -4,17 +4,31 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const files = [
+  'research/money-sim/run.ts',
+  'research/money-sim/source.ts',
+  'research/money-sim/worlds.ts',
+  'supabase/functions/_shared/adaptive/math.ts',
   'supabase/functions/_shared/money/decisions.ts',
+  'supabase/functions/_shared/money/evidence.ts',
   'supabase/functions/_shared/money/evaluation.ts',
+  'supabase/functions/_shared/money/execution.ts',
   'supabase/functions/_shared/money/forecast.ts',
+  'supabase/functions/_shared/money/investment-evidence.ts',
   'supabase/functions/_shared/money/matching.ts',
   'supabase/functions/_shared/money/options.ts',
+  'supabase/functions/_shared/money/proof.ts',
   'supabase/functions/_shared/money/series.ts',
   'supabase/functions/_shared/money/stats.ts',
   'supabase/functions/_shared/money/supplies.ts',
+  'supabase/functions/money-engine/handler.ts',
   'supabase/functions/money-engine/insights.ts',
+  'supabase/functions/money-engine/preferences.ts',
   'supabase/functions/money-engine/worker.ts',
+  'supabase/functions/money-sync/kite.ts',
   'supabase/migrations/20261218006500_money_16_release_qualification.sql',
+  'supabase/migrations/20261218006900_money_20_insights.sql',
+  'supabase/migrations/20261218007500_money_26_preferences.sql',
+  'supabase/migrations/20261218008100_money_32_category_rules.sql',
 ] as const
 const root = new URL('../../',import.meta.url)
 

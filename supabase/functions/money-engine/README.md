@@ -4,7 +4,7 @@ The deployed MCP Edge Function mounts the worker at `/functions/v1/mcp/money-wor
 
 The scheduled jobs process forecast slices each minute, process the insights queue every five minutes, queue current daily origins, and close elapsed origins. Forecast and insights inputs come from bounded owner snapshots. Account and evidence changes queue work. The app can serve its deterministic reserve calculation while a forecast is pending.
 
-The service route accepts an authenticated POST for the next forecast slice. It also supports `?action=insights`, `?enqueue=daily`, `?action=close`, `?action=attest-harness`, and `?action=attest-components`. Use `x-money-worker` for the service secret.
+The service route accepts an authenticated POST for the next forecast slice. It also supports `?action=insights`, `?action=preferences`, `?action=handoffs`, `?enqueue=daily`, `?action=close`, `?action=attest-harness`, and `?action=attest-components`. Use `x-money-worker` for the service secret.
 
 - Harness reports contain the stage, seeds, actual metrics and source fingerprint. Run the validation and held-out release stages with the repository harness before supplying a release receipt.
 - Live component receipts contain an owner UUID, date through which evidence has been observed, a source fingerprint, match and reversal counts, confirmed and suggested series counts, transport sample size and reliability, plus in-request latency sample count and p95. They come from owner data rather than the synthetic harness.

@@ -1,3 +1,25 @@
+create function lemma_money.has_posted_bank_evidence(o public.money_observations) returns boolean
+language sql stable set search_path='' as $$
+  select o.grade='confirmed' and o.kind in ('statement_row','card_row') and o.amount_minor<0 and exists(
+    select 1 from public.money_links l join public.money_entries e on e.user_id=l.user_id and e.id=l.entry_id
+    join public.money_postings p on p.user_id=e.user_id and p.entry_id=e.id
+    where l.user_id=o.user_id and l.observation_id=o.id and l.role in ('primary','confirms')
+      and e.status='posted' and e.grade='confirmed' and p.account_id=o.account_id and p.amount_minor=o.amount_minor
+      and (o.batch_id is null or exists(select 1 from public.money_import_batches b
+        where b.user_id=o.user_id and b.id=o.batch_id and b.status='committed' and b.grade='confirmed'))
+      and not exists (select 1 from public.money_entries r where r.user_id=e.user_id and r.reverses_entry_id=e.id and r.status='posted')
+  );
+$$;
+revoke all on function lemma_money.has_posted_bank_evidence(public.money_observations) from public, anon, authenticated, service_role;
+
+create function lemma_money.handoff_payee_differs(o public.money_observations, p_vpa text) returns boolean
+language sql immutable set search_path='' as $$
+  select p_vpa is not null and exists(select 1 from pg_catalog.regexp_matches(
+    lower(o.counterparty_text),'([a-z0-9._-]{2,128}@[a-z0-9.-]{2,32})','g') r(v)
+    where r.v[1]<>lower(p_vpa));
+$$;
+revoke all on function lemma_money.handoff_payee_differs(public.money_observations,text) from public, anon, authenticated, service_role;
+
 create function lemma_money.reconcile_upi_handoff(x public.money_executions,m public.money_mandates) returns jsonb
 language plpgsql set search_path='' as $$
 declare
@@ -9,12 +31,12 @@ declare
 begin
   select array_agg(y.id) into candidates from (
     select o.id from public.money_observations o where o.user_id=x.user_id and o.amount_minor<0
-      and o.grade in ('alert','confirmed') and o.kind in ('sms','notification','statement_row','card_row')
+      and (o.grade='alert' and o.kind in ('sms','notification') or lemma_money.has_posted_bank_evidence(o))
       and not exists(select 1 from public.money_execution_matches t where t.user_id=o.user_id and t.observation_id=o.id
         and t.execution_id<>x.id)
       and (
         o.ref_text=x.reference and o.value_on between started_on and started_on+3
-        or o.observed_at between x.handed_off_at-interval '2 minutes' and x.handed_off_at+interval '30 minutes'
+        or o.grade='alert' and o.value_on=started_on and o.observed_at between x.handed_off_at-interval '2 minutes' and x.handed_off_at+interval '30 minutes'
           and o.ref_text is null and -o.amount_minor=expected and lower(o.counterparty_text)=lower(m.cart->>'payeeLabel')
           and not exists(select 1 from public.money_executions z join public.money_mandates zn on zn.user_id=z.user_id and zn.id=z.mandate_id
             where z.user_id=x.user_id and z.id<>x.id and z.status in ('handed_off','observed')
@@ -32,10 +54,15 @@ begin
   end if;
   insert into public.money_execution_matches(user_id,execution_id,evidence_kind,observation_id)
     values(x.user_id,x.id,'bank_observation',row.id) on conflict(user_id,observation_id) do nothing;
-  result_status:=case when row.grade='alert' then 'observed' when -row.amount_minor=expected then 'reconciled' else 'mismatch' end;
+  if not exists(select 1 from public.money_execution_matches t where t.user_id=x.user_id and t.execution_id=x.id
+    and t.observation_id=row.id) then return null; end if;
+  result_status:=case when row.grade='alert' then 'observed' when -row.amount_minor=expected
+    and not lemma_money.handoff_payee_differs(row,m.cart->>'vpa') then 'reconciled' else 'mismatch' end;
   return pg_catalog.jsonb_build_object('status',result_status,'observedAt',row.observed_at,'mismatch',
     case when result_status='mismatch' then pg_catalog.jsonb_build_object(
-      'field','amountMinor','expected',expected,'observed',-row.amount_minor) end);
+      'field',case when lemma_money.handoff_payee_differs(row,m.cart->>'vpa') then 'payee' else 'amountMinor' end,
+      'expected',case when not lemma_money.handoff_payee_differs(row,m.cart->>'vpa') then expected end,
+      'observed',case when not lemma_money.handoff_payee_differs(row,m.cart->>'vpa') then -row.amount_minor end) end);
 end;
 $$;
 revoke all on function lemma_money.reconcile_upi_handoff(public.money_executions,public.money_mandates)
@@ -57,28 +84,33 @@ begin
     from pg_catalog.jsonb_to_recordset(m.cart->'orders') r(tradingsymbol text,exchange text,transaction_type text,quantity numeric,price numeric)
     group by r.tradingsymbol,r.exchange,r.transaction_type loop
     count_orders:=count_orders+1;
-    if exists(
-      select 1 from public.money_executions e join public.money_mandates mn on mn.user_id=e.user_id and mn.id=e.mandate_id
-      cross join lateral pg_catalog.jsonb_array_elements(mn.cart->'orders') z(value)
-      where e.user_id=x.user_id and e.id<>x.id and e.channel='kite_basket' and e.status in ('handed_off','observed')
-        and abs(extract(epoch from e.handed_off_at-x.handed_off_at))<=259200
-        and z.value->>'tradingsymbol'=order_row.tradingsymbol and z.value->>'exchange'=order_row.exchange
-        and z.value->>'transaction_type'=order_row.transaction_type
-    ) then continue; end if;
     insert into public.money_execution_matches(user_id,execution_id,evidence_kind,broker_fill_id)
     select x.user_id,x.id,'broker_fill',f.id from public.money_broker_fills f
       where f.user_id=x.user_id and f.symbol=order_row.tradingsymbol and f.exchange=order_row.exchange
-        and f.side=order_row.transaction_type and f.occurred_at between x.handed_off_at and x.handed_off_at+interval '3 days'
-        and (f.side='BUY' and f.price_minor<=order_row.limit_minor or f.side='SELL' and f.price_minor>=order_row.limit_minor)
+        and f.side=order_row.transaction_type and f.basket_tag=x.reference
+        and f.occurred_at between x.handed_off_at and x.handed_off_at+interval '3 days'
     on conflict(user_id,broker_fill_id) do nothing;
     select coalesce(sum(f.units),0),min(f.occurred_at) into filled,candidate_time
       from public.money_execution_matches y join public.money_broker_fills f on f.user_id=y.user_id and f.id=y.broker_fill_id
       where y.user_id=x.user_id and y.execution_id=x.id and f.symbol=order_row.tradingsymbol
         and f.exchange=order_row.exchange and f.side=order_row.transaction_type;
     if candidate_time is not null then first_fill:=least(first_fill,candidate_time); end if;
+    if exists(select 1 from public.money_execution_matches y
+      join public.money_broker_fills f on f.user_id=y.user_id and f.id=y.broker_fill_id
+      where y.user_id=x.user_id and y.execution_id=x.id and f.symbol=order_row.tradingsymbol
+        and f.exchange=order_row.exchange and f.side=order_row.transaction_type and
+        (f.side='BUY' and f.price_minor>order_row.limit_minor or f.side='SELL' and f.price_minor<order_row.limit_minor)) then
+      inconsistent:=true;
+    end if;
     if filled=order_row.quantity then complete_orders:=complete_orders+1;
     elsif filled>order_row.quantity then inconsistent:=true; end if;
   end loop;
+  if exists(select 1 from public.money_broker_fills f where f.user_id=x.user_id and f.basket_tag=x.reference
+    and f.occurred_at between x.handed_off_at and x.handed_off_at+interval '3 days'
+    and not exists(select 1 from public.money_execution_matches y where y.user_id=x.user_id and y.broker_fill_id=f.id
+      and y.execution_id=x.id)) then
+    return pg_catalog.jsonb_build_object('status','mismatch','mismatch',pg_catalog.jsonb_build_object('field','basketLegs'));
+  end if;
   if first_fill is null then return null; end if;
   return pg_catalog.jsonb_build_object('status',case when inconsistent then 'mismatch'
     when complete_orders=count_orders then 'reconciled' else 'observed' end,'observedAt',first_fill,'mismatch',
@@ -106,6 +138,9 @@ begin
   for x in select * from public.money_executions e where e.status in ('prepared','handed_off','observed')
     and (e.last_checked_at is null or e.last_checked_at<=pg_catalog.now()-interval '5 minutes')
     order by e.last_checked_at nulls first,e.created_at,e.id limit p_limit for update skip locked loop
+    if not pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('lemma-money:'||x.user_id,0)) then
+      continue;
+    end if;
     checked:=checked+1;
     select * into m from public.money_mandates where user_id=x.user_id and id=x.mandate_id for update;
     result:=null;
@@ -118,7 +153,7 @@ begin
       if x.channel='upi_intent' then result:=lemma_money.reconcile_upi_handoff(x,m);
       elsif x.channel='kite_basket' then result:=lemma_money.reconcile_kite_handoff(x,m); end if;
       status_next:=coalesce(result->>'status',status_next);
-      if status_next='handed_off' and x.handed_off_at<=pg_catalog.now()-interval '3 days' then status_next:='expired'; end if;
+      if status_next in ('handed_off','observed') and x.handed_off_at<=pg_catalog.now()-interval '3 days' then status_next:='expired'; end if;
     end if;
     observed:=coalesce(x.observed_at,(result->>'observedAt')::timestamptz);
     update public.money_executions set status=status_next,last_checked_at=pg_catalog.now(),observed_at=observed,
@@ -127,6 +162,17 @@ begin
       version=case when status_next<>x.status or observed is distinct from x.observed_at then version+1 else version end,
       updated_at=case when status_next<>x.status or observed is distinct from x.observed_at then pg_catalog.now() else updated_at end
       where user_id=x.user_id and id=x.id;
+    if x.handed_off_at is not null and status_next in ('handed_off','observed')
+      and x.handed_off_at<=pg_catalog.now()-interval '10 minutes' then
+      insert into public.money_review_items(user_id,kind,ref_id,label,detail,priority,metadata,origin_key)
+      values(x.user_id,'execution_followup',x.id,'Check a Money handoff',
+        'The provider opened. Money is still waiting for independent evidence.',6,
+        pg_catalog.jsonb_build_object('executionId',x.id), 'handoff:'||x.id)
+      on conflict(user_id,origin_key) do nothing;
+    elsif status_next not in ('prepared','handed_off','observed') then
+      update public.money_review_items set status='done',version=version+1,updated_at=pg_catalog.now()
+        where user_id=x.user_id and origin_key='handoff:'||x.id and status in ('open','snoozed');
+    end if;
     if status_next<>x.status then changed:=changed+1; end if;
   end loop;
   return pg_catalog.jsonb_build_object('checked',checked,'changed',changed);

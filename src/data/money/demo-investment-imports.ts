@@ -29,7 +29,7 @@ export function previewDemoInvestmentImport(request: InvestmentImportRequest, sn
   if (request.asOfOn > moneyToday(snapshot.settings.timeZone) || !/^[a-f0-9]{64}$/.test(request.fileHash) || JSON.stringify(request).length > 600_000) throw new Error('Choose bounded evidence with a completed statement date.');
   const account = snapshot.accounts.find(account => account.id === request.accountId && !account.archived);
   if (!account || !['investment', 'epf', 'ppf', 'fd', 'rd', 'nps', 'sgb'].includes(account.kind) || request.kind === 'epf' && account.kind !== 'epf') throw new Error('Choose the account holding these investments.');
-  if (request.kind === 'tradebook' && !snapshot.accounts.some(account => account.id === request.cashAccountId && !account.archived && ['bank', 'cash', 'wallet'].includes(account.kind))) throw new Error('Choose a settlement account.');
+  if (request.kind === 'tradebook' && !snapshot.accounts.some(account => account.id === request.cashAccountId && !account.archived && ['bank', 'cash', 'wallet', 'upi_lite'].includes(account.kind))) throw new Error('Choose a settlement account.');
   const previous = store.batches.find(batch => batch.request.fileHash === request.fileHash);
   if (previous) {
     if (previous.request.accountId !== request.accountId || previous.request.kind !== request.kind ||
@@ -93,20 +93,36 @@ export function commitDemoInvestmentImport(batch: DemoInvestmentImport, snapshot
   } else if (request.kind === 'cas') {
     const folios = casFolios(request), grouped = new Map<string, CasFolio[]>();
     for (const folio of folios) grouped.set(folio.isin, [...(grouped.get(folio.isin) ?? []), folio]);
+    const allTransactions = folios.flatMap(folio => folio.transactions);
+    report.cashFlows ??= [];
     for (const [isin, parts] of grouped) {
       const units = parts.reduce((sum, part) => sum + investmentDecimal(part.closingUnits), 0n), value = parts.reduce((sum, part) => minor(sum + part.valuationMinor), 0);
       const selected = holding(isin, parts[0].scheme, 'mutual_fund', decimalText(units), priceText(parts[0].navMinor), value);
       const counts = new Map<string, number>();
       for (const transaction of parts.flatMap(part => part.transactions).sort((a, b) => a.on.localeCompare(b.on))) {
-        // Preserve an explicit incomplete marker when this compact demo report cannot represent every cash flow.
-        if (!['buy', 'sell'].includes(transaction.kind)) { report.coverage.truncated = true; continue; }
         const semantic = JSON.stringify([request.accountId, isin, transaction.on, transaction.kind, transaction.units, transaction.amountMinor]);
         const ordinal = (counts.get(semantic) ?? 0) + 1; counts.set(semantic, ordinal);
         const key = `${semantic}:${ordinal}`;
         if (store.sourceKeys.includes(key)) { reused++; continue; }
-        const feeMinor = transaction.stampDutyMinor ?? 0, netMinor = Math.abs(transaction.amountMinor), side = transaction.units > 0 ? 'buy' : 'sell';
-        report.trades.push({ id: crypto.randomUUID(), holdingId: selected.id, on: transaction.on, side, units: String(Math.abs(transaction.units)),
-          price: priceText(transaction.navMinor), feeMinor, grossMinor: minor(netMinor + (side === 'buy' ? -feeMinor : feeMinor)), netMinor });
+        const feeMinor = transaction.stampDutyMinor ?? 0, netMinor = Math.abs(transaction.amountMinor), id = crypto.randomUUID();
+        const sameAmountDay = (row: CasFolio['transactions'][number]) => row.on === transaction.on && Math.abs(row.amountMinor) === netMinor;
+        const pairedSwitch = allTransactions.filter(row => sameAmountDay(row) && row.kind === 'switch_in').length === 1 &&
+          allTransactions.filter(row => sameAmountDay(row) && row.kind === 'switch_out').length === 1;
+        const holdingTransactions = parts.flatMap(part => part.transactions);
+        const pairedReinvest = holdingTransactions.filter(row => sameAmountDay(row) && row.kind === 'dividend').length === 1 &&
+          holdingTransactions.filter(row => sameAmountDay(row) && row.kind === 'reinvest').length === 1;
+        const holdingFlowMinor = ['buy', 'switch_in'].includes(transaction.kind) ? netMinor :
+          ['sell', 'switch_out'].includes(transaction.kind) ? -netMinor :
+            transaction.kind === 'reinvest' || transaction.kind === 'dividend' && pairedReinvest ? 0 :
+              transaction.kind === 'dividend' ? -netMinor : null;
+        const portfolioFlowMinor = ['switch_in', 'switch_out'].includes(transaction.kind) ? pairedSwitch ? 0 : null : holdingFlowMinor;
+        report.cashFlows.push({ id, holdingId: selected.id, on: transaction.on, kind: transaction.kind,
+          unitsDelta: String(transaction.units), holdingFlowMinor, portfolioFlowMinor, source: 'reported_cas' });
+        if (['buy', 'sell', 'switch_in', 'switch_out'].includes(transaction.kind)) {
+          const side = transaction.units > 0 ? 'buy' : 'sell';
+          report.trades.push({ id, holdingId: selected.id, on: transaction.on, side, units: String(Math.abs(transaction.units)),
+            price: priceText(transaction.navMinor), feeMinor, grossMinor: minor(netMinor + (side === 'buy' ? -feeMinor : feeMinor)), netMinor });
+        }
         store.sourceKeys.push(key); recorded++;
       }
     }

@@ -19,7 +19,7 @@ import { takeMoneyImportFile } from './importFile';
 
 const statusLabels: Record<ImportBatch['status'], string> = { parsed: 'Ready for review', needs_review: 'Needs a look', committed: 'Committed', rolled_back: 'Rolled back', failed: 'Proof failed' };
 function proofRows(proofs: ImportProof[]) {
-  return proofs.map(proof => <MoneyRow key={proof.key} title={proof.label} meta={proof.detail || proof.row ? <><PrivateText>{proof.detail}</PrivateText>{proof.row && <span> · Row {proof.row}</span>}</> : undefined}
+  return proofs.map(proof => <MoneyRow key={proof.key} title={<PrivateText>{proof.label}</PrivateText>} meta={proof.detail || proof.row ? <><PrivateText>{proof.detail}</PrivateText>{proof.row && <span> · Row {proof.row}</span>}</> : undefined}
     leading={proof.passed ? <Check/> : <TriangleAlert/>} trailing={<span className="money-chip" data-tone={proof.passed ? 'good' : 'warning'}>{proof.passed ? 'Pass' : 'Check'}</span>}/>);
 }
 
@@ -95,7 +95,7 @@ export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
   return <div className="money-stack">
     {accounts.length > 0 ? <form className="v7-card money-form" onSubmit={preview}>
       <SelectField name="accountId" label="Statement account" required defaultValue={typeof state?.accountId === 'string' ? state.accountId : accounts.length === 1 ? accounts[0].id : ''}>
-        <option value="">Choose account</option>{accounts.map(account => <option key={account.id} value={account.id}>{accountName(account)}</option>)}
+        <option value="">Choose account</option>{accounts.map(account => <option key={account.id} value={account.id}><PrivateText>{accountName(account)}</PrivateText></option>)}
       </SelectField>
       <Field label="Statement file" type="file" accept=".csv,.tsv,.pdf,text/csv,text/tab-separated-values,application/pdf" onChange={event => { setFile(event.target.files?.[0] ?? null); setResult(null); setError(''); setUnlock(false); }}/>
       {file && <p className="money-meta"><PrivateText>{file.name}</PrivateText></p>}
@@ -177,7 +177,7 @@ export function ImportDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: st
       <form className="money-form" onSubmit={resolve}>
         <p><PrivateText>{reviewing.narrationText}</PrivateText> · <Amount minor={reviewing.amountMinor} detail signed/></p>
         <SelectField name="disposition" label="What should happen?" defaultValue="create"><option value="create">Create new entry</option><option value="link">Link to existing entry</option><option value="ignore">Ignore this row</option></SelectField>
-        <SelectField name="entryId" label="Entry to link"><option value="">Choose if linking</option>{snapshot.entries.filter(row => row.accountId === batch.accountId && row.amountMinor === reviewing.amountMinor).map(row => <option key={row.id} value={row.id}>{moneyDate(row.valueOn)} · {row.merchantText || 'Entry'}</option>)}</SelectField>
+        <SelectField name="entryId" label="Entry to link"><option value="">Choose if linking</option>{snapshot.entries.filter(row => row.accountId === batch.accountId && row.amountMinor === reviewing.amountMinor).map(row => <option key={row.id} value={row.id}><PrivateText>{`${moneyDate(row.valueOn)} · ${row.merchantText || 'Entry'}`}</PrivateText></option>)}</SelectField>
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy} disabled={!online}>Save row review</Button>
       </form>
     </Sheet>}

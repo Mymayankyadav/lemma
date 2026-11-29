@@ -100,7 +100,7 @@ export function Receipt({ snapshot, useSupplies }: { snapshot: MoneySnapshot; us
         <div className="money-form-columns"><Field label="Line amount (₹)" name={`amount-${id}`} inputMode="decimal" required/>
           <Field label="Quantity" name={`quantity-${id}`} type="number" min="0.0000000001" step="any" defaultValue="1" required/>
           <Field label="Unit" name={`unit-${id}`} maxLength={24} placeholder="piece" optional/></div>
-        {supplies.length > 0 && <SelectField label="Add to a tracked supply" name={`supply-${id}`}><option value="">Keep as receipt detail</option>{supplies.map(item => <option key={item.id} value={item.id}>{item.label} ({item.unit})</option>)}</SelectField>}
+        {supplies.length > 0 && <SelectField label="Add to a tracked supply" name={`supply-${id}`}><option value="">Keep as receipt detail</option>{supplies.map(item => <option key={item.id} value={item.id}><PrivateText>{`${item.label} (${item.unit})`}</PrivateText></option>)}</SelectField>}
         {rows.length > 1 && <Button variant="ghost" onClick={() => setRows(old => old.filter(row => row !== id))}>Remove item {index + 1}</Button>}
       </div>)}</fieldset>
       <Button onClick={() => { const id = nextLine.current++; setRows(old => [...old, id]); }} disabled={rows.length >= 80}><Plus size={16} aria-hidden="true"/> Add line</Button>
@@ -112,13 +112,13 @@ export function Receipt({ snapshot, useSupplies }: { snapshot: MoneySnapshot; us
     </form>}
     {preview && <><div className="money-between"><p className="money-meta">{preview.status === 'committed' ? 'Saved' : preview.status === 'rejected' ? 'Discarded' : 'Receipt review'}</p><ShowAmounts/></div>
       <div className="v7-card money-list"><MoneyRow leading={<ReceiptIcon/>} title={<PrivateText>{preview.merchantText}</PrivateText>} meta={moneyDate(preview.issuedOn)} trailing={<><Amount minor={preview.totalMinor} detail/><Grade grade={preview.grade}/></>}/></div>
-      <MoneySection title="Proof"><div className="v7-card money-list">{preview.proofs.map((proof, index) => <MoneyRow key={`${proof.key}-${index}`} title={proof.label}
+      <MoneySection title="Proof"><div className="v7-card money-list">{preview.proofs.map((proof, index) => <MoneyRow key={`${proof.key}-${index}`} title={<PrivateText>{proof.label}</PrivateText>}
         meta={<PrivateText>{proof.detail}</PrivateText>} leading={proof.passed ? <Check/> : <TriangleAlert/>} trailing={<span className="money-chip" data-tone={proof.passed ? 'good' : 'warning'}>{proof.passed ? 'Pass' : 'Check'}</span>}/>)}</div></MoneySection>
       <MoneySection title="Lines"><div className="v7-card money-list">{preview.lines.slice(0, 24).map((line, index) => <MoneyRow key={line.id ?? index} title={<PrivateText>{line.nameText}</PrivateText>}
         meta={line.supplyItemId ? `Linked to ${supplies.find(item => item.id === line.supplyItemId)?.label ?? 'a supply'}` : undefined} trailing={<Amount minor={line.lineMinor} detail/>}/>)}</div></MoneySection>
       {(preview.status === 'parsed' || preview.status === 'failed') && <div className="v7-card money-form">
         <SelectField label="Attach to a purchase" value={entryId} onChange={event => setEntryId(event.target.value)}>
-          <option value="">Save receipt by itself</option>{matching.map(entry => <option key={entry.id} value={entry.id}>{moneyDate(entry.valueOn)} · {entry.merchantText || 'Purchase'}</option>)}
+          <option value="">Save receipt by itself</option>{matching.map(entry => <option key={entry.id} value={entry.id}><PrivateText>{`${moneyDate(entry.valueOn)} · ${entry.merchantText || 'Purchase'}`}</PrivateText></option>)}
         </SelectField>
         {useSupplies && preview.lines.some(line => line.supplyItemId) && <label className="money-check"><input type="checkbox" checked={saveStock} onChange={event => setSaveStock(event.target.checked)}/> Add the linked quantities to stock</label>}
         {action.error && <MoneyError>{action.error}</MoneyError>}

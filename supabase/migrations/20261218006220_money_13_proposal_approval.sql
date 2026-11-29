@@ -67,6 +67,11 @@ begin
     select * into rec from public.money_reconciliations where user_id=p_owner and id=(p->>'reconciliationId')::uuid
       and status='open' for update;
     if not found then raise exception 'Reconciliation is no longer open' using errcode='P0002'; end if;
+    if exists(select 1 from pg_catalog.jsonb_array_elements(p->'items') t(value)
+      where lemma_money.text_value(t.value,'label',120) is null
+        or (t.value-array['label','amountMinor'])<>'{}'::jsonb) then
+      raise exception 'Each reconciliation explanation needs a reason and signed amount' using errcode='22023';
+    end if;
     select sum(lemma_money.minor(t.value,'amountMinor')) into amount from pg_catalog.jsonb_array_elements(p->'items') t(value);
     if amount is distinct from rec.difference_minor::numeric then
       raise exception 'Explanations must add up to the reconciliation difference' using errcode='22023';

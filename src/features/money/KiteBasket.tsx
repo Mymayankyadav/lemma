@@ -82,7 +82,9 @@ export function KiteBasket({ snapshot, id }: { snapshot: MoneySnapshot; id: stri
       if (!handed || !current()) return;
       const approvedOrders = safeOrders(handed.result, legs);
       if (!approvedOrders) throw new Error('Basket order list changed');
-      const model = buildKiteBasket({ orders: approvedOrders, publicKey });
+      const reference = handed.result?.reference;
+      if (typeof reference !== 'string' || !/^LM[A-F0-9]{14}$/.test(reference)) throw new Error('Basket reference missing');
+      const model = buildKiteBasket({ orders: approvedOrders, publicKey, reference });
       setBasket({ ...model, generation: authGeneration() });
     });
   }
@@ -99,7 +101,8 @@ export function KiteBasket({ snapshot, id }: { snapshot: MoneySnapshot; id: stri
         <input type="hidden" name="api_key" value={basket.fields.api_key}/><input type="hidden" name="data" value={basket.fields.data}/>
         <Button variant="primary" type="submit" disabled={!online || submitted}>Open Kite review <ExternalLink size={16} aria-hidden="true"/></Button>
       </form>}
-      {submitted && <p className="money-meta">Follow the review in Kite. Lemma will use broker evidence to confirm any resulting orders.</p>}
+      {submitted && <><p className="money-meta">Follow the review in Kite. Lemma waits for independently matched broker evidence.</p>
+        {prepared && <MoneyLink to={`/money/executions/${prepared.id}`}>See handoff status</MoneyLink>}</>}
     </div> : prepared ? <Button variant="primary" loading={busy || action.busy} disabled={hidden || !online || !eligibleProof} onClick={() => void handoff()}>Confirm on this device</Button>
       : proof && eligibleProof ? <Button variant="primary" loading={busy || action.busy} disabled={hidden || !online} onClick={() => void prepare()}>Prepare the approved basket</Button>
       : <Button variant="primary" loading={busy || action.busy} disabled={hidden || !online} onClick={() => void checkPlan()}>{proof ? 'Check again' : 'Check affordability and orders'}</Button>}

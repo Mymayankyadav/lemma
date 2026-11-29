@@ -11,7 +11,7 @@ import { makeMoneyCommand } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
 import { isNative } from '../../platform/native';
 import { Button, Field, Sheet } from '../../ui/v7/components';
-import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
+import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, ShowAmounts, useMoneyPrivacy } from './components';
 import { fifoForInstrument } from './Harvest';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
@@ -115,7 +115,7 @@ function PlanBasis({ legs, basis, rebuyOn }: { legs: InvestmentLeg[]; basis: Inv
   return <div className="money-list">{basis.legs.map((row, index) => {
     const leg = legs[index];
     if (!leg || !isOrder(leg)) return null;
-    return <MoneyRow key={index} title={<PrivateText>{`${leg.side === 'SELL' ? 'Sell' : 'Buy'} ${leg.symbol}`}</PrivateText>}
+    return <MoneyRow key={index} title={`${leg.side === 'SELL' ? 'Sell' : 'Buy'} ${hidden ? 'holding' : leg.symbol}`}
       meta={<>Charges <Amount minor={row.chargesMinor} detail/>{leg.side === 'SELL' && <> · Exit load <Amount minor={row.exitLoadMinor} detail/>
         {row.estimatedGainMinor == null ? ' · FIFO tax basis missing' : <> · FIFO gain <Amount minor={row.estimatedGainMinor} detail signed/></>}</>}</>}
       trailing={leg.side === 'SELL' && <span>Estimated tax <Amount minor={row.estimatedTaxMinor}/></span>}/>;
@@ -142,7 +142,7 @@ export function InvestmentPlanDetail({ snapshot, id }: { snapshot: MoneySnapshot
   }
   return <div className="money-stack"><div className="money-between"><p className="money-meta">{plan.status} · {moneyDate(plan.createdAt)}</p><ShowAmounts/></div>
     <MoneySection title={names[plan.kind] ?? 'Investment plan'}><div className="v7-card money-list">
-      {plan.legs.map((leg, index) => isOrder(leg) ? <MoneyRow key={index} title={`${leg.side === 'BUY' ? 'Buy' : 'Sell'} ${leg.symbol}`} meta={<>{leg.exchange}{!hidden && ` · ${leg.quantity} shares`} · Limit <Amount minor={leg.priceMinor} detail/></>}
+      {plan.legs.map((leg, index) => isOrder(leg) ? <MoneyRow key={index} title={`${leg.side === 'BUY' ? 'Buy' : 'Sell'} ${hidden ? 'holding' : leg.symbol}`} meta={<>{leg.exchange}{!hidden && ` · ${leg.quantity} shares`} · Limit <Amount minor={leg.priceMinor} detail/></>}
         trailing={<Amount minor={leg.quantity * leg.priceMinor}/>}/> : <MoneyRow key={index} title={assetNames[leg.assetClass]} trailing={<Amount minor={leg.amountMinor}/>}/>)}
     </div></MoneySection>
     {plan.basis && <MoneySection title="Order estimates"><div className="v7-card"><PlanBasis legs={plan.legs} basis={plan.basis} rebuyOn={plan.scheduledRebuyOn}/></div></MoneySection>}

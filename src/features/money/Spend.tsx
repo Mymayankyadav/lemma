@@ -15,6 +15,7 @@ import { useToast } from '../../ui/Toast';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
+import { InsightReview, useInsightReview } from './InsightReview';
 import { OfflineEntries } from './OfflineEntries';
 import { formText, SelectField, TextareaField } from './forms';
 import { indiaToday, moneyClock, moneyDate, parseRupees } from './format';
@@ -78,9 +79,9 @@ export function Entries({ snapshot }: { snapshot: MoneySnapshot }) {
         <Field label="Merchant or note" name="text" defaultValue={query.text} maxLength={120} autoFocus/>
         <div className="money-form-columns"><Field label="From" name="fromOn" type="date" defaultValue={query.fromOn}/><Field label="To" name="toOn" type="date" defaultValue={query.toOn}/></div>
         <div className="money-form-columns"><SelectField name="accountId" label="Account" defaultValue={query.accountId ?? ''}><option value="">All accounts</option>
-          {snapshot.accounts.map(account => <option key={account.id} value={account.id}>{accountName(account)}</option>)}
+          {snapshot.accounts.map(account => <option key={account.id} value={account.id}><PrivateText>{accountName(account)}</PrivateText></option>)}
         </SelectField><SelectField name="categoryId" label="Category" defaultValue={query.categoryId ?? ''}><option value="">All categories</option>
-          {snapshot.categories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}
+          {snapshot.categories.map(category => <option key={category.id} value={category.id}><PrivateText>{category.label}</PrivateText></option>)}
         </SelectField></div>
         <div className="money-form-columns"><SelectField name="kind" label="Entry type" defaultValue={query.kind ?? ''}><option value="">Every type</option>{Object.entries(kindNames).filter(([key]) => key !== 'opening').map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField>
           <SelectField name="grade" label="Evidence grade" defaultValue={query.grade ?? ''}><option value="">Every grade</option>{Object.entries(grades).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField></div>
@@ -166,9 +167,9 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
         {...(replace ? { defaultValue: defaultAmount } : { value: amountText, onChange: (event: React.ChangeEvent<HTMLInputElement>) => setAmountText(event.target.value) })}/>
         <Field name="valueOn" type="date" label="Date" required defaultValue={replace?.valueOn ?? initial.valueOn}/></div>
       <div className="money-form-columns"><SelectField name="accountId" label={type === 'Transfer' ? 'From account' : 'Account'} required defaultValue={replace?.accountId ?? initial.accountId ?? (accounts.length === 1 ? accounts[0].id : '')}>
-        <option value="">Choose account</option>{accounts.map(account => <option key={account.id} value={account.id}>{accountName(account)}</option>)}
-      </SelectField>{type === 'Transfer' ? <SelectField name="toAccountId" label="To account" required><option value="">Choose account</option>{accounts.map(account => <option key={account.id} value={account.id}>{accountName(account)}</option>)}</SelectField>
-        : <SelectField name="categoryId" label="Category" defaultValue={replace?.categoryId ?? initial.categoryId ?? ''}><option value="">Uncategorised</option>{snapshot.categories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}</SelectField>}</div>
+        <option value="">Choose account</option>{accounts.map(account => <option key={account.id} value={account.id}><PrivateText>{accountName(account)}</PrivateText></option>)}
+      </SelectField>{type === 'Transfer' ? <SelectField name="toAccountId" label="To account" required><option value="">Choose account</option>{accounts.map(account => <option key={account.id} value={account.id}><PrivateText>{accountName(account)}</PrivateText></option>)}</SelectField>
+        : <SelectField name="categoryId" label="Category" defaultValue={replace?.categoryId ?? initial.categoryId ?? ''}><option value="">Uncategorised</option>{snapshot.categories.map(category => <option key={category.id} value={category.id}><PrivateText>{category.label}</PrivateText></option>)}</SelectField>}</div>
       {type !== 'Transfer' && <Field label={type === 'Received' ? 'From' : 'Merchant or item'} name="merchantText" maxLength={120}
         defaultValue={replace ? (hidden ? '' : replace.merchantText) : initial.noteText} optional/>}
       <TextareaField label="Note" name="noteText" maxLength={2000} defaultValue={replace && !hidden ? replace.noteText : ''}/>
@@ -256,7 +257,7 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
     {row.kind === 'expense' && row.status === 'posted' && <MoneyLink to="/money/receipt" state={{ entryId: row.id }}>Attach receipt</MoneyLink>}
     {editor === 'category' && <Sheet open title="Change category" onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet">
       <form className="money-form" onSubmit={classify}><SelectField label="Category" name="categoryId" defaultValue={row.categoryId ?? ''}><option value="">Uncategorised</option>
-        {snapshot.categories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}</SelectField>
+        {snapshot.categories.map(category => <option key={category.id} value={category.id}><PrivateText>{category.label}</PrivateText></option>)}</SelectField>
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Save category</Button>
       </form>
     </Sheet>}
@@ -296,7 +297,7 @@ function SplitEditor({ row, snapshot, close }: { row: Entry; snapshot: MoneySnap
   return <Sheet open title="Split this entry" onClose={() => { if (!action.busy) close(); }} className="money-sheet">
     <form className="money-form" onSubmit={save}><p>Entry total <Amount minor={Math.abs(row.amountMinor)} detail/></p>{hidden && <ShowAmounts/>}
       {parts.map((part, index) => <div key={part.id} className="money-form-columns">
-        <SelectField name={`category-${part.id}`} label={`Category ${index + 1}`} defaultValue={part.categoryId} required><option value="">Choose category</option>{snapshot.categories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}</SelectField>
+        <SelectField name={`category-${part.id}`} label={`Category ${index + 1}`} defaultValue={part.categoryId} required><option value="">Choose category</option>{snapshot.categories.map(category => <option key={category.id} value={category.id}><PrivateText>{category.label}</PrivateText></option>)}</SelectField>
         <Field key={String(hidden)} name={`amount-${part.id}`} label={`Amount ${index + 1} (₹)`} inputMode="decimal" defaultValue={!hidden && part.amountMinor ? String(Math.abs(part.amountMinor) / 100) : ''} required/>
         {parts.length > 2 && <Button variant="ghost" onClick={() => setParts(old => old.filter(item => item.id !== part.id))}>Remove part {index + 1}</Button>}
       </div>)}
@@ -307,6 +308,14 @@ function SplitEditor({ row, snapshot, close }: { row: Entry; snapshot: MoneySnap
 }
 
 export function MoneyReview({ snapshot }: { snapshot: MoneySnapshot }) {
+  const read = useInsightReview(snapshot);
+  const started = useRef(false);
+  if (read.data?.length) started.current = true;
+  if (snapshot.mode === 'live' && (started.current || read.isPending || read.isError)) return <InsightReview snapshot={snapshot} read={read}/>;
+  return <ManualReview snapshot={snapshot}/>;
+}
+
+function ManualReview({ snapshot }: { snapshot: MoneySnapshot }) {
   const action = useMoneyAction();
   const pending = snapshot.entries.filter(row => row.status === 'draft' || row.status === 'posted' && row.kind === 'expense' && (!row.categoryId || categoryName(snapshot, row.categoryId) === 'Uncategorised'));
   const recent = snapshot.wishlist.filter(row => row.status === 'waiting' && row.checkOn <= dateFor(snapshot));
@@ -329,7 +338,7 @@ export function MoneyReview({ snapshot }: { snapshot: MoneySnapshot }) {
     {entry ? <article className="v7-card money-stack" key={entry.id}><h2 className="money-proof-headline">{entry.status === 'draft' ? 'Check this evidence' : 'What was this for?'}</h2>
       <div className="money-list"><EntryRow row={entry} snapshot={snapshot}/></div>
       {entry.status === 'posted' ? <form className="money-form" onSubmit={event => void answerEntry(event, entry)}>
-        <SelectField label="Category" name="categoryId" required><option value="">Choose category</option>{snapshot.categories.filter(row => row.label !== 'Uncategorised').map(row => <option key={row.id} value={row.id}>{row.label}</option>)}</SelectField>
+        <SelectField label="Category" name="categoryId" required><option value="">Choose category</option>{snapshot.categories.filter(row => row.label !== 'Uncategorised').map(row => <option key={row.id} value={row.id}><PrivateText>{row.label}</PrivateText></option>)}</SelectField>
         {action.error && <MoneyError>{action.error}</MoneyError>}
         <div className="money-actions"><Button onClick={() => { action.setError(null); setLater(old => [...old, entry.id]); }}>Later</Button><Button type="submit" variant="primary" loading={action.busy}>Save category</Button></div>
       </form> : <div className="money-actions"><Button onClick={() => setLater(old => [...old, entry.id])}>Later</Button><MoneyLink primary to={`/money/spend/e/${entry.id}`}>See evidence</MoneyLink></div>}

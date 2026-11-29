@@ -11,6 +11,9 @@ declare
   list_id uuid:=pg_catalog.gen_random_uuid();
   days integer;
   has_hard_fail boolean;
+  outcome_on date;
+  outcome_kind text;
+  outcome_note text;
 begin
   if p_resource='money_grants' then
     if p_source<>'app' then raise exception 'Manage connections in Lemma' using errcode='42501'; end if;
@@ -63,7 +66,7 @@ begin
       if has_hard_fail or decision.proof->>'verdict' in ('blocked','needs_input') then
         raise exception 'This option does not meet the current hard limits' using errcode='42501';
       end if;
-      if chosen not in ('buy','replacement') and not exists(select 1 from pg_catalog.jsonb_array_elements(decision.proof->'options') r(value)
+      if not exists(select 1 from pg_catalog.jsonb_array_elements(decision.proof->'options') r(value)
         where r.value->>'key'=chosen and r.value->'feasible'='true'::jsonb) then
         raise exception 'Choose an evaluated option' using errcode='22023';
       end if;
@@ -86,7 +89,17 @@ begin
       or pg_catalog.octet_length((p->'outcome')::text)>2400 then
       raise exception 'Choose a decision and provide a short outcome' using errcode='22023';
     end if;
-    update public.money_decisions set outcome=p->'outcome',version=version+1,updated_at=pg_catalog.now()
+    perform lemma_money.only_keys(p->'outcome',array['kind','on','noteText'],'outcome');
+    outcome_kind:=p #>> '{outcome,kind}';
+    outcome_on:=coalesce(lemma_money.civil_date(p->'outcome','on'),lemma_money.owner_day(p_owner));
+    outcome_note:=lemma_money.text_value(p->'outcome','noteText',400);
+    if outcome_kind is null or outcome_kind not in ('went_ahead','skipped','changed_plan')
+      or outcome_on<(decision.created_at at time zone (lemma_money.settings(p_owner)->>'timeZone'))::date
+      or outcome_on>lemma_money.owner_day(p_owner) then
+      raise exception 'Choose a reported outcome and its date' using errcode='22023';
+    end if;
+    update public.money_decisions set outcome=pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+      'kind',outcome_kind,'on',outcome_on,'noteText',outcome_note,'grade','reported')),version=version+1,updated_at=pg_catalog.now()
       where user_id=p_owner and id=p_id returning * into decision;
   end if;
   return pg_catalog.jsonb_build_object('changed',pg_catalog.jsonb_build_array(lemma_money.change(p_resource,p_id,decision.version))||changes,

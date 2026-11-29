@@ -1,5 +1,5 @@
 import { displayInvestmentReturn, indexEquivalent, timeWeightedReturn, type PortfolioPoint } from '../../../supabase/functions/_shared/money/performance';
-import { drawdown, ewmaVolatility, lookThrough, riskContributions, shrinkageCovariance } from '../../../supabase/functions/_shared/money/risk';
+import { drawdown, ewmaVolatility, expectedShortfall, lookThrough, riskContributions, shrinkageCovariance, stressReplay } from '../../../supabase/functions/_shared/money/risk';
 import { disposeFifo, estimateCapitalTax } from '../../../supabase/functions/_shared/money/rebalance';
 import { goalAllocationPolicy, projectGoal } from '../../../supabase/functions/_shared/money/goals';
 import type { Holding, InvestmentGoal, MoneySnapshot } from '../../data/money/contract';
@@ -144,6 +144,26 @@ export function portfolioRisk(report: InvestmentReport, holdings: Holding[]) {
   const covariance = shrinkageCovariance(returns);
   return { volatility: ewmaVolatility(joint.map(row => row.value)), drawdown: drawdown(joint), on: matched.at(-1)!,
     contributions: covariance ? riskContributions(weights, covariance.covariance) : null };
+}
+
+export function portfolioTailRisk(report: InvestmentReport, holdings: Holding[]) {
+  const history = report.history;
+  const marked = holdings.filter(row => row.valueMinor > 0 && row.grade !== 'missing' && row.grade !== 'stale');
+  const total = safeSum(marked.map(row => row.valueMinor));
+  if (!history || history.rows.length < 60 || !total || total < 0 || marked.length !== holdings.filter(row => row.valueMinor > 0).length) return null;
+  if (new Set(history.assetClasses).size !== history.assetClasses.length || marked.some(row => !history.assetClasses.includes(row.assetClass))) return null;
+  const period = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+  const rows = [...history.rows].filter(row => row.on <= report.toOn).sort((a, b) => a.on.localeCompare(b.on)).slice(-120);
+  if (rows.length < 60 || rows.some((row, index) => !validDate(row.on) || row.returns.length !== history.assetClasses.length ||
+    row.returns.some(value => !Number.isFinite(value) || value <= -1) || index > 0 && period(row.on) !== period(rows[index - 1].on) + 1)) return null;
+  const weights = history.assetClasses.map(kind => marked.filter(row => row.assetClass === kind).reduce((sum, row) => sum + row.valueMinor, 0) / total);
+  const inputs = rows.map(row => row.returns);
+  const shortfall = expectedShortfall(inputs, weights, { valueMinor: total, seed: `portfolio:${report.asOf}`, tail: .025, paths: 5000, periods: 1 });
+  const covariance = shrinkageCovariance(inputs);
+  const contributions = covariance && riskContributions(weights, covariance.covariance);
+  const shock = rows.filter(row => row.on.slice(0, 7) >= '2020-02' && row.on.slice(0, 7) <= '2020-04');
+  return { shortfall, contributions: contributions?.fractions, classes: history.assetClasses,
+    through: rows.at(-1)!.on, stress: shock.length === 3 ? stressReplay(shock.map(row => row.returns), weights, total) : null };
 }
 
 export function goalProjection(report: InvestmentReport, snapshot: MoneySnapshot, goal: InvestmentGoal) {

@@ -28,6 +28,10 @@ begin
         or quantity not between 1 and 1000000 or price<1 or quantity::numeric*price>9007199254740991 then
         raise exception 'Enter an exchange symbol, side, whole units and a valid limit price' using errcode='22023';
       end if;
+      if exists(select 1 from pg_catalog.jsonb_array_elements(output) x(value)
+        where x.value->>'symbol'=row->>'symbol' and x.value->>'exchange'=row->>'exchange' and x.value->>'side'=row->>'side') then
+        raise exception 'Combine orders with the same exchange, symbol and side into one reviewed leg' using errcode='22023';
+      end if;
     else
       perform lemma_money.only_keys(row,array['assetClass','amountMinor'],'allocation leg');
       value_minor:=lemma_money.minor(row,'amountMinor');

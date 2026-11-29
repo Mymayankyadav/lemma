@@ -7,7 +7,6 @@ import { authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { Holding, InvestmentGoal, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
-import { isFlagOn } from '../../flags';
 import { Button, Field, Sheet } from '../../ui/v7/components';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
@@ -116,7 +115,7 @@ export function HoldingDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: s
       <form className="money-form" onSubmit={record}>
         <div className="money-form-columns"><SelectField label="Trade" name="side"><option value="buy">Bought</option><option value="sell">Sold</option></SelectField>
           <Field label="Trade date" name="tradeOn" type="date" defaultValue={snapshot.asOf.slice(0, 10)} required/></div>
-        <SelectField label="Cash account" name="cashAccountId" required>{cash.map(row => <option key={row.id} value={row.id}>{accountName(row)}</option>)}</SelectField>
+        <SelectField label="Cash account" name="cashAccountId" required>{cash.map(row => <option key={row.id} value={row.id}><PrivateText>{accountName(row)}</PrivateText></option>)}</SelectField>
         <div className="money-form-columns"><Field label="Units" name="units" type="number" step="any" min="0.0000000001" required/><Field label="Price per unit (₹)" name="price" type="number" step="any" min="0.0000000001" required/></div>
         <Field label="Fees (₹)" name="fees" inputMode="decimal" optional/>
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button variant="primary" type="submit" loading={action.busy}>Save recorded trade</Button>
@@ -141,7 +140,7 @@ export function HoldingEditor({ snapshot }: { snapshot: MoneySnapshot }) {
   }
   return <form className="v7-card money-form" onSubmit={save}>
     <Field name="label" label="Holding name" required maxLength={120} autoFocus/>
-    <SelectField name="accountId" label="Investment account">{accounts.map(row => <option key={row.id} value={row.id}>{accountName(row)}</option>)}</SelectField>
+    <SelectField name="accountId" label="Investment account">{accounts.map(row => <option key={row.id} value={row.id}><PrivateText>{accountName(row)}</PrivateText></option>)}</SelectField>
     <div className="money-form-columns"><SelectField name="kind" label="Type">{Object.entries(holdingKinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField>
       <SelectField name="assetClass" label="Asset class">{classes.map(kind => <option key={kind} value={kind}>{classNames[kind]}</option>)}</SelectField></div>
     <div className="money-form-columns"><Field label="Units" name="units" type="number" step="any" min={0} required/><Field label="Price per unit (₹)" name="price" type="number" step="any" min={0} required/></div>
@@ -271,7 +270,7 @@ export function Rebalance({ snapshot }: { snapshot: MoneySnapshot }) {
     </Sheet>}
     {action.error && !editTargets && <MoneyError>{action.error}</MoneyError>}
     <div className="money-actions"><MoneyLink to="/money/invest/plans">Investment plans</MoneyLink>
-      {isFlagOn('moneyExecute') && <MoneyLink to="/money/invest/plans/new">Draft Kite orders</MoneyLink>}</div>
+      <MoneyLink to="/money/invest/plans/new">Draft rebalance orders</MoneyLink></div>
   </div>;
 }
 

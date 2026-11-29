@@ -116,6 +116,7 @@ create table public.money_executions (
   handed_off_at timestamptz,
   observed_at timestamptz,
   reconciled_at timestamptz,
+  reported_failed_at timestamptz,
   evidence_link_ids uuid[] not null default '{}',
   mismatch jsonb,
   version integer not null default 1 check (version>0),
@@ -146,7 +147,7 @@ insert into public.money_command_resources(resource,operations) values
   ('money_grants',array['create','revoke','revoke_all']),
   ('money_proposals',array['create','approve','accept','reject','withdraw']),
   ('money_payees',array['create']),
-  ('money_executions',array['prepare','handoff','cancel','observe','reconcile']);
+  ('money_executions',array['prepare','handoff','cancel','report_failed','observe','reconcile']);
 
 create function lemma_money.connections(p_owner uuid) returns jsonb
 language sql stable set search_path = '' as $$

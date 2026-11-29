@@ -209,6 +209,14 @@ begin
   into output;
   if pg_catalog.to_regprocedure('lemma_money.factor_report(date,date)') is not null then
     execute 'select lemma_money.factor_report($1,$2)' into factors using date_from,date_to;
+    if factors is not null then
+      factors:=factors||pg_catalog.jsonb_build_object('totalReturnInstrumentIds',coalesce((
+        select pg_catalog.jsonb_agg(distinct h.instrument_id) from public.invest_holdings h
+        join public.invest_instruments i on (i.id=h.instrument_id or h.isin is not null and i.isin=h.isin)
+        where h.user_id=owner_id and (p_holding is null or h.id=p_holding)
+          and to_jsonb(i)->'amfi_accumulating'='true'::jsonb
+          and (to_jsonb(i)->>'amfi_option_on')::date<=date_to),'[]'));
+    end if;
   end if;
   return output||pg_catalog.jsonb_build_object('factors',factors);
 end;

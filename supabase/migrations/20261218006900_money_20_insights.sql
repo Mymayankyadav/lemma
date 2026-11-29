@@ -86,6 +86,7 @@ begin
         order by o.value_on desc,o.id limit 250) o),'[]'),
     'categories',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',c.id,'key',c.key) order by c.key)
       from (select * from public.money_categories where user_id=job.user_id and not archived order by key limit 100) c),'[]'),
+    'categoryRules',lemma_money.category_rule_payload(job.user_id,true),
     'reconciliations',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',r.id,'status',r.status,
       'differenceMinor',r.difference_minor,'unmatchedEntries',r.unmatched_entries,'unmatchedRows',r.unmatched_rows)
       order by r.created_at desc,r.id) from (select * from public.money_reconciliations where user_id=job.user_id
@@ -111,6 +112,7 @@ declare
   origin_key_value text;
   priority numeric;
   inserted integer:=0;
+  linked integer:=0;
 begin
   if pg_catalog.current_setting('role',true) is distinct from 'service_role' or p_lease_id is null then
     raise exception 'Money service authorization required' using errcode='42501';
@@ -143,21 +145,29 @@ begin
     end if;
     if kind='match_uncertain' then
       if not exists(select 1 from public.money_observations where user_id=job.user_id and id=ref) then continue; end if;
+      if lemma_money.link_attested_exact_match(job.user_id,ref,extra) then
+        linked:=linked+1;
+        continue;
+      end if;
     elsif kind in ('category_uncertain','duplicate_suspect','series_confirm') then
       if not exists(select 1 from public.money_entries where user_id=job.user_id and id=ref and status='posted') then continue; end if;
     elsif kind='reconcile_difference' then
       if not exists(select 1 from public.money_reconciliations where user_id=job.user_id and id=ref and status='open') then continue; end if;
     else raise exception 'Unknown Money review suggestion kind' using errcode='22023'; end if;
+    extra:=extra-array['automaticProposed','sourceSha256'];
     origin_key_value:=lemma_money.digest(kind||':'||ref||':'||extra::text);
     insert into public.money_review_items(user_id,kind,ref_id,label,detail,priority,metadata,origin_key,source_watermark)
     values(job.user_id,kind,ref,lemma_money.text_value(item,'label',120,true),coalesce(lemma_money.text_value(item,'detail',400),''),
       priority,extra,origin_key_value,p_watermark)
-    on conflict(user_id,origin_key) do nothing;
+    on conflict(user_id,origin_key) do update set source_watermark=excluded.source_watermark,
+      updated_at=pg_catalog.now(),version=money_review_items.version+1
+      where money_review_items.status='open'
+        and money_review_items.source_watermark is distinct from excluded.source_watermark;
     if found then inserted:=inserted+1; end if;
   end loop;
   update public.money_jobs set status='done',lease_id=null,lease_until=null,updated_at=pg_catalog.clock_timestamp()
     where id=job.id;
-  return pg_catalog.jsonb_build_object('status','done','suggestions',inserted);
+  return pg_catalog.jsonb_build_object('status','done','suggestions',inserted,'linked',linked);
 end;
 $$;
 revoke all on function public.money_insights_save(uuid,uuid,text,jsonb) from public, anon, authenticated, service_role;
@@ -170,14 +180,30 @@ begin
   if p_limit is null or p_limit not between 1 and 5 then
     raise exception 'Use a review batch of 1 to 5 items' using errcode='22023';
   end if;
-  return coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-    'id',r.id,'version',r.version,'kind',r.kind,'refId',r.ref_id,'label',r.label,'detail',r.detail,
-    'priority',r.priority,'dueOn',r.due_on,'status',r.status,'meta',r.metadata,'watermark',r.source_watermark)
-    order by r.priority desc,r.created_at,r.id)
-    from (select * from public.money_review_items where user_id=owner_id and
-      (status='open' and (due_on is null or due_on<=lemma_money.owner_day(owner_id))
-       or status='snoozed' and due_on<=lemma_money.owner_day(owner_id))
-      order by priority desc,created_at,id limit p_limit) r),'[]');
+  return (with handled as (
+      select distinct a.target_id from public.money_action_history a where a.user_id=owner_id
+        and a.resource='money_review_items' and a.operation in ('accept','complete','dismiss','snooze')
+        and a.created_at>=(lemma_money.owner_day(owner_id)::timestamp at time zone (lemma_money.settings(owner_id)->>'timeZone'))
+    ), ranked as (
+      select r.*,h.target_id is not null as handled, row_number() over(
+        partition by h.target_id is not null order by r.priority desc,r.created_at,r.id) as rank
+      from public.money_review_items r left join handled h on h.target_id=r.id
+      where r.user_id=owner_id and (r.source_watermark is null or r.source_watermark=lemma_money.watermark(owner_id))
+        and (r.status='open' and (r.due_on is null or r.due_on<=lemma_money.owner_day(owner_id))
+          or r.status='snoozed' and r.due_on<=lemma_money.owner_day(owner_id))
+    ), visible as (
+      select * from ranked where handled or rank<=greatest(0,5-(select count(*) from handled))
+      order by handled desc,priority desc,created_at,id limit p_limit
+    )
+    select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'id',r.id,'version',r.version,'kind',r.kind,'refId',r.ref_id,'label',r.label,'detail',r.detail,
+      'priority',r.priority,'dueOn',r.due_on,'status',r.status,'meta',r.metadata||coalesce(rec.item,'{}'),
+      'watermark',r.source_watermark) order by r.handled desc,r.priority desc,r.created_at,r.id),'[]')
+    from visible r left join lateral (
+      select pg_catalog.jsonb_build_object('batchId',q.batch_id,'accountId',q.account_id,'fromOn',q.period_from,'toOn',q.period_to,
+        'differenceMinor',q.difference_minor,'unmatchedRows',q.unmatched_rows,'unmatchedEntries',q.unmatched_entries) item
+      from public.money_reconciliations q where r.kind='reconcile_difference' and q.user_id=owner_id and q.id=r.ref_id
+    ) rec on true);
 end;
 $$;
 revoke all on function public.money_review_queue(integer) from public, anon, authenticated, service_role;
@@ -198,6 +224,7 @@ declare
   new_grade text;
 begin
   if p_source<>'app' then raise exception 'Review Money suggestions in Lemma' using errcode='42501'; end if;
+  perform lemma_money.require_review_budget(p_owner,p_id);
   select * into r from public.money_review_items where user_id=p_owner and id=p_id for update;
   perform lemma_money.require_version(r.version,p_expected);
   if r.status not in ('open','snoozed') or r.source_watermark is not null and

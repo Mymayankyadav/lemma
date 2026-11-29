@@ -1,6 +1,6 @@
 import { decodeNarration } from '../_shared/money/evidence.ts'
 import { changePointUpdate, entryAnomalies } from '../_shared/money/evaluation.ts'
-import { calibrateCategoryModel, categoriseObservation, matchObservations, normaliseMerchant, rankCategoryReviews, trainCategoryModel } from '../_shared/money/matching.ts'
+import { calibrateCategoryModel, categoriseObservation, compareObservations, learnMatchModel, matchObservations, normaliseMerchant, rankCategoryReviews, trainCategoryModel } from '../_shared/money/matching.ts'
 import type { CategoryModel, CategoryObservation, CategoryRule, MatchObservation } from '../_shared/money/matching.ts'
 import { detectRecurringSeries } from '../_shared/money/series.ts'
 import { cleanText, dayNumber, median, moneyInt } from '../_shared/money/stats.ts'
@@ -25,6 +25,7 @@ export interface InsightInput {
   entries: InsightEntry[]
   observations?: MatchObservation[]
   categories?: { id: string; key: string }[]
+  categoryRules?: CategoryRule[]
   reconciliations?: { id: string; status: string; differenceMinor: number; unmatchedEntries: number; unmatchedRows: number }[]
   series?: { label: string; status: string; kind: string }[]
   asOfOn?: string
@@ -69,6 +70,8 @@ function fitCategories(entries: InsightEntry[], unknown: ReadonlySet<string>) {
 
 function suggestCategories(input: InsightInput, entries: InsightEntry[]): InsightSuggestion[] {
   const available = input.categories ?? []
+  const availableIds = new Set(available.map(row=>row.id))
+  const rules = (input.categoryRules ?? []).filter(rule=>availableIds.has(rule.category))
   const unknown = new Set(available.filter(category=>category.key.startsWith('uncategorised.')).map(category=>category.id))
   const {model,makeInput} = fitCategories(entries,unknown)
   const dictionary = dictionarySeeds.flatMap(seed => {
@@ -77,7 +80,7 @@ function suggestCategories(input: InsightInput, entries: InsightEntry[]): Insigh
   })
   const uncategorised = entries.filter(entry=>(!entry.categoryId||unknown.has(entry.categoryId)) && entry.amountMinor<0 && ['purchase','expense','fee'].includes(entry.kind))
     .map(entry=>{
-      const choice=categoriseObservation(makeInput(entry),[],dictionary,model)
+      const choice=categoriseObservation(makeInput(entry),rules,dictionary,model)
       return {entry,choice,amountMinor:Math.abs(entry.amountMinor),probability:choice.probability,kindWeight:choice.category?1.25:1}
     })
   return rankCategoryReviews(uncategorised).map(({entry,choice}):InsightSuggestion=>({
@@ -147,10 +150,40 @@ function subscriptionPriceChanges(entries: readonly InsightEntry[]): InsightSugg
   }).slice(0,5)
 }
 
+function fitOwnerMatches(incoming:readonly MatchObservation[],posted:readonly MatchObservation[]) {
+  const byDate = new Map<number,MatchObservation[]>()
+  for(const row of posted) {
+    const day=dayNumber(row.on)
+    const group=byDate.get(day)??[]
+    group.push(row)
+    byDate.set(day,group)
+  }
+  const training: {comparison:number[];matched?:boolean}[]=[]
+  const seen = new Set<string>()
+  for(const row of incoming) {
+    if(!['sms','notification'].includes(row.source)||row.rawHash&&seen.has(row.rawHash)) continue
+    if(row.rawHash) seen.add(row.rawHash)
+    const on=dayNumber(row.on)
+    if(!Number.isFinite(on)) continue
+    for(let day=on-3;day<=on+3;day++) for(const peer of byDate.get(day)??[]) {
+      if(peer.direction!==row.direction||!row.accountId||peer.accountId!==row.accountId||peer.amountMinor!==row.amountMinor) continue
+      const comparison=compareObservations(row,peer)
+      const matched=comparison[0]===0?true:comparison[0]===2?false:undefined
+      training.push({comparison,matched})
+      if(training.length===400) break
+    }
+    if(training.length>=400) break
+  }
+  if(training.length<24||training.filter(pair=>pair.matched===true).length<8||
+    training.filter(pair=>pair.matched===false).length<8) return undefined
+  return learnMatchModel(training)
+}
+
 function suggestMatches(observations: readonly MatchObservation[]): InsightSuggestion[] {
   const posted=observations.filter(row=>row.source==='statement')
   const independent=observations.filter(row=>row.source!=='statement')
-  const output=matchObservations(independent,posted)
+  const output=matchObservations(independent,posted,{model:fitOwnerMatches(independent,posted)})
+  const exactUnique = new Set(output.links.filter(row=>row.exactReference&&row.role==='primary').map(row=>row.incomingId))
   const entryIds=new Map(posted.map(row=>[row.id,row.entryId]))
   const review=new Map<string,InsightSuggestion>()
   for(const candidate of [...output.links,...output.review]){
@@ -162,7 +195,8 @@ function suggestMatches(observations: readonly MatchObservation[]): InsightSugge
       detail:candidate.exactReference?'The source reference and payment details agree.':'The dates, amount and payee point to an existing payment.',
       priority:3+probability,
       meta:{existingObservationId:existingId,...(entryIds.get(existingId)?{entryId:entryIds.get(existingId)}:{}),
-        probability,exactReference:candidate.exactReference,role:candidate.role},
+        probability,exactReference:candidate.exactReference,role:candidate.role,
+        ...(exactUnique.has(incomingId)?{automaticProposed:true}:{})},
     })
   }
   return [...review.values()].slice(0,5)
@@ -170,7 +204,8 @@ function suggestMatches(observations: readonly MatchObservation[]): InsightSugge
 
 export function moneyInsights(input: InsightInput): InsightSuggestion[] {
   if(!Array.isArray(input.entries)||input.entries.length>300 || (input.observations?.length??0)>400 ||
-    (input.categories?.length??0)>100 || (input.reconciliations?.length??0)>30 || (input.series?.length??0)>100) {
+    (input.categories?.length??0)>100 || (input.categoryRules?.length??0)>100 ||
+    (input.reconciliations?.length??0)>30 || (input.series?.length??0)>100) {
     throw new RangeError('The insight job exceeded its bounded source snapshot')
   }
   const entries=[...input.entries].filter(entry=>entry.id && moneyInt(entry.amountMinor) && Number.isFinite(dayNumber(entry.on)))

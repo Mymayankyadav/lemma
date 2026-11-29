@@ -9,7 +9,7 @@ begin
   if pg_catalog.current_setting('role',true) is distinct from 'service_role' then
     raise exception 'Money service required' using errcode='42501';
   end if;
-  if p_action is null or p_action not in ('forecast','insights','preferences','enqueue','close','amfi') then
+  if p_action is null or p_action not in ('forecast','insights','preferences','enqueue','close','amfi','handoffs') then
     raise exception 'Unknown Money worker action' using errcode='22023';
   end if;
   if pg_catalog.to_regprocedure('net.http_post(text,jsonb,jsonb,jsonb,integer)') is null
@@ -18,6 +18,9 @@ begin
     select 1 from public.money_jobs j where j.kind=p_action and j.not_before<=pg_catalog.now()
       and (j.status='queued' or j.status='running' and j.lease_until<=pg_catalog.now())
       and j.attempts<j.max_attempts
+  ) then return false; end if;
+  if p_action='handoffs' and not exists(
+    select 1 from public.money_executions e where e.status in ('prepared','handed_off','observed')
   ) then return false; end if;
   execute 'select decrypted_secret from vault.decrypted_secrets where name=$1 order by created_at desc limit 1'
     into secret using 'money_engine_worker_secret';
@@ -41,6 +44,8 @@ begin
       'set local role service_role; select public.money_worker_kick(''forecast'');');
     perform cron.schedule('lemma-money-insights-slice','*/5 * * * *',
       'set local role service_role; select public.money_worker_kick(''insights'');');
+    perform cron.schedule('lemma-money-handoff-reconciliation','*/5 * * * *',
+      'set local role service_role; select public.money_worker_kick(''handoffs'');');
     perform cron.schedule('lemma-money-preferences-slice','*/10 * * * *',
       'set local role service_role; select public.money_worker_kick(''preferences'');');
     perform cron.schedule('lemma-money-daily-enqueue','0 21 * * *',

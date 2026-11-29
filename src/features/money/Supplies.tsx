@@ -6,7 +6,7 @@ import { takeMoneyCaptureText } from '../../data/money/capture';
 import type { MoneySnapshot, ShoppingItem, SupplyItem } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field, Sheet } from '../../ui/v7/components';
-import { Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection } from './components';
+import { Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection , PrivateText } from './components';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
 import { moneyDate } from './format';
@@ -113,7 +113,7 @@ export function SupplyAdd({ snapshot }: { snapshot: MoneySnapshot }) {
   }
   return <div className="money-stack">
     {!!snapshot.supplies.length && <div className="v7-card money-form"><SelectField label="Update a tracked item" value={selected} onChange={event => { setSelected(event.target.value); setEditing(Boolean(event.target.value)); }}>
-      <option value="">Choose an item</option>{snapshot.supplies.filter(row => !row.archived).map(row => <option key={row.id} value={row.id}>{row.label}</option>)}</SelectField>
+      <option value="">Choose an item</option>{snapshot.supplies.filter(row => !row.archived).map(row => <option key={row.id} value={row.id}><PrivateText>{row.label}</PrivateText></option>)}</SelectField>
       {current && <Button onClick={() => setEditing(true)}>Update {current.label}</Button>}</div>}
     <MoneySection title="Track a new item"><form className="v7-card money-form" onSubmit={save}>
       <Field name="label" label="Item" required maxLength={120} placeholder="e.g. Gel pens"/>
@@ -174,7 +174,7 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
     <Link className="money-action" to="/money/supplies">See all supplies</Link>
     {adding && <Sheet open title="Add to shopping list" onClose={() => { if (!action.busy) setAdding(false); }} className="money-sheet">
       <form className="money-form" onSubmit={event => { event.preventDefault(); const fields = new FormData(event.currentTarget); void add(formText(fields, 'itemId'), formText(fields, 'quantity')); }}>
-        <SelectField name="itemId" label="Supply" required><option value="">Choose a supply</option>{supplies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</SelectField>
+        <SelectField name="itemId" label="Supply" required><option value="">Choose a supply</option>{supplies.map(item => <option key={item.id} value={item.id}><PrivateText>{item.label}</PrivateText></option>)}</SelectField>
         <Field name="quantity" label="Quantity" type="number" min="0.0000000001" step="any" defaultValue="1" required/>
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Add item</Button>
       </form>

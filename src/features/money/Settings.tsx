@@ -12,6 +12,7 @@ import { isNative } from '../../platform/native';
 import { Button, Field, Sheet, Switch } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
+import { hasMoneyWebPin, setMoneyWebPin } from './appLock';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
@@ -109,6 +110,41 @@ function PreferenceLearning({ mode, online }: { mode: MoneySnapshot['mode']; onl
   </Sheet>}</MoneySection>;
 }
 
+function WebLock() {
+  const [enabled, setEnabled] = useState(hasMoneyWebPin);
+  const [mode, setMode] = useState<'set' | 'remove' | null>(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !mode) return;
+    const form = event.currentTarget, fields = new FormData(form);
+    const pin = mode === 'remove' ? null : formText(fields, 'pin');
+    if (pin !== null && (!/^\d{6,12}$/.test(pin) || pin !== formText(fields, 'confirm'))) { setError('Use 6 to 12 digits and enter the same PIN twice.'); return; }
+    const previous = formText(fields, 'previous');
+    setBusy(true); setError('');
+    form.reset();
+    try {
+      if (!await setMoneyWebPin(pin, previous)) { setError('Check your current PIN. If there were several attempts, wait before trying again.'); return; }
+      setEnabled(pin !== null); setMode(null);
+    } catch { setError('This browser could not change the Money PIN.'); }
+    finally { setBusy(false); }
+  }
+  return <MoneySection title="Browser app lock"><div className="v7-card money-stack">
+    <p className="money-meta">{enabled ? 'Money asks for your PIN when you return after two minutes away.' : 'Set a Money PIN for this browser.'}</p>
+    <div className="money-actions"><Button onClick={() => { setError(''); setMode('set'); }}>{enabled ? 'Change PIN' : 'Set PIN'}</Button>
+      {enabled && <Button variant="ghost" onClick={() => { setError(''); setMode('remove'); }}>Remove PIN</Button>}</div>
+  </div>{mode && <Sheet open title={mode === 'remove' ? 'Remove Money PIN?' : enabled ? 'Change Money PIN' : 'Set Money PIN'}
+    onClose={() => { if (!busy) setMode(null); }} className="money-sheet">
+    <form className="money-form" onSubmit={save}>
+      {enabled && <Field name="previous" label="Current PIN" type="password" inputMode="numeric" autoComplete="current-password" minLength={6} maxLength={12} required/>}
+      {mode === 'set' && <><Field name="pin" label="New PIN" type="password" inputMode="numeric" autoComplete="new-password" minLength={6} maxLength={12} required/>
+        <Field name="confirm" label="Confirm PIN" type="password" inputMode="numeric" autoComplete="new-password" minLength={6} maxLength={12} required/></>}
+      {error && <MoneyError>{error}</MoneyError>}
+      <Button type="submit" variant="primary" loading={busy}>{mode === 'remove' ? 'Remove PIN' : 'Save PIN'}</Button>
+    </form>
+  </Sheet>}</MoneySection>;
+}
+
 export function MoneySettingsPage({ snapshot }: { snapshot: MoneySnapshot }) {
   const settings = snapshot.settings;
   const { hidden } = useMoneyPrivacy();
@@ -129,6 +165,18 @@ export function MoneySettingsPage({ snapshot }: { snapshot: MoneySnapshot }) {
       action.setError('Check the reserve, forecast horizon and evidence retention.'); return;
     }
     await update({ reserveMinor, certainty, horizonDays, retentionYears });
+  }
+  async function savePaymentCaps(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const single = formText(form, 'handoffCap'), day = formText(form, 'dailyCap');
+    const upiHandoffCapMinor = single ? parseRupees(single) : settings.upiHandoffCapMinor ?? 1_000_000;
+    const upiDailyCapMinor = day ? parseRupees(day) : settings.upiDailyCapMinor ?? 2_500_000;
+    if (upiHandoffCapMinor == null || upiHandoffCapMinor < 1 || upiHandoffCapMinor > 1_000_000 ||
+      upiDailyCapMinor == null || upiDailyCapMinor < upiHandoffCapMinor || upiDailyCapMinor > 10_000_000) {
+      action.setError('Enter a payment cap up to ₹10,000 and a daily cap between that amount and ₹1,00,000.'); return;
+    }
+    await update({ upiHandoffCapMinor, upiDailyCapMinor });
   }
   async function download(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -175,6 +223,16 @@ export function MoneySettingsPage({ snapshot }: { snapshot: MoneySnapshot }) {
         onChange={value => void update({ engine: value ? 'advanced' : 'simple' })}/>}
       {isFlagOn('moneyChat') && <MoneyRow title="Chat connections" leading={<Link2/>} to="/money/connections"/>}
     </div></MoneySection>
+    {isFlagOn('moneyExecute') && snapshot.mode === 'live' && <MoneySection title="UPI handoff limits">
+      <form className="v7-card money-form" onSubmit={savePaymentCaps}><div className="money-form-columns">
+        <Field name="handoffCap" key={`single-${hidden}-${settings.upiHandoffCapMinor}`} label="Per payment (₹)" inputMode="decimal"
+          defaultValue={hidden ? '' : String((settings.upiHandoffCapMinor ?? 1_000_000) / 100)}/>
+        <Field name="dailyCap" key={`daily-${hidden}-${settings.upiDailyCapMinor}`} label="Per day (₹)" inputMode="decimal"
+          defaultValue={hidden ? '' : String((settings.upiDailyCapMinor ?? 2_500_000) / 100)}/>
+      </div>{hidden && <ShowAmounts>Show payment limits</ShowAmounts>}
+        <Button type="submit" loading={action.busy} disabled={!online}>Save payment limits</Button>
+      </form>
+    </MoneySection>}
     <MoneySection title="Reminders"><div className="v7-card money-stack">
       <Switch label="Money reminders" checked={settings.remindersEnabled === true} disabled={action.busy || !online}
         onChange={value => void update({ remindersEnabled: value })}
@@ -187,7 +245,7 @@ export function MoneySettingsPage({ snapshot }: { snapshot: MoneySnapshot }) {
       {!online && <p className="money-meta">Connect to change reminders.</p>}
     </div></MoneySection>
     <PreferenceLearning mode={snapshot.mode} online={online}/>
-    {isNative() && snapshot.mode === 'live' && <DeviceIntake/>}
+    {snapshot.mode === 'live' && (isNative() ? <DeviceIntake/> : <WebLock/>)}
     <MoneySection title="Data health"><div className="v7-card money-list">
       {snapshot.accounts.filter(account => !account.archived).map(account => <MoneyRow key={account.id} leading={<Clock3/>} title={<PrivateText>{account.label}</PrivateText>}
         meta={`As of ${moneyDate(account.asOf)}`} to={`/money/accounts/${account.id}`} trailing={<Grade grade={account.grade} asOf={account.asOf}/>}/>)}

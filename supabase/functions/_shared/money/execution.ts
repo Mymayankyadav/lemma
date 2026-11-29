@@ -95,9 +95,11 @@ export interface AcceptedBrokerLeg {
 }
 
 export const kiteBasketUrl = 'https://kite.zerodha.com/connect/basket'
+export const kiteHandoffTag = /^LM[A-F0-9]{14}$/
 
-export function buildKiteBasket(input: { orders: readonly AcceptedBrokerLeg[]; publicKey: string }) {
-  if (!/^[A-Za-z0-9]{6,64}$/.test(input.publicKey) || !input.orders.length || input.orders.length > 20) {
+export function buildKiteBasket(input: { orders: readonly AcceptedBrokerLeg[]; publicKey: string; reference: string }) {
+  if (!/^[A-Za-z0-9]{6,64}$/.test(input.publicKey) || !kiteHandoffTag.test(input.reference) ||
+    !input.orders.length || input.orders.length > 20) {
     throw new RangeError('Invalid basket instructions')
   }
   const orders = input.orders.map(order => {
@@ -107,6 +109,7 @@ export function buildKiteBasket(input: { orders: readonly AcceptedBrokerLeg[]; p
     return {
       variety: 'regular', exchange:order.exchange, tradingsymbol:order.symbol, transaction_type:order.side,
       order_type:'LIMIT', product:'CNC', quantity:order.units, price: order.priceMinor / 100,
+      readonly:true,tag:input.reference,
     } as const
   })
   return {

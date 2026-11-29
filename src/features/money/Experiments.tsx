@@ -1,9 +1,11 @@
 import { Plus, Scale } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { authGeneration } from '../../data/authBoundary';
+import { getMoneyApi } from '../../data/money';
 import type { MoneyExperiment, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Sheet } from '../../ui/v7/components';
-import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts } from './components';
+import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
 import { moneyDate } from './format';
@@ -16,6 +18,26 @@ export function Experiments({ snapshot }: { snapshot: MoneySnapshot }) {
   const [editing, setEditing] = useState(false), [confirming, setConfirming] = useState<Design | null>(null);
   const [stop, setStop] = useState<MoneyExperiment | null>(null);
   const action = useMoneyAction();
+  const { hidden } = useMoneyPrivacy();
+  const [evaluating, setEvaluating] = useState('');
+  const [resultText, setResultText] = useState<Record<string, string>>({});
+  const online = typeof navigator === 'undefined' || navigator.onLine;
+  const counts = (value: number) => hidden ? '•••' : value.toLocaleString('en-IN', { maximumFractionDigits: 2, signDisplay: 'exceptZero' });
+  async function evaluate(experiment: MoneyExperiment) {
+    const api = getMoneyApi();
+    if (!api.evaluateExperiment || evaluating) return;
+    const generation = authGeneration();
+    setEvaluating(experiment.id);
+    setResultText(old => ({ ...old, [experiment.id]: '' }));
+    try {
+      const outcome = await api.evaluateExperiment(experiment.id);
+      if (generation !== authGeneration()) return;
+      if (outcome.status === 'concluded') await action.refresh();
+      else setResultText(old => ({ ...old, [experiment.id]: outcome.status === 'needs_data'
+        ? 'This interval needs more completed observation weeks.' : 'The estimate could not be saved. Refresh and try again.' }));
+    } catch { if (generation === authGeneration()) setResultText(old => ({ ...old, [experiment.id]: 'The estimate could not run.' })); }
+    finally { setEvaluating(''); }
+  }
   const experiments = snapshot.experiments ?? [];
   const available = snapshot.policies.filter(policy => policy.enabled && policy.effect === 'warn' && !experiments.some(row => row.policyId === policy.id && row.status === 'running'));
   const policy = (id: string) => snapshot.policies.find(row => row.id === id)?.label ?? 'Money rule';
@@ -44,14 +66,20 @@ export function Experiments({ snapshot }: { snapshot: MoneySnapshot }) {
     {experiments.length ? experiments.map(experiment => <MoneySection title={<PrivateText>{policy(experiment.policyId)}</PrivateText>} key={experiment.id}><div className="v7-card money-list">
       <MoneyRow leading={<Scale/>} title={designs[experiment.design]} meta={`${metrics[experiment.metric]} · ${experiment.status}`}/>
       <MoneyRow title="Observation period" meta={`${moneyDate(experiment.startedOn)}${experiment.stoppedOn ? ` to ${moneyDate(experiment.stoppedOn)}` : ' onwards'}`}/>
-      {experiment.result && experiment.metric === 'category_spend' ? <MoneyRow title="Estimated change" meta={<><Amount minor={experiment.result.lowMinor} signed/> to <Amount minor={experiment.result.highMinor} signed/> · <Grade grade="estimated"/></>}
-        trailing={<Amount minor={experiment.result.estimateMinor} signed/>}/>
+      {experiment.result ? <><MoneyRow title="Estimated change" meta={<>{experiment.metric === 'category_spend'
+        ? <><Amount minor={experiment.result.lowMinor} signed/> to <Amount minor={experiment.result.highMinor} signed/></>
+        : `${counts(experiment.result.lowMinor)} to ${counts(experiment.result.highMinor)} purchases`} · <Grade grade="estimated"/></>}
+        trailing={experiment.metric === 'category_spend' ? <Amount minor={experiment.result.estimateMinor} signed/> : counts(experiment.result.estimateMinor)}/>
+        {(experiment.result.basis ?? []).map(line => <p className="money-meta money-card-note" key={line}><PrivateText>{line}</PrivateText></p>)}</>
         : <MoneyRow title="Effect pending" meta="The estimate needs enough completed observations."/>}
+      {snapshot.mode === 'live' && experiment.status === 'stopped' && !experiment.result &&
+        <Button disabled={!online || !!evaluating} loading={evaluating === experiment.id} onClick={() => void evaluate(experiment)}>Estimate effect</Button>}
+      {resultText[experiment.id] && <p role="status" className="money-meta money-card-note">{resultText[experiment.id]}</p>}
       {experiment.status === 'running' && <Button variant="ghost" onClick={() => { action.setError(null); setStop(experiment); }}>Stop experiment</Button>}
     </div></MoneySection>) : <MoneyEmpty title="No experiments yet" action={<MoneyLink to="/money/rules">See rules</MoneyLink>}>Measure how an advisory rule affects spending in your own ledger.</MoneyEmpty>}
     {editing && <Sheet open title="New experiment" onClose={() => setEditing(false)} className="money-sheet">
       <form className="money-form" onSubmit={propose}>
-        <SelectField name="policyId" label="Advisory rule" required><option value="">Choose rule</option>{available.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}</SelectField>
+        <SelectField name="policyId" label="Advisory rule" required><option value="">Choose rule</option>{available.map(row => <option key={row.id} value={row.id}><PrivateText>{row.label}</PrivateText></option>)}</SelectField>
         <SelectField name="design" label="Design" defaultValue="before_after"><option value="before_after">Before and after</option><option value="abab">Alternating weeks</option></SelectField>
         <SelectField name="metric" label="Measure" defaultValue="category_spend"><option value="category_spend">Category spending</option><option value="purchase_count">Number of purchases</option></SelectField>
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button variant="primary" type="submit">Review experiment</Button>

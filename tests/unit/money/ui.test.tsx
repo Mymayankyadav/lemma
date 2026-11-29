@@ -1,9 +1,14 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { MemoryRouter, useNavigate } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
 import { buildMoneyPersona } from '../../../src/data/money/persona';
 import { emptyInvestmentReport } from '../../../src/data/money/investment-report';
-import { moneyFact, todayCardFromSnapshot } from '../../../src/data/money/value';
+import { makeMoneyCommand, moneyFact, todayCardFromSnapshot } from '../../../src/data/money/value';
+import { canQueueMoneyCommand } from '../../../src/data/money/outbox';
+import MoneyPage from '../../../src/features/money/Page';
 import { FanChart } from '../../../src/features/money/FanChart';
 import { MoneyTodayCard } from '../../../src/features/money/MoneyTodayCard';
 import { chartFromSnapshot } from '../../../src/features/money/Overview';
@@ -54,4 +59,51 @@ it('uses recorded FIFO basis for the tax-year exemption and escapes formulas in 
     costMinor: 100_000, proceedsMinor: 4_400_000, gainMinor: 4_300_000, taxClass: 'equity_stt' }];
   expect(taxEstimate(report, {}, {})?.remainingEquityExemptionMinor).toBe(8_200_000);
   expect(capitalGainsCsv(report.disposals, [holding])).toContain('"\'=1+1"');
+});
+
+it('remasks amounts when returning to the same Money history entry', async () => {
+  const previous = window.location.href;
+  const previousDemo = sessionStorage.getItem('lemma.demo');
+  window.history.replaceState(null, '', '/?demo=1&flags=money,moneySupplies,moneyInvest');
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  query.setQueryData(['money', 'demo:default', 'snapshot'], buildMoneyPersona());
+  function Shell() {
+    const navigate = useNavigate();
+    return <><button type="button" id="test-back" onClick={() => void navigate(-1)}>Back</button><MoneyPage/></>;
+  }
+  try {
+    await act(async () => root.render(<QueryClientProvider client={query}><MemoryRouter initialEntries={['/money']}><Shell/></MemoryRouter></QueryClientProvider>));
+    expect(host.querySelectorAll('nav[aria-label="Money"] a')).toHaveLength(5);
+    expect(host.textContent).not.toContain('₹3,340');
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label^="Safe to spend until"]')!.click());
+    expect(host.textContent).toContain('₹3,340');
+    await act(async () => host.querySelector<HTMLAnchorElement>('a[href="/money/accounts"]')!.click());
+    expect(host.querySelector('[data-view="accounts"]')).not.toBeNull();
+    await act(async () => host.querySelector<HTMLButtonElement>('#test-back')!.click());
+    expect(host.querySelector('[data-view="overview"]')).not.toBeNull();
+    expect(host.textContent).not.toContain('₹3,340');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    query.clear();
+    window.history.replaceState(null, '', previous);
+    if (previousDemo === null) sessionStorage.removeItem('lemma.demo');
+    else sessionStorage.setItem('lemma.demo', previousDemo);
+    vi.unstubAllGlobals();
+  }
+});
+
+it('enqueues only an exact, explicit manual ledger observation', () => {
+  const accountId = 'e0300000-0000-0000-0000-000000000001';
+  const operation = makeMoneyCommand('money_entries', 'create_manual', { accountId, valueOn: '2026-11-28', amountMinor: -101, currency: 'INR' });
+  expect(canQueueMoneyCommand(operation)).toBe(true);
+  expect(canQueueMoneyCommand({ ...operation, operation: 'create_transfer' })).toBe(false);
+  expect(canQueueMoneyCommand({ ...operation, resource: 'money_executions' })).toBe(false);
+  expect(canQueueMoneyCommand({ ...operation, expectedVersion: 5 })).toBe(false);
+  expect(canQueueMoneyCommand({ ...operation, patch: { ...operation.patch, grade: 'confirmed' } })).toBe(false);
+  expect(canQueueMoneyCommand({ ...operation, patch: { ...operation.patch, amountMinor: 1.005 } })).toBe(false);
 });

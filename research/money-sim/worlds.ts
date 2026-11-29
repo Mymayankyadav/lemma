@@ -160,7 +160,7 @@ function household(profile: Profile, seed: number, origins: number): Result {
     result.exactMatches+=matched.links.filter(link=>link.incomingId.slice(2)===link.existingId.slice(2)).length
     result.incorrectMatches+=matched.links.filter(link=>link.incomingId.slice(2)!==link.existingId.slice(2)).length
     result.unresolvedDuplicates += [...duplicates].filter(id=>!matched.duplicates.some(link=>link.observationId===id)).length
-    if (week%4===0) recurring.push({id:`bill:${week}`,on:`2025-${String(week/4+1).padStart(2,'0')}-05`,amountMinor:120000,
+    if (week%4===0) recurring.push({id:`bill:${week}`,on:new Date(Date.UTC(2025,week/4,5)).toISOString().slice(0,10),amountMinor:120000,
       direction:'debit' as const,merchant:'internet provider',mandate:true})
     const posterior={units:5,shape:3.2,rate:27,elapsedDays:0}
     const stock=estimateCountStock(posterior,1,366)
@@ -190,9 +190,14 @@ function household(profile: Profile, seed: number, origins: number): Result {
   const scheduled=proposals[0]
   if (scheduled && recurring.length) {
     result.seriesDates++
-    const weighted = scheduled.timing.flatMap(offset=>Array.from({length:Math.round(4*offset.weight)},()=>offset.value))
+    const weighted = [...scheduled.timing].sort((a,b)=>a.value-b.value)
+    const total = sum(weighted.map(offset=>offset.weight))
+    const bound = (probability:number) => {
+      let remaining=total*probability
+      return weighted.find(offset=>(remaining-=offset.weight)<=1e-12)?.value??0
+    }
     const actual=Math.round((Date.parse(recurring[recurring.length-1].on)-Date.parse(scheduled.suggestedOn))/86400000)
-    result.coveredDates+=Number((quantile(weighted,.1)??0)<=actual&&actual<=(quantile(weighted,.9)??0))
+    result.coveredDates+=Number(bound(.1)<=actual&&actual<=bound(.9))
   }
   return result
 }
@@ -227,6 +232,7 @@ export function runWorlds(stage: Stage) {
     speed:metrics.latencyP95Ms<300,
   }
   return {schemaVersion:1,stage,seeds:seeds[stage],origins:aggregate('origins'),metrics,gates,
+    nextDateTrials:aggregate('seriesDates'),
     baselineReserveBreachRate:ratio('simpleBreaches','origins'),baselineDisplayedMinor:aggregate('simpleDeployedMinor'),
     advancedDisplayedMinor:aggregate('advancedDeployedMinor'),
     worlds:summaries.map(({kind,rows})=>({kind,origins:sum(rows.map(row=>row.origins)),

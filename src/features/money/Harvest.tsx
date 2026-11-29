@@ -96,7 +96,7 @@ export function TaxHarvest({ snapshot, report, roomMinor }: { snapshot: MoneySna
       <form className="v7-card money-form" onSubmit={preview} onChange={() => { if (estimate) setEstimate(null); }}>
         <Segmented label="Harvesting type" value={mode} options={['Gains', 'Losses']} onChange={value => { setMode(value); setEstimate(null); }}/>
         <SelectField label="Holding" name="holdingId" required><option value="">Choose holding</option>
-          {verified.map(item => <option key={item.holding.id} value={item.holding.id}>{item.instrument.symbol} · {item.instrument.exchange}</option>)}</SelectField>
+          {verified.map((item, index) => <option key={item.holding.id} value={item.holding.id}>{hidden ? `Holding ${index + 1}` : `${item.instrument.symbol} · ${item.instrument.exchange}`}</option>)}</SelectField>
         {mode === 'Gains' ? <Field name="room" key={String(hidden)} label="Verified remaining exemption (₹)" inputMode="decimal" required defaultValue={!hidden && roomMinor ? String(roomMinor / 100) : ''}/>
           : <><Field name="quantity" label="Shares to sell" type="number" min={1} max={1_000_000} required/>
             <div className="money-form-columns"><Field name="shortGains" label="Short-term gains available to offset (₹)" inputMode="decimal" required/>
@@ -108,7 +108,7 @@ export function TaxHarvest({ snapshot, report, roomMinor }: { snapshot: MoneySna
         <Button type="submit">Preview harvesting</Button>
       </form>}
     {estimate && <div className="v7-card money-form"><div className="money-list">
-      <MoneyRow title={<PrivateText>{`Sell ${estimate.instrument.symbol}`}</PrivateText>}
+      <MoneyRow title={hidden ? 'Sell holding' : `Sell ${estimate.instrument.symbol}`}
         meta={hidden ? 'FIFO estimate' : `${estimate.quantity} shares · FIFO estimate`} trailing={<Amount minor={estimate.proceedsMinor}/>}/>
       <MoneyRow title="Estimated realised gain or loss" trailing={<Amount minor={estimate.gainMinor} signed/>}/>
       {estimate.offsetMinor != null && <MoneyRow title="Estimated gains eligible to offset" trailing={<Amount minor={estimate.offsetMinor}/>}/>}
