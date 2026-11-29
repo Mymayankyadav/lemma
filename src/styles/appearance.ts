@@ -1,3 +1,4 @@
+import {useSyncExternalStore} from 'react';
 import {themes,type ThemeId} from './themes';
 import {syncThemeColour} from '../app/shellRoot';
 import {motionReduced} from '../ui/v7/effects';
@@ -6,6 +7,16 @@ export type AppearanceMode='auto'|'day'|'night';
 export interface Appearance {mode:AppearanceMode;family?:ColourFamily}
 export const DEFAULT_APPEARANCE:Appearance={mode:'auto'};
 const valid=(mode:unknown):mode is AppearanceMode=>mode==='auto'||mode==='day'||mode==='night';
+const systemNight=()=>typeof window!=='undefined'&&window.matchMedia('(prefers-color-scheme: dark)').matches;
+function subscribeSystemScheme(notify:()=>void){
+ const media=window.matchMedia('(prefers-color-scheme: dark)');
+ media.addEventListener('change',notify);
+ return()=>media.removeEventListener('change',notify);
+}
+/** Settings must update its selected palette and Auto description with the page. */
+export function useSystemNight(){
+ return useSyncExternalStore(subscribeSystemScheme,systemNight,()=>false);
+}
 function normalize(value:unknown):Appearance {
  const old=value&&typeof value==='object'?value as Record<string,unknown>:{};
  const theme=colourThemes.find(theme=>theme.id===old.theme);
@@ -14,7 +25,7 @@ function normalize(value:unknown):Appearance {
  return {mode,...(family?{family}:{})};
 }
 export function resolveTheme(mode:AppearanceMode):ThemeId {
- return mode==='auto'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'graph-night':'graph'):mode==='day'?'graph':'graph-night';
+ return mode==='auto'?(systemNight()?'graph-night':'graph'):mode==='day'?'graph':'graph-night';
 }
 export function readAppearance():Appearance {
  try{return normalize(JSON.parse(localStorage.getItem('lemma.ui')||'{}'))}catch{return DEFAULT_APPEARANCE}

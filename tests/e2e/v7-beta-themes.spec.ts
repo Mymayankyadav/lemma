@@ -53,12 +53,17 @@ test('all four colour themes switch, keep readable semantic roles and survive re
 
 test('Auto follows the system within the selected colour family',async({page})=>{
  await page.goto(route('/settings?section=appearance'));
+ const choices=page.getByRole('radiogroup',{name:'Colour theme',exact:true});
  await page.getByRole('radio',{name:'Catppuccin Latte Dark',exact:true}).click();
  await page.getByRole('radiogroup',{name:'Theme',exact:true}).getByRole('radio',{name:/^Auto/}).click();
  await page.emulateMedia({colorScheme:'light'});
  await expect(page.locator('html')).toHaveAttribute('data-colour-theme','catppuccin-latte');
+ await expect(choices.getByRole('radio',{name:'Catppuccin Latte',exact:true})).toBeChecked();
+ await expect(choices.getByRole('radio',{name:'Catppuccin Latte Dark',exact:true})).not.toBeChecked();
  await page.emulateMedia({colorScheme:'dark'});
  await expect(page.locator('html')).toHaveAttribute('data-colour-theme','catppuccin-latte-dark');
+ await expect(choices.getByRole('radio',{name:'Catppuccin Latte Dark',exact:true})).toBeChecked();
+ await expect(choices.getByRole('radio',{name:'Catppuccin Latte',exact:true})).not.toBeChecked();
  await page.reload();
  await expect(page.getByRole('radiogroup',{name:'Theme',exact:true}).getByRole('radio',{name:/^Auto/})).toBeChecked();
  await expect(page.locator('html')).toHaveAttribute('data-colour-theme','catppuccin-latte-dark');

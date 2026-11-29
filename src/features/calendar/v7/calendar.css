@@ -457,8 +457,9 @@
  :where(html[data-v7])[data-v7-beta] .v7-mo-grid button:focus-visible {outline-offset:-2px;}
 }
 
-/* The compact header puts choosing a date and a view beside the shared page actions. */
-:where(html[data-v7]) .v7-cal[data-compact-header] .v7-hub-row {justify-content:flex-start;padding-block-end:var(--v7-space-1);}
+/* In Day and Month, the date and view share the header row with the page actions. */
+:where(html[data-v7]) .v7-cal[data-compact-header] {--v7-gap:var(--v7-space-1);}
+:where(html[data-v7]) .v7-cal[data-compact-header] .v7-hub-row {justify-content:flex-start;min-block-size:var(--v7-touch);}
 :where(html[data-v7]) .v7-cal[data-compact-header] .v7-hub-control {margin-inline-start:auto;min-inline-size:0;}
 :where(html[data-v7]) .v7-cal[data-compact-header] .v7-page-actions {margin-inline-start:0;}
 :where(html[data-v7]) .v7-cal[data-compact-header] :is(.v7-cal-date-picker,.v7-cal-viewmenu-button) {
@@ -473,8 +474,9 @@
 :where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-viewmenu-list {inset-inline:auto 0;}
 :where(html[data-v7]) .v7-cal-viewmenu-rule {border-top:var(--v7-hairline) solid var(--v7-role-border-subtle);}
 :where(html[data-v7]) .v7-cal[data-compact-header] .v7-hub-tabs {border-block-end:var(--v7-hairline) solid var(--v7-role-border-subtle);}
-:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-strip {padding-block:var(--v7-space-1);gap:0;}
-:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-cell > span {width:34px;height:34px;font-size:var(--v7-type-supporting);}
+:where(html[data-v7]) .v7-cal[data-compact-header] .v7-hub-tabs a {padding-inline:0;font-weight:500;}
+:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-strip {padding-block:var(--v7-space-1) 0;gap:0;}
+:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-cell > span {width:var(--v7-small);height:var(--v7-small);font-size:var(--v7-type-supporting);}
 :where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-cell[aria-pressed="true"] > span {
  background:var(--v7-role-action-bg);color:var(--v7-role-text-on-action);box-shadow:none;
 }
@@ -484,7 +486,14 @@
  background:var(--v7-subject,var(--v7-role-viz-neutral));
 }
 :where(html[data-v7]) .v7-cal-day-dot[data-due] {background:var(--v7-role-status-warning);}
-:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-grid-actions > .v7-badge {border-radius:var(--v7-round);}
+:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-grid-actions {min-block-size:var(--v7-touch);padding-block:0;}
+:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-grid-actions > .v7-badge {
+ min-block-size:var(--v7-touch);border-radius:var(--v7-round);background-color:transparent;font-weight:500;
+}
+:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-grid-actions > .v7-badge::before {
+ content:"";position:absolute;inset:calc((var(--v7-touch) - var(--v7-small)) / 2) 0;
+ border:var(--v7-hairline) solid var(--v7-role-border-subtle);border-radius:inherit;pointer-events:none;
+}
 :where(html[data-v7]) .v7-cal-grid-actions > .v7-cal-add-suggestions {
  margin-inline-start:0;padding-inline:var(--v7-space-2);min-block-size:var(--v7-touch);
  color:var(--v7-role-link-fg);white-space:normal;
@@ -492,7 +501,7 @@
 :where(html[data-v7]) .v7-cal-grid-actions .v7-cal-add-suggestions .v7-button-label {justify-content:flex-start;text-align:start;}
 
 :where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-scroll {
- --v7-cal-day-gutter:max(46px,calc(2.2rem + var(--v7-space-2)));
+ --v7-cal-day-gutter:max(58px,calc(2.2rem + var(--v7-space-5)));
  margin-inline:calc(-1 * var(--v7-page-margin));padding-inline-end:var(--v7-page-margin);border-radius:0;
 }
 :where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-plane {grid-template-columns:var(--v7-cal-day-gutter) minmax(0,1fr);}
@@ -500,17 +509,20 @@
  inset-inline-start:calc(-1 * var(--v7-cal-day-gutter));inset-inline-end:calc(-1 * var(--v7-page-margin));
 }
 :where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-gutter time {
- z-index:var(--v7-z-calendar-event);background:var(--v7-role-surface-page);
+ inset-inline-end:var(--v7-space-5);z-index:var(--v7-z-calendar-event);background:var(--v7-role-surface-page);
 }
-:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-now {inset-inline-end:calc(-1 * var(--v7-page-margin));}
+:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-gutter .v7-cal-now-pill {
+ inset-inline-end:var(--v7-space-4);padding-inline:var(--v7-space-1);
+}
+:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-now {inset-inline:calc(-1 * var(--v7-space-3)) calc(-1 * var(--v7-page-margin));}
 :where(html[data-v7][data-v7-beta]) .v7-cal-now {background:var(--v7-role-status-danger);}
 :where(html[data-v7][data-v7-beta]) .v7-cal-gutter .v7-cal-now-pill {
  transform:translateY(-50%);border-radius:var(--v7-radius-xs);
- background:var(--v7-role-status-danger-subtle);color:var(--v7-role-status-danger);
+ background:var(--v7-role-status-danger);color:var(--v7-role-surface-page);
 }
 :where(html[data-v7][data-v7-beta]) .v7-cal-block[data-kind="suggested"] > button {
  --v7-cal-suggestion-hover:color-mix(in oklab,var(--v7-role-link-fg) 7%,var(--v7-role-surface-page));
- padding-inline:var(--v7-space-2) var(--v7-space-3);
+ border-color:var(--v7-role-link-fg);padding-inline:var(--v7-space-2) var(--v7-space-3);
 }
 :where(html[data-v7][data-v7-beta]) .v7-cal-block[data-kind="suggested"] .v7-cal-suggestion-copy {
  flex-flow:row wrap;align-items:baseline;gap:0 var(--v7-space-2);
@@ -522,7 +534,7 @@
  :where(html[data-v7]) .v7-cal-grid[data-large-text] .v7-cal-suggestion-status {display:none;}
 }
 :where(html[data-v7][data-v7-beta]) .v7-cal-block[data-kind="suggested"] .v7-cal-suggestion-status {
- min-inline-size:0;white-space:normal;overflow-wrap:anywhere;font-weight:400;
+ min-inline-size:0;white-space:normal;overflow-wrap:anywhere;color:var(--v7-role-link-fg);font-weight:400;
 }
 :where(html[data-v7][data-v7-beta]) .v7-cal-block[data-kind="suggested"] button > small {color:var(--v7-role-link-fg);}
 @media(hover:hover) {
@@ -531,6 +543,21 @@
  }
 }
 :where(html[data-v7][data-v7-beta]) .v7-cal-block[data-kind="suggested"] button:focus-visible {outline-offset:-2px;}
+:where(html[data-v7][data-v7-beta]) .v7-cal-busy-underlay {
+ --v7-calendar-hatch:color-mix(in oklab,var(--v7-role-border-subtle) 38%,transparent);
+ position:absolute;inset-inline:var(--v7-hairline);pointer-events:none;
+ border:var(--v7-hairline) solid var(--v7-role-border-subtle);border-radius:var(--v7-radius-2);
+ background:repeating-linear-gradient(135deg,var(--v7-calendar-hatch) 0 var(--v7-space-1),transparent var(--v7-space-1) var(--v7-space-2));
+}
+:where(html[data-v7][data-v7-beta]) .v7-cal-block[data-busy-underlay],
+:where(html[data-v7][data-v7-beta]) .v7-cal-block[data-busy-underlay] > [data-calendar-block] {background:transparent;}
+:where(html[data-v7][data-v7-beta]) .v7-cal-block[data-busy-underlay] > [data-calendar-block]::before {content:none;}
+:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-block[data-kind="study"] > [data-calendar-block] {
+ background-color:var(--v7-subject-subtle,var(--v7-role-surface-raised));box-shadow:none;
+}
+:where(html[data-v7]) .v7-cal[data-compact-header] .v7-cal-block[data-kind="study"] > [data-calendar-block]::before {
+ inset-block:0;inset-inline-start:0;
+}
 :where(html[data-v7][data-v7-beta]) .v7-mo-legend {
  margin-block-start:var(--v7-space-1);padding:var(--v7-space-3);
  border:var(--v7-hairline) solid var(--v7-role-border-subtle);border-radius:var(--v7-radius-2);background:var(--v7-role-surface-raised);

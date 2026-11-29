@@ -145,7 +145,8 @@ export class AtlasScene{
  focusedCamera():Camera{
   const {minX,minY,maxX,maxY}=this.layout.bounds,margin=this.insets;
   const w=Math.max(1,this.width-margin.left-margin.right-100);
-  const h=Math.max(1,this.height-margin.top-margin.bottom-80);
+  const available=Math.max(1,this.height-margin.top-margin.bottom);
+  const h=available-Math.min(136,available*.26);
   const k=Math.max(MIN_ZOOM,Math.min(1.65,w/Math.max(1,maxX-minX),h/Math.max(1,maxY-minY)));
   return {x:(minX+maxX)/2,y:(minY+maxY)/2,k};
  }
@@ -391,7 +392,7 @@ export class AtlasScene{
    for(const info of model.clusters){
     if(this.focus&&info.index!==this.focus.cluster)continue;
     const [cx,cy]=layout.centres[info.index]??[0,0],size=12,weight=650,w=measure(info.name.toUpperCase(),size,weight)+info.name.length*2;
-    const [x,y]=this.focus?[this.width/2,Math.max(bounds.y+10,this.toScreen(cx,layout.bounds.minY)[1]-48)]:this.toScreen(cx,cy-(this.extent[info.index]??0)-18);
+    const [x,y]=this.focus?[this.width/2,Math.max(bounds.y+10,this.toScreen(cx,layout.bounds.minY)[1]-32)]:this.toScreen(cx,cy-(this.extent[info.index]??0)-18);
     const focused=info.index===this.labelCluster&&visible.some(i=>model.stars[i].cluster===info.index);
     if(!focused&&(x+w/2<0||x-w/2>this.width||y<0||y>this.height))continue;
     const left=Math.max(bounds.x,Math.min(right-w,x-w/2));

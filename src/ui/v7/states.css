@@ -63,7 +63,7 @@
   }
  }
 
- :where(html[data-v7]):is([data-v7-beta],[data-v7-beta]) :where(
+ :where(html[data-v7])[data-v7-beta] :where(
   [data-v7-state]:not([data-v7-state="field"],[data-v7-state="mark"],[data-v7-state="toggle"]),
   .v7-button,.v7-state-button,.v7-icon-button,.v7-filter-chip,.v7-toggle-button,.v7-badge-action,.v7-action-row,
   .v7-path-row,.v7-app-toast-action,.v7-app-toast-close,a.v7-card,.v7-segmented > button,.v7-tabs > button,
@@ -98,7 +98,7 @@
  :where(html[data-v7])[data-v7-beta] :is(.v7-icon-button,[data-v7-state="icon"]) > svg {transition:scale var(--motion-state-out) var(--ease-standard);}
 
  @media (hover:hover) {
-  :where(html[data-v7]):is([data-v7-beta],[data-v7-beta]) :where(
+  :where(html[data-v7])[data-v7-beta] :where(
    [data-v7-state]:not([data-v7-state="field"],[data-v7-state="mark"],[data-v7-state="toggle"]),
    .v7-button,.v7-state-button,.v7-icon-button,.v7-filter-chip,.v7-toggle-button,.v7-badge-action,.v7-action-row,
    .v7-path-row,.v7-app-toast-action,.v7-app-toast-close,a.v7-card,.v7-segmented > button,.v7-tabs > button,
@@ -107,8 +107,8 @@
    --v7-state-overlay:color-mix(in srgb,var(--v7-state-ink) var(--v7-state-hover-alpha),transparent);
    transition-duration:var(--motion-instant);
   }
-  :where(html[data-v7]):is([data-v7-beta],[data-v7-beta]) :is([data-v7-state="card"],a.v7-card):hover {border-color:var(--v7-role-border-default);}
-  :where(html[data-v7]):is([data-v7-beta],[data-v7-beta]) :is([data-v7-state="field"],.v7-field,.v7-field-frame input):hover:not(:disabled,[readonly]) {border-color:var(--v7-role-border-strong);}
+  :where(html[data-v7])[data-v7-beta] :is([data-v7-state="card"],a.v7-card):hover {border-color:var(--v7-role-border-default);}
+  :where(html[data-v7])[data-v7-beta] :is([data-v7-state="field"],.v7-field,.v7-field-frame input):hover:not(:disabled,[readonly]) {border-color:var(--v7-role-border-strong);}
   :where(html[data-v7])[data-v7-beta] :is([data-v7-state="chip"],[data-v7-state="icon"],[data-v7-state="tab"],.v7-icon-button,.v7-segmented > button,.v7-tabs > button,.v7-filter-chip,.v7-toggle-button,.v7-calendar > button,.v7-time-wheel > button,[data-v7-lifted] [role="option"]):is([aria-current="page"],[aria-checked="true"],[aria-pressed="true"],[aria-selected="true"]):hover:not(:disabled,[aria-disabled="true"]) {
    --v7-state-overlay:transparent;
    background-color:var(--v7-role-selection-hover);

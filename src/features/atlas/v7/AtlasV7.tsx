@@ -121,14 +121,17 @@ function ConceptSheet({model,index,expanded,onExpand,onClose,onPick,onPin,onEdit
   star.state==='demonstrated'?'Try using it in a proof.':
   star.state==='not_started'&&needs.some(i=>model.stars[i].state!=='demonstrated')?'Start with its prerequisite concepts.':
   checkpoint?'Work through the next checkpoint step with your tutor.':'Try stating it in your own words.';
- const handleDown=(event:ReactPointerEvent<HTMLButtonElement>)=>{drag.current={y:event.clientY,moved:false};event.currentTarget.setPointerCapture?.(event.pointerId);};
- const handleMove=(event:ReactPointerEvent<HTMLButtonElement>)=>{const state=drag.current;if(!state)return;const dy=event.clientY-state.y;if(Math.abs(dy)>6)state.moved=true;if(state.moved)setOffset(Math.max(expanded?0:-120,dy));};
+ const handleDown=(event:ReactPointerEvent<HTMLElement>)=>{drag.current={y:event.clientY,moved:false};event.currentTarget.setPointerCapture?.(event.pointerId);};
+ const handleMove=(event:ReactPointerEvent<HTMLElement>)=>{const state=drag.current;if(!state)return;const dy=event.clientY-state.y;if(Math.abs(dy)>6)state.moved=true;if(state.moved)setOffset(Math.max(expanded?0:-120,dy));};
  // Drag the handle: up expands, down collapses, and down from the peek closes the sheet.
- const handleUp=(event:ReactPointerEvent<HTMLButtonElement>)=>{
-  const state=drag.current;drag.current=null;setOffset(0);dragged.current=!!state?.moved;if(!state?.moved)return;
+ const handleUp=(event:ReactPointerEvent<HTMLElement>)=>{
+  const state=drag.current;drag.current=null;setOffset(0);
+  dragged.current=!!state?.moved&&event.currentTarget instanceof HTMLButtonElement;
+  if(!state?.moved)return;
   const dy=event.clientY-state.y;
   if(dy<-40)changeDetent(true);else if(dy>60&&!expanded)onClose();else if(dy>40)changeDetent(false);
  };
+ const dragHandle={onPointerDown:handleDown,onPointerMove:handleMove,onPointerUp:handleUp,onPointerCancel:()=>{drag.current=null;setOffset(0);}};
  const group=(title:string,items:number[])=>items.length>0&&<div className="v7-atlas-neighbours">
   <h3 className="v7-atlas-eyebrow">{title} · {items.length}</h3>
   <ul>{items.map(other=><li key={model.stars[other].id}><button type="button" onClick={()=>onPick(other)}>
@@ -138,8 +141,7 @@ function ConceptSheet({model,index,expanded,onExpand,onClose,onPick,onPin,onEdit
  const quietOpening=screens&&reduced?'':undefined;
  const moreId='v7-atlas-sheet-more-'+star.id;
  const handle=<button type="button" className="v7-icon-button v7-atlas-handle" aria-expanded={expanded} aria-controls={expanded?moreId:undefined}
-  aria-label={expanded?'Show less':'Show neighbours and actions'} onPointerDown={handleDown} onPointerMove={handleMove} onPointerUp={handleUp}
-  onPointerCancel={()=>{drag.current=null;setOffset(0);}}
+  aria-label={expanded?'Show less':'Show neighbours and actions'} {...dragHandle}
   onClick={()=>{if(dragged.current){dragged.current=false;return;}changeDetent(!expanded);}}>
   {expanded?<ChevronDown aria-hidden="true"/>:<ChevronUp aria-hidden="true"/>}
  </button>;
@@ -147,7 +149,7 @@ function ConceptSheet({model,index,expanded,onExpand,onClose,onPick,onPin,onEdit
   data-v7-panel-motion={quietOpening} data-motion-opacity={quietOpening}
   onKeyDown={event=>{if(screens&&event.key==='Escape'&&!event.defaultPrevented){event.stopPropagation();if(expanded)changeDetent(false);else onClose();}}}
   style={offset?{transform:`translateY(${offset}px)`}:undefined}>
-  {screens&&<div className="v7-atlas-peek-grabber" aria-hidden="true"/>}
+  {screens&&<div className="v7-atlas-peek-grabber" aria-hidden="true" {...dragHandle}/>}
   <div className="v7-atlas-sheet-head">
    <h2 id="v7-atlas-sheet-title" tabIndex={-1} data-reading-anchor="" className="v7-atlas-sheet-title">
     <AnimatePresence initial={false}><InspectorTitle key={star.id} name={star.name} reduced={reduced}/></AnimatePresence>
@@ -307,7 +309,7 @@ export default function AtlasV7(){
   if(screens)setFrameAnchor(index===null?null:model.stars[focus?.members.has(index)?focus.anchor:index].id);
   setExpanded(index!==null&&(view==='list'||openActions));
   if(room&&index!==null)rememberRoomItem({id:'concept:'+model.stars[index].id,group:'Concepts',title:model.stars[index].name,to:'/atlas?id='+encodeURIComponent(model.stars[index].id)});
-  update({id:index===null?null:model.stars[index].id});
+  update({id:index===null?null:model.stars[index].id,view:screens&&atlasView!=='map'?view:undefined});
   if(index!==null&&fly&&mapVisible)map.current?.flyTo(index);
  };
  const pickNeighbour=(index:number)=>{

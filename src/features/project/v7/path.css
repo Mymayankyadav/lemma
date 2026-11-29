@@ -162,15 +162,16 @@ html[data-v7][data-v7-room] .v7-path-head {grid-template-columns:40px minmax(0,1
 :where(html[data-v7][data-v7-beta]) .v7-path > .v7-detail-header[data-title-hidden="true"] {border-block-end-color:transparent;}
 :where(html[data-v7][data-v7-beta]) .v7-path > .v7-path-head {
  grid-template-columns:40px minmax(0,1fr);
- gap:var(--v7-space-3);
+ column-gap:var(--v7-space-3);row-gap:var(--v7-space-2);
  padding-block:0 var(--v7-space-1);
 }
 :where(html[data-v7][data-v7-beta]) .v7-path-head > .v7-path-heading {grid-column:2;min-width:0;}
 :where(html[data-v7][data-v7-beta]) .v7-path-heading > .v7-hub-title {
- margin:0 0 var(--v7-space-1);
+ margin:0;
  font-size:var(--v7-type-headline);
 }
 :where(html[data-v7][data-v7-beta]) .v7-path-head > .v7-path-emblem {
+ align-self:start;
  border-radius:var(--v7-radius-2);
  background:var(--v7-subject-subtle,var(--v7-role-surface-raised));
 }
@@ -192,6 +193,7 @@ html[data-v7][data-v7-room] .v7-path-head {grid-template-columns:40px minmax(0,1
 :where(html[data-v7][data-v7-beta]) .v7-path-meter:has(.v7-path-progress-label) > [role="meter"] {height:4px;max-width:none;}
 :where(html[data-v7][data-v7-beta]) .v7-path-tabs .v7-tabs {
  justify-content:flex-start;column-gap:clamp(var(--v7-space-2),4vw,var(--v7-space-5));
+ border-block-end:var(--v7-hairline) solid var(--v7-role-border-subtle);
 }
 :where(html[data-v7][data-v7-beta]) .v7-path-tabs {padding-block:0;}
 :where(html[data-v7][data-v7-beta]) .v7-path-tabs .v7-tabs button {padding-inline:0;font-size:var(--v7-type-supporting);font-weight:500;}
@@ -259,6 +261,7 @@ html[data-v7][data-v7-room] .v7-path-head {grid-template-columns:40px minmax(0,1
 :where(html[data-v7][data-v7-beta]) .v7-path-dim {fill:none;stroke:var(--v7-role-border-default);stroke-width:1.5;}
 :where(html[data-v7][data-v7-beta]) .v7-path-row[data-state="up_next"] .v7-path-body strong {color:var(--v7-role-text-primary);font-weight:600;}
 :where(html[data-v7][data-v7-beta]) .v7-path-body {min-block-size:var(--v7-touch);align-content:center;}
+:where(html[data-v7][data-v7-beta]) .v7-path-body strong {line-height:1.25;}
 :where(html[data-v7][data-v7-beta]) .v7-path-proposal {
  display:grid;place-items:center;min-block-size:var(--v7-touch);
  color:var(--v7-role-link-fg);font-weight:600;text-decoration:none;

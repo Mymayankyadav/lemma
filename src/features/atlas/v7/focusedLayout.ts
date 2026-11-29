@@ -41,7 +41,8 @@ export function focusAtlas(model:AtlasModel,layout:LayoutResult,selected:number)
   const row=[...ranks.keys()].filter(index=>ranks.get(index)===rank).sort((a,b)=>layout.x[a]-layout.x[b]);
   row.forEach((index,column)=>{
    x[index]=cx+(column-(row.length-1)/2)*126;
-   y[index]=cy+rank*104-(rank===-1&&column>0?22:0);
+   // Keep the context above the current concept compact and leave space for its next steps.
+   y[index]=cy+rank*(rank<0?68:112)-(rank===-1&&column>0?16:0);
   });
  }
  const values=[...members];

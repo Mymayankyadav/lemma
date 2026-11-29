@@ -1,4 +1,4 @@
-import {expect,test,type Locator} from '@playwright/test';
+import {expect,test,type Locator,type Page} from '@playwright/test';
 import {openScratch} from './helpers/scratch';
 import {setBetaTesting} from './helpers/beta';
 import {chooseTutorBrush,drawTutorStroke,showTutorReading} from './helpers/tutor-reading';
@@ -140,10 +140,8 @@ test('Tutor presence follows the connector and offers a copyable handoff when id
  expect(await page.evaluate(()=>navigator.clipboard.readText())).toContain('Continue my Lemma tutor session.');
 });
 
-test('the photo shortcut stages a real image and the attachment can be removed and restored',async({page})=>{
- await page.goto(tutor);
- await page.getByRole('button',{name:'Write a question',exact:true}).click();
- const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.getByRole('button',{name:'Photo',exact:true}).click()]);
+async function pickTutorPhoto(page:Page,button:Locator) {
+ const [chooser]=await Promise.all([page.waitForEvent('filechooser'),button.click()]);
  const data=await page.evaluate(()=>{
   const surface=document.createElement('canvas');
   surface.width=4;surface.height=4;
@@ -151,6 +149,12 @@ test('the photo shortcut stages a real image and the attachment can be removed a
   return surface.toDataURL().split(',')[1];
  });
  await chooser.setFiles({name:'notes.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
+}
+
+test('the photo shortcut stages a real image and the attachment can be removed and restored',async({page})=>{
+ await page.goto(tutor);
+ await page.getByRole('button',{name:'Write a question',exact:true}).click();
+ await pickTutorPhoto(page,page.getByRole('button',{name:'Photo',exact:true}));
  const attachments=page.getByRole('group',{name:'Answer attachments',exact:true});
  await expect(attachments).toContainText('Sends with your answer');
  await expect(attachments.locator('img')).toHaveAttribute('src',/^blob:/);
@@ -158,6 +162,32 @@ test('the photo shortcut stages a real image and the attachment can be removed a
  await expect(attachments).toHaveCount(0);
  await page.getByRole('button',{name:'Undo',exact:true}).click();
  await expect(attachments).toContainText('Photo');
+});
+
+test('adding a photo keeps Scratch open and both attachments send after closing Scratch',async({page})=>{
+ await page.goto(tutor);
+ await page.getByRole('button',{name:'Write a question',exact:true}).click();
+ await page.getByRole('textbox',{name:'Your answer',exact:true}).fill('My construction.');
+ await openScratch(page);
+ await drawTutorStroke(page,45);
+ const paper=page.getByRole('region',{name:'Drawing paper',exact:true});
+ const attachments=page.getByRole('group',{name:'Answer attachments',exact:true});
+ await expect(attachments).toContainText('Drawing');
+ await pickTutorPhoto(page,attachments.getByRole('button',{name:'Add photo',exact:true}));
+ await expect(attachments.getByRole('button',{name:'Remove photo',exact:true})).toBeVisible();
+ await expect(paper.getByRole('img',{name:'Draw your answer',exact:true}).locator('path')).toHaveCount(1);
+
+ await page.getByRole('button',{name:'Close scratch pad',exact:true}).click();
+ await expect(paper).toHaveCount(0);
+ await expect(attachments.getByRole('button',{name:'Drawing Sends with your answer',exact:true})).toBeVisible();
+ const send=page.getByRole('button',{name:'Send',exact:true});
+ await expect(send).toBeEnabled();
+ await send.click();
+ const conversation=page.getByRole('log',{name:'Conversation'});
+ await expect(conversation.getByText('My construction.',{exact:true})).toBeVisible();
+ await expect(conversation.getByRole('button',{name:'View drawing 1',exact:true})).toBeEnabled();
+ await expect(conversation.getByRole('button',{name:'View photo 1',exact:true})).toBeEnabled();
+ await expect(attachments).toHaveCount(0);
 });
 
 test('changing the pen brush preserves existing strokes and both colors survive reload and send',async({page})=>{

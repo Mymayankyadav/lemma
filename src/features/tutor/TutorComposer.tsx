@@ -209,10 +209,14 @@ export function TutorComposer(props: Props) {
   const queue=props.canQueueImage&&hasImage;
   // N228: while the tutor has not replied, a message joins the waiting question as text; pictures wait for the reply.
   const followUp = props.pending && props.canSend;
-  const canSendScratch = screens && scratch && uncommitted && (Boolean(editingImageId) || canInsertImage)
+  const activeDraft = inkDraft?.inlineImages && inkDraft.strokes.length ? inkDraft : undefined;
+  const canFinishDrawing = editingImageId
+    ? scratch && editingImageId === unfinishedId && !activeDraft
+    : !!activeDraft && !unfinishedId && canInsertImage && refs.length < TUTOR_ATTACHMENT_COUNT;
+  const canSendDrawing = screens && props.ink?.ready && canFinishDrawing
     && (props.canSend || props.canQueueImage);
-  const blocked = readOnly || (!canSendScratch && !queue && !props.canSend) || incomplete || composing ||
-    (!screens && scratch) || (uncommitted && !canSendScratch) || Boolean(imageIssue);
+  const blocked = readOnly || (!canSendDrawing && !queue && !props.canSend) || incomplete || composing ||
+    (!screens && scratch) || (uncommitted && !canSendDrawing) || Boolean(imageIssue);
   const editingDisabled = readOnly || composing;
   const inputPrefs = useTutorInputPreferences();
   const editTarget = ():EditTarget => ({scopeKey:scopeKey+'|'+authGeneration(),mountId,...revision.current});
@@ -946,7 +950,7 @@ export function TutorComposer(props: Props) {
     const withImage = imageIds.length > 0;
     const stillUnfinished = props.ink?.ready && Boolean(inkDraft?.strokes.length
       || inkDraft?.editingDrawing && imageIds.includes(inkDraft.editingDrawing.id));
-    if (canSendScratch && !blocked && !text.includes('□')) {
+    if (canSendDrawing && !blocked && !text.includes('□')) {
       drawingActions.current?.sendDrawing(text);
       return;
     }
@@ -1292,9 +1296,12 @@ export function TutorComposer(props: Props) {
       setAnswerError('An answer can have up to three images.');
       return false;
     }
-    change(inserted);
+    if (!commit(changePadText(history.current, inserted))) return false;
     if (sendAnswer !== undefined) sendingDrawing.current = {id,text:inserted.text};
-    closeDrawing(sendAnswer === undefined);
+    const photoInScratch = screens && scratch && !editingImageId &&
+      props.ink?.snapshot().draft.photos.some(image => image.id === id && image.kind === 'photo');
+    if (photoInScratch) drawingSelection.current = history.current.present;
+    else closeDrawing(sendAnswer === undefined);
     return true;
   }
   function migrateImages(ids: readonly string[]) {
@@ -1548,12 +1555,11 @@ export function TutorComposer(props: Props) {
 
   const canPin = props.ink && !deviceKeyboard && (keyboardLayout !== 'ipad' || !shown || surface !== 'keys');
   const headerLabel = props.headerHidden ? 'Show header' : 'Hide header';
-  const sendLabel = queue || canSendScratch && props.canQueueImage ? 'Queue answer' : 'Send';
-  const sendButton = <IconButton label={sendLabel} data-tutor-send="" type="submit" disabled={blocked || !value.trim() && !hasImage && !canSendScratch}
+  const sendLabel = queue || canSendDrawing && props.canQueueImage ? 'Queue answer' : 'Send';
+  const sendButton = <IconButton label={sendLabel} data-tutor-send="" type="submit" disabled={blocked || !value.trim() && !hasImage && !canSendDrawing}
     onPointerDown={keepSelection}><ArrowUp aria-hidden="true"/></IconButton>;
   const hintLabel = 'Hint ' + Math.max(1,Math.min(4,props.hintLevel??1)) + '/4';
   const toolLabel = (text:string) => <span className="tutor-tool-label">{text}</span>;
-  const activeDraft = inkDraft?.inlineImages && inkDraft.strokes.length ? inkDraft : undefined;
   const attachments = screens && refs.length ? imageRanges(value).filter(({id}, index, ranges) =>
     availableIds.has(id) && ranges.findIndex(range => range.id === id) === index) : [];
   const hasAttachments = Boolean(attachments.length || activeDraft || props.sourcePage);
@@ -1607,7 +1613,7 @@ export function TutorComposer(props: Props) {
       data-typeahead-graph-trial={typeaheadGraphTrial() ? 'unqualified' : undefined} onSubmit={event => {event.preventDefault(); send();}}>
       {screens && hasAttachments && <div className="tutor-draft-attachments" role="group" aria-label="Answer attachments">
         {activeDraft && <TutorDraftAttachment ink={activeDraft} label="Drawing"
-          description={scratch ? canInsertImage ? 'Sends with your answer' : 'Shorten your answer to attach' : 'Open to finish drawing'}
+          description={canInsertImage ? 'Sends with your answer' : 'Shorten your answer to attach'}
           onOpen={scratch || editingDisabled ? undefined : resumeDrawing} onRemove={editingDisabled ? undefined : removeDraftDrawing}/>}
         {attachments.map(({id,start}) => {
           const image = images?.find(item => item.id.toLowerCase() === id);

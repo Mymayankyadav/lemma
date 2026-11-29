@@ -17,7 +17,7 @@ for(const [width,height] of [[390,844],[1180,788]])for(const theme of ['graph','
   await page.evaluate(()=>document.fonts.ready);
   const layout=await labels.evaluate(layer=>{
    const canvas=layer.parentElement!.querySelector('canvas')!.getBoundingClientRect();
-   const controls=Array.from(layer.closest('main')!.querySelectorAll('.v7-atlas-toolbar-actions,.v7-atlas-nearby-subject'))
+   const controls=Array.from(layer.closest('main')!.querySelectorAll('.v7-atlas-search-bar,.v7-atlas-toolbar-actions,.v7-atlas-nearby-subject,.v7-atlas-sheet'))
     .map(node=>node.getBoundingClientRect());
    const boxes=Array.from(layer.querySelectorAll('text')).map(node=>{
     const rect=node.getBoundingClientRect(),style=getComputedStyle(node),halo=parseFloat(style.strokeWidth)/2;
@@ -37,6 +37,7 @@ for(const [width,height] of [[390,844],[1180,788]])for(const theme of ['graph','
 
 test('Atlas exposes search and list above the map and keeps its filters in Layers',async({page})=>{
  await page.goto(atlas());
+ await page.locator('.v7-atlas-sky[data-drawn-extent]').waitFor();
  const controls=page.getByRole('group',{name:'Map controls'});
  await expect(controls.getByRole('button')).toHaveCount(2);
  for(const name of ['Layers','Recentre map'])await expect(controls.getByRole('button',{name,exact:true})).toBeVisible();
@@ -50,6 +51,7 @@ test('Atlas exposes search and list above the map and keeps its filters in Layer
  await expect(layer.getByRole('radio',{name:'Constellations'})).toBeChecked();
  await expect(layer.getByRole('radio',{name:'Themes'})).toBeVisible();
  await expect(layer.getByRole('radio',{name:'Bridges'})).toBeVisible();
+ await expect(layer.getByRole('region',{name:'Key',exact:true})).toBeInViewport({ratio:1});
  await layer.getByRole('button',{name:'More map options'}).click();
  await layer.getByRole('button',{name:'Shaky',exact:true}).click();
  await expect(layer.getByRole('button',{name:'Shaky',exact:true})).toHaveAttribute('aria-pressed','true');
@@ -63,6 +65,22 @@ test('Atlas exposes search and list above the map and keeps its filters in Layer
  await expect(page.getByRole('region',{name:'Concept list'})).toBeVisible();
  await page.getByRole('button',{name:'Back to map'}).click();
  await expect(page.getByRole('button',{name:'List',exact:true})).toBeFocused();
+});
+
+test('Atlas search opens a concept from another map type',async({page})=>{
+ await page.goto(atlas('?view=themes'));
+ await expect(page.getByRole('region',{name:'Themes',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Search the Atlas',exact:true}).click();
+ const search=page.getByRole('searchbox',{name:'Find a concept'});
+ await search.fill('Compactness');
+ await search.press('ArrowDown');
+ const result=page.getByRole('list',{name:'Matching concepts'}).getByRole('button',{name:'Compactness Analysis',exact:true});
+ await expect(result).toBeFocused();
+ await result.press('Enter');
+ const peek=page.getByRole('region',{name:'Compactness',exact:true});
+ await expect(peek.getByRole('heading',{name:'Compactness',exact:true})).toBeFocused();
+ await expect(peek.getByRole('button',{name:'Show neighbours and actions'})).toHaveAttribute('aria-expanded','false');
+ await expect(page.getByRole('region',{name:'Atlas map'})).toBeVisible();
 });
 
 test('the current concept peeks above the dock and keeps diagnostics behind Details',async({page})=>{
@@ -86,4 +104,16 @@ test('the current concept peeks above the dock and keeps diagnostics behind Deta
  await expect(facets.getByRole('button',{name:'Copy probe prompt'})).toBeVisible();
  await details.click();
  await expect(facets).toHaveCount(0);
+ const collapse=peek.getByRole('button',{name:'Show less',exact:true});
+ await collapse.click();
+ const grabber=await peek.locator('.v7-atlas-peek-grabber').boundingBox();
+ expect(grabber).not.toBeNull();
+ const x=grabber!.x+grabber!.width/2,y=grabber!.y+grabber!.height/2;
+ await page.mouse.move(x,y);
+ await page.mouse.down();
+ await page.mouse.move(x,y-64,{steps:6});
+ await page.mouse.up();
+ await expect(collapse).toHaveAttribute('aria-expanded','true');
+ await collapse.click();
+ await expect(peek.getByRole('button',{name:'Show neighbours and actions'})).toHaveAttribute('aria-expanded','false');
 });

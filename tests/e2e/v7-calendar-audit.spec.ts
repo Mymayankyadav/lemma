@@ -139,6 +139,34 @@ test('Day leads the first item by one hour and identifies unbooked suggestions',
  })).toBeLessThanOrEqual(1);
 });
 
+test('Day draws an overlapping busy interval behind study and keeps both blocks editable',async({page})=>{
+ await setBetaTesting(page);
+ const start=encodeURIComponent('2026-11-09T09:30:00.000Z');
+ await page.goto(at('/calendar?view=day&date='+DATE+'&quick=1&start='+start+'&len=60'));
+ const editor=page.getByRole('dialog',{name:'New time block'});
+ await editor.getByRole('textbox',{name:'Calendar block title'}).fill('Other commitment');
+ await editor.getByRole('radio',{name:'Busy',exact:true}).click();
+ await editor.getByRole('button',{name:'Create block',exact:true}).click();
+ await expect(editor).toBeHidden();
+
+ const grid=page.getByRole('region',{name:'Day time grid'});
+ const band=grid.locator('.v7-cal-busy-underlay');
+ const study=grid.getByRole('button',{name:/^Solve analysis problems, Planned study/});
+ const busy=grid.getByRole('button',{name:/^Other commitment, Busy/});
+ await expect(band).toBeVisible();
+ await expect(study).toBeVisible();
+ await expect(busy).toBeVisible();
+ const [bandBox,studyBox,busyBox]=await Promise.all([band.boundingBox(),study.boundingBox(),busy.boundingBox()]);
+ expect(bandBox!.width).toBeGreaterThan(studyBox!.width+busyBox!.width);
+ expect(bandBox!.x).toBeLessThanOrEqual(studyBox!.x);
+ expect(bandBox!.y+bandBox!.height).toBeGreaterThan(studyBox!.y+studyBox!.height);
+ for(const [block,title] of [[study,'Solve analysis problems'],[busy,'Other commitment']] as const){
+  await block.click();
+  await expect(page.getByRole('dialog').getByRole('textbox',{name:'Calendar block title'})).toHaveValue(title);
+  await page.keyboard.press('Escape');
+ }
+});
+
 test('Day suggestion titles and Add labels fit at 200% text in Beta',async({page})=>{
  await open(page,'day',true);
  await page.locator('html').evaluate(node=>node.style.fontSize='200%');

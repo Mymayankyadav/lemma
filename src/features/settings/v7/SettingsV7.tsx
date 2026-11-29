@@ -14,7 +14,7 @@ import {useRotateConnectorSecret,useSettings,useSignOut,useSubjects,useUpdateSet
 import type {Settings,Subject as DataSubject,UiPreferences} from '../../../data/types';
 import {getMode} from '../../../data/mode';
 import {usePlanRelease} from '../../../data/usePlanRelease';
-import {applyAppearance,readAppearance,resolveColourTheme} from '../../../styles/appearance';
+import {applyAppearance,readAppearance,resolveColourTheme,useSystemNight} from '../../../styles/appearance';
 import {colourThemes,type ColourFamily,type ColourThemeId} from '../../../styles/colourThemes';
 import {setSurfaceBeta,useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
 import {DetailHeader,HubHeader} from '../../../app/v7/PageHeaders';
@@ -254,7 +254,7 @@ export default function SettingsV7(){
   return()=>cancelAnimationFrame(frame);
  },[focusResult,location.key]);
  const mode=((settings.data?.ui?.mode as Mode|undefined)??readAppearance().mode);
- const systemNight=typeof matchMedia!=='undefined'&&matchMedia('(prefers-color-scheme: dark)').matches;
+ const systemNight=useSystemNight();
  // N157 · U1: from 840 px the index stays on the left and the section opens on the right (the first one when none is chosen).
  const split=useMinWidth(uiBeta?820:840);
  const data=settings.data;

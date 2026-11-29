@@ -169,9 +169,10 @@ export function TutorLayout({page, sequence, children, overview, offline, onOver
 }
 
 export function useTutorPresence(seenAt?: string | null, expiresAt?: string, offline?: boolean) {
-  const active=tutorPresence(Date.now(),seenAt,expiresAt,offline)!=='Not listening';
-  const now=useNow(active?1000:null);
-  return tutorPresence(now,seenAt,expiresAt,offline);
+  const presence = tutorPresence(Date.now(), seenAt, expiresAt, offline);
+  // Recheck expiry each second while active, and evaluate a new heartbeat at receipt.
+  useNow(presence === 'Not listening' ? null : 1000);
+  return presence;
 }
 
 function TutorPresencePill({presence, onConnection}: {presence: Presence; onConnection?: () => void}) {

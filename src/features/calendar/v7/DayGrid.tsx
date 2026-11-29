@@ -1,4 +1,4 @@
-import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent,type MouseEvent,type PointerEvent,type RefObject} from 'react';
+import {Fragment,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent,type MouseEvent,type PointerEvent,type RefObject} from 'react';
 import {fromEdge} from '../../../ui/v7/edges';
 import {Check,MoveVertical,Plus} from 'lucide-react';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
@@ -304,11 +304,14 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
   const done=block?.status==='done',past=sameDay&&Date.parse(item.end)<now;
   const kind=block?(block.kind==='busy'?'busy':done?'done':'study'):'logged';
   const label=block?.title??entry?.intent??'Saved study',fullBusy=kind==='busy'&&!beta;
+  const busyUnderlay=beta&&kind==='busy'&&item.lanes>1&&items.some(other=>
+   other.startMinute<item.endMinute&&other.endMinute>item.startMinute&&
+   (!other.id.startsWith('block:')||byId.get(other.id.slice(6))?.kind==='study'));
   const lane:CSSProperties={top,height:shown,left:fullBusy?1:'calc('+item.lane/item.lanes*100+'% + 1px)',width:fullBusy?'calc(100% - 2px)':'calc('+100/item.lanes+'% - 2px)'};
   const range=clock(item.start)+'–'+clock(item.end);
   const body=<>
    {kind==='logged'||done?<Check className="v7-cal-check" aria-hidden="true"/>:null}
-   <strong>{label}{beta&&kind==='busy'&&<> · Busy</>}</strong>
+   <strong>{label}{beta&&kind==='busy'&&<> · busy</>}</strong>
    {size!=='title'&&<small>{session?sessionCaption(session,formatDuration):range}</small>}
    {size==='full'&&(session?<small>{range}{look.path?' · '+look.path:''}</small>:look.path&&<small>{look.path}</small>)}
    {block?.checkpointId&&size!=='title'&&<MEANING_ICON.checkpoint className="v7-cal-link" aria-hidden="true"/>}
@@ -316,8 +319,10 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
    {item.continuesBefore||item.continuesAfter?<span className="v7-sr-only">Continues across midnight</span>:null}
   </>;
   const mark=block&&enterOf?enterOf(block.id):{};
-  return <div key={item.id} className={'v7-cal-block '+look.subjectClass} data-kind={kind} data-size={size} data-compact={compact?'true':undefined} data-tiny={tiny?'true':undefined} data-past={past?'true':'false'} data-lifted={moving&&preview.lifted?'true':'false'}
-   data-pending={block&&block.id===pendingId?true:undefined} data-block-id={block?.id}
+  return <Fragment key={item.id}>
+   {busyUnderlay&&<div className="v7-cal-busy-underlay" aria-hidden="true" style={{top,height:shown}}/>}
+   <div className={'v7-cal-block '+look.subjectClass} data-kind={kind} data-size={size} data-compact={compact?'true':undefined} data-tiny={tiny?'true':undefined} data-past={past?'true':'false'} data-lifted={moving&&preview.lifted?'true':'false'}
+   data-pending={block&&block.id===pendingId?true:undefined} data-block-id={block?.id} data-busy-underlay={busyUnderlay||undefined}
    data-v7-enter={mark['data-v7-enter']} style={mark.style?{...lane,...mark.style}:lane}>
    {block?<><button type="button" data-calendar-block={block.id} data-v7-state="row" aria-busy={block.id===pendingId||undefined}
     aria-label={block.title+', '+(kind==='busy'?'Busy':done?'Completed study':'Planned study')+(look.path?', '+look.path:'')+', '+range+'. Enter for details; Alt+Up/Down to move, Alt+Shift+Up/Down to resize.'}
@@ -334,7 +339,8 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
     onClick={()=>{if(suppress.current){suppress.current=false;return;}onOpenEntry?.(session.entry);}}>
     <SessionGaps session={session} from={Math.max(from,Date.parse(session.start))} height={shown} hourPx={HOUR_PX}/>{body}</button>
    :<div aria-label={label+', Logged study'}>{body}</div>}
-  </div>;
+   </div>
+  </Fragment>;
  }
  return <section className="v7-cal-grid" aria-label="Day calendar" data-day-minutes={whole} data-large-text={beta&&scale>=1.25||undefined}
   onKeyDown={event=>{if(event.key==='Escape'&&movingByTap){event.stopPropagation();setMovingByTap(null);}}}>
@@ -380,7 +386,7 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
       {item.onAccept?<button type="button" data-v7-state="row" disabled={item.busy} onClick={item.onAccept} aria-label={'Add suggested block '+item.title+', '+clock(item.start)+'–'+clock(item.end)}>
        <span className="v7-cal-suggestion-copy">
         <strong>{item.title}</strong>
-        {beta&&<small className="v7-cal-suggestion-status">Suggested · {clock(item.start)}–{clock(item.end)}</small>}
+        {beta&&<small className="v7-cal-suggestion-status"><span className="v7-sr-only">Suggested · </span>{clock(item.start)}–{clock(item.end)}</small>}
        </span>
        <small>{item.busy?'Adding…':'Add'}</small>
       </button>

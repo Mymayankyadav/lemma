@@ -421,14 +421,14 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
     {full&&<p role="status" className="composer-status">The drawing is full. Insert it, or clear it, to keep drawing.</p>}
     {!editingImageId&&!canInsertImage&&<p role="status" className="composer-status">Shorten the answer to insert another image.</p>}
   </section>;
+  const photoUnavailable=photoDisabled||!ink.ready||queued||preparing||!canInsertImage||
+    count+Number(screens&&draft.strokes.length>0)>=TUTOR_ATTACHMENT_COUNT;
   function photoButton(label:string,icon:ReactNode,input:RefObject<HTMLInputElement|null>) {
-    const disabled=photoDisabled||!ink.ready||queued||preparing||!canInsertImage||count>=TUTOR_ATTACHMENT_COUNT;
     const onClick=()=>{onPickPhoto();input.current?.click();};
-    return screens?<Button disabled={disabled} onClick={onClick}>{icon}{label}</Button>:
-      <IconButton label={label} disabled={disabled} onPointerDown={event=>event.preventDefault()} onClick={onClick}>{icon}</IconButton>;
+    return screens?<Button disabled={photoUnavailable} onClick={onClick}>{icon}{label}</Button>:
+      <IconButton label={label} disabled={photoUnavailable} onPointerDown={event=>event.preventDefault()} onClick={onClick}>{icon}</IconButton>;
   }
   const openPhoto=()=>{onPickPhoto();camera.current?.click();};
-  const photoUnavailable=photoDisabled||!ink.ready||queued||preparing||!canInsertImage||count>=TUTOR_ATTACHMENT_COUNT;
   return <>
     {pad&&<FullscreenPaper active={fullscreen} onExit={()=>{flushDot();setFullscreen(false);}} label="Scratch pad, full screen">{pad}</FullscreenPaper>}
     <Sheet open={Boolean(reading)&&shown} onClose={closeReading} title="Recognize equation">

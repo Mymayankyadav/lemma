@@ -1,4 +1,4 @@
-import {useRef,useState,type ReactNode} from 'react';
+import {useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {Link} from 'react-router';
 import {useQuery} from '@tanstack/react-query';
 import {CalendarClock,Check,ChevronRight,CircleDashed,Info,Play,Plus,Timer} from 'lucide-react';
@@ -27,7 +27,7 @@ const parts = ['Checks','Learn','Practice','Close'] as const;
 type Part = typeof parts[number];
 type Props = {
   now: number; day: string; zone: string; localMinute: number; logged: number; clock24h: boolean;
-  focusMinutes: number; due: number; reviewMinutes: number; pending: boolean; closed: boolean; afterExam: boolean;
+  focusMinutes: number; due: number; reviewed: number; reviewMinutes: number; pending: boolean; closed: boolean; afterExam: boolean;
   projects: readonly ProjectSummary[]; tasks: readonly TaskRecord[];
   commitment?: CalendarBlockRecord;
   signature?: string;
@@ -37,11 +37,13 @@ type Props = {
   onStartFocus: (title: string, links?: StudyLinks) => void;
 };
 
-function LoopRibbon({part,closed,due}:{part:Part;closed:boolean;due:number}) {
+function LoopRibbon({part,closed,due,reviewed}:{part:Part;closed:boolean;due:number;reviewed:number}) {
   const active = parts.indexOf(part);
+  const checkProgress = reviewed > 0 ? {'--v7-today-check-progress': (100*reviewed/(reviewed+due))+'%'} as CSSProperties : undefined;
   return <ol className="v7-loop-ribbon" aria-label="Study loop">{parts.map((label,index)=>{
     const complete = label==='Checks'&&due===0&&index<active || label==='Close'&&closed;
-    return <li key={label} aria-current={!closed && index === active ? 'step' : undefined} data-complete={complete || undefined}>
+    return <li key={label} aria-current={!closed && index === active ? 'step' : undefined} data-complete={complete || undefined}
+      style={label==='Checks'?checkProgress:undefined}>
       {complete ? <Check aria-hidden="true"/> : !closed&&index === active ? <CircleDashed aria-hidden="true"/> : null}
       {label}
     </li>;
@@ -148,7 +150,7 @@ export function NextStep(props: Props) {
   return <>
     <section className="v7-today-next v7-card" aria-label="Your next step"
       data-v7-layer="raised" data-v7-signature={props.signature}>
-      <LoopRibbon part={step.part} closed={props.closed} due={props.due}/>
+      <LoopRibbon part={step.part} closed={props.closed} due={props.due} reviewed={props.reviewed}/>
       <div className="v7-today-now-heading">
         <p className="v7-eyebrow">Now · {step.part}</p>
         <button type="button" className="v7-today-why" data-v7-state="button" onClick={()=>setWhy(true)} aria-haspopup="dialog">

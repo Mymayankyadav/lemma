@@ -60,6 +60,10 @@ test('Atlas editor retains every operation and searches targets in the same phon
  await expect(selected).toBeFocused();
  await page.keyboard.press('Tab');
  await expect(back).toBeFocused();
+ await page.keyboard.press('Tab');
+ await expect(close).toBeFocused();
+ await page.keyboard.press('Shift+Tab');
+ await expect(back).toBeFocused();
  await page.keyboard.press('Shift+Tab');
  await expect(selected).toBeFocused();
  await page.keyboard.press('Escape');
