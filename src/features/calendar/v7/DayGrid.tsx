@@ -104,15 +104,20 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
  useLayoutEffect(()=>{
   const node=scroll.current;
   if(!node||anchor||openingMinute!==null||typeof ResizeObserver==='undefined')return;
-  let height=node.clientHeight;
+  // A height change can clamp scrollTop and fire a scroll event that looks like reading, so only real input
+  // (wheel, touch, pointer or keys on the grid) ends the re-anchoring.
+  let height=node.clientHeight,read=false;
+  const reading=()=>{read=true;};
+  const inputs=['wheel','touchstart','pointerdown','keydown'] as const;
+  for(const type of inputs)node.addEventListener(type,reading,{passive:true});
   const observer=new ResizeObserver(()=>{
-   if(positionedByReader.current||node.clientHeight===height)return;
+   if(read||node.clientHeight===height)return;
    height=node.clientHeight;
    node.scrollTop=openingTarget.current(height||480);
    programmaticScroll.current=node.scrollTop;
   });
   observer.observe(node);
-  return()=>observer.disconnect();
+  return()=>{observer.disconnect();for(const type of inputs)node.removeEventListener(type,reading);};
  },[anchor,openingMinute]);
  useLayoutEffect(()=>{
   const node=scroll.current;if(!node)return;

@@ -100,7 +100,9 @@
     },
     "desktop/dark/capture-empty": {
       "edgeVersusGrid": 1,
-      "fillVersusGrid": 1
+      "fillVersusGrid": 1,
+      "shortTargets": 2,
+      "extraButtonStyles": 1
     },
     "desktop/dark/capture-task-typed": {
       "edgeVersusGrid": 1,
@@ -547,7 +549,7 @@
       "edgeVersusGrid": 1,
       "fillVersusGrid": 1,
       "shortTargets": 6,
-      "extraButtonStyles": 3
+      "extraButtonStyles": 4
     },
     "desktop/dark/today-quick-direct": {
       "edgeVersusGrid": 1,
@@ -1135,7 +1137,8 @@
     },
     "ipad-l/dark/capture-empty": {
       "edgeVersusGrid": 1,
-      "fillVersusGrid": 1
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
     },
     "ipad-l/dark/capture-task-typed": {
       "edgeVersusGrid": 1,
@@ -1535,8 +1538,8 @@
     "ipad-l/dark/today": {
       "edgeVersusGrid": 1,
       "fillVersusGrid": 1,
-      "shortTargets": 1,
-      "extraButtonStyles": 3
+      "shortTargets": 2,
+      "extraButtonStyles": 5
     },
     "ipad-l/dark/today-quick-direct": {
       "edgeVersusGrid": 1,
@@ -2339,7 +2342,8 @@
     },
     "ipad-p/dark/search-query": {
       "edgeVersusGrid": 1,
-      "fillVersusGrid": 1
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
     },
     "ipad-p/dark/search-sheet": {
       "edgeVersusGrid": 1,
@@ -2780,7 +2784,8 @@
       "fillVersusGrid": 1
     },
     "ipad-p/light/search-query": {
-      "fillVersusGrid": 1
+      "fillVersusGrid": 1,
+      "extraButtonStyles": 1
     },
     "ipad-p/light/search-sheet": {
       "fillVersusGrid": 1

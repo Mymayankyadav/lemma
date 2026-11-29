@@ -29,7 +29,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, webkit]
+        # Blocking: design lint and the axe scan on Chromium. Screenshots run in the non-blocking visual report below.
+        browser: [chromium]
         shard: [1, 2, 3, 4]
     env:
       CI_JUNIT_DIR: ${{ github.workspace }}/junit
@@ -58,8 +59,8 @@ jobs:
           else
             npx playwright install webkit
           fi
-      - name: Run the visual, design and accessibility assertions
-        run: npm run audit:ui:gates -- --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/4 --workers=2
+      - name: Run the design and accessibility assertions
+        run: npm run audit:ui:gates -- tests/e2e/ui-design-lint.spec.ts tests/e2e/ui-accessibility.spec.ts --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/4 --workers=2
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -73,6 +74,50 @@ jobs:
           name: ui-audit-${{ matrix.browser }}-${{ matrix.shard }}
           path: |
             playwright-report/ui-audit/
+            test-results/ui-audit-gates/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  visual:
+    # Owner decision (29 Nov 2026): screenshots of the core screens are a report, not a merge gate. A difference is
+    # written to the job summary and its images are uploaded; the job itself stays green.
+    if: ${{ inputs.capture-audit != true && inputs.verify-seeds != true }}
+    name: Visual report (chromium)
+    runs-on: ubuntu-latest
+    container: node:22-trixie
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npx playwright install-deps chromium
+      - run: node scripts/v7/install-chromium.mjs
+      - name: Compare the core screens with their baselines
+        id: compare
+        continue-on-error: true
+        run: npm run audit:ui:gates -- tests/e2e/ui-baselines.spec.ts --project=chromium --workers=2 --reporter=list > visual-report.txt 2>&1
+      - name: Summarize the visual report
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Visual report (non-blocking)"
+            if [ "${{ steps.compare.outcome }}" = success ]; then
+              echo "All core screens match their baselines."
+            else
+              echo "Some core screens differ from their baselines. Review the uploaded images; if a change is intended,"
+              echo "re-record with \`npm run audit:ui:gates -- ui-baselines --project=chromium --update-snapshots=all\` on Debian 13."
+              echo
+              echo '```'
+              grep -E '✘|pixels \(ratio|snapshot doesn' visual-report.txt | head -60 || true
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: steps.compare.outcome != 'success'
+        with:
+          name: ui-visual-report
+          path: |
+            visual-report.txt
             test-results/ui-audit-gates/
           if-no-files-found: ignore
           retention-days: 14

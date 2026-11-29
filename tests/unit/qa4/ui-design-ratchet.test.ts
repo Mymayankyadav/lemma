@@ -3,7 +3,7 @@ import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import { increases, regressions } from '../../../scripts/ui-audit/ratchet.mjs';
+import { blocking, increases, regressions } from '../../../scripts/ui-audit/ratchet.mjs';
 import { scanStyles } from '../../../scripts/ui-audit/design-static.mjs';
 
 test('counts can fall and a new violation cannot be offset by another scene improving', () => {
@@ -15,6 +15,15 @@ test('counts can fall and a new violation cannot be offset by another scene impr
   expect(increases(previous, { static: {}, scenes: { newRoute: { focus: 1 } } })).toEqual([
     { scene: 'newRoute', rule: 'focus', count: 1, limit: 0 },
   ]);
+});
+
+test('heuristic rules are reported, never enforced, while defect rules still block', () => {
+  expect(['extraButtonStyles', 'nearMissKeylines', 'offScaleText'].map(blocking)).toEqual([false, false, false]);
+  expect(['textBelowAA', 'shortTargets', 'actionColorEdge', 'rawHex', 'rawZIndex', 'unguardedHover'].map(blocking))
+    .toEqual([true, true, true, true, true, true]);
+  const previous = { static: {}, scenes: { today: { extraButtonStyles: 1, shortTargets: 1 } } };
+  const next = { static: {}, scenes: { today: { extraButtonStyles: 3, shortTargets: 2 } } };
+  expect(increases(previous, next)).toEqual([{ scene: 'today', rule: 'shortTargets', count: 2, limit: 1 }]);
 });
 
 test('detects raw values and unguarded hover while accepting role references and pointer guards', () => {

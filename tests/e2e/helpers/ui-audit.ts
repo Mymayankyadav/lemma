@@ -1,12 +1,14 @@
 import { expect, type BrowserContextOptions, type Page } from '@playwright/test';
 import { applyInsets, deviceOptions, themeFor } from '../../../scripts/ui-audit/lib.mjs';
 import { openScene } from '../../../scripts/ui-audit/scene.mjs';
-import { baselineDevices as devices, schemes as colorSchemes, scenesFor as deviceScenes } from '../../../scripts/ui-audit/gate-scenes.mjs';
+import { baselineDevices as devices, schemes as colorSchemes, scenesFor as deviceScenes, visualDevices as screenshotDevices, visualScenesFor as screenshotScenes } from '../../../scripts/ui-audit/gate-scenes.mjs';
 
 export type AuditDevice = 'phone-p' | 'ipad-p' | 'ipad-l' | 'desktop';
 export type AuditScheme = 'light' | 'dark';
 export const baselineDevices: readonly AuditDevice[] = devices;
 export const schemes: readonly AuditScheme[] = colorSchemes;
+/** The smaller screenshot report: core screens on a phone and an iPad in landscape. */
+export const visualDevices: readonly AuditDevice[] = screenshotDevices as AuditDevice[];
 
 type Scene = {
   id: string;
@@ -20,6 +22,10 @@ export function auditOptions(device: AuditDevice, colorScheme: AuditScheme): Bro
 
 export function scenesFor(device: AuditDevice): Scene[] {
   return deviceScenes(device);
+}
+
+export function visualScenesFor(device: AuditDevice): Scene[] {
+  return screenshotScenes(device);
 }
 
 export async function visitAuditScene(
@@ -48,6 +54,10 @@ export async function visitAuditScene(
     await page.locator('.v7-atlas-sky[data-drawn-extent]').first().waitFor({ timeout: 15_000 });
   }
   await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
+  // Lazy panels (for example Today's side Day grid) show a "Loading…" status or a loading surface until they mount.
+  await page.waitForFunction(() => ![...document.querySelectorAll('[role="status"],[data-loading-surface]')].some(node =>
+    node.checkVisibility() && (node.hasAttribute('data-loading-surface') || /^Loading\b/.test(node.textContent?.trim() ?? ''))),
+  undefined, { timeout: 15_000 });
   await page.evaluate(async () => {
     await document.fonts.ready;
     const finite = () => document.getAnimations().filter(animation =>

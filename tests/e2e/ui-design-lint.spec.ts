@@ -2,7 +2,7 @@ import { test, expect, type TestInfo } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { measureDesignLint } from '../../scripts/ui-audit/design-computed.mjs';
 import { scanSource, scanStyles } from '../../scripts/ui-audit/design-static.mjs';
-import { countsOf, regressions, validateRatchet } from '../../scripts/ui-audit/ratchet.mjs';
+import { blocking, countsOf, regressions, validateRatchet } from '../../scripts/ui-audit/ratchet.mjs';
 import { auditOptions, baselineDevices, scenesFor, schemes, visitAuditScene } from './helpers/ui-audit';
 type Counts = Record<string, number>;
 const baseline: { static: Counts; scenes: Record<string, Counts> } =
@@ -10,9 +10,15 @@ const baseline: { static: Counts; scenes: Record<string, Counts> } =
 
 async function assertRatchet(testInfo: TestInfo, key: string, violations: Record<string, unknown[]>, limit: Counts | undefined) {
   const counts = countsOf(violations);
-  const failures = regressions(counts, limit);
+  const changes = regressions(counts, limit);
+  const failures = changes.filter(change => blocking(change.rule));
+  const reported = changes.filter(change => !blocking(change.rule));
   writeFileSync(testInfo.outputPath('ui-lint-observed.json'), JSON.stringify({ key, counts }));
-  if (failures.length) {
+  // Heuristic rules are reported on the test, not enforced.
+  for (const change of reported) {
+    testInfo.annotations.push({ type: 'design-lint report', description: change.rule + ' ' + change.count + ' (recorded ' + change.limit + ')' });
+  }
+  if (changes.length) {
     await testInfo.attach('design-lint-violations', {
       body: JSON.stringify(violations, null, 2), contentType: 'application/json',
     });

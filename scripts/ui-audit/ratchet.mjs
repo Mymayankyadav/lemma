@@ -1,3 +1,8 @@
+/** Heuristic rules whose counts depend on content rather than on a defect (for example, two events of different heights
+ *  count as two button styles). They are measured and reported, but never fail a PR (Owner decision, 29 Nov 2026). */
+export const reportOnlyRules = new Set(['extraButtonStyles', 'nearMissKeylines', 'offScaleText']);
+export const blocking = rule => !reportOnlyRules.has(rule);
+
 export function countsOf(violations) {
   return Object.fromEntries(Object.entries(violations).map(([rule, matches]) => [rule, matches.length]));
 }
@@ -27,5 +32,6 @@ export function increases(previous, next) {
   for (const [scene, counts] of Object.entries(next.scenes ?? {})) {
     rows.push([scene, previous.scenes?.[scene] ?? {}, counts]);
   }
-  return rows.flatMap(([scene, before, after]) => regressions(after, before).map(change => ({scene, ...change})));
+  return rows.flatMap(([scene, before, after]) => regressions(after, before)
+    .filter(change => blocking(change.rule)).map(change => ({scene, ...change})));
 }
