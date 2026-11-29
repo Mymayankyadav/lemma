@@ -68,11 +68,12 @@ export function weekSeed(now: Date): Snapshot {
     timeZone: zone, status: 'planned', version: 1,
   };
   const busy: CalendarBlockRecord = {
-    ...links({}), id: id(), kind: 'busy', title: 'Other commitment', startsAt: at(1, 15), endsAt: at(1, 16),
+    // Fixed ids keep the overlap pair (and so its names and actions) in one order on every load.
+    ...links({}), id: '00000000-0000-4000-8000-00000000b001', kind: 'busy', title: 'Other commitment', startsAt: at(1, 15), endsAt: at(1, 16),
     timeZone: zone, status: 'planned', version: 1,
   };
   const overlapping: CalendarBlockRecord = {
-    ...busy, id: id(), title: 'Project meeting', startsAt: at(1, 15, 15),
+    ...busy, id: '00000000-0000-4000-8000-00000000b002', title: 'Project meeting', startsAt: at(1, 15, 15),
   };
   return {
     schema: 1,

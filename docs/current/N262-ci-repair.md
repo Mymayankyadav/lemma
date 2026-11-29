@@ -16,4 +16,14 @@ The PR was taken over from `dbf9d3b`. The earlier session's unpushed checkpoint 
 
 `visitAuditScene` measured before lazy sheets, the Pad keyboard and the iPad rail had finished mounting, so lint and axe results varied with timing. The helper now waits for deep-linked sheets (`expect: 'dialog[open]'` in the catalogue), a bounded network-idle and running finite animations; for the Atlas map it waits for the drawn sky. The lint's `actionColorEdge` rule treats a focused text field's border in the focus-ring colour as a focus indicator, as it already did for outlines.
 
-In the `node:22-trixie` image with the pinned Chromium 153, the settled run passed every accessibility scene. Design lint still exceeds the recorded ratchet on 87 scenes. Re-measured counts are lower overall (6,648 → 5,575 scene violations; 808 lower limits), but 94 entries are higher: 86 `extraButtonStyles` (mostly +1, such as the iPad rail's Library "More"), 5 `shortTargets` and 3 Pad `offScaleText`. Re-recording the ratchet, and recording the Chromium and WebKit screenshot baselines, await the Owner's decision. Neither is in this commit.
+Settled measurement in the `node:22-trixie` image with the pinned Chromium 153 passed every accessibility scene. With the Owner's approval, `tests/e2e/ui-lint-ratchet.json` was re-recorded from a complete settled run with `node scripts/ui-audit/ratchet-files.mjs collect`. Scene violations fell from 6,656 to 5,606; 814 limits are lower, and the static limits fell (raw z-index 134 → 118, unguarded hover 48 → 43). 95 limits are higher, all from layers the old run measured before they finished mounting. Of these, 86 are `extraButtonStyles` (mostly +1, such as the iPad rail's Library "More" and Capture's type-suggestion chip), 5 are `shortTargets` (design-kit, desktop Capture, iPad Week) and 4 are `offScaleText` (the Pad keyboard). `ratchet-files.mjs compare origin/main` passes because the base has no ratchet.
+
+### Screenshot baselines
+
+The Chromium and WebKit baselines were recorded in the same image: 808 scenes each, about 124 MB. They are not committed yet, because the Owner is deciding whether the full matrix should block PRs or a smaller core set should run as a report. A first repeat run differed on about one in eight Chromium scenes, for three reasons:
+
+- The demo's two overlapping commitments had random ids, so the overlap card swapped their names. They now have fixed ids.
+- Today's desktop Day grid chose its opening scroll before its height settled. It now re-applies the opening position until the reader scrolls (only where no anchor is passed).
+- Chromium's multi-threaded partial raster changed single antialiased edge pixels by one colour step. The gate's Chromium project runs with `--num-raster-threads=1 --disable-partial-raster`; a static scene then matched 48 of 48 times. The comparison is unchanged (`threshold: 0`, `maxDiffPixels: 0`).
+
+The images still need the Owner's visual approval as goldens.

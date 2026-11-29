@@ -27,7 +27,8 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { browserName: 'chromium' } },
+    // One raster thread and whole-tile raster keep antialiased edges identical from run to run.
+    { name: 'chromium', use: { browserName: 'chromium', launchOptions: { args: ['--num-raster-threads=1', '--disable-partial-raster'] } } },
     { name: 'webkit', testMatch: '**/ui-baselines.spec.ts', use: { browserName: 'webkit' } },
   ],
   webServer: provided ? undefined : {

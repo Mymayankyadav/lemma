@@ -96,13 +96,30 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
  const slotIndex=nextSlot<0?slots.length-1:nextSlot,activeSlot=slots[slotIndex];
  const slotClock=activeSlot===undefined?'':clock(new Date(from+activeSlot*MINUTE).toISOString());
  const sameDay=now>=from&&now<until,nowY=(now-from)/(60*MINUTE)*HOUR_PX-first/60*HOUR_PX;
+ const openingTarget=useRef<(viewport:number)=>number>(()=>0);
+ openingTarget.current=viewport=>openingScroll({sameDay,nowY,viewport,
+  firstBlockTop:items.length?items[0].top-first*HOUR_PX/60:null,windowTop:(480-first)*HOUR_PX/60});
+ // Without an anchor (Today's side grid) the opening position depends on the grid's height, which can still settle
+ // after mount while the page around it loads. Re-apply it until the reader scrolls.
+ useLayoutEffect(()=>{
+  const node=scroll.current;
+  if(!node||anchor||openingMinute!==null||typeof ResizeObserver==='undefined')return;
+  let height=node.clientHeight;
+  const observer=new ResizeObserver(()=>{
+   if(positionedByReader.current||node.clientHeight===height)return;
+   height=node.clientHeight;
+   node.scrollTop=openingTarget.current(height||480);
+   programmaticScroll.current=node.scrollTop;
+  });
+  observer.observe(node);
+  return()=>observer.disconnect();
+ },[anchor,openingMinute]);
  useLayoutEffect(()=>{
   const node=scroll.current;if(!node)return;
   if(screens&&positionedByReader.current)return;
   if(anchor?.current!=null)node.scrollTop=Math.max(0,(elapsedMinuteAt(date,zone,from,anchor.current)-first)*HOUR_PX/60);
   else if(openingMinute!==null)node.scrollTop=(openingMinute-first)*HOUR_PX/60;
-  else node.scrollTop=openingScroll({sameDay,nowY,viewport:node.clientHeight||480,
-   firstBlockTop:items.length?items[0].top-first*HOUR_PX/60:null,windowTop:(480-first)*HOUR_PX/60});
+  else node.scrollTop=openingTarget.current(node.clientHeight||480);
   programmaticScroll.current=node.scrollTop;
   setSlotMinute(first+Math.ceil(node.scrollTop*4/HOUR_PX)*15);
   if(!screens&&anchor&&anchor.current==null)anchor.current=wallMinuteAt(from+(first+node.scrollTop*60/HOUR_PX)*MINUTE,zone);
