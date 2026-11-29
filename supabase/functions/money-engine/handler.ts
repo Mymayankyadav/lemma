@@ -1,4 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
+import { readBoundedText } from '../_shared/money/edge-input.ts'
+import { moneyInsights } from './insights.ts'
+import type { InsightInput } from './insights.ts'
 import { sha256 } from '../_shared/money/evidence.ts'
 import { runForecastSlice } from './worker.ts'
 import type { ForecastCursor, ForecastPayload } from './worker.ts'
@@ -34,8 +37,7 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
   if (action === 'attest-harness') {
     if (!sourceSha256 || !/^[a-f0-9]{64}$/.test(sourceSha256)) return answer({error:'configuration'},503)
     try {
-      const raw=await request.text()
-      if (raw.length>64000) return answer({error:'body_limit'},413)
+      const raw=await readBoundedText(request.body,64000)
       const parsed=JSON.parse(raw)
       const qualified=await admin.rpc('money_engine_attest_harness',{p:{
         ...parsed,sourceSha256,policyVersion:'money-prob-1',targetAlpha:parsed.targetAlpha??.05,artifactSha256:await sha256(raw),
@@ -45,13 +47,28 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
   }
   if (action === 'attest-components') {
     try {
-      const raw=await request.text()
-      if (raw.length>10000) return answer({error:'body_limit'},413)
+      const raw=await readBoundedText(request.body,10000)
       const {owner,...parsed}=JSON.parse(raw)
       if (!uuid.test(owner??'')) return answer({error:'invalid_owner'},400)
       const stored=await admin.rpc('money_engine_attest_components',{p_user:owner,p:{...parsed,policyVersion:'money-prob-1'}})
       return stored.error ? answer({error:'invalid_attestation'},400) : answer({status:'recorded',recorded:stored.data})
     } catch { return answer({error:'invalid_attestation'},400) }
+  }
+  if (action === 'insights') {
+    const lease=crypto.randomUUID()
+    const claimed=await admin.rpc('money_insights_claim',{p_lease_id:lease})
+    if(claimed.error) return answer({error:'insights_queue_unavailable'},503)
+    if(!claimed.data) return answer({status:'idle'})
+    if(claimed.data.status==='superseded') return answer({status:'superseded'})
+    const input=claimed.data as InsightInput
+    try {
+      const saved=await admin.rpc('money_insights_save',{
+        p_job_id:input.id,p_lease_id:lease,p_watermark:input.watermark,p_suggestions:moneyInsights(input),
+      })
+      return saved.error ? answer({error:'insights_checkpoint_unavailable'},503) : answer(saved.data)
+    } catch {
+      return answer({error:'insights_input_invalid'},422)
+    }
   }
   if (action === 'close' || params.get('enqueue') === 'daily') {
     const closed=await admin.rpc('money_engine_close_origins',{p_limit:20})

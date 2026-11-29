@@ -8,6 +8,7 @@ export interface MatchObservation {
   on: string
   observedAt?: string
   accountId?: string
+  entryId?: string
   accountMask?: string
   merchant?: string
   vpa?: string
@@ -287,7 +288,8 @@ export function matchObservations(
         }
       }
       const columns = [...right].sort()
-      if (!columns.length) continue
+      // Large ambiguous blocks go to review without dropping alternative candidates to manufacture certainty.
+      if (!columns.length || left.length > 80 || columns.length > 80) continue
       const lookup = left.map(id => new Map((byIncoming.get(id) ?? []).map(candidate => [candidate.existingId, candidate])))
       const matches = assign(lookup.map(row => columns.map(id => {
         const candidate = row.get(id)

@@ -19,7 +19,7 @@ revoke all on function lemma_money.recent_rows(uuid,text,text,integer) from publ
 create function lemma_money.supplies(p_owner uuid) returns jsonb
 language sql stable set search_path = '' as $$
   select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',s.id,'version',s.version,
-    'label',s.label,'area',s.area,'unit',s.unit,'quantity',coalesce(o.quantity,0)::text,
+    'label',s.label,'itemClass',s.item_class,'area',s.area,'unit',s.unit,'quantity',coalesce(o.quantity,0)::text,
     'observedOn',coalesce(o.observed_on,s.created_at::date),'estimatedQuantity',coalesce(t.estimated,0)::text,
     'dailyRate',s.daily_rate,'reorderAt',s.reorder_at,'expiresOn',s.expires_on,'archived',s.archived,
     'status',case when o.id is null then 'check' when t.estimated<=0 then 'out'
@@ -32,11 +32,20 @@ language sql stable set search_path = '' as $$
   from (select * from public.supply_items where user_id=p_owner order by archived,area,label,id limit 50) s
   left join lateral (
     select * from public.supply_observations where user_id=p_owner and item_id=s.id
-      and observed_on<=lemma_money.owner_day(p_owner)
+      and kind in ('count','level') and observed_on<=lemma_money.owner_day(p_owner)
     order by observed_on desc,observed_at desc,id desc limit 1
   ) o on true
   left join lateral (
-    select case when o.id is not null then greatest(0,o.quantity-s.daily_rate*(lemma_money.owner_day(p_owner)-o.observed_on)) end estimated
+    select coalesce(sum(case event.kind when 'purchase' then event.quantity else -event.quantity end),0) as units
+    from public.supply_observations event
+    where event.user_id=p_owner and event.item_id=s.id and event.kind in ('purchase','use','waste')
+      and event.observed_on<=lemma_money.owner_day(p_owner)
+      and (o.id is null or (event.observed_on,event.observed_at,event.id)>(o.observed_on,o.observed_at,o.id))
+  ) changes on true
+  left join lateral (
+    select case when s.expires_on<lemma_money.owner_day(p_owner) then 0
+      when o.id is not null then greatest(0,o.quantity+changes.units-s.daily_rate*(lemma_money.owner_day(p_owner)-o.observed_on))
+      else greatest(0,changes.units) end estimated
   ) t on true;
 $$;
 revoke all on function lemma_money.supplies(uuid) from public, anon, authenticated, service_role;
@@ -239,7 +248,7 @@ begin
     'imports',coalesce((select pg_catalog.jsonb_agg(lemma_money.import_json(owner_id,b,50) order by b.created_at desc,b.id desc)
       from (select * from public.money_import_batches where user_id=owner_id order by created_at desc,id desc limit 10) b),'[]'::jsonb),
     'notices',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',r.id,'label',r.label,
-      'detail',r.detail,'href','/money/imports','severity','warning') order by r.priority desc,r.id)
+      'detail',r.detail,'href',case when r.kind in ('reconcile_difference','parse_uncertain') then '/money/imports' else '/money/spend' end,'severity','warning') order by r.priority desc,r.id)
       from (select * from public.money_review_items where user_id=owner_id and status='open' order by priority desc,id limit 5) r),'[]'::jsonb));
 end;
 $$;
@@ -287,11 +296,11 @@ begin
   foreach t in array array['money_settings','money_accounts','money_institutions','money_categories','money_ledger_accounts',
     'money_counterparties','money_counterparty_aliases','money_entries','money_postings','money_classifications',
     'money_balance_observations','money_sources','money_import_batches','money_observations','money_import_rows',
-    'money_links','money_reconciliations','money_review_items','money_series','money_obligations','money_reservations',
+    'money_links','money_reconciliations','money_receipts','money_receipt_lines','money_review_items','money_series','money_obligations','money_reservations',
     'money_envelopes','money_policies','money_wishlist_items','money_snapshots','money_decisions','money_forecast_runs',
     'money_model_state','money_calibration','money_proposals','money_payees','money_mandates','money_executions',
     'supply_items','supply_observations','supply_list_items','invest_holdings','invest_trades','invest_lots','invest_disposals',
-    'money_goals','invest_targets','invest_plans','money_action_history']
+    'money_goals','invest_targets','invest_plans','invest_import_batches','invest_external_cashflows','money_action_history']
   loop
     execute pg_catalog.format('select coalesce(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(t)-''user_id''),''[]''::jsonb)
       from public.%I t where user_id=$1',t) into item using owner_id;

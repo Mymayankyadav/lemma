@@ -116,7 +116,7 @@ public class LemmaNativePlugin extends Plugin {
     }
 
     private boolean clearAccountSurfaces(){
-        TimerController.clear(getContext());Reminders.reset(getContext());MoneyIntake.clear(getContext());
+        TimerController.clear(getContext());Reminders.reset(getContext());clearMoneyUnlock();MoneyIntake.clear(getContext());
         boolean exportsCleared = clearExportCache();
         getContext().getSharedPreferences("lemma.push.order",android.content.Context.MODE_PRIVATE).edit().clear().apply();
         try{CalendarSync.removeAll(getContext());}catch(SecurityException noCalendarPermission){/* No calendar access to clear. */}
@@ -131,36 +131,63 @@ public class LemmaNativePlugin extends Plugin {
     }
 
     // ---- Money: every permission request follows an explicit tap in Money settings -------------------------------
+    private boolean isMoneyOwner(String owner) {
+        SessionStore.Session session=SessionStore.load(getContext());
+        return session!=null && owner!=null && !owner.isEmpty() && owner.equals(session.ownerId);
+    }
+
     @PluginMethod
     public void moneyIntakeStatus(PluginCall call) {
         JSObject out=new JSObject();
-        out.put("smsPermission",getPermissionState("moneySms")==PermissionState.GRANTED?"granted":"prompt");
+        PermissionState smsPermission=getPermissionState("moneySms");
+        out.put("smsPermission",smsPermission==PermissionState.GRANTED?"granted":smsPermission==PermissionState.DENIED?"denied":"prompt");
         boolean access=false;
         ComponentName component=new ComponentName(getContext(),MoneyNotificationListener.class);
-        if(Build.VERSION.SDK_INT>=27) access=((NotificationManager)getContext().getSystemService(Context.NOTIFICATION_SERVICE)).isNotificationListenerAccessGranted(component);
-        else {
+        if(Build.VERSION.SDK_INT>=27) {
+            NotificationManager manager=(NotificationManager)getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+            access=manager!=null && manager.isNotificationListenerAccessGranted(component);
+        } else {
             String listeners=Settings.Secure.getString(getContext().getContentResolver(),"enabled_notification_listeners");
             if(listeners!=null) for(String entry:listeners.split(":")) if(component.equals(ComponentName.unflattenFromString(entry))) access=true;
         }
-        out.put("notificationAccess",access); out.put("smsEnabled",MoneyIntake.enabled(getContext(),"sms"));
-        out.put("notificationsEnabled",MoneyIntake.enabled(getContext(),"notification"));
-        out.put("pending",MoneyIntake.pending(getContext()).length()); call.resolve(out);
+        SessionStore.Session session=SessionStore.load(getContext());
+        String owner=session==null?"":session.ownerId;
+        out.put("notificationAccess",access);
+        out.put("smsEnabled",owner.equals(MoneyIntake.enabledOwner(getContext(),"sms")));
+        out.put("notificationsEnabled",owner.equals(MoneyIntake.enabledOwner(getContext(),"notification")));
+        out.put("pending",MoneyIntake.pending(getContext(),owner).length());
+        call.resolve(out);
     }
+
+    private String moneyIntakeRequestId="";
     @PluginMethod
-    public void moneyIntakeSet(PluginCall call) {
+    public synchronized void moneyIntakeSet(PluginCall call) {
+        if(!isMoneyOwner(call.getString("ownerId",""))) { call.reject("Sign in before enabling Money intake."); return; }
+        moneyIntakeRequestId=call.getCallbackId();
         if(Boolean.TRUE.equals(call.getBoolean("sms",false)) && getPermissionState("moneySms")!=PermissionState.GRANTED) {
-            requestPermissionForAlias("moneySms",call,"moneySmsGranted"); return;
+            requestPermissionForAlias("moneySms",call,"moneySmsGranted");
+            return;
         }
         setMoneyIntake(call);
     }
     @PermissionCallback
-    private void moneySmsGranted(PluginCall call) {
-        if(getPermissionState("moneySms")!=PermissionState.GRANTED) { call.reject("SMS permission was not granted. Statement imports remain available."); return; }
+    private synchronized void moneySmsGranted(PluginCall call) {
+        if(!call.getCallbackId().equals(moneyIntakeRequestId)) { call.reject("The Money intake choice changed."); return; }
+        if(getPermissionState("moneySms")!=PermissionState.GRANTED) {
+            moneyIntakeRequestId="";
+            call.reject("SMS permission was not granted. Statement imports remain available.");
+            return;
+        }
         setMoneyIntake(call);
     }
-    private void setMoneyIntake(PluginCall call) {
-        try { MoneyIntake.enable(getContext(),call.getString("ownerId",""),Boolean.TRUE.equals(call.getBoolean("sms",false)),Boolean.TRUE.equals(call.getBoolean("notifications",false))); call.resolve(); }
-        catch(Exception denied) { call.reject("Sign in before enabling money intake."); }
+    private synchronized void setMoneyIntake(PluginCall call) {
+        if(!call.getCallbackId().equals(moneyIntakeRequestId)) { call.reject("The Money intake choice changed."); return; }
+        moneyIntakeRequestId="";
+        try {
+            MoneyIntake.enable(getContext(),call.getString("ownerId",""),Boolean.TRUE.equals(call.getBoolean("sms",false)),
+                Boolean.TRUE.equals(call.getBoolean("notifications",false)));
+            call.resolve();
+        } catch(Exception denied) { call.reject("The signed-in account changed or Money intake could not be updated."); }
     }
     @PluginMethod
     public void openMoneyNotificationSettings(PluginCall call) {
@@ -169,97 +196,184 @@ public class LemmaNativePlugin extends Plugin {
     }
     @PluginMethod
     public void moneyIntakePending(PluginCall call) {
-        SessionStore.Session session=SessionStore.load(getContext());
-        JSObject out=new JSObject(); out.put("ownerId",session==null?"":session.ownerId);
-        out.put("items",MoneyIntake.pending(getContext())); call.resolve(out);
+        String owner=call.getString("ownerId","");
+        if(!isMoneyOwner(owner)) { call.reject("The signed-in account changed."); return; }
+        JSONArray rows=MoneyIntake.pending(getContext(),owner);
+        if(!isMoneyOwner(owner)) { call.reject("The signed-in account changed."); return; }
+        JSObject out=new JSObject();
+        out.put("ownerId",owner);
+        out.put("items",rows);
+        call.resolve(out);
     }
     @PluginMethod
     public void moneyIntakeAck(PluginCall call) {
-        SessionStore.Session session=SessionStore.load(getContext());
-        if(session==null || !session.ownerId.equals(call.getString("ownerId",""))) { call.reject("Account changed."); return; }
-        Set<String> ids=new HashSet<>(); JSArray list=call.getArray("ids",new JSArray());
-        for(int i=0;i<Math.min(50,list.length());i++) ids.add(list.optString(i));
-        try { MoneyIntake.acknowledge(getContext(),ids); call.resolve(); } catch(Exception failed) { call.reject("Could not acknowledge money observations."); }
+        String owner=call.getString("ownerId","");
+        if(!isMoneyOwner(owner)) { call.reject("The signed-in account changed."); return; }
+        Set<String> ids=new HashSet<>();
+        JSArray list=call.getArray("ids",new JSArray());
+        for(int index=0;index<Math.min(50,list.length());index++) ids.add(list.optString(index));
+        try { MoneyIntake.acknowledge(getContext(),owner,ids); call.resolve(); }
+        catch(Exception failed) { call.reject("Could not acknowledge Money observations."); }
     }
+    private String moneyBackfillRequestId="";
+    private MoneyIntake.Consent moneyBackfillConsent;
     @PluginMethod
-    public void moneyIntakeBackfill(PluginCall call) {
-        if(!MoneyIntake.enabled(getContext(),"sms")) { call.reject("Enable SMS intake first."); return; }
-        if(getPermissionState("moneyBackfill")!=PermissionState.GRANTED) { requestPermissionForAlias("moneyBackfill",call,"moneyBackfillGranted"); return; }
+    public synchronized void moneyIntakeBackfill(PluginCall call) {
+        String owner=call.getString("ownerId","");
+        MoneyIntake.Consent consent=MoneyIntake.capture(getContext(),"sms");
+        if(!isMoneyOwner(owner) || consent==null || !owner.equals(consent.owner)) {
+            call.reject("Sign in and enable SMS intake first.");
+            return;
+        }
+        moneyBackfillRequestId=call.getCallbackId();
+        moneyBackfillConsent=consent;
+        if(getPermissionState("moneyBackfill")!=PermissionState.GRANTED) {
+            requestPermissionForAlias("moneyBackfill",call,"moneyBackfillGranted");
+            return;
+        }
         readMoneyBackfill(call);
     }
     @PermissionCallback
-    private void moneyBackfillGranted(PluginCall call) {
-        if(getPermissionState("moneyBackfill")!=PermissionState.GRANTED) { call.reject("SMS history permission was not granted."); return; }
+    private synchronized void moneyBackfillGranted(PluginCall call) {
+        if(!call.getCallbackId().equals(moneyBackfillRequestId)) { call.reject("The SMS history request changed."); return; }
+        if(getPermissionState("moneyBackfill")!=PermissionState.GRANTED) {
+            moneyBackfillRequestId="";
+            moneyBackfillConsent=null;
+            call.reject("SMS history permission was not granted.");
+            return;
+        }
         readMoneyBackfill(call);
     }
-    private void readMoneyBackfill(PluginCall call) {
+    private synchronized void readMoneyBackfill(PluginCall call) {
+        if(!call.getCallbackId().equals(moneyBackfillRequestId)) { call.reject("The SMS history request changed."); return; }
+        final MoneyIntake.Consent consent=moneyBackfillConsent;
+        moneyBackfillRequestId="";
+        moneyBackfillConsent=null;
         int days=Math.max(1,Math.min(90,call.getInt("days",90)));
-        SessionStore.Session binding=SessionStore.load(getContext());
-        if(binding==null || !MoneyIntake.enabled(getContext(),"sms")) { call.reject("Sign in and enable SMS intake first."); return; }
-        final String owner=binding.ownerId;
+        if(!MoneyIntake.currentConsent(getContext(),consent)) {
+            call.reject("The signed-in account or SMS intake choice changed.");
+            return;
+        }
         new Thread(() -> {
             int inspected=0;
-            try(Cursor cursor=getContext().getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI,new String[]{"address","body","date"},"date >= ?",new String[]{String.valueOf(System.currentTimeMillis()-days*86400000L)},"date DESC")) {
+            try(Cursor cursor=getContext().getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI,
+                new String[]{"address","body","date"},"date >= ?",
+                new String[]{String.valueOf(System.currentTimeMillis()-days*86400000L)},"date DESC")) {
                 if(cursor!=null) while(cursor.moveToNext() && inspected++<1000) {
-                    SessionStore.Session current=SessionStore.load(getContext());
-                    if(current==null || !owner.equals(current.ownerId) || !MoneyIntake.enabled(getContext(),"sms")) break;
+                    if(!MoneyIntake.currentConsent(getContext(),consent)) break;
                     String sender=cursor.getString(0);
-                    if(MoneyMessageParser.allowedSender(sender)) MoneyIntake.receive(getContext(),"sms",sender,cursor.getString(1),cursor.getLong(2),owner);
+                    if(MoneyMessageParser.allowedSender(sender)) MoneyIntake.receive(getContext(),consent,sender,cursor.getString(1),cursor.getLong(2));
                 }
-                JSObject result=new JSObject();result.put("pending",MoneyIntake.pending(getContext()).length());call.resolve(result);
+                if(!MoneyIntake.currentConsent(getContext(),consent)) { call.reject("The signed-in account or SMS intake choice changed."); return; }
+                call.resolve(new JSObject().put("pending",MoneyIntake.pending(getContext(),consent.owner).length()));
             } catch(Exception denied) { call.reject("The device did not allow the requested SMS history read."); }
         },"lemma-money-backfill").start();
     }
-    @PluginMethod
-    public void moneyUnlock(PluginCall call) {
-        if(moneyUnlockPending) { call.reject("A device confirmation is already open."); return; }
-        SessionStore.Session binding=SessionStore.load(getContext());
-        if(binding==null || binding.ownerId.isEmpty()) { call.reject("Sign in before opening a money handoff."); return; }
-        moneyUnlockOwner=binding.ownerId; moneyUnlockedAt=0;
-        KeyguardManager keyguard=(KeyguardManager)getContext().getSystemService(Context.KEYGUARD_SERVICE);
-        if(keyguard==null || !keyguard.isDeviceSecure()) { call.reject("Set a device screen lock before using this handoff."); return; }
-        moneyUnlockPending=true;
-        getActivity().runOnUiThread(() -> {
-            if(Build.VERSION.SDK_INT>=30) {
-                BiometricPrompt prompt=new BiometricPrompt.Builder(getContext()).setTitle("Confirm Money handoff")
-                    .setDescription("Confirm with your device screen lock before opening the payment app.")
-                    .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG|android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL).build();
-                prompt.authenticate(new CancellationSignal(),getContext().getMainExecutor(),new BiometricPrompt.AuthenticationCallback() {
-                    @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) { completeMoneyUnlock(call); }
-                    @Override public void onAuthenticationError(int code,CharSequence message) { moneyUnlockPending=false; call.reject("Device confirmation was cancelled or unavailable."); }
-                });
-            } else {
-                Intent intent=keyguard.createConfirmDeviceCredentialIntent("Confirm Money handoff","Confirm before opening the payment app.");
-                if(intent==null) { moneyUnlockPending=false; call.reject("Device confirmation is unavailable."); return; }
-                startActivityForResult(call,intent,"moneyUnlockResult");
-            }
-        });
-    }
-    @ActivityCallback
-    private void moneyUnlockResult(PluginCall call,ActivityResult result) {
-        if(call==null) return;
-        if(result.getResultCode()==android.app.Activity.RESULT_OK) completeMoneyUnlock(call);
-        else { moneyUnlockPending=false; call.reject("Device confirmation was cancelled."); }
-    }
-    @PluginMethod
-    public void moneyOpenUpi(PluginCall call) {
-        SessionStore.Session binding=SessionStore.load(getContext());
-        long unlocked=moneyUnlockedAt; moneyUnlockedAt=0;
-        if(binding==null || !binding.ownerId.equals(moneyUnlockOwner) || unlocked==0 || android.os.SystemClock.elapsedRealtime()-unlocked>30000) { call.reject("Confirm this handoff with your device screen lock."); return; }
-        String uri=call.getString("url","");
-        if(!Links.validUpi(uri)) { call.reject("Invalid UPI handoff."); return; }
-        try { getActivity().startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(uri))); call.resolve(new JSObject().put("opened",true)); }
-        catch(ActivityNotFoundException missing) { call.reject("No UPI app is installed."); }
-    }
+
     private String moneyUnlockOwner="";
     private long moneyUnlockedAt=0;
     private boolean moneyUnlockPending=false;
-    private void completeMoneyUnlock(PluginCall call) {
-        moneyUnlockPending=false;
+    private PluginCall moneyUnlockCall;
+    private CancellationSignal moneyUnlockCancellation;
+
+    @PluginMethod
+    public synchronized void moneyUnlock(PluginCall call) {
+        if(moneyUnlockPending) { call.reject("A device confirmation is already open."); return; }
         SessionStore.Session binding=SessionStore.load(getContext());
-        if(binding==null || !binding.ownerId.equals(moneyUnlockOwner)) { call.reject("The signed-in account changed."); return; }
+        if(binding==null || binding.ownerId.isEmpty()) { call.reject("Sign in before opening a Money handoff."); return; }
+        moneyUnlockedAt=0;
+        moneyUnlockOwner="";
+        KeyguardManager keyguard=(KeyguardManager)getContext().getSystemService(Context.KEYGUARD_SERVICE);
+        try {
+            if(keyguard==null || !keyguard.isDeviceSecure()) { call.reject("Set a device screen lock before using this handoff."); return; }
+            moneyUnlockOwner=binding.ownerId;
+            moneyUnlockCall=call;
+            moneyUnlockPending=true;
+            getActivity().runOnUiThread(() -> beginMoneyUnlock(call,keyguard));
+        } catch(RuntimeException unavailable) {
+            if(isPendingMoneyUnlock(call)) failMoneyUnlock(call,"Device confirmation is unavailable.");
+            else call.reject("Device confirmation is unavailable.");
+        }
+    }
+    private synchronized boolean isPendingMoneyUnlock(PluginCall call) {
+        return moneyUnlockPending && moneyUnlockCall!=null && moneyUnlockCall.getCallbackId().equals(call.getCallbackId());
+    }
+    private synchronized void beginMoneyUnlock(PluginCall call,KeyguardManager keyguard) {
+        if(!isPendingMoneyUnlock(call)) return;
+        if(!isMoneyOwner(moneyUnlockOwner)) { failMoneyUnlock(call,"The signed-in account changed."); return; }
+        try {
+            if(Build.VERSION.SDK_INT>=30) {
+                BiometricPrompt prompt=new BiometricPrompt.Builder(getActivity()).setTitle("Confirm Money handoff")
+                    .setDescription("Confirm with your device screen lock before opening the payment app.")
+                    .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
+                        |android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL).build();
+                moneyUnlockCancellation=new CancellationSignal();
+                prompt.authenticate(moneyUnlockCancellation,getContext().getMainExecutor(),new BiometricPrompt.AuthenticationCallback() {
+                    @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) { completeMoneyUnlock(call); }
+                    @Override public void onAuthenticationError(int code,CharSequence message) { failMoneyUnlock(call,"Device confirmation was cancelled or unavailable."); }
+                });
+            } else {
+                Intent intent=keyguard.createConfirmDeviceCredentialIntent("Confirm Money handoff","Confirm before opening the payment app.");
+                if(intent==null) { failMoneyUnlock(call,"Device confirmation is unavailable."); return; }
+                startActivityForResult(call,intent,"moneyUnlockResult");
+            }
+        } catch(RuntimeException unavailable) { failMoneyUnlock(call,"Device confirmation is unavailable."); }
+    }
+    @ActivityCallback
+    private synchronized void moneyUnlockResult(PluginCall call,ActivityResult result) {
+        if(call==null || !isPendingMoneyUnlock(call)) return;
+        if(result.getResultCode()==android.app.Activity.RESULT_OK) completeMoneyUnlock(call);
+        else failMoneyUnlock(call,"Device confirmation was cancelled.");
+    }
+    private synchronized void completeMoneyUnlock(PluginCall call) {
+        if(!isPendingMoneyUnlock(call)) return;
+        if(!isMoneyOwner(moneyUnlockOwner)) { failMoneyUnlock(call,"The signed-in account changed."); return; }
+        moneyUnlockPending=false;
+        moneyUnlockCall=null;
+        moneyUnlockCancellation=null;
         moneyUnlockedAt=android.os.SystemClock.elapsedRealtime();
         call.resolve(new JSObject().put("authenticated",true));
+    }
+    private synchronized void failMoneyUnlock(PluginCall call,String message) {
+        if(!isPendingMoneyUnlock(call)) return;
+        clearMoneyUnlockState();
+        call.reject(message);
+    }
+    private synchronized void clearMoneyUnlock() {
+        PluginCall pending=moneyUnlockCall;
+        moneyIntakeRequestId="";
+        moneyBackfillRequestId="";
+        moneyBackfillConsent=null;
+        clearMoneyUnlockState();
+        if(pending!=null) pending.reject("The signed-in account changed.");
+    }
+    private void clearMoneyUnlockState() {
+        CancellationSignal cancellation=moneyUnlockCancellation;
+        moneyUnlockPending=false;
+        moneyUnlockCall=null;
+        moneyUnlockCancellation=null;
+        moneyUnlockOwner="";
+        moneyUnlockedAt=0;
+        if(cancellation!=null) try { cancellation.cancel(); }
+        catch(RuntimeException ignored) { /* Request state is already invalidated. */ }
+    }
+    @PluginMethod
+    public synchronized void moneyOpenUpi(PluginCall call) {
+        String owner=moneyUnlockOwner;
+        long unlocked=moneyUnlockedAt;
+        moneyUnlockOwner="";
+        moneyUnlockedAt=0;
+        if(!isMoneyOwner(owner) || unlocked==0 || android.os.SystemClock.elapsedRealtime()-unlocked>30000) {
+            call.reject("Confirm this handoff with your device screen lock.");
+            return;
+        }
+        String uri=call.getString("url","");
+        if(!Links.validUpi(uri)) { call.reject("Invalid UPI handoff."); return; }
+        try {
+            getActivity().startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(uri)));
+            call.resolve(new JSObject().put("opened",true));
+        } catch(ActivityNotFoundException missing) { call.reject("No UPI app is installed."); }
+        catch(RuntimeException unavailable) { call.reject("The device could not open the UPI handoff."); }
     }
 
     // ---- focus timer ---------------------------------------------------------------------------------------------

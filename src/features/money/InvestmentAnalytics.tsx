@@ -36,7 +36,7 @@ export function PortfolioReturns({ snapshot }: { snapshot: MoneySnapshot }) {
     const metrics = portfolioPerformance(report, snapshot.holdings);
     const tradeFees = report.trades.reduce((sum, row) => sum + row.feeMinor, 0);
     return <div className="v7-card money-list"><MoneyRow title={metrics?.annualised ? <span className="money-wrap">XIRR <InfoTip label="XIRR">Annualised return weighted by the dates of your additions and withdrawals.</InfoTip></span> : 'Absolute return'}
-      meta={metrics ? `${reportDate(metrics.startOn)} to ${reportDate(metrics.endOn)}` : 'Complete dated cash flows and valuations on one date are needed.'}
+      meta={metrics ? <>{reportDate(metrics.startOn)} to {reportDate(metrics.endOn)} · <Grade grade={metrics.basis === 'modified_dietz' ? 'estimated' : 'derived'}/></> : 'Complete dated cash flows and valuations on one date are needed.'}
       trailing={hidden && metrics?.value != null ? '•••' : percent(metrics?.value)}/>
       {report.trades.length > 0 && <MoneyRow title="Recorded trade charges" trailing={<Amount minor={tradeFees}/>} meta={<Grade grade="reported" asOf={report.asOf}/>}/>}
       <MoneyRow title="Risk and concentration" to="/money/invest/look"/>
@@ -72,7 +72,7 @@ function HoldingReport({ report, holding }: { report: InvestmentReport; holding:
     <MoneySection title="Performance"><div className="v7-card money-list">
       <MoneyRow title={metrics?.annualised ? <span className="money-wrap">XIRR <InfoTip label="XIRR">An annual return that accounts for when you bought or sold.</InfoTip></span> : 'Absolute return'}
         trailing={hidden && metrics?.value != null ? '•••' : percent(metrics?.value)}
-        meta={metrics?.value != null ? `${metrics.basis === 'modified_dietz' ? 'Modified Dietz estimate' : metrics.basis === 'twr' ? 'Time-weighted return' : 'Money-weighted return'} · ${reportDate(metrics.endOn)}` : 'Available once dated trades reconcile to the current units and holdings value.'}/>
+        meta={metrics?.value != null ? <>{metrics.basis === 'modified_dietz' ? 'Modified Dietz' : metrics.basis === 'twr' ? 'Time-weighted return' : 'Money-weighted return'} · {reportDate(metrics.endOn)} · <Grade grade={metrics.basis === 'modified_dietz' ? 'estimated' : 'derived'}/></> : 'Available once dated trades reconcile to the current units and holdings value.'}/>
       {metrics?.timeWeighted && <MoneyRow title="Time-weighted return" meta="Price and trade-date marks" trailing={hidden ? '•••' : percent(metrics.timeWeighted.return)}/>}
       {metrics?.comparison && <><MoneyRow title="Index-equivalent XIRR" meta={`${metrics.benchmark} · same dates and cash flows`}
         trailing={hidden ? '•••' : percent(metrics.comparison.benchmark)}/>
@@ -81,9 +81,9 @@ function HoldingReport({ report, holding }: { report: InvestmentReport; holding:
         trailing={hidden ? '•••' : metrics.comparison.kaplanSchoar.toFixed(2)}/>}</>}
     </div></MoneySection>
     {lots.length > 0 && <MoneySection title="Open lots (FIFO)"><div className="v7-card money-list">{lots.slice(0, 30).map(lot => <MoneyRow key={lot.id} title={reportDate(lot.acquiredOn)}
-      meta={`${lot.unitsRemaining} units`} trailing={<Amount minor={lot.costMinor} detail/>}/>)}</div></MoneySection>}
+      meta={hidden ? 'Units hidden' : `${lot.unitsRemaining} units`} trailing={<Amount minor={lot.costMinor} detail/>}/>)}</div></MoneySection>}
     {trades.length > 0 && <MoneySection title="Trade history"><div className="v7-card money-list">{[...trades].reverse().slice(0, 20).map(trade => <MoneyRow key={trade.id}
-      title={`${trade.side === 'buy' ? 'Bought' : 'Sold'} ${trade.units} units`} meta={<>{reportDate(trade.on)} · Charges <Amount minor={trade.feeMinor} detail/></>} trailing={<Amount minor={trade.netMinor * (trade.side === 'buy' ? -1 : 1)} signed detail/>}/>)}</div></MoneySection>}
+      title={<>{trade.side === 'buy' ? 'Bought' : 'Sold'}{!hidden && ` ${trade.units} units`}</>} meta={<>{reportDate(trade.on)} · Charges <Amount minor={trade.feeMinor} detail/></>} trailing={<Amount minor={trade.netMinor * (trade.side === 'buy' ? -1 : 1)} signed detail/>}/>)}</div></MoneySection>}
   </div>;
 }
 
@@ -127,14 +127,14 @@ export function GoalAnalysis({ goal, snapshot }: { goal: InvestmentGoal; snapsho
   const contribution = months > 0 ? Math.ceil(Math.max(0, goal.targetMinor - goal.allocatedMinor) / months) : null;
   const probability = projection?.probability ?? goal.probability;
   return <MoneySection title="Goal outlook"><div className="v7-card money-stack">
-    {probability != null ? <><p>Estimated probability <strong>{percent(probability)}</strong>{projection && ` · range ${projection.probabilityRange.map(percent).join('–')}`}</p>
-      <div className="money-goal-progress" role="img" aria-label={`Estimated probability ${percent(probability)}`}><span style={{ width: `${probability * 100}%` }}/></div>
+    {probability != null ? <><p>Estimated probability <strong>{hidden ? '•••' : percent(probability)}</strong>{projection && !hidden && ` · range ${projection.probabilityRange.map(percent).join('–')}`}</p>
+      {!hidden && <div className="money-goal-progress" role="img" aria-label={`Estimated probability ${percent(probability)}`}><span style={{ width: `${probability * 100}%` }}/></div>}
       {projection && <><p className="money-meta">Based on {projection.assumptions.historyMonths} months of historical returns and inflation.</p>
         {projection.requiredMonthlyMinor != null && <p>For 80% probability <Amount minor={projection.requiredMonthlyMinor}/> per month.</p>}
         <p>Shortfall in the worst 10% of paths <Amount minor={projection.expectedShortfall10Minor}/>.</p></>}</>
       : <p className="money-meta">A probability requires a return and inflation history for your target allocation.</p>}
     {contribution !== null && <p className="money-meta">With no investment growth, set aside <Amount minor={contribution}/> each month for {months} months.</p>}
-    {hidden && projection && <ShowAmounts/>}
+    {hidden && probability != null && <ShowAmounts/>}
   </div></MoneySection>;
 }
 
@@ -173,7 +173,7 @@ export function CapitalGains({ snapshot }: { snapshot: MoneySnapshot }) {
     <ReportStatus query={query}>{data => data.disposals.length ? <>
       <MoneySection title="Recorded FIFO disposals"><div className="v7-card money-list">{data.disposals.slice(0, 25).map(row => <MoneyRow key={row.id} leading={<FileText/>}
         title={<PrivateText>{snapshot.holdings.find(holding => holding.id === row.holdingId)?.label ?? 'Holding'}</PrivateText>}
-        meta={<>{reportDate(row.on)} · {row.units} units · Cost <Amount minor={row.costMinor} detail/></>} trailing={<Amount minor={row.gainMinor} detail signed/>}/>)}</div></MoneySection>
+        meta={<>{reportDate(row.on)} · {!hidden && `${row.units} units · `}Cost <Amount minor={row.costMinor} detail/></>} trailing={<Amount minor={row.gainMinor} detail signed/>}/>)}</div></MoneySection>
       {!data.complete && <MoneyError>Results cover part of the trade history. Load the complete period before exporting or estimating tax.</MoneyError>}
       {data.complete && <MoneySection title="Capital gains estimate">
         <Button onClick={() => { setError(''); setClassifying(true); }}>Set tax assumptions</Button>

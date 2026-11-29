@@ -1,10 +1,12 @@
 import { LemmaError } from '../api';
-import { authGeneration, authOwner, onAccountChange } from '../authBoundary';
+import { onAccountChange } from '../authBoundary';
 import { getDemoProfile, getMode } from '../mode';
 import type { Account, Entry, EntryPage, Fact, MoneyApi, MoneyCommand, MoneySnapshot, MoneyTodayCard } from './contract';
 import { createDemoMoneyApi, entriesPage } from './demo';
 import { emptyMoneySnapshot } from './persona';
 import { minor, moneyFact } from './value';
+import { normalizeInvestmentImport, normalizeInvestmentReport } from './investment-report';
+import { getMoneyOwnerSession } from './session';
 
 type Row = Record<string, unknown>;
 const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
@@ -28,7 +30,8 @@ function fact(value: unknown, fallback: Fact): Fact {
 }
 function accountRow(value: unknown, asOf: string): Account {
   const row = record(camel(value));
-  const kinds: Record<string, Account['kind']> = { savings: 'bank', current: 'bank', bank: 'bank', demat: 'investment', mutual_fund: 'investment', credit_card: 'credit_card', cash: 'cash', upi_lite: 'upi_lite', wallet: 'wallet', loan: 'loan', investment: 'investment' };
+  const kinds: Record<string, Account['kind']> = { savings: 'bank', current: 'bank', bank: 'bank', demat: 'investment', mf_folio: 'investment', mutual_fund: 'investment', credit_card: 'credit_card', cash: 'cash', upi_lite: 'upi_lite', wallet: 'wallet', loan: 'loan', investment: 'investment',
+    fd: 'fd', rd: 'rd', ppf: 'ppf', epf: 'epf', nps: 'nps', sgb: 'sgb', gold_physical: 'gold_physical', receivable: 'receivable', payable: 'payable', property: 'property', other_asset: 'other_asset', bnpl: 'bnpl' };
   const balance = record(row.balance), rawBalance = row.balanceMinor ?? row.ledgerMinor ?? balance.value ?? balance.ledgerMinor ?? 0;
   return { id: String(row.id), version: Number(row.version ?? 1), label: String(row.label ?? row.labelText ?? 'Account'), kind: kinds[String(row.kind)] ?? 'bank',
     mask: row.mask ? String(row.mask) : row.maskText ? String(row.maskText) : null, currency: 'INR', balanceMinor: minor(rawBalance),
@@ -87,13 +90,9 @@ export function normalizeMoneyTodayCard(value: unknown): MoneyTodayCard | undefi
 }
 
 async function rpc(name: string, args: Record<string, unknown> = {}): Promise<unknown> {
-  const generation = authGeneration();
-  const db = (await import('../live/client')).liveClient();
-  const { data: { session }, error: authError } = await db.auth.getSession();
-  if (authError || !session || generation !== authGeneration()) throw new LemmaError('auth', 'Sign in to access your money.');
-  const owner = session.user.id;
-  const { data, error } = await db.rpc(name, args);
-  if (generation !== authGeneration() || (authOwner() && authOwner() !== owner)) throw new LemmaError('auth', 'The signed-in account changed.');
+  const session = await getMoneyOwnerSession();
+  const { data, error } = await session.client.rpc(name, args);
+  session.assertCurrent();
   if (error) throw new LemmaError('server', error.message);
   return data;
 }
@@ -110,16 +109,26 @@ export function createLiveMoneyApi(): MoneyApi {
     },
     async getEntry(id) { const value = await rpc('money_entry_read', { p_id: id }); return value ? entryRow(record(value).entry ?? value) : null; },
     async evaluate(request) {
-      const generation = authGeneration(), db = (await import('../live/client')).liveClient();
-      const { data: { session }, error: authError } = await db.auth.getSession();
-      if (authError || !session || generation !== authGeneration()) throw new LemmaError('auth', 'Sign in to evaluate a money decision.');
-      const { data, error } = await db.functions.invoke('mcp/money-app-evaluate', { body: request });
-      if (generation !== authGeneration() || (authOwner() && authOwner() !== session.user.id)) throw new LemmaError('auth', 'The signed-in account changed.');
+      const session = await getMoneyOwnerSession();
+      const { data, error } = await session.client.functions.invoke('mcp/money-app-evaluate', { body: request });
+      session.assertCurrent();
       if (error) throw new LemmaError('server', 'The money check could not complete. Refresh and try again.');
       return data as Awaited<ReturnType<MoneyApi['evaluate']>>;
     },
     async previewImport(request) { return await rpc('money_import_preview', { p: request }) as Awaited<ReturnType<MoneyApi['previewImport']>>; },
     async getImport(id, after) { return await rpc('money_import_read', { p_id: id, p_after: after ?? null, p_limit: 50 }) as Awaited<ReturnType<MoneyApi['getImport']>>; },
+    async investReport(holdingId, fromOn, toOn) { return normalizeInvestmentReport(await rpc('money_invest_analytics', { p_holding: holdingId ?? null, p_from: fromOn ?? null, p_to: toOn ?? null })); },
+    async previewInvestmentImport(request) { return normalizeInvestmentImport(await rpc('money_invest_import_preview', { p: request })); },
+    async previewReceipt(request) { return await rpc('money_receipt_preview', { p: request }) as Awaited<ReturnType<MoneyApi['previewReceipt']>>; },
+    async startKiteSync(accountId) {
+      const session = await getMoneyOwnerSession();
+      const { data, error } = await session.client.functions.invoke('mcp/money-sync/kite/start', { body: { accountId } });
+      session.assertCurrent();
+      if (error || !data?.url || !data.jobId) throw new LemmaError('server', 'Kite sync is not configured or could not start. Try an investment file import.');
+      const url = new URL(String(data.url));
+      if (url.origin !== 'https://kite.zerodha.com' || url.pathname !== '/connect/login' || url.username || url.password || url.hash) throw new LemmaError('server', 'Kite returned an invalid sign-in address.');
+      return { url: url.toString(), jobId: String(data.jobId), expiresInSeconds: Number(data.expiresInSeconds ?? 600) };
+    },
     async exportAll() { return JSON.stringify(await rpc('money_export'), null, 2); },
     async grantAudit(id) { return await rpc('money_grant_audit', { p_id: id }) as Awaited<ReturnType<MoneyApi['grantAudit']>>; },
   };

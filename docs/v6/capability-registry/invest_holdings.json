@@ -23,6 +23,13 @@
       "exportPolicy": "Included in the authenticated Money export with credential fields removed",
       "deletionPolicy": "Removed when the owning account is deleted"
     },
+    "cost_known": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Included in the authenticated Money export with credential fields removed",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
     "cost_minor": {
       "classification": "command-managed",
       "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
@@ -94,6 +101,20 @@
       "deletionPolicy": "Removed when the owning account is deleted"
     },
     "price": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Included in the authenticated Money export with credential fields removed",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "provider_key": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",
+      "exportPolicy": "Included in the authenticated Money export with credential fields removed",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "tax_class": {
       "classification": "command-managed",
       "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
       "mcpPath": "Only projected fields may reach the separate purpose- and scope-checked Money profile",

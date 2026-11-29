@@ -189,6 +189,10 @@ begin
   if p_resource in ('money_grants','money_proposals','money_decisions','money_executions') then
     return lemma_money.command_interaction(p_owner,p_resource,p_op,p_id,p_expected,p_patch,p_source,p_client);
   end if;
+  if p_resource='money_review_items' and p_op='accept' then
+    return lemma_money.accept_review_item(p_owner,p_id,p_expected,p_patch,p_source);
+  end if;
+  if p_resource='money_receipts' then return lemma_money.command_receipt(p_owner,p_op,p_id,p_expected,p_patch,p_source); end if;
   if p_resource='invest_import_batches' then
     return lemma_money.command_invest_import(p_owner,p_op,p_id,p_expected,p_patch,p_source);
   end if;
@@ -203,7 +207,7 @@ begin
     when 'money_wishlist_items' then array['title','amountMinor','checkOn','url']
     when 'money_goals' then array['label','targetMinor','targetOn','allocatedMinor','monthlyMinor','priority']
     when 'supply_list_items' then array['itemId','supplyId','quantity','neededOn']
-    when 'invest_holdings' then array['label','units','price','costMinor','valueMinor','kind','assetClass','accountId','instrumentId','asOf','isin','lockedUntil']
+    when 'invest_holdings' then array['label','units','price','costMinor','valueMinor','kind','assetClass','accountId','instrumentId','asOf','isin','lockedUntil','taxClass']
     when 'invest_targets' then array['targets','bands','includeLocked']
     when 'invest_plans' then array['kind','legs']
     when 'money_payees' then array['label','vpa','source']
@@ -274,6 +278,11 @@ begin
     if not is_create and (normalized ?| array['account_id','instrument_id','units','cost_minor']) and exists(
       select 1 from public.invest_trades where user_id=p_owner and holding_id=p_id
     ) then raise exception 'Record a trade to change units or cost' using errcode='22023'; end if;
+    if normalized ? 'cost_minor' then
+      normalized:=normalized||'{"cost_known":true}'::jsonb;
+    elsif is_create and coalesce((normalized->>'units')::numeric,0)>0 then
+      normalized:=normalized||'{"cost_known":false}'::jsonb;
+    end if;
     if is_create and not (normalized ? 'instrument_id') then
       normalized:=normalized||pg_catalog.jsonb_build_object('instrument_id',pg_catalog.gen_random_uuid());
     end if;

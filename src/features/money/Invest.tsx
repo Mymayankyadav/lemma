@@ -1,16 +1,17 @@
-import { ChartPie, ChevronRight, Mountain, Plus, Shield } from 'lucide-react';
+import { ChevronRight, Mountain, Plus, Shield } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { allocateCashflow, allocationDrift } from '../../../supabase/functions/_shared/money/rebalance';
 import type { Holding, InvestmentGoal, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field, Sheet } from '../../ui/v7/components';
-import { InfoTip } from '../../ui/v7/InfoTip';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
+import { GoalAnalysis, HoldingAnalytics, PortfolioReturns } from './InvestmentAnalytics';
+export { CapitalGains as Tax, InvestmentLookThrough as LookThrough } from './InvestmentAnalytics';
 
 type Class = Holding['assetClass'];
 const classes = ['equity', 'debt', 'gold', 'cash'] satisfies Class[];
@@ -60,8 +61,9 @@ function Allocation({ snapshot }: { snapshot: MoneySnapshot }) {
 
 export function Portfolio({ snapshot }: { snapshot: MoneySnapshot }) {
   const [sort, setSort] = useState('value');
-  const rows = [...snapshot.holdings].sort((a, b) => sort === 'name' ? a.label.localeCompare(b.label) : sort === 'gain' ? b.valueMinor - b.costMinor - (a.valueMinor - a.costMinor) : b.valueMinor - a.valueMinor);
-  if (!rows.length) return <MoneyEmpty title="No holdings yet" action={<MoneyLink primary to="/money/invest/add">Add holding</MoneyLink>}>Bring your holdings into one view to see their allocation and value.</MoneyEmpty>;
+  const rows = [...snapshot.holdings].sort((a, b) => sort === 'name' ? a.label.localeCompare(b.label) : sort === 'gain'
+    ? Number(a.costKnown === false) - Number(b.costKnown === false) || b.valueMinor - b.costMinor - (a.valueMinor - a.costMinor) : b.valueMinor - a.valueMinor);
+  if (!rows.length) return <MoneyEmpty title="No holdings yet" action={<div className="money-actions"><MoneyLink primary to="/money/invest/add">Add holding</MoneyLink><MoneyLink to="/money/invest/import">Import investments</MoneyLink><MoneyLink to="/money/invest/kite">Sync Kite</MoneyLink></div>}>Bring your holdings into one view to see their allocation and value.</MoneyEmpty>;
   return <div className="money-stack">
     <MoneyFigure hero label="Portfolio value" fact={snapshot.investmentValue} subtitle={`Prices as of ${moneyDate(snapshot.investmentValue.asOf)}`}/>
     <div className="money-two-columns">
@@ -73,7 +75,8 @@ export function Portfolio({ snapshot }: { snapshot: MoneySnapshot }) {
           trailing={<><Amount minor={row.valueMinor}/><Grade grade={row.grade} asOf={row.asOf}/></>}/>)}</div>
       </MoneySection>
     </div>
-    <div className="money-actions"><MoneyLink to="/money/invest/add"><Plus aria-hidden="true"/> Add holding</MoneyLink><MoneyLink to="/money/import">Import bank statement</MoneyLink></div>
+    <PortfolioReturns snapshot={snapshot}/>
+    <div className="money-actions"><MoneyLink to="/money/invest/add"><Plus aria-hidden="true"/> Add holding</MoneyLink><MoneyLink to="/money/invest/import">Import investments</MoneyLink><MoneyLink to="/money/invest/kite">Sync Kite</MoneyLink></div>
   </div>;
 }
 
@@ -81,6 +84,7 @@ function tradeAccount(account: MoneySnapshot['accounts'][number]) { return !acco
 
 export function HoldingDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: string }) {
   const [edit, setEdit] = useState(false);
+  const { hidden } = useMoneyPrivacy();
   const action = useMoneyAction();
   const holding = snapshot.holdings.find(row => row.id === id || row.instrumentId === id);
   const cash = snapshot.accounts.filter(tradeAccount);
@@ -97,13 +101,11 @@ export function HoldingDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: s
     if (result) setEdit(false);
   }
   return <div className="money-stack"><MoneyFigure hero label={label} fact={{ value: valueMinor, unit: 'INR_minor', grade, asOf, basis: ['Latest holding valuation'] }} detail/>
-    <p className="money-meta">{units} units · {classNames[holding.assetClass]}{lockedUntil ? ` · locked until ${moneyDate(lockedUntil)}` : ''}</p>
-    <div className="money-two-columns">
-      <MoneySection title="Valuation"><div className="v7-card money-list"><MoneyRow title="Cost" trailing={<Amount minor={costMinor} detail/>}/>
-        <MoneyRow title="Change since cost" trailing={<Amount minor={valueMinor - costMinor} detail signed/>} meta={<Grade grade={grade}/>}/></div></MoneySection>
-      <MoneySection title="Performance"><div className="v7-card money-list"><MoneyRow title={<span className="money-wrap">XIRR <InfoTip label="XIRR">An annual return that accounts for when you added and withdrew money.</InfoTip></span>}
-        trailing="—" meta="A dated cash-flow history is needed."/></div></MoneySection>
-    </div>
+    <p className="money-meta">{!hidden && `${units} units · `}{classNames[holding.assetClass]}{lockedUntil ? ` · locked until ${moneyDate(lockedUntil)}` : ''}</p>
+    <MoneySection title="Valuation"><div className="v7-card money-list"><MoneyRow title="Cost" trailing={<Amount minor={holding.costKnown === false ? null : costMinor} detail/>}
+      meta={holding.costKnown === false ? 'Opening lots or acquisition cost are missing.' : undefined}/>
+      <MoneyRow title="Change since cost" trailing={<Amount minor={holding.costKnown === false ? null : valueMinor - costMinor} detail signed/>} meta={<Grade grade={holding.costKnown === false ? 'missing' : grade}/>}/></div></MoneySection>
+    <HoldingAnalytics snapshot={snapshot} holding={holding}/>
     {cash.length > 0 && <Button onClick={() => { action.setError(null); setEdit(true); }}>Record a trade</Button>}
     {edit && <Sheet open title="Record a trade" onClose={() => { if (!action.busy) setEdit(false); }} className="money-sheet">
       <form className="money-form" onSubmit={record}>
@@ -120,8 +122,8 @@ export function HoldingDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: s
 
 export function HoldingEditor({ snapshot }: { snapshot: MoneySnapshot }) {
   const action = useMoneyAction(), navigate = useNavigate();
-  const accounts = snapshot.accounts.filter(row => !row.archived && row.kind === 'investment');
-  if (!accounts.length) return <MoneyEmpty title="Add an investment account" action={<MoneyLink to="/money/accounts/new" primary>Add account</MoneyLink>}>Choose the account that holds the investment.</MoneyEmpty>;
+  const accounts = snapshot.accounts.filter(row => !row.archived && ['investment', 'ppf', 'epf', 'fd', 'rd', 'nps', 'sgb'].includes(row.kind));
+  if (!accounts.length) return <MoneyEmpty title="Add an investment account" action={<MoneyLink to="/money/accounts/new" state={{ kind: 'investment' }} primary>Add account</MoneyLink>}>Choose the account that holds the investment.</MoneyEmpty>;
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const fields = new FormData(event.currentTarget);
     const label = formText(fields, 'label'), price = formText(fields, 'price'), units = formText(fields, 'units');
@@ -148,7 +150,7 @@ function GoalValue({ goal }: { goal: InvestmentGoal }) {
   const progress = Math.min(1, goal.targetMinor > 0 ? goal.allocatedMinor / goal.targetMinor : 0);
   return <div className="money-stack"><p><Amount minor={goal.allocatedMinor}/> of <Amount minor={goal.targetMinor}/></p>
     {!hidden && <div className="money-goal-progress" role="img" aria-label={`${percent(progress)} of the amount funded`}><span style={{ width: percent(progress) }}/></div>}
-    <p className="money-meta">{goal.probability != null ? `${percent(goal.probability)} estimated probability of reaching this goal` : 'Probability unavailable until there is enough history.'}</p>
+    <p className="money-meta">{goal.probability != null ? `${hidden ? '•••' : percent(goal.probability)} estimated probability of reaching this goal` : 'Probability unavailable until there is enough history.'}</p>
   </div>;
 }
 
@@ -179,6 +181,7 @@ export function Goals({ snapshot, id }: { snapshot: MoneySnapshot; id?: string }
       <p className="money-meta">By {moneyDate(goal.targetOn)} · <Amount minor={goal.monthlyMinor}/> each month</p><GoalValue goal={goal}/>
     </article>)}</div>
     {!snapshot.goals.length && <MoneyEmpty title="No investment goals yet">Set an amount and date to track your progress.</MoneyEmpty>}
+    {current && <GoalAnalysis goal={current} snapshot={snapshot}/>}
     {editing && <Sheet open title={proposed ? 'Edit goal' : 'New goal'} onClose={() => { if (!action.busy) setEditing(null); }} className="money-sheet">
       <form className="money-form" onSubmit={save}><Field label="Goal name" name="label" defaultValue={proposed?.label} required maxLength={120} autoFocus/>
         <div className="money-form-columns"><Field label="Target date" name="targetOn" type="date" defaultValue={proposed?.targetOn} required/>
@@ -189,13 +192,6 @@ export function Goals({ snapshot, id }: { snapshot: MoneySnapshot; id?: string }
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button variant="primary" type="submit" loading={action.busy}>Save goal</Button>
       </form>
     </Sheet>}
-  </div>;
-}
-
-export function LookThrough({ snapshot }: { snapshot: MoneySnapshot }) {
-  return <div className="money-stack"><ShowAmounts/>
-    <MoneyEmpty title="Fund disclosures needed">Look-through holdings, overlap and sector exposure need dated disclosures for the funds in your portfolio.</MoneyEmpty>
-    {snapshot.holdings.length > 0 && <MoneySection title="Recorded asset classes"><Allocation snapshot={snapshot}/></MoneySection>}
   </div>;
 }
 
@@ -235,10 +231,3 @@ export function Rebalance({ snapshot }: { snapshot: MoneySnapshot }) {
   </div>;
 }
 
-export function Tax({ snapshot }: { snapshot: MoneySnapshot }) {
-  const year = Number(snapshot.asOf.slice(0, 4)) - (Number(snapshot.asOf.slice(5, 7)) < 4 ? 1 : 0);
-  return <div className="money-stack"><p className="money-meta">Tax year {year}–{String(year + 1).slice(-2)} · Estimates</p>
-    <MoneyEmpty title="No realised gains proven for this year">Tax estimates need matched purchase lots and sale records. Record trades in your portfolio to build that history.</MoneyEmpty>
-    <MoneyLink to="/money/invest"><ChartPie aria-hidden="true"/>Open portfolio</MoneyLink>
-  </div>;
-}

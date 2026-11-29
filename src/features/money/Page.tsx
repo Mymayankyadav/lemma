@@ -18,7 +18,10 @@ import { Payees, PaymentHandoff } from './Execution';
 import { Forecast } from './Forecast';
 import { ImportDetail, Imports } from './Imports';
 import { Goals, HoldingDetail, HoldingEditor, LookThrough, Portfolio, Rebalance, Tax } from './Invest';
+import { InvestmentImport } from './InvestmentImport';
+import { KiteSync } from './KiteSync';
 import { Overview } from './Overview';
+import { Receipt } from './Receipt';
 import { moneyDeviceLock, MoneySettingsPage } from './Settings';
 import { MoneyShareChoice } from './ShareChoice';
 import { Entries, EntryDetail, LogSpend, MoneyReview } from './Spend';
@@ -54,6 +57,7 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot }: { titl
       <div className="v7-card money-list" onClick={event => { if ((event.target as HTMLElement).closest('a')) setMore(false); }}>
         <MoneyRow title="Accounts" leading={<Landmark/>} to="/money/accounts"/>
         <MoneyRow title="Import" leading={<FileUp/>} to="/money/import"/>
+        <MoneyRow title="Attach receipt" leading={<FileUp/>} to="/money/receipt"/>
         <MoneyRow title="Money settings" leading={<Settings/>} to="/money/settings"/>
         {chat && <MoneyRow title="Chat connections" leading={<Link2/>} to="/money/connections"/>}
         {isFlagOn('moneyExecute') && isNative() && snapshot?.mode === 'live' && <MoneyRow title="Saved payees" leading={<Smartphone/>} to="/money/payees"/>}
@@ -98,6 +102,7 @@ function MoneyRoute({ snapshot, path }: { snapshot: MoneySnapshot; path: string 
   if (entry) return <MoneyFrame title={entry[2] ? 'Replace entry' : 'Entry'} view="entry" back="/money/spend" snapshot={snapshot}><EntryDetail key={path} snapshot={snapshot} id={entry[1]} replace={Boolean(entry[2])}/></MoneyFrame>;
   if (path === '/money/settings') return <MoneyFrame title="Money settings" view="settings" snapshot={snapshot}><MoneySettingsPage snapshot={snapshot}/></MoneyFrame>;
   if (path === '/money/import') return <MoneyFrame title="Import" view="import" snapshot={snapshot}><Imports snapshot={snapshot}/></MoneyFrame>;
+  if (path === '/money/receipt') return <MoneyFrame title="Receipt" view="receipt" back="/money/spend" snapshot={snapshot}><Receipt snapshot={snapshot} useSupplies={supplies}/></MoneyFrame>;
   if (path.startsWith('/money/import/')) return <MoneyFrame title="Statement proof" view="import" back="/money/import" snapshot={snapshot}><ImportDetail key={path} snapshot={snapshot} id={path.slice('/money/import/'.length)}/></MoneyFrame>;
   if (path === '/money/decisions' || path === '/money/wishlist') return <MoneyFrame title="Decisions" view="decisions" snapshot={snapshot}>{hub('/money/decisions')}
     <MoneyTabs label="Decisions" links={decisionTabs} current={path}/>{path === '/money/wishlist' ? <Wishlist snapshot={snapshot}/> : <Decisions snapshot={snapshot}/>}
@@ -119,6 +124,8 @@ function MoneyRoute({ snapshot, path }: { snapshot: MoneySnapshot; path: string 
     <MoneyTabs label="Invest" links={investTabs} current={path}/><InvestView snapshot={snapshot}/>
   </MoneyFrame>;
   if (invest && path === '/money/invest/add') return <MoneyFrame title="Add holding" view="holding" back="/money/invest" snapshot={snapshot}><HoldingEditor snapshot={snapshot}/></MoneyFrame>;
+  if (invest && path === '/money/invest/import') return <MoneyFrame title="Import investments" view="invest-import" back="/money/invest" snapshot={snapshot}><InvestmentImport snapshot={snapshot}/></MoneyFrame>;
+  if (invest && path === '/money/invest/kite') return <MoneyFrame title="Sync Kite" view="invest-kite" back="/money/invest" snapshot={snapshot}><KiteSync snapshot={snapshot}/></MoneyFrame>;
   if (invest && path.startsWith('/money/invest/h/')) return <MoneyFrame title="Holding" view="holding" back="/money/invest" snapshot={snapshot}>
     <HoldingDetail key={path} snapshot={snapshot} id={path.slice('/money/invest/h/'.length)}/>
   </MoneyFrame>;

@@ -44,6 +44,20 @@
       "exportPolicy": "Included in the authenticated Money export with credential fields removed",
       "deletionPolicy": "Removed when the owning account is deleted"
     },
+    "metadata": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export with credential fields removed",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "origin_key": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export with credential fields removed",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
     "priority": {
       "classification": "command-managed",
       "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
@@ -52,6 +66,13 @@
       "deletionPolicy": "Removed when the owning account is deleted"
     },
     "ref_id": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export with credential fields removed",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "source_watermark": {
       "classification": "command-managed",
       "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
       "mcpPath": "Excluded from Money chat and the study registry",

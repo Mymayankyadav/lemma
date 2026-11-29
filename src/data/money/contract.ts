@@ -1,4 +1,5 @@
-import type { InvestmentReport } from './investment-report';
+import type { InvestmentImportPreview, InvestmentImportRequest, InvestmentReport } from './investment-report';
+import type { ReceiptInput, ReceiptPreview } from './receipt';
 
 /** Money values cross a boundary as safe integer paise; units and rates remain decimal strings. */
 export type MoneyMinor = number;
@@ -13,7 +14,8 @@ export interface Fact<T = number> {
   note?: string;
   range?: { p05: number; p50: number; p95: number };
 }
-export type AccountKind = 'bank' | 'cash' | 'upi_lite' | 'credit_card' | 'wallet' | 'investment' | 'loan';
+export type AccountKind = 'bank' | 'cash' | 'upi_lite' | 'credit_card' | 'wallet' | 'investment' | 'loan' |
+  'fd' | 'rd' | 'ppf' | 'epf' | 'nps' | 'sgb' | 'gold_physical' | 'receivable' | 'payable' | 'property' | 'other_asset' | 'bnpl';
 export interface Account {
   id: string; version: number; label: string; kind: AccountKind; currency: 'INR';
   mask: string | null; balanceMinor: MoneyMinor; availableMinor: MoneyMinor | null;
@@ -77,6 +79,7 @@ export interface Holding {
   kind: 'mutual_fund' | 'stock' | 'etf' | 'epf' | 'ppf' | 'fd';
   assetClass: 'equity' | 'debt' | 'gold' | 'cash'; units: string; price: string;
   costMinor: MoneyMinor; valueMinor: MoneyMinor; grade: EvidenceGrade; asOf: string;
+  costKnown?: boolean;
   isin?: string | null; lockedUntil?: CivilDate | null;
 }
 export interface InvestmentGoal {
@@ -160,8 +163,8 @@ export interface MoneySnapshot {
 }
 export type MoneyResource = 'money_accounts' | 'money_entries' | 'money_categories' | 'money_settings' |
   'money_obligations' | 'money_series' | 'money_envelopes' | 'money_policies' | 'money_reservations' |
-  'money_wishlist' | 'money_import_batches' | 'money_decisions' | 'money_proposals' | 'money_grants' | 'money_payees' |
-  'supply_items' | 'supply_observations' | 'supply_list_items' | 'invest_holdings' | 'invest_goals' | 'invest_trades' | 'invest_targets' | 'money_executions';
+  'money_wishlist' | 'money_import_batches' | 'money_decisions' | 'money_proposals' | 'money_grants' | 'money_payees' | 'money_receipts' |
+  'supply_items' | 'supply_observations' | 'supply_list_items' | 'invest_holdings' | 'invest_goals' | 'invest_trades' | 'invest_targets' | 'invest_import_batches' | 'money_executions';
 export interface InvestmentsTargets {
   id: string; version: number; targets: Partial<Record<Holding['assetClass'], number>>;
   bands?: Partial<Record<Holding['assetClass'], [number, number]>>; includeLocked: boolean;
@@ -210,6 +213,9 @@ export interface MoneyApi {
   previewImport(request: ImportRequest): Promise<ImportBatch>;
   getImport(id: string, after?: string): Promise<ImportBatch | null>;
   investReport(holdingId?: string, fromOn?: CivilDate, toOn?: CivilDate): Promise<InvestmentReport>;
+  startKiteSync(accountId: string): Promise<{ url: string; jobId: string; expiresInSeconds: number }>;
+  previewInvestmentImport(request: InvestmentImportRequest): Promise<InvestmentImportPreview>;
+  previewReceipt(input: ReceiptInput): Promise<ReceiptPreview>;
   exportAll(): Promise<string>;
   grantAudit(id: string): Promise<{ at: string; tool: string; purpose: string; summary: string }[]>;
 }

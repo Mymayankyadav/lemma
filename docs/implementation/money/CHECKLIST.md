@@ -9,7 +9,7 @@ Owner task N296 consolidates the supplied nine-phase plan into one PR. Source-pl
 - [x] Keep one branch and PR; use checkpoint pushes at most 15 minutes apart.
 - [x] Use recommended initial choices: Library placement, CSV/PDF first, no new dependencies, 95% certainty, editable reserve, L2 ceiling, and research-only heavy models.
 
-## Checkpoint 1
+## Implemented and reviewed
 
 - [x] Six default-off flags and typed app contracts.
 - [x] Exact synthetic persona balances and holdings.
@@ -17,25 +17,33 @@ Owner task N296 consolidates the supplied nine-phase plan into one PR. Source-pl
 - [x] Idempotent versioned ledger commands and private receipts.
 - [x] Focused PostgreSQL owner/OAuth/provenance/reversal checks passed.
 - [x] Live/demo adapter foundations and shared local capture parser.
-- [ ] Remaining app screens, domain services and integration are actively being built.
+- [x] Money screens and owner-scoped live/demo adapters, including Today, Capture, Calendar, Search and Inbox.
+- [x] CSV/PDF statement review, bounded pagination, arithmetic proofs, linking and compensating import rollback.
+- [x] Shared deterministic/probabilistic forecasting and investment calculations, with seeded worked examples.
+- [x] Separate seven-tool Money MCP profile, bounded schemas/bodies, expiring hashed grants, purposes and revocation.
+- [x] Android opt-in structured alerts, owner-bound encrypted queue and token-bound uploads; no raw SMS upload.
+- [x] Device lock and guarded UPI handoff, with provider observation required for reconciliation.
+- [x] Authenticated encrypted backup with password confirmation and account-change protection.
+- [x] Investment report and document-import contracts, live queries and synthetic demo FIFO trades.
+- [x] Advanced runtime attestation, closed-origin calibration and automatic conservative fallback.
 
 ## Remaining implementation
 
-Checkpoint 2 adds domain schemas/read models, shared deterministic forecasting, statement proof and matching routines, supplies estimation, accruals/performance/risk/goals, and guarded app adapters. Whole-phase checks remain open until the UI, server boundary and self-review agree.
+Whole-phase checks remain open until their screen, server boundary and self-review agree. Current work is concentrated in receipt/import completion, insight jobs, reference data, and the last integrated review.
 
 - [x] App TypeScript check passed after initial Money screens and integration.
 - [x] Domain SQL applied in focused PostgreSQL harness; deferred unbalanced writes and cross-account/currency constraints exercised.
 - [x] Shared forecast/evidence/supplies and investment calculation modules pass strict TypeScript checks.
 
-- [ ] Foundations: flags, contracts, persona, owner-scoped ledger, command receipts/undo and seeded harness (plan N261–N264).
-- [ ] Ledger: Money hub, accounts, entries/categories, Capture and Today integration (N265–N267).
+- [x] Foundations: flags, contracts, persona, owner-scoped ledger, command receipts/undo and seeded harness (plan N261–N264).
+- [x] Ledger: Money hub, accounts, entries/categories, Capture and Today integration (N265–N267).
 - [ ] Evidence: CSV/PDF, proof checks, matching, categorisation and reconciliation (N268–N271).
 - [ ] Forecast: bills/series, cash flow, safe-to-spend, calibration and shadow promotion gates (N273–N276).
 - [ ] Decisions: supplies, purchase proofs, Inbox proposals and anomalies (N277–N280).
 - [ ] Phone/integration: opt-in structured intake, reminders, Calendar and Search (N281–N282).
 - [ ] Investments: reference data, holdings/CAS, optional broker sync, accruals, performance and risk (N283–N288).
 - [ ] Goals, rebalancing and effective-dated tax plans (N289–N290).
-- [ ] Scoped MCP context/query/evaluate/records/proposals and Connections (N291–N292).
+- [x] Scoped MCP context/query/evaluate/records/proposals and Connections (N291–N292).
 - [ ] Meals/transport preferences and guarded UPI/Kite handoffs (N293–N294).
 - [ ] Integrated self-review, targeted validation, final push and PR checklist.
 
@@ -50,3 +58,7 @@ Checkpoint 2 adds domain schemas/read models, shared deterministic forecasting, 
 - A reversal preserves original posted economic facts and adds equal opposite postings. It must not erase the original from balance history.
 - Browser writes are restricted to an explicitly authorized command boundary; protected tables have no direct browser mutation grants.
 - Financial request/result bodies stay out of shared study receipt/audit rows readable by study OAuth clients.
+- Every asynchronous Money request binds the checked bearer; an account switch cannot substitute a second owner's token.
+- A missing balance or acquisition basis stays missing. A zero default must never manufacture available cash or investment profit.
+- Actual pinned MCP SDK checks pass. The local browser runtime is unavailable, so visual/device release qualification remains explicit.
+- Validation harness failures are retained: the series-date and reserve-breach gates currently keep Advanced closed.

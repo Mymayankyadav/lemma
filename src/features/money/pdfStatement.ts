@@ -16,16 +16,14 @@ function xColumns(parts: Part[]) {
   return cells;
 }
 
-/** Preserve the horizontal position of empty debit and credit cells. */
-export async function readStatementPdf(bytes: ArrayBuffer, password: string, signal: AbortSignal): Promise<string[][]> {
+async function readPdfLines(bytes: ArrayBuffer, password: string, signal: AbortSignal): Promise<Part[][]> {
   const task = getDocument({ data: new Uint8Array(bytes), password, useSystemFonts: true });
   const abort = () => { void task.destroy().catch(() => undefined); };
   signal.addEventListener('abort', abort, { once: true });
   try {
     const pdf = await task.promise;
     if (pdf.numPages > 75) throw new Error('Use a statement with 75 pages or fewer.');
-    const table: string[][] = [];
-    let anchors: { x: number; end: number }[] = [];
+    const pages: Part[][] = [];
     for (let number = 1; number <= pdf.numPages; number++) {
       if (signal.aborted) throw new Error('Reading cancelled.');
       const page = await pdf.getPage(number);
@@ -38,29 +36,11 @@ export async function readStatementPdf(bytes: ArrayBuffer, password: string, sig
           const last = lines.at(-1);
           if (last && Math.abs(last[0].y - part.y) <= 2) last.push(part); else lines.push([part]);
         }
-        for (const line of lines) {
-          line.sort((a, b) => a.x - b.x);
-          const rawCells = xColumns(line);
-          const all = rawCells.map(cell => cell.text).join(' ');
-          if (rawCells.length >= 4 && /\bdate\b/i.test(all) && /\b(?:narration|description|particulars|remarks)\b/i.test(all) && /\bbalance\b/i.test(all)) {
-            anchors = rawCells; table.push(rawCells.map(cell => cell.text));
-          } else if (anchors.length && parseStatementDate(rawCells[0]?.text ?? '')) {
-            const row = anchors.map(() => '');
-            for (const part of line) {
-              const column = anchors.reduce((index, anchor, candidate) => part.x >= anchor.x - 6 ? candidate : index, 0);
-              row[column] += `${row[column] ? ' ' : ''}${part.str}`;
-            }
-            table.push(row);
-          } else if (!anchors.length || /^(?:closing balance|statement balance|period to|total|page \d+)\b/i.test(all)) table.push(rawCells.map(cell => cell.text));
-          else if (rawCells.some(cell => /\d/.test(cell.text)) && /\d{1,4}[\/-]\d{1,2}/.test(all)) {
-            // Preserve a potential failed row so the parser rejects rather than silently dropping it.
-            table.push(rawCells.map(cell => cell.text));
-          }
-        }
+        pages.push(...lines.map(line => line.sort((a, b) => a.x - b.x)));
       } finally { page.cleanup(); }
     }
-    if (!table.length) throw new Error('This PDF has no selectable text. Try a CSV statement from your bank.');
-    return table;
+    if (!pages.length) throw new Error('This PDF has no selectable text. Try a provider export.');
+    return pages;
   } catch (error) {
     if (error instanceof PasswordException) throw new Error(PASSWORD_REQUIRED);
     throw error;
@@ -68,4 +48,35 @@ export async function readStatementPdf(bytes: ArrayBuffer, password: string, sig
     signal.removeEventListener('abort', abort);
     await task.destroy().catch(() => undefined);
   }
+}
+
+export async function readMoneyPdfText(bytes: ArrayBuffer, password: string, signal: AbortSignal) {
+  const lines = await readPdfLines(bytes, password, signal);
+  return lines.map(line => line.map(part => part.str).join(' ')).join('\n');
+}
+
+/** Preserve the horizontal position of empty debit and credit cells. */
+export async function readStatementPdf(bytes: ArrayBuffer, password: string, signal: AbortSignal): Promise<string[][]> {
+  const table: string[][] = [];
+  let anchors: { x: number; end: number }[] = [];
+  for (const line of await readPdfLines(bytes, password, signal)) {
+    const rawCells = xColumns(line);
+    const all = rawCells.map(cell => cell.text).join(' ');
+    if (rawCells.length >= 4 && /\bdate\b/i.test(all) && /\b(?:narration|description|particulars|remarks)\b/i.test(all) && /\bbalance\b/i.test(all)) {
+      if (anchors.length && anchors.length !== rawCells.length) throw new Error('Statement columns changed between pages.');
+      anchors = rawCells; table.push(rawCells.map(cell => cell.text));
+    } else if (anchors.length && parseStatementDate(rawCells[0]?.text ?? '')) {
+      const row = anchors.map(() => '');
+      for (const part of line) {
+        const column = anchors.reduce((index, anchor, candidate) => part.x >= anchor.x - 6 ? candidate : index, 0);
+        row[column] += `${row[column] ? ' ' : ''}${part.str}`;
+      }
+      table.push(row);
+    } else if (!anchors.length || /^(?:closing balance|statement balance|period to|total|page \d+)\b/i.test(all)) table.push(rawCells.map(cell => cell.text));
+    else if (rawCells.some(cell => /\d/.test(cell.text)) && /\d{1,4}[\/-]\d{1,2}/.test(all)) {
+      // Preserve a potential failed row so the parser rejects rather than silently dropping it.
+      table.push(rawCells.map(cell => cell.text));
+    }
+  }
+  return table;
 }

@@ -99,7 +99,9 @@ try {
   const alert = { id: randomUUID(), source: 'sms', sender: 'AX-HDFCBK', accountMask: '42',
     amountMinor: -1200, currency: 'INR', occurredAt: new Date().toISOString(), reference: null,
     merchantText: 'Store', bodyHash: hash('alert body'), templateVersion: 'in-bank-v1' };
-  const ingest = items => single('select money_ingest_alerts($1::jsonb) value', [JSON.stringify({ items })]);
+  const ingest = items => single('select money_ingest_alerts($1::jsonb) value', [JSON.stringify({ ownerId: owner, items })]);
+  await assert.rejects(single('select money_ingest_alerts($1::jsonb) value',
+    [JSON.stringify({ ownerId: other, items: [alert] })]), /owner disagrees/);
   assert.deepEqual((await ingest([alert])).acceptedIds, [alert.id]);
   const replayAlert = { ...alert, id: randomUUID() };
   assert.deepEqual((await ingest([replayAlert])).acceptedIds, [replayAlert.id]);
@@ -141,6 +143,38 @@ try {
   assert.equal(Number(lot.quantity_open), 0.5);
   assert.equal((await query('select proceeds_minor from invest_disposals where trade_id=$1', [secondTrade]))[0].proceeds_minor, 7497);
   assert.equal((await single('select money_snapshot() value')).holdings[0].value_minor, 7500);
+  const report = await single('select money_invest_analytics($1) value', [holding]);
+  assert.equal(report.complete, true);
+  assert.deepEqual(report.trades.map(item => item.netMinor), [10060, 7497]);
+  assert.equal(report.disposals[0].gainMinor, 2472);
+  assert.deepEqual(report.coverage.includedHoldings, [holding]);
+  const investedImports = payload => single('select money_invest_import_preview($1::jsonb) value', [JSON.stringify(payload)]);
+  const casDocument = {
+    accountId: vault, kind: 'cas', fileName: 'Consolidated.pdf', fileHash: hash('cas'), asOfOn: day,
+    payload: { folios: [{ isin: 'INF000000001', label: 'Fund', openingUnits: 0, closingUnits: 3, navMinor: 10000, valuationMinor: 30000,
+      transactions: [{ on: day, kind: 'buy', amountMinor: 30000, units: 3, navMinor: 10000, balanceUnits: 3 }] }] },
+  };
+  const cas = await investedImports(casDocument);
+  assert.equal(cas.status, 'parsed');
+  assert.deepEqual(cas.proofs.map(item => item.key), ['P6', 'P7', 'P8']);
+  await applied(command('invest_import_batches', 'commit', cas.id, 1));
+  const casHolding = (await single('select money_snapshot() value')).holdings.find(item => item.isin === 'INF000000001');
+  assert.equal(casHolding.grade, 'reported');
+  const casReport = await single('select money_invest_analytics($1) value', [casHolding.id]);
+  assert.equal(casReport.complete, true);
+  assert.equal(casReport.trades[0].netMinor, 30000);
+  assert.equal(casReport.trades[0].source, 'reported_cas');
+  const tradeDocument = {
+    accountId: vault, cashAccountId: main, kind: 'tradebook', fileName: 'Tradebook.csv', fileHash: hash('tradebook'), asOfOn: day,
+    payload: { trades: [{ id: 'TRADE1', on: day, isin: 'INE000000001', symbol: 'STOCK', exchange: 'NSE',
+      side: 'BUY', units: 2, priceMinor: 14982, feeMinor: 7, netMinor: 29971 }] },
+  };
+  const tradeBatch = await investedImports(tradeDocument);
+  assert.equal(tradeBatch.status, 'parsed');
+  await applied(command('invest_import_batches', 'commit', tradeBatch.id, 1));
+  const repeatedTradeBatch = await investedImports({ ...tradeDocument, fileHash: hash('same trade with changed export') });
+  const repeatedTradeReceipt = await applied(command('invest_import_batches', 'commit', repeatedTradeBatch.id, 1));
+  assert.equal(repeatedTradeReceipt.result.summary.reused, 1);
 
   const payee = randomUUID();
   await applied(command('money_payees', 'create', payee, 0, { label: 'Saved recipient', vpa: 'receiver@okbank' }));

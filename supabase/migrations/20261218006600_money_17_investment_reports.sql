@@ -7,7 +7,7 @@ create table public.invest_exposures (
   weight numeric(12,10) not null check (weight between 0 and 1),
   source text not null check (source in ('amc','exchange','index')),
   created_at timestamptz not null default now(),
-  unique(instrument_id,disclosed_on,dimension,key,source)
+  constraint invest_exposures_source_fact unique(instrument_id,disclosed_on,dimension,key,source)
 );
 alter table public.invest_exposures enable row level security;
 revoke insert, update, delete, truncate on public.invest_exposures from anon, authenticated;
@@ -18,7 +18,7 @@ declare
   owner_id uuid:=lemma_money.owner();
   owner_day date:=lemma_money.owner_day(owner_id);
   date_to date:=coalesce(p_to,owner_day);
-  date_from date:=coalesce(p_from,date_to-365);
+  date_from date:=coalesce(p_from,date_to-1830);
   output jsonb;
 begin
   if date_from>date_to or date_to>owner_day or date_to-date_from>1830 then
@@ -35,16 +35,31 @@ begin
     select * from owned order by value_minor desc,id limit 50
   ), trades_slice as materialized (
     select t.* from public.invest_trades t join owned h on h.id=t.holding_id and h.user_id=t.user_id
-      where t.trade_on between date_from and date_to order by t.trade_on,t.created_at,t.id limit 500
+      where t.trade_on between date_from and date_to order by t.trade_on,t.trade_no limit 500
   ), lots_slice as (
     select l.* from public.invest_lots l join owned h on h.id=l.holding_id and h.user_id=l.user_id
       where l.acquired_on<=date_to and l.quantity_open>0 order by l.holding_id,l.acquired_on,l.fifo_seq limit 500
   ), disposals_slice as (
-    select d.*,t.trade_on,t.holding_id,l.acquired_on,h.kind from public.invest_disposals d
+    select d.*,t.trade_on,t.holding_id,l.acquired_on,h.kind,h.tax_class from public.invest_disposals d
       join trades_slice t on t.user_id=d.user_id and t.id=d.trade_id
       join public.invest_lots l on l.user_id=d.user_id and l.id=d.lot_id
       join owned h on h.user_id=t.user_id and h.id=t.holding_id
       order by t.trade_on,d.id limit 500
+  ), complete_trades as materialized (
+    select t.id,t.holding_id,t.entry_id,t.trade_on as day,t.side,t.units,t.price,t.gross_minor,t.fee_minor,
+      case t.side when 'buy' then t.gross_minor+t.fee_minor else t.gross_minor-t.fee_minor end as net_minor,
+      'ledger'::text as history_source,t.trade_no as event_order
+    from trades_slice t
+    union all
+    select c.id,c.holding_id,null,c.observed_on,case when c.kind in ('buy','switch_in') then 'buy' else 'sell' end,
+      abs(c.units),c.nav_minor/100,
+      case when c.kind in ('buy','switch_in') then abs(c.amount_minor)-c.fee_minor else abs(c.amount_minor)+c.fee_minor end,
+      c.fee_minor,abs(c.amount_minor),'reported_cas',c.event_no
+    from public.invest_external_cashflows c join owned h on h.user_id=c.user_id and h.id=c.holding_id
+    where c.observed_on between date_from and date_to and c.kind in ('buy','sell','switch_in','switch_out')
+      and not exists(select 1 from public.invest_trades t where t.user_id=c.user_id and t.holding_id=c.holding_id)
+  ), complete_trade_slice as (
+    select * from complete_trades order by day,history_source,event_order limit 500
   ), instruments as (
     select distinct pricing_id from owned
   ), prices_slice as (
@@ -55,24 +70,40 @@ begin
     select distinct on (d.instrument_id,d.dimension) d.instrument_id,d.dimension,d.disclosed_on
       from public.invest_exposures d join instruments i on i.pricing_id=d.instrument_id
       where d.disclosed_on<=date_to order by d.instrument_id,d.dimension,d.disclosed_on desc
+  ), benchmark_prices as (
+    select p.instrument_id,p.price_on,p.price,i.label from public.invest_prices p
+      join public.invest_instruments i on i.id=p.instrument_id
+      where p.source='index' and p.price_on between date_from and date_to
+      order by p.price_on desc,p.instrument_id limit 1000
   ), exposure_slice as (
     select d.* from public.invest_exposures d join exposure_versions v
       on v.instrument_id=d.instrument_id and v.dimension=d.dimension and v.disclosed_on=d.disclosed_on
       order by d.instrument_id,d.dimension,d.weight desc,d.key limit 1000
+  ), possible_history as (
+    select coalesce(bool_and(h.units is not distinct from
+      (select coalesce(sum(case t.side when 'buy' then t.units else -t.units end),0)
+       from complete_trades t where t.holding_id=h.id)),false)
+      and date_to=owner_day
+      and not exists(select 1 from public.invest_trades t join owned h on h.id=t.holding_id and h.user_id=t.user_id
+        where t.trade_on<date_from)
+      and not exists(select 1 from public.invest_external_cashflows c join owned h on h.id=c.holding_id and h.user_id=c.user_id
+        where c.kind not in ('buy','sell') or c.observed_on<date_from) as sufficient
+    from owned h
   )
   select pg_catalog.jsonb_build_object(
-    'asOf',pg_catalog.now(),'fromOn',date_from,'toOn',date_to,'currency','INR',
+    'asOf',pg_catalog.now(),'fromOn',p_from,'toOn',date_to,'currency','INR',
+    'complete',(select sufficient from possible_history) and (select count(*) from complete_trades)<500,
     'holdings',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
       'id',h.id,'version',h.version,'accountId',h.account_id,'instrumentId',h.instrument_id,'pricingId',h.pricing_id,
       'label',h.label,'kind',h.kind,'assetClass',h.asset_class,'units',h.valuation->'units','price',h.valuation->'price',
-      'costMinor',h.cost_minor,'valueMinor',h.valuation->'value_minor','grade',h.valuation->'grade',
+      'costMinor',h.cost_minor,'costKnown',h.cost_known,'valueMinor',h.valuation->'value_minor','grade',h.valuation->'grade',
       'asOf',h.valuation->'as_of','lockedUntil',h.locked_until,'isin',h.isin) order by h.value_minor desc,h.id)
       from holdings_slice h),'[]'),
     'trades',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-      'id',t.id,'holdingId',t.holding_id,'entryId',t.entry_id,'on',t.trade_on,'side',t.side,
+      'id',t.id,'holdingId',t.holding_id,'entryId',t.entry_id,'on',t.day,'side',t.side,
       'units',t.units::text,'price',t.price::text,'feeMinor',t.fee_minor,'grossMinor',t.gross_minor,
-      'netMinor',case t.side when 'buy' then -(t.gross_minor+t.fee_minor) else t.gross_minor-t.fee_minor end)
-      order by t.trade_on,t.created_at,t.id) from trades_slice t),'[]'),
+      'netMinor',t.net_minor,'source',t.history_source)
+      order by t.day,t.history_source,t.event_order) from complete_trade_slice t),'[]'),
     'lots',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
       'id',l.id,'holdingId',l.holding_id,'tradeId',l.trade_id,'acquiredOn',l.acquired_on,
       'unitsRemaining',l.quantity_open::text,'costMinor',l.cost_minor,
@@ -80,18 +111,39 @@ begin
       from lots_slice l),'[]'),
     'disposals',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
       'id',d.id,'holdingId',d.holding_id,'tradeId',d.trade_id,'lotId',d.lot_id,
-      'kind',d.kind,'on',d.trade_on,'acquiredOn',d.acquired_on,'units',d.units::text,
+      'kind',d.kind,'taxClass',d.tax_class,'on',d.trade_on,'acquiredOn',d.acquired_on,'units',d.units::text,
       'costMinor',d.cost_minor,'proceedsMinor',d.proceeds_minor,'gainMinor',d.proceeds_minor-d.cost_minor)
       order by d.trade_on,d.id) from disposals_slice d),'[]'),
     'prices',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-      'instrumentId',p.instrument_id,'on',p.price_on,'price',p.price::text,'source',p.source)
-      order by p.price_on,p.instrument_id,p.source) from prices_slice p),'[]'),
+      'instrumentId',p.holding_instrument_id,'on',p.price_on,'price',p.price::text,'source',p.source)
+      order by p.price_on,p.holding_instrument_id,p.source)
+      from (select distinct h.instrument_id as holding_instrument_id,q.price_on,q.price,q.source
+        from prices_slice q join owned h on h.pricing_id=q.instrument_id) p),'[]'),
+    'benchmarks',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'instrumentId',b.instrument_id,'label',b.label,'points',b.points) order by b.label)
+      from (select p.instrument_id,p.label,pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('on',p.price_on,'level',p.price)
+        order by p.price_on) points from benchmark_prices p group by p.instrument_id,p.label) b),'[]'),
     'exposures',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-      'instrumentId',d.instrument_id,'on',d.disclosed_on,'dimension',d.dimension,
-      'key',d.key,'weight',d.weight,'source',d.source)
-      order by d.instrument_id,d.dimension,d.weight desc,d.key) from exposure_slice d),'[]'),
+      'instrumentId',x.instrument_id,'on',x.disclosed_on,'stocks',x.stocks) order by x.instrument_id,x.disclosed_on)
+      from (select h.instrument_id,d.disclosed_on,pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+        'stockId',d.key,'weight',d.weight) order by d.weight desc,d.key) stocks
+        from exposure_slice d join lateral (select distinct instrument_id from owned where pricing_id=d.instrument_id) h on true
+        where d.dimension='security' group by h.instrument_id,d.disclosed_on) x),'[]'),
+    'history',(select pg_catalog.jsonb_build_object('assetClasses',array['equity','debt','gold','cash'],
+      'rows',pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('on',v.history_on,'returns',v.real_returns,'cpi',v.cpi)
+        order by v.history_on),'provider',v.provider)
+      from (select chosen.* from public.invest_market_history chosen
+        where chosen.history_on between date_from and date_to and chosen.provider=(
+          select x.provider from public.invest_market_history x where x.history_on between date_from and date_to
+          group by x.provider order by count(*) desc,x.provider limit 1)
+        order by chosen.history_on desc limit 1000) v group by v.provider),
     'coverage',pg_catalog.jsonb_build_object(
-      'holdingCount',(select count(*) from owned),'tradeCount',(select count(*) from public.invest_trades t
+      'holdingCount',(select count(*) from owned),'includedHoldings',(select coalesce(pg_catalog.jsonb_agg(id order by id),'[]') from holdings_slice),
+      'tradesComplete',(select sufficient from possible_history) and (select count(*) from complete_trades)<500,
+      'truncated',(select count(*) from complete_trades)>=500 or (select count(*) from owned)>50
+        or (select count(*) from prices_slice)>=1000 or (select count(*) from disposals_slice)>=500,
+      'disclosureMonth',(select pg_catalog.to_char(max(disclosed_on),'YYYY-MM') from exposure_slice),
+      'tradeCount',(select count(*) from public.invest_trades t
         join owned h on h.id=t.holding_id and h.user_id=t.user_id where t.trade_on between date_from and date_to),
       'hasPriorActivity',exists(select 1 from public.invest_trades t join owned h on h.id=t.holding_id and h.user_id=t.user_id
         where t.trade_on<date_from),

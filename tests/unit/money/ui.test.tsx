@@ -2,12 +2,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { buildMoneyPersona } from '../../../src/data/money/persona';
+import { emptyInvestmentReport } from '../../../src/data/money/investment-report';
 import { moneyFact, todayCardFromSnapshot } from '../../../src/data/money/value';
 import { FanChart } from '../../../src/features/money/FanChart';
 import { MoneyTodayCard } from '../../../src/features/money/MoneyTodayCard';
 import { chartFromSnapshot } from '../../../src/features/money/Overview';
 import { MoneyFigure, MoneyPrivacyProvider, factText } from '../../../src/features/money/components';
 import { hiddenAmount, maskMoney, moneyText } from '../../../src/features/money/format';
+import { capitalGainsCsv, holdingPerformance, taxEstimate } from '../../../src/features/money/investmentReport';
 
 describe('Money figure presentation', () => {
   it('formats exact paise and international digit groups for Indian rupees', () => {
@@ -31,4 +33,25 @@ describe('Money figure presentation', () => {
     expect(markup).toContain('Estimated');
     expect(markup).not.toMatch(/3,340|17,200|1,240|62,000|334000|money-fan-(?:inner|outer|median)/);
   });
+});
+
+it('derives returns only when priced holdings reconcile to a complete dated cash-flow history', () => {
+  const holding = { ...buildMoneyPersona().holdings[0], units: '10', valueMinor: 1_200_000, costMinor: 1_000_000, asOf: '2026-11-28T00:00:00Z' };
+  const report = emptyInvestmentReport(holding.asOf);
+  report.trades = [{ id: 'starting-trade', holdingId: holding.id, on: '2025-11-28', side: 'buy', units: '10', price: '1000',
+    grossMinor: 1_000_000, feeMinor: 0, netMinor: 1_000_000 }];
+  expect(holdingPerformance(report, holding)).toBeNull();
+  report.complete = true;
+  expect(holdingPerformance(report, { ...holding, units: '11' })).toBeNull();
+  expect(holdingPerformance(report, holding)?.value).toBeCloseTo(.20);
+});
+
+it('uses recorded FIFO basis for the tax-year exemption and escapes formulas in CSV labels', () => {
+  const holding = { ...buildMoneyPersona().holdings[0], label: '=1+1' };
+  const report = emptyInvestmentReport('2026-11-28');
+  report.complete = true;
+  report.disposals = [{ id: 'sale', holdingId: holding.id, on: '2026-10-01', acquiredOn: '2024-10-01', units: '1',
+    costMinor: 100_000, proceedsMinor: 4_400_000, gainMinor: 4_300_000, taxClass: 'equity_stt' }];
+  expect(taxEstimate(report, {}, {})?.remainingEquityExemptionMinor).toBe(8_200_000);
+  expect(capitalGainsCsv(report.disposals, [holding])).toContain('"\'=1+1"');
 });

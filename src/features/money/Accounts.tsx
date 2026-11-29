@@ -1,6 +1,6 @@
 import { Banknote, CreditCard, Landmark, LockKeyhole, Plus, Wallet } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import type { Account, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field, Sheet } from '../../ui/v7/components';
@@ -12,9 +12,13 @@ import { useMoneyAction } from './actions';
 
 export const accountKindLabels: Record<Account['kind'], string> = {
   bank: 'Bank account', cash: 'Cash', upi_lite: 'UPI Lite', credit_card: 'Credit card', wallet: 'Wallet', investment: 'Investment', loan: 'Loan',
+  fd: 'Fixed deposit', rd: 'Recurring deposit', ppf: 'PPF', epf: 'EPF', nps: 'NPS', sgb: 'Sovereign Gold Bond',
+  gold_physical: 'Physical gold', receivable: 'Money owed to you', payable: 'Money you owe', property: 'Property', other_asset: 'Other asset', bnpl: 'Buy now, pay later',
 };
-const accountIcons = { bank: Landmark, cash: Banknote, upi_lite: Wallet, credit_card: CreditCard, wallet: Wallet, investment: LockKeyhole, loan: Landmark };
-const liability = (account: Account) => account.kind === 'credit_card' || account.kind === 'loan';
+const accountIcons = { cash: Banknote, upi_lite: Wallet, credit_card: CreditCard, wallet: Wallet, bnpl: CreditCard } as const;
+const isLiability = (kind: Account['kind']) => ['credit_card', 'loan', 'bnpl', 'payable'].includes(kind);
+const liability = (account: Account) => isLiability(account.kind);
+const defaultLiquidity = (kind: Account['kind']) => ['fd', 'rd', 'ppf', 'epf', 'nps', 'property', 'sgb'].includes(kind) ? 'locked' : ['gold_physical', 'receivable', 'other_asset'].includes(kind) ? 'delayed' : 'instant';
 export function accountName(account?: Account) {
   if (!account) return 'Account unavailable';
   const mask = account.mask?.replace(/[^\dA-Za-z]/g, '').slice(-4);
@@ -35,7 +39,7 @@ export function Accounts({ snapshot }: { snapshot: MoneySnapshot }) {
     {!accounts.length && <MoneyEmpty title="No accounts yet">Add a cash, bank or card account to start your ledger.</MoneyEmpty>}
     <div className="money-two-columns">{sections.filter(section => section.items.length).map(section => <MoneySection title={section.label} key={section.label}>
       <div className="v7-card money-list">{section.items.map(account => {
-        const Icon = accountIcons[account.kind];
+        const Icon = accountIcons[account.kind as keyof typeof accountIcons] ?? (account.liquidity === 'locked' ? LockKeyhole : Landmark);
         return <MoneyRow key={account.id} title={<PrivateText>{accountName(account)}</PrivateText>} leading={<Icon/>} to={`/money/accounts/${account.id}`}
           meta={coverageLabel(account.coverage)} trailing={<><Amount minor={account.availableMinor ?? account.balanceMinor}/><Grade grade={account.grade} asOf={account.asOf}/></>}/>;
       })}</div>
@@ -45,7 +49,9 @@ export function Accounts({ snapshot }: { snapshot: MoneySnapshot }) {
 }
 
 export function AccountEditor({ snapshot, account, close }: { snapshot: MoneySnapshot; account?: Account; close?: () => void }) {
-  const [kind, setKind] = useState<Account['kind']>(account?.kind ?? 'bank');
+  const { state } = useLocation();
+  const preferred = typeof state?.kind === 'string' && Object.hasOwn(accountKindLabels, state.kind) ? state.kind as Account['kind'] : 'bank';
+  const [kind, setKind] = useState<Account['kind']>(account?.kind ?? preferred);
   const action = useMoneyAction(), navigate = useNavigate();
   const due = kind === 'credit_card';
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -55,9 +61,10 @@ export function AccountEditor({ snapshot, account, close }: { snapshot: MoneySna
     const label = formText(form, 'label'), mask = formText(form, 'mask');
     if (!label || balance === null) { action.setError('Enter a name and an opening balance with up to two decimal places.'); return; }
     const fields = { label, mask: mask || null, ...(due ? { statementDay: Number(formText(form, 'statementDay')) || null, dueDay: Number(formText(form, 'dueDay')) || null } : {}) };
+    const liquidity = String(form.get('liquidity') ?? defaultLiquidity(kind));
     const command = account ? makeMoneyCommand('money_accounts', 'update', fields, account.id, account.version)
-      : makeMoneyCommand('money_accounts', 'create', { ...fields, kind, currency: 'INR', openingBalanceMinor: kind === 'loan' || due ? -Math.abs(balance) : balance,
-        openingOn: formText(form, 'openingOn') || indiaToday(), liquidity: String(form.get('liquidity') ?? 'instant') });
+      : makeMoneyCommand('money_accounts', 'create', { ...fields, kind, currency: 'INR', openingBalanceMinor: isLiability(kind) ? -Math.abs(balance) : balance,
+        openingOn: formText(form, 'openingOn') || indiaToday(), liquidity, includeInAvailable: liquidity === 'instant' && (kind !== 'investment' && kind !== 'loan' && kind !== 'payable') });
     const receipt = await action.doCommand(command, { label: account ? 'Account updated' : 'Account added' });
     if (receipt) { if (close) close(); else navigate(`/money/accounts/${command.target.id}`, { replace: true }); }
   }
@@ -65,13 +72,13 @@ export function AccountEditor({ snapshot, account, close }: { snapshot: MoneySna
     <Field name="label" label="Account name" defaultValue={account?.label} maxLength={120} placeholder="e.g. Cash" required autoFocus/>
     <div className="money-form-columns">
       {!account && <SelectField name="kind" label="Account type" value={kind} onChange={event => setKind(event.target.value as Account['kind'])}>
-        {Object.entries(accountKindLabels).filter(([key]) => key !== 'investment' || snapshot.mode === 'demo').map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        {Object.entries(accountKindLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </SelectField>}
       {kind !== 'cash' && kind !== 'upi_lite' && <Field name="mask" label="Last four digits" inputMode="numeric" maxLength={4} minLength={4} pattern="[0-9]{4}" defaultValue={account?.mask?.replace(/\D/g, '').slice(-4)} optional/>}
     </div>
-    {!account && <div className="money-form-columns"><Field name="balance" inputMode="decimal" label={due || kind === 'loan' ? 'Opening amount owed (₹)' : 'Opening balance (₹)'} placeholder="0.00"/>
+    {!account && <div className="money-form-columns"><Field name="balance" inputMode="decimal" label={isLiability(kind) ? 'Opening amount owed (₹)' : 'Opening balance (₹)'} placeholder="0.00"/>
       <Field name="openingOn" label="Balance date" type="date" defaultValue={snapshot.mode === 'demo' ? snapshot.asOf.slice(0, 10) : indiaToday()} required/></div>}
-    {!account && kind === 'investment' && <SelectField name="liquidity" label="When you can use it" defaultValue="locked"><option value="locked">Locked</option><option value="delayed">Takes time</option><option value="instant">Available to sell</option></SelectField>}
+    {!account && kind === 'investment' && <SelectField name="liquidity" label="When you can use it" defaultValue="instant"><option value="instant">Available to sell</option><option value="locked">Locked</option><option value="delayed">Takes time</option></SelectField>}
     {due && <div className="money-form-columns"><Field name="statementDay" label="Statement day" type="number" min={1} max={31} defaultValue={account?.statementDay ?? ''} optional/>
       <Field name="dueDay" label="Payment day" type="number" min={1} max={31} defaultValue={account?.dueDay ?? ''} optional/></div>}
     {action.error && <MoneyError>{action.error}</MoneyError>}

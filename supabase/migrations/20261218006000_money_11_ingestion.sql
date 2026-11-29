@@ -188,7 +188,11 @@ declare
   item jsonb;
   item_id uuid;
 begin
-  perform lemma_money.only_keys(p,array['items'],'alert batch');
+  perform lemma_money.only_keys(p,array['ownerId','items'],'alert batch');
+  if pg_catalog.jsonb_typeof(p->'ownerId') is distinct from 'string'
+    or (p->>'ownerId')::uuid is distinct from owner_id then
+    raise exception 'Bank alert owner disagrees with the signed app session' using errcode='42501';
+  end if;
   if pg_catalog.jsonb_typeof(p->'items') is distinct from 'array' or pg_catalog.jsonb_array_length(p->'items')>50 then
     raise exception 'Send at most 50 structured bank alerts' using errcode='22023';
   end if;

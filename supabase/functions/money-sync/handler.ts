@@ -1,4 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
+import { readBoundedBytes } from '../_shared/money/edge-input.ts'
+import { validateReferencePacket, verifyReferenceSignature } from './references.ts'
 import { authoritativeBrokerRows } from './kite.ts'
 import { authorisedMoneyWorker } from '../money-engine/handler.ts'
 import { parseStatementCsv, sha256 } from '../_shared/money/evidence.ts'
@@ -20,31 +22,11 @@ const callback = (didSave: boolean) => new Response(
     'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'" } },
 )
 
-async function readBytes(body: ReadableStream<Uint8Array> | null, limit: number): Promise<Uint8Array<ArrayBuffer>> {
-  if (!body) throw new Error('Missing body')
-  const reader = body.getReader()
-  try {
-    let size = 0
-    const chunks: Uint8Array[] = []
-    while (true) {
-      const chunk = await reader.read()
-      if (chunk.done) break
-      size += chunk.value.length
-      if (size > limit) { await reader.cancel(); throw new RangeError('Response too large') }
-      chunks.push(chunk.value)
-    }
-    const bytes = new Uint8Array(size)
-    let position = 0
-    for (const chunk of chunks) { bytes.set(chunk,position); position+=chunk.length }
-    return bytes
-  } finally { reader.releaseLock() }
-}
-
 const asObject = (value: unknown): Record<string,unknown> | null =>
   value!==null && typeof value==='object' && !Array.isArray(value) ? value as Record<string,unknown> : null
 
 async function jsonBody(request: Request, limit: number) {
-  return asObject(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readBytes(request.body,limit))))
+  return asObject(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readBoundedBytes(request.body,limit))))
 }
 
 function client() {
@@ -78,12 +60,29 @@ async function syncAmfi(request: Request, admin: Admin) {
   if (!await authorisedMoneyWorker(request)) return respond({error:'unauthorized'},401)
   const response = await fetch(amfiNavUrl,{signal:AbortSignal.timeout(15000),redirect:'error'})
   if (!response.ok) return respond({error:'source_unavailable'},503)
-  const data = new TextDecoder('utf-8').decode(await readBytes(response.body,16*1024*1024))
+  const data = new TextDecoder('utf-8').decode(await readBoundedBytes(response.body,16*1024*1024))
   const previous = Number(Deno.env.get('MONEY_NAV_LAST_SCHEME_COUNT'))
   const parsed = parseAmfiNav(data,Number.isFinite(previous) && previous>0 ? previous : undefined)
   if (!parsed.ok) return respond({error:parsed.reason},422)
   const saved = await admin.rpc('money_sync_store_nav',{p_rows:parsed.rows.map(row=>({ isin:row.isin,price_day:row.on,nav:row.nav }))})
   return saved.error ? respond({error:'quote_store_unavailable'},503) : respond({status:'ok',schemes:parsed.count,quotesSaved:saved.data})
+}
+
+async function syncReferences(request:Request,admin:Admin) {
+  if(request.method!=='POST') return respond({error:'method'},405)
+  if(!await authorisedMoneyWorker(request)) return respond({error:'unauthorized'},401)
+  const secret=Deno.env.get('MONEY_REFERENCE_SIGNING_SECRET')
+  if(!secret) return respond({error:'reference_signing_unconfigured'},503)
+  const bytes=await readBoundedBytes(request.body,5*1024*1024)
+  const signature=request.headers.get('x-money-reference-signature')??''
+  if(!await verifyReferenceSignature(bytes,signature,secret)) return respond({error:'reference_signature_invalid'},401)
+  const metadata=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))
+  const amcHosts=(Deno.env.get('MONEY_REFERENCE_AMC_HOSTS')??'').split(',')
+    .map(host=>host.trim().toLowerCase()).filter(host=>/^(?:[a-z0-9-]+\.)+[a-z]{2,24}$/.test(host))
+  const packet=validateReferencePacket(metadata,amcHosts)
+  if(!packet) return respond({error:'reference_schema_invalid'},422)
+  const stored=await admin.rpc('money_reference_ingest',{p:packet})
+  return stored.error ? respond({error:'reference_store_unavailable'},503) : respond({status:'ok',receipt:stored.data})
 }
 
 async function startKite(request: Request, admin: Admin, owner: string) {
@@ -127,6 +126,7 @@ export async function handleMoneySync(request: Request): Promise<Response> {
   const admin = client()
   if (!admin) return respond({error:'configuration'},503)
   try {
+    if (path.endsWith('/references')) return await syncReferences(request,admin)
     if (path.endsWith('/prices/amfi')) return await syncAmfi(request,admin)
     if (path.endsWith('/kite/callback')) return request.method==='GET' ? await kiteCallback(request,admin) : respond({error:'method'},405)
     if (request.method!=='POST') return respond({error:'method'},405)

@@ -17,8 +17,8 @@ export function routeShare(item: SharedItem, options: {money?: boolean} = {}): S
     return text ? {kind: 'capture', text} : {kind: 'unsupported', reason: 'Nothing to add was shared.'};
   }
   if (options.money) {
-    const financial = (item.files ?? []).filter(file => /\.(csv|pdf)$/i.test(file.name) || /^(text\/csv|application\/(pdf|csv))$/.test(file.mime));
-    if (financial.length) return {kind: financial.length === 1 && /\.csv$/i.test(financial[0].name) ? 'money-import' : 'money-share', files: financial};
+    const financial = (item.files ?? []).filter(file => /\.(csv|tsv|pdf|jpe?g|png|webp)$/i.test(file.name) || /^(text\/(csv|tab-separated-values)|application\/(pdf|csv)|image\/(jpeg|png|webp))$/.test(file.mime));
+    if (financial.length) return {kind: 'money-share', files: financial};
   }
   const files = (item.files ?? []).filter(file => sourceMime.test(file.mime) || sourceName.test(file.name));
   if (files.length) return {kind: 'new-path', files};

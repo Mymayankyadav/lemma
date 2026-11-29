@@ -108,9 +108,9 @@ export interface LemmaNativePlugin {
   moneyIntakeStatus(): Promise<NativeMoneyIntakeStatus>;
   moneyIntakeSet(options: {ownerId: string; sms: boolean; notifications: boolean}): Promise<void>;
   openMoneyNotificationSettings(): Promise<void>;
-  moneyIntakePending(): Promise<{ownerId: string; items: NativeMoneyObservation[]}>;
+  moneyIntakePending(options: {ownerId: string}): Promise<{ownerId: string; items: NativeMoneyObservation[]}>;
   moneyIntakeAck(options: {ownerId: string; ids: string[]}): Promise<void>;
-  moneyIntakeBackfill(options: {days: number}): Promise<{pending: number}>;
+  moneyIntakeBackfill(options: {ownerId: string; days: number}): Promise<{pending: number}>;
   moneyUnlock(): Promise<{authenticated: boolean}>;
   moneyOpenUpi(options: {url: string}): Promise<{opened: boolean}>;
 

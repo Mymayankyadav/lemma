@@ -32,6 +32,17 @@ export interface InvestmentReport {
   benchmarks: InvestmentBenchmark[]; exposures: InvestmentDisclosure[]; history: InvestmentHistory | null;
   coverage: { truncated: boolean; includedHoldings: string[]; disclosureMonth: string | null };
 }
+export type InvestmentImportKind = 'cas' | 'depository' | 'tradebook' | 'epf';
+export interface InvestmentImportRequest {
+  kind: InvestmentImportKind; accountId: string; cashAccountId?: string; fileName: string; fileHash: string;
+  asOfOn: string; payload: Record<string, unknown>;
+}
+export interface InvestmentImportPreview {
+  id: string; version: number; kind: InvestmentImportKind;
+  status: 'parsed' | 'needs_review' | 'committed' | 'rejected' | 'failed';
+  proofs: { id: string; label: string; ok: boolean; row?: number }[];
+  summary: Record<string, unknown>; createdAt: string;
+}
 
 type Row = Record<string, unknown>;
 const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
@@ -43,6 +54,18 @@ const money = (value: unknown) => minor(value);
 export function emptyInvestmentReport(asOf: string): InvestmentReport {
   return { asOf, fromOn: null, toOn: asOf.slice(0, 10), complete: false, trades: [], lots: [], disposals: [], prices: [],
     benchmarks: [], exposures: [], history: null, coverage: { truncated: false, includedHoldings: [], disclosureMonth: null } };
+}
+
+export function normalizeInvestmentImport(value: unknown): InvestmentImportPreview {
+  const row = object(value);
+  const kinds: InvestmentImportKind[] = ['cas', 'depository', 'tradebook', 'epf'];
+  const kind = kinds.find(key => row.kind === key);
+  const statuses: InvestmentImportPreview['status'][] = ['parsed', 'needs_review', 'committed', 'rejected', 'failed'];
+  const status = statuses.find(key => row.status === key) ?? (row.status === 'ready' || row.status === 'preview' ? 'parsed' : 'failed');
+  if (!kind || typeof row.id !== 'string' || !Number.isInteger(row.version)) throw new Error('Invalid investment import preview');
+  return { id: row.id, version: row.version as number, kind, status, createdAt: text(row.createdAt), summary: object(row.summary),
+    proofs: array(row.proofs).map((proof, index) => ({ id: text(proof.id ?? proof.key) || String(index), label: text(proof.label),
+      ok: proof.ok === true || proof.passed === true, ...(Number.isInteger(proof.row) ? { row: proof.row as number } : {}) })) };
 }
 
 export function normalizeInvestmentReport(value: unknown): InvestmentReport {

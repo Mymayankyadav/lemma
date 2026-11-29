@@ -7,11 +7,12 @@ import type { InvestmentDisposal, InvestmentPrice, InvestmentReport, InvestmentT
 
 const sources: Record<InvestmentPrice['source'], number> = { amfi: 4, exchange: 4, index: 4, broker: 3, statement: 2 };
 const safeSum = (values: readonly number[]): number | null => {
+  if (values.some(value => !Number.isSafeInteger(value))) return null;
   const result = values.reduce((sum, value) => sum + BigInt(value), 0n);
   return Number.isSafeInteger(Number(result)) ? Number(result) : null;
 };
 const markedDate = (holding: Holding) => holding.asOf.slice(0, 10);
-const validDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date));
+const validDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
 const days = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
 
 function scaledUnits(value: string): bigint | null {
@@ -31,8 +32,8 @@ export function pricesFor(report: InvestmentReport, holding: Holding) {
 function flowsFor(report: InvestmentReport, holding: Holding) {
   if (!report.complete || report.coverage.truncated || (report.coverage.includedHoldings.length && !report.coverage.includedHoldings.includes(holding.id))) return null;
   const end = markedDate(holding);
-  const trades = report.trades.filter(trade => trade.holdingId === holding.id).sort((a, b) => a.on.localeCompare(b.on));
-  if (!trades.length || trades.some(trade => trade.on > end || !validDate(trade.on) || !Number.isSafeInteger(trade.netMinor) || trade.netMinor <= 0)) return null;
+  const trades = report.trades.filter(trade => trade.holdingId === holding.id).sort((a, b) => a.on.localeCompare(b.on) || Number(a.side === 'sell') - Number(b.side === 'sell'));
+  if (!validDate(end) || !trades.length || trades.some(trade => trade.on > end || !validDate(trade.on) || !Number.isSafeInteger(trade.netMinor) || trade.netMinor <= 0)) return null;
   const expected = scaledUnits(holding.units);
   if (expected === null) return null;
   let units = 0n;
@@ -69,7 +70,7 @@ export function holdingPerformance(report: InvestmentReport, holding: Holding) {
   const endOn = markedDate(holding);
   if (!data) return null;
   const { trades, flows } = data, startOn = trades[0].on;
-  if (days(startOn, endOn) <= 0 || holding.grade === 'missing') return null;
+  if (days(startOn, endOn) <= 0 || holding.grade === 'missing' || holding.costKnown === false || safeSum([holding.valueMinor, ...flows.map(row => Math.abs(row.amountMinor))]) === null) return null;
   const prices = pricesFor(report, holding).filter(quote => quote.on <= endOn);
   const marks = prices.at(-1)?.on === endOn ? getMarks(prices, trades) : undefined;
   const returns = displayInvestmentReturn({ flows, startOn, endOn, startMinor: 0, endMinor: holding.valueMinor, marks });
@@ -130,17 +131,17 @@ export function goalProjection(report: InvestmentReport, snapshot: MoneySnapshot
   const targets = snapshot.investTargets?.targets;
   if (!history || history.rows.length < 24 || !targets) return null;
   const months = Math.round(days(snapshot.asOf.slice(0, 10), goal.targetOn) / 30.4375);
-  if (months <= 0 || months > 600 || history.rows.some((row, index) => !validDate(row.on) || (index > 0 && days(history.rows[index - 1].on, row.on) > 33))) return null;
+  if (months <= 0 || months > 600 || history.rows.some((row, index) => !validDate(row.on) || (index > 0 && (days(history.rows[index - 1].on, row.on) > 33 || days(history.rows[index - 1].on, row.on) < 25)))) return null;
   return projectGoal({ initialMinor: goal.allocatedMinor, targetMinor: goal.targetMinor, months, contributionsMinor: goal.monthlyMinor,
     weights: history.assetClasses.map(kind => targets[kind] ?? 0), history: history.rows, paths: 350,
     seed: `goal:${goal.id}:${goal.version}:${report.asOf}`, dateFlexMonths: Math.min(12, 600 - months), probabilityTarget: .8 });
 }
 
 export function taxEstimate(report: InvestmentReport, classifications: Record<string, TaxClass>, context: { marginalRate?: number }) {
-  if (!report.complete || report.coverage.truncated || !report.disposals.length) return null;
+  if (!report.complete || report.coverage.truncated || !report.disposals.length || safeSum(report.disposals.map(row => Math.abs(row.gainMinor))) === null) return null;
   const sales = report.disposals.map(item => {
     const taxClass = item.taxClass ?? classifications[item.holdingId];
-    if (!taxClass || item.proceedsMinor <= 0) return null;
+    if (!taxClass || item.proceedsMinor <= 0 || !validDate(item.on) || !validDate(item.acquiredOn) || item.acquiredOn > item.on) return null;
     // The ledger has already allocated cost and net proceeds to this single FIFO lot.
     // A one-unit representation delegates dated tax rule selection without re-rounding these amounts.
     return disposeFifo([{ id: item.id, account: item.holdingId, instrument: item.holdingId, acquiredOn: item.acquiredOn, units: 1,

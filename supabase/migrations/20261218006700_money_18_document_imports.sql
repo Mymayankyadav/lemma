@@ -27,6 +27,7 @@ create table public.invest_external_cashflows (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   batch_id uuid not null,
+  event_no bigint generated always as identity,
   holding_id uuid not null,
   observed_on date not null,
   kind text not null check (kind in ('buy','sell','switch_in','switch_out','dividend','reinvest','other')),
@@ -38,7 +39,7 @@ create table public.invest_external_cashflows (
   currency char(3) not null default 'INR' references public.money_currencies(code),
   created_at timestamptz not null default now(),
   unique(user_id,id),
-  unique(user_id,holding_id,row_hash),
+  constraint invest_external_cashflow_fact_key unique(user_id,holding_id,row_hash),
   foreign key(user_id,batch_id) references public.invest_import_batches(user_id,id) deferrable,
   foreign key(user_id,holding_id) references public.invest_holdings(user_id,id) deferrable
 );
@@ -47,6 +48,7 @@ revoke insert, update, delete, truncate on public.invest_external_cashflows from
 create trigger invest_external_cashflows_immutable before update or delete on public.invest_external_cashflows
   for each row execute function lemma_money.reject_fact_change();
 
+alter table public.invest_trades add column trade_no bigint generated always as identity;
 alter table public.invest_trades add column source_ref_hash text check (source_ref_hash ~ '^[a-f0-9]{64}$');
 create unique index invest_trades_import_ref on public.invest_trades(user_id,source_ref_hash) where source_ref_hash is not null;
 create unique index invest_holdings_account_isin on public.invest_holdings(user_id,account_id,isin) where isin is not null;
@@ -306,9 +308,9 @@ begin
   end if;
   if prior.id is null then
     insert into public.invest_holdings(user_id,account_id,instrument_id,label,kind,asset_class,units,price,
-      value_minor,as_of,isin)
+      value_minor,as_of,isin,cost_known)
     values(p_owner,b.account_id,coalesce(i.id,pg_catalog.gen_random_uuid()),p_label,p_kind,asset_family,p_units,p_price,
-      p_value,b.as_of_on::timestamp at time zone day_zone,p_isin) returning id into holding_id;
+      p_value,b.as_of_on::timestamp at time zone day_zone,p_isin,p_units=0) returning id into holding_id;
   else
     holding_id:=prior.id;
     if p_units<>prior.units and exists(select 1 from public.invest_trades t where t.user_id=p_owner and t.holding_id=prior.id) then
@@ -402,13 +404,14 @@ begin
       end loop;
     elsif b.kind='cas' then
       for position in select t.value->>'isin' isin,min(t.value->>'label') as label,
+          sum(lemma_money.decimal(t.value,'openingUnits')) opening_units,
           sum(lemma_money.decimal(t.value,'closingUnits')) units,
           max(lemma_money.decimal(t.value,'navMinor'))/100 price,sum(lemma_money.minor(t.value,'valuationMinor')) value_minor,
           count(distinct lemma_money.decimal(t.value,'navMinor')) differing_nav
         from pg_catalog.jsonb_array_elements(b.payload->'folios') t(value) group by t.value->>'isin' loop
         if position.differing_nav>1 then raise exception 'Use one valuation date and NAV per fund' using errcode='22023'; end if;
         holding_id:=lemma_money.external_holding(p_owner,b,position.isin,position.label,'mutual_fund',
-          position.units,position.price,position.value_minor);
+          position.units,position.price,position.value_minor::bigint);
         updated_holding_count:=updated_holding_count+1;
         for tx in select entry.value from pg_catalog.jsonb_array_elements(b.payload->'folios') folio(value)
           cross join lateral pg_catalog.jsonb_array_elements(folio.value->'transactions') entry(value)
@@ -425,9 +428,21 @@ begin
           ref_hash:=lemma_money.digest(semantic_key||':'||tx_count);
           insert into public.invest_external_cashflows(user_id,batch_id,holding_id,observed_on,kind,amount_minor,units,nav_minor,fee_minor,row_hash)
           values(p_owner,b.id,holding_id,transaction_on,side,lemma_money.minor(tx,'amountMinor'),quantity,settled_price,paid_fee,ref_hash)
-          on conflict(user_id,holding_id,row_hash) do nothing;
+          on conflict on constraint invest_external_cashflow_fact_key do nothing;
           if found then recorded:=recorded+1; else reused:=reused+1; end if;
         end loop;
+        if position.opening_units=0 and position.units>0 and not exists(
+          select 1 from public.invest_external_cashflows x where x.user_id=p_owner
+            and x.holding_id=local_side.holding_id and x.kind<>'buy'
+        ) and (select coalesce(sum(x.units),0) from public.invest_external_cashflows x
+              where x.user_id=p_owner and x.holding_id=local_side.holding_id)=position.units then
+          update public.invest_holdings m set cost_minor=coalesce((
+            select sum(abs(x.amount_minor)-x.fee_minor) from public.invest_external_cashflows x
+              where x.user_id=p_owner and x.holding_id=local_side.holding_id),0),
+            cost_known=true,version=version+1,updated_at=pg_catalog.now()
+          where m.user_id=p_owner and m.id=holding_id and not m.cost_known
+            and not exists(select 1 from public.invest_trades t where t.user_id=p_owner and t.holding_id=m.id);
+        end if;
         semantic_counts:='{}'::jsonb;
       end loop;
     elsif b.kind='depository' then

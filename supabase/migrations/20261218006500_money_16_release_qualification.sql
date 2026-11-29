@@ -193,7 +193,7 @@ revoke all on function lemma_money.sample_crps(jsonb,numeric) from public,anon,a
 create function public.money_engine_close_origins(p_limit integer default 20) returns integer
 language plpgsql security definer set search_path = '' as $$
 declare
-  origin public.money_engine_origins%rowtype;
+  closed_origin public.money_engine_origins%rowtype;
   closed integer:=0;
   covered integer;
   daily_count integer;
@@ -205,7 +205,7 @@ declare
 begin
   if pg_catalog.current_setting('role',true)<>'service_role' then raise exception 'Money service required' using errcode='42501'; end if;
   if p_limit is null or p_limit not between 1 and 50 then raise exception 'Invalid close limit' using errcode='22023'; end if;
-  for origin in
+  for closed_origin in
     select o.* from public.money_engine_origins o where o.closed_at is null and o.eligible_source
       and o.horizon_on<current_date and o.horizon_on>=current_date-220
       and not exists (
@@ -233,38 +233,38 @@ begin
     with movements as (
       select e.id,e.value_on,e.kind,sum(p.amount_minor)::numeric as delta
       from public.money_entries e join public.money_postings p on p.user_id=e.user_id and p.entry_id=e.id
-      where e.user_id=origin.user_id and p.account_id=any(origin.account_ids) and e.posted_at is not null
-        and e.value_on between origin.origin_on and origin.horizon_on
-        and (e.value_on>origin.origin_on or e.occurred_at>origin.captured_at)
+      where e.user_id=closed_origin.user_id and p.account_id=any(closed_origin.account_ids) and e.posted_at is not null
+        and e.value_on between closed_origin.origin_on and closed_origin.horizon_on
+        and (e.value_on>closed_origin.origin_on or e.occurred_at>closed_origin.captured_at)
       group by e.id,e.value_on,e.kind
     ), classified as (
       select e.id,e.value_on,e.delta,coalesce(sum((r.value->>'amountBaseMinor')::numeric)
-        filter(where k.id is not null),0) * case when e.kind='refund' then -1 else 1 end as add_back
+        filter(where k.id is not null),0) as add_back
       from movements e
-      left join public.money_classifications c on c.user_id=origin.user_id and c.entry_id=e.id and e.kind in ('purchase','fee','refund')
+      left join public.money_classifications c on c.user_id=closed_origin.user_id and c.entry_id=e.id and e.kind in ('purchase','fee','refund')
       left join lateral pg_catalog.jsonb_array_elements(c.splits) r(value) on true
-      left join public.money_categories k on k.user_id=origin.user_id and k.id::text=r.value->>'categoryId'
+      left join public.money_categories k on k.user_id=closed_origin.user_id and k.id::text=r.value->>'categoryId'
         and k.kind='expense' and k.need in ('flexible','discretionary')
       group by e.id,e.value_on,e.delta,e.kind
     ), dates as (
-      select (origin.origin_on+d.i) as day,
-        coalesce((select sum(c.delta+c.add_back) from classified c where c.value_on<=origin.origin_on+d.i),0)+origin.opening_minor as actual
-      from pg_catalog.generate_series(0,origin.horizon_on-origin.origin_on) d(i)
+      select (closed_origin.origin_on+d.i) as day,
+        coalesce((select sum(c.delta+c.add_back) from classified c where c.value_on<=closed_origin.origin_on+d.i),0)+closed_origin.opening_minor as actual
+      from pg_catalog.generate_series(0,closed_origin.horizon_on-closed_origin.origin_on) d(i)
     ), view_rows as (
       select point.value item
       from public.money_forecast_runs f cross join lateral pg_catalog.jsonb_array_elements(f.points) point(value)
-      where f.user_id=origin.user_id and f.id=origin.candidate_id
+      where f.user_id=closed_origin.user_id and f.id=closed_origin.candidate_id
     ), simple_rows as (
       select point.value item
       from public.money_forecast_runs f cross join lateral pg_catalog.jsonb_array_elements(f.points) point(value)
-      where f.user_id=origin.user_id and f.id=origin.baseline_id
+      where f.user_id=closed_origin.user_id and f.id=closed_origin.baseline_id
     )
-    select least(min(dates.actual),origin.opening_minor),
+    select least(min(dates.actual),closed_origin.opening_minor),
       count(*) filter(where s.item? 'sample' and b.item? 'p50'),
       count(*) filter(where s.item? 'sample' and b.item? 'p50' and dates.actual between (s.item->>'p05')::numeric and (s.item->>'p95')::numeric),
       sum(lemma_money.sample_crps(s.item->'sample',dates.actual)) filter(where s.item? 'sample' and b.item? 'p50'),
       sum(abs((b.item->>'p50')::numeric-dates.actual)) filter(where s.item? 'sample' and b.item? 'p50'),
-      pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(origin.input_fingerprint||':'||
+      pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(closed_origin.input_fingerprint||':'||
         pg_catalog.string_agg(dates.day::text||'='||dates.actual::text,',' order by dates.day),'UTF8')),'hex')
     into actual_min,daily_count,covered,predicted_score,simple_score,outcome_hash
     from dates left join view_rows s on (s.item->>'date')::date=dates.day
@@ -272,18 +272,18 @@ begin
     if actual_min is null or abs(actual_min)>9007199254740991 or daily_count<1
       or predicted_score is null or simple_score is null then continue; end if;
     if not pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended(
-      origin.user_id::text||':'||origin.target_alpha::text,913)) then continue; end if;
-    select o.next_alpha into next_risk from public.money_engine_origins o where o.user_id=origin.user_id
-      and o.target_alpha=origin.target_alpha and o.closed_at is not null order by o.closed_at desc,o.id desc limit 1;
-    next_risk:= greatest(0,least(1,coalesce(next_risk,origin.applied_alpha) + .005 *
-      (origin.target_alpha-case when actual_min<origin.predicted_min_minor then 1 else 0 end)));
-    update public.money_engine_origins set actual_min_minor=actual_min::bigint,missed=actual_min<origin.predicted_min_minor,
+      closed_origin.user_id::text||':'||closed_origin.target_alpha::text,913)) then continue; end if;
+    select o.next_alpha into next_risk from public.money_engine_origins o where o.user_id=closed_origin.user_id
+      and o.target_alpha=closed_origin.target_alpha and o.closed_at is not null order by o.closed_at desc,o.id desc limit 1;
+    next_risk:= greatest(0,least(1,coalesce(next_risk,closed_origin.applied_alpha) + .005 *
+      (closed_origin.target_alpha-case when actual_min<closed_origin.predicted_min_minor then 1 else 0 end)));
+    update public.money_engine_origins set actual_min_minor=actual_min::bigint,missed=actual_min<closed_origin.predicted_min_minor,
       next_alpha=next_risk,coverage_observations=daily_count,coverage_hits=covered,forecast_score=predicted_score,
       baseline_score=simple_score,outcome_fingerprint=outcome_hash,closed_at=pg_catalog.clock_timestamp()
-    where id=origin.id;
+    where id=closed_origin.id;
     insert into public.money_calibration(user_id,kind,origin,target,predicted_q,covered,score,alpha_t)
-    values(origin.user_id,'min_cash',origin.origin_on,actual_min,origin.predicted_min_minor,actual_min>=origin.predicted_min_minor,
-      (origin.applied_alpha-case when actual_min<origin.predicted_min_minor then 1 else 0 end)*(actual_min-origin.predicted_min_minor),next_risk)
+    values(closed_origin.user_id,'min_cash',closed_origin.origin_on,actual_min,closed_origin.predicted_min_minor,actual_min>=closed_origin.predicted_min_minor,
+      (closed_origin.applied_alpha-case when actual_min<closed_origin.predicted_min_minor then 1 else 0 end)*(actual_min-closed_origin.predicted_min_minor),next_risk)
     on conflict(user_id,kind,origin,alpha_t) do nothing;
     closed:=closed+1;
   end loop;

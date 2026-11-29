@@ -208,6 +208,7 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
     </div>
     {editable && <div className="money-actions"><Button onClick={() => edit('reverse')}>Reverse…</Button>
       {row.kind !== 'transfer' && row.kind !== 'reversal' && <MoneyLink to={`/money/spend/e/${row.id}/replace`}>Replace…</MoneyLink>}</div>}
+    {row.kind === 'expense' && row.status === 'posted' && <MoneyLink to="/money/receipt" state={{ entryId: row.id }}>Attach receipt</MoneyLink>}
     {editor === 'category' && <Sheet open title="Change category" onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet">
       <form className="money-form" onSubmit={classify}><SelectField label="Category" name="categoryId" defaultValue={row.categoryId ?? ''}><option value="">Uncategorised</option>
         {snapshot.categories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}</SelectField>

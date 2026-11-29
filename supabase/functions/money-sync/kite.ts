@@ -1,3 +1,4 @@
+import { readBoundedText } from '../_shared/money/edge-input.ts'
 import { sha256 } from '../_shared/money/evidence.ts'
 import { validIsin } from '../_shared/money/investment-evidence.ts'
 import { cleanText, dayNumber, moneyRound } from '../_shared/money/stats.ts'
@@ -10,8 +11,7 @@ const text = (value: unknown, max: number): string => typeof value==='string' ? 
 
 async function successBody(response: Response): Promise<unknown> {
   if (!response.ok || Number(response.headers.get('content-length'))>4*1024*1024) throw new Error('Kite source unavailable')
-  const content = await response.text()
-  if (content.length>4*1024*1024) throw new Error('Kite source exceeded size limit')
+  const content = await readBoundedText(response.body,4*1024*1024)
   const decoded = dataRecord(JSON.parse(content))
   if (decoded?.status!=='success') throw new Error('Kite source unavailable')
   return decoded.data

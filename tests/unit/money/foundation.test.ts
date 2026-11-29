@@ -115,6 +115,8 @@ describe('money privacy and share routing', () => {
     const pdf = { kind: 'file' as const, files: [{ path: 'cache/a.pdf', name: 'a.pdf', mime: 'application/pdf', size: 100 }] };
     const csv = { kind: 'file' as const, files: [{ path: 'cache/a.csv', name: 'a.csv', mime: 'text/csv', size: 100 }] };
     expect(routeShare(pdf).kind).toBe('new-path'); expect(routeShare(pdf, { money: true }).kind).toBe('money-share');
-    expect(routeShare(csv).kind).toBe('unsupported'); expect(routeShare(csv, { money: true }).kind).toBe('money-import');
+    expect(routeShare(csv).kind).toBe('unsupported'); expect(routeShare(csv, { money: true }).kind).toBe('money-share');
+    const receipt = { kind: 'file' as const, files: [{ path: '/receipt.png', name: 'receipt.png', mime: 'image/png', size: 100 }] };
+    expect(routeShare(receipt).kind).toBe('unsupported'); expect(routeShare(receipt, { money: true }).kind).toBe('money-share');
   });
 });

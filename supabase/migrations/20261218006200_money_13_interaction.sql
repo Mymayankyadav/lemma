@@ -113,7 +113,7 @@ end;
 $$;
 revoke all on function lemma_money.create_proposal(uuid,uuid,jsonb,uuid,text) from public, anon, authenticated, service_role;
 
-create function lemma_money.approve_proposal(p_owner uuid,p_proposal public.money_proposals,p_options jsonb)
+create function lemma_money.apply_money_proposal(p_owner uuid,p_proposal public.money_proposals,p_options jsonb)
 returns jsonb language plpgsql set search_path = '' as $$
 declare
   p jsonb:=p_proposal.patch;
@@ -217,7 +217,7 @@ begin
   return command_result->'changed';
 end;
 $$;
-revoke all on function lemma_money.approve_proposal(uuid,public.money_proposals,jsonb) from public, anon, authenticated, service_role;
+revoke all on function lemma_money.apply_money_proposal(uuid,public.money_proposals,jsonb) from public, anon, authenticated, service_role;
 
 create function lemma_money.command_interaction(p_owner uuid,p_resource text,p_op text,p_id uuid,p_expected integer,
     p jsonb,p_source text,p_client text)
@@ -254,7 +254,7 @@ begin
         if proposal.expires_at<=pg_catalog.now() or proposal.snapshot_hash<>lemma_money.watermark(p_owner) then
           raise exception 'The proposal changed or expired. Review a fresh proposal.' using errcode='P4102';
         end if;
-        changes:=lemma_money.approve_proposal(p_owner,proposal,p);
+        changes:=lemma_money.apply_money_proposal(p_owner,proposal,p);
       else
         perform lemma_money.only_keys(p,array[]::text[],'patch');
       end if;

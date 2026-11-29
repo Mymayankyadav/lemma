@@ -241,7 +241,7 @@ create table public.money_jobs (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   kind text not null check (kind in ('forecast','series_detect','categorise','match_batch','supply_update','prices_ingest',
-    'kite_sync','valuations','analytics','goals_mc','exposures_ingest','calibration_close')),
+    'kite_sync','valuations','analytics','goals_mc','exposures_ingest','calibration_close','insights')),
   idempotency_key text not null,
   cursor jsonb,
   payload jsonb,
@@ -325,7 +325,7 @@ $policies$;
 insert into public.money_command_resources(resource,operations) values
   ('money_import_batches',array['resolve','resolve_row','commit','rollback']),
   ('money_observations',array['record']),
-  ('money_review_items',array['complete','snooze','dismiss']),
+  ('money_review_items',array['accept','complete','snooze','dismiss']),
   ('money_decisions',array['choose','record_outcome']);
 
 -- Full-migration PostgreSQL harnesses use no Storage schema. Deploy the

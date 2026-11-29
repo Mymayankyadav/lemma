@@ -30,6 +30,13 @@
       "exportPolicy": "Included in the authenticated Money export with credential fields removed",
       "deletionPolicy": "Removed when the owning account is deleted"
     },
+    "event_no": {
+      "classification": "command-managed",
+      "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export with credential fields removed",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
     "fee_minor": {
       "classification": "command-managed",
       "appPath": "src/data/money/api.ts via owner-scoped Money reads and commands",

@@ -1,4 +1,5 @@
 import { authGeneration, authOwner } from '../data/authBoundary';
+import { getMoneyOwnerSession } from '../data/money/session';
 import { getMode } from '../data/mode';
 import { isFlagOn } from '../flags';
 import { lemmaNative, type NativeMoneyIntakeStatus } from './bridge';
@@ -7,65 +8,105 @@ import { isNative } from './native';
 export const MONEY_CHANGED = 'lemma:money-changed';
 function requirePhone() {
   if (!isFlagOn('money') || !isNative()) throw new Error('This option is available in the Android app.');
-  if (getMode() !== 'live' || !authOwner()) throw new Error('Sign in before enabling Money intake.');
+  const ownerId = authOwner();
+  if (getMode() !== 'live' || !ownerId) throw new Error('Sign in before enabling Money intake.');
+  const generation = authGeneration();
+  return { ownerId, current: () => generation === authGeneration() && ownerId === authOwner() && getMode() === 'live' };
 }
 export async function moneyIntakeStatus(): Promise<NativeMoneyIntakeStatus & { available: boolean }> {
   if (!isNative() || !isFlagOn('money')) return { available: false, smsPermission: 'prompt', notificationAccess: false, smsEnabled: false, notificationsEnabled: false, pending: 0 };
   return { ...await (await lemmaNative()).moneyIntakeStatus(), available: true };
 }
+
+let intakeRevision = 0;
+let changingIntake = false;
 export async function setMoneyIntake(options: { sms: boolean; notifications: boolean }): Promise<void> {
-  requirePhone();
-  const ownerId = authOwner()!, generation = authGeneration(), native = await lemmaNative();
-  if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
-  await native.moneyIntakeSet({ ...options, ownerId });
-  if (generation !== authGeneration()) return;
-  if (options.notifications && !(await native.moneyIntakeStatus()).notificationAccess) await native.openMoneyNotificationSettings();
-  await drainMoneyIntake();
+  const binding = requirePhone();
+  const revision = ++intakeRevision;
+  changingIntake = true;
+  try {
+    const native = await lemmaNative();
+    if (!binding.current() || revision !== intakeRevision) throw new Error('The signed-in account or intake choice changed.');
+    await native.moneyIntakeSet({ ...options, ownerId: binding.ownerId });
+    if (!binding.current() || revision !== intakeRevision) return;
+    if (options.notifications) {
+      const status = await native.moneyIntakeStatus();
+      if (!status.notificationAccess && binding.current() && revision === intakeRevision) await native.openMoneyNotificationSettings();
+    }
+  } finally {
+    if (revision === intakeRevision) changingIntake = false;
+  }
+  if (binding.current() && revision === intakeRevision) await drainMoneyIntake();
 }
 export async function backfillMoneyIntake(days = 90): Promise<{ pending: number }> {
-  requirePhone();
+  const binding = requirePhone();
   if (!Number.isInteger(days) || days < 1 || days > 90) throw new Error('Choose between 1 and 90 days.');
-  const result = await (await lemmaNative()).moneyIntakeBackfill({ days });
+  const native = await lemmaNative();
+  if (!binding.current()) throw new Error('The signed-in account changed.');
+  const result = await native.moneyIntakeBackfill({ days, ownerId: binding.ownerId });
+  if (!binding.current()) throw new Error('The signed-in account changed.');
   await drainMoneyIntake();
   return result;
 }
 
-let draining = false;
-/** Only structured device observations leave the phone; an accepted alert is never a posted ledger entry. */
-export async function drainMoneyIntake(): Promise<void> {
-  if (draining || !isNative() || !isFlagOn('money') || getMode() !== 'live' || !authOwner()) return;
-  draining = true;
-  const generation = authGeneration(), owner = authOwner();
-  const current = () => generation === authGeneration() && owner === authOwner() && getMode() === 'live';
-  try {
-    const native = await lemmaNative(), db = (await import('../data/live/client')).liveClient();
-    for (let batch = 0; batch < 10 && current(); batch++) {
-      const { ownerId, items } = await native.moneyIntakePending();
-      if (!current() || ownerId !== owner || !items.length) return;
-      const { data: { session } } = await db.auth.getSession();
-      if (!current() || session?.user.id !== owner) return;
-      const { data, error } = await db.rpc('money_ingest_alerts', { p: { items: items.slice(0, 50) } });
-      if (error || !current()) return;
-      const accepted = (data as { acceptedIds?: unknown })?.acceptedIds;
-      const sent = new Set(items.map(item => item.id));
-      const ids = Array.isArray(accepted) ? accepted.filter((id): id is string => typeof id === 'string' && sent.has(id)) : [];
-      if (!ids.length || !current()) return;
-      await native.moneyIntakeAck({ ownerId, ids });
-      if (current()) window.dispatchEvent(new Event(MONEY_CHANGED));
+let drainInFlight: Promise<void> | null = null;
+let drainRequested = false;
+const canDrain = () => isNative() && isFlagOn('money') && getMode() === 'live' && Boolean(authOwner()) && !changingIntake;
+
+async function drainPendingMoney(): Promise<void> {
+  if (!canDrain()) return;
+  const binding = requirePhone();
+  const revision = intakeRevision;
+  const current = () => binding.current() && revision === intakeRevision && canDrain();
+  const native = await lemmaNative();
+  for (let batch = 0; batch < 10 && current(); batch++) {
+    const { ownerId, items } = await native.moneyIntakePending({ ownerId: binding.ownerId });
+    if (!current() || ownerId !== binding.ownerId || !items.length) return;
+    const session = await getMoneyOwnerSession();
+    if (!current() || session.owner !== ownerId) return;
+    session.assertCurrent();
+    const bounded = items.slice(0, 50);
+    const {data,error} = await session.client.rpc('money_ingest_alerts', {p:{ownerId,items:bounded}});
+    if (!current() || error) return;
+    const accepted = (data as { acceptedIds?: unknown })?.acceptedIds;
+    const sent = new Set(bounded.map(item => item.id));
+    const ids = Array.isArray(accepted) ? accepted.filter((id): id is string => typeof id === 'string' && sent.has(id)) : [];
+    if (!ids.length) return;
+    await native.moneyIntakeAck({ ownerId, ids });
+    if (current()) window.dispatchEvent(new Event(MONEY_CHANGED));
+  }
+}
+
+/** Coalesce foreground and receiver events while a verified owner upload is in progress. */
+export function drainMoneyIntake(): Promise<void> {
+  if (!canDrain()) return Promise.resolve();
+  drainRequested = true;
+  if (drainInFlight) return drainInFlight;
+  drainInFlight = Promise.resolve().then(async () => {
+    while (drainRequested && canDrain()) {
+      drainRequested = false;
+      try { await drainPendingMoney(); }
+      catch { /* The encrypted batch remains queued for the next signal. */ }
     }
-  } catch { /* Encrypted observations remain queued for the next foreground attempt. */ }
-  finally { draining = false; }
+  }).finally(() => {
+    drainInFlight = null;
+    if (drainRequested && canDrain()) void drainMoneyIntake();
+  });
+  return drainInFlight;
 }
 export async function unlockMoney(): Promise<void> {
-  requirePhone();
-  const generation = authGeneration();
-  const result = await (await lemmaNative()).moneyUnlock();
-  if (!result.authenticated || generation !== authGeneration()) throw new Error('Device confirmation was cancelled or the account changed.');
+  const binding = requirePhone();
+  const native = await lemmaNative();
+  if (!binding.current()) throw new Error('The signed-in account changed.');
+  const result = await native.moneyUnlock();
+  if (!result.authenticated || !binding.current()) throw new Error('Device confirmation was cancelled or the account changed.');
 }
-/** Opens a reviewed L2 payment intent. The return value never means that a payment succeeded. */
+/** Opens a reviewed L2 payment intent. The return value describes the app launch only. */
 export async function openMoneyUpi(uri: string): Promise<{ opened: boolean }> {
-  requirePhone();
+  const binding = requirePhone();
   if (!isFlagOn('moneyExecute')) throw new Error('Money handoffs are disabled.');
   await unlockMoney();
-  return (await lemmaNative()).moneyOpenUpi({ url: uri });
+  const native = await lemmaNative();
+  if (!binding.current()) throw new Error('The signed-in account changed.');
+  return native.moneyOpenUpi({ url: uri });
 }
