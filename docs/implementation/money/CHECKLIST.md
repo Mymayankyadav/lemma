@@ -9,6 +9,16 @@ Owner task N261 consolidates the supplied nine-phase plan into one PR. Source-pl
 - [x] Keep one branch and PR; use checkpoint pushes at most 15 minutes apart.
 - [x] Use recommended initial choices: Library placement, CSV/PDF first, no new dependencies, 95% certainty, editable reserve, L2 ceiling, and research-only heavy models.
 
+## Checkpoint 1
+
+- [x] Six default-off flags and typed app contracts.
+- [x] Exact synthetic persona balances and holdings.
+- [x] Private ledger tables, deferred balance rules, immutable postings and compensating reversals.
+- [x] Idempotent versioned ledger commands and private receipts.
+- [x] Focused PostgreSQL owner/OAuth/provenance/reversal checks passed.
+- [x] Live/demo adapter foundations and shared local capture parser.
+- [ ] Remaining app screens, domain services and integration are actively being built.
+
 ## Remaining implementation
 
 - [ ] Foundations: flags, contracts, persona, owner-scoped ledger, command receipts/undo and seeded harness (plan N261–N264).

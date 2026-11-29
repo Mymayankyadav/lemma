@@ -1,0 +1,21 @@
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { authOwner, authSignedOut, onAccountChange } from '../authBoundary';
+import { readDeviceSession } from '../deviceSession';
+import { getMode, getDemoProfile } from '../mode';
+import { isFlagOn } from '../../flags';
+import { getMoneyApi } from './api';
+function moneyOwner(): string | null {
+  return getMode() === 'demo' ? `demo:${getDemoProfile()}` : authSignedOut() ? null : authOwner() ?? readDeviceSession()?.ownerId ?? null;
+}
+export function useMoneySnapshot(enabled = true) {
+  const client = useQueryClient();
+  const [owner, setOwner] = useState(moneyOwner);
+  useEffect(() => onAccountChange(() => { client.removeQueries({ queryKey: ['money'] }); setOwner(moneyOwner()); }), [client]);
+  return useQuery({ queryKey: ['money', owner, 'snapshot'], enabled: enabled && isFlagOn('money') && !!owner,
+    staleTime: 15_000, gcTime: 60_000, retry: false, queryFn: () => getMoneyApi().snapshot() });
+}
+export function useRefreshMoney() {
+  const client = useQueryClient();
+  return async () => { await Promise.all(['money', 'home', 'proposals', 'calendar'].map(key => client.invalidateQueries({ queryKey: [key] }))); };
+}

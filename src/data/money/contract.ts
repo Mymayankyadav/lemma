@@ -1,0 +1,197 @@
+/** Money values cross a boundary as safe integer paise; units and rates remain decimal strings. */
+export type MoneyMinor = number;
+export type CivilDate = string;
+export type EvidenceGrade = 'confirmed' | 'derived' | 'alert' | 'reported' | 'estimated' | 'stale' | 'missing';
+export interface Fact<T = number> {
+  value: T;
+  unit: string;
+  grade: EvidenceGrade;
+  asOf: string;
+  basis: string[];
+  note?: string;
+  range?: { p05: number; p50: number; p95: number };
+}
+export type AccountKind = 'bank' | 'cash' | 'upi_lite' | 'credit_card' | 'wallet' | 'investment' | 'loan';
+export interface Account {
+  id: string; version: number; label: string; kind: AccountKind; currency: 'INR';
+  mask: string | null; balanceMinor: MoneyMinor; availableMinor: MoneyMinor | null;
+  includeInAvailable: boolean; liquidity: 'instant' | 'delayed' | 'locked';
+  grade: EvidenceGrade; asOf: string; coverage: string; archived: boolean;
+  statementDay?: number | null; dueDay?: number | null;
+}
+export interface Posting {
+  id: string; entryId: string; accountId: string | null; bucket: string | null;
+  amountMinor: MoneyMinor; currency: 'INR';
+}
+export interface Entry {
+  id: string; version: number; accountId: string; valueOn: CivilDate;
+  amountMinor: MoneyMinor; currency: 'INR'; kind: 'expense' | 'income' | 'transfer' | 'opening' | 'reversal';
+  status: 'draft' | 'posted' | 'reversed'; categoryId: string | null; merchantText: string;
+  noteText: string; grade: EvidenceGrade; createdAt: string; reversesEntryId: string | null;
+  importBatchId?: string | null; postings: Posting[]; splits: { categoryId: string; amountMinor: MoneyMinor }[];
+}
+export interface Category { id: string; label: string; essential: boolean; }
+export interface Evidence {
+  id: string; kind: 'statement' | 'sms' | 'notification' | 'manual' | 'cas' | 'provider' | 'receipt';
+  grade: EvidenceGrade; asOf: string; label: string; accountId: string | null; hash: string | null;
+}
+export interface Obligation {
+  id: string; version: number; label: string; dueOn: CivilDate; amountMinor: MoneyMinor;
+  accountId: string | null; kind: 'bill' | 'income' | 'sip' | 'card_due';
+  status: 'scheduled' | 'paid' | 'skipped'; autopay: boolean; seriesId: string | null;
+  entryId?: string | null; grade: EvidenceGrade;
+}
+export interface RecurringSeries {
+  id: string; version: number; label: string; kind: 'income' | 'expense';
+  amountMinor: MoneyMinor; cadence: 'weekly' | 'monthly' | 'yearly'; nextOn: CivilDate;
+  status: 'proposed' | 'active' | 'paused' | 'ended'; accountId: string | null;
+}
+export interface Envelope {
+  id: string; version: number; label: string; period: string; categoryId: string | null;
+  budgetMinor: MoneyMinor; spentMinor: MoneyMinor; hard: boolean;
+}
+export interface MoneyPolicy {
+  id: string; version: number; label: string; enabled: boolean; effect: 'block' | 'warn';
+  kind: 'reserve' | 'category_cap' | 'purchase_cap' | 'cooldown'; limitMinor: MoneyMinor | null;
+  categoryId: string | null; days: number | null;
+}
+export interface Reservation {
+  id: string; version: number; label: string; amountMinor: MoneyMinor; dueOn: CivilDate;
+  status: 'active' | 'released'; decisionId: string | null;
+}
+export interface WishlistItem {
+  id: string; version: number; title: string; amountMinor: MoneyMinor;
+  status: 'waiting' | 'ready' | 'bought' | 'dropped'; addedOn: CivilDate; checkOn: CivilDate;
+}
+export interface SupplyItem {
+  id: string; version: number; label: string; area: string; unit: string;
+  quantity: string; observedOn: CivilDate; estimatedQuantity: string;
+  dailyRate: number; reorderAt: number; expiresOn: CivilDate | null;
+  status: 'enough' | 'check' | 'low' | 'out'; grade: EvidenceGrade; archived: boolean;
+}
+export interface Holding {
+  id: string; version: number; accountId: string; instrumentId: string; label: string;
+  kind: 'mutual_fund' | 'stock' | 'etf' | 'epf' | 'ppf' | 'fd';
+  assetClass: 'equity' | 'debt' | 'gold' | 'cash'; units: string; price: string;
+  costMinor: MoneyMinor; valueMinor: MoneyMinor; grade: EvidenceGrade; asOf: string;
+  isin?: string | null; lockedUntil?: CivilDate | null;
+}
+export interface InvestmentGoal {
+  id: string; version: number; label: string; targetMinor: MoneyMinor; targetOn: CivilDate;
+  allocatedMinor: MoneyMinor; monthlyMinor: MoneyMinor; probability: number | null; priority: number;
+}
+export interface ForecastPoint {
+  date: CivilDate; p05: MoneyMinor; p50: MoneyMinor; p95: MoneyMinor; reserveMinor: MoneyMinor;
+  p25?: MoneyMinor; p75?: MoneyMinor;
+}
+export interface ForecastView {
+  asOf: string; watermark: string; engine: 'simple' | 'advanced'; seed: number;
+  horizonOn: CivilDate; points: ForecastPoint[];
+  safeToSpend: { certainty: 90 | 95 | 99; amountMinor: MoneyMinor }[];
+  calibration: { periods: number; breaches: number; status: 'learning' | 'calibrated' | 'degraded'; note: string };
+  assumptions: string[]; grade: EvidenceGrade;
+  lowest?: { date: CivilDate; amountMinor: MoneyMinor };
+  scenarios?: { key: string; label: string; amountMinor: MoneyMinor }[];
+}
+export interface ProofOption {
+  key: string; label: string; amountMinor: MoneyMinor; feasible: boolean;
+  reasons: string[]; utility: number | null;
+}
+export interface ProofCard {
+  id: string; version: number; code: string; kind: 'purchase' | 'meal' | 'transport' | 'rebalance';
+  title: string; status: 'draft' | 'evaluated' | 'chosen' | 'expired';
+  verdict: 'buy' | 'wait' | 'skip' | 'blocked' | 'needs_input';
+  summary: string; amountMinor: MoneyMinor; currency: 'INR';
+  asOf: string; watermark: string; expiresAt: string; grade: EvidenceGrade;
+  facts: { label: string; fact: Fact }[]; options: ProofOption[];
+  rules: { label: string; passed: boolean; hard: boolean }[];
+  assumptions: string[]; questions: string[]; chosenKey: string | null; evidenceIds: string[];
+}
+export interface MoneyProposal {
+  id: string; version: number; title: string; kind: string; status: 'pending' | 'accepted' | 'rejected' | 'expired';
+  reason: string; createdAt: string; expiresAt: string; snapshotHash: string;
+  patch: Record<string, unknown>; effects: string[];
+}
+export interface MoneyConnection {
+  id: string; version: number; label: string; scopes: string[]; purposes: string[];
+  expiresAt: string; revokedAt: string | null; lastUsedAt: string | null;
+}
+export interface MoneySettings {
+  version: number; currency: 'INR'; timeZone: string; reserveMinor: MoneyMinor;
+  certainty: 90 | 95 | 99; horizonDays: number; countExpectedIncome: boolean;
+  blurAmounts: boolean; hideOnToday: boolean; retentionYears: number;
+  engine: 'simple' | 'advanced'; intakeEnabled: boolean;
+}
+export interface ImportProof { key: string; label: string; passed: boolean; detail: string; row?: number; }
+export interface ImportRow {
+  id: string; valueOn: CivilDate; amountMinor: MoneyMinor; balanceMinor: MoneyMinor | null;
+  narrationText: string; reference: string | null; disposition: 'create' | 'link' | 'ignore' | 'review';
+  linkedEntryId: string | null;
+}
+export interface ImportBatch {
+  id: string; version: number; accountId: string; fileName: string; fileHash: string;
+  template: string; status: 'parsed' | 'needs_review' | 'committed' | 'rolled_back' | 'failed';
+  openingMinor: MoneyMinor; closingMinor: MoneyMinor; fromOn: CivilDate; toOn: CivilDate;
+  proofs: ImportProof[]; rows: ImportRow[]; createdAt: string;
+}
+export interface MoneyTodayCard {
+  availableNow: Fact; safeToSpend: Fact | null;
+  urgent: { label: string; dueOn: CivilDate; amountMinor: MoneyMinor; href: string } | null;
+  hidden: boolean; blurAmounts: boolean; asOf: string;
+  todayAllowance?: Fact; horizonOn?: CivilDate;
+}
+export interface MoneySnapshot {
+  asOf: string; watermark: string; mode: 'demo' | 'live'; settings: MoneySettings;
+  availableNow: Fact; investmentValue: Fact; safeToSpend: Fact | null;
+  committed?: Fact; netWorth?: Fact; lockedValue?: Fact; todayAllowance?: Fact;
+  accounts: Account[]; entries: Entry[]; categories: Category[]; evidence: Evidence[];
+  obligations: Obligation[]; series: RecurringSeries[]; envelopes: Envelope[];
+  policies: MoneyPolicy[]; reservations: Reservation[]; wishlist: WishlistItem[];
+  supplies: SupplyItem[]; holdings: Holding[]; goals: InvestmentGoal[];
+  decisions: ProofCard[]; proposals: MoneyProposal[]; connections: MoneyConnection[];
+  imports: ImportBatch[]; forecast: ForecastView | null;
+  notices: { id: string; label: string; detail: string; href: string; severity: 'info' | 'warning' }[];
+}
+export type MoneyResource = 'money_accounts' | 'money_entries' | 'money_categories' | 'money_settings' |
+  'money_obligations' | 'money_series' | 'money_envelopes' | 'money_policies' | 'money_reservations' |
+  'money_wishlist' | 'money_import_batches' | 'money_decisions' | 'money_proposals' | 'money_grants' |
+  'supply_items' | 'supply_observations' | 'invest_holdings' | 'invest_goals' | 'invest_trades' | 'money_executions';
+export interface MoneyCommand {
+  operationId: string; schemaVersion: 1; resource: MoneyResource; operation: string;
+  target: { id: string }; expectedVersion: number; patch: Record<string, unknown>;
+}
+export interface MoneyReceipt {
+  operationId: string; status: 'applied' | 'replayed' | 'conflict' | 'rejected' | 'needs_review';
+  changed: { resource: string; id: string; version: number }[]; actionNo: number | null;
+  conflict: { message: string; currentVersion?: number } | null;
+  effects?: Record<string, unknown>; result?: Record<string, unknown>; message?: string;
+}
+export interface EntryQuery {
+  fromOn?: CivilDate; toOn?: CivilDate; accountId?: string; categoryId?: string;
+  text?: string; kind?: Entry['kind']; cursor?: string; limit?: number;
+}
+export interface EntryPage {
+  items: Entry[]; total: number; nextCursor: string | null;
+  totals: { debitMinor: MoneyMinor; creditMinor: MoneyMinor };
+}
+export interface EvaluateRequest {
+  kind: 'purchase' | 'meal' | 'transport'; title: string; amountMinor: MoneyMinor;
+  accountId?: string; categoryId?: string; supplyId?: string; neededOn?: CivilDate;
+  replacement?: boolean; usableCount?: number; decisionId?: string;
+  options?: { key: string; label: string; amountMinor: MoneyMinor; [key: string]: unknown }[];
+}
+export interface ImportRequest {
+  accountId: string; fileName: string; fileHash: string; template: string;
+  openingMinor: MoneyMinor; closingMinor: MoneyMinor; fromOn: CivilDate; toOn: CivilDate;
+  rows: ImportRow[]; proofs: ImportProof[];
+}
+export interface MoneyApi {
+  readonly mode: 'demo' | 'live';
+  snapshot(): Promise<MoneySnapshot>;
+  command(command: MoneyCommand): Promise<MoneyReceipt>;
+  listEntries(query?: EntryQuery): Promise<EntryPage>;
+  evaluate(request: EvaluateRequest): Promise<ProofCard>;
+  previewImport(request: ImportRequest): Promise<ImportBatch>;
+  exportAll(): Promise<string>;
+  grantAudit(id: string): Promise<{ at: string; tool: string; purpose: string; summary: string }[]>;
+}

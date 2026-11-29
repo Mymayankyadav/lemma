@@ -1,0 +1,324 @@
+import type { Account, Entry, EntryPage, EntryQuery, EvaluateRequest, ImportBatch, ImportRequest, MoneyApi, MoneyCommand, MoneyReceipt, MoneyResource, MoneySnapshot, ProofCard } from './contract';
+import { buildMoneyPersona, emptyMoneySnapshot, MONEY_PERSONA_AS_OF } from './persona';
+import { civilDate, cleanMoneyText, makeMoneyCommand, minor, moneyFact } from './value';
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const collections: Partial<Record<MoneyResource, keyof MoneySnapshot>> = {
+  money_accounts: 'accounts', money_entries: 'entries', money_categories: 'categories', money_obligations: 'obligations',
+  money_series: 'series', money_envelopes: 'envelopes', money_policies: 'policies', money_reservations: 'reservations',
+  money_wishlist: 'wishlist', supply_items: 'supplies', invest_holdings: 'holdings', invest_goals: 'goals',
+  money_decisions: 'decisions', money_proposals: 'proposals', money_grants: 'connections', money_import_batches: 'imports',
+};
+const mutable: Record<string, readonly string[]> = {
+  money_accounts: ['label', 'mask', 'includeInAvailable', 'liquidity', 'coverage', 'statementDay', 'dueDay'],
+  money_obligations: ['label', 'dueOn', 'amountMinor', 'accountId', 'kind', 'autopay'],
+  money_series: ['label', 'amountMinor', 'cadence', 'nextOn', 'accountId', 'kind'],
+  money_envelopes: ['label', 'period', 'categoryId', 'budgetMinor', 'hard'],
+  money_policies: ['label', 'enabled', 'effect', 'kind', 'limitMinor', 'categoryId', 'days'],
+  money_reservations: ['label', 'amountMinor', 'dueOn', 'decisionId'],
+  money_wishlist: ['title', 'amountMinor', 'checkOn'],
+  supply_items: ['label', 'area', 'unit', 'quantity', 'observedOn', 'dailyRate', 'reorderAt', 'expiresOn'],
+  invest_goals: ['label', 'targetMinor', 'targetOn', 'allocatedMinor', 'monthlyMinor', 'priority'],
+  invest_holdings: ['label', 'units', 'price', 'costMinor', 'valueMinor', 'kind', 'assetClass', 'accountId', 'instrumentId', 'asOf'],
+  money_categories: ['label', 'essential'],
+};
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') return `{${Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  return JSON.stringify(value);
+}
+function reject(message: string): never { throw new Error(message); }
+function label(value: unknown): string { const text = cleanMoneyText(value, 120); return text || reject('Enter a name'); }
+function safePatch(resource: string, patch: Record<string, unknown>): Record<string, unknown> {
+  const allowed = mutable[resource];
+  if (!allowed) return reject('This resource cannot be edited directly');
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (!allowed.includes(key)) reject(`Unknown ${resource} field: ${key}`);
+    if (/Minor$/.test(key) && value !== null) result[key] = minor(value);
+    else if (/On$/.test(key) && value !== null) result[key] = civilDate(String(value));
+    else if (['label', 'title', 'area', 'unit', 'coverage'].includes(key)) result[key] = label(value);
+    else result[key] = value;
+  }
+  return result;
+}
+export function entriesPage(entries: Entry[], query: EntryQuery = {}): EntryPage {
+  if (query.fromOn) civilDate(query.fromOn);
+  if (query.toOn) civilDate(query.toOn);
+  if (query.fromOn && query.toOn && (Date.parse(query.toOn) - Date.parse(query.fromOn)) / 86400000 > 400) reject('Use a date range of 400 days or less');
+  const filtered = entries.filter(row => row.kind !== 'opening' && (!query.fromOn || row.valueOn >= query.fromOn) && (!query.toOn || row.valueOn <= query.toOn)
+    && (!query.accountId || row.accountId === query.accountId) && (!query.categoryId || row.categoryId === query.categoryId)
+    && (!query.kind || row.kind === query.kind) && (!query.text || `${row.merchantText} ${row.noteText}`.toLowerCase().includes(query.text.toLowerCase())))
+    .sort((a, b) => b.valueOn.localeCompare(a.valueOn) || b.id.localeCompare(a.id));
+  const offset = query.cursor ? Number(query.cursor) : 0;
+  if (!Number.isSafeInteger(offset) || offset < 0) reject('Invalid entry cursor');
+  const limit = Math.max(1, Math.min(50, Math.floor(query.limit ?? 50)));
+  return { items: structuredClone(filtered.slice(offset, offset + limit)), total: filtered.length,
+    nextCursor: offset + limit < filtered.length ? String(offset + limit) : null,
+    totals: { debitMinor: minor(filtered.reduce((sum, row) => sum + Math.max(0, -row.amountMinor), 0)), creditMinor: minor(filtered.reduce((sum, row) => sum + Math.max(0, row.amountMinor), 0)) } };
+}
+
+/** Tab-scoped synthetic state only. Live financial records never use this store. */
+export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick<Storage, 'getItem' | 'setItem'>; profile?: string } = {}): MoneyApi {
+  const key = `lemma.money-demo.v1:${options.profile ?? (options.firstUse ? 'first-use' : 'default')}`;
+  let state = options.firstUse ? emptyMoneySnapshot('demo', MONEY_PERSONA_AS_OF) : buildMoneyPersona();
+  let sequence = 1;
+  const receipts = new Map<string, { fingerprint: string; receipt: MoneyReceipt }>();
+  try {
+    const saved = options.storage?.getItem(key);
+    if (saved) {
+      const stored = JSON.parse(saved) as { state?: MoneySnapshot; sequence?: number; receipts?: [string, { fingerprint: string; receipt: MoneyReceipt }][] };
+      if (stored.state?.mode === 'demo' && stored.state.accounts && stored.state.settings) {
+        state = stored.state; sequence = stored.sequence ?? 1;
+        for (const [id, receipt] of stored.receipts ?? []) receipts.set(id, receipt);
+      }
+    }
+  } catch { /* A damaged demo store starts again; real account data is not involved. */ }
+  const save = () => { try { options.storage?.setItem(key, JSON.stringify({ state, sequence, receipts: [...receipts.entries()] })); } catch { /* Memory remains usable when storage is full or disabled. */ } };
+  const now = () => new Date().toISOString();
+  const account = (id: unknown) => state.accounts.find(row => row.id === id && !row.archived) ?? reject('Choose an active account');
+  function recalculate(): void {
+    for (const row of state.accounts) {
+      row.balanceMinor = minor(state.entries.filter(entry => entry.status !== 'draft').flatMap(entry => entry.postings).filter(post => post.accountId === row.id).reduce((sum, post) => sum + post.amountMinor, 0));
+      row.availableMinor = row.kind === 'credit_card' ? null : row.balanceMinor;
+    }
+    const balance = state.accounts.filter(row => !row.archived && row.includeInAvailable && row.liquidity === 'instant').reduce((sum, row) => sum + row.balanceMinor, 0);
+    state.availableNow = moneyFact(balance, now(), state.accounts.length ? 'derived' : 'missing', state.accounts.map(row => `account:${row.id}@${row.version}`));
+    state.investmentValue = moneyFact(state.holdings.reduce((sum, row) => sum + row.valueMinor, 0), now(), state.holdings.length ? 'derived' : 'missing', state.holdings.map(row => `holding:${row.id}@${row.version}`));
+    for (const envelope of state.envelopes) {
+      envelope.spentMinor = -state.entries.filter(entry => entry.status !== 'draft' && entry.categoryId === envelope.categoryId && entry.valueOn.startsWith(envelope.period)).reduce((sum, entry) => sum + entry.amountMinor, 0);
+    }
+    // Once inputs change, an old forecast cannot remain an apparently current proof.
+    state.forecast = null; state.safeToSpend = null;
+    state.asOf = now(); state.watermark = `demo:${++sequence}`;
+  }
+  function addEntry(id: string, patch: Record<string, unknown>, kind?: Entry['kind'], reverseOf?: Entry): Entry {
+    const target = account(patch.accountId), amount = minor(patch.amountMinor);
+    if (!amount) reject('Amount must be nonzero');
+    const valueOn = civilDate(String(patch.valueOn ?? patch.occurredOn ?? state.asOf.slice(0, 10)));
+    const entry: Entry = { id, version: 1, accountId: target.id, valueOn, amountMinor: amount, currency: 'INR',
+      kind: kind ?? (amount < 0 ? 'expense' : 'income'), status: 'posted', categoryId: typeof patch.categoryId === 'string' ? patch.categoryId : null,
+      merchantText: cleanMoneyText(patch.merchantText ?? patch.counterpartyText ?? '', 120), noteText: cleanMoneyText(patch.noteText),
+      grade: 'reported', createdAt: now(), reversesEntryId: reverseOf?.id ?? null, splits: [], postings: [] };
+    if (patch.currency !== undefined && patch.currency !== 'INR') reject('Only INR is supported');
+    if (entry.categoryId && !state.categories.some(row => row.id === entry.categoryId)) reject('Choose a category');
+    if (Array.isArray(patch.splits)) {
+      entry.splits = patch.splits.map(split => {
+        if (!split || typeof split !== 'object') return reject('Invalid category split');
+        const row = split as Record<string, unknown>;
+        const amountMinor = minor(row.amountMinor);
+        if (amountMinor < 0 || !state.categories.some(category => category.id === row.categoryId)) reject('Invalid category split');
+        return { categoryId: String(row.categoryId), amountMinor };
+      });
+      if (entry.splits.reduce((sum, split) => sum + split.amountMinor, 0) !== Math.abs(amount)) reject('Splits must equal the entry amount');
+    }
+    entry.postings = reverseOf ? reverseOf.postings.map(post => ({ ...post, id: crypto.randomUUID(), entryId: id, amountMinor: -post.amountMinor })) : [
+      { id: crypto.randomUUID(), entryId: id, accountId: target.id, bucket: null, amountMinor: amount, currency: 'INR' },
+      { id: crypto.randomUUID(), entryId: id, accountId: null, bucket: kind === 'opening' ? 'opening_equity' : amount < 0 ? 'expense' : 'income', amountMinor: -amount, currency: 'INR' },
+    ];
+    state.entries.push(entry); return entry;
+  }
+  function reversal(entry: Entry, reason: unknown): Entry {
+    if (entry.status !== 'posted') return reject('Only a posted entry can be reversed');
+    const reversed = addEntry(crypto.randomUUID(), { accountId: entry.accountId, amountMinor: -entry.amountMinor, valueOn: entry.valueOn,
+      categoryId: entry.categoryId, merchantText: entry.merchantText, noteText: label(reason ?? 'Reversed by you') }, 'reversal', entry);
+    entry.status = 'reversed'; entry.version++; return reversed;
+  }
+  function importProofs(input: ImportRequest): void {
+    account(input.accountId); minor(input.openingMinor); minor(input.closingMinor);
+    civilDate(input.fromOn); civilDate(input.toOn);
+    if (input.fromOn > input.toOn) reject('Statement dates are reversed');
+    if (!input.rows.length || input.rows.length > 10_000) reject('Import must contain 1–10,000 rows');
+    let balance = input.openingMinor;
+    for (const row of input.rows) {
+      civilDate(row.valueOn); minor(row.amountMinor);
+      if (row.valueOn < input.fromOn || row.valueOn > input.toOn) reject('Statement row is outside its date range');
+      balance = minor(balance + row.amountMinor);
+      if (row.balanceMinor !== null && row.balanceMinor !== balance) reject('Statement running balance does not reconcile');
+    }
+    if (balance !== input.closingMinor) reject('Statement opening balance plus movements does not equal closing balance');
+    if (input.proofs.some(proof => !proof.passed)) reject('Resolve failed statement proofs before importing');
+  }
+  function execute(command: MoneyCommand): MoneyReceipt {
+    const { resource, operation, target, patch, expectedVersion } = command;
+    const receipt: MoneyReceipt = { operationId: command.operationId, status: 'applied', changed: [], actionNo: sequence + 1, conflict: null };
+    const collection = collections[resource];
+    const rows = collection ? state[collection] as unknown as { id: string; version?: number; [key: string]: unknown }[] : [];
+    const row = rows.find(value => value.id === target.id);
+    const creates = ['create', 'add', 'create_manual', 'transfer', 'create_transfer', 'prepare', 'record_trade'].includes(operation);
+    if (resource !== 'money_settings' && !creates && !row && operation !== 'revoke_all') reject('The record no longer exists');
+    const version = resource === 'money_settings' ? state.settings.version : row?.version ?? 0;
+    if (expectedVersion !== version || creates && row) return { ...receipt, status: 'conflict', actionNo: null,
+      conflict: { message: 'This record changed. Refresh before saving.', currentVersion: version } };
+    const mark = (id = target.id, v = version + 1, res: string = resource) => receipt.changed.push({ resource: res, id, version: v });
+    if (resource === 'money_settings') {
+      if (operation !== 'update') reject('Settings only support update');
+      const allowed = ['reserveMinor', 'certainty', 'horizonDays', 'countExpectedIncome', 'blurAmounts', 'hideOnToday', 'retentionYears', 'engine', 'intakeEnabled', 'timeZone'];
+      for (const name of Object.keys(patch)) if (!allowed.includes(name)) reject(`Unknown settings field: ${name}`);
+      if ('reserveMinor' in patch && minor(patch.reserveMinor) < 0) reject('Reserve must not be negative');
+      if ('certainty' in patch && ![90, 95, 99].includes(Number(patch.certainty))) reject('Choose 90%, 95% or 99% certainty');
+      if ('retentionYears' in patch && (!Number.isInteger(patch.retentionYears) || Number(patch.retentionYears) < 1 || Number(patch.retentionYears) > 10)) reject('Retention must be 1–10 years');
+      if ('horizonDays' in patch && (!Number.isInteger(patch.horizonDays) || Number(patch.horizonDays) < 1 || Number(patch.horizonDays) > 400)) reject('Forecast horizon must be 1–400 days');
+      if (patch.engine === 'advanced') reject('The advanced engine needs live quality evidence before promotion');
+      for (const name of ['countExpectedIncome', 'blurAmounts', 'hideOnToday', 'intakeEnabled']) if (name in patch && typeof patch[name] !== 'boolean') reject(`${name} must be a boolean`);
+      if (patch.timeZone) new Intl.DateTimeFormat('en', { timeZone: String(patch.timeZone) }).format();
+      state.settings = { ...state.settings, ...patch, version: version + 1 }; mark();
+    } else if (resource === 'money_accounts' && operation === 'create') {
+      const kind = String(patch.kind) as Account['kind'];
+      if (!['bank', 'cash', 'upi_lite', 'credit_card', 'wallet', 'investment', 'loan'].includes(kind)) reject('Choose an account kind');
+      const balance = minor(patch.openingBalanceMinor ?? patch.balanceMinor ?? 0);
+      const accountRow: Account = { id: target.id, version: 1, label: label(patch.label ?? patch.labelText), kind, mask: patch.mask ? cleanMoneyText(patch.mask, 4) : null,
+        currency: 'INR', balanceMinor: 0, availableMinor: 0, includeInAvailable: kind !== 'investment' && kind !== 'loan', liquidity: kind === 'investment' ? 'locked' : 'instant',
+        grade: 'reported', asOf: now(), coverage: 'Your entries', archived: false, statementDay: null, dueDay: null };
+      if (patch.currency !== undefined && patch.currency !== 'INR') reject('Only INR is supported');
+      state.accounts.push(accountRow);
+      if (balance) addEntry(crypto.randomUUID(), { accountId: target.id, amountMinor: balance, valueOn: patch.openingOn ?? state.asOf.slice(0, 10), merchantText: 'Opening balance' }, 'opening');
+      mark(target.id, 1);
+    } else if (resource === 'money_entries') {
+      if (operation === 'create_manual') { addEntry(target.id, patch); mark(target.id, 1); }
+      else if (operation === 'create_transfer' || operation === 'transfer') {
+        const from = account(patch.fromAccountId), to = account(patch.toAccountId), amount = minor(patch.amountMinor);
+        if (from.id === to.id || amount <= 0) reject('Choose two different accounts and a positive amount');
+        const created = addEntry(target.id, { ...patch, accountId: from.id, amountMinor: -amount }, 'transfer');
+        created.postings[1].accountId = to.id; created.postings[1].bucket = null; mark(target.id, 1);
+      } else if (operation === 'reverse' || operation === 'replace') {
+        const original = state.entries.find(value => value.id === target.id)!;
+        const reversed = reversal(original, patch.reason ?? patch.reasonText); mark(original.id, original.version); mark(reversed.id, 1);
+        if (operation === 'replace') { const replacement = addEntry(crypto.randomUUID(), (patch.replacement as Record<string, unknown>) ?? patch); mark(replacement.id, 1); }
+      } else if (operation === 'classify') {
+        const original = state.entries.find(value => value.id === target.id)!;
+        if (patch.categoryId && !state.categories.some(category => category.id === patch.categoryId)) reject('Choose a category');
+        original.categoryId = patch.categoryId ? String(patch.categoryId) : null;
+        if (patch.noteText !== undefined) original.noteText = cleanMoneyText(patch.noteText);
+        original.version++; mark(original.id, original.version);
+      } else reject('Posted money is immutable; reverse or replace it');
+    } else if (resource === 'money_import_batches') {
+      const batch = state.imports.find(value => value.id === target.id)!;
+      if (operation === 'commit') {
+        if (batch.status !== 'parsed' && batch.status !== 'needs_review') reject('This import cannot be committed');
+        importProofs(batch);
+        if (batch.rows.some(value => value.disposition === 'review')) reject('Resolve rows that need review');
+        for (const imported of batch.rows) if (imported.disposition === 'create') {
+          const created = addEntry(crypto.randomUUID(), { accountId: batch.accountId, amountMinor: imported.amountMinor, valueOn: imported.valueOn, merchantText: imported.narrationText });
+          created.importBatchId = batch.id; created.grade = 'confirmed'; imported.linkedEntryId = created.id; mark(created.id, 1, 'money_entries');
+        }
+        batch.status = 'committed';
+      } else if (operation === 'rollback') {
+        if (batch.status !== 'committed') reject('Only a committed import can be rolled back');
+        for (const imported of state.entries.filter(entry => entry.importBatchId === batch.id && entry.status === 'posted')) reversal(imported, patch.reason ?? 'Import rolled back');
+        batch.status = 'rolled_back';
+      } else if (operation === 'resolve') {
+        if (batch.status !== 'parsed' && batch.status !== 'needs_review') reject('This import is no longer editable');
+        const imported = batch.rows.find(value => value.id === patch.rowId) ?? reject('Choose a statement row');
+        if (!['create', 'link', 'ignore'].includes(String(patch.disposition))) reject('Choose create, link or ignore');
+        if (patch.disposition === 'link') {
+          const linked = state.entries.find(entry => entry.id === patch.entryId && entry.accountId === batch.accountId);
+          if (!linked || linked.amountMinor !== imported.amountMinor) reject('The linked entry must have the same account and amount');
+          imported.linkedEntryId = linked.id;
+        }
+        imported.disposition = patch.disposition as 'create' | 'link' | 'ignore';
+      } else reject('Unsupported import operation');
+      batch.version++; mark(batch.id, batch.version);
+    } else if (resource === 'money_decisions' && operation === 'choose') {
+      const decision = state.decisions.find(value => value.id === target.id)!;
+      if (Date.parse(decision.expiresAt) <= Date.now() || decision.watermark !== state.watermark) reject('This proof is stale. Recalculate before choosing');
+      if (decision.status !== 'evaluated') reject('This decision has already been chosen');
+      const option = decision.options.find(value => value.key === patch.chosenKey) ?? reject('Choose an option');
+      if (!option.feasible || decision.rules.some(rule => rule.hard && !rule.passed)) reject('A hard policy blocks this choice');
+      decision.chosenKey = option.key; decision.status = 'chosen'; decision.version++; mark(decision.id, decision.version);
+    } else if (resource === 'money_proposals' && ['approve', 'accept', 'reject'].includes(operation)) {
+      const proposal = state.proposals.find(value => value.id === target.id)!;
+      if (proposal.status !== 'pending' || Date.parse(proposal.expiresAt) <= Date.now()) reject('This proposal is no longer pending');
+      if (operation !== 'reject' && proposal.snapshotHash !== state.watermark) reject('This proposal is stale. Review an updated proposal');
+      proposal.status = operation === 'reject' ? 'rejected' : 'accepted'; proposal.version++; mark(proposal.id, proposal.version);
+    } else if (resource === 'money_grants' && (operation === 'revoke' || operation === 'revoke_all')) {
+      for (const grant of state.connections.filter(value => operation === 'revoke_all' || value.id === target.id)) { grant.revokedAt = now(); grant.version++; mark(grant.id, grant.version); }
+    } else if (resource === 'money_grants' && operation === 'create') reject('Connect a signed-in account to issue a live chat credential');
+    else if (resource === 'supply_items' && operation === 'observe') {
+      const supply = state.supplies.find(value => value.id === target.id)!;
+      const quantity = Number(patch.quantity);
+      if (!Number.isFinite(quantity) || quantity < 0) reject('Enter a non-negative quantity');
+      supply.quantity = String(quantity); supply.estimatedQuantity = String(quantity);
+      supply.observedOn = civilDate(String(patch.observedOn ?? state.asOf.slice(0, 10))); supply.grade = 'reported';
+      supply.status = quantity === 0 ? 'out' : quantity <= supply.reorderAt ? 'low' : 'enough'; supply.version++; mark(supply.id, supply.version);
+    } else if (operation === 'create' || operation === 'add') {
+      const values = safePatch(resource, patch), common = { id: target.id, version: 1 };
+      if (!collection) reject('Unsupported resource');
+      const defaults: Partial<Record<MoneyResource, Record<string, unknown>>> = {
+        money_obligations: { status: 'scheduled', kind: 'bill', autopay: false, accountId: null, seriesId: null, grade: 'reported' },
+        money_series: { status: 'active', kind: 'expense', cadence: 'monthly', accountId: null },
+        money_envelopes: { spentMinor: 0, categoryId: null, hard: false },
+        money_policies: { enabled: true, effect: 'warn', kind: 'purchase_cap', categoryId: null, limitMinor: null, days: null },
+        money_reservations: { status: 'active', decisionId: null },
+        money_wishlist: { status: 'waiting', addedOn: state.asOf.slice(0, 10), checkOn: state.asOf.slice(0, 10) },
+        supply_items: { area: 'Home', unit: 'items', quantity: '0', estimatedQuantity: '0', observedOn: state.asOf.slice(0, 10), dailyRate: 0, reorderAt: 1, expiresOn: null, status: 'check', grade: 'reported', archived: false },
+        invest_goals: { allocatedMinor: 0, monthlyMinor: 0, probability: null, priority: 1 },
+        invest_holdings: { units: '1', price: '0', costMinor: 0, valueMinor: 0, grade: 'reported', asOf: now() },
+        money_categories: { essential: false },
+      };
+      if (!defaults[resource]) reject('This resource needs its dedicated command');
+      if (!values.label && !values.title) reject('Enter a name');
+      rows.push({ ...defaults[resource], ...values, ...common }); mark(target.id, 1);
+    } else if (operation === 'update') { Object.assign(row!, safePatch(resource, patch), { version: version + 1 }); mark(); }
+    else {
+      const transitions: Record<string, Record<string, string | boolean>> = {
+        money_obligations: { mark_paid: 'paid', skip: 'skipped' }, money_series: { confirm: 'active', pause: 'paused', end: 'ended' },
+        money_reservations: { release: 'released' }, money_wishlist: { mark_bought: 'bought', drop: 'dropped', answer_check: 'ready' },
+        money_accounts: { archive: true }, supply_items: { archive: true },
+      };
+      const next = transitions[resource]?.[operation];
+      if (next === undefined) reject('Unsupported Money operation');
+      row![typeof next === 'boolean' ? 'archived' : 'status'] = next; row!.version = version + 1; mark();
+    }
+    recalculate(); return receipt;
+  }
+  const api: MoneyApi = {
+    mode: 'demo', async snapshot() { return structuredClone(state); },
+    async command(command) {
+      if (!uuid.test(command.operationId) || !uuid.test(command.target?.id) || command.schemaVersion !== 1 || !Number.isSafeInteger(command.expectedVersion) || command.expectedVersion < 0) reject('Invalid Money command envelope');
+      const allowed = ['operationId', 'schemaVersion', 'resource', 'operation', 'target', 'expectedVersion', 'patch'];
+      if (Object.keys(command).some(name => !allowed.includes(name))) reject('Unknown command envelope field');
+      const fingerprint = canonical(command), existing = receipts.get(command.operationId);
+      if (existing) return existing.fingerprint === fingerprint ? structuredClone(existing.receipt) : {
+        operationId: command.operationId, status: 'conflict', changed: [], actionNo: null, conflict: { message: 'This operation ID was already used for a different request' } };
+      const before = structuredClone(state), beforeSequence = sequence;
+      let receipt: MoneyReceipt;
+      try { receipt = execute(command); }
+      catch (error) { state = before; sequence = beforeSequence; receipt = { operationId: command.operationId, status: 'rejected', changed: [], actionNo: null, conflict: null, message: error instanceof Error ? error.message : 'Money command rejected' }; }
+      receipts.set(command.operationId, { fingerprint, receipt }); save(); return structuredClone(receipt);
+    },
+    async listEntries(query) { return entriesPage(state.entries, query); },
+    async evaluate(request: EvaluateRequest) {
+      const amount = minor(request.amountMinor); if (amount < 0) reject('Purchase amount must not be negative');
+      const safe = Math.max(0, state.safeToSpend?.value ?? state.availableNow.value - state.settings.reserveMinor);
+      const supply = state.supplies.find(row => row.id === request.supplyId);
+      const reservePass = amount <= safe;
+      const enough = supply ? Number(request.usableCount ?? supply.estimatedQuantity) > supply.reorderAt && !request.replacement : false;
+      const cap = state.policies.filter(row => row.enabled && row.effect === 'block' && row.kind === 'purchase_cap' && row.limitMinor !== null).every(row => amount <= row.limitMinor!);
+      const verdict = !reservePass || !cap ? 'blocked' : enough ? 'wait' : 'buy';
+      const evaluatedAt = now(), id = request.decisionId ?? crypto.randomUUID();
+      const old = state.decisions.find(row => row.id === id);
+      const proof: ProofCard = { id, version: (old?.version ?? 0) + 1, code: `D-${state.decisions.length + (old ? 0 : 1)}`, kind: request.kind,
+        title: label(request.title), status: 'evaluated', verdict, summary: verdict === 'blocked' ? 'This would break a protected limit.' : verdict === 'wait' ? 'You appear to have enough. Check your stock before buying.' : 'This fits the current cash and policy checks.',
+        amountMinor: amount, currency: 'INR', asOf: evaluatedAt, watermark: state.watermark, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), grade: 'estimated',
+        facts: [{ label: 'Available now', fact: state.availableNow }, { label: 'Protected reserve', fact: moneyFact(state.settings.reserveMinor, evaluatedAt, 'reported') }, { label: 'Current spending limit', fact: moneyFact(safe, evaluatedAt, 'estimated') }],
+        options: [{ key: 'buy', label: 'Buy', amountMinor: amount, feasible: reservePass && cap, reasons: [], utility: null }, { key: 'wait', label: 'Wait', amountMinor: 0, feasible: true, reasons: [], utility: null }],
+        rules: [{ label: 'Protected reserve', passed: reservePass, hard: true }, { label: 'Purchase cap', passed: cap, hard: true }],
+        assumptions: ['Synthetic demo evaluation. A proof records assumptions, not a payment or a guarantee.'], questions: supply ? ['How many usable items do you have now?'] : [], chosenKey: null, evidenceIds: [] };
+      if (old) state.decisions[state.decisions.indexOf(old)] = proof; else state.decisions.push(proof);
+      save(); return structuredClone(proof);
+    },
+    async previewImport(request) {
+      importProofs(request);
+      const existing = state.imports.find(row => row.accountId === request.accountId && row.fileHash === request.fileHash);
+      if (existing) return structuredClone(existing);
+      const batch: ImportBatch = { ...structuredClone(request), id: crypto.randomUUID(), version: 1, createdAt: now(), status: request.rows.some(row => row.disposition === 'review') ? 'needs_review' : 'parsed' };
+      state.imports.push(batch); save(); return structuredClone(batch);
+    },
+    async exportAll() { return JSON.stringify({ schemaVersion: 1, exportedAt: now(), ...state }, null, 2); },
+    async grantAudit() { return []; },
+  };
+  return api;
+}
+
+export { makeMoneyCommand };

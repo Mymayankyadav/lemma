@@ -12,6 +12,13 @@
  * never honour overrides, so rolling a flag back there is a reviewed PR that changes its default.
  */
 export const FLAG_DEFAULTS = {
+  /** N261: Money is Build work. Each capability needs its own release qualification. */
+  money: false,
+  moneySupplies: false,
+  moneyInvest: false,
+  moneyChat: false,
+  moneyAdvanced: false,
+  moneyExecute: false,
   /** Placeholder used by tests to prove the mechanism; remove when the first real flag lands. */
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
