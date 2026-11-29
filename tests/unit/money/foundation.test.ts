@@ -105,6 +105,8 @@ describe('money privacy and share routing', () => {
     const snapshot = normalizeMoneySnapshot({ asOf: '2026-11-28T12:25:00Z', availableNow: { value: null, grade: 'missing', basis: ['no-accounts'] }, investmentValue: { value: null, grade: 'missing' } });
     expect(snapshot.availableNow.value).toBeNull(); expect(snapshot.availableNow.grade).toBe('missing');
     expect(snapshot.availableNow.basis).toEqual(['no-accounts']); expect(snapshot.settings.blurAmounts).toBe(true);
+    const unavailable = normalizeMoneySnapshot({ accounts: [{ id: moneyId(1), label: 'New bank', kind: 'bank', balanceMinor: null }] }).accounts[0];
+    expect(unavailable.grade).toBe('missing'); expect(unavailable.availableMinor).toBeNull();
   });
   it('excludes standalone and nested money records from the study offline cache', () => {
     expect(isOfflineKey(['money', 'owner', 'snapshot'])).toBe(false);

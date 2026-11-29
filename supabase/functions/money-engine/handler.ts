@@ -71,6 +71,11 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
       return saved.error ? answer({error:'preference_checkpoint_unavailable'},503) : answer({status:saved.data?'done':'superseded'})
     } catch { return answer({error:'preference_input_invalid'},422) }
   }
+  if (action === 'handoffs') {
+    const reconciled=await admin.rpc('money_execution_reconcile_due',{p_limit:20})
+    return reconciled.error ? answer({error:'handoff_reconciliation_unavailable'},503)
+      : answer({status:'ok',reconciled:reconciled.data})
+  }
   if (action === 'insights') {
     const lease=crypto.randomUUID()
     const claimed=await admin.rpc('money_insights_claim',{p_lease_id:lease})

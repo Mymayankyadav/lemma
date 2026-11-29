@@ -42,7 +42,7 @@ export function Accounts({ snapshot }: { snapshot: MoneySnapshot }) {
       <div className="v7-card money-list">{section.items.map(account => {
         const Icon = accountIcons[account.kind as keyof typeof accountIcons] ?? (account.liquidity === 'locked' ? LockKeyhole : Landmark);
         return <MoneyRow key={account.id} title={<PrivateText>{accountName(account)}</PrivateText>} leading={<Icon/>} to={`/money/accounts/${account.id}`}
-          meta={coverageLabel(account.coverage)} trailing={<><Amount minor={account.availableMinor ?? account.balanceMinor}/><Grade grade={account.grade} asOf={account.asOf}/></>}/>;
+          meta={coverageLabel(account.coverage)} trailing={<><Amount minor={account.grade === 'missing' ? null : account.availableMinor ?? account.balanceMinor}/><Grade grade={account.grade} asOf={account.asOf}/></>}/>;
       })}</div>
     </MoneySection>)}</div>
     {accounts.length > 0 && <MoneyLink to="/money/import">Import a statement</MoneyLink>}
@@ -118,7 +118,7 @@ export function AccountDetail({ account, snapshot }: { account: Account; snapsho
       </div></MoneySection>
       <MoneySection title="Reconciliation"><div className="v7-card money-list">
         {imports.length ? imports.map(batch => <MoneyRow key={batch.id} title={`${moneyDate(batch.fromOn)} to ${moneyDate(batch.toOn)}`} to={`/money/import/${batch.id}`}
-          meta={<><Amount minor={batch.closingMinor} detail/> closing</>} trailing={batch.proofs.every(proof => proof.passed) ? <>Balanced <ProofEnd/></> : undefined}/>)
+          meta={<><Amount minor={batch.closingMinor} detail/> closing</>} trailing={batch.proofs.length >= 4 && batch.proofs.every(proof => proof.passed) && !batch.summary?.ignoredCount ? <>Balanced <ProofEnd/></> : undefined}/>)
           : <p className="money-meta money-card-note">A committed statement will show its balance proof here.</p>}
       </div></MoneySection>
     </div>

@@ -1,6 +1,7 @@
 import { Clock3, Download, Link2, Shield } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { authGeneration } from '../../data/authBoundary';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { authGeneration, authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import { encryptMoneyBackup } from '../../data/money/backup';
 import type { MoneySettings, MoneySnapshot } from '../../data/money/contract';
@@ -10,7 +11,7 @@ import { backfillMoneyIntake, moneyIntakeStatus, setMoneyIntake, unlockMoney } f
 import { isNative } from '../../platform/native';
 import { Button, Field, Sheet, Switch } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
-import { Grade, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
+import { Amount, Grade, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
@@ -65,6 +66,46 @@ function DeviceIntake() {
     <div className="money-stack"><p>Lemma checks supported bank or payment alerts on this device. It sends structured amount, time and account hints for review.</p>
       <p className="money-meta">Android may ask you to grant access in Settings. You can turn this off here at any time.</p>
       <Button variant="primary" loading={busy} onClick={() => void set(guide, true)}>Continue to permission</Button></div>
+  </Sheet>}</MoneySection>;
+}
+
+function PreferenceLearning({ mode, online }: { mode: MoneySnapshot['mode']; online: boolean }) {
+  const queryClient = useQueryClient();
+  const key = ['money', mode === 'live' ? authOwner() : 'demo', 'preferences'];
+  const read = useQuery({ queryKey: key, queryFn: () => getMoneyApi().preferences(), enabled: online, retry: false });
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  async function update(enabled: boolean) {
+    if (!online || busy || !read.data) return;
+    const generation = authGeneration();
+    setBusy(true); setError('');
+    try {
+      const result = await getMoneyApi().preferences(enabled);
+      if (generation === authGeneration()) { queryClient.setQueryData(key, result); setConfirm(false); }
+    } catch { if (generation === authGeneration()) setError('Could not update preference learning. Try again.'); }
+    finally { setBusy(false); }
+  }
+  return <MoneySection title="Preference learning"><div className="v7-card money-stack">
+    <Switch label="Learn from my meal and transport choices" checked={read.data?.enabled === true} disabled={!online || !read.data || busy}
+      onChange={enabled => { if (enabled) setConfirm(true); else void update(false); }}/>
+    <p className="money-meta">The estimate reflects trade-offs you accepted between price and time. Your reserve and hard money rules still apply.</p>
+    {!online ? <p className="money-meta">Connect to manage learning.</p> : read.isError &&
+      <MoneyError retry={() => void read.refetch()}>Learning settings could not be loaded.</MoneyError>}
+    {read.data?.enabled && (['meal', 'transport'] as const).map((kind) => {
+      const state = read.data[kind];
+      return <MoneyRow key={kind} title={kind === 'meal' ? 'Meals' : 'Transport'}
+        meta={`${state.observations} opted-in ${state.observations === 1 ? 'choice' : 'choices'}`}
+        trailing={state.revealedMinorPerMinute == null ? <span className="money-meta">Learning</span> :
+          <span><Amount minor={state.revealedMinorPerMinute} detail/> / min</span>}/>;
+    })}
+    {read.data?.enabled && <ShowAmounts>Show learned amounts</ShowAmounts>}
+    {error && <MoneyError>{error}</MoneyError>}
+  </div>{confirm && <Sheet open title="Learn from these choices?" onClose={() => { if (!busy) setConfirm(false); }} className="money-sheet">
+    <div className="money-stack"><p>Lemma can use your future meal and transport decisions to estimate what saved time is worth to you.</p>
+      <p className="money-meta">You can turn learning off here.</p>
+      {error && <MoneyError>{error}</MoneyError>}
+      <Button variant="primary" loading={busy} onClick={() => void update(true)}>Turn on learning</Button>
+    </div>
   </Sheet>}</MoneySection>;
 }
 
@@ -134,6 +175,18 @@ export function MoneySettingsPage({ snapshot }: { snapshot: MoneySnapshot }) {
         onChange={value => void update({ engine: value ? 'advanced' : 'simple' })}/>}
       {isFlagOn('moneyChat') && <MoneyRow title="Chat connections" leading={<Link2/>} to="/money/connections"/>}
     </div></MoneySection>
+    <MoneySection title="Reminders"><div className="v7-card money-stack">
+      <Switch label="Money reminders" checked={settings.remindersEnabled === true} disabled={action.busy || !online}
+        onChange={value => void update({ remindersEnabled: value })}
+        info="Use your Lemma notification settings for upcoming bills, reserve alerts, wishlist checks and statement reminders."/>
+      {settings.remindersEnabled && <div className="money-form"><SelectField name="reviewDay" label="Monthly review" value={settings.reviewDay ?? ''} disabled={action.busy || !online}
+        onChange={event => void update({ reviewDay: event.target.value ? Number(event.target.value) : null })}>
+        <option value="">No monthly reminder</option>
+        {Array.from({ length: 31 }, (_, index) => index + 1).map(day => <option key={day} value={day}>Day {day} of each month</option>)}
+      </SelectField></div>}
+      {!online && <p className="money-meta">Connect to change reminders.</p>}
+    </div></MoneySection>
+    <PreferenceLearning mode={snapshot.mode} online={online}/>
     {isNative() && snapshot.mode === 'live' && <DeviceIntake/>}
     <MoneySection title="Data health"><div className="v7-card money-list">
       {snapshot.accounts.filter(account => !account.archived).map(account => <MoneyRow key={account.id} leading={<Clock3/>} title={<PrivateText>{account.label}</PrivateText>}

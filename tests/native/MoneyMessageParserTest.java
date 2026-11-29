@@ -32,6 +32,23 @@ public final class MoneyMessageParserTest {
         check(notification!=null && notification.amountMinor==-12000,"Allowlisted notification");
         check(MoneyMessageParser.parse("sms","HDFCBK","INR 120 debited A/c XX1234",at+86400000)==null,"Reject future observation");
         check(MoneyMessageParser.parse("sms","HDFCBK","x".repeat(4097),at)==null,"Bound raw input");
+        String[] transactional={
+            "A/c XX1234 debited Rs. 120.00 at CAFE", "INR 250.50 spent on card **1234 at STORE",
+            "Rs 1,00,000.25 credited A/c XX1234 from SALARY", "INR 75 refunded to account XX1234",
+            "खाता XX१२३४ से ₹१२०.५० डेबिट", "खाते XX१२३४ में ₹८० क्रेडिट"
+        };
+        long[] amounts={-12000,-25050,10000025,7500,-12050,8000};
+        for(String sender:senders) for(int index=0;index<transactional.length;index++) {
+            MoneyMessageParser.Alert fixture=MoneyMessageParser.parse("sms",sender,transactional[index],at);
+            check(fixture!=null&&fixture.amountMinor==amounts[index],"Bank/language fixture "+sender+"/"+index);
+        }
+        String[] apps={"com.phonepe.app","com.google.android.apps.nbu.paisa.user","net.one97.paytm","in.org.npci.upiapp"};
+        for(String app:apps) {
+            MoneyMessageParser.Alert fixture=MoneyMessageParser.parse("notification",app,"Paid ₹49.95 to STORE",at);
+            check(fixture!=null&&fixture.amountMinor==-4995,"Allowlisted app fixture "+app);
+            check(MoneyMessageParser.parse("notification",app,"भुगतान किया ₹१२० ओटीपी १२३४५६",at)==null,"Hindi credential excluded "+app);
+            check(MoneyMessageParser.parse("notification",app,"₹१२० भुगतान अनुरोध",at)==null,"Hindi collect excluded "+app);
+        }
         System.out.println("Money parser passed "+checked+" synthetic checks");
     }
 }

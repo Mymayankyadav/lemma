@@ -13,11 +13,20 @@ describe('Money request identity', () => {
   });
   it('pins the original bearer and rejects a later account switch', async () => {
     const request = await getMoneyOwnerSession();
+    expect(request.sessionId).toBeNull();
     const options = mocks.createClient.mock.calls[0]?.[2] as unknown as { accessToken(): Promise<string> };
     expect(await options.accessToken()).toBe('owner-a-token');
     publishAuth({ id: 'owner-b' });
     expect(await options.accessToken()).toBe('owner-a-token');
     expect(() => request.assertCurrent()).toThrow('account changed');
+  });
+  it('keys a request to the validated session claim of its captured bearer', async () => {
+    const sessionId = '27ba7e99-a2be-4ac5-9f32-3c79d9e9f251';
+    const token = (owner: string) => `header.${btoa(JSON.stringify({ sub: owner, session_id: sessionId }))}.signature`;
+    const response = (access_token: string) => ({ data: { session: { user: { id: 'owner-a' }, access_token } }, error: null });
+    mocks.getSession.mockResolvedValueOnce(response(token('owner-a'))).mockResolvedValueOnce(response(token('owner-b')));
+    expect((await getMoneyOwnerSession()).sessionId).toBe(sessionId);
+    expect((await getMoneyOwnerSession()).sessionId).toBeNull();
   });
   it('does not create a request client if identity changes while reading the session', async () => {
     mocks.getSession.mockImplementation(async () => {
@@ -25,6 +34,15 @@ describe('Money request identity', () => {
       return { data: { session: { user: { id: 'owner-a' }, access_token: 'owner-a-token' } }, error: null };
     });
     await expect(getMoneyOwnerSession()).rejects.toThrow('Sign in');
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+  it('rejects a cached session after explicit sign-out', async () => {
+    const request = await getMoneyOwnerSession();
+    publishAuth(null);
+    expect(() => request.assertCurrent()).toThrow('account changed');
+    vi.clearAllMocks();
+    await expect(getMoneyOwnerSession()).rejects.toThrow('Sign in');
+    expect(mocks.getSession).not.toHaveBeenCalled();
     expect(mocks.createClient).not.toHaveBeenCalled();
   });
 });

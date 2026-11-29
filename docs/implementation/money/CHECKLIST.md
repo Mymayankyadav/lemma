@@ -40,7 +40,7 @@ Whole-phase checks remain open until their screen, server boundary and self-revi
 - [x] Evidence: CSV/PDF, proof checks, bounded matching/categorisation review and reconciliation (N268–N271).
 - [x] Forecast: bills/series, cash flow, safe-to-spend, calibration and shadow promotion gates (N273–N276); failed quality gates remain closed.
 - [ ] Decisions: supplies, purchase proofs, Inbox proposals and anomalies (N277–N280).
-- [ ] Phone/integration: opt-in structured intake, reminders, Calendar and Search (N281–N282).
+- [x] Phone/integration: opt-in structured intake, owner-bound sharing, reminders, Calendar and Search (N281–N282); physical-device qualification remains pending.
 - [x] Investments: reference data, holdings/CAS, optional broker sync, accrual inputs/projections, performance and risk (N283–N288).
 - [x] Goals, rebalancing and effective-dated tax calculations/plans (N289–N290).
 - [x] Scoped MCP context/query/evaluate/records/proposals and Connections (N291–N292).
@@ -70,3 +70,11 @@ Whole-phase checks remain open until their screen, server boundary and self-revi
 - Worker paths exercised app ledger → insight review → forecast checkpoint and official-domain reference ingestion.
 - Remaining integrated review covers signed-out/share races, demo reserve/envelope parity, preferences/experiments controls, owner-bound offline manual entries and generic reminders.
 - GitHub omitted several later migration patches from its large PR diff. New capability JSON retains identical data with compact column formatting; scope will be rechecked without changing CI rules.
+
+### Owner/session and intake review
+
+- Explicit signed-out sessions refuse cached bearers; native share responses retain the identity captured before their first await.
+- Offline manual entries use a separate encrypted, bounded outbox with exact operation IDs. Transfers, grants and handoffs are excluded.
+- Budget calculations include global/weekly split expenses, refunds, active reservations and card liabilities exactly once.
+- The native parser passes 105 synthetic checks across bank sender formats, four UPI apps, Hindi digits/directions, ambiguous payments and credential exclusions.
+- Later migrations were split into thematic files for inspection. Remaining implementation review is concentrating on evidence-driven handoff reconciliation, CAS cash flows, factor analysis and the complete release harness.

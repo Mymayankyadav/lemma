@@ -32,7 +32,7 @@ public final class Links {
             if(payee==null || !payee.matches("[a-zA-Z0-9._-]{2,128}@[a-zA-Z0-9.-]{2,64}") || !"INR".equals(uri.getQueryParameter("cu"))) return false;
             if(amount==null || !amount.matches("[0-9]{1,9}(?:\\.[0-9]{1,2})?")) return false;
             java.math.BigDecimal number=new java.math.BigDecimal(amount);
-            return number.signum()>0 && number.compareTo(new java.math.BigDecimal("5000"))<=0;
+            return number.signum()>0 && number.compareTo(new java.math.BigDecimal("10000"))<=0;
         } catch(Exception invalid) { return false; }
     }
 

@@ -1,3 +1,4 @@
+import type { MoneyAccrualInputs, MoneyEssentialsSummary } from './accrual-inputs';
 import type { InvestmentImportPreview, InvestmentImportRequest, InvestmentPlan, InvestmentReport } from './investment-report';
 import type { ReceiptInput, ReceiptPreview } from './receipt';
 
@@ -132,7 +133,7 @@ export interface MoneySettings {
   version: number; currency: 'INR'; timeZone: string; reserveMinor: MoneyMinor;
   certainty: 90 | 95 | 99; horizonDays: number; countExpectedIncome: boolean;
   blurAmounts: boolean; hideOnToday: boolean; retentionYears: number;
-  engine: 'simple' | 'advanced'; intakeEnabled: boolean;
+  engine: 'simple' | 'advanced'; intakeEnabled: boolean; remindersEnabled?: boolean; reviewDay?: number | null;
 }
 export interface ImportProof { key: string; label: string; passed: boolean; detail: string; row?: number; }
 export interface ImportRow {
@@ -169,7 +170,7 @@ export interface MoneySnapshot {
   notices: { id: string; label: string; detail: string; href: string; severity: 'info' | 'warning' }[];
 }
 export type MoneyResource = 'money_accounts' | 'money_entries' | 'money_categories' | 'money_settings' |
-  'money_obligations' | 'money_series' | 'money_envelopes' | 'money_policies' | 'money_experiments' | 'money_reservations' |
+  'money_obligations' | 'money_series' | 'money_envelopes' | 'money_policies' | 'money_experiments' | 'money_interest_rules' | 'money_reservations' |
   'money_wishlist' | 'money_import_batches' | 'money_decisions' | 'money_proposals' | 'money_grants' | 'money_payees' | 'money_receipts' |
   'supply_items' | 'supply_observations' | 'supply_list_items' | 'invest_holdings' | 'invest_goals' | 'invest_trades' | 'invest_targets' | 'invest_plans' | 'invest_import_batches' | 'money_executions';
 export interface InvestmentsTargets {
@@ -210,6 +211,11 @@ export interface ImportRequest {
   openingMinor: MoneyMinor; closingMinor: MoneyMinor; fromOn: CivilDate; toOn: CivilDate;
   rows: ImportRow[]; proofs: ImportProof[];
 }
+export interface MoneyPreferences {
+  enabled: boolean;
+  meal: { observations: number; revealedMinorPerMinute: MoneyMinor | null };
+  transport: { observations: number; revealedMinorPerMinute: MoneyMinor | null };
+}
 export interface MoneyApi {
   readonly mode: 'demo' | 'live';
   snapshot(): Promise<MoneySnapshot>;
@@ -226,6 +232,9 @@ export interface MoneyApi {
   kitePublicKey(): Promise<string>;
   previewInvestmentImport(request: InvestmentImportRequest): Promise<InvestmentImportPreview>;
   previewReceipt(input: ReceiptInput): Promise<ReceiptPreview>;
+  accrualInputs(): Promise<MoneyAccrualInputs>;
+  essentialsSummary(): Promise<MoneyEssentialsSummary>;
+  preferences(enabled?: boolean): Promise<MoneyPreferences>;
   exportAll(): Promise<string>;
   grantAudit(id: string): Promise<{ at: string; tool: string; purpose: string; summary: string }[]>;
 }

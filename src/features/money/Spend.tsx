@@ -3,15 +3,19 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { purchaseWhatIf } from '../../../supabase/functions/_shared/money/forecast';
-import { authOwner } from '../../data/authBoundary';
+import { authGeneration, authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import { parseMoneyCapture, takeMoneyCaptureText } from '../../data/money/capture';
-import type { Entry, EntryQuery, EvidenceGrade, MoneySnapshot } from '../../data/money/contract';
+import type { Entry, EntryQuery, EvidenceGrade, MoneyCommand, MoneySnapshot } from '../../data/money/contract';
+import { canQueueMoneyCommand, queueMoneyCommand } from '../../data/money/outbox';
 import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field, Segmented, Sheet } from '../../ui/v7/components';
+import { useOnline } from '../../ui/v7/savedCopy';
+import { useToast } from '../../ui/Toast';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
+import { OfflineEntries } from './OfflineEntries';
 import { formText, SelectField, TextareaField } from './forms';
 import { indiaToday, moneyClock, moneyDate, parseRupees } from './format';
 
@@ -59,6 +63,7 @@ export function Entries({ snapshot }: { snapshot: MoneySnapshot }) {
   return <div className="money-stack">
     <div className="money-between"><ShowAmounts/><div className="money-wrap"><Button onClick={() => { setValidation(''); setFilters(true); }}><Filter size={17} aria-hidden="true"/> Filters</Button>
       <MoneyLink to="/money/log"><Plus aria-hidden="true"/>Log spend</MoneyLink></div></div>
+    {snapshot.mode === 'live' && <OfflineEntries key={authOwner() ?? 'anonymous'}/>}
     {read.isPending ? <MoneyLoading/> : read.error ? <MoneyError retry={() => void read.refetch()}>Entries could not be loaded.</MoneyError> : read.data && <>
       <p className="money-meta">{read.data.total} {read.data.total === 1 ? 'entry' : 'entries'} · <Amount minor={-Math.abs(read.data.totals.debitMinor)} signed/> spent · <Amount minor={Math.abs(read.data.totals.creditMinor)} signed/> received</p>
       {!days.size && <MoneyEmpty title="No entries in this view">Change the filters or log a spend.</MoneyEmpty>}
@@ -90,6 +95,11 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
   const { state } = useLocation(), navigate = useNavigate();
   const { hidden } = useMoneyPrivacy();
   const action = useMoneyAction();
+  const online = useOnline();
+  const toast = useToast();
+  const attempt = useRef<{ patch: string; command: MoneyCommand } | null>(null);
+  const submitting = useRef(false);
+  const [savingOffline, setSavingOffline] = useState(false);
   const [text, setText] = useState(() => replace ? '' : takeMoneyCaptureText() || (typeof state?.text === 'string' ? state.text : ''));
   const [formVersion, setFormVersion] = useState(0);
   const initial = parseMoneyCapture(text, snapshot.accounts, snapshot.categories, dateFor(snapshot));
@@ -101,6 +111,7 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     ? purchaseWhatIf({ safeToSpendMinor: safeToday, amountMinor: amountDraft }) : null;
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
     const fields = new FormData(event.currentTarget);
     const input = parseRupees(formText(fields, 'amount'));
     const accountId = formText(fields, 'accountId'), valueOn = formText(fields, 'valueOn');
@@ -112,12 +123,36 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     const reasonText = formText(fields, 'reasonText');
     if (type === 'Transfer' && (!toAccountId || accountId === toAccountId)) { action.setError('Choose two different accounts.'); return; }
     if (replace && !reasonText) { action.setError('Enter a reason for the replacement.'); return; }
-    const command = replace ? makeMoneyCommand('money_entries', 'replace', { ...raw, reasonText }, replace.id, replace.version)
+    const draft = replace ? makeMoneyCommand('money_entries', 'replace', { ...raw, reasonText }, replace.id, replace.version)
       : type === 'Transfer' ? makeMoneyCommand('money_entries', 'create_transfer', { fromAccountId: accountId, toAccountId, amountMinor: input, valueOn, noteText: raw.noteText })
       : makeMoneyCommand('money_entries', 'create_manual', raw);
-    const receipt = await action.doCommand(command, { label: replace ? 'Entry replaced' : type === 'Transfer' ? 'Transfer added' : type === 'Received' ? 'Money received' : 'Spend logged',
-      ...(!replace ? { undo: () => makeMoneyCommand('money_entries', 'reverse', { reasonText: 'Undo entry' }, command.target.id, 1) } : {}) });
-    if (receipt) navigate('/money/spend', { replace: true });
+    const patch = JSON.stringify([draft.operation, draft.expectedVersion, draft.patch]);
+    const command = attempt.current?.patch === patch ? attempt.current.command : draft;
+    attempt.current = { patch, command };
+    const generation = authGeneration();
+    const canQueue = snapshot.mode === 'live' && canQueueMoneyCommand(command);
+    submitting.current = true;
+    async function saveOffline() {
+      if (!canQueue) { action.setError('Connect to save this entry.'); return; }
+      if (generation !== authGeneration()) return;
+      setSavingOffline(true);
+      action.setError(null);
+      try {
+        await queueMoneyCommand(command);
+        if (generation !== authGeneration()) return;
+        toast('Entry queued on this device');
+        navigate('/money/spend', { replace: true });
+      } catch { action.setError('Could not queue this entry. Keep the details here and try again when connected.'); }
+      finally { setSavingOffline(false); }
+    }
+    try {
+      if (snapshot.mode === 'live' && !navigator.onLine) { await saveOffline(); return; }
+      const receipt = await action.doCommand(command, { label: replace ? 'Entry replaced' : type === 'Transfer' ? 'Transfer added' : type === 'Received' ? 'Money received' : 'Spend logged',
+        ...(!replace ? { undo: () => makeMoneyCommand('money_entries', 'reverse', { reasonText: 'Undo entry' }, command.target.id, 1) } : {}) });
+      if (generation !== authGeneration()) return;
+      if (receipt) navigate('/money/spend', { replace: true });
+      else if (canQueue && !navigator.onLine) await saveOffline();
+    } finally { submitting.current = false; }
   }
   if (!accounts.length) return <MoneyEmpty title="Add an account to log money" action={<MoneyLink to="/money/accounts/new" primary>Add account</MoneyLink>}>Choose the account where this entry belongs.</MoneyEmpty>;
   const defaultAmount = replace ? hidden ? '' : String(Math.abs(replace.amountMinor) / 100) : initial.amountMinor !== null ? String(Math.abs(initial.amountMinor) / 100) : '';
@@ -138,9 +173,12 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
         defaultValue={replace ? (hidden ? '' : replace.merchantText) : initial.noteText} optional/>}
       <TextareaField label="Note" name="noteText" maxLength={2000} defaultValue={replace && !hidden ? replace.noteText : ''}/>
       {replace && <Field name="reasonText" label="Reason for replacement" maxLength={600} required/>}
-      {impact && <p className="money-wrap money-meta" aria-live="polite">Safe today after this <Amount minor={impact.afterMinor}/><Grade grade="estimated"/></p>}
+      {impact && <><p className="money-wrap money-meta" aria-live="polite">Safe today after this <Amount minor={impact.afterMinor}/><Grade grade="estimated"/></p>{hidden && <ShowAmounts/>}</>}
       {action.error && <MoneyError>{action.error}</MoneyError>}
-      <Button type="submit" variant="primary" loading={action.busy}>{replace ? 'Replace entry' : type === 'Received' ? 'Record money received' : type === 'Transfer' ? 'Record transfer' : 'Add spend'}</Button>
+      {snapshot.mode === 'live' && !online && <p className="money-meta">{replace || type === 'Transfer' ? 'Connect to save this change.' : 'This entry will stay on this device until it can sync.'}</p>}
+      <Button type="submit" variant="primary" loading={action.busy || savingOffline} disabled={snapshot.mode === 'live' && !online && (!!replace || type === 'Transfer')}>
+        {replace ? 'Replace entry' : type === 'Received' ? 'Record money received' : type === 'Transfer' ? 'Record transfer' : 'Add spend'}
+      </Button>
     </form>
   </div>;
 }

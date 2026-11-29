@@ -11,6 +11,8 @@ create table public.money_settings (
   retention_years smallint not null default 8 check (retention_years between 1 and 10),
   engine text not null default 'simple' check (engine in ('simple','advanced')),
   intake_enabled boolean not null default false,
+  reminders_enabled boolean not null default false,
+  review_day smallint check (review_day between 1 and 31),
   version integer not null default 1 check (version > 0),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -361,6 +363,8 @@ create table public.invest_plans (
   legs jsonb not null check (jsonb_typeof(legs)='array' and jsonb_array_length(legs) between 1 and 50),
   status text not null default 'proposed' check (status in ('proposed','accepted','expired','cancelled')),
   watermark text not null,
+  scheduled_rebuy_on date,
+  basis jsonb not null default '{}' check (jsonb_typeof(basis)='object'),
   version integer not null default 1 check (version>0),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),

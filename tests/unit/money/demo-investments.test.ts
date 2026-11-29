@@ -35,6 +35,25 @@ describe('Money demo investment journal', () => {
     expect((await api.investReport(holding.target.id)).disposals).toEqual(report.disposals);
     for (const entry of before.entries) expect(entry.postings.reduce((sum, posting) => sum + posting.amountMinor, 0)).toBe(0);
   });
+  it('values a first historical trade at the actual trade date and preserves the report range', async () => {
+    vi.useFakeTimers(); vi.setSystemTime('2026-11-29T12:00:00Z');
+    const api = createDemoMoneyApi({ firstUse: true });
+    const bank = makeMoneyCommand('money_accounts', 'create', { kind: 'bank', label: 'Cash settlement', openingBalanceMinor: 1_000_000, openingOn: '2026-11-01' });
+    const broker = makeMoneyCommand('money_accounts', 'create', { kind: 'investment', label: 'Broker', openingBalanceMinor: 0 });
+    await api.command(bank); await api.command(broker);
+    const preview = await api.previewInvestmentImport({
+      kind: 'tradebook', accountId: broker.target.id, cashAccountId: bank.target.id, asOfOn: '2026-11-20', fileHash: 'd'.repeat(64),
+      payload: { trades: [{ id: 'history-1', isin: 'INE002A01018', symbol: 'RELIANCE', exchange: 'NSE', side: 'BUY', on: '2026-11-08',
+        units: 3, priceMinor: 10000, feeMinor: 3, netMinor: 30003 }] },
+    });
+    expect(preview.status).toBe('parsed');
+    expect((await api.command(makeMoneyCommand('invest_import_batches', 'commit', {}, preview.id, preview.version))).status).toBe('applied');
+    const [holding] = (await api.snapshot()).holdings;
+    expect(holding).toMatchObject({ assetClass: 'equity', units: '3', price: '100', valueMinor: 30000, asOf: '2026-11-08T12:00:00.000Z' });
+    const report = await api.investReport(holding.id);
+    expect(report.toOn).toBe('2026-11-29');
+    expect(report.trades).toHaveLength(1);
+  });
 });
 
 it('keeps failed receipt proofs uncommittable and never treats a receipt as a second expense', async () => {

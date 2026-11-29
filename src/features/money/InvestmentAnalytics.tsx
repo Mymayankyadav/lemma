@@ -9,8 +9,10 @@ import { Button, Field, Sheet } from '../../ui/v7/components';
 import { Chart } from '../../ui/v7/Chart';
 import { InfoTip } from '../../ui/v7/InfoTip';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
+import { TaxHarvest } from './Harvest';
 import { formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
+import { fundFactorAlpha } from '../../../supabase/functions/_shared/money/risk';
 import { feeCompounding } from '../../../supabase/functions/_shared/money/performance';
 import { capitalGainsCsv, goalAllocation, goalProjection, holdingPerformance, portfolioPerformance, portfolioRisk, pricesFor, representedExposure, taxEstimate } from './investmentReport';
 
@@ -50,6 +52,33 @@ export function HoldingAnalytics({ snapshot, holding }: { snapshot: MoneySnapsho
   return <ReportStatus query={query}>{report => <HoldingReport report={report} holding={holding}/>}</ReportStatus>;
 }
 
+function FundStyle({ report, holding }: { report: InvestmentReport; holding: Holding }) {
+  const { hidden } = useMoneyPrivacy();
+  const result = useMemo(() => {
+    const history = report.factors;
+    if (!history?.totalReturnInstrumentIds?.includes(holding.instrumentId)) return null;
+    const byMonth = new Map<string, { on: string; price: number }>();
+    for (const quote of pricesFor(report, holding).filter(row => row.source === 'amfi')) {
+      const year = Number(quote.on.slice(0, 4)), month = Number(quote.on.slice(5, 7)), day = Number(quote.on.slice(8, 10));
+      const monthClose = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      if (monthClose - day <= 3 && quote.on <= holding.asOf.slice(0, 10)) byMonth.set(quote.on.slice(0, 7), { on: quote.on, price: Number(quote.price) });
+    }
+    const levels = [...byMonth.values()];
+    const period = (on: string) => Number(on.slice(0, 4)) * 12 + Number(on.slice(5, 7));
+    const returns = levels.slice(1).flatMap((point, index) => period(point.on) === period(levels[index].on) + 1
+      ? [{ on: point.on, return: point.price / levels[index].price - 1 }] : []);
+    return fundFactorAlpha(returns, history);
+  }, [report, holding]);
+  if (holding.kind !== 'mutual_fund') return null;
+  return <MoneySection title="Fund return style"><div className="v7-card money-list">
+    {result ? <><MoneyRow title="Estimated annual factor-adjusted return" trailing={hidden ? '•••' : percent(result.alpha)}
+      meta={`${result.observations} consecutive months · ${moneyDate(result.from)} to ${moneyDate(result.through)}`}/>
+      <MoneyRow title="Probability estimated alpha is positive" trailing={hidden ? '•••' : percent(result.probabilityPositive)} meta={<Grade grade="estimated"/>}/>
+      <MoneyRow title="Market, size, value and momentum" meta={<a href={result.source} target="_blank" rel="noreferrer">IIM Ahmedabad factor library · {result.release}</a>}/></>
+      : <MoneyRow title="Factor estimate unavailable" meta="An official growth NAV series and 36 consecutive matching months of Indian factor history are needed." trailing={<Grade grade="missing"/>}/>}
+  </div></MoneySection>;
+}
+
 function HoldingReport({ report, holding }: { report: InvestmentReport; holding: Holding }) {
   const { hidden } = useMoneyPrivacy();
   const metrics = useMemo(() => holdingPerformance(report, holding), [report, holding]);
@@ -81,6 +110,7 @@ function HoldingReport({ report, holding }: { report: InvestmentReport; holding:
       {metrics.comparison.kaplanSchoar != null && <MoneyRow title={<span className="money-wrap">PME <InfoTip label="PME">Portfolio distributions and ending value relative to contributions replayed in the benchmark.</InfoTip></span>}
         trailing={hidden ? '•••' : metrics.comparison.kaplanSchoar.toFixed(2)}/>}</>}
     </div></MoneySection>
+    <FundStyle report={report} holding={holding}/>
     {lots.length > 0 && <MoneySection title="Open lots (FIFO)"><div className="v7-card money-list">{lots.slice(0, 30).map(lot => <MoneyRow key={lot.id} title={reportDate(lot.acquiredOn)}
       meta={hidden ? 'Units hidden' : `${lot.unitsRemaining} units`} trailing={<Amount minor={lot.costMinor} detail/>}/>)}</div></MoneySection>}
     {trades.length > 0 && <MoneySection title="Trade history"><div className="v7-card money-list">{[...trades].reverse().slice(0, 20).map(trade => <MoneyRow key={trade.id}
@@ -256,6 +286,8 @@ export function CapitalGains({ snapshot }: { snapshot: MoneySnapshot }) {
       </MoneySection>}
       <Button disabled={hidden || !data.complete} onClick={download}><Download size={17} aria-hidden="true"/> Export capital-gains CSV</Button>
     </> : <MoneyEmpty title="No realised gains recorded" action={<MoneyLink to="/money/invest"><ChartPie aria-hidden="true"/>Open portfolio</MoneyLink>}>Record trades and their FIFO costs to calculate realised gains.</MoneyEmpty>}</ReportStatus>
+    {report && year === current && <TaxHarvest snapshot={snapshot} report={report}
+      roomMinor={estimates?.rows.some(row => row.taxClass === 'equity_stt' && row.term === 'long') ? estimates.remainingEquityExemptionMinor : null}/>}
     {classifying && <Sheet open title="Tax assumptions" onClose={() => setClassifying(false)} className="money-sheet"><form className="money-form" onSubmit={saveAssumptions}>
       {unclassified.map(id => <SelectField key={id} name={id} label={snapshot.holdings.find(holding => holding.id === id)?.label ?? 'Holding'} defaultValue={classification[id] ?? ''} required>
         <option value="">Choose class</option>{Object.entries(gainClasses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}

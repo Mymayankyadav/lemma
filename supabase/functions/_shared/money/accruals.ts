@@ -33,6 +33,53 @@ export function recurringDepositMaturity(contributions: readonly { amountMinor: 
 
 export interface DatedRate { from: string; until?: string; annualRate: number; source: string }
 export interface AccrualMovement { on: string; amountMinor: number }
+export interface DatedSavingsSchedule { from: string; until?: string; slabs: readonly InterestSlab[]; source: string }
+
+function accrueDailySavings(input: Extract<InterestProjection, { kind: 'savings' }>, asOf: string) {
+  const days = dayNumber(input.through) - dayNumber(input.from) + 1
+  const actual = input.movements.filter(row => row.on <= asOf)
+  const future = (input.plannedMovements ?? []).filter(row => row.on > asOf)
+  if (!moneyInt(input.openingMinor) || input.openingMinor < 0 || days > 5500 ||
+    input.movements.length + (input.plannedMovements?.length ?? 0) > 10_000 || input.terms.length > 150 ||
+    [...input.movements,...(input.plannedMovements ?? [])].some(row =>
+      !Number.isFinite(dayNumber(row.on)) || !moneyInt(row.amountMinor))) throw new RangeError('Invalid daily savings evidence')
+  const terms = [...input.terms].sort((a,b) => a.from.localeCompare(b.from))
+  for (const [index,term] of terms.entries()) {
+    if (!Number.isFinite(dayNumber(term.from)) || !term.source.trim() ||
+      term.until !== undefined && (!Number.isFinite(dayNumber(term.until)) || term.until < term.from) ||
+      index > 0 && (terms[index-1].from === term.from || (terms[index-1].until ?? '') >= term.from) ||
+      term.slabs.length < 1 || term.slabs.length > 20 ||
+      term.slabs.some((slab,i) => !moneyInt(slab.lowerMinor) ||
+        slab.lowerMinor !== (i === 0 ? 0 : term.slabs[i-1].upperMinor) ||
+        !Number.isFinite(slab.annualRate) || slab.annualRate < 0 || slab.annualRate > 1 ||
+        (i === term.slabs.length-1 ? slab.upperMinor !== undefined :
+          !moneyInt(slab.upperMinor) || slab.upperMinor! <= slab.lowerMinor))) {
+      throw new RangeError('Savings rate schedules need dated contiguous slabs and a source')
+    }
+  }
+  const movements = [...actual,...future].filter(row=>row.on>=input.from&&row.on<=input.through)
+    .sort((a,b) => a.on.localeCompare(b.on))
+  const sources = new Set<string>()
+  let balance = input.openingMinor, interest = 0
+  let movement = 0, rate = -1, complete = input.movementsComplete
+  let accrued: number | null = null
+  for (let offset=0;offset<days;offset++) {
+    const day = addDays(input.from,offset)
+    const daily: number[] = []
+    while (movement<movements.length && movements[movement].on===day) daily.push(movements[movement++].amountMinor)
+    balance = moneyAdd(balance,...daily)
+    while (rate+1<terms.length && terms[rate+1].from<=day) rate++
+    const schedule = terms[rate]
+    if (!schedule || schedule.until && schedule.until<day) complete = false
+    else {
+      sources.add(schedule.source)
+      interest += sum(schedule.slabs.map(slab => slab.annualRate *
+        Math.min(Math.max(0,balance-slab.lowerMinor),(slab.upperMinor??Infinity)-slab.lowerMinor))) / (input.dayCount ?? 365)
+    }
+    if (day===asOf && complete) accrued = moneyRound(interest)
+  }
+  return { accrued, projected:complete ? moneyRound(interest) : null, sources:[...sources] }
+}
 const yyyyMonth = (index: number) => `${Math.floor(index / 12)}-${String(index % 12 + 1).padStart(2, '0')}`
 const fromMonth = (value: string) => Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7)) - 1
 
@@ -138,6 +185,12 @@ export function reconcileAccrual(postedMinor: number, expectedMinor: number) {
 
 export type InterestProjection =
   | {
+    kind: 'savings'; openingMinor: number; from: string; through: string; asOf: string;
+    movements: readonly AccrualMovement[]; plannedMovements?: readonly AccrualMovement[];
+    movementsComplete: boolean; terms: readonly DatedSavingsSchedule[]; dayCount?: 365 | 366;
+    posted?: readonly { on: string; amountMinor: number; source: string }[];
+  }
+  | {
     kind: 'ppf'; openingMinor: number; from: string; through: string; asOf: string;
     movements: readonly AccrualMovement[]; plannedMovements?: readonly AccrualMovement[]; rates: readonly DatedRate[];
     posted?: readonly { on: string; amountMinor: number; source: string }[];
@@ -150,7 +203,8 @@ export type InterestProjection =
   }
   | {
     kind: 'fd'; principalMinor: number; from: string; through: string; asOf: string; annualRate: number;
-    compoundsPerYear?: number; termsSource: string; posted?: readonly { on: string; amountMinor: number; source: string }[];
+    compoundsPerYear?: number; dayCount?: 'actual_365' | 'actual_366' | 'actual_actual';
+    termsSource: string; posted?: readonly { on: string; amountMinor: number; source: string }[];
   }
 
 export interface InterestProjectionResult {
@@ -161,6 +215,19 @@ export interface InterestProjectionResult {
   sources: string[]
   assumptions: string[]
   through: string
+}
+
+function fdYears(from: string, until: string, convention: Extract<InterestProjection, { kind: 'fd' }>['dayCount']) {
+  const start = dayNumber(from), end = dayNumber(until)
+  if (end-start>5500) throw new RangeError('Fixed-deposit projection exceeds 15 years')
+  if (convention !== 'actual_actual') return (end-start)/(convention==='actual_366'?366:365)
+  let elapsed = 0
+  for (let year=Number(from.slice(0,4));year<=Number(until.slice(0,4));year++) {
+    const first=dayNumber(`${String(year).padStart(4,'0')}-01-01`)
+    const next=dayNumber(`${String(year+1).padStart(4,'0')}-01-01`)
+    if(first<end) elapsed+=(Math.min(end,next)-Math.max(start,first))/(next-first)
+  }
+  return elapsed
 }
 
 export function projectInterestAccount(input: InterestProjection): InterestProjectionResult {
@@ -176,10 +243,19 @@ export function projectInterestAccount(input: InterestProjection): InterestProje
     accruedMinor,projectedMinor,sources:[...new Set(sources.filter(Boolean))],assumptions,
     grade:accruedMinor===null&&projectedMinor===null?'missing':'estimated',through:input.through,
   })
+  if(input.kind==='savings') {
+    const savings=accrueDailySavings(input,asOf)
+    return result(savings.accrued,savings.projected,savings.sources,[
+      `Uses daily closing balances and the dated rate on each portion of the balance over a ${input.dayCount??365}-day year.`,
+      !input.movementsComplete ? 'A complete balance history is needed to estimate the accrual.'
+        : savings.projected===null ? 'A dated savings rate is missing for part of the period.'
+          : 'The projection holds the last closing balance constant except for entered future movements.',
+    ])
+  }
   if(input.kind==='fd') {
     if(!input.termsSource.trim()) return result(null,null,[],['Enter the fixed-deposit terms and their source.'])
-    const maturity=fixedDepositMaturity(input.principalMinor,input.annualRate,(through-from)/365,input.compoundsPerYear)
-    const accrued=fixedDepositMaturity(input.principalMinor,input.annualRate,(dayNumber(asOf)-from)/365,input.compoundsPerYear)
+    const maturity=fixedDepositMaturity(input.principalMinor,input.annualRate,fdYears(input.from,input.through,input.dayCount),input.compoundsPerYear)
+    const accrued=fixedDepositMaturity(input.principalMinor,input.annualRate,fdYears(input.from,asOf,input.dayCount),input.compoundsPerYear)
     return result(moneyAdd(accrued,-input.principalMinor),moneyAdd(maturity,-input.principalMinor),[input.termsSource],
       ['Accrual uses the stated rate, compounding convention and elapsed days.'])
   }

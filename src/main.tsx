@@ -13,6 +13,7 @@ import {markIPad} from './platform/ipad'
 import {bootReduceEffects} from './ui/v7/effects'
 import {bootSurfaceBeta} from './app/surfaceBeta'
 import {installSheetDrag} from './ui/v7/sheetDrag'
+import {isFlagOn} from './flags'
 if(isV7Route())setShellRoot('v7')
 bootReduceEffects()
 bootSurfaceBeta()
@@ -25,3 +26,5 @@ if(!nativeApp)markIPad()
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
 // N123: the Android app's system surfaces load only inside the app, after the first render.
 if(nativeApp)void import('./platform/start').then(platform=>platform.startNative()).catch(()=>undefined)
+// Money's owner-bound manual-entry outbox also works in the web app after the first render.
+if(isFlagOn('money'))void import('./data/money/outbox').then(money=>money.activateMoneyOutbox()).catch(()=>undefined)

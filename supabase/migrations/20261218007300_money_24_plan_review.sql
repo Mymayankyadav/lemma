@@ -42,10 +42,44 @@ end;
 $$;
 revoke all on function lemma_money.plan_legs(jsonb) from public, anon, authenticated, service_role;
 
+create function lemma_money.plan_basis(p jsonb,p_leg_count integer,p_day date) returns jsonb
+language plpgsql immutable set search_path='' as $$
+declare
+  item jsonb;
+  calculated date:=lemma_money.civil_date(p,'calculatedOn');
+  output jsonb:='[]';
+  fee bigint;
+  load bigint;
+  tax bigint;
+  rebuy bigint:=lemma_money.minor(p,'estimatedRebuyChargeMinor',false);
+begin
+  perform lemma_money.only_keys(p,array['calculatedOn','legs','estimatedRebuyChargeMinor','calendarSource'],'plan basis');
+  if calculated is null or calculated>p_day or rebuy<0
+    or pg_catalog.jsonb_typeof(p->'legs') is distinct from 'array'
+    or pg_catalog.jsonb_array_length(p->'legs')<>p_leg_count then
+    raise exception 'Provide dated estimates for each plan leg' using errcode='22023';
+  end if;
+  for item in select value from pg_catalog.jsonb_array_elements(p->'legs') loop
+    perform lemma_money.only_keys(item,array['estimatedGainMinor','estimatedTaxMinor','chargesMinor','exitLoadMinor','source'],'leg basis');
+    fee:=lemma_money.minor(item,'chargesMinor');
+    load:=lemma_money.minor(item,'exitLoadMinor');
+    tax:=lemma_money.minor(item,'estimatedTaxMinor',false);
+    if fee<0 or load<0 or tax<0 then raise exception 'Plan costs must be nonnegative' using errcode='22023'; end if;
+    output:=output||pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+      'estimatedGainMinor',lemma_money.minor(item,'estimatedGainMinor',false),'estimatedTaxMinor',tax,
+      'chargesMinor',fee,'exitLoadMinor',load,'source',lemma_money.text_value(item,'source',180,true)));
+  end loop;
+  return pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object('calculatedOn',calculated,'legs',output,
+    'estimatedRebuyChargeMinor',rebuy,'calendarSource',lemma_money.text_value(p,'calendarSource',180)));
+end;
+$$;
+revoke all on function lemma_money.plan_basis(jsonb,integer,date) from public, anon, authenticated, service_role;
+
 create function lemma_money.plan_public(p public.invest_plans) returns jsonb
 language sql immutable set search_path = '' as $$
   select pg_catalog.jsonb_build_object('id',p.id,'version',p.version,'kind',p.kind,
-    'status',p.status,'watermark',p.watermark,'createdAt',p.created_at,'legs',p.legs);
+    'status',p.status,'watermark',p.watermark,'createdAt',p.created_at,'legs',p.legs,
+    'scheduledRebuyOn',p.scheduled_rebuy_on,'basis',p.basis);
 $$;
 revoke all on function lemma_money.plan_public(public.invest_plans) from public, anon, authenticated, service_role;
 
@@ -133,6 +167,7 @@ begin
       pg_catalog.jsonb_build_object('key','wait','label','Wait','amountMinor',0,'feasible',true,'reasons','[]'::jsonb,'utility',null)),
     'assumptions',pg_catalog.jsonb_build_array('Estimated fees include a conservative allowance. Actual costs are confirmed at the broker.'),
     'questions','[]'::jsonb,'evidenceIds','[]'::jsonb,'planId',plan.id,'basketEligible',is_basket,
+    'scheduledRebuyOn',plan.scheduled_rebuy_on,'reportedPlanBasis',plan.basis,
     'engine','simple','policyVersion','money-plan-1');
   insert into public.money_snapshots(user_id,purpose,watermark,content,redaction,expires_at)
     values(owner_id,'investment',wm,proof,'app',expiry) returning id into snap_id;

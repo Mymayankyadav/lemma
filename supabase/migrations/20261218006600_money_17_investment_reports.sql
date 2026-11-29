@@ -20,6 +20,7 @@ declare
   date_to date:=coalesce(p_to,owner_day);
   date_from date:=coalesce(p_from,date_to-1830);
   output jsonb;
+  factors jsonb;
 begin
   if date_from>date_to or date_to>owner_day or date_to-date_from>1830 then
     raise exception 'Choose a completed investment date range up to five years' using errcode='22023';
@@ -60,6 +61,43 @@ begin
       and not exists(select 1 from public.invest_trades t where t.user_id=c.user_id and t.holding_id=c.holding_id)
   ), complete_trade_slice as (
     select * from complete_trades order by day,history_source,event_order limit 500
+  ), reported_flow_pairs as materialized (
+    select c.*,
+      case when c.kind in ('switch_in','switch_out') then (
+        select count(*) filter(where x.kind='switch_in')=1 and count(*) filter(where x.kind='switch_out')=1
+        from public.invest_external_cashflows x where x.user_id=c.user_id and x.batch_id=c.batch_id
+          and x.observed_on=c.observed_on and abs(x.amount_minor)=abs(c.amount_minor)
+          and x.kind in ('switch_in','switch_out')) else false end as paired_switch,
+      case when c.kind in ('dividend','reinvest') then (
+        select count(*) filter(where x.kind='dividend')=1 and count(*) filter(where x.kind='reinvest')=1
+        from public.invest_external_cashflows x where x.user_id=c.user_id and x.batch_id=c.batch_id
+          and x.holding_id=c.holding_id and x.observed_on=c.observed_on and abs(x.amount_minor)=abs(c.amount_minor)
+          and x.kind in ('dividend','reinvest')) else false end as paired_reinvest
+    from public.invest_external_cashflows c join owned h on h.user_id=c.user_id and h.id=c.holding_id
+    where c.observed_on between date_from and date_to
+      and not exists(select 1 from public.invest_trades t where t.user_id=c.user_id and t.holding_id=c.holding_id)
+  ), report_cashflows as materialized (
+    select t.id,t.holding_id,t.trade_on as day,t.side as kind,
+      case t.side when 'buy' then t.units else -t.units end units_delta,
+      case t.side when 'buy' then t.gross_minor+t.fee_minor else -(t.gross_minor-t.fee_minor) end holding_flow_minor,
+      case t.side when 'buy' then t.gross_minor+t.fee_minor else -(t.gross_minor-t.fee_minor) end portfolio_flow_minor,
+      'ledger'::text as provenance,t.trade_no event_order
+    from trades_slice t
+    union all
+    select c.id,c.holding_id,c.observed_on,c.kind,c.units,
+      case c.kind when 'buy' then abs(c.amount_minor) when 'sell' then -abs(c.amount_minor)
+        when 'switch_in' then abs(c.amount_minor) when 'switch_out' then -abs(c.amount_minor)
+        when 'dividend' then case when c.paired_reinvest then 0 else -abs(c.amount_minor) end
+        when 'reinvest' then 0 else null end,
+      case c.kind when 'buy' then abs(c.amount_minor) when 'sell' then -abs(c.amount_minor)
+        when 'switch_in' then case when c.paired_switch then 0 end
+        when 'switch_out' then case when c.paired_switch then 0 end
+        when 'dividend' then case when c.paired_reinvest then 0 else -abs(c.amount_minor) end
+        when 'reinvest' then 0 else null end,
+      'reported_cas',c.event_no
+    from reported_flow_pairs c
+  ), cashflow_slice as (
+    select * from report_cashflows order by day,provenance,event_order limit 500
   ), instruments as (
     select distinct pricing_id from owned
   ), prices_slice as (
@@ -81,29 +119,42 @@ begin
       order by d.instrument_id,d.dimension,d.weight desc,d.key limit 1000
   ), possible_history as (
     select coalesce(bool_and(h.units is not distinct from
-      (select coalesce(sum(case t.side when 'buy' then t.units else -t.units end),0)
-       from complete_trades t where t.holding_id=h.id)),false)
+      (select coalesce(sum(t.units_delta),0) from report_cashflows t where t.holding_id=h.id)),false)
       and date_to=owner_day
       and not exists(select 1 from public.invest_trades t join owned h on h.id=t.holding_id and h.user_id=t.user_id
         where t.trade_on<date_from)
       and not exists(select 1 from public.invest_external_cashflows c join owned h on h.id=c.holding_id and h.user_id=c.user_id
-        where c.kind not in ('buy','sell') or c.observed_on<date_from) as sufficient
+        where c.observed_on<date_from or (c.kind in ('dividend','reinvest','other','switch_in','switch_out')
+          and exists(select 1 from public.invest_trades t where t.user_id=c.user_id and t.holding_id=c.holding_id)))
+      and not exists(select 1 from report_cashflows where holding_flow_minor is null) as sufficient
     from owned h
   )
   select pg_catalog.jsonb_build_object(
     'asOf',pg_catalog.now(),'fromOn',p_from,'toOn',date_to,'currency','INR',
-    'complete',(select sufficient from possible_history) and (select count(*) from complete_trades)<500,
+    'complete',(select sufficient from possible_history) and (select count(*) from report_cashflows)<500,
     'holdings',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
       'id',h.id,'version',h.version,'accountId',h.account_id,'instrumentId',h.instrument_id,'pricingId',h.pricing_id,
       'label',h.label,'kind',h.kind,'assetClass',h.asset_class,'units',h.valuation->'units','price',h.valuation->'price',
       'costMinor',h.cost_minor,'costKnown',h.cost_known,'valueMinor',h.valuation->'value_minor','grade',h.valuation->'grade',
       'asOf',h.valuation->'as_of','lockedUntil',h.locked_until,'isin',h.isin) order by h.value_minor desc,h.id)
       from holdings_slice h),'[]'),
+    'instruments',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'holdingId',h.id,'instrumentId',h.instrument_id,'symbol',split_part(i.reference_key,':',2),
+      'exchange',upper(split_part(i.reference_key,':',1)),'taxClass',h.tax_class,
+      'verifiedAt',q.price_on,'grade',case when q.price_on is not null then 'confirmed' else 'missing' end)
+      order by h.id) from holdings_slice h join public.invest_instruments i on i.id=h.pricing_id
+      left join lateral(select max(p.price_on) price_on from public.invest_prices p
+        where p.instrument_id=i.id and p.source='exchange' and p.price_on<=date_to) q on true
+      where i.reference_key ~ '^(nse|bse):[A-Z0-9&.-]{1,30}$'),'[]'),
     'trades',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
       'id',t.id,'holdingId',t.holding_id,'entryId',t.entry_id,'on',t.day,'side',t.side,
       'units',t.units::text,'price',t.price::text,'feeMinor',t.fee_minor,'grossMinor',t.gross_minor,
       'netMinor',t.net_minor,'source',t.history_source)
       order by t.day,t.history_source,t.event_order) from complete_trade_slice t),'[]'),
+    'cashFlows',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'id',f.id,'holdingId',f.holding_id,'on',f.day,'kind',f.kind,'unitsDelta',f.units_delta::text,
+      'holdingFlowMinor',f.holding_flow_minor,'portfolioFlowMinor',f.portfolio_flow_minor,'source',f.provenance)
+      order by f.day,f.provenance,f.event_order) from cashflow_slice f),'[]'),
     'lots',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
       'id',l.id,'holdingId',l.holding_id,'tradeId',l.trade_id,'acquiredOn',l.acquired_on,
       'unitsRemaining',l.quantity_open::text,'costMinor',l.cost_minor,
@@ -139,8 +190,11 @@ begin
         order by chosen.history_on desc limit 1000) v group by v.provider),
     'coverage',pg_catalog.jsonb_build_object(
       'holdingCount',(select count(*) from owned),'includedHoldings',(select coalesce(pg_catalog.jsonb_agg(id order by id),'[]') from holdings_slice),
-      'tradesComplete',(select sufficient from possible_history) and (select count(*) from complete_trades)<500,
-      'truncated',(select count(*) from complete_trades)>=500 or (select count(*) from owned)>50
+      'tradesComplete',(select sufficient from possible_history) and (select count(*) from report_cashflows)<500,
+      'portfolioCashflowsComplete',(select sufficient from possible_history)
+        and not exists(select 1 from report_cashflows where portfolio_flow_minor is null)
+        and (select count(*) from report_cashflows)<500,
+      'truncated',(select count(*) from report_cashflows)>=500 or (select count(*) from owned)>50
         or (select count(*) from prices_slice)>=1000 or (select count(*) from disposals_slice)>=500,
       'disclosureMonth',(select pg_catalog.to_char(max(disclosed_on),'YYYY-MM') from exposure_slice),
       'tradeCount',(select count(*) from public.invest_trades t
@@ -153,7 +207,10 @@ begin
       'exposuresTruncated',(select count(*) from exposure_slice)=1000,
       'disposalsTruncated',(select count(*) from disposals_slice)=500,'holdingsAsOfCurrent',true))
   into output;
-  return output;
+  if pg_catalog.to_regprocedure('lemma_money.factor_report(date,date)') is not null then
+    execute 'select lemma_money.factor_report($1,$2)' into factors using date_from,date_to;
+  end if;
+  return output||pg_catalog.jsonb_build_object('factors',factors);
 end;
 $$;
 revoke all on function public.money_invest_analytics(uuid,date,date) from public, anon, authenticated, service_role;

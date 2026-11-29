@@ -11,6 +11,7 @@ import {tutorActions,type ReminderCandidate,type ReminderContext,type ReminderKi
 export interface Checkpoint {slug?: string; project: string; code: string; title: string; step?: number; steps?: number}
 export interface NoticeFacts {
   exams?:{id:string;title:string;slug:string;startsAt:string;zone:string;minutes?:number|null}[];
+  money?:{key:string;reason:'bill'|'reserve'|'wishlist'|'statement'|'monthly';dueAt:string}[];
   holds?:Record<string,string>;
   tz?: string; today?: string; studiedToday?: boolean; lastStudyAt?: string | null; live?: boolean; quietDays?: number;
   due?: {count?: number; backlog?: number; minutes?: number};
@@ -86,6 +87,15 @@ export function noticePlan(facts: NoticeFacts, prefs: NoticePrefs, now: number):
   };
   const dueAt = zonedInstant(today, studyTime, zone);
   const withSent = (candidate: ReminderCandidate, key: string): ReminderCandidate => {const at = sentOn(key); if (at !== undefined) candidate.lastSentAt = at; return candidate;};
+
+  const moneyDestinations = { bill: '#/money/bills', reserve: '#/money/forecast',
+    wishlist: '#/money/wishlist', statement: '#/money/imports', monthly: '#/money/spend' };
+  for (const item of (facts.money ?? []).slice(0, 5)) {
+    const due = ms(item.dueAt), url = moneyDestinations[item.reason];
+    if (due === undefined || !url || !item.key.startsWith('money:') || sentOn(item.key) !== undefined) continue;
+    add({kind:'deadline',key:item.key,enabled:true,sentToday:0,dueAt:due},
+      {kind:'deadline',title:'Money reminder',body:'Open Lemma to review a Money update.',url,actions:[open(url)]});
+  }
 
   for(const exam of facts.exams??[]) {
     const start=ms(exam.startsAt);

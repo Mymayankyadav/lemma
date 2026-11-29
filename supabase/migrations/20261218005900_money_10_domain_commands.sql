@@ -33,7 +33,7 @@ begin
       val:=pg_catalog.to_jsonb(lemma_money.instant(p,key));
     elsif key in ('units','price','dailyRate','reorderAt','quantity','annualRate') then
       val:=pg_catalog.to_jsonb(lemma_money.decimal(p,key,false));
-    elsif key in ('autopay','enabled','hard','rollover','includeLocked','blurAmounts','hideOnToday','countExpectedIncome','intakeEnabled')
+    elsif key in ('autopay','enabled','hard','rollover','includeLocked','blurAmounts','hideOnToday','countExpectedIncome','intakeEnabled','remindersEnabled')
       and pg_catalog.jsonb_typeof(val) is distinct from 'boolean' then
       raise exception '% must be true or false',key using errcode='22023';
     end if;
@@ -91,7 +91,7 @@ declare
   normalized jsonb;
 begin
   normalized:=lemma_money.translated_patch(p_patch,array['currency','timeZone','reserveMinor','certainty','horizonDays',
-    'countExpectedIncome','blurAmounts','hideOnToday','retentionYears','engine','intakeEnabled']);
+    'countExpectedIncome','blurAmounts','hideOnToday','retentionYears','engine','intakeEnabled','remindersEnabled','reviewDay']);
   if normalized='{}'::jsonb then raise exception 'Provide a setting to update' using errcode='22023'; end if;
   if p_patch ? 'timeZone' and not exists(select 1 from pg_catalog.pg_timezone_names where name=p_patch ->> 'timeZone') then
     raise exception 'Choose a supported time zone' using errcode='22023';
@@ -104,7 +104,7 @@ begin
     reserve_minor=patched.reserve_minor,certainty=patched.certainty,horizon_days=patched.horizon_days,
     count_expected_income=patched.count_expected_income,blur_amounts=patched.blur_amounts,
     hide_on_today=patched.hide_on_today,retention_years=patched.retention_years,engine=patched.engine,
-    intake_enabled=patched.intake_enabled,version=version+1,updated_at=pg_catalog.now()
+    intake_enabled=patched.intake_enabled,reminders_enabled=patched.reminders_enabled,review_day=patched.review_day,version=version+1,updated_at=pg_catalog.now()
     where user_id=p_owner returning * into updated;
   return pg_catalog.jsonb_build_object('changed',pg_catalog.jsonb_build_array(lemma_money.change('money_settings',
     p_owner,updated.version)),'before',pg_catalog.to_jsonb(prior),'after',pg_catalog.to_jsonb(updated));
@@ -212,7 +212,7 @@ begin
     when 'supply_list_items' then array['itemId','supplyId','quantity','neededOn']
     when 'invest_holdings' then array['label','units','price','costMinor','valueMinor','kind','assetClass','accountId','instrumentId','asOf','isin','lockedUntil','taxClass']
     when 'invest_targets' then array['targets','bands','includeLocked']
-    when 'invest_plans' then array['kind','legs']
+    when 'invest_plans' then array['kind','legs','scheduledRebuyOn','basis']
     when 'money_payees' then array['label','vpa','source']
     when 'money_interest_rules' then array['accountId','annualRate','compounding','dayCount','startedOn','maturityOn','principalMinor']
     else array[]::text[] end;
@@ -278,6 +278,18 @@ begin
   elsif is_create and table_name='invest_plans' then
     normalized:=normalized||pg_catalog.jsonb_build_object('watermark',lemma_money.watermark(p_owner),
       'legs',lemma_money.plan_legs(p_patch->'legs'));
+    if p_patch->>'kind' in ('harvest_gain','harvest_loss') and exists(
+      select 1 from pg_catalog.jsonb_array_elements(p_patch->'legs') t(value)
+      where t.value->>'side' is distinct from 'SELL'
+    ) then raise exception 'A harvesting plan may only contain reviewed sell legs' using errcode='22023'; end if;
+    if p_patch ? 'scheduledRebuyOn' and (p_patch->>'kind' not in ('harvest_gain','harvest_loss')
+      or not coalesce(lemma_money.civil_date(p_patch,'scheduledRebuyOn') between today+1 and today+30,false)) then
+      raise exception 'Choose a rebuy review date from tomorrow through 30 days' using errcode='22023';
+    end if;
+    if p_patch ? 'basis' then
+      normalized:=normalized||pg_catalog.jsonb_build_object('basis',lemma_money.plan_basis(p_patch->'basis',
+        pg_catalog.jsonb_array_length(p_patch->'legs'),today));
+    end if;
   end if;
   if table_name='money_interest_rules' and normalized ? 'account_id' and not exists(
     select 1 from public.money_accounts where user_id=p_owner and id=(normalized->>'account_id')::uuid

@@ -1,4 +1,4 @@
-import { average, clamp, moneyRound, normalCdf, quantile, sortNumbers, stationaryBootstrap, stream, sum, variance } from './stats.ts'
+import { average, clamp, dayNumber, moneyRound, normalCdf, quantile, sortNumbers, stationaryBootstrap, stream, sum, variance } from './stats.ts'
 
 const dot = (left: readonly number[], right: readonly number[]) => sum(left.map((value, index) => value * right[index]))
 
@@ -207,4 +207,42 @@ export function BayesianAlpha(observations: readonly number[], factors: readonly
   const expectedBestByChance = candidates > 1 ? Math.sqrt(2 * Math.log(candidates) * periods / n) : 0
   return { observed, alpha, sd, probabilityPositive, evidence: probabilityPositive > .95 ? 'strong' : probabilityPositive >= .8 ? 'some' : 'none',
     observedSharpe: Number.isFinite(observedSharpe) ? observedSharpe : null, expectedBestByChance, candidates, observations: n }
+}
+
+export interface MonthlyFactorRow {
+  on: string
+  riskFree: number
+  market: number
+  size: number
+  value: number
+  momentum: number
+}
+export interface FundFactorHistory { source:string; release:string; rows:readonly MonthlyFactorRow[] }
+const monthOrdinal = (on:string) => Number(on.slice(0,4))*12+Number(on.slice(5,7))-1
+const latestIimaHost = 'https://faculty.iima.ac.in/iffm/Indian-Fama-French-Momentum/DATA/'
+export const iimaMonthlySource = (release:string) =>
+  `${latestIimaHost}${release}_FourFactors_and_Market_Returns_Monthly_SurvivorshipBiasAdjusted.csv`
+
+/** Monthly total returns, aligned with the IIMA market premium, size, value, and momentum series. */
+export function fundFactorAlpha(monthlyReturns: readonly { on:string; return:number }[], history: FundFactorHistory) {
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(history.release)||history.source!==iimaMonthlySource(history.release)||
+    history.rows.length>120||monthlyReturns.length>120) return null
+  const returns = new Map<string,number>()
+  for(const row of monthlyReturns) {
+    if(!Number.isFinite(dayNumber(row.on))||!Number.isFinite(row.return)||row.return<=-1||returns.has(row.on.slice(0,7))) return null
+    returns.set(row.on.slice(0,7),row.return)
+  }
+  const seen = new Set<string>()
+  const matched = []
+  for(const row of history.rows) {
+    if(!Number.isFinite(dayNumber(row.on))||!row.on.endsWith('-01')||row.on.slice(0,7)>history.release||seen.has(row.on)||
+      ![row.riskFree,row.market,row.size,row.value,row.momentum].every(Number.isFinite)) return null
+    seen.add(row.on)
+    const actual = returns.get(row.on.slice(0,7))
+    if(actual!==undefined) matched.push({ on:row.on, target:actual-row.riskFree, factors:[row.market,row.size,row.value,row.momentum] })
+  }
+  const window = matched.sort((a,b)=>a.on.localeCompare(b.on)).slice(-36)
+  if(window.length!==36||window.some((row,index)=>monthOrdinal(row.on)!==monthOrdinal(window[0].on)+index)) return null
+  const analysis = BayesianAlpha(window.map(row=>row.target),window.map(row=>row.factors))
+  return analysis?{...analysis,from:window[0].on,through:window[35].on,source:history.source,release:history.release}:null
 }

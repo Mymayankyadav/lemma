@@ -32,7 +32,8 @@ export function previewDemoInvestmentImport(request: InvestmentImportRequest, sn
   if (request.kind === 'tradebook' && !snapshot.accounts.some(account => account.id === request.cashAccountId && !account.archived && ['bank', 'cash', 'wallet'].includes(account.kind))) throw new Error('Choose a settlement account.');
   const previous = store.batches.find(batch => batch.request.fileHash === request.fileHash);
   if (previous) {
-    if (previous.request.accountId !== request.accountId || previous.request.kind !== request.kind) throw new Error('This file was previewed for a different account or type.');
+    if (previous.request.accountId !== request.accountId || previous.request.kind !== request.kind ||
+      previous.request.cashAccountId !== request.cashAccountId) throw new Error('This file was previewed for a different account or type.');
     return structuredClone(previous.preview);
   }
   const payload = request.payload;
@@ -64,16 +65,18 @@ export function commitDemoInvestmentImport(batch: DemoInvestmentImport, snapshot
   recordTrade: (holding: Holding, row: TradebookRow) => void) {
   if (batch.preview.status !== 'parsed' || batch.preview.proofs.some(proof => !proof.ok)) throw new Error('Resolve the document proofs before committing.');
   const request = batch.request;
-  function holding(isin: string | null, label: string, kind: Holding['kind'], units: string, price: string, valueMinor: number): Holding {
+  function holding(isin: string | null, label: string, kind: Holding['kind'], units: string, price: string, valueMinor: number,
+    valuationOn = request.asOfOn): Holding {
     let found = snapshot.holdings.find(holding => holding.accountId === request.accountId && (isin ? holding.isin === isin : holding.kind === kind));
     if (!found) {
       found = { id: crypto.randomUUID(), version: 1, accountId: request.accountId, instrumentId: crypto.randomUUID(), label: cleanMoneyText(label, 160), kind,
-        assetClass: kind === 'epf' ? 'debt' : 'cash', units, price, valueMinor, costMinor: 0, costKnown: false, grade: 'reported', asOf: `${request.asOfOn}T12:00:00.000Z`, isin };
+        assetClass: kind === 'stock' ? 'equity' : kind === 'epf' ? 'debt' : 'cash',
+        units, price, valueMinor, costMinor: 0, costKnown: false, grade: 'reported', asOf: `${valuationOn}T12:00:00.000Z`, isin };
       snapshot.holdings.push(found);
     } else if (found.units !== units && report.lots.some(lot => lot.holdingId === found!.id)) {
       snapshot.notices.push({ id: crypto.randomUUID(), label: 'Check investment units', detail: 'The document differs from recorded purchase lots. Reconcile trades before replacing the holding.', href: `/money/invest/h/${found.id}`, severity: 'warning' });
-    } else if (request.asOfOn >= found.asOf.slice(0, 10)) {
-      Object.assign(found, { units, price, valueMinor, grade: 'reported', asOf: `${request.asOfOn}T12:00:00.000Z`, version: found.version + 1 });
+    } else if (valuationOn >= found.asOf.slice(0, 10)) {
+      Object.assign(found, { units, price, valueMinor, grade: 'reported', asOf: `${valuationOn}T12:00:00.000Z`, version: found.version + 1 });
     }
     return found;
   }
@@ -83,7 +86,7 @@ export function commitDemoInvestmentImport(batch: DemoInvestmentImport, snapshot
       const key = `trade:${request.accountId}:${trade.id}`;
       if (store.sourceKeys.includes(key)) { reused++; continue; }
       const existing = snapshot.holdings.find(item => item.accountId === request.accountId && item.isin === trade.isin);
-      const selected = existing ?? holding(trade.isin, trade.symbol, 'stock', '0', '0', 0);
+      const selected = existing ?? holding(trade.isin, trade.symbol, 'stock', '0', priceText(trade.priceMinor), 0, trade.on);
       if (selected.units === '0') selected.costKnown = true;
       recordTrade(selected, trade); store.sourceKeys.push(key); recorded++;
     }
@@ -116,5 +119,7 @@ export function commitDemoInvestmentImport(batch: DemoInvestmentImport, snapshot
   }
   batch.preview.status = 'committed'; batch.preview.version++;
   batch.preview.summary = { ...batch.preview.summary, recorded, reused };
-  report.asOf = now; report.toOn = request.asOfOn;
+  report.asOf = now;
+  const ownerToday = moneyToday(snapshot.settings.timeZone);
+  if (report.toOn < ownerToday) report.toOn = ownerToday;
 }

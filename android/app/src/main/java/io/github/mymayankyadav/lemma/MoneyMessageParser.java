@@ -13,12 +13,12 @@ import java.util.regex.Pattern;
 public final class MoneyMessageParser {
     private MoneyMessageParser() {}
     private static final Pattern BANK = Pattern.compile("^(?:[A-Z]{2}-)?(?:HDFCBK|HDFCBN|ICICIB|ICICIT|SBIINB|SBIPSG|SBIUPI|AXISBK|AXISMR|KOTAKB|KOTAKM|IDFCFB|IDFCBK|PNBSMS|BOIIND|CANBNK|IACBNK|IOBCHN|UNIONB)$");
-    private static final Pattern PRIVATE = Pattern.compile("(?i)\\b(?:otp|one[ -]?time|verification code|login code|password|pin|cvv)\\b");
-    private static final Pattern AMOUNT = Pattern.compile("(?i)(?:INR|Rs\\.?|₹)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)(?![0-9.])");
-    private static final Pattern DEBIT = Pattern.compile("(?i)\\b(?:debited|spent|paid|payment of|sent|withdrawn|purchase(?:d)?)\\b");
-    private static final Pattern CREDIT = Pattern.compile("(?i)\\b(?:credited|received|refunded|refund of)\\b");
-    private static final Pattern FAILED = Pattern.compile("(?i)\\b(?:failed|declined|unsuccessful|request|collect|offer|cashback offer|due|reminder|minimum due)\\b");
-    private static final Pattern MASK = Pattern.compile("(?i)(?:a/c|acct?|account|card)\\s*(?:no\\.?|number|ending(?: in)?|x|[*•X])?\\s*[*•Xx-]*([0-9]{2,4})(?![0-9])");
+    private static final Pattern PRIVATE = Pattern.compile("(?i)\\b(?:otp|one[ -]?time|verification code|login code|password|pin|cvv)\\b|ओटीपी|पासवर्ड|पिन|सीवीवी");
+    private static final Pattern AMOUNT = Pattern.compile("(?i)(?:INR|Rs\\.?|₹|रु\\.?|रुपये)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)(?![0-9.])");
+    private static final Pattern DEBIT = Pattern.compile("(?i)\\b(?:debited|spent|paid|payment of|sent|withdrawn|purchase(?:d)?)\\b|डेबिट|भुगतान (?:किया|हुआ)|निकाले गए");
+    private static final Pattern CREDIT = Pattern.compile("(?i)\\b(?:credited|received|refunded|refund of)\\b|क्रेडिट|प्राप्त हुए|जमा (?:हुआ|हुए)|वापस मिले");
+    private static final Pattern FAILED = Pattern.compile("(?i)\\b(?:failed|declined|unsuccessful|request|collect|offer|cashback offer|due|reminder|minimum due)\\b|असफल|विफल|अनुरोध|बकाया|ऑफर");
+    private static final Pattern MASK = Pattern.compile("(?i)(?:a/c|acct?|account|card|खाता|खाते|कार्ड)\\s*(?:no\\.?|number|ending(?: in)?|संख्या|x|[*•X])?\\s*[*•Xx-]*([0-9]{2,4})(?![0-9])");
     private static final Pattern REFERENCE = Pattern.compile("(?i)(?:UPI\\s*(?:ref|txn)?|UTR|ref(?:erence)?(?:\\s*(?:no|id))?|txn(?:\\s*id)?)\\s*[:#.-]?\\s*([A-Z0-9]{8,35})\\b");
     private static final Pattern MERCHANT = Pattern.compile("(?i)\\b(?:to|at|from)\\s+([\\p{L}\\p{N} .&_-]{2,80}?)(?=\\s+(?:on|via|ref|upi|avl|available|bal|txn)\\b|[;.]|$)");
     public static final class Alert {
@@ -40,6 +40,12 @@ public final class MoneyMessageParser {
         if (raw==null || raw.length()>4096 || at<=0 || at>System.currentTimeMillis()+300000) return null;
         if (!("sms".equals(source) ? allowedSender(sender) : "notification".equals(source) && allowedPackage(sender))) return null;
         String text=Normalizer.normalize(raw,Normalizer.Form.NFKC).replaceAll("[\\p{Cntrl}]"," ").replaceAll("\\s+"," ").trim();
+        StringBuilder digits=new StringBuilder(text.length());
+        for(int index=0;index<text.length();index++) {
+            char value=text.charAt(index);
+            digits.append(value>='०'&&value<='९'?(char)('0'+value-'०'):value);
+        }
+        text=digits.toString();
         if (PRIVATE.matcher(text).find() || FAILED.matcher(text).find()) return null;
         boolean debit=DEBIT.matcher(text).find(), credit=CREDIT.matcher(text).find();
         if (debit==credit) return null;

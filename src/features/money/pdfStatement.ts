@@ -5,6 +5,24 @@ import { parseStatementDate } from '../../../supabase/functions/_shared/money/ev
 GlobalWorkerOptions.workerSrc = workerUrl;
 export const PASSWORD_REQUIRED = 'This statement needs its PDF password.';
 
+/** Only a first-page local hint for the share chooser; encrypted files remain a manual choice. */
+export async function readMoneyPdfFirstPage(bytes: ArrayBuffer, signal: AbortSignal): Promise<string> {
+  if (signal.aborted) return '';
+  const task = getDocument({ data: new Uint8Array(bytes), useSystemFonts: true });
+  const abort = () => { void task.destroy().catch(() => undefined); };
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    const pdf = await task.promise;
+    if (signal.aborted || !pdf.numPages) return '';
+    const page = await pdf.getPage(1);
+    try {
+      const text = await page.getTextContent();
+      return text.items.slice(0, 10_000).flatMap(item => 'str' in item ? [item.str] : []).join(' ').slice(0, 50_000);
+    } finally { page.cleanup(); }
+  } catch { return ''; }
+  finally { signal.removeEventListener('abort', abort); await task.destroy().catch(() => undefined); }
+}
+
 type Part = { str: string; x: number; end: number; y: number };
 function xColumns(parts: Part[]) {
   const cells: { text: string; x: number; end: number }[] = [];

@@ -144,7 +144,7 @@ export function proveReceipt(input: { lineMinor: readonly number[]; taxMinor?: n
     ok:positiveMoney(input.totalMinor) && input.lineMinor.length>0 && Math.abs(expected-input.totalMinor)<=100,expected,observed:input.totalMinor }
 }
 
-export interface NavPrice { schemeCode: string; isin: string; scheme: string; nav: string; on: string }
+export interface NavPrice { schemeCode: string; isin: string; scheme: string; nav: string; on: string; accumulating?: boolean }
 export const amfiNavUrl = 'https://portal.amfiindia.com/spages/NAVAll.txt'
 
 export function parseAmfiNav(text: string, previousSchemeCount?: number) {
@@ -171,7 +171,9 @@ export function parseAmfiNav(text: string, previousSchemeCount?: number) {
     const isins=[...new Set([first,second].filter(value=>value&&validIsin(value)))]
     if (!isins.length) continue
     schemes.add(code)
-    for (const isin of isins) rows.push({schemeCode:code,isin,scheme:cleanText(label,160),nav,on})
+    const option=columns[0]===6?cells[5]:null
+    for (const isin of isins) rows.push({schemeCode:code,isin,scheme:cleanText(label,160),nav,on,
+      ...(option ? {accumulating:isin===first&&/^growth(?: option| plan)?$/i.test(option)&&isins.length===1} : {})})
   }
   const count=schemes.size
   const prior=previousSchemeCount??0

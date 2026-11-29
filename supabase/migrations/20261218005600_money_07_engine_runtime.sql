@@ -334,6 +334,10 @@ $$;
 revoke all on function public.money_sync_finish_kite(uuid,uuid,jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.money_sync_finish_kite(uuid,uuid,jsonb) to service_role;
 
+alter table public.invest_instruments
+  add column amfi_accumulating boolean,
+  add column amfi_option_on date;
+
 create function public.money_sync_store_nav(p_rows jsonb) returns integer
 language plpgsql security definer set search_path = '' as $$
 declare written integer;
@@ -350,8 +354,48 @@ begin
   order by instrument.id,r.price_day,r.nav desc
   on conflict(instrument_id,price_on,source) do nothing;
   get diagnostics written = row_count;
+  with observations as (
+    select distinct on (r.isin) r.isin,r.price_day,bool_and(r.accumulating) as accumulating
+    from pg_catalog.jsonb_to_recordset(p_rows) r(isin text,price_day date,nav numeric,accumulating boolean)
+    where r.accumulating is not null and r.nav>0 and r.price_day<=lemma_money.today() and r.price_day>=lemma_money.today()-365
+    group by r.isin,r.price_day order by r.isin,r.price_day desc
+  )
+  update public.invest_instruments i set amfi_accumulating=case when i.amfi_option_on=o.price_day
+    then coalesce(i.amfi_accumulating,false) and o.accumulating else o.accumulating end,amfi_option_on=o.price_day
+  from observations o where i.isin=o.isin and i.kind='mutual_fund' and (i.amfi_option_on is null or i.amfi_option_on<=o.price_day);
   return written;
 end;
 $$;
 revoke all on function public.money_sync_store_nav(jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.money_sync_store_nav(jsonb) to service_role;
+
+create function public.money_sync_store_nav_history(p_rows jsonb,p_from date,p_until date) returns integer
+language plpgsql security definer set search_path='' as $$
+declare written integer;
+begin
+  if pg_catalog.current_setting('role',true) is distinct from 'service_role' then
+    raise exception 'Money service required' using errcode='42501';
+  end if;
+  if p_from is null or p_until is null or p_until<p_from or p_until-p_from>=90 or p_until>lemma_money.today()
+    or pg_catalog.jsonb_typeof(p_rows) is distinct from 'array' or pg_catalog.jsonb_array_length(p_rows) not between 1 and 9000
+    or pg_catalog.octet_length(p_rows::text)>2200000 then
+    raise exception 'Use one bounded AMFI history window' using errcode='22023';
+  end if;
+  if exists(select from pg_catalog.jsonb_to_recordset(p_rows) r(scheme_code text,isin text,price_day date,nav numeric)
+    where r.scheme_code is null or r.scheme_code !~ '^[0-9]{3,10}$' or r.isin is null or r.isin !~ '^[A-Z]{2}[A-Z0-9]{9}[0-9]$'
+      or r.price_day is null or r.price_day not between p_from and p_until or r.nav is null or r.nav<=0 or r.nav>=10000000000
+      or pg_catalog.scale(r.nav)>10) or exists (
+    select from pg_catalog.jsonb_to_recordset(p_rows) r(isin text,price_day date)
+    group by r.isin,r.price_day having count(*)>1
+  ) then raise exception 'AMFI history contains invalid or conflicting rows' using errcode='22023'; end if;
+  insert into public.invest_prices(instrument_id,price_on,price,source)
+  select instrument.id,r.price_day,r.nav,'amfi'
+  from pg_catalog.jsonb_to_recordset(p_rows) r(isin text,price_day date,nav numeric)
+  join public.invest_instruments instrument on instrument.isin=r.isin and instrument.kind='mutual_fund'
+  on conflict(instrument_id,price_on,source) do nothing;
+  get diagnostics written=row_count;
+  return written;
+end;
+$$;
+revoke all on function public.money_sync_store_nav_history(jsonb,date,date) from public,anon,authenticated,service_role;
+grant execute on function public.money_sync_store_nav_history(jsonb,date,date) to service_role;

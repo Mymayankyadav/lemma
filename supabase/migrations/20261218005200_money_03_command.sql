@@ -178,21 +178,25 @@ declare
   account public.money_accounts%rowtype;
   posting_amount bigint := lemma_money.minor(p_patch,'amountMinor');
   value_date date := lemma_money.civil_date(p_patch,'valueOn',lemma_money.today());
-  entry_kind text := case when posting_amount<0 then 'purchase' else 'income' end;
+  entry_kind text := coalesce(p_patch->>'kind',case when posting_amount<0 then 'purchase' else 'income' end);
   category_kind text := case when posting_amount<0 then 'expense' else 'income' end;
 begin
   perform lemma_money.only_keys(p_patch,array['accountId','valueOn','occurredAt','amountMinor','currency','counterpartyText',
-    'merchantText','counterpartyId','method','categoryId','splits','noteText','refText'],'patch');
+    'merchantText','counterpartyId','method','categoryId','splits','noteText','refText','kind'],'patch');
   select * into account from public.money_accounts where user_id=p_owner
     and id=(p_patch ->> 'accountId')::uuid and status='active' for update;
   if not found or value_date<account.opened_on then
     raise exception 'Choose an active account and a date on or after its opening' using errcode='22023';
   end if;
+  if (posting_amount<0 and entry_kind not in ('purchase','fee'))
+    or (posting_amount>0 and entry_kind not in ('income','interest','dividend')) then
+    raise exception 'The interest or expense kind disagrees with its ledger direction' using errcode='22023';
+  end if;
   if posting_amount=0 or coalesce(p_patch ->> 'currency','INR')<>'INR' then
     raise exception 'Enter a nonzero INR amount' using errcode='22023';
   end if;
   if p_source='mcp_money' and (account.kind not in ('cash','upi_lite') or posting_amount not between -500000 and -1
-    or p_patch ?| array['counterpartyId','categoryId','splits','refText']) then
+    or p_patch ?| array['counterpartyId','categoryId','splits','refText','kind']) then
     raise exception 'Chat may record only up to ₹5,000 of spending in cash or UPI Lite' using errcode='42501';
   end if;
   insert into public.money_entries(id,user_id,kind,value_on,occurred_at,counterparty_id,merchant_text,
@@ -292,6 +296,9 @@ begin
       opened_on := lemma_money.civil_date(p_patch,'openingOn',lemma_money.civil_date(p_patch,'valueOn',lemma_money.today()));
       amount := coalesce(lemma_money.minor(p_patch,'openingBalanceMinor',false),lemma_money.minor(p_patch,'balanceMinor',false),0);
       if kind in ('credit_card','bnpl','loan','payable') and amount>0 then amount := -amount; end if;
+      if not exists(select 1 from public.money_accounts where user_id=p_owner) then
+        perform lemma_money.seed_money_categories(p_owner);
+      end if;
       if (select count(*) from public.money_accounts where user_id=p_owner and status='active')>=50 then
         raise exception 'Archive an account before creating another' using errcode='22023';
       end if;

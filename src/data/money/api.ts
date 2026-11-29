@@ -1,3 +1,4 @@
+import { normalizeMoneyAccrualInputs, normalizeMoneyEssentialsSummary } from './accrual-inputs';
 import { LemmaError } from '../api';
 import { onAccountChange } from '../authBoundary';
 import { getDemoProfile, getMode } from '../mode';
@@ -32,12 +33,13 @@ function accountRow(value: unknown, asOf: string): Account {
   const row = record(camel(value));
   const kinds: Record<string, Account['kind']> = { savings: 'bank', current: 'bank', bank: 'bank', demat: 'investment', mf_folio: 'investment', mutual_fund: 'investment', credit_card: 'credit_card', cash: 'cash', upi_lite: 'upi_lite', wallet: 'wallet', loan: 'loan', investment: 'investment',
     fd: 'fd', rd: 'rd', ppf: 'ppf', epf: 'epf', nps: 'nps', sgb: 'sgb', gold_physical: 'gold_physical', receivable: 'receivable', payable: 'payable', property: 'property', other_asset: 'other_asset', bnpl: 'bnpl' };
-  const balance = record(row.balance), rawBalance = row.balanceMinor ?? row.ledgerMinor ?? balance.value ?? balance.ledgerMinor ?? 0;
+  const balance = record(row.balance), candidateBalance = row.balanceMinor ?? row.ledgerMinor ?? balance.value ?? balance.ledgerMinor;
+  const hasBalance = candidateBalance !== undefined && candidateBalance !== null, rawBalance = hasBalance ? candidateBalance : 0;
   return { id: String(row.id), version: Number(row.version ?? 1), label: String(row.label ?? row.labelText ?? 'Account'), kind: kinds[String(row.kind)] ?? 'bank',
     mask: row.mask ? String(row.mask) : row.maskText ? String(row.maskText) : null, currency: 'INR', balanceMinor: minor(rawBalance),
-    availableMinor: row.availableMinor === null ? null : minor(row.availableMinor ?? rawBalance), includeInAvailable: row.includeInAvailable !== false,
+    availableMinor: row.availableMinor === null || !hasBalance ? null : minor(row.availableMinor ?? rawBalance), includeInAvailable: row.includeInAvailable !== false,
     liquidity: ['locked', 'illiquid'].includes(String(row.liquidity)) ? 'locked' : ['delayed', 'near_liquid'].includes(String(row.liquidity)) ? 'delayed' : 'instant',
-    grade: ['confirmed', 'derived', 'alert', 'reported', 'estimated', 'stale', 'missing'].includes(String(row.grade)) ? row.grade as Account['grade'] : fact(row.balance, moneyFact(0, asOf, 'reported')).grade,
+    grade: !hasBalance ? 'missing' : ['confirmed', 'derived', 'alert', 'reported', 'estimated', 'stale', 'missing'].includes(String(row.grade)) ? row.grade as Account['grade'] : fact(row.balance, moneyFact(0, asOf, 'reported')).grade,
     asOf: String(row.asOf ?? asOf), coverage: String(row.coverage ?? row.coverageMode ?? 'Your entries'),
     archived: row.archived === true || row.status === 'archived', statementDay: row.statementDay ? Number(row.statementDay) : null, dueDay: row.dueDay ? Number(row.dueDay) : null };
 }
@@ -57,7 +59,7 @@ function entryRow(value: unknown): Entry {
 export function normalizeMoneySnapshot(value: unknown): MoneySnapshot {
   const row = record(camel(value));
   const asOf = String(row.asOf ?? new Date().toISOString()), base = emptyMoneySnapshot('live', asOf);
-  const arrays = ['categories', 'evidence', 'obligations', 'series', 'envelopes', 'policies', 'reservations', 'wishlist', 'supplies', 'shoppingList', 'holdings', 'goals', 'investPlans', 'decisions', 'proposals', 'connections', 'payees', 'imports', 'notices'] as const;
+  const arrays = ['categories', 'evidence', 'obligations', 'series', 'envelopes', 'policies', 'experiments', 'reservations', 'wishlist', 'supplies', 'shoppingList', 'holdings', 'goals', 'investPlans', 'decisions', 'proposals', 'connections', 'payees', 'imports', 'notices'] as const;
   const result = { ...base, asOf, watermark: String(row.watermark ?? asOf), settings: { ...base.settings, ...record(row.settings) } };
   for (const key of arrays) if (Array.isArray(row[key])) Object.assign(result, { [key]: row[key] });
   if (row.investTargets && typeof row.investTargets === 'object') Object.assign(result, { investTargets: row.investTargets });
@@ -137,6 +139,22 @@ export function createLiveMoneyApi(): MoneyApi {
       session.assertCurrent();
       if (error || typeof data?.apiKey !== 'string' || !/^[A-Za-z0-9]{6,64}$/.test(data.apiKey)) throw new LemmaError('server', 'Kite basket review is not configured for this account.');
       return data.apiKey;
+    },
+    async accrualInputs() { return normalizeMoneyAccrualInputs(await rpc('money_accrual_inputs')); },
+    async essentialsSummary() { return normalizeMoneyEssentialsSummary(await rpc('money_essentials_summary')); },
+    async preferences(enabled) {
+      const row = record(camel(await rpc('money_preferences_settings', { p_enabled: enabled ?? null })));
+      const empty = { observations: 0, revealedMinorPerMinute: null };
+      const estimate = (value: unknown) => {
+        const row = record(value);
+        const observations = Number(row.observations);
+        const weight = Number(row.revealedMinorPerMinute);
+        return Number.isSafeInteger(observations) && observations >= 0
+          ? { observations, revealedMinorPerMinute: row.revealedMinorPerMinute != null && Number.isSafeInteger(weight) && weight >= 0 ? weight : null }
+          : empty;
+      };
+      return row.enabled === true ? { enabled: true, meal: estimate(row.meal), transport: estimate(row.transport) }
+        : { enabled: false, meal: empty, transport: empty };
     },
     async exportAll() { return JSON.stringify(await rpc('money_export'), null, 2); },
     async grantAudit(id) { return await rpc('money_grant_audit', { p_id: id }) as Awaited<ReturnType<MoneyApi['grantAudit']>>; },

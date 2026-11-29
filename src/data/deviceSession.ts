@@ -9,6 +9,15 @@ function authStorageKey(): string | null {
  catch {return null}
 }
 
+/** Read identity from a particular SDK-owned bearer. Server authentication still validates its signature. */
+export function deviceSessionId(accessToken: string, ownerId: string): string | null {
+ try {
+  const payload=accessToken.split('.')[1]
+  const claims=JSON.parse(atob(payload.replaceAll('-', '+').replaceAll('_', '/')))
+  return claims.sub===ownerId && typeof claims.session_id==='string' && uuid.test(claims.session_id) ? claims.session_id : null
+ } catch {return null}
+}
+
 /** Identify the saved notebook on this device. The SDK still owns tokens and server access. */
 export function readDeviceSession(): {ownerId:string;sessionId:string} | null {
  const key=authStorageKey()
@@ -17,10 +26,8 @@ export function readDeviceSession(): {ownerId:string;sessionId:string} | null {
   const stored=JSON.parse(localStorage.getItem(key) ?? 'null')
   const ownerId=stored?.user?.id
   if (typeof ownerId!=='string' || !uuid.test(ownerId) || typeof stored.access_token!=='string') return null
-  const payload=stored.access_token.split('.')[1]
-  const claims=JSON.parse(atob(payload.replaceAll('-', '+').replaceAll('_', '/')))
-  if (claims.sub!==ownerId || typeof claims.session_id!=='string' || !uuid.test(claims.session_id)) return null
-  return {ownerId,sessionId:claims.session_id}
+  const sessionId=deviceSessionId(stored.access_token,ownerId)
+  return sessionId ? {ownerId,sessionId} : null
  } catch {return null}
 }
 

@@ -1,11 +1,13 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
 import { readBoundedBytes } from '../_shared/money/edge-input.ts'
-import { validateReferencePacket, verifyReferenceSignature } from './references.ts'
+import { validateIimaPacket, validateReferencePacket, verifyReferenceSignature } from './references.ts'
 import { authoritativeBrokerRows } from './kite.ts'
 import { authorisedMoneyWorker } from '../money-engine/handler.ts'
 import { parseStatementCsv, sha256 } from '../_shared/money/evidence.ts'
 import type { StatementHints } from '../_shared/money/evidence.ts'
 import { amfiNavUrl, parseAmfiNav } from '../_shared/money/investment-evidence.ts'
+import { amfiHistoryBytes, amfiHistoryUrl, amfiHistoryWindow, parseAmfiHistory } from './amfi-history.ts'
+import { evaluateExperiment, type ExperimentPeriod } from './experiments.ts'
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const kitePublicLogin = 'https://kite.zerodha.com/connect/login'
@@ -64,8 +66,25 @@ async function syncAmfi(request: Request, admin: Admin) {
   const previous = Number(Deno.env.get('MONEY_NAV_LAST_SCHEME_COUNT'))
   const parsed = parseAmfiNav(data,Number.isFinite(previous) && previous>0 ? previous : undefined)
   if (!parsed.ok) return respond({error:parsed.reason},422)
-  const saved = await admin.rpc('money_sync_store_nav',{p_rows:parsed.rows.map(row=>({ isin:row.isin,price_day:row.on,nav:row.nav }))})
+  const saved = await admin.rpc('money_sync_store_nav',{p_rows:parsed.rows.map(row=>({
+    isin:row.isin,price_day:row.on,nav:row.nav,accumulating:row.accumulating,
+  }))})
   return saved.error ? respond({error:'quote_store_unavailable'},503) : respond({status:'ok',schemes:parsed.count,quotesSaved:saved.data})
+}
+
+async function syncAmfiHistory(request: Request, admin: Admin) {
+  if (request.method!=='POST') return respond({error:'method'},405)
+  if (!await authorisedMoneyWorker(request)) return respond({error:'unauthorized'},401)
+  const today = new Date(Date.now()+330*60_000).toISOString().slice(0,10)
+  const window = amfiHistoryWindow(await jsonBody(request,16*1024),today)
+  if (!window) return respond({error:'invalid_history_window'},400)
+  const source = await fetch(amfiHistoryUrl(window),{signal:AbortSignal.timeout(50_000),redirect:'error'})
+  if (!source.ok) return respond({error:'source_unavailable'},503)
+  const history = parseAmfiHistory(new TextDecoder('utf-8').decode(await readBoundedBytes(source.body,amfiHistoryBytes)),window)
+  if (!history.ok) return respond({error:history.reason},422)
+  const saved = await admin.rpc('money_sync_store_nav_history',{p_rows:history.rows,p_from:window.from,p_until:window.through})
+  return saved.error ? respond({error:'quote_store_unavailable'},503)
+    : respond({status:'ok',from:window.from,through:window.through,quotesReceived:history.rows.length,quotesSaved:saved.data,missing:history.missing})
 }
 
 async function syncReferences(request:Request,admin:Admin) {
@@ -77,12 +96,37 @@ async function syncReferences(request:Request,admin:Admin) {
   const signature=request.headers.get('x-money-reference-signature')??''
   if(!await verifyReferenceSignature(bytes,signature,secret)) return respond({error:'reference_signature_invalid'},401)
   const metadata=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))
+  if(asObject(metadata)?.provider==='iima') {
+    const factor=validateIimaPacket(metadata)
+    if(!factor) return respond({error:'reference_schema_invalid'},422)
+    const stored=await admin.rpc('money_iima_factor_ingest',{p_source_url:factor.sourceUrl,p_release:factor.release,p_rows:factor.rows})
+    return stored.error ? respond({error:'reference_store_unavailable'},503)
+      : respond({status:'ok',receipt:{factors:stored.data,release:factor.release}})
+  }
   const amcHosts=(Deno.env.get('MONEY_REFERENCE_AMC_HOSTS')??'').split(',')
     .map(host=>host.trim().toLowerCase()).filter(host=>/^(?:[a-z0-9-]+\.)+[a-z]{2,24}$/.test(host))
   const packet=validateReferencePacket(metadata,amcHosts)
   if(!packet) return respond({error:'reference_schema_invalid'},422)
   const stored=await admin.rpc('money_reference_ingest',{p:packet})
   return stored.error ? respond({error:'reference_store_unavailable'},503) : respond({status:'ok',receipt:stored.data})
+}
+
+async function concludeExperiment(request: Request,admin: Admin,owner: string) {
+  const data=await jsonBody(request,1024)
+  if(!data||typeof data.id!=='string'||!uuid.test(data.id)) return respond({error:'experiment_required'},400)
+  const inputs=await admin.rpc('money_experiment_inputs_service',{p_owner:owner,p_id:data.id})
+  if(inputs.error) return respond({error:'experiment_unavailable'},503)
+  if(!inputs.data) return respond({error:'experiment_not_found'},404)
+  const period=inputs.data as ExperimentPeriod
+  if(period.id!==data.id||!Number.isSafeInteger(period.version)||!/^wm:[a-f0-9]{64}$/.test(period.watermark)) {
+    return respond({error:'experiment_unavailable'},503)
+  }
+  const result=evaluateExperiment(period)
+  if(!result) return respond({error:'experiment_needs_complete_weeks'},409)
+  const saved=await admin.rpc('money_experiment_store',{
+    p_owner:owner,p_id:period.id,p_version:period.version,p_watermark:period.watermark,p_result:result,
+  })
+  return saved.error ? respond({error:'experiment_changed'},409) : respond(saved.data)
 }
 
 async function startKite(request: Request, admin: Admin, owner: string) {
@@ -127,11 +171,13 @@ export async function handleMoneySync(request: Request): Promise<Response> {
   if (!admin) return respond({error:'configuration'},503)
   try {
     if (path.endsWith('/references')) return await syncReferences(request,admin)
+    if (path.endsWith('/prices/amfi/history')) return await syncAmfiHistory(request,admin)
     if (path.endsWith('/prices/amfi')) return await syncAmfi(request,admin)
     if (path.endsWith('/kite/callback')) return request.method==='GET' ? await kiteCallback(request,admin) : respond({error:'method'},405)
     if (request.method!=='POST') return respond({error:'method'},405)
     const owner = await appOwner(request,admin)
     if (!owner) return respond({error:'app_session_required'},401)
+    if (path.endsWith('/experiments/evaluate')) return await concludeExperiment(request,admin,owner)
     if (path.endsWith('/kite/config')) {
       const credentials=getKiteCredentials()
       if(!credentials||credentials.owner!==owner||Deno.env.get('MONEY_KITE_BASKET_ENABLED')!=='true') {

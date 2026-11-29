@@ -100,7 +100,7 @@ begin
   if e.id is null then return null; end if;
   select * into p from public.money_policies where user_id=p_owner and id=e.policy_id;
   until_on:=least(coalesce(e.stopped_on,lemma_money.owner_day(p_owner)),e.started_on+56);
-  since_on:=case e.design when 'abab' then e.started_on else e.started_on-(until_on-e.started_on) end;
+  since_on:=case e.design when 'abab' then e.started_on else e.started_on-56 end;
   with days as (
     select since_on+x as day from pg_catalog.generate_series(0,greatest(0,until_on-since_on-1)) x
     where since_on<until_on
@@ -118,6 +118,11 @@ begin
     ) t on true
   )
   select pg_catalog.jsonb_build_object('id',e.id,'version',e.version,'design',e.design,'metric',e.metric,'status',e.status,
+    'watermark',lemma_money.watermark(p_owner),'coverage',pg_catalog.jsonb_build_object(
+      'preWeeks',(select count(distinct (e.started_on-1-p.value_on)/7) from public.money_entries p
+        where p.user_id=p_owner and p.posted_at is not null and p.kind<>'opening' and p.value_on between since_on and e.started_on-1),
+      'postWeeks',(select count(distinct (p.value_on-e.started_on)/7) from public.money_entries p
+        where p.user_id=p_owner and p.posted_at is not null and p.kind<>'opening' and p.value_on between e.started_on and until_on-1)),
     'days',coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
       'on',o.day,'value',o.value,'enabled',o.enabled) order by o.day),'[]'))
     into output from observations o;
@@ -135,9 +140,9 @@ $$;
 revoke all on function public.money_experiment_inputs(uuid) from public, anon, authenticated, service_role;
 grant execute on function public.money_experiment_inputs(uuid) to authenticated;
 
-create function public.money_experiment_store(p_owner uuid,p_id uuid,p_version integer,p_result jsonb) returns jsonb
+create function public.money_experiment_store(p_owner uuid,p_id uuid,p_version integer,p_watermark text,p_result jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
-declare e public.money_experiments%rowtype; low bigint; mid bigint; high bigint;
+declare e public.money_experiments%rowtype; low bigint; mid bigint; high bigint; coverage jsonb;
 begin
   if pg_catalog.current_setting('role',true) is distinct from 'service_role' then
     raise exception 'Money service required' using errcode='42501';
@@ -147,13 +152,21 @@ begin
   mid:=lemma_money.minor(p_result,'estimateMinor');
   high:=lemma_money.minor(p_result,'highMinor');
   if low>mid or high<mid or pg_catalog.jsonb_typeof(p_result->'basis') is distinct from 'array'
-    or pg_catalog.jsonb_array_length(p_result->'basis') not between 1 and 10 then
+    or pg_catalog.jsonb_array_length(p_result->'basis') not between 1 and 10
+    or exists(select 1 from pg_catalog.jsonb_array_elements(p_result->'basis') b(value)
+      where pg_catalog.jsonb_typeof(b.value)<>'string' or char_length(b.value#>>'{}')>240) then
     raise exception 'Provide a bounded result and ordered uncertainty interval' using errcode='22023';
   end if;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('lemma-money:'||p_owner,0));
   select * into e from public.money_experiments where user_id=p_owner and id=p_id and status='stopped' for update;
   perform lemma_money.require_version(e.version,p_version);
-  if e.stopped_on-e.started_on<(case e.design when 'abab' then 56 else 14 end) then
+  if p_watermark is distinct from lemma_money.watermark(p_owner) then
+    raise exception 'Money evidence changed. Refresh the experiment analysis.' using errcode='P4102';
+  end if;
+  coverage:=lemma_money.money_experiment_data(p_owner,p_id)->'coverage';
+  if e.stopped_on-e.started_on<(case e.design when 'abab' then 56 else 28 end)
+    or (coverage->>'postWeeks')::integer < (case e.design when 'abab' then 8 else 4 end)
+    or e.design='before_after' and (coverage->>'preWeeks')::integer<8 then
     raise exception 'More observed periods are needed for the experiment result' using errcode='22023';
   end if;
   update public.money_experiments set result=p_result,status='concluded',version=version+1,updated_at=pg_catalog.now()
@@ -161,5 +174,17 @@ begin
   return lemma_money.money_experiment_json(e);
 end;
 $$;
-revoke all on function public.money_experiment_store(uuid,uuid,integer,jsonb) from public, anon, authenticated, service_role;
-grant execute on function public.money_experiment_store(uuid,uuid,integer,jsonb) to service_role;
+revoke all on function public.money_experiment_store(uuid,uuid,integer,text,jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.money_experiment_store(uuid,uuid,integer,text,jsonb) to service_role;
+
+create function public.money_experiment_inputs_service(p_owner uuid,p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path='' as $$
+begin
+  if pg_catalog.current_setting('role',true) is distinct from 'service_role' then
+    raise exception 'Money service required' using errcode='42501';
+  end if;
+  return lemma_money.money_experiment_data(p_owner,p_id);
+end;
+$$;
+revoke all on function public.money_experiment_inputs_service(uuid,uuid) from public, anon, authenticated, service_role;
+grant execute on function public.money_experiment_inputs_service(uuid,uuid) to service_role;

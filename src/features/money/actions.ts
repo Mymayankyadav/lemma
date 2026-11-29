@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { authGeneration } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { MoneyCommand, MoneyReceipt } from '../../data/money/contract';
 import { useRefreshMoney } from '../../data/money/queries';
@@ -26,21 +27,26 @@ export function useMoneyAction() {
     pending.current = true;
     setBusy(true);
     setError(null);
+    const generation = authGeneration();
     try {
       const receipt = await getMoneyApi().command(command);
+      if (generation !== authGeneration()) return null;
       if (!commandApplied(receipt)) {
         setError(receiptMessage(receipt));
         if (receipt.status === 'conflict') await refresh();
         return null;
       }
       await refresh();
+      if (generation !== authGeneration()) return null;
       if (success) {
         const undo = success.undo?.(receipt);
         toast(success.label, { tone: 'success', ...(undo ? {
           undoConflictKey: command.resource + ':' + command.target.id,
           action: { label: 'Undo', onClick: async () => {
+            if (generation !== authGeneration()) return;
             try {
               const restored = await getMoneyApi().command(undo);
+              if (generation !== authGeneration()) return;
               if (!commandApplied(restored)) throw new Error('Undo rejected');
               await refresh();
             } catch { toast('Could not undo the change', { tone: 'danger' }); }

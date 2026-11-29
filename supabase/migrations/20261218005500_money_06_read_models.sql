@@ -2,11 +2,11 @@ create function lemma_money.settings(p_owner uuid) returns jsonb
 language sql stable set search_path = '' as $$
   select pg_catalog.jsonb_build_object('version',1,'currency','INR','timeZone','Asia/Kolkata','reserveMinor',0,
     'certainty',95,'horizonDays',7,'countExpectedIncome',true,'blurAmounts',true,'hideOnToday',false,
-    'retentionYears',8,'engine','simple','intakeEnabled',false) || coalesce((
+    'retentionYears',8,'engine','simple','intakeEnabled',false,'remindersEnabled',false,'reviewDay',null) || coalesce((
     select pg_catalog.jsonb_build_object('version',s.version,'currency',s.currency,'timeZone',s.time_zone,
       'reserveMinor',s.reserve_minor,'certainty',s.certainty,'horizonDays',s.horizon_days,
       'countExpectedIncome',s.count_expected_income,'blurAmounts',s.blur_amounts,
-      'hideOnToday',s.hide_on_today,'retentionYears',s.retention_years,'engine',s.engine,'intakeEnabled',s.intake_enabled)
+      'hideOnToday',s.hide_on_today,'retentionYears',s.retention_years,'engine',s.engine,'intakeEnabled',s.intake_enabled,'remindersEnabled',s.reminders_enabled,'reviewDay',s.review_day)
     from public.money_settings s where s.user_id=p_owner
   ),'{}'::jsonb);
 $$;

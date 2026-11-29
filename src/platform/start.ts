@@ -26,7 +26,7 @@ import {createPushRegistrar, resetPushRegistration, serverDelivers, syncPushToke
 import {whenRootPainted} from './splash';
 import {planReminders} from './reminders';
 import {calendarEvents, SYNC_AHEAD_MS, SYNC_BACK_MS} from './calendar';
-import {holdCaptureText, holdMoneyShare, holdSharedSources, routeShare, sharedItems} from './share';
+import {MONEY_SHARE_RECEIVED, holdCaptureText, holdMoneyShare, holdSharedSources, routeShare, sharedItems} from './share';
 import {isFlagOn} from '../flags';
 import {offerNotificationsOnce} from './permissions';
 import {askDrift} from './drift';
@@ -46,10 +46,10 @@ function go(path: string): void {
   if (route() !== path) window.location.hash = '#' + path;
 }
 /** Open the Capture sheet once Today's shell is there to listen (it may still be loading after a cold start). */
-function openCapture(): void {
+function openCapture(epoch = authGeneration()): void {
   let tries = 0;
   const attempt = () => {
-    if (document.querySelector('dialog[open]')) return;
+    if (epoch !== authGeneration() || document.querySelector('dialog[open]')) return;
     window.dispatchEvent(new Event('v7:capture'));
     if (++tries < 8) window.setTimeout(attempt, 250 * tries);
   };
@@ -146,34 +146,48 @@ export async function syncCalendar(): Promise<void> {
 async function takeShares(): Promise<void> {
   // N126: this runs on every return to the app; with nothing shared (or the list unreadable) it stays silent.
   // Only a share that was actually received and could not be opened is reported.
+  const epoch = authGeneration();
   const items = await sharedItems(native);
   for (const item of items) {
+    if (epoch !== authGeneration()) return;
     try {
-      const epoch = authGeneration();
       const target = routeShare(item, {money: isFlagOn('money')});
       if (target.kind === 'capture') {
         holdCaptureText(target.text);
         go('/');
-        openCapture();
+        openCapture(epoch);
+      } else if (target.kind === 'money-ask') {
+        const {setMoneyCaptureText} = await import('../data/money/capture');
+        if (epoch !== authGeneration()) return;
+        setMoneyCaptureText(target.text);
+        go('/money/ask');
       } else if (target.kind === 'new-path' || target.kind === 'money-import' || target.kind === 'money-share') {
         if (target.files.length > 10 || target.files.some(file => file.size > 20 * 1024 * 1024)) throw new Error('Shared file limit exceeded');
         const {Capacitor} = await import('@capacitor/core');
+        if (epoch !== authGeneration()) return;
         const files = await Promise.all(target.files.map(async file => {
           const blob = await (await fetch(Capacitor.convertFileSrc(file.path))).blob();
           if (blob.size > 20 * 1024 * 1024) throw new Error('Shared file limit exceeded');
           return new File([blob], file.name, {type: file.mime || blob.type});
         }));
-        if (epoch !== authGeneration()) continue;
+        if (epoch !== authGeneration()) return;
         await native.shareAck({paths:target.files.map(file=>file.path)}).catch(()=>undefined);
-        if (epoch !== authGeneration()) continue;
+        if (epoch !== authGeneration()) return;
         if (target.kind === 'money-import') {
           const {setMoneyImportFile} = await import('../features/money/importFile');
-          if (epoch !== authGeneration()) continue;
+          if (epoch !== authGeneration()) return;
           setMoneyImportFile(files[0]); go('/money/import');
-        } else if (target.kind === 'money-share') { holdMoneyShare(files); go('/money/share'); }
+        } else if (target.kind === 'money-share') {
+          holdMoneyShare(files);
+          go('/money/share');
+          window.dispatchEvent(new Event(MONEY_SHARE_RECEIVED));
+        }
         else { holdSharedSources(files); go('/projects/new'); }
       } else if (target.kind === 'unsupported') toast(target.reason, {tone: 'danger'});
-    } catch {toast('Lemma could not open what was shared. Try again.', {tone: 'danger'});}
+    } catch {
+      if (epoch !== authGeneration()) return;
+      toast('Lemma could not open what was shared. Try again.', {tone: 'danger'});
+    }
   }
 }
 

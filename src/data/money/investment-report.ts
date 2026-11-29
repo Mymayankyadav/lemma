@@ -6,6 +6,12 @@ export interface InvestmentTrade {
   id: string; holdingId: string; on: string; side: 'buy' | 'sell'; units: string; price: string;
   grossMinor: MoneyMinor; feeMinor: MoneyMinor; netMinor: MoneyMinor;
 }
+export interface InvestmentCashFlow {
+  id: string; holdingId: string; on: string;
+  kind: 'buy' | 'sell' | 'switch_in' | 'switch_out' | 'dividend' | 'reinvest' | 'other';
+  unitsDelta: string; holdingFlowMinor: MoneyMinor | null; portfolioFlowMinor: MoneyMinor | null;
+  source: 'ledger' | 'reported_cas';
+}
 export interface InvestmentLot {
   id: string; holdingId: string; acquiredOn: string; unitsRemaining: string; costMinor: MoneyMinor;
 }
@@ -26,11 +32,27 @@ export interface InvestmentHistory {
   assetClasses: Holding['assetClass'][];
   rows: { on: string; returns: number[]; cpi: number }[];
 }
+export interface InvestmentInstrument {
+  holdingId: string; instrumentId: string; symbol: string; exchange: 'NSE' | 'BSE'; taxClass: TaxClass | null;
+  verifiedAt: string; grade: 'confirmed' | 'derived' | 'reported'; priceMinor?: MoneyMinor;
+}
+export interface InvestmentPlanBasis {
+  calculatedOn: string; legs: { estimatedGainMinor: MoneyMinor | null; estimatedTaxMinor: MoneyMinor | null;
+    chargesMinor: MoneyMinor; exitLoadMinor: MoneyMinor; source: string }[];
+  estimatedRebuyChargeMinor?: MoneyMinor; calendarSource?: string;
+}
+export interface InvestmentFactorHistory {
+  label: string; source: string; release: string; totalReturnInstrumentIds?: string[];
+  rows: { on: string; riskFree: number; market: number; size: number; value: number; momentum: number }[];
+}
 export interface InvestmentReport {
   asOf: string; fromOn: string | null; toOn: string; complete: boolean;
   trades: InvestmentTrade[]; lots: InvestmentLot[]; disposals: InvestmentDisposal[]; prices: InvestmentPrice[];
+  cashFlows?: InvestmentCashFlow[];
+  instruments?: InvestmentInstrument[];
+  factors?: InvestmentFactorHistory;
   benchmarks: InvestmentBenchmark[]; exposures: InvestmentDisclosure[]; history: InvestmentHistory | null;
-  coverage: { truncated: boolean; includedHoldings: string[]; disclosureMonth: string | null };
+  coverage: { truncated: boolean; includedHoldings: string[]; disclosureMonth: string | null; portfolioCashflowsComplete?: boolean };
 }
 export type InvestmentImportKind = 'cas' | 'depository' | 'tradebook' | 'epf';
 export interface InvestmentImportRequest {
@@ -48,6 +70,7 @@ export type InvestmentLeg = { assetClass: Holding['assetClass']; amountMinor: Mo
 export interface InvestmentPlan {
   id: string; version: number; watermark: string; kind: 'rebalance' | 'harvest_gain' | 'harvest_loss' | 'deploy';
   status: 'proposed' | 'accepted' | 'expired' | 'cancelled'; legs: InvestmentLeg[]; createdAt: string;
+  scheduledRebuyOn?: string | null; basis?: InvestmentPlanBasis | null;
 }
 
 type Row = Record<string, unknown>;
@@ -85,6 +108,18 @@ export function normalizeInvestmentReport(value: unknown): InvestmentReport {
     return [{ id: String(trade.id), holdingId: String(trade.holdingId), on: String(trade.on), side: trade.side, units: String(trade.units), price: String(trade.price),
       grossMinor, feeMinor, netMinor: money(trade.netMinor ?? (trade.side === 'buy' ? grossMinor + feeMinor : grossMinor - feeMinor)) }];
   });
+  const cashFlowKinds = ['buy', 'sell', 'switch_in', 'switch_out', 'dividend', 'reinvest', 'other'] as const;
+  const cashFlowRows = array(row.cashFlows);
+  const cashFlows = cashFlowRows.flatMap(flow => {
+    const kind = cashFlowKinds.find(item => item === flow.kind);
+    if (!kind || !text(flow.holdingId) || !text(flow.id) || !text(flow.on) || !/^-?\d+(?:\.\d+)?$/.test(String(flow.unitsDelta)) ||
+      (flow.source !== 'ledger' && flow.source !== 'reported_cas')) return [];
+    try {
+      return [{ id: text(flow.id), holdingId: text(flow.holdingId), on: text(flow.on), kind, unitsDelta: String(flow.unitsDelta),
+        holdingFlowMinor: flow.holdingFlowMinor == null ? null : money(flow.holdingFlowMinor),
+        portfolioFlowMinor: flow.portfolioFlowMinor == null ? null : money(flow.portfolioFlowMinor), source: flow.source } satisfies InvestmentCashFlow];
+    } catch { return []; }
+  });
   const lots = array(row.lots).map(lot => ({ id: text(lot.id), holdingId: text(lot.holdingId), acquiredOn: text(lot.acquiredOn),
     unitsRemaining: String(lot.unitsRemaining ?? lot.quantityOpen ?? ''), costMinor: money(lot.costMinor) }));
   const legalClasses = new Set<string>(['equity_stt', 'specified_debt', 'listed_other', 'unlisted_other', 'slab']);
@@ -97,6 +132,24 @@ export function normalizeInvestmentReport(value: unknown): InvestmentReport {
   const prices = array(row.prices).flatMap(quote => ['amfi', 'exchange', 'index', 'broker', 'statement'].includes(String(quote.source))
     ? [{ instrumentId: text(quote.instrumentId), on: text(quote.on ?? quote.priceOn), price: String(quote.price), source: quote.source as InvestmentPrice['source'] }]
     : []);
+  const instruments = array(row.instruments).flatMap(item => {
+    if (!text(item.holdingId) || !text(item.instrumentId) || !/^[A-Z0-9][A-Z0-9&.-]{0,29}$/.test(text(item.symbol)) ||
+      (item.exchange !== 'NSE' && item.exchange !== 'BSE') || (item.grade !== 'confirmed' && item.grade !== 'derived' && item.grade !== 'reported')) return [];
+    const taxClass = typeof item.taxClass === 'string' && legalClasses.has(item.taxClass) ? item.taxClass as TaxClass : null;
+    return [{ holdingId: text(item.holdingId), instrumentId: text(item.instrumentId), symbol: text(item.symbol), exchange: item.exchange,
+      taxClass, verifiedAt: text(item.verifiedAt), grade: item.grade,
+      ...(item.priceMinor != null ? { priceMinor: money(item.priceMinor) } : {}) } satisfies InvestmentInstrument];
+  });
+  const factor = object(row.factors);
+  const factorRows = array(factor.rows).flatMap(item => {
+    const on = text(item.on);
+    const fields = ['riskFree', 'market', 'size', 'value', 'momentum'] as const;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(on) || fields.some(key => item[key] == null || !Number.isFinite(Number(item[key])))) return [];
+    return [{ on, riskFree: Number(item.riskFree), market: Number(item.market), size: Number(item.size), value: Number(item.value), momentum: Number(item.momentum) }];
+  });
+  const factors = text(factor.label) && /^https:\/\/[a-z.]*iima\.ac\.in(?:\/|$)/i.test(text(factor.source)) && text(factor.release) && factorRows.length > 0
+    ? { label: text(factor.label), source: text(factor.source), release: text(factor.release), rows: factorRows, totalReturnInstrumentIds: Array.isArray(factor.totalReturnInstrumentIds)
+      ? factor.totalReturnInstrumentIds.filter((id): id is string => typeof id === 'string') : [] } : undefined;
   const benchmarks = array(row.benchmarks).flatMap(benchmark => benchmark.instrumentId && benchmark.label ? [{ instrumentId: text(benchmark.instrumentId), label: text(benchmark.label),
     points: array(benchmark.points).map(point => ({ on: text(point.on), level: Number(point.level) })).filter(point => point.on && Number.isFinite(point.level) && point.level > 0) }] : []);
   const exposures = array(row.exposures).flatMap(exposure => {
@@ -113,6 +166,7 @@ export function normalizeInvestmentReport(value: unknown): InvestmentReport {
     .map(item => ({ on: text(item.on), returns: (item.returns as unknown[]).map(Number), cpi: Number(item.cpi) })) } : null;
   return { asOf, fromOn: nullable(row.fromOn), toOn: text(row.toOn) || asOf.slice(0, 10), complete: complete && trades.length === tradeRows.length,
     trades, lots, disposals, prices, benchmarks, exposures, history,
+    ...(Array.isArray(row.cashFlows) ? { cashFlows } : {}), instruments, factors,
     coverage: { truncated: coverage.truncated === true, includedHoldings: Array.isArray(coverage.includedHoldings) ? coverage.includedHoldings.filter((id): id is string => typeof id === 'string') : [],
-      disclosureMonth: nullable(coverage.disclosureMonth) } };
+      disclosureMonth: nullable(coverage.disclosureMonth), portfolioCashflowsComplete: coverage.portfolioCashflowsComplete === true && cashFlows.length === cashFlowRows.length } };
 }

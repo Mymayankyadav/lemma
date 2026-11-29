@@ -302,9 +302,9 @@ begin
     'money_balance_observations','money_sources','money_import_batches','money_observations','money_import_rows',
     'money_links','money_reconciliations','money_receipts','money_receipt_lines','money_review_items','money_series','money_obligations','money_reservations',
     'money_envelopes','money_policies','money_wishlist_items','money_snapshots','money_decisions','money_experiments','money_forecast_runs',
-    'money_model_state','money_calibration','money_proposals','money_payees','money_mandates','money_executions',
+    'money_model_state','money_calibration','money_engine_origins','money_preference_examples','money_proposals','money_payees','money_mandates','money_executions',
     'supply_items','supply_observations','supply_list_items','invest_holdings','invest_trades','invest_lots','invest_disposals',
-    'money_goals','invest_targets','invest_plans','invest_import_batches','invest_external_cashflows','money_action_history']
+    'money_goals','money_interest_rules','invest_targets','invest_plans','invest_import_batches','invest_external_cashflows','money_action_history']
   loop
     execute pg_catalog.format('select coalesce(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(t)-''user_id''),''[]''::jsonb)
       from public.%I t where user_id=$1',t) into item using owner_id;

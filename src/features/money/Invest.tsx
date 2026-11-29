@@ -1,7 +1,10 @@
 import { ChevronRight, Mountain, Plus, Shield } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
 import { allocateCashflow, allocationDrift } from '../../../supabase/functions/_shared/money/rebalance';
+import { authOwner } from '../../data/authBoundary';
+import { getMoneyApi } from '../../data/money';
 import type { Holding, InvestmentGoal, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
@@ -156,12 +159,36 @@ function GoalValue({ goal }: { goal: InvestmentGoal }) {
   </div>;
 }
 
+function EmergencyTarget({ snapshot, goal, useTarget }: { snapshot: MoneySnapshot; goal?: InvestmentGoal; useTarget: (targetMinor: number) => void }) {
+  const [months, setMonths] = useState(4);
+  const { hidden } = useMoneyPrivacy();
+  const read = useQuery({ queryKey: ['money', snapshot.mode === 'live' ? authOwner() : 'demo', 'essentials-summary'],
+    queryFn: () => getMoneyApi().essentialsSummary(), retry: false });
+  const median = read.data?.medianMinor;
+  const target = median && Number.isSafeInteger(median * months) ? median * months : null;
+  const fundedMonths = goal && median ? goal.allocatedMinor / median : null;
+  return <MoneySection title="Emergency fund target"><div className="v7-card money-stack">
+    {read.isError ? <MoneyError retry={() => void read.refetch()}>Essential spending could not be loaded.</MoneyError> : <div className="money-list">
+      <MoneyRow title="Median monthly essentials" meta={read.data?.months.length ? `${read.data.months.length} completed months of recorded essentials · as of ${moneyDate(read.data.asOfOn)}` : 'Categorise essential expenses to calculate this.'}
+        trailing={<><Amount minor={median}/><Grade grade={read.data?.grade ?? 'missing'}/></>}/>
+      {fundedMonths !== null && <MoneyRow title="Months funded" meta="Based on money already allocated to this goal" trailing={hidden ? '•••' : fundedMonths.toFixed(1)}/>}
+    </div>}
+    {!!target && <div className="money-form"><SelectField label="Months of essentials" value={months} onChange={event => setMonths(Number(event.target.value))}>
+      {[1, 2, 3, 4, 5, 6, 9, 12].map(month => <option key={month} value={month}>{month} {month === 1 ? 'month' : 'months'}</option>)}</SelectField>
+      <p className="money-meta">Target <Amount minor={target}/></p>
+      <Button disabled={hidden} onClick={() => useTarget(target)}>Use this target</Button>
+    </div>}
+  </div></MoneySection>;
+}
+
 export function Goals({ snapshot, id }: { snapshot: MoneySnapshot; id?: string }) {
   const [editing, setEditing] = useState<InvestmentGoal | 'new' | null>(null);
+  const [emergencyTarget, setEmergencyTarget] = useState<number | null>(null);
   const { hidden } = useMoneyPrivacy();
   const action = useMoneyAction(), navigate = useNavigate();
   const current = id ? snapshot.goals.find(goal => goal.id === id) : undefined;
   const proposed = editing === 'new' ? null : editing;
+  const emergency = snapshot.goals.find(goal => /\bemergency\b/i.test(goal.label));
   if (id && !current) return <MoneyEmpty title="Goal unavailable" action={<MoneyLink to="/money/invest/goals">See goals</MoneyLink>}/>;
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const fields = new FormData(event.currentTarget);
@@ -174,21 +201,24 @@ export function Goals({ snapshot, id }: { snapshot: MoneySnapshot; id?: string }
     }
     const command = makeMoneyCommand('invest_goals', proposed ? 'update' : 'create', { label, targetOn, targetMinor, allocatedMinor, monthlyMinor, priority: proposed?.priority ?? 1 }, proposed?.id, proposed?.version);
     const result = await action.doCommand(command, { label: 'Goal saved' });
-    if (result) { setEditing(null); if (!proposed) navigate(`/money/invest/goals/${command.target.id}`); }
+    if (result) { setEditing(null); setEmergencyTarget(null); if (!proposed) navigate(`/money/invest/goals/${command.target.id}`); }
   }
-  return <div className="money-stack"><div className="money-between"><ShowAmounts/><Button onClick={() => { action.setError(null); setEditing(current ?? 'new'); }}>{current ? 'Edit goal' : 'New goal'}</Button></div>
+  return <div className="money-stack"><div className="money-between"><ShowAmounts/><Button onClick={() => { action.setError(null); setEmergencyTarget(null); setEditing(current ?? 'new'); }}>{current ? 'Edit goal' : 'New goal'}</Button></div>
     <div className="money-two-columns">{(current ? [current] : [...snapshot.goals].sort((a, b) => a.priority - b.priority)).map(goal => <article key={goal.id} className="v7-card money-stack">
       <div className="money-between"><h2 className="money-wrap">{goal.label.toLowerCase().includes('emergency') ? <Shield size={19} aria-hidden="true"/> : <Mountain size={19} aria-hidden="true"/>}<PrivateText>{goal.label}</PrivateText></h2>
-        {!current && <Link className="money-action" aria-label={`Open ${goal.label}`} to={`/money/invest/goals/${goal.id}`}><ChevronRight aria-hidden="true" size={19}/></Link>}</div>
+        {!current && <Link className="money-action" aria-label={hidden ? 'Open goal' : `Open ${goal.label}`} to={`/money/invest/goals/${goal.id}`}><ChevronRight aria-hidden="true" size={19}/></Link>}</div>
       <p className="money-meta">By {moneyDate(goal.targetOn)} · <Amount minor={goal.monthlyMinor}/> each month</p><GoalValue goal={goal}/>
     </article>)}</div>
     {!snapshot.goals.length && <MoneyEmpty title="No investment goals yet">Set an amount and date to track your progress.</MoneyEmpty>}
     {current && <GoalAnalysis goal={current} snapshot={snapshot}/>}
+    {(!current || current.id === emergency?.id) && <EmergencyTarget snapshot={snapshot} goal={emergency} useTarget={target => {
+      action.setError(null); setEmergencyTarget(target); setEditing(emergency ?? 'new');
+    }}/>}
     {!current && <GoalsAllocation snapshot={snapshot}/>}
-    {editing && <Sheet open title={proposed ? 'Edit goal' : 'New goal'} onClose={() => { if (!action.busy) setEditing(null); }} className="money-sheet">
-      <form className="money-form" onSubmit={save}><Field label="Goal name" name="label" defaultValue={proposed?.label} required maxLength={120} autoFocus/>
+    {editing && <Sheet open title={proposed ? 'Edit goal' : 'New goal'} onClose={() => { if (!action.busy) { setEditing(null); setEmergencyTarget(null); } }} className="money-sheet">
+      <form className="money-form" onSubmit={save}><Field label="Goal name" name="label" defaultValue={proposed?.label ?? (emergencyTarget ? 'Emergency fund' : '')} required maxLength={120} autoFocus/>
         <div className="money-form-columns"><Field label="Target date" name="targetOn" type="date" defaultValue={proposed?.targetOn} required/>
-          <Field key={`target-${hidden}`} label="Target amount (₹)" name="targetMinor" inputMode="decimal" defaultValue={proposed && !hidden ? String(proposed.targetMinor / 100) : ''} required/></div>
+          <Field key={`target-${hidden}`} label="Target amount (₹)" name="targetMinor" inputMode="decimal" defaultValue={!hidden && (emergencyTarget != null || proposed) ? String((emergencyTarget ?? proposed!.targetMinor) / 100) : ''} required/></div>
         <div className="money-form-columns"><Field key={`allocated-${hidden}`} label="Already allocated (₹)" name="allocatedMinor" inputMode="decimal" defaultValue={proposed && !hidden ? String(proposed.allocatedMinor / 100) : ''}/>
           <Field key={`monthly-${hidden}`} label="Monthly contribution (₹)" name="monthlyMinor" inputMode="decimal" defaultValue={proposed && !hidden ? String(proposed.monthlyMinor / 100) : ''}/></div>
         {proposed && hidden && <ShowAmounts>Show existing amounts</ShowAmounts>}
@@ -200,6 +230,7 @@ export function Goals({ snapshot, id }: { snapshot: MoneySnapshot; id?: string }
 
 export function Rebalance({ snapshot }: { snapshot: MoneySnapshot }) {
   const [input, setInput] = useState('');
+  const { hidden } = useMoneyPrivacy();
   const [preview, setPreview] = useState<number | null>(null);
   const [editTargets, setEditTargets] = useState(false);
   const action = useMoneyAction(), navigate = useNavigate();
@@ -229,7 +260,7 @@ export function Rebalance({ snapshot }: { snapshot: MoneySnapshot }) {
     {valid ? <MoneySection title="Rebalance with new money"><form className="v7-card money-form" onSubmit={event => { event.preventDefault(); if (amount != null && amount > 0 && Number.isSafeInteger(data.reduce((sum, row) => sum + row.valueMinor, amount))) setPreview(amount); }}>
       <Field label="New money (₹)" inputMode="decimal" value={input} onChange={event => { setInput(event.target.value); setPreview(null); }} required/>
       <Button type="submit" disabled={amount == null || amount <= 0}>Preview allocation</Button>
-      {preview !== null && !!pending.length && <><div className="money-list">{pending.map(row => <MoneyRow key={row.asset} title={classNames[row.asset as Class]} meta={`Estimated allocation ${percent(row.weightAfter)}`} trailing={<Amount minor={row.addMinor}/>}/>)}</div>
+      {preview !== null && !!pending.length && <><div className="money-list">{pending.map(row => <MoneyRow key={row.asset} title={classNames[row.asset as Class]} meta={hidden ? 'Estimated allocation' : `Estimated allocation ${percent(row.weightAfter)}`} trailing={<Amount minor={row.addMinor}/>}/>)}</div>
         <Button variant="primary" loading={action.busy} onClick={() => void propose()}>Propose allocation plan</Button></>}
     </form></MoneySection> : <MoneyEmpty title="No allocation targets">Set portfolio target weights to preview where new money could go.</MoneyEmpty>}
     {editTargets && <Sheet open title="Edit allocation targets" onClose={() => { if (!action.busy) setEditTargets(false); }} className="money-sheet">

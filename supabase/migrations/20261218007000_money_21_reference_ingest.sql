@@ -35,6 +35,7 @@ declare
   source_hash text;
   quote_rows jsonb:=coalesce(p->'quotes','[]');
   exposure_rows jsonb:=coalesce(p->'exposures','[]');
+  corporate_rows jsonb:=coalesce(p->'corporateActions','[]');
   history_payload jsonb:=p->'history';
   history_rows jsonb:=coalesce(p#>'{history,rows}','[]');
   row jsonb;
@@ -53,12 +54,13 @@ declare
   quote_count integer:=0;
   exposure_count integer:=0;
   history_count integer:=0;
+  corporate_count integer:=0;
   output jsonb;
 begin
   if pg_catalog.current_setting('role',true) is distinct from 'service_role' then
     raise exception 'Money service authorization required' using errcode='42501';
   end if;
-  perform lemma_money.only_keys(p,array['provider','sourceUrl','quotes','exposures','history'],'reference evidence');
+  perform lemma_money.only_keys(p,array['provider','sourceUrl','quotes','exposures','history','corporateActions'],'reference evidence');
   if pg_catalog.octet_length(p::text)>2500000 or source_url is null or
     source_url !~ '^https://[a-zA-Z0-9.-]+/[A-Za-z0-9._%/-]*$' or char_length(source_url)>500 then
     raise exception 'Use a bounded reference packet with its HTTPS publisher page' using errcode='22023';
@@ -75,6 +77,7 @@ begin
   end,false) then raise exception 'Publisher does not match its source address' using errcode='22023'; end if;
   if pg_catalog.jsonb_typeof(quote_rows) is distinct from 'array' or pg_catalog.jsonb_array_length(quote_rows)>4000
     or pg_catalog.jsonb_typeof(exposure_rows) is distinct from 'array' or pg_catalog.jsonb_array_length(exposure_rows)>4000
+    or pg_catalog.jsonb_typeof(corporate_rows) is distinct from 'array' or pg_catalog.jsonb_array_length(corporate_rows)>500
     or pg_catalog.jsonb_typeof(history_rows) is distinct from 'array' or pg_catalog.jsonb_array_length(history_rows)>1000 then
     raise exception 'Reference rows exceed the bounded import size' using errcode='22023';
   end if;
@@ -85,7 +88,7 @@ begin
     end if;
   end if;
   if pg_catalog.jsonb_array_length(quote_rows)+pg_catalog.jsonb_array_length(exposure_rows)+
-    pg_catalog.jsonb_array_length(history_rows)=0 then raise exception 'Reference packet has no records' using errcode='22023'; end if;
+    pg_catalog.jsonb_array_length(history_rows)+pg_catalog.jsonb_array_length(corporate_rows)=0 then raise exception 'Reference packet has no records' using errcode='22023'; end if;
   source_hash:=lemma_money.digest(p::text);
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('lemma-money-reference:'||source_hash,0));
   select stats into output from public.invest_reference_ingests where packet_hash=source_hash;
@@ -175,7 +178,11 @@ begin
       on conflict(provider,history_on) do nothing;
     if found then history_count:=history_count+1; end if;
   end loop;
+  for row in select value from pg_catalog.jsonb_array_elements(corporate_rows) loop
+    if lemma_money.store_corporate_action(provider_name,source_url,row) then corporate_count:=corporate_count+1; end if;
+  end loop;
   output:=pg_catalog.jsonb_build_object('quotes',quote_count,'exposures',exposure_count,'history',history_count,
+    'corporateActions',corporate_count,
     'provider',provider_name,'replayed',false);
   insert into public.invest_reference_ingests(packet_hash,provider,source_url,stats) values(source_hash,provider_name,source_url,output);
   return output;

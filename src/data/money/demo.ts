@@ -8,13 +8,15 @@ import { buildDemoInvestmentReport, readDemoInvestmentReport, recordDemoInvestme
 import type { InvestmentReport } from './investment-report';
 import { commitDemoInvestmentImport, previewDemoInvestmentImport, type DemoInvestmentImportStore } from './demo-investment-imports';
 import type { ReceiptPreview } from './receipt';
+import { availableDemoCash, envelopeSpent, withinEnvelope } from './demo-budget';
+import { demoAccrualInputs, demoEssentialsSummary, type DemoInterestRule } from './demo-accruals';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const collections: Partial<Record<MoneyResource, keyof MoneySnapshot>> = {
   money_accounts: 'accounts', money_entries: 'entries', money_categories: 'categories', money_obligations: 'obligations',
   money_series: 'series', money_envelopes: 'envelopes', money_policies: 'policies', money_reservations: 'reservations',
   money_wishlist: 'wishlist', supply_items: 'supplies', supply_list_items: 'shoppingList', invest_holdings: 'holdings', invest_goals: 'goals', invest_plans: 'investPlans',
-  money_decisions: 'decisions', money_proposals: 'proposals', money_grants: 'connections', money_import_batches: 'imports',
+  money_decisions: 'decisions', money_proposals: 'proposals', money_grants: 'connections', money_import_batches: 'imports', money_experiments: 'experiments',
 };
 const mutable: Record<string, readonly string[]> = {
   money_accounts: ['label', 'mask', 'includeInAvailable', 'liquidity', 'coverage', 'statementDay', 'dueDay'],
@@ -74,22 +76,26 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   let investments = buildDemoInvestmentReport(state);
   let investmentImports: DemoInvestmentImportStore = { batches: [], sourceKeys: [] };
   let documents: (ReceiptPreview & { fileHash: string })[] = [];
+  let preferencesEnabled = false;
+  let interestRules: DemoInterestRule[] = [];
   let sequence = 1;
   const receipts = new Map<string, { fingerprint: string; receipt: MoneyReceipt }>();
   try {
     const saved = options.storage?.getItem(key);
     if (saved) {
-      const stored = JSON.parse(saved) as { state?: MoneySnapshot; investments?: InvestmentReport; investmentImports?: DemoInvestmentImportStore; documents?: typeof documents; sequence?: number; receipts?: [string, { fingerprint: string; receipt: MoneyReceipt }][] };
+      const stored = JSON.parse(saved) as { state?: MoneySnapshot; investments?: InvestmentReport; investmentImports?: DemoInvestmentImportStore; documents?: typeof documents; preferencesEnabled?: boolean; interestRules?: DemoInterestRule[]; sequence?: number; receipts?: [string, { fingerprint: string; receipt: MoneyReceipt }][] };
       if (stored.state?.mode === 'demo' && stored.state.accounts && stored.state.settings) {
         state = stored.state; sequence = stored.sequence ?? 1;
         investments = stored.investments ?? buildDemoInvestmentReport(state);
         investmentImports = stored.investmentImports ?? { batches: [], sourceKeys: [] };
         documents = stored.documents ?? [];
+        preferencesEnabled = stored.preferencesEnabled === true;
+        interestRules = stored.interestRules ?? [];
         for (const [id, receipt] of stored.receipts ?? []) receipts.set(id, receipt);
       }
     }
   } catch { /* A damaged demo store starts again; real account data is not involved. */ }
-  const save = () => { try { options.storage?.setItem(key, JSON.stringify({ state, investments, investmentImports, documents, sequence, receipts: [...receipts.entries()] })); } catch { /* Memory remains usable when storage is full or disabled. */ } };
+  const save = () => { try { options.storage?.setItem(key, JSON.stringify({ state, investments, investmentImports, documents, preferencesEnabled, interestRules, sequence, receipts: [...receipts.entries()] })); } catch { /* Memory remains usable when storage is full or disabled. */ } };
   const now = () => new Date().toISOString();
   const account = (id: unknown) => state.accounts.find(row => row.id === id && !row.archived) ?? reject('Choose an active account');
   function recalculate(): void {
@@ -97,13 +103,10 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       row.balanceMinor = minor(state.entries.filter(entry => entry.status !== 'draft' && entry.valueOn <= moneyToday(state.settings.timeZone)).flatMap(entry => entry.postings).filter(post => post.accountId === row.id).reduce((sum, post) => minor(sum + post.amountMinor), 0));
       row.availableMinor = row.kind === 'credit_card' ? null : row.balanceMinor;
     }
-    const balance = state.accounts.filter(row => !row.archived && row.includeInAvailable && row.liquidity === 'instant').reduce((sum, row) => sum + row.balanceMinor, 0);
+    const balance = availableDemoCash(state.accounts, state.reservations);
     state.availableNow = moneyFact(balance, now(), state.accounts.length ? 'derived' : 'missing', state.accounts.map(row => `account:${row.id}@${row.version}`));
     state.investmentValue = moneyFact(state.holdings.reduce((sum, row) => sum + row.valueMinor, 0), now(), state.holdings.length ? 'derived' : 'missing', state.holdings.map(row => `holding:${row.id}@${row.version}`));
-    for (const envelope of state.envelopes) {
-      envelope.spentMinor = -state.entries.filter(entry => entry.status !== 'draft' && !['opening', 'transfer', 'income'].includes(entry.kind) && entry.valueOn.startsWith(envelope.period))
-        .reduce((sum, entry) => minor(sum + (entry.splits.length ? Math.sign(entry.amountMinor) * entry.splits.filter(split => split.categoryId === envelope.categoryId).reduce((part, split) => minor(part + split.amountMinor), 0) : entry.categoryId === envelope.categoryId ? entry.amountMinor : 0)), 0);
-    }
+    for (const envelope of state.envelopes) envelope.spentMinor = envelopeSpent(state.entries, envelope, moneyToday(state.settings.timeZone));
     // Recompute against the new watermark; a previous proof never silently becomes current.
     state.forecast = null; state.safeToSpend = null;
     state.todayAllowance = undefined; state.committed = undefined; state.netWorth = undefined; state.lockedValue = undefined;
@@ -116,7 +119,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
         startingMinor: balance, reserveMinor: state.settings.reserveMinor, countExpectedIncome: state.settings.countExpectedIncome,
         nominalHorizonDays: days - 1, fallbackHorizonDays: days - 1,
         essentials: [{ id: 'observed-essential', rate: 1, amount: { meanMinor: moneyRound(essential / 28) }, learning: true }],
-        events: state.obligations.filter(row => row.status === 'scheduled' && row.dueOn >= startOn).map(row => ({ id: row.id, on: row.dueOn,
+        events: state.obligations.filter(row => row.status === 'scheduled' && row.kind !== 'card_due' && (row.kind !== 'income' || row.dueOn >= startOn)).map(row => ({ id: row.id, on: row.dueOn < startOn ? startOn : row.dueOn,
           kind: row.kind === 'income' ? 'income' as const : row.kind === 'sip' ? 'sip' as const : 'bill' as const,
           amountMinor: row.amountMinor, confirmed: row.grade === 'confirmed', horizonAnchor: row.kind === 'income' })),
       };
@@ -184,19 +187,46 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
     const { resource, operation, target, patch, expectedVersion } = command;
     state.shoppingList ??= [];
     state.investPlans ??= [];
+    state.experiments ??= [];
     const receipt: MoneyReceipt = { operationId: command.operationId, status: 'applied', changed: [], actionNo: sequence + 1, conflict: null };
     const collection = collections[resource];
     const rows = collection ? state[collection] as unknown as { id: string; version?: number; [key: string]: unknown }[] : [];
     const row = resource === 'invest_targets' ? state.investTargets as unknown as { id: string; version: number; [key: string]: unknown } | undefined
       : resource === 'invest_import_batches' ? investmentImports.batches.find(batch => batch.preview.id === target.id)?.preview
-        : resource === 'money_receipts' ? documents.find(document => document.id === target.id) : rows.find(value => value.id === target.id);
-    const creates = ['create', 'add', 'create_manual', 'transfer', 'create_transfer', 'prepare', 'record_trade'].includes(operation) || resource === 'invest_targets' && operation === 'set' && !row;
+        : resource === 'money_receipts' ? documents.find(document => document.id === target.id)
+          : resource === 'money_interest_rules' ? interestRules.find(rule => rule.id === target.id) : rows.find(value => value.id === target.id);
+    const creates = ['create', 'add', 'create_manual', 'transfer', 'create_transfer', 'prepare', 'record_trade'].includes(operation) || resource === 'invest_targets' && operation === 'set' && !row || resource === 'money_experiments' && operation === 'start';
     if (resource !== 'money_settings' && !creates && !row && operation !== 'revoke_all') reject('The record no longer exists');
     const version = resource === 'money_settings' ? state.settings.version : row?.version ?? 0;
     if (expectedVersion !== version || creates && row) return { ...receipt, status: 'conflict', actionNo: null,
       conflict: { message: 'This record changed. Refresh before saving.', currentVersion: version } };
     const mark = (id = target.id, v = version + 1, res: string = resource) => receipt.changed.push({ resource: res, id, version: v });
-    if (resource === 'invest_plans' && operation === 'create') {
+    if (resource === 'money_interest_rules' && ['create', 'update'].includes(operation)) {
+      if (Object.keys(patch).some(key => !['accountId', 'annualRate', 'compounding', 'dayCount', 'startedOn', 'maturityOn', 'principalMinor'].includes(key))) reject('Unknown interest term.');
+      const old = interestRules.find(rule => rule.id === target.id), terms = { ...old, ...patch };
+      const holder = account(terms.accountId);
+      if (!['fd', 'rd'].includes(holder.kind) || interestRules.some(rule => rule.accountId === holder.id && rule.id !== target.id)) reject('Choose a deposit account without conflicting interest terms.');
+      const rawRate: unknown = terms.annualRate;
+      const annualRate = Number(rawRate), principalMinor = minor(terms.principalMinor);
+      const startedOn = civilDate(String(terms.startedOn)), maturityOn = civilDate(String(terms.maturityOn));
+      if (rawRate == null || rawRate === '' || typeof rawRate === 'boolean' || !Number.isFinite(annualRate) || annualRate < 0 || annualRate > 1 || principalMinor <= 0 || maturityOn <= startedOn
+        || !['simple', 'annual', 'quarterly', 'monthly'].includes(String(terms.compounding)) || !['actual_365', 'actual_366', 'actual_actual'].includes(String(terms.dayCount))) reject('Enter valid documented deposit terms.');
+      const next: DemoInterestRule = { id: target.id, version: version + 1, accountId: holder.id, annualRate, principalMinor, startedOn, maturityOn,
+        compounding: terms.compounding as DemoInterestRule['compounding'], dayCount: terms.dayCount as DemoInterestRule['dayCount'] };
+      if (old) interestRules[interestRules.indexOf(old)] = next; else interestRules.push(next);
+      mark();
+    } else if (resource === 'money_experiments' && operation === 'start') {
+      const policy = state.policies.find(policy => policy.id === patch.policyId && policy.enabled && policy.effect === 'warn');
+      if (!policy || state.experiments.some(experiment => experiment.policyId === policy.id && experiment.status === 'running')) reject('Choose an advisory rule without a running experiment.');
+      if (!['before_after', 'abab'].includes(String(patch.design)) || !['category_spend', 'purchase_count'].includes(String(patch.metric))) reject('Choose an experiment design and measure.');
+      state.experiments.push({ id: target.id, version: 1, policyId: policy.id, design: patch.design as 'before_after' | 'abab',
+        metric: patch.metric as 'category_spend' | 'purchase_count', startedOn: moneyToday(state.settings.timeZone), stoppedOn: null, status: 'running', result: null });
+      mark(target.id, 1);
+    } else if (resource === 'money_experiments' && operation === 'stop') {
+      const experiment = state.experiments.find(experiment => experiment.id === target.id)!;
+      if (experiment.status !== 'running') reject('This experiment has already stopped.');
+      experiment.status = 'stopped'; experiment.stoppedOn = moneyToday(state.settings.timeZone); experiment.version++; mark(experiment.id, experiment.version);
+    } else if (resource === 'invest_plans' && operation === 'create') {
       if (!['rebalance', 'harvest_gain', 'harvest_loss', 'deploy'].includes(String(patch.kind)) || !Array.isArray(patch.legs) || patch.legs.length < 1 || patch.legs.length > 20) reject('Provide a supported plan with 1–20 legs.');
       const legs = (patch.legs as Record<string, unknown>[]).map(leg => {
         if (!leg || typeof leg !== 'object' || Array.isArray(leg)) return reject('Invalid investment leg.');
@@ -271,7 +301,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       if (investments.trades.some(trade => trade.id === target.id)) reject('This trade already exists.');
       const holding = state.holdings.find(value => value.id === patch.holdingId) ?? reject('Choose an investment holding.');
       const cash = account(patch.cashAccountId);
-      if (!['bank', 'cash', 'wallet'].includes(cash.kind)) reject('Choose a cash or bank account for settlement.');
+      if (!['bank', 'cash', 'wallet', 'upi_lite'].includes(cash.kind)) reject('Choose a cash or bank account for settlement.');
       const tradeOn = civilDate(String(patch.tradeOn));
       if (tradeOn > moneyToday(state.settings.timeZone)) reject('Record completed trades only.');
       const result = recordDemoInvestmentTrade(investments, holding, patch, target.id, now());
@@ -281,14 +311,15 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       mark(target.id, 1); mark(holding.id, holding.version, 'invest_holdings'); mark(entry.id, entry.version, 'money_entries');
     } else if (resource === 'money_settings') {
       if (operation !== 'update') reject('Settings only support update');
-      const allowed = ['reserveMinor', 'certainty', 'horizonDays', 'countExpectedIncome', 'blurAmounts', 'hideOnToday', 'retentionYears', 'engine', 'intakeEnabled', 'timeZone'];
+      const allowed = ['reserveMinor', 'certainty', 'horizonDays', 'countExpectedIncome', 'blurAmounts', 'hideOnToday', 'retentionYears', 'engine', 'intakeEnabled', 'timeZone', 'remindersEnabled', 'reviewDay'];
       for (const name of Object.keys(patch)) if (!allowed.includes(name)) reject(`Unknown settings field: ${name}`);
       if ('reserveMinor' in patch && minor(patch.reserveMinor) < 0) reject('Reserve must not be negative');
       if ('certainty' in patch && ![90, 95, 99].includes(Number(patch.certainty))) reject('Choose 90%, 95% or 99% certainty');
       if ('retentionYears' in patch && (!Number.isInteger(patch.retentionYears) || Number(patch.retentionYears) < 1 || Number(patch.retentionYears) > 10)) reject('Retention must be 1–10 years');
       if ('horizonDays' in patch && (!Number.isInteger(patch.horizonDays) || Number(patch.horizonDays) < 1 || Number(patch.horizonDays) > 400)) reject('Forecast horizon must be 1–400 days');
       if (patch.engine === 'advanced') reject('The advanced engine needs live quality evidence before promotion');
-      for (const name of ['countExpectedIncome', 'blurAmounts', 'hideOnToday', 'intakeEnabled']) if (name in patch && typeof patch[name] !== 'boolean') reject(`${name} must be a boolean`);
+      for (const name of ['countExpectedIncome', 'blurAmounts', 'hideOnToday', 'intakeEnabled', 'remindersEnabled']) if (name in patch && typeof patch[name] !== 'boolean') reject(`${name} must be a boolean`);
+      if ('reviewDay' in patch && patch.reviewDay !== null && (!Number.isInteger(patch.reviewDay) || Number(patch.reviewDay) < 1 || Number(patch.reviewDay) > 31)) reject('Choose a monthly review day from 1 to 31.');
       if (patch.timeZone) new Intl.DateTimeFormat('en', { timeZone: String(patch.timeZone) }).format();
       state.settings = { ...state.settings, ...patch, version: version + 1 }; mark();
     } else if (resource === 'money_accounts' && operation === 'create') {
@@ -437,12 +468,18 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       if (next === undefined) reject('Unsupported Money operation');
       Object.assign(row!, { [typeof next === 'boolean' ? 'archived' : 'status']: next, version: version + 1 }); mark();
     }
-    if (['money_decisions', 'money_grants', 'invest_plans'].includes(resource)) sequence++;
+    if (['money_decisions', 'money_grants', 'invest_plans', 'money_experiments'].includes(resource)) sequence++;
     else recalculate();
     return receipt;
   }
   const api: MoneyApi = {
     mode: 'demo', async snapshot() { return structuredClone(state); },
+    async accrualInputs() { return demoAccrualInputs(state, interestRules); },
+    async essentialsSummary() { return demoEssentialsSummary(state); },
+    async preferences(enabled) {
+      if (enabled !== undefined) { if (typeof enabled !== 'boolean') reject('Preference consent must be explicit.'); preferencesEnabled = enabled; save(); }
+      return { enabled: preferencesEnabled, meal: { observations: 0, revealedMinorPerMinute: null }, transport: { observations: 0, revealedMinorPerMinute: null } };
+    },
     async command(command) {
       if (!uuid.test(command.operationId) || !uuid.test(command.target?.id) || command.schemaVersion !== 1 || !Number.isSafeInteger(command.expectedVersion) || command.expectedVersion < 0) reject('Invalid Money command envelope');
       const allowed = ['operationId', 'schemaVersion', 'resource', 'operation', 'target', 'expectedVersion', 'patch'];
@@ -450,10 +487,10 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       const fingerprint = canonical(command), existing = receipts.get(command.operationId);
       if (existing) return existing.fingerprint === fingerprint ? structuredClone(existing.receipt) : {
         operationId: command.operationId, status: 'conflict', changed: [], actionNo: null, conflict: { message: 'This operation ID was already used for a different request' } };
-      const before = structuredClone(state), beforeInvestments = structuredClone(investments), beforeImports = structuredClone(investmentImports), beforeDocuments = structuredClone(documents), beforeSequence = sequence;
+      const before = structuredClone(state), beforeInvestments = structuredClone(investments), beforeImports = structuredClone(investmentImports), beforeDocuments = structuredClone(documents), beforeInterestRules = structuredClone(interestRules), beforeSequence = sequence;
       let receipt: MoneyReceipt;
       try { receipt = execute(command); }
-      catch (error) { state = before; investments = beforeInvestments; investmentImports = beforeImports; documents = beforeDocuments; sequence = beforeSequence; receipt = { operationId: command.operationId, status: 'rejected', changed: [], actionNo: null, conflict: null, message: error instanceof Error ? error.message : 'Money command rejected' }; }
+      catch (error) { state = before; investments = beforeInvestments; investmentImports = beforeImports; documents = beforeDocuments; interestRules = beforeInterestRules; sequence = beforeSequence; receipt = { operationId: command.operationId, status: 'rejected', changed: [], actionNo: null, conflict: null, message: error instanceof Error ? error.message : 'Money command rejected' }; }
       receipts.set(command.operationId, { fingerprint, receipt }); save(); return structuredClone(receipt);
     },
     async listEntries(query) { return entriesPage(state.entries, query); },
@@ -510,7 +547,11 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       const amount = minor(request.amountMinor); if (amount < 0) reject('Purchase amount must not be negative');
       const safe = state.safeToSpend?.value ?? null;
       const supply = state.supplies.find(row => row.id === request.supplyId);
-      const envelope = state.envelopes.find(row => row.categoryId === request.categoryId && row.period === moneyToday(state.settings.timeZone).slice(0, 7));
+      const today = moneyToday(state.settings.timeZone);
+      const eligibleEnvelopes = state.envelopes.filter(row => (!row.categoryId || row.categoryId === request.categoryId) && withinEnvelope(row.period, today, today));
+      // Every hard envelope must allow the purchase, including global and weekly budgets.
+      const hardEnvelopes = eligibleEnvelopes.filter(row => row.hard);
+      const envelope = (hardEnvelopes.length ? hardEnvelopes : eligibleEnvelopes).sort((a, b) => (a.budgetMinor - a.spentMinor) - (b.budgetMinor - b.spentMinor))[0];
       const policies = state.policies.filter(row => row.enabled && (!row.categoryId || row.categoryId === request.categoryId));
       const hardCap = Math.min(...policies.filter(row => row.effect === 'block' && row.kind === 'purchase_cap' && row.limitMinor !== null).map(row => row.limitMinor!));
       const evaluatedAt = now(), id = request.decisionId ?? crypto.randomUUID();
@@ -546,7 +587,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       const batch: ImportBatch = { ...structuredClone(request), id: crypto.randomUUID(), version: 1, createdAt: now(), status: request.rows.some(row => row.disposition === 'review') ? 'needs_review' : 'parsed' };
       state.imports.push(batch); save(); return structuredClone(batch);
     },
-    async exportAll() { return JSON.stringify({ schemaVersion: 1, exportedAt: now(), ...state, investmentReport: investments, investmentImports, receipts: documents }, null, 2); },
+    async exportAll() { return JSON.stringify({ schemaVersion: 1, exportedAt: now(), ...state, preferencesEnabled, interestRules, investmentReport: investments, investmentImports, receipts: documents }, null, 2); },
     async grantAudit() { return []; },
   };
   return api;
