@@ -141,7 +141,7 @@ language sql stable set search_path = '' as $$
       where user_id=p_owner and resource not in ('money_grants','money_proposals','money_decisions','money_review_items','money_executions','invest_plans')),0)::text
     ||':'|| coalesce((select max(updated_at)::text from public.money_entries where user_id=p_owner),'')
     ||':'|| (select count(*)||':'||coalesce(max(observed_at)::text,'') from public.money_observations where user_id=p_owner)
-    ||':'|| coalesce((select max(as_of)::text from public.invest_holdings where user_id=p_owner),'')
+    ||':'|| coalesce((select max(updated_at)::text from public.invest_holdings where user_id=p_owner),'')
     ||':'|| lemma_money.owner_day(p_owner)::text,'UTF8')),'hex');
 $$;
 revoke all on function lemma_money.watermark(uuid) from public, anon, authenticated, service_role;

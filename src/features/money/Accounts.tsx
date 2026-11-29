@@ -9,6 +9,7 @@ import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyRow
 import { formText, SelectField } from './forms';
 import { indiaToday, moneyClock, moneyDate, parseRupees } from './format';
 import { useMoneyAction } from './actions';
+import { Interest } from './Interest';
 
 export const accountKindLabels: Record<Account['kind'], string> = {
   bank: 'Bank account', cash: 'Cash', upi_lite: 'UPI Lite', credit_card: 'Credit card', wallet: 'Wallet', investment: 'Investment', loan: 'Loan',
@@ -121,6 +122,7 @@ export function AccountDetail({ account, snapshot }: { account: Account; snapsho
           : <p className="money-meta money-card-note">A committed statement will show its balance proof here.</p>}
       </div></MoneySection>
     </div>
+    <Interest account={account} snapshot={snapshot}/>
     <div className="money-actions"><Button onClick={() => setEditor('edit')}>Edit account</Button>{account.balanceMinor === 0 && !account.archived && <Button variant="ghost" onClick={() => { action.setError(null); setEditor('archive'); }}>Archive account</Button>}</div>
     {editor === 'edit' && <Sheet title="Edit account" open onClose={() => setEditor(null)} className="money-sheet"><AccountEditor snapshot={snapshot} account={account} close={() => setEditor(null)}/></Sheet>}
     {editor === 'observe' && <Sheet title="Type balance" open onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet">

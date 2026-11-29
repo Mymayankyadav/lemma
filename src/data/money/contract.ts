@@ -1,4 +1,4 @@
-import type { InvestmentImportPreview, InvestmentImportRequest, InvestmentReport } from './investment-report';
+import type { InvestmentImportPreview, InvestmentImportRequest, InvestmentPlan, InvestmentReport } from './investment-report';
 import type { ReceiptInput, ReceiptPreview } from './receipt';
 
 /** Money values cross a boundary as safe integer paise; units and rates remain decimal strings. */
@@ -59,6 +59,12 @@ export interface MoneyPolicy {
   id: string; version: number; label: string; enabled: boolean; effect: 'block' | 'warn';
   kind: 'reserve' | 'category_cap' | 'purchase_cap' | 'cooldown'; limitMinor: MoneyMinor | null;
   categoryId: string | null; days: number | null;
+}
+export interface MoneyExperiment {
+  id: string; version: number; policyId: string;
+  design: 'before_after' | 'abab'; metric: 'category_spend' | 'purchase_count';
+  startedOn: CivilDate; stoppedOn: CivilDate | null; status: 'running' | 'stopped' | 'concluded';
+  result?: { estimateMinor: MoneyMinor; lowMinor: MoneyMinor; highMinor: MoneyMinor; basis: string[] } | null;
 }
 export interface Reservation {
   id: string; version: number; label: string; amountMinor: MoneyMinor; dueOn: CivilDate;
@@ -154,17 +160,18 @@ export interface MoneySnapshot {
   committed?: Fact; netWorth?: Fact; lockedValue?: Fact; todayAllowance?: Fact;
   accounts: Account[]; entries: Entry[]; categories: Category[]; evidence: Evidence[];
   obligations: Obligation[]; series: RecurringSeries[]; envelopes: Envelope[];
-  policies: MoneyPolicy[]; reservations: Reservation[]; wishlist: WishlistItem[];
+  policies: MoneyPolicy[]; experiments?: MoneyExperiment[]; reservations: Reservation[]; wishlist: WishlistItem[];
   supplies: SupplyItem[]; shoppingList?: ShoppingItem[]; holdings: Holding[]; goals: InvestmentGoal[];
   investTargets?: InvestmentsTargets;
+  investPlans?: InvestmentPlan[];
   decisions: ProofCard[]; proposals: MoneyProposal[]; connections: MoneyConnection[]; payees?: MoneyPayee[];
   imports: ImportBatch[]; forecast: ForecastView | null;
   notices: { id: string; label: string; detail: string; href: string; severity: 'info' | 'warning' }[];
 }
 export type MoneyResource = 'money_accounts' | 'money_entries' | 'money_categories' | 'money_settings' |
-  'money_obligations' | 'money_series' | 'money_envelopes' | 'money_policies' | 'money_reservations' |
+  'money_obligations' | 'money_series' | 'money_envelopes' | 'money_policies' | 'money_experiments' | 'money_reservations' |
   'money_wishlist' | 'money_import_batches' | 'money_decisions' | 'money_proposals' | 'money_grants' | 'money_payees' | 'money_receipts' |
-  'supply_items' | 'supply_observations' | 'supply_list_items' | 'invest_holdings' | 'invest_goals' | 'invest_trades' | 'invest_targets' | 'invest_import_batches' | 'money_executions';
+  'supply_items' | 'supply_observations' | 'supply_list_items' | 'invest_holdings' | 'invest_goals' | 'invest_trades' | 'invest_targets' | 'invest_plans' | 'invest_import_batches' | 'money_executions';
 export interface InvestmentsTargets {
   id: string; version: number; targets: Partial<Record<Holding['assetClass'], number>>;
   bands?: Partial<Record<Holding['assetClass'], [number, number]>>; includeLocked: boolean;
@@ -214,6 +221,9 @@ export interface MoneyApi {
   getImport(id: string, after?: string): Promise<ImportBatch | null>;
   investReport(holdingId?: string, fromOn?: CivilDate, toOn?: CivilDate): Promise<InvestmentReport>;
   startKiteSync(accountId: string): Promise<{ url: string; jobId: string; expiresInSeconds: number }>;
+  kiteSyncStatus(jobId: string): Promise<{ status: 'queued' | 'running' | 'done' | 'failed' | 'expired'; startedAt?: string; endedAt?: string } | null>;
+  kitePlanDecision(planId: string): Promise<ProofCard>;
+  kitePublicKey(): Promise<string>;
   previewInvestmentImport(request: InvestmentImportRequest): Promise<InvestmentImportPreview>;
   previewReceipt(input: ReceiptInput): Promise<ReceiptPreview>;
   exportAll(): Promise<string>;

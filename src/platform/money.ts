@@ -102,10 +102,10 @@ export async function unlockMoney(): Promise<void> {
   if (!result.authenticated || !binding.current()) throw new Error('Device confirmation was cancelled or the account changed.');
 }
 /** Opens a reviewed L2 payment intent. The return value describes the app launch only. */
-export async function openMoneyUpi(uri: string): Promise<{ opened: boolean }> {
+export async function openMoneyUpi(uri: string, options: { alreadyUnlocked?: boolean } = {}): Promise<{ opened: boolean }> {
   const binding = requirePhone();
   if (!isFlagOn('moneyExecute')) throw new Error('Money handoffs are disabled.');
-  await unlockMoney();
+  if (!options.alreadyUnlocked) await unlockMoney();
   const native = await lemmaNative();
   if (!binding.current()) throw new Error('The signed-in account changed.');
   return native.moneyOpenUpi({ url: uri });

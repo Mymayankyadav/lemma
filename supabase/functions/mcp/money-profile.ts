@@ -8,10 +8,12 @@ const purpose = z.string();
 const uuid = z.uuid();
 const short = z.string().trim().min(1).max(200);
 const minor = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
-const option = z.object({ key: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/), label: short, amountMinor: minor }).passthrough();
+const reservedOptionKey = (key: string) => ['wait', 'skip', 'dismiss'].includes(key.toLowerCase());
+const option = z.object({ key: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).refine(key => !reservedOptionKey(key)),
+  label: short, amountMinor: minor }).passthrough();
 const kinds = ['purchase', 'meal', 'transport', 'investment', 'debt_vs_invest', 'subscription'] as const;
 const inputSchemas = {
-  context: z.object({ purpose, horizon: z.enum(['payday', 'week', 'month']).optional(),
+  context: z.object({ purpose, categoryKey: z.string().optional(), itemClass: z.string().optional(), horizon: z.enum(['payday', 'week', 'month']).optional(),
     include: z.array(z.enum(['envelopes', 'obligations', 'supplies', 'policies', 'holdings', 'goals', 'tax'])).min(1).max(7).optional() }).strict(),
   query: z.object({ purpose, resource: z.enum(['entries', 'obligations', 'series', 'wishlist', 'decisions', 'supplies', 'holdings', 'lots', 'imports']),
     from: z.string().optional(), to: z.string().optional(), filters: z.record(z.string(), z.unknown()).optional(),
@@ -143,18 +145,24 @@ function chatDecision(args: Data): Decision | null {
   const raw = args.options as Data[];
   const options = raw.map((row, index): Clip | null => {
     const key = typeof row.key === 'string' && keyPattern.test(row.key) ? row.key : `option-${index + 1}`;
+    if (reservedOptionKey(key)) return null;
     const label = [row.label, row.titleText, row.title, row.mode, row.action].find(value => typeof value === 'string');
-    const price = row.amountMinor ?? row.priceMinor ?? row.fareMinor ?? row.cashNowMinor;
+    const price = row.amountMinor ?? row.priceMinor ?? row.fareMinor ?? row.cashNowMinor ?? row.renewalMinor;
     if (!validMinor(price)) return null;
     return { ...row, key, label: displayText(typeof label === 'string' ? label : key, 200), amountMinor: price };
   });
   if (options.some(row => row === null)) return null;
-  const usableCount = record(args.answers).usableCount;
+  const answers = record(args.answers);
+  const { usableCount, deadlineMinute, deadlineKind, minutesAvailable, replacement } = answers;
   const sanitized = options as Clip[];
   if (new Set(sanitized.map(item => item.key)).size !== sanitized.length) return null;
   const title = displayText(String(args.request), 200);
   return { kind: args.kind as Decision['kind'], title, amountMinor: sanitized[0].amountMinor, options: sanitized,
-    ...(finite(usableCount, 0, 9999) && Number.isInteger(usableCount) ? { usableCount } : {}) };
+    ...(finite(usableCount, 0, 9999) && Number.isInteger(usableCount) ? { usableCount } : {}),
+    ...(finite(deadlineMinute, 0, 2880) ? { deadlineMinute } : {}),
+    ...(finite(minutesAvailable, 0, 1440) ? { minutesAvailable } : {}),
+    ...(typeof replacement === 'boolean' ? { replacement } : {}),
+    ...(deadlineKind === 'hard' || deadlineKind === 'soft' || deadlineKind === 'flexible' ? { deadlineKind } : {}) };
 }
 
 export async function serveMoney(req: Request, db: Db, validate: ValidateToken): Promise<Response> {

@@ -1,7 +1,7 @@
 import { displayInvestmentReturn, indexEquivalent, timeWeightedReturn, type PortfolioPoint } from '../../../supabase/functions/_shared/money/performance';
 import { drawdown, ewmaVolatility, lookThrough, riskContributions, shrinkageCovariance } from '../../../supabase/functions/_shared/money/risk';
 import { disposeFifo, estimateCapitalTax } from '../../../supabase/functions/_shared/money/rebalance';
-import { projectGoal } from '../../../supabase/functions/_shared/money/goals';
+import { goalAllocationPolicy, projectGoal } from '../../../supabase/functions/_shared/money/goals';
 import type { Holding, InvestmentGoal, MoneySnapshot } from '../../data/money/contract';
 import type { InvestmentDisposal, InvestmentPrice, InvestmentReport, InvestmentTrade, TaxClass } from '../../data/money/investment-report';
 
@@ -33,7 +33,7 @@ function flowsFor(report: InvestmentReport, holding: Holding) {
   if (!report.complete || report.coverage.truncated || (report.coverage.includedHoldings.length && !report.coverage.includedHoldings.includes(holding.id))) return null;
   const end = markedDate(holding);
   const trades = report.trades.filter(trade => trade.holdingId === holding.id).sort((a, b) => a.on.localeCompare(b.on) || Number(a.side === 'sell') - Number(b.side === 'sell'));
-  if (!validDate(end) || !trades.length || trades.some(trade => trade.on > end || !validDate(trade.on) || !Number.isSafeInteger(trade.netMinor) || trade.netMinor <= 0)) return null;
+  if (!validDate(end) || !validDate(report.toOn) || end > report.toOn || !trades.length || trades.some(trade => trade.on > end || !validDate(trade.on) || !Number.isSafeInteger(trade.netMinor) || trade.netMinor <= 0)) return null;
   const expected = scaledUnits(holding.units);
   if (expected === null) return null;
   let units = 0n;
@@ -135,6 +135,40 @@ export function goalProjection(report: InvestmentReport, snapshot: MoneySnapshot
   return projectGoal({ initialMinor: goal.allocatedMinor, targetMinor: goal.targetMinor, months, contributionsMinor: goal.monthlyMinor,
     weights: history.assetClasses.map(kind => targets[kind] ?? 0), history: history.rows, paths: 350,
     seed: `goal:${goal.id}:${goal.version}:${report.asOf}`, dateFlexMonths: Math.min(12, 600 - months), probabilityTarget: .8 });
+}
+
+export function goalAllocation(report: InvestmentReport, snapshot: MoneySnapshot, monthlyMinor: number) {
+  const history = report.history, targets = snapshot.investTargets?.targets;
+  if (!history || history.rows.length < 24 || !targets || !Number.isSafeInteger(monthlyMinor) || monthlyMinor < 0 || !history.assetClasses.includes('cash')) return null;
+  const weights = history.assetClasses.map(asset => targets[asset] ?? 0);
+  if (Math.abs(weights.reduce((sum, weight) => sum + weight, 0) - 1) > 1e-8) return null;
+  const cashIndex = history.assetClasses.indexOf('cash');
+  const from = snapshot.asOf.slice(0, 10);
+  const goals = snapshot.goals.slice(0, 8).map(goal => ({ id: goal.id, month: Math.max(1, Math.ceil(days(from, goal.targetOn) / 30.4375)),
+    targetMinor: goal.targetMinor, utility: Math.max(1, 11 - goal.priority) }));
+  if (!goals.length || goals.some(goal => !Number.isFinite(goal.month) || goal.month > 240)) return null;
+  const horizon = Math.max(...goals.map(goal => goal.month));
+  const initial = safeSum(snapshot.goals.slice(0, 8).map(goal => goal.allocatedMinor));
+  const needs = safeSum(goals.map(goal => goal.targetMinor));
+  if (initial == null || needs == null || !Number.isSafeInteger(monthlyMinor * horizon + initial)) return null;
+  const ceiling = Math.max(needs, initial + monthlyMinor * horizon) * 2;
+  if (!Number.isSafeInteger(ceiling) || ceiling <= 0) return null;
+  function factor(weights: readonly number[]) {
+    const values = history!.rows.map(row => {
+      if (row.returns.length !== weights.length || !Number.isFinite(row.cpi) || row.cpi <= -1 || row.returns.some(value => !Number.isFinite(value) || value <= -1)) return NaN;
+      return (1 + row.returns.reduce((sum, value, index) => sum + value * weights[index], 0)) / (1 + row.cpi);
+    }).sort((a, b) => a - b);
+    if (values.some(value => !Number.isFinite(value) || value < 0)) return [];
+    const width = Math.ceil(values.length / 12);
+    return Array.from({ length: Math.ceil(values.length / width) }, (_, bin) => {
+      const sample = values.slice(bin * width, (bin + 1) * width);
+      return { factor: sample.reduce((sum, value) => sum + value, 0) / sample.length, probability: sample.length / values.length };
+    });
+  }
+  const gridStep = Math.max(1, Math.ceil(ceiling / 72));
+  return goalAllocationPolicy({ wealthGridMinor: Array.from({ length: Math.floor(ceiling / gridStep) + 1 }, (_, index) => index * gridStep), initialMinor: initial,
+    contributionsMinor: Array.from({ length: horizon }, () => monthlyMinor), goals,
+    portfolios: [{ id: 'Current targets', growth: factor(weights) }, { id: 'Cash', growth: factor(weights.map((_, index) => Number(index === cashIndex))) }] });
 }
 
 export function taxEstimate(report: InvestmentReport, classifications: Record<string, TaxClass>, context: { marginalRate?: number }) {

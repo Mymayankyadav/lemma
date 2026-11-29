@@ -1,6 +1,7 @@
 import { ExternalLink, Link2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { authGeneration } from '../../data/authBoundary';
+import { useQuery } from '@tanstack/react-query';
+import { authGeneration, authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { MoneySnapshot } from '../../data/money/contract';
 import { useRefreshMoney } from '../../data/money/queries';
@@ -16,9 +17,19 @@ type Login = { url: string; jobId: string; until: number };
 export function KiteSync({ snapshot }: { snapshot: MoneySnapshot }) {
   const [login, setLogin] = useState<Login | null>(null), [opening, setOpening] = useState(false);
   const [refreshing, setRefreshing] = useState(false), [error, setError] = useState('');
-  const pending = useRef(false), visited = useRef(false);
+  const pending = useRef(false), visited = useRef(false), refreshedJob = useRef<string | null>(null);
   const online = useOnline(), refresh = useRefreshMoney();
   const accounts = snapshot.accounts.filter(row => !row.archived && row.kind === 'investment' && row.liquidity !== 'locked');
+  const statusQuery = useQuery({ queryKey: ['money', authOwner(), 'kite-sync', login?.jobId], enabled: Boolean(login && online), retry: false,
+    queryFn: () => getMoneyApi().kiteSyncStatus(login!.jobId), refetchInterval: query => {
+      const status = query.state.data?.status;
+      return login && login.until > Date.now() && status !== 'done' && status !== 'failed' && status !== 'expired' ? 3_000 : false;
+    } });
+  const status = statusQuery.data?.status;
+  const settled = status === 'done' || status === 'failed' || status === 'expired';
+  useEffect(() => {
+    if (status === 'done' && login && refreshedJob.current !== login.jobId) { refreshedJob.current = login.jobId; void refresh(); }
+  }, [status, login, refresh]);
   useEffect(() => {
     if (!login) return;
     function returning() { if (document.visibilityState === 'visible' && visited.current) void refresh(); }
@@ -58,7 +69,8 @@ export function KiteSync({ snapshot }: { snapshot: MoneySnapshot }) {
   if (!accounts.length) return <MoneyEmpty title="Add the brokerage account first" action={<MoneyLink to="/money/accounts/new" state={{ kind: 'investment' }} primary>Add an account</MoneyLink>}/>;
   return <div className="money-stack">
     {login ? <div className="v7-card money-stack"><MoneyRow title="Continue on Kite" leading={<Link2/>} meta="Kite opens its own sign-in. Return here to refresh your holdings afterward."/>
-      {isNative() ? <Button variant="primary" disabled={!online} onClick={() => void openNative(login)}>Open Kite sign-in <ExternalLink size={17} aria-hidden="true"/></Button>
+      {status && <p role="status" className="money-meta">{status === 'done' ? 'Kite holdings imported.' : status === 'failed' ? 'Kite could not verify or return the holdings.' : status === 'expired' ? 'This sign-in link expired.' : status === 'running' ? 'Checking holdings with Kite.' : 'Waiting for sign-in.'}</p>}
+      {settled ? status !== 'done' && <Button onClick={() => { setLogin(null); setError(''); }}>Prepare a new sign-in</Button> : isNative() ? <Button variant="primary" disabled={!online} onClick={() => void openNative(login)}>Open Kite sign-in <ExternalLink size={17} aria-hidden="true"/></Button>
         : <a href={login.url} target="_blank" rel="noopener noreferrer" className="v7-button v7-primary money-link-button" onClick={event => {
           if (!online || login.until <= Date.now()) { event.preventDefault(); setLogin(null); setError('Prepare a fresh sign-in link while connected.'); }
           else visited.current = true;

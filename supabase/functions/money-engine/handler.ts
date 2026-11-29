@@ -1,8 +1,10 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
 import { readBoundedText } from '../_shared/money/edge-input.ts'
+import { learnMoneyPreferences } from './preferences.ts'
 import { moneyInsights } from './insights.ts'
 import type { InsightInput } from './insights.ts'
 import { sha256 } from '../_shared/money/evidence.ts'
+import { moneyEngineCodeSha256 } from './source.ts'
 import { runForecastSlice } from './worker.ts'
 import type { ForecastCursor, ForecastPayload } from './worker.ts'
 
@@ -33,12 +35,14 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
   if (requested !== null && !uuid.test(requested)) return answer({ error: 'invalid_job' }, 400)
   const admin = createClient(url,service,{ auth: { persistSession:false, autoRefreshToken:false, detectSessionInUrl:false } })
   const action = params.get('action')
-  const sourceSha256 = Deno.env.get('MONEY_ENGINE_SOURCE_SHA256')
+  const configuredSource = Deno.env.get('MONEY_ENGINE_SOURCE_SHA256')
+  const sourceSha256 = configuredSource===moneyEngineCodeSha256 ? moneyEngineCodeSha256 : undefined
   if (action === 'attest-harness') {
     if (!sourceSha256 || !/^[a-f0-9]{64}$/.test(sourceSha256)) return answer({error:'configuration'},503)
     try {
       const raw=await readBoundedText(request.body,64000)
       const parsed=JSON.parse(raw)
+      if(parsed.sourceSha256!==sourceSha256||parsed.policyVersion!=='money-prob-1') return answer({error:'source_version_mismatch'},409)
       const qualified=await admin.rpc('money_engine_attest_harness',{p:{
         ...parsed,sourceSha256,policyVersion:'money-prob-1',targetAlpha:parsed.targetAlpha??.05,artifactSha256:await sha256(raw),
       }})
@@ -53,6 +57,19 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
       const stored=await admin.rpc('money_engine_attest_components',{p_user:owner,p:{...parsed,policyVersion:'money-prob-1'}})
       return stored.error ? answer({error:'invalid_attestation'},400) : answer({status:'recorded',recorded:stored.data})
     } catch { return answer({error:'invalid_attestation'},400) }
+  }
+  if (action === 'preferences') {
+    const claimed=await admin.rpc('money_preferences_claim')
+    if(claimed.error) return answer({error:'preference_queue_unavailable'},503)
+    if(!claimed.data) return answer({status:'idle'})
+    try {
+      const input=claimed.data
+      const computed=learnMoneyPreferences(input.samples)
+      const saved=await admin.rpc('money_preferences_save',{
+        p_user:input.owner,p_kind:input.kind,p_fingerprint:input.fingerprint,p_state:computed,
+      })
+      return saved.error ? answer({error:'preference_checkpoint_unavailable'},503) : answer({status:saved.data?'done':'superseded'})
+    } catch { return answer({error:'preference_input_invalid'},422) }
   }
   if (action === 'insights') {
     const lease=crypto.randomUUID()
@@ -89,7 +106,7 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
   try {
     const context = await admin.rpc('money_engine_live_context',{p_user:job.payload.owner,p_target_alpha:job.payload.targetAlpha??.05})
     if (context.error) return answer({error:'calibration_unavailable'},503)
-    const qualification={ ...context.data,...(sourceSha256 && /^[a-f0-9]{64}$/.test(sourceSha256) ? {sourceSha256} : {}) }
+    const qualification={ ...context.data,...(sourceSha256 ? {sourceSha256} : {}) }
     const result = runForecastSlice(job.payload, job.cursor,450,qualification)
     const saved = await admin.rpc('money_engine_checkpoint',{
       p_job_id:job.id,p_lease_id:lease,p_cursor:result.cursor,p_result:result.runs,

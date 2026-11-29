@@ -10,8 +10,9 @@ import { Chart } from '../../ui/v7/Chart';
 import { InfoTip } from '../../ui/v7/InfoTip';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { formText, SelectField } from './forms';
-import { moneyDate, moneyText } from './format';
-import { capitalGainsCsv, goalProjection, holdingPerformance, portfolioPerformance, portfolioRisk, pricesFor, representedExposure, taxEstimate } from './investmentReport';
+import { moneyDate, parseRupees } from './format';
+import { feeCompounding } from '../../../supabase/functions/_shared/money/performance';
+import { capitalGainsCsv, goalAllocation, goalProjection, holdingPerformance, portfolioPerformance, portfolioRisk, pricesFor, representedExposure, taxEstimate } from './investmentReport';
 
 const percentage = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 2 });
 const percent = (value: number | null | undefined) => value != null && Number.isFinite(value) ? percentage.format(value) : '—';
@@ -121,11 +122,20 @@ export function InvestmentLookThrough({ snapshot }: { snapshot: MoneySnapshot })
 export function GoalAnalysis({ goal, snapshot }: { goal: InvestmentGoal; snapshot: MoneySnapshot }) {
   const query = useInvestReport(snapshot);
   const { hidden } = useMoneyPrivacy();
+  const [comparing, setComparing] = useState(false), [error, setError] = useState('');
+  const [scenario, setScenario] = useState<{ monthlyMinor: number; targetOn: string } | null>(null);
   const projection = useMemo(() => query.data && goalProjection(query.data, snapshot, goal), [query.data, snapshot, goal]);
+  const alternate = useMemo(() => query.data && scenario && goalProjection(query.data, snapshot, { ...goal, ...scenario }), [query.data, scenario, snapshot, goal]);
   const [year, month] = goal.targetOn.split('-').map(Number), [currentYear, currentMonth] = snapshot.asOf.slice(0, 10).split('-').map(Number);
   const months = Math.max(0, (year - currentYear) * 12 + month - currentMonth);
   const contribution = months > 0 ? Math.ceil(Math.max(0, goal.targetMinor - goal.allocatedMinor) / months) : null;
   const probability = projection?.probability ?? goal.probability;
+  function compare(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const values = new FormData(event.currentTarget);
+    const monthlyMinor = parseRupees(formText(values, 'monthly')), targetOn = formText(values, 'targetOn');
+    if (monthlyMinor == null || monthlyMinor < 0 || targetOn <= snapshot.asOf.slice(0, 10)) { setError('Enter a contribution of zero or more and a future date.'); return; }
+    setScenario({ monthlyMinor, targetOn }); setComparing(false);
+  }
   return <MoneySection title="Goal outlook"><div className="v7-card money-stack">
     {probability != null ? <><p>Estimated probability <strong>{hidden ? '•••' : percent(probability)}</strong>{projection && !hidden && ` · range ${projection.probabilityRange.map(percent).join('–')}`}</p>
       {!hidden && <div className="money-goal-progress" role="img" aria-label={`Estimated probability ${percent(probability)}`}><span style={{ width: `${probability * 100}%` }}/></div>}
@@ -134,8 +144,68 @@ export function GoalAnalysis({ goal, snapshot }: { goal: InvestmentGoal; snapsho
         <p>Shortfall in the worst 10% of paths <Amount minor={projection.expectedShortfall10Minor}/>.</p></>}</>
       : <p className="money-meta">A probability requires a return and inflation history for your target allocation.</p>}
     {contribution !== null && <p className="money-meta">With no investment growth, set aside <Amount minor={contribution}/> each month for {months} months.</p>}
+    {projection && <Button onClick={() => { setError(''); setComparing(true); }}>Compare contribution or date</Button>}
+    {alternate && <div className="money-list"><MoneyRow title="With the new assumptions" meta={<><Amount minor={scenario?.monthlyMinor}/> per month · {moneyDate(scenario?.targetOn)}</>}
+      trailing={hidden ? '•••' : percent(alternate.probability)}/></div>}
     {hidden && probability != null && <ShowAmounts/>}
-  </div></MoneySection>;
+  </div>{comparing && <Sheet open title="Compare goal assumptions" onClose={() => setComparing(false)} className="money-sheet">
+    <form className="money-form" onSubmit={compare}><Field name="monthly" label="Monthly contribution (₹)" inputMode="decimal" defaultValue={!hidden && goal.monthlyMinor ? String(goal.monthlyMinor / 100) : ''} required/>
+      <Field name="targetOn" label="Target date" type="date" defaultValue={scenario?.targetOn ?? goal.targetOn} required/>
+      {error && <MoneyError>{error}</MoneyError>}<Button variant="primary" type="submit">Compare outlook</Button></form>
+  </Sheet>}</MoneySection>;
+}
+
+export function GoalsAllocation({ snapshot }: { snapshot: MoneySnapshot }) {
+  const query = useInvestReport(snapshot), { hidden } = useMoneyPrivacy();
+  const [monthly, setMonthly] = useState<number | null>(null), [error, setError] = useState('');
+  const result = useMemo(() => query.data && monthly !== null && goalAllocation(query.data, snapshot, monthly), [query.data, monthly, snapshot]);
+  if (snapshot.goals.length < 2) return null;
+  const enabled = query.data?.history && query.data.history.rows.length >= 24 && query.data.history.assetClasses.includes('cash') && snapshot.investTargets;
+  function compare(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const input = parseRupees(formText(new FormData(event.currentTarget), 'monthly'));
+    if (input == null || input < 0) { setError('Enter a monthly amount of zero or more.'); return; }
+    setMonthly(input); setError('');
+  }
+  return <MoneySection title="Allocation across goals"><ReportStatus query={query}>{() => enabled ? <form className="v7-card money-form" onSubmit={compare}>
+    <p>Compare your target mix with cash when goals draw from the same pool.</p>
+    <Field name="monthly" label="Shared monthly contribution (₹)" inputMode="decimal" required/>
+    {error && <MoneyError>{error}</MoneyError>}<Button type="submit">Compare allocation</Button>
+    {monthly !== null && (result ? <><p>First-month allocation <strong>{result.initialPortfolio}</strong></p><div className="money-list">{snapshot.goals.filter(goal => Object.hasOwn(result.probabilities, goal.id)).map(goal => <MoneyRow key={goal.id}
+      title={<PrivateText>{goal.label}</PrivateText>} meta="Estimated probability" trailing={hidden ? '•••' : percent(result.probabilities[goal.id])}/>)}</div></>
+      : <p className="money-meta">Check goal dates, contribution and target allocations. The comparison covers goals within 20 years.</p>)}
+  </form> : <div className="v7-card money-stack"><p>Compare allocations once there is a dated return and inflation history for your targets and cash.</p><MoneyLink to="/money/invest/rebalance">See allocation targets</MoneyLink></div>}</ReportStatus></MoneySection>;
+}
+
+export function FeeComparison({ holding }: { holding: Holding }) {
+  const { hidden } = useMoneyPrivacy();
+  const [compare, setCompare] = useState(false), [error, setError] = useState('');
+  const [cost, setCost] = useState<{ difference: number; years: number; source: string } | null>(null);
+  function compute(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const fields = new FormData(event.currentTarget);
+    const [gross, direct, regular, years] = ['gross', 'direct', 'regular', 'years'].map(name => Number(formText(fields, name)));
+    const source = formText(fields, 'source');
+    if (!source || !Number.isInteger(years) || years < 1 || years > 40 || [gross, direct, regular].some(value => !Number.isFinite(value) || value < 0 || value > 50)) {
+      setError('Enter the disclosed rates, their source and a period of 1–40 years.'); return;
+    }
+    try {
+      const difference = feeCompounding(holding.valueMinor, gross / 100, direct / 100, regular / 100, years);
+      if (!Number.isSafeInteger(difference) || difference < 0) throw new RangeError('Fee amount too large');
+      setCost({ difference, years, source }); setCompare(false);
+    } catch { setError('Check the expense ratios and the assumed gross return.'); }
+  }
+  return <MoneySection title="Fund costs"><div className="v7-card money-stack">
+    {cost ? <MoneyRow title="Estimated cost difference" meta={<>{cost.years} years · <PrivateText>{cost.source}</PrivateText> · <Grade grade="estimated"/></>}
+      trailing={<Amount minor={cost.difference}/>}/> : <p className="money-meta">Compare annual expense ratios for direct and regular plans.</p>}
+    <Button onClick={() => { setError(''); setCompare(true); }}>Compare fund fees</Button>{hidden && cost && <ShowAmounts/>}
+  </div>{compare && <Sheet open title="Compare fund fees" onClose={() => setCompare(false)} className="money-sheet">
+    <form className="money-form" onSubmit={compute}><p className="money-meta">Use disclosed expense ratios. Compare the same starting value and gross return for both plans.</p>
+      <div className="money-form-columns"><Field name="direct" label="Direct annual expense (%)" type="number" min={0} max={50} step="0.01" required/>
+        <Field name="regular" label="Regular annual expense (%)" type="number" min={0} max={50} step="0.01" required/></div>
+      <div className="money-form-columns"><Field name="gross" label="Assumed annual gross return (%)" type="number" min={0} max={50} step="0.01" required/>
+        <Field name="years" label="Years" type="number" min={1} max={40} required/></div>
+      <Field name="source" label="Disclosure source and date" maxLength={120} required/>
+      {error && <MoneyError>{error}</MoneyError>}<Button variant="primary" type="submit">Calculate fee difference</Button></form>
+  </Sheet>}</MoneySection>;
 }
 
 export function CapitalGains({ snapshot }: { snapshot: MoneySnapshot }) {

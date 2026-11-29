@@ -37,12 +37,12 @@ Whole-phase checks remain open until their screen, server boundary and self-revi
 
 - [x] Foundations: flags, contracts, persona, owner-scoped ledger, command receipts/undo and seeded harness (plan N261–N264).
 - [x] Ledger: Money hub, accounts, entries/categories, Capture and Today integration (N265–N267).
-- [ ] Evidence: CSV/PDF, proof checks, matching, categorisation and reconciliation (N268–N271).
-- [ ] Forecast: bills/series, cash flow, safe-to-spend, calibration and shadow promotion gates (N273–N276).
+- [x] Evidence: CSV/PDF, proof checks, bounded matching/categorisation review and reconciliation (N268–N271).
+- [x] Forecast: bills/series, cash flow, safe-to-spend, calibration and shadow promotion gates (N273–N276); failed quality gates remain closed.
 - [ ] Decisions: supplies, purchase proofs, Inbox proposals and anomalies (N277–N280).
 - [ ] Phone/integration: opt-in structured intake, reminders, Calendar and Search (N281–N282).
-- [ ] Investments: reference data, holdings/CAS, optional broker sync, accruals, performance and risk (N283–N288).
-- [ ] Goals, rebalancing and effective-dated tax plans (N289–N290).
+- [x] Investments: reference data, holdings/CAS, optional broker sync, accrual inputs/projections, performance and risk (N283–N288).
+- [x] Goals, rebalancing and effective-dated tax calculations/plans (N289–N290).
 - [x] Scoped MCP context/query/evaluate/records/proposals and Connections (N291–N292).
 - [ ] Meals/transport preferences and guarded UPI/Kite handoffs (N293–N294).
 - [ ] Integrated self-review, targeted validation, final push and PR checklist.
@@ -62,3 +62,11 @@ Whole-phase checks remain open until their screen, server boundary and self-revi
 - A missing balance or acquisition basis stays missing. A zero default must never manufacture available cash or investment profit.
 - Actual pinned MCP SDK checks pass. The local browser runtime is unavailable, so visual/device release qualification remains explicit.
 - Validation harness failures are retained: the series-date and reserve-breach gates currently keep Advanced closed.
+
+## Latest verification checkpoint
+
+- Production build passed, including PWA artifacts and asset lint.
+- Route regression, exact decimal/FIFO accounting, receipt deduplication, owner-bound sessions, scoped MCP and private SQL interactions have focused regression coverage.
+- Worker paths exercised app ledger → insight review → forecast checkpoint and official-domain reference ingestion.
+- Remaining integrated review covers signed-out/share races, demo reserve/envelope parity, preferences/experiments controls, owner-bound offline manual entries and generic reminders.
+- GitHub omitted several later migration patches from its large PR diff. New capability JSON retains identical data with compact column formatting; scope will be rechecked without changing CI rules.

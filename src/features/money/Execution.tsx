@@ -1,8 +1,9 @@
 import { Shield, Smartphone } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
+import { authGeneration } from '../../data/authBoundary';
 import type { MoneyReceipt, MoneySnapshot, ProofCard } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
-import { openMoneyUpi } from '../../platform/money';
+import { openMoneyUpi, unlockMoney } from '../../platform/money';
 import { isNative } from '../../platform/native';
 import { Button, Field } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
@@ -75,27 +76,39 @@ export function PaymentHandoff({ snapshot, id }: { snapshot: MoneySnapshot; id: 
   async function handoff() {
     if (!allowed || !proof || hidden || !prepared || opened || attempted.current || !online) return;
     attempted.current = true; setOpening(true); setError('');
+    const generation = authGeneration();
     try {
+      await unlockMoney();
+      if (generation !== authGeneration()) return;
       let uri = receiptUri;
       if (!uri) {
         const result = await action.doCommand(makeMoneyCommand('money_executions', 'handoff', {}, prepared.id, prepared.version));
         if (!result) return;
         uri = handoffUri(result, proof);
         if (!uri) { setError('The payment details could not be verified.'); return; }
+        const change = result.changed.find(item => item.resource === 'money_executions' && item.id === prepared.id);
+        if (change) setPrepared({ id: change.id, version: change.version });
         setReceiptUri(uri);
       }
-      const status = await openMoneyUpi(uri);
+      if (generation !== authGeneration()) return;
+      const status = await openMoneyUpi(uri, { alreadyUnlocked: true });
       if (status.opened) { setOpened(true); setReceiptUri(null); }
       else setError('A UPI app could not open on this device.');
     } catch { setError('The UPI handoff was cancelled or unavailable.'); }
     finally { attempted.current = false; setOpening(false); }
+  }
+  async function cancel() {
+    if (!prepared || opening || !online) return;
+    const result = await action.doCommand(makeMoneyCommand('money_executions', 'cancel', {}, prepared.id, prepared.version), { label: 'Handoff cancelled' });
+    if (result) { setPrepared(null); setReceiptUri(null); }
   }
   if (!proof || (!allowed && !opened)) return <MoneyEmpty title="Prepare a new purchase proof first" action={<MoneyLink to="/money/ask">Ask Lemma</MoneyLink>}>The purchase needs a current decision, enough safe-to-spend and an amount within the handoff cap.</MoneyEmpty>;
   return <div className="money-stack"><ShowAmounts/>
     <MoneySection title="Payment details"><div className="v7-card money-list"><MoneyRow title={<PrivateText>{proof.title}</PrivateText>} leading={<Smartphone/>} trailing={<Amount minor={proof.amountMinor} detail/>}/></div></MoneySection>
     {opened ? <MoneyEmpty title="Opened the UPI app">Confirm directly in your UPI app. The ledger will reflect payment after matching evidence arrives.</MoneyEmpty>
       : prepared ? <div className="v7-card money-stack"><p>Open your UPI app to review the payee and amount, then confirm there if you choose.</p>
-        <Button variant="primary" onClick={() => void handoff()} loading={opening || action.busy} disabled={hidden || !online}>Confirm on this device and open UPI</Button></div>
+        <Button variant="primary" onClick={() => void handoff()} loading={opening || action.busy} disabled={hidden || !online}>Confirm on this device and open UPI</Button>
+        <Button variant="ghost" disabled={opening || action.busy || !online} onClick={() => void cancel()}>Cancel handoff</Button></div>
         : payees.length ? <form className="v7-card money-form" onSubmit={prepare}>
           <SelectField name="payeeId" label="Saved payee" required><option value="">Choose saved payee</option>{payees.map(payee => <option key={payee.id} value={payee.id}>{payee.label}</option>)}</SelectField>
           <Field name="note" label="Payment note" maxLength={80} optional/><Button type="submit" variant="primary" loading={action.busy} disabled={hidden || !online}>Prepare payment</Button>

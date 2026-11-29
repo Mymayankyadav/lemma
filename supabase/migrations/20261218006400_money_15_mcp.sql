@@ -29,7 +29,8 @@ language sql immutable set search_path = '' as $$
 $$;
 revoke all on function lemma_money.chat_name(text) from public, anon, authenticated, service_role;
 
-create function lemma_money.mcp_context(g public.money_grants,p_purpose text,p_include text[] default null) returns jsonb
+create function lemma_money.mcp_context(g public.money_grants,p_purpose text,p_include text[] default null,
+  p_category_key text default null,p_item_class text default null) returns jsonb
 language plpgsql set search_path = '' as $$
 declare
   facts jsonb:='{}';
@@ -40,9 +41,23 @@ declare
   requested text[]:=coalesce(p_include,array['envelopes','obligations','supplies','policies','holdings','goals','tax']);
   field_name text;
   redaction text:='chat_basic';
+  stage_category_id uuid;
+  stage_supply_id uuid;
+  stock_candidates uuid[];
 begin
   if not scopes && array['money.context.basic','money.context.balances','money.context.supplies','money.context.investments'] then
     raise exception 'This connection cannot read Money context' using errcode='42501';
+  end if;
+  if p_category_key is not null and p_purpose in ('purchase','meal','transport') then
+    select c.id into stage_category_id from public.money_categories c where c.user_id=g.user_id
+      and c.key=p_category_key and not c.archived;
+  end if;
+  if 'supplies'=any(requested) and 'money.context.supplies'=any(scopes) and p_purpose='purchase'
+    and p_item_class ~ '^[a-z][a-z0-9_.-]{0,79}$' then
+    select array_agg(c.id) into stock_candidates from (
+      select id from public.supply_items where user_id=g.user_id and item_class=p_item_class and not archived limit 2
+    ) c;
+    if cardinality(stock_candidates)=1 then stage_supply_id:=stock_candidates[1]; end if;
   end if;
   if 'money.context.basic'=any(scopes) then
     cash:=lemma_money.safe_to_spend(g.user_id);
@@ -65,7 +80,7 @@ begin
         'spentMinor',e.value->'spentMinor','hard',e.value->'hard','grade','derived','asOf',pg_catalog.now()))
         from pg_catalog.jsonb_array_elements(lemma_money.envelopes(g.user_id,owner_day)) e(value)
         left join public.money_categories c on c.user_id=g.user_id and c.id::text=e.value->>'categoryId'
-        where p_purpose='review' or e.value->>'categoryId' is null
+        where p_purpose='review' or e.value->>'categoryId' is null or e.value->>'categoryId'=stage_category_id::text
           or p_purpose='meal' and c.key like 'food.%' or p_purpose='transport' and c.key like 'transport.%'),'[]'));
     end if;
     if 'policies'=any(requested) and p_purpose in ('purchase','meal','transport','review') then
@@ -87,12 +102,14 @@ begin
       'balance',lemma_money.account_balance(g.user_id,a,owner_day)-'balanceMinor') order by a.kind,a.id)
       from (select * from public.money_accounts where user_id=g.user_id and status='active' order by kind,id limit 50) a),'[]'));
   end if;
-  if 'supplies'=any(requested) and 'money.context.supplies'=any(scopes) and p_purpose='meal' then
+  if 'supplies'=any(requested) and 'money.context.supplies'=any(scopes) and
+    (p_purpose='meal' or p_purpose='purchase' and stage_supply_id is not null) then
     facts:=facts||pg_catalog.jsonb_build_object('supplies',coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
       'item',lemma_money.chat_name(s.value->>'label'),'quantity',s.value->'estimatedQuantity',
       'grade',s.value->'grade','asOf',s.value->'observedOn','useBy',s.value->'expiresOn'))
       from pg_catalog.jsonb_array_elements(lemma_money.supplies(g.user_id)) s(value)
-      where s.value->>'archived'='false' and lemma_money.chat_name(s.value->>'label') is not null),'[]'));
+      where s.value->>'archived'='false' and lemma_money.chat_name(s.value->>'label') is not null
+        and (p_purpose='meal' or s.value->>'id'=stage_supply_id::text)),'[]'));
   end if;
   if 'money.context.investments'=any(scopes) and p_purpose in ('investment','review') then
     redaction:='chat_invest';
@@ -112,7 +129,9 @@ begin
   end if;
   select array_agg(key order by key) into requested from pg_catalog.jsonb_object_keys(facts) keys(key);
   insert into public.money_snapshots(user_id,purpose,watermark,content,field_set,redaction,grant_id,expires_at)
-  values(g.user_id,p_purpose,lemma_money.watermark(g.user_id),facts,coalesce(requested,'{}'),redaction,g.id,
+  values(g.user_id,p_purpose,lemma_money.watermark(g.user_id),facts||pg_catalog.jsonb_strip_nulls(
+    pg_catalog.jsonb_build_object('_categoryId',stage_category_id,'_supplyId',stage_supply_id)),
+    coalesce(requested,'{}'),redaction,g.id,
     least(g.expires_at,pg_catalog.now()+interval '15 minutes')) returning * into row;
   return pg_catalog.jsonb_build_object('snapshotId',row.id,'asOf',row.as_of,'watermark',row.watermark,'expiresAt',row.expires_at,
     'purpose',p_purpose,'facts',facts,'coverage',(select pg_catalog.jsonb_build_object('accounts',count(*))
@@ -121,7 +140,7 @@ begin
     'omitted',pg_catalog.jsonb_build_array('account identifiers','references','raw evidence','out-of-scope fields'));
 end;
 $$;
-revoke all on function lemma_money.mcp_context(public.money_grants,text,text[]) from public, anon, authenticated, service_role;
+revoke all on function lemma_money.mcp_context(public.money_grants,text,text[],text,text) from public, anon, authenticated, service_role;
 
 create function lemma_money.mcp_entries(p_owner uuid,p_purpose text,p jsonb) returns jsonb
 language plpgsql stable set search_path = '' as $$
@@ -283,23 +302,54 @@ begin
     end if;
 
     if p_tool='context' then
-      perform lemma_money.only_keys(p_payload,array['purpose','include','horizon','client'],'tool');
+      perform lemma_money.only_keys(p_payload,array['purpose','include','horizon','client','categoryKey','itemClass'],'tool');
       if p_payload ? 'include' then requested:=lemma_money.string_array(p_payload,'include',7); end if;
-      output:=lemma_money.mcp_context(grant_row,purpose,requested);
+      output:=lemma_money.mcp_context(grant_row,purpose,requested,
+        lemma_money.text_value(p_payload,'categoryKey',80),lemma_money.text_value(p_payload,'itemClass',80));
     elsif p_tool='status' then
       perform lemma_money.only_keys(p_payload,array['purpose'],'tool');
       output:=pg_catalog.jsonb_build_object('grant',pg_catalog.jsonb_build_object('scopes',grant_row.scopes,
-        'purposes',grant_row.purposes,'expiresAt',grant_row.expires_at),'engine',pg_catalog.jsonb_build_object('served','simple'),
+        'purposes',grant_row.purposes,'expiresAt',grant_row.expires_at),'engine',
+        pg_catalog.jsonb_build_object('served',coalesce(lemma_money.forecast(grant_row.user_id)->>'engine','simple'),
+          'calibration',lemma_money.forecast(grant_row.user_id)->'calibration'),
         'pending',pg_catalog.jsonb_build_object('proposals',(select count(*) from public.money_proposals
           where user_id=grant_row.user_id and grant_id=grant_row.id and status='pending' and expires_at>pg_catalog.now())));
     elsif p_tool='query' then
       if p_payload->>'resource'='entries' then
         output:=lemma_money.mcp_entries(grant_row.user_id,purpose,p_payload);
-      elsif p_payload->>'resource' in ('holdings','lots') and purpose in ('review','investment') then
+      elsif p_payload->>'resource'='holdings' and purpose in ('review','investment') then
         output:=pg_catalog.jsonb_build_object('resource',p_payload->>'resource','items',coalesce((select pg_catalog.jsonb_agg(
           pg_catalog.jsonb_build_object('kind',h.kind,'assetClass',h.asset_class,'valueMinor',h.value_minor,'grade',h.grade,'asOf',h.as_of)
           order by h.value_minor desc,h.id) from (select * from public.invest_holdings where user_id=grant_row.user_id
           order by value_minor desc,id limit least(50,greatest(1,coalesce((p_payload->>'limit')::integer,20)))) h),'[]'));
+      elsif p_payload->>'resource'='lots' and purpose in ('review','investment') then
+        output:=pg_catalog.jsonb_build_object('resource','lots','items',coalesce((select pg_catalog.jsonb_agg(
+          pg_catalog.jsonb_build_object('kind',r.kind,'assetClass',r.asset_class,'acquiredOn',r.acquired_on,
+            'units',r.quantity_open::text,'costMinor',r.cost_minor,'grade','derived','asOf',r.created_at)
+          order by r.acquired_on,r.fifo_seq) from (
+            select l.*,h.kind,h.asset_class from public.invest_lots l join public.invest_holdings h on h.user_id=l.user_id and h.id=l.holding_id
+            where l.user_id=grant_row.user_id and l.quantity_open>0 order by l.acquired_on,l.fifo_seq limit 50
+          ) r),'[]'));
+      elsif p_payload->>'resource'='series' and purpose in ('review','general') then
+        output:=pg_catalog.jsonb_build_object('resource','series','items',coalesce((select pg_catalog.jsonb_agg(
+          pg_catalog.jsonb_build_object('label',lemma_money.chat_name(r.label),'kind',r.kind,'amountMinor',r.amount_minor,
+            'cadence',r.cadence,'nextOn',r.next_on,'status',r.status,'asOf',r.updated_at) order by r.next_on,r.id)
+          from (select * from public.money_series where user_id=grant_row.user_id and status in ('active','proposed')
+            order by next_on,id limit 50) r),'[]'),'untrusted',array['items[].label']);
+      elsif p_payload->>'resource'='wishlist' and purpose in ('purchase','review','general') then
+        output:=pg_catalog.jsonb_build_object('resource','wishlist','items',coalesce((select pg_catalog.jsonb_agg(
+          pg_catalog.jsonb_build_object('label',lemma_money.chat_name(r.title),'amountMinor',r.amount_minor,
+            'status',r.status,'checkOn',r.check_on,'grade','reported','asOf',r.updated_at) order by r.check_on,r.id)
+          from (select * from public.money_wishlist_items where user_id=grant_row.user_id and status in ('waiting','ready')
+            order by check_on,id limit 50) r),'[]'),'untrusted',array['items[].label']);
+      elsif p_payload->>'resource'='decisions' then
+        output:=pg_catalog.jsonb_build_object('resource','decisions','items',coalesce((select pg_catalog.jsonb_agg(
+          pg_catalog.jsonb_build_object('decisionId',r.id,'code','#'||r.decision_no,'version',r.version,'kind',r.kind,
+            'title',lemma_money.chat_name(r.title),'amountMinor',r.amount_minor,'status',r.status,
+            'verdict',r.proof->'verdict','grade',r.proof->'grade','asOf',r.created_at) order by r.created_at desc,r.id)
+          from (select d.* from public.money_decisions d join public.money_snapshots q on q.user_id=d.user_id and q.id=d.snapshot_id
+            where d.user_id=grant_row.user_id and q.grant_id=grant_row.id and q.purpose=mcp_state.purpose
+            order by d.created_at desc,d.id limit 50) r),'[]'),'untrusted',array['items[].title']);
       elsif p_payload->>'resource'='supplies' and purpose='meal' then
         output:=pg_catalog.jsonb_build_object('resource','supplies','items',coalesce((select pg_catalog.jsonb_agg(
           pg_catalog.jsonb_build_object('item',lemma_money.chat_name(s.value->>'label'),'quantity',s.value->'estimatedQuantity',
@@ -335,8 +385,9 @@ begin
         when request_kind='subscription' then 'general' else request_kind end) is distinct from purpose then
         raise exception 'Evaluation must match its snapshot purpose' using errcode='P4103';
       end if;
-      context:=lemma_money.evaluation_context(grant_row.user_id,draft - array['accountId','categoryId','supplyId'],true)
-        || pg_catalog.jsonb_build_object('expiresAt',snapshot.expires_at);
+      context:=lemma_money.evaluation_context(grant_row.user_id,(draft - array['accountId','categoryId','supplyId'])
+        || pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object('categoryId',snapshot.content->'_categoryId',
+          'supplyId',snapshot.content->'_supplyId')),true)|| pg_catalog.jsonb_build_object('expiresAt',snapshot.expires_at);
       if p_tool='evaluate' then
         output:=context;
       else
@@ -365,6 +416,11 @@ begin
         or (resource_name in ('money_wishlist','money_wishlist_items') and operation_name in ('add','answer_check'))
         or (resource_name='money_decisions' and operation_name='record_outcome')),true) then
         raise exception 'This Money write needs approval in Lemma' using errcode='42501';
+      end if;
+      if (resource_name in ('money_wishlist','money_wishlist_items') and purpose not in ('purchase','general','review'))
+        or (resource_name='supply_observations' and purpose not in ('purchase','meal','review'))
+        or (resource_name in ('money_entries','money_classifications') and purpose='investment') then
+        raise exception 'This write is outside the connection purpose' using errcode='P4103';
       end if;
       if resource_name='money_decisions' and not exists(
         select 1 from public.money_decisions d join public.money_snapshots s on s.user_id=d.user_id and s.id=d.snapshot_id

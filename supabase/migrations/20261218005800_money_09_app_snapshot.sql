@@ -236,8 +236,12 @@ begin
       from (select * from public.supply_list_items where user_id=owner_id order by needed_on nulls last,created_at,id limit 50) l
       join public.supply_items i on i.user_id=l.user_id and i.id=l.item_id),'[]'::jsonb),
     'holdings',lemma_money.holdings(owner_id),
+    'investPlans',coalesce((select pg_catalog.jsonb_agg(lemma_money.plan_public(p) order by p.created_at desc,p.id desc)
+      from (select * from public.invest_plans where user_id=owner_id order by created_at desc,id desc limit 50) p),'[]'::jsonb),
     'investTargets',(select pg_catalog.to_jsonb(t)-'user_id' from public.invest_targets t where t.user_id=owner_id),
     'goals',lemma_money.recent_rows(owner_id,'money_goals','priority desc,id'),
+    'experiments',coalesce((select pg_catalog.jsonb_agg(lemma_money.money_experiment_json(e) order by e.created_at desc,e.id desc)
+      from (select * from public.money_experiments where user_id=owner_id order by created_at desc,id desc limit 50) e),'[]'::jsonb),
     'decisions',coalesce((select pg_catalog.jsonb_agg(lemma_money.proof_json(d) order by d.created_at desc,d.id desc)
       from (select * from public.money_decisions where user_id=owner_id order by created_at desc,id desc limit 50) d),'[]'::jsonb),
     'proposals',lemma_money.recent_rows(owner_id,'money_proposals','created_at desc,id desc'),
@@ -297,7 +301,7 @@ begin
     'money_counterparties','money_counterparty_aliases','money_entries','money_postings','money_classifications',
     'money_balance_observations','money_sources','money_import_batches','money_observations','money_import_rows',
     'money_links','money_reconciliations','money_receipts','money_receipt_lines','money_review_items','money_series','money_obligations','money_reservations',
-    'money_envelopes','money_policies','money_wishlist_items','money_snapshots','money_decisions','money_forecast_runs',
+    'money_envelopes','money_policies','money_wishlist_items','money_snapshots','money_decisions','money_experiments','money_forecast_runs',
     'money_model_state','money_calibration','money_proposals','money_payees','money_mandates','money_executions',
     'supply_items','supply_observations','supply_list_items','invest_holdings','invest_trades','invest_lots','invest_disposals',
     'money_goals','invest_targets','invest_plans','invest_import_batches','invest_external_cashflows','money_action_history']

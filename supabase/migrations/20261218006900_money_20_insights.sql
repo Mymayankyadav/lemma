@@ -16,8 +16,7 @@ language plpgsql security definer set search_path = '' as $$
 begin
   if tg_table_name in ('money_observations','money_jobs') then
     perform lemma_money.enqueue_insights(new.user_id);
-  elsif new.resource in ('money_entries','money_classifications','money_import_batches','money_observations','money_accounts',
-      'money_categories','money_series','invest_import_batches') then
+  elsif new.resource not in ('money_grants','money_proposals','money_decisions','money_review_items','money_executions','invest_plans') then
     perform lemma_money.enqueue_insights(new.user_id);
   end if;
   return new;
@@ -109,7 +108,7 @@ declare
   kind text;
   ref uuid;
   extra jsonb;
-  id text;
+  origin_key_value text;
   priority numeric;
   inserted integer:=0;
 begin
@@ -149,10 +148,10 @@ begin
     elsif kind='reconcile_difference' then
       if not exists(select 1 from public.money_reconciliations where user_id=job.user_id and id=ref and status='open') then continue; end if;
     else raise exception 'Unknown Money review suggestion kind' using errcode='22023'; end if;
-    id:=lemma_money.digest(kind||':'||ref||':'||extra::text);
+    origin_key_value:=lemma_money.digest(kind||':'||ref||':'||extra::text);
     insert into public.money_review_items(user_id,kind,ref_id,label,detail,priority,metadata,origin_key,source_watermark)
     values(job.user_id,kind,ref,lemma_money.text_value(item,'label',120,true),coalesce(lemma_money.text_value(item,'detail',400),''),
-      priority,extra,id,p_watermark)
+      priority,extra,origin_key_value,p_watermark)
     on conflict(user_id,origin_key) do nothing;
     if found then inserted:=inserted+1; end if;
   end loop;

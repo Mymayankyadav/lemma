@@ -9,7 +9,7 @@ import type { CashflowInput } from '../../../../supabase/functions/_shared/money
 import { countStockProbability, estimateCountStock, updateCountPosterior } from '../../../../supabase/functions/_shared/money/supplies'
 import { crps, moneyReleaseGate } from '../../../../supabase/functions/_shared/money/evaluation'
 import type { MoneyHarnessMetrics, MoneyLiveMetrics } from '../../../../supabase/functions/_shared/money/evaluation'
-import { ppfInterest } from '../../../../supabase/functions/_shared/money/accruals'
+import { ppfInterest, projectInterestAccount } from '../../../../supabase/functions/_shared/money/accruals'
 import { feeCompounding, xirr } from '../../../../supabase/functions/_shared/money/performance'
 import { disposeFifo, harvestEquityGain, monthlyContributionToBand } from '../../../../supabase/functions/_shared/money/rebalance'
 import type { FifoLot } from '../../../../supabase/functions/_shared/money/rebalance'
@@ -123,6 +123,23 @@ describe('Money engine investment arithmetic',()=>{
     expect(feeCompounding(20_873_000,.11,.005,.015,15)).toBe(11_897_230)
     expect(monthlyContributionToBand({classMinor:30_258_000,totalMinor:99_938_000,otherMonthlyMinor:470_000,lowerBand:.4,months:24})).toBe(988139)
     expect(xirr([{on:'2025-01-01',amountMinor:-100_000},{on:'2026-01-01',amountMinor:110_000}])).toBeCloseTo(.10,10)
+  })
+
+  it('keeps credited, accrued and projected interest distinct',()=>{
+    const raw={kind:'fd' as const,principalMinor:10000000,from:'2026-01-01',through:'2027-01-01',
+      asOf:'2026-07-02',annualRate:.08,termsSource:'Synthetic deposit advice',
+      posted:[{on:'2026-03-31',amountMinor:1000,source:'Synthetic bank credit'}]}
+    const output=projectInterestAccount(raw)
+    expect(output.posted).toEqual({amountMinor:1000,sources:['Synthetic bank credit']})
+    expect(output.projectedMinor).toBe(824322)
+    expect(output.accruedMinor).toBeGreaterThan(output.posted!.amountMinor)
+    expect(output.accruedMinor).toBeLessThan(output.projectedMinor!)
+    expect(projectInterestAccount({...raw,termsSource:''})).toMatchObject({accruedMinor:null,projectedMinor:null,grade:'missing'})
+    const contribution=projectInterestAccount({
+      kind:'epf',from:'2026-04-01',through:'2026-05-31',asOf:'2026-04-30',rates:[{from:'2026-04-01',annualRate:.0825,source:'Fixture'}],
+      balances:[{month:'2026-04',employeeMinor:100000,employerEpfMinor:100000,epsMinor:50000}],
+    })
+    expect(contribution).toMatchObject({accruedMinor:1375,projectedMinor:null,grade:'estimated'})
   })
 
   it('uses FIFO per account and keeps harvest legs as estimated plans',()=>{

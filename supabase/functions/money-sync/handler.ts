@@ -132,6 +132,13 @@ export async function handleMoneySync(request: Request): Promise<Response> {
     if (request.method!=='POST') return respond({error:'method'},405)
     const owner = await appOwner(request,admin)
     if (!owner) return respond({error:'app_session_required'},401)
+    if (path.endsWith('/kite/config')) {
+      const credentials=getKiteCredentials()
+      if(!credentials||credentials.owner!==owner||Deno.env.get('MONEY_KITE_BASKET_ENABLED')!=='true') {
+        return respond({error:'kite_basket_unavailable'},404)
+      }
+      return respond({apiKey:credentials.key})
+    }
     if (path.endsWith('/kite/start')) return await startKite(request,admin,owner)
     if (path.endsWith('/csv')) {
       const data = await jsonBody(request,4*1024*1024)

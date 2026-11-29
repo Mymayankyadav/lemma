@@ -31,7 +31,7 @@ begin
       val:=pg_catalog.to_jsonb(lemma_money.civil_date(p,key));
     elsif key='asOf' then
       val:=pg_catalog.to_jsonb(lemma_money.instant(p,key));
-    elsif key in ('units','price','dailyRate','reorderAt','quantity') then
+    elsif key in ('units','price','dailyRate','reorderAt','quantity','annualRate') then
       val:=pg_catalog.to_jsonb(lemma_money.decimal(p,key,false));
     elsif key in ('autopay','enabled','hard','rollover','includeLocked','blurAmounts','hideOnToday','countExpectedIncome','intakeEnabled')
       and pg_catalog.jsonb_typeof(val) is distinct from 'boolean' then
@@ -55,7 +55,7 @@ declare
 begin
   if p_table not in ('money_obligations','money_series','money_reservations','money_envelopes','money_policies',
     'money_wishlist_items','money_review_items','supply_items','supply_list_items','invest_holdings','money_goals',
-    'invest_targets','invest_plans','money_payees') or p_patch ?| array['id','user_id','version','created_at','updated_at'] then
+    'invest_targets','invest_plans','money_payees','money_interest_rules') or p_patch ?| array['id','user_id','version','created_at','updated_at'] then
     raise exception 'Invalid Money command target' using errcode='22023';
   end if;
   select pg_catalog.string_agg(pg_catalog.format('%I',key),',' order by key),
@@ -179,6 +179,9 @@ declare
   is_create boolean:=p_op in ('create','add');
   today date:=lemma_money.owner_day(p_owner);
 begin
+  if p_resource='money_experiments' then
+    return lemma_money.command_money_experiment(p_owner,p_op,p_id,p_expected,p_patch,p_source);
+  end if;
   if p_resource='money_settings' then return lemma_money.settings_update(p_owner,p_expected,p_patch); end if;
   if p_resource in ('supply_items','supply_observations') then
     return lemma_money.command_supplies(p_owner,p_resource,p_op,p_id,p_expected,p_patch,p_source);
@@ -211,6 +214,7 @@ begin
     when 'invest_targets' then array['targets','bands','includeLocked']
     when 'invest_plans' then array['kind','legs']
     when 'money_payees' then array['label','vpa','source']
+    when 'money_interest_rules' then array['accountId','annualRate','compounding','dayCount','startedOn','maturityOn','principalMinor']
     else array[]::text[] end;
 
   if p_op='set' and table_name='invest_targets' then
@@ -272,8 +276,13 @@ begin
   elsif is_create and table_name='money_payees' then
     normalized:=pg_catalog.jsonb_build_object('source','saved')||normalized;
   elsif is_create and table_name='invest_plans' then
-    normalized:=normalized||pg_catalog.jsonb_build_object('watermark',lemma_money.watermark(p_owner));
+    normalized:=normalized||pg_catalog.jsonb_build_object('watermark',lemma_money.watermark(p_owner),
+      'legs',lemma_money.plan_legs(p_patch->'legs'));
   end if;
+  if table_name='money_interest_rules' and normalized ? 'account_id' and not exists(
+    select 1 from public.money_accounts where user_id=p_owner and id=(normalized->>'account_id')::uuid
+      and kind in ('fd','rd') and status='active'
+  ) then raise exception 'Choose an active deposit account for its interest terms' using errcode='22023'; end if;
   if table_name='invest_holdings' then
     if not is_create and (normalized ?| array['account_id','instrument_id','units','cost_minor']) and exists(
       select 1 from public.invest_trades where user_id=p_owner and holding_id=p_id

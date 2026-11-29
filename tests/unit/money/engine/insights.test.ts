@@ -41,3 +41,10 @@ describe('Money service computations',()=>{
     } finally { vi.unstubAllGlobals() }
   })
 })
+
+it('binds qualification to the exact compiled money model source manifest',async()=>{
+  const [{moneyEngineSourceFingerprint},{moneyEngineCodeSha256}]=await Promise.all([
+    import('../../../../research/money-sim/source'),import('../../../../supabase/functions/money-engine/source'),
+  ])
+  expect(await moneyEngineSourceFingerprint(process.cwd())).toBe(moneyEngineCodeSha256)
+})

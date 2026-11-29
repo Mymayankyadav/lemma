@@ -21,6 +21,7 @@ declare
   facts jsonb:='[]'::jsonb;
   current_watermark text:=lemma_money.watermark(p_owner);
   asked integer;
+  preference jsonb;
 begin
   perform lemma_money.only_keys(p,array['kind','title','amountMinor','accountId','categoryId','supplyId','neededOn',
     'replacement','usableCount','decisionId','options','minutesAvailable','deadlineMinute','deadlineKind'],'evaluation');
@@ -49,17 +50,19 @@ begin
     min(case when mp.kind='reserve' then (available->>'value')::numeric-mp.limit_minor else mp.limit_minor end)
       filter(where mp.effect='block' and mp.kind in ('reserve','purchase_cap','category_cap'))
   into blocked,wait_days,hard_cap from public.money_policies mp where mp.user_id=p_owner and mp.enabled
+    and (mp.effect='block' or lemma_money.money_experiment_advice_on(p_owner,mp.id,day))
     and (mp.category_id is null or mp.category_id=evaluation_state.category_id);
   if category_id is null and (exists(select 1 from public.money_envelopes e
     where e.user_id=p_owner and e.category_id is not null and e.hard) or exists(select 1 from public.money_policies mp
     where mp.user_id=p_owner and mp.enabled and mp.category_id is not null and mp.effect='block')) then
     blocked:=true;
   end if;
-  if not p_chat and supply_id is not null then
+  if supply_id is not null then
     select pg_catalog.jsonb_build_object('quantity',o.quantity,'ageDays',day-o.observed_on,'dailyRate',s.daily_rate,
       'minimum',(
         select case when p.params->>'minimum' ~ '^[1-9][0-9]{0,3}$' then (p.params->>'minimum')::integer end
         from public.money_policies p where p.user_id=p_owner and p.kind='duplicate_check' and p.enabled
+          and (p.effect='block' or lemma_money.money_experiment_advice_on(p_owner,p.id,day))
           and (p.category_id is null or p.category_id=evaluation_state.category_id)
           and (p.params->>'itemClass' is null or p.params->>'itemClass'=s.item_class)
         order by (p.params->>'itemClass' is not null) desc,p.id limit 1),
@@ -82,10 +85,13 @@ begin
     facts:=facts||pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('label','Protected reserve','fact',
       lemma_money.fact(reserve,'reported',pg_catalog.now(),array['money-settings'])));
   end if;
+  if kind in ('meal','transport') and pg_catalog.to_regprocedure('lemma_money.preference_model(uuid,text)') is not null then
+    execute 'select lemma_money.preference_model($1,$2)' into preference using p_owner,kind;
+  end if;
   return pg_catalog.jsonb_build_object('kind',kind,'title',label,'amountMinor',amount,'facts',facts,
     'watermark',current_watermark,'asOf',pg_catalog.now(),'expiresAt',pg_catalog.now()+interval '10 minutes',
     'grade',coalesce(cash->>'grade','missing'),'engine','simple','policyVersion','money-native-1','stock',stock,
-    'hardSpendMinor',hard_cap,
+    'hardSpendMinor',hard_cap,'preference',preference,
     'input',pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object('amountMinor',amount,
       'safeToSpendMinor',cash->'value','envelopeRemainingMinor',remaining,'envelopeHard',hard,'blocked',blocked,
       'blockReason',case when blocked then 'An owner spending rule blocks this option. Check the category and limit.' end,

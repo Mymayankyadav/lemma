@@ -43,6 +43,12 @@ export interface InvestmentImportPreview {
   proofs: { id: string; label: string; ok: boolean; row?: number }[];
   summary: Record<string, unknown>; createdAt: string;
 }
+export type InvestmentLeg = { assetClass: Holding['assetClass']; amountMinor: MoneyMinor }
+  | { symbol: string; exchange: 'NSE' | 'BSE'; side: 'BUY' | 'SELL'; quantity: number; priceMinor: MoneyMinor };
+export interface InvestmentPlan {
+  id: string; version: number; watermark: string; kind: 'rebalance' | 'harvest_gain' | 'harvest_loss' | 'deploy';
+  status: 'proposed' | 'accepted' | 'expired' | 'cancelled'; legs: InvestmentLeg[]; createdAt: string;
+}
 
 type Row = Record<string, unknown>;
 const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};

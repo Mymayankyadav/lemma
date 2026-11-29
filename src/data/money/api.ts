@@ -57,7 +57,7 @@ function entryRow(value: unknown): Entry {
 export function normalizeMoneySnapshot(value: unknown): MoneySnapshot {
   const row = record(camel(value));
   const asOf = String(row.asOf ?? new Date().toISOString()), base = emptyMoneySnapshot('live', asOf);
-  const arrays = ['categories', 'evidence', 'obligations', 'series', 'envelopes', 'policies', 'reservations', 'wishlist', 'supplies', 'shoppingList', 'holdings', 'goals', 'decisions', 'proposals', 'connections', 'payees', 'imports', 'notices'] as const;
+  const arrays = ['categories', 'evidence', 'obligations', 'series', 'envelopes', 'policies', 'reservations', 'wishlist', 'supplies', 'shoppingList', 'holdings', 'goals', 'investPlans', 'decisions', 'proposals', 'connections', 'payees', 'imports', 'notices'] as const;
   const result = { ...base, asOf, watermark: String(row.watermark ?? asOf), settings: { ...base.settings, ...record(row.settings) } };
   for (const key of arrays) if (Array.isArray(row[key])) Object.assign(result, { [key]: row[key] });
   if (row.investTargets && typeof row.investTargets === 'object') Object.assign(result, { investTargets: row.investTargets });
@@ -128,6 +128,15 @@ export function createLiveMoneyApi(): MoneyApi {
       const url = new URL(String(data.url));
       if (url.origin !== 'https://kite.zerodha.com' || url.pathname !== '/connect/login' || url.username || url.password || url.hash) throw new LemmaError('server', 'Kite returned an invalid sign-in address.');
       return { url: url.toString(), jobId: String(data.jobId), expiresInSeconds: Number(data.expiresInSeconds ?? 600) };
+    },
+    async kiteSyncStatus(jobId) { return await rpc('money_kite_sync_status', { p_id: jobId }) as Awaited<ReturnType<MoneyApi['kiteSyncStatus']>>; },
+    async kitePlanDecision(planId) { return await rpc('money_invest_plan_decision', { p_id: planId }) as Awaited<ReturnType<MoneyApi['kitePlanDecision']>>; },
+    async kitePublicKey() {
+      const session = await getMoneyOwnerSession();
+      const { data, error } = await session.client.functions.invoke('mcp/money-sync/kite/config', { body: {} });
+      session.assertCurrent();
+      if (error || typeof data?.apiKey !== 'string' || !/^[A-Za-z0-9]{6,64}$/.test(data.apiKey)) throw new LemmaError('server', 'Kite basket review is not configured for this account.');
+      return data.apiKey;
     },
     async exportAll() { return JSON.stringify(await rpc('money_export'), null, 2); },
     async grantAudit(id) { return await rpc('money_grant_audit', { p_id: id }) as Awaited<ReturnType<MoneyApi['grantAudit']>>; },

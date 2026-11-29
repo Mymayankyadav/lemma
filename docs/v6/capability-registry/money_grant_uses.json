@@ -2,82 +2,16 @@
   "table": "money_grant_uses",
   "version": 1,
   "columns": {
-    "arguments_sha256": {
-      "classification": "credential",
-      "appPath": "Connections audit RPC returns a bounded audit projection",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Excluded from the portable Money export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "created_at": {
-      "classification": "derived",
-      "appPath": "Connections audit RPC returns a bounded audit projection",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "elapsed_ms": {
-      "classification": "command-managed",
-      "appPath": "Connections audit RPC returns a bounded audit projection",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "grant_id": {
-      "classification": "command-managed",
-      "appPath": "Connections audit RPC returns a bounded audit projection",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "id": {
-      "classification": "command-managed",
-      "appPath": "Connections audit RPC returns a bounded audit projection",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "purpose": {
-      "classification": "command-managed",
-      "appPath": "Connections audit RPC returns a bounded audit projection",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "result_sha256": {
-      "classification": "credential",
-      "appPath": "Connections audit RPC returns a bounded audit projection",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Excluded from the portable Money export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "row_count": {
-      "classification": "command-managed",
-      "appPath": "Connections audit RPC returns a bounded audit projection",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "summary": {
-      "classification": "command-managed",
-      "appPath": "Connections audit RPC returns a bounded audit projection",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "tool": {
-      "classification": "command-managed",
-      "appPath": "Connections audit RPC returns a bounded audit projection",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "user_id": {
-      "classification": "command-managed",
-      "appPath": "Connections audit RPC returns a bounded audit projection",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    }
+    "arguments_sha256": {"classification": "credential", "appPath": "Connections audit RPC returns a bounded audit projection", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Excluded from the portable Money export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "created_at": {"classification": "derived", "appPath": "Connections audit RPC returns a bounded audit projection", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "elapsed_ms": {"classification": "command-managed", "appPath": "Connections audit RPC returns a bounded audit projection", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "grant_id": {"classification": "command-managed", "appPath": "Connections audit RPC returns a bounded audit projection", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "id": {"classification": "command-managed", "appPath": "Connections audit RPC returns a bounded audit projection", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "purpose": {"classification": "command-managed", "appPath": "Connections audit RPC returns a bounded audit projection", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "result_sha256": {"classification": "credential", "appPath": "Connections audit RPC returns a bounded audit projection", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Excluded from the portable Money export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "row_count": {"classification": "command-managed", "appPath": "Connections audit RPC returns a bounded audit projection", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "summary": {"classification": "command-managed", "appPath": "Connections audit RPC returns a bounded audit projection", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "tool": {"classification": "command-managed", "appPath": "Connections audit RPC returns a bounded audit projection", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "user_id": {"classification": "command-managed", "appPath": "Connections audit RPC returns a bounded audit projection", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"}
   }
 }

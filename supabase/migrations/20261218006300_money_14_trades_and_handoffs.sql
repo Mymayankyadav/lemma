@@ -121,6 +121,11 @@ declare
   quantity bigint;
   amount_minor bigint;
   sum_minor numeric:=0;
+  buy_minor numeric:=0;
+  fee_buffer numeric:=0;
+  sell_required numeric;
+  held_units numeric;
+  matched_instrument uuid;
   cap_remaining numeric;
   available jsonb;
 begin
@@ -137,6 +142,7 @@ begin
   end if;
   available:=lemma_money.safe_to_spend(p_owner);
   if channel='upi_intent' then
+    if p_decision.kind<>'purchase' then raise exception 'UPI handoff requires a purchase decision' using errcode='42501'; end if;
     select * into payee from public.money_payees where user_id=p_owner and id=(p->>'payeeId')::uuid;
     if payee.id is null or p_decision.amount_minor not between 1 and 500000 then
       raise exception 'Choose a saved payee and stay within the ₹5,000 handoff cap' using errcode='22023';
@@ -152,6 +158,10 @@ begin
     return pg_catalog.jsonb_build_object('channel',channel,'payeeId',payee.id,'vpa',payee.vpa,'payeeLabel',payee.label,
       'amountMinor',p_decision.amount_minor,'noteText',note);
   elsif channel='kite_basket' then
+    if p_decision.kind<>'rebalance' or p_decision.proof->>'planId' is distinct from p->>'planId'
+      or p_decision.proof->'basketEligible' is distinct from 'true'::jsonb then
+      raise exception 'The approved proof must bind this exact accepted exchange plan' using errcode='42501';
+    end if;
     select * into plan from public.invest_plans where user_id=p_owner and id=(p->>'planId')::uuid and status='accepted'
        and watermark=lemma_money.watermark(p_owner);
     if plan.id is null then raise exception 'Review and accept a current investment plan' using errcode='P0002'; end if;
@@ -164,12 +174,39 @@ begin
         raise exception 'Every basket leg must be a priced exchange order' using errcode='22023';
       end if;
       sum_minor:=sum_minor+quantity::numeric*amount_minor;
+      if leg->>'side'='BUY' then
+        buy_minor:=buy_minor+quantity::numeric*amount_minor;
+        fee_buffer:=fee_buffer+greatest(2000,ceil(quantity::numeric*amount_minor*0.005));
+      end if;
+      select i.id into matched_instrument from public.invest_instruments i
+        join public.invest_prices q on q.instrument_id=i.id and q.source='exchange'
+        where i.reference_key=lower(leg->>'exchange')||':'||(leg->>'symbol')
+          and q.price_on between lemma_money.owner_day(p_owner)-7 and lemma_money.owner_day(p_owner)
+          and q.price_on=(select max(latest.price_on) from public.invest_prices latest
+            where latest.instrument_id=i.id and latest.source='exchange' and latest.price_on<=lemma_money.owner_day(p_owner))
+          and lemma_money.round_even(q.price*100)=amount_minor limit 1;
+      if matched_instrument is null then
+        raise exception 'Market quotes changed. Review the basket again.' using errcode='P4102';
+      end if;
+      if leg->>'side'='SELL' then
+        select sum((x.value->>'quantity')::numeric) into sell_required from pg_catalog.jsonb_array_elements(plan.legs) x(value)
+          where x.value->>'side'='SELL' and x.value->>'symbol'=leg->>'symbol';
+        select coalesce(sum(h.units),0) into held_units from public.invest_holdings h
+          where h.user_id=p_owner and h.instrument_id=matched_instrument and h.provider_key like 'kite:%'
+            and h.grade in ('confirmed','derived') and h.as_of>=pg_catalog.now()-interval '7 days';
+        if held_units<sell_required then
+          raise exception 'Verified broker units no longer cover the sell orders' using errcode='P4102';
+        end if;
+      end if;
       checked_legs:=checked_legs||pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('tradingsymbol',leg->>'symbol',
         'exchange',leg->>'exchange','transaction_type',leg->>'side','quantity',quantity,'price',amount_minor::numeric/100,
         'variety','regular','order_type','LIMIT','product','CNC'));
     end loop;
     if sum_minor>20000000 then raise exception 'The basket exceeds the ₹2,00,000 cap' using errcode='42501'; end if;
-    return pg_catalog.jsonb_build_object('channel',channel,'planId',plan.id,'amountMinor',sum_minor,'orders',checked_legs);
+    if buy_minor>0 and (available->>'value' is null or buy_minor+fee_buffer>(available->>'value')::numeric) then
+      raise exception 'Buy orders would breach the protected reserve before sales settle' using errcode='42501';
+    end if;
+    return pg_catalog.jsonb_build_object('channel',channel,'planId',plan.id,'amountMinor',sum_minor,'feeBufferMinor',fee_buffer,'orders',checked_legs);
   end if;
   return pg_catalog.jsonb_build_object('channel',channel,'amountMinor',p_decision.amount_minor,'noteText',note);
 end;

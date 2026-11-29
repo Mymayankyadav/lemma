@@ -111,9 +111,13 @@ begin
       raise exception 'Invalid official reference quote' using errcode='22023';
     end if;
     if instrument_isin is not null then
-      insert into public.invest_instruments(isin,kind,label,asset_class)
-      values(instrument_isin,instrument_kind,lemma_money.text_value(row,'label',160,true),family) on conflict(isin) do nothing;
+      ref_key:=case when origin='exchange' and instrument_code ~ '^[A-Z0-9&.-]{1,30}$' then provider_name||':'||instrument_code end;
+      insert into public.invest_instruments(isin,kind,label,asset_class,reference_key)
+      values(instrument_isin,instrument_kind,lemma_money.text_value(row,'label',160,true),family,ref_key) on conflict(isin) do nothing;
       select i.id into instrument_id from public.invest_instruments i where i.isin=instrument_isin and i.kind=instrument_kind;
+      if ref_key is not null then
+        update public.invest_instruments set reference_key=ref_key where id=instrument_id and reference_key is null;
+      end if;
     else
       ref_key:=provider_name||':'||instrument_code;
       insert into public.invest_instruments(kind,label,asset_class,reference_key)

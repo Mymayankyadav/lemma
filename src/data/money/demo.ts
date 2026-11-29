@@ -13,7 +13,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const collections: Partial<Record<MoneyResource, keyof MoneySnapshot>> = {
   money_accounts: 'accounts', money_entries: 'entries', money_categories: 'categories', money_obligations: 'obligations',
   money_series: 'series', money_envelopes: 'envelopes', money_policies: 'policies', money_reservations: 'reservations',
-  money_wishlist: 'wishlist', supply_items: 'supplies', supply_list_items: 'shoppingList', invest_holdings: 'holdings', invest_goals: 'goals',
+  money_wishlist: 'wishlist', supply_items: 'supplies', supply_list_items: 'shoppingList', invest_holdings: 'holdings', invest_goals: 'goals', invest_plans: 'investPlans',
   money_decisions: 'decisions', money_proposals: 'proposals', money_grants: 'connections', money_import_batches: 'imports',
 };
 const mutable: Record<string, readonly string[]> = {
@@ -183,6 +183,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   function execute(command: MoneyCommand): MoneyReceipt {
     const { resource, operation, target, patch, expectedVersion } = command;
     state.shoppingList ??= [];
+    state.investPlans ??= [];
     const receipt: MoneyReceipt = { operationId: command.operationId, status: 'applied', changed: [], actionNo: sequence + 1, conflict: null };
     const collection = collections[resource];
     const rows = collection ? state[collection] as unknown as { id: string; version?: number; [key: string]: unknown }[] : [];
@@ -195,7 +196,27 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
     if (expectedVersion !== version || creates && row) return { ...receipt, status: 'conflict', actionNo: null,
       conflict: { message: 'This record changed. Refresh before saving.', currentVersion: version } };
     const mark = (id = target.id, v = version + 1, res: string = resource) => receipt.changed.push({ resource: res, id, version: v });
-    if (resource === 'invest_targets' && operation === 'set') {
+    if (resource === 'invest_plans' && operation === 'create') {
+      if (!['rebalance', 'harvest_gain', 'harvest_loss', 'deploy'].includes(String(patch.kind)) || !Array.isArray(patch.legs) || patch.legs.length < 1 || patch.legs.length > 20) reject('Provide a supported plan with 1–20 legs.');
+      const legs = (patch.legs as Record<string, unknown>[]).map(leg => {
+        if (!leg || typeof leg !== 'object' || Array.isArray(leg)) return reject('Invalid investment leg.');
+        if (typeof leg.assetClass === 'string' && ['equity', 'debt', 'gold', 'cash'].includes(leg.assetClass)) {
+          const amountMinor = minor(leg.amountMinor); if (amountMinor <= 0) reject('Allocation amounts must be positive.');
+          return { assetClass: leg.assetClass as 'equity' | 'debt' | 'gold' | 'cash', amountMinor };
+        }
+        const priceMinor = minor(leg.priceMinor), quantity = minor(leg.quantity);
+        if (typeof leg.symbol !== 'string' || !/^[A-Z0-9&.-]{1,30}$/.test(leg.symbol) || !['NSE', 'BSE'].includes(String(leg.exchange))
+          || !['BUY', 'SELL'].includes(String(leg.side)) || quantity < 1 || quantity > 1_000_000 || priceMinor <= 0) reject('Enter a priced delivery order.');
+        minor(quantity * priceMinor);
+        return { symbol: leg.symbol, exchange: leg.exchange as 'NSE' | 'BSE', side: leg.side as 'BUY' | 'SELL', quantity, priceMinor };
+      });
+      state.investPlans.push({ id: target.id, version: 1, watermark: state.watermark, kind: patch.kind as NonNullable<MoneySnapshot['investPlans']>[number]['kind'],
+        legs, status: 'proposed', createdAt: now() }); mark(target.id, 1);
+    } else if (resource === 'invest_plans' && operation === 'accept') {
+      const plan = state.investPlans.find(plan => plan.id === target.id)!;
+      if (plan.status !== 'proposed' || plan.watermark !== state.watermark) reject('This plan changed or its evidence is stale. Create a new plan.');
+      plan.status = 'accepted'; plan.version++; mark(plan.id, plan.version);
+    } else if (resource === 'invest_targets' && operation === 'set') {
       if (row && row.id !== target.id) reject('This allocation record changed. Refresh before saving.');
       const targets = patch.targets;
       if (!targets || typeof targets !== 'object' || Array.isArray(targets)) reject('Set allocation weights');
@@ -416,7 +437,9 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       if (next === undefined) reject('Unsupported Money operation');
       Object.assign(row!, { [typeof next === 'boolean' ? 'archived' : 'status']: next, version: version + 1 }); mark();
     }
-    recalculate(); return receipt;
+    if (['money_decisions', 'money_grants', 'invest_plans'].includes(resource)) sequence++;
+    else recalculate();
+    return receipt;
   }
   const api: MoneyApi = {
     mode: 'demo', async snapshot() { return structuredClone(state); },
@@ -459,6 +482,20 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       documents.push(document); save(); return structuredClone(document);
     },
     async startKiteSync() { return reject('Sign in with a configured investment account to connect Kite.'); },
+    async kiteSyncStatus() { return null; },
+    async kitePublicKey() { return reject('Connect a signed-in account to prepare a live Kite basket.'); },
+    async kitePlanDecision(planId) {
+      const plan = state.investPlans?.find(plan => plan.id === planId);
+      if (!plan || plan.status !== 'accepted' || plan.watermark !== state.watermark) reject('Accept a current plan before reviewing a handoff.');
+      let amountMinor = 0;
+      for (const leg of plan.legs) {
+        if (!('symbol' in leg)) reject('Choose individual delivery orders before preparing a broker basket.');
+        if (leg.side === 'BUY') amountMinor = minor(amountMinor + minor(leg.quantity * leg.priceMinor));
+      }
+      const proof = await api.evaluate({ kind: 'purchase', title: 'Review accepted investment plan', amountMinor });
+      const saved = state.decisions.find(decision => decision.id === proof.id)!;
+      saved.kind = 'rebalance'; saved.evidenceIds = [plan.id]; save(); return structuredClone(saved);
+    },
     async getImport(id, after) {
       const batch = state.imports.find(row => row.id === id); if (!batch) return null;
       const offset = after ? Number(after) : 0;

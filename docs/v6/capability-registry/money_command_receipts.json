@@ -2,47 +2,11 @@
   "table": "money_command_receipts",
   "version": 1,
   "columns": {
-    "created_at": {
-      "classification": "derived",
-      "appPath": "Private Money command, worker or audit machinery",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "operation_id": {
-      "classification": "command-managed",
-      "appPath": "Private Money command, worker or audit machinery",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "request_hash": {
-      "classification": "credential",
-      "appPath": "Private Money command, worker or audit machinery",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Excluded from the portable Money export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "resource": {
-      "classification": "command-managed",
-      "appPath": "Private Money command, worker or audit machinery",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "result": {
-      "classification": "command-managed",
-      "appPath": "Private Money command, worker or audit machinery",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    },
-    "user_id": {
-      "classification": "command-managed",
-      "appPath": "Private Money command, worker or audit machinery",
-      "mcpPath": "Internal or app-only; excluded from Money chat and the study registry",
-      "exportPolicy": "Operational metadata outside the portable export",
-      "deletionPolicy": "Removed when the owning account is deleted"
-    }
+    "created_at": {"classification": "derived", "appPath": "Private Money command, worker or audit machinery", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "operation_id": {"classification": "command-managed", "appPath": "Private Money command, worker or audit machinery", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "request_hash": {"classification": "credential", "appPath": "Private Money command, worker or audit machinery", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Excluded from the portable Money export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "resource": {"classification": "command-managed", "appPath": "Private Money command, worker or audit machinery", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "result": {"classification": "command-managed", "appPath": "Private Money command, worker or audit machinery", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"},
+    "user_id": {"classification": "command-managed", "appPath": "Private Money command, worker or audit machinery", "mcpPath": "Internal or app-only; excluded from Money chat and the study registry", "exportPolicy": "Operational metadata outside the portable export", "deletionPolicy": "Removed when the owning account is deleted"}
   }
 }

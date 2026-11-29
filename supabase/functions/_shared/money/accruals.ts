@@ -135,3 +135,97 @@ export function reconcileAccrual(postedMinor: number, expectedMinor: number) {
   const varianceMinor = moneyAdd(postedMinor, -expectedMinor)
   return { postedMinor, expectedMinor, varianceMinor, review: Math.abs(varianceMinor) > 1000 && Math.abs(varianceMinor) > Math.abs(expectedMinor * .05) }
 }
+
+export type InterestProjection =
+  | {
+    kind: 'ppf'; openingMinor: number; from: string; through: string; asOf: string;
+    movements: readonly AccrualMovement[]; plannedMovements?: readonly AccrualMovement[]; rates: readonly DatedRate[];
+    posted?: readonly { on: string; amountMinor: number; source: string }[];
+  }
+  | {
+    kind: 'epf'; from: string; through: string; asOf: string;
+    balances: readonly { month: string; employeeMinor: number; employerEpfMinor: number; epsMinor?: number }[];
+    projectedBalances?: readonly { month: string; employeeMinor: number; employerEpfMinor: number; epsMinor?: number }[];
+    rates: readonly DatedRate[]; posted?: readonly { on: string; amountMinor: number; source: string }[];
+  }
+  | {
+    kind: 'fd'; principalMinor: number; from: string; through: string; asOf: string; annualRate: number;
+    compoundsPerYear?: number; termsSource: string; posted?: readonly { on: string; amountMinor: number; source: string }[];
+  }
+
+export interface InterestProjectionResult {
+  posted: { amountMinor: number; sources: string[] } | null
+  accruedMinor: number | null
+  projectedMinor: number | null
+  grade: 'estimated' | 'missing'
+  sources: string[]
+  assumptions: string[]
+  through: string
+}
+
+export function projectInterestAccount(input: InterestProjection): InterestProjectionResult {
+  const from=dayNumber(input.from), through=dayNumber(input.through), on=dayNumber(input.asOf)
+  if (![from,through,on].every(Number.isFinite)||through<from||on<from) throw new RangeError('Invalid interest projection dates')
+  const asOf=input.asOf>input.through?input.through:input.asOf
+  const posted=(input.posted??[]).filter(row=>row.on>=input.from&&row.on<=asOf)
+  if(posted.some(row=>!moneyInt(row.amountMinor)||!Number.isFinite(dayNumber(row.on))||!row.source.trim())) {
+    throw new RangeError('Posted interest needs an amount, date and source')
+  }
+  const result = (accruedMinor:number|null,projectedMinor:number|null,sources:string[],assumptions:string[]):InterestProjectionResult=>({
+    posted:posted.length?{amountMinor:moneyAdd(...posted.map(row=>row.amountMinor)),sources:[...new Set(posted.map(row=>row.source))]}:null,
+    accruedMinor,projectedMinor,sources:[...new Set(sources.filter(Boolean))],assumptions,
+    grade:accruedMinor===null&&projectedMinor===null?'missing':'estimated',through:input.through,
+  })
+  if(input.kind==='fd') {
+    if(!input.termsSource.trim()) return result(null,null,[],['Enter the fixed-deposit terms and their source.'])
+    const maturity=fixedDepositMaturity(input.principalMinor,input.annualRate,(through-from)/365,input.compoundsPerYear)
+    const accrued=fixedDepositMaturity(input.principalMinor,input.annualRate,(dayNumber(asOf)-from)/365,input.compoundsPerYear)
+    return result(moneyAdd(accrued,-input.principalMinor),moneyAdd(maturity,-input.principalMinor),[input.termsSource],
+      ['Accrual uses the stated rate, compounding convention and elapsed days.'])
+  }
+  if(input.kind==='ppf') {
+    const actual=input.movements.filter(row=>row.on<=asOf)
+    const planned=(input.plannedMovements??[]).filter(row=>row.on>asOf)
+    const run = (until:string,movements:readonly AccrualMovement[]) => ppfInterest({
+      openingMinor:input.openingMinor,from:input.from,until,movements,rates:input.rates,
+    })
+    const closed=run(asOf,actual)
+    const projected=run(input.through,[...actual,...planned])
+    const needsRate=closed.months.some(row=>!row.rate)
+    const known=closed.months.filter(row=>row.interestMinor!==null)
+    const accrued=needsRate?null:moneyRound(sum(known.map(row=>row.interestMinor!)))
+    return result(accrued,projected.interestMinor,projected.months.flatMap(row=>row.rate?[row.rate.source]:[]),
+      ['Uses the lowest monthly balance from the close of the fifth through month end.',
+        'Accrued interest counts completed months. Projected interest includes recorded future deposits and dated rates.'])
+  }
+  const actual=new Map(input.balances.map(row=>[row.month,row]))
+  const future=new Map((input.projectedBalances??[]).filter(row=>row.month>asOf.slice(0,7)).map(row=>[row.month,row]))
+  const estimate=(until:string,includePlanned:boolean) => {
+    const first=fromMonth(input.from)
+    const last=fromMonth(until)
+    const sources:string[]=[]
+    if(last-first>180) throw new RangeError('Interest projection exceeds available monthly history')
+    let estimateMinor=0
+    let complete=0
+    for(let i=first;i<=last;i++) {
+      const month=yyyyMonth(i)
+      const monthClose=addDays(yyyyMonth(i+1)+'-01',-1)
+      if(monthClose>until) continue
+      const row=actual.get(month)??(includePlanned?future.get(month):undefined)
+      const rate=effectiveRate(input.rates,month+'-01')
+      if(!row||!rate) return {amountMinor:null,sources}
+      if(!moneyInt(row.employeeMinor)||!moneyInt(row.employerEpfMinor)||row.employeeMinor<0||row.employerEpfMinor<0) {
+        throw new RangeError('Invalid EPF balances')
+      }
+      estimateMinor+=rate.annualRate/12*moneyAdd(row.employeeMinor,row.employerEpfMinor)
+      sources.push(rate.source)
+      complete++
+    }
+    return {amountMinor:complete?moneyRound(estimateMinor):0,sources}
+  }
+  const accrued=estimate(asOf,false)
+  const projected=estimate(input.through,true)
+  return result(accrued.amountMinor,projected.amountMinor,[...accrued.sources,...projected.sources],
+    ['Uses employee and employer EPF balances. EPS pension contributions are excluded.',
+      'The passbook provides the credited amount.'])
+}

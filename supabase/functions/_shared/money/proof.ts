@@ -12,12 +12,13 @@ export type MoneyProofFact = { label: string; fact: { value: number | null; unit
 export type MoneyEvaluationContext = {
   input: PurchaseInput; title: string; facts: MoneyProofFact[]; grade: MoneyProofGrade;
   asOf: string; watermark: string; expiresAt: string; hardSpendMinor?: number | null;
+  preference?: { weights: number[]; precision: number[]; observations: number } | null;
   stock: {
     quantity: number; ageDays: number; dailyRate: number; minimum: number; grade: string;
     shape?: number; rate?: number;
   } | null;
 };
-type ProofOption = { key: string; label: string; amountMinor: number; feasible: boolean; reasons: string[]; utility: number | null };
+type ProofOption = { key: string; label: string; amountMinor: number; feasible: boolean; reasons: string[]; utility: number | null; learningVector?: number[] };
 
 export const moneyRecord = (value: unknown): Data => value && typeof value === 'object' && !Array.isArray(value) ? value as Data : {};
 export const validMinor = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -41,8 +42,21 @@ function routeLeg(value: unknown): TransportLeg | null {
   return null;
 }
 
+function preferenceChoice(options: ProofOption[], fallback: string | null, context: MoneyEvaluationContext) {
+  const model = context.preference;
+  if (!model || model.observations < 10 || model.weights.length !== 4 || !model.weights.every(Number.isFinite))
+    return fallback;
+  const eligible = options.flatMap(option => {
+    const vector = option.learningVector;
+    if (!option.feasible || !vector || vector.length !== 4) return [];
+    const score = vector.reduce((value, term, index) => value + term * model.weights[index], 0);
+    return Number.isFinite(score) ? [{ key: option.key, score }] : [];
+  });
+  return eligible.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key))[0]?.key ?? fallback;
+}
+
 function alternatives(request: MoneyDecisionRequest, context: MoneyEvaluationContext) {
-  const options = request.options ?? [];
+  const options = (request.options ?? []).filter(row => !['wait', 'skip', 'dismiss'].includes(row.key.toLowerCase()));
   const safe = context.input.safeToSpendMinor;
   const hardLimit = context.input.envelopeHard ? context.input.envelopeRemainingMinor : undefined;
   const cashLimit = !validMinor(safe) || context.input.blocked ? -1
@@ -57,17 +71,22 @@ function alternatives(request: MoneyDecisionRequest, context: MoneyEvaluationCon
       costPerMealMinor: validMinor(row.costPerMealMinor) ? row.costPerMealMinor : row.amountMinor,
       minutes: finite(row.minutes, 0, 360) ? row.minutes : Number.NaN,
       stockProbability: row.stockConfirmed === true ? 1 : undefined,
+      wasteAvoidedMinor: validMinor(row.wasteAvoidedMinor) ? row.wasteAvoidedMinor : undefined,
+      preferenceFit: finite(row.preferenceFit, -1, 1) ? row.preferenceFit : undefined,
     }));
     const result = evaluateMeals(meals, { safeToSpendMinor: cashLimit, minutesAvailable: request.minutesAvailable ?? Infinity });
-    return {
-      options: result.evaluated.map(row => ({
+    const evaluated = result.evaluated.map(row => ({
         key: row.option.id, label: labels.get(row.option.id) ?? row.option.id,
         amountMinor: row.option.cashMinor, feasible: row.reason === null,
         utility: row.score, reasons: row.reason ? [row.reason === 'stock' ? 'Confirm that the ingredients are available.' :
           row.reason === 'missing_inputs' ? 'Provide the time needed for this meal.' :
           row.reason === 'reserve' || row.reason === 'envelope' ? 'This option exceeds the spending limit.' : 'Review this option.'] : [],
-      } satisfies ProofOption)),
-      best: result.recommendation?.option.id ?? null,
+        ...(!row.reason ? { learningVector: [-row.option.cashMinor / 10000, -row.option.minutes / 30,
+          (row.option.wasteAvoidedMinor ?? 0) / 10000, row.option.preferenceFit ?? 0] } : {}),
+      } satisfies ProofOption));
+    return {
+      options: evaluated,
+      best: preferenceChoice(evaluated, result.recommendation?.option.id ?? null, context),
       missingInputs: result.evaluated.some(row => row.reason === 'stock' || row.reason === 'missing_inputs'),
       assumptions: request.minutesAvailable === undefined ? ['No meal deadline was supplied.'] : [],
     };
@@ -101,22 +120,74 @@ function alternatives(request: MoneyDecisionRequest, context: MoneyEvaluationCon
     deadlineMinute: Number(deadline ?? 1440), deadline: request.deadlineKind ?? 'flexible',
     seed: context.watermark, safeToSpendMinor: cashLimit, paths: 600,
   });
-  return {
-    options: [...evaluation.evaluated.map(row => ({
+  const evaluated = [...evaluation.evaluated.map(row => ({
       key: row.option.id, label: labels.get(row.option.id) ?? row.option.id,
       amountMinor: row.option.fareMinor, feasible: row.feasible,
       utility: -Math.round(row.expectedCostMinor),
       reasons: row.feasible ? [`Typical travel time ${Math.round(row.arrival50 - row.option.departureMinute)} minutes.`]
         : ['This option exceeds the fare budget or deadline risk.'],
+      ...(row.feasible ? { learningVector: [-row.option.fareMinor / 10000,
+        -(row.arrival50 - row.option.departureMinute) / 60, -row.probabilityLate, -row.expectedMinutesLate / 30] } : {}),
     } satisfies ProofOption)), ...options.filter(row => skipped.has(row.key)).map(row => ({
       key: row.key, label: row.label, amountMinor: row.amountMinor, feasible: false, utility: null,
       reasons: [requestedHard ? 'Provide a departure and delay evidence or an explicit travel buffer.' : 'Provide a travel duration.'],
-    }))],
-    best: evaluation.recommendation?.option.id ?? null,
+    }))];
+  return {
+    options: evaluated,
+    best: preferenceChoice(evaluated, evaluation.recommendation?.option.id ?? null, context),
     missingInputs: skipped.size>0,
     assumptions: [requestedHard
       ? 'Estimated delay distributions or explicit conservative buffers inform the deadline check.'
       : 'No hard arrival deadline was supplied.'],
+  };
+}
+
+function financialOptions(request: MoneyDecisionRequest, context: MoneyEvaluationContext) {
+  const safe = context.input.safeToSpendMinor;
+  const limit = !validMinor(safe) || context.input.blocked ? -1
+    : Math.min(safe, context.hardSpendMinor ?? safe, context.input.envelopeHard ? context.input.envelopeRemainingMinor ?? -1 : safe);
+  let incomplete = false;
+  const options = (request.options ?? []).filter(row => !['wait', 'skip', 'dismiss'].includes(row.key.toLowerCase())).map(row => {
+    const kind = request.kind;
+    const fee = row.feeMinor === undefined ? 0 : row.feeMinor;
+    const cashRequired = typeof fee === 'number' && validMinor(fee) ? row.amountMinor + fee : Infinity;
+    const reservesPass = Number.isSafeInteger(cashRequired) && cashRequired <= limit;
+    let utility: number | null = null;
+    let reason = '';
+    if (kind === 'debt_vs_invest') {
+      const prepayment = row.action === 'prepay_loan' || row.action === 'reduce_debt';
+      const annualRate = prepayment ? row.annualCostFraction : row.expectedAfterTaxReturnFraction;
+      if (finite(annualRate, -1, 2) && typeof fee === 'number') {
+        utility = Math.round(row.amountMinor * annualRate - fee);
+        reason = prepayment ? 'Uses the reported interest avoided.' : 'Uses the reported after-tax return estimate.';
+      }
+    } else if (kind === 'subscription') {
+      if (row.action === 'cancel' || row.action === 'pause') utility = -cashRequired;
+      else if (validMinor(row.expectedPeriodValueMinor)) utility = row.expectedPeriodValueMinor - cashRequired;
+      if (utility !== null) reason = 'Compares reported use value with the next payment and exit costs.';
+    } else {
+      const action = row.action;
+      const supported = ['deploy', 'sip_change', 'redeem', 'switch', 'rebalance', 'prepay_loan', 'top_up_emergency'];
+      if (typeof action === 'string' && supported.includes(action)) {
+        utility = validMinor(row.expectedGoalGapReductionMinor) ? row.expectedGoalGapReductionMinor - cashRequired : -cashRequired;
+        reason = 'Compares the reported cash requirement and goal contribution.';
+      }
+    }
+    if (utility !== null && !Number.isSafeInteger(utility)) utility = null;
+    if (utility === null) incomplete = true;
+    return { key: row.key, label: row.label, amountMinor: row.amountMinor, utility,
+      feasible: reservesPass && utility !== null,
+      reasons: !reservesPass ? ['The full cost would breach the protected budget or a hard rule.']
+        : utility === null ? ['Provide the assumptions needed to compare this option.'] : [reason] };
+  });
+  const ranked = [...options].sort((a, b) => Number(b.feasible) - Number(a.feasible) ||
+    (b.utility ?? -Infinity) - (a.utility ?? -Infinity) || a.key.localeCompare(b.key));
+  return {
+    options: ranked, best: ranked.find(row => row.feasible) ?? null,
+    missing: incomplete || !ranked.length || !validMinor(safe),
+    assumption: request.kind === 'debt_vs_invest'
+      ? 'Reported investment returns are uncertain. Compare the resulting range with the interest avoided.'
+      : 'Comparison uses the terms and costs you supplied.',
   };
 }
 
@@ -145,8 +216,14 @@ export function buildMoneyProof(request: MoneyDecisionRequest, context: MoneyEva
     };
   }
   if (request.kind !== 'purchase') {
-    return { ...base, verdict: 'needs_input', strength: 'inform', summary: 'Open Money to review evidence and compare the investment or subscription plan.',
-      options: noCost, rules: [], assumptions: [], questions: [] };
+    const result = financialOptions(request, context);
+    return { ...base, verdict: result.best ? 'buy' : result.missing ? 'needs_input' : 'blocked',
+      strength: result.best ? 'advise' : 'inform',
+      summary: result.best ? `Review ${result.best.label} against the reported assumptions.`
+        : result.missing ? 'Add the option costs and terms before comparing.' : 'The options exceed the protected budget or a hard rule.',
+      options: [...result.options, ...noCost],
+      rules: [{ label: 'At least one option fits the protected budget and has enough evidence',
+        hard: true, passed: Boolean(result.best) }], assumptions: [result.assumption], questions: [] };
   }
   const stock = context.stock;
   const minimum = stock?.minimum;

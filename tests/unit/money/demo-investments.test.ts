@@ -1,0 +1,54 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createDemoMoneyApi } from '../../../src/data/money/demo';
+import { investmentValue } from '../../../src/data/money/demo-investments';
+import { makeMoneyCommand } from '../../../src/data/money/value';
+
+describe('Money demo investment journal', () => {
+  afterEach(() => vi.useRealTimers());
+  it('uses exact decimal half-even pricing', () => {
+    expect(investmentValue('1', '10.005')).toBe(1000);
+    expect(investmentValue('1', '10.015')).toBe(1002);
+    expect(investmentValue('3.007', '100.005')).toBe(30072);
+    expect(() => investmentValue('10000000000000', '10000000000000')).toThrow();
+  });
+  it('posts cash once, allocates FIFO charges and rolls back an oversell atomically', async () => {
+    vi.useFakeTimers(); vi.setSystemTime('2026-11-29T12:00:00Z');
+    const api = createDemoMoneyApi({ firstUse: true });
+    const bank = makeMoneyCommand('money_accounts', 'create', { kind: 'bank', label: 'Cash settlement', openingBalanceMinor: 1_000_000, openingOn: '2026-11-01' });
+    const broker = makeMoneyCommand('money_accounts', 'create', { kind: 'investment', label: 'Broker', openingBalanceMinor: 0 });
+    expect((await api.command(bank)).status).toBe('applied'); expect((await api.command(broker)).status).toBe('applied');
+    const holding = makeMoneyCommand('invest_holdings', 'create', { accountId: broker.target.id, instrumentId: crypto.randomUUID(), label: 'Example holding', kind: 'stock', assetClass: 'equity', units: '0', price: '100', costMinor: 0, valueMinor: 0 });
+    expect((await api.command(holding)).status).toBe('applied');
+    const buy = makeMoneyCommand('invest_trades', 'record_trade', { holdingId: holding.target.id, cashAccountId: bank.target.id, tradeOn: '2026-11-28', side: 'buy', units: '3', price: '100', feeMinor: 3 });
+    expect((await api.command(buy)).status).toBe('applied');
+    await api.command(buy);
+    expect((await api.snapshot()).accounts.find(row => row.id === bank.target.id)?.balanceMinor).toBe(969997);
+    const sell = makeMoneyCommand('invest_trades', 'record_trade', { holdingId: holding.target.id, cashAccountId: bank.target.id, tradeOn: '2026-11-29', side: 'sell', units: '1', price: '150', feeMinor: 1 });
+    expect((await api.command(sell)).status).toBe('applied');
+    const report = await api.investReport(holding.target.id);
+    expect(report.complete).toBe(true); expect(report.trades).toHaveLength(2);
+    expect(report.lots[0]).toMatchObject({ unitsRemaining: '2', costMinor: 20002 });
+    expect(report.disposals[0]).toMatchObject({ units: '1', costMinor: 10001, proceedsMinor: 14999, gainMinor: 4998 });
+    const before = await api.snapshot();
+    const rejected = await api.command(makeMoneyCommand('invest_trades', 'record_trade', { ...sell.patch, units: '3' }));
+    expect(rejected.status).toBe('rejected'); expect(await api.snapshot()).toEqual(before);
+    expect((await api.investReport(holding.target.id)).disposals).toEqual(report.disposals);
+    for (const entry of before.entries) expect(entry.postings.reduce((sum, posting) => sum + posting.amountMinor, 0)).toBe(0);
+  });
+});
+
+it('keeps failed receipt proofs uncommittable and never treats a receipt as a second expense', async () => {
+  const api = createDemoMoneyApi();
+  const before = await api.snapshot();
+  const expense = before.entries.find(entry => entry.kind === 'expense')!;
+  const good = await api.previewReceipt({ fileHash: 'a'.repeat(64), merchantText: 'Example merchant', issuedOn: expense.valueOn,
+    totalMinor: -expense.amountMinor, lines: [{ nameText: 'Goods', lineMinor: -expense.amountMinor }] });
+  expect(good.proofs[0].passed).toBe(true);
+  const commit = makeMoneyCommand('money_receipts', 'commit', { entryId: expense.id }, good.id, good.version);
+  expect((await api.command(commit)).status).toBe('applied'); await api.command(commit);
+  expect((await api.snapshot()).entries).toHaveLength(before.entries.length);
+  const bad = await api.previewReceipt({ fileHash: 'b'.repeat(64), merchantText: 'Example merchant', issuedOn: expense.valueOn,
+    totalMinor: 10000, lines: [{ nameText: 'Goods', lineMinor: 9000 }] });
+  expect(bad.status).toBe('failed');
+  expect((await api.command(makeMoneyCommand('money_receipts', 'commit', {}, bad.id, bad.version))).status).toBe('rejected');
+});

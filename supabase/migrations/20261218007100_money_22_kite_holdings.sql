@@ -63,6 +63,8 @@ begin
       end if;
     end if;
   end loop;
+  perform lemma_money.enqueue_insights(new.user_id);
+  perform lemma_money.enqueue_forecast(new.user_id);
   return new;
 end;
 $$;

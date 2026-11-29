@@ -175,6 +175,80 @@ try {
   const repeatedTradeBatch = await investedImports({ ...tradeDocument, fileHash: hash('same trade with changed export') });
   const repeatedTradeReceipt = await applied(command('invest_import_batches', 'commit', repeatedTradeBatch.id, 1));
   assert.equal(repeatedTradeReceipt.result.summary.reused, 1);
+  const purchaseForReceipt = randomUUID();
+  await applied(command('money_entries', 'create_manual', purchaseForReceipt, 0, {
+    accountId: main, valueOn: day, amountMinor: -5000, merchantText: 'Stationery',
+  }));
+  const receipt = await single('select money_receipt_preview($1::jsonb) value', [JSON.stringify({
+    fileHash: hash('receipt'), issuedOn: day, merchantText: 'Stationery', totalMinor: 5000,
+    lines: [{ nameText: 'Pen', quantity: '2', unit: 'pcs', unitPriceMinor: 2500, lineMinor: 5000, supplyItemId: supply }],
+  })]);
+  assert.equal(receipt.proofs[0].key, 'P12');
+  await applied(command('money_receipts', 'commit', receipt.id, 1, { entryId: purchaseForReceipt, observeSupplies: true }));
+  assert.equal(Number((await single('select money_snapshot() value')).supplies[0].estimatedQuantity), 6);
+
+  const quoteRequest = {
+    provider: 'nse', sourceUrl: 'https://www.nseindia.com/reports/historical',
+    quotes: [{ isin: 'INE000000001', code: 'STOCK', label: 'Stock', kind: 'stock', assetClass: 'equity',
+      on: day, price: '149.82', source: 'exchange' },
+    { code: 'NIFTY-TRI', label: 'Nifty TRI', kind: 'other', assetClass: 'equity',
+      on: day, price: '1200.25', source: 'index' }],
+    history: { assetClasses: ['equity','debt','gold','cash'], rows: [{ on: day, returns: [0.03,0.02,0.01,0.005], cpi: '105.2' }] },
+  };
+  await assert.rejects(single('select money_reference_ingest($1::jsonb) value', [JSON.stringify(quoteRequest)]), /permission denied/);
+  await setRole('service_role');
+  const loaded = await single('select money_reference_ingest($1::jsonb) value', [JSON.stringify(quoteRequest)]);
+  assert.equal(loaded.quotes, 2);
+  assert.equal(loaded.history, 1);
+  assert.equal((await single('select money_reference_ingest($1::jsonb) value', [JSON.stringify(quoteRequest)])).replayed, true);
+  const kiteStateHash = hash('Kite webhook state');
+  const kiteJob = await single('select money_sync_begin_kite($1,$2,$3) value', [owner,vault,kiteStateHash]);
+  const kiteLease = randomUUID();
+  assert.equal(await single('select money_sync_claim_kite($1,$2) value', [kiteStateHash,kiteLease]), kiteJob);
+  const kiteRows = [{ kind: 'api_holding', valueOn: day, amountMinor: 29964, reference: 'INE000000001', label: 'Stock',
+    units: 2, priceMinor: 14982, instrumentKind: 'equity', rowHash: hash('broker holdings') }];
+  assert.equal(await single('select money_sync_finish_kite($1,$2,$3::jsonb) value', [kiteJob,kiteLease,JSON.stringify(kiteRows)]), 1);
+  await setRole('authenticated', owner);
+  assert.equal((await single('select money_kite_sync_status($1) value', [kiteJob])).status, 'done');
+  const stockHolding = (await single('select money_snapshot() value')).holdings.find(item => item.isin === 'INE000000001');
+  assert.equal(stockHolding.grade, 'derived');
+  assert.equal((await single('select money_invest_analytics($1) value', [stockHolding.id])).benchmarks[0].label, 'Nifty TRI');
+
+  const planId = randomUUID();
+  await applied(command('invest_plans', 'create', planId, 0, {
+    kind: 'rebalance', legs: [{ symbol: 'STOCK', exchange: 'NSE', side: 'BUY', quantity: 1, priceMinor: 14982 }],
+  }));
+  await applied(command('invest_plans', 'accept', planId, 1));
+  const planProof = await single('select money_invest_plan_decision($1) value', [planId]);
+  assert.equal(planProof.verdict, 'buy');
+  assert.equal(planProof.planId, planId);
+  await applied(command('money_decisions', 'choose', planProof.id, 1, { chosenKey: 'buy' }));
+  const basketId = randomUUID();
+  await applied(command('money_executions', 'prepare', basketId, 0, { decisionId: planProof.id, channel: 'kite_basket', planId }));
+  const basket = await applied(command('money_executions', 'handoff', basketId, 1));
+  assert.equal(basket.result.orders[0].tradingsymbol, 'STOCK');
+  assert.equal(basket.result.orders[0].order_type, 'LIMIT');
+
+  await db.exec("reset role; update public.money_jobs set not_before=not_before-interval '1 day' where kind='insights'");
+  await setRole('service_role');
+  const insightLease = randomUUID();
+  let insightJob;
+  for (let i = 0; i < 20; i++) {
+    insightJob = await single('select money_insights_claim($1) value', [insightLease]);
+    if (!insightJob || insightJob.status !== 'superseded') break;
+  }
+  assert.equal(insightJob.owner, owner);
+  const savedSuggestion = await single('select money_insights_save($1,$2,$3,$4::jsonb) value', [
+    insightJob.id, insightLease, insightJob.watermark, JSON.stringify([{
+      kind: 'duplicate_suspect', refId: purchaseForReceipt, label: 'Check repeat purchase', detail: 'Look again at the receipt.', priority: 8,
+    }]),
+  ]);
+  assert.equal(savedSuggestion.suggestions, 1);
+  await setRole('authenticated', owner);
+  const review = (await single('select money_review_queue(5) value')).find(row => row.refId===purchaseForReceipt);
+  assert.equal(review.kind, 'duplicate_suspect');
+  await applied(command('money_review_items', 'accept', review.id, 1));
+
 
   const payee = randomUUID();
   await applied(command('money_payees', 'create', payee, 0, { label: 'Saved recipient', vpa: 'receiver@okbank' }));

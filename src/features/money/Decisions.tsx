@@ -102,7 +102,8 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
   const [override, setOverride] = useState<ProofOption | null>(null);
   const [fromText, setFromText] = useState(false);
   const parsed = parseMoneyCapture(quick, snapshot.accounts, snapshot.categories, snapshot.asOf.slice(0, 10));
-  const defaultItem = snapshot.supplies.find(item => !item.archived && quick.toLowerCase().includes(item.label.toLowerCase()));
+  const supplyChoices = isFlagOn('moneySupplies') ? snapshot.supplies.filter(item => !item.archived) : [];
+  const defaultItem = supplyChoices.find(item => quick.toLowerCase().includes(item.label.toLowerCase()));
   const amountFromText = parsed.amountMinor == null ? '' : String(Math.abs(parsed.amountMinor) / 100);
   async function evaluate(next: EvaluateRequest) {
     if (checkingRef.current) return;
@@ -169,8 +170,8 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
         {kind === 'purchase' ? <>
           <div className="money-form-columns"><Field label="Price (₹)" name="amountMinor" inputMode="decimal" defaultValue={amountFromText} required/>
             <SelectField label="Category" name="categoryId" defaultValue={parsed.categoryId ?? ''}><option value="">Choose later</option>{snapshot.categories.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}</SelectField></div>
-          {snapshot.supplies.some(item => !item.archived) && <SelectField label="Already tracked in Supplies" name="supplyId" defaultValue={defaultItem?.id ?? ''}><option value="">Choose a supply</option>
-            {snapshot.supplies.filter(item => !item.archived).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          {supplyChoices.length > 0 && <SelectField label="Already tracked in Supplies" name="supplyId" defaultValue={defaultItem?.id ?? ''}><option value="">Choose a supply</option>
+            {supplyChoices.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </SelectField>}
           <Field label="Needed on" type="date" name="neededOn" optional/>
           <label className="money-check"><input type="checkbox" name="replacement"/> It’s a replacement</label>

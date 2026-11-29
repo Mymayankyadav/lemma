@@ -163,7 +163,7 @@ export function MoneyRow({ title, meta, trailing, leading, leadingLabel, to, onC
   return <div className="money-row">{content}</div>;
 }
 
-export function MoneySection({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) {
+export function MoneySection({ title, children, className = '' }: { title: ReactNode; children: ReactNode; className?: string }) {
   return <section className={`money-section ${className}`}><h2>{title}</h2>{children}</section>;
 }
 

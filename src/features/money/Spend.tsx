@@ -2,6 +2,7 @@ import { Filter, Plus, ReceiptText } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { purchaseWhatIf } from '../../../supabase/functions/_shared/money/forecast';
 import { authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import { parseMoneyCapture, takeMoneyCaptureText } from '../../data/money/capture';
@@ -94,6 +95,10 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
   const initial = parseMoneyCapture(text, snapshot.accounts, snapshot.categories, dateFor(snapshot));
   const accounts = snapshot.accounts.filter(account => !account.archived);
   const [type, setType] = useState(replace ? kindNames[replace.kind] : initial.income ? 'Received' : 'Spent');
+  const [amountText, setAmountText] = useState(() => initial.amountMinor !== null ? String(Math.abs(initial.amountMinor) / 100) : '');
+  const amountDraft = parseRupees(amountText), safeToday = snapshot.todayAllowance?.value;
+  const impact = !replace && type === 'Spent' && amountDraft !== null && amountDraft > 0 && typeof safeToday === 'number'
+    ? purchaseWhatIf({ safeToSpendMinor: safeToday, amountMinor: amountDraft }) : null;
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -118,11 +123,12 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
   const defaultAmount = replace ? hidden ? '' : String(Math.abs(replace.amountMinor) / 100) : initial.amountMinor !== null ? String(Math.abs(initial.amountMinor) / 100) : '';
   return <div className="money-stack">
     {!replace && <div className="v7-card money-form"><Field value={text} onChange={event => setText(event.target.value)} label="Quick entry" placeholder="₹120 chai cash" maxLength={500}/>
-      <Button onClick={() => { setType(initial.income ? 'Received' : 'Spent'); setFormVersion(old => old + 1); }} disabled={!text.trim()}>Use these details</Button></div>}
+      <Button onClick={() => { setType(initial.income ? 'Received' : 'Spent'); setAmountText(initial.amountMinor !== null ? String(Math.abs(initial.amountMinor) / 100) : ''); setFormVersion(old => old + 1); }} disabled={!text.trim()}>Use these details</Button></div>}
     <form className="v7-card money-form" onSubmit={save} key={formVersion}>
       <Segmented label="Entry type" options={replace ? ['Spent', 'Received'] : ['Spent', 'Received', 'Transfer']} value={type} onChange={setType}/>
       {replace && hidden && <ShowAmounts>Show original amount</ShowAmounts>}
-      <div className="money-form-columns"><Field key={replace ? `replace-${hidden}` : 'amount'} name="amount" label="Amount (₹)" inputMode="decimal" required defaultValue={defaultAmount}/>
+      <div className="money-form-columns"><Field key={replace ? `replace-${hidden}` : 'amount'} name="amount" label="Amount (₹)" inputMode="decimal" required
+        {...(replace ? { defaultValue: defaultAmount } : { value: amountText, onChange: (event: React.ChangeEvent<HTMLInputElement>) => setAmountText(event.target.value) })}/>
         <Field name="valueOn" type="date" label="Date" required defaultValue={replace?.valueOn ?? initial.valueOn}/></div>
       <div className="money-form-columns"><SelectField name="accountId" label={type === 'Transfer' ? 'From account' : 'Account'} required defaultValue={replace?.accountId ?? initial.accountId ?? (accounts.length === 1 ? accounts[0].id : '')}>
         <option value="">Choose account</option>{accounts.map(account => <option key={account.id} value={account.id}>{accountName(account)}</option>)}
@@ -132,6 +138,7 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
         defaultValue={replace ? (hidden ? '' : replace.merchantText) : initial.noteText} optional/>}
       <TextareaField label="Note" name="noteText" maxLength={2000} defaultValue={replace && !hidden ? replace.noteText : ''}/>
       {replace && <Field name="reasonText" label="Reason for replacement" maxLength={600} required/>}
+      {impact && <p className="money-wrap money-meta" aria-live="polite">Safe today after this <Amount minor={impact.afterMinor}/><Grade grade="estimated"/></p>}
       {action.error && <MoneyError>{action.error}</MoneyError>}
       <Button type="submit" variant="primary" loading={action.busy}>{replace ? 'Replace entry' : type === 'Received' ? 'Record money received' : type === 'Transfer' ? 'Record transfer' : 'Add spend'}</Button>
     </form>

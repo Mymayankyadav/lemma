@@ -4,13 +4,14 @@ import { Link, useNavigate } from 'react-router';
 import { allocateCashflow, allocationDrift } from '../../../supabase/functions/_shared/money/rebalance';
 import type { Holding, InvestmentGoal, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
+import { isFlagOn } from '../../flags';
 import { Button, Field, Sheet } from '../../ui/v7/components';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
-import { GoalAnalysis, HoldingAnalytics, PortfolioReturns } from './InvestmentAnalytics';
+import { FeeComparison, GoalAnalysis, GoalsAllocation, HoldingAnalytics, PortfolioReturns } from './InvestmentAnalytics';
 export { CapitalGains as Tax, InvestmentLookThrough as LookThrough } from './InvestmentAnalytics';
 
 type Class = Holding['assetClass'];
@@ -106,6 +107,7 @@ export function HoldingDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: s
       meta={holding.costKnown === false ? 'Opening lots or acquisition cost are missing.' : undefined}/>
       <MoneyRow title="Change since cost" trailing={<Amount minor={holding.costKnown === false ? null : valueMinor - costMinor} detail signed/>} meta={<Grade grade={holding.costKnown === false ? 'missing' : grade}/>}/></div></MoneySection>
     <HoldingAnalytics snapshot={snapshot} holding={holding}/>
+    {holding.kind === 'mutual_fund' && <FeeComparison holding={holding}/>}
     {cash.length > 0 && <Button onClick={() => { action.setError(null); setEdit(true); }}>Record a trade</Button>}
     {edit && <Sheet open title="Record a trade" onClose={() => { if (!action.busy) setEdit(false); }} className="money-sheet">
       <form className="money-form" onSubmit={record}>
@@ -182,6 +184,7 @@ export function Goals({ snapshot, id }: { snapshot: MoneySnapshot; id?: string }
     </article>)}</div>
     {!snapshot.goals.length && <MoneyEmpty title="No investment goals yet">Set an amount and date to track your progress.</MoneyEmpty>}
     {current && <GoalAnalysis goal={current} snapshot={snapshot}/>}
+    {!current && <GoalsAllocation snapshot={snapshot}/>}
     {editing && <Sheet open title={proposed ? 'Edit goal' : 'New goal'} onClose={() => { if (!action.busy) setEditing(null); }} className="money-sheet">
       <form className="money-form" onSubmit={save}><Field label="Goal name" name="label" defaultValue={proposed?.label} required maxLength={120} autoFocus/>
         <div className="money-form-columns"><Field label="Target date" name="targetOn" type="date" defaultValue={proposed?.targetOn} required/>
@@ -199,12 +202,18 @@ export function Rebalance({ snapshot }: { snapshot: MoneySnapshot }) {
   const [input, setInput] = useState('');
   const [preview, setPreview] = useState<number | null>(null);
   const [editTargets, setEditTargets] = useState(false);
-  const action = useMoneyAction();
+  const action = useMoneyAction(), navigate = useNavigate();
   const { data, targets, includeLocked } = allocationInput(snapshot);
   const valid = targets && Math.abs(data.reduce((sum, row) => sum + row.target, 0) - 1) < 1e-8;
   const pending = preview !== null && valid && Number.isSafeInteger(data.reduce((sum, row) => sum + row.valueMinor, preview))
     ? allocateCashflow(data, preview, includeLocked).filter(row => row.addMinor > 0).sort((a, b) => b.addMinor - a.addMinor) : [];
   const amount = parseRupees(input);
+  async function propose() {
+    if (!pending.length) return;
+    const command = makeMoneyCommand('invest_plans', 'create', { kind: 'deploy', legs: pending.map(row => ({ assetClass: row.asset, amountMinor: row.addMinor })) });
+    const result = await action.doCommand(command, { label: 'Investment plan ready for review' });
+    if (result) navigate(`/money/invest/plans/${command.target.id}`);
+  }
   async function saveTargets(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const fields = new FormData(event.currentTarget);
     const entries = classes.map(kind => [kind, Number(formText(fields, kind))] as const);
@@ -220,7 +229,8 @@ export function Rebalance({ snapshot }: { snapshot: MoneySnapshot }) {
     {valid ? <MoneySection title="Rebalance with new money"><form className="v7-card money-form" onSubmit={event => { event.preventDefault(); if (amount != null && amount > 0 && Number.isSafeInteger(data.reduce((sum, row) => sum + row.valueMinor, amount))) setPreview(amount); }}>
       <Field label="New money (₹)" inputMode="decimal" value={input} onChange={event => { setInput(event.target.value); setPreview(null); }} required/>
       <Button type="submit" disabled={amount == null || amount <= 0}>Preview allocation</Button>
-      {preview !== null && !!pending.length && <div className="money-list">{pending.map(row => <MoneyRow key={row.asset} title={classNames[row.asset as Class]} meta={`Estimated allocation ${percent(row.weightAfter)}`} trailing={<Amount minor={row.addMinor}/>}/>)}</div>}
+      {preview !== null && !!pending.length && <><div className="money-list">{pending.map(row => <MoneyRow key={row.asset} title={classNames[row.asset as Class]} meta={`Estimated allocation ${percent(row.weightAfter)}`} trailing={<Amount minor={row.addMinor}/>}/>)}</div>
+        <Button variant="primary" loading={action.busy} onClick={() => void propose()}>Propose allocation plan</Button></>}
     </form></MoneySection> : <MoneyEmpty title="No allocation targets">Set portfolio target weights to preview where new money could go.</MoneyEmpty>}
     {editTargets && <Sheet open title="Edit allocation targets" onClose={() => { if (!action.busy) setEditTargets(false); }} className="money-sheet">
       <form className="money-form" onSubmit={saveTargets}><div className="money-form-columns">{classes.map(kind => <Field key={kind} label={`${classNames[kind]} (%)`} name={kind} type="number" min={0} max={100} defaultValue={Math.round((targets?.[kind] ?? 0) * 100)} required/>)}</div>
@@ -228,6 +238,9 @@ export function Rebalance({ snapshot }: { snapshot: MoneySnapshot }) {
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button variant="primary" type="submit" loading={action.busy}>Save targets</Button>
       </form>
     </Sheet>}
+    {action.error && !editTargets && <MoneyError>{action.error}</MoneyError>}
+    <div className="money-actions"><MoneyLink to="/money/invest/plans">Investment plans</MoneyLink>
+      {isFlagOn('moneyExecute') && <MoneyLink to="/money/invest/plans/new">Draft Kite orders</MoneyLink>}</div>
   </div>;
 }
 
