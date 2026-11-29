@@ -102,13 +102,14 @@ export const redesignShots: Shot[] = [
  {beta:true,name:"atlas-list",hash:"/atlas?view=list"},
  {beta:true,name:"atlas-peek",hash:"/atlas",prepare:async page=>{
   await page.locator(".v7-atlas-sky[data-drawn-extent]").waitFor();
-  await page.getByRole("button",{name:"Search concepts"}).click();
+  await page.getByRole("button",{name:"Search the Atlas",exact:true}).click();
   const field=page.getByRole("searchbox",{name:"Find a concept"});
   await field.fill("compact");
   await page.getByRole("list",{name:"Matching concepts"}).getByRole("button",{name:/^Compactness\s+Analysis$/}).click();
-  await page.getByRole("region",{name:"Compactness",exact:true}).waitFor();
-  // Search opens the idea's actions; this scenario deliberately captures its peek.
-  await page.getByRole("button",{name:"Show less",exact:true}).click();
+  await expect(field).toHaveCount(0);
+  const peek=page.getByRole("region",{name:"Compactness",exact:true});
+  await expect(peek.getByRole("link",{name:"Continue with tutor",exact:true})).toBeVisible();
+  await expect(peek.getByRole("button",{name:"Show neighbours and actions",exact:true})).toHaveAttribute("aria-expanded","false");
  }},
  {beta:true,name:"path",hash:"/p/real-analysis"},
  {beta:true,name:"path-tutor",hash:"/p/real-analysis/tutor"},
