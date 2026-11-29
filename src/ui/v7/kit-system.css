@@ -27,7 +27,7 @@
 :where(html[data-v7])[data-contrast="high"] body {background-image:none;}
 /* Every focusable element uses the palette's accent focus ring. */
 :where(html[data-v7]) :focus-visible {outline-color:var(--v7-role-focus-ring);}
-:where(html[data-v7]:not([data-ui-foundations])) :is(button,input,select,textarea,a,summary,[tabindex]):focus-visible {outline:var(--v7-focus-width) solid var(--v7-role-focus-ring);outline-offset:var(--v7-focus-gap);box-shadow:0 0 0 var(--v7-focus-gap) var(--v7-role-surface-page);}
+:where(html[data-v7]:not([data-v7-beta])) :is(button,input,select,textarea,a,summary,[tabindex]):focus-visible {outline:var(--v7-focus-width) solid var(--v7-role-focus-ring);outline-offset:var(--v7-focus-gap);box-shadow:0 0 0 var(--v7-focus-gap) var(--v7-role-surface-page);}
 :where(html[data-v7]) :is(button,input,select) {font-family:var(--v7-sans);}
 :where(html[data-v7]) :is(button,input):disabled {opacity:1;}
 :where(html[data-v7]) .v7-kit {display:grid;max-width:var(--v7-content);padding:var(--v7-space-12) var(--v7-page-margin) var(--v7-space-20);gap:var(--v7-section-gap);background:transparent;margin-inline:auto;min-width:0;font-variant-numeric:tabular-nums lining-nums;}
@@ -115,7 +115,7 @@
 :where(html[data-v7]) .v7-action-danger {border-color:var(--v7-role-status-danger);margin-inline:0;color:var(--v7-role-status-danger);}
 :where(html[data-v7]) .v7-action-confirm {background:var(--v7-role-status-danger-solid);color:var(--v7-role-text-on-action);}
 
-:where(html[data-v7]:not([data-ui-foundations])) .v7-action-primary:not(:disabled):active {background:var(--v7-role-action-pressed);}
+:where(html[data-v7]:not([data-v7-beta])) .v7-action-primary:not(:disabled):active {background:var(--v7-role-action-pressed);}
 :where(html[data-v7]) :is(.v7-state-button,.v7-filter-chip,.v7-toggle-button):disabled {background:transparent;color:var(--v7-role-text-disabled);border:var(--v7-hairline) solid var(--v7-role-border-subtle);cursor:not-allowed;}
 :where(html[data-v7]) .v7-state-button[aria-busy="true"] {cursor:progress;}
 :where(html[data-v7]) .v7-state-button[aria-busy="true"]:disabled {background:var(--v7-role-surface-track);color:var(--v7-role-text-primary);border-color:transparent;}

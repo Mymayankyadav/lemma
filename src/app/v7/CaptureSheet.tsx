@@ -28,22 +28,22 @@ import {useNativeVoice} from '../../platform/voice';
 import {OverlayFrame} from './LazyOverlay';
 import type {SheetProps} from '../../ui/v7/Sheet';
 import {prepareSheetStep} from '../../ui/v7/sheetPresence';
-import {isFlagOn} from '../../flags';
 import {openCalendarAfterSheet} from './calendarHandoff';
 import BlockSheet from '../../features/calendar/block-sheet/BlockSheet';
 import {getDemoProfile,getMode} from '../../data/mode';
 import {dayKey} from '../../features/calendar/model';
 import {authOwner} from '../../data/authBoundary';
-import {useBaseSurfaceMotion} from '../surfaceBeta';
+import {useBaseSurfaceMotion,useSurfaceBeta} from '../surfaceBeta';
 
 type Details={type:'task';draft:CapturedTaskDraft}|{type:'block';draft:CalendarBlockDraft}|{type:'card'|'first-card'|'thought'};
 
 const CaptureStep=createContext<{onBack:()=>void;dirty:boolean}|null>(null);
 
 function CaptureDetailFrame({title,children,eyebrow,footer,dirty,full}:SheetProps){
+ const uiBeta=useSurfaceBeta();
  const step=useContext(CaptureStep);
  return <OverlayFrame title={title} eyebrow={eyebrow} footer={footer} onBack={step?.onBack} dirty={step?.dirty||dirty}
-  full={isFlagOn('uiFoundations')&&full}>
+  full={uiBeta&&full}>
   <div className="v7-capture-step">{children}</div>
  </OverlayFrame>;
 }

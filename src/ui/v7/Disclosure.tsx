@@ -1,7 +1,6 @@
 import {useId,useLayoutEffect,useRef,useState,type ComponentPropsWithRef,type ReactNode} from 'react';
 import {ChevronDown} from 'lucide-react';
-import {useBaseSurfaceMotion} from '../../app/surfaceBeta';
-import {isFlagOn} from '../../flags';
+import {useBaseSurfaceMotion,useSurfaceBeta} from '../../app/surfaceBeta';
 import {useMotionReduced} from './effects';
 import {durations} from './motion';
 import './disclosure.css';
@@ -10,9 +9,10 @@ import './disclosure.css';
 export function ExpandPanel({open,children,mountWhenOpen=false,animate=false,...props}:ComponentPropsWithRef<'div'>&{
  open:boolean;mountWhenOpen?:boolean;animate?:boolean;
 }){
+ const uiBeta=useSurfaceBeta();
  const [retained,setRetained]=useState(open);
  const enabled=useBaseSurfaceMotion(),reduced=useMotionReduced();
- const fade=(isFlagOn('uiFoundations')||animate)&&reduced;
+ const fade=(uiBeta||animate)&&reduced;
  const exit=fade?durations.reduced:(enabled||animate)&&!reduced?durations.layout:0;
  useLayoutEffect(()=>{
   if(!mountWhenOpen&&!fade)return;

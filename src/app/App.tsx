@@ -1,3 +1,4 @@
+import {surfaceBetaEnabled} from './surfaceBeta';
 import {StudyUiRelease} from '../data/StudyUiRelease';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createHashRouter, RouterProvider,Navigate,Outlet,type RouteObject } from 'react-router'
@@ -58,7 +59,7 @@ const routes = [{element: <AuthGate><StudyUiRelease><AppShell /></StudyUiRelease
  element:<><BootReady/><Outlet/></>,HydrateFallback:()=>null,
  children:[lazyRoute('/pad/:checkpointId?',OfflinePadPage)],
 }]:[])] satisfies RouteObject[]
-const router = createHashRouter(v7?[{element:<RouteHandoff/>,HydrateFallback:isFlagOn('uiFoundations')?RouteFallback:()=>null,children:routes}]:routes)
+const router = createHashRouter(v7?[{element:<RouteHandoff/>,HydrateFallback:surfaceBetaEnabled()?RouteFallback:()=>null,children:routes}]:routes)
 router.subscribe(({navigation,location})=>trackPendingInbox(navigation.location?.pathname,location.pathname));
 export default function App(){
  return <ErrorBoundary><QueryClientProvider client={queryClient}><V7MotionConfig>

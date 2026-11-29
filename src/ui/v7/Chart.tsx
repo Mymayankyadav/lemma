@@ -1,5 +1,5 @@
+import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {useStudyUi} from '../../data/StudyUiRelease';
-import {isFlagOn} from '../../flags';
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { bounded } from "../charts/types";
 import { formatDay } from "../../lib/format";
@@ -70,7 +70,8 @@ function usePlotMetrics(hasData: boolean) {
   return {ref, caption, ...metrics};
 }
 export function Chart({ title, heading: Heading = "h2", data, series, kind = "bars", area = false, target, format = String, summary: suppliedSummary, compact = false, animate=false, totalFormat = format }: ChartProps) {
-  const studyRepair=useStudyUi(),screens=isFlagOn('uiScreens'),htmlMarks=screens||isFlagOn('uiFoundations');
+ const uiBeta=useSurfaceBeta();
+  const studyRepair=useStudyUi(),screens=uiBeta,htmlMarks=screens||uiBeta;
   const [selected, setSelected] = useState<number | null>(null), id = useId();
   const [scrollLeft,setScrollLeft]=useState(0);
   const {ref: measureRef, caption, width:viewportWidth, captionSize} = usePlotMetrics(data.length > 0);
@@ -208,7 +209,8 @@ export function HorizontalBars({ title, heading: Heading = "h2", data, format = 
   title:string;heading?: 'h2'|'h3';data:{label:string;value:number;color?:string;subject?:Subject}[];format?:(value:number)=>string;
   maximum?:number;summary?:string;seriesLabel?:string;valueLabel?:string;
 }) {
-  const screens=isFlagOn('uiScreens');
+ const uiBeta=useSurfaceBeta();
+  const screens=uiBeta;
   const id = useId(), [selected, setSelected] = useState<number | null>(null);
   const max = maximum??Math.max(1, ...data.map(item => finite(item.value))), total = data.reduce((value, item) => value + finite(item.value), 0);
   const countText=total>0?`You studied ${format(total)} across ${data.length} ${data.length===1?'subject':'subjects'}, most in ${data.reduce((best,item)=>item.value>best.value?item:best).label}.`:'None yet.';
@@ -251,7 +253,8 @@ export function heatmapIndexAt({x, y, width, height, gapX = 0, gapY = 0, weeks, 
   return index >= 0 && index < days ? index : null;
 }
 export function Heatmap({ title, heading: Heading = "h2", data: all, format = String }: { title: string; heading?: "h2" | "h3"; data: { date: string; value: number }[]; format?: (value: number) => string }) {
-  const screens=isFlagOn('uiScreens'),htmlMarks=screens||isFlagOn('uiFoundations');
+ const uiBeta=useSurfaceBeta();
+  const screens=uiBeta,htmlMarks=screens||uiBeta;
   const id = useId(), [selected, setSelected] = useState<number | null>(null);
   const data = heatmapDays(all), scroller = useRef<HTMLDivElement>(null);
   const activeDays = data.filter(item => item.value > 0).length, today = new Date().toLocaleDateString("en-CA");

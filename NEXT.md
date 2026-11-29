@@ -8,8 +8,8 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 ## N262 Implement the UI audit plan in one coordinated PR
 
-Stage: Harden · Status: open · Needs: — · Assigned: chat-629184#k7q2
-Done = The owner-supplied N262–N294 audit workstreams are implemented and measured in one PR: audit and regression gates; focus, contrast and keyboard defects; surfaces, states, layout and motion; sheets and screen clarity; platform layouts and cold-start performance. The new visual flags remain off until physical-device acceptance and independent review are recorded.
+Stage: Harden · Status: open · Needs: — · Assigned: chat-7305#m4xq
+Done = The owner-supplied N262–N294 audit workstreams are implemented and measured in one PR: audit and regression gates; focus, contrast and keyboard defects; surfaces, states, layout and motion; sheets and screen clarity; platform layouts and cold-start performance. The target screen designs are available through the existing Beta testing setting, with the dedicated UI flags removed and all four owner-supplied colour themes available in Appearance.
 Tests: Deterministic Day/Night visual comparisons, axe and design-ratchet checks, targeted unit/browser regressions, production build and unchanged repository gates. Physical-device results and owner visual approval are recorded as separate acceptance evidence.
 Scope: Frontend UI and loading, audit scripts and tests, the N290 CI/Playwright gate integration, axe-core dev dependency, and docs/current/N262–N294 records. The owner explicitly requested one PR and progress commits about every fifteen minutes.
 Not: Study or scheduling algorithm changes, live account mutations, backend schema changes, automatic merge, or unverified default-on release claims.

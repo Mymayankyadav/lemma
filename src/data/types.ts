@@ -22,6 +22,7 @@ export type CheckpointUi = 'proposed' | 'revisit' | 'done' | 'now' | 'next' | 'l
 /** Optional DB-3 preferences; unknown keys survive future client upgrades. */
 export interface UiPreferences {
  mode?: 'auto' | 'day' | 'night'
+ family?: 'warm' | 'catppuccin'
  world?: string; keep?: string[]; fav?: string[]
  timeline?: 'ascent' | 'metro' | 'line'; timelineKeep?: string[]
  atlas?: 'orbits' | 'branches' | 'outline'; atlasKeep?: string[]

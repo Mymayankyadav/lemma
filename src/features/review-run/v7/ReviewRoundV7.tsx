@@ -2,7 +2,7 @@ import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {FirstUseHint} from '../../../ui/v7/FirstUseHint';
 import {Dock} from '../../../ui/v7/Dock';
 import {AnimatePresence,motion,useIsPresent,type HTMLMotionProps} from 'motion/react';
-import {useBaseSurfaceMotion} from '../../../app/surfaceBeta';
+import {useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
 import {useSignatureElement} from '../../../app/v7/signatureTransition';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 // PLAN §6.4 B: the v7 review round. The durable-run engine is the N83 one used by v6:
@@ -78,9 +78,10 @@ function ReviewCard({softExit,signature,...props}:HTMLMotionProps<'article'>&{so
 }
 
 export default function ReviewRoundV7(){
+ const uiBeta=useSurfaceBeta();
  const signature=useSignatureElement('review'),queries=useQueryClient();
  const previewNumber=(useLocation().state as {reviewPreviewCardNo?:number}|null)?.reviewPreviewCardNo;
- const preview=isFlagOn('uiScreens')&&Number.isSafeInteger(previewNumber)?queries.getQueryData<CardDetail>(['card',previewNumber]):undefined;
+ const preview=uiBeta&&Number.isSafeInteger(previewNumber)?queries.getQueryData<CardDetail>(['card',previewNumber]):undefined;
  if(signature&&preview)return <ReviewOpeningCard detail={preview} signature={signature}/>;
  return <ActiveReviewRound signature={signature} openingCard={preview}/>;
 }
@@ -99,8 +100,9 @@ function ReviewOpeningCard({detail,signature}:{detail:CardDetail;signature?:stri
 }
 
 function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCard?:CardDetail}){
+ const uiBeta=useSurfaceBeta();
  const studyRepair=useStudyUi(),reviewMotion=useBaseSurfaceMotion();
- const foundations=isFlagOn('uiFoundations');
+ const foundations=uiBeta;
  const notify=useToast();
  const navigate=useNavigate(),[search]=useSearchParams(),queries=useQueryClient(),home=useHome();
  const settings=useSettings(),cards=useReviewItems(filter),record=useRecordReview();

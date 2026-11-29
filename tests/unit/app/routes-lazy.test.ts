@@ -37,9 +37,9 @@ describe('route loading with a pending screen module',()=>{
   {shell:'legacy',v7:false,beta:false,foundations:false,waits:true},
   {shell:'v7 with Beta testing',v7:true,beta:true,foundations:false,waits:true},
   {shell:'v7 with Beta testing off',v7:true,beta:false,foundations:false,waits:false},
-  {shell:'v7 foundations independently of Beta',v7:true,beta:false,foundations:true,waits:true},
- ])('$shell follows its loading preference',async({v7,beta,foundations,waits})=>{
-  vi.spyOn(flags,'isFlagOn').mockImplementation(name=>name==='v7Shell'?v7:name==='uiFoundations'&&foundations);
+  {shell:'legacy with Beta selected',v7:false,beta:true,foundations:false,waits:true},
+ ])('$shell follows its loading preference',async({v7,beta,waits})=>{
+  vi.spyOn(flags,'isFlagOn').mockImplementation(name=>name==='v7Shell'&&v7);
   preferences.setSurfaceBeta(beta);
   const Screen=()=>null;
   let resolve!:()=>void;
@@ -64,7 +64,8 @@ describe('route loading with a pending screen module',()=>{
   }finally{resolve();router.dispose();}
  });
  it('uses a successful intent import rather than reading the route chunk again',async()=>{
-  vi.spyOn(flags,'isFlagOn').mockImplementation(name=>name==='v7Shell'||name==='uiFoundations');
+  vi.spyOn(flags,'isFlagOn').mockImplementation(name=>name==='v7Shell');
+  preferences.setSurfaceBeta(true);
   const Screen=()=>null;
   const read=vi.fn(async()=>({default:Screen}));
   const router=createMemoryRouter([{path:'/',Component:Screen},lazyRoute('/detail',{read,peek:()=>({default:Screen})})]);

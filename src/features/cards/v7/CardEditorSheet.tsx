@@ -1,3 +1,4 @@
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {useLayoutEffect,useMemo,useRef,useState,type ComponentType} from 'react';
 import {ChevronRight} from 'lucide-react';
 import {useProject,useProjects,useSettings} from '../../../data/hooks';
@@ -7,7 +8,6 @@ import type {SheetProps} from '../../../ui/v7/Sheet';
 import {MathText} from '../../../ui/MathText';
 import {cardTypeText,noteKindText} from '../../../lib/labels';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
-import {isFlagOn} from '../../../flags';
 import type {EditorValue} from '../Editor';
 import {editorKeys,insertAt} from './editorModel';
 import './cards.css';
@@ -31,6 +31,7 @@ function CheckpointPicker({slug,value,onChange}:{slug:string;value:string;onChan
 export function CardEditorSheet({open,onClose,initial,draft,busy,onSubmit,submitLabel,submitError,lockPath=false,frame:Frame=Sheet}:{frame?:ComponentType<SheetProps>;open:boolean;onClose:()=>void;initial?:CardDetail['note'];draft?:{front:string;back:string;projectSlug:string};submitError?:string;busy:boolean;onSubmit:(value:EditorValue)=>void;
  /** The Inbox edits a proposal before approving it: "Save and approve", with the path fixed. */
  submitLabel?:string;lockPath?:boolean}){
+ const uiBeta=useSurfaceBeta();
  const projects=useProjects(),settings=useSettings(),wide=useMinWidth(700);
  const [front,setFront]=useState(initial?.front??draft?.front??''),[back,setBack]=useState(initial?.back??draft?.back??'');
  const [type,setType]=useState<NoteType>(initial?.type??'basic'),[kind,setKind]=useState<NoteKind>(initial?.kind??'other');
@@ -39,7 +40,7 @@ export function CardEditorSheet({open,onClose,initial,draft,busy,onSubmit,submit
  const target=useRef<'front'|'back'>('front'),frontRef=useRef<HTMLTextAreaElement>(null),backRef=useRef<HTMLTextAreaElement>(null);
  const paths=useMemo(()=>(projects.data??[]).filter(row=>!row.system&&row.status!=='archived'),[projects.data]);
  const keys=useMemo(()=>editorKeys(settings.data?.macros??''),[settings.data?.macros]);
- const keyRow=useRef<HTMLDivElement>(null),scrollCue=isFlagOn('uiScreens');
+ const keyRow=useRef<HTMLDivElement>(null),scrollCue=uiBeta;
  useLayoutEffect(()=>{
   const row=keyRow.current;
   if(!scrollCue||!row)return;

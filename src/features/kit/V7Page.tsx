@@ -1,3 +1,4 @@
+import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {motionReduced} from '../../ui/v7/effects';
 import {durations} from '../../ui/v7/motion';
 import {isFlagOn} from '../../flags';
@@ -43,8 +44,9 @@ function Section({number,title,description,children}:{number:string;title:string
     <h2 className="v7-headline">{title}</h2><p>{description}</p></header>{children}</section>;
 }
 function Compare({children,high=false,density="comfortable"}:{children:(theme:Theme)=>ReactNode;high?:boolean;density?:string}){
+ const uiBeta=useSurfaceBeta();
  return <div className="v7-split" aria-label="Day and Night side-by-side comparison">
-  {modes.map(theme=><div key={theme} data-v7="" data-theme={theme} data-contrast={high?"high":undefined} data-v7-density={density} data-ui-foundations={isFlagOn("uiFoundations")?"true":undefined} className="v7-split-panel">
+  {modes.map(theme=><div key={theme} data-v7="" data-theme={theme} data-contrast={high?"high":undefined} data-v7-density={density} data-v7-beta={uiBeta?"true":undefined} className="v7-split-panel">
    <div className="v7-panel-label"><span>{name(theme)}</span><span>{high?"High contrast":"Standard"}</span></div>
    <div className="v7-panel-content">{children(theme)}</div>
   </div>)}
@@ -52,8 +54,9 @@ function Compare({children,high=false,density="comfortable"}:{children:(theme:Th
 }
 function DemoNote({children}:{children:ReactNode}){return <p className="v7-kit-notes">{children}</p>;}
 function TokenPalette({theme,high=false}:{theme:Theme;high?:boolean}){
+ const uiBeta=useSurfaceBeta();
  const mode=theme==="graph"?"day":"night";
- const override=isFlagOn("uiFoundations")?tokenSource.uiFoundations.raw[mode]:undefined;
+ const override=uiBeta?tokenSource.uiFoundations.raw[mode]:undefined;
  const resolve=(key:string)=>{
   const role=high&&["text.secondary","text.tertiary"].includes(key)?"text.primary":high&&key==="border.default"?"border.strong":key;
   return (override?.[role]??tokenSource.raw[mode][role]).$value;
@@ -132,12 +135,13 @@ function FoundationsSpecimens() {
  </div>;
 }
 function ComponentsPanel(){
+ const uiBeta=useSurfaceBeta();
  const progressId=useId(),libraryId=useId();
  const [filter,setFilter]=useState(true),[all,setAll]=useState(false),[toggle,setToggle]=useState(true),[duration,setDuration]=useState(45);
  const [menuSheet,setMenuSheet]=useState(false);
  const [selection,setSelection]=useState("Overview"),[tab,setTab]=useState("Cards"),[subject,setSubject]=useState("Analysis");
  return <>
-  {isFlagOn("uiFoundations") && <FoundationsSpecimens/>}
+  {uiBeta && <FoundationsSpecimens/>}
   <div className="v7-compare-group"><h3 className="v7-subhead">Actions and button states</h3>
    <div className="v7-demo-row"><SaveExample/><StateButton>Preview</StateButton>
     <StateButton variant="tertiary">View details</StateButton><StateButton variant="danger">Delete session</StateButton></div>

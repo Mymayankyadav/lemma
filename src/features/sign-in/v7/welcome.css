@@ -23,8 +23,8 @@
  :where(html[data-v7]) .v7-welcome-body > .v7-button {text-decoration:none;}
  :where(html[data-v7]) .v7-welcome-list {margin:0;padding-left:var(--v7-space-5);display:grid;gap:var(--v7-space-2);color:var(--v7-role-text-secondary);}
  :where(html[data-v7]) .v7-welcome-foot {display:flex;justify-content:space-between;gap:var(--v7-space-2);}
- :where(html[data-v7][data-ui-screens]) .v7-welcome {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;}
- :where(html[data-v7][data-ui-screens]) .v7-welcome-foot {flex-wrap:wrap;}
- :where(html[data-v7][data-ui-screens]) .v7-welcome-body > p {max-inline-size:min(34em,72ch);}
- :where(html[data-v7][data-ui-screens]) .v7-signin-rose {inline-size:min(100%,520px);}
+ :where(html[data-v7][data-v7-beta]) .v7-welcome {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;}
+ :where(html[data-v7][data-v7-beta]) .v7-welcome-foot {flex-wrap:wrap;}
+ :where(html[data-v7][data-v7-beta]) .v7-welcome-body > p {max-inline-size:min(34em,72ch);}
+ :where(html[data-v7][data-v7-beta]) .v7-signin-rose {inline-size:min(100%,520px);}
 }

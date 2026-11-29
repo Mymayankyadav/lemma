@@ -1,7 +1,6 @@
 import {createContext, useContext, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
-import {baseSurfaceMotionEnabled,surfaceBetaEnabled} from '../../app/surfaceBeta';
-import {isFlagOn} from '../../flags';
+import {baseSurfaceMotionEnabled,surfaceBetaEnabled,useSurfaceBeta} from '../../app/surfaceBeta';
 import {ChevronLeft, X} from 'lucide-react';
 import {Button,IconButton} from './Controls';
 import {dismissTopLayer, isLayerHandoff, layerLauncher, registerLayer, requestLayerClose, topLayerElement, type DismissReason} from './layers';
@@ -65,7 +64,7 @@ export interface SheetProps {
 }
 function presentation(open:boolean,owner:HTMLDialogElement|null) {
   const beta = open && surfaceBetaEnabled();
-  const foundations = open && isFlagOn('uiFoundations');
+  const foundations = open && surfaceBetaEnabled();
   const phone = typeof matchMedia === 'function' && !matchMedia('(min-width:700px)').matches;
   const current = beta ? topLayerElement()?.closest<HTMLDialogElement>('dialog[open]') : null;
   const parent = current?.hasAttribute('data-v7-lifted') ? current : beta ? owner : null;
@@ -217,14 +216,16 @@ function DialogSheet(props: SheetProps & {motion: boolean;foundations: boolean})
 }
 
 function SheetEyebrow({label}: {label?: string}) {
-  return label && isFlagOn('uiFoundations') ? <span className="v7-sheet-eyebrow">{label}</span> : null;
+ const uiBeta=useSurfaceBeta();
+  return label && uiBeta ? <span className="v7-sheet-eyebrow">{label}</span> : null;
 }
 
 export function SheetHeader({title,id,onBack,onClose,closeLabel='Close',hideTitle,eyebrow}: Pick<SheetProps,'title'|'onBack'|'closeLabel'|'hideTitle'|'eyebrow'> & {id:string;onClose?:()=>void}) {
+ const uiBeta=useSurfaceBeta();
   return <header className="v7-sheet-header">
     {onBack&&<IconButton label="Back" onClick={onBack}><ChevronLeft aria-hidden="true"/></IconButton>}
     <div className="v7-sheet-heading">
-      {eyebrow&&!isFlagOn('uiFoundations')&&<p className="v7-eyebrow">{eyebrow}</p>}
+      {eyebrow&&!uiBeta&&<p className="v7-eyebrow">{eyebrow}</p>}
       <h2 id={id} className={hideTitle ? 'v7-sr-only' : 'v7-sheet-title'} tabIndex={-1} data-reading-anchor="">{title}</h2>
     </div>
     {onClose&&<IconButton label={closeLabel} onClick={onClose}><X aria-hidden="true"/></IconButton>}

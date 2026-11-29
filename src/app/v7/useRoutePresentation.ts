@@ -1,7 +1,7 @@
+import {useSurfaceBeta} from '../surfaceBeta';
 import {useLayoutEffect,useRef,type RefObject} from 'react';
 import {isImmersiveWorkspace} from './routeKinds';
 import {signatureForRoutes} from './signatureTransition';
-import {isFlagOn} from '../../flags';
 
 const primaryPaths=new Set(['/','/projects','/review','/calendar','/insights']);
 function routeRole(from:string,to:string,navigation:string){
@@ -13,10 +13,11 @@ function routeRole(from:string,to:string,navigation:string){
 
 /** Preserve the reading position of an individual history entry, including when its content arrives late. */
 export function useRoutePresentation(shell:RefObject<HTMLDivElement|null>,path:string,key:string,navigation:string,enabled:boolean,signature:boolean){
+ const uiBeta=useSurfaceBeta();
  const positions=useRef(new Map<string,number>());
  const previous=useRef<{path:string;motion?:ReturnType<typeof routeRole>;alternate:boolean;travel?:'back'|'forward'}>({path,alternate:false});
  const changed=previous.current.path!==path;
- const screens=isFlagOn('uiScreens');
+ const screens=uiBeta;
  const signatureFallback=screens&&signatureForRoutes(previous.current.path,path);
  const motion=signature?undefined:changed
   ?(enabled||signatureFallback?routeRole(previous.current.path,path,navigation):undefined)

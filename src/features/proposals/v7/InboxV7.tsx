@@ -1,3 +1,4 @@
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import {isFlagOn} from '../../../flags';
@@ -138,6 +139,7 @@ function CardInboxEnd({plans}:{plans:number}){
 }
 /** PLAN §6.10 Inbox: a triage stack for cards (swipe, buttons or keys), a list view for batches, and plan cards. */
 export default function InboxV7(){
+ const uiBeta=useSurfaceBeta();
  const studyRepair=useStudyUi();
  const repair=studyRepair;
  const query=useProposals(),projects=useProjects(),settings=useSettings();
@@ -195,7 +197,7 @@ export default function InboxV7(){
  function toggleList(){const next=new URLSearchParams(params);if(list)next.delete('view');else next.set('view','list');setParams(next);setSelected(new Set());}
  const titleOf=(slug:string)=>bySlug.get(slug)?.title??slug;
  const tabs=['Cards '+cards.length,'Plans '+plans.length];
- const screens=isFlagOn('uiScreens');
+ const screens=uiBeta;
  return <main id="main-content" className="v7-page v7-inbox" aria-label="Inbox">
   <DetailHeader title="Inbox" back="/" action={tab==='cards'?<IconButton label={list?'Show the stack':'Show as a list'} aria-pressed={list} onClick={toggleList}>{list?<GalleryVerticalEnd aria-hidden="true"/>:<LayoutList aria-hidden="true"/>}</IconButton>:undefined}/>
   <h1 className="v7-sr-only">Inbox</h1>

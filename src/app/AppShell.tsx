@@ -13,10 +13,11 @@ import {isRouteChunkFailure} from './lazyRoute';
 import {LibrarySplit} from './v7/libraryChunk';
 import {V7Shell} from './shellChunks';
 import BootReady from './BootReady';
+import {useSurfaceBeta} from './surfaceBeta';
 // Only the selected shell and its styles are needed on the first route.
 const LegacyShell=retryLazy(()=>import('./LegacyShell'));
 export default function AppShell(){
- const outlet=useOutlet(),location=useLocation();
+ const outlet=useOutlet(),location=useLocation(),beta=useSurfaceBeta();
  // V32: the catch-all route (an address Lemma does not know) is a v7 page of its own when v7 is on.
  const matches=useMatches();
  const notFound=matches.some(match=>(match.handle as {notFound?:boolean}|undefined)?.notFound===true);
@@ -26,7 +27,7 @@ export default function AppShell(){
  useLayoutEffect(()=>{document.documentElement.toggleAttribute('data-v7-room',v7&&isFlagOn('v7Room'));return()=>document.documentElement.removeAttribute('data-v7-room');},[v7]);
  // The kit, sign-in and first run stand alone: no tab bar or capture.
  if(screen==='kit'||screen==='sign-in'||screen==='welcome')return <><BootReady/><OfflineBanner/><Suspense fallback={<RouteFallback/>}>{outlet}</Suspense></>;
- if(v7)return <Suspense fallback={<RouteFallback/>}><V7Shell immersive={V7_DETAIL_SCREENS.has(screen)} capture={screen!=='atlas'&&screen!=='path'&&screen!=='checkpoint'&&screen!=='tutor'&&screen!=='session'&&screen!=='card'}>
+ if(v7)return <Suspense fallback={<RouteFallback/>}><V7Shell immersive={V7_DETAIL_SCREENS.has(screen)} capture={(screen!=='atlas'||beta)&&screen!=='path'&&screen!=='checkpoint'&&screen!=='tutor'&&screen!=='session'&&screen!=='card'}>
   <Suspense fallback={<RouteFallback/>}>{isFlagOn('v7Room')&&!matches.some(match=>isRouteChunkFailure(match.loaderData))&&/^(?:\/projects(?:\/new)?|\/p\/[^/]+|\/cards(?:\/\d+)?)$/.test(location.pathname)?<LibrarySplit>{outlet}</LibrarySplit>:outlet}</Suspense>
  </V7Shell></Suspense>;
  return <Suspense fallback={null}><LegacyShell v6={v6}>{outlet}</LegacyShell></Suspense>;

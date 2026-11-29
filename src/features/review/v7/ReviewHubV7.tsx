@@ -1,3 +1,4 @@
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {isFlagOn} from '../../../flags';
 import {recentExamReturn} from '../../../../supabase/functions/_shared/exam/return';
 import '../../exam/exam.css';
@@ -40,9 +41,10 @@ const keysFor=(node:DeckNode)=>[node.key,...node.children.filter(child=>child.du
 export function roundSplit(count:number,fresh:number):string{return (count-fresh)+' due + '+fresh+' new';}
 /** PLAN §6.4 A: the review hub. One count, one button, then the shape of the week and the decks behind it. */
 export default function ReviewHubV7(){
+ const uiBeta=useSurfaceBeta();
  const repair=useStudyUi();
- const combineRounds=isFlagOn('uiScreens')||isFlagOn('uiFoundations');
- const reduceCounts=useMotionReduced()&&isFlagOn('uiFoundations');
+ const combineRounds=uiBeta||uiBeta;
+ const reduceCounts=useMotionReduced()&&uiBeta;
  const navigate=useNavigate(),[params]=useSearchParams(),pathSlug=params.get('path');
  const decks=useDeckTree(),cards=useReviewItems(allFilter),settings=useSettings(),home=useHome(),insights=useInsightData(30);
  // A successful deck/settings refresh also refreshes scheduling buckets. This

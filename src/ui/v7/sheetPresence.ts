@@ -72,7 +72,7 @@ export function retainSheetExit(dialog: HTMLDialogElement) {
   finishSheetExit(doc);
   finishChoiceExit(doc);
   const reduced = motionReduced();
-  if ((reduced && !doc.documentElement.hasAttribute('data-ui-foundations')) || !dialog.open || !dialog.isConnected) return;
+  if ((reduced && !doc.documentElement.hasAttribute('data-v7-beta')) || !dialog.open || !dialog.isConnected) return;
   const box = dialog.getBoundingClientRect();
   if (!box.width || !box.height) return;
   const timeoutMs=(reduced?durations.reduced:durations.dismissMax)*1000;

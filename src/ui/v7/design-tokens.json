@@ -1179,7 +1179,7 @@
     "selection.subtle": {
       "$type": "color",
       "$value": "{raw.day.selection.subtle}",
-      "$description": "Current layer’s opaque selected fill. Defaults to the page selection.",
+      "$description": "Current layer\u2019s opaque selected fill. Defaults to the page selection.",
       "$extensions": {
         "lemma.modes": {
           "night": "{raw.night.selection.subtle}",
@@ -1200,7 +1200,7 @@
     "selection.hover": {
       "$type": "color",
       "$value": "{raw.day.selection.hover}",
-      "$description": "Current layer’s opaque selected hover fill. Defaults to page selection.",
+      "$description": "Current layer\u2019s opaque selected hover fill. Defaults to page selection.",
       "$extensions": {
         "lemma.modes": {
           "night": "{raw.night.selection.hover}",
@@ -1221,7 +1221,7 @@
     "selection.fg": {
       "$type": "color",
       "$value": "{raw.day.selection.fg}",
-      "$description": "Current layer’s selected content colour. Defaults to page selection.",
+      "$description": "Current layer\u2019s selected content colour. Defaults to page selection.",
       "$extensions": {
         "lemma.modes": {
           "night": "{raw.night.selection.fg}",
@@ -3580,7 +3580,7 @@
     }
   },
   "uiFoundations": {
-    "$description": "Opt-in v7 surface and contrast roles. The default and legacy palette are unchanged by these overrides.",
+    "$description": "Surface and contrast roles enabled by the existing Settings > Advanced > Beta testing preference. No separate UI feature flags.",
     "raw": {
       "day": {
         "surface.page": {
@@ -3706,6 +3706,518 @@
     "effects": {
       "day": {
         "shadow-1": "0 1px 2px rgb(20 20 19 / 6%), 0 0 0 1px var(--v7-role-border-subtle)"
+      }
+    }
+  },
+  "colourThemes": {
+    "warm-paper": {
+      "name": "Warm Paper",
+      "mode": "day",
+      "family": "warm",
+      "description": "Lemma\u2019s warm white ground and rose accent.",
+      "preview": {
+        "page": "#FAF9F5",
+        "surface": "#FFFFFF",
+        "accent": "#A8476D",
+        "ink": "#141413"
+      },
+      "raw": {}
+    },
+    "warm-graphite": {
+      "name": "Warm Graphite",
+      "mode": "night",
+      "family": "warm",
+      "description": "Warm charcoal with Lemma\u2019s signature rose.",
+      "preview": {
+        "page": "#262624",
+        "surface": "#30302E",
+        "accent": "#D885A2",
+        "ink": "#FAF9F5"
+      },
+      "raw": {}
+    },
+    "catppuccin-latte": {
+      "name": "Catppuccin Latte",
+      "mode": "day",
+      "family": "catppuccin",
+      "description": "Saturated violet marks on pale lavender.",
+      "preview": {
+        "page": "#EFF1F5",
+        "surface": "#FFFFFF",
+        "accent": "#8839EF",
+        "ink": "#4C4F69"
+      },
+      "raw": {
+        "surface.page": {
+          "$type": "color",
+          "$value": "#EFF1F5"
+        },
+        "surface.raised": {
+          "$type": "color",
+          "$value": "#FFFFFF"
+        },
+        "surface.overlay": {
+          "$type": "color",
+          "$value": "#FFFFFF"
+        },
+        "surface.lifted": {
+          "$type": "color",
+          "$value": "#FFFFFF"
+        },
+        "state.lifted-hover": {
+          "$type": "color",
+          "$value": "#F6F6F8"
+        },
+        "border.subtle": {
+          "$type": "color",
+          "$value": "#CCD0DA"
+        },
+        "border.default": {
+          "$type": "color",
+          "$value": "#878A9C"
+        },
+        "paper.line": {
+          "$type": "color",
+          "$value": "#E7E9EE"
+        },
+        "text.primary": {
+          "$type": "color",
+          "$value": "#4C4F69"
+        },
+        "text.secondary": {
+          "$type": "color",
+          "$value": "#5C5F77"
+        },
+        "text.tertiary": {
+          "$type": "color",
+          "$value": "#696C82"
+        },
+        "action.bg": {
+          "$type": "color",
+          "$value": "#8839EF"
+        },
+        "text.on-action": {
+          "$type": "color",
+          "$value": "#FFFFFF"
+        },
+        "link.fg": {
+          "$type": "color",
+          "$value": "#8839EF"
+        },
+        "selection.subtle": {
+          "$type": "color",
+          "$value": "#F1E7FD"
+        },
+        "selection.fg": {
+          "$type": "color",
+          "$value": "#8839EF"
+        },
+        "status.success": {
+          "$type": "color",
+          "$value": "#1F7F04"
+        },
+        "status.warning": {
+          "$type": "color",
+          "$value": "#A95800"
+        },
+        "status.danger": {
+          "$type": "color",
+          "$value": "#D20F39"
+        },
+        "status.info": {
+          "$type": "color",
+          "$value": "#1B63F2"
+        },
+        "surface.sunken": {
+          "$type": "color",
+          "$value": "#E6E9EF"
+        },
+        "surface.track": {
+          "$type": "color",
+          "$value": "#DADCE6"
+        },
+        "surface.muted": {
+          "$type": "color",
+          "$value": "#FFFFFF"
+        },
+        "surface.muted-hover": {
+          "$type": "color",
+          "$value": "#F6F6F8"
+        },
+        "border.strong": {
+          "$type": "color",
+          "$value": "#5C5F77"
+        },
+        "text.disabled": {
+          "$type": "color",
+          "$value": "#696C82"
+        },
+        "action.hover": {
+          "$type": "color",
+          "$value": "#7832D2"
+        },
+        "action.pressed": {
+          "$type": "color",
+          "$value": "#6B29C3"
+        },
+        "focus.ring": {
+          "$type": "color",
+          "$value": "#4C4F69"
+        },
+        "selection.hover": {
+          "$type": "color",
+          "$value": "#EBDDFC"
+        },
+        "state.hover": {
+          "$type": "color",
+          "$value": "#F6F6F8"
+        },
+        "state.pressed": {
+          "$type": "color",
+          "$value": "#F1F1F3"
+        },
+        "status.danger-solid": {
+          "$type": "color",
+          "$value": "#D20F39"
+        },
+        "status.danger-hover": {
+          "$type": "color",
+          "$value": "#BD0E33"
+        },
+        "status.danger-menu": {
+          "$type": "color",
+          "$value": "#D20F39"
+        },
+        "viz.neutral": {
+          "$type": "color",
+          "$value": "#83869B"
+        },
+        "viz.easy": {
+          "$type": "color",
+          "$value": "#1B63F2"
+        },
+        "status.success-subtle": {
+          "$type": "color",
+          "$value": "#F6FAF5"
+        },
+        "status.warning-subtle": {
+          "$type": "color",
+          "$value": "#FCF8F5"
+        },
+        "status.danger-subtle": {
+          "$type": "color",
+          "$value": "#FDF5F7"
+        },
+        "status.info-subtle": {
+          "$type": "color",
+          "$value": "#F6F9FE"
+        },
+        "viz.heat1": {
+          "$type": "color",
+          "$value": "#D5C3F4"
+        },
+        "viz.heat2": {
+          "$type": "color",
+          "$value": "#C19EF2"
+        },
+        "viz.heat3": {
+          "$type": "color",
+          "$value": "#A770F1"
+        },
+        "viz.heat4": {
+          "$type": "color",
+          "$value": "#8839EF"
+        },
+        "selection.on-page": {
+          "$type": "color",
+          "$value": "#F1E7FD"
+        },
+        "selection.on-page-hover": {
+          "$type": "color",
+          "$value": "#EDE0FC"
+        },
+        "selection.on-page-fg": {
+          "$type": "color",
+          "$value": "#8839EF"
+        },
+        "selection.on-raised": {
+          "$type": "color",
+          "$value": "#F1E7FD"
+        },
+        "selection.on-raised-hover": {
+          "$type": "color",
+          "$value": "#EDE0FC"
+        },
+        "selection.on-raised-fg": {
+          "$type": "color",
+          "$value": "#8839EF"
+        },
+        "selection.on-overlay": {
+          "$type": "color",
+          "$value": "#F4ECFD"
+        },
+        "selection.on-overlay-hover": {
+          "$type": "color",
+          "$value": "#F0E5FC"
+        },
+        "selection.on-overlay-fg": {
+          "$type": "color",
+          "$value": "#8839EF"
+        },
+        "selection.on-lifted": {
+          "$type": "color",
+          "$value": "#F4ECFD"
+        },
+        "selection.on-lifted-hover": {
+          "$type": "color",
+          "$value": "#F0E5FC"
+        },
+        "selection.on-lifted-fg": {
+          "$type": "color",
+          "$value": "#8839EF"
+        }
+      }
+    },
+    "catppuccin-latte-dark": {
+      "name": "Catppuccin Latte Dark",
+      "mode": "night",
+      "family": "catppuccin",
+      "description": "A muted indigo ground with a brighter version of Latte\u2019s mauve.",
+      "preview": {
+        "page": "#1C1B29",
+        "surface": "#272738",
+        "accent": "#B992FF",
+        "ink": "#ECEAF8"
+      },
+      "raw": {
+        "surface.page": {
+          "$type": "color",
+          "$value": "#1C1B29"
+        },
+        "surface.raised": {
+          "$type": "color",
+          "$value": "#272738"
+        },
+        "surface.overlay": {
+          "$type": "color",
+          "$value": "#2E2D42"
+        },
+        "surface.lifted": {
+          "$type": "color",
+          "$value": "#323146"
+        },
+        "state.lifted-hover": {
+          "$type": "color",
+          "$value": "#403D57"
+        },
+        "border.subtle": {
+          "$type": "color",
+          "$value": "#4D4B64"
+        },
+        "border.default": {
+          "$type": "color",
+          "$value": "#8986A4"
+        },
+        "paper.line": {
+          "$type": "color",
+          "$value": "#242332"
+        },
+        "text.primary": {
+          "$type": "color",
+          "$value": "#ECEAF8"
+        },
+        "text.secondary": {
+          "$type": "color",
+          "$value": "#C5C3D8"
+        },
+        "text.tertiary": {
+          "$type": "color",
+          "$value": "#AAA8BF"
+        },
+        "action.bg": {
+          "$type": "color",
+          "$value": "#B992FF"
+        },
+        "text.on-action": {
+          "$type": "color",
+          "$value": "#231537"
+        },
+        "link.fg": {
+          "$type": "color",
+          "$value": "#C1A3FF"
+        },
+        "selection.subtle": {
+          "$type": "color",
+          "$value": "#423456"
+        },
+        "selection.fg": {
+          "$type": "color",
+          "$value": "#DDCCFF"
+        },
+        "status.success": {
+          "$type": "color",
+          "$value": "#96CE78"
+        },
+        "status.warning": {
+          "$type": "color",
+          "$value": "#F0B46E"
+        },
+        "status.danger": {
+          "$type": "color",
+          "$value": "#FF91AA"
+        },
+        "status.info": {
+          "$type": "color",
+          "$value": "#8CB5FF"
+        },
+        "surface.sunken": {
+          "$type": "color",
+          "$value": "#171620"
+        },
+        "surface.track": {
+          "$type": "color",
+          "$value": "#403D57"
+        },
+        "surface.muted": {
+          "$type": "color",
+          "$value": "#272738"
+        },
+        "surface.muted-hover": {
+          "$type": "color",
+          "$value": "#313142"
+        },
+        "border.strong": {
+          "$type": "color",
+          "$value": "#C5C3D8"
+        },
+        "text.disabled": {
+          "$type": "color",
+          "$value": "#AAA8BF"
+        },
+        "action.hover": {
+          "$type": "color",
+          "$value": "#C7AAFF"
+        },
+        "action.pressed": {
+          "$type": "color",
+          "$value": "#D3BCFF"
+        },
+        "focus.ring": {
+          "$type": "color",
+          "$value": "#ECEAF8"
+        },
+        "selection.hover": {
+          "$type": "color",
+          "$value": "#493A60"
+        },
+        "state.hover": {
+          "$type": "color",
+          "$value": "#313142"
+        },
+        "state.pressed": {
+          "$type": "color",
+          "$value": "#373747"
+        },
+        "status.danger-solid": {
+          "$type": "color",
+          "$value": "#FF91AA"
+        },
+        "status.danger-hover": {
+          "$type": "color",
+          "$value": "#FFA6BB"
+        },
+        "status.danger-menu": {
+          "$type": "color",
+          "$value": "#FF91AA"
+        },
+        "viz.neutral": {
+          "$type": "color",
+          "$value": "#8F8BA6"
+        },
+        "viz.easy": {
+          "$type": "color",
+          "$value": "#8CB5FF"
+        },
+        "status.success-subtle": {
+          "$type": "color",
+          "$value": "#343B40"
+        },
+        "status.warning-subtle": {
+          "$type": "color",
+          "$value": "#3F383E"
+        },
+        "status.danger-subtle": {
+          "$type": "color",
+          "$value": "#413446"
+        },
+        "status.info-subtle": {
+          "$type": "color",
+          "$value": "#333850"
+        },
+        "viz.heat1": {
+          "$type": "color",
+          "$value": "#43395E"
+        },
+        "viz.heat2": {
+          "$type": "color",
+          "$value": "#635189"
+        },
+        "viz.heat3": {
+          "$type": "color",
+          "$value": "#8A6EBF"
+        },
+        "viz.heat4": {
+          "$type": "color",
+          "$value": "#B992FF"
+        },
+        "selection.on-page": {
+          "$type": "color",
+          "$value": "#423456"
+        },
+        "selection.on-page-hover": {
+          "$type": "color",
+          "$value": "#47385D"
+        },
+        "selection.on-page-fg": {
+          "$type": "color",
+          "$value": "#DDCCFF"
+        },
+        "selection.on-raised": {
+          "$type": "color",
+          "$value": "#423456"
+        },
+        "selection.on-raised-hover": {
+          "$type": "color",
+          "$value": "#47385D"
+        },
+        "selection.on-raised-fg": {
+          "$type": "color",
+          "$value": "#DDCCFF"
+        },
+        "selection.on-overlay": {
+          "$type": "color",
+          "$value": "#3E3352"
+        },
+        "selection.on-overlay-hover": {
+          "$type": "color",
+          "$value": "#433759"
+        },
+        "selection.on-overlay-fg": {
+          "$type": "color",
+          "$value": "#DDCCFF"
+        },
+        "selection.on-lifted": {
+          "$type": "color",
+          "$value": "#3F3353"
+        },
+        "selection.on-lifted-hover": {
+          "$type": "color",
+          "$value": "#44375A"
+        },
+        "selection.on-lifted-fg": {
+          "$type": "color",
+          "$value": "#DDCCFF"
+        }
       }
     }
   }

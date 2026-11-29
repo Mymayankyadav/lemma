@@ -10,21 +10,21 @@
  visibility:visible;
 }
 :where(html[data-v7]) .v7-expand-panel > div {min-inline-size:0;min-block-size:0;overflow:clip;}
-:where(html[data-v7]:not([data-motion="reduced"])) :is(.v7-expand-panel[data-expand-motion],:is([data-v7-beta],[data-ui-foundations]) .v7-expand-panel) {
+:where(html[data-v7]:not([data-motion="reduced"])) :is(.v7-expand-panel[data-expand-motion],:is([data-v7-beta],[data-v7-beta]) .v7-expand-panel) {
  transition:grid-template-rows var(--motion-layout) var(--ease-standard),visibility var(--motion-none) var(--motion-layout);
 }
-:where(html[data-v7]:is([data-v7-beta],[data-ui-foundations])) .v7-expand-panel[data-open="true"],
+:where(html[data-v7]:is([data-v7-beta],[data-v7-beta])) .v7-expand-panel[data-open="true"],
 :where(html[data-v7]) .v7-expand-panel[data-expand-motion][data-open="true"] {transition-delay:var(--motion-none);}
-:where(html[data-v7]:is([data-v7-beta],[data-ui-foundations]):not([data-motion="reduced"])) .v7-disclosure-trigger > svg,
+:where(html[data-v7]:is([data-v7-beta],[data-v7-beta]):not([data-motion="reduced"])) .v7-disclosure-trigger > svg,
 :where(html[data-v7]:not([data-motion="reduced"])) .v7-disclosure:has(> [data-expand-motion]) .v7-disclosure-trigger > svg {transition:transform var(--motion-quick) var(--ease-standard);}
 
 @supports (interpolate-size:allow-keywords) {
- :where(html[data-v7][data-ui-foundations]:not([data-motion="reduced"])) .v7-expand-panel,
+ :where(html[data-v7][data-v7-beta]:not([data-motion="reduced"])) .v7-expand-panel,
  :where(html[data-v7]:not([data-motion="reduced"])) .v7-expand-panel[data-expand-motion] {
   display:block;overflow:clip;interpolate-size:allow-keywords;height:0;
   transition:height var(--motion-layout) var(--ease-standard),visibility var(--motion-none) var(--motion-layout);
  }
- :where(html[data-v7][data-ui-foundations]:not([data-motion="reduced"])) .v7-expand-panel[data-open="true"],
+ :where(html[data-v7][data-v7-beta]:not([data-motion="reduced"])) .v7-expand-panel[data-open="true"],
  :where(html[data-v7]:not([data-motion="reduced"])) .v7-expand-panel[data-expand-motion][data-open="true"] {height:auto;transition-delay:var(--motion-none);}
 }
 

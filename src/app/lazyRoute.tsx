@@ -1,7 +1,7 @@
 import {lazy,Suspense,useState,type ComponentType} from 'react';
 import {useLoaderData,useRevalidator,type RouteObject} from 'react-router';
 import RouteError,{RouteErrorScreen,RouteFallback} from './RouteError';
-import {baseSurfaceMotionEnabled} from './surfaceBeta';
+import {baseSurfaceMotionEnabled,surfaceBetaEnabled} from './surfaceBeta';
 import {isFlagOn} from '../flags';
 
 type RouteModule={default:ComponentType};
@@ -46,7 +46,7 @@ export function lazyRoute(path:string,chunk:RouteChunk,prepare?:()=>Promise<unkn
  }
  // The loader holds the current screen while a cold destination paints its preview.
  return {path,errorElement:<RouteError/>,Component:Screen,
-  loader:():LoadResult|Promise<LoadResult>=>!isFlagOn('v7Shell')||baseSurfaceMotionEnabled()||isFlagOn('uiScreens')
+  loader:():LoadResult|Promise<LoadResult>=>!isFlagOn('v7Shell')||baseSurfaceMotionEnabled()||surfaceBetaEnabled()
    ?load().then(()=>null,()=>failed)
    :null};
 }

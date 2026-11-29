@@ -79,8 +79,9 @@ function SessionRow({entry}:{entry:StudyEntryRecord}){
 type SearchVisit={key:string;opener:HTMLElement|null;initial?:SearchSnapshot};
 /** F. Capture: a tap opens the sheet (a block on Calendar, a thought during a session); a 350 ms press offers the four types. */
 function Capture(){
+ const uiBeta=useSurfaceBeta();
  const [mode,setMode]=useState<'closed'|'sheet'|'picker'>('closed'),location=useLocation();
- const screens=isFlagOn('uiScreens');
+ const screens=uiBeta;
  const timer=useRef<number|null>(null),long=useRef(false),opener=useRef<HTMLButtonElement>(null);
  useEffect(()=>{const open=()=>{opener.current?.focus({preventScroll:true});setMode('sheet');};window.addEventListener('v7:capture',open);return()=>window.removeEventListener('v7:capture',open);},[]);
  const down=()=>{if(!onCards)captureModule.warm();long.current=false;timer.current=window.setTimeout(()=>{long.current=true;setMode('picker');},350);};
@@ -178,9 +179,10 @@ function OfflineSetupNotice(){
 
 /** Wraps every v7 route except the kit. Immersive screens provide their own navigation and actions. */
 export default function V7Shell({children,immersive=false,capture=true}:{children:ReactNode;immersive?:boolean;capture?:boolean}){
+ const uiBeta=useSurfaceBeta();
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome(),{entry}=useActiveFocus();
  const dataRouter=useContext(UNSAFE_DataRouterContext);
- const beta=useSurfaceBeta(),foundations=isFlagOn('uiFoundations'),screens=isFlagOn('uiScreens'),baseMotion=beta||foundations;
+ const beta=uiBeta,foundations=uiBeta,screens=uiBeta,baseMotion=uiBeta;
  const intent=useRouteIntent(baseMotion),warm=useRef(intent.warm);
  warm.current=intent.warm;
  useEffect(()=>{
@@ -206,10 +208,10 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  const wide=useMinWidth(700);
  const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide,!immersive,Boolean(entry),capture);
  const indicateTab=useCallback((path:string)=>{
-  if(isFlagOn('uiScreens')&&path!==location.pathname)haptic('select');
+  if(uiBeta&&path!==location.pathname)haptic('select');
   if(!baseMotion)return;
   updatePendingTab(tabbar.current,tabs.findIndex(tab=>tab.to===path),tabs.some(tab=>tab.to===location.pathname)&&path!==location.pathname);
- },[baseMotion,location.pathname]);
+ },[baseMotion,location.pathname,uiBeta]);
  useLayoutEffect(()=>{updatePendingTab(tabbar.current,-1,false);},[baseMotion,location.key]);
  // A subject colour chosen in Settings redraws every screen in that colour (PLAN §6.14).
  const colours=useSubjectColours();
@@ -243,9 +245,9 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  useDeviceCommands();
  useEffect(()=>{if(typeof reduceEffects==='boolean')applyReduceEffects(reduceEffects);},[reduceEffects]);
  useEffect(()=>{
-  if(location.pathname!=='/'||!settings.data||!home.data||isFlagOn('todayNextStep'))return;
+  if(location.pathname!=='/'||!settings.data||!home.data||uiBeta)return;
   if(needsWelcome(settings.data.ui,home.data.projects.filter(project=>!project.system).length))navigate('/welcome',{replace:true});
- },[location.pathname,settings.data,home.data,navigate]);
+ },[location.pathname,settings.data,home.data,navigate,uiBeta]);
  // Restore only on return to the source history entry, never on an ordinary link to the same URL.
  useLayoutEffect(()=>{
   if(previousKey.current===key)return;

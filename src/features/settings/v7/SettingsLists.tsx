@@ -1,3 +1,4 @@
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {retryNamed} from '../../../app/lazyModule';
 import {isFlagOn} from '../../../flags';
 import {cardMode,cardModes,type CardMode} from '../../../data/exam/contract';
@@ -300,6 +301,7 @@ function PlanningAdvanced({open,onClose,editors}:{open:boolean;onClose:()=>void;
 const scheduleWord={off:'Off',live:'As things happen',daily:'Daily summary',weekly:'Weekly digest'} as const;
 /** Reminders: one switch, the schedule, what to remind about, quiet hours and the digest; every change saves at once. */
 export function ReminderLists({settings}:{settings:Settings}){
+ const uiBeta=useSurfaceBeta();
  const {save,busy}=useSaveSettings(),editor=useEditor('Reminders');
  const value:NotifyPrefs=settings.notify??{};
  const put=(patch:NotifyPrefs)=>save({notify:patch},{notify:notifyUndo(value,patch)});
@@ -325,7 +327,7 @@ export function ReminderLists({settings}:{settings:Settings}){
   {server&&<Group title="Test"><LinkRow label="Send a test reminder" onOpen={sendTest}/></Group>}
   {app&&<Suspense fallback={null}><PhoneReminders/></Suspense>}
   {app&&!server&&<Group title="In your Inbox on this phone" info="Lemma for Android has no push service, so these wait in your Inbox instead of arriving as notifications.">
-   <li className="v7-set-chips">{rows.inbox.map(label=>isFlagOn('uiFoundations')
+   <li className="v7-set-chips">{rows.inbox.map(label=>uiBeta
     ?<StaticTag key={label}>{label}</StaticTag>:<span key={label} className="v7-meta-chip">{label}</span>)}</li>
   </Group>}
   <Group title="Quiet hours">

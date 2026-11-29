@@ -47,7 +47,7 @@
 }
 
 /* Foundations use five base durations. Interaction timings derive the shorter state, layout and sheet exits. */
-:root[data-ui-foundations] {
+:root[data-v7-beta] {
   --motion-scenic: 600ms;
   --motion-quick-exit: var(--motion-reduced);
   --motion-base-exit: var(--motion-quick);
@@ -120,7 +120,7 @@
   :where(html[data-v7]:not([data-motion="reduced"])) .v7-sheet[open] {opacity: 0; translate: 0 var(--rise);}
 }
 :where(html[data-v7]:not([data-motion="reduced"])) .v7-sheet[open]::backdrop {transition: opacity var(--motion-base) linear;}
-:where(html[data-v7][data-ui-foundations]:not([data-motion="reduced"])) .v7-sheet[open]::backdrop {transition-timing-function:var(--ease-standard);}
+:where(html[data-v7][data-v7-beta]:not([data-motion="reduced"])) .v7-sheet[open]::backdrop {transition-timing-function:var(--ease-standard);}
 @starting-style {
   :where(html[data-v7]:not([data-motion="reduced"])) .v7-sheet[open]::backdrop {opacity: 0;}
 }
@@ -135,7 +135,7 @@
 
 /* Check-draw: a task completed here draws its tick (lucide Check, path length ~23). */
 :where(html[data-v7]:not([data-motion="reduced"])) [data-v7-draw] svg path {stroke-dasharray: 24; animation: v7-m-check var(--motion-base) var(--ease-draw) both;}
-:where(html[data-v7][data-ui-foundations]:not([data-motion="reduced"])) [data-v7-draw] svg path {animation-duration:var(--motion-quick);}
+:where(html[data-v7][data-v7-beta]:not([data-motion="reduced"])) [data-v7-draw] svg path {animation-duration:var(--motion-quick);}
 :where(html[data-v7]:not([data-motion="reduced"])) .v7-tk-check[aria-checked="true"] > span {transition: background-color var(--motion-instant) var(--ease-standard), border-color var(--motion-instant) var(--ease-standard);}
 
 /* Review: the answer and the grade buttons rise into place when the card is revealed. */
@@ -163,10 +163,10 @@
 
 /* Native snapshots preserve the identity of the object that opened the next screen. */
 /* The moving element is the shared surface. Leave the surrounding page live. */
-:where(html[data-v7][data-ui-screens][data-v7-route-signature]:not([data-motion="reduced"])) {view-transition-name:none;}
-:where(html[data-v7][data-ui-screens][data-v7-route-signature]:not([data-motion="reduced"])) [data-v7-signature="path"] {view-transition-name:lemma-path;}
-:where(html[data-v7][data-ui-screens][data-v7-route-signature]:not([data-motion="reduced"])) [data-v7-signature="focus"] {view-transition-name:lemma-focus;}
-:where(html[data-v7][data-ui-screens][data-v7-route-signature]:not([data-motion="reduced"])) [data-v7-signature="review"] {view-transition-name:lemma-review;}
+:where(html[data-v7][data-v7-beta][data-v7-route-signature]:not([data-motion="reduced"])) {view-transition-name:none;}
+:where(html[data-v7][data-v7-beta][data-v7-route-signature]:not([data-motion="reduced"])) [data-v7-signature="path"] {view-transition-name:lemma-path;}
+:where(html[data-v7][data-v7-beta][data-v7-route-signature]:not([data-motion="reduced"])) [data-v7-signature="focus"] {view-transition-name:lemma-focus;}
+:where(html[data-v7][data-v7-beta][data-v7-route-signature]:not([data-motion="reduced"])) [data-v7-signature="review"] {view-transition-name:lemma-review;}
 :where(html[data-v7][data-v7-route-signature])::view-transition {pointer-events:none;}
 :where(html[data-v7][data-v7-route-signature]:not([data-motion="reduced"]))::view-transition-group(*) {
   animation-duration:var(--motion-base);animation-timing-function:var(--ease-standard);

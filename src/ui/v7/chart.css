@@ -75,10 +75,10 @@
  outline:var(--v7-ring) solid var(--v7-role-focus-ring);outline-offset:calc(-1 * var(--v7-ring));
 }
 :where(html[data-v7]) .v7-heatmap .v7-target-dense {pointer-events:auto;min-inline-size:24px;min-block-size:24px;}
-:where(html[data-v7][data-ui-screens]) .v7-chart {--v7-chart-neutral:var(--v7-role-viz-neutral);}
-:where(html[data-v7][data-ui-screens][data-theme="graph-night"]:not([data-ui-foundations])) .v7-chart {
+:where(html[data-v7][data-v7-beta]) .v7-chart {--v7-chart-neutral:var(--v7-role-viz-neutral);}
+:where(html[data-v7][data-v7-beta][data-theme="graph-night"]:not([data-v7-beta])) .v7-chart {
  --v7-chart-neutral:color-mix(in srgb,var(--v7-role-viz-neutral) 55%,var(--v7-role-surface-page));
 }
-:where(html[data-v7][data-ui-screens]) .v7-chart-grid {stroke:var(--v7-role-paper-line);}
-:where(html[data-v7][data-ui-screens]) .v7-chart-target {stroke:var(--v7-chart-neutral);}
-:where(html[data-v7][data-ui-screens]) .v7-chart-legend .v7-chart-goal-swatch {height:0;border-top:var(--v7-hairline) dashed var(--v7-chart-neutral);}
+:where(html[data-v7][data-v7-beta]) .v7-chart-grid {stroke:var(--v7-role-paper-line);}
+:where(html[data-v7][data-v7-beta]) .v7-chart-target {stroke:var(--v7-chart-neutral);}
+:where(html[data-v7][data-v7-beta]) .v7-chart-legend .v7-chart-goal-swatch {height:0;border-top:var(--v7-hairline) dashed var(--v7-chart-neutral);}

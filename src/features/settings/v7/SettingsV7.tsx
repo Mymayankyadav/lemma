@@ -4,7 +4,7 @@ import {WritingAidSettings} from '../../tutor/writingAid/WritingAidSettings';
 import {PlanningGoals} from '../../insights/v7/GoalEditor';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import {Diagnostics} from '../../adaptive/panels/Diagnostics';
-import {Suspense,useEffect,useRef,useState,type ReactNode} from 'react';
+import {Suspense,useEffect,useRef,useState,type ReactNode,type CSSProperties} from 'react';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import {setHapticsEnabled} from '../../../ui/v7/haptics';
 import {applyReduceEffects,REDUCE_EFFECTS_ATTR} from '../../../ui/v7/effects';
@@ -14,7 +14,8 @@ import {useRotateConnectorSecret,useSettings,useSignOut,useSubjects,useUpdateSet
 import type {Settings,Subject as DataSubject,UiPreferences} from '../../../data/types';
 import {getMode} from '../../../data/mode';
 import {usePlanRelease} from '../../../data/usePlanRelease';
-import {applyAppearance,readAppearance} from '../../../styles/appearance';
+import {applyAppearance,readAppearance,resolveColourTheme} from '../../../styles/appearance';
+import {colourThemes,type ColourFamily,type ColourThemeId} from '../../../styles/colourThemes';
 import {setSurfaceBeta,useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
 import {DetailHeader,HubHeader} from '../../../app/v7/PageHeaders';
 import {chooseForSession,chosenColours,effectiveColours} from '../../../app/v7/subjectColours';
@@ -91,14 +92,31 @@ function PaperChoice(){
 function Appearance({settings}:{settings:Settings}){
  const update=useUpdateSettings(),notify=useToast();
  const [mode,setMode]=useState<Mode>(()=>(settings.ui?.mode as Mode|undefined)??readAppearance().mode);
+ const [family,setFamily]=useState<ColourFamily>(()=>settings.ui?.family??readAppearance().family??'warm');
+ const saving=useRef(false);
  const ui=settings.ui??{};
  async function save(patch:Partial<UiPreferences>){
   if(getMode()==='demo')return true;
   try{await update.mutateAsync({ui:{...ui,...patch}});return true;}catch{notify('Could not save settings.',{tone:'danger'});return false;}
  }
  async function choose(next:Mode){
-  const previous=mode;setMode(next);applyAppearance({mode:next});
-  if(!await save({mode:next})){setMode(previous);applyAppearance({mode:previous});}
+  if(saving.current)return;
+  saving.current=true;
+  const previous=mode;setMode(next);applyAppearance({mode:next,family});
+  if(!await save({mode:next,family})){setMode(previous);applyAppearance({mode:previous,family});}
+  saving.current=false;
+ }
+ async function chooseColour(id:ColourThemeId){
+  if(saving.current)return;
+  const theme=colourThemes.find(theme=>theme.id===id)!;
+  saving.current=true;
+  const previous={mode,family};
+  setMode(theme.mode);setFamily(theme.family);
+  applyAppearance({mode:theme.mode,family:theme.family});
+  if(!await save({mode:theme.mode,family:theme.family})){
+   setMode(previous.mode);setFamily(previous.family);applyAppearance(previous);
+  }
+  saving.current=false;
  }
  const initial=(key:string,fallback:boolean)=>typeof ui[key]==='boolean'?ui[key] as boolean:fallback;
  const [flags,setFlags]=useState(()=>({reduceEffects:initial('reduceEffects',document.documentElement.hasAttribute(REDUCE_EFFECTS_ATTR)),haptics:initial('haptics',true),chime:initial('chime',false),sounds:initial('sounds',false)}));
@@ -110,8 +128,16 @@ function Appearance({settings}:{settings:Settings}){
   if(!await save({[key]:value})){setFlags(old=>({...old,[key]:!value}));if(key==='reduceEffects')applyReduceEffects(!value);if(key==='haptics')setHapticsEnabled(!value);}
  }
  return <div className="v7-settings-body">
+  <section className="v7-colour-section" aria-labelledby="v7-colour-title">
+   <div><h2 id="v7-colour-title" className="v7-subhead">Colour theme</h2><p className="v7-meta">Two families, each with a day and night palette.</p></div>
+   <RadioGroup label="Colour theme" className="v7-colour-themes" value={resolveColourTheme({mode,family})} onChange={value=>{void chooseColour(value);}}
+    options={colourThemes.map(theme=>({value:theme.id,className:'v7-colour-theme',disabled:update.isPending,'aria-label':theme.name,
+     children:<><span className="v7-colour-preview" aria-hidden="true" style={{'--preview-page':theme.preview.page,'--preview-surface':theme.preview.surface,'--preview-accent':theme.preview.accent,'--preview-ink':theme.preview.ink} as CSSProperties}>
+      <span className="v7-colour-preview-title">Your next step</span><span className="v7-colour-preview-card"><i/><i/><b>Continue</b></span>
+     </span><span className="v7-colour-theme-name"><strong>{theme.name}</strong><span className="v7-colour-theme-check" aria-hidden="true">✓</span></span><small>{theme.mode==='day'?'Day':'Night'}</small></> }))}/>
+  </section>
   <RadioGroup label="Theme" className="v7-theme-cards" value={mode} onChange={value=>{void choose(value);}}
-   options={(['auto','day','night'] as const).map(value=>({value,className:'v7-theme-card',children:<ThemeCard mode={value}/> }))}/>
+   options={(['auto','day','night'] as const).map(value=>({value,className:'v7-theme-card',disabled:update.isPending,children:<ThemeCard mode={value}/> }))}/>
   <div className="v7-settings-card">
    <Switch label="Reduce effects" checked={flag('reduceEffects')} onChange={value=>{void toggle('reduceEffects',value);}}/>
    <p className="v7-meta">No movement, blur or glow.</p>
@@ -202,7 +228,7 @@ function Tutor({settings,released}:{settings:Settings;released:boolean}){
 }
 function BetaTesting(){
  const enabled=useSurfaceBeta();
- return <Group title="Beta testing" note="Try new navigation, sheets and study transitions on this device. Changes apply immediately.">
+ return <Group title="Beta testing" note="Try the new Today, Atlas, Paths, Tutor and Calendar screens, with updated sheets and transitions. Changes apply immediately on this device.">
   <SwitchRow label="Beta testing" checked={enabled} onChange={setSurfaceBeta}/>
  </Group>;
 }
@@ -212,6 +238,7 @@ function SettingsCard({children}:{children:ReactNode}){return <div className="v7
 /** PLAN §6.14 Settings: grouped index rows with the current value; Appearance and Subjects rebuilt; the other sections keep
  *  their forms on v7 pages with their `?section=` links. */
 export default function SettingsV7(){
+ const uiBeta=useSurfaceBeta();
  const [params,setParams]=useSearchParams(),navigate=useNavigate(),settings=useSettings(),subjects=useSubjects(),signOut=useSignOut();
  const tutorReleased=usePlanRelease('tutorThreads');
  const section=sectionOf(params.get('section'));
@@ -229,7 +256,7 @@ export default function SettingsV7(){
  const mode=((settings.data?.ui?.mode as Mode|undefined)??readAppearance().mode);
  const systemNight=typeof matchMedia!=='undefined'&&matchMedia('(prefers-color-scheme: dark)').matches;
  // N157 · U1: from 840 px the index stays on the left and the section opens on the right (the first one when none is chosen).
- const split=useMinWidth(isFlagOn('uiScreens')?820:840);
+ const split=useMinWidth(uiBeta?820:840);
  const data=settings.data;
  const index=(current:Section|null)=><>
   {settings.isPending&&<Skeleton/>}

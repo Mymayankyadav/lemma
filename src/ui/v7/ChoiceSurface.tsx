@@ -1,8 +1,7 @@
 import {useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {Sheet, SheetHost, SheetHeader, presentSheetStep} from './Sheet';
-import {baseSurfaceMotionEnabled, surfaceBetaEnabled} from '../../app/surfaceBeta';
-import {isFlagOn} from '../../flags';
+import {baseSurfaceMotionEnabled,surfaceBetaEnabled,useSurfaceBeta} from '../../app/surfaceBeta';
 import {finishChoiceExit, retainChoiceExit} from './sheetPresence';
 import {dismissTopLayer, layerLauncher, registerLayer, requestLayerClose, tabFromLayer, topLayerElement, type DismissReason} from './layers';
 const wideQuery = '(min-width:700px)';
@@ -89,6 +88,7 @@ interface ChoiceProps {
   autoFocus?: boolean; containFocus?: boolean;
 }
 function OpenChoice({title, onClose, anchor, children, role = 'dialog', className = '', autoFocus = true, containFocus}: ChoiceProps) {
+ const uiBeta=useSurfaceBeta();
   const host = useContext(SheetHost), wide = useWideSurface(), id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const latest = useRef({anchor, onClose, autoFocus});
@@ -97,7 +97,7 @@ function OpenChoice({title, onClose, anchor, children, role = 'dialog', classNam
   const typeAhead = useRef({value:'', at:0});
   const ignoreReturn = useRef(false);
   // Keep the presentation of an open chooser stable if the preference changes in another tab.
-  const [beta] = useState(surfaceBetaEnabled), [foundations] = useState(()=>isFlagOn('uiFoundations'));
+  const [beta] = useState(surfaceBetaEnabled), [foundations] = useState(()=>uiBeta);
   const [motion] = useState(baseSurfaceMotionEnabled);
   const step = (beta || foundations) && !!host && !wide;
   useLayoutEffect(() => {

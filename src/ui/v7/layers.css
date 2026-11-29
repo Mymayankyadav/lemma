@@ -11,9 +11,9 @@
 :where(html[data-v7]) .v7-popover button:is([role=option],[role=menuitem]):not(.v7-action-row) {display:flex;align-items:center;gap:var(--v7-space-2);min-height:var(--v7-touch);padding:var(--v7-space-2);border:0;border-radius:var(--v7-radius-1);background:transparent;color:var(--v7-role-text-primary);text-align:start;}
 :where(html[data-v7]) .v7-popover button[role=option][aria-selected="true"] {background:var(--v7-role-selection-subtle);color:var(--v7-role-selection-fg);}
 :where(html[data-v7]) .v7-popover button.v7-menu-danger:not(:disabled) {color:var(--v7-role-status-danger-menu);}
-:where(html[data-v7]:not([data-ui-foundations])) .v7-popover button:is([role=option],[role=menuitem]):not([aria-selected="true"]):focus {background:var(--v7-role-state-hover);}
+:where(html[data-v7]:not([data-v7-beta])) .v7-popover button:is([role=option],[role=menuitem]):not([aria-selected="true"]):focus {background:var(--v7-role-state-hover);}
 @media (hover:hover) {
- :where(html[data-v7]:not([data-ui-foundations])) .v7-popover button:is([role=option],[role=menuitem]):not([aria-selected="true"]):hover {background:var(--v7-role-state-hover);}
+ :where(html[data-v7]:not([data-v7-beta])) .v7-popover button:is([role=option],[role=menuitem]):not([aria-selected="true"]):hover {background:var(--v7-role-state-hover);}
 }
 }
 :where(html[data-v7]) .v7-sheet[data-v7-lifted]::backdrop {background:rgb(0 0 0 / 16%);}
@@ -26,23 +26,23 @@
 :where(html[data-v7]) .v7-choice-step:not([hidden]) {display:flex;flex-direction:column;min-height:0;overflow:hidden;}
 :where(html[data-v7]) .v7-choice-step > .v7-sheet-header .v7-sheet-heading {margin-inline-end:auto;}
 :where(html[data-v7]) .v7-choice-step:not(:has(> .v7-sheet-footer)) > .v7-sheet-body {padding-bottom:calc(var(--v7-space-5) + var(--v7-safe-bottom));}
-:where(html[data-v7][data-ui-foundations]) .v7-sheet-header {align-items:center;}
-:where(html[data-v7][data-ui-foundations]) .v7-sheet-header > .v7-sheet-heading {flex:1;text-align:start;}
-:where(html[data-v7][data-ui-foundations]) .v7-sheet-header > .v7-icon-button {margin-block-start:0;}
-:where(html[data-v7][data-ui-foundations]) :is(.v7-sheet-header,.v7-sheet-body,.v7-sheet-footer) {padding-inline:var(--v7-keyline-page);}
+:where(html[data-v7][data-v7-beta]) .v7-sheet-header {align-items:center;}
+:where(html[data-v7][data-v7-beta]) .v7-sheet-header > .v7-sheet-heading {flex:1;text-align:start;}
+:where(html[data-v7][data-v7-beta]) .v7-sheet-header > .v7-icon-button {margin-block-start:0;}
+:where(html[data-v7][data-v7-beta]) :is(.v7-sheet-header,.v7-sheet-body,.v7-sheet-footer) {padding-inline:var(--v7-keyline-page);}
 :where(html[data-v7]) .v7-sheet-eyebrow {justify-self:start;padding:var(--v7-space-1) var(--v7-space-2);border-radius:var(--v7-round);background:var(--v7-role-surface-raised);color:var(--v7-role-text-secondary);font:600 var(--v7-type-caption)/var(--v7-leading-caption) var(--v7-sans);}
 :where(html[data-v7]) .v7-sheet > .v7-sheet-body[data-v7-step-exit] {display:grid;position:absolute;inset-inline:0;pointer-events:none;background:var(--v7-role-surface-overlay);}
-:where(html[data-v7][data-ui-screens]) .v7-sheet-title {display:block;overflow:visible;}
-:where(html[data-v7][data-ui-screens]) .v7-sheet-footer {flex-wrap:wrap;}
-:where(html[data-v7][data-ui-screens]) .v7-sheet-footer > :is(.v7-button,a.v7-button) {flex-basis:min(100%,10ch);white-space:normal;overflow-wrap:anywhere;padding-block:var(--v7-space-2);}
-:where(html[data-v7][data-ui-screens]) .v7-sheet-body :is(.v7-field,.v7-radio-row) {overflow-wrap:anywhere;}
+:where(html[data-v7][data-v7-beta]) .v7-sheet-title {display:block;overflow:visible;}
+:where(html[data-v7][data-v7-beta]) .v7-sheet-footer {flex-wrap:wrap;}
+:where(html[data-v7][data-v7-beta]) .v7-sheet-footer > :is(.v7-button,a.v7-button) {flex-basis:min(100%,10ch);white-space:normal;overflow-wrap:anywhere;padding-block:var(--v7-space-2);}
+:where(html[data-v7][data-v7-beta]) .v7-sheet-body :is(.v7-field,.v7-radio-row) {overflow-wrap:anywhere;}
 :where(html[data-v7]) .v7-layer-exit {position:fixed;inset:0;display:block;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;z-index:var(--v7-toast-layer,100);overflow:hidden;background:transparent;}
 :where(html[data-v7]) .v7-layer-exit::before {content:"";position:absolute;inset:0;background:var(--v7-backdrop);animation:v7-scrim-out var(--motion-base-exit) var(--ease-exit) both;}
 :where(html[data-v7]) .v7-layer-exit[data-child]::before {background:rgb(0 0 0 / 16%);}
 :where(html[data-v7][data-theme=graph-night]) .v7-layer-exit[data-child]::before {background:rgb(0 0 0 / 24%);}
 :where(html[data-v7]) .v7-layer-exit > .v7-exiting-panel {position:absolute;inset:auto;display:flex;flex-direction:column;max-width:none;max-height:none;margin:0;pointer-events:none;animation:v7-panel-out var(--motion-base-exit) var(--ease-exit) both;}
-:where(html[data-v7][data-ui-foundations]) .v7-layer-exit:not([data-release])::before,
-:where(html[data-v7][data-ui-foundations]) .v7-layer-exit:not([data-release]) > .v7-exiting-panel {animation-duration:var(--motion-dismiss-max);}
+:where(html[data-v7][data-v7-beta]) .v7-layer-exit:not([data-release])::before,
+:where(html[data-v7][data-v7-beta]) .v7-layer-exit:not([data-release]) > .v7-exiting-panel {animation-duration:var(--motion-dismiss-max);}
 :where(html[data-v7]) .v7-sheet[data-layer-handoff]::backdrop {animation:none;}
 @keyframes v7-scrim-out {from {opacity:var(--v7-pull-scrim,1);}to {opacity:0;}}
 :where(html[data-v7]) .v7-layer-exit[data-release]::before {animation-duration:var(--v7-release-duration);animation-timing-function:linear;}
@@ -55,7 +55,7 @@
 }
 @media(max-width:699px){
  :where(html[data-v7]) .v7-sheet[data-v7-lifted] {max-height:min(70dvh,var(--v7-sheet-max));}
- :where(html[data-v7][data-ui-foundations]) .v7-sheet.v7-sheet-full[data-choice-step] {height:auto;max-height:var(--v7-sheet-max);}
+ :where(html[data-v7][data-v7-beta]) .v7-sheet.v7-sheet-full[data-choice-step] {height:auto;max-height:var(--v7-sheet-max);}
 }
 :where(html[data-v7]:not([data-motion=reduced])) .v7-popover:not([data-choice-exit]) {animation:v7-choice-in var(--motion-quick) var(--ease-enter) both;}
 :where(html[data-v7]) .v7-popover[data-choice-exit] {animation:v7-choice-out var(--motion-quick-exit) var(--ease-exit) both;pointer-events:none;}

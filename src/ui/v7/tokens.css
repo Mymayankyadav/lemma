@@ -309,7 +309,7 @@
   --v7-role-status-info-subtle: #333C47;
   --v7-role-status-danger-menu: #FFC1B1;
 }
-[data-v7][data-theme="graph"][data-ui-foundations] {
+[data-v7][data-theme="graph"][data-v7-beta] {
   --v7-role-surface-page: #F5F3EF;
   --v7-role-surface-sunken: #F3F1ED;
   --v7-role-surface-muted: #F5F3EF;
@@ -325,7 +325,7 @@
   --v7-role-link-fg: #A14469;
   --v7-shadow-1: 0 1px 2px rgb(20 20 19 / 6%), 0 0 0 1px var(--v7-role-border-subtle);
 }
-[data-v7][data-theme="graph-night"][data-ui-foundations] {
+[data-v7][data-theme="graph-night"][data-v7-beta] {
   --v7-role-surface-sunken: #1C1C1A;
   --v7-role-surface-raised: #343432;
   --v7-role-surface-overlay: #3B3B39;
@@ -343,7 +343,7 @@
   --v7-role-status-danger: #FF9985;
   --v7-role-link-fg: #F2B8CB;
 }
-[data-v7][data-theme="graph"][data-contrast="high"][data-ui-foundations] {
+[data-v7][data-theme="graph"][data-contrast="high"][data-v7-beta] {
   --v7-role-surface-page: #F5F3EF;
   --v7-role-surface-sunken: #F3F1ED;
   --v7-role-surface-muted: #F5F3EF;
@@ -358,7 +358,7 @@
   --v7-role-status-danger: #BA3D31;
   --v7-role-link-fg: #A14469;
 }
-[data-v7][data-theme="graph-night"][data-contrast="high"][data-ui-foundations] {
+[data-v7][data-theme="graph-night"][data-contrast="high"][data-v7-beta] {
   --v7-role-surface-sunken: #1C1C1A;
   --v7-role-surface-raised: #343432;
   --v7-role-surface-overlay: #3B3B39;
@@ -376,7 +376,7 @@
   --v7-role-status-danger: #FF9985;
   --v7-role-link-fg: #F2B8CB;
 }
-[data-v7][data-theme="graph-night"]:not([data-ui-foundations]) :where([data-v7-lifted],.v7-menu,.v7-picker-list,.v7-toast,.v7-app-toast,.v7-info-tip) {
+[data-v7][data-theme="graph-night"]:not([data-v7-beta]) :where([data-v7-lifted],.v7-menu,.v7-picker-list,.v7-toast,.v7-app-toast,.v7-info-tip) {
   --v7-role-surface-overlay: var(--v7-role-surface-lifted);
   --v7-role-surface-raised: var(--v7-role-surface-lifted);
   --v7-role-surface-muted: var(--v7-role-state-lifted-hover);
@@ -511,5 +511,133 @@
 }}
 [data-v7][data-v7-density="compact"]{--v7-button:40px;--v7-field:40px;--v7-row:56px;}
 [data-v7][data-contrast="high"]{--v7-focus-width:3px;}
+[data-v7][data-theme][data-colour-theme="catppuccin-latte"], [data-v7][data-theme][data-colour-theme="catppuccin-latte"][data-v7-beta] {
+  --v7-role-surface-page: #EFF1F5;
+  --v7-role-surface-raised: #FFFFFF;
+  --v7-role-surface-overlay: #FFFFFF;
+  --v7-role-surface-lifted: #FFFFFF;
+  --v7-role-state-lifted-hover: #F6F6F8;
+  --v7-role-border-subtle: #CCD0DA;
+  --v7-role-border-default: #878A9C;
+  --v7-role-paper-line: #E7E9EE;
+  --v7-role-text-primary: #4C4F69;
+  --v7-role-text-secondary: #5C5F77;
+  --v7-role-text-tertiary: #696C82;
+  --v7-role-action-bg: #8839EF;
+  --v7-role-text-on-action: #FFFFFF;
+  --v7-role-link-fg: #8839EF;
+  --v7-role-selection-subtle: #F1E7FD;
+  --v7-role-selection-fg: #8839EF;
+  --v7-role-status-success: #1F7F04;
+  --v7-role-status-warning: #A95800;
+  --v7-role-status-danger: #D20F39;
+  --v7-role-status-info: #1B63F2;
+  --v7-role-surface-sunken: #E6E9EF;
+  --v7-role-surface-track: #DADCE6;
+  --v7-role-surface-muted: #FFFFFF;
+  --v7-role-surface-muted-hover: #F6F6F8;
+  --v7-role-border-strong: #5C5F77;
+  --v7-role-text-disabled: #696C82;
+  --v7-role-action-hover: #7832D2;
+  --v7-role-action-pressed: #6B29C3;
+  --v7-role-focus-ring: #4C4F69;
+  --v7-role-selection-hover: #EBDDFC;
+  --v7-role-state-hover: #F6F6F8;
+  --v7-role-state-pressed: #F1F1F3;
+  --v7-role-status-danger-solid: #D20F39;
+  --v7-role-status-danger-hover: #BD0E33;
+  --v7-role-status-danger-menu: #D20F39;
+  --v7-role-viz-neutral: #83869B;
+  --v7-role-viz-easy: #1B63F2;
+  --v7-role-status-success-subtle: #F6FAF5;
+  --v7-role-status-warning-subtle: #FCF8F5;
+  --v7-role-status-danger-subtle: #FDF5F7;
+  --v7-role-status-info-subtle: #F6F9FE;
+  --v7-role-viz-heat1: #D5C3F4;
+  --v7-role-viz-heat2: #C19EF2;
+  --v7-role-viz-heat3: #A770F1;
+  --v7-role-viz-heat4: #8839EF;
+  --v7-role-selection-on-page: #F1E7FD;
+  --v7-role-selection-on-page-hover: #EDE0FC;
+  --v7-role-selection-on-page-fg: #8839EF;
+  --v7-role-selection-on-raised: #F1E7FD;
+  --v7-role-selection-on-raised-hover: #EDE0FC;
+  --v7-role-selection-on-raised-fg: #8839EF;
+  --v7-role-selection-on-overlay: #F4ECFD;
+  --v7-role-selection-on-overlay-hover: #F0E5FC;
+  --v7-role-selection-on-overlay-fg: #8839EF;
+  --v7-role-selection-on-lifted: #F4ECFD;
+  --v7-role-selection-on-lifted-hover: #F0E5FC;
+  --v7-role-selection-on-lifted-fg: #8839EF;
+}
+[data-v7][data-theme][data-colour-theme="catppuccin-latte"][data-contrast="high"], [data-v7][data-theme][data-colour-theme="catppuccin-latte"][data-v7-beta][data-contrast="high"] {
+  --v7-role-text-secondary: #4C4F69;
+  --v7-role-text-tertiary: #4C4F69;
+  --v7-role-border-default: #5C5F77;
+}
+[data-v7][data-theme][data-colour-theme="catppuccin-latte-dark"], [data-v7][data-theme][data-colour-theme="catppuccin-latte-dark"][data-v7-beta] {
+  --v7-role-surface-page: #1C1B29;
+  --v7-role-surface-raised: #272738;
+  --v7-role-surface-overlay: #2E2D42;
+  --v7-role-surface-lifted: #323146;
+  --v7-role-state-lifted-hover: #403D57;
+  --v7-role-border-subtle: #4D4B64;
+  --v7-role-border-default: #8986A4;
+  --v7-role-paper-line: #242332;
+  --v7-role-text-primary: #ECEAF8;
+  --v7-role-text-secondary: #C5C3D8;
+  --v7-role-text-tertiary: #AAA8BF;
+  --v7-role-action-bg: #B992FF;
+  --v7-role-text-on-action: #231537;
+  --v7-role-link-fg: #C1A3FF;
+  --v7-role-selection-subtle: #423456;
+  --v7-role-selection-fg: #DDCCFF;
+  --v7-role-status-success: #96CE78;
+  --v7-role-status-warning: #F0B46E;
+  --v7-role-status-danger: #FF91AA;
+  --v7-role-status-info: #8CB5FF;
+  --v7-role-surface-sunken: #171620;
+  --v7-role-surface-track: #403D57;
+  --v7-role-surface-muted: #272738;
+  --v7-role-surface-muted-hover: #313142;
+  --v7-role-border-strong: #C5C3D8;
+  --v7-role-text-disabled: #AAA8BF;
+  --v7-role-action-hover: #C7AAFF;
+  --v7-role-action-pressed: #D3BCFF;
+  --v7-role-focus-ring: #ECEAF8;
+  --v7-role-selection-hover: #493A60;
+  --v7-role-state-hover: #313142;
+  --v7-role-state-pressed: #373747;
+  --v7-role-status-danger-solid: #FF91AA;
+  --v7-role-status-danger-hover: #FFA6BB;
+  --v7-role-status-danger-menu: #FF91AA;
+  --v7-role-viz-neutral: #8F8BA6;
+  --v7-role-viz-easy: #8CB5FF;
+  --v7-role-status-success-subtle: #343B40;
+  --v7-role-status-warning-subtle: #3F383E;
+  --v7-role-status-danger-subtle: #413446;
+  --v7-role-status-info-subtle: #333850;
+  --v7-role-viz-heat1: #43395E;
+  --v7-role-viz-heat2: #635189;
+  --v7-role-viz-heat3: #8A6EBF;
+  --v7-role-viz-heat4: #B992FF;
+  --v7-role-selection-on-page: #423456;
+  --v7-role-selection-on-page-hover: #47385D;
+  --v7-role-selection-on-page-fg: #DDCCFF;
+  --v7-role-selection-on-raised: #423456;
+  --v7-role-selection-on-raised-hover: #47385D;
+  --v7-role-selection-on-raised-fg: #DDCCFF;
+  --v7-role-selection-on-overlay: #3E3352;
+  --v7-role-selection-on-overlay-hover: #433759;
+  --v7-role-selection-on-overlay-fg: #DDCCFF;
+  --v7-role-selection-on-lifted: #3F3353;
+  --v7-role-selection-on-lifted-hover: #44375A;
+  --v7-role-selection-on-lifted-fg: #DDCCFF;
+}
+[data-v7][data-theme][data-colour-theme="catppuccin-latte-dark"][data-contrast="high"], [data-v7][data-theme][data-colour-theme="catppuccin-latte-dark"][data-v7-beta][data-contrast="high"] {
+  --v7-role-text-secondary: #ECEAF8;
+  --v7-role-text-tertiary: #ECEAF8;
+  --v7-role-border-default: #C5C3D8;
+}
 
 }

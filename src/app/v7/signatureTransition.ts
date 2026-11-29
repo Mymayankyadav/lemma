@@ -1,6 +1,6 @@
+import {useSurfaceBeta} from '../surfaceBeta';
 import {useContext} from 'react';
 import {UNSAFE_ViewTransitionContext,useLocation} from 'react-router';
-import {isFlagOn} from '../../flags';
 import {useMotionReduced} from '../../ui/v7/effects';
 
 type SignatureKind='path'|'focus'|'review';
@@ -17,13 +17,15 @@ export function signatureForRoutes(from:string,to:string):Signature|undefined{
 }
 
 export function useSignatureNavigation():boolean{
+ const uiBeta=useSurfaceBeta();
  const reduced=useMotionReduced();
- return isFlagOn('uiScreens')&&!reduced&&typeof document!=='undefined'&&typeof document.startViewTransition==='function';
+ return uiBeta&&!reduced&&typeof document!=='undefined'&&typeof document.startViewTransition==='function';
 }
 
 export function useActiveRouteSignature(){
+ const uiBeta=useSurfaceBeta();
  const transition=useContext(UNSAFE_ViewTransitionContext);
- if(!isFlagOn('uiScreens')||!transition?.isTransitioning)return;
+ if(!uiBeta||!transition?.isTransitioning)return;
  return signatureForRoutes(transition.currentLocation.pathname,transition.nextLocation.pathname);
 }
 

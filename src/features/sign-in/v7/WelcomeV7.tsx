@@ -1,3 +1,4 @@
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {useState} from 'react';
 import {useNavigate} from 'react-router';
 import {Copy} from 'lucide-react';
@@ -20,10 +21,11 @@ export default function WelcomeV7(){
  return isFlagOn('v7Room')?<RoomWelcome/>:<LegacyWelcome/>;
 }
 function LegacyWelcome(){
+ const uiBeta=useSurfaceBeta();
  const navigate=useNavigate(),settings=useSettings(),update=useUpdateSettings(),notify=useToast(),path=useNewPath();
  const [step,setStep]=useState(0),[hours,setHours]=useState(2),[dayEnd,setDayEnd]=useState('17:00'),[remind,setRemind]=useState(true),[busy,setBusy]=useState(false);
  const data=settings.data;
- const foundations=isFlagOn('uiFoundations');
+ const foundations=uiBeta;
  async function finish(extra:Record<string,unknown>={}){
   setBusy(true);
   try{if(data&&getMode()!=='demo')await update.mutateAsync({ui:{...(data.ui??{}),welcomed:true},...extra});}

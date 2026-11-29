@@ -144,9 +144,9 @@
  }
  #exam-ledger-rows {scroll-margin-top:15rem;}
 }
-:where(html[data-ui-screens]) .v7-exam-summary {position:static;}
+:where(html[data-v7-beta]) .v7-exam-summary {position:static;}
 @media (max-width:699px) {
- :where(html[data-ui-screens]) .v7-exam-row-toggle {grid-template-columns:minmax(0,3fr) minmax(0,2fr);}
+ :where(html[data-v7-beta]) .v7-exam-row-toggle {grid-template-columns:minmax(0,3fr) minmax(0,2fr);}
 }
 /* N251: the exam tutor's title matches the checkpoint tutor's (tutor.css .tutor-header-title strong); the phase
    colours only the status line. */

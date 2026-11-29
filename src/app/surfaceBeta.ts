@@ -1,5 +1,4 @@
 import {useSyncExternalStore} from 'react';
-import {isFlagOn} from '../flags';
 
 export const SURFACE_BETA_KEY = 'lemma.v7.beta-testing';
 const changed = 'lemma:beta-testing-changed';
@@ -46,12 +45,11 @@ export function useSurfaceBeta() {
   return useSyncExternalStore(subscribe, surfaceBetaEnabled, () => false);
 }
 
-/** Released motion is independent of the opt-in surface experiments. */
+/** The existing Beta testing preference owns the complete UI preview and its motion. */
 export function baseSurfaceMotionEnabled() {
-  return isFlagOn('uiFoundations') || surfaceBetaEnabled();
+  return surfaceBetaEnabled();
 }
 
 export function useBaseSurfaceMotion() {
-  const beta = useSurfaceBeta();
-  return isFlagOn('uiFoundations') || beta;
+  return useSurfaceBeta();
 }

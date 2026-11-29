@@ -1,3 +1,4 @@
+import {useSurfaceBeta} from '../surfaceBeta';
 import {Children,isValidElement,useEffect,useRef,useState,type MouseEvent,type ReactNode,type RefObject} from 'react';
 import {Link,useLocation} from 'react-router';
 import {ChevronLeft,Inbox,Search,Settings} from 'lucide-react';
@@ -20,6 +21,7 @@ export function HubHeader({title,date,settings=false,display=false,control,title
  headingRef?:RefObject<HTMLHeadingElement|null>;
  /** N161: one compact control beside the title (Calendar's view menu on a phone). */
  control?:ReactNode;titleControl?:ReactNode;children?:ReactNode;titleFollowsTab?:boolean;extraAction?:ReactNode}){
+ const uiBeta=useSurfaceBeta();
  const findSelected=(nodes:ReactNode):string|undefined=>{
   for(const node of Children.toArray(nodes)){
    if(!isValidElement<{children?:ReactNode;'aria-current'?:string}>(node))continue;
@@ -28,7 +30,7 @@ export function HubHeader({title,date,settings=false,display=false,control,title
   }
  };
  if(isFlagOn('v7Room')&&!display&&titleFollowsTab)title=findSelected(children)??title;
- const pending=useHome().data?.pendingProposals??0,screens=isFlagOn('uiScreens');
+ const pending=useHome().data?.pendingProposals??0,screens=uiBeta;
  // N157 · AW3: the app's daily check found a newer APK (only the Android app writes this).
  const update=useDevicePrefValue<number|null>('updateAvailable',null);
  // CD1: on hubs other than Today the title row is a sticky solid bar whose Title 32 shrinks to Subhead 20 once the page

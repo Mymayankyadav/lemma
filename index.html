@@ -13,25 +13,35 @@
          from the build's v7 flag (src/app/paper.ts, filled in by vite.config.ts). */
       (function(){
         var colors={graph:'__PAPER_DAY__','graph-night':'__PAPER_NIGHT__'},mode='auto';
+        var colourThemes=__COLOUR_THEMES__,family='warm';
         try{var saved=JSON.parse(localStorage.getItem('lemma.ui')||'null');
           if(saved&&typeof saved==='object'){
             if(['auto','day','night'].includes(saved.mode))mode=saved.mode;
             else if(saved.theme==='graph')mode='day';
             else if(saved.theme==='graph-night')mode='night';
+            if(saved.family==='catppuccin')family='catppuccin';
+            var savedTheme=colourThemes.find(function(theme){return theme.id===saved.theme;});
+            if(savedTheme){family=savedTheme.family;if(!['auto','day','night'].includes(saved.mode))mode=savedTheme.mode;}
           }}catch(_){}
         var query=new URLSearchParams(location.search);
         if(['auto','day','night'].includes(query.get('mode')))mode=query.get('mode');
         if(query.get('theme')==='graph')mode='day';
         else if(query.get('theme')==='graph-night')mode='night';
         else if(query.get('theme')==='system')mode='auto';
+        var queriedTheme=colourThemes.find(function(theme){return theme.id===query.get('theme');});
+        if(queriedTheme){family=queriedTheme.family;mode=queriedTheme.mode;}
         var actual=mode==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'graph-night':'graph'):mode==='day'?'graph':'graph-night';
+        var colourTheme=colourThemes.find(function(theme){return theme.family===family&&theme.mode===(actual==='graph-night'?'night':'day');});
+        var paperColour=colourTheme.preview.page;
         document.documentElement.dataset.theme=actual;
+        document.documentElement.dataset.colourTheme=colourTheme.id;
         document.documentElement.dataset.appearanceMode=mode;
         document.documentElement.dataset.density='compact';
-        document.querySelectorAll('meta[name="theme-color"]').forEach(function(meta){meta.setAttribute('content',colors[actual]);});
+        document.querySelectorAll('meta[name="theme-color"]').forEach(function(meta){meta.setAttribute('content',paperColour||colors[actual]);});
         /* incident #1376: the splash (below) paints this same build paper, so index.html carries no fixed paper hex. */
-        document.documentElement.style.setProperty('--lemma-paper',colors[actual]);
-        try{localStorage.setItem('lemma.ui',JSON.stringify({mode:mode}))}catch(_){}
+        document.documentElement.style.setProperty('--lemma-paper',paperColour||colors[actual]);
+        try{localStorage.setItem('lemma.ui',JSON.stringify(family==='warm'?{mode:mode}:{mode:mode,family:family}));
+          document.documentElement.toggleAttribute('data-v7-beta',localStorage.getItem('lemma.v7.beta-testing')==='1');}catch(_){}
       })();
     </script>
     <!-- Route-only early module request: avoid waiting for App's static graph on

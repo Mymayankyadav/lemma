@@ -1,5 +1,5 @@
 /** Motion duration values are seconds in JavaScript. Fallbacks mirror motion.css for SSR and tests. */
-const foundations=()=>typeof document!=='undefined'&&document.documentElement.hasAttribute('data-ui-foundations');
+const foundations=()=>typeof document!=='undefined'&&document.documentElement.hasAttribute('data-v7-beta');
 function readToken(name: string): string {
   return typeof document === 'undefined' ? '' : getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }

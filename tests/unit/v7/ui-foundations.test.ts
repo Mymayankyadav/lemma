@@ -30,11 +30,11 @@ function mix(foreground: string, background: string, alpha: number) {
 }
 
 describe('v7 UI foundations', () => {
- it('keeps both audit flags off by default and independently previewable', () => {
-  expect(FLAG_DEFAULTS.uiFoundations).toBe(false);
-  expect(FLAG_DEFAULTS.uiScreens).toBe(false);
-  expect(resolveFlags({ allowOverrides: true, search: '?flags=uiFoundations' })).toMatchObject({ uiFoundations: true, uiScreens: false });
-  expect(resolveFlags({ allowOverrides: true, search: '?flags=uiScreens' })).toMatchObject({ uiFoundations: false, uiScreens: true });
+ it('removes the separate UI overrides so only the existing Beta preference controls the preview', () => {
+  expect(FLAG_DEFAULTS).not.toHaveProperty('uiFoundations');
+  expect(FLAG_DEFAULTS).not.toHaveProperty('uiScreens');
+  expect(FLAG_DEFAULTS).not.toHaveProperty('todayNextStep');
+  expect(resolveFlags({ allowOverrides: true, search: '?flags=uiFoundations,uiScreens,todayNextStep' })).toEqual(FLAG_DEFAULTS);
  });
 
  it.each(['day', 'night'] as const)('meets the unrounded %s surface and paper ratios', mode => {

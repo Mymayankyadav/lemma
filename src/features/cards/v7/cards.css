@@ -63,8 +63,8 @@
  :where(html[data-v7]) .v7-editor-key-edge {position:relative;min-width:0;}
  :where(html[data-v7]) .v7-editor-key-edge::after {content:"";position:absolute;inset:0 0 0 auto;width:var(--v7-space-3);pointer-events:none;background:linear-gradient(to right,transparent,var(--v7-role-surface-overlay));}
  :where(html[data-v7]) .v7-editor-keys {display:flex;gap:var(--v7-space-1);overflow-x:auto;padding:var(--v7-space-1) var(--v7-space-4) var(--v7-space-1) var(--v7-space-1);scrollbar-width:thin;}
- :where(html[data-v7][data-ui-screens]) .v7-editor-key-edge::after {content:none;}
- :where(html[data-v7][data-ui-screens]) .v7-editor-keys {overscroll-behavior-inline:contain;scroll-padding-inline:var(--v7-space-5);}
+ :where(html[data-v7][data-v7-beta]) .v7-editor-key-edge::after {content:none;}
+ :where(html[data-v7][data-v7-beta]) .v7-editor-keys {overscroll-behavior-inline:contain;scroll-padding-inline:var(--v7-space-5);}
  :where(html[data-v7]) .v7-editor-key-cue {display:none;position:absolute;inset-block:0;inset-inline-end:0;width:var(--v7-space-8);place-items:center end;pointer-events:none;
   color:var(--v7-role-text-secondary);background:linear-gradient(to right,transparent,var(--v7-role-surface-overlay) var(--v7-space-4));}
  :where(html[data-v7]) [data-more-keys] > .v7-editor-key-cue {display:grid;}

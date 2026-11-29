@@ -1,5 +1,5 @@
+import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {isFlagOn} from '../../flags';
 import {Picker} from './Picker';
 import {moveRovingFocus} from './RadioGroup';
 
@@ -62,8 +62,9 @@ export function Segmented({
   panelId?: string;
   measureUnwrapped?: boolean;
 }) {
+ const uiBeta=useSurfaceBeta();
   const tabSemantics=tabs&&!!panelId;
-  const foundations = isFlagOn("uiFoundations");
+  const foundations = uiBeta;
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const indicator = useRef<HTMLSpanElement>(null);
   // V11: labels never overlap. When they do not fit (large text, a narrow phone), a choice of more than three becomes

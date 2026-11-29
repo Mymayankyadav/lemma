@@ -3,7 +3,7 @@ import {MoreActions} from '../../../ui/v7/ActionSheet';
 import {GoalEditor} from './GoalEditor';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {useStudyUi} from '../../../data/StudyUiRelease';
-import {useBaseSurfaceMotion} from '../../../app/surfaceBeta';
+import {useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
 import {GRADES,GRADE_KEYS} from '../../../ui/v7/grades';
 import {Illustration} from '../../../ui/v7/Illustration';
 import {useMemo,useState} from 'react';
@@ -88,8 +88,9 @@ const noGoals:GoalRecord[]=[];
 
 /** One range control for the figures and charts on Overview and Learning. */
 export default function ProgressV7(){
+ const uiBeta=useSurfaceBeta();
  const studyRepair=useStudyUi();
- const animateRange=useBaseSurfaceMotion(),screens=isFlagOn('uiScreens');
+ const animateRange=useBaseSurfaceMotion(),screens=uiBeta;
  const [params,setParams]=useSearchParams(),settings=useSettings(),subjects=useSubjects(),notify=useToast();
  const tab:Tab=params.get('tab')==='learning'?'learning':'overview';
  const range:ProgressRange=asRange(params.get('range'));

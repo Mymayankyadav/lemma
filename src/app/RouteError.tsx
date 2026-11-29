@@ -61,9 +61,10 @@ export function markLoadingSurface(element:HTMLElement|null){
 }
 
 export function RouteFallback(){
+ const uiBeta=useSurfaceBeta();
  const {pathname}=useLocation(),preference=useSurfaceBeta(),v7=isFlagOn('v7Shell');
  const beta=v7&&preference;
- const foundations=v7&&isFlagOn('uiFoundations');
+ const foundations=v7&&uiBeta;
  const [visible,setVisible]=useState(false);
  useEffect(()=>{
   if(!beta||foundations)return;

@@ -25,7 +25,7 @@ import {useToast} from '../../../ui/Toast';
 import {kitSubject} from '../../atlas/v7/model';
 import {useOverdueSummary} from '../../calendar/v7/overdue';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
-import {useBaseSurfaceMotion} from '../../../app/surfaceBeta';
+import {useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
 import TaskSheet from './TaskSheetV7';
 import {readCapturedTaskDraft} from '../taskDraft';
 import {applyFilter,civilDay,dayWord,dueChip,estimateText,groupTodo,isOverdue,noFilter,reorderedTasks,segmentOf,segments,swipeIntent,type Segment,type TaskFilter} from './tasksModel';
@@ -220,6 +220,7 @@ interface RowProps{enter:EnterMark;task:TaskRecord;list:readonly TaskRecord[];no
  onReorder:(list:readonly TaskRecord[],from:string,to:string)=>Promise<void>;board?:boolean;onMove?:(task:TaskRecord,status:TaskRecord['status'])=>void}
 const columns:TaskRecord['status'][]=['backlog','in_progress','completed'];
 function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,onSchedule,onReorder,board=false,onMove}:RowProps){
+ const uiBeta=useSurfaceBeta();
  const done=task.status==='completed',closed=done||task.status==='cancelled',chip=closed?null:dueChip(task,now,zone),estimate=estimateText(task.estimateMinutes);
  const [dx,setDx]=useState(0),[revealed,setRevealed]=useState(false),start=useRef<{x:number;y:number}|null>(null);
  const row=useRef<HTMLLIElement>(null);
@@ -228,7 +229,7 @@ function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,on
  useEffect(()=>()=>window.clearTimeout(drawTimer.current),[]);
  const complete=()=>{
   if(busy||drawn||closed)return;
-  if(isFlagOn('uiFoundations')){
+  if(uiBeta){
    setDrawn(true);
    // Persist immediately. The tick and an acknowledged collapse run before the list moves the task.
    const tick=new Promise<void>(resolve=>{
