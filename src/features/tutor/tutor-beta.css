@@ -7,12 +7,12 @@
 :where(html[data-v7-beta]) .lemma-tutor .tutor-header {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--v7-space-1);
+  gap: var(--v7-space-1) 2px;
   min-block-size: 56px;
   padding-inline: var(--v7-space-1);
 }
 :where(html[data-v7-beta]) .lemma-tutor .tutor-header-title {
-  flex: 1 1 6em;
+  flex: 1 1 min-content;
   justify-content: flex-start;
   min-inline-size: 0;
 }
@@ -20,7 +20,7 @@
   display: grid;
   min-inline-size: 0;
   line-height: 1.2;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 :where(html[data-v7-beta]) .lemma-tutor .tutor-header-title :is(strong, small) {
   overflow: visible;

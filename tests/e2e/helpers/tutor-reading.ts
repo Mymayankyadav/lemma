@@ -19,6 +19,9 @@ export async function chooseTutorBrush(page: Page, accent: boolean, width?: numb
   await options.getByRole('button', {name:accent?'Accent ink':'Neutral ink', exact:true}).click();
   if(width)await options.getByRole('button', {name:`Pen width ${width}`, exact:true}).click();
   await options.getByRole('button', {name:'Close', exact:true}).click();
+  await options.waitFor({state:'hidden'});
+  // The leaving sheet captures pointer events until its fade finishes.
+  await page.locator('[data-layer-exit]').waitFor({state:'detached'});
 }
 
 export async function drawTutorStroke(page: Page, offset: number) {

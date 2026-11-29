@@ -61,6 +61,42 @@ for(const [width,height] of [[390,844],[820,1148]]){
  });
 }
 
+test('the checkpoint title fits alongside presence and a running timer',async({page})=>{
+ const start=new Date('2026-11-09T13:30:56+05:30');
+ await page.setViewportSize({width:390,height:844});
+ await page.clock.setFixedTime(start);
+ await page.goto(tutor);
+ await page.getByRole('button',{name:'Study timer',exact:true}).click();
+ const timer=page.getByRole('dialog',{name:'Study timer',exact:true});
+ await timer.getByRole('button',{name:'Start timer',exact:true}).click();
+ await expect(timer.getByRole('button',{name:'Pause timer',exact:true})).toBeEnabled();
+ await timer.getByRole('button',{name:'Close',exact:true}).click();
+ await page.clock.setFixedTime(new Date(start.getTime()+724_000));
+ await expect(page.getByRole('button',{name:'Pause study timer · 12:04',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Tutor status: Not listening',exact:true})).toBeVisible();
+ await page.evaluate(()=>document.fonts.ready);
+ const title=page.locator('.tutor-header-checkpoint strong');
+ const lines=await title.evaluate(node=>{
+  const range=document.createRange();range.selectNodeContents(node);
+  return range.getClientRects().length;
+ });
+ expect(lines).toBe(1);
+
+ await page.setViewportSize({width:320,height:568});
+ const header=page.locator('.tutor-header');
+ const controls=await header.getByRole('button').evaluateAll(buttons=>buttons.map(button=>{
+  const {left,right,width,height}=button.getBoundingClientRect();
+  return {left,right,width,height};
+ }));
+ expect(controls).toHaveLength(4);
+ for (const box of controls) {
+  expect(box.width).toBeGreaterThanOrEqual(44);
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.left).toBeGreaterThanOrEqual(0);
+  expect(box.right).toBeLessThanOrEqual(320);
+ }
+});
+
 test('the equation consent explanation fits in the sheet and declining leaves the drawing',async({page,context})=>{
  const requests:string[]=[];
  await context.route('https://huggingface.co/**',route=>{requests.push(route.request().url());return route.abort();});

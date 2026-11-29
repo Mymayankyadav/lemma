@@ -70,7 +70,11 @@
  :where(html[data-v7]) .v7-cal-block strong {font:600 var(--v7-type-supporting)/var(--v7-leading-supporting) var(--v7-sans);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;}
  :where(html[data-v7]) .v7-cal-block[data-size="title"] strong {-webkit-line-clamp:1;line-clamp:1;}
  :where(html[data-v7]) .v7-cal-block small {color:var(--v7-role-text-secondary);font:400 var(--v7-type-caption)/var(--v7-leading-caption) var(--v7-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
- :where(html[data-v7]) .v7-cal-block[data-kind="busy"] > :is(button,div) {background-color:var(--v7-role-surface-track);background-image:linear-gradient(135deg,var(--v7-role-border-subtle) 25%,transparent 25% 50%,var(--v7-role-border-subtle) 50% 75%,transparent 75%);background-size:8px 8px;color:var(--v7-role-text-secondary);}
+ :where(html[data-v7]) :is(.v7-cal-block[data-kind="busy"] > :is(button,div),.v7-cal-busy-underlay) {
+  background-image:linear-gradient(135deg,var(--v7-calendar-hatch,var(--v7-role-border-subtle)) 25%,transparent 25% 50%,var(--v7-calendar-hatch,var(--v7-role-border-subtle)) 50% 75%,transparent 75%);
+  background-size:8px 8px;
+ }
+ :where(html[data-v7]) .v7-cal-block[data-kind="busy"] > :is(button,div) {background-color:var(--v7-role-surface-track);color:var(--v7-role-text-secondary);}
  :where(html[data-v7]) .v7-cal-block[data-kind="busy"] > :is(button,div)::before {background:var(--v7-role-border-default);}
  :where(html[data-v7]) .v7-cal-block[data-kind="logged"] > :is(button,div) {--v7-cal-fill:color-mix(in oklab,var(--v7-subject,var(--v7-role-text-secondary)) 34%,var(--v7-role-surface-page));background:var(--v7-cal-fill);}
  /* N168: the title and caption sit on the card's own fill, so a gap drawn behind them never strikes through the text. */
@@ -547,7 +551,7 @@
  --v7-calendar-hatch:color-mix(in oklab,var(--v7-role-border-subtle) 38%,transparent);
  position:absolute;inset-inline:var(--v7-hairline);pointer-events:none;
  border:var(--v7-hairline) solid var(--v7-role-border-subtle);border-radius:var(--v7-radius-2);
- background:repeating-linear-gradient(135deg,var(--v7-calendar-hatch) 0 var(--v7-space-1),transparent var(--v7-space-1) var(--v7-space-2));
+ background-size:var(--v7-space-4) var(--v7-space-4);
 }
 :where(html[data-v7][data-v7-beta]) .v7-cal-block[data-busy-underlay],
 :where(html[data-v7][data-v7-beta]) .v7-cal-block[data-busy-underlay] > [data-calendar-block] {background:transparent;}

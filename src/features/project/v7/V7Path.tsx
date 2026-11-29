@@ -232,6 +232,8 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
  const online=useOnline(),data=query.data,cps=useMemo(()=>data?.checkpoints??[],[data]);
  useEffect(()=>examEnabled&&online?afterPaintOnIdle(examSetupModule.warm):undefined,[examEnabled,online]);
  const waitingForExam=examEnabled&&online&&!!exam.owner&&(exam.loading||exam.evidencePending);
+ // The active exam panel sits above the tabs. Commit them together so late exam data cannot move the Plan.
+ const waitingForSections=waitingForExam&&(!beta||tab==='Exam'||exam.loading||sitting?.status==='active');
  const sideOverview=wide&&tab==='Plan';
  const estimates=usePathEstimates(cps),stages=useMemo(()=>groupCheckpointStages(cps),[cps]);
  const currentIndex=cps.findIndex(cp=>cp.ui==='now'),current=currentIndex>=0?cps[currentIndex]:null;
@@ -346,7 +348,7 @@ export default function V7Path({selectedSlug}:{selectedSlug?:string}={}){
     {!!estimates.total&&!estimates.hasCapacity&&<Link className="v7-path-chip-action v7-target" data-v7-state="chip" to={scheduleHref}>Set time<ChevronRight size={14} aria-hidden="true"/></Link>}{project.status==='paused'&&<StatusBadge tone="warning">Paused</StatusBadge>}</div>}
    {isFlagOn('v7Qed')&&(project.status==='done'||data.total>0&&data.done>=data.total)&&<p className="v7-subhead"><ProofEnd/> Q.E.D.</p>}
   </header>
-  {waitingForExam&&(!beta||tab==='Exam')?<div role="status" aria-label="Loading path sections"><Skeleton/><Skeleton/></div>:<>
+  {waitingForSections?<div role="status" aria-label="Loading path sections"><Skeleton/><Skeleton/></div>:<>
   {params.get('new')==='1'&&cps.length>0&&<section className="v7-path-tell" aria-label="Tell your tutor">
    <p className="v7-eyebrow">Plan with your tutor</p>
    <Button variant="primary" onClick={()=>{void navigator.clipboard?.writeText(planPrompt(project.title)).then(()=>notify('Prompt copied',{tone:'success'})).catch(()=>notify('Copy was unavailable'));}}><Copy aria-hidden="true"/>Copy prompt</Button>

@@ -6,14 +6,6 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
-## N262 Implement the UI audit plan in one coordinated PR
-
-Stage: Harden · Status: open · Needs: — · Assigned: chat-7305#m4xq
-Done = The owner-supplied N262–N294 audit workstreams are implemented and measured in one PR: audit and regression gates; focus, contrast and keyboard defects; surfaces, states, layout and motion; sheets and screen clarity; platform layouts and cold-start performance. The target screen designs are available through the existing Beta testing setting, with the dedicated UI flags removed and all four owner-supplied colour themes available in Appearance.
-Tests: Deterministic Day/Night visual comparisons, axe and design-ratchet checks, targeted unit/browser regressions, production build and unchanged repository gates. Physical-device results and owner visual approval are recorded as separate acceptance evidence.
-Scope: Frontend UI and loading, audit scripts and tests, the N290 CI/Playwright gate integration, axe-core dev dependency, and docs/current/N262–N294 records. The owner explicitly requested one PR and progress commits about every fifteen minutes.
-Not: Study or scheduling algorithm changes, live account mutations, backend schema changes, automatic merge, or unverified default-on release claims.
-
 ## N257 Stop replaying stale symbol reads from the equation paper
 
 Stage: Harden · Status: done · Needs: — · Assigned: chat-816327#gm8s

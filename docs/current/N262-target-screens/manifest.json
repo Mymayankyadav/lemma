@@ -1,86 +1,88 @@
 {
   "captured": "2026-11-29",
-  "implementation": "PR1903 target-screen follow-up",
+  "implementation": "PR1903 resumed target-screen verification",
   "viewport": {
     "width": 390,
     "height": 844
   },
+  "deviceScaleFactor": 2,
   "browser": "Chromium 158",
   "seedClock": "2026-11-09T13:43:00+05:30",
   "timeZone": "Asia/Kolkata",
+  "captureMode": "demo with real UI actions",
   "approvedVisualBaseline": false,
   "images": [
     {
       "file": "01-today.png",
       "width": 780,
       "height": 1688,
-      "sha256": "93d601b61cc61a0771ae20fe34c0ba07097dbc6f513f61751a963db6cc2ea175"
+      "sha256": "343f1cc92e0f5b92352673e9aef981da4b4bf0f0f0d2e337d04fa5bb286614d0"
     },
     {
       "file": "02-atlas.png",
       "width": 780,
       "height": 1688,
-      "sha256": "4d33c5f06e5246687d043ed1f1d203c3699148dff77ce76508e80aec138d6bb6"
+      "sha256": "fdff4cfef92241fb107ce1f9579eb47b5ae756f0a0e59c6aa8fdc1f11c32f22c"
     },
     {
       "file": "03-atlas-layers.png",
       "width": 780,
       "height": 1688,
-      "sha256": "dcd91176dbde8fcd3b6e1d2d0d4035b75f0719771b6648bd0736a568dd0bf93a"
+      "sha256": "50bbd3cf39966228b85b98b0241f97d4ff83022d1b2053423fe49e9f71068602"
     },
     {
       "file": "04-tutor-reading.png",
-      "width": 390,
-      "height": 844,
-      "sha256": "24c53ff5fd3829fbacc5419ae79ae4a0ceeb01c93dc000c307a195b03825c100"
+      "width": 780,
+      "height": 1688,
+      "sha256": "cc3c8562509fc7a86c07bbacb42be7a35c4d333bfac503718699d63151f0e3a3"
     },
     {
       "file": "05-tutor-scratch.png",
-      "width": 390,
-      "height": 844,
-      "sha256": "1d6c1c3c5fca97fe7087c8d9bdab8f8feff627dd51ad5762d2406a2b0d570456"
+      "width": 780,
+      "height": 1688,
+      "sha256": "6338741a50a69535eff44c592825462c02c9d94255c52f63ad0ef1d977d6d404"
     },
     {
       "file": "06-path.png",
       "width": 780,
       "height": 1688,
-      "sha256": "53ae87bb2780bf0891bee6bda0729ea39b0a17704c32a2e0fd76535584d323a5"
+      "sha256": "52c9f70a18da6aca0f7ed1d57e7f596d8316f83fc223512c5b5cff521886a849"
     },
     {
       "file": "07-calendar-day.png",
       "width": 780,
       "height": 1688,
-      "sha256": "e0c78742688a1808cb9fd2c39d3a10cb0a416736039408f6206eff48e2e26e2e"
+      "sha256": "4d81b3382728c024b58c977ca22463a162b6885bd98bb87a8301b2c57d3155a5"
     },
     {
       "file": "09-today-first-run.png",
       "width": 780,
       "height": 1688,
-      "sha256": "840860f0f94a795f1d37f55335da211f2452752daff4603c4ed103a00868de7f"
+      "sha256": "067c145079551cd8272caf11a741ccf2509efdbb50c03693f9a654d248c16641"
     },
     {
       "file": "10-settings-themes.png",
       "width": 716,
       "height": 986,
-      "sha256": "55c4af0fd2d2200d3cef5de71194c2e7c5f5461accb6e03c27083048cd86079b"
+      "sha256": "60d0d859e55d7d5c9b05ecc0526214ae2d65e5bfaaa07c765983609e46c8c620"
     },
     {
       "file": "11-today-warm-paper.png",
       "width": 780,
       "height": 1688,
-      "sha256": "d6a149fce5f16fe98585d61b3039494416257abcc67370264b33a1087a98a4cd"
+      "sha256": "c8248d88b4183082e690e368f7f72ac1fab4d1cf6e8a989dc8208f12ffb566b8"
     },
     {
       "file": "12-today-catppuccin-latte.png",
       "width": 780,
       "height": 1688,
-      "sha256": "474c79b45ad02a76974a6c9495feaba68b1b17ece67defc699a22417766eecb8"
+      "sha256": "21cb45bd1e14ead4c0e8c6198ad9ef862f3cc21b41b08a0b5312e8ec7d0a2eaa"
     },
     {
       "file": "13-today-catppuccin-latte-dark.png",
       "width": 780,
       "height": 1688,
-      "sha256": "6c621e36db778742ee5f7cf5b9ca06e6172d01b84abcf02b0a2d06589ad42e72"
+      "sha256": "00508b15f32e4ae75bff3b1924485e4141a5d1c58402ec639dc3667009b524ca"
     }
   ]
 }
