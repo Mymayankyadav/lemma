@@ -1,4 +1,4 @@
-import {expect,test} from '@playwright/test';
+import {expect,test,type Page} from '@playwright/test';
 import {at,NOW,DATE} from './v7-scenes';
 import {enableSurfaceBeta} from './helpers/surface-preview';
 import {REDUCE_EFFECTS_KEY} from '../../src/ui/v7/effects';
@@ -6,6 +6,13 @@ import {REDUCE_EFFECTS_KEY} from '../../src/ui/v7/effects';
 test.beforeEach(async({page})=>{
  await enableSurfaceBeta(page);
 });
+
+async function startReview(page:Page){
+ await page.clock.setFixedTime(NOW);
+ await page.goto(at('/review'));
+ // The fixed audit date is inside the demo's after-exam return window.
+ await page.getByRole('region',{name:'Review counts'}).getByRole('button',{name:/^Start manageable round, \d+ cards?$/}).click();
+}
 
 test('Calendar view selection and the requested date survive the full view loop',async({page})=>{
  await page.setViewportSize({width:1440,height:900});
@@ -55,9 +62,7 @@ test('Atlas neighbour picks keep the detent and focus, and Back restores the pre
 
 test('Review continues a committed swipe from the release point and focuses the next question',async({page})=>{
  await page.emulateMedia({reducedMotion:'no-preference'});
- await page.clock.setFixedTime(NOW);
- await page.goto(at('/review'));
- await page.getByRole('button',{name:/^(Start review, \d+ cards?|Resume)/}).first().click();
+ await startReview(page);
  await page.getByRole('button',{name:'Show answer'}).click();
  await expect(page.getByRole('group',{name:'Answer',exact:true})).toBeFocused();
  const card=page.getByRole('article',{name:'Review card',exact:true}),box=await card.boundingBox();
@@ -88,9 +93,7 @@ test('Review continues a committed swipe from the release point and focuses the 
 });
 
 test('rapid review grade keys are accepted once per revealed card',async({page})=>{
- await page.clock.setFixedTime(NOW);
- await page.goto(at('/review'));
- await page.getByRole('button',{name:/^(Start review, \d+ cards?|Resume)/}).first().click();
+ await startReview(page);
  const progress=page.getByRole('progressbar',{name:'Review progress',exact:true});
  await expect(progress).toHaveAttribute('aria-valuenow','0');
  for(let number=1;number<=5;number++){
@@ -106,9 +109,7 @@ test('rapid review grade keys are accepted once per revealed card',async({page})
 
 test('Undo waits for a grade in flight and restores the same question',async({page})=>{
  await page.emulateMedia({reducedMotion:'no-preference'});
- await page.clock.setFixedTime(NOW);
- await page.goto(at('/review'));
- await page.getByRole('button',{name:/^(Start review, \d+ cards?|Resume)/}).first().click();
+ await startReview(page);
  const question=page.getByRole('group',{name:'Question',exact:true}),original=await question.textContent();
  await page.getByRole('button',{name:'Show answer'}).click();
  await page.evaluate(()=>{
@@ -137,9 +138,7 @@ for(const preference of ['system','settings'] as const){
  test('Review overlaps the outgoing and incoming fades with '+preference+' reduced motion',async({page})=>{
   await page.emulateMedia({reducedMotion:preference==='system'?'reduce':'no-preference'});
   if(preference==='settings')await page.addInitScript(key=>localStorage.setItem(key,'1'),REDUCE_EFFECTS_KEY);
-  await page.clock.setFixedTime(NOW);
-  await page.goto(at('/review'));
-  await page.getByRole('button',{name:/^(Start review, \d+ cards?|Resume)/}).first().click();
+  await startReview(page);
   await page.getByRole('button',{name:'Show answer'}).click();
   const card=page.getByRole('article',{name:'Review card',exact:true});
   await card.evaluate(old=>{
