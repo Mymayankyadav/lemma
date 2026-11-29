@@ -6,6 +6,14 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N261 Build Lemma Money from the attached plan in one PR
+
+Stage: Build · Status: in progress · Needs: — · Assigned: chat-91#k7m2
+Done = Implement the attached Lemma Money plan as one integrated, default-off feature: ledger and commands, evidence/imports, forecast and decisions, supplies, investments, scoped MCP, phone capture and guarded L2 handoffs. Maintain a done/remaining checklist and record verification and external qualification gates honestly.
+Tests: Focused mathematical, command, privacy and owner-isolation regressions; TypeScript and targeted integration checks; rigorous self-review of each lane and the integrated diff. Supabase changes require independent review.
+Scope: src/data/money/**; src/features/money/**; feature flags and Money integration touchpoints in app, Home, Capture, Calendar, Search and Inbox; additive Money migrations and functions; Android Money intake and handoff integration; tests/** (Money coverage); research/money-sim/**; docs/implementation/money/**; docs/current/N261.md; NEXT.md.
+Not: Production activation before Harden, automated money movement, in-app AI, new dependencies, changes to protected CI rules, existing migration edits, or a second PR.
+
 ## N257 Stop replaying stale symbol reads from the equation paper
 
 Stage: Harden · Status: done · Needs: — · Assigned: chat-816327#gm8s
