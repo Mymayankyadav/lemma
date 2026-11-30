@@ -6,6 +6,14 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N298 Tutor header keeps long titles to two lines; quiet grounds show on the Tutor and in Warm Graphite OLED
+
+Stage: Harden · Status: done · Needs: — · Assigned: chat-5130#q7zt
+Done = With Beta testing, a long checkpoint title in the Tutor header takes at most two lines (ellipsis after), so the header keeps its size. The Tutor's quiet ground (fore-edge) shows behind the conversation instead of under an opaque page, and Warm Graphite OLED shows the dark grounds with their backdrop mapped to true black. Cards and the composer stay solid.
+Tests: tests/e2e/v7-tutor-ground.spec.ts (ground visible in Warm Graphite and OLED, OLED's empty middle true black, two-line title), failing before the fix; n157-u4's Reduce effects count holds.
+Scope: src/ui/v7/paper.css, src/features/tutor/tutor-beta.css, the test above and docs/current/N298.md.
+Not: New artwork, other colour families, the header's controls or the presence pill.
+
 ## N297 Beta Tutor answer box and keys match the regular app; Android keys, device keyboard and smooth background
 
 Stage: Harden · Status: done · Needs: — · Assigned: chat-5130#q7zt
