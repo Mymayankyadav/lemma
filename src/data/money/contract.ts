@@ -3,6 +3,8 @@ import type { ExecutionRecord } from './execution-record';
 import type { MoneyAccrualInputs, MoneyEssentialsSummary } from './accrual-inputs';
 import type { InvestmentImportPreview, InvestmentImportRequest, InvestmentPlan, InvestmentReport } from './investment-report';
 import type { ReceiptInput, ReceiptPreview } from './receipt';
+import type { SavedDecisionOption, SavedDecisionOptionDraft } from './saved-options';
+export type { SavedDecisionOption, SavedDecisionOptionDraft } from './saved-options';
 
 /** Money values cross a boundary as safe integer paise; units and rates remain decimal strings. */
 export type MoneyMinor = number;
@@ -89,6 +91,11 @@ export interface SupplyItem {
   levelState?: 'enough' | 'low' | 'out';
   levelEstimate?: { low: number; high: number; runout: { low: number | null; median: number | null; high: number | null } };
 }
+export interface SupplyObservation {
+  id: string; on: CivilDate; kind: 'count' | 'level' | 'purchase' | 'use' | 'waste';
+  quantity: string; levelState?: SupplyItem['levelState']; source: 'reported' | 'receipt' | 'sync';
+  unitPriceMinor?: MoneyMinor; entryId?: string;
+}
 export interface Holding {
   id: string; version: number; accountId: string; instrumentId: string; label: string;
   kind: 'mutual_fund' | 'stock' | 'etf' | 'epf' | 'ppf' | 'fd';
@@ -114,9 +121,13 @@ export interface ForecastView {
   lowest?: { date: CivilDate; amountMinor: MoneyMinor };
   scenarios?: { key: string; label: string; amountMinor: MoneyMinor }[];
 }
+export interface TravelProof {
+  departureMinute: number; arrival05: number; arrival50: number; arrival95: number;
+  deadlineMinute: number | null; probabilityLate: number | null; basis: 'modelled' | 'quote' | 'buffer'; earlierStartMinute?: number;
+}
 export interface ProofOption {
   key: string; label: string; amountMinor: MoneyMinor; feasible: boolean;
-  reasons: string[]; utility: number | null;
+  reasons: string[]; utility: number | null; travel?: TravelProof;
 }
 export interface DecisionOutcome {
   kind: 'went_ahead' | 'skipped' | 'changed_plan'; on: CivilDate; noteText?: string;
@@ -127,7 +138,7 @@ export interface ProofCard {
   verdict: 'buy' | 'wait' | 'skip' | 'blocked' | 'needs_input';
   summary: string; amountMinor: MoneyMinor; currency: 'INR';
   asOf: string; watermark: string; expiresAt: string; grade: EvidenceGrade;
-  engine?: 'simple' | 'advanced'; policyVersion?: string;
+  engine?: 'simple' | 'advanced'; policyVersion?: string; neededOn?: CivilDate;
   facts: { label: string; fact: Fact }[]; options: ProofOption[];
   rules: { label: string; passed: boolean; hard: boolean }[];
   assumptions: string[]; questions: string[]; chosenKey: string | null; evidenceIds: string[]; outcome?: DecisionOutcome | null;
@@ -185,7 +196,7 @@ export interface MoneySnapshot {
 }
 export type MoneyResource = 'money_accounts' | 'money_entries' | 'money_review_items' | 'money_categories' | 'money_category_rules' | 'money_settings' |
   'money_obligations' | 'money_series' | 'money_envelopes' | 'money_policies' | 'money_experiments' | 'money_interest_rules' | 'money_reservations' |
-  'money_wishlist' | 'money_import_batches' | 'money_decisions' | 'money_proposals' | 'money_grants' | 'money_payees' | 'money_receipts' |
+  'money_wishlist' | 'money_import_batches' | 'money_decisions' | 'money_decision_options' | 'money_proposals' | 'money_grants' | 'money_payees' | 'money_receipts' |
   'supply_items' | 'supply_observations' | 'supply_list_items' | 'invest_holdings' | 'invest_goals' | 'invest_trades' | 'invest_targets' | 'invest_plans' | 'invest_import_batches' | 'money_executions';
 export interface InvestmentsTargets {
   id: string; version: number; targets: Partial<Record<Holding['assetClass'], number>>;
@@ -219,6 +230,8 @@ export interface EvaluateRequest {
   accountId?: string; categoryId?: string; supplyId?: string; neededOn?: CivilDate;
   replacement?: boolean; usableCount?: number; decisionId?: string;
   options?: { key: string; label: string; amountMinor: MoneyMinor; [key: string]: unknown }[];
+  savedOptionIds?: string[];
+  departureMinute?: number;
 }
 export interface ImportRequest {
   accountId: string; fileName: string; fileHash: string; template: string;
@@ -234,9 +247,13 @@ export interface MoneyApi {
   readonly mode: 'demo' | 'live';
   snapshot(): Promise<MoneySnapshot>;
   command(command: MoneyCommand): Promise<MoneyReceipt>;
+  supplyHistory?(itemId: string): Promise<SupplyObservation[]>;
   listEntries(query?: EntryQuery): Promise<EntryPage>;
   getEntry(id: string): Promise<Entry | null>;
   evaluate(request: EvaluateRequest): Promise<ProofCard>;
+  savedDecisionOptions(kind?: 'meal' | 'transport'): Promise<SavedDecisionOption[]>;
+  saveDecisionOption(input: SavedDecisionOptionDraft, expectedVersion?: number): Promise<SavedDecisionOption>;
+  archiveDecisionOption(id: string, expectedVersion: number): Promise<void>;
   previewImport(request: ImportRequest): Promise<ImportBatch>;
   getImport(id: string, after?: string): Promise<ImportBatch | null>;
   investReport(holdingId?: string, fromOn?: CivilDate, toOn?: CivilDate): Promise<InvestmentReport>;

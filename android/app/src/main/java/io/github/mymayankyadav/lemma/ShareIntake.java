@@ -32,7 +32,7 @@ public final class ShareIntake {
         String n = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
         String m = mime == null ? "" : mime.toLowerCase(java.util.Locale.ROOT);
         return m.equals("application/pdf") || m.equals("application/x-tex") || m.equals("text/x-tex") || m.equals("text/markdown")
-            || m.equals("text/x-markdown") || m.equals("text/csv") || m.equals("application/csv") || n.endsWith(".csv") || n.endsWith(".pdf") || n.endsWith(".tex") || n.endsWith(".latex") || n.endsWith(".ltx")
+            || m.equals("text/x-markdown") || n.endsWith(".pdf") || n.endsWith(".tex") || n.endsWith(".latex") || n.endsWith(".ltx")
             || n.endsWith(".md") || n.endsWith(".markdown");
     }
 
@@ -41,7 +41,10 @@ public final class ShareIntake {
         String n = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
         String m = mime == null ? "" : mime.toLowerCase(java.util.Locale.ROOT);
         return m.equals("image/jpeg") || m.equals("image/png") || m.equals("image/webp") || m.equals("text/tab-separated-values")
-            || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".webp") || n.endsWith(".tsv");
+            || m.equals("text/csv") || m.equals("text/comma-separated-values") || m.equals("application/csv")
+            || m.equals("application/vnd.ms-excel") || m.equals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".webp") || n.endsWith(".tsv")
+            || n.endsWith(".csv") || n.endsWith(".xls") || n.endsWith(".xlsx");
     }
 
     /** A safe file name: no path separators or control characters, at most 120 characters. Pure. */

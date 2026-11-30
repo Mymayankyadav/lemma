@@ -87,7 +87,10 @@
                 <data android:mimeType="text/markdown" />
                 <data android:mimeType="text/x-markdown" />
                 <data android:mimeType="text/csv" />
+                <data android:mimeType="text/comma-separated-values" />
                 <data android:mimeType="application/csv" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
                 <data android:mimeType="text/tab-separated-values" />
                 <data android:mimeType="image/jpeg" />
                 <data android:mimeType="image/png" />

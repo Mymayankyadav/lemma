@@ -1,4 +1,4 @@
-import type { Account, Entry, EntryPage, EntryQuery, EvaluateRequest, ImportBatch, ImportRequest, MoneyApi, MoneyCommand, MoneyReceipt, MoneyResource, MoneySnapshot, ProofCard } from './contract';
+import type { Account, Entry, EntryPage, EntryQuery, EvaluateRequest, ImportBatch, ImportRequest, MoneyApi, MoneyCommand, MoneyReceipt, MoneyResource, MoneySnapshot, ProofCard, SavedDecisionOption, SupplyItem, SupplyObservation } from './contract';
 import { buildMoneyPersona, emptyMoneySnapshot, MONEY_PERSONA_AS_OF } from './persona';
 import { civilDate, cleanMoneyText, makeMoneyCommand, minor, moneyFact, moneyToday } from './value';
 import { buildMoneyProof, type MoneyEvaluationContext } from '../../../supabase/functions/_shared/money/proof';
@@ -11,6 +11,7 @@ import type { ReceiptPreview } from './receipt';
 import { availableDemoCash, envelopeSpent, withinEnvelope } from './demo-budget';
 import { demoAccrualInputs, demoEssentialsSummary, type DemoInterestRule } from './demo-accruals';
 import { demoPlanDraft } from './demo-plans';
+import { resolveDemoDecisionOption } from './saved-options';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const collections: Partial<Record<MoneyResource, keyof MoneySnapshot>> = {
@@ -77,6 +78,8 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   let investments = buildDemoInvestmentReport(state);
   let investmentImports: DemoInvestmentImportStore = { batches: [], sourceKeys: [] };
   let documents: (ReceiptPreview & { fileHash: string })[] = [];
+  let supplyObservations: Record<string, SupplyObservation[]> = {};
+  let savedOptions: SavedDecisionOption[] = [];
   let preferencesEnabled = false;
   let interestRules: DemoInterestRule[] = [];
   let sequence = 1;
@@ -84,21 +87,39 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   try {
     const saved = options.storage?.getItem(key);
     if (saved) {
-      const stored = JSON.parse(saved) as { state?: MoneySnapshot; investments?: InvestmentReport; investmentImports?: DemoInvestmentImportStore; documents?: typeof documents; preferencesEnabled?: boolean; interestRules?: DemoInterestRule[]; sequence?: number; receipts?: [string, { fingerprint: string; receipt: MoneyReceipt }][] };
+      const stored = JSON.parse(saved) as { state?: MoneySnapshot; investments?: InvestmentReport; investmentImports?: DemoInvestmentImportStore; documents?: typeof documents; supplyObservations?: typeof supplyObservations; savedOptions?: SavedDecisionOption[]; preferencesEnabled?: boolean; interestRules?: DemoInterestRule[]; sequence?: number; receipts?: [string, { fingerprint: string; receipt: MoneyReceipt }][] };
       if (stored.state?.mode === 'demo' && stored.state.accounts && stored.state.settings) {
         state = stored.state; sequence = stored.sequence ?? 1;
         investments = stored.investments ?? buildDemoInvestmentReport(state);
         investmentImports = stored.investmentImports ?? { batches: [], sourceKeys: [] };
         documents = stored.documents ?? [];
+        supplyObservations = stored.supplyObservations ?? {};
+        savedOptions = stored.savedOptions ?? [];
         preferencesEnabled = stored.preferencesEnabled === true;
         interestRules = stored.interestRules ?? [];
         for (const [id, receipt] of stored.receipts ?? []) receipts.set(id, receipt);
       }
     }
   } catch { /* A damaged demo store starts again; real account data is not involved. */ }
-  const save = () => { try { options.storage?.setItem(key, JSON.stringify({ state, investments, investmentImports, documents, preferencesEnabled, interestRules, sequence, receipts: [...receipts.entries()] })); } catch { /* Memory remains usable when storage is full or disabled. */ } };
+  const save = () => { try { options.storage?.setItem(key, JSON.stringify({ state, investments, investmentImports, documents, supplyObservations, savedOptions, preferencesEnabled, interestRules, sequence, receipts: [...receipts.entries()] })); } catch { /* Memory remains usable when storage is full or disabled. */ } };
   const now = () => new Date().toISOString();
   const account = (id: unknown) => state.accounts.find(row => row.id === id && !row.archived) ?? reject('Choose an active account');
+  function observationHistory(item: SupplyItem): SupplyObservation[] {
+    return supplyObservations[item.id] ?? [{ id: item.id, on: item.observedOn, source: 'reported',
+      kind: item.levelState ? 'level' : 'count', quantity: item.quantity || '0', levelState: item.levelState }];
+  }
+  function recordObservation(item: SupplyItem, observation: Omit<SupplyObservation, 'id'>): void {
+    supplyObservations[item.id] = [{ ...observation, id: crypto.randomUUID() }, ...observationHistory(item)]
+      .sort((first, second) => second.on.localeCompare(first.on)).slice(0, 24);
+  }
+  function adjustStock(item: SupplyItem, delta: bigint): void {
+    delete item.levelEstimate;
+    if (item.estimatedQuantity === '') { item.status = 'check'; item.grade = 'missing'; return; }
+    const remaining = investmentDecimal(item.estimatedQuantity) + delta;
+    item.estimatedQuantity = decimalText(remaining >= 0n ? remaining : 0n);
+    item.grade = 'estimated';
+    item.status = remaining <= 0n ? 'out' : Number(item.estimatedQuantity) <= item.reorderAt ? 'low' : 'enough';
+  }
   function recalculate(): void {
     for (const row of state.accounts) {
       row.balanceMinor = minor(state.entries.filter(entry => entry.status !== 'draft' && entry.valueOn <= moneyToday(state.settings.timeZone)).flatMap(entry => entry.postings).filter(post => post.accountId === row.id).reduce((sum, post) => minor(sum + post.amountMinor), 0));
@@ -260,17 +281,11 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
         if (patch.observeSupplies === true) for (const line of document.lines) {
           if (!line.supplyItemId) continue;
           const supply = state.supplies.find(supply => supply.id === line.supplyItemId && !supply.archived && supply.unit.toLowerCase() === line.unit?.toLowerCase()) ?? reject('Choose a supply with the same unit.');
+          recordObservation(supply, { on: document.issuedOn, source: 'receipt', kind: 'purchase', quantity: line.quantity ?? '1',
+            unitPriceMinor: line.unitPriceMinor, entryId: document.entryId ?? undefined });
           // A historical receipt must not be added again on top of a later physical stock count.
           if (document.issuedOn > supply.observedOn) {
-            delete supply.levelEstimate;
-            if (supply.levelState && supply.levelState !== 'out') {
-              supply.status = 'check'; supply.grade = 'missing';
-            } else {
-              supply.quantity = decimalText(investmentDecimal(supply.quantity || '0') + investmentDecimal(line.quantity ?? '1'));
-              supply.estimatedQuantity = supply.quantity; supply.grade = 'reported';
-              supply.status = Number(supply.quantity) <= supply.reorderAt ? 'low' : 'enough';
-              delete supply.levelState;
-            }
+            adjustStock(supply, investmentDecimal(line.quantity ?? '1'));
             supply.version++;
             mark(supply.id, supply.version, 'supply_items');
           }
@@ -452,13 +467,21 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       const levelState = submitted === 'enough' || submitted === 'low' || submitted === 'out' ? submitted : undefined;
       if ('levelState' in patch && (!levelState || patch.kind !== 'level'))
         reject('Choose Enough, Low or Finished for a level observation');
-      const quantity = levelState ? 0 : Number(patch.quantity);
-      if (!Number.isFinite(quantity) || quantity < 0) reject('Enter a non-negative quantity');
-      supply.levelState = levelState; delete supply.levelEstimate;
-      supply.quantity = levelState ? '' : String(quantity);
-      supply.estimatedQuantity = levelState ? levelState === 'out' ? '0' : '' : String(quantity);
-      supply.observedOn = civilDate(String(patch.observedOn ?? state.asOf.slice(0, 10))); supply.grade = 'reported';
-      supply.status = levelState ?? (quantity === 0 ? 'out' : quantity <= supply.reorderAt ? 'low' : 'enough');
+      const kind = patch.kind ?? 'count';
+      if (kind !== 'count' && kind !== 'level' && kind !== 'purchase' && kind !== 'use' && kind !== 'waste') reject('Choose a stock observation');
+      const quantity = levelState ? '0' : String(patch.quantity);
+      const observed = investmentDecimal(quantity);
+      if (kind === 'purchase' && observed === 0n) reject('Enter a valid stock quantity');
+      const on = civilDate(String(patch.observedOn ?? state.asOf.slice(0, 10)));
+      recordObservation(supply, { on, kind, quantity, levelState, source: 'reported' });
+      if (kind === 'count' || kind === 'level') {
+        delete supply.levelEstimate;
+        supply.levelState = levelState;
+        supply.quantity = levelState ? '' : quantity;
+        supply.estimatedQuantity = levelState ? levelState === 'out' ? '0' : '' : quantity;
+        supply.observedOn = on; supply.grade = 'reported';
+        supply.status = levelState ?? (observed === 0n ? 'out' : Number(quantity) <= supply.reorderAt ? 'low' : 'enough');
+      } else adjustStock(supply, kind === 'purchase' ? observed : -observed);
       supply.version++; mark(supply.id, supply.version);
     } else if (operation === 'create' || operation === 'add') {
       const values = safePatch(resource, patch), common = { id: target.id, version: 1 };
@@ -503,6 +526,37 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   }
   const api: MoneyApi = {
     mode: 'demo', async snapshot() { return structuredClone(state); },
+    async supplyHistory(itemId) {
+      const item = state.supplies.find(row => row.id === itemId && !row.archived);
+      return item ? structuredClone(observationHistory(item)) : [];
+    },
+    async savedDecisionOptions(kind) {
+      return structuredClone(savedOptions.filter(row => !kind || (row.kind === 'route') === (kind === 'transport')));
+    },
+    async saveDecisionOption(draft, expectedVersion = 0) {
+      const existing = savedOptions.find(row => row.id === draft.id);
+      if ((existing?.version ?? 0) !== expectedVersion) reject('The saved option changed. Reload it before editing.');
+      if (!existing && savedOptions.length >= 40) reject('Archive a saved option before adding another.');
+      const amountMinor = minor(draft.amountMinor);
+      if (!['nearby', 'delivery', 'cook', 'route'].includes(draft.kind) || amountMinor < 0 || !Number.isInteger(draft.minutes) || draft.minutes < 1 || draft.minutes > 360) reject('Enter a price and time for this saved option.');
+      if (draft.kind === 'cook') {
+        const ingredients = draft.ingredients ?? [];
+        if (amountMinor || !ingredients.length || ingredients.length > 12 || new Set(ingredients.map(row => row.itemId)).size !== ingredients.length || ingredients.some(row =>
+          !state.supplies.some(item => item.id === row.itemId && !item.archived) || !/^(?:0|[1-9]\d{0,13})(?:\.\d{1,10})?$/.test(row.quantity) || Number(row.quantity) <= 0 ||
+          minor(row.replacementMinor) < 0 || row.topUpMinor !== undefined && minor(row.topUpMinor) < 0)) reject('Enter tracked ingredients and nonnegative recipe costs.');
+        minor(ingredients.reduce((total, row) => total + row.replacementMinor, 0));
+        minor(ingredients.reduce((total, row) => total + (row.topUpMinor ?? 0), 0));
+      }
+      const saved = { ...structuredClone(draft), id: existing?.id ?? draft.id ?? crypto.randomUUID(),
+        label: label(draft.label), amountMinor, version: expectedVersion + 1, asOf: now() };
+      savedOptions = [saved, ...savedOptions.filter(row => row.id !== saved.id)];
+      state.watermark = `demo:${++sequence}`; save(); return structuredClone(saved);
+    },
+    async archiveDecisionOption(id, expectedVersion) {
+      if (savedOptions.find(row => row.id === id)?.version !== expectedVersion) reject('The saved option changed. Reload it before archiving.');
+      savedOptions = savedOptions.filter(row => row.id !== id);
+      state.watermark = `demo:${++sequence}`; save();
+    },
     async accrualInputs() { return demoAccrualInputs(state, interestRules, investmentImports); },
     async essentialsSummary() { return demoEssentialsSummary(state); },
     async preferences(enabled) {
@@ -516,10 +570,10 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       const fingerprint = canonical(command), existing = receipts.get(command.operationId);
       if (existing) return existing.fingerprint === fingerprint ? structuredClone(existing.receipt) : {
         operationId: command.operationId, status: 'conflict', changed: [], actionNo: null, conflict: { message: 'This operation ID was already used for a different request' } };
-      const before = structuredClone(state), beforeInvestments = structuredClone(investments), beforeImports = structuredClone(investmentImports), beforeDocuments = structuredClone(documents), beforeInterestRules = structuredClone(interestRules), beforeSequence = sequence;
+      const before = structuredClone(state), beforeInvestments = structuredClone(investments), beforeImports = structuredClone(investmentImports), beforeDocuments = structuredClone(documents), beforeSupplyObservations = structuredClone(supplyObservations), beforeInterestRules = structuredClone(interestRules), beforeSequence = sequence;
       let receipt: MoneyReceipt;
       try { receipt = execute(command); }
-      catch (error) { state = before; investments = beforeInvestments; investmentImports = beforeImports; documents = beforeDocuments; interestRules = beforeInterestRules; sequence = beforeSequence; receipt = { operationId: command.operationId, status: 'rejected', changed: [], actionNo: null, conflict: null, message: error instanceof Error ? error.message : 'Money command rejected' }; }
+      catch (error) { state = before; investments = beforeInvestments; investmentImports = beforeImports; documents = beforeDocuments; supplyObservations = beforeSupplyObservations; interestRules = beforeInterestRules; sequence = beforeSequence; receipt = { operationId: command.operationId, status: 'rejected', changed: [], actionNo: null, conflict: null, message: error instanceof Error ? error.message : 'Money command rejected' }; }
       receipts.set(command.operationId, { fingerprint, receipt }); save(); return structuredClone(receipt);
     },
     async listEntries(query) { return entriesPage(state.entries, query); },
@@ -586,14 +640,21 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       const evaluatedAt = now(), id = request.decisionId ?? crypto.randomUUID();
       const old = state.decisions.find(row => row.id === id);
       if (old?.status === 'chosen') reject('A chosen proof is immutable. Start a new decision.');
-      if ((request.options?.length ?? 0) > 6 || new Set(request.options?.map(option => option.key)).size !== (request.options?.length ?? 0)) reject('Use up to six distinct options.');
+      const savedIds = request.savedOptionIds ?? [];
+      if (savedIds.length + (request.options?.length ?? 0) > 6 || new Set(savedIds).size !== savedIds.length ||
+        new Set(request.options?.map(option => option.key)).size !== (request.options?.length ?? 0) || request.options?.some(option => option.key.startsWith('saved-'))) reject('Use up to six distinct options.');
+      const selected = savedIds.map(optionId => {
+        const option = savedOptions.find(row => row.id === optionId);
+        if (!option || request.kind === 'purchase' || (option.kind === 'route') !== (request.kind === 'transport')) reject('One of the saved options is no longer available.');
+        return resolveDemoDecisionOption(option, state.supplies, today, request.departureMinute);
+      });
       const context: MoneyEvaluationContext = {
         input: { amountMinor: amount, safeToSpendMinor: safe === null ? null : Math.min(safe, hardCap),
           envelopeRemainingMinor: envelope ? envelope.budgetMinor - envelope.spentMinor : undefined,
           envelopeHard: envelope?.hard, blocked: amount > hardCap, replacement: request.replacement,
           questionsAvailable: request.usableCount === undefined,
           waitingDays: policies.filter(row => row.kind === 'cooldown' && row.days).reduce((days, row) => Math.max(days, row.days!), 0) },
-        title: label(request.title), asOf: evaluatedAt, watermark: state.watermark,
+        title: label(request.title), asOf: evaluatedAt, watermark: state.watermark, savedOptions: selected,
         expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), grade: 'estimated',
         facts: [{ label: 'Available now', fact: state.availableNow }, { label: 'Protected reserve', fact: moneyFact(state.settings.reserveMinor, evaluatedAt, 'reported') },
           ...(safe === null ? [] : [{ label: 'Current spending limit', fact: moneyFact(safe, evaluatedAt, 'estimated') }])] as MoneyEvaluationContext['facts'],
@@ -616,7 +677,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       const batch: ImportBatch = { ...structuredClone(request), id: crypto.randomUUID(), version: 1, createdAt: now(), status: request.rows.some(row => row.disposition === 'review') ? 'needs_review' : 'parsed' };
       state.imports.push(batch); save(); return structuredClone(batch);
     },
-    async exportAll() { return JSON.stringify({ schemaVersion: 1, exportedAt: now(), ...state, preferencesEnabled, interestRules, investmentReport: investments, investmentImports, receipts: documents }, null, 2); },
+    async exportAll() { return JSON.stringify({ schemaVersion: 1, exportedAt: now(), ...state, preferencesEnabled, interestRules, investmentReport: investments, investmentImports, receipts: documents, savedOptions }, null, 2); },
     async grantAudit() { return []; },
   };
   return api;

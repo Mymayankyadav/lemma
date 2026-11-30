@@ -54,21 +54,24 @@ export function fitOwnerMatches(input?: MatchLearningInput) {
     const {incoming,statement,matched}=row
     const comparison=eligibleComparison(incoming,statement)
     if (!comparison) continue
-    const group=groups.get(incoming.id)??{on:incoming.on,examples:[]}
+    const completedOn=incoming.on>statement.on ? incoming.on : statement.on
+    const group=groups.get(incoming.id)??{on:completedOn,examples:[]}
+    if (completedOn>group.on) group.on=completedOn
     group.examples.push({comparison,matched})
     groups.set(incoming.id,group)
   }
   const ordered=[...groups].sort(([idA,a],[idB,b])=>a.on.localeCompare(b.on)||idA.localeCompare(idB)).map(([,row])=>row)
   if (ordered.length<20) return undefined
   const heldOut=Math.max(4,Math.floor(ordered.length/5))
-  const training=ordered.slice(0,-2*heldOut).flatMap(group=>group.examples)
-  const calibration=ordered.slice(-2*heldOut,-heldOut).flatMap(group=>group.examples)
+  const heldOutStart=ordered[ordered.length-2*heldOut].on
+  const evaluationStart=ordered[ordered.length-heldOut].on
+  const training=ordered.slice(0,-2*heldOut).filter(group=>group.on<heldOutStart).flatMap(group=>group.examples)
+  const calibration=ordered.slice(-2*heldOut,-heldOut).filter(group=>group.on<evaluationStart).flatMap(group=>group.examples)
   const evaluation=ordered.slice(-heldOut).flatMap(group=>group.examples)
   if (![training,calibration,evaluation].every(hasBothOutcomes)) return undefined
 
-  const heldOutStart=ordered[ordered.length-2*heldOut].on
   const unlabelled=(input.unlabelled??[]).slice(0,160).flatMap(({incoming,statement})=>{
-    if (incoming.on>=heldOutStart||groups.has(incoming.id)) return []
+    if (incoming.on>=heldOutStart||statement.on>=heldOutStart||groups.has(incoming.id)) return []
     const comparison=eligibleComparison(incoming,statement)
     return comparison ? [{comparison}] : []
   }).slice(0,training.length)

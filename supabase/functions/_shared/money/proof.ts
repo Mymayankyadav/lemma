@@ -5,7 +5,7 @@ import { countStockProbability } from './supplies.ts';
 type Data = Record<string, unknown>;
 export type MoneyProofOptionInput = { key: string; label: string; amountMinor: number } & Data;
 export type MoneyDecisionRequest = { kind: 'purchase' | 'meal' | 'transport' | 'investment' | 'debt_vs_invest' | 'subscription'; title: string; amountMinor: number; options?: MoneyProofOptionInput[];
-  usableCount?: number; replacement?: boolean; minutesAvailable?: number; deadlineMinute?: number; deadlineKind?: 'hard' | 'soft' | 'flexible' };
+  neededOn?: string; usableCount?: number; replacement?: boolean; minutesAvailable?: number; deadlineMinute?: number; deadlineKind?: 'hard' | 'soft' | 'flexible' };
 export type MoneyProofGrade = 'confirmed' | 'derived' | 'alert' | 'reported' | 'estimated' | 'stale' | 'missing';
 export type MoneyProofFact = { label: string; fact: { value: number | null; unit: string; grade: MoneyProofGrade;
   asOf: string; basis: string[]; note?: string; range?: { p05: number; p50: number; p95: number } } };
@@ -13,12 +13,19 @@ export type MoneyEvaluationContext = {
   input: PurchaseInput; title: string; facts: MoneyProofFact[]; grade: MoneyProofGrade;
   asOf: string; watermark: string; expiresAt: string; hardSpendMinor?: number | null;
   preference?: { weights: number[]; precision: number[]; observations: number } | null;
+  savedOptions?: MoneyProofOptionInput[] | null;
+  optionPolicy?: { deliveryBlocked?: boolean; risk?: number; penaltyMinor?: number; timeValueMinor?: number } | null;
   stock: {
     quantity: number | null; ageDays: number; dailyRate: number; minimum: number; grade: string;
     shape?: number; rate?: number;
   } | null;
 };
-type ProofOption = { key: string; label: string; amountMinor: number; feasible: boolean; reasons: string[]; utility: number | null; learningVector?: number[] };
+type TravelProof = {
+  departureMinute: number; arrival05: number; arrival50: number; arrival95: number;
+  deadlineMinute: number | null; probabilityLate: number | null; basis: 'modelled' | 'quote' | 'buffer'; earlierStartMinute?: number;
+};
+type ProofOption = { key: string; label: string; amountMinor: number; feasible: boolean; reasons: string[]; utility: number | null;
+  learningVector?: number[]; travel?: TravelProof };
 
 export const moneyRecord = (value: unknown): Data => value && typeof value === 'object' && !Array.isArray(value) ? value as Data : {};
 export const validMinor = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -56,44 +63,55 @@ function preferenceChoice(options: ProofOption[], fallback: string | null, conte
 }
 
 function alternatives(request: MoneyDecisionRequest, context: MoneyEvaluationContext) {
-  const options = (request.options ?? []).filter(row => !['wait', 'skip', 'dismiss'].includes(row.key.toLowerCase()));
+  const saved = context.savedOptions ?? [];
+  const savedIds = new Set(saved.map(row => row.key));
+  const options = [...saved, ...(request.options ?? []).filter(row => !savedIds.has(row.key) && !['wait', 'skip', 'dismiss'].includes(row.key.toLowerCase()))];
   const safe = context.input.safeToSpendMinor;
   const hardLimit = context.input.envelopeHard ? context.input.envelopeRemainingMinor : undefined;
   const cashLimit = !validMinor(safe) || context.input.blocked ? -1
     : Math.min(safe, hardLimit ?? safe, context.hardSpendMinor ?? safe);
   const labels = new Map(options.map(row => [row.key, row.label]));
   if (request.kind === 'meal') {
-    const meals: MealOption[] = options.map(row => ({
+    const meals = options.map((row): MealOption => ({
       id: row.key,
       type: row.type === 'cook' || row.type === 'nearby' || row.type === 'delivery' ? row.type
         : row.key === 'cook' || row.key === 'nearby' ? row.key : 'delivery',
       cashMinor: row.amountMinor,
       costPerMealMinor: validMinor(row.costPerMealMinor) ? row.costPerMealMinor : row.amountMinor,
       minutes: finite(row.minutes, 0, 360) ? row.minutes : Number.NaN,
-      stockProbability: row.stockConfirmed === true ? 1 : undefined,
+      stockProbability: savedIds.has(row.key) && finite(row.stockProbability, 0, 1) ? row.stockProbability : row.stockConfirmed === true ? 1 : undefined,
+      topUps: savedIds.has(row.key) && finite(row.topUps, 0, 12) ? row.topUps : undefined,
       wasteAvoidedMinor: validMinor(row.wasteAvoidedMinor) ? row.wasteAvoidedMinor : undefined,
       preferenceFit: finite(row.preferenceFit, -1, 1) ? row.preferenceFit : undefined,
-    }));
+    })).map(option => ({ ...option, blocked: option.type === 'delivery' && context.optionPolicy?.deliveryBlocked === true }));
     const result = evaluateMeals(meals, { safeToSpendMinor: cashLimit, minutesAvailable: request.minutesAvailable ?? Infinity });
     const evaluated = result.evaluated.map(row => ({
         key: row.option.id, label: labels.get(row.option.id) ?? row.option.id,
         amountMinor: row.option.cashMinor, feasible: row.reason === null,
         utility: row.score, reasons: row.reason ? [row.reason === 'stock' ? 'Confirm that the ingredients are available.' :
           row.reason === 'missing_inputs' ? 'Provide the time needed for this meal.' :
+          row.reason === 'policy' ? 'Your delivery hours block this option now.' :
+          row.reason === 'time' ? 'This option takes longer than you have.' :
           row.reason === 'reserve' || row.reason === 'envelope' ? 'This option exceeds the spending limit.' : 'Review this option.'] : [],
         ...(!row.reason ? { learningVector: [-row.option.cashMinor / 10000, -row.option.minutes / 30,
           (row.option.wasteAvoidedMinor ?? 0) / 10000, row.option.preferenceFit ?? 0] } : {}),
       } satisfies ProofOption));
+    const best = preferenceChoice(evaluated, result.recommendation?.option.id ?? null, context);
+    const bestType = meals.find(row => row.id === best)?.type;
+    const backup = evaluated.filter(row => row.feasible && meals.find(option => option.id === row.key)?.type !== bestType)
+      .sort((a, b) => (b.utility ?? -Infinity) - (a.utility ?? -Infinity) || a.key.localeCompare(b.key))[0]?.label;
     return {
       options: evaluated,
-      best: preferenceChoice(evaluated, result.recommendation?.option.id ?? null, context),
+      best, backup,
       missingInputs: result.evaluated.some(row => row.reason === 'stock' || row.reason === 'missing_inputs'),
       assumptions: request.minutesAvailable === undefined ? ['No meal deadline was supplied.'] : [],
     };
   }
   const requestedHard = request.deadlineKind === 'hard';
-  const deadline = request.deadlineMinute ?? options.find(row => finite(row.deadlineMinute, 0, 2880))?.deadlineMinute;
+  const suppliedDeadline = request.deadlineMinute ?? options.find(row => finite(row.deadlineMinute, 0, 2880))?.deadlineMinute;
+  const deadline = finite(suppliedDeadline, 0, 2880) ? suppliedDeadline : null;
   const skipped = new Set<string>();
+  const basis = new Map<string, TravelProof['basis']>();
   const transport = options.flatMap(row => {
     const legs = Array.isArray(row.legs) && row.legs.length <= 12 ? row.legs.map(routeLeg) : [];
     const departure = finite(row.departureMinute, 0, 1440) ? row.departureMinute : undefined;
@@ -103,13 +121,15 @@ function alternatives(request: MoneyDecisionRequest, context: MoneyEvaluationCon
       (leg.type === 'wait' && (leg.headway > 0 || (leg.empirical?.length ?? 0) > 1) ||
         ('sd' in leg && (leg.sd > 0 || (leg.delayProbability ?? 0) > 0 && (leg.delayMean ?? 0) > 0)) ||
         ('logSd' in leg && leg.logSd > 0)));
-    if ((!requestedHard || variance && deadline !== undefined && departure !== undefined) &&
+    if ((!requestedHard || variance && deadline !== null && departure !== undefined) &&
       legs.length && legs.every((leg): leg is TransportLeg => leg !== null)) {
+      basis.set(row.key, variance ? 'modelled' : 'quote');
       return [{ id: row.key, departureMinute: departure ?? 0, fareMinor: row.amountMinor, legs }];
     }
     if (quoted !== undefined && (!requestedHard ||
-      deadline !== undefined && departure !== undefined && finite(row.bufferMinutes, 1, 240))) {
+      deadline !== null && departure !== undefined && finite(row.bufferMinutes, 1, 240))) {
       const buffer = requestedHard ? Number(row.bufferMinutes) : 0;
+      basis.set(row.key, buffer ? 'buffer' : 'quote');
       return [{ id: row.key, departureMinute: departure ?? 0, fareMinor: row.amountMinor,
         legs: [{ type: 'ride' as const, mean: quoted + buffer, sd: 0 }] }];
     }
@@ -117,24 +137,35 @@ function alternatives(request: MoneyDecisionRequest, context: MoneyEvaluationCon
     return [];
   });
   const evaluation = evaluateTransport(transport, {
-    deadlineMinute: Number(deadline ?? 1440), deadline: request.deadlineKind ?? 'flexible',
+    deadlineMinute: deadline ?? 1440, deadline: request.deadlineKind ?? 'flexible',
+    risk: context.optionPolicy?.risk, penaltyMinor: context.optionPolicy?.penaltyMinor, timeValueMinor: context.optionPolicy?.timeValueMinor,
     seed: context.watermark, safeToSpendMinor: cashLimit, paths: 600,
   });
-  const evaluated = [...evaluation.evaluated.map(row => ({
+  const dominated = new Set(evaluation.evaluated.filter(row => row.dominated).map(row => row.option.id));
+  const evaluated = [...evaluation.evaluated.map(row => {
+    const source = basis.get(row.option.id) ?? 'quote';
+    const expectedCost = Math.round(row.expectedCostMinor);
+    const earlier = evaluation.earlierDeparture?.routeId === row.option.id ? evaluation.earlierDeparture.leaveByMinute : undefined;
+    const travel: TravelProof = { departureMinute: row.option.departureMinute, arrival05: row.arrival05, arrival50: row.arrival50,
+      arrival95: row.arrival95, deadlineMinute: deadline, probabilityLate: source === 'modelled' && deadline !== null ? row.probabilityLate : null, basis: source,
+      ...(earlier !== undefined && earlier >= 0 && earlier < row.option.departureMinute ? { earlierStartMinute: earlier } : {}) };
+    return {
       key: row.option.id, label: labels.get(row.option.id) ?? row.option.id,
-      amountMinor: row.option.fareMinor, feasible: row.feasible,
-      utility: -Math.round(row.expectedCostMinor),
-      reasons: row.feasible ? [`Typical travel time ${Math.round(row.arrival50 - row.option.departureMinute)} minutes.`]
+      amountMinor: row.option.fareMinor, feasible: row.feasible, travel,
+      utility: Number.isSafeInteger(expectedCost) ? -expectedCost : null,
+      reasons: row.feasible ? [`${source === 'buffer' ? 'Travel time with buffer' : 'Typical travel time'} ${Math.round(row.arrival50 - row.option.departureMinute)} minutes.`,
+        ...(row.dominated ? ['Another route costs no more and has equal or earlier arrival times.'] : [])]
         : ['This option exceeds the fare budget or deadline risk.'],
       ...(row.feasible ? { learningVector: [-row.option.fareMinor / 10000,
         -(row.arrival50 - row.option.departureMinute) / 60, -row.probabilityLate, -row.expectedMinutesLate / 30] } : {}),
-    } satisfies ProofOption)), ...options.filter(row => skipped.has(row.key)).map(row => ({
+    } satisfies ProofOption;
+  }), ...options.filter(row => skipped.has(row.key)).map(row => ({
       key: row.key, label: row.label, amountMinor: row.amountMinor, feasible: false, utility: null,
       reasons: [requestedHard ? 'Provide a departure and delay evidence or an explicit travel buffer.' : 'Provide a travel duration.'],
     }))];
   return {
-    options: evaluated,
-    best: preferenceChoice(evaluated, evaluation.recommendation?.option.id ?? null, context),
+    options: evaluated, backup: undefined,
+    best: preferenceChoice(evaluated.filter(row => !dominated.has(row.key)), evaluation.recommendation?.option.id ?? null, context),
     missingInputs: skipped.size>0,
     assumptions: [requestedHard
       ? 'Estimated delay distributions or explicit conservative buffers inform the deadline check.'
@@ -192,10 +223,16 @@ function financialOptions(request: MoneyDecisionRequest, context: MoneyEvaluatio
 }
 
 export function buildMoneyProof(request: MoneyDecisionRequest, context: MoneyEvaluationContext) {
+  const savedFacts = (context.savedOptions ?? []).flatMap(option => {
+    if (typeof option.priceAsOf !== 'string' || (option.type === 'cook' && (!finite(option.stockProbability, .8, 1) || Number(option.topUps) > 2))) return [];
+    return [{ label: option.label, fact: { value: option.amountMinor, unit: 'INR_minor',
+      grade: option.type === 'cook' ? 'estimated' as const : 'reported' as const, asOf: option.priceAsOf,
+      basis: [option.key], note: option.type === 'cook' ? 'Cash needed now, including recorded top-up costs.' : 'Last price you recorded.' } }];
+  });
   const base = {
     kind: request.kind, title: context.title, amountMinor: request.amountMinor, currency: 'INR',
     asOf: context.asOf, watermark: context.watermark, expiresAt: context.expiresAt, grade: context.grade,
-    facts: context.facts, evidenceIds: [], chosenKey: null,
+    facts: [...context.facts, ...savedFacts], evidenceIds: [], chosenKey: null,
   };
   const noCost = [
     { key: 'wait', label: 'Wait', amountMinor: 0, feasible: true, reasons: [], utility: null },
@@ -208,7 +245,8 @@ export function buildMoneyProof(request: MoneyDecisionRequest, context: MoneyEva
     return {
       ...base, verdict: result.best ? 'buy' : incomplete ? 'needs_input' : 'blocked',
       strength: result.best ? 'advise' : 'block_in_lemma',
-      summary: result.best ? `Choose ${sorted[0].label}.` : incomplete
+      ...(request.kind === 'transport' && request.neededOn ? { neededOn: request.neededOn } : {}),
+      summary: result.best ? `Choose ${sorted[0].label}.${result.backup ? ` Backup: ${result.backup}.` : ''}` : incomplete
         ? 'Record the price, timing and current available cash first.' : 'None of these options meets your current constraints.',
       options: [...sorted, ...noCost],
       rules: [{ label: 'At least one option meets the reserve and timing constraints', hard: true, passed: Boolean(result.best) }],

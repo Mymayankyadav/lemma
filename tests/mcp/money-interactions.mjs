@@ -42,6 +42,20 @@ try {
     grant usage on schema auth to authenticated;
     alter default privileges grant all on tables to anon,authenticated,service_role;
     create table public.proposals(id uuid,user_id uuid,kind text,status text,created_at timestamptz);
+    create table public.calendar_blocks(id uuid primary key,user_id uuid,kind text,title text,starts_at timestamptz,ends_at timestamptz,
+      time_zone text,status text not null default 'planned',version integer not null default 1,unique(user_id,id));
+    create function public.study_command(p jsonb) returns jsonb language plpgsql as $study$
+    declare b public.calendar_blocks; patch jsonb:=p->'patch';
+    begin
+      if p->>'resource'<>'calendar_blocks' or p->>'operation'<>'create' or patch->>'title'<>'Leave' or patch->>'kind'<>'busy'
+        or patch-array['title','kind','starts_at','ends_at','time_zone']<>'{}'::jsonb then
+        raise exception 'Money must hand off a generic busy block';
+      end if;
+      insert into public.calendar_blocks(id,user_id,kind,title,starts_at,ends_at,time_zone)
+        values((p#>>'{target,id}')::uuid,auth.uid(),patch->>'kind',patch->>'title',
+          (patch->>'starts_at')::timestamptz,(patch->>'ends_at')::timestamptz,patch->>'time_zone') returning * into b;
+      return jsonb_build_object('status','ok','changed',jsonb_build_array(jsonb_build_object('id',b.id,'version',b.version)));
+    end; $study$;
     create function public.home_summary() returns jsonb language sql as $summary$ select '{"study":true}'::jsonb $summary$;
     create function public.exam_home_summary() returns jsonb language sql as $summary$ select '{"exam":true}'::jsonb $summary$;
   `);
@@ -137,6 +151,31 @@ try {
   const wait = await applied(command('money_decisions', 'choose', decision.id, 1, { chosenKey: 'wait', saveWishlist: true }));
   assert.ok(wait.changed.some(row => row.resource === 'money_wishlist_items'));
 
+  const travelDay = new Date(Date.parse(day) + 2 * 86_400_000).toISOString().slice(0, 10);
+  const trip = { kind: 'transport', title: 'Private destination', amountMinor: 0, neededOn: travelDay };
+  await setRole('service_role');
+  const tripContext = await single('select money_evaluation_context($1,$2::jsonb) value', [owner, JSON.stringify(trip)]);
+  const tripProof = { ...trip, watermark: tripContext.watermark, expiresAt: tripContext.expiresAt, verdict: 'buy', rules: [], questions: [],
+    options: [{ key: 'train', label: 'Train', feasible: true, amountMinor: 3500,
+      travel: { departureMinute: 510, arrival05: 530, arrival50: 530, arrival95: 530, deadlineMinute: 540, probabilityLate: null, basis: 'buffer' } }] };
+  const tripDecision = await single('select money_evaluation_save($1,$2::jsonb,$3::jsonb,$4::jsonb) value',
+    [owner, JSON.stringify(trip), JSON.stringify(tripContext), JSON.stringify(tripProof)]);
+  await setRole('authenticated', owner);
+  const scheduleTrip = version => single('select money_add_travel_calendar_block($1,$2,$3) value', [tripDecision.id, version, 'Asia/Kolkata']);
+  await assert.rejects(scheduleTrip(1), /current travel option/);
+  const chosenTrip = await applied(command('money_decisions', 'choose', tripDecision.id, 1, { chosenKey: 'train' }));
+  const chosenVersion = chosenTrip.changed.find(row => row.resource === 'money_decisions').version;
+  const leave = await scheduleTrip(chosenVersion);
+  assert.equal(leave.date, travelDay);
+  assert.equal((await scheduleTrip(chosenVersion)).blockId, leave.blockId, 'one chosen proof creates one block');
+  assert.equal((await single('select money_travel_calendar_link(null,$1) value', [leave.blockId])).decisionId, tripDecision.id);
+  await setRole('authenticated', other);
+  assert.equal(await single('select money_travel_calendar_link(null,$1) value', [leave.blockId]), null);
+  await assert.rejects(scheduleTrip(chosenVersion), /current travel option/);
+  await setRole('authenticated', owner, 'other-client');
+  await assert.rejects(single('select money_travel_calendar_link(null,$1) value', [leave.blockId]), /app session/);
+  await setRole('authenticated', owner);
+
   const vault = randomUUID(), holding = randomUUID();
   await applied(command('money_accounts', 'create', vault, 0, {
     label: 'Broker account', kind: 'investment', openingOn: '2000-01-01', balanceMinor: 0,
@@ -199,6 +238,14 @@ try {
   assert.equal(receipt.proofs[0].key, 'P12');
   await applied(command('money_receipts', 'commit', receipt.id, 1, { entryId: purchaseForReceipt, observeSupplies: true }));
   assert.equal(Number((await single('select money_snapshot() value')).supplies[0].estimatedQuantity), 6);
+  const supplyFacts = await single('select money_supply_history($1) value',[supply]);
+  const receiptPurchase = supplyFacts.find(fact=>fact.source==='receipt');
+  assert.equal(receiptPurchase.unitPriceMinor,2500);
+  assert.equal(receiptPurchase.entryId,purchaseForReceipt);
+  assert.equal(receiptPurchase.kind,'purchase');
+  await setRole('authenticated', other);
+  assert.deepEqual(await single('select money_supply_history($1) value',[supply]),[]);
+  await setRole('authenticated', owner);
 
   const quoteRequest = {
     provider: 'nse', sourceUrl: 'https://www.nseindia.com/reports/historical',
@@ -545,6 +592,44 @@ try {
   await applied(command('money_grants', 'revoke', grantId, 1));
   await setRole('service_role');
   assert.equal((await mcp(grant.result.token, 'status', {})).error.code, 'scope_denied');
+
+  // Saved options use the current owner's private data and only saved, reported input costs.
+  await setRole('authenticated',owner);
+  const supplyVersion = (await single('select money_snapshot() value')).supplies.find(item=>item.id===supply).version;
+  await applied(command('supply_items','observe',supply,supplyVersion,{quantity:'3',kind:'count',observedOn:day}));
+  const beforeOptionSave = (await single('select money_snapshot() value')).watermark;
+  const nearby = randomUUID(), recipe = randomUUID(), route = randomUUID();
+  await applied(command('money_decision_options','create',nearby,0,{kind:'nearby',label:'Stated local price',amountMinor:14000,minutes:15}));
+  await applied(command('money_decision_options','create',recipe,0,{kind:'cook',label:'Stock-checked recipe',amountMinor:0,minutes:30,
+    ingredients:[{itemId:supply,quantity:'2',replacementMinor:5000}]}));
+  await applied(command('money_decision_options','create',route,0,{kind:'route',label:'Saved route',amountMinor:6000,minutes:34,
+    legs:[{type:'walk',mean:10,sd:2},{type:'wait',headway:8,empirical:[4,8]},{type:'ride',mean:20,sd:4}]}));
+  assert.notEqual((await single('select money_snapshot() value')).watermark,beforeOptionSave);
+  const ownerMealOptions = await single("select money_decision_options_read('meal') value");
+  assert.deepEqual(new Set(ownerMealOptions.map(option=>option.id)),new Set([nearby,recipe]));
+  assert.equal((await single("select money_decision_options_read('transport') value"))[0].id,route);
+  await setRole('authenticated',other);
+  assert.deepEqual(await single("select money_decision_options_read('meal') value"),[]);
+  assert.equal((await run(command('money_decision_options','archive',nearby,1))).status,'rejected');
+  await setRole('authenticated',owner,'external-client');
+  await assert.rejects(single('select money_decision_options_read() value'),/app session/);
+  await setRole('service_role');
+  const selectedMeal = JSON.stringify({kind:'meal',title:'Dinner',amountMinor:0,minutesAvailable:50,savedOptionIds:[recipe,nearby]});
+  const meal = await single('select money_evaluation_context($1,$2::jsonb) value',[owner,selectedMeal]);
+  assert.equal(meal.savedOptions[0].stockProbability,1);
+  assert.equal(meal.savedOptions[0].costPerMealMinor,5000);
+  assert.equal(meal.savedOptions[1].amountMinor,14000);
+  await assert.rejects(single('select money_evaluation_context($1,$2::jsonb) value',[other,selectedMeal]),/saved options/);
+  const travel = await single('select money_evaluation_context($1,$2::jsonb) value',[owner,JSON.stringify({
+    kind:'transport',title:'Travel',amountMinor:0,departureMinute:530,deadlineMinute:600,deadlineKind:'hard',savedOptionIds:[route],
+  })]);
+  assert.equal(travel.savedOptions[0].departureMinute,530);
+  assert.equal(travel.savedOptions[0].legs[1].headway,8);
+  assert.deepEqual(travel.savedOptions[0].legs[1].empirical,[4,8]);
+  await setRole('authenticated',owner);
+  await applied(command('money_decision_options','archive',nearby,1));
+  assert.equal((await single("select money_decision_options_read('meal') value")).length,1);
+  assert.notEqual((await single('select money_snapshot() value')).watermark,meal.watermark);
   console.log('Money imports, bank alerts, FIFO trades, decisions, one-time handoff and scoped MCP passed');
 } catch (error) {
   console.error(error.message, error.code ?? '', error.where ?? '');

@@ -4,10 +4,10 @@ import { normalizeMoneyAccrualInputs, normalizeMoneyEssentialsSummary } from './
 import { LemmaError } from '../api';
 import { onAccountChange } from '../authBoundary';
 import { getDemoProfile, getMode } from '../mode';
-import type { Account, Entry, EntryPage, Fact, MoneyApi, MoneyCategoryRule, MoneyCommand, MoneyExperiment, MoneySnapshot, MoneyTodayCard } from './contract';
+import type { Account, Entry, EntryPage, Fact, MoneyApi, MoneyCategoryRule, MoneyCommand, MoneyExperiment, MoneyReceipt, MoneySnapshot, MoneyTodayCard, SavedDecisionOption, SupplyObservation } from './contract';
 import { createDemoMoneyApi, entriesPage } from './demo';
 import { emptyMoneySnapshot } from './persona';
-import { minor, moneyFact } from './value';
+import { makeMoneyCommand, minor, moneyFact } from './value';
 import { normalizeInvestmentImport, normalizeInvestmentReport } from './investment-report';
 import { getMoneyOwnerSession } from './session';
 
@@ -105,6 +105,9 @@ export function createLiveMoneyApi(): MoneyApi {
   return { mode: 'live',
     async snapshot() { return normalizeMoneySnapshot(await rpc('money_snapshot')); },
     async command(command: MoneyCommand) { return await rpc('money_command', { p: command }) as Awaited<ReturnType<MoneyApi['command']>>; },
+    async supplyHistory(itemId) {
+      return await rpc('money_supply_history', { p_item_id: itemId }) as SupplyObservation[];
+    },
     async listEntries(query = {}) {
       const { cursor, limit, ...filters } = query;
       const raw = record(camel(await rpc('money_entries_page', { p_filters: filters, p_cursor: cursor ?? null, p_limit: Math.min(50, limit ?? 50) })));
@@ -119,6 +122,20 @@ export function createLiveMoneyApi(): MoneyApi {
       session.assertCurrent();
       if (error) throw new LemmaError('server', 'The money check could not complete. Refresh and try again.');
       return data as Awaited<ReturnType<MoneyApi['evaluate']>>;
+    },
+    async savedDecisionOptions(kind) {
+      return await rpc('money_decision_options_read', { p_kind: kind ?? null }) as SavedDecisionOption[];
+    },
+    async saveDecisionOption({ id, ...draft }, expectedVersion = 0) {
+      const command = makeMoneyCommand('money_decision_options', expectedVersion ? 'update' : 'create', draft, id, expectedVersion);
+      const receipt = await rpc('money_command', { p: command }) as MoneyReceipt;
+      if (receipt.status !== 'applied' || !receipt.result) throw new LemmaError('server', receipt.conflict?.message ?? receipt.message ?? 'Could not save this option.');
+      return receipt.result as unknown as SavedDecisionOption;
+    },
+    async archiveDecisionOption(id, expectedVersion) {
+      const command = makeMoneyCommand('money_decision_options', 'archive', {}, id, expectedVersion);
+      const receipt = await rpc('money_command', { p: command }) as MoneyReceipt;
+      if (receipt.status !== 'applied') throw new LemmaError('server', receipt.conflict?.message ?? receipt.message ?? 'Could not archive this option.');
     },
     async previewImport(request) { return await rpc('money_import_preview', { p: request }) as Awaited<ReturnType<MoneyApi['previewImport']>>; },
     async getImport(id, after) { return await rpc('money_import_read', { p_id: id, p_after: after ?? null, p_limit: 50 }) as Awaited<ReturnType<MoneyApi['getImport']>>; },

@@ -2,6 +2,8 @@ import { ChartSpline } from 'lucide-react';
 import { scaleLinear } from 'd3-scale';
 import { area, line } from 'd3-shape';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useMotionReduced } from '../../ui/v7/effects';
+import { durations } from '../../ui/v7/motion';
 import { ShowAmounts, useMoneyPrivacy } from './components';
 import { moneyDate, moneyText } from './format';
 
@@ -35,6 +37,65 @@ function axisAmount(minor: number): string {
   return rupees >= 1000 && rupees < 100_000
     ? `${minor < 0 ? '−' : ''}₹${Math.round(rupees / 1000)}k`
     : moneyText(minor, { compact: true });
+}
+
+const pathNumber = /-?\d+(?:\.\d+)?/g;
+const bandNames = ['outer', 'inner', 'median'] as const;
+type Band = typeof bandNames[number];
+type BandPaths = Partial<Record<Band, string>>;
+
+function CashBands({ alignment, outer, inner, median }: BandPaths & { alignment: string }) {
+  const reduced = useMotionReduced();
+  const plot = useRef<SVGGElement>(null);
+  const lastDrawn = useRef<{ alignment: string; paths: BandPaths } | null>(null);
+  useLayoutEffect(() => {
+    const paths = { outer, inner, median };
+    const prior = lastDrawn.current;
+    const node = plot.current;
+    if (!node) return;
+    const draw = (frame: BandPaths) => {
+      lastDrawn.current = { alignment, paths: frame };
+      for (const band of bandNames) if (frame[band]) node.querySelector(`[data-cash-band="${band}"]`)?.setAttribute('d', frame[band]!);
+    };
+    if (reduced || typeof requestAnimationFrame !== 'function' || prior?.alignment !== alignment ||
+        bandNames.every(band => paths[band] === prior.paths[band])) { draw(paths); return; }
+    const tweens = bandNames.flatMap(band => {
+      const start = prior.paths[band], end = paths[band];
+      if (!start || !end || start === end) return [];
+      const from = [...start.matchAll(pathNumber)].map(match => Number(match[0]));
+      const to = [...end.matchAll(pathNumber)].map(match => Number(match[0]));
+      return from.length === to.length ? [{ band, end, from, to }] : [];
+    });
+    if (!tweens.length) { draw(paths); return; }
+    const duration = durations.base * 1000;
+    let started: number | undefined;
+    let animation = 0;
+    draw({ ...paths, ...Object.fromEntries(tweens.map(({ band }) => [band, prior.paths[band]])) });
+    function step(now: number) {
+      started ??= now;
+      const progress = duration > 0 ? Math.min(1, (now - started) / duration) : 1;
+      if (progress === 1) { draw(paths); return; }
+      const ease = 1 - (1 - progress) ** 3;
+      const frame: BandPaths = { ...paths };
+      for (const tween of tweens) {
+        let index = 0;
+        frame[tween.band] = tween.end.replace(pathNumber, () => {
+          const value = tween.from[index] + (tween.to[index] - tween.from[index]) * ease;
+          index++;
+          return String(Math.round(value * 1000) / 1000);
+        });
+      }
+      draw(frame);
+      animation = requestAnimationFrame(step);
+    }
+    animation = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(animation);
+  }, [alignment, outer, inner, median, reduced]);
+  return <g ref={plot}>
+    {outer && <path d={outer} data-cash-band="outer" className="money-fan-outer"/>}
+    {inner && <path d={inner} data-cash-band="inner" className="money-fan-inner"/>}
+    <path d={median} data-cash-band="median" fill="none" className="money-fan-median"/>
+  </g>;
 }
 
 export function FanChart({ chart, large = false }: { chart: CashChart; large?: boolean }) {
@@ -95,9 +156,9 @@ export function FanChart({ chart, large = false }: { chart: CashChart; large?: b
       <title id={descriptionId}>{summary}</title>
       <line x1={left} x2={left} y1={top} y2={bottom} className="money-chart-axis"/>
       {broken && <rect x={left + 1} y={y(upper)} width={right - left - 1} height={y(lower) - y(upper)} className="money-chart-gap"/>}
-      {hasOuter && <path d={outer(points) ?? undefined} className="money-fan-outer"/>}
-      {hasInner && <path d={inner(points) ?? undefined} className="money-fan-inner"/>}
-      <path d={median(points) ?? undefined} fill="none" className="money-fan-median"/>
+      <CashBands alignment={`${width}:${height}:${points.map(point => point.date).join(',')}`}
+        outer={hasOuter ? outer(points) ?? undefined : undefined} inner={hasInner ? inner(points) ?? undefined : undefined}
+        median={median(points) ?? undefined}/>
       <line x1={left} x2={right} y1={reserveY} y2={reserveY} className="money-chart-reserve"/>
       <text x={left + 4} y={Math.min(bottom - 2, reserveY + 14)} className="money-chart-reserve-label">Reserve {moneyText(reserveMinor, { compact: true })}</text>
       {ticks.map((tick, index) => <text key={index} x={right + 12} y={y(tick) + (broken && tick === upper ? -1 : 4)} className="money-chart-label">{axisAmount(tick)}</text>)}

@@ -5,15 +5,20 @@ import { authGeneration } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import { parseMoneyCapture, setMoneyCaptureText } from '../../data/money/capture';
 import type { DecisionOutcome, EvaluateRequest, MoneySnapshot, ProofCard, ProofOption, WishlistItem } from '../../data/money/contract';
-import { civilDate, makeMoneyCommand } from '../../data/money/value';
+import { civilDate, makeMoneyCommand, moneyToday } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
 import { isNative } from '../../platform/native';
 import { Button, Field, Segmented, Sheet } from '../../ui/v7/components';
+import { Disclosure } from '../../ui/v7/Disclosure';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, factText, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { formText, SelectField, TextareaField, useMoneyCaptureDraft } from './forms';
 import { indiaToday, moneyClock, moneyDate, parseRupees } from './format';
+import { TravelOptions } from './TravelOptions';
+import { TravelCalendarAction } from './TravelCalendarAction';
+import { SharedPurchaseImage } from './SharedPurchaseImage';
+import { SavedDecisionOptions, useSavedDecisionOptions } from './SavedDecisionOptions';
 
 const verdictLabels: Record<ProofCard['verdict'], string> = { buy: 'Buy', wait: 'Wait', skip: 'Skip', blocked: 'Protected limit', needs_input: 'Check one detail' };
 const askKinds = { purchase: 'Should I buy…?', meal: 'What to eat?', transport: 'Cab or train?' } as const;
@@ -44,7 +49,7 @@ function HoldButton({ onComplete, busy }: { onComplete: () => void; busy: boolea
     aria-label="Buy anyway. Hold for three seconds" onPointerDown={event => { if (event.button === 0) start(); }} onPointerUp={cancel} onPointerCancel={cancel} onPointerLeave={cancel}
     onKeyDown={event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); if (!event.repeat) start(); } }}
     onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); cancel(); } }} onBlur={cancel} onContextMenu={event => event.preventDefault()}>
-    <span>Buy anyway · hold</span><span className="money-hold-fill" aria-hidden="true"/>
+    <span className="money-hold-fill" aria-hidden="true"/><span>Buy anyway · hold</span>
   </button>;
 }
 
@@ -62,25 +67,29 @@ export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacemen
   const best = options.find(option => option.key === proof.verdict) ?? options[0];
   const alternatives = proof.kind === 'meal' || proof.kind === 'transport' ? proof.options.filter(option => option.key !== 'wait' && option.key !== 'skip') : [];
   const engine = proof.engine === 'advanced' ? 'Advanced' : proof.engine === 'simple' ? 'Simple' : 'Saved evidence';
+  const given = proof.facts.map(({ label, fact }, index) => <MoneyRow key={`${label}-${index}`} leading={index === 0 ? <Package/> : index === 1 ? <WalletCards/> : <Shield/>}
+    title={<PrivateText>{label}</PrivateText>} meta={<>{factText(fact, hidden)}{fact.note && <> · <PrivateText>{fact.note}</PrivateText></>}</>}
+    trailing={<Grade grade={fact.grade} asOf={fact.asOf}/>} onClick={() => {
+      if (hidden && (fact.unit === 'INR_minor' || fact.unit === undefined && typeof fact.value === 'number')) reveal();
+      evidence({ label, fact });
+    }}/>);
   return <article className="money-proof money-stack">
     <h2 className="money-proof-headline"><PrivateText>{proof.summary || proof.title}</PrivateText></h2>
     <div className="money-wrap money-proof-verdict"><span className="money-chip" data-tone={proof.verdict === 'blocked' ? 'blocked' : 'accent'}><Split aria-hidden="true"/>{verdictLabels[proof.verdict]}</span>
       <span className="money-meta">{hard ? 'Protected rule' : 'Advice'}{choice && <> · chose <PrivateText>{choice.label}</PrivateText></>}</span></div>
     {current && <ShowAmounts/>}
-    {!!proof.facts.length && <section className="money-proof-section"><h3>Given</h3><div className="money-list">
-      {proof.facts.slice(0, 4).map(({ label, fact }, index) => <MoneyRow key={label} leading={index === 0 ? <Package/> : index === 1 ? <WalletCards/> : <Shield/>}
-        title={<PrivateText>{label}</PrivateText>} meta={<>{factText(fact, hidden)}{fact.note && <> · <PrivateText>{fact.note}</PrivateText></>}</>}
-        trailing={<Grade grade={fact.grade} asOf={fact.asOf}/>} onClick={() => { if (hidden && fact.unit === 'INR_minor') reveal(); else evidence({ label, fact }); }}/>)}</div>
+    {!!given.length && <section className="money-proof-section"><h3>Given</h3><div className="money-list">{given.slice(0, 4)}</div>
+      {given.length > 4 && <Disclosure label="Show all facts" mountWhenOpen><div className="money-list">{given.slice(4)}</div></Disclosure>}
     </section>}
     {!!proof.rules.length && <section className="money-proof-section"><h3>Your rules</h3><div className="money-list">
       {proof.rules.map(rule => <MoneyRow key={rule.label} leading={rule.hard ? <Shield/> : <Scale/>} title={<PrivateText>{rule.label}</PrivateText>}
         trailing={<span className="money-chip" data-tone={rule.passed ? 'good' : rule.hard ? 'blocked' : 'warning'}>{rule.passed ? <Check aria-hidden="true"/> : <TriangleAlert aria-hidden="true"/>}{rule.passed ? 'Holds' : rule.hard ? 'Blocks' : 'Applies'}</span>}/>)}</div>
     </section>}
-    {alternatives.length > 0 && <section className="money-proof-section"><h3>Options checked</h3><div className="money-list">
+    {alternatives.length > 0 && <section className="money-proof-section"><h3>Options checked</h3>{proof.kind === 'transport' ? <TravelOptions options={alternatives}/> : <div className="money-list">
       {alternatives.map(option => <MoneyRow key={option.key} title={<PrivateText>{option.label}</PrivateText>}
         meta={<PrivateText>{option.reasons.join(' ') || 'Fits your constraints'}</PrivateText>}
         trailing={<><Amount minor={option.amountMinor}/><Grade grade="reported"/></>}/>)}
-    </div></section>}
+    </div>}</section>}
     {best && <p className="money-proof-therefore">{proof.chosenKey ? 'You chose ' : 'Therefore, '}<PrivateText>{proof.chosenKey ? choice?.label : best.label}</PrivateText>.</p>}
     {!!proof.assumptions.length && <div className="money-proof-assumptions">{proof.assumptions.map(assumption => <p key={assumption}><PrivateText>{assumption}</PrivateText></p>)}</div>}
     {current && fewerQuestion && onFewer && <>
@@ -112,6 +121,8 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
   const [quick, setQuick] = useState(() => captureDraft || (typeof state?.text === 'string' ? state.text : ''));
   const [initialKind] = useState<AskKind>(() => state?.decisionKind === 'meal' || state?.decisionKind === 'transport' ? state.decisionKind : 'purchase');
   const [kind, setKind] = useState<AskKind>(initialKind);
+  const [selection, setSelection] = useState<Partial<Record<'meal' | 'transport', string[]>>>({});
+  const [manual, setManual] = useState<Partial<Record<'meal' | 'transport', boolean>>>({});
   const [deadlineKind, setDeadlineKind] = useState<DeadlineKind>('hard');
   const [proof, setProof] = useState<ProofCard | null>(null);
   const [request, setRequest] = useState<EvaluateRequest | null>(null);
@@ -124,6 +135,12 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
   const supplyChoices = isFlagOn('moneySupplies') ? snapshot.supplies.filter(item => !item.archived) : [];
   const defaultItem = supplyChoices.find(item => quick.toLowerCase().includes(item.label.toLowerCase()));
   const amountFromText = parsed.amountMinor == null ? '' : String(Math.abs(parsed.amountMinor) / 100);
+  const today = moneyToday(snapshot.settings.timeZone);
+  const savedKind = kind === 'purchase' ? undefined : kind;
+  const saved = useSavedDecisionOptions(snapshot.mode, savedKind);
+  const availableIds = (saved.data ?? []).map(option => option.id);
+  const selectedIds = savedKind ? (selection[savedKind] ?? availableIds.slice(0, 6)).filter(id => availableIds.includes(id)) : [];
+  const manualOptions = !!savedKind && (!selectedIds.length || manual[savedKind] === true);
   const choices = kind === 'meal' ? mealChoices : transportChoices;
   const requiresBuffer = kind === 'transport' && deadlineKind === 'hard';
   async function evaluate(next: EvaluateRequest) {
@@ -149,8 +166,9 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
     const departureMinute = kind === 'transport' ? clock('departure') : undefined;
     let deadlineMinute = kind === 'transport' ? clock('deadline') : undefined;
     if (deadlineMinute !== undefined && departureMinute !== undefined && deadlineMinute < departureMinute) deadlineMinute += 1440;
-    const minutesAvailable = kind === 'meal' ? minutes('minutesAvailable') : undefined;
-    const options = kind === 'purchase' ? undefined : choices.flatMap(choice => {
+    const availableText = formText(fields, 'minutesAvailable');
+    const minutesAvailable = kind === 'meal' && availableText ? Number(availableText) : undefined;
+    const options = !manualOptions ? undefined : choices.flatMap(choice => {
       const { key, label } = choice;
       const cost = formText(fields, key), duration = minutes(`${key}Minutes`);
       if ('optional' in choice && !cost && Number.isNaN(duration)) return [];
@@ -161,7 +179,7 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
       }];
     });
     if (options?.some(option => option.amountMinor < 0 || !Number.isInteger(option.minutes) || option.minutes < 1 || option.minutes > 360) ||
-      (kind === 'meal' && (!Number.isInteger(minutesAvailable) || (minutesAvailable ?? 0) <= 0)) ||
+      (minutesAvailable !== undefined && (!Number.isInteger(minutesAvailable) || minutesAvailable <= 0 || minutesAvailable > 1440)) ||
       (kind === 'transport' && (!Number.isInteger(departureMinute) || !Number.isInteger(deadlineMinute) || (deadlineMinute ?? 0) <= (departureMinute ?? 0)))) {
       setError('Enter the price and timing for each option.'); return;
     }
@@ -169,8 +187,12 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
       setError('Enter a delay buffer from 1 to 240 minutes for each route.'); return;
     }
     const timing = kind === 'meal' ? { minutesAvailable } : kind === 'transport' ? { deadlineMinute, deadlineKind } : {};
+    const neededOn = formText(fields, 'neededOn') || undefined;
+    if (kind === 'transport' && (!neededOn || neededOn < today)) { setError('Choose today or a future day for the trip.'); return; }
+    if (selectedIds.length + (options?.length ?? 0) > 6) { setError('Choose up to six saved and manual options in total.'); return; }
     void evaluate({ kind, title, amountMinor, options, ...timing, categoryId: formText(fields, 'categoryId') || undefined,
-      supplyId: formText(fields, 'supplyId') || undefined, neededOn: formText(fields, 'neededOn') || undefined, replacement: fields.get('replacement') === 'on' });
+      supplyId: formText(fields, 'supplyId') || undefined, neededOn, replacement: fields.get('replacement') === 'on',
+      ...(selectedIds.length ? { savedOptionIds: selectedIds, ...(kind === 'transport' ? { departureMinute } : {}) } : {}) });
   }
   async function choose(option: ProofOption, overrideReason?: string) {
     if (!proof) return;
@@ -196,10 +218,12 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
       <Segmented label="Question" options={Object.values(askKinds)} value={askKinds[kind]} onChange={value => setKind((Object.keys(askKinds) as AskKind[]).find(key => askKinds[key] === value) ?? 'purchase')}/>
       {kind === 'purchase' && <><Field label="Quick question" placeholder="₹450 gel pens, Amazon" maxLength={200} value={quick} onChange={event => setQuick(event.target.value)}/>
         <Button variant="ghost" disabled={!quick.trim()} onClick={() => setFromText(old => !old)}>Use these details</Button></>}
+      {savedKind && <SavedDecisionOptions key={savedKind} kind={savedKind} snapshot={snapshot} read={saved} selected={selectedIds}
+        onSelection={ids => setSelection(previous => ({ ...previous, [savedKind]: ids }))}/>}
       <form className="money-form" key={`${kind}-${fromText}`} onSubmit={submit}>
         <Field label={kind === 'purchase' ? 'Item' : kind === 'meal' ? 'Meal' : 'Trip'} name="title" required={kind === 'purchase'} maxLength={200}
           defaultValue={kind === 'purchase' ? parsed.noteText : kind === initialKind ? quick : ''} placeholder={kind === 'meal' ? 'Dinner' : kind === 'transport' ? 'Trip to campus' : 'Gel pens'}/>
-        {kind === 'purchase' ? <>
+        {kind === 'purchase' ? <><SharedPurchaseImage/>
           <div className="money-form-columns"><Field label="Price (₹)" name="amountMinor" inputMode="decimal" defaultValue={amountFromText} required/>
             <SelectField label="Category" name="categoryId" defaultValue={parsed.categoryId ?? ''}><option value="">Choose later</option>{snapshot.categories.map(row => <option key={row.id} value={row.id}><PrivateText>{row.label}</PrivateText></option>)}</SelectField></div>
           {supplyChoices.length > 0 && <SelectField label="Already tracked in Supplies" name="supplyId" defaultValue={defaultItem?.id ?? ''}><option value="">Choose a supply</option>
@@ -208,14 +232,17 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
           <Field label="Needed on" type="date" name="neededOn" optional/>
           <label className="money-check"><input type="checkbox" name="replacement"/> It’s a replacement</label>
         </> : <>
-          {kind === 'meal' ? <><Field label="Time available (minutes)" name="minutesAvailable" type="number" min={1} max={1440} required/>
-            <label className="money-check"><input type="checkbox" name="stockConfirmed"/> I have enough ingredients to cook</label></>
-            : <><div className="money-form-columns"><Field label="Leave at" name="departure" type="time" required/><Field label="Arrive by" name="deadline" type="time" required/></div>
+          {savedKind && selectedIds.length > 0 && <label className="money-check"><input type="checkbox" checked={manualOptions}
+            onChange={event => { const checked = event.target.checked; setManual(previous => ({ ...previous, [savedKind]: checked })); }}/> Add manual options</label>}
+          {kind === 'meal' ? <><Field label="Time available (minutes)" name="minutesAvailable" type="number" min={1} max={1440} optional/>
+            {manualOptions && <label className="money-check"><input type="checkbox" name="stockConfirmed"/> I have enough ingredients to cook</label>}</>
+            : <><Field label="Travel date" name="neededOn" type="date" min={today} defaultValue={today} required/>
+              <div className="money-form-columns"><Field label="Leave at" name="departure" type="time" required/><Field label="Arrive by" name="deadline" type="time" required/></div>
               <SelectField label="Arrival deadline" value={deadlineKind} onChange={event => setDeadlineKind(event.target.value as DeadlineKind)}>
                 <option value="hard">Must arrive by this time</option><option value="soft">Prefer to arrive by this time</option><option value="flexible">Flexible</option>
               </SelectField>
-              <p className="money-meta">{requiresBuffer ? 'Include extra time for delays when you have to arrive by the deadline.' : 'Enter a travel-time quote for each option.'}</p></>}
-          {choices.map(choice => {
+              {manualOptions && <p className="money-meta">{requiresBuffer ? 'Include extra time for delays when you have to arrive by the deadline.' : 'Enter a travel-time quote for each option.'}</p>}</>}
+          {manualOptions && choices.map(choice => {
             const { key, label } = choice, optional = 'optional' in choice;
             return <div key={key} className="money-form-columns">
               <Field label={`${label} cost (₹)`} name={key} inputMode="decimal" required={!optional} optional={optional}/>
@@ -264,6 +291,7 @@ export function DecisionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: 
     if (receipt) setRecording(false);
   }
   return <div className="money-stack"><ShowAmounts/><div className="v7-card"><DecisionProof proof={proof} snapshot={snapshot}/></div>
+    {proof.kind === 'transport' && proof.status === 'chosen' && proof.chosenKey !== 'wait' && proof.chosenKey !== 'skip' && <TravelCalendarAction proof={proof} snapshot={snapshot}/>}
     {proof.status === 'chosen' && <MoneySection title="Outcome"><div className="v7-card money-list">
       {outcome ? <MoneyRow title={outcomes[outcome.kind]} meta={<>{moneyDate(outcome.on)}{outcome.noteText && <> · <PrivateText>{outcome.noteText}</PrivateText></>}</>}
         trailing={<Grade grade="reported"/>}/> : <MoneyRow title="Outcome pending"/>}

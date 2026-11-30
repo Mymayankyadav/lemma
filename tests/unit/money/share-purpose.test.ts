@@ -18,4 +18,18 @@ describe('Money share purpose hints', () => {
     expect(routeShare({ ...item, text: 'https://amazon.in.attacker.example/item' }, { money: true }).kind).toBe('capture');
     expect(routeShare({ kind: 'text', text: 'https://example.edu/lesson' }, { money: true }).kind).toBe('capture');
   });
+
+  it('routes a stated product price to review without treating a price inside a URL as evidence', () => {
+    expect(routeShare({ kind: 'text', text: 'Notebook ₹120' }, { money: true })).toEqual({ kind: 'money-ask', text: 'Notebook ₹120' });
+    expect(routeShare({ kind: 'text', text: 'Notebook 120/-' }, { money: true }).kind).toBe('money-ask');
+    expect(routeShare({ kind: 'text', text: 'पेन ₹१२०' }, { money: true }).kind).toBe('money-ask');
+    expect(routeShare({ kind: 'text', text: 'Notebook ₹120' }, { money: false }).kind).toBe('capture');
+    expect(routeShare({ kind: 'text', text: 'https://example.edu/lesson?price=₹120' }, { money: true }).kind).toBe('capture');
+  });
+
+  it('offers unsupported workbooks to the Money chooser without promoting them to study sources', () => {
+    const files = [{ name: 'statement.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', path: '/shared/statement.xlsx', size: 100 }];
+    expect(routeShare({ kind: 'file', files }, { money: true })).toEqual({ kind: 'money-share', files });
+    expect(routeShare({ kind: 'file', files }, { money: false }).kind).toBe('unsupported');
+  });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { authGeneration, onAccountChange } from '../../data/authBoundary';
+import { setMoneyCaptureText } from '../../data/money/capture';
 import { isFlagOn } from '../../flags';
 import { MONEY_SHARE_RECEIVED, holdMoneyShare, holdSharedSources, takeMoneyShare } from '../../platform/share';
 import { Button } from '../../ui/v7/components';
@@ -50,12 +51,16 @@ export function MoneyShareChoice() {
   }
   const study = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
   const picture = /^image\/(?:jpeg|png|webp)$/.test(file.type) || /\.(?:jpe?g|png|webp)$/i.test(file.name);
+  const workbook = /\.(?:xls|xlsx)$/i.test(file.name) || /^application\/(?:vnd\.ms-excel|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet)$/.test(file.type);
   function choose(route: MoneyImportRoute | '/projects/new') {
     if (authGeneration() !== ownerEpoch) { setFiles([]); return; }
     const remaining = files.filter((_, index) => index !== selected);
     if (remaining.length) holdMoneyShare(remaining);
     if (route === '/projects/new') holdSharedSources([file]);
-    else setMoneyImportFile(file, route);
+    else {
+      setMoneyImportFile(file, route);
+      if (route === '/money/ask') setMoneyCaptureText('Shared product', '/money/ask');
+    }
     setFiles([]);
     setSelected(0);
     if (authGeneration() === ownerEpoch) navigate(route);
@@ -66,9 +71,11 @@ export function MoneyShareChoice() {
     {files.length > 1 ? <SelectField label="Shared file" value={selected} onChange={event => setSelected(Number(event.target.value))}>
       {files.map((item, index) => <option key={index} value={index}>{hidden ? `File ${index + 1}` : item.name}</option>)}
     </SelectField> : <p className="money-meta">{hidden ? 'Shared file' : file.name}</p>}
-    {!picture && <><Button variant={suggestion === 'bank' ? 'primary' : 'secondary'} onClick={() => choose('/money/import')}>Bank or card statement{suggestion === 'bank' ? ' · suggested' : ''}</Button>
+    {workbook && <p role="status">Export this spreadsheet as CSV, or share the bank’s selectable PDF. Money can review those formats directly.</p>}
+    {!picture && !workbook && <><Button variant={suggestion === 'bank' ? 'primary' : 'secondary'} onClick={() => choose('/money/import')}>Bank or card statement{suggestion === 'bank' ? ' · suggested' : ''}</Button>
       {isFlagOn('moneyInvest') && <Button variant={suggestion === 'investment' ? 'primary' : 'secondary'} onClick={() => choose('/money/invest/import')}>Investment statement or tradebook{suggestion === 'investment' ? ' · suggested' : ''}</Button>}</>}
-    {picture && <Button variant="primary" onClick={() => choose('/money/receipt')}>Review receipt</Button>}
+    {picture && <><Button variant="primary" onClick={() => choose('/money/receipt')}>Review receipt</Button>
+      <Button onClick={() => choose('/money/ask')}>Should I buy this?</Button></>}
     {study && <Button variant={suggestion === 'study' ? 'primary' : 'secondary'} onClick={() => choose('/projects/new')}>Use as a study source{suggestion === 'study' ? ' · suggested' : ''}</Button>}
     <Button onClick={() => { setFiles([]); navigate('/money'); }}>Cancel</Button>
   </section>;

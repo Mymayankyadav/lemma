@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { onAccountChange } from '../../data/authBoundary';
 
-export type MoneyImportRoute = '/money/import' | '/money/invest/import' | '/money/receipt';
+export type MoneyImportRoute = '/money/import' | '/money/invest/import' | '/money/receipt' | '/money/ask';
 let pending: { file: File; route: MoneyImportRoute } | null = null;
 
 export function setMoneyImportFile(file: File, route: MoneyImportRoute = '/money/import') { pending = { file, route }; }

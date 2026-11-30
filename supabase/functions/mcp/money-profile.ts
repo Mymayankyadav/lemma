@@ -40,11 +40,15 @@ const appSchema = z.object({
   neededOn: z.iso.date().optional(), replacement: z.boolean().optional(),
   usableCount: z.number().int().min(0).max(9999).optional(), decisionId: uuid.optional(),
   options: z.array(option).max(6)
-    .refine(items => new Set(items.map(item => item.key)).size === items.length, 'Option keys must be unique').optional(),
+    .refine(items => new Set(items.map(item => item.key)).size === items.length &&
+      items.every(item => !item.key.startsWith('saved-')), 'Manual option keys must be unique').optional(),
+  savedOptionIds: z.array(uuid).min(1).max(6).refine(ids => new Set(ids).size === ids.length).optional(),
+  departureMinute: z.number().int().min(0).max(1440).optional(),
   minutesAvailable: z.number().min(0).max(1440).optional(),
   deadlineMinute: z.number().min(0).max(2880).optional(),
   deadlineKind: z.enum(['hard', 'soft', 'flexible']).optional(),
-}).strict();
+}).strict().refine(request => (request.options?.length ?? 0) + (request.savedOptionIds?.length ?? 0) <= 6 &&
+  (!request.savedOptionIds || request.kind !== 'purchase'), 'Compare up to six saved and manual meal or transport options');
 
 type Data = Record<string, unknown>;
 type Scope = { p_token_hash: string | null; p_oauth_owner: string | null; p_oauth_client: string | null };

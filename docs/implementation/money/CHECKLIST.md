@@ -37,6 +37,9 @@ Agent `chat-932816#r4w2` is completing the existing implementation with three GP
 - [x] Preserve CAS folios using account-scoped hashed identities. Repeated statements deduplicate within a folio; separate folios retain separate transactions. Partial-date valuations and unknown opening basis remain explicit.
 - [x] Require the reviewed payee name, amount, INR currency and reconciliation reference at Android's UPI boundary; reject ambiguous authorities, repeated decoded fields and unreviewable control characters.
 - [x] Apply the long-term surcharge cap separately from slab-taxed short-term gains. The code cites the enacted Finance Act 2026 and includes unexecuted regression cases for both terms.
+- [x] Complete the plan's saved meal/route editor, recipe stock resolution, travel arrival display, generic Calendar Leave block with a private decision link, and full proof details.
+- [x] Add one-tap stock states with Undo, touch actions, recent observation/receipt history and privacy-aware forecast interpolation that respects reduced motion.
+- [x] Route shared price text to Ask, offer a local screenshot reference, and explain CSV/PDF export for Excel shares without adding dependencies.
 - [ ] Finish cross-lane source review, close its findings, generate the final compiled-source metadata and publish the final checkpoint.
 - [ ] Record hosted CI status for the final published head without substituting an older passing result.
 

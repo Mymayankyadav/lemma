@@ -122,6 +122,7 @@ export function evaluateTransport(
     return {
       option, probabilityLate, expectedMinutesLate, feasible,
       expectedCostMinor: option.fareMinor + travelCost + delayCost,
+      arrival05: option.departureMinute + quantile(durations, .05)!,
       arrival50: option.departureMinute + quantile(durations, .5)!,
       arrival95: option.departureMinute + quantile(durations, .95)!,
       latestSafeDeparture: Math.floor(context.deadlineMinute - quantile(durations, 1 - risk)!),
@@ -131,8 +132,10 @@ export function evaluateTransport(
   const feasible = estimates.filter(row => row.feasible)
   const retained = feasible.filter(row => !feasible.some(other => other !== row && other.option.fareMinor <= row.option.fareMinor &&
     other.durations.every((duration, index) => duration + other.option.departureMinute <= row.durations[index] + row.option.departureMinute) &&
-    (other.option.fareMinor < row.option.fareMinor || other.arrival50 < row.arrival50)))
+    (other.option.fareMinor < row.option.fareMinor ||
+      other.durations.some((duration, index) => duration + other.option.departureMinute < row.durations[index] + row.option.departureMinute))))
     .sort((a, b) => a.expectedCostMinor - b.expectedCostMinor || a.arrival95 - b.arrival95 || a.option.id.localeCompare(b.option.id))
+  const retainedRoutes = new Set(retained)
   const shift = context.deadline === 'hard' ? estimates.filter(row => !row.feasible &&
     (!retained[0] || row.option.fareMinor < retained[0].option.fareMinor) &&
     (context.safeToSpendMinor === undefined || row.option.fareMinor <= context.safeToSpendMinor))
@@ -143,7 +146,7 @@ export function evaluateTransport(
     recommendation: retained[0] ? publicEstimate(retained[0]) : null,
     backup: retained[1] ? publicEstimate(retained[1]) : null,
     earlierDeparture: shift ? { routeId: shift.option.id, leaveByMinute: shift.latestSafeDeparture, fareMinor: shift.option.fareMinor } : null,
-    evaluated: estimates.map(publicEstimate),
+    evaluated: estimates.map(row => ({ ...publicEstimate(row), dominated: row.feasible && !retainedRoutes.has(row) })),
   }
 }
 

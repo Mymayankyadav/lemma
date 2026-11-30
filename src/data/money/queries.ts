@@ -24,3 +24,10 @@ export function useRefreshMoney() {
   const client = useQueryClient();
   return async () => { await Promise.all(['money', 'home', 'proposals', 'calendar'].map(key => client.invalidateQueries({ queryKey: [key] }))); };
 }
+
+export function useMoneySupplyHistory(itemId: string) {
+  const [owner, setOwner] = useState(moneyOwner);
+  useEffect(() => onAccountChange(() => setOwner(moneyOwner())), []);
+  return useQuery({ queryKey: ['money', owner, 'supply-history', itemId], enabled: isFlagOn('moneySupplies') && !!owner && !!itemId,
+    staleTime: 15_000, gcTime: 60_000, retry: false, queryFn: () => getMoneyApi().supplyHistory?.(itemId) ?? Promise.resolve([]) });
+}

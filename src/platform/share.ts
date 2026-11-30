@@ -20,12 +20,14 @@ export function routeShare(item: SharedItem, options: {money?: boolean} = {}): S
         try { return /^(?:[a-z0-9-]+\.)*(?:amazon\.in|amazon\.com|amzn\.in|amzn\.to|flipkart\.com|fkrt\.cc|myntra\.com|ajio\.com)$/i.test(new URL(link).hostname); }
         catch { return false; }
       });
-      if (product) return {kind:'money-ask',text:text.replace(/https?:\/\/[^\s<>]+/gi,'').replace(/^[\s—-]+|[\s—-]+$/g,'').trim() || 'Shared product'};
+      const description = text.replace(/https?:\/\/[^\s<>]+/gi,'').replace(/^[\s—-]+|[\s—-]+$/g,'').trim();
+      const priced = /(?:₹|\b(?:rs\.?|inr)\s*)\s*[0-9०-९]|[0-9०-९][0-9०-९,.]*\s*(?:rs\b|inr\b|\/-)/i.test(description.normalize('NFKC'));
+      if (product || priced) return {kind:'money-ask',text:description || 'Shared product'};
     }
     return text ? {kind: 'capture', text} : {kind: 'unsupported', reason: 'Nothing to add was shared.'};
   }
   if (options.money) {
-    const financial = (item.files ?? []).filter(file => /\.(csv|tsv|pdf|jpe?g|png|webp)$/i.test(file.name) || /^(text\/(csv|tab-separated-values)|application\/(pdf|csv)|image\/(jpeg|png|webp))$/.test(file.mime));
+    const financial = (item.files ?? []).filter(file => /\.(csv|tsv|xls|xlsx|pdf|jpe?g|png|webp)$/i.test(file.name) || /^(text\/(csv|comma-separated-values|tab-separated-values)|application\/(pdf|csv|vnd\.ms-excel|vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet)|image\/(jpeg|png|webp))$/.test(file.mime));
     if (financial.length) return {kind: 'money-share', files: financial};
   }
   const files = (item.files ?? []).filter(file => sourceMime.test(file.mime) || sourceName.test(file.name));

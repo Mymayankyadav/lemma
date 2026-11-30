@@ -5,7 +5,7 @@ create index invest_import_cas_account_date on public.invest_import_batches(user
 create function lemma_money.cas_folio_valuation(p_batch public.invest_import_batches,p_isin text) returns jsonb
 language sql stable set search_path='' as $$
   with snapshots as materialized (
-    select b.as_of_on,b.id,f.value as folio,coalesce((select min((t.value->>'on')::date)
+    select b.as_of_on,b.updated_at,b.id,f.value as folio,coalesce((select min((t.value->>'on')::date)
       from pg_catalog.jsonb_array_elements(f.value->'transactions') t(value)),b.as_of_on) first_on
     from public.invest_import_batches b
     cross join lateral pg_catalog.jsonb_array_elements(b.payload->'folios') f(value)
@@ -15,14 +15,14 @@ language sql stable set search_path='' as $$
   ), current_folios as (
     select distinct on (s.folio->>'folioKey') s.as_of_on,s.folio from snapshots s
     where s.folio ? 'folioKey'
-    order by s.folio->>'folioKey',s.as_of_on desc,(s.id=p_batch.id) desc,s.id desc
+    order by s.folio->>'folioKey',s.as_of_on desc,(s.id=p_batch.id) desc,s.updated_at desc,s.id desc
   ), opening_folios as (
     select distinct on (s.folio->>'folioKey') s.folio from snapshots s where s.folio ? 'folioKey'
-    order by s.folio->>'folioKey',s.first_on,(s.folio->>'openingUnits')::numeric,s.as_of_on,s.id
+    order by s.folio->>'folioKey',s.first_on,(s.folio->>'openingUnits')::numeric desc,s.as_of_on,s.id
   ), legacy as (
     select s.as_of_on,sum((s.folio->>'closingUnits')::numeric) units
-    from snapshots s where not (s.folio ? 'folioKey') group by s.as_of_on,s.id
-    order by s.as_of_on desc,s.id desc limit 1
+    from snapshots s where not (s.folio ? 'folioKey') group by s.as_of_on,s.updated_at,s.id
+    order by s.as_of_on desc,s.updated_at desc,s.id desc limit 1
   ), bridge as (
     select s.id,sum((s.folio->>'openingUnits')::numeric+coalesce((
       select sum((t.value->>'units')::numeric) from pg_catalog.jsonb_array_elements(s.folio->'transactions') t(value)
@@ -56,7 +56,7 @@ language sql stable set search_path='' as $$
   ), keyed as (
     select distinct on (e.folio->>'folioKey') (e.folio->>'openingUnits')::numeric=0 known
     from evidence e where e.folio ? 'folioKey'
-    order by e.folio->>'folioKey',e.first_on,(e.folio->>'openingUnits')::numeric,e.as_of_on,e.id
+    order by e.folio->>'folioKey',e.first_on,(e.folio->>'openingUnits')::numeric desc,e.as_of_on,e.id
   )
   select case when exists(select 1 from keyed) then
     not exists(select 1 from evidence e where not (e.folio ? 'folioKey'))

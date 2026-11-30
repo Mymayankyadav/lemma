@@ -73,8 +73,10 @@ test('recording a coarse stock level preserves its meaning and can be undone', a
 });
 
 test('Ask compares travel quotes with explicit buffers for a hard arrival deadline', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-10T09:00:00+05:30'));
   await page.goto(`${money}#/money/ask`);
   await page.getByRole('radio', { name: 'Cab or train?', exact: true }).click();
+  await page.getByLabel('Travel date', { exact: true }).fill('2027-01-15');
   await page.getByLabel('Leave at', { exact: true }).fill('08:30');
   await page.getByLabel('Arrive by', { exact: true }).fill('09:00');
   await page.getByLabel('Train cost (₹)', { exact: true }).fill('35');
@@ -86,4 +88,32 @@ test('Ask compares travel quotes with explicit buffers for a hard arrival deadli
   await page.getByRole('button', { name: 'Check', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Choose Train.', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Options checked', exact: true })).toBeVisible();
+  await expect(page.getByText(/Estimated arrival 08:50/)).toBeVisible();
+  await page.getByText('Show arrival times as a table', { exact: true }).click();
+  await expect(page.getByRole('table', { name: 'Travel options' })).toBeVisible();
+  await page.getByRole('button', { name: 'Train', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Leave block', exact: true }).click();
+  await page.getByRole('link', { name: 'Open Leave block in Calendar', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit time block', exact: true });
+  await expect(edit.getByRole('textbox', { name: 'Calendar block title' })).toHaveValue('Leave');
+  await expect(edit.getByRole('link', { name: 'Open travel decision in Money', exact: true })).toBeVisible();
+});
+
+test('saved meal quotes can be compared without re-entering their prices and open the full proof', async ({ page }) => {
+  await page.goto(`${money}#/money/ask`);
+  await page.getByRole('radio', { name: 'What to eat?', exact: true }).click();
+  for (const [name, price] of [['Campus café', '120'], ['Library canteen', '180']]) {
+    await page.getByRole('button', { name: 'Save a meal option', exact: true }).click();
+    await page.getByLabel('Name', { exact: true }).fill(name);
+    await page.getByLabel('Time (minutes)', { exact: true }).fill('20');
+    await page.getByLabel('Cost (₹)', { exact: true }).fill(price);
+    await page.getByRole('button', { name: 'Save option', exact: true }).click();
+    await expect(page.getByRole('checkbox', { name: new RegExp(name) })).toBeChecked();
+  }
+  await page.getByRole('button', { name: 'Check', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Choose Campus café.', exact: true })).toBeVisible();
+  const all = page.getByRole('button', { name: 'Show all facts', exact: true });
+  await expect(all).toHaveAttribute('aria-expanded', 'false');
+  await all.click();
+  await expect(all).toHaveAttribute('aria-expanded', 'true');
 });
