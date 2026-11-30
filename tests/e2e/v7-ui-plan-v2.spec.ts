@@ -23,10 +23,13 @@ test('Today exposes the plan, time ruler and the first-run steps',async({page})=
   await hero.getByRole('button',{name:'Why this'}).click();
   await expect(page.getByRole('dialog',{name:'Why this'})).toBeVisible();
   await page.keyboard.press('Escape');
-  const ruler=hero.getByRole('slider',{name:/Time you have now/});
+  // The time ruler lives in its own collapsed row below the next-step card.
+  const time=page.getByRole('region',{name:'Time you have now'});
+  await time.getByRole('button',{name:/Time you have now/}).click();
+  const ruler=time.getByRole('slider',{name:/Time you have now/});
   await ruler.focus();
   await ruler.press('ArrowRight');
-  await expect(hero.getByText('Plan updated for', {exact:false})).toBeVisible();
+  await expect(time.getByText('Plan updated for', {exact:false})).toBeVisible();
   expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('lemma.demo.capacity-overrides')??'{}')['2026-11-09'])).toBeGreaterThan(0);
   await page.goto(pageAt('/').replace('demo=1','demo=first-use'));
   await expect(page.getByRole('heading',{name:'Welcome to Lemma'})).toBeVisible();

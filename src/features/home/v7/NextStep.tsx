@@ -7,6 +7,7 @@ import {useQuery} from '@tanstack/react-query';
 import {CalendarClock,Check,ChevronRight,CircleDashed,Info,Play,Plus,Timer} from 'lucide-react';
 import {Button,IconButton} from '../../../ui/v7/Controls';
 import {Sheet} from '../../../ui/v7/Sheet';
+import {Disclosure} from '../../../ui/v7/Disclosure';
 import {SubjectMark,subjectClass} from '../../../ui/v7/Subject';
 import {useSignatureNavigation} from '../../../app/v7/signatureTransition';
 import {RulerSlider} from '../../../ui/v7/RulerSlider';
@@ -203,15 +204,16 @@ export function NextStep(props: Props) {
         </li>}
       </ul>
     </section>}
-    {capacity&&<details className="v7-today-time v7-card" data-v7-layer="raised">
-      <summary><span>Time you have now</span><strong>{minutes} min</strong><ChevronRight size={16} aria-hidden="true"/></summary>
+    {capacity&&<section className="v7-today-time v7-card" aria-label="Time you have now" data-v7-layer="raised">
+      <Disclosure label={<><span>Time you have now</span><strong>{minutes} min</strong></>}>
       <div className="v7-today-capacity" aria-busy={saving}>
         <RulerSlider label="Time you have now" min={0} max={90} value={minutes} majorEvery={30} format={value=>value+' min'} tickFormat={String}
           disabled={saving} onChange={value=>{setChosen(value);setSaved(false);}} onCommit={value=>{void plan(value);}}/>
         {error?<p role="alert">{error} <button type="button" onClick={()=>{void plan(minutes);}}>Retry</button></p>:
           <p className="v7-meta" role="status">{saved?'Plan updated for '+formatDuration(minutes):fit}</p>}
       </div>
-    </details>}
+      </Disclosure>
+    </section>}
   </>;
 }
 

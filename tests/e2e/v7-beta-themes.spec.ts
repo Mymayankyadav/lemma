@@ -27,11 +27,12 @@ test('the existing Settings switch turns the complete preview on and off without
  expect(await page.evaluate(()=>localStorage.getItem('lemma.v7.beta-testing'))).toBe('0');
 });
 
-test('all four colour themes switch, keep readable semantic roles and survive reload',async({page})=>{
+test('every colour theme, OLED included, switches, keeps readable semantic roles and survives reload',async({page})=>{
  await setBetaTesting(page);
  await page.goto(route('/settings?section=appearance'));
  const choices=page.getByRole('radiogroup',{name:'Colour theme',exact:true});
- await expect(choices.getByRole('radio')).toHaveCount(4);
+ await expect(choices.getByRole('radio')).toHaveCount(colourThemes.length);
+ expect(colourThemes.length).toBe(6);
  for(const theme of colourThemes){
   const choice=choices.getByRole('radio',{name:theme.name,exact:true});
   await choice.click();
