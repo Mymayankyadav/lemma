@@ -4,7 +4,6 @@ import {startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import {createPortal, flushSync} from 'react-dom';
 import {ArrowDown, ArrowUp, ChevronDown, Ellipsis, Eye, EyeOff, HelpCircle, Keyboard, LifeBuoy, Lightbulb, Mic, MoveRight, Paperclip, PenLine, Pin, Radical, Sigma, Undo2, Redo2, SlidersHorizontal, RefreshCw, Signature, X} from 'lucide-react';
 import {isFlagOn} from '../../flags';
-import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {needsTutorInkMigration,TutorDraftAttachment,TutorInkTray,type TutorInkState,type TutorInkTrayHandle} from './TutorInk';
 import {Button,IconButton,Sheet} from '../../ui/v7/components';
 import {useToast} from '../../ui/Toast';
@@ -111,7 +110,9 @@ interface Props {
 type Surface = 'keys' | 'symbol' | 'equation' | 'scratch';
 
 export function TutorComposer(props: Props) {
-  const screens = useSurfaceBeta();
+  // Owner (30 Nov 2026): with Beta testing the Tutor's answer box, keyboard and scratch pad are exactly the regular ones
+  // (Android Gboard-style keys, the iPadOS-style iPad keys, Draw symbol, the pencil strip and the composer tool row).
+  const screens = false;
   const notify = useToast();
   const voice = useNativeVoice();
   const editMenu = props.sessionActionsOpen;

@@ -1,7 +1,7 @@
 import {expect,test,type Locator,type Page} from '@playwright/test';
 import {openScratch} from './helpers/scratch';
 import {setBetaTesting} from './helpers/beta';
-import {chooseTutorBrush,drawTutorStroke,showTutorReading} from './helpers/tutor-reading';
+import {chooseTutorBrush,drawTutorStroke,insertTutorDrawing,showTutorReading} from './helpers/tutor-reading';
 import {liveTutorFixtureResponse,prepareLiveTutor} from './helpers/live-tutor';
 import type {TutorThreadView} from '../../src/data/tutor/manual-api';
 import {scanAccessibility} from '../../scripts/ui-audit/accessibility.mjs';
@@ -10,9 +10,10 @@ const tutor='/lemma/?demo=1&flags=v7Shell,tutorScratch#/p/real-analysis/cp/CP4/t
 
 test.beforeEach(async ({page}) => {await setBetaTesting(page);});
 
-async function usableTool(button:Locator,name:string,visibleLabel:string){
+// Owner (30 Nov 2026): Beta testing uses the regular answer box, keyboard and scratch pad, so its icon tools are checked here.
+async function usableTool(button:Locator,name:string){
  await expect(button).toHaveAccessibleName(name);
- await expect(button.getByText(visibleLabel,{exact:true})).toBeVisible();
+ await expect(button).toBeVisible();
  const hit=await button.evaluate(node=>{
   const box=node.getBoundingClientRect();
   return {width:box.width,height:box.height,reachesButton:node.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))};
@@ -40,24 +41,13 @@ for(const [width,height] of [[390,844],[820,1148]]){
   expect(empty).toBeLessThanOrEqual(.4);
 
   await overview.getByRole('button',{name:'Write a question'}).click();
-  const tools=page.getByRole('group',{name:'Composer tools'});
-  await expect(tools.getByRole('button')).toHaveCount(6);
-  for(const name of ['Scratch','Photo','Hint 1/4','Stuck','Symbols','Keys']){
-   await usableTool(tools.getByRole('button',{name,exact:true}),name,name);
-  }
-  const more=page.getByRole('button',{name:'More composer tools'});
-  await expect(more).toHaveAttribute('title','More composer tools');
-  await expect(page.getByRole('button',{name:'Send',exact:true})).toHaveAttribute('title','Send');
-  await more.click();
-  const dialog=page.getByRole('dialog',{name:'More composer tools'});
-  for(const name of ['Upload image','Take photo','Attach context','Use device keyboard','Keep keyboard open','Hide header'])await usableTool(dialog.getByRole('button',{name,exact:true}),name,name);
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
-  await expect(more).toBeFocused();
-  await more.click();
-  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),dialog.getByRole('button',{name:'Upload image'}).click()]);
+  for(const name of ['Use device keyboard','Keep keyboard open','Upload image','Take photo','Attach context','Hide header','Send'])
+   await usableTool(page.getByRole('button',{name,exact:true}),name);
+  await page.getByRole('textbox',{name:'Your answer',exact:true}).focus();
+  const keys=page.getByRole('group',{name:'Answer keyboard',exact:true});
+  for(const name of ['Scratch','Equation mode'])await usableTool(keys.getByRole('button',{name,exact:true}),name);
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.getByRole('button',{name:'Upload image',exact:true}).click()]);
   expect(chooser.isMultiple()).toBe(false);
-  await expect(dialog).toHaveCount(0);
  });
 }
 
@@ -108,8 +98,7 @@ test('the equation consent explanation fits in the sheet and declining leaves th
  await page.mouse.down();
  await page.mouse.move(box.x+100,box.y+75,{steps:6});
  await page.mouse.up();
- await page.getByRole('button',{name:'Scratch pad actions',exact:true}).click();
- await page.getByRole('dialog',{name:'Scratch pad actions',exact:true}).getByRole('button',{name:'Recognize equation',exact:true}).click();
+ await page.getByRole('group',{name:'Drawing tools',exact:true}).getByRole('button',{name:'Recognize equation',exact:true}).click();
  const consent=page.getByRole('dialog',{name:'Recognize equation'});
  const explanation=consent.getByText(/Lemma reads your handwriting on this device/);
  await expect(explanation).toHaveText(/Pix2Text MFR \(MIT licence\).*downloads the model once, about 118 MB, and works offline after that\./);
@@ -187,35 +176,33 @@ async function pickTutorPhoto(page:Page,button:Locator) {
  await chooser.setFiles({name:'notes.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
 }
 
-test('the photo shortcut stages a real image and the attachment can be removed and restored',async({page})=>{
+test('an uploaded photo goes into the answer and can be removed and restored',async({page})=>{
  await page.goto(tutor);
  await page.getByRole('button',{name:'Write a question',exact:true}).click();
- await pickTutorPhoto(page,page.getByRole('button',{name:'Photo',exact:true}));
- const attachments=page.getByRole('group',{name:'Answer attachments',exact:true});
- await expect(attachments).toContainText('Sends with your answer');
- await expect(attachments.locator('img')).toHaveAttribute('src',/^blob:/);
- await attachments.getByRole('button',{name:'Remove photo',exact:true}).click();
- await expect(attachments).toHaveCount(0);
- await page.getByRole('button',{name:'Undo',exact:true}).click();
- await expect(attachments).toContainText('Photo');
+ await pickTutorPhoto(page,page.getByRole('button',{name:'Upload image',exact:true}));
+ const answer=page.getByRole('textbox',{name:'Your answer',exact:true});
+ await expect(answer.getByRole('button',{name:'View photo',exact:true})).toBeVisible();
+ await answer.getByRole('button',{name:'Remove photo',exact:true}).click();
+ await expect(answer.locator('[data-image-id]')).toHaveCount(0);
+ await answer.press('Control+z');
+ await expect(answer.getByRole('button',{name:'View photo',exact:true})).toBeVisible();
 });
 
-test('adding a photo keeps Scratch open and both attachments send after closing Scratch',async({page})=>{
+test('a photo added while drawing keeps the uninserted drawing and both send',async({page})=>{
  await page.goto(tutor);
  await page.getByRole('button',{name:'Write a question',exact:true}).click();
- await page.getByRole('textbox',{name:'Your answer',exact:true}).fill('My construction.');
+ const answer=page.getByRole('textbox',{name:'Your answer',exact:true});
+ await answer.fill('My construction.');
  await openScratch(page);
  await drawTutorStroke(page,45);
  const paper=page.getByRole('region',{name:'Drawing paper',exact:true});
- const attachments=page.getByRole('group',{name:'Answer attachments',exact:true});
- await expect(attachments).toContainText('Drawing');
- await pickTutorPhoto(page,attachments.getByRole('button',{name:'Add photo',exact:true}));
- await expect(attachments.getByRole('button',{name:'Remove photo',exact:true})).toBeVisible();
+ await pickTutorPhoto(page,page.getByRole('button',{name:'Upload image',exact:true}));
+ await expect(answer.getByRole('button',{name:'View photo',exact:true})).toBeVisible();
+ await openScratch(page);
  await expect(paper.getByRole('img',{name:'Draw your answer',exact:true}).locator('path')).toHaveCount(1);
 
- await page.getByRole('button',{name:'Close scratch pad',exact:true}).click();
- await expect(paper).toHaveCount(0);
- await expect(attachments.getByRole('button',{name:'Drawing Sends with your answer',exact:true})).toBeVisible();
+ await insertTutorDrawing(page);
+ await expect(answer.locator('[data-image-id]')).toHaveCount(2);
  const send=page.getByRole('button',{name:'Send',exact:true});
  await expect(send).toBeEnabled();
  await send.click();
@@ -223,7 +210,7 @@ test('adding a photo keeps Scratch open and both attachments send after closing 
  await expect(conversation.getByText('My construction.',{exact:true})).toBeVisible();
  await expect(conversation.getByRole('button',{name:'View drawing 1',exact:true})).toBeEnabled();
  await expect(conversation.getByRole('button',{name:'View photo 1',exact:true})).toBeEnabled();
- await expect(attachments).toHaveCount(0);
+ await expect(answer.locator('[data-image-id]')).toHaveCount(0);
 });
 
 test('changing the pen brush preserves existing strokes and both colors survive reload and send',async({page})=>{
@@ -254,6 +241,7 @@ test('changing the pen brush preserves existing strokes and both colors survive 
  await page.reload();
  await openScratch(page);
  await verifyBrushes();
+ await insertTutorDrawing(page);
  await page.getByRole('button',{name:'Send',exact:true}).click();
  const image=page.getByRole('button',{name:'View drawing 1',exact:true}).locator('img');
  await expect(image).toHaveAttribute('src',/^data:image\/png/);

@@ -14,14 +14,22 @@ async function importTutorReply(page: Page, text: string) {
 }
 
 export async function chooseTutorBrush(page: Page, accent: boolean, width?: number) {
-  await page.getByRole('button', {name:'Scratch pad actions', exact:true}).click();
+  await page.getByRole('group', {name:'Drawing tools', exact:true}).getByRole('button', {name:'Scratch pad actions', exact:true}).click();
   const options=page.getByRole('dialog', {name:'Scratch pad actions', exact:true});
-  await options.getByRole('button', {name:accent?'Accent ink':'Neutral ink', exact:true}).click();
+  const ink=options.getByRole('button', {name:'Accent', exact:true});
+  if((await ink.getAttribute('aria-pressed')==='true')!==accent)await ink.click();
+  await expect(ink).toHaveAttribute('aria-pressed', String(accent));
   if(width)await options.getByRole('button', {name:`Pen width ${width}`, exact:true}).click();
   await options.getByRole('button', {name:'Close', exact:true}).click();
   await options.waitFor({state:'hidden'});
   // The leaving sheet captures pointer events until its fade finishes.
   await page.locator('[data-layer-exit]').waitFor({state:'detached'});
+}
+
+/** Put the drawing into the answer, then close the pad, as the regular composer requires before sending. */
+export async function insertTutorDrawing(page: Page) {
+  await page.getByRole('group', {name:'Drawing tools', exact:true}).getByRole('button', {name:'Insert drawing', exact:true}).click();
+  await expect(page.getByRole('textbox', {name:'Your answer', exact:true}).getByRole('button', {name:'Edit drawing', exact:true})).toBeVisible();
 }
 
 export async function drawTutorStroke(page: Page, offset: number) {
@@ -78,6 +86,7 @@ export async function showTutorReading(page: Page, fullSketch = true, compactRep
   await page.getByRole('textbox', {name: 'Your answer', exact: true}).fill('They cover $K$. Here is my picture.');
   await openScratch(page);
   if(fullSketch)await drawTutorSketch(page);else await drawTutorStroke(page,45);
+  await insertTutorDrawing(page);
   await page.getByRole('button', {name: 'Send', exact: true}).click();
   await expect(page.getByRole('button', {name: 'View drawing 1', exact: true})).toBeEnabled();
   const reply=compactReply?`Compactness keeps finitely many $V_{y_i}$. **${lastTutorQuestion}**`:
@@ -91,5 +100,5 @@ export async function showTutorScratch(page: Page) {
   await page.getByRole('textbox', {name: 'Your answer', exact: true}).fill('Intersect the $U_{y_i}$ — finite, so open');
   await openScratch(page);
   await drawTutorSketch(page);
-  await expect(page.getByRole('group', {name: 'Answer attachments'})).toContainText('Sends with your answer');
+  await expect(page.getByRole('img', {name: 'Draw your answer', exact: true}).locator('path')).not.toHaveCount(0);
 }

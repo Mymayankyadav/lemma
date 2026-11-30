@@ -6,6 +6,14 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N297 Beta Tutor answer box and keys match the regular app; Android keys, device keyboard and smooth background
+
+Stage: Harden · Status: done · Needs: — · Assigned: chat-5130#q7zt
+Done = With Beta testing on, the Tutor's answer box, tool row, keyboard strip (Scratch, Draw symbol, Equation mode), scratch pad and Detexify panel are the regular ones on Android and iPad. On Android, in a browser or the app, the keys match Gboard's measured dimensions (row pitch, caps, corners, letters, hints, strip, bottom band and ⌄) on the Owner's phone at its real density. The device keyboard resizes the page so the answer box stays above it. The quiet-ground background no longer jumps or rescales while scrolling. The Recognize equation sheet wraps its explanation.
+Tests: tests/e2e/v7-tutor-start-composer.spec.ts against the regular controls, tests/e2e/v7-tutor-gboard-layout.spec.ts (app and Android Chrome at the phone's CSS size), the scratch and brush helpers, tests/unit/tutor/ipad-keyboard.test.tsx (Android marker), tests/unit/tutor/n297-android-viewport.test.ts and the n157-u4 Reduce effects count.
+Scope: TutorComposer, TutorInk, tutor-beta.css, keyboard.css, scratchpad.css, v7 paper.css, index.html viewport, platform/ipad.ts and main.tsx, the tests above and docs/current/N297.md.
+Not: New tools, keyboard layouts, themes or artwork; key widths (already matching); Settings.
+
 ## N257 Stop replaying stale symbol reads from the equation paper
 
 Stage: Harden · Status: done · Needs: — · Assigned: chat-816327#gm8s
