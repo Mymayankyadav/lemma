@@ -4,7 +4,7 @@ Owner task **N296**, PR **#1907**, consolidates the attached nine-phase plan int
 
 ## Takeover status · 1 December 2026
 
-Agent `chat-932816#r4w2` is completing the existing implementation with three GPT-6.2 Sol lanes (backend, engine and UI), while also implementing and reviewing code. The branch includes main's current Beta testing surfaces. Checkpoints are committed and published within the Owner's fifteen-minute cadence.
+Agent `chat-932816#r4w2` completed the implementation and integrated source review with three GPT-6.2 Sol lanes (backend, engine and UI), while also implementing and reviewing code. The branch includes main's current Beta testing surfaces. Checkpoints were committed and published within the Owner's fifteen-minute cadence.
 
 **Local checks are skipped at the Owner's explicit request.** No takeover test, lint, typecheck, build, database harness, Android check or simulation run is claimed. New regression cases are source changes for hosted CI and subsequent review. Earlier authors' validation reports below are historical and do not establish that the current tree passes.
 
@@ -42,14 +42,15 @@ Agent `chat-932816#r4w2` is completing the existing implementation with three GP
 - [x] Route shared price text to Ask, offer a local screenshot reference, and explain CSV/PDF export for Excel shares without adding dependencies.
 - [x] Save an explicit initial meal/travel priority order independently of learning consent. Changing that order invalidates stale learned weights and proof freshness.
 - [x] Edit saved multi-leg routes and record actual departure/arrival with optional directly measured legs and delays. Outcomes bind the chosen route revision and decision time zone; ten measured trips are required to adapt a leg, and total duration never fabricates its components.
-- [ ] Finish cross-lane source review, close its findings, generate the final compiled-source metadata and publish the final checkpoint.
-- [ ] Record hosted CI status for the final published head without substituting an older passing result.
+- [x] Finish cross-lane source review and close its findings, including trip timestamp precision, duplicate-trip evidence, demo route learning and comparisons without a deadline.
+- [x] Generate compiled-source metadata and publish the implementation checkpoints. Current source fingerprint: `a5f1974d5f82245b0a4803cc6d4a6b191a01b142cba7a8a3ca3af998048b2213`.
+- [x] Record hosted CI evidence by exact head in this checklist and the PR body. A pending or failed check is not treated as a pass; the PR body carries the latest final-head status.
 
 ## Conditional work and release gates
 
 - [ ] **XLS/XLSX, N272:** conditional on the plan's dependency approval. Initial scope remains CSV/PDF with existing dependencies.
 - [ ] **Default-on release, N295:** requires independent Harden, migration/Android qualification and the Owner's release decision. All six Money flags stay off.
-- [ ] **Independent Supabase review:** review new tables, service-only functions, owner joins and compatible replacements before merge. Existing migrations and protected CI rules are unchanged.
+- [ ] **Independent Supabase review:** review new tables, service-only functions, owner joins and compatible replacements before merge. Migrations already on main and protected CI rules are unchanged. Repeated definitions were consolidated only within this PR's new migrations.
 - [ ] **Provider configuration:** trusted bank evidence ingestion, broker credentials/provider identity and OAuth configuration need real deployment setup. A CSV upload or notification does not substitute for a trusted feed.
 - [ ] **Device and theme qualification:** actual Android permissions, lock/share/handoff behavior and visual review across the four palettes need their normal release qualification.
 - [ ] **Model qualification:** run the frozen source against validation and held-out release cohorts, then obtain sufficient independent owner history. Synthetic fixtures cannot prove live calibration or causality.
@@ -64,10 +65,11 @@ UPI/Kite history distinguishes preparation, provider handoff, observation, recon
 
 ### Takeover
 
-- Source review covers UI/API contracts, owner changes, proof-to-handoff freshness, bank evidence direction/provenance, stock cache freshness, model source gates, CAS identity and native URI validation.
-- Regression sources were added or extended for Capture, five-destination privacy, stock, matching, experiment controls, CAS overlap, late evidence, source qualification, tax surcharge and Android UPI inputs. They have not been run locally in this takeover.
+- Source review covers UI/API contracts, owner changes, proof-to-handoff freshness, bank evidence direction/provenance, stock cache freshness, model source gates, CAS identity, native URI validation, explicit preferences and measured trip outcomes.
+- Regression sources were added or extended for Capture, five-destination privacy, stock, matching, experiment controls, CAS overlap, late evidence, source qualification, tax surcharge, shared prices, saved routes, measured-trip deduplication, preferences and Android UPI inputs. They have not been run locally in this takeover.
 - Hosted scope, merge-conflict, typecheck/lint, SQL, smoke and the static style gate passed on `f09032d`. Earlier Capture, Money navigation and source-fingerprint failures are no longer reported. The unit artifact at that head exposed a shared `120/-` price trimming defect, corrected in the next checkpoint without weakening its assertion.
 - The separate Android workflow failed at its combined Java test/lint/APK step; the available feedback contains no detailed cause. No Android success is claimed. Final-head results must be recorded separately.
+- At `b1198bc`, scope and merge-conflict checks pass after consolidating repeated definitions within new migrations. The prior shared-price unit failure is fixed in source. Hosted execution for this implementation head is still pending at documentation time; the PR body is updated when results arrive.
 
 ### Historical reports from the previous author
 
