@@ -72,8 +72,8 @@ test('recording a coarse stock level preserves its meaning and can be undone', a
   await expect(observation.getByText('1 litres', { exact: true })).toBeVisible();
 });
 
-test('Ask compares travel quotes with explicit buffers for a hard arrival deadline', async ({ page }) => {
-  await page.clock.setFixedTime(new Date('2026-12-10T09:00:00+05:30'));
+test('Ask compares travel quotes and records actual times to the second', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-15T08:29:45+05:30'));
   await page.goto(`${money}#/money/ask`);
   await page.getByRole('radio', { name: 'Cab or train?', exact: true }).click();
   await page.getByLabel('Travel date', { exact: true }).fill('2027-01-15');
@@ -100,13 +100,16 @@ test('Ask compares travel quotes with explicit buffers for a hard arrival deadli
   await page.clock.setFixedTime(new Date('2027-01-15T10:00:00+05:30'));
   await edit.getByRole('link', { name: 'Open travel decision in Money', exact: true }).click();
   await page.getByRole('button', { name: 'Record trip times', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Actual departure', exact: true }).fill('08:35');
-  await page.getByRole('textbox', { name: 'Actual arrival', exact: true }).fill('08:57');
+  await page.getByLabel('Actual departure', { exact: true }).fill('08:29:50');
+  await page.getByLabel('Actual arrival', { exact: true }).fill('08:57:17');
   await expect(page.getByRole('button', { name: 'Report individual legs' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Save trip times', exact: true }).click();
   const recorded = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Trip times', exact: true }) });
-  await expect(recorded.getByText(/08:35/)).toBeVisible();
-  await expect(recorded.getByText(/08:57/)).toBeVisible();
+  await expect(recorded.getByText(/08:29:50/)).toBeVisible();
+  await expect(recorded.getByText(/08:57:17/)).toBeVisible();
+  await page.getByRole('button', { name: 'Edit trip times', exact: true }).click();
+  await expect(page.getByLabel('Actual departure', { exact: true })).toHaveValue('08:29:50');
+  await expect(page.getByLabel('Actual arrival', { exact: true })).toHaveValue('08:57:17');
 });
 
 test('saved meal quotes can be compared without re-entering their prices and open the full proof', async ({ page }) => {

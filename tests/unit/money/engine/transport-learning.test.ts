@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createDemoMoneyApi } from '../../../../src/data/money/demo';
+import { makeMoneyCommand } from '../../../../src/data/money/value';
 import { buildMoneyProof, type MoneyEvaluationContext } from '../../../../supabase/functions/_shared/money/proof';
 import type { TransportLeg } from '../../../../supabase/functions/_shared/money/options';
 import { learnTransportLegs, summarizeRouteArrivalCalibration } from '../../../../supabase/functions/_shared/money/transport-learning';
@@ -73,4 +75,42 @@ it('uses the explicitly stated priority order before the first learned choice', 
   const proof = buildMoneyProof({ ...request, options: [...request.options] }, { ...prior,
     preference: { ...learnMoneyPreferences([], statedOrder), statedOrder } });
   expect(proof.summary).toMatch(/^Choose Fast delivery/);
+});
+
+it('scores a repeated trip interval once, using the most recently corrected demo report', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-11-30T01:00:00Z'));
+    const api = createDemoMoneyApi();
+    const route = await api.saveDecisionOption({ kind: 'route', label: 'Train', amountMinor: 0, minutes: 10,
+      legs: [{ type: 'wait', headway: 10 }] });
+    const request = { kind: 'transport', title: 'Trip', amountMinor: 0, savedOptionIds: [route.id], departureMinute: 480,
+      neededOn: '2026-11-30', deadlineKind: 'soft' } as const;
+    const evaluate = (deadlineMinute: number) => api.evaluate({ ...request, savedOptionIds: [route.id], deadlineMinute });
+    const first = await evaluate(500), second = await evaluate(480);
+    for (const proof of [first, second]) {
+      expect((await api.command(makeMoneyCommand('money_decisions', 'choose', { chosenKey: `saved-${route.id}` }, proof.id, proof.version))).status).toBe('applied');
+    }
+    const trip = { departedAt: '2026-11-30T02:30:00Z', arrivedAt: '2026-11-30T02:45:00Z' };
+    vi.setSystemTime(new Date('2026-11-30T03:00:00Z'));
+    const firstReport = await api.saveTravelOutcome(first.id, trip);
+    vi.setSystemTime(new Date('2026-11-30T03:01:00Z'));
+    await api.saveTravelOutcome(second.id, trip);
+    expect((await evaluate(500)).options[0].travel?.arrivalCalibration).toMatchObject({ trips: 1, predictedLateRate: 1 });
+    vi.setSystemTime(new Date('2026-11-30T03:02:00Z'));
+    await api.saveTravelOutcome(first.id, trip, firstReport.version);
+    expect((await evaluate(500)).options[0].travel?.arrivalCalibration).toMatchObject({ trips: 1, predictedLateRate: 0 });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not rank or learn lateness against an invented deadline', () => {
+  const proof = buildMoneyProof({ kind: 'transport', title: 'Trip', amountMinor: 0, deadlineKind: 'soft', options: [
+    { key: 'later', label: 'Later quote', amountMinor: 1000, departureMinute: 1435, minutes: 60 },
+    { key: 'earlier', label: 'Earlier quote', amountMinor: 2000, departureMinute: 1300, minutes: 60 },
+  ] }, { ...prior, optionPolicy: { penaltyMinor: 1000 } });
+  expect(proof.summary).toMatch(/^Choose Later quote/);
+  expect(proof.options[0]).toMatchObject({ travel: { deadlineMinute: null, probabilityLate: null },
+    learningVector: [-.1, -1, 0, 0] });
 });

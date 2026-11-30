@@ -186,8 +186,12 @@ language sql stable set search_path='' as $$
   select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
     'durationMinutes',extract(epoch from t.arrived_at-t.departed_at)/60,'legs',t.legs,
     'arrivedLate',t.arrived_late,'predictedLate',t.predicted_late) order by t.arrived_at,t.decision_id),'[]')
-  from (select * from public.money_travel_outcomes where user_id=p_owner and route_id=p_route and route_version=p_version
-    and arrived_at>=pg_catalog.now()-interval '180 days' order by arrived_at desc,decision_id limit 40) t;
+  from (select * from (
+    select distinct on (departed_at,arrived_at) * from public.money_travel_outcomes
+    where user_id=p_owner and route_id=p_route and route_version=p_version
+      and arrived_at>=pg_catalog.now()-interval '180 days'
+    order by departed_at,arrived_at,updated_at desc,decision_id desc
+  ) unique_trips order by arrived_at desc,decision_id limit 40) t;
 $$;
 revoke all on function lemma_money.travel_route_samples(uuid,uuid,integer) from public, anon, authenticated, service_role;
 
@@ -226,178 +230,6 @@ begin
   return options;
 end;
 $$;
-
-create or replace function lemma_money.command_domain(p_owner uuid,p_resource text,p_op text,p_id uuid,p_expected integer,
-    p_patch jsonb,p_source text,p_client text)
-returns jsonb language plpgsql set search_path = '' as $$
-declare
-  table_name text := case p_resource when 'money_wishlist' then 'money_wishlist_items' when 'invest_goals' then 'money_goals'
-    else p_resource end;
-  patch_keys text[];
-  normalized jsonb;
-  result jsonb;
-  state text;
-  existing_status text;
-  is_create boolean:=p_op in ('create','add');
-  today date:=lemma_money.owner_day(p_owner);
-begin
-  if p_resource='money_travel_outcomes' then return lemma_money.command_travel_outcome(p_owner,p_op,p_id,p_expected,p_patch,p_source); end if;
-  if p_resource='money_decision_options' then return lemma_money.command_decision_option(p_owner,p_op,p_id,p_expected,p_patch,p_source); end if;
-  if p_resource='money_experiments' then
-    return lemma_money.command_money_experiment(p_owner,p_op,p_id,p_expected,p_patch,p_source);
-  end if;
-  if p_resource='money_settings' then return lemma_money.settings_update(p_owner,p_expected,p_patch); end if;
-  if p_resource in ('supply_items','supply_observations') then
-    return lemma_money.command_supplies(p_owner,p_resource,p_op,p_id,p_expected,p_patch,p_source);
-  end if;
-  if p_resource in ('money_import_batches','money_observations') then
-    return lemma_money.command_evidence(p_owner,p_resource,p_op,p_id,p_expected,p_patch,p_source,p_client);
-  end if;
-  if p_resource in ('money_grants','money_proposals','money_decisions','money_executions') then
-    return lemma_money.command_interaction(p_owner,p_resource,p_op,p_id,p_expected,p_patch,p_source,p_client);
-  end if;
-  if p_resource='money_links' then
-    return lemma_money.command_unmatch(p_owner,p_id,p_expected,p_patch,p_source);
-  end if;
-  if p_resource='money_category_rules' then
-    return lemma_money.command_category_rule(p_owner,p_op,p_id,p_expected,p_patch,p_source);
-  end if;
-  if p_resource='money_review_items' and p_op='reopen' then
-    return lemma_money.reopen_money_review(p_owner,p_id,p_expected,p_patch,p_source);
-  end if;
-  if p_resource='money_review_items' and p_op in ('complete','snooze','dismiss') then
-    perform lemma_money.require_review_budget(p_owner,p_id);
-  end if;
-  if p_resource='money_review_items' and p_op='accept' then
-    return lemma_money.accept_review_item(p_owner,p_id,p_expected,p_patch,p_source);
-  end if;
-  if p_resource='money_receipts' then return lemma_money.command_receipt(p_owner,p_op,p_id,p_expected,p_patch,p_source); end if;
-  if p_resource='invest_import_batches' then
-    return lemma_money.command_invest_import(p_owner,p_op,p_id,p_expected,p_patch,p_source);
-  end if;
-  if p_resource='invest_trades' then return lemma_money.record_trade(p_owner,p_id,p_expected,p_patch,p_source,p_client); end if;
-
-  patch_keys:=case table_name
-    when 'money_obligations' then array['label','dueOn','amountMinor','accountId','kind','autopay','seriesId']
-    when 'money_series' then array['label','amountMinor','cadence','nextOn','accountId','kind','amountModel','timingModel']
-    when 'money_envelopes' then array['label','period','categoryId','budgetMinor','hard','rollover']
-    when 'money_policies' then array['label','enabled','effect','kind','limitMinor','categoryId','days','params']
-    when 'money_reservations' then array['label','amountMinor','dueOn','decisionId','accountId']
-    when 'money_wishlist_items' then array['title','amountMinor','checkOn','url']
-    when 'money_goals' then array['label','targetMinor','targetOn','allocatedMinor','monthlyMinor','priority']
-    when 'supply_list_items' then array['itemId','supplyId','quantity','neededOn']
-    when 'invest_holdings' then array['label','units','price','costMinor','valueMinor','kind','assetClass','accountId','instrumentId','asOf','isin','lockedUntil','taxClass']
-    when 'invest_targets' then array['targets','bands','includeLocked']
-    when 'invest_plans' then array['kind','legs','scheduledRebuyOn','basis']
-    when 'money_payees' then array['label','vpa','source']
-    when 'money_interest_rules' then array['accountId','annualRate','compounding','dayCount','startedOn','maturityOn','principalMinor']
-    else array[]::text[] end;
-
-  if p_op='set' and table_name='invest_targets' then
-    select t.id into p_id from public.invest_targets t where t.user_id=p_owner;
-    is_create:=not found;
-    p_id:=coalesce(p_id,pg_catalog.gen_random_uuid());
-    if pg_catalog.jsonb_typeof(p_patch->'targets') is distinct from 'object' or exists(
-      select 1 from pg_catalog.jsonb_each(p_patch -> 'targets') e(key,value)
-        where not (key=any(array['equity','debt','gold','cash'])) or pg_catalog.jsonb_typeof(value)<>'number'
-          or value::numeric not between 0 and 1)
-      or (select sum(value::numeric) from pg_catalog.jsonb_each(p_patch -> 'targets')) is distinct from 1::numeric then
-      raise exception 'Investment target weights must add to one' using errcode='22023';
-    end if;
-  end if;
-  if not (p_op in ('create','update','add','set')) then
-    patch_keys:=case p_op when 'mark_paid' then array['entryId'] when 'mark_bought' then array['entryId']
-      when 'set_enabled' then array['enabled'] when 'answer_check' then array['checkOn','answer']
-      when 'confirm' then patch_keys when 'snooze' then array['dueOn'] else array[]::text[] end;
-  end if;
-  normalized:=lemma_money.translated_patch(p_patch,patch_keys);
-
-  if p_op='mark_paid' then
-    if p_patch ? 'entryId' and p_patch ->> 'entryId' is not null and not exists(
-      select 1 from public.money_entries where user_id=p_owner and id=(p_patch->>'entryId')::uuid and status='posted'
-    ) then raise exception 'Choose a posted ledger entry' using errcode='22023'; end if;
-    state:='paid';
-  elsif p_op='skip' then state:='skipped';
-  elsif p_op='confirm' then state:='active';
-  elsif p_op='pause' then state:='paused';
-  elsif p_op='end' then state:='ended';
-  elsif p_op='release' then state:='released';
-  elsif p_op='mark_bought' then
-    state:='bought';
-    if table_name='money_wishlist_items' then normalized:=normalized-'entry_id'; end if;
-  elsif p_op='drop' then state:='dropped';
-  elsif p_op='answer_check' then
-    state:=case when p_patch->>'answer'='wait' then 'waiting' else 'ready' end;
-    normalized:=normalized-'answer';
-  elsif p_op='remove' then state:='removed';
-  elsif p_op='complete' then state:='done';
-  elsif p_op='snooze' then
-    if not coalesce(lemma_money.civil_date(p_patch,'dueOn') between today+1 and today+365,false) then
-      raise exception 'Choose a future review date' using errcode='22023';
-    end if;
-    state:='snoozed';
-  elsif p_op='dismiss' then state:='dismissed';
-  elsif p_op='accept' and table_name='invest_plans' then
-    if not exists(select 1 from public.invest_plans where user_id=p_owner and id=p_id and status='proposed'
-      and watermark=lemma_money.watermark(p_owner)) then raise exception 'Refresh the investment plan before accepting' using errcode='22023'; end if;
-    state:='accepted';
-  end if;
-  if state is not null then
-    normalized:=normalized||pg_catalog.jsonb_build_object('status',state);
-  end if;
-
-  if is_create and table_name='supply_list_items' and normalized ? 'supply_id' then
-    normalized:=(normalized-'supply_id')||pg_catalog.jsonb_build_object('item_id',normalized -> 'supply_id');
-  end if;
-  if is_create and table_name='money_wishlist_items' then
-    normalized:=pg_catalog.jsonb_build_object('added_on',today,'check_on',today+3)||normalized;
-  elsif is_create and table_name='money_reservations' then
-    normalized:=pg_catalog.jsonb_build_object('due_on',today)||normalized;
-  elsif is_create and table_name='money_payees' then
-    normalized:=pg_catalog.jsonb_build_object('source','saved')||normalized;
-  elsif is_create and table_name='invest_plans' then
-    normalized:=normalized||pg_catalog.jsonb_build_object('watermark',lemma_money.watermark(p_owner),
-      'legs',lemma_money.plan_legs(p_patch->'legs'));
-    if p_patch->>'kind' in ('harvest_gain','harvest_loss') and exists(
-      select 1 from pg_catalog.jsonb_array_elements(p_patch->'legs') t(value)
-      where t.value->>'side' is distinct from 'SELL'
-    ) then raise exception 'A harvesting plan may only contain reviewed sell legs' using errcode='22023'; end if;
-    if p_patch ? 'scheduledRebuyOn' and (p_patch->>'kind' not in ('harvest_gain','harvest_loss')
-      or not coalesce(lemma_money.civil_date(p_patch,'scheduledRebuyOn') between today+1 and today+30,false)) then
-      raise exception 'Choose a rebuy review date from tomorrow through 30 days' using errcode='22023';
-    end if;
-    if p_patch ? 'basis' then
-      normalized:=normalized||pg_catalog.jsonb_build_object('basis',lemma_money.plan_basis(p_patch->'basis',
-        pg_catalog.jsonb_array_length(p_patch->'legs'),today));
-    end if;
-  end if;
-  if table_name='money_interest_rules' and normalized ? 'account_id' and not exists(
-    select 1 from public.money_accounts where user_id=p_owner and id=(normalized->>'account_id')::uuid
-      and kind in ('fd','rd') and status='active'
-  ) then raise exception 'Choose an active deposit account for its interest terms' using errcode='22023'; end if;
-  if table_name='invest_holdings' then
-    if not is_create and (normalized ?| array['account_id','instrument_id','units','cost_minor']) and exists(
-      select 1 from public.invest_trades where user_id=p_owner and holding_id=p_id
-    ) then raise exception 'Record a trade to change units or cost' using errcode='22023'; end if;
-    if normalized ? 'cost_minor' then
-      normalized:=normalized||'{"cost_known":true}'::jsonb;
-    elsif is_create and coalesce((normalized->>'units')::numeric,0)>0 then
-      normalized:=normalized||'{"cost_known":false}'::jsonb;
-    end if;
-    if is_create and not (normalized ? 'instrument_id') then
-      normalized:=normalized||pg_catalog.jsonb_build_object('instrument_id',pg_catalog.gen_random_uuid());
-    end if;
-  end if;
-  if is_create and table_name='money_envelopes' and
-      (select count(*) from public.money_envelopes where user_id=p_owner)>=50 then
-    raise exception 'You can keep up to 50 active envelopes' using errcode='22023';
-  end if;
-  if normalized='{}'::jsonb then raise exception 'Provide a Money field to update' using errcode='22023'; end if;
-  result:=lemma_money.write_versioned(p_owner,table_name,p_id,p_expected,normalized,is_create);
-  return result;
-end;
-$$;
-
 
 create or replace function public.money_export() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
@@ -441,41 +273,5 @@ begin
   end if;
   return pg_catalog.jsonb_build_object('schemaVersion',1,'exportedAt',pg_catalog.now(),'tables',output,
     'connections',lemma_money.connections(owner_id));
-end;
-$$;
-
-create or replace function lemma_money.save_evaluation(p_owner uuid,p_request jsonb,p_context jsonb,p_proof jsonb,
-    p_grant uuid default null,p_snapshot uuid default null)
-returns jsonb language plpgsql set search_path = '' as $$
-declare
-  stored public.money_decisions%rowtype;
-  snapshot_id uuid:=p_snapshot;
-  kind text:=p_context ->> 'kind';
-  watermark text:=p_context ->> 'watermark';
-  expiry timestamptz:=(p_context ->> 'expiresAt')::timestamptz;
-  proof_for_history jsonb;
-begin
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('lemma-money:'||p_owner,0));
-  if watermark is distinct from lemma_money.watermark(p_owner) or expiry<=pg_catalog.now()
-    or p_proof->>'watermark' is distinct from watermark
-    or p_proof->>'kind' is distinct from kind then
-    raise exception 'Money evidence changed. Refresh the evaluation.' using errcode='P4102';
-  end if;
-  if p_grant is null then
-    insert into public.money_snapshots(user_id,purpose,watermark,content,redaction,expires_at,field_set)
-    values(p_owner,case when kind in ('debt_vs_invest','subscription') then 'general' else kind end,
-      watermark,p_context||pg_catalog.jsonb_build_object('timeZone',lemma_money.settings(p_owner)->>'timeZone'),
-      'app',expiry,array['facts','options','rules']) returning id into snapshot_id;
-  elsif not exists(select 1 from public.money_snapshots s where s.user_id=p_owner and id=snapshot_id
-    and s.grant_id=p_grant and s.watermark=watermark and s.expires_at>pg_catalog.now()) then
-    raise exception 'Money context expired. Ask for a fresh snapshot.' using errcode='P4102';
-  end if;
-  proof_for_history:=p_proof||pg_catalog.jsonb_build_object('policyVersion',p_context->'policyVersion',
-    'engine',p_context->'engine','snapshotId',snapshot_id,
-    'untrusted',pg_catalog.jsonb_build_array('title','options[].label'));
-  insert into public.money_decisions(user_id,snapshot_id,kind,title,amount_minor,proof,created_via)
-  values(p_owner,snapshot_id,kind,lemma_money.text_value(p_request,'title',200,true),lemma_money.minor(p_request,'amountMinor'),
-    proof_for_history,case when p_grant is null then 'app' else 'mcp_money' end) returning * into stored;
-  return lemma_money.proof_json(stored);
 end;
 $$;

@@ -18,7 +18,8 @@ begin
   if p_grant is null then
     insert into public.money_snapshots(user_id,purpose,watermark,content,redaction,expires_at,field_set)
     values(p_owner,case when kind in ('debt_vs_invest','subscription') then 'general' else kind end,
-      watermark,p_context,'app',expiry,array['facts','options','rules']) returning id into snapshot_id;
+      watermark,p_context||pg_catalog.jsonb_build_object('timeZone',lemma_money.settings(p_owner)->>'timeZone'),
+      'app',expiry,array['facts','options','rules']) returning id into snapshot_id;
   elsif not exists(select 1 from public.money_snapshots s where s.user_id=p_owner and id=snapshot_id
     and s.grant_id=p_grant and s.watermark=watermark and s.expires_at>pg_catalog.now()) then
     raise exception 'Money context expired. Ask for a fresh snapshot.' using errcode='P4102';

@@ -3,6 +3,7 @@ import { buildMoneyPersona, emptyMoneySnapshot, MONEY_PERSONA_AS_OF } from './pe
 import { civilDate, cleanMoneyText, makeMoneyCommand, minor, moneyFact, moneyToday } from './value';
 import { buildMoneyProof, type MoneyEvaluationContext } from '../../../supabase/functions/_shared/money/proof';
 import { preferencePrior, validPreferenceOrder } from '../../../supabase/functions/_shared/money/options';
+import { localClockInstant, localWallParts } from '../../features/time-log/local-time';
 import { simpleCashflow, summarizeCashflow, pacedAllowance } from '../../../supabase/functions/_shared/money/forecast';
 import { moneyRound } from '../../../supabase/functions/_shared/money/stats';
 import { buildDemoInvestmentReport, readDemoInvestmentReport, recordDemoInvestmentTrade, investmentDecimal, decimalText } from './demo-investments';
@@ -111,6 +112,46 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   const save = () => { try { options.storage?.setItem(key, JSON.stringify({ state, investments, investmentImports, documents, supplyObservations, savedOptions, travelOutcomes, travelZones, statedOrder, preferencesEnabled, interestRules, sequence, receipts: [...receipts.entries()] })); } catch { /* Memory remains usable when storage is full or disabled. */ } };
   const now = () => new Date().toISOString();
   const account = (id: unknown) => state.accounts.find(row => row.id === id && !row.archived) ?? reject('Choose an active account');
+  function travelInstant(day: string, minute: number, zone: string): number | null {
+    const wall = Date.parse(day) + Math.round(minute * 60_000);
+    if (!Number.isFinite(wall)) return null;
+    const clock = new Date(wall).toISOString();
+    const instant = localClockInstant(clock.slice(0, 10), clock.slice(11, 23), zone);
+    return instant === null ? null : Date.parse(instant);
+  }
+  function routeSamples(route: SavedDecisionOption, at: string) {
+    const cutoff = Date.parse(at) - 180 * 86_400_000;
+    const key = `saved-${route.id}`;
+    const recorded = state.decisions.flatMap(decision => {
+      const report = travelOutcomes[decision.id];
+      if (!report || decision.kind !== 'transport' || decision.status !== 'chosen' || decision.chosenKey !== key) return [];
+      const proof = decision.options.find(row => row.key === key && row.feasible)?.travel;
+      if (!proof || proof.presetVersion !== route.version) return [];
+      const depart = Date.parse(report.departedAt), arrive = Date.parse(report.arrivedAt);
+      return Number.isFinite(depart) && Number.isFinite(arrive) && arrive >= cutoff && arrive > depart
+        ? [{ decision, report, proof, depart, arrive }] : [];
+    }).sort((first, second) => second.report.asOf.localeCompare(first.report.asOf) || second.decision.id.localeCompare(first.decision.id));
+    const unique = new Set<string>();
+    return recorded.filter(({ depart, arrive }) => {
+      const interval = `${depart}:${arrive}`;
+      if (unique.has(interval)) return false;
+      unique.add(interval);
+      return true;
+    }).sort((first, second) => second.arrive - first.arrive || second.decision.id.localeCompare(first.decision.id)).slice(0, 40)
+      .map(({ decision, report, proof, depart, arrive }) => {
+        const zone = travelZones[decision.id];
+        let arrivedLate: boolean | null = null, predictedLate: number | null = null;
+        if (zone && proof.deadlineMinute !== null) {
+          const day = decision.neededOn ?? localWallParts(report.departedAt, zone).day;
+          const deadline = travelInstant(day, proof.deadlineMinute, zone);
+          const scheduled = travelInstant(day, proof.departureMinute, zone);
+          if (deadline !== null) arrivedLate = arrive > deadline;
+          if (arrivedLate !== null && scheduled !== null && proof.basis === 'modelled' && Math.abs(depart - scheduled) <= 120_000)
+            predictedLate = proof.probabilityLate;
+        }
+        return { durationMinutes: (arrive - depart) / 60_000, legs: report.legs ?? [], arrivedLate, predictedLate };
+      });
+  }
   function observationHistory(item: SupplyItem): SupplyObservation[] {
     return supplyObservations[item.id] ?? [{ id: item.id, on: item.observedOn, source: 'reported',
       kind: item.levelState ? 'level' : 'count', quantity: item.quantity || '0', levelState: item.levelState }];
@@ -581,7 +622,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       const hasOffset = (value: string) => /(?:Z|[+-]\d{2}:\d{2})$/.test(value);
       if (!hasOffset(draft.departedAt) || !hasOffset(draft.arrivedAt) || !Number.isFinite(elapsed) || elapsed <= 0 || elapsed > 720 ||
         depart < Date.parse(decision.asOf) || arrive > Date.now()) reject('Enter actual travel times after the decision and within 12 hours.');
-      const localDate = new Intl.DateTimeFormat('en-CA', { timeZone: context.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(depart));
+      const localDate = localWallParts(draft.departedAt, context.timeZone).day;
       if (decision.neededOn && decision.neededOn !== localDate) reject('Record the selected trip on its travel date.');
       const legs = draft.legs ?? [];
       if (legs.length > 12 || new Set(legs.map(leg => leg.index)).size !== legs.length || legs.reduce((total, leg) => total + leg.minutes, 0) > elapsed || legs.some(leg => {
@@ -688,7 +729,8 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       const selected = savedIds.map(optionId => {
         const option = savedOptions.find(row => row.id === optionId);
         if (!option || request.kind === 'purchase' || (option.kind === 'route') !== (request.kind === 'transport')) reject('One of the saved options is no longer available.');
-        return resolveDemoDecisionOption(option, state.supplies, today, request.departureMinute);
+        const resolved = resolveDemoDecisionOption(option, state.supplies, today, request.departureMinute);
+        return option.kind === 'route' ? { ...resolved, routeSamples: routeSamples(option, evaluatedAt) } : resolved;
       });
       const context: MoneyEvaluationContext = {
         input: { amountMinor: amount, safeToSpendMinor: safe === null ? null : Math.min(safe, hardCap),

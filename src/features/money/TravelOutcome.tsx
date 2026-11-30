@@ -7,7 +7,6 @@ import type { MoneyApi, MoneySnapshot, ProofCard } from '../../data/money/contra
 import { moneyToday } from '../../data/money/value';
 import { Button, Field, Sheet } from '../../ui/v7/components';
 import { Disclosure } from '../../ui/v7/Disclosure';
-import { TimeField } from '../../ui/v7/TimeField';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { localClockInstant, localWallParts } from '../time-log/local-time';
 import { Grade, MoneyError, MoneyRow, MoneySection } from './components';
@@ -18,6 +17,7 @@ type Context = NonNullable<Awaited<ReturnType<MoneyApi['travelOutcome']>>>;
 type TravelInput = Parameters<MoneyApi['saveTravelOutcome']>[1];
 type ObservedLeg = NonNullable<TravelInput['legs']>[number];
 const legLabels = { walk: 'Walk', wait: 'Wait', ride: 'Ride', pickup: 'Pickup', drive: 'Drive' };
+const clockWithSeconds = (clock: string) => clock.length === 5 ? `${clock}:00` : clock.slice(0, 8);
 
 function TravelOutcomeForm({ proof, context, zone, onSaved, onClose }: {
   proof: ProofCard; context: Context; zone: string; onSaved: () => void; onClose: () => void;
@@ -28,8 +28,8 @@ function TravelOutcomeForm({ proof, context, zone, onSaved, onClose }: {
   const proposedDay = proof.neededOn && proof.neededOn <= today && proof.neededOn >= earliest ? proof.neededOn : today;
   const departed = existing ? localWallParts(existing.departedAt, zone) : null;
   const arrived = existing ? localWallParts(existing.arrivedAt, zone) : null;
-  const [departure, setDeparture] = useState(departed?.clock.slice(0, 5) ?? '');
-  const [arrival, setArrival] = useState(arrived?.clock.slice(0, 5) ?? '');
+  const [departure, setDeparture] = useState(departed ? clockWithSeconds(departed.clock) : '');
+  const [arrival, setArrival] = useState(arrived ? clockWithSeconds(arrived.clock) : '');
   const [departedOn, setDepartedOn] = useState(departed?.day ?? proposedDay);
   const [arrivedOn, setArrivedOn] = useState(arrived?.day ?? departed?.day ?? proposedDay);
   const saving = useRef(false);
@@ -39,9 +39,9 @@ function TravelOutcomeForm({ proof, context, zone, onSaved, onClose }: {
     event.preventDefault();
     if (saving.current || !online) return;
     if (proof.neededOn && departedOn !== proof.neededOn) { setError('Record the departure on the selected travel date.'); return; }
-    const departedAt = existing && departed?.day === departedOn && departed.clock.slice(0, 5) === departure
+    const departedAt = existing && departed?.day === departedOn && clockWithSeconds(departed.clock) === clockWithSeconds(departure)
       ? existing.departedAt : localClockInstant(departedOn, departure, zone);
-    const arrivedAt = existing && arrived?.day === arrivedOn && arrived.clock.slice(0, 5) === arrival
+    const arrivedAt = existing && arrived?.day === arrivedOn && clockWithSeconds(arrived.clock) === clockWithSeconds(arrival)
       ? existing.arrivedAt : localClockInstant(arrivedOn, arrival, zone);
     const duration = departedAt && arrivedAt ? (Date.parse(arrivedAt) - Date.parse(departedAt)) / 60_000 : 0;
     if (!departedAt || !arrivedAt || Date.parse(departedAt) < Date.parse(proof.asOf) || Date.parse(arrivedAt) > Date.now() || duration <= 0 || duration > 720) {
@@ -82,9 +82,9 @@ function TravelOutcomeForm({ proof, context, zone, onSaved, onClose }: {
           if (arrivedOn === departedOn) setArrivedOn(day);
           setDepartedOn(day);
         }} required/>
-        <TimeField label="Actual departure" value={departure} onChange={setDeparture} disabled={busy}/>
+        <Field label="Actual departure" type="time" step={1} value={departure} onChange={event => setDeparture(event.target.value)} disabled={busy} required/>
         <Field label="Arrival date" type="date" min={departedOn} max={today} value={arrivedOn} onChange={event => setArrivedOn(event.target.value)} required/>
-        <TimeField label="Actual arrival" value={arrival} onChange={setArrival} disabled={busy}/>
+        <Field label="Actual arrival" type="time" step={1} value={arrival} onChange={event => setArrival(event.target.value)} disabled={busy} required/>
       </div>
       {context.legTypes.length > 0 && <Disclosure label="Report individual legs" defaultOpen={!!existing?.legs?.length}>
         <div className="money-form">

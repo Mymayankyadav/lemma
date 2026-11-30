@@ -151,7 +151,7 @@ function alternatives(request: MoneyDecisionRequest, context: MoneyEvaluationCon
     return [];
   });
   const evaluation = evaluateTransport(transport, {
-    deadlineMinute: deadline ?? 1440, deadline: request.deadlineKind ?? 'flexible',
+    deadlineMinute: deadline ?? 1440, deadline: deadline === null ? 'flexible' : request.deadlineKind ?? 'flexible',
     risk: context.optionPolicy?.risk, penaltyMinor: context.optionPolicy?.penaltyMinor, timeValueMinor: context.optionPolicy?.timeValueMinor,
     seed: context.watermark, safeToSpendMinor: cashLimit, paths: 600,
   });
@@ -175,7 +175,8 @@ function alternatives(request: MoneyDecisionRequest, context: MoneyEvaluationCon
         ...(row.dominated ? ['Another route costs no more and has equal or earlier arrival times.'] : [])]
         : ['This option exceeds the fare budget or deadline risk.'],
       ...(row.feasible ? { learningVector: [-row.option.fareMinor / 10000,
-        -(row.arrival50 - row.option.departureMinute) / 60, -row.probabilityLate, -row.expectedMinutesLate / 30] } : {}),
+        -(row.arrival50 - row.option.departureMinute) / 60, deadline === null ? 0 : -row.probabilityLate,
+        deadline === null ? 0 : -row.expectedMinutesLate / 30] } : {}),
     } satisfies ProofOption;
   }), ...options.filter(row => skipped.has(row.key)).map(row => ({
       key: row.key, label: row.label, amountMinor: row.amountMinor, feasible: false, utility: null,
