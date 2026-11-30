@@ -14,9 +14,10 @@ import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, factText, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { formText, SelectField, TextareaField, useMoneyCaptureDraft } from './forms';
-import { indiaToday, moneyClock, moneyDate, parseRupees } from './format';
+import { moneyClock, moneyDate, parseRupees } from './format';
 import { TravelOptions } from './TravelOptions';
 import { TravelCalendarAction } from './TravelCalendarAction';
+import { TravelOutcomePanel } from './TravelOutcome';
 import { SharedPurchaseImage } from './SharedPurchaseImage';
 import { SavedDecisionOptions, useSavedDecisionOptions } from './SavedDecisionOptions';
 
@@ -53,9 +54,9 @@ function HoldButton({ onComplete, busy }: { onComplete: () => void; busy: boolea
   </button>;
 }
 
-export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacement, busy = false, error }: {
+export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacement, onEarlier, busy = false, error }: {
   proof: ProofCard; snapshot: MoneySnapshot; onChoose?: (option: ProofOption, overridden?: boolean) => void;
-  onFewer?: (count: number) => void; onReplacement?: () => void; busy?: boolean; error?: string | null;
+  onFewer?: (count: number) => void; onReplacement?: () => void; onEarlier?: (minute: number) => void; busy?: boolean; error?: string | null;
 }) {
   const { hidden, evidence, reveal } = useMoneyPrivacy();
   const [question, setQuestion] = useState(false);
@@ -85,7 +86,7 @@ export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacemen
       {proof.rules.map(rule => <MoneyRow key={rule.label} leading={rule.hard ? <Shield/> : <Scale/>} title={<PrivateText>{rule.label}</PrivateText>}
         trailing={<span className="money-chip" data-tone={rule.passed ? 'good' : rule.hard ? 'blocked' : 'warning'}>{rule.passed ? <Check aria-hidden="true"/> : <TriangleAlert aria-hidden="true"/>}{rule.passed ? 'Holds' : rule.hard ? 'Blocks' : 'Applies'}</span>}/>)}</div>
     </section>}
-    {alternatives.length > 0 && <section className="money-proof-section"><h3>Options checked</h3>{proof.kind === 'transport' ? <TravelOptions options={alternatives}/> : <div className="money-list">
+    {alternatives.length > 0 && <section className="money-proof-section"><h3>Options checked</h3>{proof.kind === 'transport' ? <TravelOptions options={alternatives} busy={busy} onEarlier={current ? onEarlier : undefined}/> : <div className="money-list">
       {alternatives.map(option => <MoneyRow key={option.key} title={<PrivateText>{option.label}</PrivateText>}
         meta={<PrivateText>{option.reasons.join(' ') || 'Fits your constraints'}</PrivateText>}
         trailing={<><Amount minor={option.amountMinor}/><Grade grade="reported"/></>}/>)}
@@ -206,6 +207,8 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
         if (held) { action.setError(null); setOverride(option); } else void choose(option);
       }}
         onFewer={request ? count => void evaluate({ ...request, decisionId: proof.id, usableCount: count }) : undefined}
+        onEarlier={request?.kind === 'transport' ? minute => void evaluate({ ...request, departureMinute: minute,
+          options: request.options?.map(option => ({ ...option, departureMinute: minute })) }) : undefined}
         onReplacement={request ? () => void evaluate({ ...request, decisionId: proof.id, replacement: true }) : undefined}/>
       <Button variant="ghost" disabled={checking || action.busy} onClick={() => setProof(null)}>Ask another question</Button>
       {override && <Sheet open title="Buy anyway?" onClose={() => { if (!action.busy) setOverride(null); }} className="money-sheet">
@@ -261,7 +264,7 @@ export function Decisions({ snapshot }: { snapshot: MoneySnapshot }) {
   const decisions = [...snapshot.decisions].sort((a, b) => b.asOf.localeCompare(a.asOf));
   return <div className="money-stack"><div className="money-between"><ShowAmounts/><MoneyLink to="/money/ask" primary>Ask Lemma</MoneyLink></div>
     {decisions.length ? <MoneySection title="Journal"><div className="v7-card money-list">{decisions.slice(0, 40).map(decision => <MoneyRow key={decision.id} leading={<Split/>}
-      title={<PrivateText>{decision.title}</PrivateText>} meta={`${moneyDate(decision.asOf)} · ${verdictLabels[decision.verdict]}${recognisedOutcome(decision.outcome) ? ' · ' + outcomes[decision.outcome!.kind] : decision.status === 'chosen' ? ' · Outcome pending' : ''}`} to={`/money/d/${decision.id}`}
+      title={<PrivateText>{decision.title}</PrivateText>} meta={`${moneyDate(decision.asOf)} · ${verdictLabels[decision.verdict]}${recognisedOutcome(decision.outcome) ? ' · ' + outcomes[decision.outcome!.kind] : decision.status === 'chosen' && decision.kind !== 'transport' ? ' · Outcome pending' : ''}`} to={`/money/d/${decision.id}`}
       trailing={<><Amount minor={decision.amountMinor}/><Grade grade={decision.grade} asOf={decision.asOf}/></>}/>)}</div></MoneySection>
       : <MoneyEmpty title="No decisions yet">Ask about a purchase, a meal or a trip to save its proof here.</MoneyEmpty>}
   </div>;
@@ -275,8 +278,9 @@ export function DecisionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: 
   const proof = snapshot.decisions.find(row => row.id === id || row.code === id);
   if (!proof) return <MoneyEmpty title="Decision unavailable" action={<MoneyLink to="/money/decisions">See decisions</MoneyLink>}/>;
   const handoff = isFlagOn('moneyExecute') && isNative() && snapshot.mode === 'live' && proof.kind === 'purchase' && proof.status === 'chosen' && proof.chosenKey === 'buy';
+  const trip = proof.kind === 'transport' && proof.status === 'chosen' && proof.options.some(option => option.key === proof.chosenKey && option.travel);
   const outcome = recognisedOutcome(proof.outcome);
-  const today = snapshot.mode === 'demo' ? snapshot.asOf.slice(0, 10) : indiaToday();
+  const today = moneyToday(snapshot.settings.timeZone);
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!proof || proof.status !== 'chosen' || !online) return;
@@ -291,11 +295,13 @@ export function DecisionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: 
     if (receipt) setRecording(false);
   }
   return <div className="money-stack"><ShowAmounts/><div className="v7-card"><DecisionProof proof={proof} snapshot={snapshot}/></div>
-    {proof.kind === 'transport' && proof.status === 'chosen' && proof.chosenKey !== 'wait' && proof.chosenKey !== 'skip' && <TravelCalendarAction proof={proof} snapshot={snapshot}/>}
+    {trip && <><TravelCalendarAction proof={proof} snapshot={snapshot}/>
+      {(!outcome || outcome.kind === 'went_ahead') && <TravelOutcomePanel proof={proof} snapshot={snapshot}/>}
+    </>}
     {proof.status === 'chosen' && <MoneySection title="Outcome"><div className="v7-card money-list">
       {outcome ? <MoneyRow title={outcomes[outcome.kind]} meta={<>{moneyDate(outcome.on)}{outcome.noteText && <> · <PrivateText>{outcome.noteText}</PrivateText></>}</>}
-        trailing={<Grade grade="reported"/>}/> : <MoneyRow title="Outcome pending"/>}
-      <Button disabled={!online} onClick={() => { action.setError(null); setRecording(true); }}>{outcome ? 'Edit outcome' : 'Record outcome'}</Button>
+        trailing={<Grade grade="reported"/>}/> : !trip && <MoneyRow title="Outcome pending"/>}
+      <Button disabled={!online} onClick={() => { action.setError(null); setRecording(true); }}>{outcome ? 'Edit outcome' : trip ? 'Record a skip or change' : 'Record outcome'}</Button>
     </div></MoneySection>}
     <Button disabled={hidden} onClick={() => {
       setMoneyCaptureText(proof.kind === 'purchase' ? `₹${proof.amountMinor / 100} ${proof.title}` : proof.title);
@@ -305,7 +311,8 @@ export function DecisionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: 
     {recording && <Sheet open title="What happened?" onClose={() => { if (!action.busy) setRecording(false); }} className="money-sheet">
       <form className="money-form" onSubmit={save}>
         <SelectField label="Outcome" name="kind" defaultValue={outcome?.kind ?? ''} required><option value="">Choose outcome</option>
-          {Object.entries(outcomes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField>
+          {Object.entries(outcomes).filter(([key]) => !trip || key !== 'went_ahead' || outcome?.kind === key)
+            .map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField>
         <Field name="on" label="Date" type="date" min={proof.asOf.slice(0, 10)} max={today} defaultValue={outcome?.on ?? today} required/>
         <TextareaField key={String(hidden)} label="Note" name="noteText" maxLength={300} defaultValue={hidden ? '' : outcome?.noteText ?? ''}/>
         {hidden && outcome?.noteText && <ShowAmounts>Show current note</ShowAmounts>}

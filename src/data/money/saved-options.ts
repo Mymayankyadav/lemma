@@ -23,7 +23,7 @@ export function resolveDemoDecisionOption(saved: SavedDecisionOption, stock: rea
   departureMinute?: number): MoneyProofOptionInput {
   const option: MoneyProofOptionInput = { key: `saved-${saved.id}`, label: saved.label, type: saved.kind,
     amountMinor: saved.amountMinor, minutes: saved.minutes, priceAsOf: saved.asOf };
-  if (saved.kind === 'route') return { ...option, departureMinute, bufferMinutes: saved.bufferMinutes, legs: saved.legs };
+  if (saved.kind === 'route') return { ...option, departureMinute, bufferMinutes: saved.bufferMinutes, legs: saved.legs, presetVersion: saved.version };
   if (saved.kind !== 'cook') return option;
   let cash = 0, replacement = 0, waste = 0, uncertain = 0, topUps = 0;
   let missing = false;

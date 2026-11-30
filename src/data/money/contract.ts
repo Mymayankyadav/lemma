@@ -4,6 +4,7 @@ import type { MoneyAccrualInputs, MoneyEssentialsSummary } from './accrual-input
 import type { InvestmentImportPreview, InvestmentImportRequest, InvestmentPlan, InvestmentReport } from './investment-report';
 import type { ReceiptInput, ReceiptPreview } from './receipt';
 import type { SavedDecisionOption, SavedDecisionOptionDraft } from './saved-options';
+import type { RouteArrivalCalibration } from '../../../supabase/functions/_shared/money/transport-learning';
 export type { SavedDecisionOption, SavedDecisionOptionDraft } from './saved-options';
 
 /** Money values cross a boundary as safe integer paise; units and rates remain decimal strings. */
@@ -124,6 +125,15 @@ export interface ForecastView {
 export interface TravelProof {
   departureMinute: number; arrival05: number; arrival50: number; arrival95: number;
   deadlineMinute: number | null; probabilityLate: number | null; basis: 'modelled' | 'quote' | 'buffer'; earlierStartMinute?: number;
+  presetVersion?: number; legKinds?: ('walk' | 'ride' | 'wait' | 'pickup' | 'drive')[];
+  arrivalCalibration?: RouteArrivalCalibration;
+}
+export type TravelLegKind = 'walk' | 'wait' | 'ride' | 'pickup' | 'drive';
+export interface TravelMeasurement { index: number; minutes: number; delayed?: boolean; delayMinutes?: number; }
+export interface TravelOutcomeDraft { departedAt: string; arrivedAt: string; legs?: TravelMeasurement[]; }
+export interface TravelOutcome extends TravelOutcomeDraft { id: string; version: number; grade: 'reported'; asOf: string; }
+export interface TravelOutcomeContext {
+  routeId: string | null; routeVersion: number | null; timeZone: string; legTypes: TravelLegKind[]; outcome: TravelOutcome | null;
 }
 export interface ProofOption {
   key: string; label: string; amountMinor: MoneyMinor; feasible: boolean;
@@ -196,7 +206,7 @@ export interface MoneySnapshot {
 }
 export type MoneyResource = 'money_accounts' | 'money_entries' | 'money_review_items' | 'money_categories' | 'money_category_rules' | 'money_settings' |
   'money_obligations' | 'money_series' | 'money_envelopes' | 'money_policies' | 'money_experiments' | 'money_interest_rules' | 'money_reservations' |
-  'money_wishlist' | 'money_import_batches' | 'money_decisions' | 'money_decision_options' | 'money_proposals' | 'money_grants' | 'money_payees' | 'money_receipts' |
+  'money_wishlist' | 'money_import_batches' | 'money_decisions' | 'money_decision_options' | 'money_travel_outcomes' | 'money_proposals' | 'money_grants' | 'money_payees' | 'money_receipts' |
   'supply_items' | 'supply_observations' | 'supply_list_items' | 'invest_holdings' | 'invest_goals' | 'invest_trades' | 'invest_targets' | 'invest_plans' | 'invest_import_batches' | 'money_executions';
 export interface InvestmentsTargets {
   id: string; version: number; targets: Partial<Record<Holding['assetClass'], number>>;
@@ -242,6 +252,7 @@ export interface MoneyPreferences {
   enabled: boolean;
   meal: { observations: number; revealedMinorPerMinute: MoneyMinor | null };
   transport: { observations: number; revealedMinorPerMinute: MoneyMinor | null };
+  statedOrder?: { meal: number[]; transport: number[] };
 }
 export interface MoneyApi {
   readonly mode: 'demo' | 'live';
@@ -254,6 +265,8 @@ export interface MoneyApi {
   savedDecisionOptions(kind?: 'meal' | 'transport'): Promise<SavedDecisionOption[]>;
   saveDecisionOption(input: SavedDecisionOptionDraft, expectedVersion?: number): Promise<SavedDecisionOption>;
   archiveDecisionOption(id: string, expectedVersion: number): Promise<void>;
+  travelOutcome(decisionId: string): Promise<TravelOutcomeContext | null>;
+  saveTravelOutcome(decisionId: string, draft: TravelOutcomeDraft, expectedVersion?: number): Promise<TravelOutcome>;
   previewImport(request: ImportRequest): Promise<ImportBatch>;
   getImport(id: string, after?: string): Promise<ImportBatch | null>;
   investReport(holdingId?: string, fromOn?: CivilDate, toOn?: CivilDate): Promise<InvestmentReport>;
@@ -270,6 +283,7 @@ export interface MoneyApi {
   accrualInputs(): Promise<MoneyAccrualInputs>;
   essentialsSummary(): Promise<MoneyEssentialsSummary>;
   preferences(enabled?: boolean): Promise<MoneyPreferences>;
+  setPreferenceOrder(kind: 'meal' | 'transport', order: number[]): Promise<MoneyPreferences>;
   exportAll(): Promise<string>;
   grantAudit(id: string): Promise<{ at: string; tool: string; purpose: string; summary: string }[]>;
 }

@@ -9,6 +9,7 @@ import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, MoneyError, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { formText, SelectField } from './forms';
 import { maskMoney, parseRupees } from './format';
+import { readRouteLeg, routeLegDraft, RouteLegEditor } from './RouteLegEditor';
 
 type Kind = 'meal' | 'transport';
 const labels = { cook: 'Cook', nearby: 'Eat nearby', delivery: 'Delivery', route: 'Route' };
@@ -26,11 +27,11 @@ function EditOption({ category, existing, snapshot, onDone, onClose }: { categor
   const online = useOnline();
   const [kind, setKind] = useState<SavedDecisionOptionDraft['kind']>(existing?.kind ?? (category === 'transport' ? 'route' : 'nearby'));
   const [ingredients, setIngredients] = useState(() => (existing?.ingredients ?? [undefined]).map((ingredient, key) => ({ key, ingredient })));
+  const [routeLegs, setRouteLegs] = useState(() => (existing?.legs ?? []).map((leg, index) => routeLegDraft(index, leg)));
   const nextKey = useRef(ingredients.length);
   const pending = useRef(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const supplies = snapshot.supplies.filter(item => !item.archived);
-  const variation = existing?.legs?.length === 1 && existing.legs[0].type === 'ride' ? existing.legs[0].sd : undefined;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,14 +44,14 @@ function EditOption({ category, existing, snapshot, onDone, onClose }: { categor
     }
     const draft: SavedDecisionOptionDraft = { id: existing?.id, kind, label, minutes, amountMinor: amount };
     if (kind === 'route') {
-      const bufferText = formText(form, 'buffer'), variationText = formText(form, 'variation');
-      const buffer = Number(bufferText), sd = Number(variationText);
-      if (bufferText && (!Number.isInteger(buffer) || buffer < 1 || buffer > 240) || variationText && (!Number.isFinite(sd) || sd <= 0 || sd > 120)) {
-        setError('Enter a delay buffer up to 240 minutes or a time variation up to 120 minutes.'); return;
+      const bufferText = formText(form, 'buffer'), buffer = Number(bufferText);
+      if (bufferText && (!Number.isInteger(buffer) || buffer < 1 || buffer > 240)) {
+        setError('Enter a delay buffer from 1 to 240 minutes.'); return;
       }
       if (bufferText) draft.bufferMinutes = buffer;
-      if (variationText) draft.legs = [{ type: 'ride', mean: minutes, sd }];
-      else if (existing?.legs?.length && variation === undefined) draft.legs = existing.legs;
+      const legs = routeLegs.map(readRouteLeg);
+      if (legs.some(leg => leg === null)) { setError('Check the time and variation for each route leg.'); return; }
+      if (legs.length) draft.legs = legs.filter(leg => leg !== null);
     }
     if (kind === 'cook') {
       const records: SavedRecipeIngredient[] = [];
@@ -83,10 +84,10 @@ function EditOption({ category, existing, snapshot, onDone, onClose }: { categor
       <div className="money-form-columns"><Field label="Time (minutes)" name="minutes" type="number" min={1} max={360} defaultValue={existing?.minutes} required/>
         {kind !== 'cook' && <Field label={kind === 'route' ? 'Fare (₹)' : 'Cost (₹)'} name="amount" inputMode="decimal" defaultValue={rupees(existing?.amountMinor)} required/>}
       </div>
-      {kind === 'route' && <div className="money-form-columns">
+      {kind === 'route' && <>
         <Field label="Delay buffer (minutes)" name="buffer" type="number" min={1} max={240} defaultValue={existing?.bufferMinutes} optional/>
-        <Field label="Typical variation (minutes)" name="variation" type="number" min={0.1} max={120} step="any" defaultValue={variation} optional/>
-      </div>}
+        <RouteLegEditor rows={routeLegs} onChange={setRouteLegs}/>
+      </>}
       {kind === 'cook' && <fieldset className="money-form"><legend>Tracked ingredients</legend>
         {ingredients.map(({ key, ingredient }, index) => <div className="money-form" key={key}>
           <SelectField label={`Ingredient ${index + 1}`} name={`supply-${key}`} defaultValue={ingredient?.itemId ?? ''} required>

@@ -1,7 +1,8 @@
-import type { Account, Entry, EntryPage, EntryQuery, EvaluateRequest, ImportBatch, ImportRequest, MoneyApi, MoneyCommand, MoneyReceipt, MoneyResource, MoneySnapshot, ProofCard, SavedDecisionOption, SupplyItem, SupplyObservation } from './contract';
+import type { Account, Entry, EntryPage, EntryQuery, EvaluateRequest, ImportBatch, ImportRequest, MoneyApi, MoneyCommand, MoneyReceipt, MoneyResource, MoneySnapshot, ProofCard, SavedDecisionOption, SupplyItem, SupplyObservation, TravelOutcome, TravelOutcomeContext } from './contract';
 import { buildMoneyPersona, emptyMoneySnapshot, MONEY_PERSONA_AS_OF } from './persona';
 import { civilDate, cleanMoneyText, makeMoneyCommand, minor, moneyFact, moneyToday } from './value';
 import { buildMoneyProof, type MoneyEvaluationContext } from '../../../supabase/functions/_shared/money/proof';
+import { preferencePrior, validPreferenceOrder } from '../../../supabase/functions/_shared/money/options';
 import { simpleCashflow, summarizeCashflow, pacedAllowance } from '../../../supabase/functions/_shared/money/forecast';
 import { moneyRound } from '../../../supabase/functions/_shared/money/stats';
 import { buildDemoInvestmentReport, readDemoInvestmentReport, recordDemoInvestmentTrade, investmentDecimal, decimalText } from './demo-investments';
@@ -80,6 +81,9 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   let documents: (ReceiptPreview & { fileHash: string })[] = [];
   let supplyObservations: Record<string, SupplyObservation[]> = {};
   let savedOptions: SavedDecisionOption[] = [];
+  let travelOutcomes: Record<string, TravelOutcome> = {};
+  let travelZones: Record<string, string> = {};
+  let statedOrder: Record<'meal' | 'transport', number[]> = { meal: [], transport: [] };
   let preferencesEnabled = false;
   let interestRules: DemoInterestRule[] = [];
   let sequence = 1;
@@ -87,7 +91,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
   try {
     const saved = options.storage?.getItem(key);
     if (saved) {
-      const stored = JSON.parse(saved) as { state?: MoneySnapshot; investments?: InvestmentReport; investmentImports?: DemoInvestmentImportStore; documents?: typeof documents; supplyObservations?: typeof supplyObservations; savedOptions?: SavedDecisionOption[]; preferencesEnabled?: boolean; interestRules?: DemoInterestRule[]; sequence?: number; receipts?: [string, { fingerprint: string; receipt: MoneyReceipt }][] };
+      const stored = JSON.parse(saved) as { state?: MoneySnapshot; investments?: InvestmentReport; investmentImports?: DemoInvestmentImportStore; documents?: typeof documents; supplyObservations?: typeof supplyObservations; savedOptions?: SavedDecisionOption[]; travelOutcomes?: typeof travelOutcomes; travelZones?: typeof travelZones; statedOrder?: typeof statedOrder; preferencesEnabled?: boolean; interestRules?: DemoInterestRule[]; sequence?: number; receipts?: [string, { fingerprint: string; receipt: MoneyReceipt }][] };
       if (stored.state?.mode === 'demo' && stored.state.accounts && stored.state.settings) {
         state = stored.state; sequence = stored.sequence ?? 1;
         investments = stored.investments ?? buildDemoInvestmentReport(state);
@@ -95,13 +99,16 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
         documents = stored.documents ?? [];
         supplyObservations = stored.supplyObservations ?? {};
         savedOptions = stored.savedOptions ?? [];
+        travelOutcomes = stored.travelOutcomes ?? {};
+        travelZones = stored.travelZones ?? {};
+        if (stored.statedOrder && validPreferenceOrder(stored.statedOrder.meal) && validPreferenceOrder(stored.statedOrder.transport)) statedOrder = stored.statedOrder;
         preferencesEnabled = stored.preferencesEnabled === true;
         interestRules = stored.interestRules ?? [];
         for (const [id, receipt] of stored.receipts ?? []) receipts.set(id, receipt);
       }
     }
   } catch { /* A damaged demo store starts again; real account data is not involved. */ }
-  const save = () => { try { options.storage?.setItem(key, JSON.stringify({ state, investments, investmentImports, documents, supplyObservations, savedOptions, preferencesEnabled, interestRules, sequence, receipts: [...receipts.entries()] })); } catch { /* Memory remains usable when storage is full or disabled. */ } };
+  const save = () => { try { options.storage?.setItem(key, JSON.stringify({ state, investments, investmentImports, documents, supplyObservations, savedOptions, travelOutcomes, travelZones, statedOrder, preferencesEnabled, interestRules, sequence, receipts: [...receipts.entries()] })); } catch { /* Memory remains usable when storage is full or disabled. */ } };
   const now = () => new Date().toISOString();
   const account = (id: unknown) => state.accounts.find(row => row.id === id && !row.archived) ?? reject('Choose an active account');
   function observationHistory(item: SupplyItem): SupplyObservation[] {
@@ -557,11 +564,46 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       savedOptions = savedOptions.filter(row => row.id !== id);
       state.watermark = `demo:${++sequence}`; save();
     },
+    async travelOutcome(decisionId): Promise<TravelOutcomeContext | null> {
+      const decision = state.decisions.find(row => row.id === decisionId && row.kind === 'transport' && row.status === 'chosen');
+      const selected = decision?.options.find(row => row.key === decision.chosenKey && row.feasible);
+      if (!selected?.travel) return null;
+      const routeId = selected.travel.presetVersion && selected.key.startsWith('saved-') ? selected.key.slice(6) : null;
+      return structuredClone({ routeId, routeVersion: routeId ? selected.travel.presetVersion ?? null : null,
+        timeZone: travelZones[decisionId] ?? state.settings.timeZone,
+        legTypes: routeId ? selected.travel.legKinds ?? [] : [], outcome: travelOutcomes[decisionId] ?? null });
+    },
+    async saveTravelOutcome(decisionId, draft, expectedVersion = 0) {
+      const context = await api.travelOutcome(decisionId);
+      const decision = state.decisions.find(row => row.id === decisionId);
+      if (!context || !decision || (travelOutcomes[decisionId]?.version ?? 0) !== expectedVersion) reject('Choose a current completed trip before saving.');
+      const depart = Date.parse(draft.departedAt), arrive = Date.parse(draft.arrivedAt), elapsed = (arrive - depart) / 60000;
+      const hasOffset = (value: string) => /(?:Z|[+-]\d{2}:\d{2})$/.test(value);
+      if (!hasOffset(draft.departedAt) || !hasOffset(draft.arrivedAt) || !Number.isFinite(elapsed) || elapsed <= 0 || elapsed > 720 ||
+        depart < Date.parse(decision.asOf) || arrive > Date.now()) reject('Enter actual travel times after the decision and within 12 hours.');
+      const localDate = new Intl.DateTimeFormat('en-CA', { timeZone: context.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(depart));
+      if (decision.neededOn && decision.neededOn !== localDate) reject('Record the selected trip on its travel date.');
+      const legs = draft.legs ?? [];
+      if (legs.length > 12 || new Set(legs.map(leg => leg.index)).size !== legs.length || legs.reduce((total, leg) => total + leg.minutes, 0) > elapsed || legs.some(leg => {
+        const delay = leg.delayMinutes;
+        return !Number.isInteger(leg.index) || !context.legTypes[leg.index] || !Number.isInteger(leg.minutes * 10) || leg.minutes < 0 || leg.minutes > 720 ||
+          (leg.delayed !== undefined || delay !== undefined) && context.legTypes[leg.index] !== 'ride' ||
+          delay !== undefined && (!Number.isInteger(delay * 10) || delay < 0 || delay > leg.minutes || (leg.delayed === false && delay > 0) || (leg.delayed === true && delay === 0));
+      })) reject('Enter only measured route legs and delays within the trip duration.');
+      const outcome: TravelOutcome = { ...structuredClone(draft), legs: structuredClone(legs), grade: 'reported', version: expectedVersion + 1, id: decisionId, asOf: now() };
+      travelOutcomes[decisionId] = outcome;
+      state.watermark = `demo:${++sequence}`; save(); return structuredClone(outcome);
+    },
     async accrualInputs() { return demoAccrualInputs(state, interestRules, investmentImports); },
     async essentialsSummary() { return demoEssentialsSummary(state); },
     async preferences(enabled) {
       if (enabled !== undefined) { if (typeof enabled !== 'boolean') reject('Preference consent must be explicit.'); preferencesEnabled = enabled; save(); }
-      return { enabled: preferencesEnabled, meal: { observations: 0, revealedMinorPerMinute: null }, transport: { observations: 0, revealedMinorPerMinute: null } };
+      return { enabled: preferencesEnabled, meal: { observations: 0, revealedMinorPerMinute: null }, transport: { observations: 0, revealedMinorPerMinute: null }, statedOrder: structuredClone(statedOrder) };
+    },
+    async setPreferenceOrder(kind, order) {
+      if (!validPreferenceOrder(order) || !['meal', 'transport'].includes(kind)) reject('Order the four factors or clear the order.');
+      statedOrder[kind] = [...order];
+      state.watermark = `demo:${++sequence}`; save(); return api.preferences();
     },
     async command(command) {
       if (!uuid.test(command.operationId) || !uuid.test(command.target?.id) || command.schemaVersion !== 1 || !Number.isSafeInteger(command.expectedVersion) || command.expectedVersion < 0) reject('Invalid Money command envelope');
@@ -655,6 +697,8 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
           questionsAvailable: request.usableCount === undefined,
           waitingDays: policies.filter(row => row.kind === 'cooldown' && row.days).reduce((days, row) => Math.max(days, row.days!), 0) },
         title: label(request.title), asOf: evaluatedAt, watermark: state.watermark, savedOptions: selected,
+        preference: request.kind !== 'purchase' && statedOrder[request.kind].length
+          ? { ...preferencePrior(4, statedOrder[request.kind]), statedOrder: statedOrder[request.kind] } : null,
         expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), grade: 'estimated',
         facts: [{ label: 'Available now', fact: state.availableNow }, { label: 'Protected reserve', fact: moneyFact(state.settings.reserveMinor, evaluatedAt, 'reported') },
           ...(safe === null ? [] : [{ label: 'Current spending limit', fact: moneyFact(safe, evaluatedAt, 'estimated') }])] as MoneyEvaluationContext['facts'],
@@ -668,6 +712,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
         kind: request.kind, currency: 'INR', status: 'evaluated', engine: 'simple', policyVersion: 'money-native-1', verdict: generated.verdict as ProofCard['verdict'],
         assumptions: ['Synthetic demo evaluation; no payment or return guarantee.', ...generated.assumptions] };
       if (old) state.decisions[state.decisions.indexOf(old)] = proof; else state.decisions.push(proof);
+      if (request.kind === 'transport') travelZones[id] = state.settings.timeZone;
       save(); return structuredClone(proof);
     },
     async previewImport(request) {
@@ -677,7 +722,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       const batch: ImportBatch = { ...structuredClone(request), id: crypto.randomUUID(), version: 1, createdAt: now(), status: request.rows.some(row => row.disposition === 'review') ? 'needs_review' : 'parsed' };
       state.imports.push(batch); save(); return structuredClone(batch);
     },
-    async exportAll() { return JSON.stringify({ schemaVersion: 1, exportedAt: now(), ...state, preferencesEnabled, interestRules, investmentReport: investments, investmentImports, receipts: documents, savedOptions }, null, 2); },
+    async exportAll() { return JSON.stringify({ schemaVersion: 1, exportedAt: now(), ...state, preferencesEnabled, statedOrder, interestRules, investmentReport: investments, investmentImports, receipts: documents, savedOptions, travelOutcomes }, null, 2); },
     async grantAudit() { return []; },
   };
   return api;

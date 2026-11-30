@@ -4,7 +4,8 @@ import { normalizeMoneyAccrualInputs, normalizeMoneyEssentialsSummary } from './
 import { LemmaError } from '../api';
 import { onAccountChange } from '../authBoundary';
 import { getDemoProfile, getMode } from '../mode';
-import type { Account, Entry, EntryPage, Fact, MoneyApi, MoneyCategoryRule, MoneyCommand, MoneyExperiment, MoneyReceipt, MoneySnapshot, MoneyTodayCard, SavedDecisionOption, SupplyObservation } from './contract';
+import type { Account, Entry, EntryPage, Fact, MoneyApi, MoneyCategoryRule, MoneyCommand, MoneyExperiment, MoneyPreferences, MoneyReceipt, MoneySnapshot, MoneyTodayCard, SavedDecisionOption, SupplyObservation, TravelOutcome, TravelOutcomeContext } from './contract';
+import { validPreferenceOrder } from '../../../supabase/functions/_shared/money/options';
 import { createDemoMoneyApi, entriesPage } from './demo';
 import { emptyMoneySnapshot } from './persona';
 import { makeMoneyCommand, minor, moneyFact } from './value';
@@ -101,6 +102,17 @@ async function rpc(name: string, args: Record<string, unknown> = {}): Promise<un
   if (error) throw new LemmaError('server', error.message);
   return data;
 }
+function normalizePreferences(value: unknown): MoneyPreferences {
+  const row = record(value), stated = record(row.statedOrder);
+  const estimate = (raw: unknown) => {
+    const item = record(raw), observations = Number(item.observations), weight = Number(item.revealedMinorPerMinute);
+    return { observations: Number.isSafeInteger(observations) && observations >= 0 ? observations : 0,
+      revealedMinorPerMinute: item.revealedMinorPerMinute != null && Number.isSafeInteger(weight) && weight >= 0 ? weight : null };
+  };
+  return { enabled: row.enabled === true, meal: estimate(row.meal), transport: estimate(row.transport),
+    statedOrder: { meal: validPreferenceOrder(stated.meal) ? [...stated.meal] : [],
+      transport: validPreferenceOrder(stated.transport) ? [...stated.transport] : [] } };
+}
 export function createLiveMoneyApi(): MoneyApi {
   return { mode: 'live',
     async snapshot() { return normalizeMoneySnapshot(await rpc('money_snapshot')); },
@@ -136,6 +148,15 @@ export function createLiveMoneyApi(): MoneyApi {
       const command = makeMoneyCommand('money_decision_options', 'archive', {}, id, expectedVersion);
       const receipt = await rpc('money_command', { p: command }) as MoneyReceipt;
       if (receipt.status !== 'applied') throw new LemmaError('server', receipt.conflict?.message ?? receipt.message ?? 'Could not archive this option.');
+    },
+    async travelOutcome(decisionId) {
+      return await rpc('money_travel_outcome_read', { p_decision: decisionId }) as TravelOutcomeContext | null;
+    },
+    async saveTravelOutcome(decisionId, draft, expectedVersion = 0) {
+      const command = makeMoneyCommand('money_travel_outcomes', expectedVersion ? 'correct' : 'record', { ...draft }, decisionId, expectedVersion);
+      const receipt = await rpc('money_command', { p: command }) as MoneyReceipt;
+      if (receipt.status !== 'applied' || !receipt.result) throw new LemmaError('server', receipt.conflict?.message ?? receipt.message ?? 'Could not save this trip.');
+      return receipt.result as unknown as TravelOutcome;
     },
     async previewImport(request) { return await rpc('money_import_preview', { p: request }) as Awaited<ReturnType<MoneyApi['previewImport']>>; },
     async getImport(id, after) { return await rpc('money_import_read', { p_id: id, p_after: after ?? null, p_limit: 50 }) as Awaited<ReturnType<MoneyApi['getImport']>>; },
@@ -187,18 +208,10 @@ export function createLiveMoneyApi(): MoneyApi {
     async accrualInputs() { return normalizeMoneyAccrualInputs(await rpc('money_accrual_inputs')); },
     async essentialsSummary() { return normalizeMoneyEssentialsSummary(await rpc('money_essentials_summary')); },
     async preferences(enabled) {
-      const row = record(camel(await rpc('money_preferences_settings', { p_enabled: enabled ?? null })));
-      const empty = { observations: 0, revealedMinorPerMinute: null };
-      const estimate = (value: unknown) => {
-        const row = record(value);
-        const observations = Number(row.observations);
-        const weight = Number(row.revealedMinorPerMinute);
-        return Number.isSafeInteger(observations) && observations >= 0
-          ? { observations, revealedMinorPerMinute: row.revealedMinorPerMinute != null && Number.isSafeInteger(weight) && weight >= 0 ? weight : null }
-          : empty;
-      };
-      return row.enabled === true ? { enabled: true, meal: estimate(row.meal), transport: estimate(row.transport) }
-        : { enabled: false, meal: empty, transport: empty };
+      return normalizePreferences(await rpc('money_preferences_settings', { p_enabled: enabled ?? null }));
+    },
+    async setPreferenceOrder(kind, order) {
+      return normalizePreferences(await rpc('money_set_preference_order', { p_kind: kind, p_order: order }));
     },
     async exportAll() { return JSON.stringify(await rpc('money_export'), null, 2); },
     async grantAudit(id) { return await rpc('money_grant_audit', { p_id: id }) as Awaited<ReturnType<MoneyApi['grantAudit']>>; },

@@ -20,6 +20,7 @@ const files = [
   'supabase/functions/_shared/money/series.ts',
   'supabase/functions/_shared/money/stats.ts',
   'supabase/functions/_shared/money/supplies.ts',
+  'supabase/functions/_shared/money/transport-learning.ts',
   'supabase/functions/money-engine/handler.ts',
   'supabase/functions/money-engine/insights.ts',
   'supabase/functions/money-engine/owner-matching.ts',
@@ -39,6 +40,8 @@ const files = [
   'supabase/migrations/20261218020400_money_39_source_matched_components.sql',
   'supabase/migrations/20261218020600_money_41_matching_em.sql',
   'supabase/migrations/20261218020900_money_44_evaluate_saved_options.sql',
+  'supabase/migrations/20261218021100_money_46_travel_outcomes.sql',
+  'supabase/migrations/20261218021200_money_47_stated_preference_order.sql',
 ] as const
 const root = new URL('../../',import.meta.url)
 

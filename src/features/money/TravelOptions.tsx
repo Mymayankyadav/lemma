@@ -1,4 +1,5 @@
 import type { ProofOption, TravelProof } from '../../data/money/contract';
+import { Button } from '../../ui/v7/components';
 import { Amount, Grade, MoneyRow, PrivateText } from './components';
 
 const percent = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 1 });
@@ -13,7 +14,9 @@ export function travelClock(minutes: number): string {
 
 export function validTravelProof(travel?: TravelProof): travel is TravelProof {
   return !!travel && [travel.departureMinute, travel.arrival05, travel.arrival50, travel.arrival95].every(value => Number.isFinite(value) && value >= 0) &&
-    travel.departureMinute <= travel.arrival05 && travel.arrival05 <= travel.arrival50 && travel.arrival50 <= travel.arrival95;
+    travel.departureMinute <= travel.arrival05 && travel.arrival05 <= travel.arrival50 && travel.arrival50 <= travel.arrival95 &&
+    (travel.deadlineMinute === null || Number.isFinite(travel.deadlineMinute) && travel.deadlineMinute >= 0) &&
+    (travel.probabilityLate === null || Number.isFinite(travel.probabilityLate) && travel.probabilityLate >= 0 && travel.probabilityLate <= 1);
 }
 
 function lateChance(travel: TravelProof): string {
@@ -43,17 +46,21 @@ function ArrivalStrip({ travel, from, to }: { travel: TravelProof; from: number;
   </figure>;
 }
 
-export function TravelOptions({ options }: { options: ProofOption[] }) {
+export function TravelOptions({ options, busy, onEarlier }: { options: ProofOption[]; busy?: boolean; onEarlier?: (minute: number) => void }) {
   const scheduled = options.flatMap(option => validTravelProof(option.travel) ? [{ option, travel: option.travel }] : []);
   const times = scheduled.flatMap(({ travel }) => [travel.departureMinute, travel.arrival95, ...(travel.deadlineMinute === null ? [] : [travel.deadlineMinute])]);
   const from = times.length ? Math.min(...times) : 0;
   const to = times.length ? Math.max(from + 1, ...times) : 1;
   return <div className="money-list">
-    {options.map(option => <div className="money-travel-option" key={option.key}>
-      <MoneyRow title={<PrivateText>{option.label}</PrivateText>} meta={<PrivateText>{option.reasons.join(' ') || 'Fits your constraints'}</PrivateText>}
-        trailing={<><Amount minor={option.amountMinor}/><Grade grade="reported"/></>}/>
-      {validTravelProof(option.travel) && <ArrivalStrip travel={option.travel} from={from} to={to}/>}
-    </div>)}
+    {options.map(option => {
+      const earlier = option.travel?.earlierStartMinute;
+      return <div className="money-travel-option" key={option.key}>
+        <MoneyRow title={<PrivateText>{option.label}</PrivateText>} meta={<PrivateText>{option.reasons.join(' ') || 'Fits your constraints'}</PrivateText>}
+          trailing={<><Amount minor={option.amountMinor}/><Grade grade="reported"/></>}/>
+        {validTravelProof(option.travel) && <ArrivalStrip travel={option.travel} from={from} to={to}/>}
+        {onEarlier && earlier !== undefined && <Button variant="ghost" disabled={busy} onClick={() => onEarlier(earlier)}>Check leaving at {travelClock(earlier)}</Button>}
+      </div>;
+    })}
     {scheduled.length > 0 && <details className="money-chart-table">
       <summary>Show arrival times as a table</summary>
       <div className="money-scroll-table"><table><caption>Travel options</caption><thead><tr>

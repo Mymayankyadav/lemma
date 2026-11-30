@@ -35,8 +35,17 @@ async function liveLink(functionName: string, args: Record<string, unknown>): Pr
 }
 
 const demoLinks = new Map<string, TravelCalendarLink[]>();
+const demoKey = (profile: string) => `lemma.demo.money-travel.${profile}`;
+function demoRows(profile: string): TravelCalendarLink[] {
+  try {
+    const rows: unknown = JSON.parse(sessionStorage.getItem(demoKey(profile)) ?? 'null');
+    if (Array.isArray(rows)) return rows.filter(row => row && typeof row.decisionId === 'string' && typeof row.blockId === 'string' &&
+      typeof row.startsAt === 'string' && Number.isFinite(Date.parse(row.startsAt)) && typeof row.date === 'string' && Number.isInteger(row.version)).slice(0, 60);
+  } catch { /* A demo tab can run without storage. */ }
+  return demoLinks.get(profile) ?? [];
+}
 function demoLink(reference: Reference) {
-  return (demoLinks.get(getDemoProfile()) ?? []).find(link => reference.decisionId ? link.decisionId === reference.decisionId : link.blockId === reference.blockId);
+  return demoRows(getDemoProfile()).find(link => reference.decisionId ? link.decisionId === reference.decisionId : link.blockId === reference.blockId);
 }
 function linkFromBlock(decisionId: string, block: CalendarBlockRecord): TravelCalendarLink {
   return { decisionId, blockId: block.id, startsAt: block.startsAt, date: localWallParts(block.startsAt, block.timeZone).day, version: block.version };
@@ -68,11 +77,18 @@ export async function addTravelCalendarBlock(proof: ProofCard, zone: string): Pr
   }
   const profile = getDemoProfile(), generation = authGeneration();
   const current = () => getMode() === 'demo' && getDemoProfile() === profile && authGeneration() === generation;
+  const { getMoneyApi } = await import('./index');
+  if (!current()) throw new Error('The current account changed.');
+  const snapshot = await getMoneyApi().snapshot();
+  if (!current()) throw new Error('The current account changed.');
+  const chosen = snapshot.decisions.find(decision => decision.id === proof.id && decision.version === proof.version && decision.kind === 'transport' && decision.status === 'chosen');
+  if (!chosen) throw new Error('Choose a current travel option first.');
   const existing = await readLink({ decisionId: proof.id });
   if (!current()) throw new Error('The current account changed.');
   if (existing) return existing;
-  const slot = travelCalendarSlot(proof, zone);
-  if (!slot || Date.parse(slot.startsAt) <= Date.now() || Date.parse(proof.expiresAt) <= Date.now()) throw new Error('Choose a current future departure.');
+  const slot = travelCalendarSlot(chosen, zone);
+  if (!slot || zone !== snapshot.settings.timeZone || chosen.watermark !== snapshot.watermark ||
+    Date.parse(slot.startsAt) <= Date.now() || Date.parse(chosen.expiresAt) <= Date.now()) throw new Error('Choose a current future departure.');
   const api = getStudyApi();
   const overlaps = await api.listCalendarBlocks({ start: slot.startsAt, end: slot.endsAt });
   if (!current()) throw new Error('The current account changed.');
@@ -80,6 +96,8 @@ export async function addTravelCalendarBlock(proof: ProofCard, zone: string): Pr
   const { record } = await api.createCalendarBlock({ ...slot, title: 'Leave', timeZone: zone, kind: 'busy' });
   if (!current()) throw new Error('The current account changed.');
   const link = linkFromBlock(proof.id, record);
-  demoLinks.set(profile, [link, ...(demoLinks.get(profile) ?? []).filter(row => row.decisionId !== proof.id)].slice(0, 60));
+  const rows = [link, ...demoRows(profile).filter(row => row.decisionId !== proof.id)].slice(0, 60);
+  demoLinks.set(profile, rows);
+  try { sessionStorage.setItem(demoKey(profile), JSON.stringify(rows)); } catch { /* Memory-only demo fallback. */ }
   return link;
 }

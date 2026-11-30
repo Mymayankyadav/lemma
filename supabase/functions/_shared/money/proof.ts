@@ -1,6 +1,7 @@
 import { evaluatePurchase, type PurchaseInput } from './decisions.ts';
-import { evaluateMeals, evaluateTransport, type MealOption, type TransportLeg } from './options.ts';
+import { evaluateMeals, evaluateTransport, preferencePrior, validPreferenceOrder, type MealOption, type TransportLeg } from './options.ts';
 import { countStockProbability } from './supplies.ts';
+import { learnTransportLegs, summarizeRouteArrivalCalibration, type RouteArrivalCalibration } from './transport-learning.ts';
 
 type Data = Record<string, unknown>;
 export type MoneyProofOptionInput = { key: string; label: string; amountMinor: number } & Data;
@@ -12,7 +13,7 @@ export type MoneyProofFact = { label: string; fact: { value: number | null; unit
 export type MoneyEvaluationContext = {
   input: PurchaseInput; title: string; facts: MoneyProofFact[]; grade: MoneyProofGrade;
   asOf: string; watermark: string; expiresAt: string; hardSpendMinor?: number | null;
-  preference?: { weights: number[]; precision: number[]; observations: number } | null;
+  preference?: { weights: number[]; precision: number[]; observations: number; statedOrder?: number[] } | null;
   savedOptions?: MoneyProofOptionInput[] | null;
   optionPolicy?: { deliveryBlocked?: boolean; risk?: number; penaltyMinor?: number; timeValueMinor?: number } | null;
   stock: {
@@ -23,6 +24,7 @@ export type MoneyEvaluationContext = {
 type TravelProof = {
   departureMinute: number; arrival05: number; arrival50: number; arrival95: number;
   deadlineMinute: number | null; probabilityLate: number | null; basis: 'modelled' | 'quote' | 'buffer'; earlierStartMinute?: number;
+  presetVersion?: number; legKinds?: TransportLeg['type'][]; arrivalCalibration?: RouteArrivalCalibration;
 };
 type ProofOption = { key: string; label: string; amountMinor: number; feasible: boolean; reasons: string[]; utility: number | null;
   learningVector?: number[]; travel?: TravelProof };
@@ -51,12 +53,15 @@ function routeLeg(value: unknown): TransportLeg | null {
 
 function preferenceChoice(options: ProofOption[], fallback: string | null, context: MoneyEvaluationContext) {
   const model = context.preference;
-  if (!model || model.observations < 10 || model.weights.length !== 4 || !model.weights.every(Number.isFinite))
-    return fallback;
+  if (!model) return fallback;
+  const stated = validPreferenceOrder(model.statedOrder) && model.statedOrder.length ? model.statedOrder : undefined;
+  const weights = model.observations > 0 && Array.isArray(model.weights) && model.weights.length === 4 && model.weights.every(Number.isFinite)
+    ? model.weights : stated ? preferencePrior(4, stated).weights : undefined;
+  if (!weights) return fallback;
   const eligible = options.flatMap(option => {
     const vector = option.learningVector;
     if (!option.feasible || !vector || vector.length !== 4) return [];
-    const score = vector.reduce((value, term, index) => value + term * model.weights[index], 0);
+    const score = vector.reduce((value, term, index) => value + term * weights[index], 0);
     return Number.isFinite(score) ? [{ key: option.key, score }] : [];
   });
   return eligible.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key))[0]?.key ?? fallback;
@@ -112,18 +117,27 @@ function alternatives(request: MoneyDecisionRequest, context: MoneyEvaluationCon
   const deadline = finite(suppliedDeadline, 0, 2880) ? suppliedDeadline : null;
   const skipped = new Set<string>();
   const basis = new Map<string, TravelProof['basis']>();
+  const presets = new Map<string, { presetVersion: number; legKinds: TransportLeg['type'][]; learnedCount: number;
+    arrivalCalibration: RouteArrivalCalibration | null }>();
   const transport = options.flatMap(row => {
-    const legs = Array.isArray(row.legs) && row.legs.length <= 12 ? row.legs.map(routeLeg) : [];
+    const rawLegs = Array.isArray(row.legs) && row.legs.length <= 12 ? row.legs.map(routeLeg) : [];
+    const template = rawLegs.every((leg): leg is TransportLeg => leg !== null) ? rawLegs : [];
+    const preset = savedIds.has(row.key) && validMinor(row.presetVersion) && row.presetVersion > 0
+      ? { presetVersion: row.presetVersion, legKinds: template.map(leg => leg.type), learnedCount: 0,
+        arrivalCalibration: summarizeRouteArrivalCalibration(row.routeSamples) } : null;
+    if (preset) presets.set(row.key, preset);
+    const fitted = learnTransportLegs(template, preset ? row.routeSamples : undefined);
+    const { legs } = fitted;
     const departure = finite(row.departureMinute, 0, 1440) ? row.departureMinute : undefined;
     const quoted = finite(row.minutes, 1, 360)
       ? row.minutes + (finite(row.delayMinutes, 0, 120) ? row.delayMinutes : 0) : undefined;
-    const variance = legs.some(leg => leg &&
-      (leg.type === 'wait' && (leg.headway > 0 || (leg.empirical?.length ?? 0) > 1) ||
+    const variance = legs.some(leg =>
+      (leg.type === 'wait' && (leg.empirical?.length ? new Set(leg.empirical).size > 1 : leg.headway > 0) ||
         ('sd' in leg && (leg.sd > 0 || (leg.delayProbability ?? 0) > 0 && (leg.delayMean ?? 0) > 0)) ||
         ('logSd' in leg && leg.logSd > 0)));
-    if ((!requestedHard || variance && deadline !== null && departure !== undefined) &&
-      legs.length && legs.every((leg): leg is TransportLeg => leg !== null)) {
+    if ((!requestedHard || variance && deadline !== null && departure !== undefined) && legs.length) {
       basis.set(row.key, variance ? 'modelled' : 'quote');
+      if (preset) preset.learnedCount = fitted.learnedCount;
       return [{ id: row.key, departureMinute: departure ?? 0, fareMinor: row.amountMinor, legs }];
     }
     if (quoted !== undefined && (!requestedHard ||
@@ -144,16 +158,20 @@ function alternatives(request: MoneyDecisionRequest, context: MoneyEvaluationCon
   const dominated = new Set(evaluation.evaluated.filter(row => row.dominated).map(row => row.option.id));
   const evaluated = [...evaluation.evaluated.map(row => {
     const source = basis.get(row.option.id) ?? 'quote';
+    const preset = presets.get(row.option.id);
     const expectedCost = Math.round(row.expectedCostMinor);
     const earlier = evaluation.earlierDeparture?.routeId === row.option.id ? evaluation.earlierDeparture.leaveByMinute : undefined;
     const travel: TravelProof = { departureMinute: row.option.departureMinute, arrival05: row.arrival05, arrival50: row.arrival50,
       arrival95: row.arrival95, deadlineMinute: deadline, probabilityLate: source === 'modelled' && deadline !== null ? row.probabilityLate : null, basis: source,
+      ...(preset ? { presetVersion: preset.presetVersion, legKinds: preset.legKinds } : {}),
+      ...(preset?.arrivalCalibration ? { arrivalCalibration: preset.arrivalCalibration } : {}),
       ...(earlier !== undefined && earlier >= 0 && earlier < row.option.departureMinute ? { earlierStartMinute: earlier } : {}) };
     return {
       key: row.option.id, label: labels.get(row.option.id) ?? row.option.id,
       amountMinor: row.option.fareMinor, feasible: row.feasible, travel,
       utility: Number.isSafeInteger(expectedCost) ? -expectedCost : null,
       reasons: row.feasible ? [`${source === 'buffer' ? 'Travel time with buffer' : 'Typical travel time'} ${Math.round(row.arrival50 - row.option.departureMinute)} minutes.`,
+        ...(preset?.learnedCount ? [`Measured trips inform ${preset.learnedCount} ${preset.learnedCount === 1 ? 'leg' : 'legs'}.`] : []),
         ...(row.dominated ? ['Another route costs no more and has equal or earlier arrival times.'] : [])]
         : ['This option exceeds the fare budget or deadline risk.'],
       ...(row.feasible ? { learningVector: [-row.option.fareMinor / 10000,

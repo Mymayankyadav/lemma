@@ -97,6 +97,16 @@ test('Ask compares travel quotes with explicit buffers for a hard arrival deadli
   const edit = page.getByRole('dialog', { name: 'Edit time block', exact: true });
   await expect(edit.getByRole('textbox', { name: 'Calendar block title' })).toHaveValue('Leave');
   await expect(edit.getByRole('link', { name: 'Open travel decision in Money', exact: true })).toBeVisible();
+  await page.clock.setFixedTime(new Date('2027-01-15T10:00:00+05:30'));
+  await edit.getByRole('link', { name: 'Open travel decision in Money', exact: true }).click();
+  await page.getByRole('button', { name: 'Record trip times', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Actual departure', exact: true }).fill('08:35');
+  await page.getByRole('textbox', { name: 'Actual arrival', exact: true }).fill('08:57');
+  await expect(page.getByRole('button', { name: 'Report individual legs' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save trip times', exact: true }).click();
+  const recorded = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Trip times', exact: true }) });
+  await expect(recorded.getByText(/08:35/)).toBeVisible();
+  await expect(recorded.getByText(/08:57/)).toBeVisible();
 });
 
 test('saved meal quotes can be compared without re-entering their prices and open the full proof', async ({ page }) => {

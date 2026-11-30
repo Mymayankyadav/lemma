@@ -12,11 +12,13 @@ export function preferencePrior(dimensions: number, statedOrder: readonly number
   return {
     weights: Array.from({ length: dimensions }, (_, i) => {
       const rank = statedOrder.indexOf(i)
-      return rank < 0 ? 0 : (statedOrder.length - rank) / Math.max(1, statedOrder.length)
+      return rank < 0 ? 0 : (statedOrder.length - rank) / (statedOrder.length + 1)
     }),
     precision: Array(dimensions).fill(1), observations: 0,
   }
 }
+export const validPreferenceOrder = (order: unknown): order is readonly number[] => Array.isArray(order) &&
+  (order.length === 0 || order.length === 4 && new Set(order).size === 4 && order.every(value => Number.isInteger(value) && value >= 0 && value < 4))
 const product = (first: readonly number[], second: readonly number[]) => sum(first.map((value, index) => value * second[index]))
 
 /** Diagonal Laplace update for a pairwise choice. Feature signs and scales are supplied by the caller. */
@@ -150,13 +152,14 @@ export function evaluateTransport(
   }
 }
 
-export function transportHistory(observed: readonly number[], delays: readonly boolean[] = [], prior?: { mean: number; priorTrips: number }) {
+export function transportHistory(observed: readonly number[], delays: readonly boolean[] = [], prior?: { mean: number; priorTrips: number; sd?: number }) {
   const samples = observed.filter(value => Number.isFinite(value) && value >= 0)
   const effective = prior?.priorTrips ?? 0
   const mean = (sum(samples) + effective * (prior?.mean ?? 0)) / Math.max(1, samples.length + effective)
+  const priorVariance = Math.max(0, effective - 1) * (prior?.sd ?? 0) ** 2 + effective * ((prior?.mean ?? 0) - mean) ** 2
   return {
     mean, median: samples.length ? median(samples) : prior?.mean ?? null,
-    sd: Math.sqrt(sum(samples.map(value => (value - mean) ** 2)) / Math.max(1, samples.length - 1)),
+    sd: Math.sqrt((sum(samples.map(value => (value - mean) ** 2)) + priorVariance) / Math.max(1, samples.length + effective - 1)),
     delayProbability: (1 + delays.filter(Boolean).length) / (10 + delays.length),
     trips: samples.length, learning: samples.length < 10,
   }

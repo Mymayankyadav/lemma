@@ -2,6 +2,7 @@ import { Clock3, Download, Link2, Shield } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authGeneration, authOwner } from '../../data/authBoundary';
+import { getDemoProfile, getMode } from '../../data/mode';
 import { getMoneyApi } from '../../data/money';
 import { encryptMoneyBackup } from '../../data/money/backup';
 import type { MoneySettings, MoneySnapshot } from '../../data/money/contract';
@@ -16,6 +17,7 @@ import { hasMoneyWebPin, setMoneyWebPin } from './appLock';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
+import { PreferenceOrder } from './PreferenceOrder';
 
 const lockKey = 'lemma.money.device-lock';
 export function moneyDeviceLock(): boolean {
@@ -72,19 +74,37 @@ function DeviceIntake() {
 
 function PreferenceLearning({ mode, online }: { mode: MoneySnapshot['mode']; online: boolean }) {
   const queryClient = useQueryClient();
-  const key = ['money', mode === 'live' ? authOwner() : 'demo', 'preferences'];
+  const profile = getDemoProfile();
+  const owner = mode === 'live' ? authOwner() : `demo:${profile}`;
+  const key = ['money', owner, 'preferences'];
   const read = useQuery({ queryKey: key, queryFn: () => getMoneyApi().preferences(), enabled: online, retry: false });
+  const preferences = read.data;
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [confirm, setConfirm] = useState(false);
   async function update(enabled: boolean) {
     if (!online || busy || !read.data) return;
     const generation = authGeneration();
+    const current = () => generation === authGeneration() && getMode() === mode && (mode !== 'demo' || getDemoProfile() === profile);
     setBusy(true); setError('');
     try {
       const result = await getMoneyApi().preferences(enabled);
-      if (generation === authGeneration()) { queryClient.setQueryData(key, result); setConfirm(false); }
-    } catch { if (generation === authGeneration()) setError('Could not update preference learning. Try again.'); }
-    finally { setBusy(false); }
+      if (current()) { queryClient.setQueryData(key, result); setConfirm(false); await queryClient.invalidateQueries({ queryKey: ['money'] }); }
+    } catch { if (current()) setError('Could not update preference learning. Try again.'); }
+    finally { if (current()) setBusy(false); }
+  }
+  async function updateOrder(kind: 'meal' | 'transport', order: number[]) {
+    if (!online || busy || !read.data) return;
+    const generation = authGeneration();
+    const current = () => generation === authGeneration() && getMode() === mode && (mode !== 'demo' || getDemoProfile() === profile);
+    setBusy(true); setError('');
+    try {
+      const result = await getMoneyApi().setPreferenceOrder(kind, order);
+      if (current()) {
+        queryClient.setQueryData(key, result);
+        await queryClient.invalidateQueries({ queryKey: ['money'] });
+      }
+    } catch { if (current()) setError('Could not save your priorities. Try again.'); }
+    finally { if (current()) setBusy(false); }
   }
   return <MoneySection title="Preference learning"><div className="v7-card money-stack">
     <Switch label="Learn from my meal and transport choices" checked={read.data?.enabled === true} disabled={!online || !read.data || busy}
@@ -92,8 +112,16 @@ function PreferenceLearning({ mode, online }: { mode: MoneySnapshot['mode']; onl
     <p className="money-meta">The estimate reflects trade-offs you accepted between price and time. Your reserve and hard money rules still apply.</p>
     {!online ? <p className="money-meta">Connect to manage learning.</p> : read.isError &&
       <MoneyError retry={() => void read.refetch()}>Learning settings could not be loaded.</MoneyError>}
-    {read.data?.enabled && (['meal', 'transport'] as const).map((kind) => {
-      const state = read.data[kind];
+    {preferences && <details className="money-proof-details"><summary>Set initial decision priorities</summary>
+      <div className="money-stack"><p className="money-meta">These are preferences you state explicitly. Learning from future choices is optional. Your reserve, deadline and other hard rules always apply.</p>
+        {(['meal', 'transport'] as const).map(kind => {
+          const saved = preferences.statedOrder?.[kind] ?? [];
+          return <PreferenceOrder key={`${owner}:${kind}:${saved.join(',')}`} kind={kind} saved={saved} disabled={!online} busy={busy} onSave={updateOrder}/>;
+        })}
+      </div>
+    </details>}
+    {preferences?.enabled && (['meal', 'transport'] as const).map((kind) => {
+      const state = preferences[kind];
       return <MoneyRow key={kind} title={kind === 'meal' ? 'Meals' : 'Transport'}
         meta={`${state.observations} opted-in ${state.observations === 1 ? 'choice' : 'choices'}`}
         trailing={state.revealedMinorPerMinute == null ? <span className="money-meta">Learning</span> :
@@ -244,7 +272,7 @@ export function MoneySettingsPage({ snapshot }: { snapshot: MoneySnapshot }) {
       </SelectField></div>}
       {!online && <p className="money-meta">Connect to change reminders.</p>}
     </div></MoneySection>
-    <PreferenceLearning mode={snapshot.mode} online={online}/>
+    <PreferenceLearning key={snapshot.mode === 'demo' ? `demo:${getDemoProfile()}` : authOwner()} mode={snapshot.mode} online={online}/>
     {snapshot.mode === 'live' && (isNative() ? <DeviceIntake/> : <WebLock/>)}
     <MoneySection title="Data health"><div className="v7-card money-list">
       {snapshot.accounts.filter(account => !account.archived).map(account => <MoneyRow key={account.id} leading={<Clock3/>} title={<PrivateText>{account.label}</PrivateText>}

@@ -68,7 +68,7 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
     if(!claimed.data) return answer({status:'idle'})
     try {
       const input=claimed.data
-      const computed=learnMoneyPreferences(input.samples)
+      const computed=learnMoneyPreferences(input.samples,input.statedOrder)
       const saved=await admin.rpc('money_preferences_save',{
         p_user:input.owner,p_kind:input.kind,p_fingerprint:input.fingerprint,p_state:computed,
       })

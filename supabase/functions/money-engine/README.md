@@ -9,6 +9,8 @@ The service route accepts an authenticated POST for the next forecast slice. It 
 - Harness reports contain the stage, seeds, actual metrics and source fingerprint. Run the validation and held-out release stages with the repository harness before supplying a release receipt.
 - Live component receipts contain an owner UUID, date through which evidence has been observed, the deployed source fingerprint and policy version, match and reversal counts, confirmed and suggested series counts, transport sample size and reliability, plus in-request latency sample count and p95. They come from owner data.
 - The worker prelogs simulations before the outcome and scores completed periods only when the captured scope has attested, balanced statement coverage. It checks both the 12-week forecasting and 26-week reserve gates. A selected Advanced forecast still uses the Simple amount as a ceiling.
+- Saved routes use up to 40 recent reports from the same route version. At least ten direct measurements update a leg. Whole-trip departure and arrival can score a prelogged arrival probability when the actual departure matches the evaluated schedule. A ride model fits a separate delay only when enough reports attribute those minutes explicitly.
+- The preference worker starts from the owner’s stated ordering before replaying consented choices. Changing that order makes previous fitted weights ineligible until replay catches up.
 
 | Service RPC | Scope and data |
 |---|---|

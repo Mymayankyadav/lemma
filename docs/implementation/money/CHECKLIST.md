@@ -40,6 +40,8 @@ Agent `chat-932816#r4w2` is completing the existing implementation with three GP
 - [x] Complete the plan's saved meal/route editor, recipe stock resolution, travel arrival display, generic Calendar Leave block with a private decision link, and full proof details.
 - [x] Add one-tap stock states with Undo, touch actions, recent observation/receipt history and privacy-aware forecast interpolation that respects reduced motion.
 - [x] Route shared price text to Ask, offer a local screenshot reference, and explain CSV/PDF export for Excel shares without adding dependencies.
+- [x] Save an explicit initial meal/travel priority order independently of learning consent. Changing that order invalidates stale learned weights and proof freshness.
+- [x] Edit saved multi-leg routes and record actual departure/arrival with optional directly measured legs and delays. Outcomes bind the chosen route revision and decision time zone; ten measured trips are required to adapt a leg, and total duration never fabricates its components.
 - [ ] Finish cross-lane source review, close its findings, generate the final compiled-source metadata and publish the final checkpoint.
 - [ ] Record hosted CI status for the final published head without substituting an older passing result.
 
@@ -64,7 +66,8 @@ UPI/Kite history distinguishes preparation, provider handoff, observation, recon
 
 - Source review covers UI/API contracts, owner changes, proof-to-handoff freshness, bank evidence direction/provenance, stock cache freshness, model source gates, CAS identity and native URI validation.
 - Regression sources were added or extended for Capture, five-destination privacy, stock, matching, experiment controls, CAS overlap, late evidence, source qualification, tax surcharge and Android UPI inputs. They have not been run locally in this takeover.
-- Hosted scope and merge-conflict checks passed on `83258f5`. The preceding head `dee5540` reported Capture prefill, Money navigation and source-fingerprint failures; their code paths are addressed in the takeover. Final-head results must be recorded separately.
+- Hosted scope, merge-conflict, typecheck/lint, SQL, smoke and the static style gate passed on `f09032d`. Earlier Capture, Money navigation and source-fingerprint failures are no longer reported. The unit artifact at that head exposed a shared `120/-` price trimming defect, corrected in the next checkpoint without weakening its assertion.
+- The separate Android workflow failed at its combined Java test/lint/APK step; the available feedback contains no detailed cause. No Android success is claimed. Final-head results must be recorded separately.
 
 ### Historical reports from the previous author
 

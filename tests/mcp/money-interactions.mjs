@@ -626,6 +626,47 @@ try {
   assert.equal(travel.savedOptions[0].departureMinute,530);
   assert.equal(travel.savedOptions[0].legs[1].headway,8);
   assert.deepEqual(travel.savedOptions[0].legs[1].empirical,[4,8]);
+  const travelDraft = { kind:'transport',title:'Recorded trip',amountMinor:0,departureMinute:530,deadlineMinute:600,deadlineKind:'hard',savedOptionIds:[route] };
+  const tripProof = { kind:'transport',watermark:travel.watermark,expiresAt:travel.expiresAt,verdict:'buy',rules:[],
+    options:[{key:`saved-${route}`,feasible:true,travel:{departureMinute:530,deadlineMinute:600.5,probabilityLate:.04,basis:'modelled'}}] };
+  const travelDecision = await single('select money_evaluation_save($1,$2::jsonb,$3::jsonb,$4::jsonb) value',
+    [owner,JSON.stringify(travelDraft),JSON.stringify(travel),JSON.stringify(tripProof)]);
+  await setRole('authenticated',owner);
+  await applied(command('money_decisions','choose',travelDecision.id,1,{chosenKey:`saved-${route}`}));
+  const originalTravel = await single('select money_travel_outcome_read($1) value',[travelDecision.id]);
+  assert.equal(originalTravel.routeVersion,1);
+  assert.equal(originalTravel.timeZone,'Asia/Kolkata');
+  assert.deepEqual(originalTravel.legTypes,['walk','wait','ride']);
+  await db.exec('reset role');
+  await query("update money_decisions set created_at=now()-interval '2 hours' where id=$1",[travelDecision.id]);
+  const actual = { departedAt:new Date(Date.now()-3600000).toISOString(),arrivedAt:new Date(Date.now()-1800000).toISOString(),
+    legs:[{index:1,minutes:7},{index:2,minutes:15,delayed:false,delayMinutes:0}] };
+  await setRole('authenticated',other);
+  assert.equal(await single('select money_travel_outcome_read($1) value',[travelDecision.id]),null);
+  assert.equal((await run(command('money_travel_outcomes','record',travelDecision.id,0,actual))).status,'rejected');
+  await setRole('authenticated',owner);
+  assert.equal((await run(command('money_travel_outcomes','correct',travelDecision.id,0,actual))).status,'rejected');
+  assert.equal((await applied(command('money_travel_outcomes','record',travelDecision.id,0,actual))).result.grade,'reported');
+  assert.equal((await applied(command('money_travel_outcomes','correct',travelDecision.id,1,{ ...actual,legs:[] }))).result.version,2);
+  assert.deepEqual((await single('select money_travel_outcome_read($1) value',[travelDecision.id])).outcome.legs,[]);
+  await applied(command('money_decision_options','update',route,1,{kind:'route',label:'Revised route',amountMinor:6500,minutes:33}));
+  await setRole('service_role');
+  const changedRoute = await single('select money_evaluation_context($1,$2::jsonb) value',[owner,JSON.stringify(travelDraft)]);
+  assert.equal(changedRoute.savedOptions[0].presetVersion,2);
+  assert.deepEqual(changedRoute.savedOptions[0].routeSamples,[]);
+  await setRole('authenticated',owner);
+  assert.equal((await single('select money_travel_outcome_read($1) value',[travelDecision.id])).routeVersion,1);
+
+  await assert.rejects(single("select money_set_preference_order('meal','[0,0,2,3]'::jsonb) value"),/four factors/);
+  const stated = await single("select money_set_preference_order('meal','[1,3,0,2]'::jsonb) value");
+  assert.deepEqual(stated.statedOrder,{meal:[1,3,0,2],transport:[]});
+  assert.equal(stated.enabled,false);
+  assert.deepEqual((await single('select money_preferences_settings(true) value')).statedOrder,stated.statedOrder);
+  assert.deepEqual((await single('select money_preferences_settings(false) value')).statedOrder,stated.statedOrder);
+  await setRole('service_role');
+  const withPrior = await single('select money_evaluation_context($1,$2::jsonb) value',[owner,selectedMeal]);
+  assert.deepEqual(withPrior.preference.weights,[.4,.8,.2,.6]);
+  assert.equal(withPrior.preference.observations,0);
   await setRole('authenticated',owner);
   await applied(command('money_decision_options','archive',nearby,1));
   assert.equal((await single("select money_decision_options_read('meal') value")).length,1);

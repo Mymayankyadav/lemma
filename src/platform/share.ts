@@ -20,7 +20,8 @@ export function routeShare(item: SharedItem, options: {money?: boolean} = {}): S
         try { return /^(?:[a-z0-9-]+\.)*(?:amazon\.in|amazon\.com|amzn\.in|amzn\.to|flipkart\.com|fkrt\.cc|myntra\.com|ajio\.com)$/i.test(new URL(link).hostname); }
         catch { return false; }
       });
-      const description = text.replace(/https?:\/\/[^\s<>]+/gi,'').replace(/^[\s—-]+|[\s—-]+$/g,'').trim();
+      // Strip the subject/link separator without removing a price's trailing /-.
+      const description = text.replace(/https?:\/\/[^\s<>]+/gi,'').replace(/^[\s—]+|[\s—]+$/g,'').trim();
       const priced = /(?:₹|\b(?:rs\.?|inr)\s*)\s*[0-9०-९]|[0-9०-९][0-9०-९,.]*\s*(?:rs\b|inr\b|\/-)/i.test(description.normalize('NFKC'));
       if (product || priced) return {kind:'money-ask',text:description || 'Shared product'};
     }
