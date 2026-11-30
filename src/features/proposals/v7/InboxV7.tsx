@@ -1,3 +1,4 @@
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import {isFlagOn} from '../../../flags';
@@ -6,7 +7,6 @@ import {SuggestedLinks} from '../../adaptive/panels/SuggestedLinks';
 import {Illustration} from '../../../ui/v7/Illustration';
 import {fromEdge} from '../../../ui/v7/edges';
 import {nameCodes} from '../../../lib/codeNames';
-import {LottieMoment,warmMoment} from '../../../ui/v7/LottieMoment';
 import {useHapticsSetting} from '../../../ui/v7/useHapticsSetting';
 import {useCallback,useEffect,useMemo,useRef,useState,type PointerEvent as ReactPointerEvent} from 'react';
 import {Link,useSearchParams} from 'react-router';
@@ -21,6 +21,7 @@ import {subjectClass} from '../../../ui/v7/Subject';
 import {MathText} from '../../../ui/MathText';
 import {haptic} from '../../../ui/v7/haptics';
 import {noteKindText} from '../../../lib/labels';
+import {spokenMath} from '../../../lib/plain-math';
 import {kitSubject} from '../../atlas/v7/model';
 import {CardEditorSheet} from '../../cards/v7/CardEditorSheet';
 import {proposalCitations} from '../v6/Evidence';
@@ -30,6 +31,7 @@ import {changeRows,groupBySession,isCardProposal,isPlanProposal,mergeOrder,miniW
 import {useInboxDecisions} from './useInboxDecisions';
 import {useInboxKeys,type InboxKeyAction} from './useInboxKeys';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
+import {ShortcutHint} from '../../../ui/KeyHints';
 import {useMotionReduced} from '../../../ui/v7/effects';
 import '../../project/v7/learning.css';
 import './inbox.css';
@@ -38,6 +40,15 @@ const changeIcon:Record<ChangeIcon,typeof Plus>={add:Plus,link:LinkIcon,unlink:U
 const isCloze=(p:Proposal)=>(p.card?.type??p.cardEdit?.type)==='cloze';
 const faces=(p:Proposal)=>p.kind==='card_edit'&&p.cardEdit?{front:p.cardEdit.front??p.cardEdit.current.front,back:p.cardEdit.back??p.cardEdit.current.back,kind:'Edit to N'+p.cardEdit.note_no}
  :{front:p.card?.front??'',back:p.card?.back??'',kind:noteKindText(p.card?.kind??'other')};
+
+export function ProposalQueueButton({proposal,title,current,onClick}:{proposal:Proposal;title:string;current:boolean;onClick:()=>void}){
+ const front=firstProposalFrontLine(faces(proposal).front);
+ const context=title+(proposal.sessionNumber!==null?' · Session '+proposal.sessionNumber:'');
+ return <button type="button" aria-current={current?'true':undefined}
+  aria-label={(spokenMath(front)||'Card proposal')+' · '+context} onClick={onClick}>
+  <span><MathText source={front} cloze={isCloze(proposal)?{ord:1,revealed:true}:undefined}/></span><small>{context}</small>
+ </button>;
+}
 
 /** The top card: the review-card design with its subject and session, the type as an eyebrow, front, hairline, back, and
  *  "Why this card?". Swipe right approves, left rejects, up skips; below the threshold it springs back. */
@@ -94,7 +105,7 @@ function PlanCard({proposal,project,onDecide}:{proposal:Proposal;project:Project
  return <li className={'v7-inbox-plan '+subjectClass(subject)}>
   <div className="v7-inbox-plan-head">
    <span className="v7-inbox-plan-cover" aria-hidden="true"><Emblem subject={subject} seed={project?.id??proposal.projectSlug} size={56} animate={false}/></span>
-   <span><strong>{project?.title??proposal.projectSlug}</strong><small>{(proposal.kind==='plan'?'New plan':'Plan change')+(proposal.sessionNumber!==null?' · from Session '+proposal.sessionNumber:'')}</small></span>
+   <div><h2>{project?.title??proposal.projectSlug}</h2><small>{(proposal.kind==='plan'?'New plan':'Plan change')+(proposal.sessionNumber!==null?' · from Session '+proposal.sessionNumber:'')}</small></div>
   </div>
   <h3 className="v7-eyebrow">What changes</h3>
   {rows.length?<ul className="v7-inbox-changes">{rows.map((row,index)=>{const Icon=changeIcon[row.icon];return <li key={index}><Icon aria-hidden="true"/><span>{row.text}</span></li>;})}</ul>
@@ -127,6 +138,7 @@ function CardInboxEnd({plans}:{plans:number}){
 }
 /** PLAN §6.10 Inbox: a triage stack for cards (swipe, buttons or keys), a list view for batches, and plan cards. */
 export default function InboxV7(){
+ const uiBeta=useSurfaceBeta();
  const studyRepair=useStudyUi();
  const repair=studyRepair;
  const query=useProposals(),projects=useProjects(),settings=useSettings();
@@ -157,7 +169,9 @@ export default function InboxV7(){
  // when it happens here (the last card decided), not when an empty Inbox is opened.
  const hadCards=useRef(false);
  if(queue.length>0)hadCards.current=true;
- useEffect(()=>{if(tab==='cards'&&queue.length===1)warmMoment('inbox-zero');},[tab,queue.length]);
+ // Clearing the last card lands with the completion haptic (it used to ride on the Inbox-zero animation).
+ const cleared=query.isSuccess&&tab==='cards'&&queue.length===0&&hadCards.current;
+ useEffect(()=>{if(cleared)haptic('complete',haptics);},[cleared,haptics]);
  const reduced=useMotionReduced();
  const [stamp,setStamp]=useState<{id:string;word:'Approve'|'Reject'}|null>(null),stampTimer=useRef(0);
  useEffect(()=>()=>window.clearTimeout(stampTimer.current),[]);
@@ -184,6 +198,7 @@ export default function InboxV7(){
  function toggleList(){const next=new URLSearchParams(params);if(list)next.delete('view');else next.set('view','list');setParams(next);setSelected(new Set());}
  const titleOf=(slug:string)=>bySlug.get(slug)?.title??slug;
  const tabs=['Cards '+cards.length,'Plans '+plans.length];
+ const screens=uiBeta;
  return <main id="main-content" className="v7-page v7-inbox" aria-label="Inbox">
   <DetailHeader title="Inbox" back="/" action={tab==='cards'?<IconButton label={list?'Show the stack':'Show as a list'} aria-pressed={list} onClick={toggleList}>{list?<GalleryVerticalEnd aria-hidden="true"/>:<LayoutList aria-hidden="true"/>}</IconButton>:undefined}/>
   <h1 className="v7-sr-only">Inbox</h1>
@@ -192,9 +207,10 @@ export default function InboxV7(){
    {query.isPending&&<Skeleton/>}
    {query.isError&&<div role="alert" className="v7-inbox-empty"><p>Erratum: proposals didn’t load. Try again.</p><Button onClick={()=>{void query.refetch();}}>Try again</Button></div>}
    {query.isSuccess&&tab==='cards'&&!list&&(top?<div className={desk?'v7-inbox-desk':'v7-inbox-panel'}>
-    {desk&&<ol className="v7-inbox-queue" aria-label="Queue">{queue.map(p=><li key={p.id}><button type="button" aria-current={p.id===top.id?'true':undefined}
-     onClick={()=>setOrder(previous=>[p.id,...mergeOrder(previous,cards.map(item=>item.id)).filter(id=>id!==p.id)])}>
-     <span><MathText source={firstProposalFrontLine(faces(p).front)} cloze={isCloze(p)?{ord:1,revealed:true}:undefined}/></span><small>{titleOf(p.projectSlug)+(p.sessionNumber!==null?' · Session '+p.sessionNumber:'')}</small></button></li>)}</ol>}
+    {desk&&<ol className="v7-inbox-queue" aria-label="Queue">{queue.map(p=><li key={p.id}>
+     <ProposalQueueButton proposal={p} title={titleOf(p.projectSlug)} current={p.id===top.id}
+      onClick={()=>setOrder(previous=>[p.id,...mergeOrder(previous,cards.map(item=>item.id)).filter(id=>id!==p.id)])}/>
+    </li>)}</ol>}
     <div className="v7-inbox-panel">
     <div className="v7-inbox-stack" data-count={Math.min(3,queue.length)}>
      {queue.slice(1,3).reverse().map((p,index,rest)=><div key={p.id} className="v7-inbox-peek" data-depth={rest.length-index} aria-hidden="true"/>)}
@@ -202,25 +218,28 @@ export default function InboxV7(){
     </div>
     <p className="v7-inbox-position" aria-live="polite">1 of {queue.length}</p>
     <div className="v7-inbox-decide" role="group" aria-label="Decide on this card">
-     <span><button type="button" className="v7-inbox-round" data-kind="reject" aria-label="Reject" onClick={()=>act('reject')}><X aria-hidden="true"/></button><small aria-hidden="true">Reject</small></span>
-     <span><button type="button" className="v7-inbox-round" data-kind="edit" aria-label="Edit" onClick={()=>setEditing(top)}><Pencil aria-hidden="true"/></button><small aria-hidden="true">Edit</small></span>
-     <span><button type="button" className="v7-inbox-round" data-kind="approve" aria-label="Approve" onClick={()=>act('approve')}><Check aria-hidden="true"/></button><small aria-hidden="true">Approve</small></span>
+     <span><button type="button" className="v7-inbox-round" data-kind="reject" aria-label="Reject" aria-keyshortcuts={screens?'R ArrowLeft':undefined} onClick={()=>act('reject')}><X aria-hidden="true"/>{screens&&<ShortcutHint keys="R / ←"/>}</button><small aria-hidden="true">Reject</small></span>
+     <span><button type="button" className="v7-inbox-round" data-kind="edit" aria-label="Edit" aria-keyshortcuts={screens?'E':undefined} onClick={()=>setEditing(top)}><Pencil aria-hidden="true"/>{screens&&<ShortcutHint keys="E"/>}</button><small aria-hidden="true">Edit</small></span>
+     <span><button type="button" className="v7-inbox-round" data-kind="approve" aria-label="Approve" aria-keyshortcuts={screens?'A ArrowRight':undefined} onClick={()=>act('approve')}><Check aria-hidden="true"/>{screens&&<ShortcutHint keys="A / →"/>}</button><small aria-hidden="true">Approve</small></span>
     </div>
-    {peers.length>1&&<Button variant="ghost" className="v7-inbox-all" onClick={()=>setBatch(peers)}>{'Approve all '+peers.length+' from Session '+top.sessionNumber}</Button>}
-    <p className="v7-fine-pointer-hint">Keys: A or Right approves, R or Left rejects, E edits, Up skips to the end.</p>
-   </div></div>:<div className="v7-inbox-empty v7-inbox-zero"><LottieMoment name="inbox" animation="inbox-zero" className="v7-inbox-zero-art" feel={hadCards.current}/>{cardEnd}</div>)}
+    {peers.length>1&&<Button variant={screens?'secondary':'ghost'} className="v7-inbox-all" aria-haspopup="dialog" onClick={()=>setBatch(peers)}>
+     {screens?`Review ${peers.length} cards from Session ${top.sessionNumber}`:`Approve all ${peers.length} from Session ${top.sessionNumber}`}
+    </Button>}
+    {!screens&&<p className="v7-fine-pointer-hint">Keys: A or Right approves, R or Left rejects, E edits, Up skips to the end.</p>}
+   </div></div>:<div className="v7-inbox-empty v7-inbox-zero"><Illustration name="inbox" className="v7-inbox-zero-art"/>{cardEnd}</div>)}
    {query.isSuccess&&tab==='cards'&&list&&(queue.length?<>
     {groupBySession(queue,titleOf).map(group=><section key={group.key} className="v7-inbox-group" aria-label={group.label}>
      <h2 className="v7-eyebrow">{group.label} · {group.items.length}</h2>
-     <ul>{group.items.map(p=><li key={p.id}>
-      <Checkbox label={<MathText source={firstProposalFrontLine(faces(p).front)} cloze={isCloze(p)?{ord:1,revealed:true}:undefined}/>} checked={selected.has(p.id)} onChange={checked=>setSelected(previous=>{const next=new Set(previous);if(checked)next.add(p.id);else next.delete(p.id);return next;})}/>
-     </li>)}</ul>
+     <ul>{group.items.map(p=>{const front=firstProposalFrontLine(faces(p).front);return <li key={p.id}>
+      <Checkbox accessibleName={spokenMath(front)||'Card proposal'} label={<MathText source={front} cloze={isCloze(p)?{ord:1,revealed:true}:undefined}/>}
+       checked={selected.has(p.id)} onChange={checked=>setSelected(previous=>{const next=new Set(previous);if(checked)next.add(p.id);else next.delete(p.id);return next;})}/>
+     </li>;})}</ul>
     </section>)}
     {!!selected.size&&<div className="v7-inbox-batch" role="group" aria-label="Batch decision">
      <Button disabled={!selected.size} onClick={()=>{act('reject',queue.filter(p=>selected.has(p.id)));setSelected(new Set());}}>{'Reject '+selected.size}</Button>
      <Button variant="primary" disabled={!selected.size} onClick={()=>{act('approve',queue.filter(p=>selected.has(p.id)));setSelected(new Set());}}>{'Approve '+selected.size}</Button>
     </div>}
-   </>:<div className="v7-inbox-empty v7-inbox-zero"><LottieMoment name="inbox" animation="inbox-zero" className="v7-inbox-zero-art" feel={hadCards.current}/>{cardEnd}</div>)}
+   </>:<div className="v7-inbox-empty v7-inbox-zero"><Illustration name="inbox" className="v7-inbox-zero-art"/>{cardEnd}</div>)}
    {query.isSuccess&&tab==='plan'&&(plans.length?<ul className="v7-inbox-plans">{plans.map(p=><PlanCard key={p.id} proposal={p} project={bySlug.get(p.projectSlug)} onDecide={action=>act(action,[p])}/>)}</ul>
     :<div className="v7-inbox-empty v7-inbox-zero"><Illustration name="inbox" className="v7-inbox-zero-art"/><h2>No plan changes</h2><p>When your tutor proposes a plan or a change, it appears here.</p></div>)}
   </section>

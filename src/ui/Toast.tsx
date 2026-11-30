@@ -1,7 +1,6 @@
-import {lazy,Suspense,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {lazy,Suspense,useCallback,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentPropsWithoutRef} from 'react';
 import {useMotionReduced} from './v7/effects';
 import {distances,durations,easings} from './v7/motion';
-import {AnimatePresence,motion,useIsPresent,useReducedMotion} from 'motion/react';
 import {CircleAlert,CircleCheck,Info,X} from 'lucide-react';
 
 const RichTex=lazy(()=>import('./Tex').then(module=>({default:module.Tex})));
@@ -137,11 +136,48 @@ export function clearToasts(match:(item:ToastProps)=>boolean=()=>true){
  if(next.length!==snapshot.length){snapshot=next;notify();}
 }
 export function useToast(){return toast}
+
+type ToastMotionProps=ComponentPropsWithoutRef<'div'>&{
+ present:boolean;reduce:boolean;v7?:boolean;onExit:()=>void;
+};
+/** Start notification motion in the current frame using the browser's animation timeline. */
+function ToastMotion({present,reduce,v7=false,onExit,...props}:ToastMotionProps){
+ const node=useRef<HTMLDivElement>(null),animation=useRef<Animation|null>(null);
+ useLayoutEffect(()=>()=>{animation.current?.cancel();animation.current=null;},[]);
+ useLayoutEffect(()=>{
+  const view=node.current;
+  if(!view)return;
+  const duration=1000*(v7
+   ?(reduce?durations.reduced:present?durations.quick:durations.quickExit)
+   :(reduce?0.15:0.22));
+  if(typeof view.animate==='function'){
+   if(present&&!animation.current){
+    const rise=v7?distances.riseSmall:12;
+    animation.current=view.animate(reduce?[{opacity:0},{opacity:1}]:
+     [{opacity:0,transform:'translateY('+rise+'px)'},{opacity:1,transform:'none'}],{
+     duration,easing:v7?'cubic-bezier('+easings.enter.join(',')+')':'ease-out',
+    });
+   }else if(!present){
+    const {opacity,transform}=getComputedStyle(view);
+    animation.current?.cancel();
+    animation.current=view.animate(reduce?[{opacity},{opacity:0}]:[{opacity,transform},{opacity:0,transform}],{
+     duration,fill:'forwards',easing:v7?'cubic-bezier('+easings.exit.join(',')+')':'ease-out',
+    });
+   }
+  }
+  if(present)return;
+  const timeout=setTimeout(onExit,duration);
+  return ()=>clearTimeout(timeout);
+ },[present,reduce,v7,onExit]);
+ return <div {...props} ref={node} inert={!present} aria-hidden={present?undefined:true}/>;
+}
+
+type ToastViewProps={item:ToastProps;reduce:boolean;present:boolean;finish:(id:number)=>void};
 /** F40: the v7 toast is an ink pill (Day) or raised navy pill (Night) with an icon, the message, a bold indigo action and
  * a countdown hairline for the undo window. */
-function V7ToastItem({item,reduce}:{item:ToastProps;reduce:boolean}){
+function V7ToastItem({item,reduce,present,finish}:ToastViewProps){
  const Icon=item.tone==='danger'?CircleAlert:item.tone==='success'?CircleCheck:Info;
- const present=useIsPresent(),countdown=useRef<HTMLSpanElement>(null);
+ const countdown=useRef<HTMLSpanElement>(null),onExit=useCallback(()=>finish(item.id),[finish,item.id]);
  const clock=clocks.get(item.id),deadline=clock?.deadline??null,remaining=clock?.remaining??0,total=clock?.duration??1;
  useLayoutEffect(()=>{
   const line=countdown.current;
@@ -156,10 +192,7 @@ function V7ToastItem({item,reduce}:{item:ToastProps;reduce:boolean}){
   if(typeof line.ownerDocument.timeline?.currentTime==='number')motion.startTime=start;
   return ()=>motion.cancel();
  },[deadline,remaining,total,reduce]);
- return <motion.div role={item.tone==='danger'?'alert':'status'} className="v7-app-toast" data-surface-role="S6" data-v7-lifted="" data-tone={item.tone??'normal'}
-  inert={!present} aria-hidden={present?undefined:true}
-  initial={{opacity:0,y:reduce?0:distances.riseSmall}} animate={{opacity:1,y:0,transition:{duration:reduce?durations.reduced:durations.quick,ease:easings.enter}}}
-  exit={{opacity:0,transition:{duration:reduce?0:durations.quickExit,ease:easings.exit}}}
+ return <ToastMotion v7 present={present} reduce={reduce} onExit={onExit} role={item.tone==='danger'?'alert':'status'} className="v7-app-toast" data-surface-role="S6" data-v7-lifted="" data-tone={item.tone??'normal'}
   onPointerEnter={()=>holdToast(item.id,'pointer',true)} onPointerLeave={()=>holdToast(item.id,'pointer',false)}
   onFocus={()=>holdToast(item.id,'focus',true)}
   onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))holdToast(item.id,'focus',false);}}>
@@ -168,12 +201,12 @@ function V7ToastItem({item,reduce}:{item:ToastProps;reduce:boolean}){
   {item.action&&<button type="button" className="v7-app-toast-action" onClick={()=>{dismiss(item.id);item.action?.onClick();}}><ToastText source={item.action.label}/></button>}
   <button type="button" aria-label="Dismiss notification" className="v7-app-toast-close" onClick={()=>dismiss(item.id,true)}><X aria-hidden="true"/></button>
   {item.action&&!reduce&&<span ref={countdown} className="v7-app-toast-countdown" aria-hidden="true"/>}
- </motion.div>;
+ </ToastMotion>;
 }
-function ToastItem({item,reduce}:{item:ToastProps;reduce:boolean}){
+function ToastItem({item,reduce,present,finish}:ToastViewProps){
  const [expanded,setExpanded]=useState(false);
  const [overflow,setOverflow]=useState(false);
- const messageRef=useRef<HTMLSpanElement>(null);
+ const messageRef=useRef<HTMLSpanElement>(null),onExit=useCallback(()=>finish(item.id),[finish,item.id]);
  // Character counts cannot predict wrapping: an action button, a narrow phone,
  // large text, or a single long formula can overflow well below 120 characters.
  useLayoutEffect(()=>{
@@ -186,7 +219,7 @@ function ToastItem({item,reduce}:{item:ToastProps;reduce:boolean}){
   return ()=>observer?.disconnect();
  },[item.message,expanded]);
  const messageId='toast-message-'+item.id;
- return <motion.div role="status" initial={{opacity:0,y:reduce?0:12}} animate={{opacity:1,y:0}} exit={{opacity:0}} transition={{duration:reduce?0.15:0.22}}
+ return <ToastMotion present={present} reduce={reduce} onExit={onExit} role="status"
  className={`glass pointer-events-auto flex min-h-12 items-center gap-3 rounded-chip px-4 py-2 text-label ${item.tone==='danger'?'text-again':item.tone==='success'?'text-easy':'text-ink'}`}>
  <span ref={messageRef} id={messageId} className={`min-w-0 flex-1 ${expanded?'wrap max-h-[50vh] overflow-y-auto':'line-clamp-2'}`}><ToastText source={item.message}/></span>
  {overflow&&<button type="button" aria-label={expanded?'Collapse notification details':'Show notification details'}
@@ -198,43 +231,47 @@ function ToastItem({item,reduce}:{item:ToastProps;reduce:boolean}){
   }}>{expanded?'Less':'More'}</button>}
  {item.action&&<button className="flex min-h-11 min-w-11 shrink-0 items-center justify-center px-1 font-semibold text-amber" onClick={()=>{item.action?.onClick();dismiss(item.id)}}><ToastText source={item.action.label}/></button>}
  <button type="button" aria-label="Dismiss notification" className="flex size-11 shrink-0 items-center justify-center" onClick={()=>dismiss(item.id)}><X size={16}/></button>
- </motion.div>;
+ </ToastMotion>;
 }
 export function ToastHost(){
- const items=useSyncExternalStore(subscribe,current,current);
- const host=useRef<HTMLDivElement>(null);
+ const toasts=useSyncExternalStore(subscribe,current,current),v7=v7Root(),reduce=useMotionReduced();
+ const active=useMemo(()=>v7?toasts.slice(-1):toasts,[toasts,v7]);
+ const [previous,setPrevious]=useState<{active:ToastProps[];departing:ToastProps[]}>({active,departing:[]});
+ // Keep the same DOM element through exit, including a still-running entrance animation.
+ if(previous.active!==active){
+  const activeIds=new Set(active.map(item=>item.id));
+  setPrevious({active,departing:[...previous.departing,...previous.active].filter(item=>!activeIds.has(item.id))});
+ }
+ const finish=useCallback((id:number)=>setPrevious(state=>({...state,departing:state.departing.filter(item=>item.id!==id)})),[]);
+ const Item=v7?V7ToastItem:ToastItem;
+ const host=useRef<HTMLDivElement>(null),shown=active.length+previous.departing.length;
+ // Fixed docks publish --v7-bottom-chrome. In-flow bottom bars (the tutor composer and its selection bar) mark
+ // themselves with data-v7-toast-clear, so a toast never covers the action it confirms.
  useLayoutEffect(()=>{
   const node=host.current;
-  if(!node||!items.length)return;
+  if(!v7||!node||!shown)return;
   let frame=0;
-  const resize=typeof ResizeObserver==='undefined'?null:new ResizeObserver(()=>schedule());
-  const observed=new Set<Element>();
   const measure=()=>{
    frame=0;
    let clearance=0;
-   if(!document.querySelector('dialog[open]'))for(const dock of document.querySelectorAll('.v7-pinned-dock,.v7-dock,.v7-sticky-actions')){
-    if(!observed.has(dock)){observed.add(dock);resize?.observe(dock);}
-    const box=dock.getBoundingClientRect(),style=getComputedStyle(dock);
-    const bottomActions=['fixed','sticky'].includes(style.position)||dock.classList.contains('v7-path-bar');
-    if(bottomActions&&box.width&&box.height&&box.top>innerHeight/2&&box.top<innerHeight&&style.visibility!=='hidden')
+   if(!document.querySelector('dialog[open]'))for(const bar of document.querySelectorAll<HTMLElement>('[data-v7-toast-clear]')){
+    const box=bar.getBoundingClientRect();
+    if(box.width&&box.height&&box.top>innerHeight/2&&box.top<innerHeight&&getComputedStyle(bar).visibility!=='hidden')
      clearance=Math.max(clearance,innerHeight-box.top);
    }
    const value=Math.ceil(clearance)+'px';
    if(node.style.getPropertyValue('--v7-toast-clearance')!==value)node.style.setProperty('--v7-toast-clearance',value);
   };
-  function schedule(){if(!frame)frame=requestAnimationFrame(measure);}
+  const schedule=()=>{if(!frame)frame=requestAnimationFrame(measure);};
   const mutations=new MutationObserver(schedule);
-  mutations.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','class','data-immersive']});
+  mutations.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden']});
   window.addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',schedule);
-  window.addEventListener('scroll',schedule,{capture:true,passive:true});
   measure();
-  return()=>{cancelAnimationFrame(frame);resize?.disconnect();mutations.disconnect();window.removeEventListener('resize',schedule);window.visualViewport?.removeEventListener('resize',schedule);window.removeEventListener('scroll',schedule,true);};
- },[items]);
- const reduce=!!useReducedMotion(),effectsReduced=useMotionReduced();
- // A1: the v7 toast also honours Settings › Reduce effects.
- if(v7Root())return <div ref={host} aria-live="polite" aria-atomic="false" className="v7-toast-host">
-  <AnimatePresence>{items.slice(-1).map(item=><V7ToastItem key={item.id} item={item} reduce={reduce||effectsReduced}/>)}</AnimatePresence></div>;
- return <div aria-live="polite" aria-atomic="false" className="pointer-events-none fixed inset-x-4 bottom-[calc(108px+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-[480px] flex-col gap-2">
- <AnimatePresence>{items.map(item=><ToastItem key={item.id} item={item} reduce={reduce}/>)}</AnimatePresence></div>;
+  return()=>{cancelAnimationFrame(frame);mutations.disconnect();window.removeEventListener('resize',schedule);window.visualViewport?.removeEventListener('resize',schedule);};
+ },[v7,shown]);
+ return <div ref={host} aria-live="polite" aria-atomic="false" className={v7?'v7-toast-host':'pointer-events-none fixed inset-x-4 bottom-[calc(108px+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-[480px] flex-col gap-2'}>
+  {previous.departing.map(item=><Item key={item.id} item={item} reduce={reduce} present={false} finish={finish}/>)}
+  {active.map(item=><Item key={item.id} item={item} reduce={reduce} present finish={finish}/>)}
+ </div>;
 }
 export default ToastHost;

@@ -1,11 +1,11 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 import {ChevronDown, ChevronLeft, ChevronRight} from 'lucide-react';
-import {Button, IconButton, pickerDate} from './components';
+import {Button,IconButton} from './Controls';
 import {ChoiceSurface} from './ChoiceSurface';
-import {changeMonth, civilDate, dayKey, moveDay} from './dateGrid';
+import {changeMonth,civilDate,dayKey,moveDay,pickerDate} from './dateGrid';
 
 function DayGrid({value,today,choose}: {value:string;today?:string;choose:(v:string)=>void}) {
-  const [cursor, setCursor] = useState(()=>civilDate(value));
+  const [cursor, setCursor] = useState(()=>civilDate(value || today));
   const grid = useRef<HTMLDivElement>(null), moveFocus = useRef(false);
   const focusKey = dayKey(cursor), current = civilDate(today), first = new Date(cursor.getFullYear(),cursor.getMonth(),1,12);
   const count = new Date(cursor.getFullYear(),cursor.getMonth()+1,0).getDate();
@@ -49,11 +49,12 @@ export function DatePicker({value,onChange,label='Date',today,compact=false,open
 }) {
   const [local,setLocal] = useState(false), trigger=useRef<HTMLButtonElement>(null);
   const open=controlled??local;
+  const display=value?pickerDate(value):'Choose a date';
   function toggle(next:boolean) {setLocal(next);onOpenChange?.(next);}
   return <div className={compact?'v7-date-pill':'v7-field-group'}>
     {!hideTrigger && !compact && <span>{label}</span>}
-    {!hideTrigger && <button type="button" ref={trigger} className="v7-field v7-picker" aria-label={label+': '+value} aria-haspopup="dialog"
-      aria-expanded={open} onClick={()=>toggle(!open)}>{pickerDate(value)}<ChevronDown/></button>}
+    {!hideTrigger && <button type="button" ref={trigger} className="v7-field v7-picker" aria-label={label+': '+display} aria-haspopup="dialog"
+      aria-expanded={open} onClick={()=>toggle(!open)}>{display}<ChevronDown aria-hidden="true"/></button>}
     <ChoiceSurface open={open} title="Choose a date" onClose={()=>toggle(false)} anchor={()=>trigger.current}>
       <DayGrid value={value} today={today} choose={date=>{onChange(date);toggle(false);}}/>
     </ChoiceSurface>

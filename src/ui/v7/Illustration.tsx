@@ -60,16 +60,28 @@ const art: Record<IllustrationName, string> = {
 
 export const ILLUSTRATIONS = Object.keys(art) as IllustrationName[];
 
-/** N130 (LT1): only the soft round backdrop, exactly as every drawing and frame 1 of every animation start. A Lottie
- *  moment shows this while its player loads, so the finished picture is never shown, erased and drawn again. */
+/** N130 (LT1): only the soft round backdrop that every drawing starts from. */
 export function IllustrationBackdrop({width = 160}: {width?: number}) {
   return <svg className="v7-il" data-illustration-backdrop="" viewBox="0 0 240 180" width={width} height={Math.round(width * 3 / 4)}
     aria-hidden="true" focusable="false"><circle className="bg" cx="120" cy="90" r="66" /></svg>;
 }
 
+/** The painted plates (Lemma artwork, "A field guide to study"). With Beta testing on, each quiet moment shows its
+ *  plate instead of the line drawing. Plates are decorative (empty alt): the moment's own text carries the meaning. */
+const PLATES: Record<IllustrationName, string> = {
+  paths: '02-path', calendar: '08-planning', review: '04-review', inbox: '12-inbox', cards: '07-library',
+  atlas: '03-atlas', progress: '09-progress', tasks: '05-capture', closed: '10-focus', round: '11-proof-loom',
+};
+export const plateUrl = (plate: string) => import.meta.env.BASE_URL + 'art/' + plate + '.svg';
+
 /** One illustration, 240 × 180 units, sized by `width` (default 160 px). */
 export function Illustration({name, width = 160, className}: {name: IllustrationName; width?: number; className?: string}) {
-  return <svg className={'v7-il' + (className ? ' ' + className : '')} data-illustration={name} viewBox="0 0 240 180"
-    width={width} height={Math.round(width * 3 / 4)} aria-hidden="true" focusable="false"
-    dangerouslySetInnerHTML={{__html: art[name]}} />;
+  const extra = className ? ' ' + className : '', plate = Math.round(width * 1.4);
+  return <>
+    <svg className={'v7-il v7-il-line' + extra} data-illustration={name} viewBox="0 0 240 180"
+      width={width} height={Math.round(width * 3 / 4)} aria-hidden="true" focusable="false"
+      dangerouslySetInnerHTML={{__html: art[name]}} />
+    <img className={'v7-il-plate' + extra} data-plate={PLATES[name]} src={plateUrl(PLATES[name])} alt=""
+      width={plate} height={Math.round(plate * 3 / 4)} decoding="async" loading="lazy" draggable={false} />
+  </>;
 }

@@ -18,7 +18,7 @@ export async function openStudyTarget(target:ReviewTarget):Promise<DurableRun|nu
   const api=getApi(),selected=await api.getReviewTargetItems?.(domain);
   if(!selected)throw Error('Review target unavailable');
   if(!selected.length)return null;
-  const run=demoStart({selectedDeckIds:[],filters:{target:domain,targetLabel:api.getReviewTargetLabel?.(domain),...(domain.kind==='card'?{cardId:domain.id}:{})},
+  const run=demoStart({selectedDeckIds:[],filters:{target:domain,targetLabel:await api.getReviewTargetLabel?.(domain),...(domain.kind==='card'?{cardId:domain.id}:{})},
    cardBudget:1440,minuteBudget:1440,schedulerVersion:'fsrs-v6',settingsVersion:1},selected);
   return run.items.length?run:null;
  }

@@ -29,7 +29,8 @@ describe('N110 mockup shell',()=>{
   expect(readFileSync('src/ui/v6/mockup.css','utf8')).not.toMatch(/@import|https?:\/\//);
   const shell=readFileSync('src/app/AppShell.tsx','utf8');
   const legacy=readFileSync('src/app/LegacyStyles.tsx','utf8');
-  expect(shell).toContain("import('./LegacyStyles')");
+  expect(shell).toContain("import('./LegacyShell')");
+  expect(readFileSync('src/app/LegacyShell.tsx','utf8')).toContain("import LegacyStyles from './LegacyStyles'");
   for(const css of ['mockup.css','mockup-bindings.css']){
    expect(shell).not.toContain("import '../ui/v6/"+css+"'");
    expect(legacy).toContain("import '../ui/v6/"+css+"'");

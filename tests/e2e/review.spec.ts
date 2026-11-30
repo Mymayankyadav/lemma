@@ -210,8 +210,13 @@ for(const quiet of [false,true]){
   await page.getByRole('button',{name:'Guess',exact:true}).click()
   await page.getByRole('button',{name:'Grade Good'}).click()
   await expect(page.getByRole('status')).toContainText('A good guess.')
-  for(let i=0;i<30&&page.url().endsWith('/review/run');i++){
-   await page.getByRole('button',{name:'Sure',exact:true}).click()
+  const nextQuestion=page.getByRole('button',{name:'Sure',exact:true})
+  const completed=page.getByRole('heading',{name:'Review complete',level:1})
+  for(let i=0;i<30;i++){
+   // The last grade removes the controls before the lazy results route is ready.
+   await expect(nextQuestion.or(completed)).toBeVisible()
+   if(await completed.isVisible())break
+   await nextQuestion.click()
    await page.getByRole('button',{name:'Grade Good'}).click()
    await expect(page.getByRole('button',{name:'Grade Good'})).toHaveCount(0)
   }

@@ -19,10 +19,12 @@ for(const width of [390,1000])test('Capture keeps one dialog, the text, tokens a
   ['Thought','Return to this idea later'],
  ]){
   await capture.click();
-  const field=captureField(page);
-  await field.fill(text);
+  await captureField(page).fill(text);
   const dialog=page.locator('dialog.v7-sheet[open]');
   await dialog.getByRole('radio',{name:kind,exact:true}).click();
+  const field=kind==='Card'?dialog.getByRole('textbox',{name:'Front',exact:true}):captureField(page);
+  const [front,back]=text.split(' :: ');
+  if(kind==='Card')await expect(dialog.getByRole('textbox',{name:'Back',exact:true})).toHaveValue(back);
   await dialog.evaluate(node=>node.setAttribute('data-flow-test','capture'));
   const tokens=await page.getByRole('list',{name:'Recognised'}).getByRole('button').allTextContents();
   await field.evaluate((input:HTMLTextAreaElement)=>{input.focus();input.setSelectionRange(2,6,'forward');});
@@ -33,7 +35,8 @@ for(const width of [390,1000])test('Capture keeps one dialog, the text, tokens a
   await expect(page).toHaveURL(/#\/$/);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveAttribute('data-flow-test','capture');
-  await expect(field).toHaveValue(text);
+  await expect(field).toHaveValue(front);
+  if(kind==='Card')await expect(dialog.getByRole('textbox',{name:'Back',exact:true})).toHaveValue(back);
   await expect(field).toBeFocused();
   expect(await field.evaluate((input:HTMLTextAreaElement)=>[input.selectionStart,input.selectionEnd])).toEqual([2,6]);
   expect(await page.getByRole('list',{name:'Recognised'}).getByRole('button').allTextContents()).toEqual(tokens);
@@ -47,6 +50,8 @@ test('Place in Calendar preserves edited block details across the explicit route
  await page.goto(at('/'));
  await page.getByRole('button',{name:'Capture',exact:true}).click();
  await captureField(page).fill('Read tomorrow 4pm 50m');
+ await expect(page.getByRole('button',{name:'Add task',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'Make it a time block',exact:true}).click();
  await page.getByRole('button',{name:'Add details',exact:true}).click();
  const editor=page.getByRole('dialog',{name:'New time block'});
  await editor.getByRole('textbox',{name:'Calendar block title'}).fill('Revised reading');
@@ -137,7 +142,7 @@ async function recordRouteStages(page:Page){
  },routeMarker);
 }
 
-for(const width of [390,1440])test('a cold route holds Today with correctly delayed indicators at '+width+' px',async({page})=>{
+for(const width of [390,1440])test('a cold route keeps Today behind an immediate destination shell at '+width+' px',async({page})=>{
  await enableSurfaceBeta(page);
  await page.setViewportSize({width,height:900});
  let release!:()=>void;
@@ -149,17 +154,21 @@ for(const width of [390,1440])test('a cold route holds Today with correctly dela
   await recordRouteStages(page);
   await progressLink(page).click();
   await expect(page.getByRole('main',{name:'Today'})).toBeVisible();
+  const skeleton=page.locator('[data-loading-surface="route-skeleton"]');
+  await expect(skeleton).toBeVisible();
+  await expect(skeleton).toHaveAttribute('data-immediate','true');
+  await expect(skeleton.locator('[data-shape="page"]')).toBeVisible();
   await expect(page.locator('[data-loading-surface="route-progress"]')).toBeVisible();
-  await expect(page.locator('[data-loading-surface="route-skeleton"]')).toBeVisible();
  }finally{release();}
  await expect(page.getByRole('heading',{name:'Progress',level:1})).toBeVisible();
  await expect(page.locator(routeMarker)).toHaveCount(0);
  const [input,stages]=await page.evaluate((): [number,string[]]=>[
   Number(document.documentElement.dataset.routeInput),JSON.parse(document.documentElement.dataset.routeStages??'[]'),
  ]);
- expect(stages.map(stage=>stage.split(' ')[0])).toEqual(['route-progress','route-skeleton']);
- expect(Number(stages[0].split(' ')[1])-input).toBeGreaterThanOrEqual(119);
- expect(Number(stages[1].split(' ')[1])-input).toBeGreaterThanOrEqual(299);
+ expect(stages.map(stage=>stage.split(' ')[0])).toEqual(['route-skeleton','route-progress']);
+ expect(Number(stages[0].split(' ')[1])-input).toBeGreaterThanOrEqual(0);
+ expect(Number(stages[0].split(' ')[1])-input).toBeLessThan(120);
+ expect(Number(stages[1].split(' ')[1])-input).toBeGreaterThanOrEqual(119);
 });
 
 for(const width of [390,1440])test('a warm route never paints a loading marker at '+width+' px',async({page})=>{
@@ -343,8 +352,11 @@ test.describe('outgoing route motion',()=>{
   await expect(page.locator('[data-route-departure]')).toHaveCount(0);
  });
 
- test('the desktop rail fades when a Path detail removes its navigation',async({page})=>{
+ test('the fallback desktop rail fades when a Path detail removes its navigation',async({page})=>{
   await enableSurfaceBeta(page);
+  // Native shared-element Path navigation is exercised in v7-core-screen-motion.
+  // Without that API, the outgoing rail still owns its bounded opacity exit.
+  await page.addInitScript(()=>Object.defineProperty(document,'startViewTransition',{configurable:true,value:undefined}));
   await page.setViewportSize({width:1440,height:900});
   await page.goto(at('/projects'));
   await expect(page.getByRole('navigation',{name:'Main navigation'})).toBeVisible();

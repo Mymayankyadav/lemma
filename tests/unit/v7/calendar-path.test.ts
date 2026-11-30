@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {monthLabel,movedLabel,moveToDay,weekCells} from '../../../src/features/calendar/v7/dayModel';
+import {dayOpeningMinute,monthLabel,movedLabel,moveToDay,openDaySlots,weekCells} from '../../../src/features/calendar/v7/dayModel';
 import {layoutKind,openingScroll,quarterHour} from '../../../src/features/calendar/v7/DayGrid';
 import {dueTotal,lineEnd,nodeSize,nodeStateOf,nodeText,shortDate,stageLabel,waitingFor} from '../../../src/features/project/v7/pathModel';
 import type {CheckpointUi,CheckpointView} from '../../../src/data/types';
@@ -41,6 +41,18 @@ describe('v7 Calendar Day model',()=>{
   expect(openingScroll({sameDay:true,nowY:50,viewport:600,firstBlockTop:null,windowTop:0})).toBe(0);
   expect(openingScroll({sameDay:false,nowY:0,viewport:600,firstBlockTop:320,windowTop:128})).toBe(288);
   expect(openingScroll({sameDay:false,nowY:0,viewport:600,firstBlockTop:null,windowTop:128})).toBe(96);
+ });
+ it('starts one elapsed hour before an item and stops at midnight',()=>{
+  expect(dayOpeningMinute(13*60+45)).toBe(12*60+45);
+  expect(dayOpeningMinute(20)).toBe(0);
+  expect(dayOpeningMinute(23*60+30)).toBe(22*60+30);
+  expect(dayOpeningMinute(undefined)).toBe(8*60);
+ });
+ it('offers quarter-hour choices beside occupied intervals on shorter and longer civil days',()=>{
+  const busy=[{startMinute:60,endMinute:90},{startMinute:98,endMinute:99}];
+  expect(openDaySlots(45,120,busy)).toEqual([45,105]);
+  expect(openDaySlots(60,23*60,[]).at(-1)).toBe(22*60+45);
+  expect(openDaySlots(60,25*60,[]).at(-1)).toBe(24*60+45);
  });
 });
 

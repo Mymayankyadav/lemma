@@ -6,6 +6,7 @@ import type {TutorThreadView} from '../../src/data/tutor/manual-api';
 import type {TutorAttachment} from '../../src/data/tutor/attachment-types';
 import {referencedImageIds} from '../../supabase/functions/_shared/tutor-answer';
 import {measureV7Design} from './helpers/v7-design';
+import {setBetaTesting} from './helpers/beta';
 
 const pageAt=(route:string,flags='')=>at(route).replace(/(?=#)/,flags?','+flags:'');
 const photoFixture={name:'answer.png',mimeType:'image/png',
@@ -13,26 +14,64 @@ const photoFixture={name:'answer.png',mimeType:'image/png',
 test.use({locale:'en-IN',timezoneId:'Asia/Kolkata',viewport:{width:390,height:844}});
 
 test('Today exposes the plan, time ruler and the first-run steps',async({page})=>{
+  await setBetaTesting(page);
   await page.clock.setFixedTime(NOW);
-  await page.goto(pageAt('/','todayNextStep,v7Ruler'));
+  await page.goto(pageAt('/'));
   const hero=page.getByRole('region',{name:'Your next step'});
   await expect(hero).toBeVisible({timeout:12000});
   await expect(hero.getByRole('list',{name:'Study loop'})).toContainText('Checks');
   await hero.getByRole('button',{name:'Why this'}).click();
   await expect(page.getByRole('dialog',{name:'Why this'})).toBeVisible();
   await page.keyboard.press('Escape');
-  const ruler=hero.getByRole('slider',{name:/Time you have now/});
+  // The time ruler lives in its own collapsed row below the next-step card.
+  const time=page.getByRole('region',{name:'Time you have now'});
+  await time.getByRole('button',{name:/Time you have now/}).click();
+  const ruler=time.getByRole('slider',{name:/Time you have now/});
   await ruler.focus();
   await ruler.press('ArrowRight');
-  await expect(hero.getByText('Plan updated for', {exact:false})).toBeVisible();
+  await expect(time.getByText('Plan updated for', {exact:false})).toBeVisible();
   expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('lemma.demo.capacity-overrides')??'{}')['2026-11-09'])).toBeGreaterThan(0);
-  await page.goto(pageAt('/','todayNextStep,v7Ruler').replace('demo=1','demo=first-use'));
+  await page.goto(pageAt('/').replace('demo=1','demo=first-use'));
   await expect(page.getByRole('heading',{name:'Welcome to Lemma'})).toBeVisible();
-  await expect(page.getByRole('region',{name:'Get started'}).getByRole('link')).toHaveCount(3);
+  const setup=page.getByRole('region',{name:'Get started'});
+  await expect(setup.getByRole('progressbar',{name:'Setup progress'})).toHaveAttribute('aria-valuenow','0');
+  await expect(setup.getByRole('link',{name:'Start a path'})).toHaveAttribute('href','#/projects/new');
+  await expect(setup.getByRole('link',{name:/Connect your tutor/})).toHaveAttribute('href','#/settings?section=tutor');
+  await expect(setup.getByRole('link',{name:/Set your study time/})).toHaveAttribute('href','#/settings?section=planning&capacity=1');
+  await page.getByRole('region',{name:'Quick study'}).getByRole('button',{name:'Quick focus'}).click();
+  await expect(page.getByRole('dialog',{name:'Start a focus session'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await setup.getByRole('link',{name:'Use the example'}).click();
+  await expect(page).toHaveURL(/\?demo=1#\/$/);
+  await expect(page.locator('a[href="#/p/real-analysis"]').first()).toBeVisible();
+});
+
+test('Today starts the number of reviews it previews',async({page})=>{
+  await setBetaTesting(page);
+  await page.clock.setFixedTime(NOW);
+  await page.goto(pageAt('/'));
+  const hero=page.getByRole('region',{name:'Your next step'});
+  const title=hero.getByRole('heading',{name:/^Review \d+ cards$/});
+  await expect(title).toBeVisible();
+  const count=(await title.textContent())!.match(/\d+/)![0];
+  await hero.getByRole('link',{name:'Start review',exact:true}).click();
+  await expect(page.getByRole('progressbar',{name:'Review progress'})).toHaveText('1 of '+count);
+});
+
+test('Today preserves whole study loop labels with larger text',async({page})=>{
+  await setBetaTesting(page);
+  await page.clock.setFixedTime(NOW);
+  await page.goto(pageAt('/'));
+  await page.locator('html').evaluate(node=>node.style.fontSize='200%');
+  const ribbon=page.getByRole('list',{name:'Study loop'});
+  await expect(ribbon.getByRole('listitem')).toHaveCount(4);
+  await expect.poll(()=>ribbon.evaluate(node=>getComputedStyle(node).gridTemplateColumns.split(' ').length)).toBe(2);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test('Today offers evening, late-night and running-session actions',async({page})=>{
-  const today=pageAt('/','todayNextStep');
+  await setBetaTesting(page);
+  const today=pageAt('/');
   const hero=page.getByRole('region',{name:'Your next step'});
   await page.clock.setFixedTime(new Date('2026-11-09T21:15:00+05:30'));
   await page.goto(today);

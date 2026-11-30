@@ -1,7 +1,7 @@
 import {useSyncExternalStore} from 'react';
 
 export const SURFACE_BETA_KEY = 'lemma.v7.beta-testing';
-const changed = 'lemma:beta-testing-changed';
+export const SURFACE_BETA_CHANGED = 'lemma:beta-testing-changed';
 let preference: boolean | undefined;
 
 function storedPreference() {
@@ -18,7 +18,7 @@ export function surfaceBetaEnabled() {
 function apply(value: boolean) {
   preference = value;
   document.documentElement.toggleAttribute('data-v7-beta', value);
-  window.dispatchEvent(new Event(changed));
+  window.dispatchEvent(new Event(SURFACE_BETA_CHANGED));
 }
 
 export function setSurfaceBeta(value: boolean) {
@@ -37,10 +37,19 @@ export function bootSurfaceBeta() {
 }
 
 function subscribe(notify: () => void) {
-  window.addEventListener(changed, notify);
-  return () => window.removeEventListener(changed, notify);
+  window.addEventListener(SURFACE_BETA_CHANGED, notify);
+  return () => window.removeEventListener(SURFACE_BETA_CHANGED, notify);
 }
 
 export function useSurfaceBeta() {
   return useSyncExternalStore(subscribe, surfaceBetaEnabled, () => false);
+}
+
+/** The existing Beta testing preference owns the complete UI preview and its motion. */
+export function baseSurfaceMotionEnabled() {
+  return surfaceBetaEnabled();
+}
+
+export function useBaseSurfaceMotion() {
+  return useSurfaceBeta();
 }

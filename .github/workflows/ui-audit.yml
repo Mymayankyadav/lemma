@@ -1,0 +1,201 @@
+name: UI audit
+on:
+  workflow_call:
+    inputs:
+      base-ref:
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      capture-audit:
+        description: Capture the complete Day and Night catalogue at all 15 sizes
+        type: boolean
+        default: false
+      verify-seeds:
+        description: Verify the three gates reject the controlled regressions
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    if: ${{ inputs.capture-audit != true && inputs.verify-seeds != true }}
+    name: ${{ matrix.browser }} UI gates (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    container: node:22-trixie
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        # Blocking: design lint and the axe scan on Chromium. Screenshots run in the non-blocking visual report below.
+        browser: [chromium]
+        shard: [1, 2, 3, 4]
+    env:
+      CI_JUNIT_DIR: ${{ github.workspace }}/junit
+      CI_JUNIT_NAME: ${{ matrix.browser }}-${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: npm ci
+      - name: Compare design limits to the base
+        if: matrix.browser == 'chromium' && matrix.shard == 1 && inputs.base-ref != ''
+        env:
+          BASE_REF: ${{ inputs.base-ref }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          node scripts/ui-audit/ratchet-files.mjs compare "$BASE_REF"
+      - name: Install browser dependencies and pinned engine
+        shell: bash
+        env:
+          ENGINE: ${{ matrix.browser }}
+        run: |
+          set -euo pipefail
+          npx playwright install-deps "$ENGINE"
+          if [ "$ENGINE" = chromium ]; then
+            node scripts/v7/install-chromium.mjs
+          else
+            npx playwright install webkit
+          fi
+      - name: Run the design and accessibility assertions
+        run: npm run audit:ui:gates -- tests/e2e/ui-design-lint.spec.ts tests/e2e/ui-accessibility.spec.ts --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/4 --workers=2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit-ui-audit-${{ matrix.browser }}-${{ matrix.shard }}
+          path: junit/
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ui-audit-${{ matrix.browser }}-${{ matrix.shard }}
+          path: |
+            playwright-report/ui-audit/
+            test-results/ui-audit-gates/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  visual:
+    # Owner decision (29 Nov 2026): screenshots of the core screens are a report, not a merge gate. A difference is
+    # written to the job summary and its images are uploaded; the job itself stays green.
+    if: ${{ inputs.capture-audit != true && inputs.verify-seeds != true }}
+    name: Visual report (chromium)
+    runs-on: ubuntu-latest
+    container: node:22-trixie
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npx playwright install-deps chromium
+      - run: node scripts/v7/install-chromium.mjs
+      - name: Compare the core screens with their baselines
+        id: compare
+        continue-on-error: true
+        run: npm run audit:ui:gates -- tests/e2e/ui-baselines.spec.ts --project=chromium --workers=2 --reporter=list > visual-report.txt 2>&1
+      - name: Summarize the visual report
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Visual report (non-blocking)"
+            if [ "${{ steps.compare.outcome }}" = success ]; then
+              echo "All core screens match their baselines."
+            else
+              echo "Some core screens differ from their baselines. Review the uploaded images; if a change is intended,"
+              echo "re-record with \`npm run audit:ui:gates -- ui-baselines --project=chromium --update-snapshots=all\` on Debian 13."
+              echo
+              echo '```'
+              grep -E '✘|pixels \(ratio|snapshot doesn' visual-report.txt | head -60 || true
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: steps.compare.outcome != 'success'
+        with:
+          name: ui-visual-report
+          path: |
+            visual-report.txt
+            test-results/ui-audit-gates/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  verify-seeds:
+    if: inputs.verify-seeds == true
+    runs-on: ubuntu-latest
+    container: node:22-trixie
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npx playwright install-deps chromium
+      - run: node scripts/v7/install-chromium.mjs
+      - run: bash scripts/ui-audit/check-seeds.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-audit-seeded-regressions
+          path: test-results/ui-audit-seeds/
+          if-no-files-found: error
+          retention-days: 14
+
+  capture:
+    if: inputs.capture-audit == true
+    name: Audit capture (${{ matrix.device }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [phone-xs, phone-s, phone-p, phone-xl, phone-l, phone-xl-l,
+          tablet-s-p, tablet-s-l, ipad-mini-p, ipad-mini-l, ipad-p, ipad-l, ipad-pro-p, ipad-pro-l, desktop]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/v7/install-chromium.mjs
+      - name: Measure the full catalogue
+        env:
+          AUDIT_IMAGES: none
+        run: npm run audit:ui:full -- --devices=${{ matrix.device }} --profiles=reduced --skip=keyboard,sweep,motion,states,extra,kbdgroups,perf,preview,zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-audit-baseline-${{ matrix.device }}
+          path: test-results/ui-audit/run-*/schemes/*/profiles/reduced/audit/*.json
+          if-no-files-found: error
+          retention-days: 14
+
+  capture-summary:
+    needs: capture
+    if: always() && inputs.capture-audit == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ui-audit-baseline-*
+          path: test-results/ui-audit-downloads/
+      - name: Summarize by theme and viewport
+        shell: bash
+        run: |
+          set -euo pipefail
+          output=test-results/ui-audit
+          for scheme in light dark; do
+            mkdir -p "$output/$scheme/audit"
+            find test-results/ui-audit-downloads -path "*/$scheme/profiles/reduced/audit/*.json" -exec cp -t "$output/$scheme/audit" {} +
+            test "$(find "$output/$scheme/audit" -name '*.json' | wc -l)" -eq 15
+          done
+          AUDIT_OUT="$output" python3 scripts/ui-audit/analyze.py "$output/light" "$output/dark" | tee "$output/summary.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-audit-baseline-summary
+          path: test-results/ui-audit/summary.*
+          if-no-files-found: error
+          retention-days: 14

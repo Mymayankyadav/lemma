@@ -65,6 +65,7 @@ export function TutorChatMessage({message, text, children, latest}: TutorSelecte
       pick(true);
     }}>
     {active && <span className="tutor-message-check" aria-hidden="true">{checked && <Check size={14}/>}</span>}
+    {message.kind === 'reply' && <span className="who" aria-hidden="true">Tutor</span>}
     <div className="bd" inert={active}>{children}</div>
   </div>;
 }

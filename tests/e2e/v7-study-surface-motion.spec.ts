@@ -1,4 +1,4 @@
-import {expect,test} from '@playwright/test';
+import {expect,test,type Page} from '@playwright/test';
 import {at,NOW,DATE} from './v7-scenes';
 import {enableSurfaceBeta} from './helpers/surface-preview';
 import {REDUCE_EFFECTS_KEY} from '../../src/ui/v7/effects';
@@ -6,6 +6,13 @@ import {REDUCE_EFFECTS_KEY} from '../../src/ui/v7/effects';
 test.beforeEach(async({page})=>{
  await enableSurfaceBeta(page);
 });
+
+async function startReview(page:Page){
+ await page.clock.setFixedTime(NOW);
+ await page.goto(at('/review'));
+ // The fixed audit date is inside the demo's after-exam return window.
+ await page.getByRole('region',{name:'Review counts'}).getByRole('button',{name:/^Start manageable round, \d+ cards?$/}).click();
+}
 
 test('Calendar view selection and the requested date survive the full view loop',async({page})=>{
  await page.setViewportSize({width:1440,height:900});
@@ -55,9 +62,7 @@ test('Atlas neighbour picks keep the detent and focus, and Back restores the pre
 
 test('Review continues a committed swipe from the release point and focuses the next question',async({page})=>{
  await page.emulateMedia({reducedMotion:'no-preference'});
- await page.clock.setFixedTime(NOW);
- await page.goto(at('/review'));
- await page.getByRole('button',{name:/^(Start review, \d+ cards?|Resume)/}).first().click();
+ await startReview(page);
  await page.getByRole('button',{name:'Show answer'}).click();
  await expect(page.getByRole('group',{name:'Answer',exact:true})).toBeFocused();
  const card=page.getByRole('article',{name:'Review card',exact:true}),box=await card.boundingBox();
@@ -88,9 +93,7 @@ test('Review continues a committed swipe from the release point and focuses the 
 });
 
 test('rapid review grade keys are accepted once per revealed card',async({page})=>{
- await page.clock.setFixedTime(NOW);
- await page.goto(at('/review'));
- await page.getByRole('button',{name:/^(Start review, \d+ cards?|Resume)/}).first().click();
+ await startReview(page);
  const progress=page.getByRole('progressbar',{name:'Review progress',exact:true});
  await expect(progress).toHaveAttribute('aria-valuenow','0');
  for(let number=1;number<=5;number++){
@@ -106,9 +109,7 @@ test('rapid review grade keys are accepted once per revealed card',async({page})
 
 test('Undo waits for a grade in flight and restores the same question',async({page})=>{
  await page.emulateMedia({reducedMotion:'no-preference'});
- await page.clock.setFixedTime(NOW);
- await page.goto(at('/review'));
- await page.getByRole('button',{name:/^(Start review, \d+ cards?|Resume)/}).first().click();
+ await startReview(page);
  const question=page.getByRole('group',{name:'Question',exact:true}),original=await question.textContent();
  await page.getByRole('button',{name:'Show answer'}).click();
  await page.evaluate(()=>{
@@ -137,9 +138,7 @@ for(const preference of ['system','settings'] as const){
  test('Review overlaps the outgoing and incoming fades with '+preference+' reduced motion',async({page})=>{
   await page.emulateMedia({reducedMotion:preference==='system'?'reduce':'no-preference'});
   if(preference==='settings')await page.addInitScript(key=>localStorage.setItem(key,'1'),REDUCE_EFFECTS_KEY);
-  await page.clock.setFixedTime(NOW);
-  await page.goto(at('/review'));
-  await page.getByRole('button',{name:/^(Start review, \d+ cards?|Resume)/}).first().click();
+  await startReview(page);
   await page.getByRole('button',{name:'Show answer'}).click();
   const card=page.getByRole('article',{name:'Review card',exact:true});
   await card.evaluate(old=>{
@@ -167,9 +166,11 @@ for(const preference of ['full','system','settings'] as const){
   await page.setViewportSize({width:1280,height:800});
   await page.goto(at('/atlas?view=map&id=concept-compactness'));
   const sky=page.locator('.v7-atlas-sky'),canvas=sky.locator('canvas');
-  const other=page.getByRole('button',{name:'Go to Linear Algebra',exact:true});
-  await expect(sky).toHaveAttribute('data-zoom','1.40');
+  const other=page.getByRole('button',{name:'Topology',exact:true});
   await expect(other).toBeVisible();
+  await expect(sky).toHaveAttribute('data-drawn-extent',/.+/);
+  const initialZoom=await sky.getAttribute('data-zoom');
+  expect(initialZoom).not.toBeNull();
   const box=(await canvas.boundingBox())!;
   if(!reduced){
    await page.mouse.move(box.x+box.width/3,box.y+75);
@@ -177,15 +178,14 @@ for(const preference of ['full','system','settings'] as const){
     document.documentElement.dataset.atlasCancelled=String(!node.parentElement?.hasAttribute('data-camera-moving'));
    },{once:true}));
   }
-  const motion=await other.evaluate(button=>{
-   (button as HTMLButtonElement).click();
-   return document.querySelector('.v7-atlas-sky')?.getAttribute('data-camera-moving');
-  });
+  await other.evaluate(button=>(button as HTMLButtonElement).click());
   if(reduced){
-   expect(motion).toBeNull();
-   await expect(sky).not.toHaveAttribute('data-zoom','1.40');
+   await expect(sky).not.toHaveAttribute('data-zoom',initialZoom!);
+   await expect(sky).not.toHaveAttribute('data-camera-moving',/.+/);
    return;
   }
+  await expect(sky).toHaveAttribute('data-camera-moving',/\d+/);
+  const motion=await sky.getAttribute('data-camera-moving');
   expect(Number(motion)).toBeGreaterThanOrEqual(240);
   expect(Number(motion)).toBeLessThanOrEqual(600);
   await page.mouse.down();

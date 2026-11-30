@@ -59,7 +59,8 @@ for(const view of ["Day","Week","Month"])test(`B4 · Calendar ${view} period act
  const menu=page.getByRole("button",{name:`Calendar view: ${view}`,exact:true});
  const sections=page.getByRole("navigation",{name:"Calendar sections"});
  const navigation=page.getByRole("group",{name:"Calendar navigation"});
- const period=view==="Month"?"month":"week";
+ // N269: below 600 px Week is a three-day window whose arrows move by one day.
+ const period=view==="Month"?"month":view==="Week"?"day":"week";
  const controls=[navigation.getByRole("button",{name:`Previous ${period}`,exact:true}),
   navigation.getByRole("button",{name:`Next ${period}`,exact:true})];
  const header=page.locator(".v7-hub-bar"),more=header.getByRole("navigation",{name:"Page actions"}).getByRole("button",{name:"Calendar actions",exact:true});
@@ -109,10 +110,11 @@ test("B6 · the capture sheet opens with the focus ring, never a danger colour",
  await page.getByRole("button",{name:"Capture",exact:true}).click();
  const field=page.getByRole("textbox",{name:"What do you want to add?"});
  await expect(field).toBeFocused();
- const outline=await field.evaluate(node=>getComputedStyle(node).outlineColor);
+ await expect(field).toHaveCSS('outline-style','none');
+ const border=await field.evaluate(node=>getComputedStyle(node).borderTopColor);
  const ring=await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue("--v7-role-focus-ring").trim());
  const probe=await page.evaluate(colour=>{const el=document.createElement("i");el.style.color=colour;document.body.append(el);const value=getComputedStyle(el).color;el.remove();return value;},ring);
- expect(rgb(outline)).toEqual(rgb(probe));
+ expect(rgb(border)).toEqual(rgb(probe));
  await expect(page.getByRole("button",{name:"Add task",exact:true})).toBeDisabled();
 });
 

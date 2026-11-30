@@ -6,7 +6,6 @@ import { authOwner, authSignedOut } from '../data/authBoundary'
 import { readDeviceSession, subscribeDeviceSession } from '../data/deviceSession'
 import { useAuth } from '../data/hooks'
 import { getMode } from '../data/mode'
-import { Button } from '../ui/Button'
 import { useOnline } from '../ui/v7/savedCopy'
 import { useNotebookSnapshot } from './useNotebookSnapshot'
 import BootReady from './BootReady'
@@ -28,6 +27,9 @@ function setupReceipt(owner:string): string | null {
  return JSON.stringify([owner, session.sessionId, Intl.DateTimeFormat().resolvedOptions().timeZone])
 }
 const setupKey='lemma:device-setup'
+function RetrySignIn({onClick}:{onClick:()=>void}){
+ return <button type="button" onClick={onClick} className="lit ui-button mt-4 inline-flex min-h-[var(--ctl)] items-center justify-center rounded-btn px-[var(--pad)] font-semibold transition-opacity hover:opacity-90 motion-safe:active:scale-[.97]">Try again</button>
+}
 
 function ReadyGate({children, owner, returning, confirmed}: {children: ReactNode; owner: string; returning: boolean; confirmed: boolean}) {
  const location = useLocation(), navigate = useNavigate(), queryClient = useQueryClient()
@@ -67,7 +69,7 @@ function ReadyGate({children, owner, returning, confirmed}: {children: ReactNode
  if (!online && !restored) return <p role="status" className="p-6 text-ink-2"><BootReady/>Connect to finish signing in.</p>
  if (setup.isError) return <section className="p-6 text-ink-2"><BootReady/>
   <p role="alert">Couldn't finish sign-in. Your study data hasn't loaded.</p>
-  <Button className="mt-4" onClick={() => void setup.refetch()}>Try again</Button>
+  <RetrySignIn onClick={() => void setup.refetch()}/>
  </section>
  if (!setup.isSuccess || !restored) return <p role="status" className="p-6 text-ink-2"><BootReady/>Finishing sign-in…</p>
  return children
@@ -88,7 +90,7 @@ function LiveGate({children}: {children: ReactNode}) {
  if (auth.isPending && online) return <p role="status" className="p-6 text-ink-2"><BootReady/>Checking sign-in…</p>
  if (auth.isError && online) return <section className="p-6 text-ink-2"><BootReady/>
   <p role="alert">Couldn't check sign-in.</p>
-  <Button className="mt-4" onClick={() => void auth.refetch()}>Try again</Button>
+  <RetrySignIn onClick={() => void auth.refetch()}/>
  </section>
  return location.pathname === '/sign-in' ? children :
   <Navigate to="/sign-in" replace state={{from: location.pathname + location.search}} />

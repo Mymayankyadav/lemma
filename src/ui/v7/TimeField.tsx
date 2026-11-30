@@ -19,12 +19,12 @@ export function TimeField({label, value, onChange, disabled = false}: {
 }) {
   const id = useId(), [draft, setDraft] = useState(value), [editing, setEditing] = useState(false);
   useEffect(() => {if (!editing) setDraft(value);}, [value, editing]);
-  const valid = parseClock(draft) !== null;
+  const invalid = draft !== '' && parseClock(draft) === null;
   return <div className="v7-time-field">
     <label htmlFor={id}>{label}</label>
-    <span className="v7-time-input" data-invalid={!valid || undefined}>
+    <span className="v7-time-input" data-invalid={invalid || undefined}>
       <input id={id} type="text" inputMode="numeric" autoComplete="off" enterKeyHint="done" maxLength={5} placeholder="HH:MM"
-        value={draft} disabled={disabled} aria-invalid={!valid || undefined}
+        value={draft} disabled={disabled} aria-invalid={invalid || undefined}
         onFocus={event => {setEditing(true); event.currentTarget.select();}}
         onChange={event => {
           const next = event.target.value.replace(/[^\d:.]/g, '');

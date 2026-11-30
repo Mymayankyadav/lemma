@@ -3,6 +3,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Sheet} from './v7/Sheet';
 import {renderMarkdown} from '../lib/render';
+import {useMathOverflow} from './useMathOverflow';
 export interface MathTextProps {
  source:string; variant?:'card'|'answer'|'body'; cloze?:{ord:number;revealed:boolean};
  className?:string; interactiveMath?:boolean;
@@ -35,7 +36,7 @@ export function MathText({source,variant='body',cloze,className='',interactiveMa
  useEffect(()=>{
   if(!interactiveMath||!root.current)return;
   const parent=root.current;
-  const buttons:HTMLButtonElement[]=[];
+  const frames:{frame:HTMLElement;formula:HTMLElement}[]=[];
   for(const element of Array.from(parent.querySelectorAll<HTMLElement>('.katex-display'))){
    const frame=document.createElement('div');
    frame.className='lemma-math-frame';
@@ -45,10 +46,11 @@ export function MathText({source,variant='body',cloze,className='',interactiveMa
    button.type='button';button.className='lemma-math-expand';
    button.textContent='⤢';button.setAttribute('aria-label','View maths full screen');
    button.addEventListener('click',()=>{setMathHtml(element.outerHTML);setZoom(1)});
-   frame.appendChild(button);buttons.push(button);
+   frame.appendChild(button);frames.push({frame,formula:element});
   }
-  return ()=>{for(const button of buttons)button.remove()};
+  return ()=>{for(const {frame,formula} of frames)if(frame.parentNode)frame.replaceWith(formula);};
  },[html,interactiveMath]);
+ useMathOverflow(root,html);
  const kit=typeof document!=='undefined'&&document.documentElement.hasAttribute('data-v7');
  useEffect(()=>{
   if(!mathHtml||kit)return;
@@ -68,7 +70,7 @@ export function MathText({source,variant='body',cloze,className='',interactiveMa
      <button type="button" aria-label="Zoom in" className="lemma-math-modal-button" onClick={()=>zoomTo(zoom+.25)}>+</button>
      {!kit&&<button type="button" aria-label="Close maths" className="lemma-math-modal-button" onClick={()=>setMathHtml(null)}>×</button>}
     </div>
-    <div className="lemma-math-modal-content" onTouchStart={e=>{
+    <div className="lemma-math-modal-content" tabIndex={0} role="group" aria-label="Scrollable maths" onTouchStart={e=>{
       if(e.touches.length===2)touch.current={distance:distance(e.touches),zoom};
      }} onTouchMove={e=>{
       if(e.touches.length===2&&touch.current){

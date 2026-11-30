@@ -1,13 +1,12 @@
 import {expect,test} from '@playwright/test';
-import {enableSurfaceBeta} from './helpers/surface-preview';
-
-test.beforeEach(async({page})=>{await enableSurfaceBeta(page);});
-import {NOW} from './v7-scenes';
+import {setBetaTesting} from './helpers/beta';
 import {MotionAudit,fixAuditDate} from './helpers/motion-audit';
+import {NOW} from './v7-scenes';
 const locationFor=(route:string,mode:string)=>'/lemma/?demo=1&flags=v7Shell,v6Shell&mode='+mode+'#'+route;
 const sizes=[{width:390,height:844},{width:1440,height:900},{width:768,height:1024},{width:1024,height:768}];
 for(const viewport of sizes)test.describe(viewport.width+'px input',()=>{
   test.use({hasTouch:viewport.width<1100});
+  test.beforeEach(async({page})=>{await setBetaTesting(page);});
   for(const mode of ['day','night']){
     const modes=['full',...(viewport.width===390||viewport.width===1440?['system','setting']:[])];
     for(const motion of modes){
@@ -19,7 +18,7 @@ for(const viewport of sizes)test.describe(viewport.width+'px input',()=>{
         const act=(locator:import('@playwright/test').Locator)=>viewport.width<1100?locator.tap():locator.click();
         const audit=new MotionAudit(page,info);
         await audit.start();
-        const start=page.getByRole('button',{name:/^(Start review, \d+ cards?|Resume)/}).first();
+        const start=page.getByRole('region',{name:'Review counts'}).getByRole('button',{name:/^Start manageable round, \d+ cards?$/});
         const search=page.getByRole('button',{name:'Search',exact:true}).filter({visible:true}).first();
         try{
           const chapter=(id:string)=>(viewport.width===390?'M':viewport.width===1440?'D':'T')+id;
@@ -63,34 +62,38 @@ for(const viewport of sizes)test.describe(viewport.width+'px input',()=>{
   }
 });
 
-test('sheet ownership releases at the start of its capped visual exit',async({page})=>{
+for(const beta of [false,true])test('sheet ownership releases at the start of its capped visual exit (Beta '+(beta?'on':'off')+')',async({page})=>{
+  await setBetaTesting(page,beta);
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.goto(locationFor('/review','night'));
   const opener=page.getByRole('button',{name:'Customise this round'});
   await opener.click();
   const sheet=page.getByRole('dialog',{name:'Customise this round'});
   await expect(sheet).toBeVisible();
-  // Observe in the click turn; a slow CI worker should not have to beat a 160 ms exit.
-  const exit=await sheet.evaluate(el=>new Promise<{duration:number;locked:boolean;open:boolean;shield:boolean}>(resolve=>{
+  // Observe in the click turn so the check catches the moment the exit begins.
+  const exit=await sheet.evaluate(el=>new Promise<{duration:number|null;locked:boolean;retained:boolean;shield:boolean}>(resolve=>{
     const observer=new MutationObserver(()=>{
-      const panel=document.querySelector<HTMLElement>('[data-layer-exit] .v7-exiting-panel');
-      if(!panel||el.hasAttribute('open'))return;
+      if(el.hasAttribute('open'))return;
       observer.disconnect();
-      const animation=panel.getAnimations().find(a=>(a as CSSAnimation).animationName==='v7-panel-out');
-      const duration=Number(animation?.effect?.getTiming().duration);
-      resolve({duration,locked:document.body.style.overflow==='hidden',open:el.hasAttribute('open'),
+      const panel=document.querySelector<HTMLElement>('[data-layer-exit] .v7-exiting-panel');
+      const animation=panel?.getAnimations().find(a=>(a as CSSAnimation).animationName==='v7-panel-out');
+      const duration=animation?.effect?.getTiming().duration;
+      resolve({duration:typeof duration==='number'?duration:null,locked:document.body.style.overflow==='hidden',retained:!!panel,
         shield:!!document.elementFromPoint(innerWidth/2,innerHeight-2)?.closest('[data-layer-exit]')});
     });
     observer.observe(document.body,{subtree:true,childList:true,attributes:true});
     el.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
   }));
-  expect(exit).toMatchObject({locked:false,open:false,shield:true});
-  expect(exit.duration).toBeGreaterThanOrEqual(120);expect(exit.duration).toBeLessThanOrEqual(200);
+  expect(exit).toMatchObject({locked:false,retained:beta,shield:beta});
+  await expect(sheet).toHaveCount(0);
+  if(beta)expect(exit.duration).toBeCloseTo(220,5);
+  else expect(exit.duration).toBeNull();
   await expect(opener).toBeFocused();await expect(page.locator('[data-layer-exit]')).toHaveCount(0);
 });
 
 test.describe('phone modal handoffs',()=>{
   test.use({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'no-preference'});
+  test.beforeEach(async({page})=>{await setBetaTesting(page);});
   for(const theme of ['day','night']){
     test('menu to editor keeps the scrim in '+theme,async({page},info)=>{
       test.setTimeout(60_000);

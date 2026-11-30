@@ -1,10 +1,12 @@
+import {useSurfaceBeta} from '../surfaceBeta';
 import {Children,isValidElement,useEffect,useRef,useState,type MouseEvent,type ReactNode,type RefObject} from 'react';
 import {Link,useLocation} from 'react-router';
 import {ChevronLeft,Inbox,Search,Settings} from 'lucide-react';
 import {useHome} from '../../data/hooks';
 import {isFlagOn} from '../../flags';
 import {useDevicePrefValue} from '../../platform/useDevicePref';
-import {IconButton} from '../../ui/v7/components';
+import {IconButton} from '../../ui/v7/Controls';
+import {ShortcutHint} from '../../ui/KeyHints';
 import {EllMark} from '../../ui/v7/marks';
 import {SyncMark} from '../../ui/v7/SyncMark';
 import {useDetailBack} from './useDetailBack';
@@ -15,10 +17,11 @@ export const openSearch=(event:MouseEvent<HTMLButtonElement>)=>window.dispatchEv
 /** A. Hub header. Today: the date and page actions, then the greeting in Display 44 (the one Display per page). Other hubs: the
  *  title in Title 32 shares the row with the actions, so content starts higher (CD1). The Inbox count shows on every hub;
  *  Settings only on Today (SH4). */
-export function HubHeader({title,date,settings=false,display=false,control,titleControl,children,headingRef,titleFollowsTab=true,extraAction}:{title:string;date?:string;settings?:boolean;display?:boolean;
+export function HubHeader({title,date,settings=false,inbox=true,display=false,control,titleControl,children,headingRef,titleFollowsTab=true,extraAction}:{title:string;date?:string;settings?:boolean;inbox?:boolean;display?:boolean;
  headingRef?:RefObject<HTMLHeadingElement|null>;
  /** N161: one compact control beside the title (Calendar's view menu on a phone). */
  control?:ReactNode;titleControl?:ReactNode;children?:ReactNode;titleFollowsTab?:boolean;extraAction?:ReactNode}){
+ const uiBeta=useSurfaceBeta();
  const findSelected=(nodes:ReactNode):string|undefined=>{
   for(const node of Children.toArray(nodes)){
    if(!isValidElement<{children?:ReactNode;'aria-current'?:string}>(node))continue;
@@ -27,7 +30,7 @@ export function HubHeader({title,date,settings=false,display=false,control,title
   }
  };
  if(isFlagOn('v7Room')&&!display&&titleFollowsTab)title=findSelected(children)??title;
- const pending=useHome().data?.pendingProposals??0;
+ const pending=useHome().data?.pendingProposals??0,screens=uiBeta;
  // N157 · AW3: the app's daily check found a newer APK (only the Android app writes this).
  const update=useDevicePrefValue<number|null>('updateAvailable',null);
  // CD1: on hubs other than Today the title row is a sticky solid bar whose Title 32 shrinks to Subhead 20 once the page
@@ -39,8 +42,8 @@ export function HubHeader({title,date,settings=false,display=false,control,title
   onScroll();window.addEventListener('scroll',onScroll,{passive:true});return()=>window.removeEventListener('scroll',onScroll);
  },[display]);
  const actions=<nav aria-label="Page actions" className="v7-page-actions">
-    <button type="button" aria-label="Search" title="Search" aria-haspopup="dialog" data-v7-search-opener="" onClick={openSearch}><Search aria-hidden="true"/></button>
-    <Link to="/proposals" aria-label={'Inbox'+(pending?', '+pending+' pending':'')} title="Inbox"><Inbox aria-hidden="true"/>{pending>0&&<span className="v7-count-badge" aria-hidden="true">{pending>99?'99+':pending}</span>}</Link>
+    <button type="button" aria-label="Search" title={screens?undefined:'Search'} aria-haspopup="dialog" aria-keyshortcuts={screens?'Control+K Meta+K':undefined} data-v7-search-opener="" onClick={openSearch}><Search aria-hidden="true"/>{screens&&<ShortcutHint keys="⌘ / Ctrl K"/>}</button>
+    {inbox&&<Link to="/proposals" aria-label={'Inbox'+(pending?', '+pending+' pending':'')} title="Inbox"><Inbox aria-hidden="true"/>{pending>0&&<span className="v7-count-badge" aria-hidden="true">{pending>99?'99+':pending}</span>}</Link>}
     {settings&&<Link to="/settings" aria-label={update!==null?'Settings, a newer version is available':'Settings'} title="Settings"><Settings aria-hidden="true"/>{update!==null&&<span className="v7-update-dot" aria-hidden="true"/>}</Link>}
     {extraAction}
    </nav>;

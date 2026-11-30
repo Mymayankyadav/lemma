@@ -16,3 +16,11 @@ export function markIPad(root: HTMLElement | null = typeof document === 'undefin
   if (iPad && root) root.dataset.ipad = '';
   return iPad;
 }
+
+/** Mark the document `data-android` in an Android browser, so the Tutor's keys take Gboard's measurements there too. */
+export function markAndroid(root: HTMLElement | null = typeof document === 'undefined' ? null : document.documentElement,
+  device: Pick<Device, 'userAgent'> | undefined = typeof navigator === 'undefined' ? undefined : navigator): boolean {
+  const android = Boolean(device && /\bAndroid\b/.test(device.userAgent));
+  if (android && root) root.dataset.android = '';
+  return android;
+}

@@ -247,8 +247,8 @@ test('warmed motion budgets at 4× Chromium CPU throttle',async({page,context},i
    watch:['open'],motion:'.v7-sheet',feedbackBudget:100,
    setup:async()=>{await go('/');return capture;},check:async()=>expect(field).toBeFocused(),reset:()=>closeCapture()},
   {name:'sheet-step',event:'click',feedback:{selector:'dialog[open] button[aria-label="Back"]'},
-   completed:'dialog[open] .v7-capture-step input[data-v7-autofocus]',
-   watch:['open'],motion:'.v7-capture-step',motionTail:'--motion-layout',
+   completed:'dialog[open] .v7-sheet-header [data-reading-anchor]:focus',
+   watch:['open'],motion:'.v7-sheet',motionTail:'--motion-base',
    setup:async()=>{
     await go('/');await capture.click();await field.fill('Work through exercise tomorrow');
     await page.getByRole('radio',{name:'Task',exact:true}).click();

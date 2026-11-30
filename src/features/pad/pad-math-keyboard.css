@@ -11,7 +11,7 @@
   touch-action:manipulation;
 }
 .pad-math-keyboard button:focus-visible {outline:2px solid var(--v7-role-action-bg); outline-offset:2px}
-.pad-math-keyboard button:disabled {opacity:.5}
+.pad-math-keyboard button:disabled {color:var(--v7-role-text-disabled);border-style:dashed;opacity:1}
 .pad-keyboard-mode {font-size:.8rem; line-height:1.35; margin:.4rem 0}
 .pad-keyboard-body {max-height:min(23rem, 44dvh); overflow:auto; padding:2px; overscroll-behavior:contain}
 .pad-keyboard-body[hidden] {display:none}

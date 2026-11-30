@@ -19,6 +19,8 @@ export function inkBounds(strokes:PadStrokes,margin=16) {
   return {x,y,width:Math.max(...points.map(point=>point.x))+margin-x,height:Math.max(...points.map(point=>point.y))+margin-y};
 }
 
+export function drawingStrokeColor(accent:boolean) {return accent?'#a8476d':'#141413';}
+
 export async function rasterizeInk(strokes:PadStrokes,width=3,accent=false) {
   const crop=inkBounds(strokes);
   if (!crop) throw new Error('Draw something first.');
@@ -32,11 +34,11 @@ export async function rasterizeInk(strokes:PadStrokes,width=3,accent=false) {
   ctx.fillStyle='#fff';
   ctx.fillRect(0,0,crop.width,crop.height);
   ctx.translate(-crop.x,-crop.y);
-  ctx.strokeStyle=accent?'#a8476d':'#141413';
-  ctx.lineWidth=width;
   ctx.lineCap='round';
   ctx.lineJoin='round';
   for (const stroke of strokes) {
+    ctx.strokeStyle=drawingStrokeColor(stroke[0].brush?.accent??accent);
+    ctx.lineWidth=stroke[0].brush?.width??width;
     ctx.beginPath();
     ctx.moveTo(stroke[0].x,stroke[0].y);
     if (stroke.length===1) ctx.lineTo(stroke[0].x+0.01,stroke[0].y);

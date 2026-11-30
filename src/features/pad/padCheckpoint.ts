@@ -1,7 +1,7 @@
 import {authGeneration, authOwner, authSignedOut, onAccountChange} from '../../data/authBoundary';
 import {readDeviceSession} from '../../data/deviceSession';
 import {getMode} from '../../data/mode';
-import {isPadUuid, PAD_DB_PREFIX, type AuthorizedPadScope} from './padDraftStore';
+import {isPadUuid, PAD_DB_PREFIX, type AuthorizedPadScope} from './padScope';
 
 type PadLocation = {slug: string; code: string};
 export type RememberedPad = PadLocation & {ownerId: string; checkpointId: string};

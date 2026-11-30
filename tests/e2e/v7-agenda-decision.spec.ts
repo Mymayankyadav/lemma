@@ -1,8 +1,10 @@
 import {expect,test} from '@playwright/test'
 import {at,NOW} from './v7-scenes'
+import {setBetaTesting} from './helpers/beta'
 test('Today shows the recommendation and Diagnostics reflects a saved Legacy preference',async({page})=>{
+  await setBetaTesting(page)
   await page.clock.setFixedTime(NOW)
-  const route=(path:string)=>at(path).replace('#',',todayNextStep#')
+  const route=at
   await page.goto(route('/'))
   const next=page.getByRole('region',{name:'Your next step'})
   await expect(next).toHaveCount(1)
@@ -27,6 +29,7 @@ test('Today shows the recommendation and Diagnostics reflects a saved Legacy pre
 
 for(const atlasEnabled of [true,false]){
   test(`Today opens the scheduler's Linear Algebra checkpoint with Atlas ${atlasEnabled?'on':'off'}`,async({page})=>{
+    await setBetaTesting(page)
     await page.clock.setFixedTime(NOW)
     await page.addInitScript(({startsAt,endsAt})=>{
       sessionStorage.setItem('lemma.v6.demo.study.v1',JSON.stringify({schema:1,entries:[],blocks:[{
@@ -34,7 +37,7 @@ for(const atlasEnabled of [true,false]){
         status:'planned',version:1,projectId:'project-linear',subjectId:'subject-linear',checkpointId:null,sessionId:null,
       }]}))
     },{startsAt:new Date(+NOW-5*60_000).toISOString(),endsAt:new Date(+NOW+45*60_000).toISOString()})
-    await page.goto(at('/').replace('#',`,todayNextStep${atlasEnabled?'':',-atlasV3'}#`))
+    await page.goto(at('/').replace('#',atlasEnabled?'#':',-atlasV3#'))
     const next=page.getByRole('region',{name:'Your next step'})
     await expect(next).toBeVisible({timeout:12_000})
     await expect(page.getByRole('region',{name:'Continue'}).locator('.v7-today-tile').first()).toHaveAttribute('href','#/p/real-analysis')

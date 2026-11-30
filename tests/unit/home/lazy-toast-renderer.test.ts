@@ -6,8 +6,11 @@ import {expect,test,vi} from 'vitest'
 vi.mock('../../../src/ui/Tex',()=>{
  throw new Error('Rich Markdown/KaTeX evaluated during empty ToastHost startup')
 })
+vi.mock('motion/react',()=>{
+ throw new Error('Motion runtime evaluated during empty ToastHost startup')
+})
 
-test('FIX #507 empty toast host does not eagerly import the rich renderer',async()=>{
+test('the empty toast host loads without the rich renderer or Motion runtime',async()=>{
  const module=await import('../../../src/ui/Toast')
  expect(typeof module.ToastHost).toBe('function')
  expect(typeof module.toast).toBe('function')

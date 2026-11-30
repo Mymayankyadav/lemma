@@ -8,7 +8,9 @@ import tailwindcss from '@tailwindcss/vite';
 import {VitePWA} from 'vite-plugin-pwa';
 import {FLAG_DEFAULTS,resolveFlags} from './src/flags';
 import {prePaintPaper} from './src/app/paper';
+import {colourThemes} from './src/styles/colourThemes';
 import {shouldBundlePushWorker, shouldStartPushWorker} from './src/lib/push-build-flag';
+import {documentPreloadBudget} from './scripts/ui-audit/document-preloads';
 import inkModel from './public/models/tutor-symbols/detypify-0.3.0-lemma-v1/manifest.json' with {type:'json'};
 
 const allowOverrides = process.env.VITE_ALLOW_FLAG_OVERRIDES === '1';
@@ -69,8 +71,8 @@ export default defineConfig(({mode})=>{const android=mode==='android';return {
  ...(android?{define:Object.fromEntries(Object.entries(loadEnv('production',process.cwd(),'VITE_'))
   .filter(([key])=>!(key in process.env)).map(([key,value])=>['import.meta.env.'+key,JSON.stringify(value)]))}:{}),
  plugins:[
-  {name:'lemma-pre-paint-paper',transformIndexHtml:(html:string)=>html.replaceAll('__PAPER_DAY__',paper.day).replaceAll('__PAPER_NIGHT__',paper.night)},
-  react(),tailwindcss(),tutorSymbolAssets(),
+  {name:'lemma-pre-paint-paper',transformIndexHtml:(html:string)=>html.replaceAll('__PAPER_DAY__',paper.day).replaceAll('__PAPER_NIGHT__',paper.night).replace('__COLOUR_THEMES__',JSON.stringify(colourThemes))},
+  react(),tailwindcss(),tutorSymbolAssets(),documentPreloadBudget(),
   // URL-only overrides require a distinct SW script URL: query params on the page
   // are not available to the service worker when it first evaluates.
   ...(allowOverrides&&!android ? [{

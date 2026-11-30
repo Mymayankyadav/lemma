@@ -15,6 +15,7 @@ import {useOnline} from '../../ui/v7/savedCopy';
 import type {CheckpointDetail,ProjectDetail} from '../../data/types';
 import {Button} from '../../ui/v7/components';
 import './tutor.css';
+import './tutor-beta.css';
 
 function RouteMessage({slug, message, retry}: {slug: string; message: string; retry?: () => void}) {
   return <main id="main-content" className="v7-page tutor-message" aria-label="Checkpoint tutor">

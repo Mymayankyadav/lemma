@@ -1,3 +1,5 @@
+import {formatDay,formatShortDate} from "../../lib/format";
+
 /** Civil dates are represented at local noon so keyboard steps span month, year and DST boundaries. */
 export function civilDate(value: string | undefined) {
   const parsed = new Date((value ?? '') + 'T12:00:00');
@@ -19,4 +21,10 @@ export function moveDay(date: Date, key: string, shift = false) {
   const next = new Date(date);
   next.setDate(next.getDate()+offsets[key]);
   return next;
+}
+
+/** "Today · Mon 9 Nov" or "Sat 7 Nov". */
+export function pickerDate(value: string): string {
+  const word = formatDay(value);
+  return ["Today", "Tomorrow", "Yesterday"].includes(word) ? word + " · " + formatShortDate(value) : formatShortDate(value);
 }

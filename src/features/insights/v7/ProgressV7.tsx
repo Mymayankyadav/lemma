@@ -3,6 +3,7 @@ import {MoreActions} from '../../../ui/v7/ActionSheet';
 import {GoalEditor} from './GoalEditor';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {useStudyUi} from '../../../data/StudyUiRelease';
+import {useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
 import {GRADES,GRADE_KEYS} from '../../../ui/v7/grades';
 import {Illustration} from '../../../ui/v7/Illustration';
 import {useMemo,useState} from 'react';
@@ -87,7 +88,9 @@ const noGoals:GoalRecord[]=[];
 
 /** One range control for the figures and charts on Overview and Learning. */
 export default function ProgressV7(){
+ const uiBeta=useSurfaceBeta();
  const studyRepair=useStudyUi();
+ const animateRange=useBaseSurfaceMotion(),screens=uiBeta;
  const [params,setParams]=useSearchParams(),settings=useSettings(),subjects=useSubjects(),notify=useToast();
  const tab:Tab=params.get('tab')==='learning'?'learning':'overview';
  const range:ProgressRange=asRange(params.get('range'));
@@ -118,6 +121,9 @@ export default function ProgressV7(){
   return events.filter(event=>event.kind==='demonstrated'&&Date.parse(event.at)>=start&&Date.parse(event.at)<end);
  },[insight.data,period]);
  const target=Math.round((settings.data?.desiredRetention??.9)*100);
+ const calibrationRows=(learn?.calibration??[]).filter(row=>!studyRepair||row.total>0).map(row=>({
+  label:confidenceWord[row.confidence]+(row.total?' · '+row.total+' answers':' · no answers'),value:Math.round((row.rate??0)*100),
+ }));
  function set(key:'range'|'tab',value:string){const next=new URLSearchParams(params);if(key==='tab'&&value==='overview')next.delete('tab');else next.set(key,value);setParams(next);}
  const chip=summary&&before&&before.minutes>0?changeChip(summary.minutes,before.minutes,range):null;
  const total=summary?.minutes??0;
@@ -133,7 +139,7 @@ export default function ProgressV7(){
    if(outcome==='saved')notify('Image saved',{tone:'success'});
   }catch{notify('Could not make the image',{tone:'danger'});}
  }
- const hero=<section className="v7-progress-hero" aria-label="Focused time">
+ const hero=<section key={range} className="v7-progress-hero" aria-label="Focused time" data-v7-panel-motion={animateRange?'':undefined} data-motion-opacity={animateRange?'':undefined}>
   {/* N221 (Owner report): the total is the screen's headline, with Your week beside it and one meta line beneath, so
       the chart starts higher. */}
   <div className="v7-progress-figure-row">
@@ -161,7 +167,7 @@ export default function ProgressV7(){
   {status==='ready'&&summary&&tab==='overview'&&total<=0&&nothing}
   {status==='ready'&&summary&&tab==='overview'&&total>0&&<>
    {hero}
-   <Chart title={range==='day'?'Focus today':range==='90'?'Focus by week':'Focus by day'} compact kind="bars" format={axis} totalFormat={minutes}
+   <Chart key={range} animate={animateRange} title={range==='day'?'Focus today':range==='90'?'Focus by week':'Focus by day'} compact kind="bars" format={axis} totalFormat={minutes}
     data={stacks.map((column,index)=>({label:columnLabel(column),
       tickLabel:range==='30'&&index!==0&&index!==stacks.length-1?undefined:tick(column.from),values:[column.minutes]}))} series={[{label:'Focus'}]}/>
    {summary.exactParts.length>0&&<HorizontalBars title="By subject" format={minutes}
@@ -169,13 +175,15 @@ export default function ProgressV7(){
   </>}
   {status==='ready'&&tab==='learning'&&(learn?<>
    {learn.reviews===0?<EmptyMoment title="No reviews yet" action={{label:'Open review',to:'/review'}}/>:<>
-   <Chart title="Recall over time" kind="line" target={target} format={percent} data={learn.recallBuckets.filter(bucket=>!studyRepair||bucket.recall!==null).map(bucket=>({label:columnLabel({from:bucket.date,to:bucket.endDate}),tickLabel:tick(bucket.date),values:[bucket.recall==null?0:bucket.recall*100]}))} series={[{label:'Recall'}]}/>
-   <Chart title="Reviews by day" kind="stacked" data={learn.reviewBuckets.map(bucket=>({label:columnLabel({from:bucket.date,to:bucket.endDate}),tickLabel:tick(bucket.date),values:[bucket.again,bucket.hard,bucket.good,bucket.easy]}))}
+   <Chart key={'recall-'+range} animate={animateRange} title="Recall over time" kind="line" target={target} format={percent} data={learn.recallBuckets.filter(bucket=>!studyRepair||bucket.recall!==null).map(bucket=>({label:columnLabel({from:bucket.date,to:bucket.endDate}),tickLabel:tick(bucket.date),values:[bucket.recall==null?0:bucket.recall*100]}))} series={[{label:'Recall'}]}/>
+   <Chart key={'reviews-'+range} animate={animateRange} title="Reviews by day" kind="stacked" data={learn.reviewBuckets.map(bucket=>({label:columnLabel({from:bucket.date,to:bucket.endDate}),tickLabel:tick(bucket.date),values:[bucket.again,bucket.hard,bucket.good,bucket.easy]}))}
     series={['Again','Hard','Good','Easy'].map((label,index)=>({label,color:isFlagOn('v7Room')&&index>0?'color-mix(in srgb, var(--v7-role-text-primary) '+[0,30,65,100][index]+'%, var(--v7-role-surface-page))':gradeColors[index]}))}/>
-   <section className="v7-chart" aria-label="When you said"><h3 className="v7-headline">When you said</h3>
+   {screens&&calibrationRows.length>0?<HorizontalBars title="When you said" data={calibrationRows} format={percent} maximum={100}
+    summary="Recall by the confidence you selected before answering." seriesLabel="Confidence" valueLabel="Recall"/>:
+   <section className="v7-chart" aria-label="When you said"><h2 className="v7-headline">When you said</h2>
     {studyRepair&&!learn.calibration.some(row=>row.total>0)&&<p className="v7-meta">Choose a confidence before revealing an answer to see this summary.</p>}
-    {learn.calibration.filter(row=>!studyRepair||row.total>0).map(row=><Meter key={row.confidence} label={confidenceWord[row.confidence]+(row.total?' · '+row.total+' answers':' · no answers')} value={row.rate==null?0:Math.round(row.rate*100)} max={100}/>)}
-   </section>
+    {calibrationRows.map(row=><Meter key={row.label} label={row.label} value={row.value} max={100}/>)}
+   </section>}
    </>}
    {checkpoints.length>0&&<Chart title="Checkpoints demonstrated" kind="bars" data={groups.map(days=>({label:columnLabel({from:days[0],to:days[days.length-1]}),tickLabel:tick(days[0]),values:[checkpoints.filter(event=>{const day=civilDay(new Date(event.at),zone);return day>=days[0]&&day<=days[days.length-1];}).length]}))} series={[{label:'Demonstrated'}]}/>}
    {learn.minutes>0&&<StatTile label="Tutor sessions" value={formatDuration(learn.minutes)}/>}
@@ -200,7 +208,7 @@ export default function ProgressV7(){
     <StatTile label="Recall" value={learn?.recall!=null?percent(learn.recall*100):'—'}/>
     <StatTile label="Checkpoints" value={String(checkpoints.length)}/>
    </div>
-   {subjectIds.length>0?<Chart title="Time by subject" kind="stacked" format={axis} totalFormat={minutes}
+   {subjectIds.length>0?<Chart title="Time by subject" heading="h3" kind="stacked" format={axis} totalFormat={minutes}
     data={stacks.map(column=>({label:columnLabel(column),tickLabel:tick(column.from),values:subjectIds.map(id=>column.bySubject[id]??0)}))}
     series={subjectIds.map(id=>({label:name(id),color:color(id)}))}/>:<p>No subject time in this range.</p>}
    {summary&&insightSentences({parts:summary.exactParts,total,name,unsure:learn?.calibration.find(row=>row.confidence==='unsure')})

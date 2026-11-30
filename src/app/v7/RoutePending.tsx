@@ -1,7 +1,9 @@
-import {useEffect,useLayoutEffect,useState,type RefObject} from 'react';
-import {useLocation,useNavigation} from 'react-router';
+import {useContext,useEffect,useImperativeHandle,useLayoutEffect,useRef,useState,type Ref,type RefObject} from 'react';
+import {flushSync} from 'react-dom';
+import {UNSAFE_DataRouterContext,useLocation,useNavigation} from 'react-router';
 import {durations} from '../../ui/v7/motion';
-import {markLoadingSurface,RouteSkeleton} from '../RouteError';
+import {markLoadingSurface,routeLoadingLabel,RouteSkeleton} from '../RouteError';
+import {routeModule} from './routeScreens';
 
 export function updatePendingTab(bar:HTMLElement|null|undefined,index:number,changing:boolean){
  if(!bar)return;
@@ -12,9 +14,26 @@ export function updatePendingTab(bar:HTMLElement|null|undefined,index:number,cha
  bar.querySelectorAll('.v7-tab').forEach((link,position)=>link.toggleAttribute('data-tab-destination',position===intended));
 }
 
-export default function RoutePending({shell,trigger,tabs}:{shell:RefObject<HTMLDivElement|null>;trigger:RefObject<HTMLAnchorElement|null>;tabs:readonly {to:string}[]}){
+export type RoutePendingHandle={preview:(path:string)=>void};
+
+export default function RoutePending({ref,shell,trigger,tabs,immediate}:{ref:Ref<RoutePendingHandle>;shell:RefObject<HTMLDivElement|null>;trigger:RefObject<HTMLAnchorElement|null>;tabs:readonly {to:string}[];immediate:boolean}){
  const navigation=useNavigation(),{pathname}=useLocation();
+ const router=useContext(UNSAFE_DataRouterContext)?.router;
  const path=navigation.location?.pathname,key=navigation.location?.key;
+ const [activated,setActivated]=useState<string|null>(null),frame=useRef(0);
+ useImperativeHandle(ref,()=>({preview(next){
+  const chunk=routeModule(next);
+  if(!immediate||next===pathname||!chunk||chunk.peek())return;
+  // React Router's transition update can yield after a click. Commit the small preview before that frame.
+  flushSync(()=>setActivated(next));
+  cancelAnimationFrame(frame.current);
+  frame.current=requestAnimationFrame(()=>{
+   if(router?.state.navigation.location?.pathname!==next)setActivated(current=>current===next?null:current);
+  });
+ }}),[immediate,pathname,router]);
+ useEffect(()=>()=>cancelAnimationFrame(frame.current),[]);
+ useLayoutEffect(()=>{setActivated(null);},[pathname]);
+ useEffect(()=>{if(path)setActivated(current=>current===path?null:current);},[path]);
  useLayoutEffect(()=>{
   const link=trigger.current;
   if(!key){trigger.current=null;return;}
@@ -33,17 +52,24 @@ export default function RoutePending({shell,trigger,tabs}:{shell:RefObject<HTMLD
  useEffect(()=>{
   if(!key||!path||path===pathname)return;
   const progressTimer=window.setTimeout(()=>setProgress(key),durations.progressDelay*1000);
-  const skeletonTimer=window.setTimeout(()=>setSkeleton(key),durations.skeletonDelay*1000);
+  const skeletonTimer=immediate?undefined:window.setTimeout(()=>setSkeleton(key),durations.skeletonDelay*1000);
   return ()=>{
    window.clearTimeout(progressTimer);window.clearTimeout(skeletonTimer);
    setProgress(null);setSkeleton(null);
   };
- },[key,path,pathname]);
- if(!key||!path||path===pathname)return null;
+ },[key,path,pathname,immediate]);
+ // Keep a cold preview mounted until the route commits, even if the chunk settles mid-render.
+ const coldVisit=useRef<string|null>(null);
+ const previewPath=activated??path;
+ const cold=!!(immediate&&previewPath&&previewPath!==pathname&&(activated||(key&&(coldVisit.current===key||!routeModule(previewPath)?.peek()))));
+ useLayoutEffect(()=>{
+  coldVisit.current=cold?key??null:null;
+ },[cold,key]);
+ if(!previewPath||previewPath===pathname||(!cold&&!key))return null;
  return <>
   {progress===key&&<div ref={markLoadingSurface} className="lemma-route-progress" aria-hidden="true" data-loading-surface="route-progress"/>}
-  {skeleton===key&&<div ref={markLoadingSurface} className="lemma-route-preview" role="status" data-loading-surface="route-skeleton">
-   <span className="v7-sr-only">Opening screen…</span><RouteSkeleton path={path}/>
+  {(cold||skeleton===key)&&<div key={previewPath} ref={markLoadingSurface} className="lemma-route-preview" role="status" data-loading-surface="route-skeleton" data-immediate={cold||undefined}>
+   <span className="v7-sr-only">{routeLoadingLabel(previewPath)}</span><RouteSkeleton path={previewPath}/>
   </div>}
  </>;
 }

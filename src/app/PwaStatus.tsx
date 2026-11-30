@@ -1,7 +1,8 @@
 import {useEffect} from 'react';
 import {useToast} from '../ui/Toast';
 import {getMode} from '../data/mode';
-import {offlineReadyNotice} from './pwa-notice';
+import {offlineReadyNotice,OFFLINE_SETUP_MESSAGE,reportOfflineSetupFailure} from './pwa-notice';
+import {isFlagOn} from '../flags';
 /** Prompt to activate updates; never silently reload in the middle of a proof or review. */
 export default function PwaStatus(){
  const notify=useToast();
@@ -13,6 +14,9 @@ export default function PwaStatus(){
   // register immediately after mount. Cancellation avoids a stale registration
   // when StrictMode tears down an effect before the import resolves.
   let active=true;
+  function registrationFailed(){
+   if(active&&reportOfflineSetupFailure()&&!isFlagOn('v7Shell'))notify(OFFLINE_SETUP_MESSAGE,{tone:'danger'});
+  }
   void import('virtual:pwa-register').then(({registerSW})=>{
    if(!active)return;
    const updateSW=registerSW({
@@ -22,9 +26,9 @@ export default function PwaStatus(){
      const message=offlineReadyNotice(getMode());
      if(message)notify(message,{tone:'success'});
     },
-    onRegisterError(){notify('Offline app setup failed. You can still use Lemma while online.',{tone:'danger'})},
+    onRegisterError:registrationFailed,
    });
-  }).catch(()=>{if(active)notify('Offline app setup failed. You can still use Lemma while online.',{tone:'danger'})});
+  }).catch(registrationFailed);
   return ()=>{active=false};
  },[notify]);
  return null;

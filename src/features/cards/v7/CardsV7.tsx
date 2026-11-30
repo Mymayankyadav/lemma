@@ -1,3 +1,4 @@
+import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Link,useNavigate,useSearchParams} from 'react-router';
@@ -32,9 +33,12 @@ export function warmCards(cache:QueryClient){
 }
 
 function Choice({title,open,onClose,options,value,onChange}:{title:string;open:boolean;onClose:()=>void;options:{value:string;label:string}[];value:string;onChange:(value:string)=>void}){
- return <Sheet open={open} onClose={onClose} title={title} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
-  <div className="v7-cards-choices" role="radiogroup" aria-label={title}>{options.map(option=><button key={option.value||'all'} type="button" role="radio" aria-checked={value===option.value}
-   className="v7-filter-chip" onClick={()=>{onChange(option.value);onClose();}}>{option.label}</button>)}</div>
+ const [draft,setDraft]=useState<string>();
+ const close=()=>{setDraft(undefined);onClose();};
+ const commit=(next:string)=>{onChange(next);close();};
+ return <Sheet open={open} onClose={close} title={title} footer={<Button variant="primary" onClick={()=>draft===undefined?close():commit(draft)}>Done</Button>}>
+  <RadioGroup label={title} className="v7-cards-choices" value={draft??value} onChange={setDraft} onActivate={commit}
+   options={options.map(option=>({value:option.value,className:'v7-filter-chip',children:option.label}))}/>
  </Sheet>;
 }
 function CheckpointChoice({slug,value,onChange,open,onClose}:{slug:string;value:string;onChange:(code:string)=>void;open:boolean;onClose:()=>void}){

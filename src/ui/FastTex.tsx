@@ -1,4 +1,5 @@
 import {lazy,Suspense} from 'react';
+import {spokenMath} from '../lib/plain-math';
 import './FastTex.css';
 
 // Eager Today, Paths and Atlas must not load the full Markdown/KaTeX renderer
@@ -21,7 +22,7 @@ export function canRenderPlainFastTex(source:string):boolean{
 export function FastTex({source,className=''}:{source:string;className?:string}){
  const classes=`lemma-math lemma-tex-inline ${className}`;
  if(canRenderPlainFastTex(source))return <span className={classes}>{source}</span>;
- return <Suspense fallback={<span role="status" aria-label="Rendering mathematical text" className={classes}>…</span>}>
+ return <Suspense fallback={<span className={classes}><span aria-hidden="true">…</span><span className="sr-only">{spokenMath(source)}</span></span>}>
   <RichTex source={source} className={className}/>
  </Suspense>;
 }

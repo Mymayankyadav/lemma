@@ -1,4 +1,6 @@
-import type {EffectiveShell} from '../flags';
+import {type EffectiveShell} from '../flags';
+import {surfaceBetaEnabled} from './surfaceBeta';
+import {colourThemes} from '../styles/colourThemes';
 
 /** Apply before the first shell paint; root scope also reaches body portals. */
 export function setShellRoot(shell:EffectiveShell, root:Element=document.documentElement):void {
@@ -6,6 +8,7 @@ export function setShellRoot(shell:EffectiveShell, root:Element=document.documen
   root.removeAttribute('data-v7');
   if (shell === 'v6') root.setAttribute('data-v6', '');
   if (shell === 'v7') root.setAttribute('data-v7', '');
+  root.toggleAttribute('data-v7-beta', shell === 'v7' && surfaceBetaEnabled());
   if (shell === 'v7') {
     if (root.hasAttribute('data-legacy-default-calm')) {
       root.removeAttribute('data-effects');
@@ -26,5 +29,7 @@ const V6_PAGE_COLOUR = {day: '#FAF9F5', night: '#262624'} as const;
 export function syncThemeColour(root: Element = document.documentElement): void {
   const night = root.getAttribute('data-theme') === 'graph-night';
   const colours = root.hasAttribute('data-v7') ? V7_PAGE_COLOUR : V6_PAGE_COLOUR;
-  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.setAttribute('content', night ? colours.night : colours.day));
+ const theme=colourThemes.find(item=>item.id===root.getAttribute('data-colour-theme'));
+ const colour=theme?.preview.page??(night?colours.night:colours.day);
+ document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.setAttribute('content',colour));
 }

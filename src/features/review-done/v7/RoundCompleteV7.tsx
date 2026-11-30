@@ -71,10 +71,10 @@ export default function RoundCompleteV7(){
     <div className="v7-stat"><p className="v7-meta">Recalled first try</p><p className="v7-figure-m">{summary.recalledPct===null?'–':summary.recalledPct+'%'}</p></div>
    </section>
    {showBar&&<section aria-label="How the round went">
-    <ul className="v7-rc-bar" role="img" aria-label={grades.map(name=>summary.grades[name]+' '+gradeName[name]).join(', ')}>
-     {grades.filter(name=>summary.grades[name]>0).map(name=><li key={name} data-grade={name} style={{flexGrow:summary.grades[name]}}>{summary.grades[name]}</li>)}
-    </ul>
-    <ul className="v7-rc-legend">{grades.map(name=><li key={name} data-grade={name}><GradeGlyph grade={name} size={14}/>{gradeName[name]}</li>)}</ul>
+    <div className="v7-rc-bar" role="img" aria-label={grades.map(name=>summary.grades[name]+' '+gradeName[name]).join(', ')}>
+     {grades.filter(name=>summary.grades[name]>0).map(name=><span key={name} data-grade={name} style={{flexGrow:summary.grades[name]}} aria-hidden="true">{summary.grades[name]}</span>)}
+    </div>
+    <ul className="v7-rc-legend" aria-hidden="true">{grades.map(name=><li key={name} data-grade={name}><GradeGlyph grade={name} size={14}/>{gradeName[name]}</li>)}</ul>
    </section>}
    {tomorrow!==undefined&&<p className="v7-rv-note" aria-label="Next round">Next: {tomorrow.toLocaleString()} {tomorrow===1?'card':'cards'} tomorrow</p>}
   </>}

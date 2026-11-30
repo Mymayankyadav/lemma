@@ -1,39 +1,19 @@
-import {isFlagOn} from '../../../flags';
 import {useMemo} from 'react';
 import {MEANING_ICON} from '../../../ui/v7/meanings';
 import type {CalendarBlockRecord,StudyEntryRecord} from '../../../data/study/contract';
 import type {ProjectSummary} from '../../../data/types';
-import {formatDuration,formatShortDate,formatTimeLeft} from '../../../lib/format';
+import {formatDuration,formatShortDate} from '../../../lib/format';
 import {SubjectMark,subjectClass,subjectFromClass} from '../../../ui/v7/Subject';
-import {kitSubject} from '../../atlas/v7/model';
 import {agendaGroups,calendarRange,shiftDay} from '../model';
-import {dueForDay,type CalendarDues,type DueItem} from '../deadlines/DueDayItems';
+import {dueForDay,type CalendarDues} from '../deadlines/DueDayItems';
 import {OverlapMarkers,useCalendarOverlaps} from '../overlaps/OverlapMarkers';
 import {matchingAcknowledgement,overlapWindows} from '../overlaps/model';
 import type {BlockLook} from './DayGrid';
 import {agendaTimeColumn,collapseEmptyRuns,nothingPlanned} from './viewModel';
 import {loggedSessions,sessionCaption} from './loggedSessions';
 
-const origin=(kind:string)=>kind==='owner'?'Deadline':kind==='project_target'?'Path target date':'Checkpoint due';
-/** CA2: deadlines and practice share the block row's design — time column, icon, subject rule, title in Body.
- *  B2: the time column says how long is left from the full due date and time, never the effort still left. */
-export function DueRow({item,zone,projects=[],now}:{item:DueItem;zone:string;projects?:readonly ProjectSummary[];now?:Date}){
- const options={zone,now:now??new Date(),clock24h:true};
- if(item.type==='deadline'){
-  const row=item.value,project=row.projectId?projects.find(candidate=>candidate.id===row.projectId):undefined;
-  const subject=project?kitSubject(project.subject.name):null;
-  return <li className={'v7-ag-row'+(subject?' '+subjectClass(subject):'')} data-kind="due">
-   <span className="v7-ag-time">{formatTimeLeft(row.due,options)}</span>
-   <span className="v7-ag-body"><strong><MEANING_ICON.deadline aria-hidden="true" className="v7-ag-icon"/>{row.title}</strong>
-    <small>{row.kind==='exam'&&isFlagOn('examMode')?'Exam':origin(row.origin)}{project?' · '+project.title:''}{row.remainingMinutes!==null?' · about '+formatDuration(row.remainingMinutes)+' of work':''}</small></span>
-  </li>;
- }
- const row=item.value;
- return <li className="v7-ag-row" data-kind="due">
-  <span className="v7-ag-time">{formatTimeLeft({kind:'date',date:row.nextDueDate!},options)}</span>
-  <span className="v7-ag-body"><strong><MEANING_ICON.practice aria-hidden="true" className="v7-ag-icon"/>{row.title}</strong><small>Practice due</small></span>
- </li>;
-}
+import {DueRow} from './DueRow';
+export {DueRow} from './DueRow';
 
 /** PLAN §6.5 Agenda: sticky day headings, a time column, one row design for every kind of item, runs of empty days as one line. */
 export default function AgendaList({date,today,zone,clock,entries,blocks,dues,projects,lookOf,onEdit,onAdd,clock24h,onOpenEntry}:{

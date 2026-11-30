@@ -1,6 +1,7 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {act} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
+import {MemoryRouter} from 'react-router';
 import ReviewRoundV7 from '../../../src/features/review-run/v7/ReviewRoundV7';
 
 const fixture=vi.hoisted(()=>({
@@ -10,7 +11,10 @@ const fixture=vi.hoisted(()=>({
 vi.mock('../../../src/data/StudyUiRelease',()=>({useStudyUi:()=>fixture.released}));
 vi.mock('../../../src/data/authBoundary',()=>({authOwner:()=>null,authGeneration:()=>0,onAccountChange:()=>()=>{}}));
 vi.mock('../../../src/data/mode',()=>({getMode:()=>'live'}));
-vi.mock('react-router',()=>({useNavigate:()=>fixture.navigate,useSearchParams:()=>[new URLSearchParams(fixture.link)]}));
+vi.mock('react-router',async importOriginal=>({
+ ...await importOriginal<typeof import('react-router')>(),
+ useNavigate:()=>fixture.navigate,useSearchParams:()=>[new URLSearchParams(fixture.link)],
+}));
 vi.mock('@tanstack/react-query',()=>({useQuery:()=>({data:null,isPending:false}),
  useQueryClient:()=>fixture.queryClient}));
 vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:{projects:[]}}),useSettings:()=>({data:null}),
@@ -31,7 +35,7 @@ beforeEach(()=>{
  host=document.createElement('div');document.body.append(host);root=createRoot(host);
 });
 afterEach(()=>{act(()=>root.unmount());host.remove();});
-async function render(){await act(async()=>{root.render(<ReviewRoundV7/>);});}
+async function render(){await act(async()=>{root.render(<MemoryRouter initialEntries={['/review/run?'+fixture.link]}><ReviewRoundV7/></MemoryRouter>);});}
 
 it.each(['target=checkpoint&id=00000000-0000-4000-8000-000000000020','id=missing-kind','concept=compactness'])(
  'never falls through to the active global round while a scoped link is unavailable: %s',async link=>{

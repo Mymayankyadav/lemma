@@ -25,14 +25,14 @@ async function paintedRange(page: Page) {
 async function openAppearance(page: Page) {
   await page.goto('/lemma/?demo=1&flags=v6Shell,v7Shell#/settings');
   await page.getByRole('link', {name: /Appearance/}).click();
-  await expect(page.getByRole('radiogroup', {name: 'Theme'})).toBeVisible();
+  await expect(page.getByRole('radiogroup', {name: 'Theme', exact: true})).toBeVisible();
 }
 
 test('Night Clear removes the graph; Stars are visible at their intended size and survive reload', async ({page}) => {
   await openAppearance(page);
   const group = page.getByRole('radiogroup', {name: 'Sky by night'});
   const choose = (name: string) => group.getByRole('radio', {name, exact: true}).click();
-  await page.getByRole('radiogroup', {name: 'Theme'}).getByRole('radio', {name: /^Night/}).click();
+  await page.getByRole('radiogroup', {name: 'Theme', exact: true}).getByRole('radio', {name: /^Night/}).click();
   await expect(group.getByRole('radio', {name: 'Graph', exact: true})).toBeChecked();
   await choose('Clear');
   expect(await paintedRange(page)).toBe(0);
@@ -59,7 +59,7 @@ test('Night Clear removes the graph; Stars are visible at their intended size an
 
 test('Day paper renders each choice and keeps it separate from the Night choice', async ({page}) => {
   await openAppearance(page);
-  const theme = page.getByRole('radiogroup', {name: 'Theme'});
+  const theme = page.getByRole('radiogroup', {name: 'Theme', exact: true});
   const paper = page.getByRole('radiogroup', {name: 'Paper by day'});
   const sky = page.getByRole('radiogroup', {name: 'Sky by night'});
   await theme.getByRole('radio', {name: /^Day/}).click();
