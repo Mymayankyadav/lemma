@@ -6,7 +6,7 @@ import {setShellRoot} from './app/shellRoot'
 import {isV7Route} from './app/v7Kit'
 import {loadShellFonts} from './app/shellFonts'
 import {markNativeApp} from './platform/native'
-import {markIPad} from './platform/ipad'
+import {markAndroid,markIPad} from './platform/ipad'
 import {bootReduceEffects} from './ui/v7/effects'
 import {bootSurfaceBeta} from './app/surfaceBeta'
 import {installSheetDrag} from './ui/v7/sheetDrag'
@@ -20,7 +20,7 @@ installSheetDrag()
 const nativeApp=markNativeApp()
 loadShellFonts(isV7Route())
 // N252: the iPad's header spacing applies before the first paint.
-if(!nativeApp)markIPad()
+if(!nativeApp){markIPad();markAndroid()}
 const root=document.getElementById('root')!
 const app=createLazyModule(()=>import('./app/mount'))
 warmInitialRoute()

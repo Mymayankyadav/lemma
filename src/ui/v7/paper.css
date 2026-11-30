@@ -17,5 +17,11 @@
   :where(html[data-v7][data-v7-beta][data-v7-ground]:not([data-v7-reduce-effects])[data-colour-theme="warm-paper"][data-v7-paper="grounds"]) {--v7-paper-image:var(--v7-ground-light-portrait);}
   :where(html[data-v7][data-v7-beta][data-v7-ground]:not([data-v7-reduce-effects])[data-colour-theme="warm-graphite"][data-v7-sky="grounds"]) {--v7-paper-image:var(--v7-ground-dark-portrait);}
  }
- :where(html[data-v7][data-v7-beta][data-v7-ground]:is([data-v7-paper="grounds"],[data-v7-sky="grounds"])) body {background-position:center;background-repeat:no-repeat;background-attachment:fixed;}
+ /* The ground is its own fixed, GPU-composited layer sized to the large viewport (100lvh), not the body's fixed
+    background: a mobile browser's address bar showing and hiding changes the visible height, which made a fixed,
+    cover-sized background rescale and jump while scrolling. The body is transparent so its own box does not paint over
+    the layer (the root keeps the page colour, and the layer paints it too). */
+ :where(html[data-v7][data-v7-beta][data-v7-ground]:not([data-v7-reduce-effects]):is([data-colour-theme="warm-paper"][data-v7-paper="grounds"],[data-colour-theme="warm-graphite"][data-v7-sky="grounds"])) body {background:transparent;}
+ :where(html[data-v7][data-v7-beta][data-v7-ground]:not([data-v7-reduce-effects]):is([data-colour-theme="warm-paper"][data-v7-paper="grounds"],[data-colour-theme="warm-graphite"][data-v7-sky="grounds"])) body::before {content:"";position:fixed;inset:0 0 auto 0;height:100lvh;z-index:calc(var(--v7-z-base) - 1);pointer-events:none;
+  background:var(--v7-role-surface-page) var(--v7-paper-image) center / cover no-repeat;transform:translateZ(0);will-change:transform;}
 }

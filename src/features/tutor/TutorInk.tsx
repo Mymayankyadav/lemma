@@ -11,7 +11,6 @@ import {TUTOR_ATTACHMENT_COUNT,type TutorAttachment,type TutorDrawingInk,type Tu
 import {assertTutorInkScope,editInkDraft,emptyInk,finishStagedDrawing,keepDraftImage,readInkDraft,readTutorImage,writeInkDraft,
   type InkDraft,type InkRecovery,type TutorInkScope} from '../../data/tutor/ink-storage';
 import {MathText} from '../../ui/MathText';
-import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {EQUATION_MODEL,EQUATION_MODEL_BYTES} from './input/equationModel';
 import {EquationDownloadRequired,equationModelCached,recognizeEquation} from './input/equationRecognizer';
 import './scratchpad.css';
@@ -88,7 +87,8 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
   onMigrateImages:(ids:string[])=>boolean;editingImageId:string|null;referencedImageIds:readonly string[];
   canInsertImage:boolean;canMigrate:boolean;answerLength:number;
 }) {
-  const screens=useSurfaceBeta();
+  // Owner (30 Nov 2026): with Beta testing the scratch pad is the regular one (its tool row, pencil-only switch and send).
+  const screens=false;
   const {draft}=ink;
   const editingAsset=draft.photos.find(image=>image.id===editingImageId);
   const working=editingImageId&&draft.editingDrawing?.id===editingImageId
@@ -414,7 +414,7 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
             viewport.scrollLeft-=dx;
             viewport.scrollTop-=dy;
           }
-        }} mode={canDraw&&!preparing?mode:'hand'} width={working.width} accent={working.accent} recordBrush={screens} label="Draw your answer"/>
+        }} mode={canDraw&&!preparing?mode:'hand'} width={working.width} accent={working.accent} recordBrush label="Draw your answer"/>
     </div>
     <p id={hintId} className="tutor-scratch-hint">{screens?'Two fingers to scroll':'Two fingers to move paper · Three to scroll chat'}</p>
     </div>
@@ -432,7 +432,7 @@ export const TutorInkTray=memo(function TutorInkTray({ink,shown,photoActions,pho
   return <>
     {pad&&<FullscreenPaper active={fullscreen} onExit={()=>{flushDot();setFullscreen(false);}} label="Scratch pad, full screen">{pad}</FullscreenPaper>}
     <Sheet open={Boolean(reading)&&shown} onClose={closeReading} title="Recognize equation">
-      <div className={screens?'tutor-equation-recognition':'tutor-equation-reading'} aria-live="polite">
+      <div className="tutor-equation-recognition" aria-live="polite">
         {reading?.phase==='ask'&&<>
           <p>Lemma reads your handwriting on this device with {EQUATION_MODEL.name} ({EQUATION_MODEL.license} licence). It downloads
             the model once, about {megabytes} MB, and works offline after that.</p>
