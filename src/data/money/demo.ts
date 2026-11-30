@@ -262,8 +262,16 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
           const supply = state.supplies.find(supply => supply.id === line.supplyItemId && !supply.archived && supply.unit.toLowerCase() === line.unit?.toLowerCase()) ?? reject('Choose a supply with the same unit.');
           // A historical receipt must not be added again on top of a later physical stock count.
           if (document.issuedOn > supply.observedOn) {
-            supply.quantity = decimalText(investmentDecimal(supply.quantity) + investmentDecimal(line.quantity ?? '1'));
-            supply.estimatedQuantity = supply.quantity; supply.grade = 'reported'; supply.version++;
+            delete supply.levelEstimate;
+            if (supply.levelState && supply.levelState !== 'out') {
+              supply.status = 'check'; supply.grade = 'missing';
+            } else {
+              supply.quantity = decimalText(investmentDecimal(supply.quantity || '0') + investmentDecimal(line.quantity ?? '1'));
+              supply.estimatedQuantity = supply.quantity; supply.grade = 'reported';
+              supply.status = Number(supply.quantity) <= supply.reorderAt ? 'low' : 'enough';
+              delete supply.levelState;
+            }
+            supply.version++;
             mark(supply.id, supply.version, 'supply_items');
           }
         }
@@ -440,11 +448,18 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
     } else if (resource === 'money_grants' && operation === 'create') reject('Connect a signed-in account to issue a live chat credential');
     else if (resource === 'supply_items' && operation === 'observe') {
       const supply = state.supplies.find(value => value.id === target.id)!;
-      const quantity = Number(patch.quantity);
+      const submitted = patch.levelState;
+      const levelState = submitted === 'enough' || submitted === 'low' || submitted === 'out' ? submitted : undefined;
+      if ('levelState' in patch && (!levelState || patch.kind !== 'level'))
+        reject('Choose Enough, Low or Finished for a level observation');
+      const quantity = levelState ? 0 : Number(patch.quantity);
       if (!Number.isFinite(quantity) || quantity < 0) reject('Enter a non-negative quantity');
-      supply.quantity = String(quantity); supply.estimatedQuantity = String(quantity);
+      supply.levelState = levelState; delete supply.levelEstimate;
+      supply.quantity = levelState ? '' : String(quantity);
+      supply.estimatedQuantity = levelState ? levelState === 'out' ? '0' : '' : String(quantity);
       supply.observedOn = civilDate(String(patch.observedOn ?? state.asOf.slice(0, 10))); supply.grade = 'reported';
-      supply.status = quantity === 0 ? 'out' : quantity <= supply.reorderAt ? 'low' : 'enough'; supply.version++; mark(supply.id, supply.version);
+      supply.status = levelState ?? (quantity === 0 ? 'out' : quantity <= supply.reorderAt ? 'low' : 'enough');
+      supply.version++; mark(supply.id, supply.version);
     } else if (operation === 'create' || operation === 'add') {
       const values = safePatch(resource, patch), common = { id: target.id, version: 1 };
       if (!collection) reject('Unsupported resource');
@@ -463,6 +478,12 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       };
       if (!defaults[resource]) reject('This resource needs its dedicated command');
       if (!values.label && !values.title) reject('Enter a name');
+      if (resource === 'supply_items' && values.quantity !== undefined) {
+        const quantity = Number(values.quantity), reorder = Number(values.reorderAt ?? 1);
+        if (!Number.isFinite(quantity) || quantity < 0) reject('Enter a non-negative quantity');
+        values.estimatedQuantity = String(quantity);
+        values.status = quantity === 0 ? 'out' : quantity <= reorder ? 'low' : 'enough';
+      }
       rows.push({ ...defaults[resource], ...values, ...common }); mark(target.id, 1);
     } else if (operation === 'update') { Object.assign(row!, safePatch(resource, patch), { version: version + 1 }); mark(); }
     else {
@@ -576,14 +597,14 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
         expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), grade: 'estimated',
         facts: [{ label: 'Available now', fact: state.availableNow }, { label: 'Protected reserve', fact: moneyFact(state.settings.reserveMinor, evaluatedAt, 'reported') },
           ...(safe === null ? [] : [{ label: 'Current spending limit', fact: moneyFact(safe, evaluatedAt, 'estimated') }])] as MoneyEvaluationContext['facts'],
-        stock: supply && Number.isSafeInteger(Number(supply.quantity)) ? { quantity: Number(supply.quantity),
+        stock: supply && (supply.levelState || Number.isSafeInteger(Number(supply.quantity))) ? { quantity: supply.levelState ? null : Number(supply.quantity),
           ageDays: Math.max(0, Math.floor((Date.parse(moneyToday(state.settings.timeZone)) - Date.parse(supply.observedOn)) / 86400000)),
           dailyRate: supply.dailyRate, minimum: Math.floor(supply.reorderAt) + 1, grade: supply.grade,
           shape: 5, rate: 5 / Math.max(.001, supply.dailyRate) } : null,
       };
       const generated = buildMoneyProof(request, context);
       const proof: ProofCard = { ...generated, id, version: (old?.version ?? 0) + 1, code: `D-${state.decisions.length + (old ? 0 : 1)}`,
-        kind: request.kind, currency: 'INR', status: 'evaluated', verdict: generated.verdict as ProofCard['verdict'],
+        kind: request.kind, currency: 'INR', status: 'evaluated', engine: 'simple', policyVersion: 'money-native-1', verdict: generated.verdict as ProofCard['verdict'],
         assumptions: ['Synthetic demo evaluation; no payment or return guarantee.', ...generated.assumptions] };
       if (old) state.decisions[state.decisions.indexOf(old)] = proof; else state.decisions.push(proof);
       save(); return structuredClone(proof);

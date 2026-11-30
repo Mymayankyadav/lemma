@@ -1,89 +1,68 @@
 # Lemma Money implementation checklist
 
-Owner task N296 consolidates the supplied nine-phase plan into one PR. Source-plan IDs below are traceability labels, not separate PRs. The internal item was corrected after CI identified N261 as an existing unrelated UI-audit claim.
+Owner task **N296**, PR **#1907**, consolidates the attached nine-phase plan into one branch. The plan's N261–N295 labels below are traceability references; they do not claim the unrelated UI tasks with those numbers.
 
-## Done
+## Takeover status · 1 December 2026
 
-- [x] Read the attached plan and existing repository rules; identify baseline `a0d1fdd`.
-- [x] Assign three GPT-6.2 Sol lanes: backend/MCP, deterministic engine, and UI.
-- [x] Keep one branch and PR; use checkpoint pushes at most 15 minutes apart.
-- [x] Use recommended initial choices: Library placement, CSV/PDF first, no new dependencies, 95% certainty, editable reserve, L2 ceiling, and research-only heavy models.
+Agent `chat-932816#r4w2` is completing the existing implementation with three GPT-6.2 Sol lanes (backend, engine and UI), while also implementing and reviewing code. The branch includes main's current Beta testing surfaces. Checkpoints are committed and published within the Owner's fifteen-minute cadence.
 
-## Implemented and reviewed
+**Local checks are skipped at the Owner's explicit request.** No takeover test, lint, typecheck, build, database harness, Android check or simulation run is claimed. New regression cases are source changes for hosted CI and subsequent review. Earlier authors' validation reports below are historical and do not establish that the current tree passes.
 
-- [x] Six default-off flags and typed app contracts.
-- [x] Exact synthetic persona balances and holdings.
-- [x] Private ledger tables, deferred balance rules, immutable postings and compensating reversals.
-- [x] Idempotent versioned ledger commands and private receipts.
-- [x] Focused PostgreSQL owner/OAuth/provenance/reversal checks passed.
-- [x] Live/demo adapter foundations and shared local capture parser.
-- [x] Money screens and owner-scoped live/demo adapters, including Today, Capture, Calendar, Search and Inbox.
-- [x] CSV/PDF statement review, bounded pagination, arithmetic proofs, linking and compensating import rollback.
-- [x] Shared deterministic/probabilistic forecasting and investment calculations, with seeded worked examples.
-- [x] Separate seven-tool Money MCP profile, bounded schemas/bodies, expiring hashed grants, purposes and revocation.
-- [x] Android opt-in structured alerts, owner-bound encrypted queue and token-bound uploads; no raw SMS upload.
-- [x] Device lock and guarded UPI handoff, with provider observation required for reconciliation.
-- [x] Authenticated encrypted backup with password confirmation and account-change protection.
-- [x] Investment report and document-import contracts, live queries and synthetic demo FIFO trades.
-- [x] Advanced runtime attestation, closed-origin calibration and automatic conservative fallback.
+## Implemented
 
-## Remaining implementation
+| Plan area | Implemented behavior | Qualification boundary |
+| --- | --- | --- |
+| Foundations, N261–N264 | Six default-off flags, typed contracts, exact synthetic persona, private ledger, versioned idempotent commands, balanced immutable postings and compensating reversals | Real data never falls back to synthetic balances |
+| Ledger, N265–N267 | Five Money destinations, accounts, entries/categories, owner-scoped live/demo adapters, Capture and Today integration | Missing balances remain missing; financial text is masked by default |
+| Evidence, N268–N271 | CSV/selectable PDF review, arithmetic proofs, bounded pagination, matching/categorisation review, reconciliation and compensating rollback | User uploads and device alerts retain their original evidence grades |
+| Forecast, N273–N276 | Bills/series, cash flow, safe-to-spend, calibration, shadow promotion and Simple fallback | Advanced requires current-source validation/release receipts and owner evidence; failed gates remain closed |
+| Decisions, N277–N280 | Supplies, purchase proofs, Inbox proposals, anomalies, owner-reviewed matching and typed coarse stock observations | A coarse report cannot manufacture a measured count or bypass a duplicate-purchase rule |
+| Phone/integration, N281–N282 | Opt-in structured Android alerts, encrypted owner-bound intake/outbox, sharing, reminders, Calendar and Search | Physical-device qualification remains outstanding; raw SMS is not uploaded |
+| Investments, N283–N288 | Reference data, holdings/CAS, optional broker sync, dated accrual inputs, performance, risk, factors and expected shortfall | Unknown cost basis or incomplete cash-flow history withholds complete-return claims |
+| Goals/rebalancing, N289–N290 | Goal projections, allocation bands, FIFO plans, effective-dated tax estimates and harvesting review | Plans are estimates; they do not execute trades |
+| Scoped MCP, N291–N292 | Separate seven-tool Money profile, bounded bodies, expiring hashed grants, stated purposes and revocation | Study clients cannot obtain financial bodies; chat cannot execute payments |
+| Meals/transport/handoffs, N293–N294 | Meal alternatives, explicit travel buffers, preferences, policy comparisons, reviewed UPI/Kite carts, device lock, handoff history and evidence reconciliation | Launch is not payment success; provider evidence is required |
 
-Whole-phase checks remain open until their screen, server boundary and self-review agree. Current work is concentrated in the last live statistical integrations, handoff evidence and the final review.
+## Takeover fixes and integrated decisions
 
-- [x] App TypeScript check passed after initial Money screens and integration.
-- [x] Domain SQL applied in focused PostgreSQL harness; deferred unbalanced writes and cross-account/currency constraints exercised.
-- [x] Shared forecast/evidence/supplies and investment calculation modules pass strict TypeScript checks.
+- [x] Merge main without replacing the Beta testing switch or any of its four palettes: Warm Paper, Warm Graphite, Catppuccin Latte and Catppuccin Latte Dark.
+- [x] Keep Money out of the immersive screen list so all five main destinations remain visible.
+- [x] Apply shared semantic tokens and control roles to Money actions, rows, tabs and empty states; keep the cash chart responsive and privacy-gated.
+- [x] Transfer Capture text using an owner-bound, destination-specific draft; consume it only after the form commits, with explicit accessible field labels.
+- [x] Learn matching from real owner-reviewed outcomes, with chronological train/calibration/evaluation separation and a held-out improvement requirement. Exact-reference automatic linking retains independent qualification.
+- [x] Carry `enough`, `low` and `out` as typed stock observations. Persist bounded estimates against owner, item version, observation identity and owner day; refresh through the daily worker.
+- [x] Add unaffected-category comparison inputs to observational policy experiments; exclude categories affected by overlapping policies or experiments.
+- [x] Bind live component receipts, calibration origins and resumed forecast slices to the compiled source fingerprint. Historical reports are not relabelled as fresh evidence.
+- [x] Reconcile late-arriving confirmed bank evidence using the original handoff value-date window and unique reference. Expiry never authorizes a second payment.
+- [x] Preserve CAS folios using account-scoped hashed identities. Repeated statements deduplicate within a folio; separate folios retain separate transactions. Partial-date valuations and unknown opening basis remain explicit.
+- [x] Require the reviewed payee name, amount, INR currency and reconciliation reference at Android's UPI boundary; reject ambiguous authorities, repeated decoded fields and unreviewable control characters.
+- [x] Apply the long-term surcharge cap separately from slab-taxed short-term gains. The code cites the enacted Finance Act 2026 and includes unexecuted regression cases for both terms.
+- [ ] Finish cross-lane source review, close its findings, generate the final compiled-source metadata and publish the final checkpoint.
+- [ ] Record hosted CI status for the final published head without substituting an older passing result.
 
-- [x] Foundations: flags, contracts, persona, owner-scoped ledger, command receipts/undo and seeded harness (plan N261–N264).
-- [x] Ledger: Money hub, accounts, entries/categories, Capture and Today integration (N265–N267).
-- [x] Evidence: CSV/PDF, proof checks, bounded matching/categorisation review and reconciliation (N268–N271).
-- [x] Forecast: bills/series, cash flow, safe-to-spend, calibration and shadow promotion gates (N273–N276); failed quality gates remain closed.
-- [ ] Decisions: supplies, purchase proofs, Inbox proposals and anomalies (N277–N280).
-- [x] Phone/integration: opt-in structured intake, owner-bound sharing, reminders, Calendar and Search (N281–N282); physical-device qualification remains pending.
-- [x] Investments: reference data, holdings/CAS, optional broker sync, accrual inputs/projections, performance and risk (N283–N288).
-- [x] Goals, rebalancing and effective-dated tax calculations/plans (N289–N290).
-- [x] Scoped MCP context/query/evaluate/records/proposals and Connections (N291–N292).
-- [ ] Meals/transport preferences and guarded UPI/Kite handoffs (N293–N294).
-- [ ] Integrated self-review, targeted validation, final push and PR checklist.
+## Conditional work and release gates
 
-## Conditional release gates
+- [ ] **XLS/XLSX, N272:** conditional on the plan's dependency approval. Initial scope remains CSV/PDF with existing dependencies.
+- [ ] **Default-on release, N295:** requires independent Harden, migration/Android qualification and the Owner's release decision. All six Money flags stay off.
+- [ ] **Independent Supabase review:** review new tables, service-only functions, owner joins and compatible replacements before merge. Existing migrations and protected CI rules are unchanged.
+- [ ] **Provider configuration:** trusted bank evidence ingestion, broker credentials/provider identity and OAuth configuration need real deployment setup. A CSV upload or notification does not substitute for a trusted feed.
+- [ ] **Device and theme qualification:** actual Android permissions, lock/share/handoff behavior and visual review across the four palettes need their normal release qualification.
+- [ ] **Model qualification:** run the frozen source against validation and held-out release cohorts, then obtain sufficient independent owner history. Synthetic fixtures cannot prove live calibration or causality.
 
-- [ ] XLS/XLSX parser (N272): remains outside initial CSV/PDF choice until the named new dependency is approved.
-- [ ] Default-on release (N295): requires independent Harden, migration/Android validation and Owner release decision; Build keeps flags off.
-- [ ] Real account/provider credentials, OAuth provider configuration, physical-device permissions and live quality evidence are deployment qualifications; synthetic fixtures do not prove them.
+## Evidence and privacy invariants
 
-## Review decisions
+A reversal preserves the original economic fact and adds equal opposite postings. Browser mutation is restricted to authorized commands; financial request/results do not enter shared study audit rows. Asynchronous requests bind the checked owner and bearer, and privacy resets when the view changes. Missing balances and acquisition basis stay missing.
 
-- A reversal preserves original posted economic facts and adds equal opposite postings. It must not erase the original from balance history.
-- Browser writes are restricted to an explicitly authorized command boundary; protected tables have no direct browser mutation grants.
-- Financial request/result bodies stay out of shared study receipt/audit rows readable by study OAuth clients.
-- Every asynchronous Money request binds the checked bearer; an account switch cannot substitute a second owner's token.
-- A missing balance or acquisition basis stays missing. A zero default must never manufacture available cash or investment profit.
-- Actual pinned MCP SDK checks pass. The local browser runtime is unavailable, so visual/device release qualification remains explicit.
-- Validation harness failures are retained: the series-date and reserve-breach gates currently keep Advanced closed.
+UPI/Kite history distinguishes preparation, provider handoff, observation, reconciliation, mismatch and expiry. Owner reports describe an outcome without becoming payment evidence. Cash-flow completeness, source identity and holding date remain part of every investment estimate's provenance.
 
-## Latest verification checkpoint
+## Verification record
 
-- Production build passed, including PWA artifacts and asset lint.
-- Route regression, exact decimal/FIFO accounting, receipt deduplication, owner-bound sessions, scoped MCP and private SQL interactions have focused regression coverage.
-- Worker paths exercised app ledger → insight review → forecast checkpoint and official-domain reference ingestion.
-- Signed-out/share races, demo reserve/envelope parity, preferences/experiments controls, owner-bound offline manual entries and generic reminders have connected implementations and focused checks.
-- GitHub's migration scope check passes on `b9f6dcc` after splitting new migrations into readable thematic files. CI rules were not changed.
+### Takeover
 
-### Owner/session and intake review
+- Source review covers UI/API contracts, owner changes, proof-to-handoff freshness, bank evidence direction/provenance, stock cache freshness, model source gates, CAS identity and native URI validation.
+- Regression sources were added or extended for Capture, five-destination privacy, stock, matching, experiment controls, CAS overlap, late evidence, source qualification, tax surcharge and Android UPI inputs. They have not been run locally in this takeover.
+- Hosted scope and merge-conflict checks passed on `83258f5`. The preceding head `dee5540` reported Capture prefill, Money navigation and source-fingerprint failures; their code paths are addressed in the takeover. Final-head results must be recorded separately.
 
-- Explicit signed-out sessions refuse cached bearers; native share responses retain the identity captured before their first await.
-- Offline manual entries use a separate encrypted, bounded outbox with exact operation IDs. Transfers, grants and handoffs are excluded.
-- Budget calculations include global/weekly split expenses, refunds, active reservations and card liabilities exactly once.
-- The native parser passes 105 synthetic checks across bank sender formats, four UPI apps, Hindi digits/directions, ambiguous payments and credential exclusions.
-- Later migrations were split into thematic files for inspection. Remaining implementation review is concentrating on evidence-driven handoff reconciliation, CAS cash flows, factor analysis and the complete release harness.
+### Historical reports from the previous author
 
-### Handoff and investment review
-
-- The live handoff history distinguishes preparation, provider handoff, observed evidence, reconciliation, mismatches and expiry. Owner outcome reports do not become payment evidence.
-- Kite baskets carry the server handoff reference through the provider's supported order tag; order-to-fill correlation prevents an unrelated same-symbol trade being claimed by a handoff.
-- CAS dividends, reinvestment and unambiguous paired switches have separate holding and portfolio cash flows. Unknown opening units or ambiguous flows withhold complete-return claims.
-- Demo harvesting plans preserve reported tax/fee assumptions and the separate rebuy review date, without executing trades.
-- Safe-to-spend stays missing during cold start until at least three completed months of observed essentials are available.
-- Remaining final wiring: calibrated owner-data matching, censored level-stock estimates, unaffected-category policy comparisons, expected-shortfall display and final source-matched validation/release reports.
+PR comments record focused PostgreSQL, TypeScript, unit, native parser, MCP and build checks on earlier checkpoints, including 105 synthetic native-parser cases. These reports remain part of PR history and are not repeated as current verification. Existing research report failures, including series-date and reserve-breach gates, are retained; Advanced stays closed until fresh evidence qualifies it.

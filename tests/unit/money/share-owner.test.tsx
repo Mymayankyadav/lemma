@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { publishAuth } from '../../../src/data/authBoundary';
 import { MoneyShareChoice } from '../../../src/features/money/ShareChoice';
 import { MoneyPrivacyProvider } from '../../../src/features/money/components';
+import { setMoneyImportFile, useMoneyImportFile, type MoneyImportRoute } from '../../../src/features/money/importFile';
+import { parseInvestmentImport } from '../../../src/features/money/parseInvestmentImport';
 import type { SharedItem } from '../../../src/platform/bridge';
 import { MONEY_SHARE_RECEIVED, holdMoneyShare, holdSharedSources, sharedItems, takeMoneyShare, takeSharedSources } from '../../../src/platform/share';
 
@@ -59,6 +61,10 @@ describe('Money share destination', () => {
     </MemoryRouter></StrictMode>);
   }
 
+  function ImportDestination({ route }: { route: MoneyImportRoute }) {
+    return <output>{useMoneyImportFile(route)?.name}</output>;
+  }
+
   it('keeps private names out of a batch and holds remaining files when one goes to Study', async () => {
     const pdf = new File(['pdf'], 'Private equity statement.pdf', { type: 'application/pdf' });
     const csv = new File(['csv'], 'Private bank export.csv', { type: 'text/csv' });
@@ -83,5 +89,30 @@ describe('Money share destination', () => {
     holdMoneyShare([file]);
     await act(async () => renderChoice(false));
     expect(host.textContent).toContain(file.name);
+  });
+
+  it('keeps a staged file through Strict Mode for its selected import route', async () => {
+    const file = new File(['csv'], 'Owner statement.csv', { type: 'text/csv' });
+    setMoneyImportFile(file, '/money/invest/import');
+    await act(async () => root.render(<StrictMode><ImportDestination key="bank" route="/money/import"/></StrictMode>));
+    expect(host.textContent).toBe('');
+    await act(async () => root.render(<StrictMode><ImportDestination key="investment" route="/money/invest/import"/></StrictMode>));
+    expect(host.textContent).toBe(file.name);
+    await act(async () => root.render(<StrictMode><ImportDestination key="again" route="/money/invest/import"/></StrictMode>));
+    expect(host.textContent).toBe('');
+  });
+});
+
+describe('Detailed CAS preview parsing', () => {
+  it('keeps folio identifiers available for local hashing and out of the preview payload', () => {
+    const rawFolio = 'ACCOUNT-FOLIO-771';
+    const report = parseInvestmentImport('cas', [
+      `Folio No: ${rawFolio} Fixture index fund ISIN: INF879O01027`,
+      'Opening balance: 2', 'Closing balance: 2', 'NAV: 10', 'Market value: 20',
+    ].join('\n'));
+    expect(report.valid).toBe(true);
+    expect(report.casFolioIds).toEqual([rawFolio]);
+    expect(JSON.stringify(report.payload)).not.toContain(rawFolio);
+    expect(report.payload?.folios).toEqual([expect.objectContaining({ label: 'Fixture index fund' })]);
   });
 });

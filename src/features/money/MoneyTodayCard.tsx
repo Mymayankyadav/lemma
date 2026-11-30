@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CalendarClock, ChevronRight, IndianRupee } from 'lucide-react';
 import { Link } from 'react-router';
+import { onAccountChange } from '../../data/authBoundary';
 import type { MoneyTodayCard as TodayCardModel } from '../../data/money/contract';
 import { hiddenAmount, maskMoney, moneyDate, moneyText } from './format';
 import { Grade } from './components';
@@ -10,8 +11,9 @@ export function MoneyTodayCard({ card }: { card: TodayCardModel }) {
   const [revealed, setRevealed] = useState(false);
   useEffect(() => {
     const conceal = () => { if (document.visibilityState === 'hidden') setRevealed(false); };
+    const unsubscribe = onAccountChange(() => setRevealed(false));
     document.addEventListener('visibilitychange', conceal);
-    return () => document.removeEventListener('visibilitychange', conceal);
+    return () => { unsubscribe(); document.removeEventListener('visibilitychange', conceal); };
   }, []);
   if (card.hidden) return null;
   const hidden = card.blurAmounts && !revealed;
@@ -20,9 +22,9 @@ export function MoneyTodayCard({ card }: { card: TodayCardModel }) {
   const fact = allowance ?? safe ?? usable(card.availableNow);
   const urgent = card.urgent;
   return <section className="v7-card money-today-card" aria-label="Money">
-    <Link to="/money" className="money-today-link"><IndianRupee aria-hidden="true"/><strong>Money</strong><ChevronRight aria-hidden="true"/></Link>
+    <Link to="/money" className="money-today-link" data-v7-state="row"><IndianRupee aria-hidden="true"/><strong>Money</strong><ChevronRight aria-hidden="true"/></Link>
     {fact && <div className="money-today-amount">
-      {hidden ? <button type="button" className="money-today-reveal" onClick={() => setRevealed(true)} aria-label="Amount hidden. Double-tap to show">{hiddenAmount} <span>Show</span></button>
+      {hidden ? <button type="button" className="money-today-reveal money-number" data-v7-state="button" onClick={() => setRevealed(true)} aria-label="Amount hidden. Double-tap to show">{hiddenAmount} <span>Show</span></button>
         : <strong className="money-number">{moneyText(fact.value)} {allowance ? 'safe today' : safe ? 'safe to spend' : 'available now'}</strong>}
       <Grade grade={fact.grade} asOf={fact.asOf}/>
     </div>}

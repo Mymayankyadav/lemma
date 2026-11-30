@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { moneyId } from '../../src/data/money/persona';
+import { setBetaTesting } from './helpers/beta';
 
 const money = '/lemma/?demo=1&flags=v7Shell,money,moneySupplies,moneyInvest';
 
@@ -29,6 +31,59 @@ test('Capture pre-fills a Money ledger entry and the saved entry appears in Spen
   await expect(page.getByRole('heading', { name: 'Log spend', exact: true })).toBeAttached();
   await expect(page.getByLabel('Amount (₹)', { exact: true })).toHaveValue('120');
   await expect(page.getByLabel('Account', { exact: true })).not.toHaveValue('');
+  await expect(page.getByRole('combobox', { name: 'Account', exact: true })).toHaveValue(moneyId(3));
   await page.getByRole('button', { name: 'Add spend', exact: true }).click();
   await expect(page.getByRole('link', { name: /chai cash/i })).toBeVisible();
+});
+
+test('Money uses the active Beta palette for its primary action', async ({ page }) => {
+  await setBetaTesting(page);
+  await page.goto(`${money}#/settings?section=appearance`);
+  const options = page.getByRole('radiogroup', { name: 'Colour theme', exact: true });
+  await options.getByRole('radio', { name: 'Catppuccin Latte Dark', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-colour-theme', 'catppuccin-latte-dark');
+  await page.goto(`${money}#/money`);
+  await expect(page.locator('html')).toHaveAttribute('data-v7-beta', '');
+  const ask = page.getByRole('link', { name: 'Ask Lemma', exact: true });
+  await expect(ask).toBeVisible();
+  const colours = await ask.evaluate(element => {
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--v7-role-action-bg').trim();
+    const probe = document.createElement('span');
+    probe.style.color = accent;
+    document.body.append(probe);
+    const expected = getComputedStyle(probe).color;
+    probe.remove();
+    return { accent, expected, actual: getComputedStyle(element).backgroundColor };
+  });
+  expect(colours.accent).toMatch(/^#[a-f0-9]{6}$/i);
+  expect(colours.actual).toBe(colours.expected);
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveCount(5);
+});
+
+test('recording a coarse stock level preserves its meaning and can be undone', async ({ page }) => {
+  await page.goto(`${money}#/money/supplies/${moneyId(402)}`);
+  const observation = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Last observation', exact: true }) });
+  await expect(observation.getByText('1 litres', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Update stock', exact: true }).click();
+  await page.getByRole('group', { name: 'Record stock level' }).getByRole('button', { name: 'Low', exact: true }).click();
+  await expect(observation.getByText('Low', { exact: true })).toBeVisible();
+  await expect(observation.getByText('0 litres', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(observation.getByText('1 litres', { exact: true })).toBeVisible();
+});
+
+test('Ask compares travel quotes with explicit buffers for a hard arrival deadline', async ({ page }) => {
+  await page.goto(`${money}#/money/ask`);
+  await page.getByRole('radio', { name: 'Cab or train?', exact: true }).click();
+  await page.getByLabel('Leave at', { exact: true }).fill('08:30');
+  await page.getByLabel('Arrive by', { exact: true }).fill('09:00');
+  await page.getByLabel('Train cost (₹)', { exact: true }).fill('35');
+  await page.getByLabel('Train time (minutes)', { exact: true }).fill('15');
+  await page.getByLabel('Train delay buffer (minutes)', { exact: true }).fill('5');
+  await page.getByLabel('Cab cost (₹)', { exact: true }).fill('280');
+  await page.getByLabel('Cab time (minutes)', { exact: true }).fill('20');
+  await page.getByLabel('Cab delay buffer (minutes)', { exact: true }).fill('5');
+  await page.getByRole('button', { name: 'Check', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Choose Train.', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Options checked', exact: true })).toBeVisible();
 });

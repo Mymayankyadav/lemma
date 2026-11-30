@@ -40,7 +40,7 @@ export function KiteBasket({ snapshot, id }: { snapshot: MoneySnapshot; id: stri
   const eligible = plan?.status === 'accepted' && plan.watermark === snapshot.watermark && legs.length > 0 && legs.length <= 20 && legs.length === plan.legs.length;
   const eligibleProof = proof && proof.kind === 'rebalance' && proof.verdict === 'buy' && proof.watermark === snapshot.watermark &&
     Date.parse(proof.expiresAt) > Date.now() && proof.options.some(option => option.key === 'buy' && option.feasible) && proof.rules.every(rule => !rule.hard || rule.passed);
-  useEffect(() => onAccountChange(() => { setBasket(null); setProof(null); setPrepared(null); setApproved(false); }), []);
+  useEffect(() => onAccountChange(() => { setBasket(null); setProof(null); setPrepared(null); setApproved(false); setSubmitted(false); setError(''); }), []);
 
   async function run(work: (stillCurrent: () => boolean) => Promise<void>) {
     if (pending.current || !eligible || hidden || !online || !plan) return;
@@ -96,7 +96,14 @@ export function KiteBasket({ snapshot, id }: { snapshot: MoneySnapshot; id: stri
     {basket ? <div className="v7-card money-stack">
       <p>Review and confirm each order on Kite’s own screen.</p>
       {!hidden && basket.generation === authGeneration() && <form method="post" action={basket.target} target="_blank" rel="noopener noreferrer" onSubmit={event => {
-        if (submitted || authGeneration() !== basket.generation) event.preventDefault(); else setSubmitted(true);
+        if (submitted || authGeneration() !== basket.generation) { event.preventDefault(); return; }
+        if (!proof || proof.watermark !== snapshot.watermark || Date.parse(proof.expiresAt) <= Date.now()) {
+          event.preventDefault();
+          setBasket(null); setProof(null); setPrepared(null); setApproved(false);
+          setError('The evidence expired. Check the plan again before opening Kite.');
+          return;
+        }
+        setSubmitted(true);
       }}>
         <input type="hidden" name="api_key" value={basket.fields.api_key}/><input type="hidden" name="data" value={basket.fields.data}/>
         <Button variant="primary" type="submit" disabled={!online || submitted}>Open Kite review <ExternalLink size={16} aria-hidden="true"/></Button>

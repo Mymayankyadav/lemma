@@ -57,8 +57,9 @@ export function Overview({ snapshot, invest, supplies, proposals }: { snapshot: 
     <div className="money-stack">
       <div className="money-stack money-hero">
         <MoneyFigure hero label={horizon ? `Safe to spend until ${moneyDate(horizon)}` : 'Safe to spend'} fact={current}
-          correction="/money/forecast" learning={snapshot.forecast?.calibration.status === 'learning'}/>
-        {!!range.length && <button type="button" className="money-quiet-action money-certainty-line" onClick={() => { if (hidden) reveal(); else setCertainty(true); }}>
+          certainty={snapshot.settings.certainty} correction="/money/forecast" learning={snapshot.forecast?.calibration.status === 'learning'}/>
+        {!!range.length && <button type="button" data-v7-state="button" className="money-quiet-action money-certainty-line" aria-haspopup={hidden ? undefined : 'dialog'}
+          onClick={() => { if (hidden) reveal(); else setCertainty(true); }}>
           {snapshot.todayAllowance && <>About <Amount minor={snapshot.todayAllowance.value}/> today</>}
           {range.filter(bound => bound.certainty !== snapshot.settings.certainty).map(bound => <span key={bound.certainty}>{bound.certainty}% <Amount minor={bound.amountMinor}/></span>)}
           {hidden && <span>Tap to show</span>}
@@ -86,7 +87,9 @@ export function Overview({ snapshot, invest, supplies, proposals }: { snapshot: 
         <div className="v7-card money-list"><MoneyRow title={<span className="money-figure-value"><Amount minor={snapshot.investmentValue.value}/></span>} to="/money/invest" meta={<Grade grade={snapshot.investmentValue.grade} asOf={snapshot.investmentValue.asOf}/>}/></div>
       </MoneySection>}
       {supplies && !!urgentSupplies.length && <MoneySection title="Supplies"><div className="money-wrap">
-        {urgentSupplies.map(item => <Link className="money-chip money-chip-link" data-tone="warning" key={item.id} to={`/money/supplies/${item.id}`}><Package aria-hidden="true"/>{item.label} · {item.status === 'enough' || item.status === 'check' ? 'use soon' : item.status}</Link>)}
+        {urgentSupplies.map(item => <Link className="money-chip money-chip-link" data-tone="warning" data-v7-state="chip" key={item.id} to={`/money/supplies/${item.id}`}>
+          <Package aria-hidden="true"/><PrivateText>{`${item.label} · ${item.status === 'enough' || item.status === 'check' ? 'use soon' : item.status}`}</PrivateText>
+        </Link>)}
       </div></MoneySection>}
     </div>
     {certainty && <Sheet open title="How sure should Lemma be?" onClose={() => setCertainty(false)} className="money-sheet">

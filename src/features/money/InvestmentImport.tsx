@@ -1,5 +1,6 @@
 import { Check, FileUp, Landmark, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { sha256 } from '../../../supabase/functions/_shared/money/evidence';
 import { authGeneration } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { MoneySnapshot } from '../../data/money/contract';
@@ -13,7 +14,7 @@ import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
-import { takeMoneyImportFile } from './importFile';
+import { useMoneyImportFile } from './importFile';
 import { parseInvestmentImport } from './parseInvestmentImport';
 
 const kindLabels: Record<InvestmentImportKind, string> = { cas: 'Detailed mutual fund CAS', depository: 'Depository holdings', tradebook: 'Broker tradebook', epf: 'EPF passbook table' };
@@ -36,7 +37,8 @@ function ImportProofRows({ proofs }: { proofs: InvestmentImportPreview['proofs']
 
 export function InvestmentImport({ snapshot }: { snapshot: MoneySnapshot }) {
   const [kind, setKind] = useState<InvestmentImportKind>('cas');
-  const [file, setFile] = useState<File | null>(takeMoneyImportFile);
+  const sharedFile = useMoneyImportFile('/money/invest/import');
+  const [file, setFile] = useState(sharedFile);
   const [preview, setPreview] = useState<InvestmentImportPreview | null>(null);
   const [proofs, setProofs] = useState<InvestmentImportPreview['proofs']>([]);
   const [rowCount, setRowCount] = useState(0);
@@ -71,21 +73,30 @@ export function InvestmentImport({ snapshot }: { snapshot: MoneySnapshot }) {
     try {
       const bytes = await file.arrayBuffer();
       if (!current()) return;
-      const digest = await crypto.subtle.digest('SHA-256', bytes);
-      const fileHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      const fileHash = await sha256(new Uint8Array(bytes));
       const text = extension === 'pdf' ? await (await import('./pdfStatement')).readMoneyPdfText(bytes, pdfPassword, controller.signal) : new TextDecoder().decode(bytes);
       if (!current()) return;
       const local = parseInvestmentImport(kind, text, { openingEmployeeMinor: parseRupees(formText(fields, 'employee')), openingEmployerMinor: parseRupees(formText(fields, 'employer')) });
       setProofs(local.proofs); setRowCount(local.rows);
       if (!local.valid || !local.payload) { setError('The document did not pass its proof checks.'); return; }
+      let payload = local.payload;
+      if (kind === 'cas') {
+        const folios = payload.folios, ids = local.casFolioIds;
+        if (!Array.isArray(folios) || !ids || ids.length !== folios.length) throw new Error('CAS folio identities are incomplete');
+        const keyed = await Promise.all(folios.map(async (folio, index) => ({ ...folio,
+          folioKey: await sha256(JSON.stringify(['lemma-cas-folio-v1', accountId, folio.isin, ids[index].trim().toUpperCase()])),
+        })));
+        payload = { ...payload, folios: keyed };
+      }
+      if (!current()) return;
       const result = await getMoneyApi().previewInvestmentImport({ kind, accountId, ...(settlement ? { cashAccountId: settlement } : {}),
-        asOfOn, fileName: `${kind}.${extension}`, fileHash, payload: local.payload });
+        asOfOn, fileName: `${kind}.${extension}`, fileHash, payload });
       if (current()) { setPreview(result); setProofs(result.proofs); }
     } catch (failure) {
       if (!current()) return;
       if (failure instanceof Error && failure.message === 'This statement needs its PDF password.') { setPassword(true); setError(failure.message); }
       else setError('Could not verify this investment file. Check the selected format and the document details.');
-    } finally { working.current = null; if (!controller.signal.aborted) setBusy(false); }
+    } finally { working.current = null; if (current()) setBusy(false); }
   }
 
   async function commit(operation: 'commit' | 'reject') {
@@ -97,7 +108,7 @@ export function InvestmentImport({ snapshot }: { snapshot: MoneySnapshot }) {
 
   return <div className="money-stack">
     {!preview && <form className="v7-card money-form" onSubmit={read}>
-      <SelectField label="Document type" value={kind} onChange={event => { setKind(event.target.value as InvestmentImportKind); setProofs([]); setError(''); setPassword(false); }}>
+      <SelectField label="Document type" value={kind} disabled={busy} onChange={event => { setKind(event.target.value as InvestmentImportKind); setProofs([]); setError(''); setPassword(false); }}>
         {Object.entries(kindLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </SelectField>
       <SelectField key={kind} label="Investment account" name="accountId" defaultValue={accounts.length === 1 ? accounts[0].id : ''} required>
@@ -108,7 +119,7 @@ export function InvestmentImport({ snapshot }: { snapshot: MoneySnapshot }) {
       <Field label="Valuation or statement date" name="asOfOn" type="date" required/>
       {kind === 'epf' && <div className="money-form-columns"><Field name="employee" label="Opening employee balance (₹)" inputMode="decimal" required/>
         <Field name="employer" label="Opening employer balance (₹)" inputMode="decimal" required/></div>}
-      <Field label="Investment document" type="file" accept={acceptedExtensions[kind]} onChange={event => { setFile(event.target.files?.[0] ?? null); setProofs([]); setError(''); setPassword(false); }}/>
+      <Field label="Investment document" type="file" accept={acceptedExtensions[kind]} disabled={busy} onChange={event => { setFile(event.target.files?.[0] ?? null); setProofs([]); setError(''); setPassword(false); }}/>
       {file && <p className="money-meta"><PrivateText>{file.name}</PrivateText></p>}
       {password && <Field label="Document password" name="password" type="password" autoComplete="off" spellCheck={false} autoFocus/>}
       <p className="money-meta">{kindHelp[kind]}</p>

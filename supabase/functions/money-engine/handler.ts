@@ -5,8 +5,10 @@ import { moneyInsights } from './insights.ts'
 import type { InsightInput } from './insights.ts'
 import { sha256 } from '../_shared/money/evidence.ts'
 import { moneyEngineCodeSha256 } from './source.ts'
+import { estimateLevelStock } from './stock.ts'
+import type { LevelStockInput } from './stock.ts'
 import { runForecastSlice } from './worker.ts'
-import type { ForecastCursor, ForecastPayload } from './worker.ts'
+import type { ForecastCursor, ForecastPayload, ForecastQualification } from './worker.ts'
 
 const headers = { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' }
 const answer = (data: unknown, status = 200) => Response.json(data, { status, headers })
@@ -50,11 +52,13 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
     } catch { return answer({error:'invalid_attestation'},400) }
   }
   if (action === 'attest-components') {
+    if (!sourceSha256) return answer({error:'configuration'},503)
     try {
       const raw=await readBoundedText(request.body,10000)
       const {owner,...parsed}=JSON.parse(raw)
       if (!uuid.test(owner??'')) return answer({error:'invalid_owner'},400)
-      const stored=await admin.rpc('money_engine_attest_components',{p_user:owner,p:{...parsed,policyVersion:'money-prob-1'}})
+      if(parsed.sourceFingerprint!==sourceSha256||parsed.policyVersion!=='money-prob-1') return answer({error:'source_version_mismatch'},409)
+      const stored=await admin.rpc('money_engine_attest_components',{p_user:owner,p:parsed})
       return stored.error ? answer({error:'invalid_attestation'},400) : answer({status:'recorded',recorded:stored.data})
     } catch { return answer({error:'invalid_attestation'},400) }
   }
@@ -89,6 +93,18 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
       const suggestions=moneyInsights({...input,matchLearning:learning.data??undefined}).map(suggestion=>suggestion.meta?.automaticProposed===true&&sourceSha256
         ? {...suggestion,meta:{...suggestion.meta,sourceSha256}}
         : suggestion)
+      const stockInputs=await admin.rpc('money_supply_level_inputs',{p_job_id:input.id,p_lease_id:lease})
+      if(stockInputs.error) return answer({error:'stock_inputs_unavailable'},503)
+      const stocks=stockInputs.data as LevelStockInput[]
+      if(stocks.length) {
+        const estimates=stocks.map(estimateLevelStock).filter(estimate=>estimate!==null)
+        if(estimates.length) {
+          const stored=await admin.rpc('money_supply_level_store',{
+            p_job_id:input.id,p_lease_id:lease,p_on:stocks[0].on,p_results:estimates,
+          })
+          if(stored.error) return answer({error:'stock_checkpoint_unavailable'},503)
+        }
+      }
       const saved=await admin.rpc('money_insights_save',{
         p_job_id:input.id,p_lease_id:lease,p_watermark:input.watermark,p_suggestions:suggestions,
       })
@@ -105,6 +121,8 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
   if (params.get('enqueue') === 'daily') {
     const queued = await admin.rpc('money_engine_enqueue_due',{ p_limit:25 })
     if (queued.error) return answer({ error: 'queue_unavailable' }, 503)
+    const supplies = await admin.rpc('money_supply_level_enqueue_due',{p_limit:25})
+    if (supplies.error) return answer({error:'stock_queue_unavailable'},503)
   }
   const lease = crypto.randomUUID()
   const claimed = await admin.rpc('money_engine_claim',{ p_job_id:requested,p_lease_id:lease })
@@ -114,9 +132,14 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
   const job = claimed.data as { id: string; payload: ForecastPayload; cursor: ForecastCursor | null }
   const start = performance.now()
   try {
-    const context = await admin.rpc('money_engine_live_context',{p_user:job.payload.owner,p_target_alpha:job.payload.targetAlpha??.05})
-    if (context.error) return answer({error:'calibration_unavailable'},503)
-    const qualification={ ...context.data,...(sourceSha256 ? {sourceSha256} : {}) }
+    let qualification: ForecastQualification = {}
+    if (sourceSha256) {
+      const context = await admin.rpc('money_engine_source_context',{
+        p_user:job.payload.owner,p_target_alpha:job.payload.targetAlpha??.05,p_source:sourceSha256,
+      })
+      if (context.error) return answer({error:'calibration_unavailable'},503)
+      qualification = { ...context.data,sourceSha256 }
+    }
     const result = runForecastSlice(job.payload, job.cursor,450,qualification)
     const saved = await admin.rpc('money_engine_checkpoint',{
       p_job_id:job.id,p_lease_id:lease,p_cursor:result.cursor,p_result:result.runs,

@@ -7,6 +7,7 @@ import { allotmentUnits, parseAmfiNav } from '../../../../supabase/functions/_sh
 import { simulateCashflow, safeToSpend, simpleCashflow } from '../../../../supabase/functions/_shared/money/forecast'
 import type { CashflowInput } from '../../../../supabase/functions/_shared/money/forecast'
 import { countStockProbability, estimateCountStock, updateCountPosterior } from '../../../../supabase/functions/_shared/money/supplies'
+import { estimateLevelStock, type LevelStockInput } from '../../../../supabase/functions/money-engine/stock'
 import { crps, moneyReleaseGate } from '../../../../supabase/functions/_shared/money/evaluation'
 import type { MoneyHarnessMetrics, MoneyLiveMetrics } from '../../../../supabase/functions/_shared/money/evaluation'
 import { ppfInterest, projectInterestAccount } from '../../../../supabase/functions/_shared/money/accruals'
@@ -27,6 +28,20 @@ const forecastInput: CashflowInput = {
 }
 
 describe('Money engine evidence and decisions', () => {
+  it('filters a coarse stock report using a repeatable, bounded stock history', () => {
+    const stock: LevelStockInput = { id:'rice',on:'2026-11-28',version:2,sourceId:'report',expiresOn:null,dailyRate:.2,lowAt:4,
+      events:[{id:'measure',on:'2026-11-28',kind:'count',quantity:4}, {id:'report',on:'2026-11-28',kind:'low',quantity:0}] }
+    const low = estimateLevelStock(stock)
+    const enough = estimateLevelStock({...stock,events:[stock.events[0],{...stock.events[1],kind:'enough'}]})
+    expect(low).toEqual(estimateLevelStock(stock))
+    expect(low!.quantity).toBeLessThan(enough!.quantity)
+    expect(low!.low).toBeLessThanOrEqual(low!.quantity)
+    expect(low!.quantity).toBeLessThanOrEqual(low!.high)
+    expect(estimateLevelStock({...stock,dailyRate:0})).toBeNull()
+    expect(estimateLevelStock({...stock,sourceId:'superseded'})).toBeNull()
+    expect(estimateLevelStock({...stock,events:[stock.events[1]]})).toBeNull()
+  })
+
   it('uses half-even integer money and refuses overflow', () => {
     expect([.5,1.5,2.5,-1.5,-2.5].map(moneyRound)).toEqual([0,2,2,-2,-2])
     expect(() => moneyAdd(Number.MAX_SAFE_INTEGER,1)).toThrow(RangeError)

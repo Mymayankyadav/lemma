@@ -1,6 +1,7 @@
 import { fitEssentialSpend, simpleCashflow, simulateCashflow, summarizeCashflow } from '../_shared/money/forecast.ts'
 import type { CashEvent, CashPath, CashflowInput, CoverageGap, ForecastSummary } from '../_shared/money/forecast.ts'
 import { moneyInt, moneyRound, quantile } from '../_shared/money/stats.ts'
+import { moneyEngineCodeSha256 } from './source.ts'
 
 export interface ForecastPayload {
   owner: string
@@ -20,7 +21,7 @@ export interface ForecastPayload {
   targetAlpha?: number
 }
 
-export interface ForecastCursor { paths: CashPath[] }
+export interface ForecastCursor { paths: CashPath[]; sourceSha256?: string }
 
 export interface ForecastQualification {
   sourceSha256?: string
@@ -95,12 +96,12 @@ export function runForecastSlice(
     gaps: payload.gaps.map(gap => ({ ...gap, meanOutflowMinor: moneyRound(gap.meanOutflowMinor) })),
     essentials: models,
   }
-  const paths = [...(cursor?.paths ?? [])]
+  const paths = cursor?.sourceSha256 === moneyEngineCodeSha256 ? [...cursor.paths] : []
   const started = performance.now()
   do {
     paths.push(...simulateCashflow(input, {}, { offset: paths.length, count: Math.min(pathCount - paths.length, 100) }))
   } while (paths.length < pathCount && performance.now() - started < budgetMs)
-  if (paths.length < pathCount) return { cursor: { paths }, runs: null }
+  if (paths.length < pathCount) return { cursor: { paths, sourceSha256: moneyEngineCodeSha256 }, runs: null }
   const baseline: CashflowInput = { ...input, policyVersion: nativeVersion }
   return { cursor: null, runs: [
     readModel('simple', summarizeCashflow(baseline,[simpleCashflow(baseline)]), payload, models.length, [],qualification,performance.now()-started),

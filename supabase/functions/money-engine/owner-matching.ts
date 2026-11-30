@@ -4,6 +4,7 @@ import { clamp, sigmoid } from '../_shared/money/stats.ts'
 
 export interface MatchLearningInput {
   examples: { incoming: MatchObservation; statement: MatchObservation; matched: boolean }[]
+  unlabelled?: { incoming: MatchObservation; statement: MatchObservation }[]
   rejected: [string, string][]
 }
 
@@ -39,28 +40,39 @@ function logit(probability: number) {
   return Math.log(bounded/(1-bounded))
 }
 
+function eligibleComparison(incoming: MatchObservation, statement: MatchObservation) {
+  const comparison=compareObservations(incoming,statement)
+  // Exact references use a separate independently attested rule.
+  return comparison[0]===1&&comparison[1]===0&&comparison[2]<=2&&comparison[4]===0 ? comparison : null
+}
+
 /** Evaluate on later owner-reviewed alerts. All alternatives from one alert stay in the same split. */
 export function fitOwnerMatches(input?: MatchLearningInput) {
   if (!input||!Array.isArray(input.examples)||input.examples.length>150) return undefined
   const groups=new Map<string,{on:string;examples:Example[]}>()
   for (const row of input.examples) {
     const {incoming,statement,matched}=row
-    const comparison=compareObservations(incoming,statement)
-    // Exact provider references have their own independent matching rule.
-    if (comparison[0]!==1||comparison[1]!==0||comparison[2]>2||comparison[4]!==0) continue
+    const comparison=eligibleComparison(incoming,statement)
+    if (!comparison) continue
     const group=groups.get(incoming.id)??{on:incoming.on,examples:[]}
     group.examples.push({comparison,matched})
     groups.set(incoming.id,group)
   }
-  const ordered=[...groups].sort(([idA,a],[idB,b])=>a.on.localeCompare(b.on)||idA.localeCompare(idB)).map(([,row])=>row.examples)
+  const ordered=[...groups].sort(([idA,a],[idB,b])=>a.on.localeCompare(b.on)||idA.localeCompare(idB)).map(([,row])=>row)
   if (ordered.length<20) return undefined
   const heldOut=Math.max(4,Math.floor(ordered.length/5))
-  const training=ordered.slice(0,-2*heldOut).flat()
-  const calibration=ordered.slice(-2*heldOut,-heldOut).flat()
-  const evaluation=ordered.slice(-heldOut).flat()
+  const training=ordered.slice(0,-2*heldOut).flatMap(group=>group.examples)
+  const calibration=ordered.slice(-2*heldOut,-heldOut).flatMap(group=>group.examples)
+  const evaluation=ordered.slice(-heldOut).flatMap(group=>group.examples)
   if (![training,calibration,evaluation].every(hasBothOutcomes)) return undefined
 
-  const model=learnMatchModel(training)
+  const heldOutStart=ordered[ordered.length-2*heldOut].on
+  const unlabelled=(input.unlabelled??[]).slice(0,160).flatMap(({incoming,statement})=>{
+    if (incoming.on>=heldOutStart||groups.has(incoming.id)) return []
+    const comparison=eligibleComparison(incoming,statement)
+    return comparison ? [{comparison}] : []
+  }).slice(0,training.length)
+  const model=learnMatchModel([...training,...unlabelled])
   const calibrate=calibrateScores(calibration,model)
   const baseline=brier(evaluation,comparison=>scoreComparison(comparison).probability)
   const adjusted=brier(evaluation,comparison=>calibrate(scoreComparison(comparison,model).probability))

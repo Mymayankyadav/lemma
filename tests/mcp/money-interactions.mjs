@@ -372,7 +372,10 @@ try {
   }
   await query(`insert into public.money_model_state(user_id,model,key,model_version,updated_from,params)
     values($1,'forecast-live-components','owner','money-prob-1',$2,$3::jsonb)`,
-    [owner,hash('local fixture'),JSON.stringify({observedThrough:day,autoLinks:200,reversedLinks:0})]);
+    [owner,hash('local fixture'),JSON.stringify({observedThrough:day,autoLinks:200,reversedLinks:0,sourceFingerprint:hash('other matching source')})]);
+  assert.equal(await linkExact(),false,'owner telemetry from another source cannot authorize automatic matching');
+  await query(`update public.money_model_state set params=params||jsonb_build_object('sourceFingerprint',$2::text)
+    where user_id=$1 and model='forecast-live-components'`, [owner,expectedMeta.sourceSha256]);
   assert.equal(await linkExact(),true);
   assert.equal(await linkExact(),false,'a posted observation can match only once');
   const automaticLink=(await query("select id from money_links where user_id=$1 and decided_by='auto'",[owner]))[0].id;
@@ -380,6 +383,125 @@ try {
   await applied(command('money_links','unmatch',automaticLink,1));
   await db.exec('reset role');
   assert.equal(await linkExact(),false,'explicitly questioned evidence never auto-matches again');
+  await setRole('authenticated',owner);
+
+  // Late statements use payment value dates. Ambiguous, unconfirmed, reversed and other-owner facts do not reconcile.
+  const lateOn = await single('select ($1::date-5)::text value', [day]);
+  const otherMoneyAccount = randomUUID();
+  await setRole('authenticated', other);
+  await applied(command('money_accounts', 'create', otherMoneyAccount, 0, { label: 'Other cash', kind: 'cash', openingOn: '2000-01-01', balanceMinor: 0 }));
+  await db.exec('reset role');
+  const lateCases = Object.fromEntries(await Promise.all(['unique', 'duplicate', 'alert', 'reversed', 'other'].map(async (name, index) => {
+    const id = randomUUID(), reference = 'LM' + id.replaceAll('-', '').slice(0, 14).toUpperCase();
+    await query(`insert into money_executions(id,user_id,mandate_id,leg_index,channel,reference,status,handed_off_at,last_checked_at)
+      select $1,user_id,mandate_id,$2,'upi_intent',$3,'expired',$4::date::timestamp at time zone 'Asia/Kolkata',now()-interval '2 days'
+      from money_executions where id=$5`, [id,index+1,reference,lateOn,execution]);
+    return [name,{id,reference}];
+  })));
+  const seedLateBankFact = async (caseName, actor, account, variant, grade = 'confirmed', amountMinor = -45000) => {
+    const reference = lateCases[caseName].reference;
+    const observation = randomUUID(), entry = randomUUID();
+    await query(`insert into money_sources(user_id,kind,label,account_id) values($1,'statement_import','Bank evidence',$2)
+      on conflict(user_id,kind,account_id) do nothing`, [actor,account]);
+    await query(`insert into money_observations(id,user_id,source_id,account_id,kind,value_on,amount_minor,ref_text,counterparty_text,raw_hash,grade)
+      select $1,$2,s.id,$3,$4,$5,$10,$6,$7,$8,$9 from money_sources s
+      where s.user_id=$2 and s.account_id=$3 and s.kind='statement_import'`, [observation,actor,account,
+      grade==='alert'?'sms':'statement_row',lateOn,variant==='narration'?null:reference,
+      variant==='narration'?`UPI / Merchant reference: ${reference} / receiver@okbank`:null,hash(`${caseName}:${variant}`),grade,amountMinor]);
+    if (grade==='alert') return null;
+    await query("select lemma_money.create_entry($1,$2,$3::jsonb,'import',null,'confirmed')", [actor,entry,
+      JSON.stringify({ accountId:account, valueOn:lateOn, amountMinor, refText:reference })]);
+    await query("insert into money_links(user_id,entry_id,observation_id,role,statement_row) values($1,$2,$3,'primary',true)", [actor,entry,observation]);
+    return entry;
+  };
+  await seedLateBankFact('unique',owner,main,'narration');
+  await seedLateBankFact('unique',owner,main,'same-reference credit','confirmed',45000);
+  await seedLateBankFact('duplicate',owner,main,'first');
+  await seedLateBankFact('duplicate',owner,main,'second');
+  await seedLateBankFact('alert',owner,main,'alert','alert');
+  await seedLateBankFact('other',other,otherMoneyAccount,'other owner');
+  const reversedEvidence = await seedLateBankFact('reversed',owner,main,'reversed');
+  await setRole('authenticated',owner);
+  await applied(command('money_entries','reverse',reversedEvidence,1,{reason:'Bank evidence was superseded'}));
+  await setRole('service_role');
+  assert.equal((await single('select money_execution_reconcile_due(20) value')).changed,2);
+  await setRole('authenticated',owner);
+  const lateHistory = await single('select money_execution_history() value');
+  const lateRow = name => lateHistory.find(row=>row.id===lateCases[name].id);
+  assert.equal(lateRow('unique').status,'reconciled');
+  assert.equal(lateRow('duplicate').mismatch.field,'reference');
+  for (const name of ['alert','reversed','other']) assert.equal(lateRow(name).status,'expired');
+
+  // Equal CAS transactions in different folios are distinct, but overlap within each folio deduplicates.
+  const casByFolio = randomUUID();
+  await applied(command('money_accounts','create',casByFolio,0,{ label:'Fund account',kind:'investment',openingOn:'2000-01-01',balanceMinor:0 }));
+  const casNextOn = await single('select ($1::date+1)::text value',[lateOn]);
+  const identicalBuy = { on:lateOn,kind:'buy',amountMinor:30000,units:3,navMinor:10000,balanceUnits:3 };
+  const folio = name => ({ isin:'INF000000002',label:'Fund with multiple folios',folioKey:hash(name),openingUnits:0,
+    closingUnits:3,navMinor:10000,valuationMinor:30000,transactions:[identicalBuy] });
+  const folios = [folio('first folio'),folio('second folio')];
+  const commitCas = async (name, asOfOn, rows) => {
+    const preview = await investedImports({ ...casDocument,accountId:casByFolio,fileHash:hash(name),asOfOn,payload:{folios:rows} });
+    assert.equal(preview.status,'parsed');
+    return applied(command('invest_import_batches','commit',preview.id,1));
+  };
+  await commitCas('two private folios',lateOn,folios);
+  const identifiedHolding = (await single('select money_snapshot() value')).holdings.find(item=>item.isin==='INF000000002');
+  const readCas = () => single('select money_invest_analytics($1) value',[identifiedHolding.id]);
+  assert.equal((await readCas()).cashFlows.length,2);
+  const incompleteBuy = { ...identicalBuy };
+  delete incompleteBuy.balanceUnits;
+  await assert.rejects(investedImports({ ...casDocument,accountId:casByFolio,fileHash:hash('incomplete identified transaction'),
+    asOfOn:lateOn,payload:{folios:[{ ...folios[0],transactions:[incompleteBuy] }]} }), /reported running unit balance/);
+  const updated = { ...folios[0],closingUnits:4,valuationMinor:40000,transactions:[identicalBuy,
+    { ...identicalBuy,on:casNextOn,amountMinor:10000,units:1,balanceUnits:4 }] };
+  await commitCas('subset of already known folios',casNextOn,[updated]);
+  let folioReport = await readCas();
+  assert.equal(folioReport.cashFlows.length,3);
+  assert.equal(Number(folioReport.holdings[0].units),7);
+  assert.equal(folioReport.holdings[0].grade,'stale');
+  assert.equal(folioReport.complete,false);
+  await commitCas('both folios refreshed',casNextOn,[updated,folios[1]]);
+  folioReport = await readCas();
+  assert.equal(folioReport.cashFlows.length,3);
+  assert.equal(folioReport.holdings[0].grade,'reported');
+  assert.equal(folioReport.complete,true);
+
+  // Control vectors require recorded baseline weeks and exclude the target and co-treated categories.
+  const experiment = randomUUID(), targetRule = randomUUID(), overlappingRule = randomUUID();
+  const experimentCategories = Object.fromEntries((await query("select id,key from money_categories where key in ('food.groceries','study.books','transport.rail','food.delivery')")).map(row=>[row.key,row.id]));
+  const eligibleControl = experimentCategories['transport.rail'];
+  await db.exec('reset role');
+  await query(`insert into money_policies(id,user_id,label,kind,effect,category_id,created_at)
+    values($1,$2,'Target rule','category_cap','warn',$3,$4::date-28),
+      ($5,$2,'Overlapping advice','category_cap','warn',$6,$4::date-14)`,
+  [targetRule,owner,experimentCategories['food.groceries'],day,overlappingRule,experimentCategories['study.books']]);
+  await query(`insert into money_experiments(id,user_id,policy_id,design,metric,started_on,stopped_on,status)
+    values($1,$2,$3,'before_after','category_spend',$4::date-28,$4::date,'stopped')`, [experiment,owner,targetRule,day]);
+  for (const categoryId of Object.values(experimentCategories)) {
+    await query(`select lemma_money.create_entry($1,gen_random_uuid(),jsonb_build_object('accountId',$2::uuid,
+      'valueOn',$3::date-84+7*weeks.n,'amountMinor',-700,'categoryId',$4::uuid),'app',null)
+      from generate_series(0,11) weeks(n)`, [owner,main,day,categoryId]);
+  }
+  await query("select lemma_money.create_entry($1,$2,$3::jsonb,'app',null)",[owner,randomUUID(),JSON.stringify({
+    accountId:main,valueOn:lateOn,amountMinor:-800,splits:[
+      {categoryId:experimentCategories['food.groceries'],amountBaseMinor:400},
+      {categoryId:experimentCategories['food.delivery'],amountBaseMinor:400},
+    ],
+  })]);
+  await setRole('authenticated',owner);
+  await assert.rejects(single('select money_experiment_inputs_service($1,$2) value',[owner,experiment]), /permission denied/);
+  await setRole('service_role');
+  const readExperiment = () => single('select money_experiment_inputs_service($1,$2) value',[owner,experiment]);
+  const controlled = await readExperiment();
+  assert.deepEqual(controlled.controlIds,[eligibleControl]);
+  assert.deepEqual(controlled.days.slice(0,2).map(item=>item.controls),[[700],[0]]);
+  assert.equal(await single('select money_experiment_inputs_service($1,$2) value',[other,experiment]),null);
+  await db.exec('reset role');
+  await query(`insert into money_policies(user_id,label,kind,effect,created_at)
+    values($1,'Global advisory','purchase_cap','warn',$2::date-14)`,[owner,day]);
+  await setRole('service_role');
+  assert.equal((await readExperiment()).controlIds,undefined);
   await setRole('authenticated',owner);
 
   const grantId = randomUUID();

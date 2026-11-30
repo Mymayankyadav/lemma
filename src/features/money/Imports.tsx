@@ -2,8 +2,8 @@ import { Check, FileUp, Landmark, TriangleAlert } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { parseStatementCsv, parseStatementRows, type StatementParseResult, type StatementHints } from '../../../supabase/functions/_shared/money/evidence';
-import { authOwner } from '../../data/authBoundary';
+import { parseStatementCsv, parseStatementRows, sha256, type StatementParseResult, type StatementHints } from '../../../supabase/functions/_shared/money/evidence';
+import { authGeneration, authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { ImportBatch, ImportProof, ImportRow, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
@@ -15,7 +15,7 @@ import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
 import { moneyDate, moneyText, parseRupees } from './format';
-import { takeMoneyImportFile } from './importFile';
+import { useMoneyImportFile } from './importFile';
 
 const statusLabels: Record<ImportBatch['status'], string> = { parsed: 'Ready for review', needs_review: 'Needs a look', committed: 'Committed', rolled_back: 'Rolled back', failed: 'Proof failed' };
 function proofRows(proofs: ImportProof[]) {
@@ -30,7 +30,8 @@ function importProofs(parsed: StatementParseResult): ImportProof[] {
 
 export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
   const { state } = useLocation(), navigate = useNavigate();
-  const [file, setFile] = useState<File | null>(takeMoneyImportFile);
+  const sharedFile = useMoneyImportFile('/money/import');
+  const [file, setFile] = useState(sharedFile);
   const [unlock, setUnlock] = useState(false);
   const [manual, setManual] = useState(false);
   const [result, setResult] = useState<StatementParseResult | null>(null);
@@ -53,13 +54,15 @@ export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
     const passwordField = event.currentTarget.elements.namedItem('password');
     if (passwordField instanceof HTMLInputElement) passwordField.value = '';
     const controller = new AbortController(); job.current = controller;
+    const generation = authGeneration(), current = () => !controller.signal.aborted && generation === authGeneration();
     setBusy(true); setError(''); setResult(null);
     try {
       const bytes = await file.arrayBuffer();
-      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), value => value.toString(16).padStart(2, '0')).join('');
-      if (controller.signal.aborted) return;
+      const hash = await sha256(new Uint8Array(bytes));
+      if (!current()) return;
       const pdf = /\.pdf$/i.test(file.name);
       const table = pdf ? await (await import('./pdfStatement')).readStatementPdf(bytes, password, controller.signal) : null;
+      if (!current()) return;
       const csv = table ? '' : new TextDecoder().decode(bytes);
       const parse = (hints?: StatementHints) => table ? parseStatementRows(table, hints) : parseStatementCsv(csv, hints);
       const raw = parse();
@@ -72,7 +75,6 @@ export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
       const parsed = raw.valid ? raw : parse({ accountMask: provided?.accountMask ?? (hints.accountMask || undefined),
         periodFrom: provided?.periodFrom ?? hints.periodFrom, periodTo: provided?.periodTo ?? hints.periodTo,
         openingMinor: provided?.openingMinor ?? hints.openingMinor, closingMinor: provided?.closingMinor ?? hints.closingMinor });
-      if (controller.signal.aborted) return;
       setResult(parsed);
       const statement = parsed.statement;
       if (!parsed.valid || !statement || statement.openingMinor == null || statement.closingMinor == null || !statement.periodFrom || !statement.periodTo) {
@@ -82,22 +84,27 @@ export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
       }
       const rows: ImportRow[] = statement.rows.map(line => ({ id: crypto.randomUUID(), valueOn: line.valueOn, amountMinor: line.creditMinor - line.debitMinor,
         balanceMinor: line.balanceMinor, narrationText: line.narration, reference: line.reference ?? null, disposition: 'create', linkedEntryId: null }));
-      const batch = await getMoneyApi().previewImport({ accountId: account.id, fileName: file.name, fileHash: hash, template: statement.template,
+      if (!current()) return;
+      const format = pdf ? 'pdf' : /\.tsv$/i.test(file.name) ? 'tsv' : 'csv';
+      const batch = await getMoneyApi().previewImport({ accountId: account.id, fileName: `statement.${format}`, fileHash: hash, template: statement.template,
         openingMinor: statement.openingMinor, closingMinor: statement.closingMinor, fromOn: statement.periodFrom, toOn: statement.periodTo, rows,
         proofs: importProofs(parsed) });
-      if (!controller.signal.aborted) { await action.refresh(); navigate(`/money/import/${batch.id}`, { replace: true }); }
+      if (!current()) return;
+      await action.refresh();
+      if (current()) navigate(`/money/import/${batch.id}`, { replace: true });
     } catch (failure) {
-      if (controller.signal.aborted) return;
+      if (!current()) return;
       if (failure instanceof Error && failure.message === 'This statement needs its PDF password.') { setUnlock(true); setError(failure.message); }
       else setError('Could not read this statement. Try a bank CSV export or check the selected account.');
-    } finally { job.current = null; if (!controller.signal.aborted) setBusy(false); }
+    } finally { job.current = null; if (current()) setBusy(false); }
   }
   return <div className="money-stack">
     {accounts.length > 0 ? <form className="v7-card money-form" onSubmit={preview}>
       <SelectField name="accountId" label="Statement account" required defaultValue={typeof state?.accountId === 'string' ? state.accountId : accounts.length === 1 ? accounts[0].id : ''}>
         <option value="">Choose account</option>{accounts.map(account => <option key={account.id} value={account.id}><PrivateText>{accountName(account)}</PrivateText></option>)}
       </SelectField>
-      <Field label="Statement file" type="file" accept=".csv,.tsv,.pdf,text/csv,text/tab-separated-values,application/pdf" onChange={event => { setFile(event.target.files?.[0] ?? null); setResult(null); setError(''); setUnlock(false); }}/>
+      <Field label="Statement file" type="file" accept=".csv,.tsv,.pdf,text/csv,text/tab-separated-values,application/pdf" disabled={busy}
+        onChange={event => { setFile(event.target.files?.[0] ?? null); setResult(null); setError(''); setUnlock(false); }}/>
       {file && <p className="money-meta"><PrivateText>{file.name}</PrivateText></p>}
       {unlock && <Field type="password" name="password" label="PDF password" autoComplete="off" spellCheck={false} autoFocus/>}
       {manual && <fieldset className="money-form"><legend>Statement details missing from the file</legend>

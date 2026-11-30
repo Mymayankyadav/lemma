@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { authGeneration, onAccountChange } from '../../data/authBoundary';
+import { isFlagOn } from '../../flags';
 import { MONEY_SHARE_RECEIVED, holdMoneyShare, holdSharedSources, takeMoneyShare } from '../../platform/share';
 import { Button } from '../../ui/v7/components';
-import { MoneyEmpty, MoneyLink, useMoneyPrivacy } from './components';
-import { setMoneyImportFile } from './importFile';
+import { MoneyEmpty, MoneyLink, ShowAmounts, useMoneyPrivacy } from './components';
+import { SelectField } from './forms';
+import { setMoneyImportFile, type MoneyImportRoute } from './importFile';
 import { inferMoneySharePurpose, type MoneySharePurpose } from './sharePurpose';
 
 /** Sharing selects a purpose before any document contents are parsed or sent. */
@@ -48,24 +50,24 @@ export function MoneyShareChoice() {
   }
   const study = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
   const picture = /^image\/(?:jpeg|png|webp)$/.test(file.type) || /\.(?:jpe?g|png|webp)$/i.test(file.name);
-  function choose(route: string) {
+  function choose(route: MoneyImportRoute | '/projects/new') {
     if (authGeneration() !== ownerEpoch) { setFiles([]); return; }
     const remaining = files.filter((_, index) => index !== selected);
     if (remaining.length) holdMoneyShare(remaining);
     if (route === '/projects/new') holdSharedSources([file]);
-    else setMoneyImportFile(file);
+    else setMoneyImportFile(file, route);
     setFiles([]);
     setSelected(0);
     if (authGeneration() === ownerEpoch) navigate(route);
   }
   return <section className="money-stack">
-    <h2 className="money-title">Where should this file go?</h2>
-    <p>Choose the kind of record you want to add.</p>
-    {files.length > 1 ? <label>Shared file<select value={selected} onChange={event => setSelected(Number(event.target.value))}>
+    <h2 className="money-section-title">Where should this file go?</h2>
+    <ShowAmounts>Show file names</ShowAmounts>
+    {files.length > 1 ? <SelectField label="Shared file" value={selected} onChange={event => setSelected(Number(event.target.value))}>
       {files.map((item, index) => <option key={index} value={index}>{hidden ? `File ${index + 1}` : item.name}</option>)}
-    </select></label> : <p className="money-meta">{hidden ? 'Shared file' : file.name}</p>}
+    </SelectField> : <p className="money-meta">{hidden ? 'Shared file' : file.name}</p>}
     {!picture && <><Button variant={suggestion === 'bank' ? 'primary' : 'secondary'} onClick={() => choose('/money/import')}>Bank or card statement{suggestion === 'bank' ? ' · suggested' : ''}</Button>
-      <Button variant={suggestion === 'investment' ? 'primary' : 'secondary'} onClick={() => choose('/money/invest/import')}>Investment statement or tradebook{suggestion === 'investment' ? ' · suggested' : ''}</Button></>}
+      {isFlagOn('moneyInvest') && <Button variant={suggestion === 'investment' ? 'primary' : 'secondary'} onClick={() => choose('/money/invest/import')}>Investment statement or tradebook{suggestion === 'investment' ? ' · suggested' : ''}</Button>}</>}
     {picture && <Button variant="primary" onClick={() => choose('/money/receipt')}>Review receipt</Button>}
     {study && <Button variant={suggestion === 'study' ? 'primary' : 'secondary'} onClick={() => choose('/projects/new')}>Use as a study source{suggestion === 'study' ? ' · suggested' : ''}</Button>}
     <Button onClick={() => { setFiles([]); navigate('/money'); }}>Cancel</Button>

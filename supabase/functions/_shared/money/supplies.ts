@@ -115,7 +115,7 @@ export function startLevelParticles(level: number, dailyUse: number, seed: strin
 
 export function updateLevelParticles(input: {
   particles: LevelState; days: number; additions?: readonly { day: number; level: number }[];
-  observation?: LevelObservation; lowAt: number; seed: string; shape?: number
+  observation?: LevelObservation; lowAt: number; seed: string; shape?: number; recordedUseOnLastDay?: boolean
 }): LevelParticle[] {
   if (!validParticles(input.particles) || !Number.isInteger(input.days) || input.days < 0 || input.days > 366 || !(input.lowAt > 0)) {
     throw new RangeError('Invalid supply history')
@@ -142,7 +142,8 @@ export function updateLevelParticles(input: {
     let dailyUse = particle.dailyUse
     for (let day = 1; day <= input.days; day++) {
       dailyUse *= Math.exp(.03 * normal(random))
-      level = Math.max(0, level + (additions.get(day) ?? 0) - gamma(shape, dailyUse / shape, random))
+      const consumed = input.recordedUseOnLastDay && day === input.days ? 0 : gamma(shape, dailyUse / shape, random)
+      level = Math.max(0, level + (additions.get(day) ?? 0) - consumed)
     }
     return { level, dailyUse, weight: particle.weight * (observed ?
       Math.max(1e-12, logistic((level - bounds[0]) / epsilon) * logistic((bounds[1] - level) / epsilon)) : 1) }
@@ -218,11 +219,15 @@ export function newsvendorQuantity(demand: readonly number[], shortCost: number,
 }
 
 export function medianLevel(particles: LevelState): number {
+  return levelQuantile(particles, .5)
+}
+
+export function levelQuantile(particles: LevelState, probability: number): number {
   const sorted = [...particles].sort((a, b) => a.level - b.level)
   let covered = 0
   for (const particle of sorted) {
     covered += particle.weight
-    if (covered >= .5) return particle.level
+    if (covered >= probability) return particle.level
   }
   return median(sorted.map(particle => particle.level))
 }

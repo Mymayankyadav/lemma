@@ -86,6 +86,8 @@ export interface SupplyItem {
   quantity: string; observedOn: CivilDate; estimatedQuantity: string;
   dailyRate: number; reorderAt: number; expiresOn: CivilDate | null;
   status: 'enough' | 'check' | 'low' | 'out'; grade: EvidenceGrade; archived: boolean;
+  levelState?: 'enough' | 'low' | 'out';
+  levelEstimate?: { low: number; high: number; runout: { low: number | null; median: number | null; high: number | null } };
 }
 export interface Holding {
   id: string; version: number; accountId: string; instrumentId: string; label: string;
@@ -125,6 +127,7 @@ export interface ProofCard {
   verdict: 'buy' | 'wait' | 'skip' | 'blocked' | 'needs_input';
   summary: string; amountMinor: MoneyMinor; currency: 'INR';
   asOf: string; watermark: string; expiresAt: string; grade: EvidenceGrade;
+  engine?: 'simple' | 'advanced'; policyVersion?: string;
   facts: { label: string; fact: Fact }[]; options: ProofOption[];
   rules: { label: string; passed: boolean; hard: boolean }[];
   assumptions: string[]; questions: string[]; chosenKey: string | null; evidenceIds: string[]; outcome?: DecisionOutcome | null;

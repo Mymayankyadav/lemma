@@ -88,8 +88,8 @@ export function PrivateText({ children }: { children?: string | null }) {
   return <>{hidden ? maskMoney(children) : children}</>;
 }
 
-export function MoneyFigure({ fact, label, detail, hero, compact, subtitle, correction, learning }: {
-  fact: MoneyEvidence; label: string; detail?: boolean; hero?: boolean; compact?: boolean; subtitle?: ReactNode; correction?: string; learning?: boolean;
+export function MoneyFigure({ fact, label, detail, hero, compact, subtitle, correction, learning, certainty }: {
+  fact: MoneyEvidence; label: string; detail?: boolean; hero?: boolean; compact?: boolean; subtitle?: ReactNode; correction?: string; learning?: boolean; certainty?: number;
 }) {
   const { hidden, reveal, evidence } = useMoneyPrivacy();
   const local = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -113,8 +113,10 @@ export function MoneyFigure({ fact, label, detail, hero, compact, subtitle, corr
   }
   const content = monetary ? concealed ? hiddenAmount : moneyText(hero ? animated : value, { detail, compact }) : factText(fact, concealed, detail);
   const displayLabel = concealed ? maskMoney(label) : label;
-  return <button type="button" className={`money-figure${hero ? ' money-figure-hero' : ' v7-card'}`}
-    aria-label={monetary && concealed ? `${displayLabel}. Amount hidden. Double-tap to show` : undefined}
+  const ariaLabel = monetary && concealed ? `${displayLabel}. Amount hidden. Double-tap to show`
+    : certainty !== undefined && monetary ? `${label}, ${content}, ${gradeNames[fact.grade]}, ${certainty}% certainty` : undefined;
+  return <button type="button" className={`money-figure${hero ? ' money-figure-hero' : ' v7-card'}`} data-v7-state={hero ? 'row' : 'card'}
+    aria-label={ariaLabel} aria-haspopup={monetary && concealed ? undefined : 'dialog'}
     onPointerDown={start} onPointerUp={stop} onPointerCancel={stop} onPointerLeave={stop}
     onClick={() => {
       if (suppress.current) { suppress.current = false; return; }
@@ -129,7 +131,7 @@ export function MoneyFigure({ fact, label, detail, hero, compact, subtitle, corr
 
 export function ShowAmounts({ children = 'Show amounts' }: { children?: ReactNode }) {
   const { hidden, reveal } = useMoneyPrivacy();
-  return hidden ? <button type="button" className="money-quiet-action" onClick={reveal}><Eye aria-hidden="true"/>{children}</button> : null;
+  return hidden ? <button type="button" data-v7-state="button" className="money-quiet-action" onClick={reveal}><Eye aria-hidden="true"/>{children}</button> : null;
 }
 
 export function MoneyTabs({ label, links, current }: { label: string; links: readonly { to: string; label: string }[]; current: string }) {
@@ -143,12 +145,14 @@ export function MoneyTabs({ label, links, current }: { label: string; links: rea
     else if (item.right > right) box.scrollLeft += item.right - right + 4;
   }, [current]);
   return <nav aria-label={label} className="money-tabs" ref={root}>
-    {links.map(({ to, label: tab }) => <Link key={to} to={to} aria-current={to === current ? 'page' : undefined}>{tab}</Link>)}
+    {links.map(({ to, label: tab }) => <Link key={to} to={to} data-v7-state="tab" aria-current={to === current ? 'page' : undefined}>{tab}</Link>)}
   </nav>;
 }
 
 export function MoneyLink({ to, children, primary = false, state }: { to: string; children: ReactNode; primary?: boolean; state?: unknown }) {
-  return <Link to={to} state={state} className={`v7-button v7-${primary ? 'primary' : 'secondary'} money-link-button`}><span>{children}</span></Link>;
+  return <Link to={to} state={state} data-v7-state="button" className={`v7-button v7-${primary ? 'primary' : 'secondary'} money-link-button`}>
+    <span className="v7-button-label">{children}</span>
+  </Link>;
 }
 
 export function MoneyRow({ title, meta, trailing, leading, leadingLabel, to, onClick }: {
@@ -158,13 +162,13 @@ export function MoneyRow({ title, meta, trailing, leading, leadingLabel, to, onC
     <span className="money-row-copy"><span className="money-row-title">{title}</span>{meta && <span className="money-meta">{meta}</span>}</span>
     {trailing && <span className="money-row-trailing">{trailing}</span>}
     {!trailing && (to || onClick) && <ChevronRight className="money-row-end" aria-hidden="true"/>}</>;
-  if (to) return <Link className="money-row money-row-action" to={to}>{content}</Link>;
-  if (onClick) return <button className="money-row money-row-action" type="button" onClick={onClick}>{content}</button>;
+  if (to) return <Link className="money-row money-row-action" data-v7-state="row" to={to}>{content}</Link>;
+  if (onClick) return <button className="money-row money-row-action" data-v7-state="row" type="button" onClick={onClick}>{content}</button>;
   return <div className="money-row">{content}</div>;
 }
 
 export function MoneySection({ title, children, className = '' }: { title: ReactNode; children: ReactNode; className?: string }) {
-  return <section className={`money-section ${className}`}><h2>{title}</h2>{children}</section>;
+  return <section className={`money-section ${className}`}><h2 className="money-section-title">{title}</h2>{children}</section>;
 }
 
 export function MoneyLoading() {
@@ -174,7 +178,7 @@ export function MoneyLoading() {
 }
 
 export function MoneyEmpty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
-  return <div className="v7-card money-empty"><h2>{title}</h2>{children && <p>{children}</p>}{action}</div>;
+  return <div className="v7-card v7-empty-state money-empty"><h2 className="v7-card-title">{title}</h2>{children && <p>{children}</p>}{action}</div>;
 }
 
 export function MoneyError({ children, retry }: { children: ReactNode; retry?: () => void }) {

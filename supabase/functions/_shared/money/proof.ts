@@ -14,7 +14,7 @@ export type MoneyEvaluationContext = {
   asOf: string; watermark: string; expiresAt: string; hardSpendMinor?: number | null;
   preference?: { weights: number[]; precision: number[]; observations: number } | null;
   stock: {
-    quantity: number; ageDays: number; dailyRate: number; minimum: number; grade: string;
+    quantity: number | null; ageDays: number; dailyRate: number; minimum: number; grade: string;
     shape?: number; rate?: number;
   } | null;
 };
@@ -232,7 +232,7 @@ export function buildMoneyProof(request: MoneyDecisionRequest, context: MoneyEva
   const duplicate = minimum !== undefined && Number.isInteger(minimum) && minimum > 0
     ? observed !== undefined
       ? { minimum, probability: Number(observed >= minimum) }
-      : stock && stock.grade !== 'stale' && Number.isInteger(stock.quantity) && stock.quantity >= 0
+      : stock && stock.grade !== 'stale' && stock.quantity !== null && Number.isInteger(stock.quantity) && stock.quantity >= 0
         ? { minimum, probability: countStockProbability({ units: stock.quantity, elapsedDays: stock.ageDays,
           shape: stock.shape ?? 2, rate: stock.rate ?? 2 / Math.max(.001, stock.dailyRate) }, minimum) }
         : undefined

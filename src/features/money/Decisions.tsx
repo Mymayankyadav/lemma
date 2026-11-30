@@ -18,6 +18,9 @@ import { indiaToday, moneyClock, moneyDate, parseRupees } from './format';
 const verdictLabels: Record<ProofCard['verdict'], string> = { buy: 'Buy', wait: 'Wait', skip: 'Skip', blocked: 'Protected limit', needs_input: 'Check one detail' };
 const askKinds = { purchase: 'Should I buy…?', meal: 'What to eat?', transport: 'Cab or train?' } as const;
 type AskKind = keyof typeof askKinds;
+type DeadlineKind = 'hard' | 'soft' | 'flexible';
+const mealChoices = [{ key: 'cook', label: 'Cook' }, { key: 'delivery', label: 'Delivery' }, { key: 'nearby', label: 'Eat nearby', optional: true }] as const;
+const transportChoices = [{ key: 'train', label: 'Train' }, { key: 'cab', label: 'Cab' }] as const;
 const outcomes: Record<DecisionOutcome['kind'], string> = { went_ahead: 'Went ahead', skipped: 'Skipped', changed_plan: 'Changed plans' };
 const recognisedOutcome = (value: DecisionOutcome | null | undefined) =>
   value?.kind && Object.hasOwn(outcomes, value.kind) && /^\d{4}-\d{2}-\d{2}$/.test(value.on) ? value : null;
@@ -37,7 +40,7 @@ function HoldButton({ onComplete, busy }: { onComplete: () => void; busy: boolea
     window.addEventListener('blur', cancel);
     return () => { if (timer.current !== null) clearTimeout(timer.current); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('blur', cancel); };
   }, []);
-  return <button type="button" className="v7-button v7-secondary money-hold" data-holding={holding || undefined} disabled={busy}
+  return <button type="button" className="v7-button v7-secondary money-hold" data-v7-state="button" data-holding={holding || undefined} disabled={busy}
     aria-label="Buy anyway. Hold for three seconds" onPointerDown={event => { if (event.button === 0) start(); }} onPointerUp={cancel} onPointerCancel={cancel} onPointerLeave={cancel}
     onKeyDown={event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); if (!event.repeat) start(); } }}
     onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); cancel(); } }} onBlur={cancel} onContextMenu={event => event.preventDefault()}>
@@ -57,10 +60,13 @@ export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacemen
   const fewerQuestion = proof.questions[0];
   const options = proof.options.filter(option => option.feasible && (!hard || option.amountMinor === 0));
   const best = options.find(option => option.key === proof.verdict) ?? options[0];
+  const alternatives = proof.kind === 'meal' || proof.kind === 'transport' ? proof.options.filter(option => option.key !== 'wait' && option.key !== 'skip') : [];
+  const engine = proof.engine === 'advanced' ? 'Advanced' : proof.engine === 'simple' ? 'Simple' : 'Saved evidence';
   return <article className="money-proof money-stack">
     <h2 className="money-proof-headline"><PrivateText>{proof.summary || proof.title}</PrivateText></h2>
-    <div className="money-wrap money-proof-verdict"><span className="money-chip" data-tone={proof.verdict === 'blocked' ? 'warning' : 'accent'}><Split aria-hidden="true"/>{verdictLabels[proof.verdict]}</span>
+    <div className="money-wrap money-proof-verdict"><span className="money-chip" data-tone={proof.verdict === 'blocked' ? 'blocked' : 'accent'}><Split aria-hidden="true"/>{verdictLabels[proof.verdict]}</span>
       <span className="money-meta">{hard ? 'Protected rule' : 'Advice'}{choice && <> · chose <PrivateText>{choice.label}</PrivateText></>}</span></div>
+    {current && <ShowAmounts/>}
     {!!proof.facts.length && <section className="money-proof-section"><h3>Given</h3><div className="money-list">
       {proof.facts.slice(0, 4).map(({ label, fact }, index) => <MoneyRow key={label} leading={index === 0 ? <Package/> : index === 1 ? <WalletCards/> : <Shield/>}
         title={<PrivateText>{label}</PrivateText>} meta={<>{factText(fact, hidden)}{fact.note && <> · <PrivateText>{fact.note}</PrivateText></>}</>}
@@ -68,8 +74,13 @@ export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacemen
     </section>}
     {!!proof.rules.length && <section className="money-proof-section"><h3>Your rules</h3><div className="money-list">
       {proof.rules.map(rule => <MoneyRow key={rule.label} leading={rule.hard ? <Shield/> : <Scale/>} title={<PrivateText>{rule.label}</PrivateText>}
-        trailing={<span className="money-chip" data-tone={rule.passed ? 'good' : 'warning'}>{rule.passed ? <Check aria-hidden="true"/> : <TriangleAlert aria-hidden="true"/>}{rule.passed ? 'Holds' : rule.hard ? 'Blocks' : 'Applies'}</span>}/>)}</div>
+        trailing={<span className="money-chip" data-tone={rule.passed ? 'good' : rule.hard ? 'blocked' : 'warning'}>{rule.passed ? <Check aria-hidden="true"/> : <TriangleAlert aria-hidden="true"/>}{rule.passed ? 'Holds' : rule.hard ? 'Blocks' : 'Applies'}</span>}/>)}</div>
     </section>}
+    {alternatives.length > 0 && <section className="money-proof-section"><h3>Options checked</h3><div className="money-list">
+      {alternatives.map(option => <MoneyRow key={option.key} title={<PrivateText>{option.label}</PrivateText>}
+        meta={<PrivateText>{option.reasons.join(' ') || 'Fits your constraints'}</PrivateText>}
+        trailing={<><Amount minor={option.amountMinor}/><Grade grade="reported"/></>}/>)}
+    </div></section>}
     {best && <p className="money-proof-therefore">{proof.chosenKey ? 'You chose ' : 'Therefore, '}<PrivateText>{proof.chosenKey ? choice?.label : best.label}</PrivateText>.</p>}
     {!!proof.assumptions.length && <div className="money-proof-assumptions">{proof.assumptions.map(assumption => <p key={assumption}><PrivateText>{assumption}</PrivateText></p>)}</div>}
     {current && fewerQuestion && onFewer && <>
@@ -89,7 +100,7 @@ export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacemen
         : <Button key={option.key} disabled={busy} onClick={() => onChoose(option)}>{option.label}</Button>)}
     </div>}
     {!current && proof.status === 'evaluated' && <p className="money-meta">This proof has expired or the underlying figures have changed. Check again with the latest evidence.</p>}
-    <footer className="money-proof-footer"><Link className="money-action" to={`/money/d/${proof.id}`}><span>{snapshot.forecast?.engine === 'advanced' ? 'Advanced' : 'Simple'} · {moneyDate(proof.asOf)} {moneyClock(proof.asOf)}</span><ChevronRight size={16} aria-hidden="true"/></Link></footer>
+    <footer className="money-proof-footer"><Link className="money-action" to={`/money/d/${proof.id}`}><span>{engine} · {moneyDate(proof.asOf)} {moneyClock(proof.asOf)}</span><ChevronRight size={16} aria-hidden="true"/></Link></footer>
   </article>;
 }
 
@@ -101,6 +112,7 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
   const [quick, setQuick] = useState(() => captureDraft || (typeof state?.text === 'string' ? state.text : ''));
   const [initialKind] = useState<AskKind>(() => state?.decisionKind === 'meal' || state?.decisionKind === 'transport' ? state.decisionKind : 'purchase');
   const [kind, setKind] = useState<AskKind>(initialKind);
+  const [deadlineKind, setDeadlineKind] = useState<DeadlineKind>('hard');
   const [proof, setProof] = useState<ProofCard | null>(null);
   const [request, setRequest] = useState<EvaluateRequest | null>(null);
   const [checking, setChecking] = useState(false);
@@ -112,6 +124,8 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
   const supplyChoices = isFlagOn('moneySupplies') ? snapshot.supplies.filter(item => !item.archived) : [];
   const defaultItem = supplyChoices.find(item => quick.toLowerCase().includes(item.label.toLowerCase()));
   const amountFromText = parsed.amountMinor == null ? '' : String(Math.abs(parsed.amountMinor) / 100);
+  const choices = kind === 'meal' ? mealChoices : transportChoices;
+  const requiresBuffer = kind === 'transport' && deadlineKind === 'hard';
   async function evaluate(next: EvaluateRequest) {
     if (checkingRef.current) return;
     checkingRef.current = true;
@@ -135,17 +149,24 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
     const departureMinute = kind === 'transport' ? clock('departure') : undefined;
     let deadlineMinute = kind === 'transport' ? clock('deadline') : undefined;
     if (deadlineMinute !== undefined && departureMinute !== undefined && deadlineMinute < departureMinute) deadlineMinute += 1440;
-    const deadlineKind = kind === 'transport' ? formText(fields, 'deadlineKind') : undefined;
     const minutesAvailable = kind === 'meal' ? minutes('minutesAvailable') : undefined;
-    const options = kind === 'meal' || kind === 'transport' ? (kind === 'meal' ? [['cook', 'Cook'], ['delivery', 'Delivery']] : [['train', 'Train'], ['cab', 'Cab']]).map(([key, label]) => ({
-      key, label, amountMinor: parseRupees(formText(fields, key)) ?? -1, minutes: minutes(`${key}Minutes`),
-      ...(kind === 'meal' && key === 'cook' ? { stockConfirmed: fields.get('stockConfirmed') === 'on' } : {}),
-      ...(kind === 'transport' ? { departureMinute } : {}),
-    })) : undefined;
-    if (options?.some(option => option.amountMinor < 0 || !Number.isInteger(option.minutes) || option.minutes <= 0) ||
+    const options = kind === 'purchase' ? undefined : choices.flatMap(choice => {
+      const { key, label } = choice;
+      const cost = formText(fields, key), duration = minutes(`${key}Minutes`);
+      if ('optional' in choice && !cost && Number.isNaN(duration)) return [];
+      return [{ key, label, amountMinor: parseRupees(cost) ?? -1, minutes: duration,
+        ...(key === 'cook' ? { stockConfirmed: fields.get('stockConfirmed') === 'on' } : {}),
+        ...(kind === 'transport' ? { departureMinute } : {}),
+        ...(requiresBuffer ? { bufferMinutes: minutes(`${key}Buffer`) } : {}),
+      }];
+    });
+    if (options?.some(option => option.amountMinor < 0 || !Number.isInteger(option.minutes) || option.minutes < 1 || option.minutes > 360) ||
       (kind === 'meal' && (!Number.isInteger(minutesAvailable) || (minutesAvailable ?? 0) <= 0)) ||
-      (kind === 'transport' && (!Number.isInteger(departureMinute) || !Number.isInteger(deadlineMinute) || (deadlineMinute ?? 0) <= (departureMinute ?? 0) || !['hard', 'soft', 'flexible'].includes(deadlineKind ?? '')))) {
+      (kind === 'transport' && (!Number.isInteger(departureMinute) || !Number.isInteger(deadlineMinute) || (deadlineMinute ?? 0) <= (departureMinute ?? 0)))) {
       setError('Enter the price and timing for each option.'); return;
+    }
+    if (requiresBuffer && options?.some(option => !Number.isInteger(option.bufferMinutes) || (option.bufferMinutes ?? 0) < 1 || (option.bufferMinutes ?? 0) > 240)) {
+      setError('Enter a delay buffer from 1 to 240 minutes for each route.'); return;
     }
     const timing = kind === 'meal' ? { minutesAvailable } : kind === 'transport' ? { deadlineMinute, deadlineKind } : {};
     void evaluate({ kind, title, amountMinor, options, ...timing, categoryId: formText(fields, 'categoryId') || undefined,
@@ -190,12 +211,18 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
           {kind === 'meal' ? <><Field label="Time available (minutes)" name="minutesAvailable" type="number" min={1} max={1440} required/>
             <label className="money-check"><input type="checkbox" name="stockConfirmed"/> I have enough ingredients to cook</label></>
             : <><div className="money-form-columns"><Field label="Leave at" name="departure" type="time" required/><Field label="Arrive by" name="deadline" type="time" required/></div>
-              <SelectField label="Arrival deadline" name="deadlineKind"><option value="hard">Must arrive by this time</option><option value="soft">Prefer to arrive by this time</option><option value="flexible">Flexible</option></SelectField>
-              <p className="money-meta">Enter a travel-time quote for each option.</p></>}
-          {(kind === 'meal' ? [['cook', 'Cook'], ['delivery', 'Delivery']] : [['train', 'Train'], ['cab', 'Cab']]).map(([key, label]) => <div key={key} className="money-form-columns">
-          <Field label={`${label} cost (₹)`} name={key} inputMode="decimal" required/>
-          <Field name={`${key}Minutes`} label={`${label} time (minutes)`} type="number" min={1} max={1440} required/>
-        </div>)}</>}
+              <SelectField label="Arrival deadline" value={deadlineKind} onChange={event => setDeadlineKind(event.target.value as DeadlineKind)}>
+                <option value="hard">Must arrive by this time</option><option value="soft">Prefer to arrive by this time</option><option value="flexible">Flexible</option>
+              </SelectField>
+              <p className="money-meta">{requiresBuffer ? 'Include extra time for delays when you have to arrive by the deadline.' : 'Enter a travel-time quote for each option.'}</p></>}
+          {choices.map(choice => {
+            const { key, label } = choice, optional = 'optional' in choice;
+            return <div key={key} className="money-form-columns">
+              <Field label={`${label} cost (₹)`} name={key} inputMode="decimal" required={!optional} optional={optional}/>
+              <Field name={`${key}Minutes`} label={`${label} time (minutes)`} type="number" min={1} max={360} required={!optional} optional={optional}/>
+              {requiresBuffer && <Field name={`${key}Buffer`} label={`${label} delay buffer (minutes)`} type="number" min={1} max={240} required/>}
+            </div>;
+          })}</>}
         {error && <MoneyError>{error}</MoneyError>}
         <Button variant="primary" type="submit" loading={checking}>Check</Button>
       </form>

@@ -33,7 +33,7 @@ begin
   insert into public.money_settings(user_id,engine,reserve_minor) values(owner_id,'advanced',100000);
   insert into public.money_model_state(user_id,model,key,model_version,updated_from,params)
   values(owner_id,'forecast-live-components','owner','money-prob-1',source_hash,
-    pg_catalog.jsonb_build_object('observedThrough',test_day,'autoLinks',200,'reversedLinks',1,
+    pg_catalog.jsonb_build_object('sourceFingerprint',repeat('c',64),'observedThrough',test_day,'autoLinks',200,'reversedLinks',1,
       'seriesSuggested',20,'seriesConfirmed',18,'transportTrips',12,'transportReliabilitySlope',.9,
       'latencySamples',50,'latencyP95Ms',127));
   for i in 1..26 loop
@@ -56,6 +56,11 @@ begin
       values(owner_id,'fixture:shadow:'||i,'money-prob-1:'||source_hash,'simple',true,0,100,started_on::timestamptz);
     end if;
   end loop;
+  if lemma_money.engine_live_gate(owner_id,source_hash,.05)->'open'<>'false'::jsonb then
+    raise exception 'Owner component evidence from another engine source must keep Advanced closed';
+  end if;
+  update public.money_model_state set params=pg_catalog.jsonb_set(params,'{sourceFingerprint}',to_jsonb(source_hash))
+    where user_id=owner_id and model='forecast-live-components';
   current_gate:=lemma_money.engine_live_gate(owner_id,source_hash,.05);
   if current_gate->'open'<>'true'::jsonb then raise exception 'Qualified fixture missed its gate: %',current_gate; end if;
   mark:=lemma_money.watermark(owner_id);

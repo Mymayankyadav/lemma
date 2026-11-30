@@ -2,7 +2,7 @@ import { parseMinor, readDelimited, type ImportProof } from '../../../supabase/f
 import { parseDetailedCasText, parseTradebook, proveDepositoryCas, proveEpfPassbook, validIsin, type EpfMonth } from '../../../supabase/functions/_shared/money/investment-evidence';
 import type { InvestmentImportKind } from '../../data/money/investment-report';
 
-type Parsed = { valid: boolean; proofs: ImportProof[]; payload: Record<string, unknown> | null; rows: number };
+type Parsed = { valid: boolean; proofs: ImportProof[]; payload: Record<string, unknown> | null; rows: number; casFolioIds?: string[] };
 const invalid = (label: string): Parsed => ({ valid: false, proofs: [{ id: 'structure', ok: false, label }], payload: null, rows: 0 });
 const normal = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 function cells(text: string) {
@@ -55,9 +55,14 @@ export function parseInvestmentImport(kind: InvestmentImportKind, source: string
   if (kind === 'cas') {
     const report = parseDetailedCasText(source);
     if (!report.folios.length) return invalid('A selectable-text Detailed CAS needs a scheme, ISIN, folio and a declared ending valuation.');
-    const folios = report.folios.flatMap(row => row.folio ? [{ isin: row.folio.isin, label: row.folio.scheme, openingUnits: row.folio.openingUnits, closingUnits: row.folio.closingUnits,
-      navMinor: row.folio.navMinor, valuationMinor: row.folio.valuationMinor, transactions: row.folio.transactions.map(({ text: _, ...fact }) => fact) }] : []);
-    return { valid: report.valid, proofs: report.folios.flatMap(row => row.proofs), payload: report.valid ? { folios } : null, rows: folios.length };
+    const records = report.folios.flatMap(row => row.folio ? [row.folio] : []);
+    const folios = records.map(folio => ({ isin: folio.isin,
+      label: folio.scheme.replace(/\bfolio\s*(?:no\.?|number)?\s*[:#]\s*[a-z0-9/-]{2,40}/gi, '').trim() || folio.isin,
+      openingUnits: folio.openingUnits, closingUnits: folio.closingUnits, navMinor: folio.navMinor, valuationMinor: folio.valuationMinor,
+      transactions: folio.transactions.map(({ text: _, ...fact }) => fact),
+    }));
+    return { valid: report.valid, proofs: report.folios.flatMap(row => row.proofs), payload: report.valid ? { folios } : null,
+      rows: folios.length, ...(report.valid ? { casFolioIds: records.map(folio => folio.folio) } : {}) };
   }
   if (kind === 'tradebook') {
     const report = parseTradebook(source);

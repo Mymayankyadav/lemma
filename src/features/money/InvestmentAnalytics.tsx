@@ -145,7 +145,9 @@ export function InvestmentLookThrough({ snapshot }: { snapshot: MoneySnapshot })
         {risk ? <><MoneyRow title="Monthly volatility" meta={`Market-linked holdings · quotes through ${reportDate(risk.on)}`} trailing={hidden ? '•••' : percent(risk.volatility?.monthly)}/>
           <MoneyRow title="Largest drawdown" meta={risk.drawdown?.bottomOn ? `Low on ${reportDate(risk.drawdown.bottomOn)}` : 'Matched daily prices'} trailing={hidden ? '•••' : percent(risk.drawdown?.worst)}/></>
           : <MoneyRow leading={<Info/>} title="Risk history unavailable" meta="Risk estimates need matched dated returns for the market-linked holdings."/>}
-        {tail?.shortfall ? <MoneyRow title="Typical loss in the worst 1 in 40 months" meta={<>{tail.shortfall.observations} monthly asset-class returns through {reportDate(tail.through)} · <Grade grade="estimated"/></>}
+        {tail?.shortfall ? <MoneyRow title={<span className="money-wrap">Average change in the worst 1 in 40 months <InfoTip label="Expected shortfall">
+          Average return among the lowest 2.5% of simulated months, using today’s asset weights and historical monthly returns for each asset class.
+        </InfoTip></span>} meta={<>{tail.shortfall.observations} monthly asset-class returns through {reportDate(tail.through)} · <Grade grade="estimated"/></>}
           trailing={<><Amount minor={tail.shortfall.expectedMinor} signed/><span>{hidden ? '•••' : percent(tail.shortfall.expected)}</span></>}/>
           : <MoneyRow title="Bad-month loss estimate unavailable" meta="Needs at least 60 consecutive months of proxy returns covering the portfolio’s asset classes." trailing={<Grade grade="missing"/>}/>}
         {tail?.stress && <MoneyRow title="February–April 2020 stress replay" meta="Lowest simulated point at today’s asset weights" trailing={<Amount minor={tail.stress.minimumChangeMinor} signed/>}/>}

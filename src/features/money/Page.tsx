@@ -2,7 +2,7 @@ import { Ellipsis, FileUp, Inbox, Landmark, Link2, Search, Settings, Smartphone 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { DetailHeader, openSearch } from '../../app/v7/PageHeaders';
-import { onAccountChange } from '../../data/authBoundary';
+import { authGeneration, onAccountChange } from '../../data/authBoundary';
 import { getMode } from '../../data/mode';
 import type { MoneySnapshot } from '../../data/money/contract';
 import { useMoneySnapshot } from '../../data/money/queries';
@@ -160,11 +160,14 @@ function MoneyRoute({ snapshot, path }: { snapshot: MoneySnapshot; path: string 
 export default function MoneyPage() {
   const { pathname, key } = useLocation();
   const enabled = isFlagOn('money');
+  const [ownerGeneration, setOwnerGeneration] = useState(authGeneration);
   const [locked, setLocked] = useState(() => getMode() === 'live' && (moneyDeviceLock() || !isNative() && hasMoneyWebPin()));
   const [opening, setOpening] = useState(false), [unlockFailed, setUnlockFailed] = useState(false);
   const backgroundedAt = useRef<number | null>(null);
   useEffect(() => onAccountChange(() => {
+    setOwnerGeneration(authGeneration());
     setLocked(getMode() === 'live' && (moneyDeviceLock() || !isNative() && hasMoneyWebPin()));
+    setOpening(false);
     setUnlockFailed(false);
     backgroundedAt.current = null;
   }), []);
@@ -183,29 +186,39 @@ export default function MoneyPage() {
   }, []);
   const query = useMoneySnapshot(enabled && !locked);
   const cleaned = pathname.replace(/\/$/, ''), path = aliases[cleaned] ?? cleaned;
+  const viewKey = `${ownerGeneration}/${key}`;
+  async function openMoney(confirm: () => Promise<boolean>) {
+    if (opening) return;
+    const generation = authGeneration(), current = () => generation === authGeneration();
+    setOpening(true); setUnlockFailed(false);
+    try {
+      const approved = await confirm();
+      if (!current()) return;
+      if (approved) setLocked(false); else setUnlockFailed(true);
+    } catch { if (current()) setUnlockFailed(true); }
+    finally { if (current()) setOpening(false); }
+  }
   if (!enabled) return null;
   if (locked) return <MoneyFrame title="Money" view="locked" back="/">
-    {isNative() ? <MoneyEmpty title="Money is locked" action={<Button variant="primary" loading={opening} onClick={() => {
-      setOpening(true); setUnlockFailed(false);
-      void unlockMoney().then(() => setLocked(false), () => setUnlockFailed(true)).finally(() => setOpening(false));
-    }}>Unlock Money</Button>}>Use your Android screen lock to continue.</MoneyEmpty> :
+    {isNative() ? <MoneyEmpty title="Money is locked" action={<Button variant="primary" loading={opening}
+      onClick={() => { void openMoney(async () => { await unlockMoney(); return true; }); }}>Unlock Money</Button>}>Use your Android screen lock to continue.</MoneyEmpty> :
       <form className="v7-card money-form" onSubmit={event => {
         event.preventDefault();
         if (opening) return;
         const pin = String(new FormData(event.currentTarget).get('pin') ?? '');
         event.currentTarget.reset();
-        setOpening(true); setUnlockFailed(false);
-        void unlockMoneyWeb(pin).then(matches => { if (matches) setLocked(false); else setUnlockFailed(true); }, () => setUnlockFailed(true))
-          .finally(() => setOpening(false));
+        void openMoney(() => unlockMoneyWeb(pin));
       }}>
         <h2>Money is locked</h2><Field name="pin" label="Money PIN" type="password" inputMode="numeric" autoComplete="current-password" required minLength={6} maxLength={12}/>
         <Button type="submit" variant="primary" loading={opening}>Unlock Money</Button>
       </form>}
     {unlockFailed && <MoneyError>{isNative() ? 'Device confirmation was cancelled or unavailable.' : 'Check your PIN. If there were several attempts, wait before trying again.'}</MoneyError>}
   </MoneyFrame>;
-  if (path === '/money/share') return <MoneyFrame title="Shared file" view="share" back="/money"><MoneyShareChoice/></MoneyFrame>;
+  if (path === '/money/share') return <MoneyPrivacyProvider key={viewKey} blur={query.data?.settings.blurAmounts !== false}>
+    <MoneyFrame title="Shared file" view="share" back="/money"><MoneyShareChoice/></MoneyFrame>
+  </MoneyPrivacyProvider>;
   if (!query.data) return <MoneyFrame title="Money" view="loading" back="/">
     {query.isPending ? <MoneyLoading/> : <MoneyError retry={() => void query.refetch()}>Could not open Money. Check your connection and try again.</MoneyError>}
   </MoneyFrame>;
-  return <MoneyPrivacyProvider key={key} blur={query.data.settings.blurAmounts !== false}><MoneyRoute snapshot={query.data} path={path}/></MoneyPrivacyProvider>;
+  return <MoneyPrivacyProvider key={viewKey} blur={query.data.settings.blurAmounts !== false}><MoneyRoute snapshot={query.data} path={path}/></MoneyPrivacyProvider>;
 }

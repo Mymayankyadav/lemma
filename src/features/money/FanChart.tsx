@@ -1,7 +1,7 @@
 import { ChartSpline } from 'lucide-react';
 import { scaleLinear } from 'd3-scale';
 import { area, line } from 'd3-shape';
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ShowAmounts, useMoneyPrivacy } from './components';
 import { moneyDate, moneyText } from './format';
 
@@ -41,14 +41,31 @@ export function FanChart({ chart, large = false }: { chart: CashChart; large?: b
   const { hidden } = useMoneyPrivacy();
   const descriptionId = useId();
   const { points, reserveMinor, lowest, income } = chart;
+  const plot = useRef<SVGSVGElement>(null);
+  const [width, setWidth] = useState(360);
+  const visible = !hidden && points.length > 0;
+  useLayoutEffect(() => {
+    const node = plot.current;
+    if (!visible || !node) return;
+    const measure = () => {
+      const measured = Math.round(node.getBoundingClientRect().width);
+      if (measured > 0) setWidth(Math.max(195, measured));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [visible]);
   if (!points.length) return <div className="v7-card money-chart-empty"><ChartSpline aria-hidden="true"/><p>Cash forecast unavailable.</p></div>;
   if (hidden) return <div className={`v7-card money-chart-empty${large ? ' money-chart-large' : ''}`}><ChartSpline aria-hidden="true"/><ShowAmounts>Show cash forecast</ShowAmounts></div>;
 
-  const width = 360, height = large ? 226 : 148;
-  const left = 9, right = 310, top = 18, bottom = height - 25;
+  const height = large ? 226 : 148;
+  const left = 9, right = width - 52, top = 18, bottom = height - 25;
   const x = scaleLinear().domain([0, Math.max(1, points.length - 1)]).range([left, right]);
   const { y, ticks, broken, lower, upper } = cashAxis(points, reserveMinor, lowest?.amountMinor, top, bottom);
   const outer = area<CashPoint>().x((_, index) => x(index)).y0(point => y(point.q05)).y1(point => y(point.q95));
+  const hasOuter = points.some(point => point.q05 !== point.q95);
   const hasInner = points.every(point => point.q25 != null && point.q75 != null);
   const inner = area<CashPoint>().x((_, index) => x(index)).y0(point => y(point.q25 ?? point.q50)).y1(point => y(point.q75 ?? point.q50));
   const median = line<CashPoint>().x((_, index) => x(index)).y(point => y(point.q50));
@@ -60,23 +77,25 @@ export function FanChart({ chart, large = false }: { chart: CashChart; large?: b
   const lowLabelY = Math.min(bottom - 6, Math.max(reserveY, lowY) + 17);
   const leftOfLowLabel = lowX < left + (right - left) / 2 + 30;
   const lowLabelX = leftOfLowLabel ? lowX + 8 : lowX - 8;
-  const step = Math.ceil(points.length / 7);
-  const visibleDates = points.map((point, index) => ({ ...point, index })).filter(point => point.index % step === 0 || point.index === points.length - 1);
+  const tickCount = Math.min(7, Math.max(2, Math.floor((right - left) / 40)));
+  const lastIndex = points.length - 1;
+  const tickIndices = new Set(Array.from({ length: tickCount }, (_, index) => Math.round(index * lastIndex / (tickCount - 1))));
+  const visibleDates = points.map((point, index) => ({ ...point, index })).filter(point => tickIndices.has(point.index));
   const lowestLabel = lowest ? `Lowest ${moneyDate(lowest.date, true)} · ${moneyText(lowest.amountMinor)}` : '';
   const incomeLabel = income ? `${income.label} ${moneyDate(income.date, true)} ≈ ${moneyText(income.amountMinor, { signed: true })}` : '';
   const summary = [
     `Projected cash from ${moneyDate(points[0].date)} to ${moneyDate(points[points.length - 1].date)}.`,
-    hasInner ? 'The light band shows the 90% range and the dark band shows the 50% range around the median.' : 'The band shows the 90% range around the median.',
+    !hasOuter ? 'The line shows one forecast path.' : hasInner ? 'The light band shows the 90% range and the dark band shows the 50% range around the median.' : 'The band shows the 90% range around the median.',
     `Protected reserve ${moneyText(reserveMinor)}.`, lowestLabel ? `${lowestLabel}.` : '', incomeLabel ? `${incomeLabel}.` : '',
     broken ? 'The cash axis compresses the gap around the expected increase.' : '',
   ].filter(Boolean).join(' ');
 
   return <figure className={`v7-card money-chart${large ? ' money-chart-large' : ''}`}>
-    <svg className="money-fan" width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={descriptionId}>
+    <svg ref={plot} className="money-fan" width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={descriptionId}>
       <title id={descriptionId}>{summary}</title>
       <line x1={left} x2={left} y1={top} y2={bottom} className="money-chart-axis"/>
       {broken && <rect x={left + 1} y={y(upper)} width={right - left - 1} height={y(lower) - y(upper)} className="money-chart-gap"/>}
-      <path d={outer(points) ?? undefined} className="money-fan-outer"/>
+      {hasOuter && <path d={outer(points) ?? undefined} className="money-fan-outer"/>}
       {hasInner && <path d={inner(points) ?? undefined} className="money-fan-inner"/>}
       <path d={median(points) ?? undefined} fill="none" className="money-fan-median"/>
       <line x1={left} x2={right} y1={reserveY} y2={reserveY} className="money-chart-reserve"/>
@@ -85,7 +104,7 @@ export function FanChart({ chart, large = false }: { chart: CashChart; large?: b
       {broken && <path d={`M${right + 2},${y(lower)}l7,-5m-7,0l7,-5`} className="money-chart-axis"/>}
       {incomeIndex >= 0 && <g>
         <line x1={x(incomeIndex)} x2={x(incomeIndex)} y1={bottom - 8} y2={bottom} className="money-chart-axis"/>
-        <text x={Math.min(x(incomeIndex) - 7, right - 9)} y={top + 12} textAnchor="end" className="money-chart-label">{incomeLabel} ↗</text>
+        <circle cx={x(incomeIndex)} cy={bottom - 8} r="2" className="money-chart-income"/>
       </g>}
       {lowest && lowIndex >= 0 && <g>
         <line x1={lowX} x2={lowLabelX} y1={lowY} y2={lowLabelY - 10} className="money-chart-axis"/>
@@ -95,6 +114,7 @@ export function FanChart({ chart, large = false }: { chart: CashChart; large?: b
       {visibleDates.map(point => <text key={point.date} x={x(point.index)} y={height - 7} textAnchor={point.index === 0 ? 'start' : 'middle'} className="money-chart-label">{moneyDate(point.date, true)}</text>)}
     </svg>
     <figcaption className="v7-sr-only">{summary}</figcaption>
+    {income && incomeIndex >= 0 && <p className="money-meta"><span aria-hidden="true">↗ </span>{incomeLabel}</p>}
     <details className="money-chart-table">
       <summary>Show as table</summary>
       <div className="money-scroll-table"><table><caption>Daily cash forecast</caption><thead><tr><th scope="col">Date</th><th scope="col">90% low</th>{hasInner && <th scope="col">50% low</th>}<th scope="col">Median</th>{hasInner && <th scope="col">50% high</th>}<th scope="col">90% high</th></tr></thead>

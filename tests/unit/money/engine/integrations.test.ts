@@ -99,6 +99,20 @@ describe('experiment conclusions', () => {
     expect(evaluateExperiment(trial)).toMatchObject({estimateMinor:-560})
     expect(evaluateExperiment({...trial,coverage:{preWeeks:7,postWeeks:4}})).toBeNull()
   })
+
+  it('uses eligible comparison categories and rejects incomplete covariate rows', () => {
+    const days = Array.from({length:84}, (_, day) => {
+      const control = 50 + Math.floor(day / 7) * 10
+      return { on:addDays('2026-07-01',day), value:100 + 2 * control, enabled:day>=56, controls:[control] }
+    })
+    const trial: ExperimentPeriod={...base,design:'before_after',days,controlIds:['comparison'],coverage:{preWeeks:8,postWeeks:4}}
+    const adjusted = evaluateExperiment(trial)
+    const unadjusted = evaluateExperiment({...trial,controlIds:[],days:days.map(({controls:_,...day})=>day)})
+    expect(adjusted?.basis.join(' ')).toContain('1 comparison category')
+    expect(Math.abs(adjusted!.estimateMinor)).toBeLessThan(Math.abs(unadjusted!.estimateMinor))
+    expect(evaluateExperiment({...trial,days:[{...days[0],controls:[]},...days.slice(1)]})).toBeNull()
+    expect(evaluateExperiment({...trial,metric:'purchase_count'})).toBeNull()
+  })
 })
 
 it('binds read-only Kite Publisher orders to actual exchange fills without inferring a trade from timing', () => {

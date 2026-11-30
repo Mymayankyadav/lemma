@@ -22,13 +22,22 @@ const files = [
   'supabase/functions/_shared/money/supplies.ts',
   'supabase/functions/money-engine/handler.ts',
   'supabase/functions/money-engine/insights.ts',
+  'supabase/functions/money-engine/owner-matching.ts',
   'supabase/functions/money-engine/preferences.ts',
+  'supabase/functions/money-engine/stock.ts',
   'supabase/functions/money-engine/worker.ts',
+  'supabase/functions/money-sync/experiments.ts',
   'supabase/functions/money-sync/kite.ts',
   'supabase/migrations/20261218006500_money_16_release_qualification.sql',
   'supabase/migrations/20261218006900_money_20_insights.sql',
   'supabase/migrations/20261218007500_money_26_preferences.sql',
   'supabase/migrations/20261218008100_money_32_category_rules.sql',
+  'supabase/migrations/20261218008200_money_33_attested_matching.sql',
+  'supabase/migrations/20261218020000_money_35_matching_learning.sql',
+  'supabase/migrations/20261218020100_money_36_experiment_controls.sql',
+  'supabase/migrations/20261218020200_money_37_level_stock.sql',
+  'supabase/migrations/20261218020400_money_39_source_matched_components.sql',
+  'supabase/migrations/20261218020600_money_41_matching_em.sql',
 ] as const
 const root = new URL('../../',import.meta.url)
 

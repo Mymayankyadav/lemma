@@ -12,7 +12,7 @@ import { Amount, Grade, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateTe
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
-import { takeMoneyImportFile } from './importFile';
+import { useMoneyImportFile } from './importFile';
 
 const imageType = /^(?:image\/(?:jpe?g|png|webp))$/;
 const maxBytes = 12 * 1024 * 1024;
@@ -23,7 +23,8 @@ async function receiptHash(data: ArrayBuffer | Uint8Array<ArrayBuffer>) {
 export function Receipt({ snapshot, useSupplies }: { snapshot: MoneySnapshot; useSupplies: boolean }) {
   const { state } = useLocation();
   const initialEntry = typeof state?.entryId === 'string' ? snapshot.entries.find(entry => entry.id === state.entryId && entry.status === 'posted' && entry.kind === 'expense') : undefined;
-  const [image, setImage] = useState<File | null>(() => { const file = takeMoneyImportFile(); return file && imageType.test(file.type) && file.size <= maxBytes ? file : null; });
+  const sharedFile = useMoneyImportFile('/money/receipt');
+  const [image, setImage] = useState<File | null>(() => sharedFile && imageType.test(sharedFile.type) && sharedFile.size <= maxBytes ? sharedFile : null);
   const [imageUrl, setImageUrl] = useState('');
   const [rows, setRows] = useState([1]);
   const [preview, setPreview] = useState<ReceiptPreview | null>(null);

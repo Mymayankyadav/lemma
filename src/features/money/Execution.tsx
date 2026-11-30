@@ -88,7 +88,7 @@ export function PaymentHandoff({ snapshot, id }: { snapshot: MoneySnapshot; id: 
   const [opened, setOpened] = useState(false), [opening, setOpening] = useState(false);
   const attempted = useRef(false);
   const [error, setError] = useState('');
-  useEffect(() => onAccountChange(() => { setPrepared(null); setReceiptUri(null); setOpened(false); }), []);
+  useEffect(() => onAccountChange(() => { setPrepared(null); setReceiptUri(null); setOpened(false); setError(''); }), []);
   const proof = snapshot.decisions.find(row => row.code === id || row.id === id);
   const payees = snapshot.payees ?? [];
   const safe = snapshot.safeToSpend?.value;
@@ -128,10 +128,12 @@ export function PaymentHandoff({ snapshot, id }: { snapshot: MoneySnapshot; id: 
         setReceiptUri(uri);
       }
       if (generation !== authGeneration()) return;
+      if (Date.parse(proof.expiresAt) <= Date.now()) { setReceiptUri(null); setError('This purchase proof expired. Check the purchase again.'); return; }
       const status = await openMoneyUpi(uri, { alreadyUnlocked: true });
+      if (generation !== authGeneration()) return;
       if (status.opened) { setOpened(true); setReceiptUri(null); }
       else setError('A UPI app could not open on this device.');
-    } catch { setError('The UPI handoff was cancelled or unavailable.'); }
+    } catch { if (generation === authGeneration()) setError('The UPI handoff was cancelled or unavailable.'); }
     finally { attempted.current = false; setOpening(false); }
   }
   async function cancel() {

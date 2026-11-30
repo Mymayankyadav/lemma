@@ -70,12 +70,15 @@ export type TaxClass = 'equity_stt' | 'specified_debt' | 'listed_other' | 'unlis
 export interface CapitalGainRule {
   taxClass: TaxClass; effectiveFrom: string; effectiveTo?: string; source: string; section: string;
   longMonths: number; shortRate: number | 'slab'; longRate: number | 'slab'; exemptionMinor: number;
-  shortSinceAcquiredOn?: string; surchargeCap?: number; grandfatheredBefore?: string;
+  shortSinceAcquiredOn?: string; surchargeCap?: number; longSurchargeCap?: number; grandfatheredBefore?: string;
 }
 const law2025 = 'https://www.incometaxindia.gov.in/documents/d/guest/income_tax_act_2025_as_amended_by_fa_act_2026-pdf'
 export const fifoOfficialSource = 'https://wmstatic-prd.incometaxindia.gov.in/web/guest/w/768-circular-no.-768-dated-24-6-1998-1'
 const historicalDepartment = 'https://www.incometaxindia.gov.in/en/sale-of-shares'
 const updated = { effectiveFrom: '2026-04-01', source: law2025, section: 'Income-tax Act 2025 §§2(101), 196–198' }
+// Finance Act 2026, First Schedule: surcharge on gains under §§196–198 is capped
+// at 15%. Slab-taxed short-term gains do not inherit the §197 long-term cap.
+// https://www.incometaxindia.gov.in/documents/d/guest/finance-act-2026-pdf-1
 
 export const indiaCapitalGainRules: readonly CapitalGainRule[] = [
   { taxClass: 'equity_stt', effectiveFrom: '2024-07-23', effectiveTo: '2026-03-31', source: historicalDepartment,
@@ -84,9 +87,9 @@ export const indiaCapitalGainRules: readonly CapitalGainRule[] = [
   { ...updated, taxClass: 'equity_stt', longMonths: 12, shortRate: .20, longRate: .125, exemptionMinor: 12500000,
     surchargeCap: .15, grandfatheredBefore: '2018-02-01' },
   { ...updated, taxClass: 'specified_debt', longMonths: 24, shortRate: 'slab', longRate: .125, exemptionMinor: 0,
-    shortSinceAcquiredOn: '2023-04-01', section: 'Income-tax Act 2025 §§76, 197' },
-  { ...updated, taxClass: 'listed_other', longMonths: 12, shortRate: 'slab', longRate: .125, exemptionMinor: 0 },
-  { ...updated, taxClass: 'unlisted_other', longMonths: 24, shortRate: 'slab', longRate: .125, exemptionMinor: 0 },
+    shortSinceAcquiredOn: '2023-04-01', longSurchargeCap: .15, section: 'Income-tax Act 2025 §§76, 197' },
+  { ...updated, taxClass: 'listed_other', longMonths: 12, shortRate: 'slab', longRate: .125, exemptionMinor: 0, longSurchargeCap: .15 },
+  { ...updated, taxClass: 'unlisted_other', longMonths: 24, shortRate: 'slab', longRate: .125, exemptionMinor: 0, longSurchargeCap: .15 },
   { ...updated, taxClass: 'slab', longMonths: 24, shortRate: 'slab', longRate: 'slab', exemptionMinor: 0 },
 ]
 
@@ -204,7 +207,8 @@ export function estimateCapitalTax(sales: readonly Sale[], context: {
     const exemptionMinor = Math.min(qualifiedExemptionMinor, taxableMinor)
     taxableMinor -= exemptionMinor
     room -= exemptionMinor
-    const surcharge = Math.min(context.surchargeRate ?? 0, row.rule.surchargeCap ?? Infinity)
+    const surchargeCap = row.term === 'long' ? row.rule.longSurchargeCap ?? row.rule.surchargeCap : row.rule.surchargeCap
+    const surcharge = Math.min(context.surchargeRate ?? 0, surchargeCap ?? Infinity)
     const taxMinor = row.rate === null && taxableMinor > 0 ? null : moneyRound(taxableMinor * (row.rate ?? 0) * (1 + surcharge) * (1 + (context.cessRate ?? .04)))
     return { taxClass: row.rule.taxClass, term: row.term, gainMinor: row.minor, taxableMinor, taxMinor, source: row.rule.source, exemptMinor: exemptionMinor }
   })
