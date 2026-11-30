@@ -33,7 +33,13 @@ test('Capture pre-fills a Money ledger entry and the saved entry appears in Spen
   await expect(page.getByLabel('Account', { exact: true })).not.toHaveValue('');
   await expect(page.getByRole('combobox', { name: 'Account', exact: true })).toHaveValue(moneyId(3));
   await page.getByRole('button', { name: 'Add spend', exact: true }).click();
-  await expect(page.getByRole('link', { name: /chai cash/i })).toBeVisible();
+  await expect(page).toHaveURL(/#\/money\/spend$/);
+  const entry = page.getByRole('link').filter({ has: page.getByText('chai cash', { exact: true }) });
+  await expect(entry).toHaveCount(1);
+  await expect(entry).toBeVisible();
+  await page.getByRole('button', { name: 'Show amounts', exact: true }).click();
+  await expect(entry.getByText(/^Cash · /)).toBeVisible();
+  await expect(entry.getByText('−₹120', { exact: true })).toBeVisible();
 });
 
 test('Money uses the active Beta palette for its primary action', async ({ page }) => {

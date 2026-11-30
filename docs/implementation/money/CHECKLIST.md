@@ -70,6 +70,7 @@ UPI/Kite history distinguishes preparation, provider handoff, observation, recon
 - Hosted scope, merge-conflict, typecheck/lint, SQL, smoke and the static style gate passed on `f09032d`. Earlier Capture, Money navigation and source-fingerprint failures are no longer reported. The unit artifact at that head exposed a shared `120/-` price trimming defect, corrected in the next checkpoint without weakening its assertion.
 - The Android job output identified `PermissionImpliesUnsupportedChromeOsHardware`: optional SMS permissions needed an explicit optional telephony feature. The manifest now declares `android.hardware.telephony` with `required="false"`. Java compilation and APK assembly had succeeded; a fresh hosted lint result remains required.
 - At `b1198bc`, scope and merge-conflict checks pass after consolidating repeated definitions within new migrations. The prior shared-price unit failure is fixed in source. Hosted execution for this implementation head is still pending at documentation time; the PR body is updated when results arrive.
+- At `b496363`, Android, scope, merge, typecheck/lint, unit, SQL, smoke, all four UI audits and three browser shards passed. The remaining shard reported one ambiguous Capture test locator: both the saved entry and a seeded row matched its text. The assertion now selects the exact saved title, requires one row, and verifies its Cash account and ₹120 debit. The PR body records the follow-up run.
 
 ### Historical reports from the previous author
 
