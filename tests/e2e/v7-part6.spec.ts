@@ -8,6 +8,8 @@ test("Capture reads a time block out of one sentence and saves it with Undo",asy
  const field=page.getByRole("textbox",{name:"What do you want to add?"});
  await expect(field).toBeFocused();
  await field.fill("Rudin ch 4 tomorrow 4pm 90m");
+ await expect(page.getByRole("radio",{name:"Task",exact:true})).toBeChecked();
+ await page.getByRole("button",{name:"Make it a time block",exact:true}).click();
  await expect(page.getByRole("radio",{name:"Time block"})).toHaveAttribute("aria-checked","true");
  await expect(page.getByRole("list",{name:"Recognised"}).getByRole("button")).toHaveCount(3);
  // A recognised token can be removed and goes back to the title.
@@ -28,7 +30,7 @@ test("Search lists Recent and Actions before typing and groups results while typ
  await page.getByRole("button",{name:"Search",exact:true}).click();
  const field=page.getByRole("combobox",{name:"Search"});
  await expect(field).toBeFocused();
- await expect(page.getByRole("region",{name:"Actions"})).toBeVisible();
+ await expect(page.getByRole("group",{name:"Actions"})).toBeVisible();
  await field.fill("a");
  const groups=page.locator(".v7-search-group");
  expect(await groups.count()).toBeGreaterThan(0);
@@ -135,14 +137,14 @@ test("Close the day walks three steps: Today, Loose ends, Tomorrow",async({page}
 });
 
 // Part 7c: Calendar Week, Month, Agenda.
-test("Calendar Week shows a seven-day grid with the strip as its header",async({page})=>{
+test("Calendar Week shows the phone's three-day grid with the strip as its header",async({page})=>{
  await page.goto(at("/calendar?view=week&date=2026-11-11"));
  // N161: on a phone the view is the header menu button.
  const view=page.getByRole("button",{name:"Calendar view: Week"});
  const grid=page.getByRole("region",{name:"Week time grid"});
  await expect(view).toBeVisible();
  await expect(grid).toBeVisible();
- await expect(page.locator("[data-strip-day]")).toHaveCount(7);
+ await expect(page.locator("[data-strip-day]")).toHaveCount(3);
  await page.getByRole("button",{name:"Calendar actions",exact:true}).click();
  const menu=page.getByRole("menu",{name:"Calendar actions"});
  const chooseDate=menu.getByRole("menuitem").nth(3);
@@ -155,7 +157,7 @@ test("Calendar Week shows a seven-day grid with the strip as its header",async({
  await expect(page).toHaveURL(/date=2026-11-18/);
  await expect(view).toBeVisible();
  await expect(grid).toBeVisible();
- await expect(page.locator("[data-strip-day]")).toHaveCount(7);
+ await expect(page.locator("[data-strip-day]")).toHaveCount(3);
  await expect(page.locator('[data-strip-day="2026-11-18"]')).toHaveAttribute('data-selected','true');
 });
 test("Calendar Month tints days, offers Open day, and never prints a zero",async({page})=>{

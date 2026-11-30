@@ -23,5 +23,7 @@ export function usePathExam(projectId:string,slug:string,preferredId:string|null
   try{await getExamApi().change(base,action)}
   finally{await refresh()}
  }
- return {sitting,evidence:evidence.data,sittings:query.data?.sittings??[],plan,owner,now,refresh,change,pendingSetup:query.data?.pendingSetup,pendingCalendar:query.data?.pendingCalendar,loading:query.isPending,loadError:query.error??evidence.error}
+ return {sitting,evidence:evidence.data,sittings:query.data?.sittings??[],plan,owner,now,refresh,change,
+  pendingSetup:query.data?.pendingSetup,pendingCalendar:query.data?.pendingCalendar,loading:query.isPending,
+  evidencePending:!!sitting?.blueprint.length&&evidence.isPending,loadError:query.error??evidence.error}
 }

@@ -1,4 +1,4 @@
-import {Button} from '../../ui/v7/components'
+import {Button} from '../../ui/v7/Controls';
 import type {SittingRecord} from '../../data/exam/contract'
 import {remainingTime} from './model'
 

@@ -2,10 +2,20 @@ import type { Account, Category } from './contract';
 import { civilDate, cleanMoneyText, moneyToday, parseMoney } from './value';
 import { onAccountChange } from '../authBoundary';
 
-let captureText: string | null = null;
-export function setMoneyCaptureText(text: string): void { captureText = cleanMoneyText(text, 500); }
-export function takeMoneyCaptureText(): string { const text = captureText ?? ''; captureText = null; return text; }
-onAccountChange(() => { captureText = null; });
+export type MoneyCaptureRoute = '/money/ask' | '/money/log' | '/money/supplies/add';
+type CaptureDraft = { text: string; route: MoneyCaptureRoute };
+let captureDraft: CaptureDraft | null = null;
+
+export function setMoneyCaptureText(text: string, route: MoneyCaptureRoute = '/money/ask'): void {
+  captureDraft = { text: cleanMoneyText(text, 500), route };
+}
+export function readMoneyCaptureDraft(route: MoneyCaptureRoute): CaptureDraft | null {
+  return captureDraft?.route === route ? captureDraft : null;
+}
+export function clearMoneyCaptureDraft(draft: CaptureDraft | null): void {
+  if (draft && captureDraft === draft) captureDraft = null;
+}
+onAccountChange(() => { captureDraft = null; });
 export interface MoneyCapture {
   amountMinor: number | null; accountId: string | null; categoryId: string | null;
   valueOn: string; noteText: string; income: boolean; warnings: string[];

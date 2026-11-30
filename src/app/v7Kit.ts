@@ -5,7 +5,7 @@ import { isFlagOn } from "../flags";
  */
 export type V7Screen = "not-found" | "kit" | "atlas" | "today" | "focus" | "review" | "review-run" | "review-done" | "practice" | "tasks" | "close-day" | "calendar" | "path" | "paths" | "checkpoint" | "tutor" | "pad" | "session" | "cards" | "card" | "inbox" | "plan-proposal" | "progress" | "log" | "settings" | "sign-in" | "welcome" | "week" | "money";
 export const V7_DETAIL_SCREENS: ReadonlySet<V7Screen> = new Set([
-  "money", "path", "checkpoint", "card", "session", "plan-proposal", "tutor", "focus", "close-day", "review-run", "review-done", "pad",
+  "path", "checkpoint", "card", "session", "plan-proposal", "tutor", "focus", "close-day", "review-run", "review-done", "pad",
 ]);
 const hashLocation = () => {
   if (typeof location === "undefined") return { path: "", search: "" };

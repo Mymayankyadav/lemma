@@ -24,6 +24,8 @@ for(const width of [360,390])test(`Capture saves Busy and Study with the chosen 
   await page.getByRole('button',{name:'Capture',exact:true}).click();
   const sheet=page.getByRole('dialog',{name:'Capture',exact:true});
   await sheet.getByRole('textbox',{name:'What do you want to add?'}).fill(`${kind} acceptance tomorrow 4pm 25m #real`);
+  await expect(sheet.getByRole('button',{name:'Add task',exact:true})).toBeEnabled();
+  await sheet.getByRole('button',{name:'Make it a time block',exact:true}).click();
   const choice=sheet.getByRole('radio',{name:kind,exact:true});
   await choice.click();await expect(choice).toHaveAttribute('aria-checked','true');
   const path=sheet.getByRole('button',{name:'Remove Real Analysis',exact:true});
@@ -51,6 +53,8 @@ test('Capture Add details carries Busy and clears the parsed study path',async({
  await page.getByRole('button',{name:'Capture',exact:true}).click();
  const capture=page.getByRole('dialog',{name:'Capture',exact:true});
  await capture.getByRole('textbox',{name:'What do you want to add?'}).fill('Appointment tomorrow 4pm 25m #real');
+ await expect(capture.getByRole('button',{name:'Add task',exact:true})).toBeEnabled();
+ await capture.getByRole('button',{name:'Make it a time block',exact:true}).click();
  await capture.getByRole('radio',{name:'Busy',exact:true}).click();
  await capture.getByRole('button',{name:'Add details'}).click();
  const full=page.getByRole('dialog',{name:'New time block'});

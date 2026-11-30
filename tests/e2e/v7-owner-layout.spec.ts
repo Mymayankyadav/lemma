@@ -43,23 +43,22 @@ for(const [width,height,scale] of [[320,640,100],[390,844,160]])test(`Path tabs 
  await page.setViewportSize({width,height});
  await page.addInitScript(value=>document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.fontSize=value+'%'),scale);
  await go(page,'/p/real-analysis');
- // N220 (Owner report): the goal is one line under the title that opens in place; its text is never shown twice.
+ // The goal opens in place and its text is never shown twice.
  const goal=page.locator('.v7-path-goal');
- const trigger=page.locator('.v7-path-head button.v7-path-goal-line').filter({has:goal});
+ const trigger=page.getByRole('button',{name:'More',exact:true});
  const goalText=(await goal.textContent())!;
- const [goalBox,arrowBox,triggerBox]=await Promise.all([
-  goal.boundingBox(),trigger.locator(':scope > svg').boundingBox(),trigger.boundingBox(),
- ]);
- expect(goalBox!.x+goalBox!.width).toBeLessThanOrEqual(arrowBox!.x);
- expect(arrowBox!.x+arrowBox!.width).toBeLessThanOrEqual(triggerBox!.x+triggerBox!.width+.5);
+ const [goalBox,triggerBox]=await Promise.all([goal.boundingBox(),trigger.boundingBox()]);
+ expect(goalBox!.y+goalBox!.height).toBeLessThanOrEqual(triggerBox!.y+.5);
+ expect(triggerBox!.x+triggerBox!.width).toBeLessThanOrEqual(width+.5);
  await expect(trigger).toHaveAttribute('aria-expanded','false');
  await trigger.click();
- await expect(trigger).toHaveAttribute('aria-expanded','true');
+ const less=page.getByRole('button',{name:'Less',exact:true});
+ await expect(less).toHaveAttribute('aria-expanded','true');
  await expect(goal).toHaveText(goalText);
  await expect(goal).toBeVisible();
  await expect(page.locator('.v7-path-head').getByText(goalText,{exact:true})).toHaveCount(1);
  expect(await goal.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
- await trigger.click();
+ await less.click();
  await expect(trigger).toHaveAttribute('aria-expanded','false');
  const tabs=page.getByRole('tablist',{name:'Path sections'});
  // N251: real-analysis has a demo exam sitting, so with exam mode on it shows a fifth tab, Exam, which must fit too.

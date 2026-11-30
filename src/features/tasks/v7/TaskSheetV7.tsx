@@ -17,6 +17,7 @@ import {taskInput,type CapturedTaskDraft} from '../taskDraft';
 
 const PRIORITY:Record<string,TaskPriority>={Low:'low',Normal:'normal',High:'high'};
 const DUE:Record<string,TaskDue['kind']>={None:'none',Date:'date','Date & time':'instant'};
+const ESTIMATE_STOPS=[15,30,45,60,90,120];
 const label=<T extends string>(map:Record<string,T>,value:T)=>Object.keys(map).find(key=>map[key]===value)!;
 const pad=(n:number)=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());};
@@ -91,7 +92,7 @@ export default function TaskSheetV7({onDismiss,task,initialDraft,initialTitle,on
    else onDismiss();
   }}>Cancel</Button><Button variant="primary" loading={saving} onClick={()=>{void save();}}>{task?'Save changes':'Save task'}</Button></>}>
   <form className="v7-form-stack" noValidate onSubmit={event=>{event.preventDefault();void save();}}>
-   <Field label="Title" value={title} autoFocus={!task} maxLength={200} error={titleError} onChange={event=>{setTitle(event.target.value);if(titleError)setError('');}}/>
+   <Field label="Title" value={title} maxLength={200} error={titleError} onChange={event=>{setTitle(event.target.value);if(titleError)setError('');}}/>
    <div className="v7-task-sentence" aria-label="Task details">
     <Picker label="Due" value={label(DUE,dueKind)} options={Object.keys(DUE)} onChange={value=>setDueKind(DUE[value])}/>
     {dueKind!=='none'&&datesReady&&<DatePicker compact label="Due date" today={localWallParts(new Date().toISOString(),zone).day}
@@ -104,7 +105,7 @@ export default function TaskSheetV7({onDismiss,task,initialDraft,initialTitle,on
    {dueKind!=='none'&&!datesReady&&<p role="status">Loading your time zone…</p>}
    {dueKind==='instant'&&datesReady&&<RulerTime label="Due time" value={dueTime} onChange={value=>{dueEdited.current=true;setDueTime(value);}}/>}
    <Disclosure label={estimate?'More · '+formatDuration(Number(estimate)):'More options'} defaultOpen={!!task}>
-    {Number(estimate||0)<=180&&<RulerSlider label="Estimate" min={0} max={180} step={5} value={Number(estimate)||0}
+    {Number(estimate||0)<=180&&<RulerSlider label="Estimate" min={0} max={180} step={5} value={Number(estimate)||0} stops={ESTIMATE_STOPS}
      format={value=>value?formatDuration(value):'No estimate'} tickFormat={String} onChange={value=>setEstimate(value?String(value):'')}/>}
     <Disclosure label="Exact estimate" defaultOpen={Number(estimate)>180||Number(estimate)%5!==0}>
      <Field label="Minutes" optional inputMode="numeric" value={estimate} placeholder="e.g. 25"

@@ -17,9 +17,9 @@ describe('A2 illustrations',()=>{
    expect(svg.length).toBeLessThan(12*1024);
    expect(svg).toContain('aria-hidden="true"');
    expect(svg).toContain('data-illustration="'+name+'"');
-   expect(svg).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|stroke="|fill="/i);
+   expect(svg.replace(/<img[^>]*>/,'')).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|stroke="|fill="/i);
    const classes=[...svg.matchAll(/class="([^"]+)"/g)].flatMap(match=>match[1].split(' '));
-   for(const cls of classes)expect(['v7-il','bg','i','m','a','f','w','page','thick']).toContain(cls);
+   for(const cls of classes)expect(['v7-il','v7-il-line','v7-il-plate','bg','i','m','a','f','w','page','thick']).toContain(cls);
    expect(classes.filter(cls=>cls==='a'||cls==='f').length).toBeGreaterThan(0);
   }
  });

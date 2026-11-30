@@ -1,3 +1,4 @@
+import {setBetaTesting} from './helpers/beta';
 import {expect,test,type Page} from '@playwright/test';
 import {openScratch} from './helpers/scratch';
 import {at,NOW} from './v7-scenes';
@@ -130,7 +131,7 @@ test('Path estimates, source pages and session continuation remain usable',async
 });
 
 test('Today retains targets and practice entry; diagnostics retains the area table',async({page})=>{
- await go(page,'/','todayNextStep');await page.getByRole('button',{name:'Daily targets',exact:true}).click();
+ await setBetaTesting(page);await go(page,'/');await page.getByRole('button',{name:'Daily targets',exact:true}).click();
  await expect(page.getByRole('region',{name:'Targets'})).toBeVisible();await page.getByRole('button',{name:'Study details',exact:true}).click();
  await page.getByRole('link',{name:'Open practice question',exact:true}).click();await expect(page).toHaveURL(/#\/practice\?question=1$/);
  await expect(page.getByRole('button',{name:'Practice question',exact:true})).toHaveAttribute('aria-expanded','true');

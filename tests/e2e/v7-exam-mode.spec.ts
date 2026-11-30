@@ -1,7 +1,7 @@
 import {expect,test,type Page} from '@playwright/test'
 import {copyFile,mkdir} from 'node:fs/promises'
 import {join} from 'node:path'
-import {examThread,examTutor,importExamReply,saveExamIdea,sendExamQuestion} from './helpers/exam'
+import {examThread,examTutor,importExamReply,saveExamIdea,sendExamQuestion,setExamDate} from './helpers/exam'
 
 const url=(path:string)=>'/lemma/?demo=1&flags=v7Shell,v6Shell,examMode#'+path
 const viewports=[{width:320,height:640},{width:390,height:844},{width:844,height:390}]
@@ -20,7 +20,7 @@ for(const viewport of viewports){
    await page.getByRole('menuitem',{name:'Prepare for an exam…'}).click()
    const setup=page.getByRole('dialog',{name:'Prepare for an exam'})
    await setup.getByLabel('Exam title').fill('Analysis midterm')
-   await setup.getByLabel('Exam date and start time').fill(future(10))
+   await setExamDate(page,setup,future(10))
    await expect(setup.getByLabel('Start prep now')).not.toBeChecked()
    await setup.getByRole('button',{name:'Add row',exact:true}).click()
    const row=page.getByRole('dialog',{name:'Add blueprint row'})
@@ -74,7 +74,7 @@ test('a past start can be dismissed, rescheduled or confirmed',async({page})=>{
   await page.getByRole('menuitem',{name:'Prepare for an exam…'}).click()
   const setup=page.getByRole('dialog',{name:'Prepare for an exam'})
   await setup.getByLabel('Exam title').fill(title)
-  await setup.getByLabel('Exam date and start time').fill(future(-1))
+  await setExamDate(page,setup,future(-1))
   await setup.getByRole('button',{name:'Save exam'}).click()
  }
  await makePast('First exam')
@@ -87,7 +87,7 @@ test('a past start can be dismissed, rescheduled or confirmed',async({page})=>{
  await expect(banner).toContainText('Did Second exam take place?')
  await banner.getByRole('button',{name:'Postponed'}).click()
  const postponed=page.getByRole('dialog',{name:'New exam date'})
- await postponed.getByLabel('New date and time').fill(future(3))
+ await setExamDate(page,postponed,future(3),'New exam date')
  await postponed.getByRole('button',{name:'Save new date'}).click()
  await expect(banner).toHaveCount(0)
  await makePast('Third exam')
@@ -123,7 +123,7 @@ for(const theme of ['light','dark'] as const){
   await page.getByRole('menuitem',{name:'Prepare for an exam…'}).click()
   const setup=page.getByRole('dialog',{name:'Prepare for an exam'})
   await setup.getByLabel('Exam title').fill('Linear Algebra final')
-  await setup.getByLabel('Exam date and start time').fill(future(5))
+  await setExamDate(page,setup,future(5))
   await capture('setup')
   await setup.getByRole('button',{name:'Cancel',exact:true}).click()
   await page.goto(url(examThread))
@@ -131,7 +131,10 @@ for(const theme of ['light','dark'] as const){
   await importExamReply(page,'When does a vector space have a basis of eigenvectors?')
   await saveExamIdea(page,'Check that the eigenspace dimensions add up to the space dimension')
   await examTutor(page).getByRole('button',{name:'Back to study',exact:true}).click()
-  const returned=page.getByRole('region',{name:'Return to study'})
+  await expect(page.getByRole('heading',{name:'Linear Algebra',exact:true})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Back to Linear Algebra',exact:true})).toHaveCount(0)
+  await page.goto(url('/'))
+  const returned=page.getByRole('region',{name:'Return to study'}).filter({hasText:'Back to Linear Algebra'})
   await expect(returned).toBeVisible()
   await returned.scrollIntoViewIfNeeded()
   await capture('return')

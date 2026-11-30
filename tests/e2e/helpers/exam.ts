@@ -1,9 +1,20 @@
-import {expect,type Page} from '@playwright/test'
+import {expect,type Locator,type Page} from '@playwright/test'
 
 export const examPath=(path:string)=>'/lemma/?demo=1&flags=v7Shell,v6Shell,examMode,-tutorScratch#'+path
 export const examThread='/p/linear-algebra/tutor?exam=demo-exam-project-linear'
 export const examTutor=(page:Page)=>page.getByRole('main',{name:'Exam tutor'})
 export const examAnswer=(page:Page)=>examTutor(page).getByRole('textbox',{name:'Your answer',exact:true})
+
+export async function setExamDate(page:Page,sheet:Locator,wall:string,dateLabel='Exam date',timeLabel='Start time'){
+ const [date,time]=wall.split('T')
+ await sheet.getByRole('button',{name:new RegExp('^'+dateLabel+':')}).click()
+ const picker=page.getByRole('dialog',{name:'Choose a date',exact:true})
+ const currentMonth=(await picker.locator('[data-day]').first().getAttribute('data-day'))!.slice(0,7)
+ const wantedMonth=date.slice(0,7)
+ if(wantedMonth!==currentMonth)await picker.getByRole('button',{name:wantedMonth>currentMonth?'Next month':'Previous month'}).click()
+ await picker.locator(`[data-day="${date}"]`).click()
+ await sheet.getByLabel(timeLabel,{exact:true}).fill(time)
+}
 
 export async function sendExamQuestion(page:Page,text:string){
  await examAnswer(page).fill(text)

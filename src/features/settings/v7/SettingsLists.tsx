@@ -1,3 +1,4 @@
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {retryNamed} from '../../../app/lazyModule';
 import {isFlagOn} from '../../../flags';
 import {cardMode,cardModes,type CardMode} from '../../../data/exam/contract';
@@ -5,7 +6,7 @@ import {InfoTip} from '../../../ui/v7/InfoTip';
 import {RulerTime} from '../../../ui/v7/RulerTime';
 import {RulerSlider} from '../../../ui/v7/RulerSlider';
 import {WeekdayCapacity} from '../../adaptive/WeekdayCapacity';
-import {Suspense,useLayoutEffect,useRef,useState,type KeyboardEvent,type MouseEvent,type ReactNode} from 'react';
+import {Suspense,useLayoutEffect,useRef,useState,type MouseEvent,type ReactNode} from 'react';
 import {Check,ChevronLeft,ChevronRight} from 'lucide-react';
 import {useUpdateSettings} from '../../../data/hooks';
 import {usePlanRelease} from '../../../data/usePlanRelease';
@@ -15,6 +16,8 @@ import type {FocusDefaultsPrefs,NotifyPrefs,PlanningPrefs,ReviewBudgetPrefs,Sett
 import {notifyUndo} from '../../../data/notify';
 import {useToast} from '../../../ui/Toast';
 import {Button,Field,Sheet,Slider,Stepper,Switch} from '../../../ui/v7/components';
+import {StaticTag} from '../../../ui/v7/KitPrimitives';
+import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {requestLayerClose} from '../../../ui/v7/layers';
 import {formatDuration,zoneLongName} from '../../../lib/format';
 import {validateFocusValues,validateReviewBudgetValues} from '../v6/Focus';
@@ -71,27 +74,16 @@ export function useSaveSettings(){
  }};
 }
 
-/** Immediate choices apply on activation. Arrow keys move the radio focus without committing. */
+/** Arrow keys select a draft. Activating an option saves it and closes the sheet. */
 export function PickSheet<T extends string|number>({title,eyebrow,options,value,onPick,onClose}:{title:string;eyebrow?:string;options:{value:T;label:string;hint?:string}[];value:T;onPick:(value:T)=>void;onClose:()=>void}){
- const [focused,setFocused]=useState(value);
- const move=(event:KeyboardEvent<HTMLDivElement>)=>{
-  const current=options.findIndex(option=>option.value===focused), last=options.length-1;
-  const next=event.key==='Home'?0:event.key==='End'?last:
-   event.key==='ArrowDown'||event.key==='ArrowRight'?(current+1)%options.length:
-   event.key==='ArrowUp'||event.key==='ArrowLeft'?(current+last)%options.length:-1;
-  if(next<0||!options[next])return;
-  event.preventDefault();
-  event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
- };
+ const [draft,setDraft]=useState(value);
  return <Sheet open onClose={onClose} title={title} eyebrow={eyebrow}>
-  <div className="v7-pick-list" role="radiogroup" aria-label={title} onKeyDown={move}>
-   {options.map(option=><button key={String(option.value)} type="button" role="radio" aria-checked={option.value===value} className="v7-pick-row"
-    tabIndex={option.value===focused?0:-1} onFocus={()=>setFocused(option.value)}
-    data-v7-autofocus={option.value===value?'true':undefined}
-    onClick={()=>{onClose();if(option.value!==value)onPick(option.value);}}>
-    <span className="v7-set-text"><span className="v7-set-label">{option.label}</span>{option.hint&&<small>{option.hint}</small>}</span>
-    {option.value===value&&<Check aria-hidden="true"/>}</button>)}
-  </div>
+  <RadioGroup label={title} className="v7-pick-list" value={draft} onChange={setDraft}
+   onActivate={next=>{onClose();if(next!==value)onPick(next);}}
+   options={options.map(option=>({value:option.value,className:'v7-pick-row','data-v7-autofocus':option.value===draft?'true':undefined,
+    children:<><span className="v7-set-text"><span className="v7-set-label">{option.label}</span>{option.hint&&<small>{option.hint}</small>}</span>
+     {option.value===draft&&<Check aria-hidden="true"/>}</>,
+   }))}/>
  </Sheet>;
 }
 
@@ -309,6 +301,7 @@ function PlanningAdvanced({open,onClose,editors}:{open:boolean;onClose:()=>void;
 const scheduleWord={off:'Off',live:'As things happen',daily:'Daily summary',weekly:'Weekly digest'} as const;
 /** Reminders: one switch, the schedule, what to remind about, quiet hours and the digest; every change saves at once. */
 export function ReminderLists({settings}:{settings:Settings}){
+ const uiBeta=useSurfaceBeta();
  const {save,busy}=useSaveSettings(),editor=useEditor('Reminders');
  const value:NotifyPrefs=settings.notify??{};
  const put=(patch:NotifyPrefs)=>save({notify:patch},{notify:notifyUndo(value,patch)});
@@ -334,8 +327,8 @@ export function ReminderLists({settings}:{settings:Settings}){
   {server&&<Group title="Test"><LinkRow label="Send a test reminder" onOpen={sendTest}/></Group>}
   {app&&<Suspense fallback={null}><PhoneReminders/></Suspense>}
   {app&&!server&&<Group title="In your Inbox on this phone" info="Lemma for Android has no push service, so these wait in your Inbox instead of arriving as notifications.">
-   {/* N220 (Owner report): what waits in the Inbox is a set of chips, not a column of rows that look tappable. */}
-   <li className="v7-set-chips">{rows.inbox.map(label=><span key={label} className="v7-meta-chip">{label}</span>)}</li>
+   <li className="v7-set-chips">{rows.inbox.map(label=>uiBeta
+    ?<StaticTag key={label}>{label}</StaticTag>:<span key={label} className="v7-meta-chip">{label}</span>)}</li>
   </Group>}
   <Group title="Quiet hours">
    <ValueRow label="Starts" value={quiet.start} onOpen={()=>editor.setOpen({kind:'time',title:'Quiet hours start',value:quiet.start,onSave:start=>put({quiet:{start,end:quiet.end}})})}/>

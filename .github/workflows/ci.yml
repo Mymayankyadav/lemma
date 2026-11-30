@@ -227,10 +227,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  ui-audit:
+    uses: ./.github/workflows/ui-audit.yml
+
   # Red main -> one revert PR + one S0 incident (see scripts/ci/revert.mjs, incident.mjs).
   revert:
-    needs: [check, e2e, mcp-sql]
-    if: always() && (needs.check.result == 'failure' || needs.e2e.result == 'failure' || needs.mcp-sql.result == 'failure') && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'selftest/main')
+    needs: [check, e2e, mcp-sql, ui-audit]
+    if: always() && (needs.check.result == 'failure' || needs.e2e.result == 'failure' || needs.mcp-sql.result == 'failure' || needs.ui-audit.result == 'failure') && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'selftest/main')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -244,7 +247,7 @@ jobs:
       # Only main-side events reach this job (push to main / selftest/main, dispatch). The bot token opens and
       # merges CI's own revert PR so it gets its real checks; it is never used by a pull_request job.
       CI_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
-      FAILED_JOBS: ${{ needs.check.result == 'failure' && 'check ' || '' }}${{ needs.e2e.result == 'failure' && 'e2e ' || '' }}${{ needs.mcp-sql.result == 'failure' && 'mcp-sql' || '' }}
+      FAILED_JOBS: ${{ needs.check.result == 'failure' && 'check ' || '' }}${{ needs.e2e.result == 'failure' && 'e2e ' || '' }}${{ needs.mcp-sql.result == 'failure' && 'mcp-sql ' || '' }}${{ needs.ui-audit.result == 'failure' && 'ui-audit' || '' }}
     steps:
       # v1.7: a browser, runner or timing glitch (for example "Unable to capture screenshot", or a unit test that
       # asserts before async state renders) must not freeze every merge and revert an innocent PR. When main goes red,
@@ -287,8 +290,8 @@ jobs:
 
   # Green main -> close the main incident automatically.
   main-green:
-    needs: [check, e2e, mcp-sql]
-    if: needs.check.result == 'success' && needs.e2e.result == 'success' && needs.mcp-sql.result == 'success'
+    needs: [check, e2e, mcp-sql, ui-audit]
+    if: needs.check.result == 'success' && needs.e2e.result == 'success' && needs.mcp-sql.result == 'success' && needs.ui-audit.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

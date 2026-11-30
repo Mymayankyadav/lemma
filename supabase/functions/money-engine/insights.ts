@@ -1,9 +1,11 @@
 import { decodeNarration } from '../_shared/money/evidence.ts'
 import { changePointUpdate, entryAnomalies } from '../_shared/money/evaluation.ts'
-import { calibrateCategoryModel, categoriseObservation, compareObservations, learnMatchModel, matchObservations, normaliseMerchant, rankCategoryReviews, trainCategoryModel } from '../_shared/money/matching.ts'
+import { calibrateCategoryModel, categoriseObservation, matchObservations, normaliseMerchant, rankCategoryReviews, trainCategoryModel } from '../_shared/money/matching.ts'
 import type { CategoryModel, CategoryObservation, CategoryRule, MatchObservation } from '../_shared/money/matching.ts'
 import { detectRecurringSeries } from '../_shared/money/series.ts'
 import { cleanText, dayNumber, median, moneyInt } from '../_shared/money/stats.ts'
+import { fitOwnerMatches } from './owner-matching.ts'
+import type { MatchLearningInput } from './owner-matching.ts'
 
 export interface InsightEntry {
   id: string
@@ -24,6 +26,7 @@ export interface InsightInput {
   watermark: string
   entries: InsightEntry[]
   observations?: MatchObservation[]
+  matchLearning?: MatchLearningInput
   categories?: { id: string; key: string }[]
   categoryRules?: CategoryRule[]
   reconciliations?: { id: string; status: string; differenceMinor: number; unmatchedEntries: number; unmatchedRows: number }[]
@@ -150,39 +153,11 @@ function subscriptionPriceChanges(entries: readonly InsightEntry[]): InsightSugg
   }).slice(0,5)
 }
 
-function fitOwnerMatches(incoming:readonly MatchObservation[],posted:readonly MatchObservation[]) {
-  const byDate = new Map<number,MatchObservation[]>()
-  for(const row of posted) {
-    const day=dayNumber(row.on)
-    const group=byDate.get(day)??[]
-    group.push(row)
-    byDate.set(day,group)
-  }
-  const training: {comparison:number[];matched?:boolean}[]=[]
-  const seen = new Set<string>()
-  for(const row of incoming) {
-    if(!['sms','notification'].includes(row.source)||row.rawHash&&seen.has(row.rawHash)) continue
-    if(row.rawHash) seen.add(row.rawHash)
-    const on=dayNumber(row.on)
-    if(!Number.isFinite(on)) continue
-    for(let day=on-3;day<=on+3;day++) for(const peer of byDate.get(day)??[]) {
-      if(peer.direction!==row.direction||!row.accountId||peer.accountId!==row.accountId||peer.amountMinor!==row.amountMinor) continue
-      const comparison=compareObservations(row,peer)
-      const matched=comparison[0]===0?true:comparison[0]===2?false:undefined
-      training.push({comparison,matched})
-      if(training.length===400) break
-    }
-    if(training.length>=400) break
-  }
-  if(training.length<24||training.filter(pair=>pair.matched===true).length<8||
-    training.filter(pair=>pair.matched===false).length<8) return undefined
-  return learnMatchModel(training)
-}
-
-function suggestMatches(observations: readonly MatchObservation[]): InsightSuggestion[] {
-  const posted=observations.filter(row=>row.source==='statement')
+function suggestMatches(observations: readonly MatchObservation[], learning?: MatchLearningInput): InsightSuggestion[] {
+  // Statement observation timestamps describe import time, not payment time.
+  const posted=observations.filter(row=>row.source==='statement').map(row=>({...row,observedAt:undefined}))
   const independent=observations.filter(row=>row.source!=='statement')
-  const output=matchObservations(independent,posted,{model:fitOwnerMatches(independent,posted)})
+  const output=matchObservations(independent,posted,{...fitOwnerMatches(learning),rejected:learning?.rejected})
   const exactUnique = new Set(output.links.filter(row=>row.exactReference&&row.role==='primary').map(row=>row.incomingId))
   const entryIds=new Map(posted.map(row=>[row.id,row.entryId]))
   const review=new Map<string,InsightSuggestion>()
@@ -226,7 +201,7 @@ export function moneyInsights(input: InsightInput): InsightSuggestion[] {
       detail:`${row.unmatchedRows} unlinked statement rows and ${row.unmatchedEntries} unlinked ledger entries.`,
       priority:6,meta:{differenceMinor:row.differenceMinor,unmatchedRows:row.unmatchedRows,unmatchedEntries:row.unmatchedEntries}}))
   const suggestions=[
-    ...reconciliations,...anomalies,...subscriptionPriceChanges(entries),...suggestMatches(input.observations??[]),...suggestSeries(input,entries),...suggestCategories(input,entries),
+    ...reconciliations,...anomalies,...subscriptionPriceChanges(entries),...suggestMatches(input.observations??[],input.matchLearning),...suggestSeries(input,entries),...suggestCategories(input,entries),
   ]
   const selected=new Map<string,InsightSuggestion>()
   for(const suggestion of suggestions.sort((a,b)=>b.priority-a.priority || a.refId.localeCompare(b.refId))) {

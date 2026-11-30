@@ -6,13 +6,13 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
-## N296 Build Lemma Money from the attached plan in one PR
+## N297 Beta Tutor answer box and keys match the regular app; Android keys, device keyboard and smooth background
 
-Stage: Build · Status: in progress · Needs: — · Assigned: chat-91#k7m2
-Done = Implement the attached Lemma Money plan as one integrated, default-off feature: ledger and commands, evidence/imports, forecast and decisions, supplies, investments, scoped MCP, phone capture and guarded L2 handoffs. Maintain a done/remaining checklist and record verification and external qualification gates honestly.
-Tests: Focused mathematical, command, privacy and owner-isolation regressions; TypeScript and targeted integration checks; rigorous self-review of each lane and the integrated diff. Supabase changes require independent review.
-Scope: src/data/money/**; src/features/money/**; feature flags and Money integration touchpoints in app, startup, Home, Capture, Calendar, Search and Inbox; device-session identity reuse and privacy redaction in src/lib/offline-cache.ts; additive Money migrations and functions plus generic opt-in Money candidates in the existing push service; Android Money intake and handoff integration; tests/** (Money coverage); research/money-sim/**; docs/implementation/money/**; docs/v6/capability-registry/** (new Money tables only); docs/current/N296.md; NEXT.md.
-Not: Production activation before Harden, automated money movement, in-app AI, new dependencies, changes to protected CI rules, existing migration edits, or a second PR.
+Stage: Harden · Status: done · Needs: — · Assigned: chat-5130#q7zt
+Done = With Beta testing on, the Tutor's answer box, tool row, keyboard strip (Scratch, Draw symbol, Equation mode), scratch pad and Detexify panel are the regular ones on Android and iPad. On Android, in a browser or the app, the keys match Gboard's measured dimensions (row pitch, caps, corners, letters, hints, strip, bottom band and ⌄) on the Owner's phone at its real density. The device keyboard resizes the page so the answer box stays above it. The quiet-ground background no longer jumps or rescales while scrolling. The Recognize equation sheet wraps its explanation.
+Tests: tests/e2e/v7-tutor-start-composer.spec.ts against the regular controls, tests/e2e/v7-tutor-gboard-layout.spec.ts (app and Android Chrome at the phone's CSS size), the scratch and brush helpers, tests/unit/tutor/ipad-keyboard.test.tsx (Android marker), tests/unit/tutor/n297-android-viewport.test.ts and the n157-u4 Reduce effects count.
+Scope: TutorComposer, TutorInk, tutor-beta.css, keyboard.css, scratchpad.css, v7 paper.css, index.html viewport, platform/ipad.ts and main.tsx, the tests above and docs/current/N297.md.
+Not: New tools, keyboard layouts, themes or artwork; key widths (already matching); Settings.
 
 ## N257 Stop replaying stale symbol reads from the equation paper
 

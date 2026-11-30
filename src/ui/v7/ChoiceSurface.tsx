@@ -1,7 +1,7 @@
 import {useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
-import {Sheet, SheetHost, StepHeader, presentSheetStep} from './Sheet';
-import {surfaceBetaEnabled} from '../../app/surfaceBeta';
+import {Sheet, SheetHost, SheetHeader, presentSheetStep} from './Sheet';
+import {baseSurfaceMotionEnabled,surfaceBetaEnabled,useSurfaceBeta} from '../../app/surfaceBeta';
 import {finishChoiceExit, retainChoiceExit} from './sheetPresence';
 import {dismissTopLayer, layerLauncher, registerLayer, requestLayerClose, tabFromLayer, topLayerElement, type DismissReason} from './layers';
 const wideQuery = '(min-width:700px)';
@@ -19,6 +19,12 @@ function findStart(panel: HTMLElement) {
   return panel.querySelector<HTMLElement>('[data-v7-autofocus="true"],[aria-selected="true"],input:checked') ??
     panel.querySelector<HTMLElement>(rowSelector) ?? panel.querySelector<HTMLElement>('input,button');
 }
+function focusRow(panel:HTMLElement, next:HTMLElement) {
+  if(next.matches(rowSelector)) {
+    for(const row of panel.querySelectorAll<HTMLElement>(rowSelector)) row.tabIndex=row===next?0:-1;
+  }
+  next.focus({preventScroll:true});
+}
 function positionMenu(panel: HTMLElement, trigger: HTMLElement, name: string) {
   const win = panel.ownerDocument.defaultView!;
   const oldAnchor = trigger.style.getPropertyValue('anchor-name');
@@ -28,8 +34,9 @@ function positionMenu(panel: HTMLElement, trigger: HTMLElement, name: string) {
     panel.style.setProperty('position-anchor', name);
   }
   const host = trigger.closest<HTMLDialogElement>('dialog[open]');
-  const header = host?.querySelector<HTMLElement>(':scope > .v7-sheet-header');
-  const footer = host ? host.querySelector<HTMLElement>(':scope > .v7-sheet-footer')
+  const active = host?.querySelector<HTMLElement>(':scope > [data-current-step]') ?? host;
+  const header = active?.querySelector<HTMLElement>(':scope > .v7-sheet-header');
+  const footer = host ? active?.querySelector<HTMLElement>(':scope > .v7-sheet-footer')
     : trigger.closest('main')?.querySelector<HTMLElement>('.v7-pinned-dock');
   const viewport = win.visualViewport;
   function measure() {
@@ -81,6 +88,7 @@ interface ChoiceProps {
   autoFocus?: boolean; containFocus?: boolean;
 }
 function OpenChoice({title, onClose, anchor, children, role = 'dialog', className = '', autoFocus = true, containFocus}: ChoiceProps) {
+ const uiBeta=useSurfaceBeta();
   const host = useContext(SheetHost), wide = useWideSurface(), id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const latest = useRef({anchor, onClose, autoFocus});
@@ -89,8 +97,9 @@ function OpenChoice({title, onClose, anchor, children, role = 'dialog', classNam
   const typeAhead = useRef({value:'', at:0});
   const ignoreReturn = useRef(false);
   // Keep the presentation of an open chooser stable if the preference changes in another tab.
-  const [beta] = useState(surfaceBetaEnabled);
-  const step = beta && !!host && !wide;
+  const [beta] = useState(surfaceBetaEnabled), [foundations] = useState(()=>uiBeta);
+  const [motion] = useState(baseSurfaceMotionEnabled);
+  const step = (beta || foundations) && !!host && !wide;
   useLayoutEffect(() => {
     const panel = ref.current;
     if (!panel) return;
@@ -99,7 +108,7 @@ function OpenChoice({title, onClose, anchor, children, role = 'dialog', classNam
     trigger.current = launcher;
     const owner = host ?? topLayerElement(doc);
     finishChoiceExit(doc);
-    const native = beta && wide && typeof panel.showPopover === 'function';
+    const native = motion && wide && typeof panel.showPopover === 'function';
     const restoreStep = step && host ? presentSheetStep(host,panel,id) : undefined;
     if (native) { panel.popover = 'auto'; panel.showPopover(); }
     const unposition = wide && launcher ? positionMenu(panel, launcher, '--v7-anchor-'+id.replace(/[^a-z\d_-]/gi,'')) : undefined;
@@ -107,9 +116,10 @@ function OpenChoice({title, onClose, anchor, children, role = 'dialog', classNam
       ignoreReturn.current = reason === 'tab' || reason === 'outside';
       latest.current.onClose();
     }});
-    if (latest.current.autoFocus) {
-      const first = findStart(panel);
-      (first ?? panel).focus({preventScroll:true});
+    if (latest.current.autoFocus || step) {
+      // The foundations release reads the step title first; the earlier beta lands on the current choice.
+      const first = step && foundations && role!=='menu' ? doc.getElementById(id) : findStart(panel);
+      focusRow(panel,first ?? panel);
       first?.scrollIntoView?.({block:'nearest'});
     }
     const outside = (event: PointerEvent) => {
@@ -130,13 +140,13 @@ function OpenChoice({title, onClose, anchor, children, role = 'dialog', classNam
     if (native) panel.addEventListener('toggle',toggle);
     return () => {
       if (wide) doc.removeEventListener('pointerdown', outside, true);
-      if (beta && wide && topLayerElement(doc) === panel) retainChoiceExit(panel);
+      if (motion && wide && topLayerElement(doc) === panel) retainChoiceExit(panel);
       if (native) { panel.removeEventListener('toggle',toggle); panel.hidePopover(); }
       unposition?.();
       restoreStep?.();
       release(!ignoreReturn.current);
     };
-  }, [host, wide, step, id, beta]);
+  }, [host, wide, step, id, motion, role, foundations]);
 
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented) return;
@@ -154,7 +164,7 @@ function OpenChoice({title, onClose, anchor, children, role = 'dialog', classNam
           : !event.shiftKey && active === search ? option : undefined;
         if (next) {
           event.preventDefault(); event.stopPropagation();
-          next.focus({preventScroll:true}); next.scrollIntoView?.({block:'nearest'});
+          focusRow(panel,next); next.scrollIntoView?.({block:'nearest'});
           return;
         }
       }
@@ -181,15 +191,15 @@ function OpenChoice({title, onClose, anchor, children, role = 'dialog', classNam
       typeAhead.current = {value:prefix, at:now};
       next = rows.slice(index+1).concat(rows.slice(0,index+1)).find(row => (row.getAttribute('aria-label') ?? row.textContent ?? '').trim().toLocaleLowerCase().startsWith(prefix));
     }
-    if (next) { event.preventDefault(); event.stopPropagation(); next.focus({preventScroll:true}); next.scrollIntoView?.({block:'nearest'}); }
+    if (next) { event.preventDefault(); event.stopPropagation(); focusRow(panel,next); next.scrollIntoView?.({block:'nearest'}); }
   }
-  if (!wide && !step) return <Sheet open title={title} onClose={onClose} containFocus={containFocus}>
+  if (!wide && !step) return <Sheet open title={title} onClose={onClose} focusTitle={role!=='menu'} containFocus={containFocus}>
     <div onKeyDown={keys} role={role === 'menu' ? 'menu' : undefined} aria-label={role === 'menu' ? title : undefined}>{children}</div>
   </Sheet>;
   const content = <div ref={ref} className={step ? 'v7-choice-step' : 'v7-popover '+className} tabIndex={-1}
-    role={step ? 'group' : role} aria-label={title} data-v7-lifted={wide ? '' : undefined}
+    role={step ? 'group' : role} aria-label={title} data-v7-lifted={wide ? '' : undefined} data-v7-layer={wide ? 'lifted' : 'overlay'}
     data-surface-role={step ? 'step' : 'S4'} onKeyDown={keys}>
-    {step && <StepHeader title={title} id={id} onBack={onClose}/>}
+    {step && <SheetHeader title={title} id={id} onBack={onClose} onClose={foundations?onClose:undefined}/>}
     <div className={step ? 'v7-sheet-body' : 'v7-popover-body'}>{children}</div>
   </div>;
   return createPortal(content, host ?? document.body);

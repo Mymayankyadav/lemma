@@ -84,7 +84,9 @@ export async function handleMoneyWorker(request: Request): Promise<Response> {
     if(claimed.data.status==='superseded') return answer({status:'superseded'})
     const input=claimed.data as InsightInput
     try {
-      const suggestions=moneyInsights(input).map(suggestion=>suggestion.meta?.automaticProposed===true&&sourceSha256
+      const learning=await admin.rpc('money_match_learning_inputs',{p_job_id:input.id,p_lease_id:lease,p_watermark:input.watermark})
+      if(learning.error) return answer({error:'matching_inputs_unavailable'},503)
+      const suggestions=moneyInsights({...input,matchLearning:learning.data??undefined}).map(suggestion=>suggestion.meta?.automaticProposed===true&&sourceSha256
         ? {...suggestion,meta:{...suggestion.meta,sourceSha256}}
         : suggestion)
       const saved=await admin.rpc('money_insights_save',{

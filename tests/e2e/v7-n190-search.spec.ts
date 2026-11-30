@@ -96,7 +96,7 @@ test('legacy Notifications recents and alias open the same split Settings pane o
  await opener.click();
  const dialog=page.getByRole('dialog',{name:'Search'}),input=dialog.getByRole('combobox',{name:'Search'});
  await expectVisibleFocus(input);
- await expect(dialog.getByRole('region',{name:'Recent'}).getByRole('option',{name:'Reminders',exact:true})).toHaveCount(1);
+ await expect(dialog.getByRole('group',{name:'Recent'}).getByRole('option',{name:'Reminders',exact:true})).toHaveCount(1);
  await dialog.getByRole('option',{name:'Reminders',exact:true}).click();
  await expect(page).toHaveURL(/#\/settings\?section=reminders$/);
  await expect(paneHeading).toHaveText('Reminders');

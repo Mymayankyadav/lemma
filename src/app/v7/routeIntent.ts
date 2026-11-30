@@ -7,42 +7,38 @@ import {dayKey} from '../../features/calendar/model';
 import {ownerZone} from '../../lib/format';
 import {authGeneration,authSignedOut} from '../../data/authBoundary';
 import {getMode} from '../../data/mode';
-import {surfaceBetaEnabled} from '../surfaceBeta';
+import {baseSurfaceMotionEnabled} from '../surfaceBeta';
 import {v7ScreenFor} from '../v7Kit';
-import {v7Modules} from './routeScreens';
+import {routeModule,v7Modules} from './routeScreens';
+import {isFlagOn} from '../../flags';
+import {libraryChunk} from './libraryChunk';
 
-const routes={
- '/':'today','/projects':'paths','/review':'review','/calendar':'calendar','/insights':'progress',
- '/proposals':'inbox','/cards':'cards','/atlas':'atlas','/tasks':'tasks','/practice':'practice','/log':'log','/settings':'settings',
-} satisfies Record<string,keyof typeof v7Modules>;
-const detailModules={
- path:'path',checkpoint:'checkpoint',tutor:'tutor',card:'card','plan-proposal':'proposal',
-} as const;
-type DetailScreen=keyof typeof detailModules;
-export type IntentPath=keyof typeof routes;
 export function routeLink(target:EventTarget|null){
  const link=target instanceof Element?target.closest<HTMLAnchorElement>('a[href^="#/"]'):null;
  return link&&(!link.target||link.target==='_self')?link:null;
 }
 const reviewFilter={decks:[],sessionId:null,conceptSlug:null,includeNew:true,newOnly:false};
 
-export function useRouteIntent(beta:boolean){
+export function useRouteIntent(enabled:boolean){
  const cache=useQueryClient(),calendarOwner=useCalendarIdentity();
  const warm=(href:string,data=true)=>{
-  if(!beta||!surfaceBetaEnabled()||navigator.onLine===false)return;
+  if(!enabled||!baseSurfaceMotionEnabled()||navigator.onLine===false)return;
   const [path,search]=href.split('#',1)[0].split('?',2);
   const screen=v7ScreenFor(path);
-  const detail=screen&&Object.hasOwn(detailModules,screen)?screen as DetailScreen:null;
-  const chunk=Object.hasOwn(routes,path)?routes[path as IntentPath]:detail?detailModules[detail]:null;
+  const chunk=routeModule(path);
   if(!chunk)return;
-  v7Modules[chunk].warm();
-  if(detail==='path'&&new URLSearchParams(search).get('tab')==='sources'){
-   void v7Modules.path.read().then(module=>{if(surfaceBetaEnabled()&&navigator.onLine!==false)module.warmSources();}).catch(()=>undefined);
+  chunk.warm();
+  if(isFlagOn('v7Room')){
+   if(screen==='path'||screen==='paths'){libraryChunk.warm();(screen==='path'?v7Modules.paths:v7Modules.path).warm();}
+   if(screen==='card'||screen==='cards'){libraryChunk.warm();(screen==='card'?v7Modules.cards:v7Modules.card).warm();}
+  }
+  if(screen==='path'&&new URLSearchParams(search).get('tab')==='sources'){
+   void v7Modules.path.read().then(module=>{if(baseSurfaceMotionEnabled()&&navigator.onLine!==false)module.warmSources();}).catch(()=>undefined);
   }
   const mode=getMode(),generation=authGeneration();
   if(!data||(mode==='live'&&(authSignedOut()||!cache.getQueryData(['auth']))))return;
   const api=getApi();
-  const current=()=>surfaceBetaEnabled()&&navigator.onLine!==false&&getMode()===mode&&authGeneration()===generation;
+  const current=()=>baseSurfaceMotionEnabled()&&navigator.onLine!==false&&getMode()===mode&&authGeneration()===generation;
   const settings=()=>cache.fetchQuery({queryKey:['settings'],queryFn:()=>api.getSettings()});
   const speculative=(read:Promise<unknown>)=>{void read.catch(()=>undefined);};
   switch(path){
@@ -79,10 +75,10 @@ export function useRouteIntent(beta:boolean){
    case '/atlas':void cache.prefetchQuery({queryKey:['atlas'],queryFn:()=>api.getAtlas()});break;
    case '/proposals':void cache.prefetchQuery({queryKey:['proposals'],queryFn:()=>api.listProposals()});break;
   }
-  if(!detail)return;
+  if(screen!=='path'&&screen!=='checkpoint'&&screen!=='tutor'&&screen!=='card'&&screen!=='plan-proposal')return;
   let owner:string,code:string|undefined;
   try{[,owner,,code]=path.slice(1).split('/').map(decodeURIComponent);}catch{return;}
-  switch(detail){
+  switch(screen){
    case 'path':void cache.prefetchQuery(projectQuery(owner));break;
    case 'checkpoint':
    case 'tutor':

@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { purchaseWhatIf } from '../../../supabase/functions/_shared/money/forecast';
 import { authGeneration, authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
-import { parseMoneyCapture, takeMoneyCaptureText } from '../../data/money/capture';
+import { parseMoneyCapture } from '../../data/money/capture';
 import type { Entry, EntryQuery, EvidenceGrade, MoneyCommand, MoneySnapshot } from '../../data/money/contract';
 import { canQueueMoneyCommand, queueMoneyCommand } from '../../data/money/outbox';
 import { makeMoneyCommand } from '../../data/money/value';
@@ -17,7 +17,7 @@ import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
 import { InsightReview, useInsightReview } from './InsightReview';
 import { OfflineEntries } from './OfflineEntries';
-import { formText, SelectField, TextareaField } from './forms';
+import { formText, SelectField, TextareaField, useMoneyCaptureDraft } from './forms';
 import { indiaToday, moneyClock, moneyDate, parseRupees } from './format';
 
 const dateFor = (snapshot: MoneySnapshot) => snapshot.mode === 'demo' ? snapshot.asOf.slice(0, 10) : indiaToday();
@@ -101,7 +101,8 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
   const attempt = useRef<{ patch: string; command: MoneyCommand } | null>(null);
   const submitting = useRef(false);
   const [savingOffline, setSavingOffline] = useState(false);
-  const [text, setText] = useState(() => replace ? '' : takeMoneyCaptureText() || (typeof state?.text === 'string' ? state.text : ''));
+  const captureDraft = useMoneyCaptureDraft(replace ? null : '/money/log');
+  const [text, setText] = useState(() => replace ? '' : captureDraft || (typeof state?.text === 'string' ? state.text : ''));
   const [formVersion, setFormVersion] = useState(0);
   const initial = parseMoneyCapture(text, snapshot.accounts, snapshot.categories, dateFor(snapshot));
   const accounts = snapshot.accounts.filter(account => !account.archived);

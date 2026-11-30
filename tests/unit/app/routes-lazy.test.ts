@@ -16,14 +16,10 @@ const screens=[
 ] as const;
 
 describe('FIX #632: Today entry does not eagerly import unrelated routes',()=>{
- it('keeps the established eager legacy pages and lazily imports every other route',()=>{
-  expect(routes).toContain("import HomePage from '../features/home/Page'");
-  expect(routes).toContain("import ProjectsPage from '../features/projects/Page'");
-  expect(routes).toContain("import AtlasPage from '../features/atlas/Page'");
+ it('lazily imports every alternate-shell screen through its canonical route',()=>{
   const paths=readFileSync('src/features/projects/Page.tsx','utf8');
   expect(paths).toContain("void import('../cards/Page').catch(()=>{})");
   for(const [,feature] of screens){
-   if(['home','projects','atlas'].includes(feature))continue;
    expect(routes,feature).toContain("createLazyModule(()=>import('../features/"+feature+"/Page'))");
    expect(routes,feature).not.toContain("from '../features/"+feature+"/Page'");
   }
@@ -36,14 +32,15 @@ describe('FIX #632: Today entry does not eagerly import unrelated routes',()=>{
 });
 
 describe('route loading with a pending screen module',()=>{
- afterEach(()=>vi.restoreAllMocks());
+ afterEach(()=>{preferences.setSurfaceBeta(false);vi.restoreAllMocks();});
  it.each([
-  {shell:'legacy',v7:false,beta:false,waits:true},
-  {shell:'v7 with Beta testing',v7:true,beta:true,waits:true},
-  {shell:'v7 with Beta testing off',v7:true,beta:false,waits:false},
+  {shell:'legacy',v7:false,beta:false,foundations:false,waits:true},
+  {shell:'v7 with Beta testing',v7:true,beta:true,foundations:false,waits:true},
+  {shell:'v7 with Beta testing off',v7:true,beta:false,foundations:false,waits:false},
+  {shell:'legacy with Beta selected',v7:false,beta:true,foundations:false,waits:true},
  ])('$shell follows its loading preference',async({v7,beta,waits})=>{
-  vi.spyOn(flags,'isFlagOn').mockReturnValue(v7);
-  vi.spyOn(preferences,'surfaceBetaEnabled').mockReturnValue(beta);
+  vi.spyOn(flags,'isFlagOn').mockImplementation(name=>name==='v7Shell'&&v7);
+  preferences.setSurfaceBeta(beta);
   const Screen=()=>null;
   let resolve!:()=>void;
   const module=new Promise<{default:typeof Screen}>(done=>{resolve=()=>done({default:Screen});});
@@ -65,5 +62,17 @@ describe('route loading with a pending screen module',()=>{
    await navigation;
    expect(router.state.location.pathname).toBe('/detail');
   }finally{resolve();router.dispose();}
+ });
+ it('uses a successful intent import rather than reading the route chunk again',async()=>{
+  vi.spyOn(flags,'isFlagOn').mockImplementation(name=>name==='v7Shell');
+  preferences.setSurfaceBeta(true);
+  const Screen=()=>null;
+  const read=vi.fn(async()=>({default:Screen}));
+  const router=createMemoryRouter([{path:'/',Component:Screen},lazyRoute('/detail',{read,peek:()=>({default:Screen})})]);
+  try{
+   await router.navigate('/detail');
+   expect(router.state.location.pathname).toBe('/detail');
+   expect(read).not.toHaveBeenCalled();
+  }finally{router.dispose();}
  });
 });

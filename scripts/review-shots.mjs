@@ -3,12 +3,12 @@
  * THEMES=all node scripts/review-shots.mjs
  */
 import {chromium} from 'playwright';
-import {mkdirSync,readFileSync} from 'node:fs';
+import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 
 const base=(process.env.BASE_URL||'http://localhost:4173/lemma/').replace(/\/$/,'')+'/';
 const themeCss=readFileSync('src/styles/themes.css','utf8');
-const known=[...themeCss.matchAll(/html\[data-theme="([^"]+)"\]/g)].map(m=>m[1]);
+const known=[...themeCss.matchAll(/\[data-theme="([^"]+)"\]/g)].map(m=>m[1]);
 if(known.length!==2||!known.includes('graph')||!known.includes('graph-night'))throw new Error('Expected approved Graph day/night themes');
 const request=process.env.THEMES||'all';
 const chosen=request==='all'?known:request.split(',').map(t=>t.trim()).filter(Boolean);
@@ -74,12 +74,6 @@ mkdirSync('review-shots/sheets',{recursive:true});
 const browser=await chromium.launch();
 try {
  const phone=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,colorScheme:'dark'});
- if(process.env.V4_MATRIX==='1'){
-  // Atlas fold depth is persisted. Without a reset, later idle screenshots
-  // can already be fully unfolded, falsely duplicating the All interaction.
-  // This runs before every navigation, not after the screenshot is taken.
-  await phone.addInitScript(()=>{try{localStorage.removeItem('lemma.atlas.v2')}catch{}});
- }
  const sheet=await browser.newPage({viewport:{width:1950,height:888},deviceScaleFactor:2,colorScheme:'dark'});
  for(const theme of chosen){
   mkdirSync(join('review-shots',theme),{recursive:true});
@@ -105,10 +99,21 @@ try {
    const routes=JSON.parse(readFileSync(new URL('./v4-capture-inventory.json',import.meta.url),'utf8'));
    for(const demo of ['1','stress']){
     for(const [width,height] of [[360,780],[390,844]]){
-     await phone.setViewportSize({width,height});
      const dir=join('review-shots','v4',theme,demo,width+'px');
      mkdirSync(dir,{recursive:true});
      for(const {name,route,action} of routes){
+      // Each scene is an independent cold visit. Do not carry demo mutations,
+      // Atlas fold depth, cached service workers or renderer history across the matrix.
+      const scene=theme+'/'+demo+'/'+width+'/'+name;
+      console.log('Capturing v4 scene',scene);
+      const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:2,colorScheme:'dark',serviceWorkers:'block'});
+      const phone=await context.newPage();
+      const diagnostics=[];
+      phone.on('pageerror',error=>diagnostics.push('pageerror: '+(error.stack||error.message)));
+      phone.on('console',message=>{if(message.type()==='error')diagnostics.push('console: '+message.text());});
+      phone.on('requestfailed',request=>diagnostics.push('requestfailed: '+request.url()+' '+request.failure()?.errorText));
+      phone.on('response',response=>{if(response.status()>=400)diagnostics.push('response: '+response.status()+' '+response.url());});
+      try {
       // Review-run and Review-done require an initialized review session.
       // Deep-linking to those routes in a fresh browser yields an empty/redirect
       // state rather than the owner's actual card and completed-round screens.
@@ -170,6 +175,16 @@ try {
       if(['paths','project-path','project-sources','proposals','cards','atlas','insights','settings'].includes(name)){
        await phone.screenshot({path:join(dir,name+'-full.png'),animations:'disabled',fullPage:true});
       }
+      } catch(error) {
+       // Fail closed with evidence outside the validated screenshot inventory.
+       const failureDir=join('review-shots','diagnostics',theme,demo,width+'px',name);
+       mkdirSync(failureDir,{recursive:true});
+       const state=await phone.evaluate(()=>({url:location.href,readyState:document.readyState,theme:document.documentElement.dataset.theme,headings:[...document.querySelectorAll('h1')].map(el=>el.textContent),body:document.body?.innerText.slice(0,4000)})).catch(()=>null);
+       writeFileSync(join(failureDir,'failure.json'),JSON.stringify({scene,error:String(error),state,diagnostics:diagnostics.slice(-100)},null,2));
+       await phone.screenshot({path:join(failureDir,'failure.png'),timeout:5000}).catch(()=>undefined);
+       console.error('Failed v4 scene',scene,JSON.stringify({state,diagnostics:diagnostics.slice(-20)}));
+       throw new Error('QA-4 capture failed: '+scene,{cause:error});
+      } finally {await context.close();}
      }
      console.log('v4 route matrix captured',theme,demo,width);
     }

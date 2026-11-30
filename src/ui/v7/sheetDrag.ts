@@ -43,7 +43,7 @@ function draw(drag:Drag,y:number){
  drag.distance=Math.max(0,y-drag.startY);
  const dialog=drag.dialog;
  dialog.style.transform=drag.distance?`translateY(${drag.distance}px)`:'';
- if(dialog.hasAttribute('data-beta-sheet')){
+ if(dialog.hasAttribute('data-sheet-motion')){
   dialog.dataset.sheetPull='';
   dialog.style.setProperty('--v7-pull-scrim',String(Math.max(0,1-drag.distance/drag.height)));
  }
@@ -71,7 +71,7 @@ export function installSheetDrag(doc:Document=document):()=>void{
   const handle=target?.closest(HANDLE),dialog=handle?.closest<HTMLDialogElement>('dialog.v7-sheet');
   if(!handle||!dialog?.open||target!.closest(INTERACTIVE))return;
   const top=topLayerElement(doc);
-  if(top && top!==dialog)return;
+  if(top && top!==dialog && (!dialog.hasAttribute('data-v7-detent') || !top.matches('[data-current-step]') || !dialog.contains(top)))return;
   const box=dialog.getBoundingClientRect(),bottom=doc.defaultView?.innerHeight??0;
   if(box.height<=0||box.bottom<bottom-1)return;
   clear(dialog);
@@ -94,12 +94,13 @@ export function installSheetDrag(doc:Document=document):()=>void{
   const distance=current.distance,velocity=releaseVelocity(current.samples,event.clientY,event.timeStamp);
   if(distance>0&&dismissSheet(distance,current.height,velocity)){
    const dialog=current.dialog;
-   if(dialog.hasAttribute('data-beta-sheet')){
+   if(dialog.hasAttribute('data-sheet-motion')){
     const remaining=Math.max(0,(doc.defaultView?.innerHeight??0)-dialog.getBoundingClientRect().top);
     dialog.style.setProperty('--v7-release-distance',remaining+'px');
     dialog.style.setProperty('--v7-release-duration',releaseDuration(remaining,velocity,durations.quickExit*1000,durations.dismissMax*1000)+'ms');
    }
-   if(topLayerElement(doc) === dialog) requestLayerClose(dialog,'drag');
+   const top=topLayerElement(doc);
+   if(top && dialog.contains(top)) requestLayerClose(top,'drag');
    else dialog.dispatchEvent(new Event('cancel',{cancelable:true}));
    // A dirty guard keeps this dialog open. Restore it below the guard; a dismissed one has already yielded its pixels.
    const frame=requestAnimationFrame(()=>{pending.delete(frame);if(dialog.open)settle(dialog);else clear(dialog);});

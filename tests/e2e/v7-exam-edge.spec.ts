@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test'
-import {examPath} from './helpers/exam'
+import {examPath,setExamDate} from './helpers/exam'
 import {liveTutorFixtureResponse,prepareLiveTutor} from './helpers/live-tutor'
 
 test('finds the countdown and short reviews without rating a card',async({page})=>{
@@ -23,7 +23,7 @@ test('keeps a changed demo sitting after reload and opens its linked calendar de
  const setup=page.getByRole('dialog',{name:'Prepare for an exam'})
  const date=new Date(Date.now()+86400000).toISOString().slice(0,16)
  await setup.getByLabel('Exam title').fill('A calendar-linked exam')
- await setup.getByLabel('Exam date and start time').fill(date)
+ await setExamDate(page,setup,date)
  await setup.getByRole('button',{name:'Save exam'}).click()
  await expect(page.getByRole('heading',{name:'A calendar-linked exam'})).toBeVisible()
  await page.reload()

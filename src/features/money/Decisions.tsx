@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { authGeneration } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
-import { parseMoneyCapture, setMoneyCaptureText, takeMoneyCaptureText } from '../../data/money/capture';
+import { parseMoneyCapture, setMoneyCaptureText } from '../../data/money/capture';
 import type { DecisionOutcome, EvaluateRequest, MoneySnapshot, ProofCard, ProofOption, WishlistItem } from '../../data/money/contract';
 import { civilDate, makeMoneyCommand } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
@@ -12,7 +12,7 @@ import { Button, Field, Segmented, Sheet } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, factText, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
-import { formText, SelectField, TextareaField } from './forms';
+import { formText, SelectField, TextareaField, useMoneyCaptureDraft } from './forms';
 import { indiaToday, moneyClock, moneyDate, parseRupees } from './format';
 
 const verdictLabels: Record<ProofCard['verdict'], string> = { buy: 'Buy', wait: 'Wait', skip: 'Skip', blocked: 'Protected limit', needs_input: 'Check one detail' };
@@ -97,7 +97,8 @@ export function AskMoney({ snapshot, onClose }: { snapshot: MoneySnapshot; onClo
   const { state } = useLocation();
   const navigate = useNavigate();
   const action = useMoneyAction();
-  const [quick, setQuick] = useState(() => takeMoneyCaptureText() || (typeof state?.text === 'string' ? state.text : ''));
+  const captureDraft = useMoneyCaptureDraft('/money/ask');
+  const [quick, setQuick] = useState(() => captureDraft || (typeof state?.text === 'string' ? state.text : ''));
   const [initialKind] = useState<AskKind>(() => state?.decisionKind === 'meal' || state?.decisionKind === 'transport' ? state.decisionKind : 'purchase');
   const [kind, setKind] = useState<AskKind>(initialKind);
   const [proof, setProof] = useState<ProofCard | null>(null);

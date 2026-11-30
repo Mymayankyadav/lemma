@@ -1,5 +1,6 @@
 import {expect,test} from '@playwright/test';
 import {at,NOW} from './v7-scenes';
+import {setBetaTesting} from './helpers/beta';
 
 const repair=(route:string)=>at(route).replace('flags=','flags=uiRepairV1,atlasV3,');
 test('practice requires an explicit rating and saves the chosen rating',async({page})=>{
@@ -99,16 +100,31 @@ for(const [theme,os] of [['graph','dark'],['graph-night','light']] as const) tes
  await info.attach('painted-focus-ratios',{body:JSON.stringify({theme,os,samples}),contentType:'application/json'});
 });
 
-test('Planning saves seven weekday capacities and copies the previous week in week-start order',async({page})=>{
+for(const beta of [false,true])test('Planning saves seven weekday capacities and copies the previous week in week-start order'+(beta?' in Beta':''),async({page})=>{
  await page.clock.setFixedTime(NOW);
+ if(beta)await setBetaTesting(page);
  await page.addInitScript(()=>sessionStorage.setItem('lemma.demo.capacity-overrides',JSON.stringify({'2026-11-02':95})));
  await page.goto(repair('/settings?section=planning'));
  await page.getByRole('button',{name:'Set weekday minutes'}).click();
  const sheet=page.getByRole('dialog',{name:'Weekday study minutes'});
+ const monday=sheet.getByRole('slider',{name:'Monday',exact:true});
  await expect(sheet.getByRole('slider').first()).toHaveAccessibleName('Monday');
+ if(beta){
+  await expect(sheet.getByRole('group',{name:'Weekday study time'})).toHaveAttribute('data-brush','true');
+  const box=(await monday.boundingBox())!;
+  await page.mouse.move(box.x+box.width/2,box.y+box.height-4);
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2,{steps:4});
+  await page.mouse.up();
+  const painted=Number(await monday.inputValue());
+  expect(painted).toBeGreaterThan(120);
+  expect(painted).toBeLessThan(145);
+  await monday.press('End');
+  await expect(monday).toHaveValue('1440');
+ }
  await sheet.getByRole('button',{name:'Weekdays 1 h'}).click();
  await sheet.getByRole('button',{name:'Weekends 2 h'}).click();
- await sheet.getByRole('slider',{name:'Monday',exact:true}).press('ArrowLeft');
+ await monday.press('ArrowLeft');
  await sheet.getByRole('button',{name:'Save availability'}).click();
  await expect(sheet).toHaveCount(0);await expect(page.getByText('Available today · 59 min')).toBeVisible();
  await page.reload();await expect(page.getByText('Available today · 59 min')).toBeVisible();

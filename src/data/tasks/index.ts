@@ -1,9 +1,8 @@
 // The task API for the current data mode. Screens call getTaskApi(); adapters live in demo.ts and live.ts.
 import {getDemoProfile,getMode} from '../mode';
 import {authGeneration,authOwner} from '../authBoundary';
+import {deferredApi} from '../deferredApi';
 import type { TaskApi,TaskRecord } from './contract';
-import { createDemoTaskApi } from './demo';
-import { createLiveTaskApi } from './live';
 
 export type * from './contract';
 type TaskChange={kind:'created';record:TaskRecord}|{kind:'deleted';id:string};
@@ -18,7 +17,11 @@ function observe(api:TaskApi):TaskApi{
  function publish(owner:string,change:TaskChange){
   if(owner===taskScope())for(const listener of listeners)listener(change);
  }
- return {...api,
+ return {
+  mode:api.mode,
+  listTasks:query=>api.listTasks(query),
+  getTask:id=>api.getTask(id),
+  updateTask:(id,version,patch)=>api.updateTask(id,version,patch),
   async createTask(input){
    const owner=taskScope();
    const saved=await api.createTask(input);
@@ -43,7 +46,9 @@ function observe(api:TaskApi):TaskApi{
 let cached: TaskApi | null = null;
 export function getTaskApi(): TaskApi {
  const mode = getMode();
- if (!cached || cached.mode !== mode) cached = observe(mode === 'demo' ? createDemoTaskApi() : createLiveTaskApi());
+ if (!cached || cached.mode !== mode) cached = observe(mode==='demo'
+  ?deferredApi('demo',async()=>(await import('./demo')).createDemoTaskApi())
+  :deferredApi('live',async()=>(await import('./live')).createLiveTaskApi()));
  return cached;
 }
 /** Tests only: use a fake adapter (pass null to reset). */

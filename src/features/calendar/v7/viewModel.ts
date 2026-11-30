@@ -7,11 +7,17 @@ export type CalendarView='day'|'week'|'month'|'agenda';
 export const calendarViews:readonly CalendarView[]=['day','week','month','agenda'];
 export const viewLabel=(view:CalendarView)=>view[0].toUpperCase()+view.slice(1);
 export const parseView=(value:string|null):CalendarView=>calendarViews.find(view=>view===value)??'day';
+export const WEEK_COMPACT_BREAKPOINT=600;
+export const WEEK_COMPACT_DAYS=3;
+export const weekWindowStart=(date:string)=>shiftDay(date,-1);
 /** The span of days each view needs loaded. Agenda reads two weeks ahead. */
-export function loadRange(view:CalendarView,date:string,zone:string,firstDay:number):StudyRange{
+export function loadRange(view:CalendarView,date:string,zone:string,firstDay:number,compactWeek=false):StudyRange{
  if(view==='month')return monthBounds(date,zone,firstDay).range;
  if(view==='agenda')return calendarRange(date,zone,14);
- return calendarRange(weekStartDay(date,firstDay),zone,7);
+ const start=weekStartDay(date,firstDay);
+ // The three-day window can straddle the first or last day of the week.
+ if(view==='week'&&compactWeek)return calendarRange(weekWindowStart(start),zone,7+WEEK_COMPACT_DAYS-1);
+ return calendarRange(start,zone,7);
 }
 /** Month navigation keeps the selected day when the destination month contains it. */
 export function adjacentPeriod(view:CalendarView,date:string,direction:number):string{
@@ -25,6 +31,7 @@ export function adjacentPeriod(view:CalendarView,date:string,direction:number):s
 /** KC6: the kit's heatmap steps — 0, 1–15, 16–30, 31–60 and 60+ min — on the Starlight (Night) and Ink (Day) ramps.
  *  0 means an outlined, unfilled cell (never printed as "0"). */
 export const heatLegend=['0','1–15','16–30','31–60','60+ min'] as const;
+export const monthHeatLegend=['0','1–15','16–30','31–60','61+'] as const;
 export function tintStep(minutes:number):0|1|2|3|4{
  const m=Math.round(minutes);
  return m<=0?0:m<=15?1:m<=30?2:m<=60?3:4;
@@ -46,16 +53,6 @@ export function loggedCaption(minutes:number):string{
  if(total<=0)return '';
  const h=Math.floor(total/60),m=total%60;
  return h?h+' h'+(m?' '+m+' min':''):m+' min';
-}
-/** Title text appears from 600 px; below that a block is a bar with no text, never a fragment. */
-export const WEEK_TITLE_MIN_WIDTH=600;
-export const weekGlyphMinHeight=28;
-export const showWeekGlyph=(heightPx:number)=>heightPx>=weekGlyphMinHeight;
-/** V42 (v7 UX audit r3): a week block on a phone shows its title's first two words, one per line. */
-export function weekShortTitle(title:string):[string]|[string,string]{
- const words=title.trim().split(/\s+/).filter(word=>/[\p{L}\p{N}]/u.test(word));
- if(!words.length)return [title.trim()||'Study'];
- return words.length===1?[words[0]]:[words[0],words[1]];
 }
 /** PA7/CA4: runs of empty days in Agenda become one line ("Thu 12 – Sat 14 Nov · Nothing planned · Add"). */
 export function collapseEmptyRuns(days:readonly {day:string;empty:boolean}[]):{from:string;to:string;empty:boolean}[]{

@@ -1,8 +1,10 @@
-import {Component,createContext,lazy,Suspense,useContext,useLayoutEffect,useMemo,useState,type ComponentType,type ReactNode} from 'react';
-import {Button,Sheet,Skeleton} from '../../ui/v7/components';
+import {Component,createContext,lazy,Suspense,useContext,useLayoutEffect,useMemo,useRef,useState,type ComponentType,type ReactNode} from 'react';
+import {Button} from '../../ui/v7/Controls';
+import {Skeleton} from '../../ui/v7/SurfaceContent';
+import {Sheet} from '../../ui/v7/Sheet';
 
 export type OverlayFrameProps={
- title:ReactNode;eyebrow?:string;footer?:ReactNode;children?:ReactNode;dirty?:boolean;onBack?:()=>void;
+ title:ReactNode;eyebrow?:string;footer?:ReactNode;children?:ReactNode;dirty?:boolean;onBack?:()=>void;full?:boolean;
 };
 const FrameContext=createContext<((frame:Omit<OverlayFrameProps,'children'>)=>void)|null>(null);
 
@@ -24,18 +26,24 @@ export default function LazyOverlay<P extends object>({title,onClose,source,body
  full?:boolean;hideTitle?:boolean;className?:string;returnTarget?:()=>HTMLElement|null;
 }){
  const [frame,setFrame]=useState<Omit<OverlayFrameProps,'children'>>({title});
+ const panel=useRef<HTMLDivElement>(null),previousTitle=useRef(frame.title);
  const [version,setVersion]=useState(0);
  const [Body,setBody]=useState<ComponentType<P>>(()=>source.peek?.()?.default??lazy(source.read));
  // Frame updates refresh header/footer props without rendering the loaded editor again.
  const body=useMemo(()=> <FrameContext.Provider value={setFrame}><Body {...bodyProps}/></FrameContext.Provider>,[Body,bodyProps]);
+ useLayoutEffect(()=>{
+  const changed=previousTitle.current!==frame.title;
+  previousTitle.current=frame.title;
+  if(changed&&frame.onBack)panel.current?.closest('dialog[open]')?.querySelector<HTMLElement>('.v7-sheet-header [data-reading-anchor]')?.focus({preventScroll:true});
+ },[frame.title,frame.onBack]);
  const retry=()=>{setFrame({title});setBody(lazy(source.read));setVersion(value=>value+1);};
  return <Sheet open title={frame.title} eyebrow={frame.eyebrow} onClose={onClose} footer={frame.footer}
-  dirty={frame.dirty} onBack={frame.onBack} returnTarget={returnTarget} full={full} hideTitle={hideTitle} className={className}>
+  dirty={frame.dirty} onBack={frame.onBack} returnTarget={returnTarget} full={full??frame.full} hideTitle={hideTitle} className={className}>
   <BodyBoundary key={version} fallback={<div role="alert" className="v7-alert">
    <span>Couldn’t open {title}.</span><Button onClick={retry}>Retry</Button>
   </div>}>
-   <Suspense fallback={<div className="v7-overlay-pending" aria-label={'Opening '+title} aria-busy="true"><Skeleton surface="sheet"/></div>}>
-    {body}
+   <Suspense fallback={<div className="v7-overlay-pending" role="group" aria-label={'Opening '+title} aria-busy="true"><Skeleton surface="sheet"/></div>}>
+    <div ref={panel}>{body}</div>
    </Suspense>
   </BodyBoundary>
  </Sheet>;

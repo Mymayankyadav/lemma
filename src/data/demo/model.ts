@@ -24,6 +24,7 @@ export interface DemoCheckpoint {
   code: string;
   /** V3 Metro data: hydrated relative to the demo study day. */
   stage?: string;
+  proposalId?: string;
   dueOn?: string | null;
   demonstratedAt?: string | null;
   title: string;
@@ -91,7 +92,12 @@ export type DemoConcept = Omit<
   level?: "cluster" | "galaxy" | "system" | "planet" | "moon";
   parentId?: string | null;
   isStar?: boolean;
+  version?: number;
 };
+export function demoConceptVersion(concept:DemoConcept):number{
+ const version=concept.version;
+ return typeof version==='number'&&Number.isSafeInteger(version)&&version>0?version:1;
+}
 export interface DemoSource extends Source {
   kind?: "book" | "notes" | "slides" | "problems" | "syllabus" | "exam" | "other";
   addedAt?: string;

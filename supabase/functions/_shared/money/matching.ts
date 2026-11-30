@@ -185,7 +185,7 @@ const candidateOrder = (a: MatchCandidate, b: MatchCandidate) =>
 
 export function matchObservations(
   incoming: readonly MatchObservation[], existing: readonly MatchObservation[],
-  options: { model?: MatchModel; rejected?: readonly (readonly [string, string])[]; automaticProbability?: number; reviewProbability?: number; marginBits?: number } = {},
+  options: { model?: MatchModel; calibrate?: (probability: number) => number; rejected?: readonly (readonly [string, string])[]; automaticProbability?: number; reviewProbability?: number; marginBits?: number } = {},
 ) {
   const rejected = new Set((options.rejected ?? []).flatMap(([left, right]) => [pairKey(left, right), pairKey(right, left)]))
   const duplicateKeys = new Map<string, string>()
@@ -236,10 +236,12 @@ export function matchObservations(
         offsetDays(row, peer) > maximumDays(row, peer)) continue
       const comparison = compareObservations(row, peer)
       if (comparison[0] === 2 || comparison[4] === 2) continue
-      const { bits, probability } = scoreComparison(comparison, options.model)
+      const exactReference = comparison[0] === 0
+      const score = scoreComparison(comparison, exactReference && options.calibrate ? priorMatchModel : options.model)
+      const probability = !exactReference && options.calibrate ? options.calibrate(score.probability) : score.probability
       if (comparison[0] !== 0 && probability < reviewThreshold) continue
       candidates.push({
-        incomingId: row.id, existingId: peer.id, bits, probability, exactReference: comparison[0] === 0,
+        incomingId: row.id, existingId: peer.id, bits: score.bits, probability, exactReference,
         role: receiptCase(row, peer) ? 'receipt_detail' : amountDifference(row, peer) ? 'amount_adjust' : 'primary',
       })
     }

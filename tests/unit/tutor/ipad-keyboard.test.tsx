@@ -197,3 +197,12 @@ test('the document is marked as an iPad before the first paint, and only on an i
     expect(root.hasAttribute('data-ipad')).toBe(expected);
   }
 });
+
+test('an Android browser is marked so the keys take Gboard measurements, and nothing else is', async () => {
+  const {markAndroid} = await import('../../../src/platform/ipad');
+  for (const [device, expected] of [[android, true], [iPad, false], [desktopIPad, false], [iPhone, false], [mac, false]] as const) {
+    const root = document.createElement('html');
+    expect(markAndroid(root, device)).toBe(expected);
+    expect(root.hasAttribute('data-android')).toBe(expected);
+  }
+});

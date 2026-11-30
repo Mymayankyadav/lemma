@@ -67,13 +67,16 @@ export function useFocusChangeListener(){
  },[client]);
 }
 
-export function useActiveFocus():{entry:StudyEntryRecord|null;loading:boolean;refresh:()=>void}{
+export function useActiveFocus():{entry:StudyEntryRecord|null;loading:boolean;refresh:()=>void;remember:(entry:StudyEntryRecord)=>void}{
  const generation=useSyncExternalStore(onAccountChange,authGeneration),online=useOnline(),demo=getMode()==='demo';
+ const client=useQueryClient();
  const owner=demo?getDemoProfile():authOwner(),enabled=demo||Boolean(online&&owner);
- const query=useQuery({queryKey:['active-focus',demo?'demo':'live',owner,generation],
+ const queryKey=['active-focus',demo?'demo':'live',owner,generation];
+ const query=useQuery({queryKey,
   queryFn:()=>getStudyApi().activeStudyEntry(),enabled,staleTime:30_000,refetchInterval:30_000,
   networkMode:demo?'always':'online',retry:false});
- return {entry:query.data??null,loading:enabled&&query.isPending,refresh:()=>{if(enabled)void query.refetch();}};
+ return {entry:query.data??null,loading:enabled&&query.isPending,refresh:()=>{if(enabled)void query.refetch();},
+  remember:entry=>{if(enabled&&authGeneration()===generation)client.setQueryData(queryKey,entry);}};
 }
 /** A one-second clock for live timers. */
 export function useNow(intervalMs:number|null=1000):number{

@@ -2,13 +2,12 @@ import { Check, Clock3, Package, Plus, ShoppingBasket, TriangleAlert } from 'luc
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { countStockProbability } from '../../../supabase/functions/_shared/money/supplies';
-import { takeMoneyCaptureText } from '../../data/money/capture';
 import type { MoneySnapshot, ShoppingItem, SupplyItem } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field, Sheet } from '../../ui/v7/components';
 import { Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection , PrivateText } from './components';
 import { useMoneyAction } from './actions';
-import { formText, SelectField } from './forms';
+import { formText, SelectField, useMoneyCaptureDraft } from './forms';
 import { moneyDate } from './format';
 
 const quantityFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
@@ -97,7 +96,7 @@ export function Supplies({ snapshot, useFirst = false }: { snapshot: MoneySnapsh
 }
 
 export function SupplyAdd({ snapshot }: { snapshot: MoneySnapshot }) {
-  const [draft] = useState(takeMoneyCaptureText);
+  const draft = useMoneyCaptureDraft('/money/supplies/add');
   const [selected, setSelected] = useState(() => snapshot.supplies.find(row => !row.archived && (draft.toLowerCase().includes(row.label.toLowerCase()) || draft.toLowerCase().includes(row.label.toLowerCase().replace(/s$/, ''))))?.id ?? '');
   const [editing, setEditing] = useState(Boolean(selected));
   const action = useMoneyAction(), navigate = useNavigate();

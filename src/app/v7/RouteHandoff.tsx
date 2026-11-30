@@ -1,15 +1,16 @@
-import {Component,type ReactNode} from 'react';
+import {Component,useLayoutEffect,type ReactNode} from 'react';
 import {Outlet,useLocation} from 'react-router';
-import {useSurfaceBeta} from '../surfaceBeta';
+import {useBaseSurfaceMotion} from '../surfaceBeta';
 import {V7_DETAIL_SCREENS,v7ScreenFor} from '../v7Kit';
 import {durations} from '../../ui/v7/motion';
 import {motionReduced} from '../../ui/v7/effects';
 import {isImmersiveWorkspace} from './routeKinds';
+import {useActiveRouteSignature} from './signatureTransition';
 
 type Kind='workspace'|'rail'|'page';
 type ScrollPosition=[Element,number,number];
 type Snapshot={visual:HTMLElement;positions:ScrollPosition[];cap:number};
-type Props={children:ReactNode;path:string;beta:boolean};
+type Props={children:ReactNode;path:string;enabled:boolean;signature:boolean};
 const scrollable='textarea,.overflow-auto,.overflow-y-auto,.overflow-x-auto,[class*="-scroll"],[class*="-thread"],.v7-library-list,.v7-dock';
 const stateful=scrollable+',canvas';
 const liveAttributes=['id','autofocus','form','data-testid','data-surface-role','data-loading-surface','data-layer-active'];
@@ -46,7 +47,7 @@ class RouteVisual extends Component<Props,unknown,Snapshot|null>{
  private clear=()=>{};
 
  getSnapshotBeforeUpdate(previous:Props):Snapshot|null{
-  if(!this.props.beta||previous.path===this.props.path||motionReduced())return null;
+  if(!this.props.enabled||this.props.signature||previous.path===this.props.path||motionReduced())return null;
   const screen=v7ScreenFor(this.props.path);
   if(!screen)return null;
   const root=document.getElementById('root');
@@ -82,7 +83,7 @@ class RouteVisual extends Component<Props,unknown,Snapshot|null>{
  }
 
  componentDidUpdate(previous:Props,_state:unknown,snapshot:Snapshot|null){
-  if(previous.path!==this.props.path||!this.props.beta)this.clear();
+  if(previous.path!==this.props.path||!this.props.enabled||this.props.signature)this.clear();
   if(!snapshot||motionReduced())return;
   if(snapshot.visual.dataset.routeDeparture==='rail'&&document.querySelector('#root .v7-shell > .v7-dock'))return;
   const {visual,positions,cap}=snapshot;
@@ -101,6 +102,11 @@ class RouteVisual extends Component<Props,unknown,Snapshot|null>{
 }
 
 export default function RouteHandoff(){
- const {pathname}=useLocation(),beta=useSurfaceBeta();
- return <RouteVisual path={pathname} beta={beta}><Outlet/></RouteVisual>;
+ const {pathname}=useLocation(),enabled=useBaseSurfaceMotion(),signature=!!useActiveRouteSignature();
+ useLayoutEffect(()=>{
+  const root=document.documentElement;
+  root.toggleAttribute('data-v7-route-signature',signature);
+  return()=>root.removeAttribute('data-v7-route-signature');
+ },[signature]);
+ return <RouteVisual path={pathname} enabled={enabled} signature={signature}><Outlet/></RouteVisual>;
 }

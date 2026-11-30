@@ -16,6 +16,12 @@ export async function contrastAt(control:Locator) {
   const blend=(foreground:number[],background:number[])=>background.map((value,index)=>index===3
    ? 1
    : foreground[index]*foreground[3]+value*(1-foreground[3]));
+  const paint=(style:CSSStyleDeclaration,background:number[])=>{
+   const fill=blend(rgba(style.backgroundColor),background);
+   // The kit paints a uniform colour over the base with two identical gradient stops.
+   const overlay=style.backgroundImage.match(/^linear-gradient\((.+), \1\)$/)?.[1];
+   return overlay?blend(rgba(overlay),fill):fill;
+  };
   const luminance=(rgb:number[])=>rgb.slice(0,3).map(value=>{
    const channel=value/255;
    return channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4;
@@ -26,9 +32,9 @@ export async function contrastAt(control:Locator) {
   };
   const ancestors:CSSStyleDeclaration[]=[];
   for(let current=element.parentElement;current;current=current.parentElement)ancestors.push(getComputedStyle(current));
-  const parent=ancestors.reverse().reduce((background,style)=>blend(rgba(style.backgroundColor),background),[255,255,255,1]);
+  const parent=ancestors.reverse().reduce((background,style)=>paint(style,background),[255,255,255,1]);
   const style=getComputedStyle(element);
-  const inside=blend(rgba(style.backgroundColor),parent);
+  const inside=paint(style,parent);
   const foreground=blend(rgba(style.color),inside);
   const edge=blend(rgba(style.borderTopColor),inside);
   return {

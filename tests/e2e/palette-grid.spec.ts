@@ -72,6 +72,18 @@ test('legacy variables used by v7 surfaces resolve at the document root', async(
  }
 });
 
+test('the contrast probe measures a painted state overlay like an equivalent solid fill',async({page})=>{
+ await page.setContent(`<div style="background:black;color:white">
+  <button style="color:inherit;background:black linear-gradient(rgb(255 255 255 / 20%),rgb(255 255 255 / 20%))">State layer</button>
+  <button style="color:inherit;background:#333">Solid fill</button>
+ </div>`);
+ const state=await contrastAt(page.getByRole('button',{name:'State layer'}));
+ const solid=await contrastAt(page.getByRole('button',{name:'Solid fill'}));
+ expect(state.fill).toBeCloseTo(solid.fill,8);
+ expect(state.text).toBeCloseTo(solid.text,8);
+ expect(state.fill).toBeGreaterThan(1);
+});
+
 for(const theme of ['day','night'])test('editable Settings and Tutor rules keep readable text and control edges in '+theme,async({page})=>{
  await enableSurfaceBeta(page);
  await page.goto('/lemma/?demo=1&flags=v7Shell&mode='+theme+'#/settings?section=study&advanced=1');
@@ -109,8 +121,7 @@ test('a Night popover lifts above its sheet and its hovered option stays readabl
  const option=popover.getByRole('option').last();
  await option.hover();
  const panel=await contrastAt(popover);
- const row=await contrastAt(option);
  expect(panel.fill).toBeGreaterThanOrEqual(1.14);
- expect(row.fill).toBeGreaterThanOrEqual(1.10);
- expect(row.text).toBeGreaterThanOrEqual(4.5);
+ await expect.poll(async()=> (await contrastAt(option)).fill).toBeGreaterThanOrEqual(1.10);
+ expect((await contrastAt(option)).text).toBeGreaterThanOrEqual(4.5);
 });

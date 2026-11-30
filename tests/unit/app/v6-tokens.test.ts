@@ -48,7 +48,8 @@ describe('N19 flag-gated v6 visual contracts',()=>{
   setV6Root(false);
   expect(root.hasAttribute('data-v6')).toBe(false);
   expect(app).toContain('setV6Root(v6)');
-  expect(app).toContain("import('./LegacyStyles')");
+  expect(app).toContain("import('./LegacyShell')");
+  expect(readFileSync('src/app/LegacyShell.tsx','utf8')).toContain("import LegacyStyles from './LegacyStyles'");
   expect(app).not.toContain("import '../ui/v6/tokens.css'");
   expect(readFileSync('src/app/LegacyStyles.tsx','utf8')).toContain("import '../ui/v6/tokens.css'");
  });

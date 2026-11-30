@@ -4,10 +4,11 @@ import {ArrowRight,BookmarkPlus} from 'lucide-react'
 import type {CardIdea,SittingChange,SittingRecord} from '../../data/exam/contract'
 import {getExamApi,useRefreshExam} from '../../data/exam/queries'
 import type {ProjectDetail} from '../../data/types'
-import {Button,Field,IconButton,Sheet} from '../../ui/v7/components'
+import {Button,Field,IconButton} from '../../ui/v7/Controls';
+import {Sheet} from '../../ui/v7/Sheet';
 import {useToast} from '../../ui/Toast'
 import {formatDuration} from '../../lib/format'
-import {instantInZone} from '../calendar/block-sheet/BlockSheet'
+import {instantInZone} from '../calendar/block-sheet/blockTime'
 import {tutorHref} from '../tutor/tutorHref'
 import {usePathExam} from './usePathExam'
 import {LedgerTab} from './LedgerTab'
