@@ -359,9 +359,8 @@
 :where(html[data-v7]) .v7-today-time .v7-today-capacity {background:none;border:0;padding:0;}
 :where(html[data-v7]) .v7-today-time .v7-ruler-control > label {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
 
-/* The lead subject's emblem bleeds off the next-step card's lower-right corner (the earlier hero's signature). */
-:where(html[data-v7]) .v7-today-next {position:relative;isolation:isolate;overflow:hidden;}
-:where(html[data-v7]) .v7-today-next-emblem {position:absolute;right:-34px;top:42px;width:150px;height:150px;
-  opacity:.42;pointer-events:none;z-index:-1;color:var(--v7-subject,var(--v7-role-text-secondary));}
-:where(html[data-v7]) .v7-today-next-emblem svg {width:100%!important;height:100%!important;}
-:where(html[data-v7][data-theme="graph"]) .v7-today-next-emblem {opacity:.3;}
+/* The lead subject's emblem: a 64 px tile beside the step's title, like an app icon (the illustrated tile with Beta on). */
+:where(html[data-v7]) .v7-today-now-heading[data-emblem] {position:relative;padding-left:76px;min-height:64px;}
+:where(html[data-v7]) .v7-today-next-tile {position:absolute;left:0;top:50%;transform:translateY(-50%);width:64px;height:64px;display:grid;place-items:center;
+  border-radius:var(--v7-radius-3,14px);background:var(--v7-role-surface-sunken);color:var(--v7-subject,var(--v7-role-text-secondary));overflow:hidden;}
+:where(html[data-v7]) .v7-today-next-tile :is(svg,img) {width:56px!important;height:56px!important;}

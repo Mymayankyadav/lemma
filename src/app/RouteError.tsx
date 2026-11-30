@@ -1,3 +1,4 @@
+import {useStateGround} from '../ui/v7/grounds';
 import {useLayoutEffect} from 'react';
 import {Link,useLocation,useNavigate} from 'react-router';
 import {v7ScreenFor,type V7Screen} from './v7Kit';
@@ -15,6 +16,7 @@ export default function RouteError(){
 
 export function RouteErrorScreen({onRetry,busy=false}:{onRetry:()=>void;busy?:boolean}){
  const v7=isFlagOn('v7Shell');
+ useStateGround('constellated-mend');
  return <main id="main-content" className={v7?'v7-page lemma-route-error':'lemma-route-error'} aria-labelledby="route-error-title">
   <BootReady/>
   <div className="lemma-route-error-copy" role="alert">

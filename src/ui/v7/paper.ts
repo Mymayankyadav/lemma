@@ -3,8 +3,8 @@ import {SURFACE_BETA_CHANGED,surfaceBetaEnabled} from '../../app/surfaceBeta';
 import './paper.css';
 
 /** N157 · U4 S14 paper and sky (flag v7Paper): one choice per theme, kept on this device. */
-export const PAPERS = ['plain', 'graph', 'dot', 'ruled'] as const;
-export const SKIES = ['clear', 'graph', 'stars'] as const;
+export const PAPERS = ['grounds', 'plain', 'graph', 'dot', 'ruled'] as const;
+export const SKIES = ['grounds', 'clear', 'graph', 'stars'] as const;
 export type Paper = typeof PAPERS[number];
 export type Sky = typeof SKIES[number];
 const PAPER_KEY = 'lemma.v7.paper', SKY_KEY = 'lemma.v7.sky';
@@ -12,8 +12,9 @@ const PAPER_KEY = 'lemma.v7.paper', SKY_KEY = 'lemma.v7.sky';
 function read<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {const value = localStorage.getItem(key) as T | null; return value && allowed.includes(value) ? value : fallback;} catch {return fallback;}
 }
-export const readPaper = () => read<Paper>(PAPER_KEY, PAPERS, 'graph');
-export const readSky = () => read<Sky>(SKY_KEY, SKIES, surfaceBetaEnabled()?'clear':'graph');
+// Quiet grounds (the screen-matched backgrounds) are the default with Beta testing.
+export const readPaper = () => read<Paper>(PAPER_KEY, PAPERS, surfaceBetaEnabled()?'grounds':'graph');
+export const readSky = () => read<Sky>(SKY_KEY, SKIES, surfaceBetaEnabled()?'grounds':'graph');
 
 /** Put the chosen paper and sky on <html> (the stylesheet draws them; Reduce effects turns them off). */
 export function applyPaper(paper: Paper = readPaper(), sky: Sky = readSky()) {

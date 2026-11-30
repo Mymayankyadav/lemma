@@ -1,5 +1,6 @@
 import {plateUrl} from '../../../ui/v7/Illustration';
 import {Emblem} from '../../../ui/v7/Emblem';
+import {useStateGround} from '../../../ui/v7/grounds';
 import {useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {Link} from 'react-router';
 import {useQuery} from '@tanstack/react-query';
@@ -157,9 +158,9 @@ export function NextStep(props: Props) {
   return <>
     <section className={'v7-today-next v7-card'+(lead?' '+subjectClass(kitSubject(lead)):'')} aria-label="Your next step"
       data-v7-layer="raised" data-v7-signature={props.signature}>
-      {lead&&<div className="v7-today-next-emblem" aria-hidden="true"><Emblem subject={lead} seed={'today-'+lead} size={164} animate={false}/></div>}
       <LoopRibbon part={step.part} closed={props.closed} due={props.due} reviewed={props.reviewed}/>
-      <div className="v7-today-now-heading">
+      <div className="v7-today-now-heading" data-emblem={lead?'':undefined}>
+        {lead&&<span className="v7-today-next-tile" aria-hidden="true"><Emblem subject={lead} seed={'today-'+lead} size={64} tier="tile" animate={false}/></span>}
         <p className="v7-eyebrow">Now · {step.part}</p>
         <button type="button" className="v7-today-why" data-v7-state="button" onClick={()=>setWhy(true)} aria-haspopup="dialog">
           <Info size={14} aria-hidden="true"/>Why this
@@ -222,6 +223,7 @@ export function TodayUpNext({children}:{children:ReactNode}) {
 }
 
 export function TodayFirstRun({configured,tutor,onFocus,signature}: {configured:boolean;tutor:boolean;onFocus:()=>void;signature?:string}) {
+  useStateGround('courtyard-threshold');
   const done = Number(configured)+Number(tutor);
   const steps = [
     {title:'Connect your tutor',line:'Claude or ChatGPT plans the path with you.',to:'/settings?section=tutor',done:tutor},

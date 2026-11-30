@@ -6,7 +6,7 @@ import {colourThemes} from '../../../src/styles/colourThemes';
 
 describe('the four supplied colour themes',()=>{
  it('offers both day and night in each family from one token source',()=>{
-  expect(colourThemes.map(theme=>theme.id)).toEqual(['warm-paper','warm-graphite','catppuccin-latte','catppuccin-latte-dark']);
+  expect(colourThemes.map(theme=>theme.id)).toEqual(['warm-paper','warm-graphite','warm-graphite-oled','catppuccin-latte','catppuccin-latte-dark','catppuccin-latte-dark-oled']);
   for(const theme of colourThemes){
    expect(theme.name).toBe(source.colourThemes[theme.id].name);
    expect(theme.preview).toEqual(source.colourThemes[theme.id].preview);

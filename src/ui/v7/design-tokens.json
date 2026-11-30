@@ -3914,15 +3914,15 @@
         },
         "viz.heat1": {
           "$type": "color",
-          "$value": "#6D4754"
+          "$value": "#965F72"
         },
         "viz.heat2": {
           "$type": "color",
-          "$value": "#8A5869"
+          "$value": "#AB6B81"
         },
         "viz.heat3": {
           "$type": "color",
-          "$value": "#B16F86"
+          "$value": "#C17891"
         },
         "viz.heat4": {
           "$type": "color",
@@ -4640,15 +4640,15 @@
         },
         "viz.heat1": {
           "$type": "color",
-          "$value": "#5E4C83"
+          "$value": "#8167B2"
         },
         "viz.heat2": {
           "$type": "color",
-          "$value": "#775FA5"
+          "$value": "#9375CB"
         },
         "viz.heat3": {
           "$type": "color",
-          "$value": "#9879D2"
+          "$value": "#A583E4"
         },
         "viz.heat4": {
           "$type": "color",

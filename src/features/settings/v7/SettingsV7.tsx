@@ -76,7 +76,7 @@ function ThemeCard({mode}:{mode:Mode}){
 /** N157 · U4 S14 (flag v7Paper): one paper by day and one sky by night, kept on this device. */
 function PaperChoice(){
  const [paper,setPaper]=useState<Paper>(readPaper),[sky,setSky]=useState<Sky>(readSky);
- const word=(value:string)=>value[0].toUpperCase()+value.slice(1);
+ const word=(value:string)=>value==='grounds'?'Quiet grounds':value[0].toUpperCase()+value.slice(1);
  return <div className="v7-settings-card">
   <p className="v7-set-label">Paper by day</p>
   <RadioGroup label="Paper by day" className="v7-tk-picker" value={paper}

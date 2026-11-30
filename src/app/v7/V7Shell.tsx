@@ -24,6 +24,7 @@ import {Button} from '../../ui/v7/Controls';
 import {Sheet} from '../../ui/v7/Sheet';
 import {Dock} from '../../ui/v7/Dock';
 import OfflineBanner from '../OfflineBanner';
+import {useRouteGround} from '../../ui/v7/grounds';
 import {OFFLINE_SETUP_MESSAGE,offlineSetupFailed,subscribeOfflineSetup} from '../pwa-notice';
 import {EllMark} from '../../ui/v7/marks';
 import {useMinWidth} from './useMinWidth';
@@ -184,6 +185,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  const uiBeta=useSurfaceBeta();
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome(),{entry}=useActiveFocus();
  const dataRouter=useContext(UNSAFE_DataRouterContext);
+ useRouteGround(location.pathname,location.search);
  const beta=uiBeta,foundations=uiBeta,screens=uiBeta,baseMotion=uiBeta;
  const intent=useRouteIntent(baseMotion),warm=useRef(intent.warm);
  warm.current=intent.warm;

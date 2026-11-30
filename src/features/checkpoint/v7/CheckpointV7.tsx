@@ -31,7 +31,7 @@ import {ownerZone} from '../../../lib/format';
 import {tutorHref} from '../../tutor/tutorHref';
 import {useToast} from '../../../ui/Toast';
 import {kitSubject} from '../../atlas/v7/model';
-import {topicPlate} from '../../../ui/v7/subjectArt';
+import {pathPlates,topicPlate} from '../../../ui/v7/subjectArt';
 import {nodeStateOf,nodeWord} from '../../project/v7/pathModel';
 import {EvidenceEntry,groupEvidence} from '../../project/v7/Evidence';
 import '../../project/v7/learning.css';
@@ -79,8 +79,8 @@ export default function CheckpointV7(){
     <li key={session.id}><Link to={'/s/'+encodeURIComponent(slug)+'/'+session.number}>{'Session '+session.number}</Link></li>)}</ul>}]:[]),
   ]}/>
   <header className="v7-learn-head">
-   {/* The checkpoint's topic plate opens the page like a chapter plate (Beta testing); none when no plate matches. */}
-   {(()=>{const plate=topicPlate(project.data?.subject.name??title,view.title);return plate?<img className="v7-il-plate v7-topic-plate" src={plate} alt="" width={340} height={255} decoding="async" draggable={false}/>:null;})()}
+   {/* Every checkpoint opens with a subject plate, like a chapter plate (Beta testing): its topic's plate, else a stable pick. */}
+   {(()=>{const plate=(pathPlates(project.data?.subject.name??title,slug,project.data?.checkpoints??[]).get(view.code)??topicPlate(project.data?.subject.name??title,view.title,view.code,slug));return plate?<img className="v7-il-plate v7-topic-plate" src={plate} alt="" width={340} height={255} decoding="async" draggable={false}/>:null;})()}
    <p className="v7-eyebrow">{'Checkpoint '+view.code.replace(/^\D+/,'')+' · '+title}</p>
    <h1 className="v7-learn-title"><Tex source={view.title}/></h1>
    <div className="v7-learn-chips"><StatusBadge tone={stateTone(view.ui)}>{isFlagOn('v7Qed')&&view.ui==='done'&&<ProofEnd/>}{checkpointLabel(view,settings.data?.flags,stateText(view.ui))}</StatusBadge>{view.stage&&<span className="v7-learn-chip">{view.stage}</span>}</div>
