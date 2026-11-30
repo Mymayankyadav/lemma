@@ -23,10 +23,13 @@ const HINTS = [
   [/^typecheck-lint$/, 'run `npx tsc -b` and `node scripts/ci/lint.mjs` locally and fix the reported errors.'],
   [/^unit-affected$/, 'run `npx vitest run <the failing test file>` locally; fix the code (never skip, delete or loosen the test).'],
   [/^smoke-e2e$|^e2e-affected/, 'run `npx playwright test <the failing spec>` locally; fix the code (never skip, delete or loosen the test).'],
+  [/^ui-audit \/ (?:chromium|webkit) UI gates/, 'run `npm run audit:ui:gates -- --project=<browser>` locally and inspect the attached visual, design or axe failure. Keep the existing comparison limits.'],
   [/^sql$/, 'run the failing `node tests/mcp/<file>.mjs` locally and fix the migration or test setup.'],
   [/^changes$/, 'the affected-test selection crashed: run `node scripts/ci/affected.mjs --base origin/main --head HEAD` locally.'],
 ];
-export const hintFor = (job) => HINTS.find(([re]) => re.test(job))?.[1] || 'open the job and fix the first error.';
+export const hintFor = (job, step) => /^ui-audit \//.test(job) && step === 'Compare design limits to the base'
+  ? 'run `node scripts/ui-audit/ratchet-files.mjs compare <base-ref>` locally. The base commit must exist, and no recorded scene or rule limit may increase.'
+  : HINTS.find(([re]) => re.test(job))?.[1] || 'open the job and fix the first error.';
 
 /** Pure: true when a failed fast-gate only has cancelled jobs (a newer push cancelled this run): write nothing. */
 export const isSuperseded = (jobs = []) => !jobs.some((j) => ['failure', 'timed_out'].includes(j.conclusion) && !['fast-gate', 'report', 'feedback'].includes(j.name)) && jobs.some((j) => j.conclusion === 'cancelled');
@@ -38,7 +41,7 @@ export function fastGateItems({ jobs = [], signatures = [] }) {
     if (['fast-gate', 'report', 'feedback'].includes(j.name)) continue;
     if (!['failure', 'timed_out'].includes(j.conclusion)) continue; // cancelled = a superseded run, not a failure
     const step = (j.steps || []).find((s) => s.conclusion === 'failure');
-    items.push(`\`${j.name}\` ${j.conclusion === 'failure' ? 'failed' : j.conclusion}${step ? ` at step "${step.name}"` : ''}. To comply: ${hintFor(j.name)}`);
+    items.push(`\`${j.name}\` ${j.conclusion === 'failure' ? 'failed' : j.conclusion}${step ? ` at step "${step.name}"` : ''}. To comply: ${hintFor(j.name, step?.name)}`);
   }
   const sigs = [...new Set(signatures)].slice(0, 10);
   if (sigs.length) items.push(`Failing tests (signature = kind/file::test :: first error line): ${sigs.map((s) => `\`${s}\``).join('; ')}${signatures.length > 10 ? ' …' : ''}`);

@@ -10,7 +10,7 @@ export interface CaptureToken{id:string;type:'date'|'time'|'length'|'path';label
 export interface CaptureContext{now:Date;zone:string;paths:readonly CapturePath[];session:boolean}
 export interface CaptureParse{
  title:string;kind:CaptureKind;tokens:CaptureToken[];date:string|null;time:string|null;minutes:number|null;path:CapturePath|null;
- front:string;back:string;
+ front:string;back:string;suggestion:'block'|'card'|null;
 }
 const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
 const months=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
@@ -97,7 +97,8 @@ export function parseCapture(text:string,context:CaptureContext,ignore:ReadonlyS
  const date=hits.find(hit=>hit.date)?.date??null,time=hits.find(hit=>hit.time)?.time??null,minutes=hits.find(hit=>hit.minutes)?.minutes??null,path=hits.find(hit=>hit.path)?.path??null;
  const split=text.indexOf('::'),front=split>=0?text.slice(0,split).trim():'',back=split>=0?text.slice(split+2).trim():'';
  const detected:CaptureKind=split>=0?'card':time||minutes?'block':context.session?'thought':'task';
- return {title,kind:forced??detected,tokens:hits.map(hit=>hit.token),date,time,minutes,path,front,back};
+ const suggestion=forced&&forced!==detected&&(detected==='block'||detected==='card')?detected:null;
+ return {title,kind:forced??detected,tokens:hits.map(hit=>hit.token),date,time,minutes,path,front,back,suggestion};
 }
 /** The default start when no time was given: the next free half hour for today, otherwise 09:00. */
 export function defaultStart(date:string|null,time:string|null,context:{now:Date;zone:string}):{date:string;time:string}{

@@ -483,7 +483,7 @@ export class LiveAdapter implements LemmaApi {
       const candidate=op.after?.match(/^CP(\d+)$/)?.[1]
       const proposedCode=op.code??(candidate?'CP'+candidate+'a':'Proposed')
       views.push({id:'proposed:'+proposal.id+':'+views.length,code:proposedCode,
-        title:op.title,position,ui:'proposed',
+        title:op.title,position,ui:'proposed',stage:op.stage??previous?.stage,proposalId:proposal.id,
         currentStep:0,stepsTotal:op.steps?.length??0,recheckDue:null,dueCards:0})
     }
   }

@@ -1,3 +1,4 @@
+import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {useStudyUi} from '../../data/StudyUiRelease';
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { bounded } from "../charts/types";
@@ -7,7 +8,7 @@ import "./chart.css";
 
 export interface ChartDatum { label: string; tickLabel?: string; values: number[] }
 export interface ChartSeries { label: string; color?: string; subject?: Subject }
-export interface ChartProps { title: string; data: ChartDatum[]; series: ChartSeries[]; kind?: "line" | "bars" | "stacked" | "heatmap"; area?: boolean; target?: number; format?: (value: number) => string; summary?: string; compact?: boolean;
+export interface ChartProps { title: string; heading?: "h2" | "h3"; data: ChartDatum[]; series: ChartSeries[]; kind?: "line" | "bars" | "stacked" | "heatmap"; area?: boolean; target?: number; format?: (value: number) => string; summary?: string; compact?: boolean; animate?: boolean;
   /** V34 (v7 UX audit r3): the exact format for the summary sentence (axis ticks round to "1.6 h"; the sentence says "1 h 35 min"). */
   totalFormat?: (value: number) => string }
 const finite = (value: number) => Number.isFinite(value) ? Math.max(0, value) : 0;
@@ -18,8 +19,10 @@ function movePoint(event: KeyboardEvent<SVGElement | HTMLButtonElement>, index: 
   if (!delta && event.key !== "Home" && event.key !== "End") return;
   event.preventDefault();
   const next = event.key === "Home" ? 0 : event.key === "End" ? count - 1 : Math.max(0, Math.min(count - 1, index + delta));
-  event.currentTarget.closest("svg,ul,.v7-heatmap")?.querySelectorAll<SVGElement | HTMLButtonElement>("[data-chart-point]")[next]?.focus();
+  event.currentTarget.closest("svg,ul,.v7-heatmap,[data-chart-buttons]")?.querySelectorAll<SVGElement | HTMLButtonElement>("[data-chart-point]")[next]?.focus();
 }
+const minimumMark=24;
+const quietMark=(color?:string)=>color?`color-mix(in oklab, ${color} 65%, var(--v7-chart-neutral))`:'var(--v7-chart-neutral)';
 /** One graphic and one equivalent table share the same data and summary. */
 /** Approximate width of a caption-size label in plot units (the plot is drawn in a 360-unit viewBox). */
 export const labelWidth = (text: string) => text.length * 6.4;
@@ -66,10 +69,12 @@ function usePlotMetrics(hasData: boolean) {
   }, [hasData]);
   return {ref, caption, ...metrics};
 }
-export function Chart({ title, data, series, kind = "bars", area = false, target, format = String, summary: suppliedSummary, compact = false, totalFormat = format }: ChartProps) {
- const studyRepair=useStudyUi();
+export function Chart({ title, heading: Heading = "h2", data, series, kind = "bars", area = false, target, format = String, summary: suppliedSummary, compact = false, animate=false, totalFormat = format }: ChartProps) {
+ const uiBeta=useSurfaceBeta();
+  const studyRepair=useStudyUi(),screens=uiBeta,htmlMarks=screens;
   const [selected, setSelected] = useState<number | null>(null), id = useId();
-  const {ref: measureRef, caption, width, captionSize} = usePlotMetrics(data.length > 0);
+  const [scrollLeft,setScrollLeft]=useState(0);
+  const {ref: measureRef, caption, width:viewportWidth, captionSize} = usePlotMetrics(data.length > 0);
   const textWidth = (text: string) => labelWidth(text) * captionSize / 12;
   const percentage = /%/.test(format(100));
   const observed = Math.max(1, target ?? 0, ...(kind === "stacked" ? data.map(row => sum(row.values)) : data.flatMap(row => row.values).map(finite)));
@@ -89,13 +94,15 @@ export function Chart({ title, data, series, kind = "bars", area = false, target
   // N125: the axis gutter fits its widest tick label ("40 min" was clipped to "0 min" in a fixed 40-unit gutter).
   const left = Math.max(40, Math.ceil(Math.max(...ticks.map(tick => textWidth(format(tick)))) * 1.15) + 12);
   const height = compact ? 150 : 224, bottom = compact ? 116 : 180, top = compact ? 20 : 36, plotHeight = bottom - top;
-  const direct=series.length>1&&series.length<=3;
+  const direct=!screens&&series.length>1&&series.length<=3;
   // F06: a target line is labelled at the right edge, outside the data, so it never overprints a value.
   const targetShown = target !== undefined && target >= 0 && target <= maximum;
   const targetGutter = targetShown
     ? Math.max(52, Math.ceil(Math.max(textWidth("Goal"), textWidth(format(target!))) * 1.15) + 12)
     : 24;
-  const plotRight=width-Math.max(direct?102:0,targetGutter);
+  const right=Math.max(direct?102:0,targetGutter);
+  const width=htmlMarks?Math.max(viewportWidth,left+right+data.length*minimumMark):viewportWidth;
+  const plotRight=width-right;
   const group = (plotRight - left) / Math.max(1, data.length), bar = group * .5;
   const point = (index: number) => left + group * (index + .5);
   const ticksShown = visibleTicks(data.map(row => row.tickLabel ?? row.label), group, data.some(row => row.tickLabel !== undefined) ? data.map(row => !!row.tickLabel) : undefined, 8, textWidth);
@@ -103,12 +110,15 @@ export function Chart({ title, data, series, kind = "bars", area = false, target
   // KC3/KC4: subject colour means a subject. A series that is not a subject takes the neutral data colour, never indigo.
   const color = (index: number) => {
     const item = series[index], subject = item?.subject ?? subjectFor(item?.label ?? "");
+    if (screens) return quietMark(item?.color ?? (subject && subject !== 'Other' ? `var(--v7-role-subject-${subject.toLowerCase().replace(' ', '-')})` : undefined));
     if (item?.color) return item.color;
     if (subject === 'Other') return 'var(--v7-role-viz-neutral)';
     if (subject) return `var(--v7-role-subject-${subject.toLowerCase().replace(" ", "-")})`;
     return series.length === 1 ? "var(--v7-role-viz-neutral)" : `var(--v7-role-subject-${["analysis", "algebra", "topology", "number-theory", "geometry", "logic", "probability", "combinatorics"][index % 8]})`;
   };
-  const selectedRow = selected === null ? null : data[selected];
+  const active = selected !== null && selected < data.length ? selected : null;
+  const selectedRow = active === null ? null : data[active];
+  const pointName=(row:ChartDatum)=>`${row.label}: ${row.values.map((value,index)=>`${series[index]?.label ?? ""} ${format(value)}`).join(", ")}`;
   const labels=direct?series.map((item,j)=>{
     let index=data.length-1;
     while(index>0&&finite(data[index].values[j]??0)===0)index--;
@@ -121,28 +131,8 @@ export function Chart({ title, data, series, kind = "bars", area = false, target
     labels[labels.length-1].labelY=bottom-8;
     for(let i=labels.length-2;i>=0;i--)labels[i].labelY=Math.min(labels[i].labelY,labels[i+1].labelY-24);
   }
-  return <section className="v7-chart" data-chart="plot" data-study-ui={studyRepair?'':undefined} aria-labelledby={id} aria-describedby={`${id}-summary`}>
-    <span ref={caption} className="v7-chart-caption-probe" aria-hidden="true" />
-    <div className="v7-chart-heading"><h3 id={id} className="v7-headline">{title}</h3></div>
-    <p id={`${id}-summary`} className="v7-chart-summary v7-sr-only">{summary}</p>
-    {!!data.length && series.length > 3 && <ul className="v7-chart-legend" data-mark={kind === "line" ? "line" : "bar"}>{series.map((seriesItem, index) => {
-      const subject = seriesItem.subject ?? subjectFor(seriesItem.label);
-      return <li key={seriesItem.label}>{subject && <SubjectMark subject={subject} />}<span>{seriesItem.label}</span><i style={{ background: color(index) }} aria-hidden="true" /></li>;
-    })}</ul>}
-    {/* N220 (Owner report): no Table switch. Tapping a bar shows its values in a tip above that bar (pinned above the plot,
-        F04/F46, so it never lands under a bar); the same data is a table for screen readers. */}
-    <div className="v7-sr-only"><table><caption>{title}</caption><thead><tr><th scope="col">Day</th>{series.map(item => <th scope="col" key={item.label}>{item.label}</th>)}</tr></thead><tbody>{data.map((row, index) => <tr key={`${row.label}-${index}`}><th scope="row">{row.label}</th>{series.map((item, seriesIndex) => <td key={item.label}>{Number.isFinite(row.values[seriesIndex]) ? format(row.values[seriesIndex]) : "—"}</td>)}</tr>)}</tbody></table></div>
-    {data.length ? <div ref={measureRef} className="v7-chart-plot">
-      {selectedRow && selected !== null && <p className="v7-chart-tooltip" role="status" data-floating=""
-        style={(share => ({left: share + '%', transform: `translateX(-${share}%)`}))(Math.round(Math.max(0, Math.min(1, point(selected) / Math.max(1, width))) * 100))}>
-        {/* The readout keeps its words in the order it always had ("2 h Analysis · 3 h Algebra · Mon"); subject series
-            carry their glyph (a bare subject-coloured dot is not allowed), other series a swatch. */}
-        {selectedRow.values.map((value, index) => {
-          const mark = series[index]?.subject ?? subjectFor(series[index]?.label ?? '');
-          return <span key={index}>{index ? ' · ' : ''}<span className="v7-chart-tip-value">{series.length > 1 && (mark ? <SubjectMark subject={mark}/> : <i style={{background: color(index)}} aria-hidden="true"/>)}{`${format(value)} ${series[index]?.label ?? ''}`}</span></span>;
-        })}{' · '}<strong>{selectedRow.label}</strong>
-      </p>}
-      <svg className="v7-plot" viewBox={`0 0 ${width} ${height}`} data-plot-width={width} role="group" aria-label={title}>
+  const drawing=<svg className="v7-plot" viewBox={`0 0 ${width} ${height}`} data-plot-width={width}
+   role={htmlMarks?undefined:'group'} aria-label={htmlMarks?undefined:title} aria-hidden={htmlMarks||undefined}>
         {ticks.map(tick => tick / maximum).map(value => <g key={value}><line x1={left} x2={plotRight} y1={y(value * maximum)} y2={y(value * maximum)} className={value === 0 ? "v7-chart-axis" : "v7-chart-grid"} /><text x={left - 8} y={y(value * maximum) + 4} textAnchor="end" className="v7-chart-text">{format(value * maximum)}</text></g>)}
         {targetShown && <g className="v7-chart-target-group"><line x1={left} x2={plotRight + 4} y1={y(target!)} y2={y(target!)} className="v7-chart-target" /><text x={plotRight + 8} y={y(target!) - 2} textAnchor="start" className="v7-chart-data-label"><tspan x={plotRight + 8}>Goal</tspan><tspan x={plotRight + 8} dy={captionSize * 1.3}>{format(target!)}</tspan></text></g>}
         {kind === "line" && area && !!data.length && series.map((item, index) => <polygon key={item.label} fill={color(index)} opacity=".08" points={`${point(0)},${bottom} ${data.map((row, i) => `${point(i)},${y(row.values[index] ?? 0)}`).join(" ")} ${point(data.length - 1)},${bottom}`} />)}
@@ -154,12 +144,13 @@ export function Chart({ title, data, series, kind = "bars", area = false, target
           const valueLabel = peakValue > 0 && (kind === 'line' ? index === data.length - 1 : data.length <= 7 && textWidth(valueText) <= group - 2);
           const labelY = targetShown && Math.abs(y(peakValue) - y(target!)) < captionSize
             ? Math.min(y(peakValue), y(target!)) : y(peakValue);
-          return <g key={`${row.label}-${index}`} role="button" data-chart-point="" tabIndex={selected === index || selected === null && index === 0 ? 0 : -1}
-            aria-label={`${row.label}: ${row.values.map((value, j) => `${series[j]?.label ?? ""} ${format(value)}`).join(", ")}`}
-            onClick={() => setSelected(index)} onMouseEnter={() => setSelected(index)} onFocus={() => setSelected(index)}
-            onKeyDown={event => { movePoint(event, index, data.length); if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelected(index); } }}>
+          return <g key={`${row.label}-${index}`} {...(!htmlMarks&&{
+            role:'button', 'data-chart-point':'',tabIndex:active===index||active===null&&index===0?0:-1,
+            'aria-label':pointName(row),onClick:()=>setSelected(index),onMouseEnter:()=>setSelected(index),onFocus:()=>setSelected(index),
+            onKeyDown:(event:KeyboardEvent<SVGElement>)=>{movePoint(event,index,data.length);if(event.key==='Enter'||event.key===' '){event.preventDefault();setSelected(index);}},
+          })}>
             {/* N125: the selected column is a faint band, not the browser's focus ring (which showed on every tap). */}
-            {selected === index && <rect className="v7-chart-band" x={point(index) - group / 2 + 1} y={top - 4} width={Math.max(0, group - 2)} height={plotHeight + 4} rx={4} />}
+            {active === index && <rect className="v7-chart-band" x={point(index) - group / 2 + 1} y={top - 4} width={Math.max(0, group - 2)} height={plotHeight + 4} rx={4} />}
             {kind === "line" ? row.values.map((value, j) => <circle key={j} cx={point(index)} cy={y(value)} r="4" fill={color(j)} stroke="var(--v7-role-surface-page)" strokeWidth="2" />) : row.values.map((value, j) => {
               const start = accumulated; accumulated += finite(value);
               const topY = kind === "stacked" ? y(accumulated) : y(value), heightY = kind === "stacked" ? Math.max(0, y(start) - topY - (j ? 2 : 0)) : bottom - topY;
@@ -168,7 +159,7 @@ export function Chart({ title, data, series, kind = "bars", area = false, target
               return <path key={j} d={`M${x} ${topY + heightY}V${topY + radius}Q${x} ${topY} ${x + radius} ${topY}H${x + w - radius}Q${x + w} ${topY} ${x + w} ${topY + radius}V${topY + heightY}Z`} fill={color(j)} />;
             })}
             {valueLabel && <text x={point(index)} y={Math.max(captionSize + 4, labelY - 8)} textAnchor={kind === 'line' && index === data.length - 1 ? "end" : "middle"} className="v7-chart-data-label">{valueText}</text>}
-            <rect x={point(index) - group / 2} y={top} width={group} height={plotHeight} fill="transparent" />
+            {!htmlMarks&&<rect x={point(index) - group / 2} y={top} width={group} height={plotHeight} fill="transparent" />}
             {ticksShown[index] && <text x={point(index)} y={height - 16} textAnchor="middle" className="v7-chart-text">{row.tickLabel??row.label}</text>}
           </g>;
         })}
@@ -176,21 +167,62 @@ export function Chart({ title, data, series, kind = "bars", area = false, target
           <path d={`M${point(index)+bar/2} ${actual}L${plotRight+4} ${labelY}H${plotRight+8}`} fill="none" stroke={color(j)} strokeWidth="1"/>
           <foreignObject x={plotRight+10} y={labelY-10} width={92} height={22}><span className="v7-chart-direct-label">{(item.subject??subjectFor(item.label))&&<SubjectMark subject={(item.subject??subjectFor(item.label))!}/>}<span>{item.label}</span></span></foreignObject>
         </g>)}
-      </svg></div> : null}
+  </svg>;
+  const tipShare=active===null?0:Math.round(Math.max(0,Math.min(1,(point(active)-scrollLeft)/viewportWidth))*100);
+  return <section className="v7-chart" data-chart="plot" data-study-ui={studyRepair?'':undefined} aria-labelledby={id} aria-describedby={`${id}-summary`}
+    data-v7-panel-motion={animate?'':undefined} data-motion-opacity={animate?'':undefined}>
+    <span ref={caption} className="v7-chart-caption-probe" aria-hidden="true" />
+    <div className="v7-chart-heading"><Heading id={id} className="v7-headline">{title}</Heading></div>
+    <p id={`${id}-summary`} className="v7-chart-summary v7-sr-only">{summary}</p>
+    {(screens||!!data.length&&series.length>3)&&<ul className="v7-chart-legend" role="list" aria-label={`${title} legend`} data-mark={kind === 'line'?'line':'bar'}>
+      {series.map((item,index)=>{
+        const subject=item.subject??subjectFor(item.label);
+        return <li key={item.label}>{subject&&<SubjectMark subject={subject}/>}<span>{item.label}</span><i style={{background:color(index)}} aria-hidden="true"/></li>;
+      })}
+      {screens&&targetShown&&<li><i className="v7-chart-goal-swatch" aria-hidden="true"/>Goal {format(target!)}</li>}
+    </ul>}
+    <div className="v7-sr-only"><table><caption>{title}</caption><thead><tr><th scope="col">Day</th>{series.map(item => <th scope="col" key={item.label}>{item.label}</th>)}</tr></thead><tbody>{data.map((row, index) => <tr key={`${row.label}-${index}`}><th scope="row">{row.label}</th>{series.map((item, seriesIndex) => <td key={item.label}>{Number.isFinite(row.values[seriesIndex]) ? format(row.values[seriesIndex]) : "—"}</td>)}</tr>)}</tbody></table></div>
+    {data.length>0&&<div ref={measureRef} className="v7-chart-plot">
+      {selectedRow&&<p className="v7-chart-tooltip" role="status" data-floating="" data-v7-layer="overlay"
+        style={{left:tipShare+'%',transform:`translateX(-${tipShare}%)`}}>
+        {selectedRow.values.map((value,index)=>{
+          const mark=series[index]?.subject??subjectFor(series[index]?.label??'');
+          return <span key={index}>{index?' · ':''}<span className="v7-chart-tip-value">{series.length>1&&(mark?<SubjectMark subject={mark}/>:<i style={{background:color(index)}} aria-hidden="true"/>)}{`${format(value)} ${series[index]?.label??''}`}</span></span>;
+        })}{' · '}<strong>{selectedRow.label}</strong>
+      </p>}
+      {htmlMarks?<div className="v7-chart-scroll" onScroll={event=>setScrollLeft(event.currentTarget.scrollLeft)}>
+        <div className="v7-chart-canvas" style={{width}}>
+          {drawing}
+          <div className="v7-chart-mark-grid" data-chart-buttons="" role="group" aria-label={title}
+           style={{left,right,top:top-4,height:plotHeight+4,gridTemplateColumns:`repeat(${data.length},minmax(0,1fr))`}}>
+            {data.map((row,index)=><button key={`${row.label}-${index}`} type="button" data-chart-point="" data-v7-state="mark"
+             className="v7-target-dense" tabIndex={active===index||active===null&&index===0?0:-1} aria-label={pointName(row)}
+             onFocus={()=>setSelected(index)} onClick={()=>setSelected(index)} onMouseEnter={()=>setSelected(index)}
+             onKeyDown={event=>movePoint(event,index,data.length)}/>)}
+          </div>
+        </div>
+      </div>:drawing}
+    </div>}
   </section>;
 }
-export function HorizontalBars({ title, data, format = String }: { title: string; data: { label: string; value: number; color?: string; subject?: Subject }[]; format?: (value: number) => string }) {
+export function HorizontalBars({ title, heading: Heading = "h2", data, format = String, maximum, summary, seriesLabel='Subject', valueLabel='Time' }: {
+  title:string;heading?: 'h2'|'h3';data:{label:string;value:number;color?:string;subject?:Subject}[];format?:(value:number)=>string;
+  maximum?:number;summary?:string;seriesLabel?:string;valueLabel?:string;
+}) {
+ const uiBeta=useSurfaceBeta();
+  const screens=uiBeta;
   const id = useId(), [selected, setSelected] = useState<number | null>(null);
-  const max = Math.max(1, ...data.map(item => finite(item.value))), total = data.reduce((value, item) => value + finite(item.value), 0);
+  const max = maximum??Math.max(1, ...data.map(item => finite(item.value))), total = data.reduce((value, item) => value + finite(item.value), 0);
+  const countText=total>0?`You studied ${format(total)} across ${data.length} ${data.length===1?'subject':'subjects'}, most in ${data.reduce((best,item)=>item.value>best.value?item:best).label}.`:'None yet.';
   return <section className="v7-chart" aria-labelledby={id} aria-describedby={`${id}-summary`}>
-    <div className="v7-chart-heading"><h3 id={id} className="v7-headline">{title}</h3></div>
-    <p id={`${id}-summary`} className="v7-chart-summary v7-sr-only">{total>0
-      ? `You studied ${format(total)} across ${data.length} ${data.length===1?'subject':'subjects'}, most in ${data.reduce((best,item)=>item.value>best.value?item:best).label}.`
-      : 'None yet.'}</p>
-    <div className="v7-sr-only"><table><thead><tr><th scope="col">Subject</th><th scope="col">Time</th></tr></thead><tbody>{data.map(item => <tr key={item.label}><th scope="row">{item.label}</th><td>{format(item.value)}</td></tr>)}</tbody></table></div>
-    {<ul className="v7-horizontal-bars">{data.map((item, index) => <li key={item.label}><button type="button" data-chart-point="" onKeyDown={event => { movePoint(event, index, data.length); }} onClick={() => setSelected(index)} onFocus={() => setSelected(index)} onMouseEnter={() => setSelected(index)}>
+    <div className="v7-chart-heading"><Heading id={id} className="v7-headline">{title}</Heading></div>
+    <p id={`${id}-summary`} className="v7-chart-summary v7-sr-only">{summary??countText}</p>
+    <div className="v7-sr-only"><table><thead><tr><th scope="col">{seriesLabel}</th><th scope="col">{valueLabel}</th></tr></thead><tbody>{data.map(item => <tr key={item.label}><th scope="row">{item.label}</th><td>{format(item.value)}</td></tr>)}</tbody></table></div>
+    {<ul className="v7-horizontal-bars" role="list" aria-label={screens?`${title} legend`:undefined}>{data.map((item, index) => <li key={item.label}><button type="button" data-chart-point="" data-v7-state="mark"
+      tabIndex={screens?(selected===index||selected===null&&index===0?0:-1):undefined}
+      onKeyDown={event => { movePoint(event, index, data.length); }} onClick={() => setSelected(index)} onFocus={() => setSelected(index)} onMouseEnter={() => setSelected(index)}>
         <span className="v7-subject-label">{(item.subject??subjectFor(item.label)) && <SubjectMark subject={(item.subject??subjectFor(item.label))!} />}{item.label}</span><span>{format(item.value)}</span>
-        <span className="v7-horizontal-track"><span style={{ width: `${bounded(item.value / max) * 100}%`, background: item.color ?? "var(--v7-role-subject-analysis)" }} /></span>
+        <span className="v7-horizontal-track" aria-hidden="true"><span style={{ width: `${bounded(item.value / max) * 100}%`, background: screens?quietMark(item.color):item.color??'var(--v7-role-subject-analysis)' }} /></span>
       </button></li>)}</ul>}
     {selected !== null && data[selected] && <p role="status" className="v7-chart-tooltip">{format(data[selected].value)} · <strong>{data[selected].label}</strong></p>}
   </section>;
@@ -220,12 +252,17 @@ export function heatmapIndexAt({x, y, width, height, gapX = 0, gapY = 0, weeks, 
   const index = column * 7 + row - offset;
   return index >= 0 && index < days ? index : null;
 }
-export function Heatmap({ title, data: all, format = String }: { title: string; data: { date: string; value: number }[]; format?: (value: number) => string }) {
+export function Heatmap({ title, heading: Heading = "h2", data: all, format = String }: { title: string; heading?: "h2" | "h3"; data: { date: string; value: number }[]; format?: (value: number) => string }) {
+ const uiBeta=useSurfaceBeta();
+  const screens=uiBeta,htmlMarks=screens;
   const id = useId(), [selected, setSelected] = useState<number | null>(null);
   const data = heatmapDays(all), scroller = useRef<HTMLDivElement>(null);
   const activeDays = data.filter(item => item.value > 0).length, today = new Date().toLocaleDateString("en-CA");
   const first = data[0]?.date, offset = first && /^\d{4}-\d{2}-\d{2}$/.test(first) ? (new Date(`${first}T12:00:00Z`).getUTCDay() + 6) % 7 : 0;
   const weeks = Math.ceil((data.length + offset) / 7), style = { "--v7-heat-weeks": Math.max(1, weeks) } as CSSProperties;
+  const fill=(level:number)=>level===0?'transparent':screens
+    ?`color-mix(in oklab, var(--v7-chart-neutral) ${[0,45,64,82,100][level]}%, var(--v7-role-surface-page))`
+    :`var(--v7-role-viz-heat${level})`;
   // V16: the roving focus starts on today (else the newest day), and the almanac opens scrolled so that day is in view.
   const todayIndex = data.findIndex(item => item.date === today), home = todayIndex >= 0 ? todayIndex : data.length - 1;
   useLayoutEffect(() => {
@@ -243,24 +280,25 @@ export function Heatmap({ title, data: all, format = String }: { title: string; 
     if (index !== null) setSelected(index);
   };
   return <section className="v7-chart" aria-labelledby={id} aria-describedby={`${id}-summary`}>
-    <div className="v7-chart-heading"><h3 id={id} className="v7-headline">{title}</h3></div>
+    <div className="v7-chart-heading"><Heading id={id} className="v7-headline">{title}</Heading></div>
     <p id={`${id}-summary`} className="v7-chart-summary v7-sr-only">{activeDays?`${activeDays} study ${activeDays===1?'day':'days'} in ${data.length}`:'None yet.'}</p>
     {/* N220: no Table switch; tapping a day shows its time, and screen readers get the table. */}
     <div className="v7-sr-only"><table><thead><tr><th scope="col">Date</th><th scope="col">Time</th></tr></thead><tbody>{data.map(item => <tr key={item.date}><th scope="row">{displayHeatmapDate(item.date)}</th><td>{format(item.value)}</td></tr>)}</tbody></table></div>
     <>
-      <div ref={scroller} className="v7-heatmap-scroll" tabIndex={0} aria-label="Activity calendar; scroll to see all weeks"><div className="v7-heatmap-frame" style={style}>
+      <div ref={scroller} className="v7-heatmap-scroll" tabIndex={0} role="group" aria-label="Activity calendar, scroll to see all weeks"><div className="v7-heatmap-frame" style={style}>
         <div className="v7-heatmap-weeks" aria-hidden="true">{Array.from({length:weeks},(_,week)=>{const date=new Date(`${first}T12:00:00Z`);date.setUTCDate(date.getUTCDate()-offset+week*7);return <span key={week}>{week%2===0?new Intl.DateTimeFormat('en',{month:'short',day:'numeric',timeZone:'UTC'}).format(date):""}</span>;})}</div>
         <div className="v7-heatmap-days" aria-hidden="true">{["M", "T", "W", "T", "F", "S", "S"].map((day, index) => <span key={index}>{day}</span>)}</div>
         <div className="v7-heatmap" role="group" aria-label={title} onPointerDown={pick} onPointerMove={event => { if (event.pointerType === "mouse") pick(event); }}>
           {Array.from({ length: offset }, (_, index) => <span key={`pad-${index}`} aria-hidden="true" />)}
-          {data.map((item, index) => <button type="button" key={item.date} data-chart-point="" tabIndex={selected === index || selected === null && index === home ? 0 : -1}
+          {data.map((item, index) => <button type="button" key={item.date} data-chart-point="" data-v7-state="mark" className={htmlMarks?'v7-target-dense':undefined}
+            tabIndex={selected === index || selected === null && index === home ? 0 : -1}
             aria-current={item.date === today ? "date" : undefined} aria-label={`${displayHeatmapDate(item.date)}: ${format(item.value)}`}
-            style={{ "--v7-heat-color": item.value <= 0 ? "transparent" : `var(--v7-role-viz-heat${item.value <= 15 ? 1 : item.value <= 30 ? 2 : item.value <= 60 ? 3 : 4})` } as CSSProperties}
+            style={{ "--v7-heat-color": fill(item.value<=0?0:item.value<=15?1:item.value<=30?2:item.value<=60?3:4) } as CSSProperties}
             onClick={() => setSelected(index)} onFocus={() => setSelected(index)} onKeyDown={event => { movePoint(event, index, data.length, 7); }}><span aria-hidden="true" /></button>)}
         </div>
       </div></div>
       <p className="v7-caption">Last {weeks} weeks, today ringed.</p>
-      <div className="v7-heat-swatches" aria-label="Heatmap legend">{["0", "1–15", "16–30", "31–60", "60+ min"].map((label, index) => <span key={label}><i style={{ background: index === 0 ? "transparent" : `var(--v7-role-viz-heat${index})` }} aria-hidden="true" />{label}</span>)}</div>
+      <div className="v7-heat-swatches" role="group" aria-label="Heatmap legend">{["0", "1–15", "16–30", "31–60", "60+ min"].map((label, index) => <span key={label}><i style={{background:fill(index)}} aria-hidden="true"/>{label}</span>)}</div>
     </>
     {selected !== null && data[selected] && <p role="status" className="v7-chart-tooltip">{format(data[selected].value)} · <strong>{displayHeatmapDate(data[selected].date)}</strong></p>}
   </section>;

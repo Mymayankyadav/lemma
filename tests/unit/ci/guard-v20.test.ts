@@ -85,11 +85,11 @@ describe('v2.0 fast-gate reuse',()=>{
   expect(y).toContain("reuse: ${{ steps.reuse.outputs.reuse || 'false' }}")
   expect(y).toContain('run: node scripts/ci/reuse.mjs')
   expect(y).toContain("if: steps.reuse.outputs.reuse != 'true'")
-  for(const j of ['typecheck-lint','smoke-e2e']){
+  for(const j of ['typecheck-lint','smoke-e2e','ui-audit']){
    const i=y.indexOf('\n  '+j+':\n'); expect(y.slice(i,i+200)).toContain("if: needs.changes.outputs.reuse != 'true'")
   }
   expect(y).toContain(`must='["changes"]'`)
-  expect(y).toContain(`must='["changes","typecheck-lint","smoke-e2e"]'`)
+  expect(y).toContain(`must='["changes","typecheck-lint","smoke-e2e","ui-audit"]'`)
  })
 })
 

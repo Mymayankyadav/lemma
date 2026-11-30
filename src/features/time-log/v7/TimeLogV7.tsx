@@ -101,9 +101,9 @@ export default function TimeLogV7(){
     <h2 className="v7-log-range" aria-live="polite">{weekRangeLabel(week,today)}</h2>
     <IconButton label="Next week" onClick={()=>setWeek(addDays(week,7))}><ChevronRight aria-hidden="true"/></IconButton>
    </div>
-   <div className="v7-log-strip" role="list" aria-label={'Week of '+formatShortDate(week,{zone})}>{days.map(item=>{const total=(byDay.get(item)??[]).filter(entry=>!entry.voidedAt).reduce((sum,entry)=>sum+focusMinutes(entry),0);
-    return <a key={item} role="listitem" href={'#/log?day='+item} className="v7-log-day" data-today={item===today||undefined} aria-label={formatLongDate(item,{zone})+': '+formatDuration(total)}>
-     <small>{formatShortDate(item,{zone}).slice(0,1)}</small><span>{Number(item.slice(8,10))}</span><i style={{opacity:total?Math.min(1,.3+total/180):0}}/></a>;})}</div>
+   <ul className="v7-log-strip" role="list" aria-label={'Week of '+formatShortDate(week,{zone})}>{days.map(item=>{const total=(byDay.get(item)??[]).filter(entry=>!entry.voidedAt).reduce((sum,entry)=>sum+focusMinutes(entry),0);
+    return <li key={item}><a href={'#/log?day='+item} className="v7-log-day" data-today={item===today||undefined} aria-label={formatLongDate(item,{zone})+': '+formatDuration(total)}>
+     <small>{formatShortDate(item,{zone}).slice(0,1)}</small><span>{Number(item.slice(8,10))}</span><i style={{opacity:total?Math.min(1,.3+total/180):0}}/></a></li>;})}</ul>
   </div>
   <div className="v7-log-summary"><span>{formatDuration(weekTotal)} this week</span>
    <span className="v7-log-actions"><Button small onClick={()=>setAdding(true)}>Add time</Button>

@@ -1,3 +1,4 @@
+import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {fromEdge} from '../../../ui/v7/edges';
@@ -17,13 +18,14 @@ import {RowMenu} from '../../../ui/v7/RowMenu';
 import {SubjectGlyph} from '../../../ui/v7/Subject';
 import {useEnterMarks,type EnterMark} from '../../../ui/v7/useEnterMarks';
 import {motionReduced} from '../../../ui/v7/effects';
-import {motionV1} from '../../../ui/v7/motion';
+import {durations,easings,motionV1} from '../../../ui/v7/motion';
 import {subjectClass} from '../../../ui/v7/Subject';
 import {ownerZone} from '../../../lib/format';
 import {useToast} from '../../../ui/Toast';
 import {kitSubject} from '../../atlas/v7/model';
 import {useOverdueSummary} from '../../calendar/v7/overdue';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
+import {useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
 import TaskSheet from './TaskSheetV7';
 import {readCapturedTaskDraft} from '../taskDraft';
 import {applyFilter,civilDay,dayWord,dueChip,estimateText,groupTodo,isOverdue,noFilter,reorderedTasks,segmentOf,segments,swipeIntent,type Segment,type TaskFilter} from './tasksModel';
@@ -32,6 +34,7 @@ import {isFlagOn} from '../../../flags';
 import {overdueParts} from '../../../ui/v7/room';
 
 const PAGE=50;
+type TaskFeedback={message:string;undo:TaskPatch;beforeApply?:()=>Promise<void>};
 const statuses:TaskRecord['status'][]=['backlog','in_progress','completed','cancelled'];
 const firstPage=createIntentRead(()=>getTaskApi().listTasks({limit:PAGE,status:statuses}),()=>'tasks');
 export const warmTasks=()=>firstPage.warm(undefined);
@@ -44,6 +47,7 @@ const merge=(old:TaskRecord[],next:readonly TaskRecord[])=>{
 /** PLAN §6.6: tasks as To do / Doing / Done, one card per group, rows with chips, swipe right to complete. */
 export default function TasksV7(){
  const room=isFlagOn('v7Room'),repair=useStudyUi();
+ const segmentMotion=useBaseSurfaceMotion();
  const navigate=useNavigate(),notify=useToast(),home=useHome(),settings=useSettings();
  const location=useLocation(),initialDraft=readCapturedTaskDraft(location.state);
  const [filtersOpen,setFiltersOpen]=useState(false);
@@ -85,12 +89,13 @@ export default function TasksV7(){
    if(!pageReady.current)setReload(value=>value+1);
   });
  },[repair,add,drop]);
- const change=useCallback(async(task:TaskRecord,patch:TaskPatch,done?:{message:string;undo:TaskPatch})=>{
+ const change=useCallback(async(task:TaskRecord,patch:TaskPatch,done?:TaskFeedback)=>{
   if(busy)return;
   setBusy(true);setMessage('');
   const api=getTaskApi();
   try{
    const receipt=await api.updateTask(task.id,task.version,patch);
+   if(done?.beforeApply)await done.beforeApply().catch(()=>undefined);
    put(receipt.record);
    if(done)notify(done.message,{tone:'success',undoConflictKey:'task:'+task.id,action:{label:'Undo',onClick:()=>
     api.updateTask(receipt.record.id,receipt.record.version,done.undo).then(back=>put(back.record)).catch(()=>{setReload(value=>value+1);})}});
@@ -188,20 +193,21 @@ export default function TasksV7(){
     const doingBlock=doing.length?<section className="v7-tk-card" aria-label="Doing"><h2 className="v7-eyebrow">Doing · {doing.length}</h2><ul>{doing.map(task=>rowFor(task,doing))}</ul></section>:<EmptyMoment title="Nothing in progress">Move a task here from its ⋯ menu when you start it.</EmptyMoment>;
     const doneBlock=<>{done.length?<section className="v7-tk-card" aria-label="Done"><h2 className="v7-eyebrow">Done · {done.length}</h2><ul>{done.map(task=>rowFor(task,done))}</ul></section>:<EmptyMoment title="Nothing completed yet">Finished tasks gather here.</EmptyMoment>}
     {cancelled.length>0&&<Disclosure label={'Cancelled ('+cancelled.length+')'}><section className="v7-tk-card" aria-label="Cancelled"><ul>{cancelled.map(task=>rowFor(task,cancelled))}</ul></section></Disclosure>}</>;
+    const column=segment==='To do'?todoBlock:segment==='Doing'?doingBlock:doneBlock;
     return board?<div className="v7-tk-board">
      <div className="v7-tk-column" data-tk-column="backlog"><h2 className="v7-tk-column-title">To do</h2>{todoBlock}</div>
      <div className="v7-tk-column" data-tk-column="in_progress"><h2 className="v7-tk-column-title">Doing</h2>{doingBlock}</div>
      <div className="v7-tk-column" data-tk-column="completed"><h2 className="v7-tk-column-title">Done</h2>{doneBlock}</div>
-    </div>:<>{segment==='To do'&&todoBlock}{segment==='Doing'&&doingBlock}{segment==='Done'&&doneBlock}</>;
+    </div>:segmentMotion?<div key={segment} className="v7-tk-segment-content" data-v7-panel-motion="" data-motion-opacity="">{column}</div>:column;
    })()}
    {cursor&&<div className="v7-tk-more"><span>{rows.length} of {total} tasks shown</span><Button variant="secondary" small loading={busy} onClick={()=>{void more();}}>Load more</Button></div>}
   </>}
   <Sheet open={picker} onClose={()=>setPicker(false)} title="Filter by path" footer={<Button variant="primary" onClick={()=>setPicker(false)}>Done</Button>}>
    {projects.length>8&&<input type="search" className="v7-field v7-picker-search" placeholder="Search paths" aria-label="Search paths" value={pathQuery} onChange={event=>setPathQuery(event.target.value)}/>}
-   <div className="v7-tk-picker" role="radiogroup" aria-label="Path">
-    <button type="button" role="radio" aria-checked={!filter.projectId} className="v7-filter-chip" onClick={()=>setFilter(old=>({...old,projectId:null}))}>All paths</button>
-    {projects.filter(project=>!pathQuery.trim()||project.title.toLowerCase().includes(pathQuery.trim().toLowerCase())||project.id===filter.projectId).map(project=><button key={project.id} type="button" role="radio" aria-checked={filter.projectId===project.id} className="v7-filter-chip" onClick={()=>setFilter(old=>({...old,projectId:project.id}))}>{project.title}</button>)}
-   </div>
+   <RadioGroup label="Path" className="v7-tk-picker" value={filter.projectId} onChange={projectId=>setFilter(old=>({...old,projectId}))}
+    options={[{value:null,className:'v7-filter-chip',children:'All paths'},...projects
+     .filter(project=>!pathQuery.trim()||project.title.toLowerCase().includes(pathQuery.trim().toLowerCase())||project.id===filter.projectId)
+     .map(project=>({value:project.id,className:'v7-filter-chip',children:project.title}))]}/>
   </Sheet>
   {editing&&<TaskSheet key={editing.id+':'+editing.version} task={editing} onDismiss={()=>setEditing(null)} onSaved={put}
    onConflict={()=>{setMessage('Task changed elsewhere. The latest version was loaded.');setReload(value=>value+1);setEditing(null);}}/>}
@@ -210,18 +216,41 @@ export default function TasksV7(){
 }
 
 interface RowProps{enter:EnterMark;task:TaskRecord;list:readonly TaskRecord[];now:Date;zone:string;busy:boolean;look:{title:string;klass:string}|null;
- onChange:(task:TaskRecord,patch:TaskPatch,done?:{message:string;undo:TaskPatch})=>Promise<void>;onEdit:(task:TaskRecord)=>void;onDelete:(task:TaskRecord)=>Promise<void>;onSchedule:()=>void;
+ onChange:(task:TaskRecord,patch:TaskPatch,done?:TaskFeedback)=>Promise<void>;onEdit:(task:TaskRecord)=>void;onDelete:(task:TaskRecord)=>Promise<void>;onSchedule:()=>void;
  onReorder:(list:readonly TaskRecord[],from:string,to:string)=>Promise<void>;board?:boolean;onMove?:(task:TaskRecord,status:TaskRecord['status'])=>void}
 const columns:TaskRecord['status'][]=['backlog','in_progress','completed'];
 function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,onSchedule,onReorder,board=false,onMove}:RowProps){
+ const uiBeta=useSurfaceBeta();
  const done=task.status==='completed',closed=done||task.status==='cancelled',chip=closed?null:dueChip(task,now,zone),estimate=estimateText(task.estimateMinutes);
  const [dx,setDx]=useState(0),[revealed,setRevealed]=useState(false),start=useRef<{x:number;y:number}|null>(null);
+ const row=useRef<HTMLLIElement>(null);
  const index=list.findIndex(item=>item.id===task.id);
- // A1: completing here draws the tick first (240 ms, only when motion is allowed), then saves, so the tick is seen before
- // the row leaves To do. Tasks that were already done never animate; under reduced motion the save is immediate as before.
  const [drawn,setDrawn]=useState(false),drawTimer=useRef<number|undefined>(undefined);
  useEffect(()=>()=>window.clearTimeout(drawTimer.current),[]);
  const complete=()=>{
+  if(busy||drawn||closed)return;
+  if(uiBeta){
+   setDrawn(true);
+   // Persist immediately. The tick and an acknowledged collapse run before the list moves the task.
+   const tick=new Promise<void>(resolve=>{
+    const finish=()=>{haptic('check');resolve();};
+    if(motionReduced())finish();else window.setTimeout(finish,durations.quick*1000);
+   });
+   const beforeApply=async()=>{
+    await tick;
+    const element=row.current;
+    if(!element?.isConnected||typeof element.animate!=='function')return;
+    const reduced=motionReduced();
+    const height=element.getBoundingClientRect().height+'px';
+    element.dataset.v7TaskExit='';
+    const animation=element.animate(reduced?[{opacity:1},{opacity:0}]:[
+     {height,opacity:1},{height:'0px',opacity:0},
+    ],{duration:(reduced?durations.reduced:durations.layout)*1000,easing:`cubic-bezier(${easings.standard.join(',')})`,fill:'forwards'});
+    await animation.finished.catch(()=>undefined);
+   };
+   void onChange(task,{status:'completed'},{message:'Task completed',undo:{status:task.status},beforeApply}).finally(()=>setDrawn(false));
+   return;
+  }
   // A failed save un-draws the tick (the row stays in To do with its error).
   const save=()=>{void onChange(task,{status:'completed'},{message:'Task completed',undo:{status:task.status}}).finally(()=>setDrawn(false));};
   // AW6: one click as the tick finishes drawing (at once when it does not animate).
@@ -249,7 +278,7 @@ function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,on
   ...(task.status==='cancelled'?[{label:'Reopen',icon:<RotateCcw aria-hidden="true"/>,onClick:reopen}]:[]),
   {label:'Delete task',icon:<Trash2 aria-hidden="true"/>,onClick:()=>{void onDelete(task);}},
  ];
- return <li {...enter} className={'v7-tk-row '+(look?.klass??'')} data-task-id={task.id} data-state={task.status} data-revealed={revealed||undefined}>
+ return <li ref={row} {...enter} className={'v7-tk-row '+(look?.klass??'')} data-task-id={task.id} data-state={task.status} data-revealed={revealed||undefined}>
   <div className="v7-tk-main" style={{transform:dx?'translateX('+dx+'px)':undefined}} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={()=>{start.current=null;setDx(0);}}>
    <button type="button" role="checkbox" aria-checked={done||drawn} className="v7-tk-check" disabled={busy||drawn||task.status==='cancelled'}
     aria-label={(done?'Reopen ':'Complete ')+task.title} onClick={()=>{if(done)reopen();else complete();}}>
@@ -286,4 +315,3 @@ function TaskRow({enter,task,list,now,zone,busy,look,onChange,onEdit,onDelete,on
    <Button small destructive onClick={()=>{void onDelete(task);}}>Delete</Button></div>}
  </li>;
 }
-

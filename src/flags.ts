@@ -20,7 +20,6 @@ export const FLAG_DEFAULTS = {
   tutorManualDemo: false,
   /** Owner-requested tutor page. Live writes also require the server release capability. */
   tutorThreads: true,
-  todayNextStep: false,
   /** N241: exam setup and prep ledger on a Path. N251 (Owner): on by default at the Owner's request (needs a review),
    *  with the exam tutor, Today's exam card, return to study and card ideas (docs/current/N251.md).
    *  `?flags=-examMode` turns it off in dev/test/e2e builds. */
@@ -121,8 +120,18 @@ function currentEnv(): FlagEnv {
   };
 }
 
+let overrides: {search?:string;envFlags?:string;flags:ReturnType<typeof resolveFlags>} | undefined;
+
+function activeFlags(): Readonly<Record<FlagName, boolean>> {
+  const env=currentEnv();
+  if(!env.allowOverrides)return FLAG_DEFAULTS;
+  if(!overrides||overrides.search!==env.search||overrides.envFlags!==env.envFlags)
+    overrides={search:env.search,envFlags:env.envFlags,flags:resolveFlags(env)};
+  return overrides.flags;
+}
+
 export function isFlagOn(name: FlagName): boolean {
-  return resolveFlags(currentEnv())[name];
+  return activeFlags()[name];
 }
 
 /** Select one visual shell without changing the independently resolved flags. */
@@ -132,5 +141,5 @@ export function resolveEffectiveShell(flags: Pick<Record<FlagName, boolean>, 'v6
 }
 
 export function currentEffectiveShell(): EffectiveShell {
-  return resolveEffectiveShell(resolveFlags(currentEnv()));
+  return resolveEffectiveShell(activeFlags());
 }

@@ -46,9 +46,8 @@ test("V42 · days outside the month are dimmed and week blocks show a title on a
  expect(await outside.evaluate(node=>getComputedStyle(node).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
  expect(await outside.evaluate(node=>getComputedStyle(node).boxShadow)).toBe("none");
  await open(page,"/calendar?view=week&date=2026-11-09");
- const shorts=page.locator(".v7-wk-short:visible");
- expect(await shorts.count()).toBeGreaterThan(0);
- expect((await shorts.first().innerText()).trim().length).toBeGreaterThan(0);
+ const title=page.locator(".v7-wk-title").filter({hasText:'Solve analysis problems'});
+ await expect(title).toBeVisible();
 });
 
 test("V16 · the almanac opens with today in view and one tab stop on today",async({page})=>{

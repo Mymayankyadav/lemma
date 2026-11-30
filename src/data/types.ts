@@ -22,6 +22,7 @@ export type CheckpointUi = 'proposed' | 'revisit' | 'done' | 'now' | 'next' | 'l
 /** Optional DB-3 preferences; unknown keys survive future client upgrades. */
 export interface UiPreferences {
  mode?: 'auto' | 'day' | 'night'
+ family?: 'warm' | 'catppuccin' | 'warm-oled' | 'catppuccin-oled'
  world?: string; keep?: string[]; fav?: string[]
  timeline?: 'ascent' | 'metro' | 'line'; timelineKeep?: string[]
  atlas?: 'orbits' | 'branches' | 'outline'; atlasKeep?: string[]
@@ -130,6 +131,7 @@ export interface CheckpointView {
  stepMeta?: {state?:string;tier?:string;deferred_reason?:string|null;deferred_at?:string|null}[];
  dueOn?: IsoDate | null; demonstratedAt?: IsoDate | null
  stage?: string | null
+ proposalId?: string
  id: string; code: string; title: string; position: number; ui: CheckpointUi; currentStep: number; stepsTotal: number
  /** Current step from the path read. Existing saved snapshots can omit it. */
  currentStepText?: string | null;

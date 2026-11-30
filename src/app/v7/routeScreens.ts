@@ -1,7 +1,9 @@
 import {createLazyModule,lazyFromModule} from '../lazyModule';
+import {v7ScreenFor,type V7Screen} from '../v7Kit';
 
 export const v7Modules={
  today:createLazyModule(()=>import('../../features/home/v7/V7Today')),
+ focus:createLazyModule(()=>import('../../features/focus/v7/FocusV7')),
  paths:createLazyModule(()=>import('../../features/projects/v7/PathsV7')),
  path:createLazyModule(()=>import('../../features/project/v7/V7Path')),
  checkpoint:createLazyModule(()=>import('../../features/checkpoint/v7/CheckpointV7')),
@@ -35,4 +37,18 @@ export const CardScreen=lazyFromModule(v7Modules.card.read);
 /** Warm the exact chunk the route will need when an input signals intent. */
 export function warmV7Screen(screen:keyof typeof v7Modules):void{
  v7Modules[screen].warm();
+}
+
+const screenChunks:Partial<Record<V7Screen,keyof typeof v7Modules>>={
+ today:'today',paths:'paths',review:'review',calendar:'calendar',progress:'progress',
+ inbox:'inbox',cards:'cards',atlas:'atlas',tasks:'tasks',practice:'practice',log:'log',settings:'settings',
+ path:'path',checkpoint:'checkpoint',tutor:'tutor',card:'card','plan-proposal':'proposal',session:'session',
+ focus:'focus','review-run':'reviewRun','review-done':'reviewDone','close-day':'closeDay',
+ 'sign-in':'signIn',kit:'kit',
+};
+
+export function routeModule(path:string){
+ const screen=v7ScreenFor(path);
+ const chunk=screen&&screenChunks[screen];
+ return chunk?v7Modules[chunk]:undefined;
 }

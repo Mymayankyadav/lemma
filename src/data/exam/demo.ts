@@ -1,7 +1,6 @@
 import {LemmaError} from '../api'
-import {getDemoProfile,getMode} from '../mode'
-import {getApi} from '../index'
-import type {DemoAdapter} from '../demo/adapter'
+import {getDemoProfile,getMode,type DemoProfile} from '../mode'
+import {demoAdapter} from '../demo/entry'
 import {getDeadlineApi} from '../deadlines'
 import {requireOnline} from './commands'
 import {examIdeaKey} from './contract'
@@ -13,14 +12,14 @@ const projects = [
  {id:'project-analysis',title:'Analysis practice paper',status:'finished',days:-2},
 ] as const
 
-export function createDemoExamApi(now=Date.now()):ExamApi {
+export function createDemoExamApi(now=Date.now(),profile:DemoProfile=getDemoProfile()):ExamApi {
  const iso=(days:number)=>new Date(now+days*86400000).toISOString()
  const linearRows:BlueprintRow[]=[
   {key:'diagonalizability',title:'Decide diagonalizability from eigenspace dimensions',marks:20,compulsory:true,minutes:15,section:'Part B',concepts:['eigenvalues'],checkpoints:['CP4']},
   {key:'projections',title:'Compute the orthogonal projection onto a subspace',marks:15,chance:0.8,minutes:8},
   {key:'change-of-basis',title:'Write the matrix of a linear transformation in a new basis',marks:12,minutes:8},
  ]
- const sittings:SittingRecord[]=getDemoProfile()==='first-use'?[]:projects.map(project=>({
+ const sittings:SittingRecord[]=profile==='first-use'?[]:projects.map(project=>({
   id:'demo-exam-'+project.id,project_id:project.id,title:project.title,status:project.status,phase:'screen',card_mode:'later',
   starts_at:iso(project.days),...(project.status==='active'?{activated_at:iso(-2),bookmark:{checkpoint:'CP9',step:2,capturedAt:iso(-2)}}:{}),
   finished_at:project.status==='finished'?iso(-2):null,time_zone:'UTC',study_minutes:project.status==='active'?1:120,total_marks:60,
@@ -36,7 +35,7 @@ export function createDemoExamApi(now=Date.now()):ExamApi {
  const deadlines=new Map<string,{id:string;version:number}>()
  const undo=new Map<number,()=>void>()
  let actionId=0
- const key='lemma.demo-exam:'+getDemoProfile()
+ const key='lemma.demo-exam:'+profile
  try {
   const saved=JSON.parse(sessionStorage.getItem(key)??'null')
   if(saved?.sittings&&saved?.attempts&&saved?.ideas){
@@ -49,7 +48,7 @@ export function createDemoExamApi(now=Date.now()):ExamApi {
  function persist(){
   try{sessionStorage.setItem(key,JSON.stringify({sittings,attempts,ideas,deadlines:[...deadlines]}))}catch{/* Keep the in-memory demo. */}
  }
- const bookmark=(projectId:string,capturedAt:string)=>getMode()==='demo'?(getApi() as DemoAdapter).examStudyBookmark(projectId,capturedAt):{capturedAt}
+ const bookmark=(projectId:string,capturedAt:string)=>getMode()==='demo'?demoAdapter(profile).examStudyBookmark(projectId,capturedAt):{capturedAt}
  const pending=new Map<string,{input:ExamSetup;id:string}>()
  async function apply(sitting:SittingRecord,change:SittingChange){
   const closed=sitting.status==='finished'||sitting.status==='cancelled'
@@ -113,9 +112,8 @@ export function createDemoExamApi(now=Date.now()):ExamApi {
   async read(projectId){return {pendingSetup:pending.has(projectId),sittings: structuredClone(sittings.filter(row=>row.project_id===projectId&&row.status!=='cancelled'))}},
   async readEvidence(sitting){return {attempts:structuredClone(attempts.filter(attempt=>attempt.sitting_id===sitting.id)),evidence:[]}},
   async readIdeas(projectId){
-   const demo=getApi() as DemoAdapter
    return structuredClone(ideas.filter(idea=>idea.project_id===projectId).map(idea=>{
-    const result=idea.proposal_id?demo.examIdeaProposalState(idea.proposal_id):undefined
+    const result=idea.proposal_id?demoAdapter(profile).examIdeaProposalState(idea.proposal_id):undefined
     return result?{...idea,proposal_status:result.status,...(result.noteNo?{status:'linked' as const,note_no:result.noteNo}:{})}:idea
    }))
   },
@@ -191,8 +189,7 @@ export function createDemoExamApi(now=Date.now()):ExamApi {
     else if(op==='link'){idea.status='linked';idea.note_no=Number(patch.card?.slice(1))}
     else if(op==='draft'){
      if(idea.status==='drafted')return {status:'ok',operationId,id:idea.id,version:idea.version}
-     const demo=getApi() as DemoAdapter
-     idea.proposal_id=await demo.makeExamIdeaProposal(idea.project_id,patch.front??idea.target,patch.back??'',idea.reason)
+     idea.proposal_id=await demoAdapter(profile).makeExamIdeaProposal(idea.project_id,patch.front??idea.target,patch.back??'',idea.reason)
      idea.proposal_status='pending'
      idea.status='drafted'
     }else throw new LemmaError('invalid','Unknown card idea action.')

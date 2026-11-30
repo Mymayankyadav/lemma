@@ -28,7 +28,7 @@
 
 :where(html[data-v7]) .v7-kit .v7-field {background:var(--v7-role-surface-sunken);border:var(--v7-hairline) solid var(--v7-role-border-default);}
 :where(html[data-v7]) .v7-kit .v7-menu {top:calc(100% + var(--v7-space-1));background:var(--v7-role-surface-overlay);border:var(--v7-hairline) solid var(--v7-role-border-subtle);box-shadow:var(--v7-shadow-2);transform-origin:top left;animation:v7-menu-in var(--v7-base) var(--v7-ease-out);}
-:where(html[data-v7]) .v7-kit .v7-menu button.v7-menu-danger {margin-top:var(--v7-space-2);border-top:var(--v7-hairline) solid var(--v7-role-border-subtle);border-radius:0 0 var(--v7-radius-1) var(--v7-radius-1);color:var(--v7-role-status-danger);}
+:where(html[data-v7]) .v7-kit .v7-menu button.v7-menu-danger {margin-top:var(--v7-space-2);border-top:var(--v7-hairline) solid var(--v7-role-border-subtle);border-radius:0 0 var(--v7-radius-1) var(--v7-radius-1);color:var(--v7-role-status-danger-menu);}
 :where(html[data-v7]) .v7-kit .v7-menu [aria-selected="true"] {background:var(--v7-role-selection-subtle);color:var(--v7-role-selection-fg);}
 :where(html[data-v7]) .v7-kit .v7-toast {max-width:var(--v7-toast-max);box-shadow:var(--v7-shadow-2);background:var(--v7-role-surface-overlay);border:var(--v7-hairline) solid var(--v7-role-border-subtle);bottom:var(--v7-space-6);color:var(--v7-role-text-primary);}
 :where(html[data-v7]) .v7-kit .v7-toast .v7-ghost {background:transparent;color:var(--v7-role-link-fg);}
@@ -61,7 +61,7 @@
 :where(html[data-v7]) .v7-kit .v7-switch-visual .lucide {width:var(--v7-space-4);height:var(--v7-space-4);}
 :where(html[data-v7]) .v7-menu-content {display:grid;gap:var(--v7-space-1);}
 :where(html[data-v7]) .v7-menu-content button {display:flex;align-items:center;gap:var(--v7-space-3);min-height:var(--v7-touch);width:100%;padding:var(--v7-space-2);border:0;border-radius:var(--v7-radius-1);background:transparent;color:var(--v7-role-text-primary);text-align:left;}
-:where(html[data-v7]) .v7-menu-content .v7-menu-danger {margin-top:var(--v7-space-2);border-top:var(--v7-hairline) solid var(--v7-role-border-subtle);border-radius:0;color:var(--v7-role-status-danger);}
+:where(html[data-v7]) .v7-menu-content .v7-menu-danger {margin-top:var(--v7-space-2);border-top:var(--v7-hairline) solid var(--v7-role-border-subtle);border-radius:0;color:var(--v7-role-status-danger-menu);}
 :where(html[data-v7]) .v7-action-danger[aria-busy="true"]:disabled {background:transparent;color:var(--v7-role-status-danger);}
 :where(html[data-v7]) .v7-kit .v7-stepper output {min-width:var(--v7-space-6);text-align:center;font-variant-numeric:tabular-nums lining-nums;}
 :where(html[data-v7]) .v7-kit .v7-icon-button:disabled {background:transparent;color:var(--v7-role-text-disabled);border:var(--v7-hairline) solid var(--v7-role-border-subtle);}

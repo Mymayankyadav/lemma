@@ -1,12 +1,15 @@
 import {useLayoutEffect,useRef,useState,type KeyboardEvent} from 'react';
 import {Check,ChevronDown} from 'lucide-react';
 import {registerLayer,requestLayerClose,tabFromLayer,type DismissReason} from '../../../ui/v7/layers';
+import type {ActionItem} from '../../../ui/v7/ActionSheet';
 
 /**
  * N161: on a phone the Calendar's Day / Week / Month / Agenda choice lives in the header as one button that opens a short
  * menu, so the day itself gets the row the segmented control used to take. Wide screens keep the segmented control.
  */
-export function ViewMenu({value,options,onChange}:{value:string;options:readonly string[];onChange:(value:string)=>void}){
+export function ViewMenu({value,options,onChange,actions}:{
+ value:string;options:readonly string[];onChange:(value:string)=>void;actions?:ActionItem[];
+}){
  const [open,setOpen]=useState(false);
  const root=useRef<HTMLDivElement>(null),button=useRef<HTMLButtonElement>(null),menu=useRef<HTMLDivElement>(null);
  const closing=useRef<DismissReason|null>(null);
@@ -24,7 +27,7 @@ export function ViewMenu({value,options,onChange}:{value:string;options:readonly
   };
  },[open]);
  const keys=(event:KeyboardEvent<HTMLDivElement>)=>{
-  const items=[...(root.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]')??[])];
+  const items=[...(root.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"],[role="menuitem"]')??[])];
   const at=items.indexOf(document.activeElement as HTMLElement);
   if(!open||!menu.current||!items.length)return;
   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();requestLayerClose(menu.current,'escape');}
@@ -39,12 +42,19 @@ export function ViewMenu({value,options,onChange}:{value:string;options:readonly
   }
  };
  return <div ref={root} className="v7-cal-viewmenu" onKeyDown={keys}>
-  <button ref={button} type="button" className="v7-cal-viewmenu-button" aria-haspopup="menu" aria-expanded={open}
+  <button ref={button} type="button" className="v7-cal-viewmenu-button" data-v7-state="button" aria-haspopup="menu" aria-expanded={open}
    aria-label={'Calendar view: '+value} onClick={()=>setOpen(state=>!state)}><span>{value}</span><ChevronDown aria-hidden="true"/></button>
-  {open&&<div ref={menu} role="menu" aria-label="Calendar view" data-surface-role="S4" data-v7-lifted="" className="v7-cal-viewmenu-list">
-   {options.map(option=><button key={option} type="button" role="menuitemradio" aria-checked={option===value}
+  {open&&<div ref={menu} role="menu" aria-label="Calendar view" data-surface-role="S4" data-v7-layer="lifted" data-v7-lifted="" className="v7-cal-viewmenu-list">
+   {options.map(option=><button key={option} type="button" role="menuitemradio" data-v7-state="row" aria-checked={option===value}
     onClick={()=>{setOpen(false);button.current?.focus();if(option!==value)onChange(option);}}>
     <span>{option}</span>{option===value&&<Check aria-hidden="true"/>}</button>)}
+   {!!actions?.length&&<>
+    <div className="v7-cal-viewmenu-rule" role="separator"/>
+    {actions.map(action=><button key={action.label} type="button" role="menuitem" data-v7-state="row"
+     onClick={()=>{setOpen(false);button.current?.focus();action.onClick();}}>
+     <span>{action.label}</span><span aria-hidden="true">{action.icon}</span>
+    </button>)}
+   </>}
   </div>}
  </div>;
 }

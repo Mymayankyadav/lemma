@@ -1,5 +1,6 @@
 import {retryLazy} from '../../app/lazyModule';
 import BlockSheetActions from './block-sheet/BlockSheetActions';
+import BlockSheet from './block-sheet/BlockSheet';
 import OverdueBanner from './deadlines/OverdueBanner';
 import TimeGrid from './grid/TimeGrid';
 import AgendaView,{BlockLines} from './views/AgendaView';
@@ -235,7 +236,7 @@ function V6Calendar() {
         </div>
       </details>
     </div>
-    <BlockSheetActions showLaunchers={false} blocks={blocks} date={date} zone={zone} ready={phase==='ready'}
+    <BlockSheetActions editor={BlockSheet} showLaunchers={false} blocks={blocks} date={date} zone={zone} ready={phase==='ready'}
       onRefresh={()=>setReload(n=>n+1)} onClosed={restoreFocus}/>
 
     {phase === 'loading' && <p role="status">Loading calendar…</p>}

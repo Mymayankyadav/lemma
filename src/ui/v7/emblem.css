@@ -8,3 +8,8 @@
 @media(prefers-reduced-transparency:reduce){:where(html[data-v7]) .v7-emblem-ink {filter:none;}}
 
 }
+
+/* Illustrated emblems (Beta testing): the full-colour cover or tile replaces the single-ink drawing beside it. */
+:where(html[data-v7]) .v7-emblem-art {display:none;}
+:where(html[data-v7][data-v7-beta]) .v7-emblem-art {display:block;max-width:100%;object-fit:contain;flex:none;user-select:none;-webkit-user-drag:none;}
+:where(html[data-v7][data-v7-beta]) .v7-emblem:has(+ .v7-emblem-art) {display:none!important;}

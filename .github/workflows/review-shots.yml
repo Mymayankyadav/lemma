@@ -22,7 +22,12 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npx tsx scripts/make-themes.ts
+      # QA-4's inventory and exact heading/interaction checks describe the legacy shell.
+      # Use the same isolated flag-off build as the legacy Playwright specs, not release defaults.
       - run: npm run build
+        env:
+          VITE_ALLOW_FLAG_OVERRIDES: '1'
+          VITE_FLAGS: '-v6Shell,-v7Shell'
       - name: Capture every theme and assemble five-screen sheets
         env:
           THEMES: all

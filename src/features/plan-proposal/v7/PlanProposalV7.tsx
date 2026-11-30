@@ -72,7 +72,7 @@ export default function PlanProposalV7(){
  }
  if(proposal.isPending)return <main id="main-content" className="v7-page v7-learn" aria-label="Plan proposal"><DetailHeader title="Plan proposal" back={back}/><Skeleton/></main>;
  if(proposal.isError||!p)return <main id="main-content" className="v7-page v7-learn" aria-label="Plan proposal"><DetailHeader title="Plan proposal" back={back}/>
-  <div role="alert" className="v7-learn-empty"><p>Proposal unavailable.</p><Button onClick={()=>{void proposal.refetch();}}>Try again</Button></div></main>;
+  <div role="alert" className="v7-learn-empty"><h1>Proposal unavailable.</h1><Button onClick={()=>{void proposal.refetch();}}>Try again</Button></div></main>;
  const title=summary?.title??project.data?.project.title??p.projectSlug;
  const rows=p.planChange?changeRows(p.planChange.ops,code=>existing.get(code)?.title??code):[];
  const atlasPlan=p.atlasConversion??p.atlasTemplate,atlasErrors=atlasPlan?validateTemplate(atlasPlan):[];

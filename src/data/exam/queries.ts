@@ -2,24 +2,17 @@ import {useEffect, useState} from 'react'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {authOwner, authSignedOut, onAccountChange} from '../authBoundary'
 import {readDeviceSession} from '../deviceSession'
-import {getDemoProfile,getMode} from '../mode'
-import {createDemoExamApi} from './demo'
-import {createLiveExamApi} from './live'
+import {getDemoProfile,getMode,type DemoProfile} from '../mode'
+import {deferredApi} from '../deferredApi'
 import type {ExamApi, SittingRecord} from './contract'
 
-let live:ExamApi|undefined
-let demo:ExamApi|undefined
-let demoProfile:string|undefined
-/** N251: the demo exam store, whatever the page's mode. The demo adapter builds its Home from it, so a
- *  DemoAdapter used outside `?demo=` (tests, stress fixtures) never reaches the live server. */
-export function getDemoExamApi(){
- const profile=getDemoProfile()
- if(!demo||demoProfile!==profile){demo=createDemoExamApi();demoProfile=profile}
- return demo
-}
+const live=deferredApi<ExamApi>('live',async()=>(await import('./live')).createLiveExamApi())
+let demo:{profile:DemoProfile;api:ExamApi}|undefined
 export function getExamApi(){
- if(getMode()==='demo')return getDemoExamApi()
- return live??=createLiveExamApi()
+ if(getMode()==='live')return live
+ const profile=getDemoProfile()
+ if(demo?.profile!==profile)demo={profile,api:deferredApi('demo',async()=>(await import('./demo-api')).getDemoExamApi(profile))}
+ return demo.api
 }
 function examOwner() {
  return getMode()==='demo'?'demo':authSignedOut()?null:authOwner()??readDeviceSession()?.ownerId??null

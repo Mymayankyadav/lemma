@@ -1,7 +1,7 @@
 @layer theme, base, components, utilities, lemma-app, v7-tokens, v7-reset, v7-components, v7-gallery, v7-states, v7-accessibility;
 /* PLAN §6.7 Close the day: an immersive three-step flow. Role tokens only. */
 @layer v7-components {
- :where(html[data-v7]) .v7-cd {min-height:100dvh;display:grid;grid-template-rows:auto 1fr;gap:var(--v7-space-4);align-content:start;padding:0 var(--v7-page-margin) calc(var(--v7-button) + var(--v7-space-12));max-width:calc(var(--v7-space-20) * 8);margin-inline:auto;background:var(--v7-role-surface-page);color:var(--v7-role-text-primary);}
+ :where(html[data-v7]) .v7-cd {min-height:100dvh;display:grid;grid-template-rows:auto 1fr;gap:var(--v7-space-4);align-content:start;padding:0 var(--v7-page-margin) var(--v7-scroll-end,var(--v7-space-4));max-width:calc(var(--v7-space-20) * 8);margin-inline:auto;background:var(--v7-role-surface-page);color:var(--v7-role-text-primary);}
  :where(html[data-v7]) .v7-cd > .v7-immersive-header {
   margin-inline:calc(var(--v7-page-margin) * -1);
   background:var(--v7-role-surface-page);

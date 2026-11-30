@@ -1,6 +1,7 @@
 import {useState} from 'react'
 import type {ExamAttempt,SittingRecord} from '../../data/exam/contract'
-import {Button,Field,Sheet} from '../../ui/v7/components'
+import {Button,Field} from '../../ui/v7/Controls';
+import {Sheet} from '../../ui/v7/Sheet';
 
 export function AttemptBadge({attempt,sitting,onChallenge,showUnknown=false}:{
  attempt?:ExamAttempt;sitting:SittingRecord;onChallenge?:(text:string)=>void;showUnknown?:boolean

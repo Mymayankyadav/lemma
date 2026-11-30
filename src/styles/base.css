@@ -20,7 +20,8 @@ body:has(nav[aria-label="Main navigation"]) .lemma-lab-fab { bottom: calc(var(--
 
 .lemma-route-error {display:grid;align-content:start;gap:1rem;padding:clamp(24px,5vw,56px);color:var(--v7-role-text-primary,var(--ink));}
 .lemma-route-error h1 {font:400 var(--v7-type-title,2rem)/1.15 var(--v7-serif,serif);overflow-wrap:anywhere;}
-.lemma-route-error > div {display:flex;align-items:center;flex-wrap:wrap;gap:1rem;}
+.lemma-route-error-copy {display:grid;gap:1rem;}
+.lemma-route-error-actions {display:flex;align-items:center;flex-wrap:wrap;gap:1rem;}
 .lemma-route-fallback {padding:clamp(24px,5vw,56px);}
 .lemma-route-skeleton {display:grid;gap:1rem;}
 .lemma-route-skeleton > span {display:block;height:5rem;border-radius:var(--v7-radius-2,8px);background:var(--v7-role-surface-track,var(--progress-track));}
@@ -29,5 +30,13 @@ body:has(nav[aria-label="Main navigation"]) .lemma-lab-fab { bottom: calc(var(--
 .lemma-route-skeleton[data-shape="calendar"] > span:nth-child(3),.lemma-route-skeleton[data-shape="atlas"] > span:nth-child(2) {height:min(52dvh,30rem);}
 .lemma-route-skeleton[data-shape="calendar"] > span:nth-child(4),.lemma-route-skeleton[data-shape="atlas"] > span:nth-child(n+3) {display:none;}
 .lemma-route-skeleton[data-shape="list"] > span:nth-child(n+2) {height:3.5rem;}
+html[data-v7-beta] .lemma-route-skeleton[data-shape="cards"] > span:nth-child(n+2) {height:clamp(7rem,22vw,11rem);}
+html[data-v7-beta] .lemma-route-skeleton[data-shape="today"] > span:nth-child(2) {height:clamp(9rem,28vw,13rem);}
+html[data-v7-beta] .lemma-route-skeleton[data-shape="detail"] > span:nth-child(2) {height:clamp(7rem,24vw,11rem);}
+html[data-v7-beta] .lemma-route-skeleton[data-shape="review"] > span:nth-child(2) {height:min(44dvh,21rem);}
+@media (min-width: 700px) {
+ html[data-v7-beta] .lemma-route-skeleton[data-shape="cards"] {grid-template-columns:repeat(3,minmax(0,1fr));}
+ html[data-v7-beta] .lemma-route-skeleton[data-shape="cards"] > :first-child {grid-column:1/-1;}
+}
 
 .ui-sheet-scrim {background:var(--v7-backdrop,rgb(20 20 19 / 40%));}

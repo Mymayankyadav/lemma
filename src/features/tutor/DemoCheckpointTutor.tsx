@@ -669,7 +669,8 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     const {question:answer,attachments}=turn.snapshot
     return <div className="ans">
       {!turn.questionDeleted&&<TutorChatMessage message={{kind:'question',id:turn.id}} text={tutorAnswerText(answer,attachments)}>
-        <TutorAnswer question={answer} attachments={attachments} owner={ownerId??''}/>
+        <TutorAnswer question={answer} attachments={attachments} owner={ownerId??''}
+          attachmentStatus={turn.status === 'completed' && turn.finalReply.provenance.kind === 'connector' ? 'Sent to tutor' : 'Saved with your answer'}/>
       </TutorChatMessage>}
       {extra.map(item=><TutorChatMessage key={item.id} message={{kind:'followup',id:item.id}} text={item.body}>
         <TutorAnswer question={item.body} owner={ownerId??''}/>
@@ -748,7 +749,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     acceptedSpans={ink.draft.queuedText!==undefined?ink.draft.queuedAcceptedSpans:question.spans} onChange={editQuestion} answerAid={answerAid} mastery={mastery}
     onSend={saveQuestion} ink={scratchEnabled?ink:undefined} canQueueImage={Boolean(thread&&!readOnly&&!busy&&!connectorLoading&&!thread.outbox?.length&&
       (pending&&thread.canSubmit!==false||thread.offline&&!pending))} readOnly={readOnly||busy} pending={!!pending} offline={!!thread?.offline}
-    draftWarning={draftWarning} hasContext={!!(context.text||attachedLocal.text||attachedSource)}
+    draftWarning={draftWarning} hasContext={!!(context.text||attachedLocal.text||attachedSource)} sourcePage={attachedSource?.page}
     canSend={examCanPost&&!!session&&!recoveryOnly&&!busy&&!connectorLoading&&(!pending||!!followupApi)&&!thread?.outbox?.length&&thread?.canSubmit!==false&&preview?.kind!=='preview'}
     listenerSeenAt={thread?.listenerSeenAt} resumePrompt={delivery
       ? 'Continue my Lemma tutor session. Use get(what=tutor_turn, id='+delivery.reference+').'

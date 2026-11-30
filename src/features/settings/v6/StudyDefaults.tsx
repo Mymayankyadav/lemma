@@ -1,5 +1,5 @@
 import '../section-controls.css';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useReviewLog, useStyles, useUpdateSettings } from '../../../data/hooks';
 import type { SettingsPatch } from '../../../data/api';
 import type { Settings } from '../../../data/types';
@@ -7,6 +7,7 @@ import type { OptimizerMessage, OptimizerRequest } from '../../../lib/optimizer.
 import { renderMarkdown } from '../../../lib/render';
 import { Sheet as LegacySheet } from '../../../ui/Sheet';
 import {Button, Sheet} from '../../../ui/v7/components';
+import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {requestSettingsClose} from '../v7/SettingsLists';
 import { useToast } from '../../../ui/Toast';
 
@@ -15,16 +16,7 @@ const field = 'mt-2 min-h-32 w-full rounded-ctl border settings-section-field p-
 type OptimizerResult = Extract<OptimizerMessage, { type: 'result' }>['result'];
 type Editor = 'rules' | 'macros' | 'optimizer' | null;
 
-/** Native-style radio movement for every teaching option, including Home and End. */
-export function teachingStyleDestination(index: number, key: string, count: number): number | null {
-  if (count < 1) return null;
-  if (key === 'Home') return 0;
-  if (key === 'End') return count - 1;
-  if (key === 'ArrowRight' || key === 'ArrowDown') return (index + 1) % count;
-  if (key === 'ArrowLeft' || key === 'ArrowUp') return (index + count - 1) % count;
-  return null;
-}
-
+export {rovingDestination as teachingStyleDestination} from '../../../ui/v7/RadioGroup';
 
 /** N28.2.1: v6 Study defaults. All writes use the existing updateSettings mutation. */
 /** N121 F9: `part` splits the page between Tutor (teaching style, tutor rules) and Study & review (memory, shortcuts). */
@@ -62,13 +54,11 @@ export default function StudyDefaults({ settings, part = 'all', v7 = false }: { 
       return false;
     }
   }
-  function moveStyle(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const available = styles.data ?? [];
-    const destination = teachingStyleDestination(index, event.key, available.length);
-    if (destination === null || busy) return;
-    event.preventDefault();
-    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[destination]?.focus();
-    if(!v7)void save({defaultStyle:available[destination].key});
+  const selectedStyle = busy ? update.variables?.defaultStyle ?? settings.defaultStyle : settings.defaultStyle;
+  function chooseStyle(key: string) {
+    if (busy) return;
+    const name = styles.data?.find(style => style.key === key)?.name;
+    void save({defaultStyle:key},v7?'Teaching style set to '+name:undefined,v7?{defaultStyle:settings.defaultStyle}:undefined);
   }
   function saveRetention(value: number) {
     if (busy) return;
@@ -148,19 +138,13 @@ export default function StudyDefaults({ settings, part = 'all', v7 = false }: { 
         styles.isError ? <div role="alert">Teaching styles unavailable.
           <Control type="button" className={button} onClick={() => void styles.refetch()}>Retry styles</Control>
         </div> : !styles.data?.length ? <p>No teaching styles available.</p> :
-        <div role="radiogroup" aria-label="Teaching style" data-teaching-styles className="flex flex-col gap-2">
-          {styles.data.map((style, index) => <button key={style.key} type="button" role="radio"
-            aria-checked={settings.defaultStyle === style.key} disabled={busy}
-            className="flex min-h-11 w-full items-center gap-3 rounded-[8px] px-2 text-left text-body settings-section-text settings-section-radio focus-visible:outline-2  disabled:opacity-50"
-            onKeyDown={event => moveStyle(event, index)}
-            onClick={() => {
-              if(settings.defaultStyle!==style.key)void save({defaultStyle:style.key},v7?'Teaching style set to '+style.name:undefined,
-                v7?{defaultStyle:settings.defaultStyle}:undefined);
-            }}>
-            <span aria-hidden="true" className="settings-section-radio-mark flex size-5 shrink-0 items-center justify-center rounded-full border-2"/>
-            {style.name}
-          </button>)}
-        </div>}
+        <RadioGroup label="Teaching style" data-teaching-styles className="flex flex-col gap-2" aria-disabled={busy || undefined}
+          value={selectedStyle} onChange={chooseStyle} onActivate={key => { if (key !== selectedStyle) chooseStyle(key); }}
+          options={styles.data.map(style => ({
+            value: style.key,
+            className: 'flex min-h-11 w-full items-center gap-3 rounded-[8px] px-2 text-left text-body settings-section-text settings-section-radio focus-visible:outline-2' + (busy ? ' opacity-50' : ''),
+            children: <><span aria-hidden="true" className="settings-section-radio-mark flex size-5 shrink-0 items-center justify-center rounded-full border-2"/>{style.name}</>,
+          }))}/>}
       <Control type="button" className={button + ' mt-3'} disabled={busy} onClick={openRules}>Tutor rules</Control>
     </section>}
     {part !== 'tutor' && <section className="rounded-slab border settings-section-card p-4">

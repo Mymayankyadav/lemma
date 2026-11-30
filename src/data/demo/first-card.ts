@@ -11,6 +11,7 @@ export type FirstCardOperation={fingerprint:string;receipt:FirstCardReceipt};
 
 /** Non-production preview fixture. Keep settings and styles, but not another learner's content. */
 export function firstUseStore(seed:DemoStore):DemoStore{
- return {...seed,seed:194,projects:[],subjects:[],notes:[],reviews:[],checkpoints:[],
+ return {...seed,seed:194,settings:{...seed.settings,connectorLastSeenAt:null,connectorLastClient:null},
+  projects:[],subjects:[],notes:[],reviews:[],checkpoints:[],
   sources:[],sessions:[],proposals:[],concepts:[],links:[],misconceptions:[],checkpointEvents:[]};
 }

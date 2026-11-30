@@ -3,7 +3,11 @@
 .v7-interval{display:block;position:relative;height:.6rem;width:100%;min-width:5rem;background:color-mix(in srgb,currentColor 8%,transparent);border-radius:1rem;margin:.5rem 0}
 .v7-interval-band{position:absolute;height:100%;background:color-mix(in srgb,currentColor 20%,transparent);border-radius:inherit}
 .v7-interval-point{position:absolute;width:.35rem;height:.8rem;top:-.1rem;transform:translateX(-50%);background:currentColor;border-radius:1rem}
-.v7-stage-strip{display:inline-flex;gap:.3rem;align-items:center;font-size:.85rem}.v7-stage-strip>span{display:inline-flex;gap:.2rem;align-items:center;border:1px solid currentColor;border-radius:.25rem;padding:.2rem .3rem;opacity:.75}.v7-stage-strip [data-state=unlogged]{opacity:.4}.v7-stage-strip [data-state=failed]{border-style:dashed}
+.v7-stage-strip{display:inline-flex;gap:.3rem;align-items:center;font-size:var(--v7-type-supporting,.85rem);color:var(--v7-role-text-secondary,inherit)}
+.v7-stage-strip>span{display:inline-flex;gap:.2rem;align-items:center;border:1px solid currentColor;border-radius:.25rem;padding:.2rem .3rem}
+.v7-stage-strip [data-state=unlogged]{color:var(--v7-role-text-tertiary,inherit)}
+.v7-stage-strip [data-state=failed]{border-style:dashed}
+.v7-atlas-panel li > small{color:var(--v7-role-text-secondary,inherit)}
 .v7-gap,[data-proposed=true]{border:1px dashed currentColor;border-radius:.3rem;padding:.15rem .35rem;font-size:.85em}
 .v7-card-budget svg{width:8rem;height:1.5rem}.v7-atlas-fit[data-risk=true]{border-inline-start:2px solid var(--v7-role-action-bg,currentColor);padding-inline-start:.6rem}
 .v7-atlas-panel{padding:1rem;margin:1rem 0;border:1px solid color-mix(in srgb,currentColor 15%,transparent);border-radius:.8rem;min-width:0}.v7-atlas-panel h2{font-size:var(--v7-type-subhead,1.1rem);margin:0 0 .75rem}.v7-atlas-panel h3{font-size:1rem}.v7-atlas-panel table{width:100%;border-collapse:collapse;font-size:.85rem}.v7-atlas-panel td,.v7-atlas-panel th{text-align:left;vertical-align:top;padding:.6rem .25rem;border-bottom:1px solid color-mix(in srgb,currentColor 10%,transparent)}

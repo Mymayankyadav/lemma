@@ -39,7 +39,7 @@ test('N156 IC1 Search draws a card for Cards and the constellation for Concepts'
   await page.getByRole('button', {name: 'Search'}).first().click()
   const field = page.getByRole('combobox', {name: 'Search'})
   await field.fill('compact')
-  const concepts = page.getByRole('region', {name: 'Concepts'}), cards = page.getByRole('region', {name: 'Cards'})
+  const concepts = page.getByRole('group', {name: 'Concepts'}), cards = page.getByRole('group', {name: 'Cards'})
   await expect(concepts).toBeVisible()
   await expect(cards).toBeVisible()
   // The constellation: three filled stars on two lines. The card: one card with two lines of text. Neither is a stack.

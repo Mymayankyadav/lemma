@@ -24,6 +24,14 @@ html[data-v7] .lemma-math code {font-family:var(--v7-mono);font-size:var(--v7-ty
 .lemma-math .katex-display { max-width:100%; min-width:0; font-size:max(16px,1em); }
 /* Only card-sized MathText needs a scroll container. Inline <Tex> labels in Atlas/chips must stay cheap. */
 .lemma-math:not(.lemma-tex-inline) .katex:not(.katex-display .katex) { max-width:100%; display:inline-block; overflow-x:auto; vertical-align:middle; }
+/* Let KaTeX break at its operator boundaries in compact controls. The
+   complete formula remains available in the card or checkpoint itself. */
+:where(html[data-v7]) :is(a[href],button,label,[role="button"],[role="option"],[role="radio"]) .lemma-math :is(.lemma-math-punct,.katex-display,.katex-html) {
+ white-space:normal;overflow:visible;
+}
+:where(html[data-v7]) :is(a[href],button,label,[role="button"],[role="option"],[role="radio"]) .lemma-math:not(.lemma-tex-inline) .katex:not(.katex-display .katex) {
+ display:inline;overflow:visible;
+}
 .lemma-math-frame { position:relative; max-width:100%; min-width:0; padding-right:32px; }
 .lemma-math-frame .katex-display {
  max-width:100%; overflow-x:auto; overscroll-behavior-x:contain;

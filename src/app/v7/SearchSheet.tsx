@@ -1,11 +1,12 @@
-import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {getApi} from '../../data';
 import {useAtlas,useHome} from '../../data/hooks';
 import {getTaskApi} from '../../data/tasks';
-import {Button} from '../../ui/v7/components';
+import {Button} from '../../ui/v7/Controls';
 import {tutorHref} from '../../features/tutor/tutorHref';
 import {chatLink} from '../../lib/chat';
 import {FastTex} from '../../ui/FastTex';
+import {spokenMath} from '../../lib/plain-math';
 import {canonicalSearchItem,search,settingResults,type Matched,type SearchGroupName,type SearchItem,type SearchSnapshot} from './searchModel';
 import {searchActionIcon,searchGroupIcon} from './searchIcons';
 import {isFlagOn} from '../../flags';
@@ -65,7 +66,8 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
  ],[projects,checkpoints,sources,studyRepair,cards,atlas.data,tasks,home.data]);
  const results=useMemo(()=>search(items,query,expanded),[items,query,expanded]);
  const recent=useMemo(()=>open?(room?readRoomRecent():readRecent()):[],[open,room]);
- const idle=!query.trim(),list:SearchItem[]=idle?[...recent,...items.filter(item=>item.group==='Actions')]:results.flat;
+ const idle=!query.trim(),actionItems=items.filter(item=>item.group==='Actions');
+ const list:SearchItem[]=idle?[...recent,...actionItems]:results.flat;
  // Use the result identity, not its index: asynchronous results can arrive before it after Back.
  const active=Math.max(0,list.findIndex(item=>item.id===activeId));
  const activeItem=list[active];
@@ -74,13 +76,13 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
  useLayoutEffect(()=>{fieldRef.current?.focus();},[]);
  function updateQuery(value:string){
   setQuery(value);setActiveId(null);setKeepActiveVisible(false);
-  const body=resultsRef.current?.parentElement;
+  const body=resultsRef.current?.closest<HTMLElement>('.v7-sheet-body');
   if(body)body.scrollTop=0;
  }
  // Checkpoint and card results can arrive above a restored selection, moving it after the modal opens.
  // Scroll the sheet body, not the page, and leave space for the sticky search field.
  useEffect(()=>{
-  const field=fieldRef.current,results=resultsRef.current,body=results?.parentElement;
+  const field=fieldRef.current,results=resultsRef.current,body=results?.closest<HTMLElement>('.v7-sheet-body');
   if(!open||!keepActiveVisible||!activeItem||!field||!results||!body)return;
   let frame=0;
   const reveal=()=>{
@@ -112,19 +114,28 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
   onPick(item,{query,activeId:item.id,expanded:[...expanded]});
  }
  const row=(item:SearchItem,index:number,hit?:Matched)=>{const Icon=(item.group==='Actions'?searchActionIcon[item.id]:undefined)??searchGroupIcon[item.group];
-  return <li key={item.id+index} role="presentation"><button type="button" role="option" tabIndex={-1} aria-label={item.group==='Settings'?item.title:undefined} id={'v7-search-'+index} aria-selected={index===active} data-active={index===active?'true':'false'} className="v7-search-row"
-   onClick={()=>openItem(item)} onPointerMove={()=>{setKeepActiveVisible(false);setActiveId(item.id);}}>
+  const name=item.group==='Cards'?[spokenMath(item.title)||'Card',item.parent].filter(Boolean).join(' · '):undefined;
+  return <button key={item.id+index} type="button" role="option" tabIndex={-1} aria-label={name} id={'v7-search-'+index} aria-selected={index===active} data-active={index===active?'true':'false'} className="v7-search-row"
+   onMouseDown={event=>event.preventDefault()} onClick={()=>openItem(item)} onPointerMove={()=>{setKeepActiveVisible(false);setActiveId(item.id);}}>
    <Icon aria-hidden="true"/>
    <span>{hit?.match?<>{hit.before}<mark>{hit.match}</mark><span data-rest="">{hit.after}</span></>:item.group==='Cards'?<FastTex source={item.title}/>:item.title}</span>
    {item.parent&&<small>{item.parent}</small>}
-  </button></li>;};
+  </button>;};
  let cursor=0;
+ function group(name:string,children:ReactNode,actions=false){
+  const label='v7-search-group-'+name.toLowerCase().replaceAll(' ','-');
+  return <div key={name} className="v7-search-group" role="group" aria-labelledby={label}>
+   <span id={label} className="v7-eyebrow" aria-hidden="true">{name}</span>
+   <div className={'v7-search-options'+(actions?' v7-search-actions':'')} role="presentation">{children}</div>
+  </div>;
+ }
  return <>
-  <div className="v7-search-entry"><input ref={fieldRef} data-v7-autofocus="true" className="v7-search-field" type="search" role="combobox" aria-expanded="true" aria-controls="v7-search-results" aria-activedescendant={list.length?'v7-search-'+active:undefined}
+  <div className="v7-search-entry"><input ref={fieldRef} data-v7-autofocus="true" className="v7-search-field" type="search" role="combobox" aria-autocomplete="list"
+   aria-expanded={!!list.length} aria-controls={list.length?'v7-search-results':undefined} aria-activedescendant={activeItem?'v7-search-'+active:undefined}
    aria-label="Search" placeholder="Search or jump to…" value={query} onChange={event=>updateQuery(event.target.value)}
    onKeyDown={event=>{
     if(event.key==='Escape'&&query){event.preventDefault();event.stopPropagation();updateQuery('');return;}
-    if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+    if(list.length&&(event.key==='ArrowDown'||event.key==='ArrowUp')){
      event.preventDefault();
      const next=Math.max(0,Math.min(list.length-1,active+(event.key==='ArrowDown'?1:-1)));
      setActiveId(list[next]?.id??null);
@@ -132,14 +143,13 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
     }
     else if(event.key==='Enter'&&activeItem){event.preventDefault();openItem(activeItem);}
    }}/></div>
-  <div ref={resultsRef} id="v7-search-results" role="listbox" aria-label="Results" className="v7-search-groups">
-   {idle?<>
-    {recent.length>0&&<section className="v7-search-group" aria-label={room?'Jump back in':'Recent'}><h2 className="v7-eyebrow">{room?'Jump back in':'Recent'}</h2><ul>{recent.map(item=>row(item,cursor++))}</ul></section>}
-    <section className="v7-search-group" aria-label="Actions"><h2 className="v7-eyebrow">Actions</h2><ul className={room?'v7-search-actions':undefined}>{items.filter(item=>item.group==='Actions').map(item=>row(item,cursor++))}</ul></section>
-   </>:results.groups.length?results.groups.map(group=><section key={group.name} className="v7-search-group" aria-label={group.name}>
-    <h2 className="v7-eyebrow">{group.name}</h2><ul>{group.items.map(item=>row(item,cursor++,item))}</ul>
-    {group.total>group.items.length&&<button type="button" className="v7-button v7-ghost v7-small" onClick={()=>setExpanded(new Set([...expanded,group.name]))}><span>Show all {group.total}</span></button>}
-   </section>):<div className="v7-search-create">
+  <div ref={resultsRef} className="v7-search-groups">
+   {list.length>0?<div id="v7-search-results" role="listbox" aria-label="Results" className="v7-search-listbox">
+    {idle?<>
+     {recent.length>0&&group(room?'Jump back in':'Recent',recent.map(item=>row(item,cursor++)))}
+     {group('Actions',actionItems.map(item=>row(item,cursor++)),room)}
+    </>:results.groups.map(result=>group(result.name,result.items.map(item=>row(item,cursor++,item))))}
+   </div>:<div className="v7-search-create">
     <p className="v7-meta" role="status">∅ Nothing matches “{query.trim()}”.</p>
     <Button small onClick={()=>onPick({id:'add-task-from-search',group:'Actions',title:'Add task',to:'/tasks?new=1&title='+encodeURIComponent(query.trim().slice(0,200))},{query,activeId,expanded:[...expanded]})}>Add task “{query.trim()}”</Button>
     {projects.find(project=>project.current)?<Button small onClick={()=>{
@@ -147,8 +157,13 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
      onPick({id:'ask-tutor-from-search',group:'Actions',title:'Ask your tutor',to:tutorHref(path.slug,path.current!.code)+'?question='+encodeURIComponent(query.trim())},{query,activeId,expanded:[...expanded]});
     }}>Ask your tutor</Button>:<a className="v7-button v7-small v7-secondary" target="_blank" rel="noopener noreferrer" href={chatLink('claude','Help me with '+query.trim())}>Ask your tutor</a>}
    </div>}
+   {!idle&&results.groups.filter(result=>result.total>result.items.length).map(result=><Button key={result.name}
+    variant="ghost" small aria-label={'Show all '+result.total+' '+result.name.toLowerCase()} onClick={()=>{
+     setExpanded(current=>new Set([...current,result.name]));
+     fieldRef.current?.focus();
+    }}>Show all {result.total} {result.name.toLowerCase()}</Button>)}
   </div>
-  <span className="v7-sr-only" role="status">{idle?'':results.flat.length+' results in '+results.groups.length+' groups'}</span>
+  {!idle&&list.length>0&&<span className="v7-sr-only" role="status">{results.flat.length} results in {results.groups.length} groups</span>}
  </>;
 }
 function actions(due:number):SearchItem[]{

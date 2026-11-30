@@ -1,7 +1,7 @@
 import {useEffect,useRef} from 'react';
 import {useNavigate} from 'react-router';
 import {Check,FileText,Plus,Trash2} from 'lucide-react';
-import {Button,Field,IconButton} from '../../../ui/v7/components';
+import {Button,Field,IconButton} from '../../../ui/v7/Controls';
 import {OverlayFrame} from '../../../app/v7/LazyOverlay';
 import {useToast} from '../../../ui/Toast';
 import {bytes,useNewPath} from '../../new-project/useNewPath';
@@ -12,6 +12,7 @@ const statusWord:Record<string,string>={queued:'Waiting',reading:'Reading',uploa
 /** PLAN §6.8 New path: a name, a dashed Sources drop zone, one note and a primary "Create path". The new path then opens
  *  with a "Tell your tutor" card (?new=1). */
 export default function NewPathSheet(){
+ // N265: a sheet opened for typing focuses its field rather than its title.
  const navigate=useNavigate(),notify=useToast(),input=useRef<HTMLInputElement>(null),uploading=useRef(false);
  const {name,setName,items,error,saving,created,remaining,enqueue,remove,submit}=useNewPath();
  // N123: files shared to the Android app arrive here as sources; the first one's name suggests the path's name.

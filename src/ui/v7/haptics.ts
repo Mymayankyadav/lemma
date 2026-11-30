@@ -5,11 +5,12 @@ import {isNative} from '../../platform/native';
  * click (`check`), an ending (✓ or ∎ lands) `complete`, a pomodoro's end rise, pause, rise; Inbox decisions and drag steps
  * as before.
  */
-export type HapticEvent = 'reveal' | 'grade' | 'gradeAgain' | 'check' | 'decision' | 'snap' | 'key' | 'sheetThreshold' | 'complete' | 'pomodoro' | 'destructive';
+export const SIGNATURE_HAPTICS={select:5,success:[12,40,20],warning:[20,60,20],grade:8} satisfies Record<string,number|number[]>;
+export type HapticEvent = keyof typeof SIGNATURE_HAPTICS | 'reveal' | 'gradeAgain' | 'check' | 'decision' | 'snap' | 'key' | 'sheetThreshold' | 'complete' | 'pomodoro' | 'destructive';
 
 export const HAPTIC_PATTERNS: Readonly<Record<HapticEvent, number | number[]>> = {
+  ...SIGNATURE_HAPTICS,
   reveal: 5,
-  grade: 8,
   gradeAgain: [8, 40, 8],
   check: 8,
   decision: 8,
@@ -17,9 +18,9 @@ export const HAPTIC_PATTERNS: Readonly<Record<HapticEvent, number | number[]>> =
   /** N220: a virtual key press. In the app it is the system keyboard tap (the one Gboard plays); elsewhere a 10 ms tick. */
   key: 10,
   sheetThreshold: 5,
-  complete: [12, 40, 20],
+  complete: SIGNATURE_HAPTICS.success,
   pomodoro: [8, 120, 16],
-  destructive: [20, 60, 20],
+  destructive: SIGNATURE_HAPTICS.warning,
 };
 
 let switchOn = true;

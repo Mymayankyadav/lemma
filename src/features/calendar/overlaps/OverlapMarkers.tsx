@@ -96,7 +96,7 @@ export function OverlapMarkers({windows,controls,zone,compact=false,clock24h=tru
        aria-label={'Count this time toward '+row.names[i]}
        onClick={()=>void controls.acknowledge(row,'attribute_to',i)}
        className={controlClass}>
-       Count this time toward {row.names[i]}</Control>)}
+       {v7?<span className="v7-overlap-action">Count this time toward {row.names[i]}</span>:<>Count this time toward {row.names[i]}</>}</Control>)}
     </div>}
     </article>;
   })}

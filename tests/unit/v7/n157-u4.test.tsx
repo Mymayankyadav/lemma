@@ -42,12 +42,12 @@ describe('S2–S4 · S6 · S14 · S16 · S15', () => {
     expect(round).toContain("{isFlagOn('v7Scratch')&&<ScratchPad cardKey={item.id}/>}");
     expect(pad).not.toMatch(/localStorage|fetch\(|getApi/);
   });
-  it('paper and sky: four papers, three skies, at 7% ink, off under Reduce effects', () => {
-    expect(PAPERS).toEqual(['plain', 'graph', 'dot', 'ruled']);
-    expect(SKIES).toEqual(['clear', 'graph', 'stars']);
+  it('paper and sky: quiet grounds plus four papers and three skies, at 7% ink, all off under Reduce effects', () => {
+    expect(PAPERS).toEqual(['grounds', 'plain', 'graph', 'dot', 'ruled']);
+    expect(SKIES).toEqual(['grounds', 'clear', 'graph', 'stars']);
     const css = readFileSync('src/ui/v7/paper.css', 'utf8');
     expect(css).toContain('stroke-opacity=".07"');
-    expect(css.match(/:not\(\[data-v7-reduce-effects\]\)/g)).toHaveLength(4);
+    expect(css.match(/:not\(\[data-v7-reduce-effects\]\)/g)).toHaveLength(9);
   });
   it('the desk clock opens in landscape on a phone and keeps the screen awake', () => {
     expect(DESK_QUERY).toBe('(orientation: landscape) and (max-height: 500px)');

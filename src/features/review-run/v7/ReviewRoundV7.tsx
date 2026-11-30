@@ -1,7 +1,9 @@
+import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {FirstUseHint} from '../../../ui/v7/FirstUseHint';
 import {Dock} from '../../../ui/v7/Dock';
 import {AnimatePresence,motion,useIsPresent,type HTMLMotionProps} from 'motion/react';
-import {useSurfaceBeta} from '../../../app/surfaceBeta';
+import {useBaseSurfaceMotion,useSurfaceBeta} from '../../../app/surfaceBeta';
+import {useSignatureElement} from '../../../app/v7/signatureTransition';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 // PLAN §6.4 B: the v7 review round. The durable-run engine is the N83 one used by v6:
 // a grade's committed reviewId is stored BEFORE any advance, so a retry never records it twice.
@@ -10,7 +12,7 @@ import {fromEdge} from '../../../ui/v7/edges';
 import {haptic} from '../../../ui/v7/haptics';
 import {useToast} from '../../../ui/Toast';
 import {memo,useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type PointerEvent as ReactPointerEvent} from 'react';
-import {useNavigate,useSearchParams} from 'react-router';
+import {useLocation,useNavigate,useSearchParams} from 'react-router';
 import {Undo2,X} from 'lucide-react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {getApi} from '../../../data';
@@ -19,7 +21,7 @@ import {getMode} from '../../../data/mode';
 import {openStudyTarget,skipChangedStudyItem,targetFromLink} from './scopedRound';
 import {saveGrade,savedGrade,confirmGrade,type GradeIntent} from './gradeIntent';
 import {useHome,useRecordReview,useReviewItems,useSettings} from '../../../data/hooks';
-import type {Confidence,QueueFilter,Rating,ReviewItem} from '../../../data/types';
+import type {CardDetail,Confidence,QueueFilter,Rating,ReviewItem} from '../../../data/types';
 import {preview,scheduleConfig} from '../../../lib/fsrs';
 import {formatInterval} from '../../../lib/format';
 import {noteKindText} from '../../../lib/labels';
@@ -68,14 +70,39 @@ const gradesKey=(runId:string)=>'lemma.v7.review-grades.'+runId;
 function readGrades(runId:string):Record<string,Rating>{try{return JSON.parse(sessionStorage.getItem(gradesKey(runId))??'{}') as Record<string,Rating>;}catch{return {};}}
 function writeGrades(runId:string,grades:Record<string,Rating>){try{sessionStorage.setItem(gradesKey(runId),JSON.stringify(grades));}catch{/* colour memory only */}}
 
-function ReviewCard({softExit,...props}:HTMLMotionProps<'article'>&{softExit:boolean}){
+function ReviewCard({softExit,signature,...props}:HTMLMotionProps<'article'>&{softExit:boolean;signature?:string}){
  const present=useIsPresent();
  return <motion.article {...props} inert={!present} aria-hidden={!present||undefined} data-exiting={!present||undefined}
+  data-v7-signature={present?signature:undefined}
   exit={softExit?{opacity:0,transition:{duration:durations.reduced,ease:easings.standard}}:undefined}/>;
 }
 
 export default function ReviewRoundV7(){
- const studyRepair=useStudyUi(),reviewMotion=useSurfaceBeta();
+ const uiBeta=useSurfaceBeta();
+ const signature=useSignatureElement('review'),queries=useQueryClient();
+ const previewNumber=(useLocation().state as {reviewPreviewCardNo?:number}|null)?.reviewPreviewCardNo;
+ const preview=uiBeta&&Number.isSafeInteger(previewNumber)?queries.getQueryData<CardDetail>(['card',previewNumber]):undefined;
+ if(signature&&preview)return <ReviewOpeningCard detail={preview} signature={signature}/>;
+ return <ActiveReviewRound signature={signature} openingCard={preview}/>;
+}
+
+function ReviewOpeningCard({detail,signature}:{detail:CardDetail;signature?:string}){
+ const {note,cards}=detail,front=note.type==='reverse'&&cards[0]?.ord===2?note.back:note.front;
+ return <main id="main-content" className="v7-review" aria-label="Review round" data-spread={isFlagOn('v7Spread')?'':undefined}>
+  <h1 className="v7-sr-only">Review round</h1><p role="status" className="v7-sr-only">Restoring your review…</p>
+  <div className="v7-review-stage" aria-hidden="true">
+   <article className="v7-review-card" data-v7-signature={signature}>
+    <div className="v7-review-card-meta"><p className="v7-eyebrow">{noteKindText(note.kind)}</p></div>
+    <div className="v7-review-front"><ReviewMath source={front} variant="card"/></div>
+   </article>
+  </div>
+ </main>;
+}
+
+function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCard?:CardDetail}){
+ const uiBeta=useSurfaceBeta();
+ const studyRepair=useStudyUi(),reviewMotion=useBaseSurfaceMotion();
+ const foundations=uiBeta;
  const notify=useToast();
  const navigate=useNavigate(),[search]=useSearchParams(),queries=useQueryClient(),home=useHome();
  const settings=useSettings(),cards=useReviewItems(filter),record=useRecordReview();
@@ -104,6 +131,7 @@ export default function ReviewRoundV7(){
  const alive=useRef(true);
  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;};},[]);
  const runId=search.get('run'),link=search.toString(),repair=studyRepair;
+ const reducedPanel=foundations&&reduced?'':undefined;
  const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration),signedIn=authOwner();
  const atomic=studyRepair&&getMode()==='live';
  const [frozen,setFrozen]=useState<GradeIntent|null>(null),[changedItem,setChangedItem]=useState<string|null>(null);
@@ -192,11 +220,11 @@ export default function ReviewRoundV7(){
   incoming.current=null;
   node.querySelector<HTMLElement>('.v7-review-front')?.focus({preventScroll:true});
   if(!reviewMotion||typeof node.animate!=='function')return;
-  const entry=reduced?undefined:next.from?shifted(next.from,distances.rise):`translateY(${distances.riseSmall}px)`;
+  const entry=reduced?undefined:next.from?shifted(next.from,distances.rise):`translateY(${foundations?distances.rise:distances.riseSmall}px)`;
   node.animate([{opacity:0,transform:entry},{opacity:1,transform:reduced?undefined:'none'}],{
-   duration:1000*(reduced?durations.reduced:durations.quick),easing:`cubic-bezier(${easings.enter.join(',')})`,
+   duration:1000*(reduced?durations.reduced:foundations?durations.layout:durations.quick),easing:`cubic-bezier(${easings.enter.join(',')})`,
   });
- },[item?.id,run?.version,card,reduced,reviewMotion]);
+ },[item?.id,run?.version,card,reduced,reviewMotion,foundations]);
  const showRun=(result:DurableRun,from?:SwipeOffset,returning=false)=>{
   if(!alive.current)return;
   const next=result.items[result.position];
@@ -216,7 +244,7 @@ export default function ReviewRoundV7(){
    const extent=motion.swipe?Math.max(node.offsetWidth,node.offsetHeight)+24:0;
    const from=motion.swipe?dragTransform(motion.swipe):'none';
    const to=motion.swipe?dragTransform(swipeExit(motion.swipe,motion.rating,extent)):shifted(gradeDirection(motion.rating),distances.rise);
-   const duration=1000*(motion.swipe?durations.baseExit:durations.quickExit);
+   const duration=1000*(motion.swipe||foundations?durations.baseExit:durations.quickExit);
    const initialSlope=motion.swipe?Math.max(.35,Math.min(3,motion.swipe.speed*duration/extent)):0;
    const curve=motion.swipe?[.2,.2*initialSlope,.38,1]:easings.exit;
    exit=node.animate([
@@ -376,7 +404,7 @@ export default function ReviewRoundV7(){
   const handler=(event:KeyboardEvent)=>{
    const target=event.target as HTMLElement|null;
    if(event.repeat||event.metaKey||event.ctrlKey||event.altKey||target?.closest('input,textarea,select,[contenteditable],dialog'))return;
-   if(event.key===' '&&!keys.current.revealed){event.preventDefault();keys.current.reveal();}
+   if(event.key===' '&&!keys.current.revealed&&!target?.closest('button,a[href],[tabindex="0"]')){event.preventDefault();keys.current.reveal();}
    else if(/^[1-4]$/.test(event.key)&&keys.current.revealed){event.preventDefault();void keys.current.grade(Number(event.key) as Rating);}
    else if(event.key==='u'||event.key==='U'){void keys.current.undo();}
   };
@@ -413,7 +441,8 @@ export default function ReviewRoundV7(){
  };
  const swiping=drag&&revealed?swipeGrade(drag.dx,drag.dy,48):null;
  const project=home.data?.projects.find(entry=>entry.slug===card?.projectSlug),subject=kitSubject(project?.subject.name??'');
- if(loading)return <main id="main-content" className="v7-review" aria-label="Review round"><Loader className="v7-review-state" label="Restoring your review…"/></main>;
+ if(openingCard&&(loading||run&&item&&!card&&lookup.isPending))return <ReviewOpeningCard detail={openingCard} signature={signature}/>;
+ if(loading)return <main id="main-content" className="v7-review" aria-label="Review round"><h1 className="v7-sr-only">Review round</h1><Loader className="v7-review-state" label="Restoring your review…"/></main>;
  if(!run)return <main id="main-content" className="v7-review" aria-label="Review round">
   <ImmersiveHeader leave={<button type="button" className="v7-icon-button" aria-label="Leave" onClick={()=>navigate('/review')}><X aria-hidden="true"/></button>} center={<span className="v7-meta">Review</span>}/>
   <div className="v7-review-state"><h1 className="v7-hub-title">No review in progress</h1>
@@ -428,7 +457,7 @@ export default function ReviewRoundV7(){
    center={<p className="v7-review-count" role="progressbar" aria-label="Review progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={run.progress.position}>{shown} of {run.progress.total}</p>}
    more={<button type="button" className="v7-icon-button" aria-label="Undo last answer" title="Undo last answer (U)" disabled={!canQueueUndo&&(busy||!!pending||!!frozen||!lastGraded(run))} onClick={()=>{void undo();}}><Undo2 aria-hidden="true"/></button>}/>
   <ol className="v7-review-progress" aria-hidden="true">{progressMarks}</ol>
-  {run.scopeLabel&&<p className="v7-review-message">{run.scopeLabel}</p>}
+  <h1 className={run.scopeLabel?'v7-review-message':'v7-sr-only'}>{run.scopeLabel||'Review round'}</h1>
   {(message||failed)&&<p role="alert" className="v7-review-message">{message??failed?.message}</p>}
   {failed&&revealed&&!pending&&!frozen&&<Button small disabled={busy} onClick={retrySavingAnswer}>Retry saving answer</Button>}
   {/* N157 · U1 S11 (flag v7Margin): why this card and its source, beside the round; never the answer. */}
@@ -449,7 +478,7 @@ export default function ReviewRoundV7(){
     <Button disabled={busy||lookup.isError} onClick={()=>{void skip();}}>Skip stale card</Button><Button onClick={()=>{void lookup.refetch();}}>Retry card lookup</Button></section>
    :card?<section className="v7-review-stage">
     <AnimatePresence initial={false}>
-    <ReviewCard key={item.id} ref={attachCard} softExit={reviewMotion&&reduced} className={'v7-review-card '+subjectClass(subject)} aria-label="Review card" aria-busy={!!savingGrade}
+    <ReviewCard key={item.id} ref={attachCard} softExit={reviewMotion&&reduced} signature={signature} className={'v7-review-card '+subjectClass(subject)} aria-label="Review card" aria-busy={!!savingGrade}
      data-tracking={tracking||drag?true:undefined} onPointerDown={down} onPointerMove={move} onPointerUp={up}
      onPointerCancel={()=>{dragStart.current=null;setTracking(false);setDrag(null);}}
      style={drag&&!reduced?{transform:dragTransform(drag)}:undefined} data-swipe={swiping?gradeNames[swiping-1].toLowerCase():undefined}>
@@ -459,9 +488,13 @@ export default function ReviewRoundV7(){
      </div>
      <div className="v7-review-front" tabIndex={-1} role="group" aria-label="Question"><ReviewMath source={faces.front} variant="card" interactiveMath/></div>
      {!revealed?<div className="v7-review-confidence"><p>How sure? <span className="v7-meta">Optional</span></p>
-      <div role="radiogroup" aria-label="How sure?">{(['sure','unsure','guess'] as const).map(value=><button key={value} type="button" role="radio" aria-checked={confidence===value}
-       className="v7-filter-chip" onClick={()=>setConfidence(confidence===value?null:value)}>{value[0].toUpperCase()+value.slice(1)}</button>)}</div></div>
-     :<div className="v7-review-back" tabIndex={-1} role="group" aria-labelledby={answerHeading}>
+      <RadioGroup label="How sure?" value={confidence??undefined} onChange={setConfidence}
+       onActivate={value=>setConfidence(confidence===value?null:value)}
+       options={(['sure','unsure','guess'] as const).map(value=>({
+        value,className:'v7-filter-chip',children:value[0].toUpperCase()+value.slice(1),
+       }))}/></div>
+     :<div className="v7-review-back" tabIndex={-1} role="group" aria-labelledby={answerHeading}
+      data-v7-panel-motion={reducedPanel} data-motion-opacity={reducedPanel}>
       <p className="v7-eyebrow" id={answerHeading}>Answer</p><ReviewMath source={faces.back} variant="answer" interactiveMath/>
       <p className="v7-review-source">{card.sourceShort&&<span className="v7-meta">{card.sourceShort}{card.pageLabel?' p. '+card.pageLabel:''}</span>}
        {confidence&&<span className="v7-meta">You: {confidence[0].toUpperCase()+confidence.slice(1)}</span>}</p></div>}
@@ -475,7 +508,8 @@ export default function ReviewRoundV7(){
   </>:null}
   {item&&card&&changedItem!==item.id&&(!(pending||frozen)||busy)&&run.status==='running'&&!run.progress.done&&<Dock className="v7-review-dock">
    {!revealed?<Button variant="primary" onClick={reveal}>Show answer<kbd className="v7-review-key" aria-hidden="true">Space</kbd></Button>
-   :<div className="v7-review-grades" role="group" aria-label="Grade answer">{gradeNames.map((label,index)=>{const choice=choices?.[(index+1) as Rating];
+   :<div className="v7-review-grades" role="group" aria-label="Grade answer"
+    data-v7-panel-motion={reducedPanel} data-motion-opacity={reducedPanel}>{gradeNames.map((label,index)=>{const choice=choices?.[(index+1) as Rating];
     return <button key={label} type="button" data-grade={label.toLowerCase()} data-pending={savingGrade?.rating===index+1||undefined}
      disabled={busy||!choices} onClick={()=>{void grade((index+1) as Rating);}}
      aria-label={label+(choice?', next in '+formatInterval(choice.delay/86_400_000):'')+' ('+(index+1)+')'}>
