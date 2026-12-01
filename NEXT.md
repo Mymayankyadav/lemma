@@ -6,6 +6,22 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N299 Archive, restore and delete paths from the app
+
+Stage: Harden · Status: done · Needs: — · Assigned: chat-5130#q7zt
+Done = Archiving a path from Paths succeeds instead of failing with "new row violates row-level security policy visible_project"; archived paths are listed under Archived and can be restored. A path can be deleted: after typing its name it moves to Deleted for 7 days (restorable), then (or at once with Delete now) every row about it is erased: sessions, checkpoints, notes, cards, reviews, sources and their files, evidence, tutor and exam threads, logged time, tasks, calendar blocks, deadlines, its Atlas concepts (shared ones too, with their links and evidence in other paths) and its journal entries. Nothing of another path or account is touched beyond those shared concepts' links. Status changes stay owner-checked and journalled.
+Tests: tests/mcp/sql/n299-path-status.mjs, tests/mcp/sql/n299-path-delete.mjs, tests/mcp/sql/n299-path-delete-concurrency.mjs (real PostgreSQL), tests/unit/data/n299-path-status.test.ts, tests/unit/paths/n299-delete-sweep.test.tsx, tests/unit/v7/learning.test.ts (Deleted filter) and tests/e2e/v7-paths-delete.spec.ts.
+Scope: supabase/migrations/20261218010000_n299_path_status.sql, src/data/{api,hooks,types}.ts, src/data/live/adapter.ts, src/data/demo/{adapter,model}.ts, src/features/projects/v7/{PathsV7,DeletePathSheet,pathsModel,deletedPathsSweep}.tsx/ts and paths.css, docs/v6/capability-registry/{project_deletions,storage_cleanup}.json, the tests above and docs/current/N299.md.
+Not: Changing visible_project, showing archived paths outside the Paths library, account deletion, or a server-side scheduled purge.
+
+## N298 Tutor header keeps long titles to two lines; quiet grounds show on the Tutor and in Warm Graphite OLED
+
+Stage: Harden · Status: done · Needs: — · Assigned: chat-5130#q7zt
+Done = With Beta testing, a long checkpoint title in the Tutor header takes at most two lines (ellipsis after), so the header keeps its size. The Tutor's quiet ground (fore-edge) shows behind the conversation instead of under an opaque page, and Warm Graphite OLED shows the dark grounds with their backdrop mapped to true black. Cards and the composer stay solid.
+Tests: tests/e2e/v7-tutor-ground.spec.ts (ground visible in Warm Graphite and OLED, OLED's empty middle true black, two-line title), failing before the fix; n157-u4's Reduce effects count holds.
+Scope: src/ui/v7/paper.css, src/features/tutor/tutor-beta.css, the test above and docs/current/N298.md.
+Not: New artwork, other colour families, the header's controls or the presence pill.
+
 ## N297 Beta Tutor answer box and keys match the regular app; Android keys, device keyboard and smooth background
 
 Stage: Harden · Status: done · Needs: — · Assigned: chat-5130#q7zt

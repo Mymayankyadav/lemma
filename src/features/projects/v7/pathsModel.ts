@@ -2,15 +2,17 @@ import {currentStudyStep} from '../../project/v7/pathModel';
 import type {DeckNode,ProjectStatus,ProjectSummary} from '../../../data/types';
 
 /** PLAN §6.8. Pure rules for the v7 Paths hub: filters, order, subject headings and the due count per path. */
-export type PathFilter='active'|'paused'|'done'|'archived';
-export const pathFilters:readonly PathFilter[]=['active','paused','done','archived'];
-export const filterWord:Readonly<Record<PathFilter,string>>={active:'Active',paused:'Paused',done:'Done',archived:'Archived'};
+export type PathFilter='active'|'paused'|'done'|'archived'|'deleted';
+export const pathFilters:readonly PathFilter[]=['active','paused','done','archived','deleted'];
+export const filterWord:Readonly<Record<PathFilter,string>>={active:'Active',paused:'Paused',done:'Done',archived:'Archived',deleted:'Deleted'};
 const isActive=(status:ProjectStatus)=>status==='active'||status==='planning';
-export const matchesFilter=(project:ProjectSummary,filter:PathFilter)=>filter==='active'?isActive(project.status):project.status===filter;
+/** N299: a path in Deleted shows only under Deleted (its status is archived while it waits). */
+export const matchesFilter=(project:ProjectSummary,filter:PathFilter)=>filter==='deleted'?Boolean(project.deletion)
+ :!project.deletion&&(filter==='active'?isActive(project.status):project.status===filter);
 /** The user's own paths only: the system inbox project never appears as a path. */
 export const ownPaths=(rows:readonly ProjectSummary[]|undefined)=>(rows??[]).filter(row=>!row.system);
 export function countByFilter(rows:readonly ProjectSummary[]):Record<PathFilter,number>{
- const counts:Record<PathFilter,number>={active:0,paused:0,done:0,archived:0};
+ const counts:Record<PathFilter,number>={active:0,paused:0,done:0,archived:0,deleted:0};
  for(const row of rows)for(const filter of pathFilters)if(matchesFilter(row,filter))counts[filter]++;
  return counts;
 }
