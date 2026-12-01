@@ -104,6 +104,13 @@ export interface ProjectStageProgress {
  done: number; total: number; overdue: number
  schedule: 'complete' | 'behind' | 'dated' | 'unscheduled'
 }
+/** N299: a path in Deleted; everything about it is erased after `purgeAfter`. */
+export interface ProjectDeletion { requestedAt: IsoDate; purgeAfter: IsoDate }
+/** N299: what deleting a path removes, for its confirmation. Shared concepts are deleted with their links in `sharedPaths`. */
+export interface ProjectDeletePreview {
+ title: string; checkpoints: number; sessions: number; cards: number; sources: number; timeEntries: number
+ tasks: number; calendarBlocks: number; concepts: number; sharedConcepts: number; sharedPaths: string[]
+}
 export interface ProjectSummary {
  /** Optional until both demo/live adapters supply the ST-5 stage aggregate. */
  stageProgress?: ProjectStageProgress[]
@@ -117,6 +124,8 @@ export interface ProjectSummary {
  lastActivityAt: IsoDate | null; cardsCount: number; sessionsCount: number; sourcesCount: number
  /** Titles of this project's own sources, for searching the Paths library without N+1 fetches. */
  sourceTitles?: string[]
+ /** N299: set while the path is in Deleted. */
+ deletion?: ProjectDeletion | null
 }
 export interface Project {
  pinned?: boolean; system?: boolean

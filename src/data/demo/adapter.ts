@@ -45,6 +45,8 @@ import type {
   Project,
   ProjectDetail,
   ProjectSummary,
+  ProjectDeletePreview,
+  ProjectDeletion,
   Proposal,
   QueueFilter,
   RecordReviewInput,
@@ -1238,6 +1240,98 @@ export class DemoAdapter implements LemmaApi {
       this.store.subjects.sort((a,b) => a.position-b.position)
         .forEach((s,i) => { s.position = i; });
     });
+  }
+  async listArchivedProjects() {
+    const stored=new Map(this.store.projects.map(project=>[project.id,project.deletion]));
+    return (await this.listProjects()).filter(project=>project.status==='archived').map(project=>{
+      const deletion=stored.get(project.id);
+      return deletion?{...project,deletion:{requestedAt:deletion.requestedAt,purgeAfter:deletion.purgeAfter}}:project;
+    });
+  }
+  /** N299: the concepts a path touches (its checkpoints' and notes'), as the live preview and purge count them. */
+  private projectConceptIds(id: string): string[] {
+    const ids=new Set<string>();
+    for(const checkpoint of this.store.checkpoints)if(checkpoint.projectId===id)for(const concept of checkpoint.conceptIds)ids.add(concept);
+    for(const note of this.store.notes)if(note.projectId===id&&note.conceptId)ids.add(note.conceptId);
+    for(const misconception of this.store.misconceptions)if(misconception.projectId===id&&misconception.conceptId)ids.add(misconception.conceptId);
+    return [...ids].filter(concept=>this.store.concepts.some(row=>row.id===concept));
+  }
+  private ownPath(id: string) {
+    const project=this.projectById(id);
+    if(project.system)throw new LemmaError("not_found","Path not found");
+    return project;
+  }
+  async getProjectDeletePreview(id: string): Promise<ProjectDeletePreview> {
+    const project=this.ownPath(id),concepts=this.projectConceptIds(id);
+    const usesConcept=(projectId:string,concept:string)=>this.store.checkpoints.some(k=>k.projectId===projectId&&k.conceptIds.includes(concept))
+      ||this.store.notes.some(n=>n.projectId===projectId&&n.conceptId===concept);
+    const others=this.store.projects.filter(p=>p.id!==id&&!p.system);
+    const shared=concepts.filter(concept=>others.some(p=>usesConcept(p.id,concept)));
+    const notes=this.store.notes.filter(note=>note.projectId===id);
+    return {title:project.title,checkpoints:this.store.checkpoints.filter(c=>c.projectId===id).length,
+      sessions:this.store.sessions.filter(s=>s.projectId===id).length,cards:notes.reduce((n,note)=>n+note.cards.length,0),
+      sources:this.store.sources.filter(s=>s.projectId===id).length,timeEntries:0,tasks:0,calendarBlocks:0,
+      concepts:concepts.length,sharedConcepts:shared.length,
+      sharedPaths:others.filter(p=>shared.some(concept=>usesConcept(p.id,concept))).map(p=>p.title)};
+  }
+  async trashProject(id: string, confirmTitle: string): Promise<ProjectDeletion> {
+    return this.transaction(()=>{
+      const project=this.ownPath(id);
+      if(project.deletion)conflict("This path is already in Deleted");
+      if(confirmTitle!==project.title)invalid("Type the path's name exactly to delete it");
+      const requestedAt=new Date().toISOString(),purgeAfter=new Date(Date.now()+7*86_400_000).toISOString();
+      project.deletion={requestedAt,purgeAfter,previousStatus:project.status};
+      project.status="archived";
+      return {requestedAt,purgeAfter};
+    });
+  }
+  async restoreDeletedProject(id: string): Promise<Project> {
+    return this.transaction(()=>{
+      const project=this.ownPath(id),deletion=found(project.deletion,"Deleted path");
+      project.status=deletion.previousStatus;
+      delete project.deletion;
+      const {lastActivityAt:_last,deletion:_gone,...row}=project;
+      return clone(row);
+    });
+  }
+  async purgeProject(id: string): Promise<{ filesPending: number }> {
+    this.transaction(()=>{
+      const project=this.ownPath(id);
+      found(project.deletion,"Deleted path");
+      this.purgeProjectRows(id);
+    });
+    return {filesPending:0};
+  }
+  async purgeExpiredProjects(): Promise<{ purged: number; remaining: number }> {
+    return this.transaction(()=>{
+      const due=this.store.projects.filter(p=>p.deletion&&Date.parse(p.deletion.purgeAfter)<=Date.now()).slice(0,5);
+      for(const project of due)this.purgeProjectRows(project.id);
+      const remaining=this.store.projects.filter(p=>p.deletion&&Date.parse(p.deletion.purgeAfter)<=Date.now()).length;
+      return {purged:due.length,remaining};
+    });
+  }
+  async removeDeletedPathFiles(): Promise<number> {
+    return 0;
+  }
+  /** N299: the path, everything recorded under it, and its concepts with their links (shared ones included). */
+  private purgeProjectRows(id: string) {
+    const concepts=new Set(this.projectConceptIds(id));
+    const notes=new Set(this.store.notes.filter(note=>note.projectId===id).map(note=>note.note.noteId));
+    const cards=new Set(this.store.notes.filter(note=>note.projectId===id).flatMap(note=>note.cards.map(card=>card.id)));
+    const project=this.projectById(id);
+    this.store.projects=this.store.projects.filter(p=>p.id!==id);
+    this.store.checkpoints=this.store.checkpoints.filter(c=>c.projectId!==id);
+    this.store.sources=this.store.sources.filter(s=>s.projectId!==id);
+    this.store.sessions=this.store.sessions.filter(s=>s.projectId!==id);
+    this.store.notes=this.store.notes.filter(note=>!notes.has(note.note.noteId));
+    this.store.reviews=this.store.reviews.filter(review=>!cards.has(review.cardId));
+    this.store.misconceptions=this.store.misconceptions.filter(m=>m.projectId!==id);
+    this.store.checkpointEvents=this.store.checkpointEvents.filter(e=>e.projectId!==id);
+    this.store.proposals=this.store.proposals.filter(p=>p.projectSlug!==project.slug);
+    this.store.concepts=this.store.concepts.filter(concept=>!concepts.has(concept.id));
+    this.store.links=this.store.links.filter(link=>!concepts.has(link.fromId)&&!concepts.has(link.toId));
+    for(const checkpoint of this.store.checkpoints)checkpoint.conceptIds=checkpoint.conceptIds.filter(concept=>!concepts.has(concept));
+    for(const note of this.store.notes)if(note.conceptId&&concepts.has(note.conceptId))note.conceptId=null;
   }
   async listProjects(withDueCounts=false) {
     // ST-0: scanning 30,000 cards and 6,000 checkpoints separately for each

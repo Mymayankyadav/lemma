@@ -449,6 +449,61 @@ export class LiveAdapter implements LemmaApi {
   // projects, checkpoints, prerequisites, notes, cards, sessions and sources.
   return checked(await db.rpc('project_summaries')) as ProjectSummary[]
  }
+ async getProjectDeletePreview(...args: Parameters<LemmaApi['getProjectDeletePreview']>): ReturnType<LemmaApi['getProjectDeletePreview']> {
+  const [id]=args,db=liveClient()
+  await owner(db)
+  return checked(await db.rpc('lemma_project_delete_preview',{p_project:id})) as Awaited<ReturnType<LemmaApi['getProjectDeletePreview']>>
+ }
+ async trashProject(...args: Parameters<LemmaApi['trashProject']>): ReturnType<LemmaApi['trashProject']> {
+  const [id,confirmTitle]=args,db=liveClient()
+  await owner(db)
+  const row=checked(await db.rpc('lemma_trash_project',{p_project:id,p_confirm:confirmTitle})) as Row
+  return {requestedAt:String(row.requestedAt),purgeAfter:String(row.purgeAfter)}
+ }
+ async restoreDeletedProject(...args: Parameters<LemmaApi['restoreDeletedProject']>): ReturnType<LemmaApi['restoreDeletedProject']> {
+  const [id]=args,db=liveClient()
+  await owner(db)
+  return projectRow(checked(await db.rpc('lemma_restore_deleted_project',{p_project:id})) as Row)
+ }
+ async purgeProject(...args: Parameters<LemmaApi['purgeProject']>): ReturnType<LemmaApi['purgeProject']> {
+  const [id]=args,db=liveClient()
+  await owner(db)
+  checked(await db.rpc('lemma_purge_project',{p_project:id}))
+  return {filesPending:await this.removeDeletedPathFiles()}
+ }
+ async purgeExpiredProjects(...args: Parameters<LemmaApi['purgeExpiredProjects']>): ReturnType<LemmaApi['purgeExpiredProjects']> {
+  const db=liveClient()
+  await owner(db)
+  const result=checked(await db.rpc('lemma_purge_expired_projects')) as {purged?:number;remaining?:number}
+  return {purged:Number(result.purged??0),remaining:Number(result.remaining??0)}
+ }
+ /** N299: the purge leaves its files in the owner's storage_cleanup outbox (committed with the purge), so a lost
+  *  response, a closed app or a failed removal is retried here. Only files Storage confirms are acknowledged. */
+ async removeDeletedPathFiles(...args: Parameters<LemmaApi['removeDeletedPathFiles']>): ReturnType<LemmaApi['removeDeletedPathFiles']> {
+  const db=liveClient()
+  await owner(db)
+  for(let page=0;page<20;page++){
+   const pending=checked(await db.rpc('lemma_storage_cleanup_pending',{p_limit:100})) as {id:string;bucket:string;key:string}[]
+   if(!pending.length)return 0
+   const removed:string[]=[]
+   for(const bucket of ['sources','tutor-ink']){
+    const files=pending.filter(file=>file.bucket===bucket)
+    if(!files.length)continue
+    const result=await db.storage.from(bucket).remove(files.map(file=>file.key)).catch((error:unknown)=>({error}))
+    if(result.error)console.warn('Deleted path files could not be removed from '+bucket+' yet',result.error)
+    else removed.push(...files.map(file=>file.id))
+   }
+   if(removed.length)checked(await db.rpc('lemma_storage_cleanup_done',{p_ids:removed}))
+   if(removed.length<pending.length)return pending.length-removed.length
+  }
+  return (checked(await db.rpc('lemma_storage_cleanup_pending',{p_limit:500})) as unknown[]).length
+ }
+ async listArchivedProjects(...args: Parameters<LemmaApi['listArchivedProjects']>): ReturnType<LemmaApi['listArchivedProjects']> {
+  const db=liveClient()
+  await owner(db)
+  // N299: visible_project hides archived paths from every ordinary read; this owner-checked RPC lists them.
+  return checked(await db.rpc('lemma_archived_project_summaries')) as ProjectSummary[]
+ }
  async getProject(...args: Parameters<LemmaApi['getProject']>): ReturnType<LemmaApi['getProject']> {
   const [slug]=args,db=liveClient(),uid=await readPathOwner(db),generation=authGeneration()
   assertPathOwner(uid,generation)
@@ -510,7 +565,17 @@ export class LiveAdapter implements LemmaApi {
  }
  async updateProject(...args: Parameters<LemmaApi['updateProject']>): ReturnType<LemmaApi['updateProject']> {
   const [id,patch]=args,db=liveClient(),uid=await owner(db)
-  return projectRow(checked(await db.from('projects').update(toDb(patch)).eq('id',id).eq('user_id',uid).select('*').single()) as Row)
+  const {status,...rest}=patch
+  // N299: visible_project hides archived paths, so a direct update can neither return a path it archives nor find
+  // one to restore. Status goes through the owner-checked lemma_set_project_status; other fields are written while
+  // the path is visible (after a restore, before an archive).
+  const setStatus=async()=>checked(await db.rpc('lemma_set_project_status',{p_project:id,p_status:status})) as Row
+  let row:Row|undefined
+  if(status!==undefined&&status!=='archived') row=await setStatus()
+  if(Object.keys(rest).length||status===undefined)
+   row=checked(await db.from('projects').update(toDb(rest)).eq('id',id).eq('user_id',uid).select('*').single()) as Row
+  if(status==='archived') row=await setStatus()
+  return projectRow(row!)
  }
  async getCheckpoint(...args: Parameters<LemmaApi['getCheckpoint']>): ReturnType<LemmaApi['getCheckpoint']> {
   const [slug,code]=args,db=liveClient(),uid=await readPathOwner(db),generation=authGeneration()

@@ -46,6 +46,8 @@ export interface DemoCheckpoint {
 }
 export interface DemoProject extends Project {
   lastActivityAt: string | null;
+  /** N299: set while the path is in Deleted. */
+  deletion?: { requestedAt: string; purgeAfter: string; previousStatus: Project["status"] };
 }
 export interface DemoSession {
   id: string;
