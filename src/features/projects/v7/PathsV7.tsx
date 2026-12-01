@@ -8,6 +8,8 @@ import {Link,useLocation,useNavigate} from 'react-router';
 import {Archive,Pause,Pin,PinOff,Play,Plus,RotateCcw,CircleCheck,Trash2} from 'lucide-react';
 import {useArchivedProjects,useDeckTree,useProjects,useRestoreDeletedProject,useUpdateProject} from '../../../data/hooks';
 import {getApi} from '../../../data';
+import {authOwner} from '../../../data/authBoundary';
+import {sweepDeletedPaths} from './deletedPathsSweep';
 import type {ProjectStatus,ProjectSummary} from '../../../data/types';
 import {HubHeader} from '../../../app/v7/PageHeaders';
 import {useReadingIntent} from '../../../app/v7/readingIntent';
@@ -94,9 +96,6 @@ function PathCard({project,due,pinnedCount,selected}:{project:ProjectSummary;due
  </li>;
 }
 
-/** N299: paths whose 7 days in Deleted are over are erased the first time Paths opens in a session. */
-let expiredPurgeStarted=false;
-
 /** PLAN §6.8: the Paths hub. Search, status chips, path cards with cover, meter and chips, and "Start a new path". */
 export default function PathsV7({embedded=false,selected}:{embedded?:boolean;selected?:string}={}){
  const online=useOnline();
@@ -112,12 +111,17 @@ export default function PathsV7({embedded=false,selected}:{embedded?:boolean;sel
   const ids=new Set((projects.data??[]).map(row=>row.id));
   return ownPaths(projects.data&&[...projects.data.map(row=>hidden.get(row.id)??row),...(archived.data??[]).filter(row=>!ids.has(row.id))]);
  },[projects.data,archived.data]);
- const queries=useQueryClient();
+ // N299: whenever Paths opens or the app returns to it, erase paths whose 7 days in Deleted are over and remove
+ // purged files still pending (sweepDeletedPaths drains bounded batches and never runs twice at once per owner).
+ const queries=useQueryClient(),loaded=Boolean(projects.data),owner=authOwner()??'demo';
  useEffect(()=>{
-  if(!projects.data||!online||expiredPurgeStarted)return;
-  expiredPurgeStarted=true;
-  void getApi().purgeExpiredProjects().then(count=>{if(count>0)void queries.invalidateQueries();},()=>{expiredPurgeStarted=false;});
- },[projects.data,online,queries]);
+  if(!loaded||!online)return;
+  const sweep=()=>{void sweepDeletedPaths(getApi(),owner).then(result=>{if(result.purged>0)void queries.invalidateQueries();},()=>{});};
+  const onVisible=()=>{if(document.visibilityState==='visible')sweep();};
+  sweep();
+  document.addEventListener('visibilitychange',onVisible);
+  return ()=>document.removeEventListener('visibilitychange',onVisible);
+ },[loaded,online,owner,queries]);
  const counts=useMemo(()=>countByFilter(all),[all]);
  const due=useMemo(()=>dueBySlug(decks.data),[decks.data]);
  const visible=useMemo(()=>orderPaths(all.filter(row=>matchesFilter(row,filter)&&matchesSearch(row,query))),[all,filter,query]);

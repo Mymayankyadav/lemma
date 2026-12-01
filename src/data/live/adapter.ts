@@ -164,18 +164,6 @@ function pathDueByCode(due:ReviewItem[],slug:string){
 }
 
 /** Owner-scoped implementation; all queries use the browser session and RLS. */
-/** N299: the files a purged path leaves in Storage (its PDFs; tutor drawings and photos), keyed under the owner. */
-type PurgedStorage={sources?:string[];tutorInk?:string[]}
-/** Remove a purged path's files with the Storage API. The rows are already gone, so a file that fails to go is an
- *  unreachable orphan, never a broken link; the purge does not fail for it. */
-async function removePurgedStorage(db:ReturnType<typeof liveClient>,storage:PurgedStorage|undefined){
- for(const [bucket,keys] of [['sources',storage?.sources??[]],['tutor-ink',storage?.tutorInk??[]]] as const){
-  for(let start=0;start<keys.length;start+=100){
-   const removed=await db.storage.from(bucket).remove(keys.slice(start,start+100)).catch((error:unknown)=>({error}))
-   if(removed.error)console.warn('Deleted path files could not all be removed from '+bucket,removed.error)
-  }
- }
-}
 export class LiveAdapter implements LemmaApi {
  private readonly noteEdits=new Map<string,{operationId:string;expected:number;id:string}>();
  async getAdaptiveData(now?:Date){return (await import('../adaptive/live')).readAdaptiveData(now)}
@@ -480,15 +468,35 @@ export class LiveAdapter implements LemmaApi {
  async purgeProject(...args: Parameters<LemmaApi['purgeProject']>): ReturnType<LemmaApi['purgeProject']> {
   const [id]=args,db=liveClient()
   await owner(db)
-  const result=checked(await db.rpc('lemma_purge_project',{p_project:id})) as {storage?:PurgedStorage}
-  await removePurgedStorage(db,result.storage)
+  checked(await db.rpc('lemma_purge_project',{p_project:id}))
+  return {filesPending:await this.removeDeletedPathFiles()}
  }
  async purgeExpiredProjects(...args: Parameters<LemmaApi['purgeExpiredProjects']>): ReturnType<LemmaApi['purgeExpiredProjects']> {
   const db=liveClient()
   await owner(db)
-  const result=checked(await db.rpc('lemma_purge_expired_projects')) as {purged?:number;storage?:PurgedStorage}
-  await removePurgedStorage(db,result.storage)
-  return Number(result.purged??0)
+  const result=checked(await db.rpc('lemma_purge_expired_projects')) as {purged?:number;remaining?:number}
+  return {purged:Number(result.purged??0),remaining:Number(result.remaining??0)}
+ }
+ /** N299: the purge leaves its files in the owner's storage_cleanup outbox (committed with the purge), so a lost
+  *  response, a closed app or a failed removal is retried here. Only files Storage confirms are acknowledged. */
+ async removeDeletedPathFiles(...args: Parameters<LemmaApi['removeDeletedPathFiles']>): ReturnType<LemmaApi['removeDeletedPathFiles']> {
+  const db=liveClient()
+  await owner(db)
+  for(let page=0;page<20;page++){
+   const pending=checked(await db.rpc('lemma_storage_cleanup_pending',{p_limit:100})) as {id:string;bucket:string;key:string}[]
+   if(!pending.length)return 0
+   const removed:string[]=[]
+   for(const bucket of ['sources','tutor-ink']){
+    const files=pending.filter(file=>file.bucket===bucket)
+    if(!files.length)continue
+    const result=await db.storage.from(bucket).remove(files.map(file=>file.key)).catch((error:unknown)=>({error}))
+    if(result.error)console.warn('Deleted path files could not be removed from '+bucket+' yet',result.error)
+    else removed.push(...files.map(file=>file.id))
+   }
+   if(removed.length)checked(await db.rpc('lemma_storage_cleanup_done',{p_ids:removed}))
+   if(removed.length<pending.length)return pending.length-removed.length
+  }
+  return (checked(await db.rpc('lemma_storage_cleanup_pending',{p_limit:500})) as unknown[]).length
  }
  async listArchivedProjects(...args: Parameters<LemmaApi['listArchivedProjects']>): ReturnType<LemmaApi['listArchivedProjects']> {
   const db=liveClient()

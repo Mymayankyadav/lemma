@@ -118,10 +118,13 @@ export interface LemmaApi {
  trashProject(id: string, confirmTitle: string): Promise<ProjectDeletion>
  /** N299: bring a path back from Deleted with the status it had. */
  restoreDeletedProject(id: string): Promise<Project>
- /** N299: erase a path in Deleted now: every row about it, its concepts and its files. */
- purgeProject(id: string): Promise<void>
- /** N299: erase the owner's paths whose 7 days in Deleted are over; returns how many. */
- purgeExpiredProjects(): Promise<number>
+ /** N299: erase a path in Deleted now: every row about it and its concepts; then remove its files. `filesPending`
+  *  counts the owner's files Storage has not yet confirmed removed (they are retried by removeDeletedPathFiles). */
+ purgeProject(id: string): Promise<{ filesPending: number }>
+ /** N299: erase up to one batch of the owner's paths whose 7 days in Deleted are over; `remaining` are still due. */
+ purgeExpiredProjects(): Promise<{ purged: number; remaining: number }>
+ /** N299: remove purged paths' files with Storage and acknowledge each removal; returns how many are still pending. */
+ removeDeletedPathFiles(): Promise<number>
  /** Read a project including proposed checkpoints. */
  getProject(slug: string): Promise<ProjectDetail>
  /** Create a project with a collision-safe slug. */

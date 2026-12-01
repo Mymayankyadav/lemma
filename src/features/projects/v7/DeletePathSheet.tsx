@@ -11,31 +11,36 @@ import {useToast} from '../../../ui/Toast';
 export function DeletePathSheet({project,mode,onClose}:{project:ProjectSummary;mode:'trash'|'purge';onClose:()=>void}){
  const preview=useProjectDeletePreview(project.id),trash=useTrashProject(),purge=usePurgeProject(),notify=useToast();
  const [typed,setTyped]=useState(''),[error,setError]=useState<string|null>(null);
- const matches=typed===project.title,busy=trash.isPending||purge.isPending;
+ // The destructive button needs the exact name and a current, successfully loaded preview of what goes.
+ const ready=preview.isSuccess&&!preview.isFetching;
+ const matches=typed===project.title,busy=trash.isPending||purge.isPending,canConfirm=matches&&ready;
  async function confirm(){
-  if(!matches||busy)return;
+  if(!canConfirm||busy)return;
   setError(null);
   try{
    if(mode==='trash'){
     await trash.mutateAsync({id:project.id,confirmTitle:typed});
     notify('Path moved to Deleted. It is erased permanently in 7 days.',{tone:'success'});
    }else{
-    await purge.mutateAsync(project.id);
-    notify('Path deleted permanently',{tone:'success'});
+    const {filesPending}=await purge.mutateAsync(project.id);
+    notify(filesPending>0
+     ?'Path deleted. '+filesPending+(filesPending===1?' file is':' files are')+' still being removed; Lemma retries when Paths opens.'
+     :'Path deleted permanently',{tone:'success'});
    }
    onClose();
   }catch(failure){setError(failure instanceof Error?failure.message:'Could not delete this path');}
  }
  return <Sheet open onClose={onClose} title={mode==='trash'?'Delete “'+project.title+'”?':'Delete “'+project.title+'” now?'}
   footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button>
-   <Button variant="primary" destructive disabled={!matches} loading={busy} onClick={()=>{void confirm();}}>
+   <Button variant="primary" destructive disabled={!canConfirm} loading={busy} onClick={()=>{void confirm();}}>
     {mode==='trash'?'Move to Deleted':'Delete permanently'}</Button></>}>
   <div className="v7-delete-path">
    <p>{mode==='trash'
     ?'The path moves to Deleted, where you can restore it for 7 days. After that, everything below is erased permanently.'
     :'Everything below is erased permanently. This can’t be undone.'}</p>
-   {preview.data?<DeletePreview preview={preview.data}/>
-    :preview.isError?<p role="alert">Couldn’t load what this path holds. Deleting still removes all of it.</p>
+   {preview.isError?<div role="alert" className="v7-delete-path-error"><p>Couldn’t load what this path holds, so it can’t be deleted yet.</p>
+     <Button small onClick={()=>{void preview.refetch();}}>Try again</Button></div>
+    :preview.data?<DeletePreview preview={preview.data}/>
     :<p className="v7-meta" aria-busy="true">Counting what this path holds…</p>}
    <Field label="Type the path’s name to confirm" value={typed} autoComplete="off" spellCheck={false}
     onChange={event=>{setTyped(event.target.value);setError(null);}} hint={project.title} error={error??undefined}/>

@@ -7,42 +7,42 @@
       "appPath": "src/features/projects/v7/DeletePathSheet.tsx via lemma_trash_project / lemma_restore_deleted_project / lemma_purge_project (owner reads its own rows; writes are function-only)",
       "mcpPath": "none: the MCP cannot move a path to Deleted or purge it (N299)",
       "exportPolicy": "excluded: operational deletion marker, not owner content",
-      "deletionPolicy": "removed by lemma_restore_deleted_project, by the path purge, or by FK cascade with its project or account (N299)"
+      "deletionPolicy": "removed by lemma_restore_deleted_project, when the path's status changes out of archived (trigger), by the path purge, or by FK cascade with its project or account (N299)"
     },
     "project_id": {
       "classification": "derived",
       "appPath": "src/features/projects/v7/DeletePathSheet.tsx via lemma_trash_project / lemma_restore_deleted_project / lemma_purge_project (owner reads its own rows; writes are function-only)",
       "mcpPath": "none: the MCP cannot move a path to Deleted or purge it (N299)",
       "exportPolicy": "excluded: operational deletion marker, not owner content",
-      "deletionPolicy": "removed by lemma_restore_deleted_project, by the path purge, or by FK cascade with its project or account (N299)"
+      "deletionPolicy": "removed by lemma_restore_deleted_project, when the path's status changes out of archived (trigger), by the path purge, or by FK cascade with its project or account (N299)"
     },
     "title": {
       "classification": "derived",
       "appPath": "src/features/projects/v7/DeletePathSheet.tsx via lemma_trash_project / lemma_restore_deleted_project / lemma_purge_project (owner reads its own rows; writes are function-only)",
       "mcpPath": "none: the MCP cannot move a path to Deleted or purge it (N299)",
       "exportPolicy": "excluded: operational deletion marker, not owner content",
-      "deletionPolicy": "removed by lemma_restore_deleted_project, by the path purge, or by FK cascade with its project or account (N299)"
+      "deletionPolicy": "removed by lemma_restore_deleted_project, when the path's status changes out of archived (trigger), by the path purge, or by FK cascade with its project or account (N299)"
     },
     "previous_status": {
       "classification": "derived",
       "appPath": "src/features/projects/v7/DeletePathSheet.tsx via lemma_trash_project / lemma_restore_deleted_project / lemma_purge_project (owner reads its own rows; writes are function-only)",
       "mcpPath": "none: the MCP cannot move a path to Deleted or purge it (N299)",
       "exportPolicy": "excluded: operational deletion marker, not owner content",
-      "deletionPolicy": "removed by lemma_restore_deleted_project, by the path purge, or by FK cascade with its project or account (N299)"
+      "deletionPolicy": "removed by lemma_restore_deleted_project, when the path's status changes out of archived (trigger), by the path purge, or by FK cascade with its project or account (N299)"
     },
     "requested_at": {
       "classification": "derived",
       "appPath": "src/features/projects/v7/DeletePathSheet.tsx via lemma_trash_project / lemma_restore_deleted_project / lemma_purge_project (owner reads its own rows; writes are function-only)",
       "mcpPath": "none: the MCP cannot move a path to Deleted or purge it (N299)",
       "exportPolicy": "excluded: operational deletion marker, not owner content",
-      "deletionPolicy": "removed by lemma_restore_deleted_project, by the path purge, or by FK cascade with its project or account (N299)"
+      "deletionPolicy": "removed by lemma_restore_deleted_project, when the path's status changes out of archived (trigger), by the path purge, or by FK cascade with its project or account (N299)"
     },
     "purge_after": {
       "classification": "derived",
       "appPath": "src/features/projects/v7/DeletePathSheet.tsx via lemma_trash_project / lemma_restore_deleted_project / lemma_purge_project (owner reads its own rows; writes are function-only)",
       "mcpPath": "none: the MCP cannot move a path to Deleted or purge it (N299)",
       "exportPolicy": "excluded: operational deletion marker, not owner content",
-      "deletionPolicy": "removed by lemma_restore_deleted_project, by the path purge, or by FK cascade with its project or account (N299)"
+      "deletionPolicy": "removed by lemma_restore_deleted_project, when the path's status changes out of archived (trigger), by the path purge, or by FK cascade with its project or account (N299)"
     },
     "cleanup_txid": {
       "classification": "command-managed",

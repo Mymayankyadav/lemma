@@ -72,3 +72,45 @@ test('deleting a path asks for its name, waits in Deleted, restores, and Delete 
  }
  await expect(filters(page).getByRole('radio',{name:/^Deleted/})).toHaveCount(0);
 });
+
+// N299 (review of 1ea87e6): expiry is checked whenever Paths opens and whenever the app returns to the foreground,
+// not once per session.
+test('a path whose 7 days are over is erased when Paths opens again or the app returns to it',async({page})=>{
+ const start=Date.parse('2026-12-01T09:00:00Z');
+ await page.clock.setFixedTime(start);
+ await page.goto(paths);
+ await expect(page.locator('.v7-paths-title').nth(1)).toBeVisible();
+ const titles=(await page.locator('.v7-paths-title').allTextContents()).map(title=>title.trim());
+ expect(titles.length).toBeGreaterThan(1);
+ async function trash(title:string){
+  await filters(page).getByRole('radio',{name:/^Active/}).click();
+  await menu(page,title,'Delete…');
+  const sheet=page.getByRole('dialog',{name:'Delete “'+title+'”?'});
+  await expect(sheet.getByRole('list',{name:'What is deleted'})).toBeVisible();
+  await sheet.getByLabel('Type the path’s name to confirm').fill(title);
+  await sheet.getByRole('button',{name:'Move to Deleted',exact:true}).click();
+  await expect(sheet).toHaveCount(0);
+ }
+ const [first,second]=titles as [string,string];
+ await trash(first);
+ // Paths stays open past the purge date: nothing is erased until it is opened again.
+ await page.clock.setFixedTime(start+8*86_400_000);
+ await filters(page).getByRole('radio',{name:/^Deleted 1$/}).click();
+ await expect(card(page,first)).toBeVisible();
+ await page.evaluate(()=>{location.hash='#/today';});
+ await expect(page.locator('.v7-paths-title')).toHaveCount(0);
+ await page.evaluate(()=>{location.hash='#/projects';});
+ await expect(page.locator('.v7-paths-title').first()).toBeVisible();
+ await expect(filters(page).getByRole('radio',{name:/^Deleted/})).toHaveCount(0);
+ await expect(card(page,first)).toHaveCount(0);
+
+ // Coming back to the app with Paths already open erases a path that expired meanwhile.
+ await trash(second);
+ await page.clock.setFixedTime(start+16*86_400_000+60_000);
+ await filters(page).getByRole('radio',{name:/^Deleted 1$/}).click();
+ await expect(card(page,second)).toBeVisible();
+ await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await expect(card(page,second)).toHaveCount(0);
+ // The chip you are on stays, now with no count.
+ await expect(filters(page).getByRole('radio',{name:'Deleted',exact:true})).toBeChecked();
+});

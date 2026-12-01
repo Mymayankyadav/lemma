@@ -6,10 +6,16 @@
 -- the policy and every other read stay as they are. Changes are journalled by log_change, so undo still applies.
 --
 -- Deleting a path (Owner's choices: a 7-day Deleted list; the path's concepts go too, with their links in other
--- paths; logged time, tasks, calendar blocks and deadlines go too): lemma_trash_project hides the path (archived)
--- and records it here; lemma_restore_deleted_project brings it back; lemma_purge_project (Delete now) and
--- lemma_purge_expired_projects (after 7 days, when the owner next opens Paths) erase it and every row about it,
--- including its journal entries. The app then removes its files with the Storage API.
+-- paths; logged time, tasks, calendar blocks and deadlines go too): lemma_trash_project archives the path and records
+-- it in project_deletions; lemma_restore_deleted_project brings it back; lemma_purge_project (Delete now) and
+-- lemma_purge_expired_projects (after 7 days, whenever the owner opens Paths or returns to it) erase it and every row
+-- about it, including its journal history. Its files go through storage_cleanup, an owner-scoped outbox the app
+-- empties with the Storage API and acknowledges, so a lost response or failed removal is retried.
+--
+-- Invariants (review of 1ea87e6):
+--  * a path in Deleted is archived: any status change away from archived, by any writer (app, MCP, undo), removes
+--    its marker in the same journalled action, and the marker is journalled and undoable with the status change;
+--  * status, trash, restore and purge serialize on the project row, and a purge re-checks both under that lock.
 
 create table public.project_deletions (
  user_id uuid not null,
@@ -32,6 +38,46 @@ grant select on public.project_deletions to authenticated;
 grant select, insert, update, delete on public.project_deletions to service_role;
 create trigger lemma_account_delete_write_guard before insert or update or delete on public.project_deletions
  for each row execute function public.lemma_block_account_deletion_writes();
+-- Journalled with the status change it accompanies, so undo reverses both together.
+create trigger lemma_log_change after insert or update or delete on public.project_deletions
+ for each row execute function public.log_change();
+insert into public.lemma_undo_tables(table_name) values ('project_deletions');
+
+-- A path leaves Deleted whenever its status leaves archived, whoever changes it (restore, the MCP, undo of an
+-- earlier archive): the marker goes in the same action, after the status change, so undo puts both back in order.
+create function public.lemma_project_deletion_follows_status()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+ delete from public.project_deletions d where d.user_id = new.user_id and d.project_id = new.id;
+ return null;
+end
+$$;
+revoke all on function public.lemma_project_deletion_follows_status() from public, anon, authenticated;
+create trigger lemma_project_deletion_follows_status after update of status on public.projects
+ for each row when (new.status is distinct from 'archived')
+ execute function public.lemma_project_deletion_follows_status();
+
+-- The files a purged path leaves in Storage, until the app has removed them and said so.
+create table public.storage_cleanup (
+ id uuid primary key default gen_random_uuid(),
+ user_id uuid not null references auth.users(id) on delete cascade,
+ bucket text not null check (bucket in ('sources','tutor-ink')),
+ object_key text not null check (char_length(object_key) between 3 and 512),
+ project_id uuid not null,
+ created_at timestamptz not null default pg_catalog.now(),
+ unique (user_id, bucket, object_key)
+);
+alter table public.storage_cleanup enable row level security;
+create policy own_storage_cleanup on public.storage_cleanup for select to authenticated using (user_id = auth.uid());
+revoke insert, update, delete, truncate on public.storage_cleanup from anon, authenticated;
+grant select on public.storage_cleanup to authenticated;
+grant select, insert, update, delete on public.storage_cleanup to service_role;
+create trigger lemma_account_delete_write_guard before insert or update or delete on public.storage_cleanup
+ for each row execute function public.lemma_block_account_deletion_writes();
 
 create function public.lemma_set_project_status(p_project uuid, p_status text)
 returns jsonb
@@ -49,6 +95,14 @@ begin
  if p_status is null or p_status not in ('planning','active','paused','done','archived') then
   raise exception 'Path status must be planning, active, paused, done or archived' using errcode = '22023';
  end if;
+ -- Serialize with trash, restore and purge on the path's row.
+ perform 1 from public.projects p where p.id = p_project and p.user_id = uid and not p.system for update;
+ if not found then
+  raise exception 'Path not found' using errcode = 'P0002';
+ end if;
+ if exists(select 1 from public.project_deletions d where d.user_id = uid and d.project_id = p_project) then
+  raise exception 'This path is in Deleted; restore it from there' using errcode = '55000';
+ end if;
  -- Browser callers cannot choose the journal's provenance (bug #1051).
  if pg_catalog.current_setting('role', true) is distinct from 'service_role' then
   perform pg_catalog.set_config('lemma.source', 'app', true);
@@ -57,15 +111,9 @@ begin
    case p_status when 'archived' then 'Archive path' when 'active' then 'Restore or resume path'
     else 'Set path status to ' || p_status end, true);
  end if;
- if exists(select 1 from public.project_deletions d where d.user_id = uid and d.project_id = p_project) then
-  raise exception 'This path is in Deleted; restore it from there' using errcode = '55000';
- end if;
  update public.projects p set status = p_status
   where p.id = p_project and p.user_id = uid and not p.system
   returning p.* into changed;
- if not found then
-  raise exception 'Path not found' using errcode = 'P0002';
- end if;
  return pg_catalog.to_jsonb(changed);
 end
 $$;
@@ -128,8 +176,46 @@ grant execute on function public.lemma_archived_project_summaries() to authentic
 -- ---------------------------------------------------------------------------------------------------------------
 -- Deleting a path.
 
--- The Atlas concepts a path touches: linked to its checkpoints, practised or evidenced in it, or named by its notes,
--- misconceptions, attempt tags and practice topics. Internal: called by the preview and the purge.
+-- Every reference from an owner's paths to an Atlas concept, as (concept, path) pairs: checkpoint links, evidence,
+-- notes, misconceptions, practice bank, attempt tags, practice topics, instruction events, attempt and item cues and
+-- item tags. One inventory serves both the concepts a deletion takes and the other paths its preview names.
+create function public.lemma_concept_project_refs(p_owner uuid)
+returns table(concept_id uuid, project_id uuid)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+ select cc.concept_id, k.project_id from public.checkpoint_concepts cc
+  join public.checkpoints k on k.user_id = cc.user_id and k.id = cc.checkpoint_id where cc.user_id = p_owner
+ union all select e.concept_id, e.project_id from public.evidence e
+  where e.user_id = p_owner and e.concept_id is not null and e.project_id is not null
+ union all select n.concept_id, n.project_id from public.notes n where n.user_id = p_owner and n.concept_id is not null
+ union all select m.concept_id, m.project_id from public.misconceptions m where m.user_id = p_owner and m.concept_id is not null
+ union all select b.concept_id, b.project_id from public.atlas_practice_bank b where b.user_id = p_owner
+ union all select t.concept_id, a.project_id from public.attempt_tags t
+  join public.attempts a on a.user_id = t.user_id and a.id = t.attempt_id where t.user_id = p_owner and a.project_id is not null
+ union all select pt.concept_id, k.project_id from public.practice_topics pt
+  join public.checkpoints k on k.user_id = pt.user_id and k.id = pt.checkpoint_id where pt.user_id = p_owner and pt.concept_id is not null
+ union all select ie.concept_id, s.project_id from public.instruction_events ie
+  join public.sessions s on s.user_id = ie.user_id and s.id = ie.session_id where ie.user_id = p_owner
+ union all select x.c, a.project_id from public.attempts a cross join lateral pg_catalog.unnest(a.cued) x(c)
+  where a.user_id = p_owner and a.project_id is not null
+ union all select x.c, coalesce(k.project_id, s.project_id) from public.items i
+  left join public.checkpoints k on k.user_id = i.user_id and k.id = i.checkpoint_id
+  left join public.sources s on s.user_id = i.user_id and s.id = i.source_id
+  cross join lateral pg_catalog.unnest(i.cued) x(c)
+  where i.user_id = p_owner and coalesce(k.project_id, s.project_id) is not null
+ union all select (m.v[1])::uuid, coalesce(k.project_id, s.project_id) from public.items i
+  left join public.checkpoints k on k.user_id = i.user_id and k.id = i.checkpoint_id
+  left join public.sources s on s.user_id = i.user_id and s.id = i.source_id
+  cross join lateral pg_catalog.regexp_matches(i.concept_tags::text,
+   '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'g') m(v)
+  where i.user_id = p_owner and coalesce(k.project_id, s.project_id) is not null
+$$;
+revoke all on function public.lemma_concept_project_refs(uuid) from public, anon, authenticated;
+
+-- The Atlas concepts a path touches, from that inventory. Internal: called by the preview and the purge.
 create function public.lemma_project_concepts(p_owner uuid, p_project uuid)
 returns uuid[]
 language sql
@@ -137,23 +223,10 @@ stable
 security definer
 set search_path = ''
 as $$
- select coalesce(pg_catalog.array_agg(distinct c.id), '{}'::uuid[])
- from (
-  select cc.concept_id as id from public.checkpoint_concepts cc
-   join public.checkpoints k on k.user_id = cc.user_id and k.id = cc.checkpoint_id
-   where k.user_id = p_owner and k.project_id = p_project
-  union all select e.concept_id from public.evidence e where e.user_id = p_owner and e.project_id = p_project
-  union all select b.concept_id from public.atlas_practice_bank b where b.user_id = p_owner and b.project_id = p_project
-  union all select n.concept_id from public.notes n where n.user_id = p_owner and n.project_id = p_project
-  union all select m.concept_id from public.misconceptions m where m.user_id = p_owner and m.project_id = p_project
-  union all select t.concept_id from public.attempt_tags t
-   join public.attempts a on a.user_id = t.user_id and a.id = t.attempt_id
-   where a.user_id = p_owner and a.project_id = p_project
-  union all select pt.concept_id from public.practice_topics pt
-   join public.checkpoints k on k.user_id = pt.user_id and k.id = pt.checkpoint_id
-   where k.user_id = p_owner and k.project_id = p_project
- ) c
- join public.concepts x on x.user_id = p_owner and x.id = c.id
+ select coalesce(pg_catalog.array_agg(distinct r.concept_id), '{}'::uuid[])
+ from public.lemma_concept_project_refs(p_owner) r
+ join public.concepts x on x.user_id = p_owner and x.id = r.concept_id
+ where r.project_id = p_project
 $$;
 revoke all on function public.lemma_project_concepts(uuid, uuid) from public, anon, authenticated;
 
@@ -169,6 +242,29 @@ as $$
   and d.cleanup_txid = pg_catalog.txid_current() and d.cleanup_pid = pg_catalog.pg_backend_pid())
 $$;
 revoke all on function public.lemma_project_purge_active(uuid) from public, anon, authenticated;
+
+-- Whether a journalled row (its old and new images) was recorded under the path: it names the path, or one of its
+-- structural links (note, card, session, checkpoint, source, thread, turn, entry, attempt, sitting, series, task,
+-- deadline, block, preset, item) points at an identity in p_known ('table:id'). Concept links are not structural:
+-- another path's rows that named a deleted concept keep their history. Internal: called by the purge.
+create function public.lemma_journal_row_on_path(p_old jsonb, p_new jsonb, p_project uuid, p_known text[])
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+ select coalesce(p_old->>'project_id', '') = p_project::text or coalesce(p_new->>'project_id', '') = p_project::text
+  or exists(select 1 from (select * from pg_catalog.jsonb_each_text(coalesce(p_old, '{}'::jsonb))
+    union all select * from pg_catalog.jsonb_each_text(coalesce(p_new, '{}'::jsonb))) kv
+   join (values ('note_id','notes'),('card_id','cards'),('session_id','sessions'),('checkpoint_id','checkpoints'),
+    ('prereq_id','checkpoints'),('source_id','sources'),('thread_id','tutor_threads'),('thread_id','exam_tutor_threads'),
+    ('turn_id','tutor_turns'),('turn_id','exam_tutor_turns'),('entry_id','study_entries'),('attempt_id','attempts'),
+    ('sitting_id','exam_sittings'),('series_id','task_series'),('series_id','calendar_blocks'),('task_id','tasks'),
+    ('deadline_id','deadlines'),('calendar_block_id','calendar_blocks'),('preset_id','presets'),('item_id','items'),
+    ('destination_id','tasks')) m(k, t) on m.k = kv.key
+   where (m.t || ':' || kv.value) = any(p_known))
+$$;
+revoke all on function public.lemma_journal_row_on_path(jsonb, jsonb, uuid, text[]) from public, anon, authenticated;
 
 -- Replaces lemma_guard_concept_evidence_delete (20261218002300_n226_atlas_safe_graph_edits.sql) with one added branch:
 -- a path purge's own transaction-bound marker passes, as account cleanup's does. Ordinary merges and deletes still
@@ -250,7 +346,8 @@ begin
 end
 $freeze$;
 
--- What deleting a path removes, for the confirmation sheet.
+-- What deleting a path removes, for the confirmation sheet. Shared concepts and the paths that would lose them come
+-- from the same inventory the purge uses.
 create function public.lemma_project_delete_preview(p_project uuid)
 returns jsonb
 language plpgsql
@@ -263,6 +360,7 @@ declare
  path public.projects;
  concept_ids uuid[];
  shared uuid[];
+ shared_paths jsonb;
 begin
  if uid is null then
   raise exception 'Sign in to delete a path' using errcode = '42501';
@@ -272,18 +370,12 @@ begin
   raise exception 'Path not found' using errcode = 'P0002';
  end if;
  concept_ids := public.lemma_project_concepts(uid, p_project);
- -- Concepts this path shares with another path: deleting them removes their links and evidence there too.
- with other as (
-  select cc.concept_id as id, k.project_id from public.checkpoint_concepts cc
-   join public.checkpoints k on k.user_id = cc.user_id and k.id = cc.checkpoint_id
-   where cc.user_id = uid and cc.concept_id = any(concept_ids)
-  union all select e.concept_id, e.project_id from public.evidence e where e.user_id = uid and e.concept_id = any(concept_ids)
-  union all select n.concept_id, n.project_id from public.notes n where n.user_id = uid and n.concept_id = any(concept_ids)
-  union all select b.concept_id, b.project_id from public.atlas_practice_bank b where b.user_id = uid and b.concept_id = any(concept_ids)
- )
- select coalesce(pg_catalog.array_agg(distinct o.id), '{}'::uuid[]) into shared
- from other o join public.projects q on q.user_id = uid and q.id = o.project_id
- where o.project_id <> p_project and not q.system;
+ select coalesce(pg_catalog.array_agg(distinct r.concept_id), '{}'::uuid[]),
+        coalesce(pg_catalog.jsonb_agg(distinct q.title), '[]'::jsonb)
+  into shared, shared_paths
+  from public.lemma_concept_project_refs(uid) r
+  join public.projects q on q.user_id = uid and q.id = r.project_id and not q.system
+  where r.concept_id = any(concept_ids) and r.project_id <> p_project;
  return pg_catalog.jsonb_build_object(
   'title', path.title,
   'checkpoints', (select count(*) from public.checkpoints c where c.user_id = uid and c.project_id = p_project),
@@ -296,19 +388,14 @@ begin
   'calendarBlocks', (select count(*) from public.calendar_blocks b where b.user_id = uid and b.project_id = p_project),
   'concepts', pg_catalog.cardinality(concept_ids),
   'sharedConcepts', pg_catalog.cardinality(shared),
-  'sharedPaths', (select coalesce(pg_catalog.jsonb_agg(distinct q.title), '[]'::jsonb)
-   from public.projects q where q.user_id = uid and q.id <> p_project and not q.system and (
-    exists(select 1 from public.checkpoint_concepts cc join public.checkpoints k on k.user_id = cc.user_id and k.id = cc.checkpoint_id
-     where k.user_id = uid and k.project_id = q.id and cc.concept_id = any(shared))
-    or exists(select 1 from public.evidence e where e.user_id = uid and e.project_id = q.id and e.concept_id = any(shared))
-    or exists(select 1 from public.notes n where n.user_id = uid and n.project_id = q.id and n.concept_id = any(shared))
-    or exists(select 1 from public.atlas_practice_bank b where b.user_id = uid and b.project_id = q.id and b.concept_id = any(shared)))));
+  'sharedPaths', shared_paths);
 end
 $$;
 revoke all on function public.lemma_project_delete_preview(uuid) from public, anon;
 grant execute on function public.lemma_project_delete_preview(uuid) to authenticated, service_role;
 
--- Move a path to Deleted: hidden at once (archived), purged after 7 days. The caller types the path's name.
+-- Move a path to Deleted: hidden at once (archived), purged after 7 days. The caller types the path's name. The
+-- status change comes first and the marker second, so undo removes the marker before it restores the status.
 create function public.lemma_trash_project(p_project uuid, p_confirm text)
 returns jsonb
 language plpgsql
@@ -338,17 +425,19 @@ begin
   perform pg_catalog.set_config('lemma.tool', 'delete_path', true);
   perform pg_catalog.set_config('lemma.summary', 'Move path to Deleted', true);
  end if;
+ update public.projects p set status = 'archived' where p.id = p_project and p.user_id = uid and p.status <> 'archived';
  insert into public.project_deletions(user_id, project_id, title, previous_status, purge_after)
   values(uid, p_project, path.title, path.status, pg_catalog.now() + interval '7 days')
   returning * into marker;
- update public.projects p set status = 'archived' where p.id = p_project and p.user_id = uid and p.status <> 'archived';
  return pg_catalog.jsonb_build_object('projectId', p_project, 'requestedAt', marker.requested_at, 'purgeAfter', marker.purge_after);
 end
 $$;
 revoke all on function public.lemma_trash_project(uuid, text) from public, anon;
 grant execute on function public.lemma_trash_project(uuid, text) to authenticated, service_role;
 
--- Bring a path back from Deleted, with the status it had.
+-- Bring a path back from Deleted, with the status it had. A status other than archived removes the marker through
+-- lemma_project_deletion_follows_status (journalled after the status change, so undo of a restore puts the path
+-- back in Deleted); a path that was already archived has its marker removed here.
 create function public.lemma_restore_deleted_project(p_project uuid)
 returns jsonb
 language plpgsql
@@ -363,6 +452,7 @@ begin
  if uid is null then
   raise exception 'Sign in to restore a path' using errcode = '42501';
  end if;
+ perform 1 from public.projects p where p.id = p_project and p.user_id = uid and not p.system for update;
  select * into marker from public.project_deletions d where d.user_id = uid and d.project_id = p_project for update;
  if not found then
   raise exception 'Path not found in Deleted' using errcode = 'P0002';
@@ -372,9 +462,12 @@ begin
   perform pg_catalog.set_config('lemma.tool', 'restore_deleted_path', true);
   perform pg_catalog.set_config('lemma.summary', 'Restore deleted path', true);
  end if;
- delete from public.project_deletions d where d.user_id = uid and d.project_id = p_project;
- update public.projects p set status = marker.previous_status where p.id = p_project and p.user_id = uid
-  returning p.* into restored;
+ if marker.previous_status = 'archived' then
+  delete from public.project_deletions d where d.user_id = uid and d.project_id = p_project;
+ else
+  update public.projects p set status = marker.previous_status where p.id = p_project and p.user_id = uid;
+ end if;
+ select * into restored from public.projects p where p.id = p_project and p.user_id = uid;
  return pg_catalog.to_jsonb(restored);
 end
 $$;
@@ -382,7 +475,8 @@ revoke all on function public.lemma_restore_deleted_project(uuid) from public, a
 grant execute on function public.lemma_restore_deleted_project(uuid) to authenticated, service_role;
 
 -- Erase one path in Deleted and everything about it. Internal: the owner reaches it through lemma_purge_project or
--- lemma_purge_expired_projects. Returns the Storage keys the app removes afterwards (PDFs, tutor drawings and photos).
+-- lemma_purge_expired_projects. Under the path's row lock it re-checks that the path is in Deleted and archived.
+-- Its files go to storage_cleanup in the same transaction. Returns the number of the owner's files still to remove.
 create function public.lemma_purge_project_rows(p_owner uuid, p_project uuid)
 returns jsonb
 language plpgsql
@@ -390,14 +484,16 @@ security definer
 set search_path = ''
 as $$
 declare
+ path_status text;
  checkpoint_ids uuid[]; session_ids uuid[]; note_ids uuid[]; card_ids uuid[]; source_ids uuid[]; item_ids uuid[];
  task_ids uuid[]; series_ids uuid[]; deadline_ids uuid[]; block_ids uuid[]; occurrence_ids uuid[];
  preset_ids uuid[]; entry_ids uuid[]; concept_ids uuid[];
- source_keys jsonb; ink_keys jsonb;
- purge_action bigint; touched bigint[];
+ source_keys text[]; ink_keys text[];
+ purge_action bigint; touched bigint[]; known text[]; fresh text[]; alive text[]; tbl text; round integer := 0;
 begin
+ select p.status into path_status from public.projects p where p.user_id = p_owner and p.id = p_project for update;
  perform 1 from public.project_deletions d where d.user_id = p_owner and d.project_id = p_project for update;
- if not found then
+ if not found or path_status is distinct from 'archived' then
   raise exception 'Path is not in Deleted' using errcode = 'P0002';
  end if;
  update public.project_deletions d set cleanup_txid = pg_catalog.txid_current(), cleanup_pid = pg_catalog.pg_backend_pid()
@@ -431,9 +527,9 @@ begin
   where user_id = p_owner and (project_id = p_project or checkpoint_id = any(checkpoint_ids) or session_id = any(session_ids)
    or preset_id = any(preset_ids));
  concept_ids := public.lemma_project_concepts(p_owner, p_project);
- select coalesce(pg_catalog.jsonb_agg(distinct s.storage_path), '[]') into source_keys from public.sources s
+ select coalesce(pg_catalog.array_agg(distinct s.storage_path), '{}') into source_keys from public.sources s
   where s.user_id = p_owner and s.project_id = p_project and s.storage_path is not null;
- select coalesce(pg_catalog.jsonb_agg(distinct k.key), '[]') into ink_keys from (
+ select coalesce(pg_catalog.array_agg(distinct k.key), '{}') into ink_keys from (
   select p_owner::text || '/' || a.id::text as key from public.tutor_turn_attachments a
    join public.tutor_turns t on t.user_id = a.user_id and t.id = a.turn_id
    join public.tutor_threads h on h.user_id = t.user_id and h.id = t.thread_id
@@ -445,6 +541,12 @@ begin
    cross join lateral pg_catalog.jsonb_array_elements(case when pg_catalog.jsonb_typeof(t.attachments) = 'array' then t.attachments else '[]' end) x
    where h.user_id = p_owner and h.project_id = p_project and x.value->>'id' ~ '^[0-9a-f-]{36}$'
  ) k;
+ -- The files outlive their rows in this outbox until the app has removed them (only keys under the owner's folder).
+ insert into public.storage_cleanup(user_id, bucket, object_key, project_id)
+  select p_owner, 'sources', k, p_project from pg_catalog.unnest(source_keys) k where k like p_owner::text || '/%'
+  union all
+  select p_owner, 'tutor-ink', k, p_project from pg_catalog.unnest(ink_keys) k where k like p_owner::text || '/%'
+  on conflict (user_id, bucket, object_key) do nothing;
 
  -- Evidence is append-only (evidence_append_only), so no foreign-key action may null its links: the path's own
  -- evidence, and other paths' evidence about the deleted concepts or practice items, goes first.
@@ -489,19 +591,42 @@ begin
  delete from public.calendar_input_history where user_id = p_owner
   and source in ('calendar_blocks', 'calendar_occurrence_changes') and source_key = any(block_ids || occurrence_ids);
 
- -- The journal forgets the deleted rows: their earlier changes, then this purge's own record.
+ -- The journal forgets the path. Its erased identities are every row this purge deleted, then, through the journal
+ -- itself, every row ever recorded under the path (project_id) or under one of those rows (their structural links),
+ -- including rows deleted before the path was trashed. Rows that still exist (another path's) keep their history;
+ -- other changes in the same actions stay.
  select a.no into purge_action from public.actions a where a.txid = pg_catalog.txid_current() and a.user_id = p_owner;
  if purge_action is not null then
-  select coalesce(pg_catalog.array_agg(distinct h.action_no), '{}') into touched
-   from public.action_changes h
-   join public.actions a on a.no = h.action_no
-   join public.action_changes pc on pc.action_no = purge_action and pc.op = 'delete'
-    and pc.table_name = h.table_name and pc.row_pk = h.row_pk
-   where a.user_id = p_owner and h.action_no <> purge_action;
-  delete from public.action_changes h
-   using public.action_changes pc
-   where h.action_no = any(touched) and pc.action_no = purge_action and pc.op = 'delete'
-    and pc.table_name = h.table_name and pc.row_pk = h.row_pk;
+  select coalesce(pg_catalog.array_agg(distinct c.table_name || ':' || (c.row_pk->>'id')), '{}') into known
+   from public.action_changes c where c.action_no = purge_action and c.op = 'delete' and c.row_pk ? 'id';
+  loop
+   round := round + 1;
+   select coalesce(pg_catalog.array_agg(distinct c.table_name || ':' || (c.row_pk->>'id')), '{}') into fresh
+    from public.action_changes c join public.actions a on a.no = c.action_no
+    where a.user_id = p_owner and c.action_no <> purge_action and c.row_pk ? 'id'
+     and not (c.table_name || ':' || (c.row_pk->>'id')) = any(known)
+     and public.lemma_journal_row_on_path(c.old, c.new, p_project, known);
+   -- A row that still exists belongs to another path or the account; it keeps its history.
+   for tbl in select distinct pg_catalog.split_part(x, ':', 1) from pg_catalog.unnest(fresh) x loop
+    if pg_catalog.to_regclass('public.' || tbl) is null then continue; end if;
+    execute pg_catalog.format('select coalesce(pg_catalog.array_agg(%L || '':'' || t.id::text), ''{}'') from public.%I t
+      where t.user_id = $1 and t.id::text = any($2)', tbl, tbl)
+     into alive using p_owner, array(select pg_catalog.split_part(x, ':', 2) from pg_catalog.unnest(fresh) x
+      where pg_catalog.split_part(x, ':', 1) = tbl);
+    fresh := array(select x from pg_catalog.unnest(fresh) x where not x = any(alive));
+   end loop;
+   exit when pg_catalog.cardinality(fresh) = 0 or round >= 12;
+   known := known || fresh;
+  end loop;
+  with gone as (
+   delete from public.action_changes h using public.actions a
+    where h.action_no = a.no and a.user_id = p_owner and h.action_no <> purge_action
+     and ((h.row_pk ? 'id' and (h.table_name || ':' || (h.row_pk->>'id')) = any(known))
+      or (not h.row_pk ? 'id' and public.lemma_journal_row_on_path(h.old, h.new, p_project, known))
+      or exists(select 1 from public.action_changes pc where pc.action_no = purge_action and pc.op = 'delete'
+       and pc.table_name = h.table_name and pc.row_pk = h.row_pk))
+    returning h.action_no)
+  select coalesce(pg_catalog.array_agg(distinct g.action_no), '{}') into touched from gone g;
   -- Actions left with no changes go too; undo links to them are cleared first. Actions that still hold other
   -- changes keep their undo state.
   select coalesce(pg_catalog.array_agg(a.no), '{}') into touched from public.actions a
@@ -515,7 +640,7 @@ begin
  end if;
  delete from public.project_deletions where user_id = p_owner and project_id = p_project;
  return pg_catalog.jsonb_build_object('projectId', p_project,
-  'storage', pg_catalog.jsonb_build_object('sources', source_keys, 'tutorInk', ink_keys));
+  'pendingFiles', (select count(*) from public.storage_cleanup c where c.user_id = p_owner));
 end
 $$;
 revoke all on function public.lemma_purge_project_rows(uuid, uuid) from public, anon, authenticated;
@@ -538,7 +663,8 @@ $$;
 revoke all on function public.lemma_purge_project(uuid) from public, anon;
 grant execute on function public.lemma_purge_project(uuid) to authenticated, service_role;
 
--- The caller's paths whose 7 days in Deleted are over (the app calls this when Paths opens).
+-- The caller's paths whose 7 days in Deleted are over, at most five per call; the app calls again while `remaining`
+-- is above zero. A path that no longer qualifies (restored meanwhile) is skipped.
 create function public.lemma_purge_expired_projects()
 returns jsonb
 language plpgsql
@@ -548,23 +674,57 @@ as $$
 declare
  uid uuid := auth.uid();
  due record;
- result jsonb;
  purged integer := 0;
- sources jsonb := '[]';
- ink jsonb := '[]';
 begin
  if uid is null then
   raise exception 'Sign in to delete paths' using errcode = '42501';
  end if;
  for due in select d.project_id from public.project_deletions d where d.user_id = uid and d.purge_after <= pg_catalog.now()
-  order by d.purge_after limit 5 loop
-  result := public.lemma_purge_project_rows(uid, due.project_id);
-  purged := purged + 1;
-  sources := sources || (result->'storage'->'sources');
-  ink := ink || (result->'storage'->'tutorInk');
+  order by d.purge_after, d.project_id limit 5 loop
+  begin
+   perform public.lemma_purge_project_rows(uid, due.project_id);
+   purged := purged + 1;
+  exception when sqlstate 'P0002' then null;
+  end;
  end loop;
- return pg_catalog.jsonb_build_object('purged', purged, 'storage', pg_catalog.jsonb_build_object('sources', sources, 'tutorInk', ink));
+ return pg_catalog.jsonb_build_object('purged', purged,
+  'remaining', (select count(*) from public.project_deletions d where d.user_id = uid and d.purge_after <= pg_catalog.now()),
+  'pendingFiles', (select count(*) from public.storage_cleanup c where c.user_id = uid));
 end
 $$;
 revoke all on function public.lemma_purge_expired_projects() from public, anon;
 grant execute on function public.lemma_purge_expired_projects() to authenticated, service_role;
+
+-- The app's side of storage_cleanup: the caller's files still to remove, and its acknowledgement once the Storage API
+-- has removed them. Unacknowledged files stay and are offered again.
+create function public.lemma_storage_cleanup_pending(p_limit integer default 100)
+returns setof jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+ select pg_catalog.jsonb_build_object('id', c.id, 'bucket', c.bucket, 'key', c.object_key)
+ from public.storage_cleanup c
+ where c.user_id = auth.uid()
+ order by c.created_at, c.id
+ limit greatest(1, least(coalesce(p_limit, 100), 500))
+$$;
+revoke all on function public.lemma_storage_cleanup_pending(integer) from public, anon;
+grant execute on function public.lemma_storage_cleanup_pending(integer) to authenticated, service_role;
+
+create function public.lemma_storage_cleanup_done(p_ids uuid[])
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare removed integer;
+begin
+ delete from public.storage_cleanup c where c.user_id = auth.uid() and c.id = any(p_ids);
+ get diagnostics removed = row_count;
+ return removed;
+end
+$$;
+revoke all on function public.lemma_storage_cleanup_done(uuid[]) from public, anon;
+grant execute on function public.lemma_storage_cleanup_done(uuid[]) to authenticated, service_role;

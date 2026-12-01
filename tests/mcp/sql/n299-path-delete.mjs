@@ -7,6 +7,8 @@ const db=new PGlite();
 const q=async(s,p=[])=>(await db.query(s,p)).rows;
 const one=async(s,p=[])=>(await q(s,p))[0];
 const owner='11111111-1111-1111-1111-111111111111';
+const undo=async no=>one('select public.undo_action($1,$2) r',[owner,no]);
+const lastAction=async tool=>(await one("select max(no)::int n from public.actions where user_id=$1 and tool=$2",[owner,tool])).n;
 const other='22222222-2222-2222-2222-222222222222';
 const u=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const as=async who=>{
@@ -75,6 +77,24 @@ async function seed(who,base){
  await q("insert into public.tutor_turn_attachments(id,user_id,turn_id,position,kind,mime_type,byte_size) values($1,$2,$3,0,'drawing','image/png',100)",[ids.inkA,who,ids.turnA]);
  // An earlier edit of path A's note and path B's note in one action: the journal keeps only path B's half.
  await q("update public.notes set back='Edited' where user_id=$1",[who]);
+ // Paths that use A's concepts only through an attempt tag (Topology) or a practice topic (Measure).
+ Object.assign(ids,{c:u(base+40),d:u(base+41),cpD:u(base+42),tagOnly:u(base+43),topicOnly:u(base+44)});
+ await q("insert into public.projects(id,user_id,subject_id,slug,title,goal,status) values($1,$2,$3,'topology','Topology','Study','active')",[ids.c,who,ids.subject]);
+ await q("insert into public.projects(id,user_id,subject_id,slug,title,goal,status) values($1,$2,$3,'measure','Measure','Study','active')",[ids.d,who,ids.subject]);
+ await q("insert into public.checkpoints(id,user_id,project_id,code,position,title,objective,criterion,steps) values($1,$2,$3,'CP1',1,'Sigma','Know sigma','Proof',$4::jsonb)",[ids.cpD,who,ids.d,steps]);
+ for(const [id,slug,name] of [[ids.tagOnly,'preimage','Preimage'],[ids.topicOnly,'support','Support']])
+  await q("insert into public.concepts(id,user_id,subject_id,slug,name) values($1,$2,$3,$4,$5)",[id,who,ids.subject,slug,name]);
+ for(const c of [ids.tagOnly,ids.topicOnly])await q("insert into public.checkpoint_concepts(user_id,checkpoint_id,concept_id) values($1,$2,$3)",[who,ids.cpA2,c]);
+ const attemptC=(await one("insert into public.attempts(user_id,project_id,item_kind) values($1,$2,'practice') returning id",[who,ids.c])).id;
+ await q("insert into public.attempt_tags(user_id,attempt_id,concept_id,facet) values($1,$2,$3,'use')",[who,attemptC,ids.tagOnly]);
+ await q("insert into public.practice_topics(id,user_id,title,next_due_date,checkpoint_id,concept_id) values($1,$2,'Supports','2026-12-10',$3,$4)",[u(base+45),who,ids.cpD,ids.topicOnly]);
+ // A note, card and review in A, edited and then deleted before A is trashed: their history must go with A.
+ const doomed=(await one("insert into public.notes(user_id,project_id,front,back) values($1,$2,'Doomed note front','Doomed note back') returning id",[who,ids.a])).id;
+ const doomedCard=(await one("insert into public.cards(user_id,note_id,ord) values($1,$2,1) returning id",[who,doomed])).id;
+ await q("insert into public.reviews(user_id,card_id,rating,state_before,duration_ms,prev) values($1,$2,3,0,500,'{}')",[who,doomedCard]);
+ await q("update public.notes set back='Doomed note edited' where id=$1",[doomed]);
+ await q("delete from public.notes where id=$1",[doomed]);
+ Object.assign(ids,{doomed,doomedCard});
  return ids;
 }
 
@@ -98,8 +118,9 @@ try{
  // The confirmation sheet's preview, including the concept shared with Complex Analysis.
  await as(owner);
  const preview=(await one('select public.lemma_project_delete_preview($1) p',[mine.a])).p;
+ // Every kind of reference counts: Topology uses one only through an attempt tag, Measure only through a practice topic.
  assert.deepEqual(preview,{title:'Analysis 1 Probability',checkpoints:2,sessions:1,cards:1,sources:1,timeEntries:1,tasks:1,calendarBlocks:1,
-  concepts:2,sharedConcepts:1,sharedPaths:['Complex Analysis']});
+  concepts:4,sharedConcepts:3,sharedPaths:['Complex Analysis','Measure','Topology']});
 
  // Moving to Deleted needs the exact name; the path leaves the library and waits 7 days in Deleted.
  await assert.rejects(q("select public.lemma_trash_project($1,'analysis 1 probability')",[mine.a]),/Type the path's name exactly/);
@@ -117,6 +138,32 @@ try{
  assert.equal((await one('select count(*)::int n from public.project_deletions')).n,0);
  await root();
  assert.ok(Object.keys(await projectRows(mine.a)).length>=10);
+
+ // Undo keeps Deleted and the status together. Undoing the move to Deleted brings the path back and cancels its
+ // erasure; undoing a restore puts it back in Deleted; another writer moving it out of archived also cancels it.
+ await as(owner);
+ await q("select public.lemma_trash_project($1,'Analysis 1 Probability')",[mine.a]);
+ await undo(await lastAction('delete_path'));
+ await root();
+ assert.deepEqual(await one('select status from public.projects where id=$1',[mine.a]),{status:'active'});
+ assert.equal((await one('select count(*)::int n from public.project_deletions where project_id=$1',[mine.a])).n,0);
+ await as(owner);
+ assert.equal((await one('select public.lemma_purge_expired_projects() r')).r.purged,0);
+ await q("select public.lemma_trash_project($1,'Analysis 1 Probability')",[mine.a]);
+ await q('select public.lemma_restore_deleted_project($1)',[mine.a]);
+ await undo(await lastAction('restore_deleted_path'));
+ await root();
+ assert.deepEqual(await one('select status from public.projects where id=$1',[mine.a]),{status:'archived'});
+ assert.equal((await one('select count(*)::int n from public.project_deletions where project_id=$1',[mine.a])).n,1);
+ // The MCP edits status directly (service role): leaving archived takes the path out of Deleted, in the same action.
+ await q("update public.projects set status='paused' where id=$1",[mine.a]);
+ assert.equal((await one('select count(*)::int n from public.project_deletions where project_id=$1',[mine.a])).n,0);
+ await q("update public.project_deletions set purge_after=now()-interval '1 minute' where project_id=$1",[mine.a]);
+ await as(owner);
+ assert.equal((await one('select public.lemma_purge_expired_projects() r')).r.purged,0);
+ await q("select public.lemma_set_project_status($1,'active')",[mine.a]);
+ await root();
+ assert.ok(Object.keys(await projectRows(mine.a)).length>=10,'undo and status changes never erased the path');
 
  // Nobody else can trash, restore, preview or purge it; a purge needs Deleted first; no direct writes or helpers.
  await as(other);
@@ -138,7 +185,18 @@ try{
  await as(owner);
  await q("select public.lemma_trash_project($1,'Analysis 1 Probability')",[mine.a]);
  const purged=(await one('select public.lemma_purge_project($1) r',[mine.a])).r;
- assert.deepEqual(purged.storage,{sources:[owner+'/'+mine.sourceA+'.pdf'],tutorInk:[owner+'/'+mine.inkA]});
+ assert.equal(purged.pendingFiles,2);
+ // Its files wait in the owner's outbox until the app has removed them and said so; nobody else can see or clear them.
+ const pending=(await q('select public.lemma_storage_cleanup_pending() r')).map(r=>r.r);
+ assert.deepEqual(pending.map(f=>[f.bucket,f.key]).sort(),[['sources',owner+'/'+mine.sourceA+'.pdf'],['tutor-ink',owner+'/'+mine.inkA]]);
+ await as(other);
+ assert.equal((await q('select public.lemma_storage_cleanup_pending() r')).length,0);
+ assert.equal((await one('select public.lemma_storage_cleanup_done($1::uuid[]) n',[pending.map(f=>f.id)])).n,0);
+ await as(owner);
+ assert.equal((await one('select public.lemma_storage_cleanup_done($1::uuid[]) n',[[pending[0].id]])).n,1);
+ assert.equal((await q('select public.lemma_storage_cleanup_pending() r')).length,1,'an unacknowledged file is offered again');
+ assert.equal((await one('select public.lemma_storage_cleanup_done($1::uuid[]) n',[[pending[1].id]])).n,1);
+ assert.equal((await q('select public.lemma_storage_cleanup_pending() r')).length,0);
  await root();
  assert.deepEqual(await projectRows(mine.a),{});
  for(const [table,column,id] of [['projects','id',mine.a],['checkpoints','id',mine.cpA1],['sessions','id',mine.sessionA],['tasks','id',mine.taskA],
@@ -157,8 +215,17 @@ try{
  assert.deepEqual((await one('select cued from public.items where id=$1',[mine.itemB])).cued,[mine.kept]);
  assert.equal((await one('select count(*)::int n from public.concepts where id=$1',[mine.kept])).n,1);
  // The journal no longer holds anything about path A or its concepts; the mixed edit keeps path B's half.
- for(const id of [mine.a,mine.cpA1,mine.cpA2,mine.onlyA,mine.taskA,mine.entryA,mine.blockA,mine.sourceA,mine.threadA])
+ for(const id of [mine.a,mine.cpA1,mine.cpA2,mine.onlyA,mine.taskA,mine.entryA,mine.blockA,mine.sourceA,mine.threadA,mine.doomed,mine.doomedCard])
   assert.equal((await one("select count(*)::int n from public.action_changes where row_pk::text like '%'||$1||'%' or coalesce(old::text,'') like '%'||$1||'%' or coalesce(new::text,'') like '%'||$1||'%'",[id])).n,0,'journal still mentions '+id);
+ const doomedHistory=who=>one("select count(*)::int n from public.action_changes c join public.actions a on a.no=c.action_no where a.user_id=$1 and (coalesce(c.old::text,'') like '%Doomed note%' or coalesce(c.new::text,'') like '%Doomed note%')",[who]);
+ assert.equal((await doomedHistory(owner)).n,0,'content deleted before the path was trashed is gone from the journal');
+ assert.equal((await doomedHistory(other)).n,3,'the other account keeps its own history');
+ assert.ok((await one("select count(*)::int n from public.action_changes c join public.actions a on a.no=c.action_no where a.user_id=$1 and c.table_name='projects' and c.row_pk->>'id'=$2",[owner,mine.c])).n>0,
+  'Topology keeps its history');
+ // Topology loses only the attempt tag on the deleted concept; Measure's practice topic is unlinked from it.
+ assert.equal((await one('select count(*)::int n from public.attempt_tags where concept_id=$1',[mine.tagOnly])).n,0);
+ assert.equal((await one('select count(*)::int n from public.attempts where project_id=$1',[mine.c])).n,1);
+ assert.deepEqual(await one('select concept_id from public.practice_topics where checkpoint_id=$1',[mine.cpD]),{concept_id:null});
  // The shared concept's own history is gone; Complex Analysis's surviving rows may still name it in their history.
  assert.equal((await one("select count(*)::int n from public.action_changes where row_pk::text like '%'||$1||'%'",[mine.shared])).n,0);
  assert.equal((await one("select count(*)::int n from public.action_changes c join public.actions a on a.no=c.action_no where a.user_id=$1 and c.table_name='notes' and c.new->>'back'='Edited'",[owner])).n,1);
@@ -181,15 +248,32 @@ try{
  assert.equal((await one('select count(*)::int n from public.concepts where user_id=$1',[owner])).n,0);
  assert.deepEqual(await accountRows(other),theirsBefore);
 
+ // Expired paths are erased five per call; the app calls again while some remain.
+ for(let i=0;i<6;i++){
+  await root();
+  await q("insert into public.projects(id,user_id,slug,title,goal,status) values($1,$2,$3,$4,'Study','active')",[u(300+i),owner,'batch-'+i,'Batch '+i]);
+  await as(owner);
+  await q('select public.lemma_trash_project($1,$2)',[u(300+i),'Batch '+i]);
+ }
+ await root();
+ await q("update public.project_deletions set purge_after=now()-interval '1 minute' where user_id=$1",[owner]);
+ await as(owner);
+ assert.deepEqual((await one('select public.lemma_purge_expired_projects() r')).r,{purged:5,remaining:1,pendingFiles:0});
+ assert.deepEqual((await one('select public.lemma_purge_expired_projects() r')).r,{purged:1,remaining:0,pendingFiles:0});
+ await root();
+ assert.equal((await one("select count(*)::int n from public.projects where user_id=$1 and slug like 'batch-%'",[owner])).n,0);
+
  // Grants: signed-in callers only; the purge internals and helpers are never callable from the browser.
- for(const fn of ['lemma_project_delete_preview(uuid)','lemma_trash_project(uuid,text)','lemma_restore_deleted_project(uuid)','lemma_purge_project(uuid)','lemma_purge_expired_projects()']){
+ for(const fn of ['lemma_project_delete_preview(uuid)','lemma_trash_project(uuid,text)','lemma_restore_deleted_project(uuid)','lemma_purge_project(uuid)','lemma_purge_expired_projects()',
+  'lemma_storage_cleanup_pending(integer)','lemma_storage_cleanup_done(uuid[])']){
   assert.equal((await one(`select has_function_privilege('anon','public.${fn}','EXECUTE') ok`)).ok,false,fn);
   assert.equal((await one(`select has_function_privilege('authenticated','public.${fn}','EXECUTE') ok`)).ok,true,fn);
  }
- for(const fn of ['lemma_purge_project_rows(uuid,uuid)','lemma_project_purge_active(uuid)','lemma_project_concepts(uuid,uuid)'])
+ for(const fn of ['lemma_purge_project_rows(uuid,uuid)','lemma_project_purge_active(uuid)','lemma_project_concepts(uuid,uuid)',
+  'lemma_concept_project_refs(uuid)','lemma_journal_row_on_path(jsonb,jsonb,uuid,text[])','lemma_project_deletion_follows_status()'])
   for(const role of ['anon','authenticated'])
    assert.equal((await one(`select has_function_privilege('${role}','public.${fn}','EXECUTE') ok`)).ok,false,role+' '+fn);
- for(const privilege of ['INSERT','UPDATE','DELETE','TRUNCATE'])
-  assert.equal((await one(`select has_table_privilege('authenticated','public.project_deletions','${privilege}') ok`)).ok,false,privilege);
+ for(const table of ['project_deletions','storage_cleanup'])for(const privilege of ['INSERT','UPDATE','DELETE','TRUNCATE'])
+  assert.equal((await one(`select has_table_privilege('authenticated','public.${table}','${privilege}') ok`)).ok,false,table+' '+privilege);
  console.log('n299 path delete: ok');
 }finally{await db.close();}

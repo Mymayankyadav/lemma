@@ -11,17 +11,35 @@ const row=(status:string,pinned=false)=>({id:'p1',user_id:'owner',slug:'analysis
  status,pinned,subject_id:'sub',created_at:'2026-11-01T00:00:00Z'})
 let calls:Array<[string,...unknown[]]>=[]
 let stored=row('active')
+// The server's storage_cleanup outbox: the purge commits its files here; only acknowledged ones leave.
+type Pending={id:string;bucket:string;key:string}
+let outbox:Pending[]=[],failing=new Set<string>(),loseResponse=false
+const file=(bucket:string,key:string)=>({id:bucket+':'+key,bucket,key})
 const client={auth:{getUser:async()=>({data:{user:{id:'owner'}},error:null})},
  rpc(name:string,args?:Record<string,unknown>){
   calls.push(['rpc',name,args])
   if(name==='lemma_set_project_status'){stored={...stored,status:String(args?.p_status)};return Promise.resolve({data:stored,error:null})}
   if(name==='lemma_archived_project_summaries')return Promise.resolve({data:[{id:'p2',slug:'old',title:'Old',status:'archived'}],error:null})
-  if(name==='lemma_purge_project')return Promise.resolve({data:{projectId:args?.p_project,storage:{sources:['owner/a.pdf'],tutorInk:['owner/i1','owner/i2']}},error:null})
-  if(name==='lemma_purge_expired_projects')return Promise.resolve({data:{purged:2,storage:{sources:[],tutorInk:Array.from({length:150},(_,i)=>'owner/x'+i)}},error:null})
+  if(name==='lemma_purge_project'){
+   outbox.push(file('sources','owner/a.pdf'),file('tutor-ink','owner/i1'),file('tutor-ink','owner/i2'))
+   // The purge committed, but its response never reached the app.
+   if(loseResponse)return Promise.reject(new TypeError('Failed to fetch'))
+   return Promise.resolve({data:{projectId:args?.p_project,pendingFiles:3},error:null})
+  }
+  if(name==='lemma_purge_expired_projects')return Promise.resolve({data:{purged:2,remaining:0,pendingFiles:150},error:null})
+  if(name==='lemma_storage_cleanup_pending')return Promise.resolve({data:outbox.slice(0,Number(args?.p_limit)),error:null})
+  if(name==='lemma_storage_cleanup_done'){
+   const ids=new Set(args?.p_ids as string[]),before=outbox.length
+   outbox=outbox.filter(entry=>!ids.has(entry.id))
+   return Promise.resolve({data:before-outbox.length,error:null})
+  }
   if(name==='lemma_trash_project')return Promise.resolve({data:{projectId:args?.p_project,requestedAt:'2026-12-01T10:00:00Z',purgeAfter:'2026-12-08T10:00:00Z'},error:null})
   throw new Error('Unexpected RPC '+name)
  },
- storage:{from(bucket:string){return {remove(keys:string[]){calls.push(['remove',bucket,keys.length]);return Promise.resolve({data:[],error:null})}}}},
+ storage:{from(bucket:string){return {remove(keys:string[]){
+  calls.push(['remove',bucket,keys])
+  return Promise.resolve(failing.has(bucket)?{data:null,error:{message:'Storage unavailable'}}:{data:keys.map(name=>({name})),error:null})
+ }}}},
  from(table:string){
   const q:any={update(patch:Record<string,unknown>){
    calls.push(['update',table,patch])
@@ -33,20 +51,47 @@ const client={auth:{getUser:async()=>({data:{user:{id:'owner'}},error:null})},
   }}
   return q
  }}
-beforeEach(()=>{calls=[];stored=row('active');vi.mocked(liveClient).mockReturnValue(client as never)})
+beforeEach(()=>{calls=[];stored=row('active');outbox=[];failing=new Set();loseResponse=false;vi.mocked(liveClient).mockReturnValue(client as never)})
+const steps=()=>calls.map(call=>call[0]==='rpc'?String(call[1]):call[0]+' '+String(call[1]))
 
 describe('N299 live path status',()=>{
- it('moves a path to Deleted with the typed name, and Delete now removes its files with the Storage API',async()=>{
+ it('moves a path to Deleted with the typed name, and Delete now removes its files and acknowledges them',async()=>{
   const api=new LiveAdapter()
   expect(await api.trashProject('p1','Analysis')).toEqual({requestedAt:'2026-12-01T10:00:00Z',purgeAfter:'2026-12-08T10:00:00Z'})
   expect(calls).toEqual([['rpc','lemma_trash_project',{p_project:'p1',p_confirm:'Analysis'}]])
   calls=[]
-  await api.purgeProject('p1')
-  expect(calls).toEqual([['rpc','lemma_purge_project',{p_project:'p1'}],['remove','sources',1],['remove','tutor-ink',2]])
+  expect(await api.purgeProject('p1')).toEqual({filesPending:0})
+  expect(calls).toEqual([['rpc','lemma_purge_project',{p_project:'p1'}],['rpc','lemma_storage_cleanup_pending',{p_limit:100}],
+   ['remove','sources',['owner/a.pdf']],['remove','tutor-ink',['owner/i1','owner/i2']],
+   ['rpc','lemma_storage_cleanup_done',{p_ids:['sources:owner/a.pdf','tutor-ink:owner/i1','tutor-ink:owner/i2']}],
+   ['rpc','lemma_storage_cleanup_pending',{p_limit:100}]])
+  expect(outbox).toEqual([])
  })
- it('erases expired paths and removes their files in batches of at most 100',async()=>{
-  expect(await new LiveAdapter().purgeExpiredProjects()).toBe(2)
-  expect(calls.slice(1)).toEqual([['remove','tutor-ink',100],['remove','tutor-ink',50]])
+ it('reports files still pending when Storage refuses, keeps them unacknowledged, and removes them on a later call',async()=>{
+  const api=new LiveAdapter()
+  failing.add('tutor-ink')
+  expect(await api.purgeProject('p1')).toEqual({filesPending:2})
+  expect(outbox.map(entry=>entry.key)).toEqual(['owner/i1','owner/i2'])
+  failing.clear();calls=[]
+  // As after a reload: nothing but the outbox remembers the files.
+  expect(await new LiveAdapter().removeDeletedPathFiles()).toBe(0)
+  expect(steps()).toEqual(['lemma_storage_cleanup_pending','remove tutor-ink','lemma_storage_cleanup_done','lemma_storage_cleanup_pending'])
+  expect(outbox).toEqual([])
+ })
+ it('still removes the files when the purge response is lost',async()=>{
+  loseResponse=true
+  await expect(new LiveAdapter().purgeProject('p1')).rejects.toThrow('Failed to fetch')
+  expect(outbox).toHaveLength(3)
+  expect(await new LiveAdapter().removeDeletedPathFiles()).toBe(0)
+  expect(outbox).toEqual([])
+ })
+ it('removes only the keys the outbox lists, 100 at a time',async()=>{
+  outbox=Array.from({length:150},(_,i)=>file('tutor-ink','owner/x'+i))
+  expect(await new LiveAdapter().purgeExpiredProjects()).toEqual({purged:2,remaining:0})
+  expect(await new LiveAdapter().removeDeletedPathFiles()).toBe(0)
+  const removed=calls.filter(call=>call[0]==='remove').map(call=>call[2] as string[])
+  expect(removed.map(keys=>keys.length)).toEqual([100,50])
+  expect(removed.flat()).toEqual(Array.from({length:150},(_,i)=>'owner/x'+i))
  })
  it('archives through lemma_set_project_status instead of a direct update',async()=>{
   const project=await new LiveAdapter().updateProject('p1',{status:'archived'})

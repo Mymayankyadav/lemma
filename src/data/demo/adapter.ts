@@ -1294,19 +1294,24 @@ export class DemoAdapter implements LemmaApi {
       return clone(row);
     });
   }
-  async purgeProject(id: string): Promise<void> {
+  async purgeProject(id: string): Promise<{ filesPending: number }> {
     this.transaction(()=>{
       const project=this.ownPath(id);
       found(project.deletion,"Deleted path");
       this.purgeProjectRows(id);
     });
+    return {filesPending:0};
   }
-  async purgeExpiredProjects(): Promise<number> {
+  async purgeExpiredProjects(): Promise<{ purged: number; remaining: number }> {
     return this.transaction(()=>{
-      const due=this.store.projects.filter(p=>p.deletion&&Date.parse(p.deletion.purgeAfter)<=Date.now());
+      const due=this.store.projects.filter(p=>p.deletion&&Date.parse(p.deletion.purgeAfter)<=Date.now()).slice(0,5);
       for(const project of due)this.purgeProjectRows(project.id);
-      return due.length;
+      const remaining=this.store.projects.filter(p=>p.deletion&&Date.parse(p.deletion.purgeAfter)<=Date.now()).length;
+      return {purged:due.length,remaining};
     });
+  }
+  async removeDeletedPathFiles(): Promise<number> {
+    return 0;
   }
   /** N299: the path, everything recorded under it, and its concepts with their links (shared ones included). */
   private purgeProjectRows(id: string) {
