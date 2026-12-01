@@ -2,10 +2,12 @@ import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import {reviewHref} from '../../../data/review-target';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
-import {useMemo,useState} from 'react';
+import {useEffect,useMemo,useState} from 'react';
+import {useQueryClient} from '@tanstack/react-query';
 import {Link,useLocation,useNavigate} from 'react-router';
-import {Archive,Pause,Pin,PinOff,Play,Plus,RotateCcw,CircleCheck} from 'lucide-react';
-import {useArchivedProjects,useDeckTree,useProjects,useUpdateProject} from '../../../data/hooks';
+import {Archive,Pause,Pin,PinOff,Play,Plus,RotateCcw,CircleCheck,Trash2} from 'lucide-react';
+import {useArchivedProjects,useDeckTree,useProjects,useRestoreDeletedProject,useUpdateProject} from '../../../data/hooks';
+import {getApi} from '../../../data';
 import type {ProjectStatus,ProjectSummary} from '../../../data/types';
 import {HubHeader} from '../../../app/v7/PageHeaders';
 import {useReadingIntent} from '../../../app/v7/readingIntent';
@@ -23,6 +25,7 @@ import {SubjectMark,subjectClass} from '../../../ui/v7/Subject';
 import {useToast} from '../../../ui/Toast';
 import {kitSubject} from '../../atlas/v7/model';
 import {countByFilter,dueBySlug,filterWord,groupBySubject,matchesFilter,matchesSearch,nowLine,orderPaths,ownPaths,pathFilters,scheduleTone,type PathFilter} from './pathsModel';
+import {DeletePathSheet} from './DeletePathSheet';
 import './paths.css';
 
 const newPathModule=createLazyModule(()=>import('./NewPathSheet'));
@@ -50,8 +53,15 @@ function PathCard({project,due,pinnedCount,selected}:{project:ProjectSummary;due
    notify(message,{tone:'success',action:{label:'Undo',onClick:()=>{void update.mutateAsync({id:project.id,patch:undo}).catch(()=>notify('Could not undo',{tone:'danger'}));}}});
   }catch(error){notify(error instanceof Error?error.message:'Could not update this path',{tone:'danger'});}
  }
- const items=project.status==='archived'
-  ?[{label:'Restore',icon:<RotateCcw aria-hidden="true"/>,onClick:()=>{void change({status:'active'},'Path restored',{status:'archived'});}}]
+ const restoreDeleted=useRestoreDeletedProject();
+ const [deleting,setDeleting]=useState<'trash'|'purge'|null>(null);
+ const deleteItem={label:'Delete…',icon:<Trash2 aria-hidden="true"/>,onClick:()=>setDeleting('trash')};
+ const items=project.deletion
+  ?[{label:'Restore',icon:<RotateCcw aria-hidden="true"/>,onClick:()=>{void restoreDeleted.mutateAsync(project.id)
+     .then(()=>notify('Path restored',{tone:'success'}),(error:unknown)=>notify(error instanceof Error?error.message:'Could not restore this path',{tone:'danger'}));}},
+    {label:'Delete now',icon:<Trash2 aria-hidden="true"/>,onClick:()=>setDeleting('purge')}]
+  :project.status==='archived'
+  ?[{label:'Restore',icon:<RotateCcw aria-hidden="true"/>,onClick:()=>{void change({status:'active'},'Path restored',{status:'archived'});}},deleteItem]
   :[
    {label:project.pinned?'Unpin':'Pin',icon:project.pinned?<PinOff aria-hidden="true"/>:<Pin aria-hidden="true"/>,onClick:()=>{void change({pinned:!project.pinned},project.pinned?'Path unpinned':'Path pinned',{pinned:!!project.pinned});}},
    project.status==='paused'
@@ -59,6 +69,7 @@ function PathCard({project,due,pinnedCount,selected}:{project:ProjectSummary;due
     :{label:'Pause',icon:<Pause aria-hidden="true"/>,onClick:()=>{void change({status:'paused'},'Path paused',{status:project.status});}},
    ...(project.status!=='done'?[{label:'Mark done',icon:<CircleCheck aria-hidden="true"/>,onClick:()=>{void change({status:'done'},'Path marked done',{status:project.status});}}]:[]),
    {label:'Archive',icon:<Archive aria-hidden="true"/>,onClick:()=>{void change({status:'archived'},'Path archived',{status:project.status});}},
+   deleteItem,
   ];
  return <li className={'v7-paths-card '+klass} data-path={project.slug} data-v7-signature={signature} data-v7-layer="raised">
   <Link className="v7-paths-cover" to={href} viewTransition={sharedNavigation} {...readingIntent} tabIndex={-1} aria-hidden="true"><Emblem subject={subject} seed={project.id} size={72} animate={false}/></Link>
@@ -69,7 +80,7 @@ function PathCard({project,due,pinnedCount,selected}:{project:ProjectSummary;due
     <RowMenu label={'More for '+project.title} title={project.title} items={items}/>
    </div>
    <p className="v7-paths-subject"><SubjectMark subject={subject}/><span>{project.subject?.name??'Unassigned'}</span>{project.pinned&&<span className="v7-paths-pinned"> · Pinned</span>}</p>
-   <p className="v7-paths-now">{nowLine(project)}</p>
+   <p className="v7-paths-now">{project.deletion?'Erased permanently on '+new Date(project.deletion.purgeAfter).toLocaleDateString(undefined,{day:'numeric',month:'short'}):nowLine(project)}</p>
    <div className="v7-paths-meter"><span role="meter" aria-label={project.title+' checkpoints demonstrated'} aria-valuemin={0} aria-valuemax={Math.max(1,project.total)} aria-valuenow={project.done}
     aria-valuetext={project.done+' of '+project.total}><span style={{width:(project.total?Math.min(100,project.done/project.total*100):0)+'%'}}/></span>
     <small>{project.done} of {project.total}</small></div>
@@ -79,8 +90,12 @@ function PathCard({project,due,pinnedCount,selected}:{project:ProjectSummary;due
     {project.status==='paused'&&<StatusBadge tone="warning">Paused</StatusBadge>}
    </div>
   </div>
+  {deleting&&<DeletePathSheet project={project} mode={deleting} onClose={()=>setDeleting(null)}/>}
  </li>;
 }
+
+/** N299: paths whose 7 days in Deleted are over are erased the first time Paths opens in a session. */
+let expiredPurgeStarted=false;
 
 /** PLAN §6.8: the Paths hub. Search, status chips, path cards with cover, meter and chips, and "Start a new path". */
 export default function PathsV7({embedded=false,selected}:{embedded?:boolean;selected?:string}={}){
@@ -89,12 +104,20 @@ export default function PathsV7({embedded=false,selected}:{embedded?:boolean;sel
  const animate=useBaseSurfaceMotion();
  const projects=useProjects(),decks=useDeckTree(),location=useLocation(),navigate=useNavigate();
  const [filter,setFilter]=useState<PathFilter>('active'),[query,setQuery]=useState(''),[limit,setLimit]=useState(PAGE);
- // N299: archived paths come from their own owner-checked list (the library read hides them).
+ // N299: archived paths and paths in Deleted come from their own owner-checked list (the library read hides them);
+ // its rows carry the deletion, so they replace any copy the library read returned.
  const archived=useArchivedProjects(Boolean(projects.data));
  const all=useMemo(()=>{
+  const hidden=new Map((archived.data??[]).map(row=>[row.id,row]));
   const ids=new Set((projects.data??[]).map(row=>row.id));
-  return ownPaths(projects.data&&[...projects.data,...(archived.data??[]).filter(row=>!ids.has(row.id))]);
+  return ownPaths(projects.data&&[...projects.data.map(row=>hidden.get(row.id)??row),...(archived.data??[]).filter(row=>!ids.has(row.id))]);
  },[projects.data,archived.data]);
+ const queries=useQueryClient();
+ useEffect(()=>{
+  if(!projects.data||!online||expiredPurgeStarted)return;
+  expiredPurgeStarted=true;
+  void getApi().purgeExpiredProjects().then(count=>{if(count>0)void queries.invalidateQueries();},()=>{expiredPurgeStarted=false;});
+ },[projects.data,online,queries]);
  const counts=useMemo(()=>countByFilter(all),[all]);
  const due=useMemo(()=>dueBySlug(decks.data),[decks.data]);
  const visible=useMemo(()=>orderPaths(all.filter(row=>matchesFilter(row,filter)&&matchesSearch(row,query))),[all,filter,query]);
@@ -118,7 +141,8 @@ export default function PathsV7({embedded=false,selected}:{embedded?:boolean;sel
   </HubHeader>
   {(all.length>0||projects.isPending)&&<RadioGroup label="Path status" className="v7-paths-filters" value={filter}
    onChange={item=>{setFilter(item);setLimit(PAGE);}}
-   options={pathFilters.map(item=>({value:item,className:'v7-filter-chip',children:filterWord[item]+(counts[item]>0?' '+counts[item]:'')}))}/>}
+   options={pathFilters.filter(item=>item!=='deleted'||counts.deleted>0||filter==='deleted')
+    .map(item=>({value:item,className:'v7-filter-chip',children:filterWord[item]+(counts[item]>0?' '+counts[item]:'')}))}/>}
   {!projects.data&&(!online?<p className="v7-paths-empty">Connect to load Paths on this device.</p>
    :projects.isPending?<><Skeleton/><Skeleton/></>:<div role="alert" className="v7-paths-empty"><p>Erratum: your paths didn’t load. Try again.</p><Button onClick={()=>{void projects.refetch();}}>Try again</Button></div>)}
   {projects.data&&<>

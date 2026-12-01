@@ -16,8 +16,12 @@ const client={auth:{getUser:async()=>({data:{user:{id:'owner'}},error:null})},
   calls.push(['rpc',name,args])
   if(name==='lemma_set_project_status'){stored={...stored,status:String(args?.p_status)};return Promise.resolve({data:stored,error:null})}
   if(name==='lemma_archived_project_summaries')return Promise.resolve({data:[{id:'p2',slug:'old',title:'Old',status:'archived'}],error:null})
+  if(name==='lemma_purge_project')return Promise.resolve({data:{projectId:args?.p_project,storage:{sources:['owner/a.pdf'],tutorInk:['owner/i1','owner/i2']}},error:null})
+  if(name==='lemma_purge_expired_projects')return Promise.resolve({data:{purged:2,storage:{sources:[],tutorInk:Array.from({length:150},(_,i)=>'owner/x'+i)}},error:null})
+  if(name==='lemma_trash_project')return Promise.resolve({data:{projectId:args?.p_project,requestedAt:'2026-12-01T10:00:00Z',purgeAfter:'2026-12-08T10:00:00Z'},error:null})
   throw new Error('Unexpected RPC '+name)
  },
+ storage:{from(bucket:string){return {remove(keys:string[]){calls.push(['remove',bucket,keys.length]);return Promise.resolve({data:[],error:null})}}}},
  from(table:string){
   const q:any={update(patch:Record<string,unknown>){
    calls.push(['update',table,patch])
@@ -32,6 +36,18 @@ const client={auth:{getUser:async()=>({data:{user:{id:'owner'}},error:null})},
 beforeEach(()=>{calls=[];stored=row('active');vi.mocked(liveClient).mockReturnValue(client as never)})
 
 describe('N299 live path status',()=>{
+ it('moves a path to Deleted with the typed name, and Delete now removes its files with the Storage API',async()=>{
+  const api=new LiveAdapter()
+  expect(await api.trashProject('p1','Analysis')).toEqual({requestedAt:'2026-12-01T10:00:00Z',purgeAfter:'2026-12-08T10:00:00Z'})
+  expect(calls).toEqual([['rpc','lemma_trash_project',{p_project:'p1',p_confirm:'Analysis'}]])
+  calls=[]
+  await api.purgeProject('p1')
+  expect(calls).toEqual([['rpc','lemma_purge_project',{p_project:'p1'}],['remove','sources',1],['remove','tutor-ink',2]])
+ })
+ it('erases expired paths and removes their files in batches of at most 100',async()=>{
+  expect(await new LiveAdapter().purgeExpiredProjects()).toBe(2)
+  expect(calls.slice(1)).toEqual([['remove','tutor-ink',100],['remove','tutor-ink',50]])
+ })
  it('archives through lemma_set_project_status instead of a direct update',async()=>{
   const project=await new LiveAdapter().updateProject('p1',{status:'archived'})
   expect(project.status).toBe('archived')

@@ -6,13 +6,13 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
-## N299 Archive and restore paths from the app
+## N299 Archive, restore and delete paths from the app
 
 Stage: Harden · Status: done · Needs: — · Assigned: chat-5130#q7zt
-Done = Archiving a path from Paths succeeds instead of failing with "new row violates row-level security policy visible_project". Archived paths are listed under the Archived filter and can be restored. Status changes stay owner-checked and journalled (undo still applies); visible_project and every other read are unchanged.
-Tests: tests/mcp/sql/n299-path-status.mjs (reproduces the RLS refusal, then archive, list, restore, ownership, provenance and grants) and tests/unit/data/n299-path-status.test.ts (live adapter routing).
-Scope: supabase/migrations/20261201110000_n299_path_status.sql, src/data/{api,hooks}.ts, src/data/live/adapter.ts, src/data/demo/adapter.ts, src/features/projects/v7/PathsV7.tsx, the tests above and docs/current/N299.md.
-Not: Deleting a path (N300), changing visible_project, or showing archived paths outside the Paths library.
+Done = Archiving a path from Paths succeeds instead of failing with "new row violates row-level security policy visible_project"; archived paths are listed under Archived and can be restored. A path can be deleted: after typing its name it moves to Deleted for 7 days (restorable), then (or at once with Delete now) every row about it is erased: sessions, checkpoints, notes, cards, reviews, sources and their files, evidence, tutor and exam threads, logged time, tasks, calendar blocks, deadlines, its Atlas concepts (shared ones too, with their links and evidence in other paths) and its journal entries. Nothing of another path or account is touched beyond those shared concepts' links. Status changes stay owner-checked and journalled.
+Tests: tests/mcp/sql/n299-path-status.mjs, tests/mcp/sql/n299-path-delete.mjs, tests/unit/data/n299-path-status.test.ts, tests/unit/v7/learning.test.ts (Deleted filter) and tests/e2e/v7-paths-delete.spec.ts.
+Scope: supabase/migrations/20261218010000_n299_path_status.sql, src/data/{api,hooks,types}.ts, src/data/live/adapter.ts, src/data/demo/{adapter,model}.ts, src/features/projects/v7/{PathsV7,DeletePathSheet,pathsModel}.tsx/ts and paths.css, the tests above and docs/current/N299.md.
+Not: Changing visible_project, showing archived paths outside the Paths library, account deletion, or a server-side scheduled purge.
 
 ## N298 Tutor header keeps long titles to two lines; quiet grounds show on the Tutor and in Warm Graphite OLED
 

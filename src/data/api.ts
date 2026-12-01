@@ -1,4 +1,4 @@
-import type { Settings, Style, Subject, HomeSummary, ProjectSummary, ProjectDetail, Project, NewProjectInput, CheckpointDetail, IngestProgress, Source, TranscribedSourcePage, SourceTranscriptionStat, SessionSummary, SessionDetail, Proposal, DeckNode, QueueFilter, ReviewItem, RecordReviewInput, CardState, CardRow, CardSearchFilters, CardSearchPage, CardDetail, CardHistoryPage, CardCommentsPage, NoteType, NoteKind, NoteStatus, CardComment, AtlasGraph, InsightData, Rating, PlanRevision, NewProjectDraftInput, PushDevice, SentNotification, NotifyHold, NotifyPreviewRow } from './types'
+import type { Settings, Style, Subject, HomeSummary, ProjectSummary, ProjectDetail, Project, ProjectDeletion, ProjectDeletePreview, NewProjectInput, CheckpointDetail, IngestProgress, Source, TranscribedSourcePage, SourceTranscriptionStat, SessionSummary, SessionDetail, Proposal, DeckNode, QueueFilter, ReviewItem, RecordReviewInput, CardState, CardRow, CardSearchFilters, CardSearchPage, CardDetail, CardHistoryPage, CardCommentsPage, NoteType, NoteKind, NoteStatus, CardComment, AtlasGraph, InsightData, Rating, PlanRevision, NewProjectDraftInput, PushDevice, SentNotification, NotifyHold, NotifyPreviewRow } from './types'
 
 export type LemmaErrorCode = 'not_found' | 'invalid' | 'conflict' | 'offline' | 'auth' | 'server' | 'not_implemented'
 export class LemmaError extends Error {
@@ -110,8 +110,18 @@ export interface LemmaApi {
  mergeSubjects(sourceId: string, targetId: string): Promise<void>
  /** List projects by latest activity. */
  listProjects(): Promise<ProjectSummary[]>
- /** N299: the owner's archived paths, for the Paths library's Archived filter (listProjects leaves them out). */
+ /** N299: the owner's archived paths and paths in Deleted (with `deletion`), for the Paths library's filters. */
  listArchivedProjects(): Promise<ProjectSummary[]>
+ /** N299: what deleting a path removes, for its confirmation. */
+ getProjectDeletePreview(id: string): Promise<ProjectDeletePreview>
+ /** N299: move a path to Deleted for 7 days; `confirmTitle` must be its exact title. */
+ trashProject(id: string, confirmTitle: string): Promise<ProjectDeletion>
+ /** N299: bring a path back from Deleted with the status it had. */
+ restoreDeletedProject(id: string): Promise<Project>
+ /** N299: erase a path in Deleted now: every row about it, its concepts and its files. */
+ purgeProject(id: string): Promise<void>
+ /** N299: erase the owner's paths whose 7 days in Deleted are over; returns how many. */
+ purgeExpiredProjects(): Promise<number>
  /** Read a project including proposed checkpoints. */
  getProject(slug: string): Promise<ProjectDetail>
  /** Create a project with a collision-safe slug. */

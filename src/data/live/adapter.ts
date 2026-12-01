@@ -164,6 +164,18 @@ function pathDueByCode(due:ReviewItem[],slug:string){
 }
 
 /** Owner-scoped implementation; all queries use the browser session and RLS. */
+/** N299: the files a purged path leaves in Storage (its PDFs; tutor drawings and photos), keyed under the owner. */
+type PurgedStorage={sources?:string[];tutorInk?:string[]}
+/** Remove a purged path's files with the Storage API. The rows are already gone, so a file that fails to go is an
+ *  unreachable orphan, never a broken link; the purge does not fail for it. */
+async function removePurgedStorage(db:ReturnType<typeof liveClient>,storage:PurgedStorage|undefined){
+ for(const [bucket,keys] of [['sources',storage?.sources??[]],['tutor-ink',storage?.tutorInk??[]]] as const){
+  for(let start=0;start<keys.length;start+=100){
+   const removed=await db.storage.from(bucket).remove(keys.slice(start,start+100)).catch((error:unknown)=>({error}))
+   if(removed.error)console.warn('Deleted path files could not all be removed from '+bucket,removed.error)
+  }
+ }
+}
 export class LiveAdapter implements LemmaApi {
  private readonly noteEdits=new Map<string,{operationId:string;expected:number;id:string}>();
  async getAdaptiveData(now?:Date){return (await import('../adaptive/live')).readAdaptiveData(now)}
@@ -448,6 +460,35 @@ export class LiveAdapter implements LemmaApi {
   // ST-5: one owner-scoped summary RPC replaces full-table downloads of
   // projects, checkpoints, prerequisites, notes, cards, sessions and sources.
   return checked(await db.rpc('project_summaries')) as ProjectSummary[]
+ }
+ async getProjectDeletePreview(...args: Parameters<LemmaApi['getProjectDeletePreview']>): ReturnType<LemmaApi['getProjectDeletePreview']> {
+  const [id]=args,db=liveClient()
+  await owner(db)
+  return checked(await db.rpc('lemma_project_delete_preview',{p_project:id})) as Awaited<ReturnType<LemmaApi['getProjectDeletePreview']>>
+ }
+ async trashProject(...args: Parameters<LemmaApi['trashProject']>): ReturnType<LemmaApi['trashProject']> {
+  const [id,confirmTitle]=args,db=liveClient()
+  await owner(db)
+  const row=checked(await db.rpc('lemma_trash_project',{p_project:id,p_confirm:confirmTitle})) as Row
+  return {requestedAt:String(row.requestedAt),purgeAfter:String(row.purgeAfter)}
+ }
+ async restoreDeletedProject(...args: Parameters<LemmaApi['restoreDeletedProject']>): ReturnType<LemmaApi['restoreDeletedProject']> {
+  const [id]=args,db=liveClient()
+  await owner(db)
+  return projectRow(checked(await db.rpc('lemma_restore_deleted_project',{p_project:id})) as Row)
+ }
+ async purgeProject(...args: Parameters<LemmaApi['purgeProject']>): ReturnType<LemmaApi['purgeProject']> {
+  const [id]=args,db=liveClient()
+  await owner(db)
+  const result=checked(await db.rpc('lemma_purge_project',{p_project:id})) as {storage?:PurgedStorage}
+  await removePurgedStorage(db,result.storage)
+ }
+ async purgeExpiredProjects(...args: Parameters<LemmaApi['purgeExpiredProjects']>): ReturnType<LemmaApi['purgeExpiredProjects']> {
+  const db=liveClient()
+  await owner(db)
+  const result=checked(await db.rpc('lemma_purge_expired_projects')) as {purged?:number;storage?:PurgedStorage}
+  await removePurgedStorage(db,result.storage)
+  return Number(result.purged??0)
  }
  async listArchivedProjects(...args: Parameters<LemmaApi['listArchivedProjects']>): ReturnType<LemmaApi['listArchivedProjects']> {
   const db=liveClient()
