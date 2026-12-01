@@ -108,6 +108,7 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
   const tickCount = Math.min(points.length, Math.max(2, Math.floor((right - left) / 51)));
   const ticks = new Set(Array.from({ length: tickCount }, (_, index) => tickCount > 1 ? Math.round(index * lastIndex / (tickCount - 1)) : 0));
   const groups = groupedEvents(chart.events);
+  const incomeEvent = expectedIncome && chart.events.find(event => event.date === expectedIncome.date && event.label === expectedIncome.label && event.amountMinor > 0);
   const eventPositions = points.flatMap((point, index) => {
     const group = groups.get(point.date);
     const value = point.expected ?? point.delayed;
@@ -155,7 +156,8 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
         {overflow.map(point => <path key={`${point.direction}-${point.delayed ?? false}`} className={point.delayed ? 'money-cash-line money-cash-line-delayed' : 'money-cash-line'}
           d={point.direction === 'up' ? `M${point.x - 4},${top + 4}l4,-5l4,5` : `M${point.x - 4},${bottom - 4}l4,5l4,-5`}/>)}
         {eventPositions.map(point => <circle key={point.date} cx={point.x} cy={point.y} r={point.group.every(event => event.cardDue) ? 3 : 4}
-          className="money-cash-marker"/>)}
+          className="money-cash-marker"><title>{point.group.map(event =>
+            `${event.label} ${moneyText(event.amountMinor, { signed: true, detail: event.amountMinor % 100 !== 0 })}`).join(', ')}</title></circle>)}
         {decision && lowIndex >= 0 && <g>
           <path d={`M${bracketX - 3},${yMarker(decision.minimumMinor)}H${bracketX + 3}M${bracketX},${yMarker(decision.minimumMinor)}V${reserveY}M${bracketX - 3},${reserveY}H${bracketX + 3}`} className="money-cash-bracket"/>
           <circle cx={xPoint(lowIndex)} cy={yMarker(decision.minimumMinor)} r="4.5" className="money-cash-decision"/>
@@ -181,6 +183,7 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
           <span aria-hidden="true">{point.direction === 'up' ? '↑ ' : '↓ '}</span>
           <strong>{exactMoney(point.value)}</strong> {plotDate(point.date)}{point.delayed ? ' if income is late' : ''}
           {!point.delayed && expectedIncome?.date === point.date ? ` after ${expectedIncome.label}` : ''}
+          {!point.delayed && incomeEvent?.date === point.date && <> <span>(<CashEventTotal event={incomeEvent}/>)</span></>}
         </li>)}
       </ul>}
       {(delayedCenter || expectedRange) && <div className="money-cash-legend">
@@ -194,5 +197,6 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
 }
 
 export function CashEventTotal({ event }: { event: CashEventItem }) {
-  return <Amount minor={event.amountMinor} signed detail={event.amountMinor % 100 !== 0}/>;
+  const { hidden } = useMoneyPrivacy();
+  return <>{!hidden && event.estimated && '≈ '}<Amount minor={event.amountMinor} signed detail={event.amountMinor % 100 !== 0}/></>;
 }

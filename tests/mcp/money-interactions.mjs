@@ -87,7 +87,11 @@ try {
       accountId: main, valueOn: historyOn.date, amountMinor: 50000,
     }));
   }
-  assert.equal((await single('select money_snapshot() value')).safeToSpend.value, 1513000);
+  const fallback = (await single('select money_snapshot() value')).safeToSpend;
+  assert.equal(fallback.value, 1513000);
+  const fallbackEnd = await single('select ($1::date+7)::text value', [day]);
+  assert.deepEqual(fallback.cashBreakdown, { startOn: day, minimumOn: fallbackEnd, startingMinor: 1527000,
+    incomeMinor: 0, scheduledMinor: 0, essentialsMinor: 14000, uncoveredMinor: 0, minimumMinor: 1513000 });
   assert.equal((await single('select money_home_summary(false) value')).study, true);
   assert.equal((await single('select money_home_summary(true) value')).exam, true);
 
@@ -597,6 +601,8 @@ try {
   const context = await mcp(grant.result.token, 'context', { purpose: 'review' });
   assert.equal(context.purpose, 'review');
   assert.equal(context.facts.balances, undefined);
+  assert.ok(context.facts.safeToSpend, 'basic context keeps the scoped allowance');
+  assert.equal(context.facts.safeToSpend.cashBreakdown, undefined, 'only the owner app receives cash breakdown terms');
   assert.ok(!JSON.stringify(context).includes(owner));
   const queryResult = await mcp(grant.result.token, 'query', { purpose: 'review', resource: 'entries', from: day, to: day });
   assert.ok(queryResult.items.length >= 1, JSON.stringify(queryResult));
@@ -634,13 +640,33 @@ try {
   assert.equal(proposal.status, 'pending');
   await setRole('authenticated', owner);
   assert.equal((await single('select money_snapshot() value')).goals.length, 0);
-  assert.ok((await single('select money_grant_audit($1) value', [grantId])).length >= 7);
+  const activity = await single('select money_grant_audit($1) value', [grantId]);
+  assert.ok(activity.length >= 7);
+  assert.ok(activity.some(row => row.tool === 'money_query' && row.summary === 'Queried posted entries'));
+  assert.ok(activity.some(row => row.tool === 'money_record' && row.summary === 'Refused · Requested a Money change'));
+  assert.ok(activity.some(row => row.tool === 'money_propose' && row.summary === 'Proposed an investment goal'));
+  assert.ok(!JSON.stringify(activity).includes('Suggested target'));
+  assert.ok(!JSON.stringify(activity).includes(grant.result.token));
+  const readOnlyId = randomUUID();
+  const readOnly = await applied(command('money_grants', 'create', readOnlyId, 0, {
+    label: 'Read-only chat', days: 30, purposes: ['general'], scopes: ['money.context.basic', 'money.query.entries'],
+  }));
+  const readOnlyPublic = (await single('select money_snapshot() value')).connections.find(row => row.id === readOnlyId);
+  assert.deepEqual(readOnlyPublic.scopes, ['money.context.basic', 'money.query.entries']);
+  assert.deepEqual(readOnlyPublic.purposes, ['general']);
+  await setRole('service_role');
+  const readOnlyAttempt = await mcp(readOnly.result.token, 'record', { purpose: 'general', command: omittedDate });
+  assert.equal(readOnlyAttempt.error.code, 'scope_denied');
+  await setRole('authenticated', owner);
+  assert.ok((await single('select money_snapshot() value')).connections.find(row => row.id === readOnlyId).lastUsedAt);
+  await applied(command('money_grants', 'revoke', readOnlyId, 1));
   await applied(command('money_grants', 'revoke', grantId, 1));
   await setRole('service_role');
   assert.equal((await mcp(grant.result.token, 'status', {})).error.code, 'scope_denied');
 
   // Saved options use the current owner's private data and only saved, reported input costs.
   await setRole('authenticated',owner);
+  assert.equal((await single('select money_grant_audit($1) value', [readOnlyId]))[0].summary, 'Refused · Recorded spending');
   const supplyVersion = (await single('select money_snapshot() value')).supplies.find(item=>item.id===supply).version;
   await applied(command('supply_items','observe',supply,supplyVersion,{quantity:'3',kind:'count',observedOn:day}));
   const beforeOptionSave = (await single('select money_snapshot() value')).watermark;

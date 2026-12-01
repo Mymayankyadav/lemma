@@ -88,10 +88,12 @@
     min-width: 0;
     margin: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--v7-space-2);
   }
 
   .money-cash-detail { padding: var(--v7-space-3); }
+  .money-cash-detail .money-chart-table { min-width: 0; }
   .money-cash-empty {
     display: grid;
     min-height: 112px;

@@ -1,6 +1,6 @@
 -- Preserve the served allowance and its existing fact fields. Supply the
 -- actual terms of the deterministic fallback while a new run is pending.
-create or replace function lemma_money.safe_to_spend(p_owner uuid) returns jsonb
+create function lemma_money.safe_to_spend(p_owner uuid,p_include_breakdown boolean) returns jsonb
 language plpgsql stable set search_path = '' as $$
 declare
   f jsonb := lemma_money.forecast(p_owner);
@@ -34,10 +34,27 @@ begin
   value_minor := greatest(0,minimum_minor-reserve);
   return lemma_money.fact(value_minor,'estimated',pg_catalog.now(),array['available-now','scheduled-outflows','reserve','classified-completed-months'])
     || pg_catalog.jsonb_build_object('note','Simple baseline with 120% of observed median monthly essentials through '||horizon::text)
-    || case when greatest(scheduled_minor,essentials_minor,abs(minimum_minor))<=9007199254740991
+    || case when p_include_breakdown and greatest(scheduled_minor,essentials_minor,abs(minimum_minor))<=9007199254740991
       then pg_catalog.jsonb_build_object('cashBreakdown',pg_catalog.jsonb_build_object(
         'startOn',today,'minimumOn',horizon,'minimumMinor',minimum_minor,'startingMinor',(cash->>'value')::numeric,
         'incomeMinor',0,'scheduledMinor',scheduled_minor,'essentialsMinor',essentials_minor,'uncoveredMinor',0))
       else '{}'::jsonb end;
 end;
+$$;
+revoke all on function lemma_money.safe_to_spend(uuid,boolean) from public, anon, authenticated, service_role;
+
+-- Existing decision, Today and scoped chat callers retain the allowance fact.
+create or replace function lemma_money.safe_to_spend(p_owner uuid) returns jsonb
+language sql stable set search_path = '' as $$
+  select lemma_money.safe_to_spend(p_owner,false);
+$$;
+
+-- Only owner-app callers of Overview and Snapshot receive a cash breakdown.
+create or replace function lemma_money.overview(p_owner uuid) returns jsonb
+language sql stable set search_path = '' as $$
+  select pg_catalog.jsonb_build_object(
+    'asOf',pg_catalog.now(),'watermark',lemma_money.watermark(p_owner),'mode','live','settings',lemma_money.settings(p_owner),
+    'availableNow',lemma_money.available_now(p_owner),'investmentValue',lemma_money.investment_value(p_owner),
+    'safeToSpend',lemma_money.safe_to_spend(p_owner,true),'forecast',lemma_money.forecast(p_owner),
+    'accounts',lemma_money.accounts(p_owner));
 $$;

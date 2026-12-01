@@ -14,7 +14,7 @@ import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, factText, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { formText, MoneyChoice, MoneyDateChoices, MoneyTaskAction, SelectField, shiftMoneyDay, TextareaField, useMoneyCaptureDraft } from './forms';
-import { moneyClock, moneyDate, parseRupees } from './format';
+import { moneyClock, moneyDate, moneyViewDate, parseRupees } from './format';
 import { TravelOptions } from './TravelOptions';
 import { TravelCalendarAction } from './TravelCalendarAction';
 import { TravelOutcomePanel } from './TravelOutcome';
@@ -278,7 +278,7 @@ export function AskMoney({ snapshot }: { snapshot: MoneySnapshot }) {
         </>}
         {kind !== 'purchase' && <>
           {kind === 'meal' ? <Field label="Time available (minutes)" name="minutesAvailable" type="number" min={1} max={1440} optional defaultValue={draft.minutesAvailable}/>
-            : <><MoneyDateChoices label="Travel date" name="neededOn" today={today} min={today} value={draft.neededOn}
+            : <><MoneyDateChoices label="Travel date" name="neededOn" today={today} min={today} value={draft.neededOn} required
               onChange={neededOn => setDraft({ ...draft, neededOn })}/>
               <div className="money-form-columns"><Field label="Leave at" name="departure" type="time" required defaultValue={draft.departure}/>
                 <Field label="Arrive by" name="deadline" type="time" required defaultValue={draft.arrival}/></div>
@@ -375,13 +375,14 @@ export function DecisionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: 
   const trip = proof.kind === 'transport' && proof.status === 'chosen' && proof.options.some(option => option.key === proof.chosenKey && option.travel);
   const outcome = recognisedOutcome(proof.outcome);
   const today = moneyToday(snapshot.settings.timeZone);
+  const decisionOn = proof.asOf.slice(0, 10);
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!proof || proof.status !== 'chosen' || !online) return;
     const fields = new FormData(event.currentTarget);
     const kind = formText(fields, 'kind'), on = formText(fields, 'on');
     try {
-      if (!Object.hasOwn(outcomes, kind) || civilDate(on) > today || on < proof.asOf.slice(0, 10)) throw new Error('Invalid outcome');
+      if (!Object.hasOwn(outcomes, kind) || civilDate(on) > today || on < decisionOn) throw new Error('Invalid outcome');
     } catch { action.setError('Choose an outcome and a date from this decision through today.'); return; }
     const noteText = formText(fields, 'noteText') || (hidden ? outcome?.noteText : '') || '';
     const receipt = await action.doCommand(makeMoneyCommand('money_decisions', 'record_outcome',
@@ -407,7 +408,7 @@ export function DecisionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: 
         <SelectField label="Outcome" name="kind" defaultValue={outcome?.kind ?? ''} required><option value="">Choose outcome</option>
           {Object.entries(outcomes).filter(([key]) => !trip || key !== 'went_ahead' || outcome?.kind === key)
             .map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField>
-        <MoneyDateChoices name="on" label="Date" today={today} min={proof.asOf.slice(0, 10)} max={today} value={outcomeDate} onChange={setOutcomeDate}/>
+        <MoneyDateChoices name="on" label="Date" today={today} min={decisionOn} max={today} value={outcomeDate} onChange={setOutcomeDate} required/>
         <TextareaField key={String(hidden)} label="Note" name="noteText" maxLength={300} defaultValue={hidden ? '' : outcome?.noteText ?? ''}/>
         {hidden && outcome?.noteText && <ShowAmounts>Show current note</ShowAmounts>}
         {action.error && <MoneyError>{action.error}</MoneyError>}
@@ -426,7 +427,7 @@ export function Wishlist({ snapshot }: { snapshot: MoneySnapshot }) {
   const list = snapshot.wishlist.filter(row => row.status === 'waiting' || row.status === 'ready').sort((a, b) => a.checkOn.localeCompare(b.checkOn));
   const bought = snapshot.wishlist.filter(row => row.status === 'bought').length;
   const dropped = snapshot.wishlist.filter(row => row.status === 'dropped').length;
-  const today = snapshot.mode === 'demo' ? snapshot.asOf.slice(0, 10) : moneyToday(snapshot.settings.timeZone);
+  const today = moneyViewDate(snapshot);
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const fields = new FormData(event.currentTarget);
     const title = formText(fields, 'title'), checkOn = formText(fields, 'checkOn'), amountMinor = parseRupees(formText(fields, 'amountMinor'));
@@ -447,7 +448,7 @@ export function Wishlist({ snapshot }: { snapshot: MoneySnapshot }) {
     {add && <Sheet open title="Add to wishlist" onClose={() => { if (!action.busy) setAdd(false); }} className="money-sheet">
       <form className="money-form" onSubmit={save}><Field label="Item" name="title" maxLength={120} required autoFocus/>
         <Field label="Price (₹)" name="amountMinor" inputMode="decimal" required/>
-        <MoneyDateChoices name="checkOn" label="Review on" today={today} value={reviewOn} onChange={setReviewOn}/>
+        <MoneyDateChoices name="checkOn" label="Review on" today={today} value={reviewOn} onChange={setReviewOn} required/>
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Add item and remind me</Button>
       </form>
     </Sheet>}

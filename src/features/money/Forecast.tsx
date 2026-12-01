@@ -45,6 +45,7 @@ export function Forecast({ snapshot }: { snapshot: MoneySnapshot }) {
   const amountMinor = parseRupees(amount);
   const whatIf = checked !== null && selected ? purchaseWhatIf({ safeToSpendMinor: selected.amountMinor, amountMinor: checked }) : null;
   const hasConfidence = forecast.engine === 'advanced';
+  const hasRanges = chart.points.some(point => point.range || point.delayedRange);
 
   function check(event: FormEvent) {
     event.preventDefault();
@@ -58,8 +59,11 @@ export function Forecast({ snapshot }: { snapshot: MoneySnapshot }) {
   }
 
   return <div className="money-stack money-forecast-detail">
-    <p className="money-meta">Cash until {moneyDate(forecast.horizonOn)}{hasConfidence ? ` · ${certainty}% confidence` : ' · Conservative estimate'}</p>
+    <p className="money-meta">Cash until {moneyDate(forecast.horizonOn)}{hasConfidence ? ` · ${certainty}% confidence target` : ' · Conservative estimate'}</p>
     <FanChart chart={chart} onEvent={setEventOn}/>
+    {hasConfidence && !hasRanges && !forecast.points[0]?.explanation && <p className="money-meta">
+      The saved forecast shows the daily estimate. The next forecast will include a range for the selected confidence level.
+    </p>}
     <fieldset className="money-forecast-confidence">
       <legend id="forecast-confidence">How careful should Lemma be?</legend>
       <div className="money-forecast-levels">
@@ -77,7 +81,7 @@ export function Forecast({ snapshot }: { snapshot: MoneySnapshot }) {
           </label>;
         })}
       </div>
-      <p className="money-meta">{hasConfidence ? <>Higher confidence protects your <Amount minor={chart.reserveMinor}/> reserve against a wider range of outcomes and leaves less to spend now.</> :
+      <p className="money-meta">{hasConfidence ? <>Higher confidence protects your <Amount minor={chart.reserveMinor}/> reserve against a wider range of outcomes and can leave less to spend now.</> :
         'The current forecast uses one conservative estimate at all three levels.'}</p>
       {!allowanceAvailable && <p className="money-meta">Confirm your balances and add spending history to calculate a spending limit.</p>}
       {hasConfidence && <p className="money-meta">The chart shows daily cash. The spending limit uses each path’s lowest cash through its forecast horizon, including dips during the day.
@@ -114,7 +118,8 @@ export function Forecast({ snapshot }: { snapshot: MoneySnapshot }) {
     {eventOn && <Sheet open title={`Cash events on ${moneyDate(eventOn)}`} onClose={() => setEventOn(null)} className="money-sheet">
       <div className="money-stack">
         {events.map(event => <MoneyRow key={event.id} title={<PrivateText>{event.label}</PrivateText>}
-          meta={event.cardDue ? 'Already included in available cash' : undefined} trailing={<CashEventTotal event={event}/>}/>)}
+          meta={event.cardDue ? 'Already included in available cash' : event.dueOn ? `Originally due ${moneyDate(event.dueOn)}` : undefined}
+          trailing={<CashEventTotal event={event}/>}/>)}
         <MoneyLink to="/money/bills">Open bills &amp; dues</MoneyLink>
       </div>
     </Sheet>}

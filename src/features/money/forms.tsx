@@ -51,11 +51,11 @@ export function MoneyDateChoices({ label, name, today, value: controlled, defaul
     form?.addEventListener('reset', reset);
     return () => form?.removeEventListener('reset', reset);
   }, [readOnly]);
-  function choose(day: string) {
+  function choose(day: string, closePicker = true) {
     if (controlled === undefined) setSelected(day);
     onChange?.(day);
     setError('');
-    setFallback(false);
+    if (closePicker) setFallback(false);
   }
   function pick() {
     try { if (native.current?.showPicker) { native.current.showPicker(); return; } } catch { /* Use the visible native control when a picker is unavailable. */ }
@@ -77,7 +77,7 @@ export function MoneyDateChoices({ label, name, today, value: controlled, defaul
             event.preventDefault();
             setError(event.currentTarget.validity.valueMissing ? 'Choose a date.' : 'Choose a date in the allowed range.');
             trigger.current?.querySelector('button')?.focus();
-          }} onChange={event => { const day = event.target.value; if (day || optional || !required) choose(day); }}/>
+          }} onBlur={() => setFallback(false)} onChange={event => { const day = event.target.value; if (day || optional || !required) choose(day, !fallback); }}/>
       </span>
       {optional && value && <MoneyChoice onClick={() => choose('')}>Clear date</MoneyChoice>}
     </div>}

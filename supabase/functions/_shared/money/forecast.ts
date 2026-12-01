@@ -98,7 +98,7 @@ export interface CashBreakdown {
   uncoveredMinor: number
 }
 export type CashReserveBound = { certainty: CashConfidence; minimumOn: string; minimumMinor: number; incomeDelayed: boolean }
-export type ForecastCashEvent = { id: string; date: string; amountMinor: number; kind: CashEvent['kind'] }
+export type ForecastCashEvent = { id: string; date: string; amountMinor: number; kind: CashEvent['kind']; estimated?: boolean; dueOn?: string }
 export interface CashForecastExplanation {
   baseline: CashBreakdown | null
   bounds?: CashReserveBound[]
@@ -371,6 +371,8 @@ export function scheduledForecastEvents(input: CashflowInput, through: string): 
   return input.events.filter(event => event.on <= through && eligibleIncome(event, input, {})).map(event => ({
     id: event.id, date: event.on < input.startOn ? input.startOn : event.on, kind: event.kind,
     amountMinor: event.kind === 'income' ? event.amountMinor : -(event.upperAmountMinor ?? event.amountMinor),
+    ...(event.on < input.startOn ? { dueOn: event.on } : {}),
+    ...(event.kind !== 'income' && event.upperAmountMinor !== undefined && event.upperAmountMinor !== event.amountMinor ? { estimated: true } : {}),
   }))
 }
 
@@ -392,13 +394,14 @@ export function cashScenarioSeries(paths: readonly CashPath[], days: number, wit
 export function cashForecastScenarios(input: CashflowInput, baseline: CashPath, through: string, paths?: readonly CashPath[]) {
   const income = forecastIncome(input, through)
   const day = income ? dayNumber(income.on) - dayNumber(input.startOn) : 0
+  const displayDays = Math.min(input.days, dayNumber(through) - dayNumber(input.startOn) + 1)
   const onTime = paths && income ? paths.filter(path => path.incomeDay != null && path.incomeDay <= day) : paths ?? [baseline]
   const overdue = paths && income ? paths.filter(path => path.incomeDay === null || (path.incomeDay ?? day) > day) : []
   if (!paths && income) overdue.push(simpleCashflow({ ...input, nominalHorizonDays: baseline.horizonDay + 1,
     events: input.events.map(event => event.id === income.id ? { ...event, on: addDays(through, 1) } : event) }))
   return { income: income && { id: income.id, date: income.on },
-    expected: cashScenarioSeries(onTime, input.days, Boolean(paths)),
-    delayed: cashScenarioSeries(overdue, input.days, Boolean(paths)) }
+    expected: cashScenarioSeries(onTime, displayDays, Boolean(paths)),
+    delayed: cashScenarioSeries(overdue, displayDays, Boolean(paths)) }
 }
 
 export function safeToSpend(minimaMinor: readonly number[], reserveMinor: number, certainty = 0.95, adaptedAlpha?: number): number | null {

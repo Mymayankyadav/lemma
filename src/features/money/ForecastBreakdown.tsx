@@ -19,10 +19,10 @@ export function ForecastBreakdown({ snapshot, certainty, amountMinor }: { snapsh
 
 function BreakdownRows({ calculation }: { calculation: NonNullable<ReturnType<typeof reserveDecision>> }) {
   const { basis, decision, reserveMinor, fallback } = calculation;
-  const adjustment = decision.minimumMinor - basis.minimumMinor;
-  const floor = decision.amountMinor - decision.minimumMinor + reserveMinor;
+  const adjustment = BigInt(decision.minimumMinor) - BigInt(basis.minimumMinor);
+  const floor = BigInt(decision.amountMinor) - BigInt(decision.minimumMinor) + BigInt(reserveMinor);
   const withPaise = [basis.startingMinor, basis.incomeMinor, basis.scheduledMinor, basis.essentialsMinor, basis.uncoveredMinor,
-    reserveMinor, adjustment, floor, decision.amountMinor].some(amount => amount % 100 !== 0);
+    reserveMinor, adjustment, floor, decision.amountMinor].some(amount => BigInt(amount) % 100n !== 0n);
   return <>
     <p className="money-meta">{fallback ? `Estimate through ${moneyDate(basis.minimumOn)} with scheduled payments and usual spending.` :
       `The starting estimate uses the cash low on ${moneyDate(basis.minimumOn)}.`}</p>
@@ -33,12 +33,21 @@ function BreakdownRows({ calculation }: { calculation: NonNullable<ReturnType<ty
       <div><dt>Usual day-to-day spending</dt><dd><Amount minor={-basis.essentialsMinor} detail={withPaise}/></dd></div>
       {basis.uncoveredMinor > 0 && <div><dt>Allowance for activity since the last balance update</dt><dd><Amount minor={-basis.uncoveredMinor} detail={withPaise}/></dd></div>}
       <div><dt>Protected reserve</dt><dd><Amount minor={-reserveMinor} detail={withPaise}/></dd></div>
-      {adjustment < 0 && <div><dt>{decision.reason === 'timing' ? 'Safety margin in the delayed income scenario' : 'Safety margin from simulated cash paths'}</dt>
-        <dd><Amount minor={adjustment} detail={withPaise}/></dd></div>}
-      {floor > 0 && <div><dt>Adjustment to a zero allowance</dt><dd><Amount minor={floor} detail={withPaise} signed/></dd></div>}
+      {adjustment < 0n && <div><dt>{decision.reason === 'timing' ? 'Safety margin in the delayed income scenario' : 'Safety margin from simulated cash paths'}</dt>
+        <dd><CashAdjustment minor={adjustment} detail={withPaise}/></dd></div>}
+      {floor > 0n && <div><dt>Adjustment to a zero allowance</dt><dd><CashAdjustment minor={floor} detail={withPaise}/></dd></div>}
       <div className="money-forecast-breakdown-total"><dt>Safe to spend</dt><dd><Amount minor={decision.amountMinor} detail={withPaise}/></dd></div>
     </dl>
     {fallback && <p className="money-meta">This estimate sets aside 120% of your median essential spending from completed months and excludes expected income.</p>}
     {decision.simpleLimit && <p className="money-meta">The conservative cash estimate sets the limit for this confidence level.</p>}
   </>;
+}
+
+const rupees = new Intl.NumberFormat('en-IN');
+
+function CashAdjustment({ minor, detail }: { minor: bigint; detail: boolean }) {
+  // A difference between two supported cash values can exceed the ledger's safe-integer limit.
+  const absolute = minor < 0n ? -minor : minor;
+  return <span className="money-number">{minor < 0n ? '−' : '+'}₹{rupees.format(absolute / 100n)}
+    {detail && `.${String(absolute % 100n).padStart(2, '0')}`}</span>;
 }

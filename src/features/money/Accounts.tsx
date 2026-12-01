@@ -1,4 +1,4 @@
-import { Banknote, CreditCard, FileUp, Landmark, LockKeyhole, Plus, Wallet } from 'lucide-react';
+import { Banknote, ChevronRight, CreditCard, FileUp, Landmark, LockKeyhole, Plus, Wallet } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { activeCardDue, cardStatementIssue } from '../../data/money/card-statements';
@@ -8,7 +8,7 @@ import { Button, Field, Sheet } from '../../ui/v7/components';
 import { ProofEnd } from '../../ui/v7/ProofEnd';
 import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, MoneyVisibility, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { formText, MoneyDateChoices, SelectField } from './forms';
-import { moneyViewDate, indiaToday, moneyClock, moneyDate, parseRupees } from './format';
+import { moneyViewDate, moneyClock, moneyDate, parseRupees } from './format';
 import { useMoneyAction } from './actions';
 import { Interest } from './Interest';
 import { accountAmount, accountDay, accountProvenance, accountsSummary, configuredCardDate, liabilityKind as isLiability } from './accountView';
@@ -28,6 +28,10 @@ export function accountName(account?: Account) {
   return account.label + (mask ? ` ••${mask}` : '');
 }
 
+function BalanceAmount({ minor }: { minor?: number | null }) {
+  return <Amount minor={minor} detail={minor != null && minor % 100 !== 0}/>;
+}
+
 function CardPayment({ account, row, today }: { account: Account; row?: Obligation; today: string }) {
   if (!row) {
     const usualOn = configuredCardDate(today, account.dueDay);
@@ -36,9 +40,9 @@ function CardPayment({ account, row, today }: { account: Account; row?: Obligati
   const days = (Date.parse(row.dueOn) - Date.parse(today)) / 86_400_000;
   return <span className="money-account-lines">
     <span className={days < 3 ? 'money-account-warning' : undefined}>{days < 0 ? 'Overdue since' : 'Due'} {moneyDate(row.dueOn)} · {row.minimumDueMinor == null
-      ? 'Minimum not recorded' : <>Min <Amount minor={row.minimumDueMinor}/></>}</span>
-    <span>{row.statementOn ? <>Billed <Amount minor={row.amountMinor}/></> : <>Scheduled payment <Amount minor={row.amountMinor}/></>}
-      {row.unbilledMinor != null && row.unbilledOn && <> · Unbilled <Amount minor={row.unbilledMinor}/> as of {moneyDate(row.unbilledOn)}</>}</span>
+      ? 'Minimum not recorded' : <>Min <BalanceAmount minor={row.minimumDueMinor}/></>}</span>
+    <span>{row.statementOn ? <>Billed <BalanceAmount minor={row.amountMinor}/></> : <>Scheduled payment <BalanceAmount minor={row.amountMinor}/></>}
+      {row.unbilledMinor != null && row.unbilledOn && <> · Unbilled <BalanceAmount minor={row.unbilledMinor}/> as of {moneyDate(row.unbilledOn)}</>}</span>
   </span>;
 }
 
@@ -50,7 +54,8 @@ function AccountLine({ account, snapshot, today }: { account: Account; snapshot:
   return <MoneyRow title={<PrivateText>{accountName(account)}</PrivateText>} leading={<Icon/>} to={`/money/accounts/${account.id}`}
     meta={<span className="money-account-lines"><span className={source.stale ? 'money-account-warning' : undefined}>{source.label}{source.stale && ' · Update'}</span>
       {account.kind === 'credit_card' && <CardPayment account={account} row={activeCardDue(snapshot.obligations, account.id, today)} today={today}/>}</span>}
-    trailing={<><Amount minor={isDebt && amount !== null ? Math.abs(amount) : amount}/>{isDebt && amount !== null && amount > 0 && <span className="money-meta">Credit</span>}</>}/>;
+    trailing={<span className="money-account-ending"><span><BalanceAmount minor={isDebt && amount !== null ? Math.abs(amount) : amount}/>
+      {isDebt && amount !== null && amount > 0 && <span className="money-meta">Credit</span>}</span><ChevronRight className="money-row-end" aria-hidden="true"/></span>}/>;
 }
 
 export function Accounts({ snapshot }: { snapshot: MoneySnapshot }) {
@@ -68,12 +73,12 @@ export function Accounts({ snapshot }: { snapshot: MoneySnapshot }) {
     {!accounts.length ? <MoneyEmpty title="No accounts yet">Add a cash, bank or card account to start your ledger.</MoneyEmpty> : <>
       <div className="money-account-visibility"><MoneyVisibility/></div>
       {sections.filter(section => section.items.length).map(section => <section className="money-section" key={section.label}>
-        <div className="money-between"><h2 className="money-section-title">{section.label}</h2>{section.total !== undefined && <strong><Amount minor={section.total}/></strong>}</div>
+        <div className="money-between"><h2 className="money-section-title">{section.label}</h2>{section.total !== undefined && <strong><BalanceAmount minor={section.total}/></strong>}</div>
         <div className="v7-card money-list">{section.items.map(account => <AccountLine key={account.id} account={account} snapshot={snapshot} today={today}/>)}</div>
       </section>)}
-      <section className="v7-card money-stack"><div className="money-between"><h2 className="v7-card-title">Available now</h2><strong><Amount minor={totals.availableMinor}/></strong></div>
-        {totals.reconciles ? <p className="money-meta"><Amount minor={totals.usableMinor}/> usable{Boolean(totals.cardMinor) && <> − <Amount minor={totals.cardMinor}/> card balances</>}
-          {totals.heldMinor > 0 && <> − <Amount minor={totals.heldMinor}/> reserved</>}</p> : <p className="money-meta">Balances from eligible accounts, after card balances and active reservations.</p>}
+      <section className="v7-card money-stack"><div className="money-between"><h2 className="v7-card-title">Available now</h2><strong><BalanceAmount minor={totals.availableMinor}/></strong></div>
+        {totals.reconciles ? <p className="money-meta"><BalanceAmount minor={totals.usableMinor}/> usable{Boolean(totals.cardMinor) && <> − <BalanceAmount minor={totals.cardMinor}/> card balances</>}
+          {totals.heldMinor > 0 && <> − <BalanceAmount minor={totals.heldMinor}/> reserved</>}</p> : <p className="money-meta">Balances from eligible accounts, after card balances and active reservations.</p>}
       </section>
     </>}
   </div>;
@@ -95,7 +100,7 @@ export function AccountEditor({ snapshot, account, close }: { snapshot: MoneySna
     const liquidity = String(form.get('liquidity') ?? defaultLiquidity(kind));
     const command = account ? makeMoneyCommand('money_accounts', 'update', fields, account.id, account.version)
       : makeMoneyCommand('money_accounts', 'create', { ...fields, kind, currency: 'INR', openingBalanceMinor: isLiability(kind) ? -Math.abs(balance) : balance,
-        openingOn: formText(form, 'openingOn') || indiaToday(), liquidity, includeInAvailable: liquidity === 'instant' && (kind !== 'investment' && kind !== 'loan' && kind !== 'payable') });
+        openingOn: formText(form, 'openingOn') || moneyViewDate(snapshot), liquidity, includeInAvailable: liquidity === 'instant' && (kind !== 'investment' && kind !== 'loan' && kind !== 'payable') });
     const receipt = await action.doCommand(command, { label: account ? 'Account updated' : 'Account added' });
     if (receipt) { if (close) close(); else navigate(`/money/accounts/${command.target.id}`, { replace: true }); }
   }
@@ -152,8 +157,8 @@ function CardStatementEditor({ account, snapshot, existing, close }: { account: 
   return <Sheet open title={existing?.statementOn ? 'Edit card statement' : 'Record card statement'} onClose={() => { if (!action.busy) close(); }} className="money-sheet">
     <form className="money-form" onSubmit={save}>
       <p className="money-meta">Use the dates and amounts shown on your card statement. This adds a payment reminder.</p>
-      <MoneyDateChoices label="Statement date" name="statementOn" today={today} max={today} value={statementOn} onChange={setStatementOn}/>
-      <MoneyDateChoices label="Payment due date" name="dueOn" today={today} min={statementOn || undefined} value={dueOn} onChange={setDueOn}/>
+      <MoneyDateChoices label="Statement date" name="statementOn" today={today} max={today} value={statementOn} onChange={setStatementOn} required/>
+      <MoneyDateChoices label="Payment due date" name="dueOn" today={today} min={statementOn || undefined} value={dueOn} onChange={setDueOn} required/>
       {concealed && <ShowAmounts>Show existing amounts</ShowAmounts>}
       <div className="money-form-columns">
         <Field key={`billed-${concealed}`} name="billed" label="Total billed (₹)" inputMode="decimal" defaultValue={initial(existing?.amountMinor)} required disabled={concealed}/>
@@ -162,7 +167,7 @@ function CardStatementEditor({ account, snapshot, existing, close }: { account: 
       <label className="money-check"><input type="checkbox" checked={useUnbilled} onChange={event => setUseUnbilled(event.target.checked)}/> I have a separate unbilled balance</label>
       {useUnbilled && <>
         <Field key={`unbilled-${concealed}`} name="unbilled" label="Unbilled balance (₹)" inputMode="decimal" defaultValue={initial(existing?.unbilledMinor)} required disabled={concealed}/>
-        <MoneyDateChoices label="Unbilled balance date" name="unbilledOn" today={today} min={statementOn || undefined} max={today} value={unbilledOn} onChange={setUnbilledOn}/>
+        <MoneyDateChoices label="Unbilled balance date" name="unbilledOn" today={today} min={statementOn || undefined} max={today} value={unbilledOn} onChange={setUnbilledOn} required/>
       </>}
       {action.error && <MoneyError>{action.error}</MoneyError>}
       <Button type="submit" variant="primary" loading={action.busy} disabled={concealed}>Save statement details</Button>
@@ -171,7 +176,8 @@ function CardStatementEditor({ account, snapshot, existing, close }: { account: 
 }
 
 export function AccountDetail({ account, snapshot }: { account: Account; snapshot: MoneySnapshot }) {
-  const [editor, setEditor] = useState<'edit' | 'archive' | 'observe' | 'statement' | 'next-statement' | null>(null);
+  const [editor, setEditor] = useState<'edit' | 'archive' | 'observe' | null>(null);
+  const [statementEditor, setStatementEditor] = useState<{ existing?: Obligation } | null>(null);
   const action = useMoneyAction(), navigate = useNavigate();
   const imports = snapshot.imports.filter(batch => batch.accountId === account.id && batch.status === 'committed');
   const evidence = snapshot.evidence.filter(row => row.accountId === account.id).sort((a, b) => b.asOf.localeCompare(a.asOf));
@@ -202,8 +208,8 @@ export function AccountDetail({ account, snapshot }: { account: Account; snapsho
       <CardPayment account={account} row={cardDue} today={today}/>
       {cardDue?.statementOn && <p className="money-meta">From your {moneyDate(cardDue.statementOn)} statement details</p>}
       {!account.archived && <div className="money-actions">
-        <Button onClick={() => setEditor('statement')}>{cardDue?.statementOn ? 'Edit statement details' : 'Record statement details'}</Button>
-        {cardDue?.statementOn && <Button onClick={() => setEditor('next-statement')}>Record next statement</Button>}
+        <Button onClick={() => setStatementEditor({ existing: cardDue })}>{cardDue?.statementOn ? 'Edit statement details' : 'Record statement details'}</Button>
+        {cardDue?.statementOn && <Button onClick={() => setStatementEditor({})}>Record next statement</Button>}
       </div>}
       {cardDue && <Link className="money-action" to="/money/bills">Manage payment reminders</Link>}
     </div></MoneySection>}
@@ -221,7 +227,7 @@ export function AccountDetail({ account, snapshot }: { account: Account; snapsho
     <Interest account={account} snapshot={snapshot}/>
     <div className="money-actions"><Button onClick={() => setEditor('edit')}>Edit account</Button>{account.grade !== 'missing' && account.balanceMinor === 0 && !account.archived && <Button variant="ghost" onClick={() => { action.setError(null); setEditor('archive'); }}>Archive account</Button>}</div>
     {editor === 'edit' && <Sheet title="Edit account" open onClose={() => setEditor(null)} className="money-sheet"><AccountEditor snapshot={snapshot} account={account} close={() => setEditor(null)}/></Sheet>}
-    {(editor === 'statement' || editor === 'next-statement') && <CardStatementEditor account={account} snapshot={snapshot} existing={editor === 'statement' ? cardDue : undefined} close={() => setEditor(null)}/>}
+    {statementEditor && <CardStatementEditor account={account} snapshot={snapshot} existing={statementEditor.existing} close={() => setStatementEditor(null)}/>}
     {editor === 'observe' && <Sheet title="Type balance" open onClose={() => { if (!action.busy) setEditor(null); }} className="money-sheet">
       <form className="money-form" onSubmit={observe}><Field name="amount" label={liability(account) ? 'Amount owed (₹)' : 'Balance now (₹)'} inputMode="decimal" required autoFocus/>
         {action.error && <MoneyError>{action.error}</MoneyError>}<Button variant="primary" type="submit" loading={action.busy}>Record balance</Button>

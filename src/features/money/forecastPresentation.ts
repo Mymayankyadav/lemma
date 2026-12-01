@@ -4,7 +4,7 @@ import { activeCardDue } from '../../data/money/card-statements';
 import type { ForecastView, MoneySnapshot } from '../../data/money/contract';
 
 export type CashPoint = { date: string; expected?: number; range?: CashRange; delayed?: number; delayedRange?: CashRange };
-export type CashEventItem = { id: string; date: string; label: string; amountMinor: number; cardDue?: boolean };
+export type CashEventItem = { id: string; date: string; label: string; amountMinor: number; cardDue?: boolean; estimated?: boolean; dueOn?: string };
 export type ReserveDecision = {
   amountMinor: number; minimumMinor: number; date: string; reason: 'timing' | 'reserve'; simpleLimit: boolean;
 };
@@ -29,7 +29,7 @@ export function reserveDecision(snapshot: MoneySnapshot, certainty: CashConfiden
   if (snapshot.safeToSpend?.value == null) return;
   const fallback = snapshot.safeToSpend?.cashBreakdown;
   const forecast = fallback ? null : currentForecast(snapshot);
-  const explanation = forecast?.calibration.explanation;
+  const explanation = forecast?.points[0]?.explanation;
   const basis = fallback ?? explanation?.baseline;
   const reserveMinor = fallback ? snapshot.settings.reserveMinor : forecast?.points[0]?.reserveMinor;
   if (!validBreakdown(basis) || reserveMinor == null || !Number.isSafeInteger(reserveMinor)) return;
@@ -71,7 +71,7 @@ function forecastLabel(snapshot: MoneySnapshot, id: string, kind: string): strin
 }
 
 function listedEvents(snapshot: MoneySnapshot, forecast: ForecastView, startOn: string): CashEventItem[] {
-  const modelEvents = forecast.calibration.explanation?.events;
+  const modelEvents = forecast.points[0]?.explanation?.events;
   const planned = modelEvents ? modelEvents.map(event => ({ ...event, label: forecastLabel(snapshot, event.id, event.kind) })) : [];
   // Older forecasts have no sturdy model-to-bill mapping. The exact card due
   // date is separately recorded and card balances are already in available cash.
@@ -86,7 +86,7 @@ function listedEvents(snapshot: MoneySnapshot, forecast: ForecastView, startOn: 
 export function chartFromSnapshot(snapshot: MoneySnapshot, certainty = snapshot.settings.certainty): CashChart | null {
   const forecast = currentForecast(snapshot);
   if (!forecast?.points.length || snapshot.safeToSpend?.cashBreakdown) return null;
-  const { explanation } = forecast.calibration;
+  const explanation = forecast.points[0].explanation;
   const points = forecast.points.filter(point => point.date <= forecast.horizonOn).map(point => ({
     date: point.date, expected: point.expected?.p50 ?? (point.delayed ? undefined : point.p50),
     range: point.expected?.ranges?.[certainty], delayed: point.delayed?.p50, delayedRange: point.delayed?.ranges?.[certainty],
@@ -105,7 +105,7 @@ export function forecastCommitments(snapshot: MoneySnapshot) {
   const { startOn, horizonOn } = forecastDates(snapshot);
   if (!horizonOn) return null;
   const forecast = currentForecast(snapshot);
-  const planned = forecast?.calibration.explanation?.events?.filter(event => event.kind !== 'income');
+  const planned = forecast?.points[0]?.explanation?.events?.filter(event => event.kind !== 'income');
   if (planned && !snapshot.safeToSpend?.cashBreakdown) {
     const amount = planned.reduce((total, event) => total - event.amountMinor, 0);
     if (!Number.isSafeInteger(amount)) return null;

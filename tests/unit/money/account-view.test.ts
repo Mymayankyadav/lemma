@@ -24,7 +24,7 @@ it('picks the latest active statement and keeps habitual dates separate from rec
   const old = { ...payment, id: 'old', statementOn: '2026-10-25', dueOn: '2026-11-02' };
   const future = { ...payment, id: 'future', statementOn: '2026-11-29' };
   expect(activeCardDue([old, future, payment], card.id, '2026-11-28')).toEqual(payment);
-  expect(activeCardDue([{ ...payment, status: 'paid' }], card.id, '2026-11-28')).toBeUndefined();
+  expect(activeCardDue([old, { ...payment, status: 'paid' }], card.id, '2026-11-28')).toBeUndefined();
   expect(configuredCardDate('2027-02-11', 31)).toBe('2027-02-28');
   expect(cardStatementIssue(payment, card, '2026-11-28')).toBeNull();
   expect(cardStatementIssue({ ...payment, minimumDueMinor: payment.amountMinor + 1 }, card, '2026-11-28')).toMatch(/minimum/);

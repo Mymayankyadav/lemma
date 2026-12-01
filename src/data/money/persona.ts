@@ -123,7 +123,8 @@ function sampleCashForecast(snapshot: MoneySnapshot) {
   const summary = summarizeCashflow(input, paths), timing = cashForecastScenarios(input, baseline, through, paths);
   const bounds = reserveBounds(input, paths, summary.calibratedBound.appliedAlpha);
   const events = scheduledForecastEvents(input, through);
-  const safeToSpend = cashConfidenceLevels.map(certainty => ({ certainty, amountMinor: summary.safeToSpend[`0.${certainty}`] }));
+  const explanation = { baseline: breakdown, bounds, income: timing.income, events };
+  const safeToSpend = cashConfidenceLevels.map(certainty => ({ certainty, amountMinor: summary.safeToSpend[`0.${certainty}` as const] }));
   const limit = safeToSpend.find(bound => bound.certainty === snapshot.settings.certainty)!.amountMinor;
   snapshot.safeToSpend = { ...moneyFact(limit, snapshot.asOf, 'estimated', [snapshot.watermark]), note: 'Synthetic forecast from the demo balances and bills.' };
   snapshot.todayAllowance = moneyFact(pacedAllowance(limit, startOn, through), snapshot.asOf, 'estimated');
@@ -131,8 +132,7 @@ function sampleCashForecast(snapshot: MoneySnapshot) {
     snapshot.asOf, 'derived', events.filter(event => event.kind !== 'income').map(event => `obligation:${event.id}@1`));
   snapshot.forecast = { asOf: snapshot.asOf, watermark: snapshot.watermark, engine: 'advanced', seed: summary.seed, horizonOn: through, grade: 'estimated',
     points: summary.daily.map((day, index) => ({ date: day.on, p05: day.q05, p50: day.q50, p95: day.q95, reserveMinor: input.reserveMinor,
-      expected: timing.expected[index], delayed: timing.delayed[index] })),
-    safeToSpend, calibration: { periods: 0, breaches: 0, status: 'learning', note: 'This example uses simulated spending and salary dates.',
-      explanation: { baseline: breakdown, bounds, income: timing.income, events } },
+      expected: timing.expected[index], delayed: timing.delayed[index], ...(index === 0 ? { explanation } : {}) })),
+    safeToSpend, calibration: { periods: 0, breaches: 0, status: 'learning', note: 'This example uses simulated spending and salary dates.' },
     assumptions: ['Salary may arrive after the forecast ends.', 'Everyday spending in this example is simulated.'] };
 }

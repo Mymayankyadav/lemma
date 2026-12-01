@@ -36,13 +36,13 @@ it('hides unlocked financial summaries again after backgrounding and refuses an 
       <MoneyCalendar date="2026-11-30" view="day" firstDay={1}/>
     </MemoryRouter></QueryClientProvider>));
     expect(host.querySelector('a[href="/money/bills"]')?.textContent).toBe('Unlock Money to see dates');
-    expect(host.textContent).not.toMatch(/₹560|Electricity/);
+    expect(host.textContent).not.toMatch(/₹557|Electricity/);
 
     await act(async () => { expect(await confirmMoneyAccess(async () => true)).toBe(true); });
     const dates = Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Show money dates');
     expect(dates).toBeDefined();
     await act(async () => dates!.click());
-    expect(host.textContent).toContain('₹560 safe today');
+    expect(host.textContent).toContain('₹557 safe today');
     expect(host.querySelector('a[href="/money/bills"]')?.textContent).toContain('Electricity');
 
     await act(async () => {
@@ -53,7 +53,7 @@ it('hides unlocked financial summaries again after backgrounding and refuses an 
       document.dispatchEvent(new Event('visibilitychange'));
     });
     expect(host.querySelector('a[href="/money/bills"]')?.textContent).toBe('Unlock Money to see dates');
-    expect(host.textContent).not.toMatch(/₹560|Electricity/);
+    expect(host.textContent).not.toMatch(/₹557|Electricity/);
 
     await act(async () => {
       let approve!: (value: boolean) => void;
@@ -64,7 +64,7 @@ it('hides unlocked financial summaries again after backgrounding and refuses an 
       expect(await confirmation).toBe(false);
     });
     expect(host.querySelector('a[href="/money/bills"]')?.textContent).toBe('Unlock Money to see dates');
-    expect(host.textContent).not.toMatch(/₹560|Electricity/);
+    expect(host.textContent).not.toMatch(/₹557|Electricity/);
   } finally {
     await act(async () => root.unmount());
     query.clear();

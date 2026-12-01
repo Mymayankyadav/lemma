@@ -58,6 +58,7 @@ function readModel(
   const targetAlpha = payload.targetAlpha ?? .05
   const scenarios = cashForecastScenarios(input, baseline, summary.horizonEnd, isAdvanced ? paths : undefined)
   const bounds = isAdvanced ? reserveBounds(input, paths, summary.calibratedBound.appliedAlpha, targetAlpha) : undefined
+  const explanation = { baseline: breakdown, bounds, income: scenarios.income, events: scheduledForecastEvents(input, summary.horizonEnd) }
   const prelog = isAdvanced && payload.capturedAt ? {
     capturedAt:payload.capturedAt,startOn:payload.startOn, targetAlpha, appliedAlpha:summary.calibratedBound.appliedAlpha, openingMinor:payload.startingMinor,
     startingGrade:payload.startingGrade,reserveMinor:payload.reserveMinor,
@@ -70,6 +71,7 @@ function readModel(
       date: day.on, p05: day.q05, p25: day.q25, p50: day.q50, p75: day.q75, p95: day.q95,
       reserveMinor: payload.reserveMinor, breachProbability: day.breachProbability,
       expected: scenarios.expected[index], delayed: scenarios.delayed[index],
+      ...(index === 0 ? { explanation } : {}),
       ...(isAdvanced && index<14 ? {sample:paths.slice(0,64).map(path=>path.cashMinor[index])} : {}),
     })),
     safeToSpend: ([90,95,99] as const).map((certainty, i) => ({
@@ -78,7 +80,6 @@ function readModel(
     calibration: { periods: qualification.periods ?? 0, breaches: qualification.breaches ?? 0,
       status: 'learning', note: 'Live calibration needs closed weekly origins.',
       sampleCount: summary.sampleCount, minima: summary.minima, lowestPoint: summary.lowestPoint, historyDays: payload.historyDays ?? 0,
-      explanation: { baseline: breakdown, bounds, income: scenarios.income, events: scheduledForecastEvents(input, summary.horizonEnd) },
       ...(isAdvanced ? { prelog, sourceSha256:qualification.sourceSha256,lastSliceElapsedMs:Math.ceil(performance.now()-started) } : {}),
     },
     assumptions: [

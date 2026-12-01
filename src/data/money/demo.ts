@@ -71,9 +71,10 @@ export function entriesPage(entries: Entry[], query: EntryQuery = {}): EntryPage
   const offset = query.cursor ? Number(query.cursor) : 0;
   if (!Number.isSafeInteger(offset) || offset < 0) reject('Invalid entry cursor');
   const limit = Math.max(1, Math.min(50, Math.floor(query.limit ?? 50)));
+  const movement = filtered.filter(row => row.kind !== 'transfer');
   return { items: structuredClone(filtered.slice(offset, offset + limit)), total: filtered.length,
     nextCursor: offset + limit < filtered.length ? String(offset + limit) : null,
-    totals: { debitMinor: minor(filtered.reduce((sum, row) => sum + Math.max(0, -row.amountMinor), 0)), creditMinor: minor(filtered.reduce((sum, row) => sum + Math.max(0, row.amountMinor), 0)) } };
+    totals: { debitMinor: minor(movement.reduce((sum, row) => sum + Math.max(0, -row.amountMinor), 0)), creditMinor: minor(movement.reduce((sum, row) => sum + Math.max(0, row.amountMinor), 0)) } };
 }
 
 /** Tab-scoped synthetic state only. Live financial records never use this store. */
@@ -101,7 +102,7 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
         const pristineCommitted = state.committed;
         const pristineAllowance = state.safeToSpend;
         state = stored.state; sequence = stored.sequence ?? 1;
-        if (state.watermark === 'demo:persona:1' && !state.forecast?.calibration.explanation && pristineForecast) {
+        if (state.watermark === 'demo:persona:1' && !state.forecast?.points[0]?.explanation && pristineForecast) {
           state.forecast = pristineForecast;
           state.committed = pristineCommitted;
           state.safeToSpend = pristineAllowance;
@@ -207,15 +208,16 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       const path = simpleCashflow(input, {}, value => { breakdown = value; });
       const summary = summarizeCashflow(input, [path]);
       const timing = cashForecastScenarios(input, path, summary.horizonEnd);
+      const explanation = { baseline: breakdown, income: timing.income, events: scheduledForecastEvents(input, summary.horizonEnd) };
       const limit = summary.safeToSpend[`0.${state.settings.certainty}` as '0.90' | '0.95' | '0.99'];
       state.safeToSpend = { ...moneyFact(limit, state.asOf, 'estimated', [state.watermark]), note: 'Synthetic Simple estimate from entered balances, commitments and observed essentials.' };
       state.todayAllowance = moneyFact(pacedAllowance(limit, startOn, summary.horizonEnd), state.asOf, 'estimated');
       state.forecast = { asOf: state.asOf, watermark: state.watermark, engine: 'simple', seed: summary.seed, horizonOn: summary.horizonEnd,
         points: summary.daily.map((day, index) => ({ date: day.on, p05: day.q05, p50: day.q50, p95: day.q95,
-          reserveMinor: state.settings.reserveMinor, expected: timing.expected[index], delayed: timing.delayed[index] })),
-        safeToSpend: cashConfidenceLevels.map(certainty => ({ certainty, amountMinor: summary.safeToSpend[`0.${certainty}`] })),
-        calibration: { periods: 0, breaches: 0, status: 'learning', note: 'This forecast uses a single conservative estimate.',
-          explanation: { baseline: breakdown, income: timing.income, events: scheduledForecastEvents(input, summary.horizonEnd) } },
+          reserveMinor: state.settings.reserveMinor, expected: timing.expected[index], delayed: timing.delayed[index],
+          ...(index === 0 ? { explanation } : {}) })),
+        safeToSpend: cashConfidenceLevels.map(certainty => ({ certainty, amountMinor: summary.safeToSpend[`0.${certainty}` as const] })),
+        calibration: { periods: 0, breaches: 0, status: 'learning', note: 'This forecast uses a single conservative estimate.' },
         assumptions: ['Entered obligations and 120% of median essentials from at least three observed completed months.', 'A single deterministic path has no calibrated uncertainty band.'], grade: 'estimated',
       };
     }

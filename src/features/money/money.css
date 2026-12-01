@@ -51,7 +51,7 @@
   .money-tabs a:focus-visible { outline-offset: -2px; }
 
   .money-page :is(input,textarea)::placeholder, .money-sheet :is(input,textarea)::placeholder {
-    color: var(--v7-role-text-secondary);
+    color: var(--v7-role-text-tertiary);
     font-style: italic;
     opacity: 1;
   }

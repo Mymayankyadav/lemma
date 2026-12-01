@@ -1,3 +1,4 @@
+import { moneyViewDate } from './format';
 import type { Holding, MoneySnapshot } from '../../data/money/contract';
 
 export type PortfolioClass = Holding['assetClass'];
@@ -5,10 +6,15 @@ export const portfolioClasses = ['equity', 'debt', 'gold', 'cash'] satisfies Por
 export const portfolioClassNames: Record<PortfolioClass, string> = { equity: 'Equity', debt: 'Debt', gold: 'Gold', cash: 'Cash' };
 const demoTargets = { equity: .45, debt: .50, gold: .05, cash: 0 };
 
+export function validPortfolioBand(value: unknown): value is [number, number] {
+  return Array.isArray(value) && value.length === 2 && value.every(bound => typeof bound === 'number' && bound >= 0 && bound <= 1)
+    && value[0] <= value[1];
+}
+
 export function allocationInput(snapshot: MoneySnapshot) {
   const targets = snapshot.investTargets?.targets ?? (snapshot.mode === 'demo' ? demoTargets : null);
   const priced = snapshot.holdings.filter(row => row.grade !== 'missing' && Number.isSafeInteger(row.valueMinor) && row.valueMinor >= 0);
-  const today = snapshot.asOf.slice(0, 10);
+  const today = moneyViewDate(snapshot);
   const data = portfolioClasses.map(asset => {
     const holdings = priced.filter(row => row.assetClass === asset);
     const valueMinor = holdings.reduce((sum, row) => sum + row.valueMinor, 0);

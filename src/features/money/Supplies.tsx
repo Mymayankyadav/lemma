@@ -3,12 +3,12 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { MoneySnapshot, ShoppingItem, SupplyItem } from '../../data/money/contract';
 import { useMoneySupplyHistory } from '../../data/money/queries';
-import { makeMoneyCommand, moneyToday } from '../../data/money/value';
+import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field, Sheet } from '../../ui/v7/components';
 import { Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { MoneyDateChoices, formText, SelectField, useMoneyCaptureDraft } from './forms';
-import { moneyDate } from './format';
+import { moneyViewDate, moneyDate } from './format';
 import { SupplyRowGesture } from './SupplyRowGesture';
 import { SupplyHistory } from './SupplyHistory';
 import './assets.css';
@@ -22,7 +22,6 @@ function readQuantity(raw: string): string | null {
 const statusLabels: Record<SupplyItem['status'], string> = { enough: 'Enough', check: 'Count needed', low: 'Running low', out: 'Out' };
 const levelChoices = [{ value: 'enough', label: 'Enough' }, { value: 'low', label: 'Low' }, { value: 'out', label: 'Finished' }] as const;
 type StockLevel = typeof levelChoices[number]['value'];
-const stockDate = (snapshot: MoneySnapshot) => snapshot.mode === 'demo' ? snapshot.asOf.slice(0, 10) : moneyToday(snapshot.settings.timeZone);
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 function stockStatus(item: SupplyItem): SupplyItem['status'] {
@@ -61,7 +60,7 @@ function useSupplyObservation(snapshot: MoneySnapshot, close: () => void) {
   async function observe(item: SupplyItem, raw: string, level?: StockLevel) {
     const quantity = readQuantity(raw);
     if (!quantity) { action.setError('Enter a quantity of zero or more.'); return; }
-    const observedOn = stockDate(snapshot);
+    const observedOn = moneyViewDate(snapshot);
     const patch = level ? { quantity: '0', observedOn, kind: 'level', levelState: level } : { quantity, observedOn, kind: 'count' };
     const receipt = await action.doCommand(makeMoneyCommand('supply_items', 'observe', patch, item.id, item.version), { label: 'Stock updated', undo: result => {
       const record = result.changed.find(row => row.resource === 'supply_items' && row.id === item.id);
@@ -84,7 +83,7 @@ function BoughtStockSheet({ item, snapshot, close }: { item: SupplyItem; snapsho
     const quantity = readQuantity(formText(new FormData(event.currentTarget), 'quantity'));
     if (!quantity || Number(quantity) <= 0) { action.setError('Enter a quantity greater than zero.'); return; }
     const receipt = await action.doCommand(makeMoneyCommand('supply_items', 'observe', {
-      quantity, kind: 'purchase', observedOn: stockDate(snapshot),
+      quantity, kind: 'purchase', observedOn: moneyViewDate(snapshot),
     }, item.id, item.version), { label: 'Purchase added to stock' });
     if (receipt) close();
   }
@@ -125,7 +124,7 @@ export function Supplies({ snapshot, useFirst = false }: { snapshot: MoneySnapsh
   const [pendingLevel, setPendingLevel] = useState<{ id: string; level: StockLevel } | null>(null);
   const savingLevel = useRef(false);
   const action = useSupplyObservation(snapshot, () => undefined);
-  const today = stockDate(snapshot);
+  const today = moneyViewDate(snapshot);
   const items = snapshot.supplies.filter(item => !item.archived).map((item): SupplyItem => {
     if (pendingLevel?.id !== item.id) return item;
     const { level } = pendingLevel;
@@ -193,7 +192,7 @@ export function SupplyAdd({ snapshot }: { snapshot: MoneySnapshot }) {
     const dailyRate = formText(form, 'dailyRate');
     if (!label || !area || !unit || !quantity || !Number.isFinite(reorderAt) || reorderAt < 0) { action.setError('Enter a supply and non-negative quantities.'); return; }
     if (dailyRate && (!Number.isFinite(Number(dailyRate)) || Number(dailyRate) < 0)) { action.setError('Enter a non-negative daily amount.'); return; }
-    const command = makeMoneyCommand('supply_items', 'create', { label, area, unit, quantity, reorderAt, observedOn: stockDate(snapshot), expiresOn: formText(form, 'expiresOn') || null,
+    const command = makeMoneyCommand('supply_items', 'create', { label, area, unit, quantity, reorderAt, observedOn: moneyViewDate(snapshot), expiresOn: formText(form, 'expiresOn') || null,
       ...(dailyRate ? { dailyRate: Number(dailyRate) } : {}) });
     const result = await action.doCommand(command, { label: 'Supply added' });
     if (result) navigate(`/money/supplies/${command.target.id}`, { replace: true });
@@ -207,7 +206,7 @@ export function SupplyAdd({ snapshot }: { snapshot: MoneySnapshot }) {
       <div className="money-form-columns"><Field name="area" label="Area" defaultValue="Kitchen" maxLength={60} required/><Field name="unit" label="Unit" defaultValue="items" maxLength={24} required/></div>
       <div className="money-form-columns"><Field name="quantity" label="Quantity left" type="number" step="any" min={0} defaultValue="1" required/><Field name="reorderAt" label="Low at" type="number" step="any" min={0} defaultValue="1" required/></div>
       <div className="money-form-columns"><Field name="dailyRate" label="Use per day" type="number" step="any" min={0} optional/>
-        <MoneyDateChoices today={stockDate(snapshot)} name="expiresOn" label="Use by" optional/></div>
+        <MoneyDateChoices today={moneyViewDate(snapshot)} name="expiresOn" label="Use by" optional/></div>
       {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Track item</Button>
     </form></MoneySection>
     {editing && current && <StockSheet key={current.id} item={current} snapshot={snapshot} initial={draft} close={() => { setEditing(false); navigate(`/money/supplies/${current.id}`, { replace: true }); }}/>}
@@ -219,7 +218,7 @@ export function SupplyDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: st
   const [bought, setBought] = useState(false);
   const item = snapshot.supplies.find(row => row.id === id && !row.archived);
   if (!item) return <MoneyEmpty title="Supply unavailable" action={<MoneyLink to="/money/supplies">See supplies</MoneyLink>}/>;
-  const today = stockDate(snapshot);
+  const today = moneyViewDate(snapshot);
   const estimate = item.levelEstimate;
   return <div className="money-stack">
     <div className="v7-card money-stack"><div className="money-between"><h2 className="v7-card-title"><PrivateText>{item.label}</PrivateText></h2><SupplyStatus item={item}/></div>

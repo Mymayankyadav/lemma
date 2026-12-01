@@ -1,5 +1,6 @@
 import type { MoneySnapshot } from '../../data/money/contract';
 import { moneyToday, parseMoney } from '../../data/money/value';
+import { localWallParts } from '../time-log/local-time';
 
 export const hiddenAmount = '₹ •••••';
 
@@ -42,7 +43,7 @@ export function moneyClock(value: string | null | undefined): string {
 }
 
 export const moneyViewDate = (snapshot: MoneySnapshot) =>
-  snapshot.mode === 'demo' ? snapshot.asOf.slice(0, 10) : moneyToday(snapshot.settings.timeZone);
+  snapshot.mode === 'demo' ? localWallParts(snapshot.asOf, snapshot.settings.timeZone).day : moneyToday(snapshot.settings.timeZone);
 
 export const indiaToday = () => moneyToday('Asia/Kolkata');
 

@@ -11,7 +11,8 @@ export function accountDay(at: string, timeZone: string): string {
 }
 
 export function accountAmount(account: Account): number | null {
-  return account.grade === 'missing' ? null : account.availableMinor ?? account.balanceMinor;
+  const amount = account.availableMinor ?? account.balanceMinor;
+  return account.grade === 'missing' || !Number.isSafeInteger(amount) ? null : amount;
 }
 
 export function accountsSummary(snapshot: MoneySnapshot, accounts: readonly Account[]) {
@@ -22,8 +23,8 @@ export function accountsSummary(snapshot: MoneySnapshot, accounts: readonly Acco
   const sum = (items: readonly Account[], signed = true) => {
     const amounts = items.map(accountAmount);
     if (amounts.some(amount => amount == null)) return null;
-    const total = amounts.reduce<number>((value, amount) => value + (signed ? amount! : Math.max(0, -amount!)), 0);
-    return Number.isSafeInteger(total) ? total : null;
+    const exact = amounts.reduce<bigint>((value, amount) => value + BigInt(signed ? amount! : Math.max(0, -amount!)), 0n);
+    return Number.isSafeInteger(Number(exact)) ? Number(exact) : null;
   };
   const usableMinor = sum(usable), cardMinor = sum(dueCards, false);
   const heldMinor = snapshot.reservations.filter(row => row.status === 'active').reduce((total, row) => total + row.amountMinor, 0);

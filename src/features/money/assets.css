@@ -59,9 +59,24 @@
   .money-holdings-header .money-native-field { display: flex; align-items: center; gap: var(--v7-space-1); min-width: 0; }
   .money-holdings-header .v7-field { width: auto; min-width: 4.5rem; }
   .money-account-visibility { justify-self: end; }
+  .money-account-visibility > button {
+    display: grid;
+    place-items: center;
+    min-width: var(--v7-touch);
+    min-height: var(--v7-touch);
+    padding: 0;
+    border: var(--v7-hairline) solid var(--v7-role-border-default);
+    border-radius: var(--v7-radius-2);
+    background: var(--v7-role-surface-raised);
+    color: var(--v7-role-link-fg);
+    cursor: pointer;
+  }
+  .money-account-visibility svg { width: 1.125rem; height: 1.125rem; }
   .money-account-lines { display: grid; gap: var(--v7-space-1); }
   .money-account-warning { color: var(--v7-role-status-warning); }
   .money-accounts .money-row-trailing { flex: none; max-width: 42%; }
+  .money-account-ending { display: inline-flex; align-items: center; gap: var(--v7-space-1); }
+  .money-account-ending > span { display: grid; }
   .money-supply-row { min-width: 0; flex: 1; }
   .money-supply-status { display: inline-flex; align-items: center; gap: var(--v7-space-1); }
   .money-supply-row .money-row-trailing { flex: 0 0 auto; max-width: 53%; }
@@ -72,4 +87,21 @@
     white-space: nowrap;
   }
   .money-supply-row[data-urgent] .money-meta, .money-supply-urgent { color: var(--v7-role-status-warning); }
+  .money-connection-row h3 { display: flex; align-items: center; gap: var(--v7-space-2); overflow-wrap: anywhere; }
+  .money-connection-row h3 svg { width: 1.125rem; height: 1.125rem; flex: none; }
+  .money-connection-row .money-actions { justify-content: flex-end; }
+  .money-connection-row .money-actions > * { flex: 0 1 auto; }
+  .money-connection-developers summary, .money-connection-history summary {
+    min-height: var(--v7-touch);
+    align-content: center;
+    color: var(--v7-role-link-fg);
+    cursor: pointer;
+  }
+  .money-connection-developers > div { padding-block-end: var(--v7-space-2); }
+  .money-connection-form fieldset { padding: var(--v7-space-2) 0 0; border: 0; }
+  .money-connection-form legend { font-weight: var(--v7-semibold); }
+  .money-connection-form .money-connection-permission { align-items: flex-start; }
+  .money-connection-permission input { margin-block-start: var(--v7-space-1); }
+  .money-connection-permission > span { display: grid; gap: var(--v7-space-1); }
+  .money-connection-topics { display: flex; flex-wrap: wrap; column-gap: var(--v7-space-4); }
 }

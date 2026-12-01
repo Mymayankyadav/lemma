@@ -40,6 +40,8 @@
   .money-date-native { position: absolute; inset: auto 0 0; width: 100%; height: 1px; opacity: 0; pointer-events: none; }
 
   .money-task-form {
+    width: min(100%, 34rem);
+    justify-self: center;
     padding-block-end: calc(5.5rem + var(--v7-safe-bottom, env(safe-area-inset-bottom, 0px)));
     gap: var(--v7-space-4);
   }
@@ -67,8 +69,7 @@
     font-size: clamp(1.75rem, 8vw, 2.5rem);
     font-variant-numeric: tabular-nums;
   }
-  .money-task-form .money-amount-input::placeholder { opacity: .65; }
-  .money-entry-optional > summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; color: var(--v7-role-link-fg); }
+  .money-entry-optional > summary { min-height: 44px; padding-block: .45em; display: list-item; align-content: center; cursor: pointer; color: var(--v7-role-link-fg); }
   .money-entry-optional[open] > summary { margin-block-end: var(--v7-space-2); }
 
   .money-entry-filters { display: flex; align-items: center; flex-wrap: wrap; gap: var(--v7-space-1) var(--v7-space-2); }

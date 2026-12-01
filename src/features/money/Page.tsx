@@ -55,7 +55,7 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
   return <main id="main-content" className="v7-page money-page" data-view={view}>
     <DetailHeader title={title} back={back} action={showActions ? <>
       {(view === 'overview' || view === 'forecast') && <MoneyVisibility/>}
-      <button type="button" aria-label="Search" title={onSearch ? 'Search entries' : 'Search Money'} aria-haspopup={onSearch ? undefined : 'dialog'}
+      <button type="button" aria-label="Search" title={onSearch ? 'Search entries' : 'Search Money'} aria-haspopup="dialog"
         data-v7-search-opener="" data-money-search="" onClick={onSearch ?? openSearch}><Search aria-hidden="true"/></button>
       <IconButton label="Money options" aria-haspopup="dialog" onClick={() => setMore(true)}><Ellipsis aria-hidden="true"/></IconButton>
     </> : <></>}/>

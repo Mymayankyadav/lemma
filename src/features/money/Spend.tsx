@@ -8,7 +8,7 @@ import { getMoneyApi } from '../../data/money';
 import { parseMoneyCapture } from '../../data/money/capture';
 import type { Entry, EntryQuery, EvidenceGrade, MoneyCommand, MoneySnapshot } from '../../data/money/contract';
 import { canQueueMoneyCommand, queueMoneyCommand } from '../../data/money/outbox';
-import { civilDate, makeMoneyCommand, merchantLookupName, moneyToday } from '../../data/money/value';
+import { civilDate, makeMoneyCommand, merchantLookupName } from '../../data/money/value';
 import { Button, Field, Segmented, Sheet } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { useToast } from '../../ui/Toast';
@@ -18,14 +18,13 @@ import { useMoneyAction } from './actions';
 import { InsightReview, useInsightReview } from './InsightReview';
 import { OfflineEntries } from './OfflineEntries';
 import { formText, MoneyChoice, MoneyDateChoices, MoneyTaskAction, SelectField, shiftMoneyDay, TextareaField, useMoneyCaptureDraft } from './forms';
-import { moneyClock, moneyDate, moneyText, parseRupees } from './format';
+import { moneyClock, moneyDate, moneyText, moneyViewDate, parseRupees } from './format';
 
-const dateFor = (snapshot: MoneySnapshot) => snapshot.mode === 'demo' ? snapshot.asOf.slice(0, 10) : moneyToday(snapshot.settings.timeZone);
 const categoryName = (snapshot: MoneySnapshot, id: string | null) => snapshot.categories.find(row => row.id === id)?.label ?? 'Uncategorised';
 const kindNames: Record<Entry['kind'], string> = { expense: 'Spent', income: 'Received', transfer: 'Transfer', opening: 'Opening balance', reversal: 'Reversal' };
 const grades: Record<EvidenceGrade, string> = { confirmed: 'Confirmed', derived: 'Calculated', alert: 'Bank alert', reported: 'Entered by you', estimated: 'Estimated', stale: 'Stale', missing: 'Missing' };
-const entryName = (entry: Entry, snapshot: MoneySnapshot) => entry.kind === 'expense' || entry.kind === 'income'
-  ? entry.merchantText || categoryName(snapshot, entry.categoryId) : kindNames[entry.kind];
+const entryName = (entry: Entry, snapshot: MoneySnapshot) => entry.kind === 'transfer' ? kindNames.transfer : entry.merchantText
+  || (entry.kind === 'expense' || entry.kind === 'income' ? categoryName(snapshot, entry.categoryId) : kindNames[entry.kind]);
 const categoryIcons = [
   [/chai|coffee|eating out/i, Coffee], [/grocer|food/i, ShoppingBasket], [/stationery|study/i, Pencil],
   [/transport|metro|train|fuel/i, Train], [/rent|housing/i, House], [/utilit/i, Zap], [/health/i, HeartPulse], [/shopping/i, ShoppingBag],
@@ -47,9 +46,12 @@ export function EntryRow({ row, snapshot }: { row: Entry; snapshot: MoneySnapsho
   const Icon = row.kind === 'transfer' ? ArrowLeftRight : row.kind === 'income' ? ArrowUpRight : categoryIcons.find(([pattern]) => pattern.test(category))?.[1];
   const source = entrySource(row);
   const received = row.amountMinor > 0 && row.kind !== 'transfer' && row.kind !== 'opening';
-  const details = target ? `${accountName(account)} → ${accountName(target)}` : accountName(account);
+  const categoryInTitle = title.toLocaleLowerCase('en-IN').includes(category.toLocaleLowerCase('en-IN'));
+  const showCategory = row.categoryId && !categoryInTitle && (!Icon || row.kind === 'income');
+  const details = [target ? `${accountName(account)} → ${accountName(target)}` : accountName(account),
+    showCategory ? category : null, row.kind === 'reversal' && title !== kindNames.reversal ? 'Reversal' : null].filter(Boolean).join(' · ');
   return <MoneyRow leading={<span className="money-entry-icon" title={row.categoryId ? category : undefined}>{Icon ? <Icon/> : [...title][0]?.toLocaleUpperCase('en-IN')}</span>}
-    title={<><span><PrivateText>{title}</PrivateText></span>{row.categoryId && category !== title && <span className="v7-sr-only"> · <PrivateText>{category}</PrivateText></span>}</>}
+    title={<><span><PrivateText>{title}</PrivateText></span>{row.categoryId && !showCategory && !categoryInTitle && <span className="v7-sr-only"> · <PrivateText>{category}</PrivateText></span>}</>}
     meta={<><PrivateText>{details}</PrivateText>{source && <span className="money-entry-notice"> · {source}</span>}</>}
     to={`/money/spend/e/${row.id}`} trailing={<><span className={`money-entry-amount${received ? ' money-entry-income' : ''}`}>
       <Amount minor={Math.abs(row.amountMinor)} signed={received} detail={row.amountMinor % 100 !== 0}/></span>
@@ -98,7 +100,7 @@ type EntryFilter = 'period' | 'account' | 'category' | 'more';
 type LedgerQuery = EntryQuery & { fromOn: string; toOn: string };
 
 export function Entries({ snapshot, searchOpen = false, onCloseSearch }: { snapshot: MoneySnapshot; searchOpen?: boolean; onCloseSearch?: () => void }) {
-  const today = dateFor(snapshot);
+  const today = moneyViewDate(snapshot);
   const location = useLocation();
   const month = monthRange(today);
   const previousMonth = monthRange(shiftMoneyDay(month.fromOn, -1));
@@ -193,7 +195,8 @@ export function Entries({ snapshot, searchOpen = false, onCloseSearch }: { snaps
         apply({ kind: (formText(fields, 'kind') || undefined) as Entry['kind'] | undefined, grade: (formText(fields, 'grade') || undefined) as EvidenceGrade | undefined });
       }}><SelectField name="kind" label="Entry type" defaultValue={query.kind ?? ''}><option value="">Every type</option>{Object.entries(kindNames).filter(([key]) => key !== 'opening').map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField>
         <SelectField name="grade" label="Evidence grade" defaultValue={query.grade ?? ''}><option value="">Every grade</option>{Object.entries(grades).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField>
-        <Button variant="primary" type="submit">Apply filters</Button>
+        <div className="money-actions"><Button onClick={() => apply({ fromOn: month.fromOn, toOn: today, kind: undefined, grade: undefined,
+          accountId: undefined, categoryId: undefined, merchantName: undefined, text: undefined })}>Clear filters</Button><Button variant="primary" type="submit">Apply filters</Button></div>
       </form>}
     </Sheet>}
     {searchOpen && <Sheet open title="Search entries" onClose={() => onCloseSearch?.()} className="money-sheet">
@@ -214,12 +217,15 @@ function recentEntries(snapshot: MoneySnapshot) {
 }
 
 function captureMerchant(merchant: string, accountLabel: string | undefined, received: boolean) {
-  if (received || !accountLabel) return merchant;
-  const end = merchant.slice(-accountLabel.length).toLocaleLowerCase('en-IN');
-  const suffix = merchant.slice(0, -accountLabel.length);
-  if (!/[\s,·–—-]$/.test(suffix)) return merchant;
-  const rest = suffix.replace(/(?:[,·–—-]|\b(?:via|on|with))?\s*$/i, '').trim();
-  return end === accountLabel.toLocaleLowerCase('en-IN') && rest ? rest : merchant;
+  const stripDate = (text: string) => text.replace(/(?:^|\s+)(?:on\s+)?(?:today|yesterday|\d{4}-\d{2}-\d{2})[\s,.]*$/i, '').trim();
+  const title = stripDate(merchant);
+  if (received || !accountLabel) return title;
+  const known = accountLabel.toLocaleLowerCase('en-IN');
+  if (title.toLocaleLowerCase('en-IN') === known) return '';
+  const suffix = title.slice(-accountLabel.length).toLocaleLowerCase('en-IN');
+  const remaining = title.slice(0, -accountLabel.length);
+  return suffix === known && /[\s,·–—-]$/.test(remaining)
+    ? stripDate(remaining.replace(/(?:[,·–—-]|\b(?:via|on|with))?\s*$/i, '')) : title;
 }
 
 function EntryChoices({ label, choices, selected, onChange }: {
@@ -251,9 +257,11 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
   const attempt = useRef<{ patch: string; command: MoneyCommand } | null>(null);
   const submitting = useRef(false);
   const [savingOffline, setSavingOffline] = useState(false);
-  const today = dateFor(snapshot);
+  const today = moneyViewDate(snapshot);
   const captureDraft = useMoneyCaptureDraft(replace ? null : '/money/log');
-  const [capture] = useState(() => parseMoneyCapture(replace ? '' : captureDraft || (typeof state?.text === 'string' ? state.text : ''), snapshot.accounts, snapshot.categories, today));
+  const [captureText] = useState(() => replace ? '' : captureDraft || (typeof state?.text === 'string' ? state.text : ''));
+  const [capture] = useState(() => parseMoneyCapture(captureText, snapshot.accounts, snapshot.categories, today));
+  const capturedDay = /\b(?:today|yesterday|\d{4}-\d{2}-\d{2})\b/i.test(captureText) ? capture.valueOn : undefined;
   const [type, setType] = useState<LogMode>(() => replace ? replace.amountMinor > 0 ? 'Received' : 'Spent'
     : state?.entryKind === 'transfer' ? 'Transfer' : state?.entryKind === 'income' || capture.income ? 'Received' : 'Spent');
   const [typedAmount, setTypedAmount] = useState<string | null>(null);
@@ -262,7 +270,7 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
   const [accountOverride, setAccountOverride] = useState<Partial<Record<LogMode, string>>>({});
   const [categoryOverride, setCategoryOverride] = useState<Partial<Record<LogMode, string>>>({});
   const [toAccountId, setToAccountId] = useState('');
-  const [valueOn, setValueOn] = useState(replace?.valueOn ?? capture.valueOn);
+  const [selectedDay, setSelectedDay] = useState<string | undefined>(replace?.valueOn ?? capturedDay);
   const accounts = snapshot.accounts.filter(account => !account.archived);
   const capturedAccount = accounts.find(account => account.id === capture.accountId);
   const merchantText = typedMerchant ?? (replace ? (hidden ? '' : replace.merchantText) : captureMerchant(capture.noteText, capturedAccount?.label, capture.income));
@@ -303,6 +311,7 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     if (submitting.current) return;
     const fields = new FormData(event.currentTarget);
     const input = amountDraft;
+    const valueOn = selectedDay ?? moneyViewDate(snapshot);
     if (input === null || input <= 0) { action.setError('Enter a positive amount.'); return; }
     if (!accountId || !valueOn) { action.setError('Choose an account and an entry date.'); return; }
     const amountMinor = type === 'Received' ? input : -input;
@@ -350,6 +359,7 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
   return <form className="money-form money-task-form" onSubmit={save}>
     {replace && hidden && <ShowAmounts>Show original amount</ShowAmounts>}
     <Field className="money-amount-input" name="amount" label="Amount (₹)" inputMode="decimal" autoComplete="off" enterKeyHint="done"
+      hint={capture.warnings.find(warning => warning.startsWith('More than one amount'))}
       required autoFocus={!replace} maxLength={24} value={amountText} onChange={event => setTypedAmount(event.target.value)}/>
     <Segmented label="Entry type" options={replace ? ['Spent', 'Received'] : ['Spent', 'Received', 'Transfer']} value={type} onChange={value => {
       setType(value as LogMode); action.setError(null);
@@ -359,7 +369,7 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     <EntryChoices label={type === 'Transfer' ? 'From account' : 'Account'} choices={accountChoices} selected={accountId}
       onChange={value => setAccountOverride(previous => ({ ...previous, [type]: value }))}/>
     {type === 'Transfer' && <EntryChoices label="To account" choices={accountChoices.filter(choice => choice.id !== accountId)} selected={transferTarget} onChange={setToAccountId}/>}
-    <MoneyDateChoices label="Date" name="valueOn" today={today} value={valueOn} onChange={setValueOn}/>
+    <MoneyDateChoices label="Date" name="valueOn" today={today} value={selectedDay ?? today} onChange={setSelectedDay} required/>
     <details className="money-entry-optional" open={Boolean(replace || capture.noteText)}>
       <summary>{type === 'Transfer' ? 'Add note' : 'Add merchant or note'}</summary>
       <div className="money-form">
@@ -511,7 +521,7 @@ export function MoneyReview({ snapshot }: { snapshot: MoneySnapshot }) {
 function ManualReview({ snapshot }: { snapshot: MoneySnapshot }) {
   const action = useMoneyAction();
   const pending = snapshot.entries.filter(row => row.status === 'draft' || row.status === 'posted' && row.kind === 'expense' && (!row.categoryId || categoryName(snapshot, row.categoryId) === 'Uncategorised'));
-  const recent = snapshot.wishlist.filter(row => row.status === 'waiting' && row.checkOn <= dateFor(snapshot));
+  const recent = snapshot.wishlist.filter(row => row.status === 'waiting' && row.checkOn <= moneyViewDate(snapshot));
   const [queue] = useState(() => [...pending, ...recent].slice(0, 5).map(row => row.id));
   const [later, setLater] = useState<string[]>([]);
   const next = queue.find(id => !later.includes(id) && (pending.some(row => row.id === id) || recent.some(row => row.id === id)));

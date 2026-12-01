@@ -315,7 +315,13 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  useEffect(()=>{
   const keys=(event:KeyboardEvent)=>{
    if(event.target instanceof HTMLElement&&event.target.closest('input,textarea,select,[contenteditable],dialog'))return;
-   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();window.dispatchEvent(new CustomEvent('v7:search'));return;}
+   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){
+    event.preventDefault();
+    if(/^\/money(?:\/|$)/.test(location.pathname)){
+     shell.current?.querySelector<HTMLButtonElement>('main [data-money-search]')?.click();
+    }else window.dispatchEvent(new CustomEvent('v7:search'));
+    return;
+   }
    if(!wide)return;
    if(event.ctrlKey||event.metaKey||event.altKey)return;
    if(event.key==='?'){event.preventDefault();setShortcuts(true);}
@@ -326,7 +332,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
    else if(!immersive&&event.key.toLowerCase()==='f'){event.preventDefault();navigate(entry?'/focus':'/?quick=1');}
   };
   window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
- },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab]);
+ },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname]);
  function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest('[data-v7-search-opener]'))searchModule.warm();}
  return <div ref={shell} className="v7-shell" data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onPointerOverCapture={event=>{if(event.pointerType==='mouse'){intent.warmLink(event.target,false);warmSearch(event.target);}}}
   onPointerDownCapture={event=>{if(event.button===0){intent.warmLink(event.target);warmSearch(event.target);}}}

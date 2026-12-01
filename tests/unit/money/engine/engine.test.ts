@@ -4,8 +4,8 @@ import { matchObservations } from '../../../../supabase/functions/_shared/money/
 import type { MatchObservation } from '../../../../supabase/functions/_shared/money/matching'
 import { parseStatementCsv, safeCsvCell } from '../../../../supabase/functions/_shared/money/evidence'
 import { allotmentUnits, parseAmfiNav } from '../../../../supabase/functions/_shared/money/investment-evidence'
-import { simulateCashflow, safeToSpend, simpleCashflow, summarizeCashflow } from '../../../../supabase/functions/_shared/money/forecast'
-import type { CashflowInput } from '../../../../supabase/functions/_shared/money/forecast'
+import { cashForecastScenarios, reserveBounds, simulateCashflow, safeToSpend, simpleCashflow, summarizeCashflow } from '../../../../supabase/functions/_shared/money/forecast'
+import type { CashBreakdown, CashflowInput } from '../../../../supabase/functions/_shared/money/forecast'
 import { countStockProbability, estimateCountStock, updateCountPosterior } from '../../../../supabase/functions/_shared/money/supplies'
 import { estimateLevelStock, type LevelStockInput } from '../../../../supabase/functions/money-engine/stock'
 import { crps, moneyReleaseGate } from '../../../../supabase/functions/_shared/money/evaluation'
@@ -110,6 +110,27 @@ describe('Money engine evidence and decisions', () => {
     const tightened = summarizeCashflow(forecastInput, paths, .005)
     expect(tightened.safeToSpend).toEqual({ '0.90': 2000, '0.95': 100, '0.99': 100 })
     expect(tightened.calibratedBound).toEqual({ appliedAlpha: .005, minimumMinor: forecastInput.reserveMinor + 100 })
+    for (const bound of reserveBounds(forecastInput, paths, tightened.calibratedBound.appliedAlpha)) {
+      expect(bound.minimumMinor - forecastInput.reserveMinor).toBe(tightened.safeToSpend[`0.${bound.certainty}` as const])
+    }
+  })
+
+  it('reconciles the deterministic intraday low and keeps later income out of its breakdown', () => {
+    const input: CashflowInput = { ...forecastInput, startingMinor: 100_000, reserveMinor: 25_000,
+      nominalHorizonDays: 2, essentials: [], gaps: [{ id: 'a', days: 1, alertsMatched: 0, statementRows: 0,
+        dailyOutflowRate: 0, meanOutflowMinor: 0, historicalGapP90Minor: 4_300 }], events: [
+        { id: 'rent', kind: 'bill', on: forecastInput.startOn, amountMinor: 45_000, upperAmountMinor: 50_000 },
+        { id: 'salary', kind: 'income', on: forecastInput.startOn, amountMinor: 40_000 },
+      ] }
+    const recorded: CashBreakdown[] = []
+    const path = simpleCashflow(input, {}, value => recorded.push(value))
+    expect(path.cashMinor[0]).toBe(85_700)
+    expect(path.minimumMinor).toBe(45_700)
+    expect(recorded).toEqual([{ startOn: input.startOn, minimumOn: input.startOn, minimumMinor: path.minimumMinor,
+      startingMinor: 100_000, scheduledMinor: 50_000, incomeMinor: 0, uncoveredMinor: 4_300, essentialsMinor: 0 }])
+    const scenarios = cashForecastScenarios(input, path, '2026-11-30')
+    expect(scenarios.expected[1]).toEqual({ p50: 85_700 })
+    expect(scenarios.delayed[1]).toEqual({ p50: 45_700 })
   })
 
   it('carries learned Friday and Monday offsets across the weekend', () => {

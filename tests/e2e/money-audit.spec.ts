@@ -41,6 +41,12 @@ for (const theme of ['Warm Paper', 'Warm Graphite', 'Catppuccin Latte', 'Catppuc
       if (heading === 'Money') {
         const log = page.getByRole('link', { name: 'Log spend', exact: true });
         expect((await contrastAt(log)).text).toBeGreaterThanOrEqual(4.5);
+        const badge = page.getByRole('navigation', { name: 'Main navigation' }).locator('.v7-tab-pip');
+        if (await badge.count()) {
+          const background = await badge.evaluate(node => getComputedStyle(node).backgroundColor);
+          expect(background).not.toBe(await log.evaluate(node => getComputedStyle(node).backgroundColor));
+          expect((await contrastAt(badge)).text).toBeGreaterThanOrEqual(4.5);
+        }
       } else {
         const bands = page.locator('.money-cash-band');
         await expect(bands).toHaveCount(2);
@@ -54,6 +60,19 @@ for (const theme of ['Warm Paper', 'Warm Graphite', 'Catppuccin Latte', 'Catppuc
       await expect(show).toBeVisible();
       if (heading === 'Forecast') await expect(page.locator('main svg[role="img"]')).toHaveCount(0);
     }
+    const scheme = theme === 'Warm Graphite' || theme.endsWith('Dark') ? 'dark' : 'light';
+    await page.goto(demo + '#/money/import');
+    const account = page.getByRole('combobox', { name: 'Statement account' });
+    await expect(account).toBeVisible();
+    await expect(account).toHaveCSS('color-scheme', scheme);
+    expect((await contrastAt(account)).text).toBeGreaterThanOrEqual(4.5);
+    if (scheme === 'dark') await capture(page, info, 'import-' + slug);
+    await page.goto(demo + '#/money/log');
+    const yesterday = page.getByRole('button', { name: 'Yesterday', exact: true });
+    await yesterday.click();
+    await expect(yesterday).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('input[name="valueOn"]')).toHaveCSS('color-scheme', scheme);
+    if (scheme === 'dark') await capture(page, info, 'log-' + slug);
   });
 }
 
@@ -81,6 +100,7 @@ for (const [route, title] of [
         expect((await contrastAt(target)).edge).toBeGreaterThanOrEqual(3);
       }
     }
+    if (route === 'spend') await expect(screen.getByText(/Nov so far.*4 entries/)).toBeVisible();
     await capture(page, info, route + '-warm-paper');
   });
 }
@@ -134,4 +154,13 @@ test('a valid spend stays above the bottom edge on a 360px phone', async ({ page
   await amount.focus();
   await verify();
   await capture(page, info, 'log-spend-360-reduced-viewport');
+  // Some mobile keyboards reduce only the visual viewport and leave document layout at its original height.
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, 'height', { configurable: true, get: () => 440 });
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  await expect.poll(() => submit.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(441);
+  await verify();
 });

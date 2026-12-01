@@ -14,7 +14,7 @@ import { useMoneyAction } from './actions';
 import { MoneyDateChoices, formText, SelectField } from './forms';
 import { moneyViewDate, moneyDate, parseRupees } from './format';
 import { FeeComparison, GoalAnalysis, GoalsAllocation, HoldingAnalytics, PortfolioReturns } from './InvestmentAnalytics';
-import { allocationInput, portfolioClasses as classes, portfolioClassNames as classNames, portfolioShares, type PortfolioClass as Class } from './portfolioAllocation';
+import { allocationInput, portfolioClasses as classes, portfolioClassNames as classNames, portfolioShares, validPortfolioBand, type PortfolioClass as Class } from './portfolioAllocation';
 import './assets.css';
 export { CapitalGains as Tax, InvestmentLookThrough as LookThrough } from './InvestmentAnalytics';
 
@@ -39,7 +39,8 @@ function Allocation({ snapshot, input, includeLocked, setIncludeLocked, canPrevi
     const lockedMinor = row.lockedMinor ?? 0;
     if (!row.valueMinor && !row.target && !lockedMinor) return [];
     const asset = row.asset as Class;
-    const [lower, upper] = snapshot.investTargets?.bands?.[asset] ?? [row.lower, row.upper];
+    const custom = snapshot.investTargets?.bands?.[asset];
+    const [lower, upper] = validPortfolioBand(custom) ? custom : [row.lower, row.upper];
     const distance = Math.max(lower - row.weight, row.weight - upper, 0);
     const tone = distance <= 1e-9 ? 'neutral' : distance < .05 ? 'warning' : 'blocked';
     const gapMinor = Math.round(row.target * total - row.valueMinor);
@@ -59,7 +60,7 @@ function Allocation({ snapshot, input, includeLocked, setIncludeLocked, canPrevi
         const Direction = drift > 0 ? ArrowUp : ArrowDown;
         return <li key={row.asset} className="money-asset-row">
           <div className="money-between"><h3>{classNames[row.asset]}</h3>
-            {hidden ? <Amount minor={row.valueMinor}/> : <strong className="money-number">{row.share.toFixed(1)}%</strong>}</div>
+            {hidden ? <Amount minor={row.valueMinor}/> : <strong className="money-number"><span className="v7-sr-only">Current share </span>{row.share.toFixed(1)}%</strong>}</div>
           {!hidden && <>
             <div className="money-allocation-scale" aria-hidden="true">
               {targets && <><span className="money-allocation-range" style={{ left: position(row.lower), width: position(row.upper - row.lower) }}/>
@@ -288,7 +289,7 @@ export function Rebalance({ snapshot }: { snapshot: MoneySnapshot }) {
     const next = Object.fromEntries(entries.map(([kind, number]) => [kind, number / 100]));
     const bands = Object.fromEntries(Object.entries(snapshot.investTargets?.bands ?? {}).filter(([asset, range]) => {
       const target = next[asset];
-      return target >= range[0] && target <= range[1];
+      return validPortfolioBand(range) && target >= range[0] && target <= range[1];
     }));
     const result = await action.doCommand(makeMoneyCommand('invest_targets', 'set', { targets: next, bands, includeLocked: fields.get('includeLocked') === 'on' }, snapshot.investTargets?.id, snapshot.investTargets?.version), { label: 'Allocation targets saved' });
     if (result) { setEditTargets(false); setPreview(null); setScope(null); }

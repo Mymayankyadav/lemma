@@ -46,13 +46,13 @@ export function readDecisionQuestion(question: string, kind: DecisionKind, categ
     .replace(/\s+(?:(?:on|by)\s+)?(?:today|tomorrow|yesterday|sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|\d{4}-\d{2}-\d{2})(?=\s*(?:[?!.,]|$))/i, '')
     .replace(/\s+(?:for|at|from|on)\s*$/i, '').replace(/^[\s,]+|[\s,.?!]+$/g, '');
   const merchant = /^(.*?)\s*(?:,\s*|\s+(?:at|on|from)\s+)([^,]+)$/i.exec(title);
-  const item = kind === 'purchase' ? (merchant?.[1]?.trim() || title) : question.replace(/[?!]+$/, '').trim();
+  const item = kind === 'purchase' ? (merchant?.[1] || title).replace(/\s+for\s*$/i, '').trim() : question.replace(/[?!]+$/, '').trim();
   const category = kind === 'purchase' ? parseMoneyCapture(item, [], categories, today).categoryId : null;
   return {
     kind, title: item, store: kind === 'purchase' ? merchant?.[2].trim() ?? '' : '', categoryId: category ?? '',
     amount: parsed.amountMinor === null ? '' : String(Math.abs(parsed.amountMinor) / 100),
     ambiguousPrice: parsed.warnings.some(warning => warning.startsWith('More than one amount')),
-    neededOn: kind === 'transport' ? (neededOn && neededOn >= today ? neededOn : today) : neededOn,
+    neededOn: neededOn || (kind === 'transport' ? today : ''),
     departure: questionTime(question, /\b(?:leave|depart(?:ure)?)\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*(am|pm)?/i),
     arrival: questionTime(question, /\b(?:arrive\s+(?:at\s+|by\s+)?|by\s+)(\d{1,2}):(\d{2})\s*(am|pm)?/i),
     minutesAvailable: /\b(?:have|within)\s+(\d{1,4})\s*(?:minutes?|mins?)\b/i.exec(question)?.[1] ?? '',

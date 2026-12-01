@@ -6,12 +6,12 @@ import { authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { MoneyAccrualInputs, MoneyAccrualAccount } from '../../data/money/accrual-inputs';
 import type { Account, MoneySnapshot } from '../../data/money/contract';
-import { makeMoneyCommand, moneyToday } from '../../data/money/value';
+import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field, Sheet } from '../../ui/v7/components';
 import { Amount, Grade, MoneyError, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { MoneyDateChoices, formText, SelectField } from './forms';
-import { moneyDate, parseRupees } from './format';
+import { moneyViewDate, moneyDate, parseRupees } from './format';
 
 function nextYear(on: string) {
   const date = new Date(`${on}T00:00:00Z`);
@@ -83,7 +83,7 @@ export function Interest({ account, snapshot }: { account: Account; snapshot: Mo
   const [ledgerRate, setLedgerRate] = useState(false);
   const [result, setResult] = useState<InterestProjectionResult | null>(null), [error, setError] = useState('');
   const { hidden } = useMoneyPrivacy();
-  const today = snapshot.mode === 'demo' ? snapshot.asOf.slice(0, 10) : moneyToday(snapshot.settings.timeZone);
+  const today = moneyViewDate(snapshot);
   const projectedKind = account.kind === 'ppf' || account.kind === 'epf' || account.kind === 'fd' ? account.kind : account.kind === 'bank' && account.liquidity === 'instant' ? 'savings' : null;
   const evidence = useQuery({ queryKey: ['money', snapshot.mode === 'live' ? authOwner() : 'demo', 'accrual-inputs'],
     queryFn: () => getMoneyApi().accrualInputs(), enabled: !!projectedKind, retry: false });

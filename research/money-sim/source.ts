@@ -45,10 +45,17 @@ const files = [
   'supabase/migrations/20261218020400_money_39_source_matched_components.sql',
   'supabase/migrations/20261218020600_money_41_matching_em.sql',
   'supabase/migrations/20261218020800_money_43_saved_decision_options.sql',
+  'supabase/migrations/20261218020810_money_43_saved_option_reads.sql',
+  'supabase/migrations/20261218020820_money_43_route_leg_validation.sql',
+  'supabase/migrations/20261218020830_money_43_saved_option_command.sql',
   'supabase/migrations/20261218020900_money_44_evaluate_saved_options.sql',
+  'supabase/migrations/20261218020910_money_44_resolve_options.sql',
+  'supabase/migrations/20261218020920_money_44_option_policy.sql',
+  'supabase/migrations/20261218020930_money_44_evaluation_context.sql',
   'supabase/migrations/20261218021100_money_46_travel_outcomes.sql',
   'supabase/migrations/20261218021200_money_47_stated_preference_order.sql',
   'supabase/migrations/20261218021400_money_49_forecast_explanation.sql',
+  'supabase/migrations/20261218021500_money_50_card_statement_details.sql',
 ] as const
 const root = new URL('../../',import.meta.url)
 

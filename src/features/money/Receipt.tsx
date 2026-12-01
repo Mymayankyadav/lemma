@@ -5,13 +5,13 @@ import { authGeneration } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { MoneySnapshot } from '../../data/money/contract';
 import type { ReceiptInput, ReceiptLineInput, ReceiptPreview } from '../../data/money/receipt';
-import { makeMoneyCommand, moneyToday } from '../../data/money/value';
+import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { MoneyDateChoices, formText, SelectField } from './forms';
-import { moneyDate, parseRupees } from './format';
+import { moneyViewDate, moneyDate, parseRupees } from './format';
 import { useMoneyImportFile } from './importFile';
 
 const imageType = /^(?:image\/(?:jpe?g|png|webp))$/;
@@ -36,7 +36,7 @@ export function Receipt({ snapshot, useSupplies }: { snapshot: MoneySnapshot; us
   const action = useMoneyAction(), online = useOnline();
   const { hidden } = useMoneyPrivacy();
   const supplies = useSupplies ? snapshot.supplies.filter(row => !row.archived) : [];
-  const today = snapshot.mode === 'demo' ? snapshot.asOf.slice(0, 10) : moneyToday(snapshot.settings.timeZone);
+  const today = moneyViewDate(snapshot);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => {
     if (!image) { setImageUrl(''); return; }

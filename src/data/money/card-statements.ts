@@ -23,6 +23,10 @@ export function cardStatementIssue(row: Partial<Obligation>, account: Account | 
 
 /** Latest active statement takes precedence over an older or legacy payment reminder. */
 export function activeCardDue(obligations: readonly Obligation[], accountId: string, today: CivilDate): Obligation | undefined {
-  return obligations.filter(row => row.kind === 'card_due' && row.accountId === accountId && row.status === 'scheduled' && (!row.statementOn || row.statementOn <= today))
-    .sort((a, b) => (b.statementOn ?? '').localeCompare(a.statementOn ?? '') || a.dueOn.localeCompare(b.dueOn) || a.id.localeCompare(b.id))[0];
+  const payments = obligations.filter(row => row.kind === 'card_due' && row.accountId === accountId);
+  const latest = payments.filter(row => row.statementOn && row.statementOn <= today)
+    .sort((a, b) => b.statementOn!.localeCompare(a.statementOn!) || a.id.localeCompare(b.id))[0];
+  if (latest?.status === 'scheduled') return latest;
+  return payments.filter(row => !row.statementOn && row.status === 'scheduled' && (!latest || row.dueOn > latest.dueOn))
+    .sort((a, b) => a.dueOn.localeCompare(b.dueOn) || a.id.localeCompare(b.id))[0];
 }

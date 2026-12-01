@@ -7,7 +7,7 @@ import { Sheet } from '../../ui/v7/components';
 import { Amount, Grade, MoneyEmpty, MoneyLink, MoneyRow, MoneySection, PrivateText, useMoneyPrivacy } from './components';
 import { FanChart } from './FanChart';
 import { ForecastBreakdown } from './ForecastBreakdown';
-import { moneyDate } from './format';
+import { moneyViewDate, moneyDate } from './format';
 import { chartFromSnapshot, currentForecast, forecastCommitments, forecastDates, forecastDuration, roundMoney } from './forecastPresentation';
 
 export { chartFromSnapshot } from './forecastPresentation';
@@ -46,7 +46,7 @@ export function Overview({ snapshot, invest, supplies, proposals }: { snapshot: 
   const learning = amount != null && (forecast?.calibration.status !== 'calibrated' || !!snapshot.safeToSpend?.cashBreakdown);
   const days = forecastDuration(startOn, horizonOn);
   const committed = forecastCommitments(snapshot);
-  const today = snapshot.asOf.slice(0, 10);
+  const today = moneyViewDate(snapshot);
   const sevenDays = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
   const upcoming = snapshot.obligations.filter(row => row.status === 'scheduled' && row.dueOn >= today && row.dueOn <= sevenDays)
     .sort((a, b) => a.dueOn.localeCompare(b.dueOn));

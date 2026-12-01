@@ -119,14 +119,13 @@ export interface InvestmentGoal {
 export interface ForecastPoint {
   date: CivilDate; p05: MoneyMinor; p50: MoneyMinor; p95: MoneyMinor; reserveMinor: MoneyMinor;
   p25?: MoneyMinor; p75?: MoneyMinor;
-  expected?: CashSeries; delayed?: CashSeries;
+  expected?: CashSeries; delayed?: CashSeries; explanation?: CashForecastExplanation;
 }
 export interface ForecastView {
   asOf: string; watermark: string; engine: 'simple' | 'advanced'; seed: number;
   horizonOn: CivilDate; points: ForecastPoint[];
   safeToSpend: { certainty: 90 | 95 | 99; amountMinor: MoneyMinor }[];
-  calibration: { periods: number; breaches: number; status: 'learning' | 'calibrated' | 'degraded'; note: string;
-    explanation?: CashForecastExplanation };
+  calibration: { periods: number; breaches: number; status: 'learning' | 'calibrated' | 'degraded'; note: string };
   assumptions: string[]; grade: EvidenceGrade;
   lowest?: { date: CivilDate; amountMinor: MoneyMinor };
   scenarios?: { key: string; label: string; amountMinor: MoneyMinor }[];
