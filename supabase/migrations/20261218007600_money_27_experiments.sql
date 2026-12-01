@@ -91,14 +91,14 @@ create function lemma_money.money_experiment_data(p_owner uuid,p_id uuid) return
 language plpgsql stable set search_path='' as $$
 declare
   e public.money_experiments%rowtype;
-  p public.money_policies%rowtype;
+  policy_row public.money_policies%rowtype;
   until_on date;
   since_on date;
   output jsonb;
 begin
   select * into e from public.money_experiments where user_id=p_owner and id=p_id;
   if e.id is null then return null; end if;
-  select * into p from public.money_policies where user_id=p_owner and id=e.policy_id;
+  select * into policy_row from public.money_policies where user_id=p_owner and id=e.policy_id;
   until_on:=least(coalesce(e.stopped_on,lemma_money.owner_day(p_owner)),e.started_on+56);
   since_on:=case e.design when 'abab' then e.started_on else e.started_on-56 end;
   with days as (
@@ -111,7 +111,7 @@ begin
         else coalesce((e.assignments->>((d.day-e.started_on)/7)::text)::boolean,true) end enabled
     from days d left join lateral (
       select count(distinct q.id) filter(where q.kind='purchase') purchase_count,
-        sum((s.value->>'amountBaseMinor')::numeric) filter(where s.value->>'categoryId'=p.category_id::text) category_spend
+        sum((s.value->>'amountBaseMinor')::numeric) filter(where s.value->>'categoryId'=policy_row.category_id::text) category_spend
       from public.money_entries q left join public.money_classifications c on c.user_id=q.user_id and c.entry_id=q.id
       left join lateral pg_catalog.jsonb_array_elements(c.splits) s(value) on true
       where q.user_id=p_owner and q.posted_at is not null and q.value_on=d.day and q.kind in ('purchase','refund','fee','reversal')
@@ -119,10 +119,12 @@ begin
   )
   select pg_catalog.jsonb_build_object('id',e.id,'version',e.version,'design',e.design,'metric',e.metric,'status',e.status,
     'watermark',lemma_money.watermark(p_owner),'coverage',pg_catalog.jsonb_build_object(
-      'preWeeks',(select count(distinct (e.started_on-1-p.value_on)/7) from public.money_entries p
-        where p.user_id=p_owner and p.posted_at is not null and p.kind<>'opening' and p.value_on between since_on and e.started_on-1),
-      'postWeeks',(select count(distinct (p.value_on-e.started_on)/7) from public.money_entries p
-        where p.user_id=p_owner and p.posted_at is not null and p.kind<>'opening' and p.value_on between e.started_on and until_on-1)),
+      'preWeeks',(select count(distinct (e.started_on-1-entry.value_on)/7) from public.money_entries entry
+        where entry.user_id=p_owner and entry.posted_at is not null and entry.kind<>'opening'
+          and entry.value_on between since_on and e.started_on-1),
+      'postWeeks',(select count(distinct (entry.value_on-e.started_on)/7) from public.money_entries entry
+        where entry.user_id=p_owner and entry.posted_at is not null and entry.kind<>'opening'
+          and entry.value_on between e.started_on and until_on-1)),
     'days',coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
       'on',o.day,'value',o.value,'enabled',o.enabled) order by o.day),'[]'))
     into output from observations o;

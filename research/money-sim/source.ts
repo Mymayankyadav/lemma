@@ -36,6 +36,7 @@ const files = [
   'supabase/migrations/20261218006500_money_16_release_qualification.sql',
   'supabase/migrations/20261218006900_money_20_insights.sql',
   'supabase/migrations/20261218007500_money_26_preferences.sql',
+  'supabase/migrations/20261218007600_money_27_experiments.sql',
   'supabase/migrations/20261218008100_money_32_category_rules.sql',
   'supabase/migrations/20261218008200_money_33_attested_matching.sql',
   'supabase/migrations/20261218020000_money_35_matching_learning.sql',

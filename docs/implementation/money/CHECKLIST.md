@@ -9,7 +9,7 @@ PR #1907 continues on its original branch. Android's hosted unit-test task now r
 - The Money lock protects cached results outside the hub. Capture records received amounts as credits. Search reaches the intended financial record and withholds monthly merchant totals for incomplete or blurred ledgers.
 - Calibration preserves the ordering of the three safe-to-spend levels. Confirmed recurring-series suggestions carry timing, skip and amount evidence into forecast jobs. Linked obligations suppress duplicate forecasts. FIFO loss previews net the realized gains and losses from the proposed sale.
 - Consumed decisions and accepted Kite plans cannot prepare another provider launch. Bank evidence uses the civil date recorded at handoff. Undated chat spending uses the owner's day, including on replay.
-- The compiled forecast source is `2cc1e0a1edf42ae526681d9f688458cdae9713f2a94e0f2bd084e21d5304948e`. Historical qualification reports retain their original fingerprints.
+- The compiled forecast source is `347c45216a7c1b562d4097fb618b9251c83f822bf6cd5957ce6cf6dc22cf684b`. Historical qualification reports retain their original fingerprints.
 
 ## Earlier takeover · 1 December 2026
 
