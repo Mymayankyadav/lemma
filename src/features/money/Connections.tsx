@@ -47,7 +47,7 @@ function DeveloperDetails() {
     <summary>For developers</summary>
     <div className="money-stack">
       <p>Use the Money MCP endpoint at <code>/functions/v1/mcp/money</code> on your Lemma server. Have your client send the token in the <code>Authorization</code> header as a bearer credential.</p>
-      <p>Your Lemma server must have Money chat enabled. Each request is checked against the connection’s permissions, allowed topics and expiry.</p>
+      <p>Your Lemma server must have Money chat enabled. The selected app names the connection. The token authorizes access within the permissions, topics and expiry you set.</p>
     </div>
   </details>;
 }

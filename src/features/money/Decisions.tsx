@@ -1,5 +1,5 @@
 import { Check, ChevronRight, Hourglass, Package, Plus, Scale, Shield, Split, TriangleAlert, WalletCards } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { authGeneration } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
@@ -125,6 +125,7 @@ export function AskMoney({ snapshot }: { snapshot: MoneySnapshot }) {
   const { state } = useLocation();
   const navigate = useNavigate();
   const action = useMoneyAction();
+  const reviewForm = useId();
   const captureDraft = useMoneyCaptureDraft('/money/ask');
   const initialQuestion = useRef(captureDraft || (typeof state?.text === 'string' ? state.text : ''));
   const [quick, setQuick] = useState(initialQuestion.current);
@@ -185,7 +186,6 @@ export function AskMoney({ snapshot }: { snapshot: MoneySnapshot }) {
     finally { checkingRef.current = false; setChecking(false); }
   }
   function submit(event: FormEvent<HTMLFormElement>) {
-    if (event.target !== event.currentTarget) return;
     event.preventDefault();
     if (!draft || savedPending) return;
     const fields = new FormData(event.currentTarget);
@@ -252,9 +252,9 @@ export function AskMoney({ snapshot }: { snapshot: MoneySnapshot }) {
           {action.error && <MoneyError>{action.error}</MoneyError>}<Button type="submit" variant="primary" loading={action.busy}>Record override</Button>
         </form>
       </Sheet>}
-    </> : draft ? <form className="money-form money-task-form" key={kind} onSubmit={submit}>
+    </> : draft ? <div className="money-form money-task-form" key={kind}>
       <p className="money-decision-question"><PrivateText>{quick.trim()}</PrivateText></p>
-      <div className="v7-card money-form">
+      <form id={reviewForm} className="v7-card money-form" onSubmit={submit}>
         <h2 ref={stageHeading} tabIndex={-1}>Review the details</h2>
         <Field label={kind === 'purchase' ? 'Item' : kind === 'meal' ? 'Meal' : 'Trip'} name="title" required={kind === 'purchase'} maxLength={200}
           defaultValue={draft.title}/>
@@ -287,7 +287,7 @@ export function AskMoney({ snapshot }: { snapshot: MoneySnapshot }) {
               </SelectField>
             </>}
         </>}
-      </div>
+      </form>
       {savedKind && <SavedDecisionOptions key={savedKind} kind={savedKind} snapshot={snapshot} read={saved} selected={selectedIds}
         onSelection={ids => setSelection(previous => ({ ...previous, [savedKind]: ids }))}/>}
       {savedPending && <p className="money-meta" role="status">Loading saved options…</p>}
@@ -295,14 +295,14 @@ export function AskMoney({ snapshot }: { snapshot: MoneySnapshot }) {
         onChange={event => { const checked = event.target.checked; setManual(previous => ({ ...previous, [savedKind]: checked })); }}/> Add manual options</label>}
       {manualOptions && <div className="v7-card money-form">
         <h2>{kind === 'meal' ? 'Meal options' : 'Travel quotes'}</h2>
-        {kind === 'meal' && <label className="money-check"><input type="checkbox" name="stockConfirmed"/> I have enough ingredients to cook</label>}
+        {kind === 'meal' && <label className="money-check"><input type="checkbox" name="stockConfirmed" form={reviewForm}/> I have enough ingredients to cook</label>}
         {kind === 'transport' && <p className="money-meta">{requiresBuffer ? 'Include extra time for delays when you have to arrive by the deadline.' : 'Enter a travel-time quote for each option.'}</p>}
         {choices.map(choice => {
           const { key, label } = choice, optional = 'optional' in choice;
           return <div key={key} className="money-form-columns">
-            <Field label={`${label} cost (₹)`} name={key} inputMode="decimal" required={!optional} optional={optional}/>
-            <Field name={`${key}Minutes`} label={`${label} time (minutes)`} type="number" min={1} max={360} required={!optional} optional={optional}/>
-            {requiresBuffer && <Field name={`${key}Buffer`} label={`${label} delay buffer (minutes)`} type="number" min={1} max={240} required/>}
+            <Field form={reviewForm} label={`${label} cost (₹)`} name={key} inputMode="decimal" required={!optional} optional={optional}/>
+            <Field form={reviewForm} name={`${key}Minutes`} label={`${label} time (minutes)`} type="number" min={1} max={360} required={!optional} optional={optional}/>
+            {requiresBuffer && <Field form={reviewForm} name={`${key}Buffer`} label={`${label} delay buffer (minutes)`} type="number" min={1} max={240} required/>}
           </div>;
         })}
       </div>}
@@ -313,8 +313,8 @@ export function AskMoney({ snapshot }: { snapshot: MoneySnapshot }) {
         }}><option value="purchase">Purchase</option><option value="meal">Meal</option><option value="transport">Travel</option></SelectField>
       </div>
       {error && <MoneyError>{error}</MoneyError>}
-      <MoneyTaskAction><Button variant="primary" type="submit" loading={checking} disabled={savedPending}>Ask Lemma</Button></MoneyTaskAction>
-    </form> : <form className="money-form money-task-form" onSubmit={confirm}>
+      <MoneyTaskAction><Button variant="primary" type="submit" form={reviewForm} loading={checking} disabled={savedPending}>Ask Lemma</Button></MoneyTaskAction>
+    </div> : <form className="money-form money-task-form" onSubmit={confirm}>
       <TextareaField className="money-ask-note" label="What are you deciding?" name="question" placeholder="e.g. Should I buy ₹450 gel pens on Amazon?"
         maxLength={200} rows={3} value={quick} onChange={event => setQuick(event.target.value)} required/>
       <div className="money-choices" role="group" aria-label="Suggested questions">

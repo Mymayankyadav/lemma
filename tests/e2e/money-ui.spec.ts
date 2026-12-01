@@ -190,10 +190,12 @@ test('saved meal quotes can be compared without re-entering their prices and ope
   await page.getByRole('button', { name: 'Ask Lemma', exact: true }).click();
   for (const [name, price] of [['Campus café', '120'], ['Library canteen', '180']]) {
     await page.getByRole('button', { name: 'Save a meal option', exact: true }).click();
-    await page.getByLabel('Name', { exact: true }).fill(name);
-    await page.getByLabel('Time (minutes)', { exact: true }).fill('20');
-    await page.getByLabel('Cost (₹)', { exact: true }).fill(price);
-    await page.getByRole('button', { name: 'Save option', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: 'Save a meal option', exact: true });
+    await editor.getByLabel('Name', { exact: true }).fill(name);
+    await editor.getByLabel('Time (minutes)', { exact: true }).fill('20');
+    await editor.getByLabel('Cost (₹)', { exact: true }).fill(price);
+    await editor.getByRole('button', { name: 'Save option', exact: true }).click();
+    await expect(editor).toHaveCount(0);
     await expect(page.getByRole('checkbox', { name: new RegExp(name) })).toBeChecked();
   }
   await page.getByRole('button', { name: 'Ask Lemma', exact: true }).click();

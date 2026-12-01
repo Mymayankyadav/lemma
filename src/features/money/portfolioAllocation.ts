@@ -1,5 +1,5 @@
-import { moneyViewDate } from './format';
 import type { Holding, MoneySnapshot } from '../../data/money/contract';
+import { moneyViewDate } from './format';
 
 export type PortfolioClass = Holding['assetClass'];
 export const portfolioClasses = ['equity', 'debt', 'gold', 'cash'] satisfies PortfolioClass[];
@@ -23,7 +23,8 @@ export function allocationInput(snapshot: MoneySnapshot) {
     return { asset, valueMinor, target: targets?.[asset] ?? 0, lockedMinor };
   });
   const totalMinor = data.reduce((sum, row) => sum + row.valueMinor, 0);
-  const complete = snapshot.investmentValue.grade !== 'missing' && snapshot.investmentValue.value === totalMinor && priced.length === snapshot.holdings.length;
+  const empty = snapshot.holdings.length === 0 && !snapshot.investmentValue.value;
+  const complete = empty || (snapshot.investmentValue.grade !== 'missing' && snapshot.investmentValue.value === totalMinor && priced.length === snapshot.holdings.length);
   return { targets, complete, data, totalMinor, includeLocked: snapshot.investTargets?.includeLocked !== false };
 }
 

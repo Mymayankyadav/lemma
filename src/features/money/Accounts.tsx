@@ -11,7 +11,7 @@ import { formText, MoneyDateChoices, SelectField } from './forms';
 import { moneyViewDate, moneyClock, moneyDate, parseRupees } from './format';
 import { useMoneyAction } from './actions';
 import { Interest } from './Interest';
-import { accountAmount, accountDay, accountProvenance, accountsSummary, configuredCardDate, liabilityKind as isLiability } from './accountView';
+import { accountAmount, accountProvenance, accountsSummary, configuredCardDate, liabilityKind as isLiability } from './accountView';
 import './assets.css';
 
 export const accountKindLabels: Record<Account['kind'], string> = {
@@ -60,7 +60,7 @@ function AccountLine({ account, snapshot, today }: { account: Account; snapshot:
 
 export function Accounts({ snapshot }: { snapshot: MoneySnapshot }) {
   const accounts = snapshot.accounts.filter(account => !account.archived);
-  const today = accountDay(snapshot.asOf, snapshot.settings.timeZone);
+  const today = moneyViewDate(snapshot);
   const totals = accountsSummary(snapshot, accounts);
   const sections = [
     { label: 'Can use now', items: totals.usable, total: totals.usableMinor },
@@ -125,7 +125,7 @@ export function AccountEditor({ snapshot, account, close }: { snapshot: MoneySna
 function CardStatementEditor({ account, snapshot, existing, close }: { account: Account; snapshot: MoneySnapshot; existing?: Obligation; close: () => void }) {
   const { hidden } = useMoneyPrivacy();
   const action = useMoneyAction();
-  const today = accountDay(snapshot.asOf, snapshot.settings.timeZone);
+  const today = moneyViewDate(snapshot);
   const [statementOn, setStatementOn] = useState(existing?.statementOn ?? '');
   const [dueOn, setDueOn] = useState(existing?.dueOn ?? '');
   const [unbilledOn, setUnbilledOn] = useState(existing?.unbilledOn ?? today);
@@ -181,7 +181,7 @@ export function AccountDetail({ account, snapshot }: { account: Account; snapsho
   const action = useMoneyAction(), navigate = useNavigate();
   const imports = snapshot.imports.filter(batch => batch.accountId === account.id && batch.status === 'committed');
   const evidence = snapshot.evidence.filter(row => row.accountId === account.id).sort((a, b) => b.asOf.localeCompare(a.asOf));
-  const today = accountDay(snapshot.asOf, snapshot.settings.timeZone);
+  const today = moneyViewDate(snapshot);
   const source = accountProvenance(account, snapshot.settings.timeZone, today);
   const cardDue = account.kind === 'credit_card' ? activeCardDue(snapshot.obligations, account.id, today) : undefined;
   async function archive() {

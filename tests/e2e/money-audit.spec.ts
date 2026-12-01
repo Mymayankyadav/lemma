@@ -11,6 +11,11 @@ async function capture(page: Page, info: TestInfo, name: string) {
   const folder = join(process.env.CI_JUNIT_DIR ?? info.outputDir, 'money-ui-audit');
   await mkdir(folder, { recursive: true });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  if (name !== 'log-spend-360-reduced-viewport' && name !== 'overview-calculation-warm-paper') {
+    await page.locator('main.money-page').evaluate(main => {
+      for (let container: Element | null = main; container; container = container.parentElement) container.scrollTop = 0;
+    });
+  }
   await page.screenshot({ path: join(folder, name + '.png'), animations: 'disabled' });
 }
 
@@ -20,6 +25,33 @@ async function pickTheme(page: Page, theme: string) {
   await page.getByRole('radiogroup', { name: 'Colour theme', exact: true })
     .getByRole('radio', { name: theme, exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-colour-theme', theme.toLowerCase().replaceAll(' ', '-'));
+}
+
+async function auditPortfolio(page: Page, info: TestInfo, theme: string) {
+  const portfolio = page.locator('main.money-page');
+  const value = portfolio.getByRole('button', { name: /^Portfolio value/ });
+  const show = portfolio.getByRole('button', { name: 'Show amounts', exact: true }).first();
+  if (await show.isVisible()) await show.click();
+  else await portfolio.getByRole('button', { name: /Portfolio value.*amount hidden/i }).click();
+
+  // Keep the initial viewport in the artifact even if a later assertion fails.
+  await capture(page, info, 'invest-' + theme);
+  await expect(value).toBeInViewport({ ratio: 1 });
+  const ranges = portfolio.locator('.money-allocation-range');
+  await expect(ranges).toHaveCount(3);
+  await expect(ranges.first()).toBeInViewport({ ratio: 1 });
+  for (const range of await ranges.all()) {
+    const paint = await contrastAt(range);
+    expect(paint.edge, 'range outline against the card').toBeGreaterThanOrEqual(3);
+    expect(paint.text, 'range outline and target colour against the range fill').toBeGreaterThanOrEqual(3);
+  }
+  for (const selector of ['.money-allocation-target', '.money-allocation-marker']) {
+    const marks = portfolio.locator(selector);
+    await expect(marks).toHaveCount(3);
+    for (const mark of await marks.all()) {
+      expect((await contrastAt(mark)).fill, selector + ' against the card').toBeGreaterThanOrEqual(3);
+    }
+  }
 }
 
 for (const theme of ['Warm Paper', 'Warm Graphite', 'Catppuccin Latte', 'Catppuccin Latte Dark']) {
@@ -40,6 +72,7 @@ for (const theme of ['Warm Paper', 'Warm Graphite', 'Catppuccin Latte', 'Catppuc
       await expect(page.getByRole('button', { name: 'Hide amounts' })).toBeVisible();
       if (heading === 'Money') {
         const log = page.getByRole('link', { name: 'Log spend', exact: true });
+        await expect(log).toBeInViewport({ ratio: 1 });
         expect((await contrastAt(log)).text).toBeGreaterThanOrEqual(4.5);
         const badge = page.getByRole('navigation', { name: 'Main navigation' }).locator('.v7-tab-pip');
         if (await badge.count()) {
@@ -48,6 +81,7 @@ for (const theme of ['Warm Paper', 'Warm Graphite', 'Catppuccin Latte', 'Catppuc
           expect((await contrastAt(badge)).text).toBeGreaterThanOrEqual(4.5);
         }
       } else {
+        await expect(page.getByRole('img', { name: /Cash through .*Cash low used for the allowance/ })).toBeVisible();
         const bands = page.locator('.money-cash-band');
         await expect(bands).toHaveCount(2);
         for (const band of await bands.all()) {
@@ -56,6 +90,13 @@ for (const theme of ['Warm Paper', 'Warm Graphite', 'Catppuccin Latte', 'Catppuc
       }
       const view = heading.toLowerCase();
       await capture(page, info, view + '-' + slug);
+      if (heading === 'Money' && theme === 'Warm Paper') {
+        const disclosure = page.getByText('How we got this', { exact: true });
+        await disclosure.click();
+        await expect(page.locator('.money-forecast-breakdown-total dd')).toHaveText(/^₹3,340(?:\.00)?$/);
+        await capture(page, info, 'overview-calculation-warm-paper');
+        await disclosure.click();
+      }
       await page.getByRole('button', { name: 'Hide amounts' }).click();
       await expect(show).toBeVisible();
       if (heading === 'Forecast') await expect(page.locator('main svg[role="img"]')).toHaveCount(0);
@@ -73,6 +114,10 @@ for (const theme of ['Warm Paper', 'Warm Graphite', 'Catppuccin Latte', 'Catppuc
     await expect(yesterday).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('input[name="valueOn"]')).toHaveCSS('color-scheme', scheme);
     if (scheme === 'dark') await capture(page, info, 'log-' + slug);
+    if (theme !== 'Warm Paper') {
+      await page.goto(demo + '#/money/invest');
+      await auditPortfolio(page, info, slug);
+    }
   });
 }
 
@@ -91,14 +136,12 @@ for (const [route, title] of [
       await expect(screen.locator('header button')).toHaveCount(1);
     } else {
       await expect(screen.getByRole('navigation', { name: 'Library location' })).toBeVisible();
+      if (route === 'invest') {
+        await auditPortfolio(page, info, 'warm-paper');
+        return;
+      }
       const show = screen.getByRole('button', { name: 'Show amounts', exact: true }).first();
       if (await show.isVisible()) await show.click();
-      else if (route === 'invest') await screen.getByRole('button', { name: /Portfolio value.*amount hidden/i }).click();
-      if (route === 'invest') {
-        const target = screen.locator('.money-allocation-range').first();
-        await expect(target).toBeAttached();
-        expect((await contrastAt(target)).edge).toBeGreaterThanOrEqual(3);
-      }
     }
     if (route === 'spend') await expect(screen.getByText(/Nov so far.*4 entries/)).toBeVisible();
     await capture(page, info, route + '-warm-paper');
@@ -126,6 +169,15 @@ for (const width of [360, 390, 412]) {
       }));
       expect(fits).toBe(true);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.goto(demo + '#/money/forecast');
+      await page.getByRole('button', { name: 'Show amounts', exact: true }).click();
+      const dates = page.locator('svg [data-cash-date]:not([visibility="hidden"])');
+      await expect(dates.first()).toHaveText('Today');
+      await expect(dates.last()).toHaveText('Thu 3');
+      await expect.poll(() => dates.evaluateAll(labels => {
+        const bounds = labels.map(label => label.getBoundingClientRect());
+        return bounds.every((label, index) => index === 0 || label.left >= bounds[index - 1].right + 1);
+      })).toBe(true);
     });
   }
 }

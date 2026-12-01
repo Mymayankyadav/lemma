@@ -86,13 +86,16 @@ export function Overview({ snapshot, invest, supplies, proposals }: { snapshot: 
           </div>
           <ForecastBreakdown snapshot={snapshot} certainty={snapshot.settings.certainty} amountMinor={amount}/>
         </div>}
+        <div className="money-actions">
+          <MoneyLink to="/money/log" primary><Plus aria-hidden="true"/>Log spend</MoneyLink>
+          <MoneyLink to="/money/ask">Ask Lemma</MoneyLink>
+        </div>
         {chart ? <Link className="v7-card money-overview-chart" to="/money/forecast" data-v7-state="card" aria-label="Open cash forecast">
           <span className="money-overview-metric-title">Cash forecast <ChevronRight size={18} aria-hidden="true"/></span>
           <FanChart chart={chart} preview/>
         </Link> : <p className="money-meta">{amount != null ? 'The chart will appear when the next forecast is ready.' :
           'Confirm balances and upcoming bills to see a forecast.'}</p>}
       </section>
-      <div className="money-actions"><MoneyLink to="/money/log" primary><Plus aria-hidden="true"/>Log spend</MoneyLink><MoneyLink to="/money/ask">Ask Lemma</MoneyLink></div>
       <div className="money-figures">
         <MetricLink title="Available now" to="/money/accounts" caption={cardDebt > 0 ?
           <>After <Amount minor={cardDebt}/> card debt</> : `From ${included.length} ${included.length === 1 ? 'account' : 'accounts'}`}>

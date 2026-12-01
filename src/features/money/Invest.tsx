@@ -30,7 +30,7 @@ function Allocation({ snapshot, input, includeLocked, setIncludeLocked, canPrevi
 }) {
   const { hidden } = useMoneyPrivacy();
   const { data, targets, complete, totalMinor } = input;
-  if (!Number.isSafeInteger(totalMinor) || !totalMinor) return null;
+  if (!Number.isSafeInteger(totalMinor)) return null;
   const rows = allocationDrift(data, includeLocked);
   const total = rows.reduce((sum, row) => sum + row.valueMinor, 0);
   const shares = portfolioShares(rows.map(row => row.valueMinor));
@@ -53,7 +53,7 @@ function Allocation({ snapshot, input, includeLocked, setIncludeLocked, canPrevi
     <div className="money-between"><h2 className="v7-card-title">{targets ? 'Allocation vs your targets' : 'Allocation'}</h2>
       {hasLocked && <label className="money-allocation-toggle"><input type="checkbox" checked={!includeLocked} onChange={event => setIncludeLocked(!event.target.checked)}/> Only what I can move</label>}</div>
     {!complete && <p className="money-meta">Allocation uses the priced holdings shown here.</p>}
-    {!total ? <p className="money-meta">There are no priced holdings you can move.</p> :
+    {!total ? <p className="money-meta">{includeLocked ? 'There are no priced holdings to allocate yet.' : 'There are no priced holdings you can move.'}</p> :
       <ul className="money-asset-rows">{visible.map(row => {
         const drift = row.weight - row.target;
         const driftPoints = points.format(Math.abs(drift * 100));

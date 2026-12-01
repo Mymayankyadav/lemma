@@ -193,7 +193,7 @@ export async function serveMoney(req: Request, db: Db, validate: ValidateToken):
     for (const [name, description] of Object.entries(tools) as [keyof typeof tools, string][]) {
       server.registerTool(`money_${name}`, {
         description, inputSchema: inputSchemas[name], outputSchema,
-        annotations: { readOnlyHint: ['context', 'query', 'status', 'evaluate'].includes(name), destructiveHint: false },
+        annotations: { readOnlyHint: ['context', 'query', 'status'].includes(name), destructiveHint: false },
       }, async (args: Data) => {
         let result: Data;
         if (name === 'evaluate') {
