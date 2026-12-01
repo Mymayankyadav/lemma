@@ -79,7 +79,7 @@ function SessionRow({entry}:{entry:StudyEntryRecord}){
  </div>;
 }
 
-type SearchVisit={key:string;opener:HTMLElement|null;initial?:SearchSnapshot};
+type SearchVisit={key:string;opener:HTMLElement|null;moneyOnly?:boolean;initial?:SearchSnapshot};
 /** F. Capture: a tap opens the sheet (a block on Calendar, a thought during a session); a 350 ms press offers the four types. */
 function Capture(){
  const uiBeta=useSurfaceBeta();
@@ -269,7 +269,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  useEffect(()=>{
   const open=(event:Event)=>{
    const opener=(event as CustomEvent<HTMLElement>).detail??document.activeElement;
-   setSearching(current=>current?.key===key?current:{key,opener:opener instanceof HTMLElement?opener:null});
+   setSearching(current=>current?.key===key?current:{key,opener:opener instanceof HTMLElement?opener:null,moneyOnly:opener instanceof HTMLElement&&opener.hasAttribute('data-money-search')});
   };
   window.addEventListener('v7:search',open);return()=>window.removeEventListener('v7:search',open);
  },[key]);
@@ -352,9 +352,9 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   {baseMotion&&<div ref={announcement} className="v7-sr-only" aria-live="polite"/>}
   {dataRouter&&<><LayerBack/>{baseMotion&&<RoutePending ref={routePending} shell={shell} trigger={routeTrigger} tabs={tabs} immediate={foundations}/>}</>}
   <Fragment key={colours}>{children}</Fragment>
-  {searching?.key===key&&<LazyOverlay key={key} title="Search" full className="v7-search-dialog"
+  {searching?.key===key&&<LazyOverlay key={key} title={searching.moneyOnly?'Search Money':'Search'} full className="v7-search-dialog"
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule}
-   bodyProps={{onPick:pickSearchItem,initial:searching.initial}}/>}
+   bodyProps={{onPick:pickSearchItem,initial:searching.initial,moneyOnly:searching.moneyOnly}}/>}
   {!immersive&&<Dock className="v7-dock" navigation role="complementary" aria-label="App controls">
    <div className="v7-rail-head"><Link to="/" className="v7-rail-brand" aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link><button type="button" data-v7-search-opener="" onClick={openSearch} aria-keyshortcuts={screens?'Control+K Meta+K':undefined}><Search aria-hidden="true"/><span>Search</span>{screens?<ShortcutHint keys="⌘ / Ctrl K"/>:<kbd>⌘ / Ctrl K</kbd>}</button></div>
    <div className="v7-dock-row">

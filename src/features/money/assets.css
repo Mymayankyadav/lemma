@@ -1,0 +1,61 @@
+@layer v7-components {
+  .money-allocation-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--v7-space-2);
+    min-height: var(--v7-touch);
+    font-size: var(--v7-type-supporting);
+  }
+  .money-allocation-toggle input { accent-color: var(--v7-role-action-bg); flex: none; }
+  .money-asset-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+  .money-asset-row { display: grid; gap: var(--v7-space-2); padding-block: var(--v7-space-3); }
+  .money-asset-row + .money-asset-row { border-block-start: var(--v7-hairline) solid var(--v7-role-border-default); }
+  .money-asset-row h3 { font-weight: var(--v7-semibold); }
+  .money-allocation-scale {
+    position: relative;
+    height: 1.25rem;
+    margin-inline: var(--v7-space-2);
+    background: linear-gradient(var(--v7-role-viz-neutral), var(--v7-role-viz-neutral)) center / 100% var(--v7-hairline) no-repeat;
+  }
+  .money-allocation-range {
+    position: absolute;
+    inset-block: 0;
+    border: 2px solid var(--v7-role-link-fg);
+    background: var(--v7-role-selection-subtle);
+    border-radius: var(--v7-radius-1);
+  }
+  .money-allocation-target {
+    position: absolute;
+    inset-block: -2px;
+    width: 2px;
+    background: var(--v7-role-link-fg);
+    translate: -50% 0;
+  }
+  .money-allocation-marker {
+    position: absolute;
+    top: 50%;
+    width: 0.7rem;
+    height: 0.7rem;
+    border: 1px solid var(--v7-role-surface-raised);
+    border-radius: 1px;
+    background: var(--v7-role-text-primary);
+    translate: -50% -50%;
+    rotate: 45deg;
+  }
+  .money-allocation-drift .money-chip[data-tone="neutral"] {
+    color: var(--v7-role-text-secondary);
+    background: var(--v7-role-surface-track);
+  }
+  .money-allocation-locked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--v7-space-1); }
+  .money-allocation-locked svg { width: 1em; height: 1em; }
+  .money-allocation-advice { display: grid; gap: var(--v7-space-1); font-size: var(--v7-type-supporting); }
+  .money-allocation-help summary {
+    align-content: center;
+    min-height: var(--v7-touch);
+    color: var(--v7-role-link-fg);
+    cursor: pointer;
+  }
+  .money-holdings-header { flex-wrap: nowrap; }
+  .money-holdings-header .money-native-field { display: flex; align-items: center; gap: var(--v7-space-1); min-width: 0; }
+  .money-holdings-header .v7-field { width: auto; min-width: 4.5rem; }
+}

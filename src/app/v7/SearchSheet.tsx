@@ -23,46 +23,46 @@ const readRecent=():SearchItem[]=>{try{
 }catch{return [];}};
 const writeRecent=(item:SearchItem)=>{try{localStorage.setItem(recentKey,JSON.stringify([item,...readRecent().filter(entry=>entry.id!==item.id)].slice(0,5)));}catch{/* recents are a convenience */}};
 /** PLAN §6.1 G: search or jump to a path, checkpoint, card, concept, task, setting or action from the data the screens already load. */
-export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,snapshot:SearchSnapshot)=>void;initial?:SearchSnapshot}){
+export default function SearchSheet({onPick,initial,moneyOnly=false}:{moneyOnly?:boolean;onPick:(item:SearchItem,snapshot:SearchSnapshot)=>void;initial?:SearchSnapshot}){
  const open=true,room=isFlagOn('v7Room'),studyRepair=useStudyUi();
  const home=useHome(),atlas=useAtlas();
  const [query,setQuery]=useState(initial?.query??''),[activeId,setActiveId]=useState(initial?.activeId??null);
  const moneyEnabled=isFlagOn('money'),moneyLocked=useMoneyLocked();
  const money=useMoneySnapshot(moneyEnabled&&!moneyLocked&&query.trim().length>=2);
- const moneyItems=useMemo(()=>moneyEnabled?moneySearchItems(moneyLocked?undefined:money.data,query,{invest:isFlagOn('moneyInvest'),supplies:isFlagOn('moneySupplies'),chat:isFlagOn('moneyChat')}):[],[moneyEnabled,moneyLocked,money.data,query]);
+ const moneyItems=useMemo(()=>moneyEnabled?moneySearchItems(moneyLocked||query.trim().length<2?undefined:money.data,query,{invest:isFlagOn('moneyInvest'),supplies:isFlagOn('moneySupplies'),chat:isFlagOn('moneyChat')}):[],[moneyEnabled,moneyLocked,money.data,query]);
  const [expanded,setExpanded]=useState<ReadonlySet<SearchGroupName>>(()=>new Set(initial?.expanded));
  const [checkpoints,setCheckpoints]=useState<SearchItem[]>([]),[tasks,setTasks]=useState<SearchItem[]>([]),[cards,setCards]=useState<SearchItem[]>([]);
  const [sources,setSources]=useState<SearchItem[]>([]);
  const projects=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system),[home.data]);
  // Checkpoints and tasks load once, when search first opens; cards are searched as the query grows.
  useEffect(()=>{
-  if(!open)return;let live=true;
+  if(!open||moneyOnly)return;let live=true;
   void Promise.all(projects.slice(0,12).map(project=>getApi().getProject(project.slug).catch(()=>null))).then(details=>{
    if(!live)return;
    setCheckpoints(details.flatMap(detail=>detail?detail.checkpoints.map(cp=>({id:'cp:'+detail.project.slug+':'+cp.code,group:'Checkpoints' as const,title:cp.title,parent:detail.project.title,to:'/p/'+detail.project.slug+'/cp/'+cp.code})):[]));
   });
   void getTaskApi().listTasks({limit:50}).then(page=>{if(live)setTasks(page.items.map(task=>({id:'task:'+task.id,group:'Tasks' as const,title:task.title,to:'/tasks'})));}).catch(()=>{});
   return()=>{live=false;};
- },[open,projects]);
+ },[open,projects,moneyOnly]);
  useEffect(()=>{
   setSources([]);
-  if(!open||!studyRepair||query.trim().length<2)return;
+  if(!open||moneyOnly||!studyRepair||query.trim().length<2)return;
   let live=true;
   const timer=window.setTimeout(()=>{void getApi().searchSources(query).then(rows=>{
    if(live)setSources(rows.map(source=>({id:'source:'+source.id,group:'Sources',title:source.title,parent:source.projectTitle,aliases:[source.short,source.filename],to:'/p/'+encodeURIComponent(source.projectSlug)+'?tab=sources&source='+encodeURIComponent(source.id)})));
   }).catch(()=>{});},120);
   return()=>{live=false;window.clearTimeout(timer);};
- },[open,studyRepair,query]);
+ },[open,studyRepair,query,moneyOnly]);
  useEffect(()=>{
   const text=query.trim();
-  if(!open||text.length<2){setCards([]);return;}
+  if(!open||moneyOnly||text.length<2){setCards([]);return;}
   let live=true;
   const timer=window.setTimeout(()=>{void getApi().searchCards(text).then(rows=>{
    if(live)setCards(rows.slice(0,40).map(row=>({id:'card:'+row.noteNo,group:'Cards' as const,title:row.front,parent:projects.find(project=>project.slug===row.projectSlug)?.title??row.projectSlug,to:'/cards/'+row.noteNo})));
   }).catch(()=>{});},120);
   return()=>{live=false;window.clearTimeout(timer);};
- },[query,open,projects]);
- const items=useMemo<SearchItem[]>(()=>[
+ },[query,open,projects,moneyOnly]);
+ const items=useMemo<SearchItem[]>(()=>moneyOnly ? moneyItems : [
   ...projects.map(project=>({id:'path:'+project.slug,group:'Paths' as const,title:project.title,parent:project.subject.name,to:'/p/'+project.slug})),
   ...checkpoints,...(studyRepair?sources:[]),...cards,
   ...(atlas.data?.concepts??[]).map(concept=>({id:'concept:'+concept.id,group:'Concepts' as const,title:concept.name,to:'/atlas?id='+concept.id})),
@@ -70,10 +70,10 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
   ...moneyItems,
   ...settingResults,
   ...actions(home.data?.due??0),
- ],[projects,checkpoints,sources,studyRepair,cards,atlas.data,tasks,home.data,moneyItems]);
+ ],[projects,checkpoints,sources,studyRepair,cards,atlas.data,tasks,home.data,moneyItems,moneyOnly]);
  const results=useMemo(()=>search(items,query,expanded),[items,query,expanded]);
- const recent=useMemo(()=>open?(room?readRoomRecent():readRecent()):[],[open,room]);
- const idle=!query.trim(),actionItems=items.filter(item=>item.group==='Actions');
+ const recent=useMemo(()=>open&&!moneyOnly?(room?readRoomRecent():readRecent()):[],[open,room,moneyOnly]);
+ const idle=!query.trim(),actionItems=moneyOnly?moneyItems:items.filter(item=>item.group==='Actions');
  const list:SearchItem[]=idle?[...recent,...actionItems]:results.flat;
  // Use the result identity, not its index: asynchronous results can arrive before it after Back.
  const active=Math.max(0,list.findIndex(item=>item.id===activeId));
@@ -139,7 +139,7 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
  return <>
   <div className="v7-search-entry"><input ref={fieldRef} data-v7-autofocus="true" className="v7-search-field" type="search" role="combobox" aria-autocomplete="list"
    aria-expanded={!!list.length} aria-controls={list.length?'v7-search-results':undefined} aria-activedescendant={activeItem?'v7-search-'+active:undefined}
-   aria-label="Search" placeholder="Search or jump to…" value={query} onChange={event=>updateQuery(event.target.value)}
+   aria-label="Search" placeholder={moneyOnly?'Search Money…':'Search or jump to…'} value={query} onChange={event=>updateQuery(event.target.value)}
    onKeyDown={event=>{
     if(event.key==='Escape'&&query){event.preventDefault();event.stopPropagation();updateQuery('');return;}
     if(list.length&&(event.key==='ArrowDown'||event.key==='ArrowUp')){
@@ -154,15 +154,15 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
    {list.length>0?<div id="v7-search-results" role="listbox" aria-label="Results" className="v7-search-listbox">
     {idle?<>
      {recent.length>0&&group(room?'Jump back in':'Recent',recent.map(item=>row(item,cursor++)))}
-     {group('Actions',actionItems.map(item=>row(item,cursor++)),room)}
+     {group(moneyOnly?'Money':'Actions',actionItems.map(item=>row(item,cursor++)),room)}
     </>:results.groups.map(result=>group(result.name,result.items.map(item=>row(item,cursor++,item))))}
    </div>:<div className="v7-search-create">
     <p className="v7-meta" role="status">∅ Nothing matches “{query.trim()}”.</p>
-    <Button small onClick={()=>onPick({id:'add-task-from-search',group:'Actions',title:'Add task',to:'/tasks?new=1&title='+encodeURIComponent(query.trim().slice(0,200))},{query,activeId,expanded:[...expanded]})}>Add task “{query.trim()}”</Button>
+    {!moneyOnly&&<><Button small onClick={()=>onPick({id:'add-task-from-search',group:'Actions',title:'Add task',to:'/tasks?new=1&title='+encodeURIComponent(query.trim().slice(0,200))},{query,activeId,expanded:[...expanded]})}>Add task “{query.trim()}”</Button>
     {projects.find(project=>project.current)?<Button small onClick={()=>{
      const path=projects.find(project=>project.current)!;
      onPick({id:'ask-tutor-from-search',group:'Actions',title:'Ask your tutor',to:tutorHref(path.slug,path.current!.code)+'?question='+encodeURIComponent(query.trim())},{query,activeId,expanded:[...expanded]});
-    }}>Ask your tutor</Button>:<a className="v7-button v7-small v7-secondary" target="_blank" rel="noopener noreferrer" href={chatLink('claude','Help me with '+query.trim())}>Ask your tutor</a>}
+    }}>Ask your tutor</Button>:<a className="v7-button v7-small v7-secondary" target="_blank" rel="noopener noreferrer" href={chatLink('claude','Help me with '+query.trim())}>Ask your tutor</a>}</>}
    </div>}
    {!idle&&results.groups.filter(result=>result.total>result.items.length).map(result=><Button key={result.name}
     variant="ghost" small aria-label={'Show all '+result.total+' '+result.name.toLowerCase()} onClick={()=>{

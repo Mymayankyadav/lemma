@@ -6,6 +6,7 @@ import {loadShellFonts} from './shellFonts';
 import {setShellRoot} from './shellRoot';
 import {v7Screen,V7_DETAIL_SCREENS} from './v7Kit';
 import {useRouteReadingFocus} from './v7/useRouteReadingFocus';
+import {isMoneyTaskRoute} from '../features/money/taskRoute';
 import OfflineBanner from './OfflineBanner';
 import {RouteFallback} from './RouteError';
 import {retryLazy} from './lazyModule';
@@ -27,7 +28,7 @@ export default function AppShell(){
  useLayoutEffect(()=>{document.documentElement.toggleAttribute('data-v7-room',v7&&isFlagOn('v7Room'));return()=>document.documentElement.removeAttribute('data-v7-room');},[v7]);
  // The kit, sign-in and first run stand alone: no tab bar or capture.
  if(screen==='kit'||screen==='sign-in'||screen==='welcome')return <><BootReady/><OfflineBanner/><Suspense fallback={<RouteFallback/>}>{outlet}</Suspense></>;
- if(v7)return <Suspense fallback={<RouteFallback/>}><V7Shell immersive={V7_DETAIL_SCREENS.has(screen)} capture={(screen!=='atlas'||beta)&&screen!=='path'&&screen!=='checkpoint'&&screen!=='tutor'&&screen!=='session'&&screen!=='card'}>
+ if(v7)return <Suspense fallback={<RouteFallback/>}><V7Shell immersive={V7_DETAIL_SCREENS.has(screen)||(screen==='money'&&isMoneyTaskRoute(location.pathname))} capture={screen!=='money'&&(screen!=='atlas'||beta)&&screen!=='path'&&screen!=='checkpoint'&&screen!=='tutor'&&screen!=='session'&&screen!=='card'}>
   <Suspense fallback={<RouteFallback/>}>{isFlagOn('v7Room')&&!matches.some(match=>isRouteChunkFailure(match.loaderData))&&/^(?:\/projects(?:\/new)?|\/p\/[^/]+|\/cards(?:\/\d+)?)$/.test(location.pathname)?<LibrarySplit>{outlet}</LibrarySplit>:outlet}</Suspense>
  </V7Shell></Suspense>;
  return <Suspense fallback={null}><LegacyShell v6={v6}>{outlet}</LegacyShell></Suspense>;
