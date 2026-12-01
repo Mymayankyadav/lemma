@@ -130,7 +130,7 @@ export function InvestmentImport({ snapshot }: { snapshot: MoneySnapshot }) {
     {preview && <div className="v7-card money-list"><MoneyRow title={kindLabels[preview.kind]} leading={<Landmark/>} meta={`${rowCount} ${rowCount === 1 ? 'record' : 'records'} · ${moneyDate(preview.createdAt)}`}/></div>}
     {!!proofs.length && <MoneySection title="Investment import proof"><ImportProofRows proofs={proofs}/></MoneySection>}
     {preview?.status === 'committed' && <p className="v7-card money-balanced">Committed <ProofEnd large/></p>}
-    {preview && (preview.status === 'parsed' || preview.status === 'needs_review' || preview.status === 'failed') && <div className="money-stack">
+    {preview && (preview.status === 'parsed' || preview.status === 'needs_review' || preview.status === 'failed') && <div className="v7-card money-stack">
       <p className="money-meta">Check the account and proof before saving. The original file and password stay on your device.</p>
       {action.error && <MoneyError>{action.error}</MoneyError>}
       <div className="money-actions"><Button disabled={action.busy || !online} onClick={() => void commit('reject')}>Discard import</Button>

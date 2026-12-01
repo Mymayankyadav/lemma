@@ -116,7 +116,7 @@ export async function unlockMoney(): Promise<void> {
   const binding = requirePhone();
   const native = await lemmaNative();
   if (!binding.current()) throw new Error('The signed-in account changed.');
-  const result = await native.moneyUnlock();
+  const result = await native.moneyUnlock({ ownerId: binding.ownerId });
   if (!result.authenticated || !binding.current()) throw new Error('Device confirmation was cancelled or the account changed.');
 }
 /** Opens a reviewed L2 payment intent. The return value describes the app launch only. */
@@ -126,5 +126,5 @@ export async function openMoneyUpi(uri: string, options: { alreadyUnlocked?: boo
   if (!options.alreadyUnlocked) await unlockMoney();
   const native = await lemmaNative();
   if (!binding.current()) throw new Error('The signed-in account changed.');
-  return native.moneyOpenUpi({ url: uri });
+  return native.moneyOpenUpi({ url: uri, ownerId: binding.ownerId });
 }

@@ -299,8 +299,8 @@ async function replay(binding: Scope) {
 /** Only permanent account deletion clears all local scopes for one owner. */
 export async function removeDeletedOwnerMoneyOutbox(ownerId: string, generation: number): Promise<boolean> {
   const sameOwner = () => authOwner() === ownerId && authGeneration() === generation;
-  if (!('indexedDB' in globalThis)) return true;
-  if (!uuid.test(ownerId) || !sameOwner()) return false;
+  if (!('indexedDB' in globalThis) || !uuid.test(ownerId)) return true;
+  if (!sameOwner()) return false;
   const db = await openDatabase();
   try {
     const transaction = db.transaction(['keys', 'entries'], 'readwrite');

@@ -5,7 +5,7 @@ import LazyOverlay from './LazyOverlay';
 import RoutePending,{updatePendingTab,type RoutePendingHandle} from './RoutePending';
 import {useRouteIntent} from './routeIntent';
 import {dismissTopLayer,hasOpenLayer,restoreLayerFocus,topLayerOwnsHistory} from '../../ui/v7/layers';
-import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type ReactNode,type RefObject} from 'react';
+import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type PointerEvent,type ReactNode,type RefObject} from 'react';
 import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
 import {useDeviceCommands} from '../../platform/useDeviceCommands';
 import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
@@ -97,8 +97,12 @@ function Capture(){
   return()=>window.removeEventListener('v7:capture',open);
  },[onMoney,navigate]);
  useEffect(()=>()=>{if(timer.current!==null)window.clearTimeout(timer.current);},[]);
- const down=()=>{if(!onCards)captureModule.warm();long.current=false;timer.current=window.setTimeout(()=>{long.current=true;setMode('picker');},350);};
- const up=()=>{if(timer.current)window.clearTimeout(timer.current);timer.current=null;};
+ const up=()=>{if(timer.current!==null)window.clearTimeout(timer.current);timer.current=null;};
+ const down=(event:PointerEvent<HTMLButtonElement>)=>{
+  if(event.button!==0)return;
+  up();if(!onCards)captureModule.warm();long.current=false;
+  timer.current=window.setTimeout(()=>{timer.current=null;long.current=true;setMode('picker');},350);
+ };
  const onCalendar=location.pathname.startsWith('/calendar');
  // On the card library Capture writes a new card (PLAN §6.11).
  const onCards=location.pathname==='/cards';
@@ -110,7 +114,8 @@ function Capture(){
   <button ref={opener} type="button" className="v7-capture" aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={onMoney?undefined:'dialog'} aria-keyshortcuts={onMoney?'N Shift+F10':screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
-   onClick={()=>{if(long.current){long.current=false;return;}if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}setMode('sheet');}}
+   onContextMenu={onMoney?event=>{event.preventDefault();up();if(!long.current){long.current=true;setMode('picker');}}:undefined}
+   onClick={event=>{if(long.current&&event.detail>0){long.current=false;return;}long.current=false;if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}setMode('sheet');}}
    onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();setMode('picker');}}}><Plus aria-hidden="true"/>
    {/* N252: shown only as the iPad's wide rail row (ipad.css). */}
    <span className="v7-capture-label" aria-hidden="true">{onMoney?'Log money':'Capture'}</span>{screens&&!onCards&&<ShortcutHint keys="N"/>}</button>
@@ -333,6 +338,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
     return;
    }
    if(!immersive&&capture&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&event.key.toLowerCase()==='n'&&/^\/money(?:\/|$)/.test(location.pathname)&&isFlagOn('money')){
+    if(event.isComposing||event.defaultPrevented||hasOpenLayer())return;
     event.preventDefault();window.dispatchEvent(new Event('v7:capture'));return;
    }
    if(!wide)return;

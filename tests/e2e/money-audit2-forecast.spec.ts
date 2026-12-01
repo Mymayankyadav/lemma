@@ -35,6 +35,7 @@ test('the Outlook explains the salary dependency and leads to the Strict option'
   const confidence = page.getByRole('heading', { name: 'How careful should Lemma be?' });
   await expect(confidence).toBeFocused();
   await expect(page.getByRole('radio', { name: 'Careful 95%' })).toBeChecked();
+  await expect(page.getByText('Strict accounts for what could happen if income arrives late.', { exact: true })).toBeVisible();
   await expect(page.getByRole('img', { name: /Cash through/ })).toHaveCount(0);
   await show.click();
   await expect(page.getByRole('radio', { name: 'Careful 95%' })).toHaveAccessibleDescription('≈ ₹3,300');
@@ -46,12 +47,14 @@ test('the Outlook explains the salary dependency and leads to the Strict option'
   await expect(summary.locator('dl')).toContainText('≈ ₹75,100');
   await expect(summary.locator('dl')).toContainText('≈ ₹59,200');
   await expect(summary.locator('dl')).toContainText('≈ −₹2,590');
+  await expect(summary.locator('dl')).not.toContainText(/\.\d{2}/);
   await summary.getByText('Show as table', { exact: true }).click();
   const exact = summary.getByRole('table', { name: 'Daily cash forecast' });
   await expect(exact.getByRole('row', { name: /safe to spend/i })).toContainText('₹3,340');
   await expect(exact.getByRole('row', { name: /Thu 3 Dec/ })).toContainText('−₹2,590.40');
   await page.getByRole('radio', { name: 'Strict 99%' }).check();
   await expect(exact.getByRole('row', { name: /safe to spend/i })).toContainText('₹0');
+  await expect(page.locator('.money-cash-bracket-label')).toContainText(/below reserve/i);
   await page.getByRole('button', { name: 'Hide amounts', exact: true }).click();
   await expect(exact).toHaveCount(0);
   await expect(page.locator('.money-cash-svg')).toHaveCount(0);
@@ -68,6 +71,19 @@ for (const width of [360, 390, 412]) {
     const amount = outlook.locator('.money-overview-amount');
     expect(await amount.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(40);
     await expect(page.locator('.money-figures > .v7-card[data-v7-state="card"]')).toHaveCount(4);
+    const solid = await page.locator('.money-overview-amount, .money-forecast-assumption, .money-cash-figure, .money-overview-metric, .money-overview .money-list').evaluateAll(nodes => {
+      const canvas = document.createElement('canvas');
+      const paint = canvas.getContext('2d')!;
+      return nodes.every(node => {
+        const card = node.closest('.v7-card');
+        if (!card) return false;
+        paint.clearRect(0, 0, 1, 1);
+        paint.fillStyle = getComputedStyle(card).backgroundColor;
+        paint.fillRect(0, 0, 1, 1);
+        return paint.getImageData(0, 0, 1, 1).data[3] === 255;
+      });
+    });
+    expect(solid).toBe(true);
     const dates = outlook.locator('svg [data-cash-date]');
     await expect(dates).toHaveText(labels);
     await expect.poll(() => dates.evaluateAll(nodes => nodes.every((node, index) => index === 0 ||
@@ -85,7 +101,8 @@ for (const width of [360, 390, 412]) {
       return x === tick.getAttribute('x') && path.getAttribute('d')!.includes(`M${x},`);
     });
     expect(onPoint).toBe(true);
-    await expect(plot.locator('.money-cash-bracket-label')).toHaveText('≈ ₹3,300');
+    await expect(plot.locator('.money-cash-bracket-label')).toHaveText('₹3,340');
+    await expect(plot).toHaveAccessibleName(/₹3,340 above reserve/);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }

@@ -57,7 +57,7 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
   const showActions = Boolean(snapshot) && !task;
   return <main id="main-content" className="v7-page money-page" data-view={view}>
     <DetailHeader title={title} back={back} action={<>
-      {snapshot && <MoneyVisibility/>}
+      {(snapshot || view === 'share') && <MoneyVisibility/>}
       {showActions && <>
         <button type="button" aria-label="Search" title={onSearch ? 'Search entries' : 'Search Money'} aria-haspopup="dialog"
           data-v7-search-opener="" data-money-search="" onClick={onSearch ?? openSearch}><Search aria-hidden="true"/></button>

@@ -1,5 +1,5 @@
 import { ArrowLeftRight, ArrowUpRight, ChevronDown, Coffee, Filter, HeartPulse, House, IndianRupee, Notebook, ShoppingBag, ShoppingBasket, Train, TriangleAlert, Zap } from 'lucide-react';
-import { useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { purchaseWhatIf } from '../../../supabase/functions/_shared/money/forecast';
@@ -138,6 +138,9 @@ function SpendSummary({ page, label, snapshot, split }: { page: EntryPage; label
 }
 
 export function Entries({ snapshot, searchOpen = false, onCloseSearch }: { snapshot: MoneySnapshot; searchOpen?: boolean; onCloseSearch?: () => void }) {
+  const { hidden } = useMoneyPrivacy();
+  const filterRow = useRef<HTMLDivElement>(null);
+  const [moreFilters, setMoreFilters] = useState(false);
   const today = moneyViewDate(snapshot);
   const location = useLocation();
   const month = monthRange(today);
@@ -164,7 +167,7 @@ export function Entries({ snapshot, searchOpen = false, onCloseSearch }: { snaps
     queryFn: () => getMoneyApi().listEntries({ ...query, cursor, limit: 50 }), retry: false });
   const allPages = Boolean(cursor || read.data?.nextCursor);
   const spending = useQuery({ queryKey: ['money', snapshot.mode === 'live' ? authOwner() : 'demo', 'entries', 'category-split', query],
-    enabled: allPages && Boolean(read.data?.totals.debitMinor), retry: false,
+    enabled: !hidden && allPages && Boolean(read.data?.totals.debitMinor), retry: false,
     queryFn: async ({ signal }) => {
       const generation = authGeneration(), api = getMoneyApi();
       const split: SpendSplit = new Map();
@@ -186,6 +189,17 @@ export function Entries({ snapshot, searchOpen = false, onCloseSearch }: { snaps
     day.push(row);
     days.set(row.valueOn, day);
   }
+  useLayoutEffect(() => {
+    const row = filterRow.current;
+    if (!row) return;
+    const measure = () => setMoreFilters(row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(row);
+    for (const chip of row.children) observer?.observe(chip);
+    row.addEventListener('scroll', measure, { passive: true });
+    return () => { observer?.disconnect(); row.removeEventListener('scroll', measure); };
+  }, []);
   function apply(next: Partial<LedgerQuery>) {
     setQuery(old => ({ ...old, ...next }));
     setCursors([undefined]);
@@ -210,8 +224,8 @@ export function Entries({ snapshot, searchOpen = false, onCloseSearch }: { snaps
   const firstSpend = !snapshot.entries.some(row => row.kind === 'expense' && row.status === 'posted');
   return <div className="money-stack">
     {read.data && <SpendSummary page={read.data} label={periodLabel(query.fromOn, query.toOn, today, true)} snapshot={snapshot}
-      split={allPages ? spending.data : addSpendSplit(new Map(), read.data.items)}/>}
-    <div className="money-entry-filter-card"><div className="money-entry-filters" aria-label="Entry filters" role="group">
+      split={hidden ? undefined : allPages ? spending.data : addSpendSplit(new Map(), read.data.items)}/>}
+    <div className="v7-card money-entry-filter-card" data-more-filters={moreFilters || undefined}><div ref={filterRow} className="money-entry-filters" aria-label="Entry filters" role="group">
       <MoneyChoice aria-haspopup="dialog" onClick={() => startFilter('period')}><span>{name}</span><ChevronDown size={14} aria-hidden="true"/></MoneyChoice>
       <MoneyChoice aria-haspopup="dialog" onClick={() => startFilter('account')}><span><PrivateText>{selectedAccount ? accountName(selectedAccount) : 'All accounts'}</PrivateText></span><ChevronDown size={14} aria-hidden="true"/></MoneyChoice>
       <MoneyChoice aria-haspopup="dialog" onClick={() => startFilter('category')}><span><PrivateText>{query.categoryId ? categoryName(snapshot, query.categoryId) : 'All categories'}</PrivateText></span><ChevronDown size={14} aria-hidden="true"/></MoneyChoice>

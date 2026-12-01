@@ -13,7 +13,7 @@ const ledger = `${live}#/money/spend`;
 const settings = { time_zone: 'Asia/Kolkata', rollover_hour: 4, preferred_chat: 'claude', default_style: 'socratic', mix_decks: true,
   new_per_day: 20, reviews_per_day: 200, desired_retention: .9, flags: {}, connector_secret: '' };
 
-test.use({ timezoneId: 'Asia/Kolkata' });
+test.use({ timezoneId: 'Asia/Kolkata', serviceWorkers: 'block' });
 
 function fixtureSession(id: string, session: string) {
   const expires = Math.floor(Date.now() / 1000) + 3600;

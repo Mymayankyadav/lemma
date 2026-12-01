@@ -155,9 +155,9 @@ export function Connections({ snapshot }: { snapshot: MoneySnapshot }) {
     {localError && !credential && <MoneyError>{localError}</MoneyError>}
     {!demo && <MoneySection title="Active connections">
       {current.length ? <>{list(current)}<Button variant="ghost" disabled={!online} onClick={() => { action.setError(null); setDisconnect('all'); }}>Disconnect all chats</Button></>
-        : <p className="money-meta">No active chats.</p>}
+        : <p className="v7-card money-meta">No active chats.</p>}
     </MoneySection>}
-    {!!previous.length && <details className="money-stack money-connection-history">
+    {!!previous.length && <details className="v7-card money-stack money-connection-history">
       <summary>Past connections</summary><div className="money-stack">{list(previous)}</div>
     </details>}
     {connect && <Sheet open title={credential ? 'Connection token' : 'Connect a chat'} onClose={() => { if (!action.busy) closeConnection(); }} className="money-sheet">

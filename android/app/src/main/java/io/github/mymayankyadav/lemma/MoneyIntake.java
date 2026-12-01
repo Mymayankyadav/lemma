@@ -239,8 +239,10 @@ public final class MoneyIntake {
             if(!revision.equals(coverage(context,owner).revision)) throw new IllegalStateException("Coverage changed");
             MoneyIntakeQueue.save(queue,new JSONArray(),false);
         }
-        MoneyIntakeQueue.active(queue,System.currentTimeMillis()-RETENTION_MS,source -> sourceEnabled(settings,source),true);
+        JSONArray remaining=MoneyIntakeQueue.active(queue,System.currentTimeMillis()-RETENTION_MS,
+            source -> sourceEnabled(settings,source),true);
         if(!revision.equals(coverage(context,owner).revision)) throw new IllegalStateException("Coverage changed");
+        if(coverage(context,owner).has(MoneyIntakeQueue.STORAGE_ERROR)) MoneyIntakeQueue.save(queue,remaining,false);
         if(!queueOwnedBy(context,settings,owner) || !coveragePrefs(context).edit().clear().commit())
             throw new MoneyIntakeQueue.Unavailable();
         memoryCoverage=null;

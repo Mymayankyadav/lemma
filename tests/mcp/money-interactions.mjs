@@ -365,7 +365,18 @@ try {
     decisionId: safeDecision.id, channel: 'upi_intent', payeeId: payee, noteText: 'Book',
   }));
   assert.equal(prepared.result.vpa, undefined);
-  assert.equal((await readPayment(safeDecision.id)).status, 'prepared');
+  const preparedState = await readPayment(safeDecision.id);
+  assert.equal(preparedState.status, 'prepared');
+  await db.exec('reset role');
+  await query(`update money_mandates set valid_until=now()-interval '1 minute'
+    where id=(select mandate_id from money_executions where id=$1)`, [execution]);
+  await setRole('authenticated', owner);
+  assert.equal(await readPayment(safeDecision.id), null, 'an unused expired preparation does not block a future decision');
+  assert.equal((await run(command('money_executions', 'handoff', execution, 1))).status, 'rejected');
+  await db.exec('reset role');
+  await query(`update money_mandates set valid_until=$2::timestamptz
+    where id=(select mandate_id from money_executions where id=$1)`, [execution,preparedState.expiresAt]);
+  await setRole('authenticated', owner);
   const handoff = command('money_executions', 'handoff', execution, 1);
   await assert.rejects(commitThenDrop(handoff, receipt => {
     assert.equal(receipt.result.vpa, 'receiver@okbank');
@@ -397,6 +408,13 @@ try {
   assert.equal(await single('select count(*)::int value from money_executions where id=$1', [repeatExecution]), 0);
   const failedReport = await applied(command('money_executions', 'report_failed', execution, 2));
   assert.equal(failedReport.result.state, 'handed_off', 'owner report leaves the evidence state open');
+  const oldNoticeId = randomUUID();
+  await db.exec('reset role');
+  await query(`update money_executions set handed_off_at=now()-interval '11 minutes' where id in ($1,$2)`, [basketId,execution]);
+  await query(`insert into money_review_items(id,user_id,kind,ref_id,label,detail,priority,origin_key)
+    values($1,$2,'execution_followup',$3::uuid,'Check a Money handoff','The provider opened. Money is still waiting for independent evidence.',6,'handoff:'||$3::uuid::text)`,
+    [oldNoticeId,owner,basketId]);
+  await setRole('authenticated', owner);
   const upiEvidence = { ...alert, id: randomUUID(), bodyHash: hash('handoff device alert'),
     amountMinor: -45000, reference: paymentReference };
   await ingest([upiEvidence]);
@@ -404,6 +422,10 @@ try {
   await setRole('service_role');
   assert.equal((await single('select money_execution_reconcile_due(20) value')).changed, 1);
   await setRole('authenticated', owner);
+  const handoffNotices = await query(`select id,ref_id,detail from money_review_items where kind='execution_followup'`);
+  assert.equal(handoffNotices.length,2);
+  assert.equal(handoffNotices.find(row=>row.ref_id===basketId).id,oldNoticeId);
+  assert.ok(handoffNotices.every(row=>row.detail==='Check the provider’s history. Money is waiting for independent evidence.'));
   let histories = await single('select money_execution_history() value');
   assert.equal(histories.find(row=>row.id===execution).status, 'observed');
   assert.ok(histories.find(row=>row.id===execution).observations.some(row=>row.grade==='alert'));

@@ -140,7 +140,7 @@ export function InvestmentPlanDetail({ snapshot, id }: { snapshot: MoneySnapshot
     const result = await action.doCommand(makeMoneyCommand('invest_plans', 'accept', {}, plan.id, plan.version), { label: 'Investment plan accepted' });
     if (result) setConfirming(false);
   }
-  return <div className="money-stack"><div className="money-between"><p className="money-meta">{plan.status} · {moneyDate(plan.createdAt)}</p><ShowAmounts/></div>
+  return <div className="money-stack"><div className="v7-card money-between"><p className="money-meta">{plan.status} · {moneyDate(plan.createdAt)}</p><ShowAmounts/></div>
     <MoneySection title={names[plan.kind] ?? 'Investment plan'}><div className="v7-card money-list">
       {plan.legs.map((leg, index) => isOrder(leg) ? <MoneyRow key={index} title={`${leg.side === 'BUY' ? 'Buy' : 'Sell'} ${hidden ? 'holding' : leg.symbol}`} meta={<>{leg.exchange}{!hidden && ` · ${leg.quantity} shares`} · Limit <Amount minor={leg.priceMinor} detail/></>}
         trailing={<Amount minor={leg.quantity * leg.priceMinor}/>}/> : <MoneyRow key={index} title={assetNames[leg.assetClass]} trailing={<Amount minor={leg.amountMinor}/>}/>)}
@@ -148,7 +148,7 @@ export function InvestmentPlanDetail({ snapshot, id }: { snapshot: MoneySnapshot
     {plan.basis && <MoneySection title="Order estimates"><div className="v7-card"><PlanBasis legs={plan.legs} basis={plan.basis} rebuyOn={plan.scheduledRebuyOn}/></div></MoneySection>}
     {!valid && <MoneyError>Money or investment figures changed. Build a new plan using the latest values.</MoneyError>}
     {plan.status === 'proposed' && <Button variant="primary" disabled={!valid || hidden} onClick={() => { action.setError(null); setConfirming(true); }}>Accept investment plan</Button>}
-    {plan.status === 'accepted' && <p className="money-meta money-wrap"><Check size={16} aria-hidden="true"/> Accepted for your records</p>}
+    {plan.status === 'accepted' && <p className="v7-card money-meta money-wrap"><Check size={16} aria-hidden="true"/> Accepted for your records</p>}
     {basketReady && <MoneyLink to={`/money/invest/plans/${plan.id}/basket`}>Prepare Kite basket</MoneyLink>}
     <MoneyLink to="/money/invest/plans">See all plans</MoneyLink>
     {confirming && <Sheet open title="Accept this plan?" onClose={() => { if (!action.busy) setConfirming(false); }} className="money-sheet" surfaceRole="S5">

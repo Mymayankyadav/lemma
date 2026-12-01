@@ -6,6 +6,6 @@ export function ForecastCeiling({ minor, daily = false, approximate = true }: {
 }) {
   const { hidden } = useMoneyPrivacy();
   const display = spendingCeilingMinor(minor, daily);
-  return <>{!hidden && approximate && display !== null && display !== minor && <span className="money-forecast-approx">≈ </span>}
-    <Amount minor={display}/></>;
+  return <span>{!hidden && approximate && display !== null && display !== minor && <span className="money-forecast-approx">≈ </span>}
+    <Amount minor={display}/></span>;
 }

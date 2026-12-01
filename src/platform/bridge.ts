@@ -113,8 +113,8 @@ export interface LemmaNativePlugin {
   moneyIntakeAck(options: {ownerId: string; ids: string[]}): Promise<void>;
   moneyIntakeBackfill(options: {ownerId: string; days: number}): Promise<{pending: number | null}>;
   moneyIntakeReconcile(options: {ownerId: string; reconciliationId: string}): Promise<void>;
-  moneyUnlock(): Promise<{authenticated: boolean}>;
-  moneyOpenUpi(options: {url: string}): Promise<{opened: boolean}>;
+  moneyUnlock(options: {ownerId: string}): Promise<{authenticated: boolean}>;
+  moneyOpenUpi(options: {url: string; ownerId: string}): Promise<{opened: boolean}>;
 
   /** N163: this phone's Firebase Cloud Messaging token. `configured` is false when the app has no Firebase values; `token` is null until Firebase issues one (a `pushToken` event follows). */
   pushToken(): Promise<{configured: boolean; token: string | null}>;

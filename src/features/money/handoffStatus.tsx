@@ -8,9 +8,10 @@ export const handoffId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 export const handoffUnlockMs = 30_000;
 
 export function useHandoffStatus(lookup: ExecutionLookup | null, online: boolean) {
+  const owner = authOwner();
   return useQuery({
-    queryKey: ['money', authOwner(), 'execution-status', authGeneration(), lookup],
-    enabled: Boolean(lookup) && online, retry: false,
+    queryKey: ['money', owner, 'execution-status', authGeneration(), lookup],
+    enabled: Boolean(lookup && owner) && online, retry: false, networkMode: 'always',
     queryFn: async () => {
       const api = getMoneyApi();
       if (!lookup || !api.executionStatus) throw new Error('Handoff status is unavailable.');

@@ -13,7 +13,7 @@ export type CashChart = {
   expectedIncome?: { date: string; label: string }; events: CashEventItem[]; decision?: ReserveDecision;
 };
 type Calculation = { basis: CashBreakdown; reserveMinor: number; decision: ReserveDecision; fallback: boolean };
-type ReserveRisk = { path: 'expected' | 'delayed'; date: string; cashMinor: number; rangeOnly: boolean };
+type ReserveRisk = { path: 'opening' | 'expected' | 'delayed'; date: string; cashMinor: number; rangeOnly: boolean };
 
 export function currentForecast(snapshot: MoneySnapshot) {
   return snapshot.forecast && snapshot.forecast.grade !== 'stale' && snapshot.forecast.grade !== 'missing' ? snapshot.forecast : null;
@@ -67,7 +67,11 @@ export function forecastDailyCeiling(amountMinor: number, days: number): number 
 /** Warn for each displayed scenario that can cross the reserve, even if cash recovers by the end. */
 export function forecastReserveRisks(chart: CashChart | null): ReserveRisk[] {
   if (!chart) return [];
-  return (['expected', 'delayed'] as const).flatMap(path => {
+  const risks: ReserveRisk[] = [];
+  if (chart.points.length && chart.openingMinor !== undefined && chart.openingMinor < chart.reserveMinor) {
+    risks.push({ path: 'opening', date: chart.points[0].date, cashMinor: chart.openingMinor, rangeOnly: false });
+  }
+  for (const path of ['expected', 'delayed'] as const) {
     const rangeKey = path === 'expected' ? 'range' : 'delayedRange';
     let centerRisk: ReserveRisk | undefined, rangeRisk: ReserveRisk | undefined;
     for (const point of chart.points) {
@@ -80,8 +84,9 @@ export function forecastReserveRisks(chart: CashChart | null): ReserveRisk[] {
       }
     }
     const risk = centerRisk ?? rangeRisk;
-    return risk ? [risk] : [];
-  });
+    if (risk) risks.push(risk);
+  }
+  return risks;
 }
 
 function forecastLabel(snapshot: MoneySnapshot, id: string, kind: string): string {

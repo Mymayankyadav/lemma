@@ -125,7 +125,7 @@ export function MoneyVisibility() {
   const { hidden, reveal, conceal } = useMoneyPrivacy();
   const Icon = hidden ? Eye : EyeOff;
   const label = hidden ? 'Show amounts' : 'Hide amounts';
-  return <button type="button" aria-label={label} title={label} onClick={hidden ? reveal : conceal}><Icon aria-hidden="true"/></button>;
+  return <button type="button" data-money-visibility="" aria-label={label} title={label} onClick={hidden ? reveal : conceal}><Icon aria-hidden="true"/></button>;
 }
 
 export function MoneyTabs({ label, links, current }: { label: string; links: readonly { to: string; label: string }[]; current: string }) {
@@ -174,7 +174,7 @@ export function MoneyRow({ title, meta, trailing, leading, leadingLabel, to, onC
 }
 
 export function MoneySection({ title, children, className = '' }: { title: ReactNode; children: ReactNode; className?: string }) {
-  return <section className={`money-section ${className}`}><h2 className="v7-subhead money-section-title">{title}</h2>{children}</section>;
+  return <section className={`money-section ${className}`}><h2 className="v7-subhead v7-editorial-subhead money-section-title">{title}</h2>{children}</section>;
 }
 
 export function MoneyLoading() {

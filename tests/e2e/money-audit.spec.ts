@@ -1,8 +1,10 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DEFAULT_MONEY_SETTINGS } from '../../src/data/money/persona';
 import { contrastAt } from './helpers/contrast';
 import { setBetaTesting } from './helpers/beta';
+import { liveTutorFixtureResponse, prepareLiveTutor } from './helpers/live-tutor';
 
 const demo = '/lemma/?demo=1&flags=v7Shell,money,moneyInvest,moneySupplies,moneyChat,moneyAdvanced,moneyExecute';
 test.use({ locale: 'en-IN', timezoneId: 'Asia/Kolkata', viewport: { width: 390, height: 844 } });
@@ -148,6 +150,92 @@ for (const [route, title] of [
     await capture(page, info, route + '-warm-paper');
   });
 }
+
+test.describe('Signed-in Money Connections audit', () => {
+  test.use({ serviceWorkers: 'block', colorScheme: 'light' });
+
+  test('makes permissions, expiry and recent connection activity visible', async ({ page, context }, info) => {
+    await setBetaTesting(page);
+    const { owner, payload } = await prepareLiveTutor(page);
+    const now = Date.now(), day = 86_400_000;
+    const iso = (offset: number) => new Date(now + offset).toISOString();
+    const activeId = 'a6100000-0000-4000-8000-000000000001';
+    const calls: string[] = [];
+    const writes: unknown[] = [];
+    await context.route('https://**/*', route => {
+      // Every non-local response belongs to this isolated fixture or the fake auth route above.
+      const request = route.request(), path = new URL(request.url()).pathname;
+      if (!path.startsWith('/rest/v1/')) return route.abort();
+      const resource = path.slice('/rest/v1/'.length);
+      if (resource.startsWith('rpc/money_')) {
+        const token = request.headers().authorization?.split('.')[1] ?? '';
+        const claims = token ? JSON.parse(Buffer.from(token, 'base64url').toString()) as { sub?: string } : {};
+        expect(claims.sub).toBe(owner);
+      }
+      if (resource === 'rpc/money_snapshot') return route.fulfill({ json: {
+        asOf: iso(0), settings: DEFAULT_MONEY_SETTINGS,
+        connections: [
+          { id: activeId, version: 1, label: 'Fixture ChatGPT', scopes: ['money.context.basic', 'money.query.entries'],
+            purposes: ['general', 'review'], expiresAt: iso(9 * day), lastUsedAt: iso(-6 * 60_000), revokedAt: null },
+          { id: 'a6100000-0000-4000-8000-000000000002', version: 1, label: 'Fixture Claude', scopes: ['money.context.basic'],
+            purposes: ['general'], expiresAt: iso(-day), lastUsedAt: null, revokedAt: null },
+        ],
+      } });
+      if (resource === 'rpc/money_grant_audit') {
+        const id = request.postDataJSON().p_id as string;
+        calls.push(id);
+        expect(id).toBe(activeId);
+        return route.fulfill({ json: [{ at: iso(-6 * 60_000), tool: 'money.query', purpose: 'review', summary: 'Read posted spending totals' }] });
+      }
+      if (resource === 'rpc/money_command') {
+        writes.push(request.postDataJSON());
+        return route.fulfill({ status: 403, json: { message: 'Connection changes are blocked in the screenshot fixture' } });
+      }
+      return route.fulfill({ json: liveTutorFixtureResponse(payload, resource, request.headers().accept) });
+    });
+    await page.goto('/lemma/?demo=0&flags=v7Shell,money,moneyChat#/money/connections');
+    await expect(page.locator('html')).toHaveAttribute('data-colour-theme', 'warm-paper');
+    const main = page.locator('main.money-page');
+    const active = main.locator('.money-connection-row').filter({ hasText: 'Fixture ChatGPT' });
+    await expect(active.getByText('Read-only', { exact: true })).toBeVisible();
+    await expect(active).toContainText('Money summary · Spending and income');
+    await expect(active).toContainText('Topics General questions, Spending reviews');
+    await expect(active).toContainText(/Expires .+ · Last used/);
+    await expect(active.getByRole('button', { name: 'Disconnect', exact: true })).toBeVisible();
+    await capture(page, info, 'connections-signed-in-warm-paper');
+
+    await active.getByRole('button', { name: 'View activity' }).click();
+    const activity = page.getByRole('dialog', { name: 'Connection activity' });
+    await expect(activity.getByText('Read posted spending totals', { exact: true })).toBeVisible();
+    await expect(activity.getByText(/Spending reviews/)).toBeVisible();
+    expect(calls).toEqual([activeId]);
+    await capture(page, info, 'connections-activity-warm-paper', true);
+    await page.keyboard.press('Escape');
+    await expect(activity).not.toBeVisible();
+
+    await main.getByText('Past connections', { exact: true }).click();
+    const expired = main.locator('.money-connection-row').filter({ hasText: 'Fixture Claude' });
+    await expect(expired).toContainText(/Expired .+ · Never used/);
+    await expect(expired.getByRole('button', { name: 'Disconnect', exact: true })).toHaveCount(0);
+    await expired.scrollIntoViewIfNeeded();
+    await capture(page, info, 'connections-expiry-warm-paper', true);
+
+    await main.getByRole('button', { name: 'Connect a chat' }).click();
+    const setup = page.getByRole('dialog', { name: 'Connect a chat' });
+    await expect(setup.getByRole('checkbox', { name: /Money summary/ })).toBeChecked();
+    await expect(setup.getByRole('checkbox', { name: /Account balances/ })).not.toBeChecked();
+    await expect(setup.getByRole('checkbox', { name: 'General questions', exact: true })).toBeChecked();
+    const days = setup.getByRole('spinbutton', { name: 'Access expires in (days)' });
+    await expect(days).toHaveValue('30');
+    await expect(days).toHaveAttribute('max', '30');
+    await capture(page, info, 'connections-permissions-warm-paper', true);
+    await setup.getByText('Allow changes', { exact: true }).click();
+    await expect(setup.getByRole('checkbox', { name: /Record reported activity/ })).not.toBeChecked();
+    await days.scrollIntoViewIfNeeded();
+    await capture(page, info, 'connections-write-permissions-warm-paper', true);
+    expect(writes).toEqual([]);
+  });
+});
 
 for (const width of [360, 390, 412]) {
   for (const scale of [100, 130]) {
@@ -365,6 +453,17 @@ test('review the outlook, Strict forecast and holdings below the first viewport'
   const screen = page.locator('main.money-page');
   await screen.locator(':scope > header').getByRole('button', { name: 'Show amounts' }).click();
   const glance = screen.getByRole('heading', { name: 'At a glance' });
+  const faces = await glance.evaluate(heading => {
+    const probe = document.createElement('span');
+    heading.append(probe);
+    const font = (token: string) => { probe.style.fontFamily = 'var(' + token + ')'; return getComputedStyle(probe).fontFamily; };
+    const serif = font('--v7-serif'), sans = font('--v7-sans');
+    probe.remove();
+    return { serif, sans, heading: getComputedStyle(heading).fontFamily,
+      amount: getComputedStyle(document.querySelector('.money-overview-amount')!).fontFamily };
+  });
+  expect(faces.heading).toBe(faces.serif);
+  expect(faces.amount).toBe(faces.sans);
   await glance.scrollIntoViewIfNeeded();
   await expect(screen.locator('.money-overview-metric')).toHaveCount(4);
   await screen.locator('.money-overview-metric').last().scrollIntoViewIfNeeded();
@@ -388,4 +487,31 @@ test('review the outlook, Strict forecast and holdings below the first viewport'
   const holdings = screen.locator('.money-holdings');
   await holdings.locator('.money-row').first().scrollIntoViewIfNeeded();
   await capture(page, info, 'audit2-invest-holdings', true);
+});
+
+test('Money lists share Today’s mobile dock geometry and tasks leave the keyboard space clear', async ({ page }) => {
+  await setBetaTesting(page);
+  await page.goto(demo + '#/');
+  const dock = page.getByRole('complementary', { name: 'App controls' });
+  const shape = () => dock.evaluate(root => {
+    const round = (value: number) => Math.round(value * 2) / 2;
+    const measure = (element: Element) => {
+      const box = element.getBoundingClientRect(), style = getComputedStyle(element);
+      return [round(box.left), round(box.top), round(box.width), round(box.height), style.borderRadius, style.backgroundColor];
+    };
+    return ['.v7-dock-row', '.v7-capture'].map(selector => measure(root.querySelector(selector)!));
+  });
+  await expect(dock.getByRole('button', { name: 'Capture', exact: true })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const expected = await shape();
+  for (const route of ['', '/spend', '/invest', '/decisions', '/forecast', '/accounts', '/supplies']) {
+    await page.goto(demo + '#/money' + route);
+    await expect(dock.getByRole('button', { name: 'Log money', exact: true })).toBeVisible();
+    await expect.poll(shape).toEqual(expected);
+  }
+  for (const route of ['/log', '/ask', '/import', '/accounts/new']) {
+    await page.goto(demo + '#/money' + route);
+    await expect(page.locator('main.money-page form').first()).toBeVisible();
+    await expect(dock).toHaveCount(0);
+  }
 });

@@ -107,12 +107,12 @@ export function PaymentHandoff({ snapshot, id }: { snapshot: MoneySnapshot; id: 
     const generation = authGeneration();
     return () => mounted.current && generation === authGeneration();
   }
-  async function checkStatus(current = currentRequest()) {
+  async function checkStatus(current = currentRequest(), preparedRequest = false) {
     setChecking(true);
     const next = await read.refetch();
     if (current() && next.isSuccess) {
       setChecking(false);
-      if (next.data?.handedOffAt) action.setError(null);
+      if (next.data?.handedOffAt || preparedRequest && next.data?.status === 'prepared') action.setError(null);
     }
   }
   async function prepare(event: FormEvent<HTMLFormElement>) {
@@ -125,7 +125,7 @@ export function PaymentHandoff({ snapshot, id }: { snapshot: MoneySnapshot; id: 
     const current = currentRequest();
     const command = makeMoneyCommand('money_executions', 'prepare', { decisionId: proof.id, channel: 'upi_intent', payeeId: payee.id, noteText: formText(fields, 'note') });
     const result = await action.doCommand(command);
-    if (!result && current()) await checkStatus(current);
+    if (!result && current()) await checkStatus(current, true);
   }
   async function handoff() {
     if (!allowed || !proof || hidden || !ready || !prepared || !prepared.expiresAt || openedId || attempted.current || !online) return;
@@ -141,7 +141,8 @@ export function PaymentHandoff({ snapshot, id }: { snapshot: MoneySnapshot; id: 
       return;
     }
     try {
-      if (!current() || !(Date.now() < expiresAt)) return;
+      if (!current()) return;
+      if (!(Date.now() < expiresAt)) { await checkStatus(current); return; }
       const unlockExpiresAt = Date.now() + handoffUnlockMs;
       const result = await action.doCommand(makeMoneyCommand('money_executions', 'handoff', {}, prepared.id, prepared.version));
       if (!current()) return;

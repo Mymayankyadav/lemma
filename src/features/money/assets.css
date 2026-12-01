@@ -8,6 +8,7 @@
   :is(.money-allocation-bar > span, .money-split-swatch)[data-asset="equity"] { background: var(--v7-role-viz-money-equity); }
   :is(.money-allocation-bar > span, .money-split-swatch)[data-asset="debt"] { background: var(--v7-role-viz-money-debt); }
   :is(.money-allocation-bar > span, .money-split-swatch)[data-asset="gold"] { background: var(--v7-role-viz-money-gold); }
+  :is(.money-allocation-bar > span, .money-split-swatch)[data-asset="cash"] { background: var(--v7-role-viz-neutral); }
   .money-asset-rows { display: grid; margin: 0; padding: 0; list-style: none; }
   .money-asset-row { display: grid; gap: var(--v7-space-2); padding-block: var(--v7-space-3); }
   .money-asset-row + .money-asset-row { border-block-start: var(--v7-hairline) solid var(--v7-role-border-default); }
@@ -66,7 +67,7 @@
   .money-holdings-header { flex-wrap: nowrap; }
   .money-holdings-header .money-native-field { display: flex; align-items: center; gap: var(--v7-space-1); min-width: 0; }
   .money-holdings-header .v7-field { width: auto; min-width: 4.5rem; }
-  .money-account-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .money-actions.money-account-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
   .money-account-actions .v7-button { padding-inline: var(--v7-space-2); min-width: 0; white-space: nowrap; }
   .money-account-actions .v7-button-label { min-width: 0; }
   .money-account-total { display: flex; justify-content: space-between; align-items: baseline; padding-block: var(--v7-space-2); border-block-start: var(--v7-hairline) solid var(--v7-role-border-subtle); }

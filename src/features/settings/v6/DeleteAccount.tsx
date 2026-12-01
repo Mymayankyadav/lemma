@@ -38,10 +38,10 @@ export function useAccountDeletion(){
     !ownerId||import('../../pad/padCheckpoint').then(pad=>pad.removeDeletedOwnerPads(ownerId,generation)).catch(()=>false),
     !ownerId||import('../../../data/money/outbox').then(money=>money.removeDeletedOwnerMoneyOutbox(ownerId,generation)).catch(()=>false),
    ]);
-   const removed=tutorRemoved&&padsRemoved&&moneyRemoved;
+   const remaining=[!(tutorRemoved&&padsRemoved)&&'local Pad and tutor data',!moneyRemoved&&'pending Money entries'].filter(Boolean).join(' and ');
    if(authGeneration()!==generation||authOwner()!==ownerId)return;
    await owner.auth.signOut();
-   notify(removed?'Account deleted':'Account deleted. Clear this site’s storage to remove remaining Pad, tutor or Money data.',{tone:removed?'success':'normal'});
+   notify(remaining?`Account deleted. Clear this site’s storage to remove remaining ${remaining}.`:'Account deleted',{tone:remaining?'normal':'success'});
    navigate('/sign-in',{replace:true});
   }catch(e){
    setError(e instanceof Error?e.message:'Account deletion could not be verified');

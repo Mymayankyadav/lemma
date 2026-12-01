@@ -1,4 +1,4 @@
-import { CalendarDays, ChartNoAxesColumn, ChevronRight, Hourglass, Landmark, Package, Plus, ReceiptText, ShieldCheck, TriangleAlert, Wallet, type LucideIcon } from 'lucide-react';
+import { CalendarDays, ChartColumn, ChevronRight, Hourglass, Landmark, Package, Plus, ReceiptText, Shield, TriangleAlert, Wallet, type LucideIcon } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { dayNumber } from '../../../supabase/functions/_shared/money/stats';
@@ -46,8 +46,9 @@ function ForecastAssumption({ chart, amount }: { chart: CashChart; amount?: numb
       {risks.map(risk => {
         const short = risk.cashMinor < 0;
         const difference = short ? -risk.cashMinor : chart.reserveMinor - risk.cashMinor;
-        const scenario = risk.path === 'delayed' ? 'If income is late, cash' : income ? 'Even with income on time, cash' : 'Projected cash';
-        return <span key={risk.path}>{scenario} {risk.rangeOnly ? 'could be' : 'is projected to be'} <strong>{hidden ? <Amount minor={difference}/> :
+        const scenario = risk.path === 'opening' ? 'Starting cash' : risk.path === 'delayed' ? 'If income is late, cash' : income ? 'Even with income on time, cash' : 'Projected cash';
+        const verb = risk.path === 'opening' ? 'is' : risk.rangeOnly ? 'could be' : 'is projected to be';
+        return <span key={risk.path}>{scenario} {verb} <strong>{hidden ? <Amount minor={difference}/> :
           forecastEstimateText(difference)} {short ? 'short' : 'below your reserve'}</strong> on {moneyDate(risk.date)}. </span>;
       })}
       <Link to="/money/forecast#forecast-confidence">Plan for that</Link>
@@ -134,11 +135,11 @@ export function Overview({ snapshot, invest, supplies, proposals }: { snapshot: 
             <>By {moneyDate(horizonOn)} · next {moneyDate(committed.next.date)}</> : horizonOn ? `By ${moneyDate(horizonOn)}` : 'Upcoming payments'}>
             <Amount minor={committed?.amount}/>
           </MetricLink>
-          <MetricLink title="Net worth" icon={ChartNoAxesColumn} to="/money/accounts"
+          <MetricLink title="Net worth" icon={ChartColumn} to="/money/accounts"
             caption={snapshot.lockedValue && <><Amount minor={snapshot.lockedValue.value} compact/> locked</>}>
             <Amount minor={snapshot.netWorth?.value}/>
           </MetricLink>
-          <MetricLink title="Accounts" icon={ShieldCheck} to={needsBalance ? `/money/accounts/${needsBalance.id}` : '/money/accounts'}
+          <MetricLink title="Accounts" icon={Shield} to={needsBalance ? `/money/accounts/${needsBalance.id}` : '/money/accounts'}
             caption={needsBalance ? <><PrivateText>{needsBalance.label}</PrivateText> {needsBalance.grade === 'missing' ?
               'needs a balance' : `last updated ${Number.isFinite(balanceAge) ? relativeDay.format(balanceAge!, 'day') : moneyDate(needsBalance.asOf)}`}</> :
               lastStatement ? `Last statement ${moneyDate(lastStatement)}` : undefined}>

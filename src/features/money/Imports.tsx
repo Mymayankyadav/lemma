@@ -14,7 +14,7 @@ import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, Mone
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
 import { MoneyDateChoices, formText, SelectField } from './forms';
-import { maskMoney, moneyViewDate, moneyDate, moneyText, parseRupees } from './format';
+import { hiddenAmount, maskMoney, moneyViewDate, moneyDate, moneyText, parseRupees } from './format';
 import { useMoneyImportFile } from './importFile';
 
 const statusLabels: Record<ImportBatch['status'], string> = { parsed: 'Ready for review', needs_review: 'Needs a look', committed: 'Committed', rolled_back: 'Rolled back', failed: 'Proof failed' };
@@ -44,7 +44,7 @@ export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
   const { hidden } = useMoneyPrivacy();
   const accounts = snapshot.accounts.filter(account => !account.archived);
   const [accountId, setAccountId] = useState(() => accounts.some(account => account.id === state?.accountId) ? String(state.accountId) : accounts.length === 1 ? accounts[0].id : '');
-  const labels = accounts.map(account => hidden ? maskMoney(accountName(account)).replaceAll('₹ •••••', 'hidden amount') : accountName(account));
+  const labels = accounts.map(account => hidden ? maskMoney(accountName(account)).replaceAll(hiddenAmount, 'hidden amount') : accountName(account));
   const choices = accounts.map((account, index) => {
     const label = labels[index];
     const duplicate = labels.filter(candidate => candidate === label).length > 1;

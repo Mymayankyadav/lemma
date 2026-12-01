@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { publishAuth } from '../../../src/data/authBoundary';
+import { authOwner, publishAuth } from '../../../src/data/authBoundary';
 import type { MoneyCommand, MoneyReceipt, MoneySnapshot, ProofCard } from '../../../src/data/money/contract';
 import type { ExecutionLookup, ExecutionRecord } from '../../../src/data/money/execution-record';
 import { buildMoneyPersona } from '../../../src/data/money/persona';
@@ -140,5 +140,26 @@ it('never opens a UPI intent again when the device launch itself loses its respo
     expect(button(host, 'Confirm on this device')).toBeUndefined();
     expect(fixture.openUpi).toHaveBeenCalledTimes(1);
     expect(fixture.api.command).toHaveBeenCalledTimes(1);
+  } finally { await close(); }
+});
+
+it.each(['upi_intent', 'kite_basket'] as const)('abandons a %s confirmation when the device account switches', async channel => {
+  const { live, record } = purchaseFixture(channel);
+  const { host, render, close } = mountedHandoff(channel);
+  let finishUnlock!: () => void;
+  fixture.unlock.mockReturnValue(new Promise<void>(resolve => { finishUnlock = resolve; }));
+  fixture.api.executionStatus.mockImplementation(async () => authOwner() === owner ? record : null);
+  try {
+    await render(live);
+    await assertView(() => expect(button(host, 'Confirm on this device')?.disabled).toBe(false));
+    await act(async () => button(host, 'Confirm on this device')!.click());
+    await assertView(() => expect(fixture.unlock).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      publishAuth({ id: 'another-owner' });
+      finishUnlock();
+    });
+    expect(fixture.api.command).not.toHaveBeenCalled();
+    expect(fixture.openUpi).not.toHaveBeenCalled();
+    expect(host.querySelector('form[action*="kite.zerodha"]')).toBeNull();
   } finally { await close(); }
 });

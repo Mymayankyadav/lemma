@@ -42,5 +42,5 @@ export function subscribeDeviceSession(change:()=>void):()=>void {
 }
 
 export function publishDeviceSessionChange():void {
- window.dispatchEvent(new Event(sessionChanged))
+ if(typeof window!=='undefined')window.dispatchEvent(new Event(sessionChanged))
 }

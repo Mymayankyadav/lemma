@@ -49,7 +49,7 @@ test('log money puts amount first, defaults to the recent category and supports 
   await page.getByRole('button', { name: 'Move ₹90', exact: true }).click();
   await expect(today.getByRole('link').filter({ has: page.getByText('Cash → UPI Lite', { exact: true }) })).toBeVisible();
   await page.getByRole('button', { name: 'Show amounts', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Spending summary' })).toContainText(/November so far.*₹2,950\.25spent.*6 entries/);
+  await expect(page.getByRole('region', { name: 'Spending summary' })).toContainText(/November so far.*₹2,950\.25\s*spent.*6 entries/);
   await expect(today.getByRole('heading')).toContainText('₹165.25');
 });
 

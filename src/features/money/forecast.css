@@ -15,11 +15,11 @@
 
   .money-outlook-emblem {
     position: absolute;
-    z-index: -1;
-    inset-block-start: -2.5rem;
-    inset-inline-end: -2.5rem;
-    width: 10rem;
-    height: 10rem;
+    z-index: calc(var(--v7-z-base) - 1);
+    inset-block-start: calc(-1 * var(--v7-space-10));
+    inset-inline-end: calc(-1 * var(--v7-space-10));
+    width: var(--v7-emblem-hero);
+    height: var(--v7-emblem-hero);
     color: var(--v7-role-text-secondary);
     opacity: var(--v7-hero-alpha);
     pointer-events: none;

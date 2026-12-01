@@ -118,7 +118,7 @@ export function Portfolio({ snapshot }: { snapshot: MoneySnapshot }) {
     <div className="money-two-columns">
       <Allocation snapshot={snapshot} input={allocation} includeLocked={scope ?? allocation.includeLocked} setIncludeLocked={setScope} canPreview/>
       <section className="money-section money-holdings">
-        <div className="money-between money-holdings-header"><h2 className="v7-subhead money-section-title">Holdings</h2>
+        <div className="money-between money-holdings-header"><h2 className="v7-subhead v7-editorial-subhead money-section-title">Holdings</h2>
           <SelectField label="Sort" value={sort} onChange={event => setSort(event.target.value)}><option value="value">Value</option><option value="name">Name</option><option value="gain">Gain since cost</option></SelectField></div>
         <div className="v7-card money-list">{rows.slice(0, 40).map(row => <MoneyRow key={row.id} title={<PrivateText>{row.label}</PrivateText>}
           meta={`${holdingKinds[row.kind]} · ${classNames[row.assetClass]}`} to={`/money/invest/h/${row.id}`}
@@ -150,8 +150,8 @@ export function HoldingDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: s
     }), { label: 'Trade recorded' });
     if (result) setEdit(false);
   }
-  return <div className="money-stack"><MoneyFigure hero label={label} fact={{ value: valueMinor, unit: 'INR_minor', grade, asOf, basis: ['Latest holding valuation'] }} detail/>
-    <p className="money-meta">{!hidden && `${units} units · `}{classNames[holding.assetClass]}{lockedUntil ? ` · locked until ${moneyDate(lockedUntil)}` : ''}</p>
+  return <div className="money-stack"><MoneyFigure hero label={label} fact={{ value: valueMinor, unit: 'INR_minor', grade, asOf, basis: ['Latest holding valuation'] }} detail
+    subtitle={<>{!hidden && `${units} units · `}{classNames[holding.assetClass]}{lockedUntil ? ` · locked until ${moneyDate(lockedUntil)}` : ''}</>}/>
     <MoneySection title="Valuation"><div className="v7-card money-list"><MoneyRow title="Cost" trailing={<Amount minor={holding.costKnown === false ? null : costMinor} detail/>}
       meta={holding.costKnown === false ? 'Opening lots or acquisition cost are missing.' : undefined}/>
       <MoneyRow title="Change since cost" trailing={<Amount minor={holding.costKnown === false ? null : valueMinor - costMinor} detail signed/>} meta={<Grade grade={holding.costKnown === false ? 'missing' : grade}/>}/></div></MoneySection>

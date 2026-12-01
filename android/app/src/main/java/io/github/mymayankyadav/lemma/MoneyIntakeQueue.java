@@ -94,7 +94,7 @@ final class MoneyIntakeQueue {
             if (row.optLong("at") < cutoff) { expired = true; continue; }
             kept.put(row);
         }
-        if (expired) store.mark(EXPIRED, false);
+        if (expired) store.mark(EXPIRED, prune);
         if (prune && rows.length() != kept.length()) save(store, kept, false);
         return kept;
     }

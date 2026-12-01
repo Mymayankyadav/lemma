@@ -68,11 +68,11 @@
   .money-stack, .money-section, .money-empty { display: grid; min-width: 0; gap: var(--v7-space-3); align-content: start; }
   .money-label, .money-row-leading, .money-row-end { color: var(--v7-role-text-secondary); }
   .money-page :is(h1,h2,h3), .money-sheet :is(h1,h2,h3) { text-wrap: balance; }
-  .money-page .v7-card .v7-card-title, .money-sheet .v7-card .v7-card-title {
+  :is(.money-page, .money-sheet) .v7-card :is(.v7-card-title, .v7-editorial-subhead) {
     font: var(--v7-semibold) var(--v7-type-body)/var(--v7-leading-body) var(--v7-sans);
   }
   /* In a modal the header is inert. Keep the local reveal action for those fields. */
-  .money-page .money-inline-reveal:not(dialog *, [role="dialog"] *) { display: none; }
+  .money-page:has(> header [data-money-visibility]) .money-inline-reveal:not(dialog *, [role="dialog"] *) { display: none; }
   .money-label { font-size: var(--v7-type-body); }
   .money-meta { color: var(--v7-role-text-tertiary); font-size: var(--v7-type-supporting); line-height: 1.35; }
   .money-mask { display: inline-block; min-inline-size: 6ch; white-space: nowrap; }
@@ -256,14 +256,14 @@
   .money-envelope-fill { background: var(--v7-role-viz-neutral); border-radius: var(--v7-round) 0 0 var(--v7-round); }
   .money-envelope-over { background: repeating-linear-gradient(135deg, transparent 0 3px, var(--v7-role-status-warning) 3px 5px); border-radius: 0 var(--v7-round) var(--v7-round) 0; }
   .money-envelope-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--v7-role-text-primary); }
-  .money-proof-headline { font: 600 var(--v7-type-headline)/1.13 var(--v7-serif); }
+  .money-proof-headline { font: 600 var(--v7-type-headline)/1.13 var(--v7-sans); }
   .money-proof-section { display: grid; gap: var(--v7-space-1); }
   .money-proof-section h3 { color: var(--v7-role-text-secondary); font-size: var(--v7-type-supporting); }
   .money-proof .money-list { padding-inline: 0; }
   .money-proof .money-row { gap: var(--v7-space-2); }
   .money-proof .money-row-trailing { max-width: 40%; }
   .money-proof-therefore { font-weight: var(--v7-semibold); }
-  .money-proof-assumptions { display: grid; gap: var(--v7-space-2); color: var(--v7-role-text-secondary); font: italic var(--v7-type-reading)/1.4 var(--v7-serif); }
+  .money-proof-assumptions { display: grid; gap: var(--v7-space-2); color: var(--v7-role-text-secondary); font: italic var(--v7-type-reading)/1.4 var(--v7-sans); }
   .money-proof-footer { display: grid; justify-content: center; font-size: var(--v7-type-caption); text-align: center; }
   .money-proof-footer a { color: var(--v7-role-text-tertiary); }
   .money-travel-option + .money-travel-option { border-top: var(--v7-hairline) solid var(--v7-role-border-subtle); }
@@ -283,7 +283,7 @@
   .money-use-first { background: var(--v7-role-status-warning-subtle); }
   .money-goal-progress { height: 8px; border-radius: var(--v7-round); background: var(--v7-role-surface-track); overflow: hidden; }
   .money-goal-progress span { height: 100%; display: block; background: var(--v7-role-viz-neutral); }
-  .money-balanced { font: 600 var(--v7-type-title)/1.15 var(--v7-serif); text-align: center; padding-block: var(--v7-space-3); }
+  .money-balanced { font: 600 var(--v7-type-title)/1.15 var(--v7-sans); text-align: center; padding-block: var(--v7-space-3); }
   .money-token, .money-raw-proof { white-space: pre-wrap; overflow-wrap: anywhere; }
   .money-receipt-image { width: 100%; max-height: 260px; object-fit: contain; border-radius: var(--v7-radius-2); }
   .money-shared-image { display: grid; gap: var(--v7-space-2); margin: 0; }

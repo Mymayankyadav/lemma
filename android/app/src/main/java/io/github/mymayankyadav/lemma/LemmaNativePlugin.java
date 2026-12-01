@@ -304,14 +304,14 @@ public class LemmaNativePlugin extends Plugin {
     @PluginMethod
     public synchronized void moneyUnlock(PluginCall call) {
         if(moneyUnlockPending) { call.reject("A device confirmation is already open."); return; }
-        SessionStore.Session binding=SessionStore.load(getContext());
-        if(binding==null || binding.ownerId.isEmpty()) { call.reject("Sign in before opening a Money handoff."); return; }
+        String owner=call.getString("ownerId","");
+        if(!isMoneyOwner(owner)) { call.reject("Sign in before opening a Money handoff."); return; }
         moneyUnlockedAt=0;
         moneyUnlockOwner="";
         KeyguardManager keyguard=(KeyguardManager)getContext().getSystemService(Context.KEYGUARD_SERVICE);
         try {
             if(keyguard==null || !keyguard.isDeviceSecure()) { call.reject("Set a device screen lock before using this handoff."); return; }
-            moneyUnlockOwner=binding.ownerId;
+            moneyUnlockOwner=owner;
             moneyUnlockCall=call;
             moneyUnlockPending=true;
             getActivity().runOnUiThread(() -> beginMoneyUnlock(call,keyguard));
@@ -388,7 +388,8 @@ public class LemmaNativePlugin extends Plugin {
         long unlocked=moneyUnlockedAt;
         moneyUnlockOwner="";
         moneyUnlockedAt=0;
-        if(!isMoneyOwner(owner) || unlocked==0 || android.os.SystemClock.elapsedRealtime()-unlocked>30000) {
+        if(!owner.equals(call.getString("ownerId","")) || !isMoneyOwner(owner) ||
+            unlocked==0 || android.os.SystemClock.elapsedRealtime()-unlocked>30000) {
             call.reject("Confirm this handoff with your device screen lock.");
             return;
         }

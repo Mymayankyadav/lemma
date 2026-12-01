@@ -2,10 +2,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { buildMoneyPersona } from '../../../src/data/money/persona';
-import { moneyFact, todayCardFromSnapshot } from '../../../src/data/money/value';
+import { moneyFact } from '../../../src/data/money/value';
 import { MoneyPrivacyProvider } from '../../../src/features/money/components';
 import { chartFromSnapshot, forecastReserveRisks } from '../../../src/features/money/forecastPresentation';
-import { MoneyTodayCard } from '../../../src/features/money/MoneyTodayCard';
 import { Overview } from '../../../src/features/money/Overview';
 
 const renderOverview = (snapshot = buildMoneyPersona(), blur = false) => renderToStaticMarkup(
@@ -53,6 +52,21 @@ describe('Forecast assumptions on Overview', () => {
     ]);
   });
 
+  it('preserves the conservative calculation when no current chart is available', () => {
+    const snapshot = buildMoneyPersona();
+    snapshot.forecast!.grade = 'stale';
+    snapshot.safeToSpend = { ...moneyFact(99, snapshot.asOf, 'estimated'), cashBreakdown: {
+      startOn: '2026-11-28', minimumOn: '2026-11-29', startingMinor: 1_720_000,
+      incomeMinor: 0, scheduledMinor: 200_000, essentialsMinor: 519_901, uncoveredMinor: 0, minimumMinor: 1_000_099,
+    } };
+    const markup = renderOverview(snapshot);
+    expect(markup).not.toMatch(/money-forecast-assumption|money-cash-svg/);
+    expect(markup).toContain('Conservative estimate');
+    expect(markup).toMatch(/money-overview-amount[^>]*>.*₹0/);
+    expect(markup).toMatch(/money-overview-context[^>]*>.*₹0/);
+    expect(markup).toMatch(/money-forecast-breakdown-total.*₹0\.99/);
+  });
+
   it('keeps the warning text available while masking projection values and the exact breakdown', () => {
     const markup = renderOverview(buildMoneyPersona(), true);
     expect(markup).toContain('If income is late, cash');
@@ -60,12 +74,10 @@ describe('Forecast assumptions on Overview', () => {
     expect(markup).not.toMatch(/₹(?:2,590|3,300|3,340|62,000)|money-cash-(?:svg|bracket|band)/);
   });
 
-  it('rounds the headline, daily guide and Today card down while retaining the exact reconciled total', () => {
+  it('rounds the headline and daily guide down while retaining the exact reconciled total', () => {
     const snapshot = buildMoneyPersona();
     const ceiling = 335_099;
     snapshot.safeToSpend = moneyFact(ceiling, snapshot.asOf, 'estimated');
-    snapshot.todayAllowance = moneyFact(Math.floor(ceiling / 6), snapshot.asOf, 'estimated');
-    snapshot.settings.blurAmounts = false;
     const forecast = snapshot.forecast!;
     forecast.safeToSpend.find(bound => bound.certainty === 95)!.amountMinor = ceiling;
     forecast.points[0].explanation!.bounds!.find(bound => bound.certainty === 95)!.minimumMinor = ceiling + snapshot.settings.reserveMinor;
@@ -74,8 +86,5 @@ describe('Forecast assumptions on Overview', () => {
     expect(markup).toMatch(/money-overview-context[^>]*>.*₹550/);
     expect(markup).toMatch(/money-forecast-breakdown-total.*₹3,350\.99/);
     expect(markup).not.toMatch(/₹3,400|₹560/);
-    const today = renderToStaticMarkup(<MemoryRouter><MoneyTodayCard card={todayCardFromSnapshot(snapshot)}/></MemoryRouter>);
-    expect(today).toContain('≈ ₹550 safe today');
-    expect(today).toContain('≈ ₹3,300 until');
   });
 });

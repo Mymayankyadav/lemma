@@ -54,9 +54,10 @@ function AccountLine({ account, snapshot, today }: { account: Account; snapshot:
   const card = account.kind === 'credit_card';
   const due = card ? activeCardDue(snapshot.obligations, account.id, today) : undefined;
   const usual = card && !due ? configuredCardDate(today, account.dueDay) : null;
+  const dueSoon = due && (Date.parse(due.dueOn) - Date.parse(today)) / 86_400_000 < 3;
   return <MoneyRow title={<PrivateText>{accountName(account)}</PrivateText>} leading={<span className="money-entry-icon"><Icon/></span>} to={`/money/accounts/${account.id}`}
     meta={<span className={`money-account-lines${card ? ' money-account-card-summary' : ''}`}><span className={source.stale ? 'money-account-warning' : undefined}>{source.label}{source.stale && ' · Update'}</span>
-      {due && <span className={due.dueOn <= today ? 'money-account-warning' : undefined}>{due.dueOn < today ? 'Overdue since' : 'Due'} {moneyDate(due.dueOn)}</span>}
+      {due && <span className={dueSoon ? 'money-account-warning' : undefined}>{due.dueOn < today ? 'Overdue since' : 'Due'} {moneyDate(due.dueOn)}</span>}
       {usual && <span>Usual payment date {moneyDate(usual)}</span>}</span>}
     trailing={<span className="money-account-ending"><span><BalanceAmount minor={isDebt && amount !== null ? Math.abs(amount) : amount}/>
       {isDebt && amount !== null && amount > 0 && <span className="money-meta">Credit</span>}</span><ChevronRight className="money-row-end" aria-hidden="true"/></span>}/>;
@@ -76,7 +77,7 @@ export function Accounts({ snapshot }: { snapshot: MoneySnapshot }) {
       <MoneyLink to="/money/import"><FileUp aria-hidden="true"/>Import</MoneyLink></div>
     {!accounts.length ? <MoneyEmpty title="No accounts yet">Add a cash, bank or card account to start your ledger.</MoneyEmpty> : <>
       {sections.filter(section => section.items.length).map(section => <section className="money-section" key={section.label}>
-        <h2 className="v7-subhead money-section-title">{section.label}</h2>
+        <h2 className="v7-subhead v7-editorial-subhead money-section-title">{section.label}</h2>
         <div className="v7-card money-list">{section.items.map(account => <AccountLine key={account.id} account={account} snapshot={snapshot} today={today}/>)}
           {section.total !== undefined && <div className="money-account-total"><span>Total</span><strong><BalanceAmount minor={section.total}/></strong></div>}</div>
       </section>)}

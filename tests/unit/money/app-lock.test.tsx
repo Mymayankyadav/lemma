@@ -42,7 +42,9 @@ it('hides unlocked financial summaries again after backgrounding and refuses an 
     const dates = Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Show money dates');
     expect(dates).toBeDefined();
     await act(async () => dates!.click());
-    expect(host.textContent).toContain('₹550 safe today');
+    const today = host.querySelector('.money-today-card');
+    expect(today?.textContent).toContain('≈ ₹550 safe today');
+    expect(today?.textContent).toContain('≈ ₹3,300 until Thu 3 Dec');
     expect(host.querySelector('a[href="/money/bills"]')?.textContent).toContain('Electricity');
 
     await act(async () => {

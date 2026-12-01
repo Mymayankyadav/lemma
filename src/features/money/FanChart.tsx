@@ -88,7 +88,7 @@ function DailyCashTable({ chart }: { chart: CashChart }) {
   </details>;
 }
 
-export function CashForecastSummary({ chart }: { chart: CashChart }) {
+export function CashForecastSummary({ chart, hasConfidence }: { chart: CashChart; hasConfidence: boolean }) {
   const { hidden } = useMoneyPrivacy();
   if (hidden || !chart.points.length) return null;
   const { points, openingMinor, certainty, decision, expectedIncome } = chart;
@@ -99,7 +99,8 @@ export function CashForecastSummary({ chart }: { chart: CashChart }) {
     <dl>
       {openingMinor !== undefined ? <div><dt>Now</dt><dd>{moneyText(openingMinor)}</dd></div> :
         first !== last && <div><dt>{plotDate(first.date)}</dt><dd>{forecastEstimateText(first.expected ?? first.delayed)}</dd></div>}
-      {decision && <div><dt>Cash low ({certainty}%) · {plotDate(decision.date)}</dt><dd>{forecastEstimateText(decision.minimumMinor)}</dd></div>}
+      {decision && <div><dt>Cash low{hasConfidence && !decision.simpleLimit ? ` (${certainty}%)` : ''} · {plotDate(decision.date)}</dt>
+        <dd>{forecastEstimateText(decision.minimumMinor)}</dd></div>}
       {afterIncome && afterIncome !== last && afterIncome.expected !== undefined && <div>
         <dt>After {expectedIncome?.label} · {plotDate(afterIncome.date)}</dt><dd>{forecastEstimateText(afterIncome.expected)}</dd>
       </div>}
@@ -168,7 +169,7 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
   const edgeX = (point: IndexedCash, key: CashPathKey, edge: ScaleEdge) => {
     const previous = point.index === 0 ? openingMinor : points[point.index - 1][key];
     const boundary = edge === 'up' ? cap : 0;
-    if (previous === undefined || outsideScale(previous)) return xPoint(point.index);
+    if (previous === undefined || outsideScale(previous) === edge) return xPoint(point.index);
     const fraction = (boundary - previous) / (point.value - previous);
     return x(point.index + firstIndex - 1 + fraction);
   };
@@ -182,8 +183,14 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
   const lowEdge = decision ? outsideScale(decision.minimumMinor) : undefined;
   const endValue = last.expected ?? last.delayed;
   const reserveY = y(reserveMinor);
+  const reserveLabelY = reserveMinor === 0 ? bottom - 5 : reserveY > bottom - 2 * rowHeight ? bottom - rowHeight - 4 : reserveY + 15;
   const bracketX = lowIndex < 0 ? left : xPoint(lowIndex);
   const bracketNearStart = bracketX - left < 100;
+  const reserveGap = decision ? decision.minimumMinor - reserveMinor : 0;
+  const gapText = forecastEstimateText(Math.abs(reserveGap));
+  const bracketLabel = reserveGap > 0 ? gapText : reserveGap === 0 ? 'At reserve' :
+    Number.isSafeInteger(reserveGap) ? `${gapText} below reserve` : 'Below reserve';
+  const bracketDescription = reserveGap > 0 ? `${gapText} above reserve` : bracketLabel;
   const groups = groupedEvents(chart.events);
   const eventPositions = points.flatMap((point, index) => {
     const group = groups.get(point.date);
@@ -198,68 +205,72 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
     (lastHigh && lastHigh.index !== firstHigh.index ? ` and ${moneyDate(lastHigh.date)} at ${forecastEstimateText(lastHigh.value)}.` : '.'));
   const lowsInCaption = below.map(({ key, lowest }) => `${key === 'delayed' ? 'Delayed cash' : 'Projected cash'} below zero on ${moneyDate(lowest.date)} at ${forecastEstimateText(lowest.value)}.`);
   const caption = `Cash through ${moneyDate(last.date)}. Reserve ${moneyText(reserveMinor)}.` +
-    (decision ? ` Cash low used for the allowance ${forecastEstimateText(decision.minimumMinor)} on ${moneyDate(decision.date)}. Safe to spend ${spendingCeilingText(decision.amountMinor)}.` : '') +
+    (decision ? ` Cash low used for the allowance ${forecastEstimateText(decision.minimumMinor)} on ${moneyDate(decision.date)}, ${bracketDescription.toLowerCase()}. Safe to spend ${spendingCeilingText(decision.amountMinor)}.` : '') +
     [...overflowsInCaption, ...lowsInCaption].map(value => ' ' + value).join('');
 
   return <figure className="money-cash-figure">
     <div className="money-cash-scroll" ref={scroller} role={width > available ? 'region' : undefined}
       aria-label={width > available ? 'Scrollable cash forecast' : undefined} tabIndex={width > available ? 0 : undefined}>
       <div className="money-cash-plot" style={{ width }}>
-      <svg ref={plot} className="money-cash-svg" viewBox={`0 0 ${width} ${height}`} width={width} height={height}
-        role="img" aria-labelledby={`${id}-title`}>
-        <title id={`${id}-title`}>{caption}</title>
-        <defs><clipPath id={`${id}-clip`}><rect x={left} y={top} width={right - left} height={bottom - top}/></clipPath></defs>
-        <path d={`M${left},${top}V${bottom}H${right}`} className="money-cash-axis"/>
-        <g clipPath={`url(#${id}-clip)`}>
-          {expectedRange && <path d={expectedRange} className="money-cash-band"/>}
-          {delayedRange && <path d={delayedRange} className="money-cash-band money-cash-band-delayed"/>}
-          <line x1={left} x2={right} y1={reserveY} y2={reserveY} className="money-cash-reserve"/>
-          {openingMinor !== undefined && first.expected !== undefined &&
-            <line x1={left} x2={xPoint(0)} y1={y(openingMinor)} y2={y(first.expected)} className="money-cash-line"/>}
-          {openingMinor !== undefined && first.delayed !== undefined && (!expectedCenter || first.expected !== first.delayed) &&
-            <line x1={left} x2={xPoint(0)} y1={y(openingMinor)} y2={y(first.delayed)} className="money-cash-line money-cash-line-delayed"/>}
-          {expectedCenter && <path d={expectedCenter} className="money-cash-line"/>}
-          {delayedCenter && <path d={delayedCenter} className="money-cash-line money-cash-line-delayed"/>}
-        </g>
-        <text x={left + 5} y={bottom - 4} className="money-cash-axis-label">₹0</text>
-        <text x={left + 6} y={reserveY > bottom - 20 ? reserveY - 7 : reserveY + 15} className="money-cash-reserve-label">Reserve {moneyText(reserveMinor)}</text>
-        {openingMinor !== undefined && (openingMinor < 0 ? <g className="money-cash-negative">
-          <path d={arrowPath(left, bottom + 3, 'down')} className="money-cash-clip-arrow"/>
-          <text x={left + 7} y={bottom + rowHeight} className="money-cash-clip-label">{forecastEstimateText(openingMinor)} now</text>
-        </g> : <circle cx={left} cy={y(openingMinor)} r="3" className="money-cash-marker"/>)}
-        {!preview && endValue !== undefined && !outsideScale(endValue) && <circle cx={xPoint(lastIndex)} cy={y(endValue)} r="3" className="money-cash-marker"/>}
-        {eventPositions.map(point => <g key={point.date}>
-          <title>{point.group.map(event => `${event.label} ${eventAmountText(event)}`).join(', ')}</title>
-          {!point.edge && <circle cx={point.x} cy={point.y} r={point.group.every(event => event.cardDue) ? 3 : 4} className="money-cash-marker"/>}
-        </g>)}
-        {decision && lowIndex >= 0 && <g>
-          <path data-cash-bracket={decision.date} d={`M${bracketX - 3},${yMarker(decision.minimumMinor)}H${bracketX + 3}M${bracketX},${yMarker(decision.minimumMinor)}V${reserveY}M${bracketX - 3},${reserveY}H${bracketX + 3}`} className="money-cash-bracket"/>
-          <circle cx={bracketX} cy={yMarker(decision.minimumMinor)} r="4.5" className="money-cash-decision"/>
-          <text x={bracketX + (bracketNearStart ? 7 : -7)} y={lowEdge === 'down' ? bottom - 7 : (yMarker(decision.minimumMinor) + reserveY) / 2 + 4}
-            textAnchor={bracketNearStart ? 'start' : 'end'} className="money-cash-bracket-label">{spendingCeilingText(decision.amountMinor)}</text>
-        </g>}
-        {above.map(({ key, firstHigh, lastHigh }, index) => <g key={`above-${key}`} className="money-cash-overflow-up">
-          <path className="money-cash-clip-arrow" d={arrowPath(edgeX(firstHigh, key, 'up'), top, 'up')}/>
-          <text x={right} y={(index + 1) * rowHeight} textAnchor="end" className="money-cash-clip-label">
-            ↑ {plotAmount(firstHigh.value)} {moneyDate(firstHigh.date, true)}
-            {lastHigh && lastHigh.index !== firstHigh.index && ` · ${plotAmount(lastHigh.value)} ${moneyDate(lastHigh.date, true)}`}
-            {key === 'delayed' && ' if late'}
-          </text>
-        </g>)}
-        {below.map(({ key, firstLow, lowest }, index) => <g key={`below-${key}`} className="money-cash-overflow-down money-cash-negative">
-          <path className="money-cash-clip-arrow" d={arrowPath(edgeX(firstLow, key, 'down'), bottom + 3, 'down')}/>
-          <text x={right} y={bottom + (index + 1 + Number(openingMinor !== undefined && openingMinor < 0)) * rowHeight}
-            textAnchor="end" className="money-cash-clip-label">↓ {forecastEstimateText(lowest.value)} {key === 'delayed' ? 'if late' : plotDate(lowest.date)}</text>
-        </g>)}
-        {dateLabels.map((label, index) => <text key={index === 0 && firstIndex ? 'opening' : points[index - firstIndex].date}
-          data-cash-date={index === 0 && firstIndex ? 'opening' : points[index - firstIndex].date}
-          x={x(index)} y={dateY} textAnchor={index === 0 ? 'start' : index === dateLabels.length - 1 ? 'end' : 'middle'}
-          className="money-cash-axis-label">{label}</text>)}
-      </svg>
-      {onEvent && eventPositions.map(point => <button key={point.date} type="button" className="money-cash-marker-button"
-        style={{ left: `${100 * point.x / width}%`, top: `${100 * point.y / height}%` }}
-        aria-description={point.edge === 'up' ? 'Above the plotted range' : point.edge === 'down' ? 'Below the plotted range' : undefined}
-        aria-label={`Cash events on ${moneyDate(point.date)}`} aria-haspopup="dialog" onClick={() => onEvent(point.date)}/>)}
+        <svg ref={plot} className="money-cash-svg" viewBox={`0 0 ${width} ${height}`} width={width} height={height}
+          role="img" aria-labelledby={`${id}-title`}>
+          <title id={`${id}-title`}>{caption}</title>
+          <defs><clipPath id={`${id}-clip`}><rect x={left} y={top} width={right - left} height={bottom - top}/></clipPath></defs>
+          <path d={`M${left},${top}V${bottom}H${right}`} className="money-cash-axis"/>
+          <g clipPath={`url(#${id}-clip)`}>
+            {expectedRange && <path d={expectedRange} className="money-cash-band"/>}
+            {delayedRange && <path d={delayedRange} className="money-cash-band money-cash-band-delayed"/>}
+            <line x1={left} x2={right} y1={reserveY} y2={reserveY} className="money-cash-reserve"/>
+            {openingMinor !== undefined && first.expected !== undefined &&
+              <line x1={left} x2={xPoint(0)} y1={y(openingMinor)} y2={y(first.expected)} className="money-cash-line"/>}
+            {openingMinor !== undefined && first.delayed !== undefined && (!expectedCenter || first.expected !== first.delayed) &&
+              <line x1={left} x2={xPoint(0)} y1={y(openingMinor)} y2={y(first.delayed)} className="money-cash-line money-cash-line-delayed"/>}
+            {expectedCenter && <path d={expectedCenter} className="money-cash-line"/>}
+            {delayedCenter && <path d={delayedCenter} className="money-cash-line money-cash-line-delayed"/>}
+          </g>
+          {reserveMinor !== 0 && <text x={left + 5} y={bottom - 4} className="money-cash-axis-label">₹0</text>}
+          <text x={left + 6} y={reserveLabelY} className="money-cash-reserve-label">Reserve {moneyText(reserveMinor)}</text>
+          {openingMinor !== undefined && (openingMinor < 0 ? <g className="money-cash-negative">
+            <path d={arrowPath(left, bottom + 3, 'down')} className="money-cash-clip-arrow"/>
+            <text x={left + 7} y={bottom + rowHeight} className="money-cash-clip-label">{forecastEstimateText(openingMinor)} now</text>
+          </g> : <circle cx={left} cy={y(openingMinor)} r="3" className="money-cash-marker"/>)}
+          {!preview && endValue !== undefined && !outsideScale(endValue) && <circle cx={xPoint(lastIndex)} cy={y(endValue)} r="3" className="money-cash-marker"/>}
+          {eventPositions.map(point => <g key={point.date}>
+            <title>{point.group.map(event => `${event.label} ${eventAmountText(event)}`).join(', ')}</title>
+            {!point.edge && <circle cx={point.x} cy={point.y} r={point.group.every(event => event.cardDue) ? 3 : 4} className="money-cash-marker"/>}
+          </g>)}
+          {decision && lowIndex >= 0 && <g>
+            <path data-cash-bracket={decision.date} d={`M${bracketX - 3},${yMarker(decision.minimumMinor)}H${bracketX + 3}M${bracketX},${yMarker(decision.minimumMinor)}V${reserveY}M${bracketX - 3},${reserveY}H${bracketX + 3}`} className="money-cash-bracket"/>
+            {lowEdge === undefined && <circle cx={bracketX} cy={y(decision.minimumMinor)} r="4.5" className="money-cash-decision"/>}
+            {lowEdge && !below.some(({ lowest }) => lowEdge === 'down' && lowest.date === decision.date) &&
+              !above.some(({ firstHigh }) => lowEdge === 'up' && firstHigh.date === decision.date) &&
+              <path className={`money-cash-clip-arrow ${lowEdge === 'down' ? 'money-cash-negative' : 'money-cash-overflow-up'}`}
+                d={arrowPath(bracketX, yMarker(decision.minimumMinor), lowEdge)}/>}
+            <text x={bracketX + (bracketNearStart ? 7 : -7)} y={lowEdge === 'down' ? bottom - 7 : (yMarker(decision.minimumMinor) + reserveY) / 2 + 4}
+              textAnchor={bracketNearStart ? 'start' : 'end'} className="money-cash-bracket-label">{bracketLabel}</text>
+          </g>}
+          {above.map(({ key, firstHigh, lastHigh }, index) => <g key={`above-${key}`} className="money-cash-overflow-up">
+            <path className="money-cash-clip-arrow" d={arrowPath(edgeX(firstHigh, key, 'up'), top, 'up')}/>
+            <text x={right} y={(index + 1) * rowHeight} textAnchor="end" className="money-cash-clip-label">
+              ↑ {plotAmount(firstHigh.value)} {moneyDate(firstHigh.date, true)}
+              {lastHigh && lastHigh.index !== firstHigh.index && ` · ${plotAmount(lastHigh.value)} ${moneyDate(lastHigh.date, true)}`}
+              {key === 'delayed' && ' if late'}
+            </text>
+          </g>)}
+          {below.map(({ key, firstLow, lowest }, index) => <g key={`below-${key}`} className="money-cash-overflow-down money-cash-negative">
+            <path className="money-cash-clip-arrow" d={arrowPath(edgeX(firstLow, key, 'down'), bottom + 3, 'down')}/>
+            <text x={right} y={bottom + (index + 1 + Number(openingMinor !== undefined && openingMinor < 0)) * rowHeight}
+              textAnchor="end" className="money-cash-clip-label">↓ {forecastEstimateText(lowest.value)} {key === 'delayed' ? 'if late' : plotDate(lowest.date)}</text>
+          </g>)}
+          {dateLabels.map((label, index) => <text key={index === 0 && firstIndex ? 'opening' : points[index - firstIndex].date}
+            data-cash-date={index === 0 && firstIndex ? 'opening' : points[index - firstIndex].date}
+            x={x(index)} y={dateY} textAnchor={index === 0 ? 'start' : index === dateLabels.length - 1 ? 'end' : 'middle'}
+            className="money-cash-axis-label">{label}</text>)}
+        </svg>
+        {onEvent && eventPositions.map(point => <button key={point.date} type="button" className="money-cash-marker-button"
+          style={{ left: `${100 * point.x / width}%`, top: `${100 * point.y / height}%` }}
+          aria-description={point.edge === 'up' ? 'Above the plotted range' : point.edge === 'down' ? 'Below the plotted range' : undefined}
+          aria-label={`Cash events on ${moneyDate(point.date)}`} aria-haspopup="dialog" onClick={() => onEvent(point.date)}/>)}
       </div>
     </div>
     {(delayedCenter || expectedRange || delayedRange) && <figcaption className="money-cash-legend">
@@ -271,7 +282,9 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
 }
 
 function eventAmountText(event: CashEventItem) {
-  return event.estimated ? forecastEstimateText(event.amountMinor, true) : moneyText(event.amountMinor, { signed: true });
+  if (!event.estimated) return moneyText(event.amountMinor, { signed: true });
+  const text = forecastEstimateText(event.amountMinor, true);
+  return text.startsWith('≈ ') || text === '—' ? text : `≈ ${text}`;
 }
 
 export function CashEventTotal({ event }: { event: CashEventItem }) {

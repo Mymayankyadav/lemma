@@ -10,10 +10,16 @@ import { Amount, MoneyEmpty, MoneyFigure, MoneyLink, MoneyRow, MoneySection, Pri
 import { CashEventTotal, CashForecastSummary, FanChart } from './FanChart';
 import { ForecastBreakdown } from './ForecastBreakdown';
 import { ForecastCeiling } from './ForecastCeiling';
-import { chartFromSnapshot, currentForecast, reserveDecision } from './forecastPresentation';
+import { chartFromSnapshot, currentForecast, forecastReserveRisks, reserveDecision, type ReserveDecision } from './forecastPresentation';
 import { moneyDate, parseRupees, spendingCeilingText } from './format';
 
 const labels = { 90: 'Relaxed', 95: 'Careful', 99: 'Strict' } as const;
+
+function NoSpendingRoom({ decision, income }: { decision?: ReserveDecision; income?: string }) {
+  if (decision?.reason === 'timing') return <>With <PrivateText>{income ?? 'income'}</PrivateText> delayed, cash reaches or falls below the reserve on {moneyDate(decision.date)}.</>;
+  if (decision) return <>The cash low reaches or falls below your reserve on {moneyDate(decision.date)}.</>;
+  return <>This cash estimate leaves no spending allowance above the reserve.</>;
+}
 
 export function Forecast({ snapshot }: { snapshot: MoneySnapshot }) {
   const [preview, setPreview] = useState<CashConfidence | null>(null);
@@ -52,6 +58,10 @@ export function Forecast({ snapshot }: { snapshot: MoneySnapshot }) {
   const whatIf = checked !== null && selected ? purchaseWhatIf({ safeToSpendMinor: selected.amountMinor, amountMinor: checked }) : null;
   const hasConfidence = forecast.engine === 'advanced';
   const hasRanges = chart.points.some(point => point.range || point.delayedRange);
+  const delayedRisk = hasConfidence && forecastReserveRisks(chart).some(risk => risk.path === 'delayed');
+  const explainStrict = !hidden && hasConfidence && strict?.amountMinor === 0;
+  const explainSelected = !hidden && selected?.amountMinor === 0 && (!explainStrict || certainty !== 99 &&
+    (chart.decision?.date !== strictDecision?.date || chart.decision?.reason !== strictDecision?.reason));
 
   function check(event: FormEvent) {
     event.preventDefault();
@@ -75,9 +85,9 @@ export function Forecast({ snapshot }: { snapshot: MoneySnapshot }) {
         The saved forecast shows the daily estimate. The next forecast will include a range for the selected confidence level.
       </p>}
     </section>
-    <CashForecastSummary chart={chart}/>
+    <CashForecastSummary chart={chart} hasConfidence={hasConfidence}/>
     <section className="money-section">
-      <h2 className="v7-subhead" id="forecast-confidence" tabIndex={-1}>How careful should Lemma be?</h2>
+      <h2 className="v7-subhead v7-editorial-subhead" id="forecast-confidence" tabIndex={-1}>How careful should Lemma be?</h2>
       <fieldset className="v7-card money-forecast-confidence" aria-labelledby="forecast-confidence">
         <div className="money-forecast-levels">
           {cashConfidenceLevels.map(level => {
@@ -94,12 +104,12 @@ export function Forecast({ snapshot }: { snapshot: MoneySnapshot }) {
             </label>;
           })}
         </div>
-        {!hidden && strict?.amountMinor === 0 && hasConfidence && <p className="money-forecast-result">
+        {explainStrict && <p className="money-forecast-result">
           <strong>Why Strict leaves nothing to spend</strong>
-          {strictDecision?.reason === 'timing' ? <>With <PrivateText>{chart.expectedIncome?.label ?? 'income'}</PrivateText> delayed, cash reaches or falls below the reserve on {moneyDate(strictDecision.date)}.</> :
-            strictDecision ? <>The cash low reaches or falls below your reserve on {moneyDate(strictDecision.date)}.</> :
-              'The 99% estimate leaves no spending allowance above the reserve.'}
+          <NoSpendingRoom decision={strictDecision} income={chart.expectedIncome?.label}/>
         </p>}
+        {explainSelected && <p className="money-meta"><NoSpendingRoom decision={chart.decision} income={chart.expectedIncome?.label}/></p>}
+        {hidden && delayedRisk && <p className="money-meta">Strict accounts for what could happen if income arrives late.</p>}
         <p className="money-meta">{hasConfidence ? <>Higher confidence protects your <Amount minor={chart.reserveMinor}/> reserve against a wider range of outcomes and can leave less to spend now.</> :
           'The current forecast uses one conservative estimate at all three levels.'}</p>
         {!allowanceAvailable && <p className="money-meta">Confirm your balances and add spending history to calculate a spending limit.</p>}

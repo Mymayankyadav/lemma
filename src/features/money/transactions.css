@@ -84,15 +84,15 @@
   .money-entry-optional > summary { min-height: 44px; padding-block: .45em; display: list-item; align-content: center; cursor: pointer; color: var(--v7-role-link-fg); }
   .money-entry-optional[open] > summary { margin-block-end: var(--v7-space-2); }
 
-  .money-entry-filter-card { position: relative; min-width: 0; }
-  .money-entry-filter-card::after {
+  .v7-card.money-entry-filter-card { position: relative; min-width: 0; padding: var(--v7-space-1); }
+  .money-entry-filter-card[data-more-filters]::after {
     content: '';
     position: absolute;
     inset-block: 0;
-    inset-inline-end: 0;
+    inset-inline-end: var(--v7-space-1);
     width: var(--v7-space-4);
     pointer-events: none;
-    background: linear-gradient(to left, var(--v7-role-surface-page), transparent);
+    background: linear-gradient(to left, var(--v7-role-surface-raised), transparent);
   }
   .money-entry-filters {
     display: flex;
@@ -103,7 +103,8 @@
     padding: var(--v7-space-1) var(--v7-space-5) var(--v7-space-1) var(--v7-space-1);
     scroll-padding-inline: var(--v7-space-4);
   }
-  .money-entry-filters .money-choice { flex: none; white-space: nowrap; background: var(--v7-role-surface-raised); }
+  .money-entry-filters .money-choice { flex: none; white-space: nowrap; }
+  .money-entry-filters .money-choice:not([aria-pressed="true"]) { background: var(--v7-role-surface-raised); }
   .money-entry-filters .money-choice > :first-child:not(svg) { overflow: hidden; text-overflow: ellipsis; }
   .money-entry-list { display: grid; gap: 0; }
   .money-ledger-day { min-width: 0; }
@@ -168,7 +169,7 @@
   .money-summary-mark {
     pointer-events: none;
     position: absolute;
-    z-index: -1;
+    z-index: calc(var(--v7-z-base) - 1);
     inset-block-start: -22px;
     inset-inline-end: -12px;
     width: 118px;
