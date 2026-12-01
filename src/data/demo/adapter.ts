@@ -1239,6 +1239,9 @@ export class DemoAdapter implements LemmaApi {
         .forEach((s,i) => { s.position = i; });
     });
   }
+  async listArchivedProjects() {
+    return (await this.listProjects()).filter(project=>project.status==='archived');
+  }
   async listProjects(withDueCounts=false) {
     // ST-0: scanning 30,000 cards and 6,000 checkpoints separately for each
     // of 60 projects creates millions of redundant reads on the cold Today.

@@ -449,6 +449,12 @@ export class LiveAdapter implements LemmaApi {
   // projects, checkpoints, prerequisites, notes, cards, sessions and sources.
   return checked(await db.rpc('project_summaries')) as ProjectSummary[]
  }
+ async listArchivedProjects(...args: Parameters<LemmaApi['listArchivedProjects']>): ReturnType<LemmaApi['listArchivedProjects']> {
+  const db=liveClient()
+  await owner(db)
+  // N299: visible_project hides archived paths from every ordinary read; this owner-checked RPC lists them.
+  return checked(await db.rpc('lemma_archived_project_summaries')) as ProjectSummary[]
+ }
  async getProject(...args: Parameters<LemmaApi['getProject']>): ReturnType<LemmaApi['getProject']> {
   const [slug]=args,db=liveClient(),uid=await readPathOwner(db),generation=authGeneration()
   assertPathOwner(uid,generation)
@@ -510,7 +516,17 @@ export class LiveAdapter implements LemmaApi {
  }
  async updateProject(...args: Parameters<LemmaApi['updateProject']>): ReturnType<LemmaApi['updateProject']> {
   const [id,patch]=args,db=liveClient(),uid=await owner(db)
-  return projectRow(checked(await db.from('projects').update(toDb(patch)).eq('id',id).eq('user_id',uid).select('*').single()) as Row)
+  const {status,...rest}=patch
+  // N299: visible_project hides archived paths, so a direct update can neither return a path it archives nor find
+  // one to restore. Status goes through the owner-checked lemma_set_project_status; other fields are written while
+  // the path is visible (after a restore, before an archive).
+  const setStatus=async()=>checked(await db.rpc('lemma_set_project_status',{p_project:id,p_status:status})) as Row
+  let row:Row|undefined
+  if(status!==undefined&&status!=='archived') row=await setStatus()
+  if(Object.keys(rest).length||status===undefined)
+   row=checked(await db.from('projects').update(toDb(rest)).eq('id',id).eq('user_id',uid).select('*').single()) as Row
+  if(status==='archived') row=await setStatus()
+  return projectRow(row!)
  }
  async getCheckpoint(...args: Parameters<LemmaApi['getCheckpoint']>): ReturnType<LemmaApi['getCheckpoint']> {
   const [slug,code]=args,db=liveClient(),uid=await readPathOwner(db),generation=authGeneration()

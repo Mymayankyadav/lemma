@@ -5,7 +5,7 @@ import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {useMemo,useState} from 'react';
 import {Link,useLocation,useNavigate} from 'react-router';
 import {Archive,Pause,Pin,PinOff,Play,Plus,RotateCcw,CircleCheck} from 'lucide-react';
-import {useDeckTree,useProjects,useUpdateProject} from '../../../data/hooks';
+import {useArchivedProjects,useDeckTree,useProjects,useUpdateProject} from '../../../data/hooks';
 import type {ProjectStatus,ProjectSummary} from '../../../data/types';
 import {HubHeader} from '../../../app/v7/PageHeaders';
 import {useReadingIntent} from '../../../app/v7/readingIntent';
@@ -89,7 +89,12 @@ export default function PathsV7({embedded=false,selected}:{embedded?:boolean;sel
  const animate=useBaseSurfaceMotion();
  const projects=useProjects(),decks=useDeckTree(),location=useLocation(),navigate=useNavigate();
  const [filter,setFilter]=useState<PathFilter>('active'),[query,setQuery]=useState(''),[limit,setLimit]=useState(PAGE);
- const all=useMemo(()=>ownPaths(projects.data),[projects.data]);
+ // N299: archived paths come from their own owner-checked list (the library read hides them).
+ const archived=useArchivedProjects(Boolean(projects.data));
+ const all=useMemo(()=>{
+  const ids=new Set((projects.data??[]).map(row=>row.id));
+  return ownPaths(projects.data&&[...projects.data,...(archived.data??[]).filter(row=>!ids.has(row.id))]);
+ },[projects.data,archived.data]);
  const counts=useMemo(()=>countByFilter(all),[all]);
  const due=useMemo(()=>dueBySlug(decks.data),[decks.data]);
  const visible=useMemo(()=>orderPaths(all.filter(row=>matchesFilter(row,filter)&&matchesSearch(row,query))),[all,filter,query]);

@@ -6,6 +6,14 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N299 Archive and restore paths from the app
+
+Stage: Harden · Status: done · Needs: — · Assigned: chat-5130#q7zt
+Done = Archiving a path from Paths succeeds instead of failing with "new row violates row-level security policy visible_project". Archived paths are listed under the Archived filter and can be restored. Status changes stay owner-checked and journalled (undo still applies); visible_project and every other read are unchanged.
+Tests: tests/mcp/sql/n299-path-status.mjs (reproduces the RLS refusal, then archive, list, restore, ownership, provenance and grants) and tests/unit/data/n299-path-status.test.ts (live adapter routing).
+Scope: supabase/migrations/20261201110000_n299_path_status.sql, src/data/{api,hooks}.ts, src/data/live/adapter.ts, src/data/demo/adapter.ts, src/features/projects/v7/PathsV7.tsx, the tests above and docs/current/N299.md.
+Not: Deleting a path (N300), changing visible_project, or showing archived paths outside the Paths library.
+
 ## N298 Tutor header keeps long titles to two lines; quiet grounds show on the Tutor and in Warm Graphite OLED
 
 Stage: Harden · Status: done · Needs: — · Assigned: chat-5130#q7zt

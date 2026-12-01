@@ -110,6 +110,8 @@ export interface LemmaApi {
  mergeSubjects(sourceId: string, targetId: string): Promise<void>
  /** List projects by latest activity. */
  listProjects(): Promise<ProjectSummary[]>
+ /** N299: the owner's archived paths, for the Paths library's Archived filter (listProjects leaves them out). */
+ listArchivedProjects(): Promise<ProjectSummary[]>
  /** Read a project including proposed checkpoints. */
  getProject(slug: string): Promise<ProjectDetail>
  /** Create a project with a collision-safe slug. */

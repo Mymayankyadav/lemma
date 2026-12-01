@@ -12,6 +12,10 @@ export function useHome(...args: Parameters<LemmaApi['getHome']>) {
 export function useProjects(...args: Parameters<LemmaApi['listProjects']>) {
  return useQuery({ ...queryDefaults, queryKey: ['projects'], queryFn: () => getApi().listProjects() })
 }
+/** N299: archived paths for the Paths library; ['projects', …] so every project write refreshes it. */
+export function useArchivedProjects(enabled = true) {
+ return useQuery({ ...queryDefaults, queryKey: ['projects', 'archived'], queryFn: () => getApi().listArchivedProjects(), enabled })
+}
 export function usePlanRevisions(...args: Parameters<LemmaApi['listPlanRevisions']>) {
  return useQuery({ ...queryDefaults, queryKey: ['plan-revisions', args[0]], queryFn: () => getApi().listPlanRevisions(args[0]) })
 }
