@@ -1,10 +1,13 @@
 package io.github.mymayankyadav.lemma;
 
+import static org.junit.Assert.*;
+import org.junit.Test;
+
 /** Pure-Java fixtures; no device SMS, permission or real bank message is accessed. */
 public final class MoneyMessageParserTest {
-    private static int checked=0;
-    private static void check(boolean value,String label) { checked++; if(!value) throw new AssertionError(label); }
-    public static void main(String[] args) {
+    private static void check(boolean value, String label) { assertTrue(label, value); }
+
+    @Test public void parsesOnlyAllowlistedUnambiguousAlerts() {
         long at=System.currentTimeMillis();
         String[] senders={"HDFCBK","VM-HDFCBK","ICICIB","SBIUPI","AXISBK","KOTAKB","IDFCFB","PNBSMS"};
         for(String sender:senders) {
@@ -31,7 +34,7 @@ public final class MoneyMessageParserTest {
         MoneyMessageParser.Alert notification=MoneyMessageParser.parse("notification","com.phonepe.app","Paid ₹120 to CAFE",at);
         check(notification!=null && notification.amountMinor==-12000,"Allowlisted notification");
         check(MoneyMessageParser.parse("sms","HDFCBK","INR 120 debited A/c XX1234",at+86400000)==null,"Reject future observation");
-        check(MoneyMessageParser.parse("sms","HDFCBK","x".repeat(4097),at)==null,"Bound raw input");
+        check(MoneyMessageParser.parse("sms","HDFCBK",new String(new char[4097]),at)==null,"Bound raw input");
         String[] transactional={
             "A/c XX1234 debited Rs. 120.00 at CAFE", "INR 250.50 spent on card **1234 at STORE",
             "Rs 1,00,000.25 credited A/c XX1234 from SALARY", "INR 75 refunded to account XX1234",
@@ -49,6 +52,28 @@ public final class MoneyMessageParserTest {
             check(MoneyMessageParser.parse("notification",app,"भुगतान किया ₹१२० ओटीपी १२३४५६",at)==null,"Hindi credential excluded "+app);
             check(MoneyMessageParser.parse("notification",app,"₹१२० भुगतान अनुरोध",at)==null,"Hindi collect excluded "+app);
         }
-        System.out.println("Money parser passed "+checked+" synthetic checks");
+    }
+
+    @Test public void sentencePunctuationCanFollowTheTransactionAmount() {
+        long at = System.currentTimeMillis();
+        for (String price : new String[] {"120", "120.00"}) {
+            MoneyMessageParser.Alert alert = MoneyMessageParser.parse("sms", "HDFCBK",
+                "A/c XX1234 debited INR " + price + ". Ref 123456789012.", at);
+            assertNotNull(alert);
+            assertEquals(-12000L, alert.amountMinor);
+        }
+    }
+
+    @Test public void referenceComesFromAnIdentifierInTheAlert() {
+        long at = System.currentTimeMillis();
+        String debit = "INR 120 debited from A/c XX1234 via UPI ";
+        for (String label : new String[] {"Ref No.", "transaction ID:", "reference number", "UTR:", "RRN", ""}) {
+            MoneyMessageParser.Alert alert = MoneyMessageParser.parse("sms", "HDFCBK", debit + label + " AB1234567890", at);
+            assertNotNull(alert);
+            assertEquals(label, "AB1234567890", alert.reference);
+        }
+        MoneyMessageParser.Alert prose = MoneyMessageParser.parse("sms", "HDFCBK", debit + "transaction successful", at);
+        assertNotNull(prose);
+        assertNull(prose.reference);
     }
 }

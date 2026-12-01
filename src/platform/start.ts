@@ -377,6 +377,7 @@ export async function startNative(): Promise<void> {
   await native.addListener('pushToken', () => {void syncPush();});
   await native.addListener('timerChanged', () => {announceFocusChange();});
   await native.addListener('moneyObservation', () => {void drainMoneyIntake();});
+  window.addEventListener('online', () => {void drainMoneyIntake();});
   void syncPush();
   window.addEventListener(FOCUS_CHANGED, () => {void syncTimer();});
   window.addEventListener(DEVICE_PREFS_CHANGED, () => {void syncCalendar();});
