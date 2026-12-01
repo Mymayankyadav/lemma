@@ -24,11 +24,13 @@ test('Money keeps the five destinations and masks figures again when a new view 
 });
 
 test('Capture pre-fills a Money ledger entry and the saved entry appears in Spend', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-01T12:25:00Z'));
   await page.goto(`${money}#/`);
   await page.getByRole('button', { name: 'Capture', exact: true }).click();
   await page.getByRole('textbox', { name: 'What do you want to add?' }).fill('₹120 chai cash');
   await page.getByRole('button', { name: 'Spend', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Log spend', exact: true })).toBeAttached();
+  await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-11-28');
   await expect(page.getByLabel('Amount (₹)', { exact: true })).toHaveValue('120');
   await expect(page.getByLabel('Account', { exact: true })).not.toHaveValue('');
   await expect(page.getByRole('combobox', { name: 'Account', exact: true })).toHaveValue(moneyId(3));
@@ -44,12 +46,13 @@ test('Capture pre-fills a Money ledger entry and the saved entry appears in Spen
 });
 
 test('Capture records money received as a credit', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-01T12:25:00Z'));
   await page.goto(`${money}#/`);
   await page.getByRole('button', { name: 'Capture', exact: true }).click();
   await page.getByRole('textbox', { name: 'What do you want to add?' }).fill('got 500 from Rahul');
   await page.getByRole('button', { name: 'Spend', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Received', exact: true })).toBeChecked();
-  await expect(page.getByLabel('From', { exact: true })).toHaveValue('Rahul');
+  await expect(page.getByLabel('From · Optional', { exact: true })).toHaveValue('Rahul');
   await page.getByRole('combobox', { name: 'Account', exact: true }).selectOption(moneyId(3));
   await page.getByRole('button', { name: 'Record money received', exact: true }).click();
   await expect(page).toHaveURL(/#\/money\/spend$/);

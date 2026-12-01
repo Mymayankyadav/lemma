@@ -42,7 +42,16 @@ export function Entries({ snapshot }: { snapshot: MoneySnapshot }) {
   const [query, setQuery] = useState<EntryQuery>(() => {
     const id = new URLSearchParams(location.search).get('merchant');
     const merchant = merchantLookupName(snapshot.entries.find(row => row.id === id)?.merchantText);
-    return { fromOn: `${today.slice(0, 7)}-01`, merchantName: merchant ?? undefined };
+    const month = today.slice(0, 7), savedOn: unknown = location.state?.moneyEntryOn;
+    if (typeof savedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(savedOn) && !savedOn.startsWith(month)) {
+      const fromOn = `${savedOn.slice(0, 7)}-01`;
+      const monthEnd = new Date(`${fromOn}T12:00:00Z`);
+      if (Number.isFinite(monthEnd.getTime())) {
+        monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1, 0);
+        return { fromOn, toOn: monthEnd.toISOString().slice(0, 10), merchantName: merchant ?? undefined };
+      }
+    }
+    return { fromOn: `${month}-01`, merchantName: merchant ?? undefined };
   });
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [filters, setFilters] = useState(false);
@@ -141,6 +150,7 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     const generation = authGeneration();
     const canQueue = snapshot.mode === 'live' && canQueueMoneyCommand(command);
     submitting.current = true;
+    const showEntryMonth = () => navigate('/money/spend', { replace: true, state: { moneyEntryOn: valueOn } });
     async function saveOffline() {
       if (!canQueue) { action.setError('Connect to save this entry.'); return; }
       if (generation !== authGeneration()) return;
@@ -150,7 +160,7 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
         await queueMoneyCommand(command);
         if (generation !== authGeneration()) return;
         toast('Entry queued on this device');
-        navigate('/money/spend', { replace: true });
+        showEntryMonth();
       } catch { action.setError('Could not queue this entry. Keep the details here and try again when connected.'); }
       finally { setSavingOffline(false); }
     }
@@ -159,7 +169,7 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
       const receipt = await action.doCommand(command, { label: replace ? 'Entry replaced' : type === 'Transfer' ? 'Transfer added' : type === 'Received' ? 'Money received' : 'Spend logged',
         ...(!replace ? { undo: () => makeMoneyCommand('money_entries', 'reverse', { reasonText: 'Undo entry' }, command.target.id, 1) } : {}) });
       if (generation !== authGeneration()) return;
-      if (receipt) navigate('/money/spend', { replace: true });
+      if (receipt) showEntryMonth();
       else if (canQueue && !navigator.onLine) await saveOffline();
     } finally { submitting.current = false; }
   }
