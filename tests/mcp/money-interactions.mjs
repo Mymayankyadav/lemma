@@ -155,11 +155,11 @@ try {
   const trip = { kind: 'transport', title: 'Private destination', amountMinor: 0, neededOn: travelDay };
   await setRole('service_role');
   const tripContext = await single('select money_evaluation_context($1,$2::jsonb) value', [owner, JSON.stringify(trip)]);
-  const tripProof = { ...trip, watermark: tripContext.watermark, expiresAt: tripContext.expiresAt, verdict: 'buy', rules: [], questions: [],
+  const calendarTripProof = { ...trip, watermark: tripContext.watermark, expiresAt: tripContext.expiresAt, verdict: 'buy', rules: [], questions: [],
     options: [{ key: 'train', label: 'Train', feasible: true, amountMinor: 3500,
       travel: { departureMinute: 510, arrival05: 530, arrival50: 530, arrival95: 530, deadlineMinute: 540, probabilityLate: null, basis: 'buffer' } }] };
   const tripDecision = await single('select money_evaluation_save($1,$2::jsonb,$3::jsonb,$4::jsonb) value',
-    [owner, JSON.stringify(trip), JSON.stringify(tripContext), JSON.stringify(tripProof)]);
+    [owner, JSON.stringify(trip), JSON.stringify(tripContext), JSON.stringify(calendarTripProof)]);
   await setRole('authenticated', owner);
   const scheduleTrip = version => single('select money_add_travel_calendar_block($1,$2,$3) value', [tripDecision.id, version, 'Asia/Kolkata']);
   await assert.rejects(scheduleTrip(1), /current travel option/);
@@ -772,7 +772,7 @@ try {
 
   console.log('Money imports, bank alerts, recurring forecasts, FIFO trades, decisions, one-time handoff and scoped MCP passed');
 } catch (error) {
-  console.error(error.message, error.code ?? '', error.where ?? '');
+  console.error(error.stack ?? error.message, error.code ?? '', error.where ?? '');
   process.exitCode = 1;
 } finally {
   await db.close();
