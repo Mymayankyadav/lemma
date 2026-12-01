@@ -1,6 +1,6 @@
 import { Ellipsis, FileUp, Landmark, Link2, Search, Settings, Smartphone } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { DetailHeader, openSearch } from '../../app/v7/PageHeaders';
 import { authGeneration, onAccountChange } from '../../data/authBoundary';
 import type { MoneySnapshot } from '../../data/money/contract';
@@ -53,14 +53,14 @@ function MoneyFrame({ title, view, back = '/money', children, snapshot, onSearch
   const task = isMoneyTaskRoute(pathname);
   const showActions = Boolean(snapshot) && !task;
   return <main id="main-content" className="v7-page money-page" data-view={view}>
-    <DetailHeader title={title} back={back} action={showActions ? <>
-      {(view === 'overview' || view === 'forecast') && <MoneyVisibility/>}
-      <button type="button" aria-label="Search" title={onSearch ? 'Search entries' : 'Search Money'} aria-haspopup="dialog"
-        data-v7-search-opener="" data-money-search="" onClick={onSearch ?? openSearch}><Search aria-hidden="true"/></button>
-      <IconButton label="Money options" aria-haspopup="dialog" onClick={() => setMore(true)}><Ellipsis aria-hidden="true"/></IconButton>
-    </> : <></>}/>
-    {showActions && <nav className="money-location" aria-label="Library location"><span>Library</span><span aria-hidden="true">›</span>
-      <Link to="/money" aria-current={view === 'overview' ? 'page' : undefined}>Money</Link></nav>}
+    <DetailHeader title={title} back={back} action={<>
+      {snapshot && <MoneyVisibility/>}
+      {showActions && <>
+        <button type="button" aria-label="Search" title={onSearch ? 'Search entries' : 'Search Money'} aria-haspopup="dialog"
+          data-v7-search-opener="" data-money-search="" onClick={onSearch ?? openSearch}><Search aria-hidden="true"/></button>
+        <IconButton label="Money options" aria-haspopup="dialog" onClick={() => setMore(true)}><Ellipsis aria-hidden="true"/></IconButton>
+      </>}
+    </>}/>
     <h1 className="v7-sr-only" tabIndex={-1}>{title}</h1>
     {children}
     {more && <Sheet open title="Money options" onClose={() => setMore(false)} className="money-sheet">

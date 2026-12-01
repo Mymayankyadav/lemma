@@ -92,8 +92,11 @@ test('Money uses the active Beta palette for its primary action', async ({ page 
   await expect(page.locator('html')).toHaveAttribute('data-colour-theme', 'catppuccin-latte-dark');
   await page.goto(`${money}#/money`);
   await expect(page.locator('html')).toHaveAttribute('data-v7-beta', '');
-  const log = page.getByRole('link', { name: 'Log spend', exact: true });
-  await expect(log).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Log money', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Amount (₹)', exact: true }).fill('120');
+  const log = page.getByRole('button', { name: 'Add ₹120 spend', exact: true });
+  await expect(log).toBeEnabled();
   const colours = await log.evaluate(element => {
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--v7-role-action-bg').trim();
     const probe = document.createElement('span');
@@ -105,7 +108,6 @@ test('Money uses the active Beta palette for its primary action', async ({ page 
   });
   expect(colours.accent).toMatch(/^#[a-f0-9]{6}$/i);
   expect(colours.actual).toBe(colours.expected);
-  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveCount(5);
 });
 
 test('Money search opens a holding and a merchant-filtered ledger with Beta testing enabled', async ({ page }) => {

@@ -84,9 +84,19 @@ type SearchVisit={key:string;opener:HTMLElement|null;moneyOnly?:boolean;initial?
 function Capture(){
  const uiBeta=useSurfaceBeta();
  const [mode,setMode]=useState<'closed'|'sheet'|'picker'>('closed'),location=useLocation();
+ const navigate=useNavigate();
+ const onMoney=isFlagOn('money')&&/^\/money(?:\/|$)/.test(location.pathname);
  const screens=uiBeta;
  const timer=useRef<number|null>(null),long=useRef(false),opener=useRef<HTMLButtonElement>(null);
- useEffect(()=>{const open=()=>{opener.current?.focus({preventScroll:true});setMode('sheet');};window.addEventListener('v7:capture',open);return()=>window.removeEventListener('v7:capture',open);},[]);
+ useEffect(()=>{
+  const open=()=>{
+   if(onMoney){void navigate('/money/log');return;}
+   opener.current?.focus({preventScroll:true});setMode('sheet');
+  };
+  window.addEventListener('v7:capture',open);
+  return()=>window.removeEventListener('v7:capture',open);
+ },[onMoney,navigate]);
+ useEffect(()=>()=>{if(timer.current!==null)window.clearTimeout(timer.current);},[]);
  const down=()=>{if(!onCards)captureModule.warm();long.current=false;timer.current=window.setTimeout(()=>{long.current=true;setMode('picker');},350);};
  const up=()=>{if(timer.current)window.clearTimeout(timer.current);timer.current=null;};
  const onCalendar=location.pathname.startsWith('/calendar');
@@ -97,15 +107,15 @@ function Capture(){
  // R0 · F13: an error toast belongs to the screen that raised it.
  useEffect(()=>clearToasts(item=>item.tone==='danger'),[location.pathname]);
  return <>
-  <button ref={opener} type="button" className="v7-capture" aria-label="Capture" title="Capture" aria-haspopup="dialog" aria-keyshortcuts={screens&&!onCards?'N':undefined}
+  <button ref={opener} type="button" className="v7-capture" aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-haspopup={onMoney?undefined:'dialog'} aria-keyshortcuts={screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
-   onClick={()=>{if(long.current){long.current=false;return;}if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}setMode('sheet');}}
+   onClick={()=>{if(long.current){long.current=false;return;}if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}setMode('sheet');}}
    onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();setMode('picker');}}}><Plus aria-hidden="true"/>
    {/* N252: shown only as the iPad's wide rail row (ipad.css). */}
-   <span className="v7-capture-label" aria-hidden="true">Capture</span>{screens&&!onCards&&<ShortcutHint keys="N"/>}</button>
+   <span className="v7-capture-label" aria-hidden="true">{onMoney?'Log money':'Capture'}</span>{screens&&!onCards&&<ShortcutHint keys="N"/>}</button>
   {mode!=='closed'&&<LazyOverlay key={mode} title="Capture" onClose={()=>setMode('closed')} source={captureModule} returnTarget={()=>opener.current}
-   bodyProps={{onClose:()=>setMode('closed'),picker:mode==='picker',initialKind:onCalendar&&mode==='sheet'?'block':null}}/>}
+   bodyProps={{onClose:()=>setMode('closed'),picker:mode==='picker',moneyFirst:onMoney,initialKind:onCalendar&&mode==='sheet'?'block':null}}/>}
  </>;
 }
 
@@ -321,6 +331,9 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
      shell.current?.querySelector<HTMLButtonElement>('main [data-money-search]')?.click();
     }else window.dispatchEvent(new CustomEvent('v7:search'));
     return;
+   }
+   if(!immersive&&capture&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&event.key.toLowerCase()==='n'&&/^\/money(?:\/|$)/.test(location.pathname)&&isFlagOn('money')){
+    event.preventDefault();window.dispatchEvent(new Event('v7:capture'));return;
    }
    if(!wide)return;
    if(event.ctrlKey||event.metaKey||event.altKey)return;

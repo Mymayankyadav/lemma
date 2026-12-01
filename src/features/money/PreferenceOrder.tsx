@@ -28,7 +28,7 @@ export function PreferenceOrder({ kind, saved, disabled, busy, onSave }: {
     void onSave(kind, order.map(Number));
   }
   return <form className="money-form" onSubmit={submit}>
-    <h3 className="money-section-title">{kind === 'meal' ? 'Meal priorities' : 'Travel priorities'}</h3>
+    <h3 className="v7-subhead money-section-title">{kind === 'meal' ? 'Meal priorities' : 'Travel priorities'}</h3>
     <p className="money-meta">{saved.length ? 'Your initial order, from most to least important.' : 'No initial order set. Choose what matters to you before learning has enough choices.'}</p>
     <div className="money-form-columns">
       {ranks.map((rank, index) => <SelectField key={rank} label={`${rank} ${kind === 'meal' ? 'meal' : 'travel'} priority`}

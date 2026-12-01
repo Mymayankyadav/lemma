@@ -58,7 +58,7 @@ export function instantAt(date:string,time:string,zone:string):string{
  return instant;
 }
 /** Explicit capture types, removable tokens and a footer that names the result. */
-export default function CaptureSheet({onClose,initialKind=null,picker=false}:{onClose:()=>void;initialKind?:CaptureKind|null;picker?:boolean}){
+export default function CaptureSheet({onClose,initialKind=null,picker=false,moneyFirst=false}:{onClose:()=>void;initialKind?:CaptureKind|null;picker?:boolean;moneyFirst?:boolean}){
  const calendar=useCalendarRangeCache(useCalendarIdentity()),cache=useQueryClient();
  const panelMotion=useBaseSurfaceMotion()?'':undefined;
  const refreshBlocks=()=>{void calendar.refresh();void cache.invalidateQueries({queryKey:['home','today-day']});};
@@ -192,6 +192,11 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
   openCalendarAfterSheet(close,()=>{void navigate('/calendar?view=day&date='+date+'&new=block',{state:{calendarBlockDraft:draft}});});
  }
  function moneyCapture(route:MoneyCaptureRoute){setMoneyCaptureText(text,route);close();void navigate(route);}
+ const moneyGroup=kind!=='card'&&isFlagOn('money')&&<div className="v7-capture-types" role="group" aria-label="Money capture">
+   <Button variant="ghost" disabled={busy} onClick={()=>moneyCapture('/money/log')}><IndianRupee aria-hidden="true"/>Spend</Button>
+   {isFlagOn('moneySupplies')&&<Button variant="ghost" disabled={busy} onClick={()=>moneyCapture('/money/supplies/add')}><Package aria-hidden="true"/>Supply</Button>}
+   {(moneyFirst||/^(?:should i|can i afford)\b/i.test(text.trim()))&&<Button variant="ghost" disabled={busy} onClick={()=>moneyCapture('/money/ask')}><Split aria-hidden="true"/>Ask Lemma</Button>}
+  </div>;
  const cardDraft={front,back:cardBack,projectSlug:project?.slug??paths[0]?.slug??''};
  const dirty=!!text.trim()||!!card?.front.trim()||!!card?.back.trim()||!!thought.trim();
  const fullCardForm=<CardEditorSheet open onClose={back} frame={CaptureDetailFrame} draft={cardDraft}
@@ -214,6 +219,7 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
     {panelMotion!==undefined?<span key={kind} data-v7-panel-motion="" data-motion-opacity="">{addLabel[kind]}</span>:addLabel[kind]}
    </Button></>}>
   <div className="v7-capture-step">
+  {moneyFirst&&moneyGroup}
   {chooseType&&<div className="v7-capture-types" role="group" aria-label="Choose a type">{captureKinds.map(item=>{const Icon=icons[item];
    return <button key={item} type="button" aria-pressed={chosen===item} onClick={()=>setChosen(item)}><Icon aria-hidden="true"/>{kindLabel[item]}</button>;})}</div>}
   {kind==='card'?<div className="v7-form-stack" data-v7-panel-motion={panelMotion} data-motion-opacity={panelMotion}>
@@ -227,11 +233,7 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false}:{on
     onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void save();}}}/>
    <FirstUseHint name="capture">{!text&&<p className="v7-capture-hint">Try “Rudin ch 4 tomorrow 4pm 90m”</p>}</FirstUseHint>
   </>}
-  {kind!=='card'&&isFlagOn('money')&&<div className="v7-capture-types" role="group" aria-label="Money capture">
-   <Button variant="ghost" disabled={busy} onClick={()=>moneyCapture('/money/log')}><IndianRupee aria-hidden="true"/>Spend</Button>
-   {isFlagOn('moneySupplies')&&<Button variant="ghost" disabled={busy} onClick={()=>moneyCapture('/money/supplies/add')}><Package aria-hidden="true"/>Supply</Button>}
-   {/^(?:should i|can i afford)\b/i.test(text.trim())&&<Button variant="ghost" disabled={busy} onClick={()=>moneyCapture('/money/ask')}><Split aria-hidden="true"/>Ask Lemma</Button>}
-  </div>}
+  {!moneyFirst&&moneyGroup}
   {voice.available&&<Button small variant="ghost" onClick={()=>{void voice.listen().then(spoken=>{
    if(!spoken)return;
    if(kind==='card')setCard(previous=>({...(previous??faces),front:[(previous??faces).front.trim(),spoken].filter(Boolean).join(' ')}));

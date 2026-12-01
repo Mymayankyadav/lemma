@@ -13,15 +13,6 @@
   .money-page .v7-page-actions { gap: 0; }
   .money-page .v7-page-actions > :is(a, button) { flex: none; }
   .money-page .v7-detail-title { text-align: start; }
-  .money-location {
-    display: flex;
-    align-items: baseline;
-    gap: var(--v7-space-2);
-    color: var(--v7-role-text-secondary);
-    font-size: var(--v7-type-caption);
-  }
-  .money-location a { position: relative; color: var(--v7-role-link-fg); text-underline-offset: 0.2em; }
-  .money-location a::after { content: ''; position: absolute; inset-inline: -2px; min-width: var(--v7-touch); height: var(--v7-touch); top: 50%; transform: translateY(-50%); }
   .money-tabs {
     display: flex;
     flex-wrap: wrap;
@@ -45,7 +36,19 @@
   }
   .money-tabs-primary a { flex: 1 0 auto; border-bottom: 2px solid transparent; }
   .money-tabs-primary a[aria-current="page"] { color: var(--v7-role-selection-fg); border-color: currentColor; font-weight: var(--v7-semibold); }
-  .money-tabs-secondary { gap: var(--v7-space-1); }
+  .money-tabs-secondary {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+    gap: var(--v7-space-1);
+  }
+  .money-tabs-secondary::-webkit-scrollbar { display: none; }
+  .money-tabs-secondary > a { flex: none; }
+  .money-tabs-secondary[data-more-tabs] {
+    mask-image: linear-gradient(to right, black calc(100% - 12px), transparent);
+  }
+  .money-tabs-secondary:focus-within { mask-image: none; }
   .money-tabs-secondary a { padding-inline: var(--v7-space-2); border-radius: var(--v7-radius-1); }
   .money-tabs-secondary a[aria-current="page"] { background: var(--v7-role-surface-track); color: var(--v7-role-text-primary); font-weight: var(--v7-semibold); }
   .money-tabs a:focus-visible { outline-offset: -2px; }
@@ -63,12 +66,13 @@
   }
 
   .money-stack, .money-section, .money-empty { display: grid; min-width: 0; gap: var(--v7-space-3); align-content: start; }
-  .money-section-title, .money-empty h2 { font-weight: var(--v7-semibold); font-size: var(--v7-type-body); }
-  .money-section-title, .money-label, .money-row-leading, .money-row-end { color: var(--v7-role-text-secondary); }
-  :where(html[data-v7][data-v7-beta]) .money-section-title {
-    color: var(--v7-role-text-primary);
-    font: var(--v7-medium) var(--v7-type-subhead)/var(--v7-leading-subhead) var(--v7-serif);
+  .money-label, .money-row-leading, .money-row-end { color: var(--v7-role-text-secondary); }
+  .money-page :is(h1,h2,h3), .money-sheet :is(h1,h2,h3) { text-wrap: balance; }
+  .money-page .v7-card .v7-card-title, .money-sheet .v7-card .v7-card-title {
+    font: var(--v7-semibold) var(--v7-type-body)/var(--v7-leading-body) var(--v7-sans);
   }
+  /* In a modal the header is inert. Keep the local reveal action for those fields. */
+  .money-page .money-inline-reveal:not(dialog *, [role="dialog"] *) { display: none; }
   .money-label { font-size: var(--v7-type-body); }
   .money-meta { color: var(--v7-role-text-tertiary); font-size: var(--v7-type-supporting); line-height: 1.35; }
   .money-mask { display: inline-block; min-inline-size: 6ch; white-space: nowrap; }
@@ -109,7 +113,14 @@
     text-align: start;
     cursor: pointer;
   }
-  .money-figure-hero { width: 100%; padding: 0; border: 0; background: none; }
+  .money-figure-hero {
+    width: 100%;
+    padding: var(--v7-space-5);
+    border-radius: var(--v7-radius-4);
+    background: var(--v7-role-surface-raised);
+    box-shadow: var(--v7-shadow-1);
+  }
+  .money-figure-hero .money-meta { color: var(--v7-role-text-secondary); }
   .money-figure-line { display: flex; flex-wrap: wrap; gap: var(--v7-space-1) var(--v7-space-3); align-items: center; width: 100%; }
   .money-figure-hero .money-figure-line { justify-content: space-between; }
   .money-figure-value { font: 700 var(--v7-type-subhead)/1.15 var(--v7-sans); overflow-wrap: anywhere; }

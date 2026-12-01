@@ -2,7 +2,7 @@ import { useAnimatedNumber } from '../../ui/v7/useAnimatedNumber';
 import { AsOf } from '../../ui/v7/AsOf';
 import { Button, Sheet, Skeleton } from '../../ui/v7/components';
 import { ChevronRight, Eye, EyeOff, TriangleAlert } from 'lucide-react';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import type { EvidenceGrade } from '../../data/money/contract';
 import { hiddenAmount, maskMoney, moneyClock, moneyDate, moneyText } from './format';
@@ -103,7 +103,7 @@ export function MoneyFigure({ fact, label, detail, hero, compact, subtitle, corr
   const displayLabel = concealed ? maskMoney(label) : label;
   const ariaLabel = monetary && concealed ? `${displayLabel.replaceAll(hiddenAmount, 'hidden amount')}. Amount hidden. Double-tap to show`
     : certainty !== undefined && monetary ? `${label}, ${content}, ${gradeNames[fact.grade]}, ${certainty}% certainty` : undefined;
-  return <button type="button" className={`money-figure${hero ? ' money-figure-hero' : ' v7-card'}`} data-v7-state={hero ? 'row' : 'card'}
+  return <button type="button" className={`v7-card money-figure${hero ? ' money-figure-hero' : ''}`} data-v7-state="card"
     aria-label={ariaLabel} aria-haspopup={monetary && concealed ? undefined : 'dialog'}
     onClick={() => {
       if (monetary && concealed) reveal();
@@ -117,7 +117,7 @@ export function MoneyFigure({ fact, label, detail, hero, compact, subtitle, corr
 
 export function ShowAmounts({ children = 'Show amounts' }: { children?: ReactNode }) {
   const { hidden, reveal } = useMoneyPrivacy();
-  return hidden ? <button type="button" data-v7-state="button" className="money-quiet-action" onClick={reveal}><Eye aria-hidden="true"/>{children}</button> : null;
+  return hidden ? <button type="button" data-v7-state="button" className="money-quiet-action money-inline-reveal" onClick={reveal}><Eye aria-hidden="true"/>{children}</button> : null;
 }
 
 /** Applies to the full view, including evidence and chart data. */
@@ -129,7 +129,28 @@ export function MoneyVisibility() {
 }
 
 export function MoneyTabs({ label, links, current }: { label: string; links: readonly { to: string; label: string }[]; current: string }) {
-  return <nav aria-label={label} className={label === 'Money' ? 'money-tabs money-tabs-primary' : 'money-tabs money-tabs-secondary'}>
+  const nav = useRef<HTMLElement>(null);
+  const secondary = label !== 'Money';
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const row = nav.current;
+    if (!secondary || !row) return;
+    const active = row.querySelector<HTMLElement>('[aria-current="page"]');
+    if (active) {
+      const bounds = row.getBoundingClientRect(), tab = active.getBoundingClientRect();
+      if (tab.right > bounds.right) row.scrollLeft += tab.right - bounds.right + 12;
+      else if (tab.left < bounds.left) row.scrollLeft += tab.left - bounds.left - 12;
+    }
+    const measure = () => setMore(row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(row);
+    for (const link of row.children) observer?.observe(link);
+    row.addEventListener('scroll', measure, { passive: true });
+    return () => { observer?.disconnect(); row.removeEventListener('scroll', measure); };
+  }, [secondary, current]);
+  return <nav ref={nav} aria-label={label} data-more-tabs={secondary && more || undefined}
+    className={secondary ? 'money-tabs money-tabs-secondary' : 'money-tabs money-tabs-primary'}>
     {links.map(({ to, label: tab }) => <Link key={to} to={to} data-v7-state="tab" aria-current={to === current ? 'page' : undefined}>{tab}</Link>)}
   </nav>;
 }
@@ -153,7 +174,7 @@ export function MoneyRow({ title, meta, trailing, leading, leadingLabel, to, onC
 }
 
 export function MoneySection({ title, children, className = '' }: { title: ReactNode; children: ReactNode; className?: string }) {
-  return <section className={`money-section ${className}`}><h2 className="money-section-title">{title}</h2>{children}</section>;
+  return <section className={`money-section ${className}`}><h2 className="v7-subhead money-section-title">{title}</h2>{children}</section>;
 }
 
 export function MoneyLoading() {

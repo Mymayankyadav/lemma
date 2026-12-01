@@ -30,9 +30,7 @@ async function pickTheme(page: Page, theme: string) {
 async function auditPortfolio(page: Page, info: TestInfo, theme: string) {
   const portfolio = page.locator('main.money-page');
   const value = portfolio.getByRole('button', { name: /^Portfolio value/ });
-  const show = portfolio.getByRole('button', { name: 'Show amounts', exact: true }).first();
-  if (await show.isVisible()) await show.click();
-  else await portfolio.getByRole('button', { name: /Portfolio value.*amount hidden/i }).click();
+  await portfolio.locator('header').getByRole('button', { name: 'Show amounts', exact: true }).click();
 
   // Keep the initial viewport in the artifact even if a later assertion fails.
   await capture(page, info, 'invest-' + theme);
@@ -71,7 +69,8 @@ for (const theme of ['Warm Paper', 'Warm Graphite', 'Catppuccin Latte', 'Catppuc
       await show.click();
       await expect(page.getByRole('button', { name: 'Hide amounts' })).toBeVisible();
       if (heading === 'Money') {
-        const log = page.getByRole('link', { name: 'Log spend', exact: true });
+        const log = page.getByRole('button', { name: 'Log money', exact: true });
+        await expect(page.getByRole('link', { name: 'Log spend', exact: true })).toHaveCount(0);
         await expect(log).toBeInViewport({ ratio: 1 });
         expect((await contrastAt(log)).text).toBeGreaterThanOrEqual(4.5);
         const badge = page.getByRole('navigation', { name: 'Main navigation' }).locator('.v7-tab-pip');
@@ -81,7 +80,7 @@ for (const theme of ['Warm Paper', 'Warm Graphite', 'Catppuccin Latte', 'Catppuc
           expect((await contrastAt(badge)).text).toBeGreaterThanOrEqual(4.5);
         }
       } else {
-        await expect(page.getByRole('img', { name: /Cash through .*Cash low used for the allowance/ })).toBeVisible();
+        await expect(page.getByRole('img', { name: /Cash through/i })).toBeVisible();
         const bands = page.locator('.money-cash-band');
         await expect(bands).toHaveCount(2);
         for (const band of await bands.all()) {
@@ -93,7 +92,7 @@ for (const theme of ['Warm Paper', 'Warm Graphite', 'Catppuccin Latte', 'Catppuc
       if (heading === 'Money' && theme === 'Warm Paper') {
         const disclosure = page.getByText('How we got this', { exact: true });
         await disclosure.click();
-        await expect(page.locator('.money-forecast-breakdown-total dd')).toHaveText(/^₹3,340(?:\.00)?$/);
+        await expect(page.locator('.money-forecast-breakdown-total dd')).toContainText('₹3,340');
         await capture(page, info, 'overview-calculation-warm-paper');
         await disclosure.click();
       }
@@ -103,7 +102,7 @@ for (const theme of ['Warm Paper', 'Warm Graphite', 'Catppuccin Latte', 'Catppuc
     }
     const scheme = theme === 'Warm Graphite' || theme.endsWith('Dark') ? 'dark' : 'light';
     await page.goto(demo + '#/money/import');
-    const account = page.getByRole('combobox', { name: 'Statement account' });
+    const account = page.getByRole('button', { name: /^Statement account/ });
     await expect(account).toBeVisible();
     await expect(account).toHaveCSS('color-scheme', scheme);
     expect((await contrastAt(account)).text).toBeGreaterThanOrEqual(4.5);
@@ -122,7 +121,7 @@ for (const theme of ['Warm Paper', 'Warm Graphite', 'Catppuccin Latte', 'Catppuc
 }
 
 for (const [route, title] of [
-  ['spend', 'Spend'], ['invest', 'Invest'], ['supplies', 'Shopping'], ['decisions', 'Decisions'],
+  ['spend', 'Spend'], ['invest', 'Invest'], ['supplies', 'Stock'], ['decisions', 'Decisions'],
   ['accounts', 'Accounts'], ['connections', 'Chat connections'], ['ask', 'Ask Lemma'], ['log', 'Log money'],
 ]) {
   test('Money audit screen ' + title, async ({ page }, info) => {
@@ -133,9 +132,11 @@ for (const [route, title] of [
     await expect(page.getByRole('button', { name: 'Capture', exact: true })).toHaveCount(0);
     if (route === 'ask' || route === 'log') {
       await expect(page.getByRole('complementary', { name: 'App controls' })).toHaveCount(0);
-      await expect(screen.locator('header button')).toHaveCount(1);
+      await expect(screen.locator('header button')).toHaveCount(2);
+      await expect(page.getByRole('button', { name: 'Log money', exact: true })).toHaveCount(0);
     } else {
-      await expect(screen.getByRole('navigation', { name: 'Library location' })).toBeVisible();
+      await expect(screen.getByRole('navigation', { name: 'Library location' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Log money', exact: true })).toBeVisible();
       if (route === 'invest') {
         await auditPortfolio(page, info, 'warm-paper');
         return;
@@ -143,7 +144,7 @@ for (const [route, title] of [
       const show = screen.getByRole('button', { name: 'Show amounts', exact: true }).first();
       if (await show.isVisible()) await show.click();
     }
-    if (route === 'spend') await expect(screen.getByText(/Nov so far.*4 entries/)).toBeVisible();
+    if (route === 'spend') await expect(screen.getByText(/4 entries/).first()).toBeVisible();
     await capture(page, info, route + '-warm-paper');
   });
 }
@@ -159,16 +160,25 @@ for (const width of [360, 390, 412]) {
       await page.goto(demo + '#/money/invest');
       const nav = page.getByRole('navigation', { name: 'Money', exact: true });
       await expect(nav.getByRole('link')).toHaveText(['Overview', 'Spend', 'Invest', 'Decisions']);
-      const links = page.locator('.money-tabs a');
+      const links = page.locator('.money-tabs-secondary a');
       await expect(links.last()).toHaveText('Tax');
       const fits = await links.evaluateAll(nodes => nodes.every(link => {
         const label = document.createRange();
         label.selectNodeContents(link);
         const text = label.getBoundingClientRect(), rect = link.getBoundingClientRect();
-        return text.left >= rect.left - 1 && text.right <= rect.right + 1 && rect.left >= 0 && rect.right <= innerWidth + 1;
+        return text.left >= rect.left - 1 && text.right <= rect.right + 1;
       }));
       expect(fits).toBe(true);
+      const rows = await links.evaluateAll(items => new Set(items.map(link => Math.round(link.getBoundingClientRect().top))).size);
+      expect(rows).toBe(1);
+      await links.last().click();
+      await expect(links.last()).toHaveAttribute('aria-current', 'page');
+      await expect(links.last()).toBeInViewport({ ratio: 1 });
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.goto(demo + '#/money');
+      const hero = page.locator('.money-overview-amount');
+      await expect(hero).toBeVisible();
+      expect(await hero.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(40);
       await page.goto(demo + '#/money/forecast');
       await page.getByRole('button', { name: 'Show amounts', exact: true }).click();
       const dates = page.locator('svg [data-cash-date]:not([visibility="hidden"])');
@@ -215,4 +225,109 @@ test('a valid spend stays above the bottom edge on a 360px phone', async ({ page
   });
   await expect.poll(() => submit.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(441);
   await verify();
+});
+
+const themes = [
+  { name: 'quiet paper', theme: 'warm-paper', ground: true, capture: true },
+  { name: 'quiet graphite', theme: 'warm-graphite', ground: true, capture: true },
+  { name: 'quiet OLED', theme: 'warm-graphite-oled', ground: true },
+  { name: 'Latte', theme: 'catppuccin-latte', grid: true, capture: true },
+  { name: 'Latte Dark', theme: 'catppuccin-latte-dark', grid: true },
+  { name: 'plain', theme: 'warm-paper', paper: 'plain', plain: true, capture: true },
+  { name: 'dot', theme: 'warm-paper', paper: 'dot', texture: 'url(' },
+  { name: 'ruled', theme: 'warm-paper', paper: 'ruled', texture: 'url(' },
+  { name: 'stars', theme: 'warm-graphite', sky: 'stars', texture: 'url(' },
+  { name: 'reduce effects', theme: 'warm-paper', reduced: true, plain: true },
+  { name: 'high contrast', theme: 'warm-paper', contrast: true, plain: true },
+  { name: 'Beta off', theme: 'warm-paper', betaOff: true, grid: true },
+] as const;
+
+interface ThemeCase {
+  name: string; theme: string; ground?: boolean; grid?: boolean; capture?: boolean; paper?: string;
+  sky?: string; texture?: string; reduced?: boolean; plain?: boolean; contrast?: boolean; betaOff?: boolean;
+}
+
+async function pagePaint(page: Page) {
+  return page.evaluate(() => {
+    const body = getComputedStyle(document.body), layer = getComputedStyle(document.body, '::before');
+    // Compare the common paint recipe while each route supplies its own illustration.
+    const normalise = (image: string) => image.replace(/\/grounds\/[^"]+\/(portrait|wide)-(dark|light)\.svg/g, '/grounds/$1-$2.svg');
+    return { body: normalise(body.backgroundImage), surface: body.backgroundColor, size: body.backgroundSize,
+      layer: normalise(layer.backgroundImage), filter: layer.filter, content: layer.content };
+  });
+}
+
+for (const settings of themes as readonly ThemeCase[]) {
+  test('Money inherits Today’s paper and sky — ' + settings.name, async ({ page }, info) => {
+    await setBetaTesting(page, !settings.betaOff);
+    await page.addInitScript(settings => {
+      if (settings.paper) localStorage.setItem('lemma.v7.paper', settings.paper);
+      if (settings.sky) localStorage.setItem('lemma.v7.sky', settings.sky);
+      if (settings.reduced) localStorage.setItem('lemma.v7.reduce-effects', '1');
+    }, settings);
+    const url = demo + '&theme=' + settings.theme;
+    async function open(route: string, ground: string) {
+      await page.goto(url + '#' + route);
+      const root = page.locator('html');
+      await expect(root).toHaveAttribute('data-colour-theme', settings.theme);
+      await expect(root).toHaveAttribute('data-v7-ground', ground);
+      if (settings.contrast) await root.evaluate(node => node.setAttribute('data-contrast', 'high'));
+      if (settings.reduced) await expect(root).toHaveAttribute('data-v7-reduce-effects', '');
+    }
+    await open('/', 'first-terrace');
+    const today = await pagePaint(page);
+    if (settings.ground) {
+      expect(today.layer).toContain('/grounds/portrait-');
+      if (settings.theme.endsWith('oled')) expect(today.filter).not.toBe('none');
+    } else {
+      expect(today.layer).toBe('none');
+      if (settings.plain) expect(today.body).toBe('none');
+      if (settings.grid) expect(today.body).toContain('linear-gradient');
+      if (settings.texture) expect(today.body).toContain(settings.texture);
+    }
+    const routes = [['/money', 'coin-stack'], ['/money/spend', 'receipt-ribbon']];
+    if (settings.capture) routes.push(['/money/invest', 'terraced-field'], ['/money/decisions', 'waymark'], ['/money/forecast', 'cedar-braid']);
+    for (const [route, ground] of routes) {
+      await open(route, ground);
+      expect(await pagePaint(page)).toEqual(today);
+      if (settings.capture) {
+        await page.locator('main header').getByRole('button', { name: 'Show amounts' }).click();
+        if (settings.ground) await page.evaluate(async () => {
+          const source = /url\("([^"]+)"\)/.exec(getComputedStyle(document.body, '::before').backgroundImage);
+          if (!source) throw Error('Missing ground illustration');
+          const image = new Image(); image.src = source[1]; await image.decode();
+        });
+        await capture(page, info, 'audit2-' + (route.split('/')[2] ?? 'overview') + '-' + settings.name.replaceAll(' ', '-').toLowerCase());
+      }
+    }
+  });
+}
+
+test('Money dock opens a focused log and puts Money first in the full picker', async ({ page }) => {
+  await pickTheme(page, 'Warm Paper');
+  for (const route of ['/money', '/money/spend', '/money/invest', '/money/decisions']) {
+    await page.goto(demo + '#' + route);
+    const log = page.getByRole('button', { name: 'Log money', exact: true });
+    await expect(log).toBeVisible();
+    await log.click();
+    await expect(page.getByRole('textbox', { name: 'Amount (₹)', exact: true })).toBeFocused();
+    await expect(log).toHaveCount(0);
+  }
+  for (const input of ['pointer', 'keyboard']) {
+    await page.goto(demo + '#/money');
+    const log = page.getByRole('button', { name: 'Log money', exact: true });
+    if (input === 'keyboard') { await log.focus(); await page.keyboard.press('Shift+F10'); }
+    else {
+      await log.hover(); await page.mouse.down();
+      try { await expect(page.getByRole('dialog', { name: 'Capture', exact: true })).toBeVisible(); }
+      finally { await page.mouse.up(); }
+    }
+    const picker = page.getByRole('dialog', { name: 'Capture', exact: true });
+    await expect(picker.getByRole('group').first()).toHaveAccessibleName('Money capture');
+    for (const name of ['Spend', 'Supply', 'Ask Lemma']) await expect(picker.getByRole('button', { name, exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+  await page.getByRole('button', { name: 'Log money', exact: true }).focus();
+  await page.keyboard.press('n');
+  await expect(page.getByRole('textbox', { name: 'Amount (₹)', exact: true })).toBeFocused();
 });

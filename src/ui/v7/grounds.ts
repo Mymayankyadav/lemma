@@ -2,7 +2,7 @@ import {useEffect} from 'react';
 import {v7ScreenFor} from '../../app/v7Kit';
 
 /**
- * Quiet Grounds (Lemma background pack): 24 muted, text-free page backgrounds, one per screen and a few for states,
+ * Quiet Grounds (Lemma background pack): muted, text-free page backgrounds, one per screen and a few for states,
  * each in light (warm paper) and dark (warm graphite), wide and portrait. They are the "Quiet grounds" paper/sky
  * choice (the default with Beta testing) for the warm theme family; every other choice, Reduce effects and the other
  * colour families keep their own page. Decorative only: content stays on solid cards in the quiet middle.
@@ -14,6 +14,7 @@ const GROUP: Record<string, string> = {
   'courtyard-threshold': 'states', 'unfilled-folio-shelf': 'states', 'fogbound-beacon': 'states', 'tracing-the-contours': 'states',
   'constellated-mend': 'states', 'a-settled-roost': 'states',
   'contour-cairn': 'progress', 'sunday-concertina': 'progress', 'paper-corona': 'progress', 'cedar-braid': 'progress',
+  'coin-stack': 'money', 'receipt-ribbon': 'money', 'terraced-field': 'money', waymark: 'money',
   'quiet-hourglass': 'progress', 'bindery-press': 'progress',
 };
 export type Ground = keyof typeof GROUP;
@@ -23,10 +24,17 @@ const SCREEN: Record<string, Ground> = {
   tutor: 'fore-edge', session: 'fore-edge', card: 'counterprint', cards: 'counterprint', review: 'counterprint', 'review-run': 'counterprint',
   practice: 'counterprint', 'review-done': 'paper-corona', 'close-day': 'a-settled-roost', atlas: 'branch-atlas', calendar: 'tidal-almanac',
   tasks: 'tension-loom', 'plan-proposal': 'tension-loom', inbox: 'caustic-index', progress: 'contour-cairn', log: 'sunday-concertina',
-  settings: 'bindery-press', 'sign-in': 'courtyard-threshold',
+  money: 'cedar-braid', settings: 'bindery-press', 'sign-in': 'courtyard-threshold',
 };
 export function groundForRoute(pathname: string, search = ''): Ground | undefined {
   const screen = v7ScreenFor(pathname, search);
+  if (screen === 'money') {
+    const section = pathname.split('/')[2];
+    if (!section) return 'coin-stack';
+    if (section === 'spend') return 'receipt-ribbon';
+    if (section === 'invest') return 'terraced-field';
+    if (section === 'decisions') return 'waymark';
+  }
   if (screen === 'path' && /[?&]tab=exam\b/.test(search)) return 'quiet-hourglass';
   if (pathname === '/pad' || pathname.startsWith('/pad/')) return 'spline-bed';
   return screen ? SCREEN[screen] : undefined;

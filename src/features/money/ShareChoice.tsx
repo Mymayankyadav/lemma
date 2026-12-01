@@ -66,7 +66,7 @@ export function MoneyShareChoice() {
     if (authGeneration() === ownerEpoch) navigate(route);
   }
   return <section className="money-stack">
-    <h2 className="money-section-title">Where should this file go?</h2>
+    <h2 className="v7-subhead money-section-title">Where should this file go?</h2>
     <ShowAmounts>Show file names</ShowAmounts>
     {files.length > 1 ? <SelectField label="Shared file" value={selected} onChange={event => setSelected(Number(event.target.value))}>
       {files.map((item, index) => <option key={index} value={index}>{hidden ? `File ${index + 1}` : item.name}</option>)}
