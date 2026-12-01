@@ -46,10 +46,6 @@
     gap: var(--v7-space-4);
   }
   .money-task-action {
-    position: fixed;
-    z-index: var(--v7-z-sticky);
-    inset-inline: 0;
-    bottom: var(--money-keyboard-offset, 0px);
     padding: var(--v7-space-2) var(--v7-page-margin) max(var(--v7-space-2), var(--v7-safe-bottom, env(safe-area-inset-bottom, 0px)));
     border-block-start: 1px solid var(--v7-role-border-subtle);
     background: var(--v7-role-surface-page);

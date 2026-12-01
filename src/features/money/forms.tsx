@@ -1,6 +1,7 @@
 import { CalendarDays } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { clearMoneyCaptureDraft, readMoneyCaptureDraft, type MoneyCaptureRoute } from '../../data/money/capture';
+import { Dock } from '../../ui/v7/Dock';
 import { moneyDate } from './format';
 import './transactions.css';
 
@@ -86,16 +87,12 @@ export function MoneyDateChoices({ label, name, today, value: controlled, defaul
 }
 
 export function MoneyTaskAction({ children }: { children: ReactNode }) {
-  const footer = useRef<HTMLDivElement>(null);
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
   useLayoutEffect(() => {
-    const node = footer.current;
     const viewport = window.visualViewport;
-    if (!node || !viewport) return;
-    function align() {
-      if (!node || !viewport) return;
-      const offset = viewport.scale === 1 ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
-      node.style.setProperty('--money-keyboard-offset', `${offset}px`);
-    }
+    if (!viewport) return;
+    const align = () => setKeyboardOffset(viewport.scale === 1
+      ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0);
     align();
     viewport.addEventListener('resize', align);
     viewport.addEventListener('scroll', align);
@@ -106,7 +103,7 @@ export function MoneyTaskAction({ children }: { children: ReactNode }) {
       window.removeEventListener('resize', align);
     };
   }, []);
-  return <div className="money-task-action" ref={footer}><div>{children}</div></div>;
+  return <Dock inset="edge" className="money-task-action" style={{ bottom: keyboardOffset }}><div>{children}</div></Dock>;
 }
 
 /** Read while rendering, then consume only after the destination has mounted. */
