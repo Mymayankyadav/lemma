@@ -35,8 +35,8 @@ describe('Money figure presentation', () => {
       <FanChart chart={chart}/>
     </MoneyPrivacyProvider><MoneyTodayCard card={todayCardFromSnapshot(snapshot)}/></MemoryRouter>);
     expect(markup).toContain('Amount hidden. Double-tap to show');
-    expect(markup).toContain('Estimated');
-    expect(markup).not.toMatch(/3,340|17,200|1,240|62,000|334000|money-fan-(?:inner|outer|median)/);
+    expect(markup).toContain('Estimate');
+    expect(markup).not.toMatch(/3,340|17,200|1,240|62,000|334000|money-cash-(?:svg|band|line)/);
   });
 });
 
@@ -77,15 +77,19 @@ it('remasks amounts when returning to the same Money history entry', async () =>
   }
   try {
     await act(async () => root.render(<QueryClientProvider client={query}><MemoryRouter initialEntries={['/money']}><Shell/></MemoryRouter></QueryClientProvider>));
-    expect(host.querySelectorAll('nav[aria-label="Money"] a')).toHaveLength(5);
-    expect(host.textContent).not.toContain('₹3,340');
-    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label^="Safe to spend until"]')!.click());
-    expect(host.textContent).toContain('₹3,340');
-    await act(async () => host.querySelector<HTMLAnchorElement>('a[href="/money/accounts"]')!.click());
+    expect(Array.from(host.querySelectorAll('nav[aria-label="Money"] a'), link => link.textContent)).toEqual(['Overview', 'Spend', 'Invest', 'Decisions']);
+    expect(host.textContent).not.toMatch(/₹3,340|₹3,300/);
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Show amounts"]')!.click());
+    expect(host.querySelector('.money-overview-amount')?.textContent).toContain('₹3,300');
+    const bridge = host.querySelector<HTMLDetailsElement>('.money-forecast-breakdown')!;
+    expect(bridge.open).toBe(false);
+    await act(async () => bridge.querySelector('summary')!.click());
+    expect(bridge.querySelector('.money-forecast-breakdown-total')?.textContent).toContain('₹3,340');
+    await act(async () => host.querySelector<HTMLAnchorElement>('.money-overview-metric[href="/money/accounts"]')!.click());
     expect(host.querySelector('[data-view="accounts"]')).not.toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>('#test-back')!.click());
     expect(host.querySelector('[data-view="overview"]')).not.toBeNull();
-    expect(host.textContent).not.toContain('₹3,340');
+    expect(host.textContent).not.toMatch(/₹3,340|₹3,300/);
   } finally {
     await act(async () => root.unmount());
     host.remove();

@@ -61,6 +61,7 @@ export interface CashflowInput {
   paths?: number
   /** Stratifies the anchor timing distribution for controlled simulation fixtures. */
   stratifyAnchor?: boolean
+  scenarioIncomeId?: string
 }
 
 export interface CashScenario {
@@ -78,6 +79,31 @@ export interface CashPath {
   minimumMinor: number
   minimumDay: number
   horizonDay: number
+  /** Day the selected income arrived. Null means it was not received. */
+  incomeDay?: number | null
+}
+
+export const cashConfidenceLevels = [90, 95, 99] as const
+export type CashConfidence = typeof cashConfidenceLevels[number]
+export type CashRange = { lowMinor: number; highMinor: number }
+export type CashSeries = { p50: number; ranges?: Partial<Record<CashConfidence, CashRange>> }
+export interface CashBreakdown {
+  startOn: string
+  minimumOn: string
+  minimumMinor: number
+  startingMinor: number
+  incomeMinor: number
+  scheduledMinor: number
+  essentialsMinor: number
+  uncoveredMinor: number
+}
+export type CashReserveBound = { certainty: CashConfidence; minimumOn: string; minimumMinor: number; incomeDelayed: boolean }
+export type ForecastCashEvent = { id: string; date: string; amountMinor: number; kind: CashEvent['kind'] }
+export interface CashForecastExplanation {
+  baseline: CashBreakdown | null
+  bounds?: CashReserveBound[]
+  income?: { id: string; date: string }
+  events?: ForecastCashEvent[]
 }
 
 export interface ForecastDay {
@@ -213,6 +239,8 @@ export function simulateCashflow(
     }, 0)
     const events = cashEvents(timingInput, scenario, seed, path, totalPaths)
     const anchor = events.find(({ event }) => event.kind === 'income' && event.horizonAnchor)
+    const incomeDay = input.scenarioIncomeId === undefined ? undefined :
+      events.find(({ event }) => event.id === input.scenarioIncomeId)?.day ?? null
     const horizonDay = clampHorizon(input.days, anchor ? anchor.day + (input.bufferDays ?? 2) : (input.fallbackHorizonDays ?? 30) - 1)
     const rates = input.essentials.map(model => model.ratePosterior
       ? gamma(model.ratePosterior.shape, 1 / model.ratePosterior.exposure, stream(seed, path, 'rate', model.id))
@@ -246,11 +274,11 @@ export function simulateCashflow(
       updateMinimum(day)
       return cash
     })
-    return { cashMinor, minimumMinor, minimumDay, horizonDay }
+    return { cashMinor, minimumMinor, minimumDay, horizonDay, ...(incomeDay !== undefined ? { incomeDay } : {}) }
   })
 }
 
-export function simpleCashflow(input: CashflowInput, scenario: CashScenario = {}): CashPath {
+export function simpleCashflow(input: CashflowInput, scenario: CashScenario = {}, explain?: (value: CashBreakdown) => void): CashPath {
   checkInput(input)
   checkScenario(scenario)
   const events = input.events.filter(event => eligibleIncome(event, input, scenario))
@@ -264,33 +292,113 @@ export function simpleCashflow(input: CashflowInput, scenario: CashScenario = {}
     const day = Math.max(0, dayNumber(event.on) - origin + (event.kind === 'income' && !event.confirmed ? scenario.incomeDelayDays ?? 0 : 0))
     due[day]?.push(event)
   }
-  let cash = moneyAdd(input.confirmedStartingMinor ?? input.startingMinor, ...(input.gaps ?? []).map(gap => -gap.historicalGapP90Minor))
+  const startingMinor = input.confirmedStartingMinor ?? input.startingMinor
+  let cash = moneyAdd(startingMinor, ...(input.gaps ?? []).map(gap => -gap.historicalGapP90Minor))
+  const uncoveredMinor = startingMinor - cash
   let minimumMinor = cash
   let minimumDay = 0
+  let income = 0n, scheduled = 0n, essentials = 0n
+  let minimumIncome = 0n, minimumScheduled = 0n, minimumEssentials = 0n
   const updateMinimum = (day: number) => {
-    if (day <= horizonDay && cash < minimumMinor) { minimumMinor = cash; minimumDay = day }
+    if (day > horizonDay || cash >= minimumMinor) return
+    minimumMinor = cash
+    minimumDay = day
+    minimumIncome = income
+    minimumScheduled = scheduled
+    minimumEssentials = essentials
   }
   const cashMinor = due.map((dayEvents, day) => {
     const date = addDays(input.startOn, day)
     dayEvents.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || Number(a.kind === 'income') - Number(b.kind === 'income'))
     for (const event of dayEvents) {
-      cash = moneyAdd(cash, event.kind === 'income' ? event.amountMinor : -Math.ceil((event.upperAmountMinor ?? event.amountMinor)
-        * (event.kind === 'bill' || event.kind === 'one_off' ? 1 + (scenario.billIncrease ?? 0) : 1)))
+      const amount = event.kind === 'income' ? event.amountMinor : -Math.ceil((event.upperAmountMinor ?? event.amountMinor)
+        * (event.kind === 'bill' || event.kind === 'one_off' ? 1 + (scenario.billIncrease ?? 0) : 1))
+      cash = moneyAdd(cash, amount)
+      if (explain) {
+        if (event.kind === 'income') income += BigInt(amount)
+        else scheduled -= BigInt(amount)
+      }
       updateMinimum(day)
     }
     if (scenario.shock?.on === date) cash = moneyAdd(cash, -scenario.shock.amountMinor)
     if (scenario.purchase?.on === date) cash = moneyAdd(cash, -scenario.purchase.amountMinor)
     const expected = sum(input.essentials.map(model => model.medianByWeekdayMinor?.[weekday(date)] ?? model.rate * model.amount.meanMinor))
-    cash = moneyAdd(cash, -Math.ceil(1.2 * expected * (1 + (scenario.essentialsIncrease ?? 0))))
+    const spend = Math.ceil(1.2 * expected * (1 + (scenario.essentialsIncrease ?? 0)))
+    cash = moneyAdd(cash, -spend)
+    if (explain) essentials += BigInt(spend)
     updateMinimum(day)
     return cash
   })
+  if (explain && !scenario.purchase && !scenario.shock) {
+    const incomeMinor = Number(minimumIncome), scheduledMinor = Number(minimumScheduled), essentialsMinor = Number(minimumEssentials)
+    if ([incomeMinor, scheduledMinor, essentialsMinor, uncoveredMinor].every(moneyInt)) explain({ startOn: input.startOn,
+      minimumOn: addDays(input.startOn, minimumDay), minimumMinor, startingMinor,
+      incomeMinor, scheduledMinor, essentialsMinor, uncoveredMinor })
+  }
   return { cashMinor, minimumMinor, minimumDay, horizonDay }
 }
 
 function calibratedReserveRisk(targetAlpha: number, adaptedAlpha = targetAlpha): number {
   const nextLooserRisk = Math.min(1, ...[.01, .05, .10].filter(alpha => alpha > targetAlpha + 1e-10))
   return Math.min(adaptedAlpha, nextLooserRisk)
+}
+
+function thresholdRisk(alpha: number, targetAlpha: number, appliedAlpha: number): number {
+  return alpha === targetAlpha ? appliedAlpha : alpha < targetAlpha ? Math.min(alpha, appliedAlpha) : alpha
+}
+
+export function forecastIncome(input: CashflowInput, through: string): CashEvent | undefined {
+  return input.events.filter(event => event.kind === 'income' && !event.confirmed && event.on <= through && eligibleIncome(event, input, {}))
+    .sort((a, b) => a.on.localeCompare(b.on) || a.id.localeCompare(b.id))[0]
+}
+
+export function reserveBounds(input: CashflowInput, paths: readonly CashPath[], appliedAlpha: number, targetAlpha = .05): CashReserveBound[] {
+  const ordered = [...paths].sort((a, b) => a.minimumMinor - b.minimumMinor)
+  const indices = ordered.map((_, index) => index)
+  const dueOn = input.events.find(event => event.id === input.scenarioIncomeId)?.on
+  const dueDay = dueOn ? dayNumber(dueOn) - dayNumber(input.startOn) : null
+  return cashConfidenceLevels.flatMap(certainty => {
+    const index = sortedQuantile(indices, thresholdRisk((100 - certainty) / 100, targetAlpha, appliedAlpha))
+    if (index === null) return []
+    const path = ordered[index]
+    return [{ certainty, minimumOn: addDays(input.startOn, path.minimumDay), minimumMinor: path.minimumMinor,
+      incomeDelayed: dueDay !== null && path.minimumDay >= dueDay && path.incomeDay !== undefined && (path.incomeDay === null || path.incomeDay > dueDay) &&
+        (path.incomeDay === null || path.minimumDay < path.incomeDay) }]
+  })
+}
+
+export function scheduledForecastEvents(input: CashflowInput, through: string): ForecastCashEvent[] {
+  return input.events.filter(event => event.on <= through && eligibleIncome(event, input, {})).map(event => ({
+    id: event.id, date: event.on < input.startOn ? input.startOn : event.on, kind: event.kind,
+    amountMinor: event.kind === 'income' ? event.amountMinor : -(event.upperAmountMinor ?? event.amountMinor),
+  }))
+}
+
+/** Summarize end-of-day cash within each timing scenario without combining the two distributions. */
+export function cashScenarioSeries(paths: readonly CashPath[], days: number, withRanges: boolean): CashSeries[] {
+  if (!paths.length) return []
+  return Array.from({ length: days }, (_, index) => {
+    const sorted = sortNumbers(paths.map(path => path.cashMinor[index]))
+    const at = (probability: number) => sortedQuantile(sorted, probability)!
+    return { p50: at(.5), ...(withRanges && paths.length > 1 ? {
+      ranges: Object.fromEntries(cashConfidenceLevels.map(certainty => {
+        const tail = (100 - certainty) / 200
+        return [certainty, { lowMinor: at(tail), highMinor: at(1 - tail) }]
+      })),
+    } : {}) }
+  })
+}
+
+export function cashForecastScenarios(input: CashflowInput, baseline: CashPath, through: string, paths?: readonly CashPath[]) {
+  const income = forecastIncome(input, through)
+  const day = income ? dayNumber(income.on) - dayNumber(input.startOn) : 0
+  const onTime = paths && income ? paths.filter(path => path.incomeDay != null && path.incomeDay <= day) : paths ?? [baseline]
+  const overdue = paths && income ? paths.filter(path => path.incomeDay === null || (path.incomeDay ?? day) > day) : []
+  if (!paths && income) overdue.push(simpleCashflow({ ...input, nominalHorizonDays: baseline.horizonDay + 1,
+    events: input.events.map(event => event.id === income.id ? { ...event, on: addDays(through, 1) } : event) }))
+  return { income: income && { id: income.id, date: income.on },
+    expected: cashScenarioSeries(onTime, input.days, Boolean(paths)),
+    delayed: cashScenarioSeries(overdue, input.days, Boolean(paths)) }
 }
 
 export function safeToSpend(minimaMinor: readonly number[], reserveMinor: number, certainty = 0.95, adaptedAlpha?: number): number | null {
@@ -323,7 +431,7 @@ export function summarizeCashflow(
   // Calibration can tighten stricter choices, but it cannot raise an uncalibrated allowance.
   const appliedAlpha = calibratedReserveRisk(targetAlpha, adaptedAlpha)
   const maximum = (alpha: number) => {
-    const risk = alpha === targetAlpha ? appliedAlpha : alpha < targetAlpha ? Math.min(alpha, appliedAlpha) : alpha
+    const risk = thresholdRisk(alpha, targetAlpha, appliedAlpha)
     const bound = at(risk)
     return bound <= input.reserveMinor ? 0 : moneyAdd(bound, -input.reserveMinor)
   }

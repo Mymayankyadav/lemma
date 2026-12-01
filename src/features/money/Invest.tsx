@@ -11,8 +11,8 @@ import { Button, Field, Sheet } from '../../ui/v7/components';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
-import { formText, SelectField } from './forms';
-import { moneyDate, parseRupees } from './format';
+import { MoneyDateChoices, formText, SelectField } from './forms';
+import { moneyViewDate, moneyDate, parseRupees } from './format';
 import { FeeComparison, GoalAnalysis, GoalsAllocation, HoldingAnalytics, PortfolioReturns } from './InvestmentAnalytics';
 import { allocationInput, portfolioClasses as classes, portfolioClassNames as classNames, portfolioShares, type PortfolioClass as Class } from './portfolioAllocation';
 import './assets.css';
@@ -146,7 +146,7 @@ export function HoldingDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: s
     {edit && <Sheet open title="Record a trade" onClose={() => { if (!action.busy) setEdit(false); }} className="money-sheet">
       <form className="money-form" onSubmit={record}>
         <div className="money-form-columns"><SelectField label="Trade" name="side"><option value="buy">Bought</option><option value="sell">Sold</option></SelectField>
-          <Field label="Trade date" name="tradeOn" type="date" defaultValue={snapshot.asOf.slice(0, 10)} required/></div>
+          <MoneyDateChoices today={moneyViewDate(snapshot)} label="Trade date" name="tradeOn" defaultValue={snapshot.asOf.slice(0, 10)} required/></div>
         <SelectField label="Cash account" name="cashAccountId" required>{cash.map(row => <option key={row.id} value={row.id}><PrivateText>{accountName(row)}</PrivateText></option>)}</SelectField>
         <div className="money-form-columns"><Field label="Units" name="units" type="number" step="any" min="0.0000000001" required/><Field label="Price per unit (₹)" name="price" type="number" step="any" min="0.0000000001" required/></div>
         <Field label="Fees (₹)" name="fees" inputMode="decimal" optional/>
@@ -248,7 +248,7 @@ export function Goals({ snapshot, id }: { snapshot: MoneySnapshot; id?: string }
     {!current && <GoalsAllocation snapshot={snapshot}/>}
     {editing && <Sheet open title={proposed ? 'Edit goal' : 'New goal'} onClose={() => { if (!action.busy) { setEditing(null); setEmergencyTarget(null); } }} className="money-sheet">
       <form className="money-form" onSubmit={save}><Field label="Goal name" name="label" defaultValue={proposed?.label ?? (emergencyTarget ? 'Emergency fund' : '')} required maxLength={120} autoFocus/>
-        <div className="money-form-columns"><Field label="Target date" name="targetOn" type="date" defaultValue={proposed?.targetOn} required/>
+        <div className="money-form-columns"><MoneyDateChoices today={moneyViewDate(snapshot)} label="Target date" name="targetOn" defaultValue={proposed?.targetOn} required/>
           <Field key={`target-${hidden}`} label="Target amount (₹)" name="targetMinor" inputMode="decimal" defaultValue={!hidden && (emergencyTarget != null || proposed) ? String((emergencyTarget ?? proposed!.targetMinor) / 100) : ''} required/></div>
         <div className="money-form-columns"><Field key={`allocated-${hidden}`} label="Already allocated (₹)" name="allocatedMinor" inputMode="decimal" defaultValue={proposed && !hidden ? String(proposed.allocatedMinor / 100) : ''}/>
           <Field key={`monthly-${hidden}`} label="Monthly contribution (₹)" name="monthlyMinor" inputMode="decimal" defaultValue={proposed && !hidden ? String(proposed.monthlyMinor / 100) : ''}/></div>

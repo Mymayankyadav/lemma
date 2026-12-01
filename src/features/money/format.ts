@@ -1,6 +1,7 @@
+import type { MoneySnapshot } from '../../data/money/contract';
 import { moneyToday, parseMoney } from '../../data/money/value';
 
-export const hiddenAmount = '₹ ••,•••';
+export const hiddenAmount = '₹ •••••';
 
 const wholeRupees = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 const compactRupees = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
@@ -39,6 +40,9 @@ export function moneyClock(value: string | null | undefined): string {
   const instant = value ? new Date(value) : null;
   return instant && Number.isFinite(instant.getTime()) ? clock.format(instant) : '—';
 }
+
+export const moneyViewDate = (snapshot: MoneySnapshot) =>
+  snapshot.mode === 'demo' ? snapshot.asOf.slice(0, 10) : moneyToday(snapshot.settings.timeZone);
 
 export const indiaToday = () => moneyToday('Asia/Kolkata');
 

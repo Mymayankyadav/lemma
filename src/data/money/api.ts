@@ -30,6 +30,7 @@ function fact(value: unknown, fallback: Fact): Fact {
     basis: Array.isArray(row.basis) ? row.basis.filter((x): x is string => typeof x === 'string') : [],
     ...(typeof row.note === 'string' ? { note: row.note } : {}),
     ...(row.range ? { range: { p05: minor(record(row.range).p05), p50: minor(record(row.range).p50), p95: minor(record(row.range).p95) } } : {}),
+    ...(row.cashBreakdown && typeof row.cashBreakdown === 'object' ? { cashBreakdown: row.cashBreakdown as Fact['cashBreakdown'] } : {}),
   };
 }
 function accountRow(value: unknown, asOf: string): Account {
@@ -44,7 +45,10 @@ function accountRow(value: unknown, asOf: string): Account {
     liquidity: ['locked', 'illiquid'].includes(String(row.liquidity)) ? 'locked' : ['delayed', 'near_liquid'].includes(String(row.liquidity)) ? 'delayed' : 'instant',
     grade: !hasBalance ? 'missing' : ['confirmed', 'derived', 'alert', 'reported', 'estimated', 'stale', 'missing'].includes(String(row.grade)) ? row.grade as Account['grade'] : fact(row.balance, moneyFact(0, asOf, 'reported')).grade,
     asOf: String(row.asOf ?? asOf), coverage: String(row.coverage ?? row.coverageMode ?? 'Your entries'),
-    archived: row.archived === true || row.status === 'archived', statementDay: row.statementDay ? Number(row.statementDay) : null, dueDay: row.dueDay ? Number(row.dueDay) : null };
+    archived: row.archived === true || row.status === 'archived', statementDay: row.statementDay ? Number(row.statementDay) : null, dueDay: row.dueDay ? Number(row.dueDay) : null,
+    ...(typeof row.balanceSource === 'string' && ['statement', 'alert', 'provider', 'manual', 'ledger'].includes(row.balanceSource)
+      ? { balanceSource: row.balanceSource as Account['balanceSource'], balanceIncludesEntries: row.balanceIncludesEntries === true, balanceIncludesManual: row.balanceIncludesManual === true } : {}),
+    statementThrough: typeof row.statementThrough === 'string' ? row.statementThrough : null };
 }
 function entryRow(value: unknown): Entry {
   const row = record(camel(value));

@@ -12,8 +12,8 @@ import { useOnline } from '../../ui/v7/savedCopy';
 import { MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText } from './components';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
-import { formText, SelectField } from './forms';
-import { moneyDate, parseRupees } from './format';
+import { MoneyDateChoices, formText, SelectField } from './forms';
+import { moneyViewDate, moneyDate, parseRupees } from './format';
 import { useMoneyImportFile } from './importFile';
 import { parseInvestmentImport } from './parseInvestmentImport';
 
@@ -116,7 +116,7 @@ export function InvestmentImport({ snapshot }: { snapshot: MoneySnapshot }) {
       </SelectField>
       {!accounts.length && <MoneyLink to="/money/accounts/new" state={{ kind: kind === 'epf' ? 'epf' : 'investment' }}>Add {kind === 'epf' ? 'EPF account' : 'investment account'}</MoneyLink>}
       {kind === 'tradebook' && <SelectField label="Settlement cash account" name="cashAccountId" required><option value="">Choose account</option>{cash.map(account => <option key={account.id} value={account.id}><PrivateText>{accountName(account)}</PrivateText></option>)}</SelectField>}
-      <Field label="Valuation or statement date" name="asOfOn" type="date" required/>
+      <MoneyDateChoices today={moneyViewDate(snapshot)} label="Valuation or statement date" name="asOfOn" required/>
       {kind === 'epf' && <div className="money-form-columns"><Field name="employee" label="Opening employee balance (₹)" inputMode="decimal" required/>
         <Field name="employer" label="Opening employer balance (₹)" inputMode="decimal" required/></div>}
       <Field label="Investment document" type="file" accept={acceptedExtensions[kind]} disabled={busy} onChange={event => { setFile(event.target.files?.[0] ?? null); setProofs([]); setError(''); setPassword(false); }}/>

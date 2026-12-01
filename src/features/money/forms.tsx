@@ -1,5 +1,8 @@
-import { useEffect, useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { CalendarDays } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { clearMoneyCaptureDraft, readMoneyCaptureDraft, type MoneyCaptureRoute } from '../../data/money/capture';
+import { moneyDate } from './format';
+import './transactions.css';
 
 export function SelectField({ label, children, id, className, ...props }: ComponentProps<'select'> & { label: ReactNode }) {
   const generatedId = useId();
@@ -18,6 +21,93 @@ export function TextareaField({ label, id, className, ...props }: ComponentProps
 }
 
 export function formText(form: FormData, name: string): string { return String(form.get(name) ?? '').trim(); }
+
+export function shiftMoneyDay(on: string, days: number): string {
+  const date = new Date(`${on}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function MoneyChoice({ selected, className = '', ...props }: ComponentProps<'button'> & { selected?: boolean }) {
+  return <button type="button" className={`money-choice ${className}`} data-v7-state="chip" aria-pressed={selected} {...props}/>;
+}
+
+export function MoneyDateChoices({ label, name, today, value: controlled, defaultValue = '', onChange, min, max, optional = false, required = false, readOnly = false }: {
+  label: string; name: string; today: string; value?: string; defaultValue?: string; onChange?: (value: string) => void;
+  min?: string; max?: string; optional?: boolean; required?: boolean; readOnly?: boolean;
+}) {
+  const native = useRef<HTMLInputElement>(null), trigger = useRef<HTMLSpanElement>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [fallback, setFallback] = useState(false);
+  const [error, setError] = useState('');
+  const feedback = useId();
+  const value = controlled ?? selected ?? defaultValue;
+  const yesterday = shiftMoneyDay(today, -1);
+  const within = (date: string) => (!min || date >= min) && (!max || date <= max);
+  const custom = Boolean(value && value !== today && value !== yesterday);
+  useEffect(() => {
+    const form = native.current?.form;
+    const reset = () => { setSelected(null); setError(''); setFallback(false); };
+    form?.addEventListener('reset', reset);
+    return () => form?.removeEventListener('reset', reset);
+  }, [readOnly]);
+  function choose(day: string) {
+    if (controlled === undefined) setSelected(day);
+    onChange?.(day);
+    setError('');
+    setFallback(false);
+  }
+  function pick() {
+    try { if (native.current?.showPicker) { native.current.showPicker(); return; } } catch { /* Use the visible native control when a picker is unavailable. */ }
+    setFallback(true);
+  }
+  useEffect(() => { if (fallback) native.current?.focus(); }, [fallback]);
+  return <fieldset className="money-date-choices" aria-describedby={error ? feedback : undefined}>
+    <legend>{label}{optional && ' (optional)'}</legend>
+    {readOnly ? <><span>{moneyDate(value)}</span><input type="hidden" name={name} value={value}/></> : <div className="money-choices">
+      {within(today) && <MoneyChoice selected={value === today} onClick={() => choose(today)}>Today</MoneyChoice>}
+      {within(yesterday) && <MoneyChoice selected={value === yesterday} onClick={() => choose(yesterday)}>Yesterday</MoneyChoice>}
+      <span ref={trigger} className="money-date-trigger">
+        <MoneyChoice selected={custom} aria-label={custom ? `Change ${label.toLowerCase()}, ${moneyDate(value)}` : `Pick ${label.toLowerCase()}`} onClick={pick}>
+          <CalendarDays size={15} aria-hidden="true"/>{custom ? moneyDate(value) : 'Pick…'}
+        </MoneyChoice>
+        <input ref={native} tabIndex={fallback ? undefined : -1} aria-hidden={fallback ? undefined : true} aria-label={`${label} picker`}
+          className={fallback ? 'v7-field' : 'money-date-native'} type="date" name={name} min={min} max={max} value={value} required={required}
+          onInvalid={event => {
+            event.preventDefault();
+            setError(event.currentTarget.validity.valueMissing ? 'Choose a date.' : 'Choose a date in the allowed range.');
+            trigger.current?.querySelector('button')?.focus();
+          }} onChange={event => { const day = event.target.value; if (day || optional || !required) choose(day); }}/>
+      </span>
+      {optional && value && <MoneyChoice onClick={() => choose('')}>Clear date</MoneyChoice>}
+    </div>}
+    {error && <p id={feedback} role="alert" className="money-error">{error}</p>}
+  </fieldset>;
+}
+
+export function MoneyTaskAction({ children }: { children: ReactNode }) {
+  const footer = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = footer.current;
+    const viewport = window.visualViewport;
+    if (!node || !viewport) return;
+    function align() {
+      if (!node || !viewport) return;
+      const offset = viewport.scale === 1 ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
+      node.style.setProperty('--money-keyboard-offset', `${offset}px`);
+    }
+    align();
+    viewport.addEventListener('resize', align);
+    viewport.addEventListener('scroll', align);
+    window.addEventListener('resize', align);
+    return () => {
+      viewport.removeEventListener('resize', align);
+      viewport.removeEventListener('scroll', align);
+      window.removeEventListener('resize', align);
+    };
+  }, []);
+  return <div className="money-task-action" ref={footer}><div>{children}</div></div>;
+}
 
 /** Read while rendering, then consume only after the destination has mounted. */
 export function useMoneyCaptureDraft(route: MoneyCaptureRoute | null): string {

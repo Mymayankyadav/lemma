@@ -227,7 +227,7 @@ export function MoneySettingsPage({ snapshot }: { snapshot: MoneySnapshot }) {
     <div className="money-two-columns">
       <MoneySection title="Safety"><form className="v7-card money-form" onSubmit={save}>
         <div className="money-form-columns"><Field name="reserve" key={`reserve-${hidden}-${settings.reserveMinor}`} label="Protected reserve (₹)" inputMode="decimal" defaultValue={hidden ? '' : String(settings.reserveMinor / 100)}/>
-          <SelectField label="Certainty" name="certainty" key={settings.certainty} defaultValue={settings.certainty}><option value={90}>Comfortable 90%</option><option value={95}>Careful 95%</option><option value={99}>Very careful 99%</option></SelectField></div>
+          <SelectField label="Confidence" name="certainty" key={settings.certainty} defaultValue={settings.certainty}><option value={90}>Relaxed 90%</option><option value={95}>Careful 95%</option><option value={99}>Strict 99%</option></SelectField></div>
         {hidden && <ShowAmounts>Show current reserve</ShowAmounts>}
         <div className="money-form-columns"><Field name="horizonDays" key={settings.horizonDays} label="Forecast days" type="number" min={1} max={400} required defaultValue={settings.horizonDays}/>
           <Field name="retentionYears" key={settings.retentionYears} label="Evidence retention (years)" type="number" min={1} max={10} required defaultValue={settings.retentionYears}/></div>

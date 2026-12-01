@@ -7,8 +7,8 @@ import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, Priv
 import { CategoryRules } from './CategoryRules';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
-import { formText, SelectField } from './forms';
-import { moneyDate, parseRupees } from './format';
+import { MoneyDateChoices, formText, SelectField } from './forms';
+import { moneyViewDate, moneyDate, parseRupees } from './format';
 import { ObligationRow } from './Overview';
 
 function EnvelopeBar({ row, date }: { row: Envelope; date: string }) {
@@ -149,7 +149,7 @@ export function Bills({ snapshot }: { snapshot: MoneySnapshot }) {
       <form className="money-form" onSubmit={save}>
         <Field label="Name" name="label" maxLength={120} defaultValue={bill?.label} required autoFocus/>
         <div className="money-form-columns"><SelectField label="Type" name="kind" defaultValue={bill?.kind ?? 'bill'}><option value="bill">Bill</option><option value="income">Income</option><option value="sip">SIP</option><option value="card_due">Card due</option></SelectField>
-          <Field label="Due date" name="dueOn" type="date" required defaultValue={bill?.dueOn ?? snapshot.asOf.slice(0, 10)}/></div>
+          <MoneyDateChoices today={moneyViewDate(snapshot)} label="Due date" name="dueOn" required defaultValue={bill?.dueOn ?? snapshot.asOf.slice(0, 10)}/></div>
         <div className="money-form-columns"><Field key={`bill-${hidden}`} label="Amount (₹)" name="amountMinor" inputMode="decimal" required defaultValue={bill && !hidden ? String(Math.abs(bill.amountMinor) / 100) : ''}/>
           <SelectField label="Account" name="accountId" defaultValue={bill?.accountId ?? ''}><option value="">Choose later</option>{snapshot.accounts.filter(row => !row.archived).map(row => <option key={row.id} value={row.id}><PrivateText>{accountName(row)}</PrivateText></option>)}</SelectField></div>
         {bill && hidden && <ShowAmounts>Show current amount</ShowAmounts>}

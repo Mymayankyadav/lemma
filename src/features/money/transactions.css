@@ -1,0 +1,109 @@
+@layer v7-components {
+  .money-choices {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--v7-space-1) var(--v7-space-2);
+    min-width: 0;
+  }
+  .money-choice {
+    display: inline-flex;
+    gap: .35em;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+    padding: 0 .65em;
+    border: 1px solid var(--v7-role-border-default);
+    border-radius: var(--v7-round);
+    background: transparent;
+    color: var(--v7-role-text-primary);
+    font-size: var(--v7-type-supporting);
+    line-height: 1.15;
+    text-align: start;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .money-choice svg { flex: none; }
+  .money-choice[aria-pressed="true"] {
+    border-color: var(--v7-role-selection-fg);
+    background: var(--v7-role-selection-subtle);
+    color: var(--v7-role-selection-fg);
+    font-weight: var(--v7-semibold);
+  }
+  .money-choice[aria-pressed="true"] > svg:first-child { color: currentColor; }
+  .money-date-choices, .money-choice-field { min-width: 0; padding: 0; border: 0; }
+  .money-date-trigger { position: relative; max-width: 100%; }
+  .money-date-trigger > .v7-field { display: block; margin-top: var(--v7-space-1); }
+  .money-date-native { position: absolute; inset: auto 0 0; width: 100%; height: 1px; opacity: 0; pointer-events: none; }
+
+  .money-task-form {
+    padding-block-end: calc(5.5rem + var(--v7-safe-bottom, env(safe-area-inset-bottom, 0px)));
+    gap: var(--v7-space-4);
+  }
+  .money-task-action {
+    position: fixed;
+    z-index: var(--v7-z-sticky);
+    inset-inline: 0;
+    bottom: var(--money-keyboard-offset, 0px);
+    padding: var(--v7-space-2) var(--v7-page-margin) max(var(--v7-space-2), var(--v7-safe-bottom, env(safe-area-inset-bottom, 0px)));
+    border-block-start: 1px solid var(--v7-role-border-subtle);
+    background: var(--v7-role-surface-page);
+  }
+  .money-task-action > div { max-width: 34rem; margin-inline: auto; }
+  .money-task-action .v7-button { width: 100%; min-height: 48px; }
+  .money-task-action .v7-button:disabled:not([aria-busy="true"]) {
+    opacity: 1;
+    background: var(--v7-role-surface-track);
+    color: var(--v7-role-text-secondary);
+    border-color: var(--v7-role-border-default);
+  }
+  .money-task-form .v7-field, .money-date-trigger > .v7-field { scroll-margin-block: 5rem; }
+  .money-task-form .money-amount-input {
+    min-height: 4rem;
+    background: var(--v7-role-surface-raised);
+    font-size: clamp(1.75rem, 8vw, 2.5rem);
+    font-variant-numeric: tabular-nums;
+  }
+  .money-task-form .money-amount-input::placeholder { opacity: .65; }
+  .money-entry-optional > summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; color: var(--v7-role-link-fg); }
+  .money-entry-optional[open] > summary { margin-block-end: var(--v7-space-2); }
+
+  .money-entry-filters { display: flex; align-items: center; flex-wrap: wrap; gap: var(--v7-space-1) var(--v7-space-2); }
+  .money-entry-list { display: grid; gap: var(--v7-space-2); }
+  .v7-card.money-ledger-day { padding: 0 var(--v7-space-3); }
+  .money-ledger-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--v7-space-2);
+    padding-block: var(--v7-space-1);
+    border-block-end: 1px solid var(--v7-role-border-subtle);
+    color: var(--v7-role-text-secondary);
+    font: var(--v7-medium) var(--v7-type-caption)/1.4 var(--v7-sans);
+  }
+  .money-ledger-day .money-row { min-height: 44px; padding-block: var(--v7-space-1); gap: var(--v7-space-2); }
+  .money-ledger-day .money-row-leading { min-width: 26px; }
+  .money-entry-icon {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: var(--v7-radius-1);
+    background: var(--v7-role-surface-sunken);
+    font-size: var(--v7-type-caption);
+    font-weight: var(--v7-semibold);
+  }
+  .money-entry-icon svg { width: 16px; height: 16px; }
+  .money-entry-income { color: var(--v7-role-status-success); }
+  .money-entry-amount { color: var(--v7-role-text-primary); font-weight: var(--v7-semibold); }
+  .money-entry-amount.money-entry-income { color: var(--v7-role-status-success); }
+  .money-entry-list .money-chip { font-size: var(--v7-type-caption); }
+  .money-entry-notice { color: var(--v7-role-text-secondary); font-size: var(--v7-type-caption); }
+
+  .money-decision-examples { display: grid; gap: var(--v7-space-2); justify-items: start; }
+  .money-decision-question { color: var(--v7-role-text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .money-task-form textarea.money-ask-note { min-height: 6rem; }
+}

@@ -10,7 +10,7 @@ import { makeMoneyCommand, moneyToday } from '../../data/money/value';
 import { Button, Field, Sheet } from '../../ui/v7/components';
 import { Amount, Grade, MoneyError, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
-import { formText, SelectField } from './forms';
+import { MoneyDateChoices, formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
 
 function nextYear(on: string) {
@@ -151,8 +151,8 @@ export function Interest({ account, snapshot }: { account: Account; snapshot: Mo
     {open && projectedKind && <Sheet open title="Project interest" onClose={() => setOpen(false)} className="money-sheet">
       <form className="money-form" onSubmit={calculate}>
         {covered && <label className="money-check"><input type="checkbox" checked={ledgerRate} onChange={event => setLedgerRate(event.target.checked)}/> Use complete daily ledger balances</label>}
-        <div className="money-form-columns"><Field key={String(ledgerRate)} name="from" label="Rate and balance start" type="date" defaultValue={ledgerRate ? evidence.data?.fromOn : `${today.slice(0, 7)}-01`} readOnly={ledgerRate} required/>
-          <Field name="through" label={projectedKind === 'fd' ? 'Maturity date' : 'End of projection'} type="date" defaultValue={projectedKind === 'fd' ? nextYear(today) : `${today.slice(0, 4)}-12-31`} required/></div>
+        <div className="money-form-columns"><MoneyDateChoices today={today} key={String(ledgerRate)} name="from" label="Rate and balance start" defaultValue={ledgerRate ? evidence.data?.fromOn : `${today.slice(0, 7)}-01`} readOnly={ledgerRate} required/>
+          <MoneyDateChoices today={today} name="through" label={projectedKind === 'fd' ? 'Maturity date' : 'End of projection'} defaultValue={projectedKind === 'fd' ? nextYear(today) : `${today.slice(0, 4)}-12-31`} required/></div>
         <div className="money-form-columns">{!ledgerRate && <Field name="principal" label={projectedKind === 'epf' ? 'Employee EPF balance (₹)' : projectedKind === 'fd' ? 'Deposit principal (₹)' : 'Opening balance (₹)'} inputMode="decimal" required/>}
           {projectedKind === 'epf' && <Field name="employer" label="Employer EPF balance (₹)" inputMode="decimal" required/>}
           <Field name="rate" label="Annual interest rate (%)" type="number" min={0} max={50} step="0.01" required/></div>

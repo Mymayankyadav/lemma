@@ -10,7 +10,7 @@ import { Disclosure } from '../../ui/v7/Disclosure';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { localClockInstant, localWallParts } from '../time-log/local-time';
 import { Grade, MoneyError, MoneyRow, MoneySection } from './components';
-import { formText, SelectField } from './forms';
+import { MoneyDateChoices, formText, SelectField } from './forms';
 import { moneyDate } from './format';
 
 type Context = NonNullable<Awaited<ReturnType<MoneyApi['travelOutcome']>>>;
@@ -77,13 +77,12 @@ function TravelOutcomeForm({ proof, context, zone, onSaved, onClose }: {
   return <Sheet open title="Record actual trip times" className="money-sheet" onClose={() => { if (!busy) onClose(); }}>
     <form className="money-form" onSubmit={save}>
       <div className="money-form-columns">
-        <Field label="Departure date" type="date" min={earliest} max={today} readOnly={!!proof.neededOn} value={departedOn} onChange={event => {
-          const day = event.target.value;
+        <MoneyDateChoices label="Departure date" name="departedOn" today={today} min={earliest} max={today} readOnly={!!proof.neededOn} value={departedOn} onChange={day => {
           if (arrivedOn === departedOn) setArrivedOn(day);
           setDepartedOn(day);
         }} required/>
         <Field label="Actual departure" type="time" step={1} value={departure} onChange={event => setDeparture(event.target.value)} disabled={busy} required/>
-        <Field label="Arrival date" type="date" min={departedOn} max={today} value={arrivedOn} onChange={event => setArrivedOn(event.target.value)} required/>
+        <MoneyDateChoices label="Arrival date" name="arrivedOn" today={today} min={departedOn} max={today} value={arrivedOn} onChange={setArrivedOn} required/>
         <Field label="Actual arrival" type="time" step={1} value={arrival} onChange={event => setArrival(event.target.value)} disabled={busy} required/>
       </div>
       {context.legTypes.length > 0 && <Disclosure label="Report individual legs" defaultOpen={!!existing?.legs?.length}>

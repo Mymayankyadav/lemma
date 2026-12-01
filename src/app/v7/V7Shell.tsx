@@ -268,11 +268,14 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  },[key,navigation]);
  useEffect(()=>{
   const open=(event:Event)=>{
-   const opener=(event as CustomEvent<HTMLElement>).detail??document.activeElement;
-   setSearching(current=>current?.key===key?current:{key,opener:opener instanceof HTMLElement?opener:null,moneyOnly:opener instanceof HTMLElement&&opener.hasAttribute('data-money-search')});
+   const trigger=(event as CustomEvent<HTMLElement>).detail;
+   const candidate=trigger??document.activeElement;
+   const opener=candidate instanceof HTMLElement?candidate:null;
+   const moneyOnly=Boolean(opener?.hasAttribute('data-money-search'))||(!trigger&&/^\/money(?:\/|$)/.test(location.pathname));
+   setSearching(current=>current?.key===key?current:{key,opener,moneyOnly});
   };
   window.addEventListener('v7:search',open);return()=>window.removeEventListener('v7:search',open);
- },[key]);
+ },[key,location.pathname]);
  function searchOpener(){
   const opener=searching?.opener;
   if(opener?.isConnected&&opener!==document.body&&opener.getClientRects().length>0)return opener;

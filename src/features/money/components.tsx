@@ -1,8 +1,8 @@
 import { useAnimatedNumber } from '../../ui/v7/useAnimatedNumber';
 import { AsOf } from '../../ui/v7/AsOf';
 import { Button, Sheet, Skeleton } from '../../ui/v7/components';
-import { Check, ChevronRight, CircleHelp, Clock3, Equal, Eye, PencilLine, TriangleAlert, Waves } from 'lucide-react';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronRight, Eye, EyeOff, TriangleAlert } from 'lucide-react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import type { EvidenceGrade } from '../../data/money/contract';
 import { hiddenAmount, maskMoney, moneyClock, moneyDate, moneyText } from './format';
@@ -18,49 +18,48 @@ export type MoneyEvidence = {
 };
 
 const gradeNames: Record<MoneyGrade, string> = {
-  confirmed: 'Confirmed', derived: 'Derived', alert: 'Bank alert', reported: 'You said',
-  estimated: 'Estimated', stale: 'Stale', missing: 'Missing',
+  confirmed: 'On record', derived: '', alert: 'Bank alert', reported: 'Entered by you',
+  estimated: 'Estimate', stale: 'Last updated', missing: 'Unavailable',
 };
-const gradeIcons = { confirmed: Check, derived: Equal, alert: Waves, reported: PencilLine, stale: Clock3, missing: CircleHelp };
 
-export function Grade({ grade, asOf, learning }: { grade: MoneyGrade; asOf?: string | null; learning?: boolean }) {
-  const Icon = grade === 'estimated' ? null : gradeIcons[grade];
+export function Grade({ grade, asOf }: { grade: MoneyGrade; asOf?: string | null; learning?: boolean }) {
+  if (grade === 'derived') return null;
   return <span className="money-grade" data-grade={grade}>
-    {Icon ? <Icon aria-hidden="true"/> : <span className="money-estimate-glyph" aria-hidden="true">≈</span>}
-    <span>{gradeNames[grade]}{grade === 'stale' && asOf ? ` · ${moneyDate(asOf)}` : learning ? ' · learning' : ''}</span>
+    {grade === 'estimated' ? '≈ ' : ''}{gradeNames[grade]}{(grade === 'stale' || grade === 'confirmed') && asOf ? ` · ${moneyDate(asOf)}` : ''}
   </span>;
 }
 
 type EvidenceDetail = { label: string; fact: MoneyEvidence; correction?: string };
-type Privacy = { hidden: boolean; reveal: () => void; evidence: (value: EvidenceDetail) => void };
-const MoneyPrivacy = createContext<Privacy>({ hidden: true, reveal: () => undefined, evidence: () => undefined });
+type Privacy = { hidden: boolean; conceal: () => void; reveal: () => void; evidence: (value: EvidenceDetail) => void };
+const MoneyPrivacy = createContext<Privacy>({ hidden: true, conceal: () => undefined, reveal: () => undefined, evidence: () => undefined });
 
 export function MoneyPrivacyProvider({ blur = true, children }: { blur?: boolean; children: ReactNode }) {
   const { key } = useLocation();
-  const [shownOn, setShownOn] = useState<string | null>(null);
+  const [override, setOverride] = useState<{ key: string; hidden: boolean } | null>(null);
   const [active, setActive] = useState<(EvidenceDetail & { key: string }) | null>(null);
   useEffect(() => {
     function conceal() {
       if (document.visibilityState === 'hidden') {
-        setShownOn(null);
+        setOverride({ key, hidden: true });
         setActive(null);
       }
     }
     document.addEventListener('visibilitychange', conceal);
     return () => document.removeEventListener('visibilitychange', conceal);
-  }, []);
-  const hidden = blur && shownOn !== key;
-  const value = { hidden, reveal: () => setShownOn(key), evidence: (detail: EvidenceDetail) => setActive({ ...detail, key }) };
+  }, [key]);
+  const hidden = override?.key === key ? override.hidden : blur;
+  const detailText = active?.key === key ? factText(active.fact, hidden, true) : '';
+  const value = { hidden, reveal: () => setOverride({ key, hidden: false }), conceal: () => setOverride({ key, hidden: true }), evidence: (detail: EvidenceDetail) => setActive({ ...detail, key }) };
   return <MoneyPrivacy.Provider value={value}>
     {children}
     {active?.key === key && <Sheet open title={active.label} onClose={() => setActive(null)} className="money-sheet">
       <div className="money-stack money-evidence">
-        <div className="money-between"><span className="money-figure-value">{factText(active.fact, hidden, true)}</span><Grade grade={active.fact.grade} asOf={active.fact.asOf}/></div>
+        <div className="money-between"><span className="money-figure-value">{detailText === hiddenAmount ? <HiddenMoney/> : detailText.replaceAll(hiddenAmount, 'hidden amount')}</span><Grade grade={active.fact.grade} asOf={active.fact.asOf}/></div>
         {active.fact.asOf && <p className="money-meta">As of {moneyDate(active.fact.asOf)} at {moneyClock(active.fact.asOf)}</p>}
-        {active.fact.note && <p>{hidden ? maskMoney(active.fact.note) : active.fact.note}</p>}
+        {active.fact.note && <p><PrivateText>{active.fact.note}</PrivateText></p>}
         {!!active.fact.basis?.length && <section className="money-stack">
           <h3 className="money-label">Basis</h3>
-          <ul className="money-evidence-list">{active.fact.basis.map((item, index) => <li key={index}>{hidden ? maskMoney(item) : item}</li>)}</ul>
+          <ul className="money-evidence-list">{active.fact.basis.map((item, index) => <li key={index}><PrivateText>{item}</PrivateText></li>)}</ul>
         </section>}
         {active.correction && <Link className="money-action" to={active.correction} onClick={() => setActive(null)}>Fix this</Link>}
       </div>
@@ -77,49 +76,36 @@ export function factText(fact: MoneyEvidence, hidden: boolean, detail = false): 
   return `${fact.value}${fact.unit === '%' ? '%' : ` ${fact.unit}`}`;
 }
 
+function HiddenMoney() {
+  return <><span className="money-mask" aria-hidden="true">{hiddenAmount}</span><span className="v7-sr-only">Amount hidden</span></>;
+}
+
 export function Amount({ minor, compact, detail, signed }: { minor?: number | null; compact?: boolean; detail?: boolean; signed?: boolean }) {
   const { hidden } = useMoneyPrivacy();
   if (minor == null || !Number.isSafeInteger(minor)) return <>—</>;
-  return <span className="money-number">{hidden ? hiddenAmount : moneyText(minor, { compact, detail, signed })}</span>;
+  return <span className="money-number">{hidden ? <HiddenMoney/> : moneyText(minor, { compact, detail, signed })}</span>;
 }
 
 export function PrivateText({ children }: { children?: string | null }) {
   const { hidden } = useMoneyPrivacy();
-  return <>{hidden ? maskMoney(children) : children}</>;
+  return <>{hidden ? maskMoney(children).replaceAll(hiddenAmount, 'hidden amount') : children}</>;
 }
 
 export function MoneyFigure({ fact, label, detail, hero, compact, subtitle, correction, learning, certainty }: {
   fact: MoneyEvidence; label: string; detail?: boolean; hero?: boolean; compact?: boolean; subtitle?: ReactNode; correction?: string; learning?: boolean; certainty?: number;
 }) {
   const { hidden, reveal, evidence } = useMoneyPrivacy();
-  const local = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const suppress = useRef(false);
-  const { key } = useLocation();
-  const [single, setSingle] = useState<string | null>(null);
-  const concealed = hidden && single !== key;
+  const concealed = hidden;
   const value = typeof fact.value === 'number' && fact.grade !== 'missing' ? fact.value : null;
   const monetary = value !== null && (!fact.unit || fact.unit === 'INR_minor');
   const animated = useAnimatedNumber(value ?? 0, Boolean(hero && monetary && !concealed), 260);
-  function stop() { if (local.current !== null) clearTimeout(local.current); local.current = null; }
-  useEffect(() => {
-    function privacyChanged() { if (document.visibilityState === 'hidden') { stop(); setSingle(null); } }
-    document.addEventListener('visibilitychange', privacyChanged);
-    return () => { stop(); document.removeEventListener('visibilitychange', privacyChanged); };
-  }, []);
-  function start() {
-    stop();
-    suppress.current = false;
-    if (monetary && concealed) local.current = setTimeout(() => { suppress.current = true; setSingle(key); }, 300);
-  }
   const content = monetary ? concealed ? hiddenAmount : moneyText(hero ? animated : value, { detail, compact }) : factText(fact, concealed, detail);
   const displayLabel = concealed ? maskMoney(label) : label;
-  const ariaLabel = monetary && concealed ? `${displayLabel}. Amount hidden. Double-tap to show`
+  const ariaLabel = monetary && concealed ? `${displayLabel.replaceAll(hiddenAmount, 'hidden amount')}. Amount hidden. Double-tap to show`
     : certainty !== undefined && monetary ? `${label}, ${content}, ${gradeNames[fact.grade]}, ${certainty}% certainty` : undefined;
   return <button type="button" className={`money-figure${hero ? ' money-figure-hero' : ' v7-card'}`} data-v7-state={hero ? 'row' : 'card'}
     aria-label={ariaLabel} aria-haspopup={monetary && concealed ? undefined : 'dialog'}
-    onPointerDown={start} onPointerUp={stop} onPointerCancel={stop} onPointerLeave={stop}
     onClick={() => {
-      if (suppress.current) { suppress.current = false; return; }
       if (monetary && concealed) reveal();
       else evidence({ label, fact, correction });
     }}>
@@ -134,17 +120,16 @@ export function ShowAmounts({ children = 'Show amounts' }: { children?: ReactNod
   return hidden ? <button type="button" data-v7-state="button" className="money-quiet-action" onClick={reveal}><Eye aria-hidden="true"/>{children}</button> : null;
 }
 
+/** Applies to the full view, including evidence and chart data. */
+export function MoneyVisibility() {
+  const { hidden, reveal, conceal } = useMoneyPrivacy();
+  const Icon = hidden ? Eye : EyeOff;
+  const label = hidden ? 'Show amounts' : 'Hide amounts';
+  return <button type="button" aria-label={label} title={label} onClick={hidden ? reveal : conceal}><Icon aria-hidden="true"/></button>;
+}
+
 export function MoneyTabs({ label, links, current }: { label: string; links: readonly { to: string; label: string }[]; current: string }) {
-  const root = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const box = root.current, active = box?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!box || !active) return;
-    const { left, right } = box.getBoundingClientRect();
-    const item = active.getBoundingClientRect();
-    if (item.left < left) box.scrollLeft += item.left - left - 4;
-    else if (item.right > right) box.scrollLeft += item.right - right + 4;
-  }, [current]);
-  return <nav aria-label={label} className="money-tabs" ref={root}>
+  return <nav aria-label={label} className={label === 'Money' ? 'money-tabs money-tabs-primary' : 'money-tabs money-tabs-secondary'}>
     {links.map(({ to, label: tab }) => <Link key={to} to={to} data-v7-state="tab" aria-current={to === current ? 'page' : undefined}>{tab}</Link>)}
   </nav>;
 }

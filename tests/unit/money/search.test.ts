@@ -22,7 +22,7 @@ it('finds an entry by its note or exact amount while preserving masked labels', 
 
   for (const query of ['club meeting', '120', '₹120.00']) {
     expect(results(query)).toHaveLength(1);
-    expect(results(query)[0]).toMatchObject({ to: `/money/spend/e/${entry.id}`, title: 'Canteen ₹ ••,•••' });
+    expect(results(query)[0]).toMatchObject({ to: `/money/spend/e/${entry.id}`, title: 'Canteen ₹ •••••' });
   }
   expect(results('₹12')).toHaveLength(0);
 });

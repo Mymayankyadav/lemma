@@ -2,115 +2,76 @@ import { ChartSpline } from 'lucide-react';
 import { scaleLinear } from 'd3-scale';
 import { area, line } from 'd3-shape';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { useMotionReduced } from '../../ui/v7/effects';
-import { durations } from '../../ui/v7/motion';
-import { ShowAmounts, useMoneyPrivacy } from './components';
+import { Amount, useMoneyPrivacy } from './components';
 import { moneyDate, moneyText } from './format';
+import type { CashChart, CashEventItem, CashPoint } from './forecastPresentation';
+import './forecast.css';
 
-export type CashPoint = { date: string; q05: number; q25?: number; q50: number; q75?: number; q95: number };
-export type CashChart = {
-  points: readonly CashPoint[];
-  reserveMinor: number;
-  lowest?: { date: string; amountMinor: number } | null;
-  income?: { date: string; amountMinor: number; label: string } | null;
-};
+export type { CashChart, CashPoint } from './forecastPresentation';
 
-function cashAxis(points: readonly CashPoint[], reserve: number, low: number | undefined, top: number, bottom: number) {
-  const min = Math.min(0, reserve, low ?? Infinity, ...points.map(point => point.q05));
-  const max = Math.max(min + 1, reserve, low ?? -Infinity, ...points.map(point => point.q95));
-  const jump = points.reduce((largest, point, index) => index > 0 && point.q50 - points[index - 1].q50 > largest.amount
-    ? { at: index, amount: point.q50 - points[index - 1].q50 } : largest, { at: 0, amount: 0 });
-  const lower = Math.max(reserve, ...points.slice(0, jump.at).map(point => point.q95));
-  const upper = Math.min(...points.slice(jump.at).map(point => point.q50));
-  const broken = jump.at > 0 && upper > lower && jump.amount > 3 * Math.max(lower - min, max - upper);
-  if (!broken) {
-    const y = scaleLinear().domain([min, max]).range([bottom, top]);
-    return { y, ticks: [min, max], broken: false, lower, upper };
+const monthDay = new Intl.DateTimeFormat('en-GB', { day: 'numeric', timeZone: 'UTC' });
+const plotDate = (date: string) => `${moneyDate(date, true)} ${monthDay.format(new Date(`${date}T00:00:00Z`))}`;
+const exactMoney = (minor: number | undefined) => moneyText(minor, { detail: minor != null && minor % 100 !== 0 });
+
+function groupedEvents(events: CashEventItem[]) {
+  const days = new Map<string, CashEventItem[]>();
+  for (const event of events) {
+    const day = days.get(event.date);
+    if (day) day.push(event);
+    else days.set(event.date, [event]);
   }
-  const middle = top + (bottom - top) * .36;
-  const y = scaleLinear().domain([min, lower, upper, max]).range([bottom, middle + 5, middle - 5, top]);
-  return { y, ticks: [min, lower, upper, max], broken: true, lower, upper };
+  return days;
 }
 
-function axisAmount(minor: number): string {
-  const rupees = Math.abs(minor) / 100;
-  return rupees >= 1000 && rupees < 100_000
-    ? `${minor < 0 ? '−' : ''}₹${Math.round(rupees / 1000)}k`
-    : moneyText(minor, { compact: true });
+function DailyCashTable({ chart }: { chart: CashChart }) {
+  const { points, certainty } = chart;
+  const expected = points.some(point => point.expected !== undefined);
+  const delayed = points.some(point => point.delayed !== undefined);
+  const range = points.some(point => point.range !== undefined);
+  const delayedRange = points.some(point => point.delayedRange !== undefined);
+  return <details className="money-chart-table">
+    <summary>Show as table</summary>
+    <div className="money-scroll-table">
+      <table>
+        <caption>Daily cash forecast</caption>
+        <thead><tr><th scope="col">End of day</th>
+          {expected && <th scope="col">{delayed ? 'Income on time' : 'Projected cash'}</th>}
+          {range && <th scope="col">{certainty}% range{delayed ? ', on time' : ''}</th>}
+          {delayed && <th scope="col">Income delayed</th>}
+          {delayedRange && <th scope="col">{certainty}% range, delayed</th>}
+        </tr></thead>
+        <tbody>{points.map(point => <tr key={point.date}>
+          <th scope="row">{moneyDate(point.date)}</th>
+          {expected && <td>{exactMoney(point.expected)}</td>}
+          {range && <td>{point.range ? `${exactMoney(point.range.lowMinor)} to ${exactMoney(point.range.highMinor)}` : '—'}</td>}
+          {delayed && <td>{exactMoney(point.delayed)}</td>}
+          {delayedRange && <td>{point.delayedRange ? `${exactMoney(point.delayedRange.lowMinor)} to ${exactMoney(point.delayedRange.highMinor)}` : '—'}</td>}
+        </tr>)}</tbody>
+        <tfoot>
+          {chart.openingMinor !== undefined && <tr><th scope="row">Opening balance</th><td>{exactMoney(chart.openingMinor)}</td></tr>}
+          <tr><th scope="row">Protected reserve</th><td>{exactMoney(chart.reserveMinor)}</td></tr>
+          {chart.decision && <>
+            <tr><th scope="row">Cash low on {moneyDate(chart.decision.date)}</th><td>{exactMoney(chart.decision.minimumMinor)}</td></tr>
+            <tr><th scope="row">Safe to spend</th><td>{exactMoney(chart.decision.amountMinor)}</td></tr>
+          </>}
+        </tfoot>
+      </table>
+    </div>
+  </details>;
 }
 
-const pathNumber = /-?\d+(?:\.\d+)?/g;
-const bandNames = ['outer', 'inner', 'median'] as const;
-type Band = typeof bandNames[number];
-type BandPaths = Partial<Record<Band, string>>;
-
-function CashBands({ alignment, outer, inner, median }: BandPaths & { alignment: string }) {
-  const reduced = useMotionReduced();
-  const plot = useRef<SVGGElement>(null);
-  const lastDrawn = useRef<{ alignment: string; paths: BandPaths } | null>(null);
-  useLayoutEffect(() => {
-    const paths = { outer, inner, median };
-    const prior = lastDrawn.current;
-    const node = plot.current;
-    if (!node) return;
-    const draw = (frame: BandPaths) => {
-      lastDrawn.current = { alignment, paths: frame };
-      for (const band of bandNames) if (frame[band]) node.querySelector(`[data-cash-band="${band}"]`)?.setAttribute('d', frame[band]!);
-    };
-    if (reduced || typeof requestAnimationFrame !== 'function' || prior?.alignment !== alignment ||
-        bandNames.every(band => paths[band] === prior.paths[band])) { draw(paths); return; }
-    const tweens = bandNames.flatMap(band => {
-      const start = prior.paths[band], end = paths[band];
-      if (!start || !end || start === end) return [];
-      const from = [...start.matchAll(pathNumber)].map(match => Number(match[0]));
-      const to = [...end.matchAll(pathNumber)].map(match => Number(match[0]));
-      return from.length === to.length ? [{ band, end, from, to }] : [];
-    });
-    if (!tweens.length) { draw(paths); return; }
-    const duration = durations.base * 1000;
-    let started: number | undefined;
-    let animation = 0;
-    draw({ ...paths, ...Object.fromEntries(tweens.map(({ band }) => [band, prior.paths[band]])) });
-    function step(now: number) {
-      started ??= now;
-      const progress = duration > 0 ? Math.min(1, (now - started) / duration) : 1;
-      if (progress === 1) { draw(paths); return; }
-      const ease = 1 - (1 - progress) ** 3;
-      const frame: BandPaths = { ...paths };
-      for (const tween of tweens) {
-        let index = 0;
-        frame[tween.band] = tween.end.replace(pathNumber, () => {
-          const value = tween.from[index] + (tween.to[index] - tween.from[index]) * ease;
-          index++;
-          return String(Math.round(value * 1000) / 1000);
-        });
-      }
-      draw(frame);
-      animation = requestAnimationFrame(step);
-    }
-    animation = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(animation);
-  }, [alignment, outer, inner, median, reduced]);
-  return <g ref={plot}>
-    {outer && <path d={outer} data-cash-band="outer" className="money-fan-outer"/>}
-    {inner && <path d={inner} data-cash-band="inner" className="money-fan-inner"/>}
-    <path d={median} data-cash-band="median" fill="none" className="money-fan-median"/>
-  </g>;
-}
-
-export function FanChart({ chart, large = false }: { chart: CashChart; large?: boolean }) {
+export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart; preview?: boolean; onEvent?: (date: string) => void }) {
   const { hidden } = useMoneyPrivacy();
-  const descriptionId = useId();
-  const { points, reserveMinor, lowest, income } = chart;
+  const id = useId();
   const plot = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(360);
-  const visible = !hidden && points.length > 0;
+  const visible = !hidden && chart.points.length > 0;
   useLayoutEffect(() => {
     const node = plot.current;
     if (!visible || !node) return;
     const measure = () => {
       const measured = Math.round(node.getBoundingClientRect().width);
-      if (measured > 0) setWidth(Math.max(195, measured));
+      if (measured > 0) setWidth(Math.max(165, measured));
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
@@ -118,69 +79,120 @@ export function FanChart({ chart, large = false }: { chart: CashChart; large?: b
     observer.observe(node);
     return () => observer.disconnect();
   }, [visible]);
-  if (!points.length) return <div className="v7-card money-chart-empty"><ChartSpline aria-hidden="true"/><p>Cash forecast unavailable.</p></div>;
-  if (hidden) return <div className={`v7-card money-chart-empty${large ? ' money-chart-large' : ''}`}><ChartSpline aria-hidden="true"/><ShowAmounts>Show cash forecast</ShowAmounts></div>;
+  if (!visible) return <div className="money-cash-empty">
+    <ChartSpline size={24} aria-hidden="true"/><p>{hidden ? 'Amounts hidden' : 'Cash forecast unavailable'}</p>
+  </div>;
 
-  const height = large ? 226 : 148;
-  const left = 9, right = width - 52, top = 18, bottom = height - 25;
-  const x = scaleLinear().domain([0, Math.max(1, points.length - 1)]).range([left, right]);
-  const { y, ticks, broken, lower, upper } = cashAxis(points, reserveMinor, lowest?.amountMinor, top, bottom);
-  const outer = area<CashPoint>().x((_, index) => x(index)).y0(point => y(point.q05)).y1(point => y(point.q95));
-  const hasOuter = points.some(point => point.q05 !== point.q95);
-  const hasInner = points.every(point => point.q25 != null && point.q75 != null);
-  const inner = area<CashPoint>().x((_, index) => x(index)).y0(point => y(point.q25 ?? point.q50)).y1(point => y(point.q75 ?? point.q50));
-  const median = line<CashPoint>().x((_, index) => x(index)).y(point => y(point.q50));
-  const lowIndex = lowest ? points.findIndex(point => point.date === lowest.date) : -1;
-  const incomeIndex = income ? points.findIndex(point => point.date === income.date) : -1;
-  const reserveY = y(reserveMinor);
-  const lowX = x(Math.max(0, lowIndex));
-  const lowY = y(lowest?.amountMinor ?? reserveMinor);
-  const lowLabelY = Math.min(bottom - 6, Math.max(reserveY, lowY) + 17);
-  const leftOfLowLabel = lowX < left + (right - left) / 2 + 30;
-  const lowLabelX = leftOfLowLabel ? lowX + 8 : lowX - 8;
-  const tickCount = Math.min(7, Math.max(2, Math.floor((right - left) / 40)));
+  const { points, openingMinor, reserveMinor, certainty, expectedIncome, decision } = chart;
+  const first = points[0], last = points[points.length - 1];
+  const height = preview ? 153 : 227;
+  const left = 10, right = width - 12, top = 16, bottom = height - 31;
+  const start = openingMinor ?? first.expected ?? first.delayed ?? 0;
+  const cap = Math.max(100, 1.5 * Math.max(start, reserveMinor));
+  const y = scaleLinear().domain([0, cap]).range([bottom, top]);
+  const yMarker = (value: number) => Math.min(bottom, Math.max(top, y(value)));
+  const firstIndex = openingMinor !== undefined ? 1 : 0;
   const lastIndex = points.length - 1;
-  const tickIndices = new Set(Array.from({ length: tickCount }, (_, index) => Math.round(index * lastIndex / (tickCount - 1))));
-  const visibleDates = points.map((point, index) => ({ ...point, index })).filter(point => tickIndices.has(point.index));
-  const lowestLabel = lowest ? `Lowest ${moneyDate(lowest.date, true)} · ${moneyText(lowest.amountMinor)}` : '';
-  const incomeLabel = income ? `${income.label} ${moneyDate(income.date, true)} ≈ ${moneyText(income.amountMinor, { signed: true })}` : '';
-  const summary = [
-    `Projected cash from ${moneyDate(points[0].date)} to ${moneyDate(points[points.length - 1].date)}.`,
-    !hasOuter ? 'The line shows one forecast path.' : hasInner ? 'The light band shows the 90% range and the dark band shows the 50% range around the median.' : 'The band shows the 90% range around the median.',
-    `Protected reserve ${moneyText(reserveMinor)}.`, lowestLabel ? `${lowestLabel}.` : '', incomeLabel ? `${incomeLabel}.` : '',
-    broken ? 'The cash axis compresses the gap around the expected increase.' : '',
-  ].filter(Boolean).join(' ');
+  const x = scaleLinear().domain([0, Math.max(1, lastIndex + firstIndex)]).range([left, right]);
+  const xPoint = (index: number) => x(index + firstIndex);
+  const center = (key: 'expected' | 'delayed') => line<CashPoint>().defined(point => point[key] !== undefined)
+    .x((_, index) => xPoint(index)).y(point => y(point[key]!))(points) ?? undefined;
+  const band = (key: 'range' | 'delayedRange') => area<CashPoint>().defined(point => point[key] !== undefined)
+    .x((_, index) => xPoint(index)).y0(point => y(point[key]!.lowMinor)).y1(point => y(point[key]!.highMinor))(points) ?? undefined;
+  const expectedCenter = center('expected'), delayedCenter = center('delayed');
+  const expectedRange = band('range'), delayedRange = band('delayedRange');
+  const openingValue = openingMinor !== undefined ? yMarker(openingMinor) : null;
+  const lowIndex = decision ? points.findIndex(point => point.date === decision.date) : -1;
+  const reserveY = y(reserveMinor);
+  const bracketX = lowIndex < 0 ? left : Math.min(right - 7, xPoint(lowIndex) + 11);
+  const tickCount = Math.min(points.length, Math.max(2, Math.floor((right - left) / 51)));
+  const ticks = new Set(Array.from({ length: tickCount }, (_, index) => tickCount > 1 ? Math.round(index * lastIndex / (tickCount - 1)) : 0));
+  const groups = groupedEvents(chart.events);
+  const eventPositions = points.flatMap((point, index) => {
+    const group = groups.get(point.date);
+    const value = point.expected ?? point.delayed;
+    return group && value !== undefined ? [{ group, date: point.date, x: xPoint(index), y: yMarker(value) }] : [];
+  });
+  const clipped = (key: 'expected' | 'delayed', above: boolean) => {
+    const amounts = points.flatMap((point, index) => {
+      const value = point[key];
+      return value !== undefined && (above ? value > cap : value < 0) ? [{ date: point.date, value, x: xPoint(index) }] : [];
+    });
+    return above ? amounts[0] : amounts.reduce<typeof amounts[number] | undefined>((lowest, point) =>
+      !lowest || point.value < lowest.value ? point : lowest, undefined);
+  };
+  const clippedHigh = clipped('expected', true), clippedLow = clipped('expected', false);
+  const clippedDelayedHigh = clipped('delayed', true), clippedDelayedLow = clipped('delayed', false);
+  const overflow = [clippedHigh && { ...clippedHigh, direction: 'up', delayed: false }, clippedLow && { ...clippedLow, direction: 'down', delayed: false },
+    clippedDelayedHigh && { ...clippedDelayedHigh, direction: 'up', delayed: true },
+    clippedDelayedLow && { ...clippedDelayedLow, direction: 'down', delayed: true }].filter((row): row is NonNullable<typeof row> => Boolean(row));
+  const caption = `Cash through ${moneyDate(last.date)}. Reserve ${exactMoney(reserveMinor)}.` +
+    (decision ? ` Cash low used for the allowance ${exactMoney(decision.minimumMinor)} on ${moneyDate(decision.date)}. Safe to spend ${exactMoney(decision.amountMinor)}.` : '');
 
-  return <figure className={`v7-card money-chart${large ? ' money-chart-large' : ''}`}>
-    <svg ref={plot} className="money-fan" width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={descriptionId}>
-      <title id={descriptionId}>{summary}</title>
-      <line x1={left} x2={left} y1={top} y2={bottom} className="money-chart-axis"/>
-      {broken && <rect x={left + 1} y={y(upper)} width={right - left - 1} height={y(lower) - y(upper)} className="money-chart-gap"/>}
-      <CashBands alignment={`${width}:${height}:${points.map(point => point.date).join(',')}`}
-        outer={hasOuter ? outer(points) ?? undefined : undefined} inner={hasInner ? inner(points) ?? undefined : undefined}
-        median={median(points) ?? undefined}/>
-      <line x1={left} x2={right} y1={reserveY} y2={reserveY} className="money-chart-reserve"/>
-      <text x={left + 4} y={Math.min(bottom - 2, reserveY + 14)} className="money-chart-reserve-label">Reserve {moneyText(reserveMinor, { compact: true })}</text>
-      {ticks.map((tick, index) => <text key={index} x={right + 12} y={y(tick) + (broken && tick === upper ? -1 : 4)} className="money-chart-label">{axisAmount(tick)}</text>)}
-      {broken && <path d={`M${right + 2},${y(lower)}l7,-5m-7,0l7,-5`} className="money-chart-axis"/>}
-      {incomeIndex >= 0 && <g>
-        <line x1={x(incomeIndex)} x2={x(incomeIndex)} y1={bottom - 8} y2={bottom} className="money-chart-axis"/>
-        <circle cx={x(incomeIndex)} cy={bottom - 8} r="2" className="money-chart-income"/>
-      </g>}
-      {lowest && lowIndex >= 0 && <g>
-        <line x1={lowX} x2={lowLabelX} y1={lowY} y2={lowLabelY - 10} className="money-chart-axis"/>
-        <circle cx={lowX} cy={lowY} r="4.5" className="money-chart-low"/>
-        <text x={lowLabelX} y={lowLabelY} textAnchor={leftOfLowLabel ? 'start' : 'end'} className="money-chart-low-label">{lowestLabel}</text>
-      </g>}
-      {visibleDates.map(point => <text key={point.date} x={x(point.index)} y={height - 7} textAnchor={point.index === 0 ? 'start' : 'middle'} className="money-chart-label">{moneyDate(point.date, true)}</text>)}
-    </svg>
-    <figcaption className="v7-sr-only">{summary}</figcaption>
-    {income && incomeIndex >= 0 && <p className="money-meta"><span aria-hidden="true">↗ </span>{incomeLabel}</p>}
-    <details className="money-chart-table">
-      <summary>Show as table</summary>
-      <div className="money-scroll-table"><table><caption>Daily cash forecast</caption><thead><tr><th scope="col">Date</th><th scope="col">90% low</th>{hasInner && <th scope="col">50% low</th>}<th scope="col">Median</th>{hasInner && <th scope="col">50% high</th>}<th scope="col">90% high</th></tr></thead>
-        <tbody>{points.map(point => <tr key={point.date}><th scope="row">{moneyDate(point.date)}</th>{(hasInner ? [point.q05, point.q25, point.q50, point.q75, point.q95] : [point.q05, point.q50, point.q95]).map((value, index) => <td key={index}>{moneyText(value)}</td>)}</tr>)}</tbody>
-      </table></div>
-    </details>
+  return <figure className={preview ? 'money-cash-figure' : 'v7-card money-cash-figure money-cash-detail'}>
+    <div className="money-cash-plot">
+      <svg ref={plot} className="money-cash-svg" viewBox={`0 0 ${width} ${height}`} width="100%" height={height}
+        role="img" aria-labelledby={`${id}-title`}>
+        <title id={`${id}-title`}>{caption}</title>
+        <defs><clipPath id={`${id}-clip`}><rect x={left} y={top} width={right - left} height={bottom - top}/></clipPath></defs>
+        <path d={`M${left},${top}V${bottom}H${right}`} className="money-cash-axis"/>
+        <g clipPath={`url(#${id}-clip)`}>
+          {expectedRange && <path d={expectedRange} className="money-cash-band"/>}
+          {delayedRange && <path d={delayedRange} className="money-cash-band money-cash-band-delayed"/>}
+          <line x1={left} x2={right} y1={reserveY} y2={reserveY} className="money-cash-reserve"/>
+          {openingMinor !== undefined && first.expected !== undefined &&
+            <line x1={left} x2={xPoint(0)} y1={y(openingMinor)} y2={y(first.expected)} className="money-cash-line"/>}
+          {openingMinor !== undefined && first.delayed !== undefined && (!expectedCenter || first.expected !== first.delayed) &&
+            <line x1={left} x2={xPoint(0)} y1={y(openingMinor)} y2={y(first.delayed)} className="money-cash-line money-cash-line-delayed"/>}
+          {expectedCenter && <path d={expectedCenter} className="money-cash-line"/>}
+          {delayedCenter && <path d={delayedCenter} className="money-cash-line money-cash-line-delayed"/>}
+        </g>
+        <text x={left + 5} y={bottom + 15} className="money-cash-axis-label">₹0</text>
+        <text x={left + 6} y={reserveY > bottom - 20 ? reserveY - 7 : reserveY + 15} className="money-cash-reserve-label">Reserve {moneyText(reserveMinor)}</text>
+        {openingValue !== null && <circle cx={left} cy={openingValue} r="3" className="money-cash-marker"/>}
+        {!preview && (last.expected ?? last.delayed) !== undefined &&
+          <circle cx={right} cy={yMarker((last.expected ?? last.delayed)!)} r="3" className="money-cash-marker"/>}
+        {overflow.map(point => <path key={`${point.direction}-${point.delayed ?? false}`} className={point.delayed ? 'money-cash-line money-cash-line-delayed' : 'money-cash-line'}
+          d={point.direction === 'up' ? `M${point.x - 4},${top + 4}l4,-5l4,5` : `M${point.x - 4},${bottom - 4}l4,5l4,-5`}/>)}
+        {eventPositions.map(point => <circle key={point.date} cx={point.x} cy={point.y} r={point.group.every(event => event.cardDue) ? 3 : 4}
+          className="money-cash-marker"/>)}
+        {decision && lowIndex >= 0 && <g>
+          <path d={`M${bracketX - 3},${yMarker(decision.minimumMinor)}H${bracketX + 3}M${bracketX},${yMarker(decision.minimumMinor)}V${reserveY}M${bracketX - 3},${reserveY}H${bracketX + 3}`} className="money-cash-bracket"/>
+          <circle cx={xPoint(lowIndex)} cy={yMarker(decision.minimumMinor)} r="4.5" className="money-cash-decision"/>
+        </g>}
+        {points.map((point, index) => ticks.has(index) && <text key={point.date}
+          x={index === 0 ? left : xPoint(index)} y={height - 2}
+          textAnchor={index === 0 ? 'start' : index === lastIndex ? 'end' : 'middle'} className="money-cash-axis-label">
+          {index === 0 ? 'Today' : plotDate(point.date)}
+        </text>)}
+      </svg>
+      {onEvent && eventPositions.map(point => <button key={point.date} type="button" className="money-cash-marker-button"
+        style={{ left: `${100 * point.x / width}%`, top: `${100 * point.y / height}%` }}
+        aria-label={`Cash events on ${moneyDate(point.date)}`} aria-haspopup="dialog" onClick={() => onEvent(point.date)}/>)}
+    </div>
+    <figcaption className="money-cash-caption">
+      <div className="money-cash-endpoints"><span>{openingMinor === undefined ? 'First day' : 'Today'} <strong>{exactMoney(start)}</strong></span>
+        <span>{plotDate(last.date)} <strong>{exactMoney(last.expected ?? last.delayed)}</strong></span></div>
+      {decision && <p className="money-cash-low-caption">Cash low on {plotDate(decision.date)} <strong>{exactMoney(decision.minimumMinor)}</strong>
+        {decision.amountMinor > 0 ? <> · <strong>{exactMoney(decision.amountMinor)}</strong> above reserve</> :
+          <> · <strong>{exactMoney(decision.amountMinor)}</strong> safe to spend</>}</p>}
+      {overflow.length > 0 && <ul className="money-cash-overflow">
+        {overflow.map(point => <li key={`${point.direction}-${point.delayed ?? false}`}>
+          <span aria-hidden="true">{point.direction === 'up' ? '↑ ' : '↓ '}</span>
+          <strong>{exactMoney(point.value)}</strong> {plotDate(point.date)}{point.delayed ? ' if income is late' : ''}
+          {!point.delayed && expectedIncome?.date === point.date ? ` after ${expectedIncome.label}` : ''}
+        </li>)}
+      </ul>}
+      {(delayedCenter || expectedRange) && <div className="money-cash-legend">
+        {expectedCenter && <span className="money-cash-key">{expectedIncome ? 'Income on time' : 'Projected cash'}</span>}
+        {delayedCenter && <span className="money-cash-key money-cash-key-delayed">Income delayed</span>}
+        {(expectedRange || delayedRange) && <span className="money-cash-key money-cash-key-range">{certainty}% within each scenario</span>}
+      </div>}
+    </figcaption>
+    {!preview && <DailyCashTable chart={chart}/>}
   </figure>;
+}
+
+export function CashEventTotal({ event }: { event: CashEventItem }) {
+  return <Amount minor={event.amountMinor} signed detail={event.amountMinor % 100 !== 0}/>;
 }

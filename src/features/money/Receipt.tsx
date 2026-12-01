@@ -10,7 +10,7 @@ import { Button, Field } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
-import { formText, SelectField } from './forms';
+import { MoneyDateChoices, formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
 import { useMoneyImportFile } from './importFile';
 
@@ -95,12 +95,12 @@ export function Receipt({ snapshot, useSupplies }: { snapshot: MoneySnapshot; us
       }}/>
       {imageUrl && <img className="money-receipt-image" src={imageUrl} alt="Receipt photo selected for this entry"/>}
       <div className="money-form-columns"><Field name="merchant" label="Merchant" maxLength={120} defaultValue={initialEntry && !hidden ? initialEntry.merchantText : ''} required/>
-        <Field name="issuedOn" label="Receipt date" type="date" max={today} defaultValue={initialEntry?.valueOn ?? today} required/></div>
+        <MoneyDateChoices today={today} name="issuedOn" label="Receipt date" max={today} defaultValue={initialEntry?.valueOn ?? today} required/></div>
       <fieldset className="money-form"><legend>Receipt lines</legend>{rows.map((id, index) => <div key={id} className="money-form money-receipt-line">
         <Field label={`Item ${index + 1}`} name={`line-${id}`} maxLength={120} required/>
         <div className="money-form-columns"><Field label="Line amount (₹)" name={`amount-${id}`} inputMode="decimal" required/>
           <Field label="Quantity" name={`quantity-${id}`} type="number" min="0.0000000001" step="any" defaultValue="1" required/>
-          <Field label="Unit" name={`unit-${id}`} maxLength={24} placeholder="piece" optional/></div>
+          <Field label="Unit" name={`unit-${id}`} maxLength={24} placeholder="e.g. piece" optional/></div>
         {supplies.length > 0 && <SelectField label="Add to a tracked supply" name={`supply-${id}`}><option value="">Keep as receipt detail</option>{supplies.map(item => <option key={item.id} value={item.id}><PrivateText>{`${item.label} (${item.unit})`}</PrivateText></option>)}</SelectField>}
         {rows.length > 1 && <Button variant="ghost" onClick={() => setRows(old => old.filter(row => row !== id))}>Remove item {index + 1}</Button>}
       </div>)}</fieldset>

@@ -10,8 +10,8 @@ import { Chart } from '../../ui/v7/Chart';
 import { InfoTip } from '../../ui/v7/InfoTip';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { TaxHarvest } from './Harvest';
-import { formText, SelectField } from './forms';
-import { moneyDate, parseRupees } from './format';
+import { MoneyDateChoices, formText, SelectField } from './forms';
+import { moneyViewDate, moneyDate, parseRupees } from './format';
 import { fundFactorAlpha } from '../../../supabase/functions/_shared/money/risk';
 import { feeCompounding } from '../../../supabase/functions/_shared/money/performance';
 import { capitalGainsCsv, goalAllocation, goalProjection, holdingPerformance, portfolioPerformance, portfolioRisk, portfolioTailRisk, pricesFor, representedExposure, taxEstimate } from './investmentReport';
@@ -191,7 +191,7 @@ export function GoalAnalysis({ goal, snapshot }: { goal: InvestmentGoal; snapsho
     {hidden && probability != null && <ShowAmounts/>}
   </div>{comparing && <Sheet open title="Compare goal assumptions" onClose={() => setComparing(false)} className="money-sheet">
     <form className="money-form" onSubmit={compare}><Field name="monthly" label="Monthly contribution (₹)" inputMode="decimal" defaultValue={!hidden && goal.monthlyMinor ? String(goal.monthlyMinor / 100) : ''} required/>
-      <Field name="targetOn" label="Target date" type="date" defaultValue={scenario?.targetOn ?? goal.targetOn} required/>
+      <MoneyDateChoices today={moneyViewDate(snapshot)} name="targetOn" label="Target date" defaultValue={scenario?.targetOn ?? goal.targetOn} required/>
       {error && <MoneyError>{error}</MoneyError>}<Button variant="primary" type="submit">Compare outlook</Button></form>
   </Sheet>}</MoneySection>;
 }

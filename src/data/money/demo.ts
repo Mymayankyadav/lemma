@@ -4,7 +4,8 @@ import { civilDate, cleanMoneyText, makeMoneyCommand, minor, moneyFact, moneyTod
 import { buildMoneyProof, type MoneyEvaluationContext } from '../../../supabase/functions/_shared/money/proof';
 import { preferencePrior, validPreferenceOrder } from '../../../supabase/functions/_shared/money/options';
 import { localClockInstant, localWallParts } from '../../features/time-log/local-time';
-import { simpleCashflow, summarizeCashflow, pacedAllowance } from '../../../supabase/functions/_shared/money/forecast';
+import { cashConfidenceLevels, cashForecastScenarios, pacedAllowance, scheduledForecastEvents, simpleCashflow, summarizeCashflow,
+  type CashBreakdown } from '../../../supabase/functions/_shared/money/forecast';
 import { moneyRound } from '../../../supabase/functions/_shared/money/stats';
 import { buildDemoInvestmentReport, readDemoInvestmentReport, recordDemoInvestmentTrade, investmentDecimal, decimalText } from './demo-investments';
 import type { InvestmentReport } from './investment-report';
@@ -14,6 +15,7 @@ import { availableDemoCash, envelopeSpent, withinEnvelope } from './demo-budget'
 import { demoAccrualInputs, demoEssentialsSummary, type DemoInterestRule } from './demo-accruals';
 import { demoPlanDraft } from './demo-plans';
 import { resolveDemoDecisionOption } from './saved-options';
+import { cardStatementIssue } from './card-statements';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const collections: Partial<Record<MoneyResource, keyof MoneySnapshot>> = {
@@ -24,7 +26,7 @@ const collections: Partial<Record<MoneyResource, keyof MoneySnapshot>> = {
 };
 const mutable: Record<string, readonly string[]> = {
   money_accounts: ['label', 'mask', 'includeInAvailable', 'liquidity', 'coverage', 'statementDay', 'dueDay'],
-  money_obligations: ['label', 'dueOn', 'amountMinor', 'accountId', 'kind', 'autopay'],
+  money_obligations: ['label', 'dueOn', 'amountMinor', 'accountId', 'kind', 'autopay', 'statementOn', 'minimumDueMinor', 'unbilledMinor', 'unbilledOn'],
   money_series: ['label', 'amountMinor', 'cadence', 'nextOn', 'accountId', 'kind'],
   money_envelopes: ['label', 'period', 'categoryId', 'budgetMinor', 'hard'],
   money_policies: ['label', 'enabled', 'effect', 'kind', 'limitMinor', 'categoryId', 'days'],
@@ -95,7 +97,15 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
     if (saved) {
       const stored = JSON.parse(saved) as { state?: MoneySnapshot; investments?: InvestmentReport; investmentImports?: DemoInvestmentImportStore; documents?: typeof documents; supplyObservations?: typeof supplyObservations; savedOptions?: SavedDecisionOption[]; travelOutcomes?: typeof travelOutcomes; travelZones?: typeof travelZones; statedOrder?: typeof statedOrder; preferencesEnabled?: boolean; interestRules?: DemoInterestRule[]; sequence?: number; receipts?: [string, { fingerprint: string; receipt: MoneyReceipt }][] };
       if (stored.state?.mode === 'demo' && stored.state.accounts && stored.state.settings) {
+        const pristineForecast = state.forecast;
+        const pristineCommitted = state.committed;
+        const pristineAllowance = state.safeToSpend;
         state = stored.state; sequence = stored.sequence ?? 1;
+        if (state.watermark === 'demo:persona:1' && !state.forecast?.calibration.explanation && pristineForecast) {
+          state.forecast = pristineForecast;
+          state.committed = pristineCommitted;
+          state.safeToSpend = pristineAllowance;
+        }
         investments = stored.investments ?? buildDemoInvestmentReport(state);
         investmentImports = stored.investmentImports ?? { batches: [], sourceKeys: [] };
         documents = stored.documents ?? [];
@@ -193,14 +203,19 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
           kind: row.kind === 'income' ? 'income' as const : row.kind === 'sip' ? 'sip' as const : 'bill' as const,
           amountMinor: row.amountMinor, confirmed: row.grade === 'confirmed', horizonAnchor: row.kind === 'income' })),
       };
-      const summary = summarizeCashflow(input, [simpleCashflow(input)]);
+      let breakdown: CashBreakdown | null = null;
+      const path = simpleCashflow(input, {}, value => { breakdown = value; });
+      const summary = summarizeCashflow(input, [path]);
+      const timing = cashForecastScenarios(input, path, summary.horizonEnd);
       const limit = summary.safeToSpend[`0.${state.settings.certainty}` as '0.90' | '0.95' | '0.99'];
       state.safeToSpend = { ...moneyFact(limit, state.asOf, 'estimated', [state.watermark]), note: 'Synthetic Simple estimate from entered balances, commitments and observed essentials.' };
       state.todayAllowance = moneyFact(pacedAllowance(limit, startOn, summary.horizonEnd), state.asOf, 'estimated');
       state.forecast = { asOf: state.asOf, watermark: state.watermark, engine: 'simple', seed: summary.seed, horizonOn: summary.horizonEnd,
-        points: summary.daily.map(day => ({ date: day.on, p05: day.q05, p50: day.q50, p95: day.q95, reserveMinor: state.settings.reserveMinor })),
-        safeToSpend: [90, 95, 99].map(certainty => ({ certainty: certainty as 90 | 95 | 99, amountMinor: summary.safeToSpend[`0.${certainty}` as '0.90' | '0.95' | '0.99'] })),
-        calibration: { periods: 0, breaches: 0, status: 'learning', note: 'Synthetic deterministic baseline; no calibrated probability claim.' },
+        points: summary.daily.map((day, index) => ({ date: day.on, p05: day.q05, p50: day.q50, p95: day.q95,
+          reserveMinor: state.settings.reserveMinor, expected: timing.expected[index], delayed: timing.delayed[index] })),
+        safeToSpend: cashConfidenceLevels.map(certainty => ({ certainty, amountMinor: summary.safeToSpend[`0.${certainty}`] })),
+        calibration: { periods: 0, breaches: 0, status: 'learning', note: 'This forecast uses a single conservative estimate.',
+          explanation: { baseline: breakdown, income: timing.income, events: scheduledForecastEvents(input, summary.horizonEnd) } },
         assumptions: ['Entered obligations and 120% of median essentials from at least three observed completed months.', 'A single deterministic path has no calibrated uncertainty band.'], grade: 'estimated',
       };
     }
@@ -532,11 +547,22 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
         supply.status = levelState ?? (observed === 0n ? 'out' : Number(quantity) <= supply.reorderAt ? 'low' : 'enough');
       } else adjustStock(supply, kind === 'purchase' ? observed : -observed);
       supply.version++; mark(supply.id, supply.version);
+    } else if (resource === 'money_obligations' && (creates || operation === 'update')) {
+      const values = safePatch(resource, patch);
+      const next = { status: 'scheduled', kind: 'bill', autopay: false, accountId: null, seriesId: null, grade: 'reported', ...row, ...values,
+        id: target.id, version: version + 1 } as unknown as MoneySnapshot['obligations'][number];
+      if (!next.label || !next.dueOn || !Number.isSafeInteger(next.amountMinor) || next.amountMinor <= 0) reject('Enter a name, payment date and positive amount');
+      const issue = cardStatementIssue(next, state.accounts.find(account => account.id === next.accountId), state.asOf.slice(0, 10));
+      if (issue) reject(issue);
+      if (next.statementOn && state.obligations.some(other => other.id !== next.id && other.accountId === next.accountId && other.statementOn === next.statementOn))
+        reject('This card already has a payment for that statement date');
+      if (creates) state.obligations.push(next);
+      else Object.assign(row!, next);
+      mark(next.id, next.version);
     } else if (operation === 'create' || operation === 'add') {
       const values = safePatch(resource, patch), common = { id: target.id, version: 1 };
       if (!collection) reject('Unsupported resource');
       const defaults: Partial<Record<MoneyResource, Record<string, unknown>>> = {
-        money_obligations: { status: 'scheduled', kind: 'bill', autopay: false, accountId: null, seriesId: null, grade: 'reported' },
         money_series: { status: 'active', kind: 'expense', cadence: 'monthly', accountId: null },
         money_envelopes: { spentMinor: 0, categoryId: null, hard: false },
         money_policies: { enabled: true, effect: 'warn', kind: 'purchase_cap', categoryId: null, limitMinor: null, days: null },
@@ -569,7 +595,17 @@ export function createDemoMoneyApi(options: { firstUse?: boolean; storage?: Pick
       if (next === undefined) reject('Unsupported Money operation');
       Object.assign(row!, { [typeof next === 'boolean' ? 'archived' : 'status']: next, version: version + 1 }); mark();
     }
-    if (['money_decisions', 'money_grants', 'invest_plans', 'money_experiments'].includes(resource)) sequence++;
+    if (resource === 'money_settings' && state.forecast && Object.keys(patch).every(key => ['certainty', 'blurAmounts', 'hideOnToday'].includes(key))) {
+      const forecast = state.forecast;
+      const amount = forecast.safeToSpend.find(bound => bound.certainty === state.settings.certainty)?.amountMinor;
+      state.watermark = `demo:${++sequence}`;
+      state.forecast = { ...forecast, watermark: state.watermark };
+      if (state.safeToSpend && amount !== undefined) {
+        state.safeToSpend = { ...state.safeToSpend, value: amount, basis: [state.watermark] };
+        state.todayAllowance = moneyFact(pacedAllowance(amount, forecast.points[0].date, forecast.horizonOn), forecast.asOf, 'estimated');
+      }
+    }
+    else if (['money_decisions', 'money_grants', 'invest_plans', 'money_experiments'].includes(resource)) sequence++;
     else recalculate();
     return receipt;
   }

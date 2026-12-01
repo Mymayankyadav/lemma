@@ -5,6 +5,7 @@ import type { InvestmentImportPreview, InvestmentImportRequest, InvestmentPlan, 
 import type { ReceiptInput, ReceiptPreview } from './receipt';
 import type { SavedDecisionOption, SavedDecisionOptionDraft } from './saved-options';
 import type { RouteArrivalCalibration } from '../../../supabase/functions/_shared/money/transport-learning';
+import type { CashBreakdown, CashForecastExplanation, CashSeries } from '../../../supabase/functions/_shared/money/forecast';
 export type { SavedDecisionOption, SavedDecisionOptionDraft } from './saved-options';
 
 /** Money values cross a boundary as safe integer paise; units and rates remain decimal strings. */
@@ -19,6 +20,7 @@ export interface Fact<T = number> {
   basis: string[];
   note?: string;
   range?: { p05: number; p50: number; p95: number };
+  cashBreakdown?: CashBreakdown;
 }
 export type AccountKind = 'bank' | 'cash' | 'upi_lite' | 'credit_card' | 'wallet' | 'investment' | 'loan' |
   'fd' | 'rd' | 'ppf' | 'epf' | 'nps' | 'sgb' | 'gold_physical' | 'receivable' | 'payable' | 'property' | 'other_asset' | 'bnpl';
@@ -28,6 +30,9 @@ export interface Account {
   includeInAvailable: boolean; liquidity: 'instant' | 'delayed' | 'locked';
   grade: EvidenceGrade; asOf: string; coverage: string; archived: boolean;
   statementDay?: number | null; dueDay?: number | null;
+  balanceSource?: 'statement' | 'alert' | 'provider' | 'manual' | 'ledger';
+  balanceIncludesEntries?: boolean; balanceIncludesManual?: boolean;
+  statementThrough?: CivilDate | null;
 }
 export interface Posting {
   id: string; entryId: string; accountId: string | null; bucket: string | null;
@@ -55,6 +60,8 @@ export interface Obligation {
   accountId: string | null; kind: 'bill' | 'income' | 'sip' | 'card_due';
   status: 'scheduled' | 'paid' | 'skipped'; autopay: boolean; seriesId: string | null;
   entryId?: string | null; grade: EvidenceGrade;
+  statementOn?: CivilDate | null; minimumDueMinor?: MoneyMinor | null;
+  unbilledMinor?: MoneyMinor | null; unbilledOn?: CivilDate | null;
 }
 export interface RecurringSeries {
   id: string; version: number; label: string; kind: 'income' | 'expense';
@@ -112,12 +119,14 @@ export interface InvestmentGoal {
 export interface ForecastPoint {
   date: CivilDate; p05: MoneyMinor; p50: MoneyMinor; p95: MoneyMinor; reserveMinor: MoneyMinor;
   p25?: MoneyMinor; p75?: MoneyMinor;
+  expected?: CashSeries; delayed?: CashSeries;
 }
 export interface ForecastView {
   asOf: string; watermark: string; engine: 'simple' | 'advanced'; seed: number;
   horizonOn: CivilDate; points: ForecastPoint[];
   safeToSpend: { certainty: 90 | 95 | 99; amountMinor: MoneyMinor }[];
-  calibration: { periods: number; breaches: number; status: 'learning' | 'calibrated' | 'degraded'; note: string };
+  calibration: { periods: number; breaches: number; status: 'learning' | 'calibrated' | 'degraded'; note: string;
+    explanation?: CashForecastExplanation };
   assumptions: string[]; grade: EvidenceGrade;
   lowest?: { date: CivilDate; amountMinor: MoneyMinor };
   scenarios?: { key: string; label: string; amountMinor: MoneyMinor }[];

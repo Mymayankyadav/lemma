@@ -1,6 +1,6 @@
-import { fitEssentialSpend, simpleCashflow, simulateCashflow, summarizeCashflow } from '../_shared/money/forecast.ts'
-import type { CashEvent, CashPath, CashflowInput, CoverageGap, ForecastSummary } from '../_shared/money/forecast.ts'
-import { moneyInt, moneyRound } from '../_shared/money/stats.ts'
+import { cashForecastScenarios, fitEssentialSpend, forecastIncome, reserveBounds, scheduledForecastEvents, simpleCashflow, simulateCashflow, summarizeCashflow } from '../_shared/money/forecast.ts'
+import type { CashBreakdown, CashEvent, CashPath, CashflowInput, CoverageGap, ForecastSummary } from '../_shared/money/forecast.ts'
+import { addDays, moneyInt, moneyRound } from '../_shared/money/stats.ts'
 import { moneyEngineCodeSha256 } from './source.ts'
 
 export interface ForecastPayload {
@@ -51,10 +51,13 @@ function forecastEvent(event: CashEvent): CashEvent {
 
 function readModel(
   engine: 'simple' | 'advanced', summary: ForecastSummary, payload: ForecastPayload, modelCount: number,
-  paths: readonly CashPath[], qualification: ForecastQualification, elapsedMs: number,
+  input: CashflowInput, baseline: CashPath, breakdown: CashBreakdown | null,
+  paths: readonly CashPath[], qualification: ForecastQualification, started: number,
 ) {
   const isAdvanced = engine === 'advanced'
   const targetAlpha = payload.targetAlpha ?? .05
+  const scenarios = cashForecastScenarios(input, baseline, summary.horizonEnd, isAdvanced ? paths : undefined)
+  const bounds = isAdvanced ? reserveBounds(input, paths, summary.calibratedBound.appliedAlpha, targetAlpha) : undefined
   const prelog = isAdvanced && payload.capturedAt ? {
     capturedAt:payload.capturedAt,startOn:payload.startOn, targetAlpha, appliedAlpha:summary.calibratedBound.appliedAlpha, openingMinor:payload.startingMinor,
     startingGrade:payload.startingGrade,reserveMinor:payload.reserveMinor,
@@ -66,6 +69,7 @@ function readModel(
     points: summary.daily.map((day,index) => ({
       date: day.on, p05: day.q05, p25: day.q25, p50: day.q50, p75: day.q75, p95: day.q95,
       reserveMinor: payload.reserveMinor, breachProbability: day.breachProbability,
+      expected: scenarios.expected[index], delayed: scenarios.delayed[index],
       ...(isAdvanced && index<14 ? {sample:paths.slice(0,64).map(path=>path.cashMinor[index])} : {}),
     })),
     safeToSpend: ([90,95,99] as const).map((certainty, i) => ({
@@ -74,13 +78,13 @@ function readModel(
     calibration: { periods: qualification.periods ?? 0, breaches: qualification.breaches ?? 0,
       status: 'learning', note: 'Live calibration needs closed weekly origins.',
       sampleCount: summary.sampleCount, minima: summary.minima, lowestPoint: summary.lowestPoint, historyDays: payload.historyDays ?? 0,
-      ...(isAdvanced ? { prelog, sourceSha256:qualification.sourceSha256,lastSliceElapsedMs:Math.ceil(elapsedMs) } : {}),
+      explanation: { baseline: breakdown, bounds, income: scenarios.income, events: scheduledForecastEvents(input, summary.horizonEnd) },
+      ...(isAdvanced ? { prelog, sourceSha256:qualification.sourceSha256,lastSliceElapsedMs:Math.ceil(performance.now()-started) } : {}),
     },
     assumptions: [
       'Scheduled bills and SIPs. Card dues and reservations are already in starting cash.',
       modelCount > 0 ? 'Essential spend uses classified history, including days with no expense.' : 'Material essential spend history is required.',
       payload.historyDays < 90 ? 'Learning from a short transaction history.' : 'Up to 90 days of categorized essentials.',
-      ...(engine === 'advanced' ? ['Shadow only while calibration evidence accumulates.'] : []),
       ...(isAdvanced && payload.events.some(event => event.offsetUnit === 'business_days') ?
         ['Recurring timing uses Monday to Friday. Dates may shift around bank holidays.'] : []),
       ...(payload.startingGrade === 'stale' ? ['Starting balances are stale and the gap model widens the range.'] : []),
@@ -112,6 +116,7 @@ export function runForecastSlice(
     gaps: payload.gaps.map(gap => ({ ...gap, meanOutflowMinor: moneyRound(gap.meanOutflowMinor) })),
     essentials: models,
   }
+  input.scenarioIncomeId = forecastIncome(input, addDays(input.startOn, input.days - 1))?.id
   const paths = cursor?.sourceSha256 === moneyEngineCodeSha256 ? [...cursor.paths] : []
   const started = performance.now()
   do {
@@ -119,9 +124,12 @@ export function runForecastSlice(
   } while (paths.length < pathCount && performance.now() - started < budgetMs)
   if (paths.length < pathCount) return { cursor: { paths, sourceSha256: moneyEngineCodeSha256 }, runs: null }
   const baseline: CashflowInput = { ...input, policyVersion: nativeVersion }
+  let breakdown: CashBreakdown | null = null
+  const basePath = simpleCashflow(baseline, {}, value => { breakdown = value })
   return { cursor: null, runs: [
-    readModel('simple', summarizeCashflow(baseline,[simpleCashflow(baseline)]), payload, models.length, [],qualification,performance.now()-started),
+    readModel('simple', summarizeCashflow(baseline,[basePath]), payload, models.length,
+      baseline,basePath,breakdown,[],qualification,started),
     readModel('advanced', summarizeCashflow(input,paths,qualification.alpha,payload.targetAlpha), payload, models.length,
-      paths,qualification,performance.now()-started),
+      input,basePath,breakdown,paths,qualification,started),
   ] }
 }

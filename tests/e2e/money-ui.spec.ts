@@ -7,18 +7,41 @@ const money = '/lemma/?demo=1&flags=v7Shell,money,moneySupplies,moneyInvest';
 test('Money keeps the five destinations and masks figures again when a new view opens', async ({ page }) => {
   await page.goto(`${money}#/money`);
   await expect(page.getByRole('heading', { name: 'Money', exact: true })).toBeAttached();
-  const hero = page.getByRole('button', { name: /safe to spend until.*amount hidden/i });
-  await expect(hero).toBeVisible();
+  await expect(page.getByRole('heading', { name: /safe to spend until/i })).toBeVisible();
+  const show = page.getByRole('button', { name: 'Show amounts', exact: true });
+  await expect(show).toHaveCount(1);
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveCount(5);
-  expect(await page.content()).not.toContain('₹3,340');
-  await hero.click();
-  await expect(page.getByText('₹3,340', { exact: true })).toBeVisible();
+  expect(await page.content()).not.toMatch(/₹3,340|₹3,300|₹62,000/);
+  await show.click();
+  await expect(page.getByText('₹3,300', { exact: true })).toBeVisible();
+  await expect(page.getByText('At 95% confidence', { exact: true })).toBeVisible();
+  const bridge = page.locator('.money-forecast-breakdown');
+  await bridge.getByText('How we got this').click();
+  await expect(bridge.getByText('₹3,340', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Hide amounts', exact: true }).click();
+  expect(await page.content()).not.toMatch(/₹3,340|₹3,300|₹62,000/);
+  await show.click();
   await page.getByRole('navigation', { name: 'Money', exact: true }).getByRole('link', { name: 'Spend' }).click();
-  await page.getByRole('navigation', { name: 'Spend', exact: true }).getByRole('link', { name: 'Forecast' }).click();
-  await expect(page.getByRole('button', { name: 'Show cash forecast' })).toBeVisible();
-  await page.getByRole('button', { name: 'Show cash forecast' }).click();
+  await expect(page.getByRole('navigation', { name: 'Spend', exact: true }).getByRole('link', { name: 'Forecast' })).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'Money', exact: true }).getByRole('link', { name: 'Overview' }).click();
+  await page.getByRole('link', { name: 'Open cash forecast' }).click();
+  await expect(show).toBeVisible();
+  await expect(page.getByRole('img', { name: /cash through/i })).toHaveCount(0);
+  await show.click();
   await page.getByText('Show as table', { exact: true }).click();
-  await expect(page.getByRole('table', { name: 'Daily cash forecast' })).toBeVisible();
+  const table = page.getByRole('table', { name: 'Daily cash forecast' });
+  await expect(table).toBeVisible();
+  await expect(table.getByRole('row', { name: /safe to spend/i }).getByText('₹3,340', { exact: true })).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: '95% range, on time' })).toBeVisible();
+  await page.getByRole('radio', { name: 'Strict 99%' }).check();
+  await expect(page.getByText(/With Salary delayed/)).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: '99% range, delayed' })).toBeVisible();
+  await expect(table.getByRole('row', { name: /safe to spend/i }).getByText('₹0', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Cash events on Tue 1 Dec', exact: true }).click();
+  const event = page.getByRole('dialog', { name: 'Cash events on Tue 1 Dec' });
+  await expect(event.getByText('Salary', { exact: true })).toBeVisible();
+  await expect(event.getByText('+₹62,000', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 320, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
@@ -29,20 +52,20 @@ test('Capture pre-fills a Money ledger entry and the saved entry appears in Spen
   await page.getByRole('button', { name: 'Capture', exact: true }).click();
   await page.getByRole('textbox', { name: 'What do you want to add?' }).fill('₹120 chai cash');
   await page.getByRole('button', { name: 'Spend', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Log spend', exact: true })).toBeAttached();
-  await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-11-28');
+  await expect(page.getByRole('heading', { name: 'Log money', exact: true })).toBeAttached();
+  await expect(page.getByRole('group', { name: 'Date', exact: true }).getByRole('button', { name: 'Today', pressed: true })).toBeVisible();
+  await expect(page.locator('input[name="valueOn"]')).toHaveValue('2026-11-28');
   await expect(page.getByLabel('Amount (₹)', { exact: true })).toHaveValue('120');
-  await expect(page.getByLabel('Account', { exact: true })).not.toHaveValue('');
-  await expect(page.getByRole('combobox', { name: 'Account', exact: true })).toHaveValue(moneyId(3));
-  await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toHaveValue(moneyId(101));
-  await page.getByRole('button', { name: 'Add spend', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Account', exact: true }).getByRole('button', { name: 'Cash', pressed: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Category', exact: true }).getByRole('button', { name: 'Chai & eating out', pressed: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add ₹120 spend', exact: true }).click();
   await expect(page).toHaveURL(/#\/money\/spend$/);
-  const entry = page.getByRole('link').filter({ has: page.getByText('chai cash', { exact: true }) });
+  const entry = page.getByRole('link').filter({ has: page.getByText('chai', { exact: true }) });
   await expect(entry).toHaveCount(1);
   await expect(entry).toBeVisible();
   await page.getByRole('button', { name: 'Show amounts', exact: true }).click();
-  await expect(entry.getByText(/^Cash · /)).toBeVisible();
-  await expect(entry.getByText('−₹120', { exact: true })).toBeVisible();
+  await expect(entry.getByText('Cash', { exact: true })).toBeVisible();
+  await expect(entry.getByText('₹120', { exact: true })).toBeVisible();
 });
 
 test('Capture records money received as a credit', async ({ page }) => {
@@ -52,9 +75,9 @@ test('Capture records money received as a credit', async ({ page }) => {
   await page.getByRole('textbox', { name: 'What do you want to add?' }).fill('got 500 from Rahul');
   await page.getByRole('button', { name: 'Spend', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Received', exact: true })).toBeChecked();
-  await expect(page.getByLabel('From · Optional', { exact: true })).toHaveValue('Rahul');
-  await page.getByRole('combobox', { name: 'Account', exact: true }).selectOption(moneyId(3));
-  await page.getByRole('button', { name: 'Record money received', exact: true }).click();
+  await expect(page.getByLabel('From', { exact: true })).toHaveValue('Rahul');
+  await page.getByRole('group', { name: 'Account', exact: true }).getByRole('button', { name: 'Cash', exact: true }).click();
+  await page.getByRole('button', { name: 'Add ₹500 income', exact: true }).click();
   await expect(page).toHaveURL(/#\/money\/spend$/);
   await page.getByRole('button', { name: 'Show amounts', exact: true }).click();
   const entry = page.getByRole('link').filter({ has: page.getByText('Rahul', { exact: true }) });
@@ -69,9 +92,9 @@ test('Money uses the active Beta palette for its primary action', async ({ page 
   await expect(page.locator('html')).toHaveAttribute('data-colour-theme', 'catppuccin-latte-dark');
   await page.goto(`${money}#/money`);
   await expect(page.locator('html')).toHaveAttribute('data-v7-beta', '');
-  const ask = page.getByRole('link', { name: 'Ask Lemma', exact: true });
-  await expect(ask).toBeVisible();
-  const colours = await ask.evaluate(element => {
+  const log = page.getByRole('link', { name: 'Log spend', exact: true });
+  await expect(log).toBeVisible();
+  const colours = await log.evaluate(element => {
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--v7-role-action-bg').trim();
     const probe = document.createElement('span');
     probe.style.color = accent;
@@ -91,6 +114,9 @@ test('Money search opens a holding and a merchant-filtered ledger with Beta test
   const search = page.getByRole('button', { name: 'Search', exact: true });
   const field = page.getByRole('combobox', { name: 'Search', exact: true });
   await search.click();
+  const moneySearch = page.getByRole('dialog', { name: 'Search Money', exact: true });
+  await expect(moneySearch.getByRole('group', { name: 'Money', exact: true })).toBeVisible();
+  await expect(moneySearch.getByRole('group', { name: 'Actions', exact: true })).toHaveCount(0);
   await field.fill('Nifty 50');
   await page.getByRole('option', { name: 'Nifty 50 index fund', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`#/money/invest/h/${moneyId(501)}$`));
@@ -101,7 +127,7 @@ test('Money search opens a holding and a merchant-filtered ledger with Beta test
   await page.getByRole('option').filter({ has: page.getByText('Merchant', { exact: true }), hasText: 'Chai' }).click();
   await expect(page).toHaveURL(new RegExp(`#/money/spend\\?merchant=${moneyId(24)}$`));
   await expect(page.getByRole('button', { name: 'Clear merchant filter' })).toBeVisible();
-  await expect(page.getByText(/^1 entry/)).toBeVisible();
+  await expect(page.getByText(/· 1 entry$/)).toBeVisible();
   await expect(page.getByRole('link').filter({ has: page.getByText('Groceries', { exact: true }) })).toHaveCount(0);
 });
 
@@ -120,8 +146,9 @@ test('recording a coarse stock level preserves its meaning and can be undone', a
 test('Ask compares travel quotes and records actual times to the second', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2027-01-15T08:29:45+05:30'));
   await page.goto(`${money}#/money/ask`);
-  await page.getByRole('radio', { name: 'Cab or train?', exact: true }).click();
-  await page.getByLabel('Travel date', { exact: true }).fill('2027-01-15');
+  await page.getByRole('button', { name: 'Cab or train?', exact: true }).click();
+  await page.getByRole('button', { name: 'Ask Lemma', exact: true }).click();
+  await expect(page.locator('input[name="neededOn"]')).toHaveValue('2027-01-15');
   await page.getByLabel('Leave at', { exact: true }).fill('08:30');
   await page.getByLabel('Arrive by', { exact: true }).fill('09:00');
   await page.getByLabel('Train cost (₹)', { exact: true }).fill('35');
@@ -130,7 +157,7 @@ test('Ask compares travel quotes and records actual times to the second', async 
   await page.getByLabel('Cab cost (₹)', { exact: true }).fill('280');
   await page.getByLabel('Cab time (minutes)', { exact: true }).fill('20');
   await page.getByLabel('Cab delay buffer (minutes)', { exact: true }).fill('5');
-  await page.getByRole('button', { name: 'Check', exact: true }).click();
+  await page.getByRole('button', { name: 'Ask Lemma', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Choose Train.', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Options checked', exact: true })).toBeVisible();
   await expect(page.getByText(/Estimated arrival 08:50/)).toBeVisible();
@@ -159,7 +186,8 @@ test('Ask compares travel quotes and records actual times to the second', async 
 
 test('saved meal quotes can be compared without re-entering their prices and open the full proof', async ({ page }) => {
   await page.goto(`${money}#/money/ask`);
-  await page.getByRole('radio', { name: 'What to eat?', exact: true }).click();
+  await page.getByRole('button', { name: 'Cheapest meal nearby?', exact: true }).click();
+  await page.getByRole('button', { name: 'Ask Lemma', exact: true }).click();
   for (const [name, price] of [['Campus café', '120'], ['Library canteen', '180']]) {
     await page.getByRole('button', { name: 'Save a meal option', exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill(name);
@@ -168,7 +196,7 @@ test('saved meal quotes can be compared without re-entering their prices and ope
     await page.getByRole('button', { name: 'Save option', exact: true }).click();
     await expect(page.getByRole('checkbox', { name: new RegExp(name) })).toBeChecked();
   }
-  await page.getByRole('button', { name: 'Check', exact: true }).click();
+  await page.getByRole('button', { name: 'Ask Lemma', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Choose Campus café.', exact: true })).toBeVisible();
   const all = page.getByRole('button', { name: 'Show all facts', exact: true });
   await expect(all).toHaveAttribute('aria-expanded', 'false');

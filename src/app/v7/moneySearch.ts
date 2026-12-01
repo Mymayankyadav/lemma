@@ -9,7 +9,13 @@ export function moneySearchItems(snapshot: MoneySnapshot | undefined, query: str
   });
   const actions = [
     result('home', 'Money', '/money', ['spending', 'finances']),
-    result('log', 'Log a spend', '/money/log'),
+    result('log', 'Log money', '/money/log', ['Log a spend', 'received', 'transfer']),
+    result('entries', 'Spend entries', '/money/spend', ['ledger']),
+    result('accounts', 'Accounts', '/money/accounts', ['balances']),
+    result('forecast', 'Cash forecast', '/money/forecast', ['safe to spend', 'reserve']),
+    result('journal', 'Decision journal', '/money/decisions', ['wishlist', 'trials']),
+    ...(options.invest ? [result('portfolio', 'Investment portfolio', '/money/invest')] : []),
+    ...(options.supplies ? [result('shopping', 'Shopping list', '/money/supplies/list', ['supplies'])] : []),
     result('import', 'Import a statement', '/money/import'),
     result('settings', 'Money settings', '/money/settings'),
     ...(options.chat ? [result('connect', 'Connect a chat', '/money/connections')] : []),

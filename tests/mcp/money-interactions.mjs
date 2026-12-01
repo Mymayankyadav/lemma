@@ -770,6 +770,30 @@ try {
   const skipped = await single('select lemma_money.engine_input($1,lemma_money.watermark($1)) value', [owner]);
   assert.equal(skipped.events.some(row => row.id === seriesEventId || row.id === explicitBill), false);
 
+  const statement = randomUUID();
+  const payOn = await single('select ($1::date + 2)::text value', [seriesOn]);
+  const statementDetails = { kind: 'card_due', label: 'Card statement payment', accountId: card, dueOn: payOn, amountMinor: 190000,
+    statementOn: seriesOn, minimumDueMinor: 19000, unbilledMinor: 12000, unbilledOn: seriesOn };
+  await setRole('authenticated', owner);
+  const cashBeforeStatement = (await single('select money_available_now() value')).value;
+  await applied(command('money_obligations', 'create', statement, 0, statementDetails));
+  const withStatement = await single('select money_snapshot() value');
+  const savedPayment = withStatement.obligations.find(row => row.id === statement);
+  assert.equal(savedPayment.due_on, payOn);
+  assert.equal(savedPayment.statement_on, seriesOn);
+  assert.equal(Number(savedPayment.minimum_due_minor), 19000);
+  assert.equal(Number(savedPayment.unbilled_minor), 12000);
+  assert.equal(savedPayment.unbilled_on, seriesOn);
+  assert.equal(withStatement.availableNow.value, cashBeforeStatement, 'recording a card due never charges the ledger twice');
+  assert.equal((await run(command('money_obligations', 'create', randomUUID(), 0, statementDetails))).status, 'rejected');
+  assert.equal((await run(command('money_obligations', 'update', statement, 1, { minimumDueMinor: 190001 }))).status, 'rejected');
+  assert.equal((await run(command('money_obligations', 'update', statement, 1, { statementOn: payOn }))).status, 'rejected');
+  await applied(command('money_obligations', 'mark_paid', statement, 1));
+  assert.equal((await single('select money_snapshot() value')).obligations.find(row => row.id === statement).status, 'paid');
+  await setRole('authenticated', other);
+  assert.equal((await single('select money_snapshot() value')).obligations.some(row => row.id === statement), false);
+  assert.notEqual((await run(command('money_obligations', 'update', statement, 2, { minimumDueMinor: 0 }))).status, 'applied');
+
   console.log('Money imports, bank alerts, recurring forecasts, FIFO trades, decisions, one-time handoff and scoped MCP passed');
 } catch (error) {
   console.error(error.stack ?? error.message, error.code ?? '', error.where ?? '');

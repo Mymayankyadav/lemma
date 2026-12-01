@@ -13,8 +13,8 @@ import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts } from './components';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
-import { formText, SelectField } from './forms';
-import { moneyDate, moneyText, parseRupees } from './format';
+import { MoneyDateChoices, formText, SelectField } from './forms';
+import { moneyViewDate, moneyDate, moneyText, parseRupees } from './format';
 import { useMoneyImportFile } from './importFile';
 
 const statusLabels: Record<ImportBatch['status'], string> = { parsed: 'Ready for review', needs_review: 'Needs a look', committed: 'Committed', rolled_back: 'Rolled back', failed: 'Proof failed' };
@@ -108,7 +108,7 @@ export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
       {file && <p className="money-meta"><PrivateText>{file.name}</PrivateText></p>}
       {unlock && <Field type="password" name="password" label="PDF password" autoComplete="off" spellCheck={false} autoFocus/>}
       {manual && <fieldset className="money-form"><legend>Statement details missing from the file</legend>
-        <div className="money-form-columns"><Field name="fromOn" label="Period start" type="date"/><Field name="toOn" label="Period end" type="date"/></div>
+        <div className="money-form-columns"><MoneyDateChoices today={moneyViewDate(snapshot)} name="fromOn" label="Period start" optional/><MoneyDateChoices today={moneyViewDate(snapshot)} name="toOn" label="Period end" optional/></div>
         <div className="money-form-columns"><Field name="opening" label="Opening balance (₹)" inputMode="decimal"/><Field name="closing" label="Closing balance (₹)" inputMode="decimal"/></div>
         <Field name="mask" label="Last digits from statement" inputMode="numeric" maxLength={4} pattern="[0-9]{2,4}"/>
       </fieldset>}

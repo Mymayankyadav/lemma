@@ -48,6 +48,7 @@ const files = [
   'supabase/migrations/20261218020900_money_44_evaluate_saved_options.sql',
   'supabase/migrations/20261218021100_money_46_travel_outcomes.sql',
   'supabase/migrations/20261218021200_money_47_stated_preference_order.sql',
+  'supabase/migrations/20261218021400_money_49_forecast_explanation.sql',
 ] as const
 const root = new URL('../../',import.meta.url)
 
