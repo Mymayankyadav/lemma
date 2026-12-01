@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { onAccountChange } from '../../data/authBoundary';
 import { useMoneySnapshot } from '../../data/money/queries';
 import { moneyText } from '../../data/money/value';
 import { Button } from '../../ui/v7/components';
+import { useMoneyLocked } from '../../features/money/appLock';
+import { MoneyLink } from '../../features/money/components';
 import { maskMoney } from '../../features/money/format';
 
 function windowFor(date: string, view: string, firstDay: number): [string, string] {
@@ -14,15 +17,18 @@ function windowFor(date: string, view: string, firstDay: number): [string, strin
 }
 /** An opt-in read-only overlay. A bill is never turned into a study block. */
 export default function MoneyCalendar({ date, view, firstDay }: { date: string; view: string; firstDay: number }) {
+  const locked = useMoneyLocked();
   const [shown, setShown] = useState(false), [revealed, setRevealed] = useState(false);
-  const query = useMoneySnapshot(shown), [from, to] = windowFor(date, view, firstDay);
+  const query = useMoneySnapshot(shown && !locked), [from, to] = windowFor(date, view, firstDay);
   const hidden = query.data?.settings.blurAmounts !== false && !revealed;
   useEffect(() => {
     const hide = () => { if (document.visibilityState === 'hidden') setRevealed(false); };
+    const unsubscribe = onAccountChange(() => setRevealed(false));
     document.addEventListener('visibilitychange', hide);
-    return () => document.removeEventListener('visibilitychange', hide);
+    return () => { unsubscribe(); document.removeEventListener('visibilitychange', hide); };
   }, []);
-  useEffect(() => { setRevealed(false); }, [date, view, query.data?.watermark]);
+  useEffect(() => { setRevealed(false); }, [date, view, query.data?.watermark, locked]);
+  if (locked) return <section aria-label="Money calendar" className="v7-card"><MoneyLink to="/money/bills">Unlock Money to see dates</MoneyLink></section>;
   const rows = (query.data?.obligations ?? []).filter(row => row.status === 'scheduled' && row.dueOn >= from && row.dueOn <= to).sort((a, b) => a.dueOn.localeCompare(b.dueOn));
   return <section aria-label="Money calendar" className="v7-card">
     <Button variant="ghost" aria-expanded={shown} onClick={() => { setShown(value => !value); setRevealed(false); }}>{shown ? 'Hide money dates' : 'Show money dates'}</Button>

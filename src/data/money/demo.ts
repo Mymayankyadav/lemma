@@ -62,6 +62,7 @@ export function entriesPage(entries: Entry[], query: EntryQuery = {}): EntryPage
   if (query.fromOn && query.toOn && (Date.parse(query.toOn) - Date.parse(query.fromOn)) / 86400000 > 400) reject('Use a date range of 400 days or less');
   const filtered = entries.filter(row => row.kind !== 'opening' && (!query.fromOn || row.valueOn >= query.fromOn) && (!query.toOn || row.valueOn <= query.toOn)
     && (!query.accountId || row.accountId === query.accountId) && (!query.categoryId || row.categoryId === query.categoryId)
+    && (!query.merchantName || row.merchantText.trim().toLowerCase() === query.merchantName.toLowerCase())
     && (!query.grade || row.grade === query.grade)
     && (!query.kind || row.kind === query.kind) && (!query.text || `${row.merchantText} ${row.noteText}`.toLowerCase().includes(query.text.toLowerCase())))
     .sort((a, b) => b.valueOn.localeCompare(a.valueOn) || b.id.localeCompare(a.id));

@@ -231,7 +231,7 @@ begin
 end;
 $$;
 
-create or replace function public.money_export() returns jsonb
+create function public.money_export() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
   owner_id uuid:=lemma_money.owner();
@@ -275,3 +275,5 @@ begin
     'connections',lemma_money.connections(owner_id));
 end;
 $$;
+revoke all on function public.money_export() from public, anon, authenticated, service_role;
+grant execute on function public.money_export() to authenticated;

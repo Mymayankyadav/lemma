@@ -1,9 +1,8 @@
 import { Ellipsis, FileUp, Inbox, Landmark, Link2, Search, Settings, Smartphone } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { DetailHeader, openSearch } from '../../app/v7/PageHeaders';
 import { authGeneration, onAccountChange } from '../../data/authBoundary';
-import { getMode } from '../../data/mode';
 import type { MoneySnapshot } from '../../data/money/contract';
 import { useMoneySnapshot } from '../../data/money/queries';
 import { isFlagOn } from '../../flags';
@@ -27,8 +26,8 @@ import { KiteSync } from './KiteSync';
 import { KiteBasket } from './KiteBasket';
 import { Overview } from './Overview';
 import { Receipt } from './Receipt';
-import { hasMoneyWebPin, unlockMoneyWeb } from './appLock';
-import { moneyDeviceLock, MoneySettingsPage } from './Settings';
+import { confirmMoneyAccess, unlockMoneyWeb, useMoneyLocked } from './appLock';
+import { MoneySettingsPage } from './Settings';
 import { MoneyShareChoice } from './ShareChoice';
 import { Entries, EntryDetail, LogSpend, MoneyReview } from './Spend';
 import { ShoppingList, Supplies, SupplyAdd, SupplyDetail } from './Supplies';
@@ -161,29 +160,13 @@ export default function MoneyPage() {
   const { pathname, key } = useLocation();
   const enabled = isFlagOn('money');
   const [ownerGeneration, setOwnerGeneration] = useState(authGeneration);
-  const [locked, setLocked] = useState(() => getMode() === 'live' && (moneyDeviceLock() || !isNative() && hasMoneyWebPin()));
+  const locked = useMoneyLocked();
   const [opening, setOpening] = useState(false), [unlockFailed, setUnlockFailed] = useState(false);
-  const backgroundedAt = useRef<number | null>(null);
   useEffect(() => onAccountChange(() => {
     setOwnerGeneration(authGeneration());
-    setLocked(getMode() === 'live' && (moneyDeviceLock() || !isNative() && hasMoneyWebPin()));
     setOpening(false);
     setUnlockFailed(false);
-    backgroundedAt.current = null;
   }), []);
-  useEffect(() => {
-    function visibility() {
-      if (getMode() !== 'live' || !(isNative() ? moneyDeviceLock() : hasMoneyWebPin())) return;
-      if (document.visibilityState === 'hidden') backgroundedAt.current = Date.now();
-      else if (backgroundedAt.current !== null) {
-        const elapsed = Date.now() - backgroundedAt.current;
-        backgroundedAt.current = null;
-        if (elapsed >= 120_000) { setLocked(true); setUnlockFailed(false); }
-      }
-    }
-    document.addEventListener('visibilitychange', visibility);
-    return () => document.removeEventListener('visibilitychange', visibility);
-  }, []);
   const query = useMoneySnapshot(enabled && !locked);
   const cleaned = pathname.replace(/\/$/, ''), path = aliases[cleaned] ?? cleaned;
   const viewKey = `${ownerGeneration}/${key}`;
@@ -192,9 +175,8 @@ export default function MoneyPage() {
     const generation = authGeneration(), current = () => generation === authGeneration();
     setOpening(true); setUnlockFailed(false);
     try {
-      const approved = await confirm();
-      if (!current()) return;
-      if (approved) setLocked(false); else setUnlockFailed(true);
+      const approved = await confirmMoneyAccess(confirm);
+      if (current() && !approved) setUnlockFailed(true);
     } catch { if (current()) setUnlockFailed(true); }
     finally { if (current()) setOpening(false); }
   }

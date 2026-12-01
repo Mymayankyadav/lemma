@@ -13,16 +13,11 @@ import { isNative } from '../../platform/native';
 import { Button, Field, Sheet, Switch } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
-import { hasMoneyWebPin, setMoneyWebPin } from './appLock';
+import { hasMoneyWebPin, moneyDeviceLock, setMoneyDeviceLock, setMoneyWebPin } from './appLock';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
 import { PreferenceOrder } from './PreferenceOrder';
-
-const lockKey = 'lemma.money.device-lock';
-export function moneyDeviceLock(): boolean {
-  try { return isNative() && localStorage.getItem(lockKey) === 'on'; } catch { return false; }
-}
 
 function DeviceIntake() {
   const [status, setStatus] = useState<Awaited<ReturnType<typeof moneyIntakeStatus>> | null>(null);
@@ -47,7 +42,7 @@ function DeviceIntake() {
   }
   async function updateLock(enabled: boolean) {
     setBusy(true); setError('');
-    try { await unlockMoney(); localStorage.setItem(lockKey, enabled ? 'on' : 'off'); setLocked(enabled); window.dispatchEvent(new Event('lemma:money-lock-setting')); }
+    try { await setMoneyDeviceLock(enabled, unlockMoney); setLocked(enabled); }
     catch { setError('Confirm using your Android screen lock to change this setting.'); }
     finally { setBusy(false); }
   }

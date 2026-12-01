@@ -1,5 +1,5 @@
 import {
-  addDays, average, beta, clamp, dayNumber, drawLogAmount, gamma, median, moneyAdd, moneyInt, moneyRound, pickWeighted, poisson,
+  addBusinessDays, addDays, average, beta, clamp, dayNumber, drawLogAmount, gamma, median, moneyAdd, moneyInt, moneyRound, pickWeighted, poisson,
   quantile, seedFor, sortNumbers, sortedQuantile, stream, sum, updateNormalInverseGamma, weekday,
 } from './stats.ts'
 import type { NormalInverseGamma, Random } from './stats.ts'
@@ -34,6 +34,7 @@ export interface CashEvent {
   upperAmountMinor?: number
   amountModel?: NormalInverseGamma
   offsets?: readonly { value: number; weight: number }[]
+  offsetUnit?: 'business_days'
   skipProbability?: number
   confirmed?: boolean
   horizonAnchor?: boolean
@@ -130,7 +131,8 @@ function checkInput(input: CashflowInput): void {
 
   if (input.events.some(event => !Number.isFinite(dayNumber(event.on)) || !moneyInt(event.amountMinor) || event.amountMinor < 0 ||
     (event.upperAmountMinor !== undefined && (!moneyInt(event.upperAmountMinor) || event.upperAmountMinor < 0)) ||
-    event.offsets?.some(offset => !Number.isSafeInteger(offset.value) || !Number.isFinite(offset.weight) || offset.weight < 0))) {
+    event.offsets?.some(offset => !Number.isSafeInteger(offset.value) || !Number.isFinite(offset.weight) || offset.weight < 0 ||
+      (event.offsetUnit === 'business_days' && (offset.value < -3 || offset.value > 7))))) {
     throw new RangeError('Invalid forecast event')
   }
   if (input.essentials.some(model => !Number.isFinite(model.rate) || model.rate < 0 ||
@@ -188,6 +190,14 @@ export function simulateCashflow(
   const dates = Array.from({ length: input.days }, (_, day) => addDays(input.startOn, day))
   const dayOfWeek = dates.map(weekday)
   const month = dates.map(date => Number(date.slice(5, 7)) - 1)
+  const timingInput: CashflowInput = {
+    ...input, events: input.events.map(event => {
+      if (event.offsetUnit !== 'business_days' || !event.offsets) return event
+      const anchor = dayNumber(event.on)
+      const offsets = event.offsets.map(row => ({ ...row, value: dayNumber(addBusinessDays(event.on, row.value)) - anchor }))
+      return { ...event, offsets }
+    }),
+  }
   const shockDay = scenario.shock ? dayNumber(scenario.shock.on) - dayNumber(input.startOn) : -1
   const purchaseDay = scenario.purchase ? dayNumber(scenario.purchase.on) - dayNumber(input.startOn) : -1
   return Array.from({ length: count }, (_, index) => {
@@ -201,7 +211,7 @@ export function simulateCashflow(
       return gap + (scenario.freeze === 'gap' ? moneyRound(rate * account.meanOutflowMinor)
         : compoundSpend(rate, { meanMinor: account.meanOutflowMinor }, random))
     }, 0)
-    const events = cashEvents(input, scenario, seed, path, totalPaths)
+    const events = cashEvents(timingInput, scenario, seed, path, totalPaths)
     const anchor = events.find(({ event }) => event.kind === 'income' && event.horizonAnchor)
     const horizonDay = clampHorizon(input.days, anchor ? anchor.day + (input.bufferDays ?? 2) : (input.fallbackHorizonDays ?? 30) - 1)
     const rates = input.essentials.map(model => model.ratePosterior

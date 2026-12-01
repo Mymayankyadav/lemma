@@ -112,6 +112,37 @@ describe('Money engine evidence and decisions', () => {
     expect(tightened.calibratedBound).toEqual({ appliedAlpha: .005, minimumMinor: forecastInput.reserveMinor + 100 })
   })
 
+  it('carries learned Friday and Monday offsets across the weekend', () => {
+    const event = { id: 'salary', kind: 'income' as const, on: '2026-11-27', amountMinor: 6000,
+      offsets: [{ value: 1, weight: 1 }], offsetUnit: 'business_days' as const }
+    const input: CashflowInput = { ...forecastInput, startOn: '2026-11-27', paths: 1,
+      startingMinor: 10000, reserveMinor: 0, essentials: [], events: [event] }
+    const [shifted] = simulateCashflow(input)
+    expect(shifted.cashMinor.slice(0, 4)).toEqual([10000, 10000, 10000, 16000])
+
+    const [legacy] = simulateCashflow({ ...input, events: [{ ...event, offsetUnit: undefined }] })
+    expect(legacy.cashMinor.slice(0, 4)).toEqual([10000, 16000, 16000, 16000])
+
+    const [earlier] = simulateCashflow({ ...input, events: [{ ...event, on: '2026-11-30', offsets: [{ value: -1, weight: 1 }] }] })
+    expect(earlier.cashMinor[0]).toBe(16000)
+  })
+
+  it('samples an inferred bill and skips expected income while keeping confirmed income fixed', () => {
+    const input: CashflowInput = { ...forecastInput, startOn: '2026-11-27', paths: 12,
+      startingMinor: 100000, reserveMinor: 0, essentials: [], events: [
+        { id: 'bill', kind: 'bill', on: '2026-11-27', amountMinor: 4000, upperAmountMinor: 6500,
+          amountModel: { mean: Math.log(4000), weight: 4, shape: 4, scale: .5 } },
+        { id: 'expected', kind: 'income', on: '2026-11-28', amountMinor: 50000, skipProbability: 1 },
+        { id: 'confirmed', kind: 'income', on: '2026-11-29', amountMinor: 125, skipProbability: 1, confirmed: true },
+      ],
+    }
+    const paths = simulateCashflow(input)
+    expect(new Set(paths.map(path => path.cashMinor[0])).size).toBeGreaterThan(1)
+    expect(paths.every(path => path.cashMinor[1] === path.cashMinor[0])).toBe(true)
+    expect(paths.every(path => path.cashMinor[2] - path.cashMinor[1] === 125)).toBe(true)
+    expect(simpleCashflow(input).cashMinor.slice(0, 2)).toEqual([93500, 143500])
+  })
+
   it('derives the pens answer from its negative binomial posterior',()=>{
     const { posterior }=updateCountPosterior({shape:1,rate:10},10,0,6,40)
     const stock={units:6,...posterior,elapsedDays:16}

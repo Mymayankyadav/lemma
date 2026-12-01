@@ -2,7 +2,16 @@
 
 Owner task **N296**, PR **#1907**, consolidates the attached nine-phase plan into one branch. The plan's N261–N295 labels below are traceability references; they do not claim the unrelated UI tasks with those numbers.
 
-## Takeover status · 1 December 2026
+## Current takeover · 1 December 2026
+
+PR #1907 continues on its original branch. Android's hosted unit-test task now runs the bank-message fixtures, and the hosted SQL gate includes the ledger and cross-feature Money suites. The PR body records results for the latest commit.
+
+- The Money lock protects cached results outside the hub. Capture records received amounts as credits. Search reaches the intended financial record and withholds monthly merchant totals for incomplete or blurred ledgers.
+- Calibration preserves the ordering of the three safe-to-spend levels. Confirmed recurring-series suggestions carry timing, skip and amount evidence into forecast jobs. Linked obligations suppress duplicate forecasts. FIFO loss previews net the realized gains and losses from the proposed sale.
+- Consumed decisions and accepted Kite plans cannot prepare another provider launch. Bank evidence uses the civil date recorded at handoff. Undated chat spending uses the owner's day, including on replay.
+- The compiled forecast source is `2cc1e0a1edf42ae526681d9f688458cdae9713f2a94e0f2bd084e21d5304948e`. Historical qualification reports retain their original fingerprints.
+
+## Earlier takeover · 1 December 2026
 
 Agent `chat-932816#r4w2` completed the implementation and integrated source review with three GPT-6.2 Sol lanes (backend, engine and UI), while also implementing and reviewing code. The branch includes main's current Beta testing surfaces. Checkpoints were committed and published within the Owner's fifteen-minute cadence.
 
@@ -43,7 +52,7 @@ Agent `chat-932816#r4w2` completed the implementation and integrated source revi
 - [x] Save an explicit initial meal/travel priority order independently of learning consent. Changing that order invalidates stale learned weights and proof freshness.
 - [x] Edit saved multi-leg routes and record actual departure/arrival with optional directly measured legs and delays. Outcomes bind the chosen route revision and decision time zone; ten measured trips are required to adapt a leg, and total duration never fabricates its components.
 - [x] Finish cross-lane source review and close its findings, including trip timestamp precision, duplicate-trip evidence, demo route learning and comparisons without a deadline.
-- [x] Generate compiled-source metadata and publish the implementation checkpoints. Current source fingerprint: `a5f1974d5f82245b0a4803cc6d4a6b191a01b142cba7a8a3ca3af998048b2213`.
+- [x] Generate compiled-source metadata and publish the implementation checkpoints. Source fingerprint for that checkpoint: `a5f1974d5f82245b0a4803cc6d4a6b191a01b142cba7a8a3ca3af998048b2213`.
 - [x] Record hosted CI evidence by exact head in this checklist and the PR body. A pending or failed check is not treated as a pass; the PR body carries the latest final-head status.
 
 ## Conditional work and release gates

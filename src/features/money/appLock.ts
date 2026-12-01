@@ -1,7 +1,11 @@
-import { authGeneration, authOwner, authSignedOut } from '../../data/authBoundary';
+import { useSyncExternalStore } from 'react';
+import { authGeneration, authOwner, authSignedOut, onAccountChange } from '../../data/authBoundary';
 import { readDeviceSession } from '../../data/deviceSession';
+import { getMode } from '../../data/mode';
+import { isNative } from '../../platform/native';
 
 const prefix = 'lemma.money.web-lock.v1.';
+const deviceLockKey = 'lemma.money.device-lock';
 const rounds = 300_000;
 type PinVerifier = { salt: string; check: string; failures: number; retryAt: number };
 const validPin = /^\d{6,12}$/;
@@ -22,6 +26,66 @@ function read(key: string | null): PinVerifier | null {
   } catch { return null; }
 }
 export const hasMoneyWebPin = () => read(storageKey()) !== null;
+export function moneyDeviceLock(): boolean {
+  try { return isNative() && localStorage.getItem(deviceLockKey) === 'on'; } catch { return false; }
+}
+
+const listeners = new Set<() => void>();
+let unlocked: { generation: number; credential: string | null } | null = null;
+let backgroundedAt: number | null = null;
+let watching = false;
+const publishLock = () => { for (const listener of listeners) listener(); };
+const lockCredential = () => getMode() !== 'live' ? null
+  : isNative() ? moneyDeviceLock() ? 'device-lock' : null : read(storageKey())?.check ?? null;
+
+function isMoneyLocked() {
+  const credential = lockCredential();
+  return credential !== null && (unlocked?.generation !== authGeneration() || unlocked?.credential !== credential);
+}
+
+function subscribeMoneyLock(listener: () => void) {
+  if (!watching) {
+    watching = true;
+    onAccountChange(() => { unlocked = null; backgroundedAt = null; publishLock(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') { backgroundedAt ??= Date.now(); return; }
+      if (backgroundedAt !== null && Date.now() - backgroundedAt >= 120_000) {
+        unlocked = null;
+        publishLock();
+      }
+      backgroundedAt = null;
+    });
+    window.addEventListener('storage', event => {
+      if (event.key === deviceLockKey || event.key === storageKey() || event.key === null) publishLock();
+    });
+  }
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function useMoneyLocked() {
+  return useSyncExternalStore(subscribeMoneyLock, isMoneyLocked, () => true);
+}
+
+function grantAccess() {
+  unlocked = { generation: authGeneration(), credential: lockCredential() };
+  publishLock();
+}
+
+export async function confirmMoneyAccess(confirm: () => Promise<boolean>): Promise<boolean> {
+  const generation = authGeneration(), credential = lockCredential();
+  if (credential === null || !await confirm() || generation !== authGeneration() || credential !== lockCredential()) return false;
+  grantAccess();
+  return true;
+}
+
+export async function setMoneyDeviceLock(enabled: boolean, confirm: () => Promise<void>): Promise<void> {
+  const generation = authGeneration();
+  await confirm();
+  if (generation !== authGeneration() || getMode() !== 'live' || !isNative()) throw new Error('The signed-in account changed.');
+  localStorage.setItem(deviceLockKey, enabled ? 'on' : 'off');
+  grantAccess();
+}
 
 async function derive(pin: string, salt: Uint8Array<ArrayBuffer>) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
@@ -55,10 +119,11 @@ export async function setMoneyWebPin(pin: string | null, previous?: string): Pro
   const prior = read(key);
   if (prior && (!previous || !await checkPin(previous, key, current))) return false;
   if (!current()) return false;
-  if (pin === null) { localStorage.removeItem(key); return true; }
+  if (pin === null) { localStorage.removeItem(key); grantAccess(); return true; }
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const check = await derive(pin, salt);
   if (!current() || (read(key)?.check ?? null) !== (prior?.check ?? null)) return false;
   localStorage.setItem(key, JSON.stringify({ salt: toBase64(salt), check: toBase64(check), failures: 0, retryAt: 0 }));
+  grantAccess();
   return true;
 }

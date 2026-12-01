@@ -265,12 +265,24 @@ begin
     perform lemma_money.only_keys(p,array['label','kind','amountMinor','cadence','nextOn','accountId'],'review approval');
     request:=coalesce(r.metadata->'series',r.metadata,'{}')||p;
     if request='{}'::jsonb then raise exception 'Confirm recurrence, amount, and date' using errcode='22023'; end if;
+    if request->>'cadence'=r.metadata->>'period' and request->>'kind'=r.metadata #>> '{series,kind}' then
+      if request->>'amountMinor'=r.metadata #>> '{series,amountMinor}'
+        and pg_catalog.jsonb_typeof(r.metadata->'amount')='object' then
+        request:=request||pg_catalog.jsonb_build_object('amountModel',r.metadata->'amount');
+      end if;
+      if request->>'nextOn'=r.metadata #>> '{series,nextOn}'
+        and pg_catalog.jsonb_typeof(r.metadata->'timing')='array' then
+        request:=request||pg_catalog.jsonb_build_object('timingModel',pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+          'offsets',r.metadata->'timing','offsetUnit','business_days','skipProbability',r.metadata->'skipProbability','anchor',r.metadata->'anchor')));
+      end if;
+    end if;
     if exists(select 1 from public.money_series s where s.user_id=p_owner and s.status in ('active','proposed')
       and lower(s.label)=lower(request->>'label') and s.kind=request->>'kind') then
       raise exception 'This series is already present' using errcode='22023';
     end if;
     child_result:=lemma_money.command_domain(p_owner,'money_series','create',next_id,0,request,'app',null);
     update public.money_series set status='active' where user_id=p_owner and id=next_id;
+    perform lemma_money.queue_forecast(p_owner,0);
     changes:=child_result->'changed';
   elsif r.kind='reconcile_difference' then
     perform lemma_money.only_keys(p,array['items'],'review approval');

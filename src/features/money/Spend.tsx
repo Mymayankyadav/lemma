@@ -8,7 +8,7 @@ import { getMoneyApi } from '../../data/money';
 import { parseMoneyCapture } from '../../data/money/capture';
 import type { Entry, EntryQuery, EvidenceGrade, MoneyCommand, MoneySnapshot } from '../../data/money/contract';
 import { canQueueMoneyCommand, queueMoneyCommand } from '../../data/money/outbox';
-import { makeMoneyCommand } from '../../data/money/value';
+import { makeMoneyCommand, merchantLookupName } from '../../data/money/value';
 import { Button, Field, Segmented, Sheet } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { useToast } from '../../ui/Toast';
@@ -38,7 +38,12 @@ export function EntryRow({ row, snapshot }: { row: Entry; snapshot: MoneySnapsho
 
 export function Entries({ snapshot }: { snapshot: MoneySnapshot }) {
   const today = dateFor(snapshot);
-  const [query, setQuery] = useState<EntryQuery>({ fromOn: `${today.slice(0, 7)}-01` });
+  const location = useLocation();
+  const [query, setQuery] = useState<EntryQuery>(() => {
+    const id = new URLSearchParams(location.search).get('merchant');
+    const merchant = merchantLookupName(snapshot.entries.find(row => row.id === id)?.merchantText);
+    return { fromOn: `${today.slice(0, 7)}-01`, merchantName: merchant ?? undefined };
+  });
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [filters, setFilters] = useState(false);
   const [validation, setValidation] = useState('');
@@ -56,7 +61,7 @@ export function Entries({ snapshot }: { snapshot: MoneySnapshot }) {
     const fields = new FormData(event.currentTarget);
     const fromOn = formText(fields, 'fromOn'), toOn = formText(fields, 'toOn');
     if (fromOn && toOn && (fromOn > toOn || Date.parse(toOn) - Date.parse(fromOn) > 400 * 86_400_000)) { setValidation('Choose dates in order, within 400 days.'); return; }
-    setQuery({ fromOn: fromOn || undefined, toOn: toOn || undefined, accountId: formText(fields, 'accountId') || undefined,
+    setQuery({ fromOn: fromOn || undefined, toOn: toOn || undefined, merchantName: query.merchantName, accountId: formText(fields, 'accountId') || undefined,
       categoryId: formText(fields, 'categoryId') || undefined, kind: (formText(fields, 'kind') || undefined) as Entry['kind'] | undefined,
       grade: (formText(fields, 'grade') || undefined) as EvidenceGrade | undefined, text: formText(fields, 'text') || undefined });
     setCursors([undefined]); setFilters(false);
@@ -64,6 +69,8 @@ export function Entries({ snapshot }: { snapshot: MoneySnapshot }) {
   return <div className="money-stack">
     <div className="money-between"><ShowAmounts/><div className="money-wrap"><Button onClick={() => { setValidation(''); setFilters(true); }}><Filter size={17} aria-hidden="true"/> Filters</Button>
       <MoneyLink to="/money/log"><Plus aria-hidden="true"/>Log spend</MoneyLink></div></div>
+    {query.merchantName && <div className="money-wrap"><p className="money-meta">Merchant · <PrivateText>{query.merchantName}</PrivateText></p>
+      <Button variant="ghost" onClick={() => { setQuery(old => ({ ...old, merchantName: undefined })); setCursors([undefined]); }}>Clear merchant filter</Button></div>}
     {snapshot.mode === 'live' && <OfflineEntries key={authOwner() ?? 'anonymous'}/>}
     {read.isPending ? <MoneyLoading/> : read.error ? <MoneyError retry={() => void read.refetch()}>Entries could not be loaded.</MoneyError> : read.data && <>
       <p className="money-meta">{read.data.total} {read.data.total === 1 ? 'entry' : 'entries'} · <Amount minor={-Math.abs(read.data.totals.debitMinor)} signed/> spent · <Amount minor={Math.abs(read.data.totals.creditMinor)} signed/> received</p>

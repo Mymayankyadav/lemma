@@ -32,6 +32,7 @@ test('Capture pre-fills a Money ledger entry and the saved entry appears in Spen
   await expect(page.getByLabel('Amount (₹)', { exact: true })).toHaveValue('120');
   await expect(page.getByLabel('Account', { exact: true })).not.toHaveValue('');
   await expect(page.getByRole('combobox', { name: 'Account', exact: true })).toHaveValue(moneyId(3));
+  await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toHaveValue(moneyId(101));
   await page.getByRole('button', { name: 'Add spend', exact: true }).click();
   await expect(page).toHaveURL(/#\/money\/spend$/);
   const entry = page.getByRole('link').filter({ has: page.getByText('chai cash', { exact: true }) });
@@ -40,6 +41,21 @@ test('Capture pre-fills a Money ledger entry and the saved entry appears in Spen
   await page.getByRole('button', { name: 'Show amounts', exact: true }).click();
   await expect(entry.getByText(/^Cash · /)).toBeVisible();
   await expect(entry.getByText('−₹120', { exact: true })).toBeVisible();
+});
+
+test('Capture records money received as a credit', async ({ page }) => {
+  await page.goto(`${money}#/`);
+  await page.getByRole('button', { name: 'Capture', exact: true }).click();
+  await page.getByRole('textbox', { name: 'What do you want to add?' }).fill('got 500 from Rahul');
+  await page.getByRole('button', { name: 'Spend', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Received', exact: true })).toBeChecked();
+  await expect(page.getByLabel('From', { exact: true })).toHaveValue('Rahul');
+  await page.getByRole('combobox', { name: 'Account', exact: true }).selectOption(moneyId(3));
+  await page.getByRole('button', { name: 'Record money received', exact: true }).click();
+  await expect(page).toHaveURL(/#\/money\/spend$/);
+  await page.getByRole('button', { name: 'Show amounts', exact: true }).click();
+  const entry = page.getByRole('link').filter({ has: page.getByText('Rahul', { exact: true }) });
+  await expect(entry.getByText('+₹500', { exact: true })).toBeVisible();
 });
 
 test('Money uses the active Beta palette for its primary action', async ({ page }) => {
@@ -64,6 +80,26 @@ test('Money uses the active Beta palette for its primary action', async ({ page 
   expect(colours.accent).toMatch(/^#[a-f0-9]{6}$/i);
   expect(colours.actual).toBe(colours.expected);
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveCount(5);
+});
+
+test('Money search opens a holding and a merchant-filtered ledger with Beta testing enabled', async ({ page }) => {
+  await setBetaTesting(page);
+  await page.goto(`${money}#/money`);
+  const search = page.getByRole('button', { name: 'Search', exact: true });
+  const field = page.getByRole('combobox', { name: 'Search', exact: true });
+  await search.click();
+  await field.fill('Nifty 50');
+  await page.getByRole('option', { name: 'Nifty 50 index fund', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`#/money/invest/h/${moneyId(501)}$`));
+  await expect(page.getByRole('button', { name: /Nifty 50 index fund.*amount hidden/i })).toBeVisible();
+
+  await search.click();
+  await field.fill('Chai');
+  await page.getByRole('option').filter({ has: page.getByText('Merchant', { exact: true }), hasText: 'Chai' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/money/spend\\?merchant=${moneyId(24)}$`));
+  await expect(page.getByRole('button', { name: 'Clear merchant filter' })).toBeVisible();
+  await expect(page.getByText(/^1 entry/)).toBeVisible();
+  await expect(page.getByRole('link').filter({ has: page.getByText('Groceries', { exact: true }) })).toHaveCount(0);
 });
 
 test('recording a coarse stock level preserves its meaning and can be undone', async ({ page }) => {

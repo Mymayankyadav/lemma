@@ -3,11 +3,13 @@ import { CalendarClock, ChevronRight, IndianRupee } from 'lucide-react';
 import { Link } from 'react-router';
 import { onAccountChange } from '../../data/authBoundary';
 import type { MoneyTodayCard as TodayCardModel } from '../../data/money/contract';
+import { useMoneyLocked } from './appLock';
 import { hiddenAmount, maskMoney, moneyDate, moneyText } from './format';
 import { Grade } from './components';
 import './money.css';
 
 export function MoneyTodayCard({ card }: { card: TodayCardModel }) {
+  const locked = useMoneyLocked();
   const [revealed, setRevealed] = useState(false);
   useEffect(() => {
     const conceal = () => { if (document.visibilityState === 'hidden') setRevealed(false); };
@@ -23,13 +25,13 @@ export function MoneyTodayCard({ card }: { card: TodayCardModel }) {
   const urgent = card.urgent;
   return <section className="v7-card money-today-card" aria-label="Money">
     <Link to="/money" className="money-today-link" data-v7-state="row"><IndianRupee aria-hidden="true"/><strong>Money</strong><ChevronRight aria-hidden="true"/></Link>
-    {fact && <div className="money-today-amount">
+    {!locked && fact && <div className="money-today-amount">
       {hidden ? <button type="button" className="money-today-reveal money-number" data-v7-state="button" onClick={() => setRevealed(true)} aria-label="Amount hidden. Double-tap to show">{hiddenAmount} <span>Show</span></button>
         : <strong className="money-number">{moneyText(fact.value)} {allowance ? 'safe today' : safe ? 'safe to spend' : 'available now'}</strong>}
       <Grade grade={fact.grade} asOf={fact.asOf}/>
     </div>}
-    {allowance && safe && card.horizonOn && <p className="money-meta">{hidden ? hiddenAmount : moneyText(safe.value)} until {moneyDate(card.horizonOn)}</p>}
-    {urgent && <p className="money-today-due"><CalendarClock aria-hidden="true"/>{hidden ? maskMoney(urgent.label) : urgent.label} {hidden ? hiddenAmount : moneyText(Math.abs(urgent.amountMinor))} · {moneyDate(urgent.dueOn)}</p>}
+    {!locked && allowance && safe && card.horizonOn && <p className="money-meta">{hidden ? hiddenAmount : moneyText(safe.value)} until {moneyDate(card.horizonOn)}</p>}
+    {!locked && urgent && <p className="money-today-due"><CalendarClock aria-hidden="true"/>{hidden ? maskMoney(urgent.label) : urgent.label} {hidden ? hiddenAmount : moneyText(Math.abs(urgent.amountMinor))} · {moneyDate(urgent.dueOn)}</p>}
   </section>;
 }
 

@@ -60,6 +60,76 @@ create policy money_owner_select on public.invest_external_cashflows for select 
   (user_id=(select auth.uid()) and not (select public.money_has_oauth_client()));
 insert into public.money_command_resources(resource,operations) values ('invest_import_batches',array['commit','reject']);
 
+alter table public.invest_external_cashflows add column folio_key text check (folio_key ~ '^[0-9a-f]{64}$');
+create index invest_import_cas_account_date on public.invest_import_batches(user_id,account_id,as_of_on desc,id)
+  where kind='cas' and status='committed';
+
+create function lemma_money.cas_folio_valuation(p_batch public.invest_import_batches,p_isin text) returns jsonb
+language sql stable set search_path='' as $$
+  with snapshots as materialized (
+    select b.as_of_on,b.updated_at,b.id,f.value as folio,coalesce((select min((t.value->>'on')::date)
+      from pg_catalog.jsonb_array_elements(f.value->'transactions') t(value)),b.as_of_on) first_on
+    from public.invest_import_batches b
+    cross join lateral pg_catalog.jsonb_array_elements(b.payload->'folios') f(value)
+    where b.user_id=p_batch.user_id and b.account_id=p_batch.account_id and b.kind='cas'
+      and (b.id=p_batch.id or b.status='committed' and b.as_of_on<=p_batch.as_of_on)
+      and f.value->>'isin'=p_isin
+  ), current_folios as (
+    select distinct on (s.folio->>'folioKey') s.as_of_on,s.folio from snapshots s
+    where s.folio ? 'folioKey'
+    order by s.folio->>'folioKey',s.as_of_on desc,(s.id=p_batch.id) desc,s.updated_at desc,s.id desc
+  ), opening_folios as (
+    select distinct on (s.folio->>'folioKey') s.folio from snapshots s where s.folio ? 'folioKey'
+    order by s.folio->>'folioKey',s.first_on,(s.folio->>'openingUnits')::numeric desc,s.as_of_on,s.id
+  ), legacy as (
+    select s.as_of_on,sum((s.folio->>'closingUnits')::numeric) units
+    from snapshots s where not (s.folio ? 'folioKey') group by s.as_of_on,s.updated_at,s.id
+    order by s.as_of_on desc,s.updated_at desc,s.id desc limit 1
+  ), bridge as (
+    select s.id,sum((s.folio->>'openingUnits')::numeric+coalesce((
+      select sum((t.value->>'units')::numeric) from pg_catalog.jsonb_array_elements(s.folio->'transactions') t(value)
+      where (t.value->>'on')::date<=l.as_of_on
+    ),0)) total,sum(case when s.as_of_on=l.as_of_on then (s.folio->>'closingUnits')::numeric end) at_close
+    from snapshots s cross join legacy l
+    where s.folio ? 'folioKey' and s.as_of_on>=l.as_of_on group by s.id
+  )
+  select pg_catalog.jsonb_build_object(
+    'units',sum((c.folio->>'closingUnits')::numeric),
+    'valueMinor',sum((c.folio->>'valuationMinor')::numeric),
+    'mixed',count(distinct c.as_of_on)>1 or count(distinct (c.folio->>'navMinor')::numeric)>1,
+    'legacyOn',(select l.as_of_on from legacy l),
+    'legacyBridged',not exists(select 1 from legacy) or exists(
+      select 1 from bridge b cross join legacy l where coalesce(b.at_close,b.total)=l.units),
+    'knownOpening',not exists(select 1 from legacy) and coalesce((
+      select bool_and((o.folio->>'openingUnits')::numeric=0) from opening_folios o),false))
+  from current_folios c;
+$$;
+revoke all on function lemma_money.cas_folio_valuation(public.invest_import_batches,text) from public, anon, authenticated, service_role;
+
+create function lemma_money.cas_return_basis_known(p_owner uuid,p_account uuid,p_isin text) returns boolean
+language sql stable set search_path='' as $$
+  with evidence as materialized (
+    select b.id,b.as_of_on,f.value as folio,coalesce((select min((t.value->>'on')::date)
+      from pg_catalog.jsonb_array_elements(f.value->'transactions') t(value)),b.as_of_on) first_on
+    from public.invest_import_batches b
+    cross join lateral pg_catalog.jsonb_array_elements(b.payload->'folios') f(value)
+    where b.user_id=p_owner and b.account_id=p_account and b.kind='cas' and b.status='committed'
+      and f.value->>'isin'=p_isin
+  ), keyed as (
+    select distinct on (e.folio->>'folioKey') (e.folio->>'openingUnits')::numeric=0 known
+    from evidence e where e.folio ? 'folioKey'
+    order by e.folio->>'folioKey',e.first_on,(e.folio->>'openingUnits')::numeric desc,e.as_of_on,e.id
+  )
+  select case when exists(select 1 from keyed) then
+    not exists(select 1 from evidence e where not (e.folio ? 'folioKey'))
+      and not exists(select 1 from keyed k where not k.known)
+    when exists(select 1 from evidence) then (
+      select bool_and((e.folio->>'openingUnits')::numeric=0) from evidence e
+      group by e.id order by min(e.first_on),min(e.as_of_on),e.id limit 1)
+    else true end;
+$$;
+revoke all on function lemma_money.cas_return_basis_known(uuid,uuid,text) from public, anon, authenticated, service_role;
+
 create function lemma_money.signed_units(p jsonb,p_key text) returns numeric
 language plpgsql immutable set search_path = '' as $$
 declare v text:=p->>p_key;
@@ -126,6 +196,15 @@ begin
     raise exception 'Provide 1 to 250 investment evidence records' using errcode='22023';
   end if;
 
+  if p_kind='cas' and exists(select 1 from pg_catalog.jsonb_array_elements(items) f(value) where f.value ? 'folioKey') then
+    if exists(select 1 from pg_catalog.jsonb_array_elements(items) f(value)
+        where pg_catalog.jsonb_typeof(f.value->'folioKey') is distinct from 'string'
+          or f.value->>'folioKey' !~ '^[0-9a-f]{64}$')
+      or exists(select 1 from pg_catalog.jsonb_array_elements(items) f(value)
+        group by f.value->>'isin',f.value->>'folioKey' having count(*)>1) then
+      raise exception 'Every reported CAS folio needs a unique account-scoped fingerprint for its fund' using errcode='22023';
+    end if;
+  end if;
   for row in select value from pg_catalog.jsonb_array_elements(items) loop
     row_number:=row_number+1;
     if p_kind<>'epf' then
@@ -135,7 +214,7 @@ begin
       end if;
     end if;
     if p_kind='cas' then
-      perform lemma_money.only_keys(row,array['isin','label','openingUnits','closingUnits','navMinor','valuationMinor','transactions'],'CAS holding');
+      perform lemma_money.only_keys(row,array['isin','folioKey','label','openingUnits','closingUnits','navMinor','valuationMinor','transactions'],'CAS holding');
       perform lemma_money.text_value(row,'label',160,true);
       opening:=lemma_money.decimal(row,'openingUnits');
       closing:=lemma_money.decimal(row,'closingUnits');
@@ -151,6 +230,9 @@ begin
       for tx in select value from pg_catalog.jsonb_array_elements(row->'transactions') loop
         transaction_number:=transaction_number+1;
         perform lemma_money.only_keys(tx,array['on','kind','amountMinor','units','navMinor','balanceUnits','stampDutyMinor'],'CAS transaction');
+        if row ? 'folioKey' and not (tx ? 'balanceUnits') then
+          raise exception 'An identified CAS transaction needs its reported running unit balance' using errcode='22023';
+        end if;
         row_date:=lemma_money.civil_date(tx,'on');
         side:=tx->>'kind';
         units:=lemma_money.signed_units(tx,'units');
@@ -338,6 +420,14 @@ declare
   before_value jsonb;
   row jsonb;
   tx jsonb;
+  folio_transaction record;
+  fingerprint text;
+  valuation jsonb;
+  legacy_on date;
+  known_opening boolean;
+  mixed_dates boolean;
+  purchase_cost numeric;
+  day_zone text:=lemma_money.settings(p_owner)->>'timeZone';
   current_isin text;
   h public.invest_holdings%rowtype;
   holding_id uuid;
@@ -407,40 +497,77 @@ begin
           sum(lemma_money.decimal(t.value,'openingUnits')) opening_units,
           sum(lemma_money.decimal(t.value,'closingUnits')) units,
           max(lemma_money.decimal(t.value,'navMinor'))/100 price,sum(lemma_money.minor(t.value,'valuationMinor')) value_minor,
-          count(distinct lemma_money.decimal(t.value,'navMinor')) differing_nav
+          count(distinct lemma_money.decimal(t.value,'navMinor')) differing_nav,
+          bool_and(t.value ? 'folioKey') keyed
         from pg_catalog.jsonb_array_elements(b.payload->'folios') t(value) group by t.value->>'isin' loop
         if position.differing_nav>1 then raise exception 'Use one valuation date and NAV per fund' using errcode='22023'; end if;
+        valuation:=lemma_money.cas_folio_valuation(b,position.isin);
+        legacy_on:=null;
+        known_opening:=position.opening_units=0;
+        mixed_dates:=false;
+        if position.keyed then
+          if valuation->'legacyBridged' is distinct from 'true'::jsonb then
+            raise exception 'This subset cannot be joined to older unidentified folios. Import a complete statement spanning the older balance first.' using errcode='22023';
+          end if;
+          legacy_on:=(valuation->>'legacyOn')::date;
+          position.units:=(valuation->>'units')::numeric;
+          position.value_minor:=(valuation->>'valueMinor')::numeric;
+          known_opening:=valuation->'knownOpening'='true'::jsonb;
+          mixed_dates:=valuation->'mixed'='true'::jsonb;
+        elsif valuation->>'units' is not null then
+          raise exception 'Read this file again to identify its folios before updating the recorded fund' using errcode='22023';
+        end if;
         holding_id:=lemma_money.external_holding(p_owner,b,position.isin,position.label,'mutual_fund',
           position.units,position.price,position.value_minor::bigint);
+        if mixed_dates then
+          update public.invest_holdings m set grade='stale'
+            where m.user_id=p_owner and m.id=holding_id and m.grade='reported'
+              and (m.as_of at time zone day_zone)::date=b.as_of_on;
+        end if;
         updated_holding_count:=updated_holding_count+1;
-        for tx in select entry.value from pg_catalog.jsonb_array_elements(b.payload->'folios') folio(value)
+        for folio_transaction in select entry.value event,folio.value->>'folioKey' as fingerprint
+          from pg_catalog.jsonb_array_elements(b.payload->'folios') folio(value)
           cross join lateral pg_catalog.jsonb_array_elements(folio.value->'transactions') entry(value)
           where folio.value->>'isin'=position.isin loop
+          tx:=folio_transaction.event;
+          fingerprint:=folio_transaction.fingerprint;
           transaction_on:=lemma_money.civil_date(tx,'on');
+          if legacy_on is not null and transaction_on<=legacy_on then
+            reused:=reused+1;
+            continue;
+          end if;
           quantity:=lemma_money.signed_units(tx,'units');
           settled_price:=lemma_money.decimal(tx,'navMinor');
           paid_fee:=coalesce(lemma_money.minor(tx,'stampDutyMinor',false),0);
           side:=tx->>'kind';
-          semantic_key:=lemma_money.digest(pg_catalog.jsonb_build_array(transaction_on,side,quantity,settled_price,
-            lemma_money.minor(tx,'amountMinor'),paid_fee)::text);
+          if fingerprint is null then
+            semantic_key:=lemma_money.digest(pg_catalog.jsonb_build_array(transaction_on,side,quantity,settled_price,
+              lemma_money.minor(tx,'amountMinor'),paid_fee)::text);
+          else
+            semantic_key:=lemma_money.digest(pg_catalog.jsonb_build_array('cas-folio-v1',fingerprint,transaction_on,side,
+              pg_catalog.trim_scale(quantity),pg_catalog.trim_scale(settled_price),lemma_money.minor(tx,'amountMinor'),
+              paid_fee,pg_catalog.trim_scale(lemma_money.decimal(tx,'balanceUnits')))::text);
+          end if;
           tx_count:=coalesce((semantic_counts->>semantic_key)::integer,0)+1;
           semantic_counts:=pg_catalog.jsonb_set(semantic_counts,array[semantic_key],pg_catalog.to_jsonb(tx_count),true);
           ref_hash:=lemma_money.digest(semantic_key||':'||tx_count);
-          insert into public.invest_external_cashflows(user_id,batch_id,holding_id,observed_on,kind,amount_minor,units,nav_minor,fee_minor,row_hash)
-          values(p_owner,b.id,holding_id,transaction_on,side,lemma_money.minor(tx,'amountMinor'),quantity,settled_price,paid_fee,ref_hash)
+          insert into public.invest_external_cashflows(user_id,batch_id,holding_id,observed_on,kind,amount_minor,units,nav_minor,fee_minor,row_hash,folio_key)
+          values(p_owner,b.id,holding_id,transaction_on,side,lemma_money.minor(tx,'amountMinor'),quantity,settled_price,paid_fee,ref_hash,fingerprint)
           on conflict on constraint invest_external_cashflow_fact_key do nothing;
           if found then recorded:=recorded+1; else reused:=reused+1; end if;
         end loop;
-        if position.opening_units=0 and position.units>0 and not exists(
-          select 1 from public.invest_external_cashflows x where x.user_id=p_owner
-            and x.holding_id=local_side.holding_id and x.kind<>'buy'
-        ) and (select coalesce(sum(x.units),0) from public.invest_external_cashflows x
-              where x.user_id=p_owner and x.holding_id=local_side.holding_id)=position.units then
-          update public.invest_holdings m set cost_minor=coalesce((
-            select sum(abs(x.amount_minor)-x.fee_minor) from public.invest_external_cashflows x
-              where x.user_id=p_owner and x.holding_id=local_side.holding_id),0),
-            cost_known=true,version=version+1,updated_at=pg_catalog.now()
-          where m.user_id=p_owner and m.id=holding_id and not m.cost_known
+        if position.keyed or known_opening then
+          purchase_cost:=null;
+          if known_opening and not mixed_dates and position.units>0 then
+            select sum(abs(x.amount_minor)) into purchase_cost from public.invest_external_cashflows x
+            where x.user_id=p_owner and x.holding_id=local_side.holding_id
+            having bool_and(x.kind='buy') and sum(x.units)=position.units;
+          end if;
+          update public.invest_holdings m set cost_minor=coalesce(purchase_cost,0),cost_known=purchase_cost is not null,
+            version=version+1,updated_at=pg_catalog.now()
+          where m.user_id=p_owner and m.id=holding_id and (m.as_of at time zone day_zone)::date=b.as_of_on
+            and m.grade in ('reported','stale')
+            and (m.cost_minor is distinct from coalesce(purchase_cost,0) or m.cost_known is distinct from (purchase_cost is not null))
             and not exists(select 1 from public.invest_trades t where t.user_id=p_owner and t.holding_id=m.id);
         end if;
         semantic_counts:='{}'::jsonb;

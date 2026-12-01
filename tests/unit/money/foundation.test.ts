@@ -28,9 +28,11 @@ describe('local capture with editable inferences', () => {
     ['₹१२० चाय नकद', -12000], ['₹५०० दूध', -50000], ['₹1,200 groceries UPI', -120000], ['2 pens for ₹50', -5000],
     ['2026-11-27 ₹150 bus', -15000], ['₹80 bus 2026-11-27', -8000], ['paid 250 for lunch', -25000], ['spent 450 pens', -45000],
     ['received 200 refund', 20000], ['salary ₹62,000 credited', 6200000], ['refund Rs. 999.90', 99990], ['₹40 वापस मिले', 4000],
+    ['got 500 from Rahul', 50000], ['got Rs. 500 from Rahul', 50000], ['got 2 pens from Rahul for 50', -5000],
     ['1.5k books', -150000], ['2 lakh rent', -20000000], ['₹0.29 tea', -29], ['₹5,50,000 laptop', -55000000],
     ['₹450 pens **1234', -45000], ['₹450 pens xxxx1234', -45000], ['**1234 ₹75 snack', -7500], ['2026-11-28 120 cash', -12000],
-    ['2 pens 450', null], ['₹100 or ₹200', null], ['₹1.234 chai', null], ['₹1,2 milk', null],
+    ['2 pens 450', null], ['₹100 or ₹200', null], ['₹120 Rs 500', null], ['₹1.234 chai', null], ['₹1,2 milk', null],
+    ['2 pens 120/-', -12000], ['2 pens 120 rs', -12000],
     ['a pen', null], ['120 ki coffee', -12000], ['₹120 kg rice', -12000], ['₹120 litre milk', -12000],
     ['₹2.5k headphones', -250000], ['₹90 yesterday auto', -9000], ['Rs.80 bus', -8000], ['INR80 tea', -8000],
     ['cash 60 coffee', -6000], ['paid 2.5k credit card', -250000], ['₹-40 refund', 4000], ['₹900719925474099.99 pen', null],
@@ -40,6 +42,20 @@ describe('local capture with editable inferences', () => {
     const capture = parseMoneyCapture('₹120 कल chai', persona.accounts, persona.categories, '2026-11-28');
     expect(capture.valueOn).toBe('2026-11-28'); expect(capture.accountId).toBeNull();
     expect(capture.warnings.some(message => message.includes('कल'))).toBe(true);
+  });
+  it('prefers the specific live category and preserves the received counterparty', () => {
+    const categories = [
+      { id: 'food', label: 'Food', essential: true, kind: 'expense' as const },
+      { id: 'chai', label: 'Chai & snacks', essential: false, kind: 'expense' as const },
+      { id: 'delivery', label: 'Delivery', essential: false, kind: 'expense' as const },
+      { id: 'transport', label: 'Transport', essential: true, kind: 'expense' as const },
+      { id: 'auto', label: 'Auto & cab', essential: false, kind: 'expense' as const },
+    ];
+    const parse = (text: string) => parseMoneyCapture(text, persona.accounts, categories, '2026-11-28');
+    expect(parse('₹120 chai cash')).toMatchObject({ amountMinor: -12000, categoryId: 'chai', accountId: moneyId(3) });
+    expect(parse('paid 450 swiggy upi')).toMatchObject({ amountMinor: -45000, categoryId: 'delivery', accountId: moneyId(1) });
+    expect(parse('auto 60')).toMatchObject({ amountMinor: -6000, categoryId: 'auto' });
+    expect(parse('got 500 from Rahul')).toMatchObject({ amountMinor: 50000, income: true, noteText: 'Rahul' });
   });
 });
 

@@ -80,6 +80,7 @@ declare
   settings jsonb := lemma_money.settings(p_owner);
   cash jsonb := lemma_money.available_now(p_owner);
   horizon integer := (settings ->> 'horizonDays')::integer;
+  forecast_days integer := least(62,greatest(horizon+10,30));
   events jsonb;
   history jsonb;
   gaps jsonb;
@@ -87,16 +88,12 @@ declare
 begin
   select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
     'id',o.id,'on',o.due_on,'kind',o.kind,'amountMinor',o.amount_minor,
-    'confirmed',o.grade in ('confirmed','derived'),
-    'horizonAnchor',o.kind='income' and o.series_id is not null,
-    'upperAmountMinor',case when s.amount_model->>'p90Minor' ~ '^[0-9]{1,16}$'
-      and (s.amount_model->>'p90Minor')::numeric<=9007199254740991 then (s.amount_model->>'p90Minor')::bigint end,
-    'offsets',case when pg_catalog.jsonb_typeof(s.timing_model->'offsets')='array' then s.timing_model->'offsets' end
+    'confirmed',o.confirmed,'horizonAnchor',o.horizon_anchor,
+    'upperAmountMinor',o.upper_amount_minor,'offsets',o.offsets,'offsetUnit',o.offset_unit,
+    'skipProbability',o.skip_probability,'amountModel',o.amount_model
   )) order by o.due_on,o.id),'[]'::jsonb) into events
-  from (select * from public.money_obligations where user_id=p_owner and status='scheduled'
-    and (kind='income' and due_on>=today or kind in ('bill','sip'))
-    and due_on<=today+horizon+9 order by due_on,id limit 501) o
-  left join public.money_series s on s.user_id=o.user_id and s.id=o.series_id and s.status='active';
+  from (select * from lemma_money.forecast_events(p_owner,today,today+forecast_days-1)
+    order by due_on,id limit 501) o;
 
   select greatest(0,least(90,coalesce(today-min(e.value_on),0))) into observed_days
   from public.money_entries e where e.user_id=p_owner and e.posted_at is not null and e.value_on<today;
@@ -157,7 +154,7 @@ begin
   return pg_catalog.jsonb_build_object('owner',p_owner,'watermark',p_mark,'startOn',today,
     'startingMinor',cash->'value','startingGrade',cash->'grade','reserveMinor',settings->'reserveMinor',
     'countExpectedIncome',settings->'countExpectedIncome','nominalHorizonDays',horizon,
-    'days',least(62,greatest(horizon+10,30)),'events',events,'history',history,'gaps',gaps,
+    'eventModelVersion',1,'days',forecast_days,'events',events,'history',history,'gaps',gaps,
     'historyDays',observed_days,'capturedAt',pg_catalog.now(),'targetAlpha',1-(settings->>'certainty')::numeric/100);
 end;
 $$;
@@ -192,7 +189,7 @@ begin
     update public.money_jobs set status='done',cursor=null,lease_id=null,lease_until=null,updated_at=stamp where id=claimed.id;
     return pg_catalog.jsonb_build_object('status','superseded','id',claimed.id);
   end if;
-  inputs := case when claimed.payload ? 'startingGrade' then claimed.payload
+  inputs := case when claimed.payload->>'eventModelVersion'='1' then claimed.payload
     else lemma_money.engine_input(claimed.user_id,claimed.payload ->> 'watermark') end;
   update public.money_jobs set status='running',payload=inputs,attempts=attempts+1,
     lease_id=p_lease_id,lease_until=stamp+interval '2 minutes',updated_at=stamp where id=claimed.id;

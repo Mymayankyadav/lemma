@@ -1,4 +1,4 @@
-import { addDays, average, clamp, dayNumber, mad, median, moneyInt, moneyRound, quantile, sigmoid, sum, updateNormalInverseGamma, variance, weekday } from './stats.ts'
+import { addDays, average, clamp, dayNumber, isBusinessDay, mad, median, moneyInt, moneyRound, quantile, sigmoid, sum, updateNormalInverseGamma, variance, weekday } from './stats.ts'
 import type { NormalInverseGamma } from './stats.ts'
 import { normaliseMerchant } from './matching.ts'
 
@@ -40,12 +40,11 @@ const dayOfMonth = (date: string) => Number(date.slice(8, 10))
 const monthIndex = (date: string) => year(date) * 12 + month(date) - 1
 const monthStart = (index: number) => `${String(Math.floor(index / 12)).padStart(4, '0')}-${String(index % 12 + 1).padStart(2, '0')}-01`
 const monthEnd = (index: number) => addDays(monthStart(index + 1), -1)
-const workday = (date: string, holidays: ReadonlySet<string>) => weekday(date) !== 0 && weekday(date) !== 6 && !holidays.has(date)
 const DAY_OFFSETS = Array.from({ length: 11 }, (_, index) => index - 3)
 
 function lastWorkingDay(index: number, holidays: ReadonlySet<string>): string {
   let date = monthEnd(index)
-  while (!workday(date, holidays)) date = addDays(date, -1)
+  while (!isBusinessDay(date, holidays)) date = addDays(date, -1)
   return date
 }
 
@@ -54,7 +53,7 @@ function businessOffset(anchor: string, actual: string, holidays: ReadonlySet<st
   const sign = actual > anchor ? 1 : -1
   let count = 0
   for (let date = addDays(anchor, sign); sign > 0 ? date <= actual : date >= actual; date = addDays(date, sign)) {
-    if (workday(date, holidays)) count += sign
+    if (isBusinessDay(date, holidays)) count += sign
   }
   return count
 }

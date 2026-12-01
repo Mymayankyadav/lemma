@@ -34,6 +34,21 @@ const nativeVersion = 'money-native-1'
 const advancedVersion = 'money-prob-1'
 const pathCount = 4000
 
+function forecastEvent(event: CashEvent): CashEvent {
+  const { offsets, offsetUnit, skipProbability, amountModel, ...scheduled } = event
+  const validTiming = Array.isArray(offsets) && offsets.length <= 30 && offsets.every(row =>
+    row && Number.isSafeInteger(row.value) && Number.isFinite(row.weight) && row.weight >= 0 &&
+    (offsetUnit !== 'business_days' || row.value >= -3 && row.value <= 7))
+  const validAmount = amountModel && Number.isFinite(amountModel.mean) &&
+    [amountModel.weight, amountModel.shape, amountModel.scale].every(value => Number.isFinite(value) && value > 0)
+  return {
+    ...scheduled,
+    ...(validTiming ? { offsets, offsetUnit } : {}),
+    ...(skipProbability !== undefined && Number.isFinite(skipProbability) && skipProbability >= 0 && skipProbability <= 1 ? { skipProbability } : {}),
+    ...(validAmount ? { amountModel } : {}),
+  }
+}
+
 function readModel(
   engine: 'simple' | 'advanced', summary: ForecastSummary, payload: ForecastPayload, modelCount: number,
   paths: readonly CashPath[], qualification: ForecastQualification, elapsedMs: number,
@@ -66,6 +81,8 @@ function readModel(
       modelCount > 0 ? 'Essential spend uses classified history, including days with no expense.' : 'Material essential spend history is required.',
       payload.historyDays < 90 ? 'Learning from a short transaction history.' : 'Up to 90 days of categorized essentials.',
       ...(engine === 'advanced' ? ['Shadow only while calibration evidence accumulates.'] : []),
+      ...(isAdvanced && payload.events.some(event => event.offsetUnit === 'business_days') ?
+        ['Recurring timing uses Monday to Friday. Dates may shift around bank holidays.'] : []),
       ...(payload.startingGrade === 'stale' ? ['Starting balances are stale and the gap model widens the range.'] : []),
     ],
   }
@@ -91,7 +108,7 @@ export function runForecastSlice(
     owner: payload.owner, watermark: payload.watermark, policyVersion: advancedVersion,
     startOn: payload.startOn, days: payload.days, startingMinor: payload.startingMinor,
     reserveMinor: payload.reserveMinor, countExpectedIncome: payload.countExpectedIncome,
-    nominalHorizonDays: payload.nominalHorizonDays, events: payload.events, paths: pathCount,
+    nominalHorizonDays: payload.nominalHorizonDays, events: payload.events.map(forecastEvent), paths: pathCount,
     gaps: payload.gaps.map(gap => ({ ...gap, meanOutflowMinor: moneyRound(gap.meanOutflowMinor) })),
     essentials: models,
   }

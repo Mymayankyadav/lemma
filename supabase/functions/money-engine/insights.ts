@@ -118,7 +118,8 @@ function suggestSeries(input: InsightInput, entries: InsightEntry[]): InsightSug
           ...(['weekly','monthly','yearly'].includes(proposal.period)?{cadence:proposal.period}:{}),
         },
         period:proposal.period,days:proposal.days,confidence:proposal.confidence,
-        timing:proposal.timing,amount:proposal.amount,occurrenceCount:proposal.occurrences.length,
+        timing:proposal.timing,amount:proposal.amount,anchor:proposal.anchor,skipProbability:proposal.skipProbability,
+        occurrenceCount:proposal.occurrences.length,
       },
     }]
   }).slice(0,5)

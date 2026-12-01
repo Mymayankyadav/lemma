@@ -717,7 +717,60 @@ try {
   await applied(command('money_decision_options','archive',nearby,1));
   assert.equal((await single("select money_decision_options_read('meal') value")).length,1);
   assert.notEqual((await single('select money_snapshot() value')).watermark,meal.watermark);
-  console.log('Money imports, bank alerts, FIFO trades, decisions, one-time handoff and scoped MCP passed');
+
+  // Approving the series must populate, invalidate and queue the normal owner forecast.
+  const beforeSeries = await single('select money_snapshot() value');
+  await db.exec('reset role');
+  const seriesOn = await single('select lemma_money.owner_day($1)::text value', [owner]);
+  const seriesReview = randomUUID();
+  const posterior = { mean: Math.log(20000), weight: 6, shape: 5, scale: .31 };
+  const timingOffsets = [{ value: 1, weight: 1 }];
+  const seriesMetadata = {
+    series: { label: 'Learned electricity', kind: 'expense', cadence: 'monthly', nextOn: seriesOn, amountMinor: 20000, accountId: main },
+    period: 'monthly', timing: timingOffsets, skipProbability: .125,
+    amount: { kind: 'variable', centerMinor: 20000, p90Minor: 40000, model: posterior },
+  };
+  await query(`insert into money_review_items(id,user_id,kind,ref_id,label,detail,metadata,source_watermark)
+    values($1,$2,'series_confirm',$3,'Review recurring bill','Fixture',$4::jsonb,$5)`,
+  [seriesReview, owner, purchaseForReceipt, JSON.stringify(seriesMetadata), beforeSeries.watermark]);
+  await setRole('authenticated', owner);
+  const acceptedSeries = await applied(command('money_review_items', 'accept', seriesReview, 1, { cadence: 'monthly' }));
+  const seriesId = acceptedSeries.changed.find(row => row.resource === 'money_series').id;
+  const afterSeries = await single('select money_snapshot() value');
+  assert.notEqual(afterSeries.watermark, beforeSeries.watermark);
+  assert.equal(afterSeries.safeToSpend.value, Math.max(0, beforeSeries.safeToSpend.value - 40000));
+
+  await db.exec('reset role');
+  const forecastJob = await single("select id value from money_jobs where user_id=$1 and kind='forecast' and payload->>'watermark'=$2",
+    [owner, afterSeries.watermark]);
+  await setRole('service_role');
+  const claimed = await single('select money_engine_claim($1,$2) value', [forecastJob, randomUUID()]);
+  assert.equal(claimed.id, forecastJob);
+  const seriesEventId = `series:${seriesId}:${seriesOn}`;
+  assert.deepEqual(claimed.payload.events.find(row => row.id === seriesEventId), {
+    id: seriesEventId, on: seriesOn, kind: 'bill', amountMinor: 20000, confirmed: false, horizonAnchor: false,
+    upperAmountMinor: 40000,
+    offsets: timingOffsets, offsetUnit: 'business_days', skipProbability: .125, amountModel: posterior,
+  });
+
+  await setRole('authenticated', owner);
+  const explicitBill = randomUUID();
+  await applied(command('money_obligations', 'create', explicitBill, 0,
+    { label: 'Known electricity amount', kind: 'bill', dueOn: seriesOn, amountMinor: 21000, accountId: main, seriesId }));
+  await db.exec('reset role');
+  const explicit = await single('select lemma_money.engine_input($1,lemma_money.watermark($1)) value', [owner]);
+  assert.equal(explicit.events.some(row => row.id === seriesEventId), false);
+  assert.equal(explicit.events.find(row => row.id === explicitBill).amountMinor, 21000);
+  assert.equal(explicit.events.find(row => row.id === explicitBill).amountModel, undefined);
+  const separateOwner = await single('select lemma_money.engine_input($1,lemma_money.watermark($1)) value', [other]);
+  assert.equal(separateOwner.events.some(row => row.id.includes(seriesId) || row.id === explicitBill), false);
+  await setRole('authenticated', owner);
+  await applied(command('money_obligations', 'skip', explicitBill, 1));
+  await db.exec('reset role');
+  const skipped = await single('select lemma_money.engine_input($1,lemma_money.watermark($1)) value', [owner]);
+  assert.equal(skipped.events.some(row => row.id === seriesEventId || row.id === explicitBill), false);
+
+  console.log('Money imports, bank alerts, recurring forecasts, FIFO trades, decisions, one-time handoff and scoped MCP passed');
 } catch (error) {
   console.error(error.message, error.code ?? '', error.where ?? '');
   process.exitCode = 1;

@@ -20,49 +20,84 @@ language sql immutable set search_path='' as $$
 $$;
 revoke all on function lemma_money.handoff_payee_differs(public.money_observations,text) from public, anon, authenticated, service_role;
 
+-- Keep the value-date window anchored to the civil day of the handoff.
+alter table public.money_executions add column handed_off_on date;
+
+create function lemma_money.has_upi_handoff_reference(o public.money_observations,p_reference text) returns boolean
+language sql immutable set search_path='' as $$
+  select coalesce(p_reference ~ '^LM[A-F0-9]{14}$' and (
+    upper(o.ref_text)=p_reference or o.counterparty_text ~* (
+      '(^|[^[:alnum:]])(TR|(?:MERCHANT|TRANSACTION)[[:space:]_-]+REF(?:ERENCE)?)[[:space:]:=#-]+'
+      ||p_reference||'([^[:alnum:]]|$)')),false);
+$$;
+revoke all on function lemma_money.has_upi_handoff_reference(public.money_observations,text) from public, anon, authenticated, service_role;
+
+create function lemma_money.upi_confirmed_evidence(x public.money_executions) returns uuid[]
+language sql stable set search_path='' as $$
+  select coalesce(array_agg(candidate.id),array[]::uuid[]) from (
+    select o.id from public.money_observations o
+    cross join lateral (select coalesce(x.handed_off_on,
+      (x.handed_off_at at time zone (lemma_money.settings(x.user_id)->>'timeZone'))::date) as value_on) handoff
+    where o.user_id=x.user_id and o.currency='INR' and o.grade='confirmed' and o.kind in ('statement_row','card_row')
+      and o.amount_minor<0
+      and o.value_on between handoff.value_on and handoff.value_on+3
+      and o.observed_at>=x.handed_off_at-interval '5 minutes'
+      and lemma_money.has_upi_handoff_reference(o,x.reference)
+      and lemma_money.has_posted_bank_evidence(o)
+    order by o.created_at,o.id limit 2
+  ) candidate;
+$$;
+revoke all on function lemma_money.upi_confirmed_evidence(public.money_executions) from public, anon, authenticated, service_role;
+
 create function lemma_money.reconcile_upi_handoff(x public.money_executions,m public.money_mandates) returns jsonb
 language plpgsql set search_path='' as $$
 declare
-  candidates uuid[];
-  row public.money_observations%rowtype;
+  confirmed uuid[]:=lemma_money.upi_confirmed_evidence(x);
+  alerts uuid[];
+  evidence public.money_observations%rowtype;
   expected bigint:=(m.cart->>'amountMinor')::bigint;
-  started_on date:=(x.handed_off_at at time zone (lemma_money.settings(x.user_id)->>'timeZone'))::date;
+  started_on date:=coalesce(x.handed_off_on,(x.handed_off_at at time zone (lemma_money.settings(x.user_id)->>'timeZone'))::date);
   result_status text;
+  payee_differs boolean;
 begin
-  select array_agg(y.id) into candidates from (
-    select o.id from public.money_observations o where o.user_id=x.user_id and o.amount_minor<0
-      and (o.grade='alert' and o.kind in ('sms','notification') or lemma_money.has_posted_bank_evidence(o))
-      and not exists(select 1 from public.money_execution_matches t where t.user_id=o.user_id and t.observation_id=o.id
-        and t.execution_id<>x.id)
-      and (
-        o.ref_text=x.reference and o.value_on between started_on and started_on+3
-        or o.grade='alert' and o.value_on=started_on and o.observed_at between x.handed_off_at-interval '2 minutes' and x.handed_off_at+interval '30 minutes'
-          and o.ref_text is null and -o.amount_minor=expected and lower(o.counterparty_text)=lower(m.cart->>'payeeLabel')
-          and not exists(select 1 from public.money_executions z join public.money_mandates zn on zn.user_id=z.user_id and zn.id=z.mandate_id
-            where z.user_id=x.user_id and z.id<>x.id and z.status in ('handed_off','observed')
-              and z.channel='upi_intent' and z.handed_off_at between x.handed_off_at-interval '30 minutes' and x.handed_off_at+interval '30 minutes'
-              and lower(zn.cart->>'payeeLabel')=lower(m.cart->>'payeeLabel') and zn.cart->>'amountMinor'=expected::text)
-      ) order by (o.grade='confirmed') desc,o.observed_at,o.id limit 3
-  ) y;
-  if cardinality(candidates) is null then return null; end if;
-  select * into row from public.money_observations where id=candidates[1] and user_id=x.user_id;
-  if row.grade='alert' and (cardinality(candidates)<>1 or -row.amount_minor<>expected) then return null; end if;
-  if row.grade='confirmed' and exists(select 1 from public.money_observations
-    where user_id=x.user_id and id=any(candidates) and grade='confirmed' and amount_minor<>row.amount_minor) then
-    return pg_catalog.jsonb_build_object('status','mismatch','mismatch',
-      pg_catalog.jsonb_build_object('field','amountMinor','expected',expected,'observed',-row.amount_minor));
+  if cardinality(confirmed)>1 then
+    return pg_catalog.jsonb_build_object('status','mismatch','mismatch',pg_catalog.jsonb_build_object('field','reference'));
   end if;
+  if cardinality(confirmed)=1 then
+    select * into evidence from public.money_observations o where o.user_id=x.user_id and o.id=confirmed[1];
+  elsif x.status<>'expired' then
+    select array_agg(candidate.id) into alerts from (
+      select o.id from public.money_observations o where o.user_id=x.user_id and o.amount_minor=-expected
+        and o.currency='INR' and o.grade='alert' and o.kind in ('sms','notification') and o.value_on=started_on
+        and o.observed_at between x.handed_off_at-interval '2 minutes' and x.handed_off_at+interval '30 minutes'
+        and not lemma_money.handoff_payee_differs(o,m.cart->>'vpa')
+        and (lemma_money.has_upi_handoff_reference(o,x.reference)
+          or o.ref_text is null and lower(o.counterparty_text)=lower(m.cart->>'payeeLabel')
+            and not exists(select 1 from public.money_executions z
+              join public.money_mandates zn on zn.user_id=z.user_id and zn.id=z.mandate_id
+              where z.user_id=x.user_id and z.id<>x.id and z.status in ('handed_off','observed')
+                and z.channel='upi_intent' and z.handed_off_at between x.handed_off_at-interval '30 minutes'
+                  and x.handed_off_at+interval '30 minutes'
+                and lower(zn.cart->>'payeeLabel')=lower(m.cart->>'payeeLabel') and zn.cart->>'amountMinor'=expected::text))
+      order by o.observed_at,o.id limit 2
+    ) candidate;
+    if cardinality(alerts)=1 then
+      select * into evidence from public.money_observations o where o.user_id=x.user_id and o.id=alerts[1];
+    end if;
+  end if;
+  if evidence.id is null then return null; end if;
   insert into public.money_execution_matches(user_id,execution_id,evidence_kind,observation_id)
-    values(x.user_id,x.id,'bank_observation',row.id) on conflict(user_id,observation_id) do nothing;
+    values(x.user_id,x.id,'bank_observation',evidence.id) on conflict(user_id,observation_id) do nothing;
   if not exists(select 1 from public.money_execution_matches t where t.user_id=x.user_id and t.execution_id=x.id
-    and t.observation_id=row.id) then return null; end if;
-  result_status:=case when row.grade='alert' then 'observed' when -row.amount_minor=expected
-    and not lemma_money.handoff_payee_differs(row,m.cart->>'vpa') then 'reconciled' else 'mismatch' end;
-  return pg_catalog.jsonb_build_object('status',result_status,'observedAt',row.observed_at,'mismatch',
+    and t.observation_id=evidence.id) then return null; end if;
+  payee_differs:=lemma_money.handoff_payee_differs(evidence,m.cart->>'vpa');
+  result_status:=case when evidence.grade='alert' then 'observed' when -evidence.amount_minor=expected
+    and not payee_differs then 'reconciled' else 'mismatch' end;
+  return pg_catalog.jsonb_build_object('status',result_status,'observedAt',evidence.observed_at,'mismatch',
     case when result_status='mismatch' then pg_catalog.jsonb_build_object(
-      'field',case when lemma_money.handoff_payee_differs(row,m.cart->>'vpa') then 'payee' else 'amountMinor' end,
-      'expected',case when not lemma_money.handoff_payee_differs(row,m.cart->>'vpa') then expected end,
-      'observed',case when not lemma_money.handoff_payee_differs(row,m.cart->>'vpa') then -row.amount_minor end) end);
+      'field',case when payee_differs then 'payee' else 'amountMinor' end,
+      'expected',case when not payee_differs then expected end,
+      'observed',case when not payee_differs then -evidence.amount_minor end) end);
 end;
 $$;
 revoke all on function lemma_money.reconcile_upi_handoff(public.money_executions,public.money_mandates)
@@ -135,8 +170,14 @@ begin
     raise exception 'Money service required' using errcode='42501';
   end if;
   if p_limit is null or p_limit not between 1 and 50 then raise exception 'Use 1 to 50 handoffs' using errcode='22023'; end if;
-  for x in select * from public.money_executions e where e.status in ('prepared','handed_off','observed')
-    and (e.last_checked_at is null or e.last_checked_at<=pg_catalog.now()-interval '5 minutes')
+  for x in select * from public.money_executions e where
+    (e.status in ('prepared','handed_off','observed')
+      and (e.last_checked_at is null or e.last_checked_at<=pg_catalog.now()-interval '5 minutes'))
+    -- The provider can post within the original payment window even when the
+    -- corresponding statement reaches the owner after the initial wait ends.
+    or (e.status='expired' and e.channel='upi_intent' and e.handed_off_at>=pg_catalog.now()-interval '45 days'
+      and (e.last_checked_at is null or e.last_checked_at<=pg_catalog.now()-interval '1 day')
+      and cardinality(lemma_money.upi_confirmed_evidence(e))>0)
     order by e.last_checked_at nulls first,e.created_at,e.id limit p_limit for update skip locked loop
     if not pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('lemma-money:'||x.user_id,0)) then
       continue;

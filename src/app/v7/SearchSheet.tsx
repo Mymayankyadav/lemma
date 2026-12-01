@@ -1,5 +1,6 @@
 import {useMoneySnapshot} from '../../data/money/queries';
-import {maskMoney} from '../../features/money/format';
+import {useMoneyLocked} from '../../features/money/appLock';
+import {moneySearchItems} from './moneySearch';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {getApi} from '../../data';
 import {useAtlas,useHome} from '../../data/hooks';
@@ -26,7 +27,9 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
  const open=true,room=isFlagOn('v7Room'),studyRepair=useStudyUi();
  const home=useHome(),atlas=useAtlas();
  const [query,setQuery]=useState(initial?.query??''),[activeId,setActiveId]=useState(initial?.activeId??null);
- const money=useMoneySnapshot(isFlagOn('money')&&query.trim().length>=2);
+ const moneyEnabled=isFlagOn('money'),moneyLocked=useMoneyLocked();
+ const money=useMoneySnapshot(moneyEnabled&&!moneyLocked&&query.trim().length>=2);
+ const moneyItems=useMemo(()=>moneyEnabled?moneySearchItems(moneyLocked?undefined:money.data,query,{invest:isFlagOn('moneyInvest'),supplies:isFlagOn('moneySupplies'),chat:isFlagOn('moneyChat')}):[],[moneyEnabled,moneyLocked,money.data,query]);
  const [expanded,setExpanded]=useState<ReadonlySet<SearchGroupName>>(()=>new Set(initial?.expanded));
  const [checkpoints,setCheckpoints]=useState<SearchItem[]>([]),[tasks,setTasks]=useState<SearchItem[]>([]),[cards,setCards]=useState<SearchItem[]>([]);
  const [sources,setSources]=useState<SearchItem[]>([]);
@@ -64,17 +67,10 @@ export default function SearchSheet({onPick,initial}:{onPick:(item:SearchItem,sn
   ...checkpoints,...(studyRepair?sources:[]),...cards,
   ...(atlas.data?.concepts??[]).map(concept=>({id:'concept:'+concept.id,group:'Concepts' as const,title:concept.name,to:'/atlas?id='+concept.id})),
   ...tasks,
-  ...(isFlagOn('money')?[{id:'money:home',group:'Money' as const,title:'Money',aliases:['spending','finances'],to:'/money'},
-    {id:'money:log',group:'Money' as const,title:'Log a spend',to:'/money/log'},
-    {id:'money:import',group:'Money' as const,title:'Import a statement',to:'/money/import'},
-    ...(money.data?.accounts??[]).filter(row=>!row.archived).map(row=>({id:'money:account:'+row.id,group:'Money' as const,title:money.data?.settings.blurAmounts ? maskMoney(row.label) : row.label,to:'/money/accounts/'+row.id})),
-    ...(money.data?.entries??[]).filter(row=>row.kind!=='opening').slice(0,50).map(row=>({id:'money:entry:'+row.id,group:'Money' as const,title:money.data?.settings.blurAmounts ? maskMoney(row.merchantText||'Money entry') : row.merchantText||'Money entry',to:'/money/spend/e/'+row.id})),
-    ...(isFlagOn('moneySupplies')?(money.data?.supplies??[]).filter(row=>!row.archived).map(row=>({id:'money:supply:'+row.id,group:'Money' as const,title:money.data?.settings.blurAmounts ? maskMoney(row.label) : row.label,to:'/money/supplies/'+row.id})):[]),
-    ...(isFlagOn('moneyInvest')?(money.data?.holdings??[]).map(row=>({id:'money:holding:'+row.id,group:'Money' as const,title:money.data?.settings.blurAmounts ? maskMoney(row.label) : row.label,to:'/money/invest/holdings/'+row.id})):[]),
-  ]:[]),
+  ...moneyItems,
   ...settingResults,
   ...actions(home.data?.due??0),
- ],[projects,checkpoints,sources,studyRepair,cards,atlas.data,tasks,home.data,money.data]);
+ ],[projects,checkpoints,sources,studyRepair,cards,atlas.data,tasks,home.data,moneyItems]);
  const results=useMemo(()=>search(items,query,expanded),[items,query,expanded]);
  const recent=useMemo(()=>open?(room?readRoomRecent():readRecent()):[],[open,room]);
  const idle=!query.trim(),actionItems=items.filter(item=>item.group==='Actions');

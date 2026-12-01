@@ -58,7 +58,8 @@ begin
     blocked:=true;
   end if;
   if supply_id is not null then
-    select pg_catalog.jsonb_build_object('quantity',o.quantity,'ageDays',day-o.observed_on,'dailyRate',s.daily_rate,
+    select pg_catalog.jsonb_build_object(
+      'quantity',case when o.kind='count' then o.quantity end,'ageDays',day-o.observed_on,'dailyRate',s.daily_rate,
       'minimum',(
         select case when p.params->>'minimum' ~ '^[1-9][0-9]{0,3}$' then (p.params->>'minimum')::integer end
         from public.money_policies p where p.user_id=p_owner and p.kind='duplicate_check' and p.enabled
@@ -69,7 +70,7 @@ begin
       'grade',case when o.observed_on=day then 'reported'
         when day-o.observed_on<=case when s.expires_on is null then 60 else 14 end then 'estimated' else 'stale' end)
     into stock from public.supply_items s
-    join lateral (select * from public.supply_observations o where o.user_id=p_owner and o.item_id=s.id and o.observed_on<=day
+    join lateral (select * from public.supply_observations o where o.user_id=p_owner and o.item_id=s.id and o.observed_on<=day and o.kind in ('count','level')
       order by observed_on desc,observed_at desc,id desc limit 1) o on true
     where s.user_id=p_owner and s.id=supply_id and not s.archived;
   end if;

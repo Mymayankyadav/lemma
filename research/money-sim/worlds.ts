@@ -8,7 +8,7 @@ import { detectRecurringSeries } from '../../supabase/functions/_shared/money/se
 import { estimateCountStock } from '../../supabase/functions/_shared/money/supplies.ts'
 import { evaluateTransport } from '../../supabase/functions/_shared/money/options.ts'
 import type { TransportLeg } from '../../supabase/functions/_shared/money/options.ts'
-import { addDays, average, gamma, moneyRound, poisson, quantile, stream, sum } from '../../supabase/functions/_shared/money/stats.ts'
+import { addBusinessDays, addDays, average, gamma, moneyRound, poisson, quantile, stream, sum } from '../../supabase/functions/_shared/money/stats.ts'
 import type { MoneyHarnessMetrics } from '../../supabase/functions/_shared/money/evaluation.ts'
 
 export type Stage = 'development' | 'validation' | 'release'
@@ -196,8 +196,10 @@ function household(profile: Profile, seed: number, origins: number): Result {
       let remaining=total*probability
       return weighted.find(offset=>(remaining-=offset.weight)<=1e-12)?.value??0
     }
-    const actual=Math.round((Date.parse(recurring[recurring.length-1].on)-Date.parse(scheduled.suggestedOn))/86400000)
-    result.coveredDates+=Number(bound(.1)<=actual&&actual<=bound(.9))
+    const actual=recurring[recurring.length-1].on
+    const first=addBusinessDays(scheduled.suggestedOn,bound(.1))
+    const last=addBusinessDays(scheduled.suggestedOn,bound(.9))
+    result.coveredDates+=Number(first<=actual&&actual<=last)
   }
   return result
 }

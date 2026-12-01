@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authOwner, authSignedOut, onAccountChange } from '../authBoundary';
-import { readDeviceSession } from '../deviceSession';
+import { readDeviceSession, subscribeDeviceSession } from '../deviceSession';
 import { getMode, getDemoProfile } from '../mode';
 import { isFlagOn } from '../../flags';
 import { getMoneyApi } from './api';
@@ -10,8 +10,8 @@ function moneyOwner(): string | null {
 }
 export function useMoneySnapshot(enabled = true) {
   const client = useQueryClient();
-  const [owner, setOwner] = useState(moneyOwner);
-  useEffect(() => onAccountChange(() => { client.removeQueries({ queryKey: ['money'] }); setOwner(moneyOwner()); }), [client]);
+  const owner = useSyncExternalStore(subscribeDeviceSession, moneyOwner, moneyOwner);
+  useEffect(() => onAccountChange(() => client.removeQueries({ queryKey: ['money'] })), [client]);
   useEffect(() => {
     const changed = () => { void client.invalidateQueries({ queryKey: ['money'] }); void client.invalidateQueries({ queryKey: ['home'] }); };
     window.addEventListener('lemma:money-changed', changed);

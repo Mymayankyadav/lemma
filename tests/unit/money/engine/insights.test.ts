@@ -25,6 +25,21 @@ describe('Money service computations',()=>{
     ]))
   })
 
+  it('carries observed recurrence, skip risk and fitted amount to owner review', () => {
+    const data = [['2026-07-10', 90000], ['2026-08-10', 136000], ['2026-09-10', 117000], ['2026-10-10', 170000]] as const
+    const entries = data.map(([on, cost], i) => ({
+      id: String(i), on, kind: 'purchase', amountMinor: -cost, merchant: 'Electric utility', accountId: 'bank',
+    }))
+    const suggestion = moneyInsights({ id: 'job', owner: 'owner', watermark: 'wm', entries })
+      .find(row => row.kind === 'series_confirm')
+    expect(suggestion?.meta).toMatchObject({
+      series: { cadence: 'monthly', amountMinor: 126500, nextOn: '2026-11-10' },
+      anchor: { kind: 'day_of_month', day: 10 },
+      skipProbability: 1 / 14,
+      amount: { kind: 'variable', p90Minor: 170000, model: { shape: 5 } },
+    })
+  })
+
   it('checks a provider signature over exact bytes and rejects look-alike hosts',async()=>{
     vi.stubGlobal('crypto',webcrypto)
     try {

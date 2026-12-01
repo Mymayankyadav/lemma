@@ -22,6 +22,11 @@ export function moneyText(value: number, paise = false): string {
 export function cleanMoneyText(value: unknown, max = 2000): string {
   return String(value ?? '').normalize('NFKC').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
+/** The exact-merchant filter accepts short names and excludes pasted identifiers. */
+export function merchantLookupName(raw: string | undefined): string | null {
+  const name = raw?.trim();
+  return name && name.length <= 60 && !/[0-9]{4,}|[@/\\:]|https?|[\u0000-\u001f\u007f-\u009f]/.test(name) ? name : null;
+}
 export function civilDate(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Use a calendar date');
   const date = new Date(`${value}T00:00:00Z`);

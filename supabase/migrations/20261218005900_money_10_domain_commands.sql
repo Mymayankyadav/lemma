@@ -182,6 +182,8 @@ declare
   is_create boolean:=p_op in ('create','add');
   today date:=lemma_money.owner_day(p_owner);
 begin
+  if p_resource='money_travel_outcomes' then return lemma_money.command_travel_outcome(p_owner,p_op,p_id,p_expected,p_patch,p_source); end if;
+  if p_resource='money_decision_options' then return lemma_money.command_decision_option(p_owner,p_op,p_id,p_expected,p_patch,p_source); end if;
   if p_resource='money_experiments' then
     return lemma_money.command_money_experiment(p_owner,p_op,p_id,p_expected,p_patch,p_source);
   end if;

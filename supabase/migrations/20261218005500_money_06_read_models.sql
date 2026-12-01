@@ -135,6 +135,62 @@ end;
 $$;
 revoke all on function lemma_money.available_now(uuid) from public, anon, authenticated, service_role;
 
+create function lemma_money.forecast_events(p_owner uuid,p_from date,p_through date)
+returns table(id text,due_on date,kind text,amount_minor bigint,confirmed boolean,horizon_anchor boolean,
+  upper_amount_minor bigint,offsets jsonb,offset_unit text,skip_probability jsonb,amount_model jsonb)
+language sql stable set search_path = '' as $$
+  with active_series as (
+    select s.*,greatest(0,case s.cadence
+      when 'weekly' then (p_from-s.next_on)/7
+      when 'monthly' then (extract(year from p_from)::integer-extract(year from s.next_on)::integer)*12
+        +extract(month from p_from)::integer-extract(month from s.next_on)::integer
+      else extract(year from p_from)::integer-extract(year from s.next_on)::integer end) as first_cycle
+    from public.money_series s where s.user_id=p_owner and s.status='active' and s.next_on<=p_through
+  ), nominal_dates as (
+    select s.id,s.cadence,s.kind,s.amount_minor,s.timing_model,occurrence.n,
+      case s.cadence when 'weekly' then s.next_on+7*occurrence.n
+        when 'monthly' then (s.next_on+pg_catalog.make_interval(months=>occurrence.n))::date
+        else (s.next_on+pg_catalog.make_interval(years=>occurrence.n))::date end as nominal
+    from active_series s cross join lateral pg_catalog.generate_series(s.first_cycle,s.first_cycle+9) occurrence(n)
+  ), inferred_dates as (
+    select s.id,s.kind,s.amount_minor,
+      case when s.n=0 or s.cadence<>'monthly' then s.nominal
+        when s.timing_model #>> '{anchor,kind}'='last_working_day' then
+          m.last_on-greatest(0,extract(isodow from m.last_on)::integer-5)
+        when s.timing_model #>> '{anchor,kind}'='day_of_month'
+          and s.timing_model #>> '{anchor,day}' ~ '^([1-9]|[12][0-9]|3[01])$' then
+          m.first_on+least(extract(day from m.last_on)::integer,(s.timing_model #>> '{anchor,day}')::integer)-1
+        else s.nominal end as due_on
+    from nominal_dates s cross join lateral (
+      select pg_catalog.date_trunc('month',s.nominal::timestamp)::date as first_on,
+        (pg_catalog.date_trunc('month',s.nominal::timestamp)+interval '1 month - 1 day')::date as last_on
+    ) m
+  ), planned as (
+    select o.id::text as id,o.due_on,o.kind,o.amount_minor,o.grade in ('confirmed','derived') as confirmed,o.series_id
+    from public.money_obligations o where o.user_id=p_owner and o.status='scheduled' and o.due_on<=p_through
+      and (o.kind='income' and o.due_on>=p_from or o.kind in ('bill','sip'))
+    union all
+    select 'series:'||s.id::text||':'||s.due_on::text,s.due_on,
+      case when s.kind='income' then 'income' else 'bill' end,s.amount_minor,false,s.id
+    from inferred_dates s where s.due_on between p_from and p_through
+      and not exists(select 1 from public.money_obligations o
+        where o.user_id=p_owner and o.series_id=s.id and o.due_on=s.due_on)
+  )
+  select p.id,p.due_on,p.kind,p.amount_minor,p.confirmed,p.kind='income' and p.series_id is not null,
+    case when not p.confirmed and (s.amount_model->>'centerMinor' is null or s.amount_model->'centerMinor'=pg_catalog.to_jsonb(p.amount_minor))
+      and s.amount_model->>'p90Minor' ~ '^[0-9]{1,16}$' then
+      case when (s.amount_model->>'p90Minor')::bigint<=9007199254740991 then greatest(p.amount_minor,(s.amount_model->>'p90Minor')::bigint) end
+    end,
+    case when not p.confirmed and pg_catalog.jsonb_typeof(s.timing_model->'offsets')='array' then s.timing_model->'offsets' end,
+    case when not p.confirmed and s.timing_model->>'offsetUnit'='business_days' then 'business_days' end,
+    case when not p.confirmed and pg_catalog.jsonb_typeof(s.timing_model->'skipProbability')='number' then s.timing_model->'skipProbability' end,
+    case when not p.confirmed and s.amount_model->>'kind'='variable'
+      and s.amount_model->'centerMinor'=pg_catalog.to_jsonb(p.amount_minor)
+      and pg_catalog.jsonb_typeof(s.amount_model->'model')='object' then s.amount_model->'model' end
+  from planned p left join public.money_series s on s.id=p.series_id and s.user_id=p_owner and s.status='active';
+$$;
+revoke all on function lemma_money.forecast_events(uuid,date,date) from public,anon,authenticated,service_role;
+
 create function lemma_money.watermark(p_owner uuid) returns text
 language sql stable set search_path = '' as $$
   select 'wm:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
@@ -143,6 +199,7 @@ language sql stable set search_path = '' as $$
     ||':'|| coalesce((select max(updated_at)::text from public.money_entries where user_id=p_owner),'')
     ||':'|| (select count(*)||':'||coalesce(max(observed_at)::text,'') from public.money_observations where user_id=p_owner)
     ||':'|| coalesce((select max(updated_at)::text from public.invest_holdings where user_id=p_owner),'')
+    || coalesce((select ':'||count(*)||':'||sum(version) from public.money_series where user_id=p_owner group by user_id),'')
     ||':'|| lemma_money.owner_day(p_owner)::text,'UTF8')),'hex');
 $$;
 revoke all on function lemma_money.watermark(uuid) from public, anon, authenticated, service_role;
@@ -234,10 +291,10 @@ begin
   -- Deterministic reserve floor. Card dues and earmarks are already removed
   -- from available. Allow 120% of sampled monthly essentials over the horizon
   -- and count scheduled bills/SIPs independently when their overlap is unknown.
-  select greatest(0,(cash ->> 'value')::numeric-reserve-coalesce(sum(amount_minor),0)
+  select greatest(0,(cash ->> 'value')::numeric-reserve-coalesce(sum(coalesce(upper_amount_minor,amount_minor)),0)
     -ceil(essentials_monthly*1.2*(horizon-today)/30))
-    into value_minor from public.money_obligations
-    where user_id=p_owner and status='scheduled' and kind in ('bill','sip') and due_on<=horizon;
+    into value_minor from lemma_money.forecast_events(p_owner,today,horizon)
+    where kind in ('bill','sip');
   return lemma_money.fact(value_minor,'estimated',pg_catalog.now(),array['available-now','scheduled-outflows','reserve','classified-completed-months'])
     || pg_catalog.jsonb_build_object('note','Simple baseline with 120% of observed median monthly essentials through '||horizon::text);
 end;

@@ -6,11 +6,15 @@ import { useMoneySnapshot, useRefreshMoney } from '../../data/money/queries';
 import { makeMoneyCommand } from '../../data/money/value';
 import { Button } from '../../ui/v7/components';
 import { isFlagOn } from '../../flags';
+import { useMoneyLocked } from '../../features/money/appLock';
+import { MoneyLink } from '../../features/money/components';
 
 /** Separate Money rows share the Inbox surface, without granting the study approval path access. */
 export default function MoneyInbox() {
-  const query = useMoneySnapshot(), refresh = useRefreshMoney();
+  const locked = useMoneyLocked();
+  const query = useMoneySnapshot(!locked), refresh = useRefreshMoney();
   const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState('');
+  if (locked) return <section className="v7-card" aria-label="Money proposals"><MoneyLink to="/money">Unlock Money to see proposals</MoneyLink></section>;
   const proposals = (query.data?.proposals ?? []).filter(row => row.status === 'pending');
   const plans = isFlagOn('moneyInvest') ? (query.data?.investPlans ?? []).filter(row => row.status === 'proposed') : [];
   async function decide(proposal: MoneyProposal, accept: boolean) {

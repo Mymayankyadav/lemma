@@ -55,6 +55,21 @@ export function addDays(date: string, days: number): string {
 
 export const weekday = (date: string) => (dayNumber(date) + 4) % 7
 
+export function isBusinessDay(date: string, holidays?: ReadonlySet<string>): boolean {
+  const day = (weekday(date) + 7) % 7
+  return day > 0 && day < 6 && !holidays?.has(date)
+}
+
+export function addBusinessDays(date: string, days: number): string {
+  const step = Math.sign(days)
+  let remaining = Math.abs(days)
+  while (remaining > 0) {
+    date = addDays(date, step)
+    if (isBusinessDay(date)) remaining--
+  }
+  return date
+}
+
 export function cleanText(value: string, maxLength = 240): string {
   return value.normalize('NFKC').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLength)
 }

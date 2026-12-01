@@ -229,7 +229,7 @@ export interface MoneyReceipt {
 }
 export interface EntryQuery {
   fromOn?: CivilDate; toOn?: CivilDate; accountId?: string; categoryId?: string;
-  text?: string; kind?: Entry['kind']; grade?: EvidenceGrade; cursor?: string; limit?: number;
+  text?: string; merchantName?: string; kind?: Entry['kind']; grade?: EvidenceGrade; cursor?: string; limit?: number;
 }
 export interface EntryPage {
   items: Entry[]; total: number; nextCursor: string | null;
