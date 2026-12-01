@@ -289,6 +289,16 @@ try {
   assert.equal(basket.result.orders[0].tradingsymbol, 'STOCK');
   assert.equal(basket.result.orders[0].order_type, 'LIMIT');
   assert.equal(basket.result.orders[0].tag,basket.result.reference);
+  const nextPlanProof = await single('select money_invest_plan_decision($1) value', [planId]);
+  assert.notEqual(nextPlanProof.id, planProof.id);
+  await applied(command('money_decisions', 'choose', nextPlanProof.id, 1, { chosenKey: 'buy' }));
+  const repeatBasketId = randomUUID();
+  const repeatBasket = await run(command('money_executions', 'prepare', repeatBasketId, 0, {
+    decisionId: nextPlanProof.id, channel: 'kite_basket', planId,
+  }));
+  assert.equal(repeatBasket.status, 'rejected');
+  assert.match(repeatBasket.message, /already has a handoff/);
+  assert.equal(await single('select count(*)::int value from money_executions where id=$1', [repeatBasketId]), 0);
 
   await db.exec("reset role; update public.money_jobs set not_before=not_before-interval '1 day' where kind='insights'");
   await setRole('service_role');
@@ -336,6 +346,19 @@ try {
   assert.equal((await applied(handoff)).result.vpa, undefined, 'retry does not issue payment details again');
   assert.equal((await run(command('money_executions', 'handoff', execution, 2))).status, 'rejected');
   assert.equal((await query('select status from money_executions where id=$1', [execution]))[0].status, 'handed_off');
+  assert.equal(await single(`select handed_off_on=(handed_off_at at time zone 'Asia/Kolkata')::date value
+    from money_executions where id=$1`, [execution]), true);
+  await db.exec('reset role');
+  await query(`update money_mandates set valid_until=now()-interval '1 minute'
+    where id=(select mandate_id from money_executions where id=$1)`, [execution]);
+  await setRole('authenticated', owner);
+  const repeatExecution = randomUUID();
+  const repeat = await run(command('money_executions', 'prepare', repeatExecution, 0, {
+    decisionId: safeDecision.id, channel: 'upi_intent', payeeId: payee, noteText: 'Book',
+  }));
+  assert.equal(repeat.status, 'rejected');
+  assert.match(repeat.message, /already has a handoff/);
+  assert.equal(await single('select count(*)::int value from money_executions where id=$1', [repeatExecution]), 0);
   const failedReport = await applied(command('money_executions', 'report_failed', execution, 2));
   assert.equal(failedReport.result.state, 'handed_off', 'owner report leaves the evidence state open');
   const upiEvidence = { ...alert, id: randomUUID(), bodyHash: hash('handoff device alert'),
@@ -440,8 +463,8 @@ try {
   await db.exec('reset role');
   const lateCases = Object.fromEntries(await Promise.all(['unique', 'duplicate', 'alert', 'reversed', 'other'].map(async (name, index) => {
     const id = randomUUID(), reference = 'LM' + id.replaceAll('-', '').slice(0, 14).toUpperCase();
-    await query(`insert into money_executions(id,user_id,mandate_id,leg_index,channel,reference,status,handed_off_at,last_checked_at)
-      select $1,user_id,mandate_id,$2,'upi_intent',$3,'expired',$4::date::timestamp at time zone 'Asia/Kolkata',now()-interval '2 days'
+    await query(`insert into money_executions(id,user_id,mandate_id,leg_index,channel,reference,status,handed_off_at,handed_off_on,last_checked_at)
+      select $1,user_id,mandate_id,$2,'upi_intent',$3,'expired',($4::date+time '23:30') at time zone 'Asia/Kolkata',$4::date,now()-interval '2 days'
       from money_executions where id=$5`, [id,index+1,reference,lateOn,execution]);
     return [name,{id,reference}];
   })));
@@ -470,6 +493,10 @@ try {
   const reversedEvidence = await seedLateBankFact('reversed',owner,main,'reversed');
   await setRole('authenticated',owner);
   await applied(command('money_entries','reverse',reversedEvidence,1,{reason:'Bank evidence was superseded'}));
+  const settingsVersion = (await single('select money_snapshot() value')).settings.version;
+  const shiftedZone = await applied(command('money_settings', 'update', owner, settingsVersion, { timeZone: 'Pacific/Kiritimati' }));
+  assert.equal(await single(`select (handed_off_at at time zone 'Pacific/Kiritimati')::date=handed_off_on+1 value
+    from money_executions where id=$1`, [lateCases.unique.id]), true);
   await setRole('service_role');
   assert.equal((await single('select money_execution_reconcile_due(20) value')).changed,2);
   await setRole('authenticated',owner);
@@ -478,6 +505,7 @@ try {
   assert.equal(lateRow('unique').status,'reconciled');
   assert.equal(lateRow('duplicate').mismatch.field,'reference');
   for (const name of ['alert','reversed','other']) assert.equal(lateRow(name).status,'expired');
+  await applied(command('money_settings', 'update', owner, shiftedZone.changed[0].version, { timeZone: 'Asia/Kolkata' }));
 
   // Equal CAS transactions in different folios are distinct, but overlap within each folio deduplicates.
   const casByFolio = randomUUID();
@@ -583,6 +611,24 @@ try {
   const income = await mcp(grant.result.token, 'record', { purpose: 'review',
     command: command('money_entries', 'create_manual', randomUUID(), 0, { accountId: main, valueOn: day, amountMinor: 1 }) });
   assert.equal(income.status, 'rejected');
+  // Use whichever side of the date line differs from Kolkata right now. Replaying the same
+  // undated command after a time-zone change must return the first receipt and posting date.
+  await setRole('authenticated', owner);
+  const alternateZone = await single(`select name value from (values ('Pacific/Kiritimati'),('Pacific/Pago_Pago')) t(name)
+    where (now() at time zone name)::date <> (now() at time zone 'Asia/Kolkata')::date limit 1`);
+  const localDay = await single('select (now() at time zone $1)::date::text value', [alternateZone]);
+  const beforeChatZone = (await single('select money_snapshot() value')).settings;
+  const chatZone = await applied(command('money_settings', 'update', owner, beforeChatZone.version, { timeZone: alternateZone }));
+  const omittedDate = command('money_entries', 'create_manual', randomUUID(), 0, { accountId: main, amountMinor: -100 });
+  const record = () => mcp(grant.result.token, 'record', { purpose: 'review', command: omittedDate });
+  await setRole('service_role');
+  const originalRecord = await record();
+  assert.equal(originalRecord.status, 'applied');
+  await setRole('authenticated', owner);
+  assert.equal(await single('select value_on::text value from money_entries where id=$1', [omittedDate.target.id]), localDay);
+  await applied(command('money_settings', 'update', owner, chatZone.changed[0].version, { timeZone: beforeChatZone.timeZone }));
+  await setRole('service_role');
+  assert.deepEqual(await record(), originalRecord);
   const proposal = await mcp(grant.result.token, 'propose', { purpose: 'review', operationId: randomUUID(),
     kind: 'goal', payload: { label: 'Reserve', targetMinor: 70000, targetOn: day }, rationale: 'Suggested target' });
   assert.equal(proposal.status, 'pending');

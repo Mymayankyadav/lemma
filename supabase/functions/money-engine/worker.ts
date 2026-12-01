@@ -1,6 +1,6 @@
 import { fitEssentialSpend, simpleCashflow, simulateCashflow, summarizeCashflow } from '../_shared/money/forecast.ts'
 import type { CashEvent, CashPath, CashflowInput, CoverageGap, ForecastSummary } from '../_shared/money/forecast.ts'
-import { moneyInt, moneyRound, quantile } from '../_shared/money/stats.ts'
+import { moneyInt, moneyRound } from '../_shared/money/stats.ts'
 import { moneyEngineCodeSha256 } from './source.ts'
 
 export interface ForecastPayload {
@@ -40,11 +40,10 @@ function readModel(
 ) {
   const isAdvanced = engine === 'advanced'
   const targetAlpha = payload.targetAlpha ?? .05
-  const alpha = qualification.alpha ?? targetAlpha
   const prelog = isAdvanced && payload.capturedAt ? {
-    capturedAt:payload.capturedAt,startOn:payload.startOn, targetAlpha, appliedAlpha:alpha, openingMinor:payload.startingMinor,
+    capturedAt:payload.capturedAt,startOn:payload.startOn, targetAlpha, appliedAlpha:summary.calibratedBound.appliedAlpha, openingMinor:payload.startingMinor,
     startingGrade:payload.startingGrade,reserveMinor:payload.reserveMinor,
-    predictedMinimum:quantile(paths.map(path=>path.minimumMinor),alpha),
+    predictedMinimum:summary.calibratedBound.minimumMinor,
   } : undefined
   return {
     engine, policyVersion: engine === 'simple' ? nativeVersion : advancedVersion,

@@ -4,7 +4,7 @@ import { matchObservations } from '../../../../supabase/functions/_shared/money/
 import type { MatchObservation } from '../../../../supabase/functions/_shared/money/matching'
 import { parseStatementCsv, safeCsvCell } from '../../../../supabase/functions/_shared/money/evidence'
 import { allotmentUnits, parseAmfiNav } from '../../../../supabase/functions/_shared/money/investment-evidence'
-import { simulateCashflow, safeToSpend, simpleCashflow } from '../../../../supabase/functions/_shared/money/forecast'
+import { simulateCashflow, safeToSpend, simpleCashflow, summarizeCashflow } from '../../../../supabase/functions/_shared/money/forecast'
 import type { CashflowInput } from '../../../../supabase/functions/_shared/money/forecast'
 import { countStockProbability, estimateCountStock, updateCountPosterior } from '../../../../supabase/functions/_shared/money/supplies'
 import { estimateLevelStock, type LevelStockInput } from '../../../../supabase/functions/money-engine/stock'
@@ -12,7 +12,7 @@ import { crps, moneyReleaseGate } from '../../../../supabase/functions/_shared/m
 import type { MoneyHarnessMetrics, MoneyLiveMetrics } from '../../../../supabase/functions/_shared/money/evaluation'
 import { ppfInterest, projectInterestAccount } from '../../../../supabase/functions/_shared/money/accruals'
 import { feeCompounding, xirr } from '../../../../supabase/functions/_shared/money/performance'
-import { disposeFifo, harvestEquityGain, monthlyContributionToBand } from '../../../../supabase/functions/_shared/money/rebalance'
+import { disposeFifo, harvestEquityGain, monthlyContributionToBand, rankTaxLossCandidates } from '../../../../supabase/functions/_shared/money/rebalance'
 import type { FifoLot } from '../../../../supabase/functions/_shared/money/rebalance'
 import { addDays, moneyAdd, moneyRound } from '../../../../supabase/functions/_shared/money/stats'
 import { guardHandoff, parseUpiQr, reconcileUpi, upiIntent } from '../../../../supabase/functions/_shared/money/execution'
@@ -95,6 +95,23 @@ describe('Money engine evidence and decisions', () => {
     expect(crps([0,10],4)).toBe(2.5)
   })
 
+  it('keeps higher certainty allowances at or below lower ones after calibration', () => {
+    const minima = Array.from({ length: 200 }, (_, i) => forecastInput.reserveMinor + 100 * (i + 1))
+    const paths = minima.map(minimumMinor => ({
+      minimumMinor, minimumDay: 0, horizonDay: forecastInput.days - 1,
+      cashMinor: Array<number>(forecastInput.days).fill(minimumMinor),
+    }))
+
+    const loosened = summarizeCashflow(forecastInput, paths, .20)
+    expect(loosened.safeToSpend).toEqual({ '0.90': 2000, '0.95': 2000, '0.99': 200 })
+    expect(loosened.calibratedBound).toEqual({ appliedAlpha: .10, minimumMinor: forecastInput.reserveMinor + 2000 })
+    expect(safeToSpend(minima, forecastInput.reserveMinor, .95, .20)).toBe(loosened.safeToSpend['0.95'])
+
+    const tightened = summarizeCashflow(forecastInput, paths, .005)
+    expect(tightened.safeToSpend).toEqual({ '0.90': 2000, '0.95': 100, '0.99': 100 })
+    expect(tightened.calibratedBound).toEqual({ appliedAlpha: .005, minimumMinor: forecastInput.reserveMinor + 100 })
+  })
+
   it('derives the pens answer from its negative binomial posterior',()=>{
     const { posterior }=updateCountPosterior({shape:1,rate:10},10,0,6,40)
     const stock={units:6,...posterior,elapsedDays:16}
@@ -168,6 +185,24 @@ describe('Money engine investment arithmetic',()=>{
     expect(harvestEquityGain(lots,{account:'this',instrument:'index',saleOn:'2027-03-05',priceMinorPerUnit:20100,roomMinor:8_200_000,
       sellChargeRate:.000015,rebuyChargeRate:.00005,exchangeTraded:true}))
       .toMatchObject({quantity:770,gainMinor:8_162_000,costMinor:1006,rebuyOn:'2027-03-08',estimatesOnly:true})
+  })
+
+  it('counts gains from the same FIFO sale before estimating a loss harvest offset', () => {
+    const input = { account: 'folio', instrument: 'index', units: 2, priceMinorPerUnit: 10000, saleOn: '2027-03-05' }
+    const lots: FifoLot[] = [
+      { id: 'loss', account: 'folio', instrument: 'index', acquiredOn: '2026-06-01', units: 1,
+        costMinor: 16000, taxClass: 'equity_stt' },
+      { id: 'gain', account: 'folio', instrument: 'index', acquiredOn: '2026-10-01', units: 1,
+        costMinor: 6000, taxClass: 'equity_stt' },
+    ]
+    const sale = disposeFifo(lots, input)!
+    expect(sale.estimatedGainMinor).toBe(-2000)
+    expect(rankTaxLossCandidates([sale], { shortMinor: 10000, longMinor: 6000 })[0])
+      .toMatchObject({ shortLossMinor: 2000, longLossMinor: 0, offsetsMinor: 2000 })
+
+    const longLoss = disposeFifo([{ ...lots[0], acquiredOn: '2022-06-01' }, lots[1]], input)!
+    expect(rankTaxLossCandidates([longLoss], { shortMinor: 10000, longMinor: 0 })[0])
+      .toMatchObject({ shortLossMinor: 0, longLossMinor: 6000, offsetsMinor: 0 })
   })
 
   it('accepts the specifically documented AMFI header variants and rejects drift',()=>{

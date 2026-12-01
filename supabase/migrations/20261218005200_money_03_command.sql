@@ -183,6 +183,10 @@ declare
 begin
   perform lemma_money.only_keys(p_patch,array['accountId','valueOn','occurredAt','amountMinor','currency','counterpartyText',
     'merchantText','counterpartyId','method','categoryId','splits','noteText','refText','kind'],'patch');
+  -- Resolve an undated chat spend inside the ledger, after its original request was fingerprinted.
+  if p_source='mcp_money' and p_patch->>'valueOn' is null then
+    value_date:=lemma_money.owner_day(p_owner);
+  end if;
   select * into account from public.money_accounts where user_id=p_owner
     and id=(p_patch ->> 'accountId')::uuid and status='active' for update;
   if not found or value_date<account.opened_on then

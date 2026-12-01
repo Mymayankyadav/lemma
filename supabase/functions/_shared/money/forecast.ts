@@ -102,6 +102,7 @@ export interface ForecastSummary {
   minima: { q01: number; q05: number; q10: number; q50: number }
   lowestPoint: { on: string; q05: number; q50: number }
   safeToSpend: Record<'0.90' | '0.95' | '0.99', number>
+  calibratedBound: { appliedAlpha: number; minimumMinor: number }
   sampleCount: number
   learning: boolean
 }
@@ -277,11 +278,16 @@ export function simpleCashflow(input: CashflowInput, scenario: CashScenario = {}
   return { cashMinor, minimumMinor, minimumDay, horizonDay }
 }
 
+function calibratedReserveRisk(targetAlpha: number, adaptedAlpha = targetAlpha): number {
+  const nextLooserRisk = Math.min(1, ...[.01, .05, .10].filter(alpha => alpha > targetAlpha + 1e-10))
+  return Math.min(adaptedAlpha, nextLooserRisk)
+}
+
 export function safeToSpend(minimaMinor: readonly number[], reserveMinor: number, certainty = 0.95, adaptedAlpha?: number): number | null {
   if (!minimaMinor.length || minimaMinor.some(value => !moneyInt(value)) || !moneyInt(reserveMinor) ||
     reserveMinor < 0 || !Number.isFinite(certainty) || certainty < 0 || certainty > 1 ||
     (adaptedAlpha !== undefined && (!Number.isFinite(adaptedAlpha) || adaptedAlpha < 0 || adaptedAlpha > 1))) return null
-  const bound = quantile(minimaMinor, adaptedAlpha ?? 1 - certainty)
+  const bound = quantile(minimaMinor, calibratedReserveRisk(1 - certainty, adaptedAlpha))
   return bound === null ? null : bound <= reserveMinor ? 0 : moneyAdd(bound, -reserveMinor)
 }
 
@@ -304,8 +310,11 @@ export function summarizeCashflow(
     }
   })
   const at = (probability: number) => sortedQuantile(minima, probability)!
+  // Calibration can tighten stricter choices, but it cannot raise an uncalibrated allowance.
+  const appliedAlpha = calibratedReserveRisk(targetAlpha, adaptedAlpha)
   const maximum = (alpha: number) => {
-    const bound = at(alpha === targetAlpha ? adaptedAlpha ?? alpha : alpha)
+    const risk = alpha === targetAlpha ? appliedAlpha : alpha < targetAlpha ? Math.min(alpha, appliedAlpha) : alpha
+    const bound = at(risk)
     return bound <= input.reserveMinor ? 0 : moneyAdd(bound, -input.reserveMinor)
   }
   return {
@@ -315,6 +324,7 @@ export function summarizeCashflow(
     minima: { q01: at(.01), q05: at(.05), q10: at(.10), q50: at(.50) },
     lowestPoint: { on: daily[low].on, q05: at(.05), q50: at(.50) },
     safeToSpend: { '0.90': maximum(.10), '0.95': maximum(.05), '0.99': maximum(.01) },
+    calibratedBound: { appliedAlpha, minimumMinor: at(appliedAlpha) },
     sampleCount: paths.length, learning: input.essentials.some(model => model.learning),
   }
 }

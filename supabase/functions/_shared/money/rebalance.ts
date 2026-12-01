@@ -268,11 +268,16 @@ export function harvestEquityGain(lots: readonly FifoLot[], input: {
 }
 
 export function rankTaxLossCandidates(sales: readonly Sale[], gains: { shortMinor: number; longMinor: number }) {
+  const currentGainsMinor = moneyAdd(gains.shortMinor,gains.longMinor)
   return sales.filter(sale => sale.estimatedGainMinor !== null && sale.estimatedGainMinor < 0).map(sale => {
-    const shortLossMinor = -sum(sale.sold.filter(row=>row.term==='short' && row.gainMinor! < 0).map(row=>row.gainMinor!))
-    const longLossMinor = -sum(sale.sold.filter(row=>row.term==='long' && row.gainMinor! < 0).map(row=>row.gainMinor!))
-    return { sale, shortLossMinor, longLossMinor,
-      offsetsMinor: Math.min(longLossMinor,gains.longMinor) + Math.min(shortLossMinor,gains.shortMinor + Math.max(0,gains.longMinor-longLossMinor)) }
+    const shortGainMinor = moneyAdd(...sale.sold.filter(row => row.term === 'short').map(row => row.gainMinor!))
+    const longGainMinor = moneyAdd(...sale.sold.filter(row => row.term === 'long').map(row => row.gainMinor!))
+    const shortNetMinor = moneyAdd(gains.shortMinor,shortGainMinor)
+    const longNetMinor = moneyAdd(gains.longMinor,longGainMinor)
+    // Section 108 of the Income-tax Act 2025 restricts long-term losses to long-term gains.
+    const remainingGainsMinor = Math.max(0,moneyAdd(shortNetMinor,Math.max(0,longNetMinor)))
+    return { sale, shortLossMinor: Math.max(0,-shortGainMinor), longLossMinor: Math.max(0,-longGainMinor),
+      offsetsMinor: Math.max(0,currentGainsMinor - remainingGainsMinor) }
   }).sort((a,b)=>b.offsetsMinor-a.offsetsMinor)
 }
 

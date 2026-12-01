@@ -1,3 +1,6 @@
+-- Keep the value-date window anchored to the civil day of the handoff.
+alter table public.money_executions add column handed_off_on date;
+
 create function lemma_money.has_upi_handoff_reference(o public.money_observations,p_reference text) returns boolean
 language sql immutable set search_path='' as $$
   select coalesce(p_reference ~ '^LM[A-F0-9]{14}$' and (
@@ -11,10 +14,11 @@ create function lemma_money.upi_confirmed_evidence(x public.money_executions) re
 language sql stable set search_path='' as $$
   select coalesce(array_agg(candidate.id),array[]::uuid[]) from (
     select o.id from public.money_observations o
+    cross join lateral (select coalesce(x.handed_off_on,
+      (x.handed_off_at at time zone (lemma_money.settings(x.user_id)->>'timeZone'))::date) as value_on) handoff
     where o.user_id=x.user_id and o.currency='INR' and o.grade='confirmed' and o.kind in ('statement_row','card_row')
       and o.amount_minor<0
-      and o.value_on between (x.handed_off_at at time zone (lemma_money.settings(x.user_id)->>'timeZone'))::date
-        and (x.handed_off_at at time zone (lemma_money.settings(x.user_id)->>'timeZone'))::date+3
+      and o.value_on between handoff.value_on and handoff.value_on+3
       and o.observed_at>=x.handed_off_at-interval '5 minutes'
       and lemma_money.has_upi_handoff_reference(o,x.reference)
       and lemma_money.has_posted_bank_evidence(o)
@@ -30,7 +34,7 @@ declare
   alerts uuid[];
   evidence public.money_observations%rowtype;
   expected bigint:=(m.cart->>'amountMinor')::bigint;
-  started_on date:=(x.handed_off_at at time zone (lemma_money.settings(x.user_id)->>'timeZone'))::date;
+  started_on date:=coalesce(x.handed_off_on,(x.handed_off_at at time zone (lemma_money.settings(x.user_id)->>'timeZone'))::date);
   result_status text;
   payee_differs boolean;
 begin
@@ -162,9 +166,11 @@ begin
     perform lemma_money.only_keys(p,array['decisionId','channel','payeeId','planId','noteText'],'handoff');
     select * into d from public.money_decisions where user_id=p_owner and id=(p->>'decisionId')::uuid;
     if d.id is null then raise exception 'Decision not found' using errcode='P0002'; end if;
-    if exists(select 1 from public.money_mandates where user_id=p_owner and decision_id=d.id
-      and status in ('active','used') and valid_until>pg_catalog.now()) then
-      raise exception 'This decision already has a current handoff' using errcode='22023';
+    if exists(select 1 from public.money_mandates prior where prior.user_id=p_owner
+      and (prior.status='used' or prior.status='active' and prior.valid_until>pg_catalog.now())
+      and (prior.decision_id=d.id or p->>'channel'='kite_basket' and prior.cart->>'channel'='kite_basket'
+        and prior.cart->>'planId'=d.proof->>'planId')) then
+      raise exception 'This decision or investment plan already has a handoff' using errcode='22023';
     end if;
     cart:=lemma_money.checked_cart(p_owner,d,p);
     insert into public.money_mandates(user_id,decision_id,snapshot_watermark,intent,cart,cart_hash,approval_method,valid_until)
@@ -188,7 +194,8 @@ begin
       cart:=lemma_money.checked_cart(p_owner,d,m.intent);
       if cart<>m.cart then raise exception 'Handoff facts changed. Review the new cart.' using errcode='P4102'; end if;
       update public.money_mandates set status='used',version=version+1,updated_at=pg_catalog.now() where user_id=p_owner and id=m.id;
-      update public.money_executions set status='handed_off',handed_off_at=pg_catalog.now(),version=version+1,updated_at=pg_catalog.now()
+      update public.money_executions set status='handed_off',handed_off_at=pg_catalog.now(),
+        handed_off_on=lemma_money.owner_day(p_owner),version=version+1,updated_at=pg_catalog.now()
         where user_id=p_owner and id=p_id returning * into x;
       output:=m.cart||pg_catalog.jsonb_build_object('reference',x.reference,'state','handed_off');
       if x.channel='kite_basket' then
