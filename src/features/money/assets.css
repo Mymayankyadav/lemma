@@ -1,12 +1,13 @@
 @layer v7-components {
-  .money-allocation-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--v7-space-2);
-    min-height: var(--v7-touch);
-    font-size: var(--v7-type-supporting);
-  }
-  .money-allocation-toggle input { accent-color: var(--v7-role-action-bg); flex: none; }
+  .money-portfolio-hero .money-figure-hero { position: relative; isolation: isolate; overflow: hidden; }
+  .money-portfolio-meta { display: grid; gap: var(--v7-space-1); }
+  .money-portfolio-gain { color: var(--v7-role-status-success); }
+  .money-portfolio-decline { color: var(--v7-role-status-warning); }
+  .money-asset-title, .money-asset-row h3 { font: var(--v7-semibold) var(--v7-type-body)/1.35 var(--v7-sans); }
+  .money-allocation-breakdown .money-split-bar { block-size: 10px; }
+  :is(.money-allocation-bar > span, .money-split-swatch)[data-asset="equity"] { background: var(--v7-role-viz-money-equity); }
+  :is(.money-allocation-bar > span, .money-split-swatch)[data-asset="debt"] { background: var(--v7-role-viz-money-debt); }
+  :is(.money-allocation-bar > span, .money-split-swatch)[data-asset="gold"] { background: var(--v7-role-viz-money-gold); }
   .money-asset-rows { display: grid; margin: 0; padding: 0; list-style: none; }
   .money-asset-row { display: grid; gap: var(--v7-space-2); padding-block: var(--v7-space-3); }
   .money-asset-row + .money-asset-row { border-block-start: var(--v7-hairline) solid var(--v7-role-border-default); }
@@ -44,10 +45,10 @@
     width: 0.7rem;
     height: 0.7rem;
     border: 1px solid var(--v7-role-surface-raised);
-    border-radius: 1px;
+    border-radius: 50%;
     background: var(--v7-role-text-primary);
     translate: -50% -50%;
-    rotate: 45deg;
+    box-shadow: 0 0 0 1px var(--v7-role-text-primary);
   }
   .money-allocation-drift .money-chip[data-tone="neutral"] {
     color: var(--v7-role-text-secondary);
@@ -65,26 +66,18 @@
   .money-holdings-header { flex-wrap: nowrap; }
   .money-holdings-header .money-native-field { display: flex; align-items: center; gap: var(--v7-space-1); min-width: 0; }
   .money-holdings-header .v7-field { width: auto; min-width: 4.5rem; }
-  .money-account-visibility { justify-self: end; }
-  .money-account-visibility > button {
-    display: grid;
-    place-items: center;
-    min-width: var(--v7-touch);
-    min-height: var(--v7-touch);
-    padding: 0;
-    border: var(--v7-hairline) solid var(--v7-role-border-default);
-    border-radius: var(--v7-radius-2);
-    background: var(--v7-role-surface-raised);
-    color: var(--v7-role-link-fg);
-    cursor: pointer;
-  }
-  .money-account-visibility svg { width: 1.125rem; height: 1.125rem; }
+  .money-account-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .money-account-actions .v7-button { padding-inline: var(--v7-space-2); min-width: 0; white-space: nowrap; }
+  .money-account-actions .v7-button-label { min-width: 0; }
+  .money-account-total { display: flex; justify-content: space-between; align-items: baseline; padding-block: var(--v7-space-2); border-block-start: var(--v7-hairline) solid var(--v7-role-border-subtle); }
   .money-account-lines { display: grid; gap: var(--v7-space-1); }
+  .money-account-card-summary > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .money-account-warning { color: var(--v7-role-status-warning); }
   .money-accounts .money-row-trailing { flex: none; max-width: 42%; }
   .money-account-ending { display: inline-flex; align-items: center; gap: var(--v7-space-1); }
   .money-account-ending > span { display: grid; }
   .money-supply-row { min-width: 0; flex: 1; }
+  .money-supply-row .money-row-action { padding-inline: var(--v7-space-2); border-radius: var(--v7-radius-2); }
   .money-supply-status { display: inline-flex; align-items: center; gap: var(--v7-space-1); }
   .money-supply-row .money-row-trailing { flex: 0 0 auto; max-width: 53%; }
   .money-supply-status .money-chip { white-space: normal; text-align: start; }

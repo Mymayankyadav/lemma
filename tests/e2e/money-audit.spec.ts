@@ -7,11 +7,11 @@ import { setBetaTesting } from './helpers/beta';
 const demo = '/lemma/?demo=1&flags=v7Shell,money,moneyInvest,moneySupplies,moneyChat,moneyAdvanced,moneyExecute';
 test.use({ locale: 'en-IN', timezoneId: 'Asia/Kolkata', viewport: { width: 390, height: 844 } });
 
-async function capture(page: Page, info: TestInfo, name: string) {
+async function capture(page: Page, info: TestInfo, name: string, keepScroll = false) {
   const folder = join(process.env.CI_JUNIT_DIR ?? info.outputDir, 'money-ui-audit');
   await mkdir(folder, { recursive: true });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  if (name !== 'log-spend-360-reduced-viewport' && name !== 'overview-calculation-warm-paper') {
+  if (!keepScroll) {
     await page.locator('main.money-page').evaluate(main => {
       for (let container: Element | null = main; container; container = container.parentElement) container.scrollTop = 0;
     });
@@ -93,7 +93,7 @@ for (const theme of ['Warm Paper', 'Warm Graphite', 'Catppuccin Latte', 'Catppuc
         const disclosure = page.getByText('How we got this', { exact: true });
         await disclosure.click();
         await expect(page.locator('.money-forecast-breakdown-total dd')).toContainText('₹3,340');
-        await capture(page, info, 'overview-calculation-warm-paper');
+        await capture(page, info, 'overview-calculation-warm-paper', true);
         await disclosure.click();
       }
       await page.getByRole('button', { name: 'Hide amounts' }).click();
@@ -182,8 +182,7 @@ for (const width of [360, 390, 412]) {
       await page.goto(demo + '#/money/forecast');
       await page.getByRole('button', { name: 'Show amounts', exact: true }).click();
       const dates = page.locator('svg [data-cash-date]:not([visibility="hidden"])');
-      await expect(dates.first()).toHaveText('Today');
-      await expect(dates.last()).toHaveText('Thu 3');
+      await expect(dates).toHaveText(['Today', 'Sat', 'Sun', 'Mon 30', 'Tue 1', 'Wed', 'Thu 3']);
       await expect.poll(() => dates.evaluateAll(labels => {
         const bounds = labels.map(label => label.getBoundingClientRect());
         return bounds.every((label, index) => index === 0 || label.left >= bounds[index - 1].right + 1);
@@ -215,7 +214,7 @@ test('a valid spend stays above the bottom edge on a 360px phone', async ({ page
   await page.setViewportSize({ width: 360, height: 440 });
   await amount.focus();
   await verify();
-  await capture(page, info, 'log-spend-360-reduced-viewport');
+  await capture(page, info, 'log-spend-360-reduced-viewport', true);
   // Some mobile keyboards reduce only the visual viewport and leave document layout at its original height.
   await page.setViewportSize({ width: 360, height: 800 });
   await page.evaluate(() => {
@@ -330,4 +329,63 @@ test('Money dock opens a focused log and puts Money first in the full picker', a
   await page.getByRole('button', { name: 'Log money', exact: true }).focus();
   await page.keyboard.press('n');
   await expect(page.getByRole('textbox', { name: 'Amount (₹)', exact: true })).toBeFocused();
+});
+
+test('financial content has a solid surface over the quiet ground', async ({ page }) => {
+  await setBetaTesting(page);
+  for (const route of ['', '/spend', '/forecast', '/invest', '/decisions', '/supplies', '/accounts', '/log', '/ask', '/import', '/connections']) {
+    await page.goto(demo + '#/money' + route);
+    const main = page.locator('main.money-page');
+    const eye = main.locator(':scope > header').getByRole('button', { name: 'Show amounts' });
+    await eye.click();
+    await expect(main.locator('.v7-card').first()).toBeVisible();
+    const bare = await main.evaluate(root => {
+      // The grid containers leave gutters clear for the artwork. Inspect the actual content inside each grid.
+      const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+      const painted = (node: Element) => {
+        for (let el: Element | null = node; el && el !== root; el = el.parentElement) {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = getComputedStyle(el).backgroundColor;
+          ctx.fillRect(0, 0, 1, 1);
+          if (ctx.getImageData(0, 0, 1, 1).data[3] === 255) return true;
+        }
+        return false;
+      };
+      return [...root.querySelectorAll('p, .money-row, .money-number, .money-cash-figure, .money-entry-filter-card, .v7-field')]
+        .filter(node => node.getClientRects().length && !node.closest('header, nav, h1, h2, h3') && !painted(node))
+        .map(node => [node.tagName, node.className, node.textContent?.slice(0, 75)]);
+    });
+    expect(bare, 'Content shown directly over the illustration on /money' + route).toEqual([]);
+  }
+});
+
+test('review the outlook, Strict forecast and holdings below the first viewport', async ({ page }, info) => {
+  await pickTheme(page, 'Warm Paper');
+  await page.goto(demo + '#/money');
+  const screen = page.locator('main.money-page');
+  await screen.locator(':scope > header').getByRole('button', { name: 'Show amounts' }).click();
+  const glance = screen.getByRole('heading', { name: 'At a glance' });
+  await glance.scrollIntoViewIfNeeded();
+  await expect(screen.locator('.money-overview-metric')).toHaveCount(4);
+  await screen.locator('.money-overview-metric').last().scrollIntoViewIfNeeded();
+  await capture(page, info, 'audit2-overview-at-a-glance', true);
+  await screen.getByRole('link', { name: 'Plan for that' }).click();
+  await expect(screen.getByRole('heading', { name: 'How careful should Lemma be?' })).toBeFocused();
+  await screen.locator(':scope > header').getByRole('button', { name: 'Show amounts' }).click();
+  const strict = screen.getByRole('radio', { name: 'Strict 99%' });
+  await strict.check();
+  await expect(strict).toBeChecked();
+  await expect(screen.getByText('Why Strict leaves nothing to spend')).toBeVisible();
+  await capture(page, info, 'audit2-forecast-strict', true);
+
+  await page.goto(demo + '#/money/invest');
+  await screen.locator(':scope > header').getByRole('button', { name: 'Show amounts' }).click();
+  await screen.getByRole('heading', { name: 'Gold', exact: true }).scrollIntoViewIfNeeded();
+  await capture(page, info, 'audit2-invest-gold-range', true);
+  await screen.getByRole('switch', { name: 'Only what I can move' }).check();
+  await expect(screen.getByRole('list', { name: 'Movable holdings allocation' })).toBeVisible();
+  await capture(page, info, 'audit2-invest-movable', true);
+  const holdings = screen.locator('.money-holdings');
+  await holdings.locator('.money-row').first().scrollIntoViewIfNeeded();
+  await capture(page, info, 'audit2-invest-holdings', true);
 });

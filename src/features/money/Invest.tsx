@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronRight, LockKeyhole, Mountain, Plus, Shield } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, IndianRupee, LockKeyhole, Mountain, Plus, Shield } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
@@ -7,7 +7,7 @@ import { authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { Holding, InvestmentGoal, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
-import { Button, Field, Sheet } from '../../ui/v7/components';
+import { Button, Field, Sheet, Switch } from '../../ui/v7/components';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyFigure, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
@@ -42,7 +42,7 @@ function Allocation({ snapshot, input, includeLocked, setIncludeLocked, canPrevi
     const custom = snapshot.investTargets?.bands?.[asset];
     const [lower, upper] = validPortfolioBand(custom) ? custom : [row.lower, row.upper];
     const distance = Math.max(lower - row.weight, row.weight - upper, 0);
-    const tone = distance <= 1e-9 ? 'neutral' : distance < .05 ? 'warning' : 'blocked';
+    const tone = distance <= 1e-9 ? 'neutral' : 'warning';
     const gapMinor = Math.round(row.target * total - row.valueMinor);
     return [{ ...row, asset, lower, upper, tone, gapMinor, lockedMinor, share: shares[index] }];
   });
@@ -50,9 +50,17 @@ function Allocation({ snapshot, input, includeLocked, setIncludeLocked, canPrevi
   const recipient = lockedOverweight ? visible.filter(row => row.weight < row.lower).sort((a, b) => b.gapMinor - a.gapMinor)[0] : null;
   const newMoney = recipient ? monthlyContributionToBand({ classMinor: recipient.valueMinor, totalMinor: total, lowerBand: recipient.lower, otherMonthlyMinor: 0, months: 1 }) : null;
   return <section className="v7-card money-stack money-portfolio-allocation">
-    <div className="money-between"><h2 className="v7-card-title">{targets ? 'Allocation vs your targets' : 'Allocation'}</h2>
-      {hasLocked && <label className="money-allocation-toggle"><input type="checkbox" checked={!includeLocked} onChange={event => setIncludeLocked(!event.target.checked)}/> Only what I can move</label>}</div>
+    <h2 className="v7-card-title money-asset-title">{targets ? 'Allocation vs your targets' : 'Allocation'}</h2>
     {!complete && <p className="money-meta">Allocation uses the priced holdings shown here.</p>}
+    {!hidden && total > 0 && <div className="money-allocation-breakdown">
+      <div className="money-split-bar money-allocation-bar" aria-hidden="true">{visible.filter(row => row.valueMinor > 0).map(row =>
+        <span key={row.asset} data-asset={row.asset} style={{ flexGrow: row.valueMinor }}/>)}</div>
+      <ul className="money-split-legend" aria-label={includeLocked ? 'Whole portfolio allocation' : 'Movable holdings allocation'}>
+        {visible.filter(row => row.valueMinor > 0).map(row => <li key={row.asset}><span className="money-split-swatch" data-asset={row.asset} aria-hidden="true"/>
+          {classNames[row.asset]} <span className="money-number">{row.share.toFixed(1)}%</span></li>)}
+      </ul>
+    </div>}
+    {hasLocked && <Switch label="Only what I can move" checked={!includeLocked} onChange={checked => setIncludeLocked(!checked)}/>}
     {!total ? <p className="money-meta">{includeLocked ? 'There are no priced holdings to allocate yet.' : 'There are no priced holdings you can move.'}</p> :
       <ul className="money-asset-rows">{visible.map(row => {
         const drift = row.weight - row.target;
@@ -71,7 +79,7 @@ function Allocation({ snapshot, input, includeLocked, setIncludeLocked, canPrevi
               <p className="money-meta">Target {percent(row.target)} · Range {percent(row.lower)}–{percent(row.upper)}</p>
               <div className="money-between money-allocation-drift">
                 <span className="money-chip" data-tone={row.tone}>{driftPoints === '0' ? 'On target' : <><Direction aria-hidden="true"/>{driftPoints} pts {drift > 0 ? 'over' : 'under'} target</>}</span>
-                {row.gapMinor !== 0 && <span className="money-meta">≈<Amount minor={row.gapMinor} compact signed/> to target</span>}
+                {row.gapMinor !== 0 && <span className="money-meta">≈ <Amount minor={row.gapMinor} compact signed/> to target</span>}
               </div>
             </>}
           </>}
@@ -96,15 +104,21 @@ export function Portfolio({ snapshot }: { snapshot: MoneySnapshot }) {
   const costMinor = pricedCost.reduce((sum, row) => sum + row.costMinor, 0);
   const rows = [...snapshot.holdings].sort((a, b) => sort === 'name' ? a.label.localeCompare(b.label) : sort === 'gain'
     ? Number(a.costKnown === false) - Number(b.costKnown === false) || b.valueMinor - b.costMinor - (a.valueMinor - a.costMinor) : b.valueMinor - a.valueMinor);
+  const costKnown = Number.isSafeInteger(costMinor) && pricedCost.length > 0;
+  const completeCost = costKnown && allocation.complete && pricedCost.length === rows.length;
+  const gain = completeCost && snapshot.investmentValue.value != null ? snapshot.investmentValue.value - costMinor : null;
   if (!rows.length) return <MoneyEmpty title="No holdings yet" action={<div className="money-actions"><MoneyLink primary to="/money/invest/add">Add holding</MoneyLink><MoneyLink to="/money/invest/import">Import investments</MoneyLink><MoneyLink to="/money/invest/kite">Sync Kite</MoneyLink></div>}>Bring your holdings into one view to see their allocation and value.</MoneyEmpty>;
   return <div className="money-stack">
-    <div className="money-stack"><MoneyFigure hero label="Portfolio value" fact={snapshot.investmentValue} subtitle={`Prices as of ${moneyDate(snapshot.investmentValue.asOf)}`}/>
-      <p className="money-meta">{pricedCost.length > 0 && Number.isSafeInteger(costMinor)
-        ? <>{allocation.complete && pricedCost.length === rows.length ? 'Invested' : 'Recorded cost'} <Amount minor={costMinor}/></> : 'Cost history unavailable'}</p></div>
+    <div className="money-portfolio-hero"><MoneyFigure hero label="Portfolio value" fact={snapshot.investmentValue} subtitle={<span className="money-portfolio-meta">
+      <IndianRupee className="money-summary-mark" aria-hidden="true"/>
+      <span>{costKnown ? <>{gain == null ? <>Recorded cost <Amount minor={costMinor}/></> : <>
+        <strong className={gain >= 0 ? 'money-portfolio-gain' : 'money-portfolio-decline'}><Amount minor={gain} signed/></strong> on <Amount minor={costMinor}/> invested</>}</> : 'Cost history unavailable'}</span>
+      <span>Prices as of {moneyDate(snapshot.investmentValue.asOf)}</span>
+    </span>}/></div>
     <div className="money-two-columns">
       <Allocation snapshot={snapshot} input={allocation} includeLocked={scope ?? allocation.includeLocked} setIncludeLocked={setScope} canPreview/>
       <section className="money-section money-holdings">
-        <div className="money-between money-holdings-header"><h2 className="money-section-title">Holdings</h2>
+        <div className="money-between money-holdings-header"><h2 className="v7-subhead money-section-title">Holdings</h2>
           <SelectField label="Sort" value={sort} onChange={event => setSort(event.target.value)}><option value="value">Value</option><option value="name">Name</option><option value="gain">Gain since cost</option></SelectField></div>
         <div className="v7-card money-list">{rows.slice(0, 40).map(row => <MoneyRow key={row.id} title={<PrivateText>{row.label}</PrivateText>}
           meta={`${holdingKinds[row.kind]} · ${classNames[row.assetClass]}`} to={`/money/invest/h/${row.id}`}
@@ -235,7 +249,7 @@ export function Goals({ snapshot, id }: { snapshot: MoneySnapshot; id?: string }
     const result = await action.doCommand(command, { label: 'Goal saved' });
     if (result) { setEditing(null); setEmergencyTarget(null); if (!proposed) navigate(`/money/invest/goals/${command.target.id}`); }
   }
-  return <div className="money-stack"><div className="money-between"><ShowAmounts/><Button onClick={() => { action.setError(null); setEmergencyTarget(null); setEditing(current ?? 'new'); }}>{current ? 'Edit goal' : 'New goal'}</Button></div>
+  return <div className="money-stack"><div className="money-actions"><Button onClick={() => { action.setError(null); setEmergencyTarget(null); setEditing(current ?? 'new'); }}>{current ? 'Edit goal' : 'New goal'}</Button></div>
     <div className="money-two-columns">{(current ? [current] : [...snapshot.goals].sort((a, b) => a.priority - b.priority)).map(goal => <article key={goal.id} className="v7-card money-stack">
       <div className="money-between"><h2 className="money-wrap">{goal.label.toLowerCase().includes('emergency') ? <Shield size={19} aria-hidden="true"/> : <Mountain size={19} aria-hidden="true"/>}<PrivateText>{goal.label}</PrivateText></h2>
         {!current && <Link className="money-action" aria-label={hidden ? 'Open goal' : `Open ${goal.label}`} to={`/money/invest/goals/${goal.id}`}><ChevronRight aria-hidden="true" size={19}/></Link>}</div>
@@ -294,7 +308,7 @@ export function Rebalance({ snapshot }: { snapshot: MoneySnapshot }) {
     const result = await action.doCommand(makeMoneyCommand('invest_targets', 'set', { targets: next, bands, includeLocked: fields.get('includeLocked') === 'on' }, snapshot.investTargets?.id, snapshot.investTargets?.version), { label: 'Allocation targets saved' });
     if (result) { setEditTargets(false); setPreview(null); setScope(null); }
   }
-  return <div className="money-stack"><div className="money-between"><ShowAmounts/><Button onClick={() => { action.setError(null); setEditTargets(true); }}>Edit targets</Button></div>
+  return <div className="money-stack"><div className="money-actions"><Button onClick={() => { action.setError(null); setEditTargets(true); }}>Edit targets</Button></div>
     <Allocation snapshot={snapshot} input={allocation} includeLocked={includeLocked} setIncludeLocked={include => { setScope(include); setPreview(null); }}/>
     {valid ? <MoneySection title="Rebalance with new money"><form className="v7-card money-form" onSubmit={event => { event.preventDefault(); if (amount != null && amount > 0 && Number.isSafeInteger(allocation.totalMinor + amount)) setPreview(amount); }}>
       {!allocation.complete && <p className="money-meta">Update holding values before previewing new contributions.</p>}

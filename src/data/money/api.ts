@@ -209,6 +209,15 @@ export function createLiveMoneyApi(): MoneyApi {
         ? { status: 'concluded', experiment: data as MoneyExperiment } : { status: 'unavailable' };
     },
     async executionHistory() { return normalizeExecutions(camel(await rpc('money_execution_history', { p_limit: 50 }))); },
+    async executionStatus(lookup) {
+      const args = 'executionId' in lookup ? { p_execution_id: lookup.executionId } :
+        'decisionId' in lookup ? { p_decision_id: lookup.decisionId } : { p_plan_id: lookup.planId };
+      const value = await rpc('money_execution_status', args);
+      if (value === null) return null;
+      const [status] = normalizeExecutions([value]);
+      if (!status) throw new LemmaError('server', 'The handoff status could not be read.');
+      return status;
+    },
     async accrualInputs() { return normalizeMoneyAccrualInputs(await rpc('money_accrual_inputs')); },
     async essentialsSummary() { return normalizeMoneyEssentialsSummary(await rpc('money_essentials_summary')); },
     async preferences(enabled) {

@@ -7,9 +7,10 @@ import { openMoneyUpi, unlockMoney } from '../../platform/money';
 import { isNative } from '../../platform/native';
 import { Button, Field } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
-import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
+import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
+import { handoffId, handoffUnlockMs, RecordedHandoff, UnknownHandoff, useHandoffStatus } from './handoffStatus';
 
 const upiAddress = /^[a-z0-9][a-z0-9._-]{0,127}@[a-z][a-z0-9.-]{1,63}$/i;
 const capMinor = 1_000_000;
@@ -83,75 +84,100 @@ export function Payees({ snapshot }: { snapshot: MoneySnapshot }) {
 
 export function PaymentHandoff({ snapshot, id }: { snapshot: MoneySnapshot; id: string }) {
   const action = useMoneyAction(), online = useOnline(), { hidden } = useMoneyPrivacy();
-  const [prepared, setPrepared] = useState<{ id: string; version: number } | null>(null);
-  const [receiptUri, setReceiptUri] = useState<string | null>(null);
-  const [opened, setOpened] = useState(false), [opening, setOpening] = useState(false);
+  const [openedId, setOpenedId] = useState<string | null>(null), [opening, setOpening] = useState(false);
+  const [checking, setChecking] = useState(false), [error, setError] = useState('');
   const attempted = useRef(false);
-  const [error, setError] = useState('');
-  useEffect(() => onAccountChange(() => { setPrepared(null); setReceiptUri(null); setOpened(false); setError(''); }), []);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    const unsubscribe = onAccountChange(() => { setOpenedId(null); setChecking(false); setError(''); });
+    return () => { mounted.current = false; unsubscribe(); };
+  }, []);
   const proof = snapshot.decisions.find(row => row.code === id || row.id === id);
+  const decisionId = proof?.id ?? id;
+  const read = useHandoffStatus(snapshot.mode === 'live' && handoffId.test(decisionId) ? { decisionId } : null, online);
+  const status = read.data, prepared = status?.status === 'prepared' ? status : null;
+  const ready = read.isSuccess && !read.isFetching && !checking;
   const payees = snapshot.payees ?? [];
   const safe = snapshot.safeToSpend?.value;
   const allowed = proof && isNative() && snapshot.mode === 'live' && proof.kind === 'purchase' && proof.status === 'chosen' && proof.chosenKey === 'buy' &&
     Date.parse(proof.expiresAt) > Date.now() && proof.watermark === snapshot.watermark && proof.amountMinor > 0 && proof.amountMinor <= Math.min(capMinor, snapshot.settings.upiHandoffCapMinor ?? capMinor) &&
     typeof safe === 'number' && proof.amountMinor <= safe && !proof.rules.some(rule => rule.hard && !rule.passed);
+  function currentRequest() {
+    const generation = authGeneration();
+    return () => mounted.current && generation === authGeneration();
+  }
+  async function checkStatus(current = currentRequest()) {
+    setChecking(true);
+    const next = await read.refetch();
+    if (current() && next.isSuccess) {
+      setChecking(false);
+      if (next.data?.handedOffAt) action.setError(null);
+    }
+  }
   async function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!allowed || !proof || hidden || !online || prepared) return;
+    if (!allowed || !proof || hidden || !online || !ready || status) return;
     const fields = new FormData(event.currentTarget);
     const payee = payees.find(row => row.id === formText(fields, 'payeeId'));
     if (!payee) { setError('Choose a saved payee.'); return; }
     setError('');
+    const current = currentRequest();
     const command = makeMoneyCommand('money_executions', 'prepare', { decisionId: proof.id, channel: 'upi_intent', payeeId: payee.id, noteText: formText(fields, 'note') });
     const result = await action.doCommand(command);
-    if (result) {
-      const change = result.changed.find(item => item.resource === 'money_executions' && item.id === command.target.id);
-      if (change) setPrepared({ id: change.id, version: change.version });
-      else setError('The payment could not be prepared.');
-    }
+    if (!result && current()) await checkStatus(current);
   }
   async function handoff() {
-    if (!allowed || !proof || hidden || !prepared || opened || attempted.current || !online) return;
+    if (!allowed || !proof || hidden || !ready || !prepared || !prepared.expiresAt || openedId || attempted.current || !online) return;
+    const expiresAt = Math.min(Date.parse(proof.expiresAt), Date.parse(prepared.expiresAt));
+    if (!(Date.now() < expiresAt)) { void checkStatus(); return; }
     attempted.current = true; setOpening(true); setError('');
-    const generation = authGeneration();
+    const current = currentRequest();
     try {
       await unlockMoney();
-      if (generation !== authGeneration()) return;
-      let uri = receiptUri;
-      if (!uri) {
-        const result = await action.doCommand(makeMoneyCommand('money_executions', 'handoff', {}, prepared.id, prepared.version));
-        if (!result) return;
-        uri = handoffUri(result, proof);
-        if (!uri) { setError('The payment details could not be verified.'); return; }
-        const change = result.changed.find(item => item.resource === 'money_executions' && item.id === prepared.id);
-        if (change) setPrepared({ id: change.id, version: change.version });
-        setReceiptUri(uri);
+    } catch {
+      if (current()) setError('Confirm with your device screen lock to continue.');
+      attempted.current = false; setOpening(false);
+      return;
+    }
+    try {
+      if (!current() || !(Date.now() < expiresAt)) return;
+      const unlockExpiresAt = Date.now() + handoffUnlockMs;
+      const result = await action.doCommand(makeMoneyCommand('money_executions', 'handoff', {}, prepared.id, prepared.version));
+      if (!current()) return;
+      const uri = result?.status === 'applied' ? handoffUri(result, proof) : null;
+      if (uri && Date.now() < Math.min(expiresAt, unlockExpiresAt)) {
+        const launch = await openMoneyUpi(uri, { alreadyUnlocked: true });
+        if (!current()) return;
+        if (launch.opened) { setOpenedId(prepared.id); return; }
       }
-      if (generation !== authGeneration()) return;
-      if (Date.parse(proof.expiresAt) <= Date.now()) { setReceiptUri(null); setError('This purchase proof expired. Check the purchase again.'); return; }
-      const status = await openMoneyUpi(uri, { alreadyUnlocked: true });
-      if (generation !== authGeneration()) return;
-      if (status.opened) { setOpened(true); setReceiptUri(null); }
-      else setError('A UPI app could not open on this device.');
-    } catch { if (generation === authGeneration()) setError('The UPI handoff was cancelled or unavailable.'); }
+      await checkStatus(current);
+    } catch {
+      if (current()) await checkStatus(current);
+    }
     finally { attempted.current = false; setOpening(false); }
   }
   async function cancel() {
     if (!prepared || opening || !online) return;
+    const current = currentRequest();
     const result = await action.doCommand(makeMoneyCommand('money_executions', 'cancel', {}, prepared.id, prepared.version), { label: 'Handoff cancelled' });
-    if (result) { setPrepared(null); setReceiptUri(null); }
+    if (!result && current()) await checkStatus(current);
   }
-  if (!proof || (!allowed && !opened)) return <MoneyEmpty title="Prepare a new purchase proof first" action={<MoneyLink to="/money/ask">Ask Lemma</MoneyLink>}>The purchase needs a current decision, enough safe-to-spend and an amount within the handoff cap.</MoneyEmpty>;
+  if (!openedId && status && (status.handedOffAt || !allowed) && !opening) return <RecordedHandoff execution={status} provider="UPI"/>;
+  if (handoffId.test(decisionId) && !openedId && !opening && (read.isError || checking || (!online && !status)))
+    return <UnknownHandoff online={online} retry={() => void checkStatus()}/>;
+  if (!proof || (!allowed && !openedId)) return <MoneyEmpty title="Prepare a new purchase proof first" action={<MoneyLink to="/money/ask">Ask Lemma</MoneyLink>}>The purchase needs a current decision, enough safe-to-spend and an amount within the handoff cap.</MoneyEmpty>;
+  if (read.isPending) return <MoneyLoading/>;
   return <div className="money-stack"><ShowAmounts/>
     <MoneySection title="Payment details"><div className="v7-card money-list"><MoneyRow title={<PrivateText>{proof.title}</PrivateText>} leading={<Smartphone/>} trailing={<Amount minor={proof.amountMinor} detail/>}/></div></MoneySection>
-    {opened ? <MoneyEmpty title="Opened the UPI app" action={prepared && <MoneyLink to={`/money/executions/${prepared.id}`}>See handoff status</MoneyLink>}>
+    {openedId ? <MoneyEmpty title="Opened the UPI app" action={<MoneyLink to={`/money/executions/${openedId}`}>See handoff status</MoneyLink>}>
       Confirm in your UPI app. Lemma waits for matching bank evidence.</MoneyEmpty>
-      : prepared ? <div className="v7-card money-stack"><p>Open your UPI app to review the payee and amount, then confirm there if you choose.</p>
-        <Button variant="primary" onClick={() => void handoff()} loading={opening || action.busy} disabled={hidden || !online}>Confirm on this device and open UPI</Button>
+      : opening || prepared ? <div className="v7-card money-stack"><p>Open your UPI app to review the payee and amount, then confirm there if you choose.</p>
+        <Button variant="primary" onClick={() => void handoff()} loading={opening || action.busy} disabled={hidden || !online || !ready}>Confirm on this device and open UPI</Button>
         <Button variant="ghost" disabled={opening || action.busy || !online} onClick={() => void cancel()}>Cancel handoff</Button></div>
         : payees.length ? <form className="v7-card money-form" onSubmit={prepare}>
           <SelectField name="payeeId" label="Saved payee" required><option value="">Choose saved payee</option>{payees.map(payee => <option key={payee.id} value={payee.id}><PrivateText>{payee.label}</PrivateText></option>)}</SelectField>
-          <Field name="note" label="Payment note" maxLength={80} optional/><Button type="submit" variant="primary" loading={action.busy} disabled={hidden || !online}>Prepare payment</Button>
+          <Field name="note" label="Payment note" maxLength={80} optional/><Button type="submit" variant="primary" loading={action.busy} disabled={hidden || !online || !ready}>Prepare payment</Button>
         </form> : <MoneyEmpty title="Save a payee first" action={<MoneyLink to="/money/payees">Manage payees</MoneyLink>}/>}
     {(error || action.error) && <MoneyError>{error || action.error}</MoneyError>}
     <MoneyLink to="/money/executions">Handoff history</MoneyLink>

@@ -27,6 +27,13 @@ const applied = async cmd => {
   assert.equal(receipt.status, 'applied', receipt.message);
   return receipt;
 };
+const commitThenDrop = async (cmd, verifyOnServer) => {
+  verifyOnServer(await applied(cmd));
+  throw new Error('Connection lost after commit');
+};
+const readExecution = id => single('select money_execution_status(p_execution_id=>$1) value', [id]);
+const readPayment = id => single('select money_execution_status(p_decision_id=>$1) value', [id]);
+const readBasket = id => single('select money_execution_status(p_plan_id=>$1) value', [id]);
 const mcp = (token, tool, args, oauthOwner = null, oauthClient = null) => single(
   'select money_mcp_call($1,$2,$3,$4,$5::jsonb) value', [token ? hash(token) : null, oauthOwner, oauthClient, tool, JSON.stringify(args)],
 );
@@ -289,10 +296,25 @@ try {
   await applied(command('money_decisions', 'choose', planProof.id, 1, { chosenKey: 'buy' }));
   const basketId = randomUUID();
   await applied(command('money_executions', 'prepare', basketId, 0, { decisionId: planProof.id, channel: 'kite_basket', planId }));
-  const basket = await applied(command('money_executions', 'handoff', basketId, 1));
-  assert.equal(basket.result.orders[0].tradingsymbol, 'STOCK');
-  assert.equal(basket.result.orders[0].order_type, 'LIMIT');
-  assert.equal(basket.result.orders[0].tag,basket.result.reference);
+  assert.equal((await readBasket(planId)).status, 'prepared');
+  const basketHandoff = command('money_executions', 'handoff', basketId, 1);
+  await assert.rejects(commitThenDrop(basketHandoff, receipt => {
+    assert.equal(receipt.result.orders[0].tradingsymbol, 'STOCK');
+    assert.equal(receipt.result.orders[0].order_type, 'LIMIT');
+    assert.equal(receipt.result.orders[0].tag,receipt.result.reference);
+  }), /Connection lost after commit/);
+  const recoveredBasket = await readBasket(planId);
+  assert.equal(recoveredBasket.id, basketId);
+  assert.equal(recoveredBasket.version, 2);
+  assert.equal(recoveredBasket.status, 'handed_off');
+  assert.ok(recoveredBasket.handedOffAt);
+  assert.ok(!JSON.stringify(recoveredBasket).includes('STOCK'));
+  assert.ok(!Object.hasOwn(recoveredBasket, 'orders'));
+  assert.equal((await applied(basketHandoff)).result.orders, undefined);
+  assert.equal((await run(command('money_executions', 'handoff', basketId, 2))).status, 'rejected');
+  assert.equal((await applied(command('money_executions', 'report_failed', basketId, 2))).result.state, 'handed_off');
+  assert.equal((await readBasket(planId)).reportedOutcome, 'provider_did_not_complete');
+  const basketReference = (await readExecution(basketId)).reference;
   const nextPlanProof = await single('select money_invest_plan_decision($1) value', [planId]);
   assert.notEqual(nextPlanProof.id, planProof.id);
   await applied(command('money_decisions', 'choose', nextPlanProof.id, 1, { chosenKey: 'buy' }));
@@ -343,10 +365,18 @@ try {
     decisionId: safeDecision.id, channel: 'upi_intent', payeeId: payee, noteText: 'Book',
   }));
   assert.equal(prepared.result.vpa, undefined);
+  assert.equal((await readPayment(safeDecision.id)).status, 'prepared');
   const handoff = command('money_executions', 'handoff', execution, 1);
-  const handedOff = await applied(handoff);
-  assert.equal(handedOff.result.vpa, 'receiver@okbank');
-  assert.equal(handedOff.result.state, 'handed_off');
+  await assert.rejects(commitThenDrop(handoff, receipt => {
+    assert.equal(receipt.result.vpa, 'receiver@okbank');
+    assert.equal(receipt.result.state, 'handed_off');
+  }), /Connection lost after commit/);
+  const recoveredPayment = await readPayment(safeDecision.id);
+  assert.equal(recoveredPayment.id, execution);
+  assert.equal(recoveredPayment.version, 2);
+  assert.equal(recoveredPayment.status, 'handed_off');
+  assert.ok(recoveredPayment.handedOffAt);
+  assert.ok(!/receiver@okbank|Saved recipient|Book/.test(JSON.stringify(recoveredPayment)));
   assert.equal((await applied(handoff)).result.vpa, undefined, 'retry does not issue payment details again');
   assert.equal((await run(command('money_executions', 'handoff', execution, 2))).status, 'rejected');
   assert.equal((await query('select status from money_executions where id=$1', [execution]))[0].status, 'handed_off');
@@ -356,6 +386,8 @@ try {
   await query(`update money_mandates set valid_until=now()-interval '1 minute'
     where id=(select mandate_id from money_executions where id=$1)`, [execution]);
   await setRole('authenticated', owner);
+  assert.equal((await readPayment(safeDecision.id)).id, execution, 'used preparation remains discoverable after its authorization expires');
+  const paymentReference = (await readExecution(execution)).reference;
   const repeatExecution = randomUUID();
   const repeat = await run(command('money_executions', 'prepare', repeatExecution, 0, {
     decisionId: safeDecision.id, channel: 'upi_intent', payeeId: payee, noteText: 'Book',
@@ -366,7 +398,7 @@ try {
   const failedReport = await applied(command('money_executions', 'report_failed', execution, 2));
   assert.equal(failedReport.result.state, 'handed_off', 'owner report leaves the evidence state open');
   const upiEvidence = { ...alert, id: randomUUID(), bodyHash: hash('handoff device alert'),
-    amountMinor: -45000, reference: handedOff.result.reference };
+    amountMinor: -45000, reference: paymentReference };
   await ingest([upiEvidence]);
   await assert.rejects(single('select money_execution_reconcile_due(20) value'), /permission denied/);
   await setRole('service_role');
@@ -387,10 +419,10 @@ try {
     on conflict(user_id,kind,account_id) do update set label=excluded.label`, [serviceStatement,owner,main]);
   await query(`insert into money_observations(user_id,source_id,account_id,kind,value_on,amount_minor,ref_text,raw_hash,grade)
     select $1,s.id,$2,'statement_row',$3,-45000,$4,$5,'confirmed' from money_sources s
-      where s.user_id=$1 and s.account_id=$2 and s.kind='statement_import'`, [owner,main,day,handedOff.result.reference,hash('trusted statement handoff')]);
+      where s.user_id=$1 and s.account_id=$2 and s.kind='statement_import'`, [owner,main,day,paymentReference,hash('trusted statement handoff')]);
   const confirmedEntry = randomUUID();
   await query("select lemma_money.create_entry($1,$2,$3::jsonb,'import',null,'confirmed')", [owner,confirmedEntry,
-    JSON.stringify({ accountId:main, valueOn:day, amountMinor:-45000, refText:handedOff.result.reference })]);
+    JSON.stringify({ accountId:main, valueOn:day, amountMinor:-45000, refText:paymentReference })]);
   await query(`insert into money_links(user_id,entry_id,observation_id,role,statement_row)
     select $1,$2,id,'primary',true from money_observations where user_id=$1 and raw_hash=$3`,
     [owner,confirmedEntry,hash('trusted statement handoff')]);
@@ -400,7 +432,7 @@ try {
   const fillLease = randomUUID();
   await single('select money_sync_claim_kite($1,$2) value', [fillState,fillLease]);
   const providerFill = [{ kind:'trade',valueOn:day,occurredAt:new Date().toISOString(),amountMinor:-14982,
-    reference:'provider-trade',label:'STOCK',exchange:'NSE',side:'BUY',product:'CNC',basketTag:basket.result.reference,
+    reference:'provider-trade',label:'STOCK',exchange:'NSE',side:'BUY',product:'CNC',basketTag:basketReference,
     orderReference:'verified-provider-order',units:1,priceMinor:14982,rowHash:hash('trusted broker fill') }];
   assert.equal(await single('select money_sync_finish_kite($1,$2,$3::jsonb) value',[fillJob,fillLease,JSON.stringify(providerFill)]),1);
   assert.equal((await single('select money_execution_reconcile_due(20) value')).changed,2);
@@ -410,8 +442,17 @@ try {
   assert.equal(histories.find(row=>row.id===execution).status,'reconciled');
   assert.equal(histories.find(row=>row.id===basketId).status,'reconciled');
   assert.ok(histories.find(row=>row.id===basketId).observations.some(row=>row.kind==='trade'&&row.grade==='confirmed'));
+  assert.equal((await readBasket(planId)).status, 'reconciled');
+  assert.equal((await readPayment(safeDecision.id)).status, 'reconciled');
   await setRole('authenticated', other);
   assert.deepEqual(await single('select money_execution_history() value'),[]);
+  assert.equal(await readBasket(planId), null);
+  assert.equal(await readPayment(safeDecision.id), null);
+  assert.equal(await readExecution(basketId), null);
+  await setRole('authenticated', owner, 'scoped-chat-client');
+  await assert.rejects(readExecution(execution), /Money requires an app session/);
+  await setRole('anon');
+  await assert.rejects(readExecution(execution), /permission denied/);
   await setRole('authenticated', owner);
 
 

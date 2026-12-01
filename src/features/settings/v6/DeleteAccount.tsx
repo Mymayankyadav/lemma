@@ -29,18 +29,19 @@ export function useAccountDeletion(){
    if(response.error||response.data?.deleted!==true)
     throw Error('Could not verify complete account deletion. Your account may still exist.');
    if(authGeneration()!==generation||authOwner()!==ownerId){
-    notify('Account deleted. Local Pad and tutor data may remain on this device because the active account changed.');
+    notify('Account deleted. Local Pad, tutor and Money data may remain on this device because the active account changed.');
     return;
    }
-   // Fence tutor callbacks synchronously, then wait for both stores before signing out.
-   const [tutorRemoved,padsRemoved]=await Promise.all([
+   // Fence tutor callbacks synchronously, then clear each device store before signing out.
+   const [tutorRemoved,padsRemoved,moneyRemoved]=await Promise.all([
     !ownerId||removeDeletedOwnerTutorData(ownerId,generation),
     !ownerId||import('../../pad/padCheckpoint').then(pad=>pad.removeDeletedOwnerPads(ownerId,generation)).catch(()=>false),
+    !ownerId||import('../../../data/money/outbox').then(money=>money.removeDeletedOwnerMoneyOutbox(ownerId,generation)).catch(()=>false),
    ]);
-   const removed=tutorRemoved&&padsRemoved;
+   const removed=tutorRemoved&&padsRemoved&&moneyRemoved;
    if(authGeneration()!==generation||authOwner()!==ownerId)return;
    await owner.auth.signOut();
-   notify(removed?'Account deleted':'Account deleted. Clear this site’s storage to remove remaining local Pad and tutor data.',{tone:removed?'success':'normal'});
+   notify(removed?'Account deleted':'Account deleted. Clear this site’s storage to remove remaining Pad, tutor or Money data.',{tone:removed?'success':'normal'});
    navigate('/sign-in',{replace:true});
   }catch(e){
    setError(e instanceof Error?e.message:'Account deletion could not be verified');

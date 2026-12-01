@@ -107,7 +107,7 @@ function Capture(){
  // R0 · F13: an error toast belongs to the screen that raised it.
  useEffect(()=>clearToasts(item=>item.tone==='danger'),[location.pathname]);
  return <>
-  <button ref={opener} type="button" className="v7-capture" aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-haspopup={onMoney?undefined:'dialog'} aria-keyshortcuts={screens&&!onCards?'N':undefined}
+  <button ref={opener} type="button" className="v7-capture" aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={onMoney?undefined:'dialog'} aria-keyshortcuts={onMoney?'N Shift+F10':screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
    onClick={()=>{if(long.current){long.current=false;return;}if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}setMode('sheet');}}

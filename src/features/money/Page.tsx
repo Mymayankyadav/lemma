@@ -14,6 +14,7 @@ import { Bills, Budgets, Rules } from './Commitments';
 import { MoneyAsOf, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyPrivacyProvider, MoneyVisibility, MoneyRow, MoneyTabs } from './components';
 import { Connections, MoneyProposalDetail } from './Connections';
 import { AskMoney, DecisionDetail, Decisions } from './Decisions';
+import { DeviceIntakeCoverage } from './DeviceIntakeCoverage';
 import { Payees, PaymentHandoff } from './Execution';
 import { ExecutionDetail, ExecutionHistory } from './ExecutionHistory';
 import { isMoneyTaskRoute } from './taskRoute';
@@ -30,7 +31,8 @@ import { confirmMoneyAccess, unlockMoneyWeb, useMoneyLocked } from './appLock';
 import { MoneySettingsPage } from './Settings';
 import { MoneyShareChoice } from './ShareChoice';
 import { Entries, EntryDetail, LogSpend, MoneyReview } from './Spend';
-import { ShoppingList, Supplies, SupplyAdd, SupplyDetail } from './Supplies';
+import { ShoppingList, stockToUseFirst, Supplies, SupplyAdd, SupplyDetail } from './Supplies';
+import { moneyViewDate } from './format';
 import './money.css';
 
 const spendTabs = [
@@ -39,7 +41,8 @@ const spendTabs = [
 ];
 const investTabs = [{ to: '/money/invest', label: 'Portfolio' }, { to: '/money/invest/look', label: 'What you own' },
   { to: '/money/invest/goals', label: 'Goals' }, { to: '/money/invest/rebalance', label: 'Rebalance' }, { to: '/money/invest/tax', label: 'Tax' }];
-const supplyTabs = [{ to: '/money/supplies', label: 'By area' }, { to: '/money/supplies/list', label: 'Shopping list' }, { to: '/money/supplies/use-first', label: 'Use first' }];
+const supplyTabs = [{ to: '/money/supplies', label: 'By area' }, { to: '/money/supplies/list', label: 'Shopping list' }];
+const useFirstStock = '/money/supplies/use-first';
 const decisionPaths = ['/money/decisions', '/money/wishlist', '/money/experiments'];
 
 function MissingView({ back = '/money', message = 'This Money view is unavailable.' }: { back?: string; message?: string }) {
@@ -94,6 +97,7 @@ function MoneyRoute({ snapshot, path }: { snapshot: MoneySnapshot; path: string 
   if (path === '/money/ask') return <MoneyFrame title="Ask Lemma" view="ask" back={backTo} snapshot={snapshot}><AskMoney snapshot={snapshot}/></MoneyFrame>;
   if (path === '/money') return <MoneyFrame title="Money" view="overview" back="/" snapshot={snapshot}>{hub('/money')}
     <MoneyAsOf value={snapshot.asOf} saved={snapshot.mode === 'live' && !navigator.onLine}/>
+    <DeviceIntakeCoverage live={snapshot.mode === 'live'}/>
     <Overview snapshot={snapshot} invest={invest} supplies={supplies} proposals={chat}/>
   </MoneyFrame>;
   if (path === '/money/accounts') return <MoneyFrame title="Accounts" view="accounts" snapshot={snapshot}><Accounts snapshot={snapshot}/></MoneyFrame>;
@@ -129,9 +133,13 @@ function MoneyRoute({ snapshot, path }: { snapshot: MoneySnapshot; path: string 
     {proof[2] ? <PaymentHandoff key={path} snapshot={snapshot} id={proof[1]}/> : <DecisionDetail key={path} snapshot={snapshot} id={proof[1]}/>}
   </MoneyFrame>;
   if (supplies && path === '/money/supplies/add') return <MoneyFrame title="Track a supply" view="supply" back="/money/supplies" snapshot={snapshot}><SupplyAdd snapshot={snapshot}/></MoneyFrame>;
-  if (supplies && supplyTabs.some(tab => tab.to === path)) return <MoneyFrame title="Shopping" view="supplies" back="/money/decisions" snapshot={snapshot}>{hub('/money/decisions')}
-    <MoneyTabs label="Supplies" links={supplyTabs} current={path}/>{path === '/money/supplies/list' ? <ShoppingList snapshot={snapshot}/> : <Supplies key={path} snapshot={snapshot} useFirst={path === '/money/supplies/use-first'}/>}
-  </MoneyFrame>;
+  if (supplies && (path === useFirstStock || supplyTabs.some(tab => tab.to === path))) {
+    const manyUrgent = stockToUseFirst(snapshot.supplies, moneyViewDate(snapshot)).length > 1;
+    const links = manyUrgent ? [...supplyTabs, { to: useFirstStock, label: 'Use first' }] : supplyTabs;
+    return <MoneyFrame title="Stock" view="supplies" back="/money/decisions" snapshot={snapshot}>{hub('/money/decisions')}
+      <MoneyTabs label="Stock" links={links} current={path}/>{path === '/money/supplies/list' ? <ShoppingList snapshot={snapshot}/> : <Supplies key={path} snapshot={snapshot} useFirst={path === useFirstStock}/>}
+    </MoneyFrame>;
+  }
   if (supplies && path.startsWith('/money/supplies/')) return <MoneyFrame title="Supply" view="supply" back="/money/supplies" snapshot={snapshot}>
     <SupplyDetail key={path} snapshot={snapshot} id={path.slice('/money/supplies/'.length)}/>
   </MoneyFrame>;

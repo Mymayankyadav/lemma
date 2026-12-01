@@ -7,10 +7,11 @@ import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field, Sheet } from '../../ui/v7/components';
 import { useMoneyAction } from './actions';
 import { Amount, MoneyEmpty, MoneyFigure, MoneyLink, MoneyRow, MoneySection, PrivateText, useMoneyPrivacy } from './components';
-import { CashEventTotal, FanChart } from './FanChart';
+import { CashEventTotal, CashForecastSummary, FanChart } from './FanChart';
 import { ForecastBreakdown } from './ForecastBreakdown';
-import { chartFromSnapshot, currentForecast } from './forecastPresentation';
-import { moneyDate, parseRupees } from './format';
+import { ForecastCeiling } from './ForecastCeiling';
+import { chartFromSnapshot, currentForecast, reserveDecision } from './forecastPresentation';
+import { moneyDate, parseRupees, spendingCeilingText } from './format';
 
 const labels = { 90: 'Relaxed', 95: 'Careful', 99: 'Strict' } as const;
 
@@ -22,7 +23,7 @@ export function Forecast({ snapshot }: { snapshot: MoneySnapshot }) {
   const [checked, setChecked] = useState<number | null>(null);
   const [scenario, setScenario] = useState<string | null>(null);
   const [eventOn, setEventOn] = useState<string | null>(null);
-  const { hash } = useLocation();
+  const { hash, key } = useLocation();
   const { hidden } = useMoneyPrivacy();
   const confidenceName = useId();
   const action = useMoneyAction();
@@ -30,15 +31,20 @@ export function Forecast({ snapshot }: { snapshot: MoneySnapshot }) {
   const chart = chartFromSnapshot(snapshot, certainty);
   const chartReady = chart !== null;
   useEffect(() => {
-    if (hash === '#forecast-confidence' && chartReady) document.getElementById('forecast-confidence')?.scrollIntoView();
-  }, [hash, chartReady]);
+    if (hash !== '#forecast-confidence' || !chartReady) return;
+    const heading = document.getElementById('forecast-confidence');
+    heading?.scrollIntoView({ block: 'start' });
+    heading?.focus({ preventScroll: true });
+  }, [hash, key, chartReady]);
 
   if (!forecast || !chart) return <MoneyEmpty title="No current cash forecast" action={<MoneyLink to="/money/accounts">Check accounts</MoneyLink>}>
     Confirm balances and upcoming commitments to update the forecast. <Link to="/money/settings">Money settings</Link>
   </MoneyEmpty>;
 
-  const allowanceAvailable = snapshot.safeToSpend?.value != null;
+  const allowanceAvailable = snapshot.safeToSpend?.grade !== 'missing' && snapshot.safeToSpend?.value != null;
   const selected = allowanceAvailable ? forecast.safeToSpend.find(bound => bound.certainty === certainty) : undefined;
+  const strict = allowanceAvailable ? forecast.safeToSpend.find(bound => bound.certainty === 99) : undefined;
+  const strictDecision = strict?.amountMinor === 0 ? reserveDecision(snapshot, 99, strict.amountMinor)?.decision : undefined;
   const scenarioResult = forecast.scenarios?.find(result => result.key === scenario);
   const events = chart.events.filter(event => event.date === eventOn);
   const dates = [...new Set(chart.events.map(event => event.date))];
@@ -59,42 +65,51 @@ export function Forecast({ snapshot }: { snapshot: MoneySnapshot }) {
   }
 
   return <div className="money-stack money-forecast-detail">
-    <p className="money-meta">Cash until {moneyDate(forecast.horizonOn)}{hasConfidence ? ` · ${certainty}% confidence target` : ' · Conservative estimate'}</p>
-    <FanChart chart={chart} onEvent={setEventOn}/>
-    {hasConfidence && !hasRanges && !forecast.points[0]?.explanation && <p className="money-meta">
-      The saved forecast shows the daily estimate. The next forecast will include a range for the selected confidence level.
-    </p>}
-    <fieldset className="money-forecast-confidence">
-      <legend id="forecast-confidence">How careful should Lemma be?</legend>
-      <div className="money-forecast-levels">
-        {cashConfidenceLevels.map(level => {
-          const bound = forecast.safeToSpend.find(item => item.certainty === level);
-          const valueId = `${confidenceName}-${level}`;
-          return <label key={level} className="money-forecast-level">
-            <input type="radio" name={confidenceName} aria-label={`${labels[level]} ${level}%`} aria-describedby={valueId}
-              checked={level === certainty} onChange={() => setPreview(level)} disabled={!bound}/>
-            <span className="money-forecast-level-copy">
-              <span>{labels[level]}</span>
-              <strong id={valueId}><Amount minor={allowanceAvailable ? bound?.amountMinor : null}/></strong>
-              <span>{level}%</span>
-            </span>
-          </label>;
-        })}
-      </div>
-      <p className="money-meta">{hasConfidence ? <>Higher confidence protects your <Amount minor={chart.reserveMinor}/> reserve against a wider range of outcomes and can leave less to spend now.</> :
-        'The current forecast uses one conservative estimate at all three levels.'}</p>
-      {!allowanceAvailable && <p className="money-meta">Confirm your balances and add spending history to calculate a spending limit.</p>}
-      {hasConfidence && <p className="money-meta">The chart shows daily cash. The spending limit uses each path’s lowest cash through its forecast horizon, including dips during the day.
-        {chart.decision?.simpleLimit && ' The conservative cash estimate sets this limit.'}</p>}
-      {!hidden && selected?.amountMinor === 0 && <p className="money-forecast-result">
-        {chart.decision?.reason === 'timing' ? `With ${chart.expectedIncome?.label ?? 'income'} delayed, cash reaches or falls below the reserve on ${moneyDate(chart.decision.date)}.` :
-          chart.decision ? `The cash low reaches or falls below your reserve on ${moneyDate(chart.decision.date)}.` :
-            'This cash estimate leaves no spending allowance above the reserve.'}
+    <section className="v7-card money-outlook money-forecast-chart-card">
+      <header className="money-between">
+        <h2>Cash until {moneyDate(forecast.horizonOn)}</h2>
+        <span className="money-chip" data-tone="accent">{hasConfidence ? `${certainty}% · ${labels[certainty]}` : 'Conservative estimate'}</span>
+      </header>
+      <FanChart chart={chart} onEvent={setEventOn}/>
+      {hasConfidence && !hasRanges && !forecast.points[0]?.explanation && <p className="money-meta">
+        The saved forecast shows the daily estimate. The next forecast will include a range for the selected confidence level.
       </p>}
-      {certainty !== snapshot.settings.certainty && <Button small onClick={() => void saveDefault()} loading={action.busy}>Use {labels[certainty]} by default</Button>}
-      {action.error && <p role="alert" className="money-error">{action.error}</p>}
-    </fieldset>
-    {selected && <ForecastBreakdown snapshot={snapshot} amountMinor={selected.amountMinor} certainty={certainty}/>}
+    </section>
+    <CashForecastSummary chart={chart}/>
+    <section className="money-section">
+      <h2 className="v7-subhead" id="forecast-confidence" tabIndex={-1}>How careful should Lemma be?</h2>
+      <fieldset className="v7-card money-forecast-confidence" aria-labelledby="forecast-confidence">
+        <div className="money-forecast-levels">
+          {cashConfidenceLevels.map(level => {
+            const bound = forecast.safeToSpend.find(item => item.certainty === level);
+            const valueId = `${confidenceName}-${level}`;
+            return <label key={level} className="money-forecast-level">
+              <input type="radio" name={confidenceName} aria-label={`${labels[level]} ${level}%`} aria-describedby={valueId}
+                checked={level === certainty} onChange={() => setPreview(level)} disabled={!bound}/>
+              <span className="money-forecast-level-copy">
+                <span>{labels[level]}</span>
+                <strong id={valueId}><ForecastCeiling minor={allowanceAvailable ? bound?.amountMinor : null}/></strong>
+                <span>{level}%</span>
+              </span>
+            </label>;
+          })}
+        </div>
+        {!hidden && strict?.amountMinor === 0 && hasConfidence && <p className="money-forecast-result">
+          <strong>Why Strict leaves nothing to spend</strong>
+          {strictDecision?.reason === 'timing' ? <>With <PrivateText>{chart.expectedIncome?.label ?? 'income'}</PrivateText> delayed, cash reaches or falls below the reserve on {moneyDate(strictDecision.date)}.</> :
+            strictDecision ? <>The cash low reaches or falls below your reserve on {moneyDate(strictDecision.date)}.</> :
+              'The 99% estimate leaves no spending allowance above the reserve.'}
+        </p>}
+        <p className="money-meta">{hasConfidence ? <>Higher confidence protects your <Amount minor={chart.reserveMinor}/> reserve against a wider range of outcomes and can leave less to spend now.</> :
+          'The current forecast uses one conservative estimate at all three levels.'}</p>
+        {!allowanceAvailable && <p className="money-meta">Confirm your balances and add spending history to calculate a spending limit.</p>}
+        {hasConfidence && <p className="money-meta">The chart shows daily cash. The spending limit uses each path’s lowest cash through the forecast horizon, including dips during the day.
+          {chart.decision?.simpleLimit && ' The conservative cash estimate sets this limit.'}</p>}
+        {certainty !== snapshot.settings.certainty && <Button small onClick={() => void saveDefault()} loading={action.busy}>Use {labels[certainty]} by default</Button>}
+        {action.error && <p role="alert" className="money-error">{action.error}</p>}
+        {selected && <ForecastBreakdown snapshot={snapshot} amountMinor={selected.amountMinor} certainty={certainty} chart={chart}/>}
+      </fieldset>
+    </section>
     {!!dates.length && <MoneySection title="Cash events">
       <div className="v7-card money-list">{dates.map(date => {
         const items = chart.events.filter(event => event.date === date);
@@ -106,7 +121,7 @@ export function Forecast({ snapshot }: { snapshot: MoneySnapshot }) {
     <div className="money-two-columns">
       <MoneySection title="What if…"><div className="v7-card money-list">
         {forecast.scenarios?.map(result => <MoneyRow key={result.key} title={<PrivateText>{result.label}</PrivateText>}
-          trailing={<Amount minor={result.amountMinor}/>} onClick={() => setScenario(result.key)}/>)}
+          trailing={<ForecastCeiling minor={result.amountMinor}/>} onClick={() => setScenario(result.key)}/>)}
         <MoneyRow title="Add a purchase" leading={<Plus/>} onClick={() => setPurchase(true)}/>
       </div></MoneySection>
       <MoneySection title="Forecast assumptions"><div className="v7-card money-stack">
@@ -124,13 +139,13 @@ export function Forecast({ snapshot }: { snapshot: MoneySnapshot }) {
       </div>
     </Sheet>}
     {scenarioResult && <Sheet open title={<PrivateText>{scenarioResult.label}</PrivateText>} onClose={() => setScenario(null)} className="money-sheet">
-      <MoneyFigure label="Scenario safe to spend" fact={{ value: scenarioResult.amountMinor, unit: 'INR_minor', grade: forecast.grade,
+      <MoneyFigure label="Scenario safe to spend" fact={{ value: spendingCeilingText(scenarioResult.amountMinor), unit: 'INR_minor', grade: forecast.grade,
         asOf: forecast.asOf, basis: [`${forecast.engine} forecast`, 'Same starting balances and forecast horizon'], note: 'This scenario leaves your ledger and default forecast intact.' }}/>
     </Sheet>}
     {purchase && <Sheet open title="Add a purchase" onClose={closePurchase} className="money-sheet">
       <form className="money-form" onSubmit={check}>
         <Field autoFocus inputMode="decimal" label="Amount (₹)" value={amount} onChange={event => { setAmount(event.target.value); setChecked(null); }} required/>
-        {whatIf && <p>Safe to spend after this purchase <strong><Amount minor={whatIf.afterMinor}/></strong>{hasConfidence && ` at ${certainty}% confidence`}.</p>}
+        {whatIf && <p>Safe to spend after this purchase <strong><ForecastCeiling minor={whatIf.afterMinor}/></strong>{hasConfidence && ` at ${certainty}% confidence`}.</p>}
         <Button type="submit" variant="primary" disabled={amountMinor == null || amountMinor <= 0 || !selected}>Check purchase</Button>
       </form>
     </Sheet>}

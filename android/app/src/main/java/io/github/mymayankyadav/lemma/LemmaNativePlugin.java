@@ -138,6 +138,8 @@ public class LemmaNativePlugin extends Plugin {
 
     @PluginMethod
     public void moneyIntakeStatus(PluginCall call) {
+        String owner=call.getString("ownerId","");
+        if(!isMoneyOwner(owner)) { call.reject("The signed-in account changed."); return; }
         JSObject out=new JSObject();
         PermissionState smsPermission=getPermissionState("moneySms");
         out.put("smsPermission",smsPermission==PermissionState.GRANTED?"granted":smsPermission==PermissionState.DENIED?"denied":"prompt");
@@ -150,13 +152,19 @@ public class LemmaNativePlugin extends Plugin {
             String listeners=Settings.Secure.getString(getContext().getContentResolver(),"enabled_notification_listeners");
             if(listeners!=null) for(String entry:listeners.split(":")) if(component.equals(ComponentName.unflattenFromString(entry))) access=true;
         }
-        SessionStore.Session session=SessionStore.load(getContext());
-        String owner=session==null?"":session.ownerId;
-        out.put("notificationAccess",access);
-        out.put("smsEnabled",owner.equals(MoneyIntake.enabledOwner(getContext(),"sms")));
-        out.put("notificationsEnabled",owner.equals(MoneyIntake.enabledOwner(getContext(),"notification")));
-        out.put("pending",MoneyIntake.pending(getContext(),owner).length());
-        call.resolve(out);
+        try {
+            MoneyIntake.Status status=MoneyIntake.status(getContext(),owner);
+            if(!isMoneyOwner(owner)) { call.reject("The signed-in account changed."); return; }
+            out.put("notificationAccess",access);
+            out.put("smsEnabled",status.smsEnabled);
+            out.put("notificationsEnabled",status.notificationsEnabled);
+            out.put("pending",status.pending==null?JSONObject.NULL:status.pending);
+            out.put("overflow",status.coverage.has(MoneyIntakeQueue.OVERFLOW));
+            out.put("storageError",status.coverage.has(MoneyIntakeQueue.STORAGE_ERROR));
+            out.put("expired",status.coverage.has(MoneyIntakeQueue.EXPIRED));
+            out.put("reconciliationId",status.coverage.revision==null?JSONObject.NULL:status.coverage.revision);
+            call.resolve(out);
+        } catch(RuntimeException unavailable) { call.reject("Money alert status could not be read."); }
     }
 
     private String moneyIntakeRequestId="";
@@ -198,12 +206,14 @@ public class LemmaNativePlugin extends Plugin {
     public void moneyIntakePending(PluginCall call) {
         String owner=call.getString("ownerId","");
         if(!isMoneyOwner(owner)) { call.reject("The signed-in account changed."); return; }
-        JSONArray rows=MoneyIntake.pending(getContext(),owner);
-        if(!isMoneyOwner(owner)) { call.reject("The signed-in account changed."); return; }
-        JSObject out=new JSObject();
-        out.put("ownerId",owner);
-        out.put("items",rows);
-        call.resolve(out);
+        try {
+            JSONArray rows=MoneyIntake.pending(getContext(),owner);
+            if(!isMoneyOwner(owner)) { call.reject("The signed-in account changed."); return; }
+            JSObject out=new JSObject();
+            out.put("ownerId",owner);
+            out.put("items",rows);
+            call.resolve(out);
+        } catch(RuntimeException unavailable) { call.reject("Money alert storage is unavailable."); }
     }
     @PluginMethod
     public void moneyIntakeAck(PluginCall call) {
@@ -214,6 +224,15 @@ public class LemmaNativePlugin extends Plugin {
         for(int index=0;index<Math.min(50,list.length());index++) ids.add(list.optString(index));
         try { MoneyIntake.acknowledge(getContext(),owner,ids); call.resolve(); }
         catch(Exception failed) { call.reject("Could not acknowledge Money observations."); }
+    }
+    @PluginMethod
+    public void moneyIntakeReconcile(PluginCall call) {
+        String owner=call.getString("ownerId","");
+        if(!isMoneyOwner(owner)) { call.reject("The signed-in account changed."); return; }
+        try {
+            MoneyIntake.reconcile(getContext(),owner,call.getString("reconciliationId"));
+            call.resolve();
+        } catch(RuntimeException changed) { call.reject("Refresh the Money alert status before recording reconciliation."); }
     }
     private String moneyBackfillRequestId="";
     private MoneyIntake.Consent moneyBackfillConsent;
@@ -259,13 +278,19 @@ public class LemmaNativePlugin extends Plugin {
             try(Cursor cursor=getContext().getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI,
                 new String[]{"address","body","date"},"date >= ?",
                 new String[]{String.valueOf(System.currentTimeMillis()-days*86400000L)},"date DESC")) {
-                if(cursor!=null) while(cursor.moveToNext() && inspected++<1000) {
+                if(cursor==null) throw new IllegalStateException("SMS history is unavailable");
+                while(cursor.moveToNext()) {
                     if(!MoneyIntake.currentConsent(getContext(),consent)) break;
+                    if(inspected++>=1000) {
+                        MoneyIntake.markBackfillIncomplete(getContext(),consent);
+                        break;
+                    }
                     String sender=cursor.getString(0);
                     if(MoneyMessageParser.allowedSender(sender)) MoneyIntake.receive(getContext(),consent,sender,cursor.getString(1),cursor.getLong(2));
                 }
                 if(!MoneyIntake.currentConsent(getContext(),consent)) { call.reject("The signed-in account or SMS intake choice changed."); return; }
-                call.resolve(new JSObject().put("pending",MoneyIntake.pending(getContext(),consent.owner).length()));
+                Integer pending=MoneyIntake.status(getContext(),consent.owner).pending;
+                call.resolve(new JSObject().put("pending",pending==null?JSONObject.NULL:pending));
             } catch(Exception denied) { call.reject("The device did not allow the requested SMS history read."); }
         },"lemma-money-backfill").start();
     }

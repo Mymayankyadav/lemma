@@ -23,6 +23,30 @@ export function moneyText(minor: number | null | undefined, options: { detail?: 
     : `${sign}₹${wholeRupees.format(whole + (paise >= 50 ? 1 : 0))}`;
 }
 
+/** Forecasts display whole rupees. Keep the raw values for the calculation and data table. */
+export function forecastEstimateText(minor: number | null | undefined, signed = false): string {
+  if (minor == null || !Number.isSafeInteger(minor)) return '—';
+  const absolute = Math.abs(minor);
+  const step = absolute >= 1_000_000 ? 10_000 : 1_000;
+  const lower = absolute - absolute % step;
+  const upper = lower + step;
+  const magnitude = absolute - lower >= step / 2 && Number.isSafeInteger(upper) ? upper : lower;
+  const rounded = minor < 0 ? -magnitude : magnitude;
+  return `${rounded === minor ? '' : '≈ '}${moneyText(rounded, { signed })}`;
+}
+
+/** A spending ceiling always rounds down. Use finer whole-rupee steps for small values. */
+export function spendingCeilingMinor(minor: number | null | undefined, daily = false): number | null {
+  if (minor == null || !Number.isSafeInteger(minor) || minor < 0) return null;
+  const step = !daily && minor >= 10_000 ? 10_000 : minor >= 1_000 ? 1_000 : 100;
+  return minor - minor % step;
+}
+
+export function spendingCeilingText(minor: number | null | undefined, daily = false): string {
+  const rounded = spendingCeilingMinor(minor, daily);
+  return `${rounded !== null && rounded !== minor ? '≈ ' : ''}${moneyText(rounded)}`;
+}
+
 /** Parse a currency field into exact minor units. Grouping is optional on entry. */
 export function parseRupees(text: string): number | null {
   try { return parseMoney(text); }

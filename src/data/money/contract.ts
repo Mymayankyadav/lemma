@@ -1,5 +1,5 @@
 import type { MoneyReviewItem } from './review';
-import type { ExecutionRecord } from './execution-record';
+import type { ExecutionLookup, ExecutionRecord } from './execution-record';
 import type { MoneyAccrualInputs, MoneyEssentialsSummary } from './accrual-inputs';
 import type { InvestmentImportPreview, InvestmentImportRequest, InvestmentPlan, InvestmentReport } from './investment-report';
 import type { ReceiptInput, ReceiptPreview } from './receipt';
@@ -288,6 +288,7 @@ export interface MoneyApi {
   reviewQueue?(): Promise<MoneyReviewItem[]>;
   evaluateExperiment?(id: string): Promise<{ status: 'concluded' | 'needs_data' | 'unavailable'; experiment?: MoneyExperiment }>;
   executionHistory?(): Promise<ExecutionRecord[]>;
+  executionStatus?(lookup: ExecutionLookup): Promise<ExecutionRecord | null>;
   accrualInputs(): Promise<MoneyAccrualInputs>;
   essentialsSummary(): Promise<MoneyEssentialsSummary>;
   preferences(enabled?: boolean): Promise<MoneyPreferences>;

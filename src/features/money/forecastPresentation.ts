@@ -13,6 +13,7 @@ export type CashChart = {
   expectedIncome?: { date: string; label: string }; events: CashEventItem[]; decision?: ReserveDecision;
 };
 type Calculation = { basis: CashBreakdown; reserveMinor: number; decision: ReserveDecision; fallback: boolean };
+type ReserveRisk = { path: 'expected' | 'delayed'; date: string; cashMinor: number; rangeOnly: boolean };
 
 export function currentForecast(snapshot: MoneySnapshot) {
   return snapshot.forecast && snapshot.forecast.grade !== 'stale' && snapshot.forecast.grade !== 'missing' ? snapshot.forecast : null;
@@ -58,10 +59,29 @@ export function forecastDuration(start?: string, end?: string) {
   return Number.isSafeInteger(days) && days >= 1 ? days : null;
 }
 
-export function roundMoney(amount: number, step: number) {
-  const rounded = Math.round(amount / step) * step;
-  if (amount > 0 && rounded === 0) return amount;
-  return Number.isSafeInteger(rounded) ? rounded : amount;
+export function forecastDailyCeiling(amountMinor: number, days: number): number | undefined {
+  if (!Number.isSafeInteger(amountMinor) || amountMinor < 0 || !Number.isSafeInteger(days) || days < 1) return;
+  return Math.floor(amountMinor / days);
+}
+
+/** Warn for each displayed scenario that can cross the reserve, even if cash recovers by the end. */
+export function forecastReserveRisks(chart: CashChart | null): ReserveRisk[] {
+  if (!chart) return [];
+  return (['expected', 'delayed'] as const).flatMap(path => {
+    const rangeKey = path === 'expected' ? 'range' : 'delayedRange';
+    let centerRisk: ReserveRisk | undefined, rangeRisk: ReserveRisk | undefined;
+    for (const point of chart.points) {
+      const center = point[path], low = point[rangeKey]?.lowMinor;
+      if (center !== undefined && center < chart.reserveMinor && (!centerRisk || center < centerRisk.cashMinor)) {
+        centerRisk = { path, date: point.date, cashMinor: center, rangeOnly: false };
+      }
+      if (low !== undefined && low < chart.reserveMinor && (!rangeRisk || low < rangeRisk.cashMinor)) {
+        rangeRisk = { path, date: point.date, cashMinor: low, rangeOnly: true };
+      }
+    }
+    const risk = centerRisk ?? rangeRisk;
+    return risk ? [risk] : [];
+  });
 }
 
 function forecastLabel(snapshot: MoneySnapshot, id: string, kind: string): string {

@@ -6,6 +6,7 @@ import { lemmaNative, type NativeMoneyIntakeStatus } from './bridge';
 import { isNative } from './native';
 
 export const MONEY_CHANGED = 'lemma:money-changed';
+export const MONEY_INTAKE_CHANGED = 'lemma:money-intake-changed';
 function requirePhone() {
   if (!isFlagOn('money') || !isNative()) throw new Error('This option is available in the Android app.');
   const ownerId = authOwner();
@@ -14,8 +15,16 @@ function requirePhone() {
   return { ownerId, current: () => generation === authGeneration() && ownerId === authOwner() && getMode() === 'live' };
 }
 export async function moneyIntakeStatus(): Promise<NativeMoneyIntakeStatus & { available: boolean }> {
-  if (!isNative() || !isFlagOn('money')) return { available: false, smsPermission: 'prompt', notificationAccess: false, smsEnabled: false, notificationsEnabled: false, pending: 0 };
-  return { ...await (await lemmaNative()).moneyIntakeStatus(), available: true };
+  if (!isNative() || !isFlagOn('money')) return {
+    available: false, smsPermission: 'prompt', notificationAccess: false, smsEnabled: false, notificationsEnabled: false,
+    pending: 0, overflow: false, storageError: false, expired: false, reconciliationId: null,
+  };
+  const binding = requirePhone();
+  const native = await lemmaNative();
+  if (!binding.current()) throw new Error('The signed-in account changed.');
+  const status = await native.moneyIntakeStatus({ ownerId: binding.ownerId });
+  if (!binding.current()) throw new Error('The signed-in account changed.');
+  return { ...status, available: true };
 }
 
 let intakeRevision = 0;
@@ -30,7 +39,7 @@ export async function setMoneyIntake(options: { sms: boolean; notifications: boo
     await native.moneyIntakeSet({ ...options, ownerId: binding.ownerId });
     if (!binding.current() || revision !== intakeRevision) return;
     if (options.notifications) {
-      const status = await native.moneyIntakeStatus();
+      const status = await native.moneyIntakeStatus({ ownerId: binding.ownerId });
       if (!status.notificationAccess && binding.current() && revision === intakeRevision) await native.openMoneyNotificationSettings();
     }
   } finally {
@@ -38,7 +47,7 @@ export async function setMoneyIntake(options: { sms: boolean; notifications: boo
   }
   if (binding.current() && revision === intakeRevision) await drainMoneyIntake();
 }
-export async function backfillMoneyIntake(days = 90): Promise<{ pending: number }> {
+export async function backfillMoneyIntake(days = 90): Promise<{ pending: number | null }> {
   const binding = requirePhone();
   if (!Number.isInteger(days) || days < 1 || days > 90) throw new Error('Choose between 1 and 90 days.');
   const native = await lemmaNative();
@@ -47,6 +56,15 @@ export async function backfillMoneyIntake(days = 90): Promise<{ pending: number 
   if (!binding.current()) throw new Error('The signed-in account changed.');
   await drainMoneyIntake();
   return result;
+}
+
+export async function reconcileMoneyIntake(reconciliationId: string): Promise<void> {
+  const binding = requirePhone(), native = await lemmaNative();
+  if (!binding.current()) throw new Error('The signed-in account changed.');
+  await native.moneyIntakeReconcile({ ownerId: binding.ownerId, reconciliationId });
+  if (!binding.current()) throw new Error('The signed-in account changed.');
+  window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));
+  await drainMoneyIntake();
 }
 
 let drainInFlight: Promise<void> | null = null;

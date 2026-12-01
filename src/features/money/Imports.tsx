@@ -1,20 +1,20 @@
 import { Check, FileUp, Landmark, TriangleAlert } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { parseStatementCsv, parseStatementRows, sha256, type StatementParseResult, type StatementHints } from '../../../supabase/functions/_shared/money/evidence';
 import { authGeneration, authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import type { ImportBatch, ImportProof, ImportRow, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
-import { Button, Field, Sheet } from '../../ui/v7/components';
+import { Button, Field, Picker, Sheet } from '../../ui/v7/components';
 import { ProofEnd } from '../../ui/v7/ProofEnd';
 import { useOnline } from '../../ui/v7/savedCopy';
-import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts } from './components';
+import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, useMoneyPrivacy } from './components';
 import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
 import { MoneyDateChoices, formText, SelectField } from './forms';
-import { moneyViewDate, moneyDate, moneyText, parseRupees } from './format';
+import { maskMoney, moneyViewDate, moneyDate, moneyText, parseRupees } from './format';
 import { useMoneyImportFile } from './importFile';
 
 const statusLabels: Record<ImportBatch['status'], string> = { parsed: 'Ready for review', needs_review: 'Needs a look', committed: 'Committed', rolled_back: 'Rolled back', failed: 'Proof failed' };
@@ -38,19 +38,28 @@ export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const job = useRef<AbortController | null>(null);
+  const fileId = useId();
   const action = useMoneyAction();
   const online = useOnline();
+  const { hidden } = useMoneyPrivacy();
   const accounts = snapshot.accounts.filter(account => !account.archived);
+  const [accountId, setAccountId] = useState(() => accounts.some(account => account.id === state?.accountId) ? String(state.accountId) : accounts.length === 1 ? accounts[0].id : '');
+  const labels = accounts.map(account => hidden ? maskMoney(accountName(account)).replaceAll('₹ •••••', 'hidden amount') : accountName(account));
+  const choices = accounts.map((account, index) => {
+    const label = labels[index];
+    const duplicate = labels.filter(candidate => candidate === label).length > 1;
+    return { id: account.id, label: duplicate ? `${label} (${labels.slice(0, index + 1).filter(candidate => candidate === label).length})` : label };
+  });
   useEffect(() => () => job.current?.abort(), []);
 
   async function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (job.current || !file || !online) return;
     const form = new FormData(event.currentTarget);
-    const account = accounts.find(row => row.id === formText(form, 'accountId'));
+    const account = accounts.find(row => row.id === accountId);
     if (!account) { setError('Choose the account on the statement.'); return; }
     if (!/\.(csv|tsv|pdf)$/i.test(file.name) || file.size > 16 * 1024 * 1024 || file.size === 0) { setError('Choose a CSV, TSV or PDF under 16 MB.'); return; }
-    const password = formText(form, 'password');
+    const password = String(form.get('password') ?? '');
     const passwordField = event.currentTarget.elements.namedItem('password');
     if (passwordField instanceof HTMLInputElement) passwordField.value = '';
     const controller = new AbortController(); job.current = controller;
@@ -94,18 +103,29 @@ export function Imports({ snapshot }: { snapshot: MoneySnapshot }) {
       if (current()) navigate(`/money/import/${batch.id}`, { replace: true });
     } catch (failure) {
       if (!current()) return;
-      if (failure instanceof Error && failure.message === 'This statement needs its PDF password.') { setUnlock(true); setError(failure.message); }
+      if (failure instanceof Error && failure.name === 'StatementPasswordRequired') {
+        setUnlock(true);
+        setError(password ? 'That password could not open the statement. Try again.' : failure.message);
+        if (passwordField instanceof HTMLInputElement) passwordField.focus();
+      }
       else setError('Could not read this statement. Try a bank CSV export or check the selected account.');
     } finally { job.current = null; if (current()) setBusy(false); }
   }
   return <div className="money-stack">
     {accounts.length > 0 ? <form className="v7-card money-form" onSubmit={preview}>
-      <SelectField name="accountId" label="Statement account" required defaultValue={typeof state?.accountId === 'string' ? state.accountId : accounts.length === 1 ? accounts[0].id : ''}>
-        <option value="">Choose account</option>{accounts.map(account => <option key={account.id} value={account.id}><PrivateText>{accountName(account)}</PrivateText></option>)}
-      </SelectField>
-      <Field label="Statement file" type="file" accept=".csv,.tsv,.pdf,text/csv,text/tab-separated-values,application/pdf" disabled={busy}
-        onChange={event => { setFile(event.target.files?.[0] ?? null); setResult(null); setError(''); setUnlock(false); }}/>
-      {file && <p className="money-meta"><PrivateText>{file.name}</PrivateText></p>}
+      <Picker label="Statement account" value={choices.some(account => account.id === accountId) ? accountId : ''}
+        options={choices.map(account => account.id)} optionLabel={id => choices.find(account => account.id === id)?.label ?? 'Choose account'} emptyLabel="Choose account"
+        disabled={busy} onChange={id => { setAccountId(id); setError(''); }}/>
+      <label className="money-import-file" htmlFor={fileId}>
+        <input id={fileId} type="file" accept=".csv,.tsv,.pdf,text/csv,text/tab-separated-values,application/pdf" disabled={busy}
+          aria-describedby={`${fileId}-policy`} onChange={event => {
+            setFile(event.target.files?.[0] ?? null); setResult(null); setError(''); setUnlock(false); setManual(false);
+          }}/>
+        <FileUp aria-hidden="true"/>
+        <span><strong>Choose a statement</strong><span className="money-meta">PDF or CSV</span></span>
+      </label>
+      {file && <p className="money-meta" role="status"><PrivateText>{file.name}</PrivateText></p>}
+      <p id={`${fileId}-policy`} className="money-meta">Lemma reads the file on this device and saves only the extracted statement data for review.</p>
       {unlock && <Field type="password" name="password" label="PDF password" autoComplete="off" spellCheck={false} autoFocus/>}
       {manual && <fieldset className="money-form"><legend>Statement details missing from the file</legend>
         <div className="money-form-columns"><MoneyDateChoices today={moneyViewDate(snapshot)} name="fromOn" label="Period start" optional/><MoneyDateChoices today={moneyViewDate(snapshot)} name="toOn" label="Period end" optional/></div>
@@ -159,8 +179,7 @@ export function ImportDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: st
     if (result) setReviewing(null);
   }
   return <div className="money-stack">
-    <div className="money-between"><p className="money-meta">{statusLabels[batch.status]}</p><ShowAmounts/></div>
-    <div className="v7-card money-list"><MoneyRow title={<PrivateText>{accountName(account)}</PrivateText>} leading={<Landmark/>}
+    <div className="v7-card money-list"><p className="money-meta money-list-note">{statusLabels[batch.status]}</p><MoneyRow title={<PrivateText>{accountName(account)}</PrivateText>} leading={<span className="money-entry-icon"><Landmark/></span>}
       meta={`${moneyDate(batch.fromOn)} to ${moneyDate(batch.toOn)}${summary ? ` · ${summary.rowCount} rows` : ''}`}/></div>
     <MoneySection title="Proof"><div className="v7-card money-list">
       {proofRows(batch.proofs)}

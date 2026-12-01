@@ -13,8 +13,8 @@ test('Money keeps the five destinations and masks figures again when a new view 
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveCount(5);
   expect(await page.content()).not.toMatch(/₹3,340|₹3,300|₹62,000/);
   await show.click();
-  await expect(page.getByText('₹3,300', { exact: true })).toBeVisible();
-  await expect(page.getByText('At 95% confidence', { exact: true })).toBeVisible();
+  await expect(page.locator('.money-overview-amount')).toHaveText('≈ ₹3,300');
+  await expect(page.locator('.money-overview-context')).toContainText('At 95% confidence');
   const bridge = page.locator('.money-forecast-breakdown');
   await bridge.getByText('How we got this').click();
   await expect(bridge.getByText('₹3,340', { exact: true })).toBeVisible();

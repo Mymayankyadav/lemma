@@ -31,7 +31,7 @@ import {isFlagOn} from '../flags';
 import {offerNotificationsOnce} from './permissions';
 import {askDrift} from './drift';
 import {createNativeSessionSync} from './session';
-import {drainMoneyIntake} from './money';
+import {drainMoneyIntake, MONEY_INTAKE_CHANGED} from './money';
 
 const DRIFT_MS = 2 * 60_000;
 let native: LemmaNativePlugin;
@@ -273,6 +273,7 @@ async function connectSession(): Promise<void> {
       onReady: target => {
         dismissFailure?.(); dismissFailure = undefined;
         if (!target.session) return;
+        window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));
         void syncPush(); void replayActions(); void scheduleReminders(); void syncCalendar(); void drainMoneyIntake();
       },
       onFailure: (target, retry) => {
@@ -376,7 +377,11 @@ export async function startNative(): Promise<void> {
   // N163: Firebase issued (or changed) this phone's token; a push changed the timer notification while the app was closed.
   await native.addListener('pushToken', () => {void syncPush();});
   await native.addListener('timerChanged', () => {announceFocusChange();});
-  await native.addListener('moneyObservation', () => {void drainMoneyIntake();});
+  await native.addListener('moneyObservation', () => {
+    window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));
+    void drainMoneyIntake();
+  });
+  await native.addListener('moneyIntakeCoverage', () => {window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));});
   window.addEventListener('online', () => {void drainMoneyIntake();});
   void syncPush();
   window.addEventListener(FOCUS_CHANGED, () => {void syncTimer();});

@@ -1,5 +1,5 @@
 import { Clock3, Download, Link2, Shield } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authGeneration, authOwner } from '../../data/authBoundary';
 import { getDemoProfile, getMode } from '../../data/mode';
@@ -8,11 +8,12 @@ import { encryptMoneyBackup } from '../../data/money/backup';
 import type { MoneySettings, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
-import { backfillMoneyIntake, moneyIntakeStatus, setMoneyIntake, unlockMoney } from '../../platform/money';
+import { backfillMoneyIntake, reconcileMoneyIntake, setMoneyIntake, unlockMoney } from '../../platform/money';
 import { isNative } from '../../platform/native';
 import { Button, Field, Sheet, Switch } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
+import { IntakeCoverageMessage, useDeviceIntakeStatus } from './DeviceIntakeCoverage';
 import { hasMoneyWebPin, moneyDeviceLock, setMoneyDeviceLock, setMoneyWebPin } from './appLock';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
@@ -20,24 +21,19 @@ import { moneyDate, parseRupees } from './format';
 import { PreferenceOrder } from './PreferenceOrder';
 
 function DeviceIntake() {
-  const [status, setStatus] = useState<Awaited<ReturnType<typeof moneyIntakeStatus>> | null>(null);
+  const read = useDeviceIntakeStatus(true), status = read.data;
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [guide, setGuide] = useState<'sms' | 'notifications' | null>(null);
+  const [confirmReconciliation, setConfirmReconciliation] = useState<string | null>(null);
   const [locked, setLocked] = useState(moneyDeviceLock);
-  function refresh() { void moneyIntakeStatus().then(setStatus).catch(() => setError('Android settings could not be read.')); }
-  useEffect(() => {
-    refresh();
-    function visible() { if (document.visibilityState === 'visible') refresh(); }
-    document.addEventListener('visibilitychange', visible);
-    return () => document.removeEventListener('visibilitychange', visible);
-  }, []);
+  function refresh() { void read.refetch(); }
   async function set(input: 'sms' | 'notifications', enabled: boolean) {
     if (!status || busy) return;
     setBusy(true); setError('');
     try {
       await setMoneyIntake({ sms: input === 'sms' ? enabled : status.smsEnabled, notifications: input === 'notifications' ? enabled : status.notificationsEnabled });
       setGuide(null); refresh();
-    } catch { setError('Android could not update this permission. Check the device settings and try again.'); }
+    } catch { setError('Android could not update this permission. Check the device settings and try again.'); refresh(); }
     finally { setBusy(false); }
   }
   async function updateLock(enabled: boolean) {
@@ -49,21 +45,36 @@ function DeviceIntake() {
   async function backfill() {
     setBusy(true); setError('');
     try { await backfillMoneyIntake(90); refresh(); }
-    catch { setError('The last 90 days of alerts could not be read. Check your SMS permission.'); }
+    catch { setError('The last 90 days of alerts could not be read. Check your SMS permission.'); refresh(); }
     finally { setBusy(false); }
+  }
+  async function reconcile() {
+    if (!confirmReconciliation || busy) return;
+    setBusy(true); setError('');
+    try { await reconcileMoneyIntake(confirmReconciliation); }
+    catch { setError('Android could not record reconciliation. Review the current alert coverage and try again.'); }
+    finally { setConfirmReconciliation(null); refresh(); setBusy(false); }
   }
   return <MoneySection title="Android"><div className="v7-card money-stack">
     <Switch label="App lock" checked={locked} disabled={busy} onChange={value => void updateLock(value)} info="Use your Android screen lock to open Money after it has been in the background."/>
     {status && <><Switch label="Bank SMS alerts" checked={status.smsEnabled} disabled={busy} onChange={value => { if (value) setGuide('sms'); else void set('sms', false); }}/>
       <Switch label="Payment notifications" checked={status.notificationsEnabled} disabled={busy} onChange={value => { if (value) setGuide('notifications'); else void set('notifications', false); }}/>
       {status.notificationsEnabled && !status.notificationAccess && <p className="money-meta">Notification access is awaiting permission in Android settings.</p>}
-      {status.pending > 0 && <p className="money-meta">{status.pending} device alerts waiting to sync.</p>}
+      {status.pending != null && status.pending > 0 && <p className="money-meta">{status.pending} device alerts waiting to sync.</p>}
+      {(status.overflow || status.storageError || status.expired) && <IntakeCoverageMessage status={status}/>}
+      {status.reconciliationId && <Button disabled={busy} onClick={() => setConfirmReconciliation(status.reconciliationId)}>Record statement reconciliation</Button>}
       {status.smsEnabled && status.smsPermission === 'granted' && <Button disabled={busy} onClick={() => void backfill()}>Read the last 90 days of alerts</Button>}</>}
     {error && <MoneyError>{error}</MoneyError>}
+    {read.isError && <MoneyError retry={refresh}>Android alert coverage could not be checked.</MoneyError>}
   </div>{guide && <Sheet open title={guide === 'sms' ? 'Read bank SMS alerts?' : 'Read payment notifications?'} onClose={() => { if (!busy) setGuide(null); }} className="money-sheet">
     <div className="money-stack"><p>Lemma checks supported bank or payment alerts on this device. It sends structured amount, time and account hints for review.</p>
       <p className="money-meta">Android may ask you to grant access in Settings. You can turn this off here at any time.</p>
       <Button variant="primary" loading={busy} onClick={() => void set(guide, true)}>Continue to permission</Button></div>
+  </Sheet>}
+  {confirmReconciliation && <Sheet open title="Have you checked the affected statements?" onClose={() => { if (!busy) setConfirmReconciliation(null); }} className="money-sheet">
+    <div className="money-stack"><p>Compare the affected period with your bank or card statements and account for any missing entries before confirming.</p>
+      {status?.storageError && <p>If the device still can’t read its encrypted alert queue, confirming clears that local copy so future alerts can be saved.</p>}
+      <Button variant="primary" loading={busy} onClick={() => void reconcile()}>I reconciled my statements</Button></div>
   </Sheet>}</MoneySection>;
 }
 

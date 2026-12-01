@@ -6,7 +6,7 @@ import type { Account, MoneySnapshot, Obligation } from '../../data/money/contra
 import { makeMoneyCommand } from '../../data/money/value';
 import { Button, Field, Sheet } from '../../ui/v7/components';
 import { ProofEnd } from '../../ui/v7/ProofEnd';
-import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, MoneyVisibility, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
+import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { formText, MoneyDateChoices, SelectField } from './forms';
 import { moneyViewDate, moneyClock, moneyDate, parseRupees } from './format';
 import { useMoneyAction } from './actions';
@@ -51,9 +51,13 @@ function AccountLine({ account, snapshot, today }: { account: Account; snapshot:
   const source = accountProvenance(account, snapshot.settings.timeZone, today);
   const amount = accountAmount(account);
   const isDebt = liability(account);
-  return <MoneyRow title={<PrivateText>{accountName(account)}</PrivateText>} leading={<Icon/>} to={`/money/accounts/${account.id}`}
-    meta={<span className="money-account-lines"><span className={source.stale ? 'money-account-warning' : undefined}>{source.label}{source.stale && ' · Update'}</span>
-      {account.kind === 'credit_card' && <CardPayment account={account} row={activeCardDue(snapshot.obligations, account.id, today)} today={today}/>}</span>}
+  const card = account.kind === 'credit_card';
+  const due = card ? activeCardDue(snapshot.obligations, account.id, today) : undefined;
+  const usual = card && !due ? configuredCardDate(today, account.dueDay) : null;
+  return <MoneyRow title={<PrivateText>{accountName(account)}</PrivateText>} leading={<span className="money-entry-icon"><Icon/></span>} to={`/money/accounts/${account.id}`}
+    meta={<span className={`money-account-lines${card ? ' money-account-card-summary' : ''}`}><span className={source.stale ? 'money-account-warning' : undefined}>{source.label}{source.stale && ' · Update'}</span>
+      {due && <span className={due.dueOn <= today ? 'money-account-warning' : undefined}>{due.dueOn < today ? 'Overdue since' : 'Due'} {moneyDate(due.dueOn)}</span>}
+      {usual && <span>Usual payment date {moneyDate(usual)}</span>}</span>}
     trailing={<span className="money-account-ending"><span><BalanceAmount minor={isDebt && amount !== null ? Math.abs(amount) : amount}/>
       {isDebt && amount !== null && amount > 0 && <span className="money-meta">Credit</span>}</span><ChevronRight className="money-row-end" aria-hidden="true"/></span>}/>;
 }
@@ -68,13 +72,13 @@ export function Accounts({ snapshot }: { snapshot: MoneySnapshot }) {
     { label: 'Other balances', items: accounts.filter(account => !liability(account) && !totals.usable.includes(account)) },
   ];
   return <div className="money-stack money-accounts">
-    <div className="money-actions"><MoneyLink to="/money/accounts/new"><Plus aria-hidden="true"/>Add account</MoneyLink>
-      <MoneyLink to="/money/import"><FileUp aria-hidden="true"/>Import statement</MoneyLink></div>
+    <div className="money-actions money-account-actions"><MoneyLink to="/money/accounts/new"><Plus aria-hidden="true"/>Add account</MoneyLink>
+      <MoneyLink to="/money/import"><FileUp aria-hidden="true"/>Import</MoneyLink></div>
     {!accounts.length ? <MoneyEmpty title="No accounts yet">Add a cash, bank or card account to start your ledger.</MoneyEmpty> : <>
-      <div className="money-account-visibility"><MoneyVisibility/></div>
       {sections.filter(section => section.items.length).map(section => <section className="money-section" key={section.label}>
-        <div className="money-between"><h2 className="money-section-title">{section.label}</h2>{section.total !== undefined && <strong><BalanceAmount minor={section.total}/></strong>}</div>
-        <div className="v7-card money-list">{section.items.map(account => <AccountLine key={account.id} account={account} snapshot={snapshot} today={today}/>)}</div>
+        <h2 className="v7-subhead money-section-title">{section.label}</h2>
+        <div className="v7-card money-list">{section.items.map(account => <AccountLine key={account.id} account={account} snapshot={snapshot} today={today}/>)}
+          {section.total !== undefined && <div className="money-account-total"><span>Total</span><strong><BalanceAmount minor={section.total}/></strong></div>}</div>
       </section>)}
       <section className="v7-card money-stack"><div className="money-between"><h2 className="v7-card-title">Available now</h2><strong><BalanceAmount minor={totals.availableMinor}/></strong></div>
         {totals.reconciles ? <p className="money-meta"><BalanceAmount minor={totals.usableMinor}/> usable{Boolean(totals.cardMinor) && <> − <BalanceAmount minor={totals.cardMinor}/> card balances</>}
@@ -104,7 +108,7 @@ export function AccountEditor({ snapshot, account, close }: { snapshot: MoneySna
     const receipt = await action.doCommand(command, { label: account ? 'Account updated' : 'Account added' });
     if (receipt) { if (close) close(); else navigate(`/money/accounts/${command.target.id}`, { replace: true }); }
   }
-  return <form onSubmit={save} className="money-form">
+  return <form onSubmit={save} className={`money-form${account ? '' : ' v7-card'}`}>
     <Field name="label" label="Account name" defaultValue={account?.label} maxLength={120} placeholder="e.g. Cash" required autoFocus/>
     <div className="money-form-columns">
       {!account && <SelectField name="kind" label="Account type" value={kind} onChange={event => setKind(event.target.value as Account['kind'])}>
@@ -198,7 +202,6 @@ export function AccountDetail({ account, snapshot }: { account: Account; snapsho
     if (receipt) setEditor(null);
   }
   return <div className="money-stack money-accounts">
-    <div className="money-account-visibility"><MoneyVisibility/></div>
     <div className="v7-card money-stack"><h2 className="v7-card-title"><PrivateText>{accountName(account)}</PrivateText></h2>
       <strong className="money-figure-value"><Amount minor={accountAmount(account)} detail/></strong>
       <p className="money-meta">{accountKindLabels[account.kind]} · <span className={source.stale ? 'money-account-warning' : undefined}>{source.label}</span></p>

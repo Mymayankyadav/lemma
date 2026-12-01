@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ArrowUpRight, ChevronDown, Coffee, Filter, HeartPulse, House, Pencil, Plus, ShoppingBag, ShoppingBasket, Train, TriangleAlert, Zap } from 'lucide-react';
+import { ArrowLeftRight, ArrowUpRight, ChevronDown, Coffee, Filter, HeartPulse, House, IndianRupee, Notebook, ShoppingBag, ShoppingBasket, Train, TriangleAlert, Zap } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -6,7 +6,7 @@ import { purchaseWhatIf } from '../../../supabase/functions/_shared/money/foreca
 import { authGeneration, authOwner } from '../../data/authBoundary';
 import { getMoneyApi } from '../../data/money';
 import { parseMoneyCapture } from '../../data/money/capture';
-import type { Entry, EntryQuery, EvidenceGrade, MoneyCommand, MoneySnapshot } from '../../data/money/contract';
+import type { Entry, EntryPage, EntryQuery, EvidenceGrade, MoneyCommand, MoneySnapshot } from '../../data/money/contract';
 import { canQueueMoneyCommand, queueMoneyCommand } from '../../data/money/outbox';
 import { civilDate, makeMoneyCommand, merchantLookupName } from '../../data/money/value';
 import { Button, Field, Segmented, Sheet } from '../../ui/v7/components';
@@ -17,8 +17,9 @@ import { accountName } from './Accounts';
 import { useMoneyAction } from './actions';
 import { InsightReview, useInsightReview } from './InsightReview';
 import { OfflineEntries } from './OfflineEntries';
-import { formText, MoneyChoice, MoneyDateChoices, MoneyTaskAction, SelectField, shiftMoneyDay, TextareaField, useMoneyCaptureDraft } from './forms';
+import { formText, MoneyAmountField, MoneyChoice, MoneyDateChoices, MoneyTaskAction, SelectField, shiftMoneyDay, TextareaField, useMoneyCaptureDraft } from './forms';
 import { moneyClock, moneyDate, moneyText, moneyViewDate, parseRupees } from './format';
+import { ForecastCeiling } from './ForecastCeiling';
 
 const categoryName = (snapshot: MoneySnapshot, id: string | null) => snapshot.categories.find(row => row.id === id)?.label ?? 'Uncategorised';
 const kindNames: Record<Entry['kind'], string> = { expense: 'Spent', income: 'Received', transfer: 'Transfer', opening: 'Opening balance', reversal: 'Reversal' };
@@ -26,7 +27,7 @@ const grades: Record<EvidenceGrade, string> = { confirmed: 'Confirmed', derived:
 const entryName = (entry: Entry, snapshot: MoneySnapshot) => entry.kind === 'transfer' ? kindNames.transfer : entry.merchantText
   || (entry.kind === 'expense' || entry.kind === 'income' ? categoryName(snapshot, entry.categoryId) : kindNames[entry.kind]);
 const categoryIcons = [
-  [/chai|coffee|eating out/i, Coffee], [/grocer|food/i, ShoppingBasket], [/stationery|study/i, Pencil],
+  [/chai|coffee|eating out/i, Coffee], [/grocer|food/i, ShoppingBasket], [/stationery|study/i, Notebook],
   [/transport|metro|train|fuel/i, Train], [/rent|housing/i, House], [/utilit/i, Zap], [/health/i, HeartPulse], [/shopping/i, ShoppingBag],
 ] as const;
 
@@ -67,7 +68,7 @@ function monthRange(on: string) {
 
 function periodLabel(from: string, to: string, today: string, summary = false) {
   const current = monthRange(today), range = monthRange(from);
-  const month = new Intl.DateTimeFormat('en-IN', { month: 'short', ...(from.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}), timeZone: 'UTC' })
+  const month = new Intl.DateTimeFormat('en-IN', { month: summary ? 'long' : 'short', ...(from.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}), timeZone: 'UTC' })
     .format(new Date(`${from}T12:00:00Z`));
   if (from === current.fromOn && to === today) return summary ? `${month} so far` : 'This month';
   if (from === range.fromOn && to === range.toOn) return month;
@@ -86,9 +87,10 @@ function LedgerDay({ day, rows, snapshot, query, continued }: { day: string; row
   const balance = totals ? totals.creditMinor - totals.debitMinor : null;
   const net = Boolean(totals?.creditMinor && totals?.debitMinor);
   const amount = net || balance === null ? balance : Math.abs(balance);
-  return <section className="v7-card money-ledger-day">
+  const multi = continued ? (daily.data?.total ?? rows.length) > 1 : rows.length > 1;
+  return <section className="money-ledger-day">
     <h2 className="money-ledger-heading"><time dateTime={day}>{moneyDate(day)}</time>
-      {amount !== null && <span className={balance !== null && balance > 0 ? 'money-entry-income' : undefined}>
+      {multi && amount !== null && <span className={balance !== null && balance > 0 ? 'money-entry-income' : undefined}>
         <span className="v7-sr-only">{net ? 'Net for the day ' : balance !== null && balance < 0 ? 'Spent ' : balance ? 'Received ' : 'Total '}</span>
         <Amount minor={amount} signed={net || Boolean(balance && balance > 0)} detail={amount % 100 !== 0}/>
       </span>}
@@ -98,6 +100,42 @@ function LedgerDay({ day, rows, snapshot, query, continued }: { day: string; row
 
 type EntryFilter = 'period' | 'account' | 'category' | 'more';
 type LedgerQuery = EntryQuery & { fromOn: string; toOn: string };
+
+type SpendSplit = Map<string, number>;
+
+function addSpendSplit(split: SpendSplit, rows: Entry[]) {
+  const add = (id: string, amount: number) => split.set(id, (split.get(id) ?? 0) + amount);
+  for (const row of rows) {
+    if (row.amountMinor >= 0 || row.kind === 'opening' || row.kind === 'transfer') continue;
+    if (row.splits.length && row.splits.reduce((sum, part) => sum + Math.abs(part.amountMinor), 0) === -row.amountMinor) {
+      for (const part of row.splits) add(part.categoryId, Math.abs(part.amountMinor));
+    } else add(row.categoryId ?? '', -row.amountMinor);
+  }
+  return split;
+}
+
+function SpendSummary({ page, label, snapshot, split }: { page: EntryPage; label: string; snapshot: MoneySnapshot; split?: SpendSplit }) {
+  const { hidden } = useMoneyPrivacy();
+  const { debitMinor, creditMinor } = page.totals;
+  const groups = split ? [...split].filter(([, amount]) => amount > 0).sort((a, b) => b[1] - a[1]) : [];
+  const exact = groups.reduce((sum, [, amount]) => sum + amount, 0) === debitMinor;
+  const top = groups.slice(0, 3).map(([id, amount]) => ({ label: categoryName(snapshot, id), amount }));
+  const rest = groups.slice(3).reduce((sum, [, amount]) => sum + amount, 0);
+  if (rest) top.push({ label: 'Other spending', amount: rest });
+  return <section className="v7-card money-summary-hero money-spend-summary" aria-label="Spending summary">
+    <IndianRupee className="money-summary-mark" aria-hidden="true"/>
+    <h2 className="money-meta">{label}</h2>
+    <div className="money-spend-figure"><strong><Amount minor={debitMinor} detail={debitMinor % 100 !== 0}/></strong>
+      <span className="money-meta">spent · {page.total} {page.total === 1 ? 'entry' : 'entries'}</span></div>
+    {creditMinor > 0 && <p className="money-meta"><Amount minor={creditMinor} detail={creditMinor % 100 !== 0}/> received</p>}
+    {!hidden && debitMinor > 0 && exact && <>
+      <div className="money-split-bar" aria-hidden="true">{top.map((part, index) => <span key={index} data-part={index} style={{ flexGrow: part.amount }}/>)}</div>
+      <ul className="money-split-legend" aria-label="Spending by category">{top.map((part, index) => <li key={index}>
+        <span className="money-split-swatch" data-part={index} aria-hidden="true"/>{part.label} <Amount minor={part.amount} detail={part.amount % 100 !== 0}/>
+      </li>)}</ul>
+    </>}
+  </section>;
+}
 
 export function Entries({ snapshot, searchOpen = false, onCloseSearch }: { snapshot: MoneySnapshot; searchOpen?: boolean; onCloseSearch?: () => void }) {
   const today = moneyViewDate(snapshot);
@@ -124,6 +162,24 @@ export function Entries({ snapshot, searchOpen = false, onCloseSearch }: { snaps
   const cursor = cursors[cursors.length - 1];
   const read = useQuery({ queryKey: ['money', snapshot.mode === 'live' ? authOwner() : 'demo', 'entries', query, cursor],
     queryFn: () => getMoneyApi().listEntries({ ...query, cursor, limit: 50 }), retry: false });
+  const allPages = Boolean(cursor || read.data?.nextCursor);
+  const spending = useQuery({ queryKey: ['money', snapshot.mode === 'live' ? authOwner() : 'demo', 'entries', 'category-split', query],
+    enabled: allPages && Boolean(read.data?.totals.debitMinor), retry: false,
+    queryFn: async ({ signal }) => {
+      const generation = authGeneration(), api = getMoneyApi();
+      const split: SpendSplit = new Map();
+      let next: string | undefined;
+      do {
+        signal.throwIfAborted();
+        if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
+        const page = await api.listEntries({ ...query, cursor: next, limit: 50 });
+        addSpendSplit(split, page.items);
+        next = page.nextCursor ?? undefined;
+      } while (next);
+      if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
+      return split;
+    },
+  });
   const days = new Map<string, Entry[]>();
   for (const row of read.data?.items ?? []) {
     const day = days.get(row.valueOn) ?? [];
@@ -151,27 +207,24 @@ export function Entries({ snapshot, searchOpen = false, onCloseSearch }: { snaps
   const selectedAccount = snapshot.accounts.find(account => account.id === query.accountId);
   const filtersTitle = { period: 'Entry period', account: 'Filter by account', category: 'Filter by category', more: 'More entry filters' };
   const name = periodLabel(query.fromOn, query.toOn, today);
-  const totals = read.data?.totals;
+  const firstSpend = !snapshot.entries.some(row => row.kind === 'expense' && row.status === 'posted');
   return <div className="money-stack">
-    <div className="money-entry-filters" aria-label="Entry filters" role="group">
-      <MoneyChoice aria-haspopup="dialog" onClick={() => startFilter('period')}>{name}<ChevronDown size={14} aria-hidden="true"/></MoneyChoice>
-      <MoneyChoice aria-haspopup="dialog" onClick={() => startFilter('account')}><PrivateText>{selectedAccount ? accountName(selectedAccount) : 'All accounts'}</PrivateText><ChevronDown size={14} aria-hidden="true"/></MoneyChoice>
-      <MoneyChoice aria-haspopup="dialog" onClick={() => startFilter('category')}><PrivateText>{query.categoryId ? categoryName(snapshot, query.categoryId) : 'All categories'}</PrivateText><ChevronDown size={14} aria-hidden="true"/></MoneyChoice>
+    {read.data && <SpendSummary page={read.data} label={periodLabel(query.fromOn, query.toOn, today, true)} snapshot={snapshot}
+      split={allPages ? spending.data : addSpendSplit(new Map(), read.data.items)}/>}
+    <div className="money-entry-filter-card"><div className="money-entry-filters" aria-label="Entry filters" role="group">
+      <MoneyChoice aria-haspopup="dialog" onClick={() => startFilter('period')}><span>{name}</span><ChevronDown size={14} aria-hidden="true"/></MoneyChoice>
+      <MoneyChoice aria-haspopup="dialog" onClick={() => startFilter('account')}><span><PrivateText>{selectedAccount ? accountName(selectedAccount) : 'All accounts'}</PrivateText></span><ChevronDown size={14} aria-hidden="true"/></MoneyChoice>
+      <MoneyChoice aria-haspopup="dialog" onClick={() => startFilter('category')}><span><PrivateText>{query.categoryId ? categoryName(snapshot, query.categoryId) : 'All categories'}</PrivateText></span><ChevronDown size={14} aria-hidden="true"/></MoneyChoice>
       <MoneyChoice aria-label="More entry filters" title="More entry filters" aria-haspopup="dialog" selected={Boolean(query.kind || query.grade)} onClick={() => startFilter('more')}><Filter size={16} aria-hidden="true"/></MoneyChoice>
-    </div>
-    <div className="money-between money-entry-summary">
-      {read.data && totals && <p className="money-meta">{periodLabel(query.fromOn, query.toOn, today, true)} · <Amount minor={totals.debitMinor} detail={totals.debitMinor % 100 !== 0}/> spent
-        {totals.creditMinor > 0 && <> · <Amount minor={totals.creditMinor} detail={totals.creditMinor % 100 !== 0}/> received</>} · {read.data.total} {read.data.total === 1 ? 'entry' : 'entries'}</p>}
-      <div className="money-wrap"><ShowAmounts/><MoneyLink to="/money/log" primary><Plus aria-hidden="true"/>Log spend</MoneyLink></div>
-    </div>
-    {query.merchantName && <div className="money-wrap"><p className="money-meta">Merchant · <PrivateText>{query.merchantName}</PrivateText></p>
+    </div></div>
+    {query.merchantName && <div className="v7-card money-wrap"><p className="money-meta">Merchant · <PrivateText>{query.merchantName}</PrivateText></p>
       <Button variant="ghost" onClick={() => apply({ merchantName: undefined })}>Clear merchant filter</Button></div>}
-    {query.text && <div className="money-wrap"><p className="money-meta">Search · <PrivateText>{query.text}</PrivateText></p>
+    {query.text && <div className="v7-card money-wrap"><p className="money-meta">Search · <PrivateText>{query.text}</PrivateText></p>
       <Button variant="ghost" onClick={() => apply({ text: undefined })}>Clear search</Button></div>}
-    {snapshot.mode === 'live' && <OfflineEntries key={authOwner() ?? 'anonymous'}/>}
+    {snapshot.mode === 'live' && <OfflineEntries snapshot={snapshot}/>}
     {read.isPending ? <MoneyLoading/> : read.error ? <MoneyError retry={() => void read.refetch()}>Entries could not be loaded.</MoneyError> : read.data && <>
-      {!days.size && <MoneyEmpty title="No entries in this view">Change the filters or log money.</MoneyEmpty>}
-      {!!days.size && <div className="money-entry-list">{[...days].map(([day, rows], index) => <LedgerDay key={day} day={day} rows={rows} snapshot={snapshot} query={query}
+      {!days.size && <MoneyEmpty title="No entries in this view" action={firstSpend && <MoneyLink to="/money/log" primary>Log your first spend</MoneyLink>}>Change the filters or log money.</MoneyEmpty>}
+      {!!days.size && <div className="v7-card money-list money-entry-list">{[...days].map(([day, rows], index) => <LedgerDay key={day} day={day} rows={rows} snapshot={snapshot} query={query}
         continued={(index === 0 && Boolean(cursor)) || (index === days.size - 1 && Boolean(read.data?.nextCursor))}/>)}</div>}
       {Boolean(read.data.nextCursor || cursors.length > 1) && <div className="money-actions">
         <Button disabled={cursors.length < 2} onClick={() => { setCursors(old => old.slice(0, -1)); window.scrollTo({ top: 0 }); }}>Previous entries</Button>
@@ -298,8 +351,9 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
   }) : null;
   const byCategory = type === 'Transfer' || !categoryId ? null : remembered.find(row => row.categoryId === categoryId);
   const recentAccounts = [...new Set([...remembered, ...history].map(row => row.accountId).filter(id => activeIds.has(id)))];
+  const lastAccount = history.find(row => activeIds.has(row.accountId))?.accountId;
   const defaultAccount = replace ? (activeIds.has(replace.accountId) ? replace.accountId : '')
-    : capturedAccount?.id ?? byCategory?.accountId ?? similar?.accountId ?? recentAccounts[0] ?? accounts[0]?.id ?? '';
+    : capturedAccount?.id ?? (captureText ? byCategory?.accountId ?? similar?.accountId : lastAccount) ?? recentAccounts[0] ?? accounts[0]?.id ?? '';
   const accountId = accountOverride[type] ?? defaultAccount;
   const accountChoices = [...new Set([...recentAccounts, ...accounts.map(account => account.id)])].map(id => ({ id, label: accountName(accounts.find(account => account.id === id)) }));
   const categoryChoices = [...new Set([...recentCategories, ...categories.map(category => category.id), ''])]
@@ -338,7 +392,7 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
       try {
         await queueMoneyCommand(command);
         if (generation !== authGeneration()) return;
-        toast('Entry queued on this device');
+        toast('Entry saved on this device. Review pending entries in Spend.');
         showEntryMonth();
       } catch { if (generation === authGeneration()) action.setError('Could not queue this entry. Keep the details here and try again when connected.'); }
       finally { setSavingOffline(false); }
@@ -357,8 +411,9 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
   const button = replace ? 'Replace entry' : type === 'Transfer' ? (amount ? `Move ${amount}` : 'Move money')
     : `Add ${amount ? amount + ' ' : ''}${type === 'Received' ? 'income' : 'spend'}`;
   return <form className="money-form money-task-form" onSubmit={save}>
+    <div className="v7-card money-form money-log-fields">
     {replace && hidden && <ShowAmounts>Show original amount</ShowAmounts>}
-    <Field className="money-amount-input" name="amount" label="Amount (₹)" inputMode="decimal" autoComplete="off" enterKeyHint="done"
+    <MoneyAmountField name="amount" inputMode="decimal" autoComplete="off" enterKeyHint="done"
       hint={capture.warnings.find(warning => warning.startsWith('More than one amount'))}
       required autoFocus={!replace} maxLength={24} value={amountText} onChange={event => setTypedAmount(event.target.value)}/>
     <Segmented label="Entry type" options={replace ? ['Spent', 'Received'] : ['Spent', 'Received', 'Transfer']} value={type} onChange={value => {
@@ -380,9 +435,10 @@ export function LogSpend({ snapshot, replace }: { snapshot: MoneySnapshot; repla
     </details>
     {type !== 'Transfer' && !merchantText.trim() && <p className="money-meta">Shown as <PrivateText>{categoryName(snapshot, categoryId)}</PrivateText></p>}
     {replace && <Field name="reasonText" label="Reason for replacement" maxLength={600} required/>}
-    {impact && <div className="money-wrap money-meta"><span>Estimated safe today after this <Amount minor={impact.afterMinor}/></span>{hidden && <ShowAmounts/>}</div>}
+    {impact && <p className="money-meta">Estimated safe today after this <ForecastCeiling minor={impact.afterMinor} daily/></p>}
     {action.error && <MoneyError>{action.error}</MoneyError>}
     {snapshot.mode === 'live' && !online && <p className="money-meta">{replace || type === 'Transfer' ? 'Connect to save this change.' : 'This entry will stay on this device until it can sync.'}</p>}
+    </div>
     <MoneyTaskAction><Button type="submit" variant="primary" loading={action.busy || savingOffline} disabled={!amountText.trim()}>{button}</Button></MoneyTaskAction>
   </form>;
 }
@@ -443,8 +499,8 @@ function EntryContent({ snapshot, row }: { snapshot: MoneySnapshot; row: Entry }
   return <div className="money-stack">
     <MoneyFigure hero label={kindNames[row.kind]} fact={{ value: row.amountMinor, unit: 'INR_minor', grade: row.grade,
       asOf: row.createdAt, basis: [row.importBatchId ? 'Statement import' : row.grade === 'reported' ? 'Entered by you' : 'Linked source evidence'] }} detail/>
-    <p className="money-row-title"><PrivateText>{entryName(row, snapshot)}</PrivateText></p>
-    <p className="money-meta">{moneyDate(row.valueOn)} · {moneyClock(row.createdAt)} · <PrivateText>{accountName(account)}</PrivateText></p>
+    <div className="v7-card money-stack"><h2 className="v7-card-title"><PrivateText>{entryName(row, snapshot)}</PrivateText></h2>
+      <p className="money-meta">{moneyDate(row.valueOn)} · {moneyClock(row.createdAt)} · <PrivateText>{accountName(account)}</PrivateText></p></div>
     <MoneySection title="Evidence"><div className="v7-card money-list">
       <MoneyRow title={row.importBatchId ? 'Statement import' : row.grade === 'reported' ? 'Entered by you' : 'Source evidence'} meta={`${moneyDate(row.createdAt)} · ${moneyClock(row.createdAt)}`} trailing={<Grade grade={row.grade} asOf={row.createdAt}/>}/>
       {row.reversesEntryId && <MoneyRow title="Original entry" to={`/money/spend/e/${row.reversesEntryId}`}/>}
@@ -537,15 +593,15 @@ function ManualReview({ snapshot }: { snapshot: MoneySnapshot }) {
   async function answerWishlist(id: string, version: number, answer: 'still_want' | 'drop') {
     await action.doCommand(makeMoneyCommand('money_wishlist', answer === 'drop' ? 'drop' : 'answer_check', { ...(answer === 'still_want' ? { answer: 'yes' } : {}) }, id, version), { label: answer === 'drop' ? 'Item dropped' : 'Wishlist updated' });
   }
-  return <div className="money-stack"><div className="money-between"><p className="money-meta">{left} of {queue.length || 5} to review</p><ShowAmounts/></div>
-    {entry ? <article className="v7-card money-stack" key={entry.id}><h2 className="money-proof-headline">{entry.status === 'draft' ? 'Check this evidence' : 'What was this for?'}</h2>
+  return <div className="money-stack"><div className="v7-card"><p className="money-meta">{left} of {queue.length || 5} to review</p></div>
+    {entry ? <article className="v7-card money-stack" key={entry.id}><h2 className="v7-card-title">{entry.status === 'draft' ? 'Check this evidence' : 'What was this for?'}</h2>
       <div className="money-list"><EntryRow row={entry} snapshot={snapshot}/></div>
       {entry.status === 'posted' ? <form className="money-form" onSubmit={event => void answerEntry(event, entry)}>
         <SelectField label="Category" name="categoryId" required><option value="">Choose category</option>{snapshot.categories.filter(row => row.label !== 'Uncategorised').map(row => <option key={row.id} value={row.id}><PrivateText>{row.label}</PrivateText></option>)}</SelectField>
         {action.error && <MoneyError>{action.error}</MoneyError>}
         <div className="money-actions"><Button onClick={() => { action.setError(null); setLater(old => [...old, entry.id]); }}>Later</Button><Button type="submit" variant="primary" loading={action.busy}>Save category</Button></div>
       </form> : <div className="money-actions"><Button onClick={() => setLater(old => [...old, entry.id])}>Later</Button><MoneyLink primary to={`/money/spend/e/${entry.id}`}>See evidence</MoneyLink></div>}
-    </article> : wish ? <article className="v7-card money-stack" key={wish.id}><h2 className="money-proof-headline">Still want it?</h2><p><PrivateText>{wish.title}</PrivateText> · <Amount minor={wish.amountMinor}/></p>
+    </article> : wish ? <article className="v7-card money-stack" key={wish.id}><h2 className="v7-card-title">Still want it?</h2><p><PrivateText>{wish.title}</PrivateText> · <Amount minor={wish.amountMinor}/></p>
       {action.error && <MoneyError>{action.error}</MoneyError>}
       <div className="money-actions"><Button disabled={action.busy} onClick={() => void answerWishlist(wish.id, wish.version, 'drop')}>No</Button><Button variant="ghost" disabled={action.busy} onClick={() => setLater(old => [...old, wish.id])}>Later</Button>
         <Button loading={action.busy} variant="primary" onClick={() => void answerWishlist(wish.id, wish.version, 'still_want')}>Yes</Button></div>

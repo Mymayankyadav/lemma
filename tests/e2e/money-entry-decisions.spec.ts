@@ -5,13 +5,14 @@ const money = '/lemma/?demo=1&flags=v7Shell,money,moneySupplies,moneyInvest';
 
 test('the spend header searches ledger entries within the current filters', async ({ page }) => {
   await page.goto(`${money}#/money/spend`);
-  await expect(page.getByText(/Nov so far.*4 entries/)).toBeVisible();
+  const summary = page.getByRole('region', { name: 'Spending summary' });
+  await expect(summary).toContainText(/November so far.*4 entries/);
   await page.getByRole('button', { name: 'All accounts', exact: true }).click();
   const accounts = page.getByRole('dialog', { name: 'Filter by account', exact: true });
   await accounts.getByRole('button', { name: 'Cash', exact: true }).click();
   const chai = page.getByRole('link').filter({ has: page.getByText('Chai', { exact: true }) });
   await expect(chai).toBeVisible();
-  await expect(page.getByText(/Nov so far.*1 entry/)).toBeVisible();
+  await expect(summary).toContainText(/November so far.*1 entry/);
   await page.locator('header').getByRole('button', { name: 'Search', exact: true }).click();
   const search = page.getByRole('dialog', { name: 'Search entries', exact: true });
   await search.getByLabel('Merchant or note', { exact: true }).fill('groceries');
@@ -19,7 +20,7 @@ test('the spend header searches ledger entries within the current filters', asyn
   await expect(page.getByRole('heading', { name: 'No entries in this view', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cash', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Clear search', exact: true }).click();
-  await expect(page.getByText(/Nov so far.*1 entry/)).toBeVisible();
+  await expect(summary).toContainText(/November so far.*1 entry/);
   await expect(chai).toBeVisible();
 });
 
@@ -38,7 +39,7 @@ test('log money puts amount first, defaults to the recent category and supports 
   const fallback = today.getByRole('link').filter({ has: page.getByText('Chai & eating out', { exact: true }) });
   await expect(fallback.getByText('₹45.25', { exact: true })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Log spend', exact: true }).click();
+  await page.getByRole('button', { name: 'Log money', exact: true }).click();
   await amount.fill('90');
   await page.getByRole('radio', { name: 'Transfer', exact: true }).click();
   await expect(page.getByRole('group', { name: 'From account', exact: true }).getByRole('button', { name: 'Cash', pressed: true })).toBeVisible();
@@ -48,7 +49,7 @@ test('log money puts amount first, defaults to the recent category and supports 
   await page.getByRole('button', { name: 'Move ₹90', exact: true }).click();
   await expect(today.getByRole('link').filter({ has: page.getByText('Cash → UPI Lite', { exact: true }) })).toBeVisible();
   await page.getByRole('button', { name: 'Show amounts', exact: true }).click();
-  await expect(page.getByText(/Nov so far.*₹2,950\.25 spent.*6 entries/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Spending summary' })).toContainText(/November so far.*₹2,950\.25spent.*6 entries/);
   await expect(today.getByRole('heading')).toContainText('₹165.25');
 });
 
@@ -62,7 +63,7 @@ test('Capture keeps a backdated entry in November after midnight in India', asyn
   await page.getByRole('button', { name: 'Add ₹20 spend', exact: true }).click();
   const savedDay = page.locator('section.money-ledger-day').filter({ has: page.locator('time[datetime="2026-11-29"]') });
   await expect(savedDay.getByText('chai', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Log spend', exact: true }).click();
+  await page.getByRole('button', { name: 'Log money', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Date', exact: true }).getByRole('button', { name: 'Today', pressed: true })).toBeVisible();
   await expect(page.locator('input[name="valueOn"]')).toHaveValue('2026-12-01');
 });

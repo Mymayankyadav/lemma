@@ -15,6 +15,8 @@ import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyRow, MoneySectio
 import { useMoneyAction } from './actions';
 import { formText, MoneyChoice, MoneyDateChoices, MoneyTaskAction, SelectField, shiftMoneyDay, TextareaField, useMoneyCaptureDraft } from './forms';
 import { moneyClock, moneyDate, moneyViewDate, parseRupees } from './format';
+import { ForecastCeiling } from './ForecastCeiling';
+import { forecastDates } from './forecastPresentation';
 import { TravelOptions } from './TravelOptions';
 import { TravelCalendarAction } from './TravelCalendarAction';
 import { TravelOutcomePanel } from './TravelOutcome';
@@ -85,7 +87,6 @@ export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacemen
     {proof.title && proof.title !== proof.summary && <p className="money-meta"><PrivateText>{proof.title}</PrivateText></p>}
     <div className="money-wrap money-proof-verdict"><span className="money-chip" data-tone={proof.verdict === 'blocked' ? 'blocked' : 'accent'}><Split aria-hidden="true"/>{verdictLabels[proof.verdict]}</span>
       <span className="money-meta">{hard ? 'Protected rule' : 'Advice'}{choice && <> · chose <PrivateText>{choice.label}</PrivateText></>}</span></div>
-    {current && <ShowAmounts/>}
     {!!given.length && <section className="money-proof-section"><h3>Given</h3><div className="money-list">{given.slice(0, 4)}</div>
       {given.length > 4 && <Disclosure label="Show all facts" mountWhenOpen><div className="money-list">{given.slice(4)}</div></Disclosure>}
     </section>}
@@ -119,6 +120,25 @@ export function DecisionProof({ proof, snapshot, onChoose, onFewer, onReplacemen
     {!current && proof.status === 'evaluated' && <p className="money-meta">This proof has expired or the underlying figures have changed. Check again with the latest evidence.</p>}
     <footer className="money-proof-footer"><Link className="money-action" to={`/money/d/${proof.id}`}><span>{engine} · {moneyDate(proof.asOf)} {moneyClock(proof.asOf)}</span><ChevronRight size={16} aria-hidden="true"/></Link></footer>
   </article>;
+}
+
+function AskContext({ snapshot }: { snapshot: MoneySnapshot }) {
+  const { horizonOn } = forecastDates(snapshot);
+  const safe = snapshot.safeToSpend?.grade !== 'missing' && snapshot.safeToSpend?.value != null ? snapshot.safeToSpend.value : null;
+  const recent = [...snapshot.decisions].sort((a, b) => b.asOf.localeCompare(a.asOf)).slice(0, 3);
+  return <>
+    <section className="v7-card money-stack money-ask-context" aria-label="Money context">
+      <h2 className="v7-card-title">Money context</h2>
+      <div className="money-ask-context-figures">
+        {safe == null ? <p className="money-meta">Safe-to-spend estimate unavailable</p> : <p><strong><ForecastCeiling minor={safe}/></strong> safe to spend{horizonOn && <> until <time dateTime={horizonOn}>{moneyDate(horizonOn)}</time></>}</p>}
+        <p className="money-meta">Reserve <Amount minor={snapshot.settings.reserveMinor}/></p>
+      </div>
+    </section>
+    {recent.length > 0 && <MoneySection title="Recent decisions"><div className="v7-card money-list">
+      {recent.map(decision => <MoneyRow key={decision.id} leading={<span className="money-entry-icon"><Split/></span>}
+        title={<PrivateText>{decision.title}</PrivateText>} meta={`${moneyDate(decision.asOf)} · ${verdictLabels[decision.verdict]}`} to={`/money/d/${decision.id}`}/>)}
+    </div></MoneySection>}
+  </>;
 }
 
 export function AskMoney({ snapshot }: { snapshot: MoneySnapshot }) {
@@ -253,9 +273,9 @@ export function AskMoney({ snapshot }: { snapshot: MoneySnapshot }) {
         </form>
       </Sheet>}
     </> : draft ? <div className="money-form money-task-form" key={kind}>
-      <p className="money-decision-question"><PrivateText>{quick.trim()}</PrivateText></p>
       <form id={reviewForm} className="v7-card money-form" onSubmit={submit}>
-        <h2 ref={stageHeading} tabIndex={-1}>Review the details</h2>
+        <h2 className="v7-card-title" ref={stageHeading} tabIndex={-1}>Review the details</h2>
+        <p className="money-decision-question"><PrivateText>{quick.trim()}</PrivateText></p>
         <Field label={kind === 'purchase' ? 'Item' : kind === 'meal' ? 'Meal' : 'Trip'} name="title" required={kind === 'purchase'} maxLength={200}
           defaultValue={draft.title}/>
         {kind === 'purchase' && <><div className="money-form-columns">
@@ -294,7 +314,7 @@ export function AskMoney({ snapshot }: { snapshot: MoneySnapshot }) {
       {savedKind && selectedIds.length > 0 && <label className="money-check"><input type="checkbox" checked={manualOptions}
         onChange={event => { const checked = event.target.checked; setManual(previous => ({ ...previous, [savedKind]: checked })); }}/> Add manual options</label>}
       {manualOptions && <div className="v7-card money-form">
-        <h2>{kind === 'meal' ? 'Meal options' : 'Travel quotes'}</h2>
+        <h2 className="v7-card-title">{kind === 'meal' ? 'Meal options' : 'Travel quotes'}</h2>
         {kind === 'meal' && <label className="money-check"><input type="checkbox" name="stockConfirmed" form={reviewForm}/> I have enough ingredients to cook</label>}
         {kind === 'transport' && <p className="money-meta">{requiresBuffer ? 'Include extra time for delays when you have to arrive by the deadline.' : 'Enter a travel-time quote for each option.'}</p>}
         {choices.map(choice => {
@@ -306,7 +326,7 @@ export function AskMoney({ snapshot }: { snapshot: MoneySnapshot }) {
           </div>;
         })}
       </div>}
-      <div className="money-actions">
+      <div className="v7-card money-actions">
         <Button variant="ghost" disabled={checking} onClick={() => { setDraft(null); setError(''); }}>Edit question</Button>
         <SelectField label="Decision type" value={kind} disabled={checking} onChange={event => {
           setDraft(readDecisionQuestion(quick.trim(), event.target.value as AskKind, categories, today)); setError('');
@@ -315,11 +335,14 @@ export function AskMoney({ snapshot }: { snapshot: MoneySnapshot }) {
       {error && <MoneyError>{error}</MoneyError>}
       <MoneyTaskAction><Button variant="primary" type="submit" form={reviewForm} loading={checking} disabled={savedPending}>Ask Lemma</Button></MoneyTaskAction>
     </div> : <form className="money-form money-task-form" onSubmit={confirm}>
-      <TextareaField className="money-ask-note" label="What are you deciding?" name="question" placeholder="e.g. Should I buy ₹450 gel pens on Amazon?"
-        maxLength={200} rows={3} value={quick} onChange={event => setQuick(event.target.value)} required/>
-      <div className="money-choices" role="group" aria-label="Suggested questions">
-        {askSuggestions.map(suggestion => <MoneyChoice key={suggestion.kind} onClick={() => setQuick(suggestion.question)}>{suggestion.label}</MoneyChoice>)}
+      <div className="v7-card money-form">
+        <TextareaField className="money-ask-note" label="What are you deciding?" name="question" placeholder="e.g. Should I buy ₹450 gel pens on Amazon?"
+          maxLength={200} rows={3} value={quick} onChange={event => setQuick(event.target.value)} required/>
+        <div className="money-choices" role="group" aria-label="Suggested questions">
+          {askSuggestions.map(suggestion => <MoneyChoice key={suggestion.kind} onClick={() => setQuick(suggestion.question)}>{suggestion.label}</MoneyChoice>)}
+        </div>
       </div>
+      <AskContext snapshot={snapshot}/>
       <MoneyTaskAction><Button variant="primary" type="submit" disabled={!quick.trim()}>Ask Lemma</Button></MoneyTaskAction>
     </form>}
   </div>;
@@ -353,7 +376,7 @@ export function Decisions({ snapshot, section = 'journal' }: { snapshot: MoneySn
     wishlist: <MoneySection key="wishlist" title="Wishlist"><Wishlist snapshot={snapshot}/></MoneySection>,
     trials: <MoneySection key="trials" title="Spending trials"><Experiments snapshot={snapshot}/></MoneySection>,
   };
-  return <div className="money-stack"><ShowAmounts/>
+  return <div className="money-stack">
     {sections[order[0]]}
     {isFlagOn('moneySupplies') && <MoneySection title="Shopping"><div className="v7-card money-list">
       <MoneyRow title="Shopping list" to="/money/supplies/list"/>
@@ -389,7 +412,7 @@ export function DecisionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: 
       { outcome: { kind, on, noteText } }, proof.id, proof.version), { label: 'Outcome recorded' });
     if (receipt) setRecording(false);
   }
-  return <div className="money-stack"><ShowAmounts/><div className="v7-card"><DecisionProof proof={proof} snapshot={snapshot}/></div>
+  return <div className="money-stack"><div className="v7-card"><DecisionProof proof={proof} snapshot={snapshot}/></div>
     {trip && <><TravelCalendarAction proof={proof} snapshot={snapshot}/>
       {(!outcome || outcome.kind === 'went_ahead') && <TravelOutcomePanel proof={proof} snapshot={snapshot}/>}
     </>}

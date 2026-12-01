@@ -1,6 +1,6 @@
 import { Check, ChevronRight, Plus, ShoppingBasket, TriangleAlert } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import type { MoneySnapshot, ShoppingItem, SupplyItem } from '../../data/money/contract';
 import { useMoneySupplyHistory } from '../../data/money/queries';
 import { makeMoneyCommand } from '../../data/money/value';
@@ -30,7 +30,9 @@ function stockStatus(item: SupplyItem): SupplyItem['status'] {
   return quantity <= 0 ? 'out' : quantity <= item.reorderAt ? 'low' : 'enough';
 }
 
-function SupplyStatus({ item }: { item: SupplyItem }) {
+function SupplyStatus({ item, today }: { item: SupplyItem; today: string }) {
+  if (useByNote(item, today)) return <span className="money-chip" data-tone="warning"><TriangleAlert aria-hidden="true"/>
+    {item.expiresOn! < today ? 'Use-by date passed' : 'Use soon'}</span>;
   const status = stockStatus(item);
   const Icon = status === 'enough' ? Check : TriangleAlert;
   return <span className="money-chip" data-tone={status === 'enough' ? 'good' : status === 'out' ? 'blocked' : 'warning'}><Icon aria-hidden="true"/>{statusLabels[status]}</span>;
@@ -50,6 +52,12 @@ function useByNote(item: SupplyItem, today: string) {
   const days = daysBetween(today, item.expiresOn);
   if (days > 2 || stockStatus(item) === 'out') return null;
   return `Use by ${moneyDate(item.expiresOn)} · ${days < 0 ? 'Date passed' : days === 0 ? 'Today' : days === 1 ? '1 day' : `${days} days`}`;
+}
+
+export function stockToUseFirst(items: SupplyItem[], today: string) {
+  return items.filter(item => !item.archived && useByNote(item, today) &&
+    (item.levelState === 'enough' || item.levelState === 'low' || Number(item.estimatedQuantity) > 0))
+    .sort((a, b) => a.expiresOn!.localeCompare(b.expiresOn!));
 }
 
 const lastStock = (item: SupplyItem) => item.levelState ? levelChoices.find(choice => choice.value === item.levelState)?.label ?? 'Level recorded'
@@ -141,9 +149,7 @@ export function Supplies({ snapshot, useFirst = false }: { snapshot: MoneySnapsh
   }
   const observationItem = items.find(item => item.id === observing);
   const boughtItem = items.find(item => item.id === bought);
-  const perishable = items.filter(item => useByNote(item, today) &&
-    (item.levelState === 'enough' || item.levelState === 'low' || Number(item.estimatedQuantity) > 0))
-    .sort((a, b) => a.expiresOn!.localeCompare(b.expiresOn!));
+  const perishable = stockToUseFirst(items, today);
   const areas = Array.from(new Set(items.map(item => item.area)));
   const suggestions = items.filter(item => stockStatus(item) === 'low' || stockStatus(item) === 'out');
   function inventoryRow(item: SupplyItem) {
@@ -152,7 +158,7 @@ export function Supplies({ snapshot, useFirst = false }: { snapshot: MoneySnapsh
       onFinished={() => { if (item.status !== 'out') void setLevel(item, 'out'); }}>
       <div className="money-supply-row" data-urgent={useBy ? true : undefined}>
         <MoneyRow title={<PrivateText>{item.label}</PrivateText>} meta={<PrivateText>{useBy ?? stockQuantity(item)}</PrivateText>} to={`/money/supplies/${item.id}`}
-          trailing={<span className="money-supply-status"><SupplyStatus item={item}/><ChevronRight className="money-row-end" aria-hidden="true"/></span>}/>
+          trailing={<span className="money-supply-status"><SupplyStatus item={item} today={today}/><ChevronRight className="money-row-end" aria-hidden="true"/></span>}/>
       </div>
     </SupplyRowGesture>;
   }
@@ -221,7 +227,7 @@ export function SupplyDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: st
   const today = moneyViewDate(snapshot);
   const estimate = item.levelEstimate;
   return <div className="money-stack">
-    <div className="v7-card money-stack"><div className="money-between"><h2 className="v7-card-title"><PrivateText>{item.label}</PrivateText></h2><SupplyStatus item={item}/></div>
+    <div className="v7-card money-stack"><div className="money-between"><h2 className="v7-card-title"><PrivateText>{item.label}</PrivateText></h2><SupplyStatus item={item} today={today}/></div>
       {stockQuantity(item) && <p><PrivateText>{stockQuantity(item)}</PrivateText></p>}<Grade grade={item.grade} asOf={item.observedOn}/>
       {estimate && <p className="money-meta">Estimated quantity <PrivateText>{`${formatQuantity(estimate.low)}–${formatQuantity(estimate.high)} ${item.unit}`}</PrivateText>.
         {estimate.runout.low !== null && estimate.runout.high !== null && <> Estimated time to run out <PrivateText>{`${formatQuantity(estimate.runout.low)}–${formatQuantity(estimate.runout.high)} days`}</PrivateText>.</>}
@@ -255,7 +261,7 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
     if (result) setEditing(null);
   }
   return <div className="money-stack">
-    <div className="money-between"><p className="money-meta">{list.length} to buy</p><Button disabled={!supplies.length} onClick={() => { action.setError(null); setAdding(true); }}>Add item</Button></div>
+    <div className="v7-card money-between"><p className="money-meta">{list.length} to buy</p><Button disabled={!supplies.length} onClick={() => { action.setError(null); setAdding(true); }}>Add item</Button></div>
     {!!list.length && <MoneySection title="To buy"><div className="v7-card money-list">{list.slice(0, 10).map(row => {
       const item = supplies.find(supply => supply.id === row.supplyId);
       return <div className="money-row-wrap" key={row.id}><MoneyRow title={row.title || item?.label || 'Supply'} meta={`${formatQuantity(row.quantity)} ${item?.unit ?? ''}`} leading={<ShoppingBasket/>} onClick={() => { action.setError(null); setEditing(row); }}/>
@@ -265,7 +271,6 @@ export function ShoppingList({ snapshot }: { snapshot: MoneySnapshot }) {
       meta={statusLabels[stockStatus(item)]} onClick={() => void add(item.id, '1')} trailing={<span className="money-meta">Add to list</span>}/>)}</div></MoneySection>
       : !list.length && <MoneyEmpty title="Shopping list is clear">Supplies that are low or out appear here as suggestions.</MoneyEmpty>}
     {action.error && !adding && !editing && <MoneyError>{action.error}</MoneyError>}
-    <Link className="money-action" to="/money/supplies">See all supplies</Link>
     {adding && <Sheet open title="Add to shopping list" onClose={() => { if (!action.busy) setAdding(false); }} className="money-sheet">
       <form className="money-form" onSubmit={event => { event.preventDefault(); const fields = new FormData(event.currentTarget); void add(formText(fields, 'itemId'), formText(fields, 'quantity')); }}>
         <SelectField name="itemId" label="Supply" required><option value="">Choose a supply</option>{supplies.map(item => <option key={item.id} value={item.id}><PrivateText>{item.label}</PrivateText></option>)}</SelectField>

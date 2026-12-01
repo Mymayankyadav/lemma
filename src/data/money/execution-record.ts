@@ -2,6 +2,7 @@ import { minor } from './value';
 
 export const executionStatuses = ['prepared', 'handed_off', 'awaiting_evidence', 'observed', 'partial', 'reconciled', 'mismatch', 'expired', 'cancelled'] as const;
 export type ExecutionStatus = typeof executionStatuses[number];
+export type ExecutionLookup = { executionId: string } | { decisionId: string } | { planId: string };
 export interface ExecutionEvidence {
   id: string; on: string; kind: 'payment' | 'trade' | 'reported';
   label?: string; amountMinor?: number | null; units?: number | null;

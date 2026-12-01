@@ -11,6 +11,7 @@ import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { moneyClock, moneyDate } from './format';
+import { handoffId, useHandoffStatus } from './handoffStatus';
 
 const channel: Record<ExecutionRecord['channel'], string> = { upi_intent: 'UPI handoff', kite_basket: 'Kite basket', manual: 'Manual handoff' };
 const statuses: Record<ExecutionRecord['status'], string> = {
@@ -45,13 +46,18 @@ export function ExecutionHistory({ snapshot }: { snapshot: MoneySnapshot }) {
 
 export function ExecutionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id: string }) {
   const read = useExecutionHistory(snapshot);
-  const row = (read.data ?? snapshot.executions)?.find(item => item.id === id);
-  const action = useMoneyAction();
   const online = useOnline();
+  const lookup = snapshot.mode === 'live' && handoffId.test(id) ? { executionId: id } : null;
+  const detail = useHandoffStatus(lookup, online);
+  const recent = (read.data ?? snapshot.executions)?.find(item => item.id === id);
+  const exact = detail.data;
+  const row = exact && (!recent || exact.version > recent.version)
+    ? { ...exact, observations: recent?.observations ?? exact.observations } : recent;
+  const action = useMoneyAction();
   const { hidden } = useMoneyPrivacy();
   const [confirm, setConfirm] = useState<'cancel' | 'report' | null>(null);
-  if (!row && read.isPending) return <MoneyLoading/>;
-  if (!row && read.isError) return <MoneyError retry={() => void read.refetch()}>Handoff evidence could not be loaded.</MoneyError>;
+  if (!row && (read.isPending || Boolean(lookup && online && detail.isPending))) return <MoneyLoading/>;
+  if (!row && (read.isError || detail.isError)) return <MoneyError retry={() => { void read.refetch(); if (lookup) void detail.refetch(); }}>Handoff evidence could not be loaded.</MoneyError>;
   if (!row) return <MoneyEmpty title="Handoff unavailable" action={<MoneyLink to="/money/executions">See handoffs</MoneyLink>}/>;
   const status = effectiveStatus(row);
   async function record() {
@@ -65,7 +71,7 @@ export function ExecutionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id:
     <MoneySection title={channel[row.channel]}><div className="v7-card money-list">
       <MoneyRow leading={<Shield/>} title={<PrivateText>{title(row)}</PrivateText>} meta={statuses[status]} trailing={<Amount minor={row.amountMinor} detail/>}/>
       <MoneyRow leading={<Clock3/>} title="Prepared" meta={stamp(row.createdAt)}/>
-      {row.handedOffAt && <MoneyRow leading={<ArrowUpRight/>} title="Passed to provider review" meta={stamp(row.handedOffAt)}/>}
+      {row.handedOffAt && <MoneyRow leading={<ArrowUpRight/>} title="Handoff recorded" meta={stamp(row.handedOffAt)}/>}
       {row.observedAt && <MoneyRow leading={<FileCheck2/>} title="Evidence received" meta={stamp(row.observedAt)}/>}
       {row.reconciledAt && <MoneyRow leading={<FileCheck2/>} title="Reconciled" meta={stamp(row.reconciledAt)} trailing={<Grade grade="confirmed"/>}/>}
       {row.reference && <MoneyRow title="Reference" meta={hidden ? 'Hidden' : row.reference}/>}
@@ -82,10 +88,10 @@ export function ExecutionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id:
         meta={<PrivateText>{`${observation.source} · ${stamp(observation.on)}${!hidden && observation.units != null ? ` · ${observation.units} units` : ''}`}</PrivateText>}
         trailing={<><Amount minor={observation.amountMinor} detail/><Grade grade={observation.grade}/></>}/>)}
     </div></MoneySection>}
-    {(status === 'handed_off' || status === 'awaiting_evidence' || status === 'partial') && <p className="money-meta">A handoff can stay pending until matching bank or broker evidence arrives.</p>}
+    {(status === 'handed_off' || status === 'awaiting_evidence' || status === 'partial') && <p className="money-meta">Check the provider’s history. Lemma keeps checking for matching bank or broker evidence.</p>}
     <div className="money-actions">
       {status === 'prepared' && <Button disabled={!online || action.busy} onClick={() => { action.setError(null); setConfirm('cancel'); }}>Cancel preparation</Button>}
-      {['handed_off', 'awaiting_evidence', 'expired'].includes(status) && !!row.handedOffAt && !row.reportedOutcome &&
+      {['handed_off', 'awaiting_evidence', 'observed', 'expired'].includes(status) && !!row.handedOffAt && !row.reportedOutcome &&
         <Button disabled={!online || action.busy} onClick={() => { action.setError(null); setConfirm('report'); }}>Report it did not go through</Button>}
       {row.planId ? <MoneyLink to={`/money/invest/plans/${row.planId}`}>Review order plan</MoneyLink> :
         row.decisionId && <MoneyLink to={`/money/d/${row.decisionId}`}>Review decision</MoneyLink>}

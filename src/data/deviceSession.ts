@@ -2,6 +2,7 @@ import {onAccountChange} from './authBoundary'
 import {supabaseUrl} from './env'
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
+const sessionChanged = 'lemma:device-session-changed'
 
 // Match the Supabase client's existing storage key so installed copies keep their sessions.
 function authStorageKey(): string | null {
@@ -36,5 +37,10 @@ export function subscribeDeviceSession(change:()=>void):()=>void {
  const unsubscribe=onAccountChange(change)
  const onStorage=(event:StorageEvent)=>{if(event.key===null || event.key===key)change()}
  window.addEventListener('storage',onStorage)
- return ()=>{unsubscribe();window.removeEventListener('storage',onStorage)}
+ window.addEventListener(sessionChanged,change)
+ return ()=>{unsubscribe();window.removeEventListener('storage',onStorage);window.removeEventListener(sessionChanged,change)}
+}
+
+export function publishDeviceSessionChange():void {
+ window.dispatchEvent(new Event(sessionChanged))
 }

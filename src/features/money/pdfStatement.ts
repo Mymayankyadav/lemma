@@ -60,7 +60,11 @@ async function readPdfLines(bytes: ArrayBuffer, password: string, signal: AbortS
     if (!pages.length) throw new Error('This PDF has no selectable text. Try a provider export.');
     return pages;
   } catch (error) {
-    if (error instanceof PasswordException) throw new Error(PASSWORD_REQUIRED);
+    if (error instanceof PasswordException) {
+      const required = new Error(PASSWORD_REQUIRED);
+      required.name = 'StatementPasswordRequired';
+      throw required;
+    }
     throw error;
   } finally {
     signal.removeEventListener('abort', abort);

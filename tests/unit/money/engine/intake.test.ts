@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { drainMoneyIntake } from '../../../../src/platform/money'
+import { drainMoneyIntake, moneyIntakeStatus, reconcileMoneyIntake } from '../../../../src/platform/money'
 
 const fixtures = vi.hoisted(() => ({
   owner: 'first-owner',
   generation: 1,
-  native: { moneyIntakePending: vi.fn(), moneyIntakeAck: vi.fn() },
+  native: { moneyIntakePending: vi.fn(), moneyIntakeAck: vi.fn(), moneyIntakeStatus: vi.fn(), moneyIntakeReconcile: vi.fn() },
   checked: vi.fn(),
   rpc: vi.fn(),
 }))
@@ -34,6 +34,8 @@ describe('owner-bound Money alert draining', () => {
     fixtures.generation=1
     fixtures.native.moneyIntakePending.mockReset()
     fixtures.native.moneyIntakeAck.mockReset().mockResolvedValue(undefined)
+    fixtures.native.moneyIntakeStatus.mockReset()
+    fixtures.native.moneyIntakeReconcile.mockReset().mockResolvedValue(undefined)
     fixtures.rpc.mockReset().mockResolvedValue({data:{acceptedIds:['record']},error:null})
     fixtures.checked.mockReset().mockImplementation(async () => ({
       owner: fixtures.owner,
@@ -67,5 +69,23 @@ describe('owner-bound Money alert draining', () => {
     await drain
     expect(fixtures.rpc).not.toHaveBeenCalled()
     expect(fixtures.native.moneyIntakeAck).not.toHaveBeenCalled()
+  })
+
+  it('discards the previous owner’s coverage read after an account switch', async () => {
+    const nativeRead = deferred()
+    fixtures.native.moneyIntakeStatus.mockReturnValueOnce(nativeRead.promise)
+    const status = moneyIntakeStatus()
+    const rejected = expect(status).rejects.toThrow('The signed-in account changed')
+    await vi.waitFor(() => expect(fixtures.native.moneyIntakeStatus).toHaveBeenCalledWith({ ownerId: 'first-owner' }))
+    fixtures.owner = 'second-owner'
+    fixtures.generation++
+    nativeRead.resolve({ storageError: true, overflow: true, reconciliationId: 'previous-marker' })
+    await rejected
+  })
+
+  it('binds statement reconciliation to the current owner and the reviewed coverage marker', async () => {
+    fixtures.native.moneyIntakePending.mockResolvedValue(empty())
+    await reconcileMoneyIntake('reviewed-marker')
+    expect(fixtures.native.moneyIntakeReconcile).toHaveBeenCalledWith({ ownerId: 'first-owner', reconciliationId: 'reviewed-marker' })
   })
 })

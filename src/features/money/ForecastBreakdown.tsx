@@ -2,22 +2,26 @@ import { ChevronRight } from 'lucide-react';
 import { Link } from 'react-router';
 import type { CashConfidence } from '../../../supabase/functions/_shared/money/forecast';
 import type { MoneySnapshot } from '../../data/money/contract';
-import { Amount, useMoneyPrivacy } from './components';
-import { moneyDate } from './format';
-import { reserveDecision } from './forecastPresentation';
+import { Amount, PrivateText, useMoneyPrivacy } from './components';
+import { ForecastCeiling } from './ForecastCeiling';
+import { moneyDate, spendingCeilingMinor } from './format';
+import { forecastReserveRisks, reserveDecision, type CashChart } from './forecastPresentation';
 
-export function ForecastBreakdown({ snapshot, certainty, amountMinor }: { snapshot: MoneySnapshot; certainty: CashConfidence; amountMinor: number }) {
+export function ForecastBreakdown({ snapshot, certainty, amountMinor, chart }: {
+  snapshot: MoneySnapshot; certainty: CashConfidence; amountMinor: number; chart: CashChart | null;
+}) {
   const { hidden } = useMoneyPrivacy();
   const calculation = reserveDecision(snapshot, certainty, amountMinor);
+  const income = forecastReserveRisks(chart).some(risk => risk.path === 'delayed') ? chart?.expectedIncome : undefined;
   return <details className="money-forecast-breakdown">
     <summary>How we got this <ChevronRight size={16} aria-hidden="true"/></summary>
-    {hidden ? <p className="money-meta">Show amounts to read the calculation.</p> : calculation ? <BreakdownRows calculation={calculation}/> : <p className="money-meta">
+    {hidden ? <p className="money-meta">Show amounts to read the calculation.</p> : calculation ? <BreakdownRows calculation={calculation} income={income}/> : <p className="money-meta">
       The cash totals are available. A new forecast will include the calculation here.
     </p>}
   </details>;
 }
 
-function BreakdownRows({ calculation }: { calculation: NonNullable<ReturnType<typeof reserveDecision>> }) {
+function BreakdownRows({ calculation, income }: { calculation: NonNullable<ReturnType<typeof reserveDecision>>; income?: CashChart['expectedIncome'] }) {
   const { basis, decision, reserveMinor, fallback } = calculation;
   const adjustment = BigInt(decision.minimumMinor) - BigInt(basis.minimumMinor);
   const floor = BigInt(decision.amountMinor) - BigInt(decision.minimumMinor) + BigInt(reserveMinor);
@@ -36,8 +40,11 @@ function BreakdownRows({ calculation }: { calculation: NonNullable<ReturnType<ty
       {adjustment < 0n && <div><dt>{decision.reason === 'timing' ? 'Safety margin in the delayed income scenario' : 'Safety margin from simulated cash paths'}</dt>
         <dd><CashAdjustment minor={adjustment} detail={withPaise}/></dd></div>}
       {floor > 0n && <div><dt>Adjustment to a zero allowance</dt><dd><CashAdjustment minor={floor} detail={withPaise}/></dd></div>}
+      {income && <div><dt>{decision.reason === 'timing' ? 'Income timing' : 'Assumes'}</dt>
+        <dd><PrivateText>{income.label}</PrivateText> {decision.reason === 'timing' ? 'could arrive after' : 'by'} {moneyDate(income.date)}</dd></div>}
       <div className="money-forecast-breakdown-total"><dt>Safe to spend</dt><dd><Amount minor={decision.amountMinor} detail={withPaise}/></dd></div>
     </dl>
+    {spendingCeilingMinor(decision.amountMinor) !== decision.amountMinor && <p className="money-meta">Shown rounded as <ForecastCeiling minor={decision.amountMinor}/>.</p>}
     {fallback && <p className="money-meta">This estimate sets aside 120% of your median essential spending from completed months and excludes expected income.</p>}
     {decision.simpleLimit && <p className="money-meta">The conservative cash estimate sets the limit for this confidence level.</p>}
   </>;

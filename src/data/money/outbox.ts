@@ -16,8 +16,14 @@ const encode = new TextEncoder();
 const decode = new TextDecoder();
 
 type Scope = { ownerId: string; sessionId: string; key: string; generation: number };
-type Item = { id: string; scope: string; operationId: string; createdAt: number; iv?: Uint8Array<ArrayBuffer>; data?: ArrayBuffer; status: 'queued' | 'review' };
+type Item = { id: string; scope: string; operationId: string; createdAt: number; iv?: Uint8Array<ArrayBuffer>; data?: ArrayBuffer; status: 'queued' | 'review' | 'expired' };
 type Key = { scope: string; key: CryptoKey };
+type OwnerSession = Awaited<ReturnType<typeof getMoneyOwnerSession>>;
+type ReviewState = 'queued' | 'previous-session' | 'expired' | 'review' | 'unavailable';
+export type MoneyOutboxRow = {
+  id: string; status: ReviewState; valueOn?: string; merchant?: string; amountMinor?: number;
+  note?: string; accountId?: string; categoryId?: string;
+};
 
 function scope(): Scope | null {
   if (getMode() !== 'live' || !isFlagOn('money')) return null;
@@ -28,6 +34,12 @@ function scope(): Scope | null {
 function current(expected: Scope) {
   const latest = scope();
   return latest?.key === expected.key && latest.generation === expected.generation;
+}
+
+export function moneyOutboxBinding() { return scope()?.key ?? null; }
+
+function ownerRange(ownerId: string) {
+  return IDBKeyRange.bound(`${ownerId}:`, `${ownerId}:\uffff`);
 }
 
 /** This outbox records a payment or receipt that the owner already observed. */
@@ -118,9 +130,8 @@ async function update(db: IDBDatabase, binding: Scope, item: Item, state: 'revie
   const done = settled(store.transaction);
   const existing = await result<Item | undefined>(store.get(item.id));
   if (existing && current(binding)) {
-    if (state === 'review') store.put({ ...existing, status: 'review' });
-    else if (state === 'expired') store.put({ ...existing, iv: undefined, data: undefined, status: 'review' });
-    else store.delete(item.id);
+    if (state === 'remove') store.delete(item.id);
+    else if (state === 'review' || existing.status === 'queued') store.put({ ...existing, status: state });
   }
   await done;
 }
@@ -146,36 +157,100 @@ async function unpack(key: CryptoKey, item: Item): Promise<MoneyCommand> {
   return command;
 }
 
-export async function listMoneyOutbox(): Promise<{
-  id: string; status: Item['status']; valueOn?: string; merchant?: string; amountMinor?: number;
-}[]> {
+function expired(item: Item) { return item.status === 'expired' || Date.now() - item.createdAt >= retentionMs; }
+
+function reviewState(binding: Scope, item: Item): ReviewState {
+  if (item.status === 'review') return 'review';
+  if (expired(item)) return 'expired';
+  return item.scope === binding.key ? 'queued' : 'previous-session';
+}
+
+export async function countMoneyOutbox(): Promise<number> {
+  const binding = scope();
+  if (!binding || !('indexedDB' in globalThis)) return 0;
+  const db = await openDatabase();
+  try {
+    const count = await result(db.transaction('entries').objectStore('entries').index('scope').count(ownerRange(binding.ownerId)));
+    return current(binding) ? count : 0;
+  } finally { db.close(); }
+}
+
+export async function listMoneyOutbox(): Promise<MoneyOutboxRow[]> {
   const binding = scope();
   if (!binding || !('indexedDB' in globalThis)) return [];
   const db = await openDatabase();
   try {
-    const [items, key] = await Promise.all([getItems(db, binding), getKey(db, binding, false)]);
-    const rows = await Promise.all(items.map(async item => {
-      const row = { id: item.operationId, status: item.status };
-      if (!key) return row;
-      const cmd = await unpack(key, item).catch(() => null);
-      return cmd ? { ...row, valueOn: String(cmd.patch.valueOn), merchant: String(cmd.patch.merchantText ?? ''), amountMinor: Number(cmd.patch.amountMinor) } : row;
+    const items = await result<Item[]>(db.transaction('entries').objectStore('entries').index('scope').getAll(ownerRange(binding.ownerId)));
+    if (!current(binding)) return [];
+    await Promise.all(items.filter(item => item.status === 'queued' && expired(item)).map(item => update(db, binding, item, 'expired')));
+    if (!current(binding)) return [];
+    const keys = db.transaction('keys').objectStore('keys');
+    const ownedKeys = await Promise.all([...new Set(items.map(item => item.scope))].map(key => result<Key | undefined>(keys.get(key))));
+    const byScope = new Map(ownedKeys.flatMap(value => value ? [[value.scope, value.key] as const] : []));
+    const rows = await Promise.all(items.sort((a, b) => a.createdAt - b.createdAt).map(async (item): Promise<MoneyOutboxRow> => {
+      const key = byScope.get(item.scope);
+      const command = key && current(binding) ? await unpack(key, item).catch(() => null) : null;
+      if (!command) return { id: item.id, status: 'unavailable' };
+      const p = command.patch;
+      return { id: item.id, status: reviewState(binding, item), valueOn: String(p.valueOn), merchant: String(p.merchantText ?? ''),
+        amountMinor: Number(p.amountMinor), note: String(p.noteText ?? ''), accountId: String(p.accountId), categoryId: String(p.categoryId ?? '') };
     }));
     return current(binding) ? rows : [];
   } finally { db.close(); }
 }
 
-/** A server-declined or expired record is retained for explicit removal. */
-export async function discardDeclinedMoneyCommand(id: string): Promise<void> {
+async function ownedItem(db: IDBDatabase, binding: Scope, id: string) {
+  if (!id.startsWith(`${binding.ownerId}:`) || !current(binding)) return undefined;
+  const item = await result<Item | undefined>(db.transaction('entries').objectStore('entries').get(id));
+  return current(binding) && item?.scope.startsWith(`${binding.ownerId}:`) ? item : undefined;
+}
+
+/** Caller confirms the discard of this one unsynced entry. */
+export async function discardMoneyCommand(id: string): Promise<void> {
   const binding = scope();
-  if (!binding || !uuid.test(id)) return;
+  if (!binding) return;
   const db = await openDatabase();
   try {
-    const store = db.transaction('entries', 'readwrite').objectStore('entries');
-    const done = settled(store.transaction);
-    const item = await result<Item | undefined>(store.get(`${binding.key}:${id}`));
-    if (item?.status === 'review' && current(binding)) store.delete(item.id);
-    await done;
+    const item = await ownedItem(db, binding, id);
+    if (item) await update(db, binding, item, 'remove');
     if (current(binding)) window.dispatchEvent(new Event(MONEY_OUTBOX_CHANGED));
+  } finally { db.close(); }
+}
+
+async function sendMoneyCommand(binding: Scope, session: OwnerSession, item: Item, command: MoneyCommand) {
+  session.assertCurrent();
+  if (!current(binding) || session.owner !== binding.ownerId || session.sessionId !== binding.sessionId || !navigator.onLine) return 'pending';
+  const { data, error } = await session.client.rpc('money_command', { p: command });
+  session.assertCurrent();
+  if (error || !data || !current(binding)) return 'pending';
+  const receipt = data as MoneyReceipt;
+  if (receipt.operationId !== item.operationId) return 'pending';
+  if (receipt.status === 'applied' || receipt.status === 'replayed') return 'applied';
+  if (['conflict', 'rejected', 'needs_review'].includes(receipt.status)) return 'review';
+  return 'pending';
+}
+
+/** Previous sessions and expired entries require the owner to choose when to retry the original operation. */
+export async function retryMoneyCommand(id: string) {
+  const binding = scope();
+  if (!binding || !navigator.onLine) return 'pending';
+  const db = await openDatabase();
+  try {
+    const item = await ownedItem(db, binding, id);
+    if (!item || reviewState(binding, item) === 'queued') return 'pending';
+    const key = await result<Key | undefined>(db.transaction('keys').objectStore('keys').get(item.scope));
+    if (!key || !current(binding)) return 'pending';
+    const command = await unpack(key.key, item);
+    const session = await getMoneyOwnerSession();
+    const status = await sendMoneyCommand(binding, session, item, command);
+    if (status !== 'pending') {
+      await update(db, binding, item, status === 'applied' ? 'remove' : 'review');
+      if (current(binding)) {
+        window.dispatchEvent(new Event(MONEY_OUTBOX_CHANGED));
+        if (status === 'applied') window.dispatchEvent(new Event('lemma:money-changed'));
+      }
+    }
+    return status;
   } finally { db.close(); }
 }
 
@@ -184,17 +259,16 @@ async function replay(binding: Scope) {
   try {
     const [items, key] = await Promise.all([getItems(db, binding), getKey(db, binding, false)]);
     if (!items.length || !current(binding)) return;
-    const session = await getMoneyOwnerSession();
-    if (session.owner !== binding.ownerId || session.sessionId !== binding.sessionId || !current(binding)) return;
+    let session: OwnerSession | undefined;
     let changed = false, ledgerChanged = false;
     try {
       for (const item of items.sort((a, b) => a.createdAt - b.createdAt)) {
         if (!current(binding) || !navigator.onLine) break;
-        if (Date.now() - item.createdAt > retentionMs) {
-          if (item.data) { await update(db, binding, item, 'expired'); changed = true; }
+        if (item.status !== 'queued') continue;
+        if (expired(item)) {
+          await update(db, binding, item, 'expired'); changed = true;
           continue;
         }
-        if (item.status !== 'queued') continue;
         let command: MoneyCommand;
         try {
           if (!key) throw new Error('Offline key missing');
@@ -204,19 +278,13 @@ async function replay(binding: Scope) {
           changed = true;
           continue;
         }
-        session.assertCurrent();
-        if (!current(binding)) break;
-        const { data, error } = await session.client.rpc('money_command', { p: command });
-        session.assertCurrent();
-        if (!current(binding)) break;
         // An uncertain response stays queued. An exact operation ID makes retries safe.
-        if (error || !data) break;
-        const receipt = data as MoneyReceipt;
-        if (receipt.operationId !== item.operationId) break;
-        if (receipt.status === 'applied' || receipt.status === 'replayed') {
+        session ??= await getMoneyOwnerSession();
+        const status = await sendMoneyCommand(binding, session, item, command);
+        if (status === 'applied') {
           await update(db, binding, item, 'remove');
           ledgerChanged = true;
-        } else if (['conflict', 'rejected', 'needs_review'].includes(receipt.status)) {
+        } else if (status === 'review') {
           await update(db, binding, item, 'review');
         } else break;
         changed = true;
@@ -228,34 +296,25 @@ async function replay(binding: Scope) {
   } finally { db.close(); }
 }
 
-async function eraseScope(key: string) {
-  const db = await openDatabase();
-  try {
-    const transaction = db.transaction(['keys', 'entries'], 'readwrite');
-    const done = settled(transaction);
-    const entries = transaction.objectStore('entries');
-    const ids = await result(entries.index('scope').getAllKeys(key));
-    for (const id of ids) entries.delete(id);
-    transaction.objectStore('keys').delete(key);
-    await done;
-  } finally { db.close(); }
-}
-
-async function eraseOrphanScopes(binding: Scope) {
+/** Only permanent account deletion clears all local scopes for one owner. */
+export async function removeDeletedOwnerMoneyOutbox(ownerId: string, generation: number): Promise<boolean> {
+  const sameOwner = () => authOwner() === ownerId && authGeneration() === generation;
+  if (!('indexedDB' in globalThis)) return true;
+  if (!uuid.test(ownerId) || !sameOwner()) return false;
   const db = await openDatabase();
   try {
     const transaction = db.transaction(['keys', 'entries'], 'readwrite');
     const done = settled(transaction);
     const keys = transaction.objectStore('keys'), entries = transaction.objectStore('entries');
-    const [saved, items] = await Promise.all([result(keys.getAllKeys()), result<Item[]>(entries.getAll())]);
-    if (current(binding)) {
-      for (const key of saved) if (key !== binding.key) keys.delete(key);
-      for (const item of items) {
-        if (item.scope !== binding.key) entries.delete(item.id);
-        else if (item.data && Date.now() - item.createdAt > retentionMs) entries.put({ ...item, iv: undefined, data: undefined, status: 'review' });
-      }
+    const range = ownerRange(ownerId);
+    const [keyIds, itemIds] = await Promise.all([result(keys.getAllKeys(range)), result(entries.index('scope').getAllKeys(range))]);
+    const confirmed = sameOwner();
+    if (confirmed) {
+      for (const key of keyIds) keys.delete(key);
+      for (const id of itemIds) entries.delete(id);
     }
     await done;
+    return confirmed;
   } finally { db.close(); }
 }
 
@@ -263,11 +322,11 @@ let active = false;
 export function activateMoneyOutbox(): void {
   if (active || typeof window === 'undefined' || !('indexedDB' in globalThis)) return;
   active = true;
-  let binding = scope();
   let sending = false;
   let retry = false;
   function pump() {
-    if (!navigator.onLine || document.visibilityState === 'hidden' || !binding || !current(binding)) return;
+    const binding = scope();
+    if (!navigator.onLine || document.visibilityState === 'hidden' || !binding) return;
     if (sending) { retry = true; return; }
     sending = true;
     void replay(binding).catch(() => {}).finally(() => {
@@ -275,16 +334,9 @@ export function activateMoneyOutbox(): void {
       if (retry) { retry = false; pump(); }
     });
   }
-  subscribeDeviceSession(() => {
-    const next = scope();
-    if (binding && binding.key !== next?.key) void eraseScope(binding.key).catch(() => {});
-    if (next && binding?.key !== next.key) void eraseOrphanScopes(next).catch(() => {});
-    binding = next;
-    pump();
-  });
+  subscribeDeviceSession(pump);
   window.addEventListener('online', pump);
   window.addEventListener(MONEY_OUTBOX_CHANGED, pump);
   document.addEventListener('visibilitychange', pump);
-  if (binding) void eraseOrphanScopes(binding).catch(() => {});
   pump();
 }

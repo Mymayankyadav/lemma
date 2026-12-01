@@ -21,6 +21,19 @@ export function TextareaField({ label, id, className, ...props }: ComponentProps
   </div>;
 }
 
+export function MoneyAmountField({ hint, ...props }: ComponentProps<'input'> & { hint?: string }) {
+  const id = useId();
+  return <div className="v7-field-group">
+    <label htmlFor={id}>Amount <span className="v7-sr-only">(₹)</span></label>
+    <div className="money-amount-control">
+      <span className="money-amount-prefix" aria-hidden="true">₹</span>
+      <input {...props} id={id} className="v7-field money-amount-input" data-v7-autofocus={props.autoFocus || undefined}
+        aria-describedby={hint ? `${id}-hint` : undefined}/>
+    </div>
+    {hint && <p id={`${id}-hint`} className="v7-field-hint">{hint}</p>}
+  </div>;
+}
+
 export function formText(form: FormData, name: string): string { return String(form.get(name) ?? '').trim(); }
 
 export function shiftMoneyDay(on: string, days: number): string {
