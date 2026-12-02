@@ -69,8 +69,9 @@ export interface NativeMoneyObservation {
 export interface NativeMoneyIntakeStatus {
   smsPermission: PermissionWord; notificationAccess: boolean; smsEnabled: boolean;
   notificationsEnabled: boolean; pending: number | null;
-  overflow: boolean; storageError: boolean; expired: boolean; signOutLoss: boolean; reconciliationId: string | null;
+  overflow: boolean; storageError: boolean; expired: boolean; signOutLoss: boolean; consentLoss: boolean; reconciliationId: string | null;
 }
+export type NativeMoneyIntakeSource = 'sms' | 'notification';
 
 export interface LemmaNativePlugin {
   setSession(session: NativeSession): Promise<void>;
@@ -107,7 +108,7 @@ export interface LemmaNativePlugin {
   shareFile(options: {name: string; mime: string; text: string; title?: string}): Promise<{shared: boolean}>;
 
   moneyIntakeStatus(options: {ownerId: string}): Promise<NativeMoneyIntakeStatus>;
-  moneyIntakeSet(options: {ownerId: string; sms: boolean; notifications: boolean}): Promise<void>;
+  moneyIntakeSet(options: {ownerId: string; source: NativeMoneyIntakeSource; enabled: boolean}): Promise<void>;
   openMoneyNotificationSettings(): Promise<void>;
   moneyIntakePending(options: {ownerId: string}): Promise<{ownerId: string; items: NativeMoneyObservation[]}>;
   moneyIntakeAck(options: {ownerId: string; ids: string[]}): Promise<void>;

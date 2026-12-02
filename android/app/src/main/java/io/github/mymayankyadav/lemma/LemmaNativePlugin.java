@@ -163,17 +163,29 @@ public class LemmaNativePlugin extends Plugin {
             out.put("storageError",status.coverage.has(MoneyIntakeQueue.STORAGE_ERROR));
             out.put("expired",status.coverage.has(MoneyIntakeQueue.EXPIRED));
             out.put("signOutLoss",status.coverage.has(MoneyIntakeQueue.SIGN_OUT_LOSS));
+            out.put("consentLoss",status.coverage.has(MoneyIntakeQueue.CONSENT_LOSS));
             out.put("reconciliationId",status.coverage.revision==null?JSONObject.NULL:status.coverage.revision);
             call.resolve(out);
         } catch(RuntimeException unavailable) { call.reject("Money alert status could not be read."); }
     }
 
     private String moneyIntakeRequestId="";
+    private String moneyIntakeRequestSession="";
     @PluginMethod
     public synchronized void moneyIntakeSet(PluginCall call) {
-        if(!isMoneyOwner(call.getString("ownerId",""))) { call.reject("Sign in before enabling Money intake."); return; }
+        String owner=call.getString("ownerId",""),source=call.getString("source","");
+        Boolean enabled=call.getBoolean("enabled");
+        if(enabled==null || !("sms".equals(source) || "notification".equals(source))) {
+            call.reject("Choose an alert source and an intake setting.");
+            return;
+        }
+        SessionStore.Session session=SessionStore.load(getContext());
+        String sessionId=session!=null && owner.equals(session.ownerId) ? session.authSessionId() : "";
+        if(sessionId.isEmpty()) { call.reject("Sign in before enabling Money intake."); return; }
         moneyIntakeRequestId=call.getCallbackId();
-        if(Boolean.TRUE.equals(call.getBoolean("sms",false)) && getPermissionState("moneySms")!=PermissionState.GRANTED) {
+        moneyIntakeRequestSession=sessionId;
+        if("sms".equals(source) && enabled && getPermissionState("moneySms")!=PermissionState.GRANTED
+            && !owner.equals(MoneyIntake.enabledOwner(getContext(),"sms"))) {
             requestPermissionForAlias("moneySms",call,"moneySmsGranted");
             return;
         }
@@ -184,6 +196,7 @@ public class LemmaNativePlugin extends Plugin {
         if(!call.getCallbackId().equals(moneyIntakeRequestId)) { call.reject("The Money intake choice changed."); return; }
         if(getPermissionState("moneySms")!=PermissionState.GRANTED) {
             moneyIntakeRequestId="";
+            moneyIntakeRequestSession="";
             call.reject("SMS permission was not granted. Statement imports remain available.");
             return;
         }
@@ -191,10 +204,13 @@ public class LemmaNativePlugin extends Plugin {
     }
     private synchronized void setMoneyIntake(PluginCall call) {
         if(!call.getCallbackId().equals(moneyIntakeRequestId)) { call.reject("The Money intake choice changed."); return; }
+        String sessionId=moneyIntakeRequestSession;
         moneyIntakeRequestId="";
+        moneyIntakeRequestSession="";
+        String owner=call.getString("ownerId","");
+        if(!isCurrentMoneySession(owner,sessionId)) { call.reject("The signed-in account changed."); return; }
         try {
-            MoneyIntake.enable(getContext(),call.getString("ownerId",""),Boolean.TRUE.equals(call.getBoolean("sms",false)),
-                Boolean.TRUE.equals(call.getBoolean("notifications",false)));
+            MoneyIntake.setConsent(getContext(),owner,sessionId,call.getString("source",""),Boolean.TRUE.equals(call.getBoolean("enabled")));
             call.resolve();
         } catch(Exception denied) { call.reject("The signed-in account changed or Money intake could not be updated."); }
     }
@@ -338,13 +354,13 @@ public class LemmaNativePlugin extends Plugin {
     private synchronized boolean isPendingMoneyUnlock(PluginCall call) {
         return moneyUnlockPending && moneyUnlockCall!=null && moneyUnlockCall.getCallbackId().equals(call.getCallbackId());
     }
-    private boolean isCurrentMoneyUnlock(String owner,String sessionId) {
+    private boolean isCurrentMoneySession(String owner,String sessionId) {
         SessionStore.Session session=SessionStore.load(getContext());
         return session!=null && !owner.isEmpty() && owner.equals(session.ownerId) && !sessionId.isEmpty() && sessionId.equals(session.authSessionId());
     }
     private synchronized void beginMoneyUnlock(PluginCall call,KeyguardManager keyguard) {
         if(!isPendingMoneyUnlock(call)) return;
-        if(!isCurrentMoneyUnlock(moneyUnlockOwner,moneyUnlockSession)) { failMoneyUnlock(call,"The signed-in account changed."); return; }
+        if(!isCurrentMoneySession(moneyUnlockOwner,moneyUnlockSession)) { failMoneyUnlock(call,"The signed-in account changed."); return; }
         try {
             if(Build.VERSION.SDK_INT>=30) {
                 BiometricPrompt prompt=new BiometricPrompt.Builder(getActivity()).setTitle("Confirm Money handoff")
@@ -371,7 +387,7 @@ public class LemmaNativePlugin extends Plugin {
     }
     private synchronized void completeMoneyUnlock(PluginCall call) {
         if(!isPendingMoneyUnlock(call)) return;
-        if(!isCurrentMoneyUnlock(moneyUnlockOwner,moneyUnlockSession)) { failMoneyUnlock(call,"The signed-in account changed."); return; }
+        if(!isCurrentMoneySession(moneyUnlockOwner,moneyUnlockSession)) { failMoneyUnlock(call,"The signed-in account changed."); return; }
         moneyUnlockPending=false;
         moneyUnlockCall=null;
         moneyUnlockCancellation=null;
@@ -386,6 +402,7 @@ public class LemmaNativePlugin extends Plugin {
     private synchronized void clearMoneyUnlock() {
         PluginCall pending=moneyUnlockCall;
         moneyIntakeRequestId="";
+        moneyIntakeRequestSession="";
         moneyBackfillRequestId="";
         moneyBackfillConsent=null;
         clearMoneyUnlockState();
@@ -410,7 +427,7 @@ public class LemmaNativePlugin extends Plugin {
         moneyUnlockOwner="";
         moneyUnlockSession="";
         moneyUnlockedAt=0;
-        if(!owner.equals(call.getString("ownerId","")) || !isCurrentMoneyUnlock(owner,sessionId) ||
+        if(!owner.equals(call.getString("ownerId","")) || !isCurrentMoneySession(owner,sessionId) ||
             unlocked==0 || android.os.SystemClock.elapsedRealtime()-unlocked>=30000) {
             call.reject("Confirm this handoff with your device screen lock.");
             return;

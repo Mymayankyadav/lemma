@@ -2,7 +2,7 @@ import { authGeneration, authOwner } from '../data/authBoundary';
 import { getMoneyOwnerSession, moneySessionKey } from '../data/money/session';
 import { getMode } from '../data/mode';
 import { isFlagOn } from '../flags';
-import { lemmaNative, type NativeMoneyIntakeStatus } from './bridge';
+import { lemmaNative, type NativeMoneyIntakeSource, type NativeMoneyIntakeStatus } from './bridge';
 import { isNative } from './native';
 
 export const MONEY_CHANGED = 'lemma:money-changed';
@@ -16,7 +16,7 @@ function requirePhone() {
 export async function moneyIntakeStatus(): Promise<NativeMoneyIntakeStatus & { available: boolean }> {
   if (!isNative() || !isFlagOn('money')) return {
     available: false, smsPermission: 'prompt', notificationAccess: false, smsEnabled: false, notificationsEnabled: false,
-    pending: 0, overflow: false, storageError: false, expired: false, signOutLoss: false, reconciliationId: null,
+    pending: 0, overflow: false, storageError: false, expired: false, signOutLoss: false, consentLoss: false, reconciliationId: null,
   };
   const binding = requirePhone();
   const native = await lemmaNative();
@@ -28,16 +28,16 @@ export async function moneyIntakeStatus(): Promise<NativeMoneyIntakeStatus & { a
 
 let intakeRevision = 0;
 let changingIntake = false;
-export async function setMoneyIntake(options: { sms: boolean; notifications: boolean }): Promise<void> {
+export async function setMoneyIntake(source: NativeMoneyIntakeSource, enabled: boolean): Promise<void> {
   const binding = requirePhone();
   const revision = ++intakeRevision;
   changingIntake = true;
   try {
     const native = await lemmaNative();
     if (!binding.current() || revision !== intakeRevision) throw new Error('The signed-in account or intake choice changed.');
-    await native.moneyIntakeSet({ ...options, ownerId: binding.ownerId });
+    await native.moneyIntakeSet({ source, enabled, ownerId: binding.ownerId });
     if (!binding.current() || revision !== intakeRevision) return;
-    if (options.notifications) {
+    if (source === 'notification' && enabled) {
       const status = await native.moneyIntakeStatus({ ownerId: binding.ownerId });
       if (!status.notificationAccess && binding.current() && revision === intakeRevision) await native.openMoneyNotificationSettings();
     }

@@ -93,4 +93,62 @@ public final class MoneyIntakeQueueTest {
         assertEquals(0, store.rows.length());
         assertEquals(MoneyIntakeQueue.EXPIRED, store.issues);
     }
+
+    private static FixtureStore pendingConsentStore() throws Exception {
+        FixtureStore store = new FixtureStore() {
+            @Override public void write(JSONArray replacement) throws Exception {
+                assertEquals(MoneyIntakeQueue.CONSENT_LOSS, issues);
+                super.write(replacement);
+            }
+        };
+        store.rows.put(observation(1)).put(observation(2).put("source", "notification"));
+        return store;
+    }
+
+    @Test public void disablingOneSourceMarksCoverageBeforeDiscardingOnlyItsAlerts() throws Exception {
+        FixtureStore store = pendingConsentStore();
+        MoneyIntakeQueue.updateConsent(store, 0, "notification"::equals, true);
+        assertEquals(MoneyIntakeQueue.CONSENT_LOSS, store.issues);
+        assertEquals(1, store.rows.length());
+        assertEquals("fixture-2", store.rows.getJSONObject(0).getString("id"));
+    }
+
+    @Test public void disablingBothSourcesMarksCoverageBeforeDiscardingAllAlerts() throws Exception {
+        FixtureStore store = pendingConsentStore();
+        MoneyIntakeQueue.updateConsent(store, 0, source -> false, true);
+        assertEquals(MoneyIntakeQueue.CONSENT_LOSS, store.issues);
+        assertEquals(0, store.rows.length());
+    }
+
+    @Test public void disablingAnEmptyQueueKeepsCoverageComplete() {
+        FixtureStore store = new FixtureStore();
+        MoneyIntakeQueue.updateConsent(store, 0, source -> false, true);
+        assertEquals(0, store.issues);
+        assertEquals(0, store.rows.length());
+    }
+
+    @Test public void revokingConsentClearsTheQueueWhenItCannotBeRead() throws Exception {
+        FixtureStore store = new FixtureStore() {
+            @Override public JSONArray read() throws Exception {
+                throw new IllegalStateException("Unusable fixture key");
+            }
+        };
+        store.rows.put(observation(1));
+        MoneyIntakeQueue.updateConsent(store, 0, "notification"::equals, true);
+        assertEquals(MoneyIntakeQueue.CONSENT_LOSS | MoneyIntakeQueue.STORAGE_ERROR, store.issues);
+        assertEquals(0, store.rows.length());
+    }
+
+    @Test public void revokingConsentClearsTheQueueWhenAllowedAlertsCannotBeResealed() throws Exception {
+        FixtureStore store = new FixtureStore() {
+            @Override public void write(JSONArray replacement) throws Exception {
+                if (replacement.length() > 0) throw new IllegalStateException("Unusable fixture key");
+                super.write(replacement);
+            }
+        };
+        store.rows.put(observation(1)).put(observation(2).put("source", "notification"));
+        MoneyIntakeQueue.updateConsent(store, 0, "notification"::equals, true);
+        assertEquals(MoneyIntakeQueue.CONSENT_LOSS | MoneyIntakeQueue.STORAGE_ERROR, store.issues);
+        assertEquals(0, store.rows.length());
+    }
 }

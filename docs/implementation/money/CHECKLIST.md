@@ -4,7 +4,7 @@ Owner task **N296**, PR **#1907**, consolidates the attached nine-phase plan int
 
 ## Audit 2 completion · 2 December 2026
 
-All 21 findings and seven implementation groups are mapped in `docs/current/N296.md`. This takeover corrected remaining chart sizing/overflow, card typography, account metadata, secondary-tab clipping and route-bound amount privacy, then checked the rendered screens against the supplied targets. It also strengthened same-owner session replacement and Android coverage recovery. Local checks are enabled for this takeover; the previous author's request to skip them applies only to the historical run below. The PR body records final CI results for the committed revision.
+All 21 findings and seven implementation groups are mapped in `docs/current/N296.md`. This takeover corrected remaining chart sizing/overflow, card typography, account metadata, secondary-tab clipping and route-bound amount privacy, then checked the rendered screens against the supplied targets. It also strengthened same-owner session replacement, Android coverage recovery after sign-out or consent changes, and reconciliation of late-synced Kite evidence without authorizing another handoff. Local checks are enabled for this takeover; the previous author's request to skip them applies only to the historical run below. The PR body records final CI results for the committed revision.
 
 ## Current takeover · 1 December 2026
 
@@ -26,7 +26,7 @@ Agent `chat-932816#r4w2` completed the implementation and integrated source revi
 | Plan area | Implemented behavior | Qualification boundary |
 | --- | --- | --- |
 | Foundations, N261–N264 | Six default-off flags, typed contracts, exact synthetic persona, private ledger, versioned idempotent commands, balanced immutable postings and compensating reversals | Real data never falls back to synthetic balances |
-| Ledger, N265–N267 | Five Money destinations, accounts, entries/categories, owner-scoped live/demo adapters, Capture and Today integration | Missing balances remain missing; financial text is masked by default |
+| Ledger, N265–N267 | Four primary Money destinations, accounts, entries/categories, owner-scoped live/demo adapters, Capture and Today integration | Missing balances remain missing; financial text is masked by default |
 | Evidence, N268–N271 | CSV/selectable PDF review, arithmetic proofs, bounded pagination, matching/categorisation review, reconciliation and compensating rollback | User uploads and device alerts retain their original evidence grades |
 | Forecast, N273–N276 | Bills/series, cash flow, safe-to-spend, calibration, shadow promotion and Simple fallback | Advanced requires current-source validation/release receipts and owner evidence; failed gates remain closed |
 | Decisions, N277–N280 | Supplies, purchase proofs, Inbox proposals, anomalies, owner-reviewed matching and typed coarse stock observations | A coarse report cannot manufacture a measured count or bypass a duplicate-purchase rule |

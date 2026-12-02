@@ -59,32 +59,36 @@ public final class MoneyIntake {
     }
 
     private static boolean sessionMatches(Context context,String owner) {
+        return sessionMatches(context,owner,null);
+    }
+    private static boolean sessionMatches(Context context,String owner,String sessionId) {
         SessionStore.Session session=SessionStore.load(context);
-        return owner!=null && !owner.isEmpty() && session!=null && owner.equals(session.ownerId);
+        return owner!=null && !owner.isEmpty() && session!=null && owner.equals(session.ownerId)
+            && (sessionId==null || sessionId.equals(session.authSessionId()));
     }
     private static boolean sourceEnabled(SharedPreferences prefs,String source) {
         if("sms".equals(source)) return prefs.getBoolean("sms",false);
         if("notification".equals(source)) return prefs.getBoolean("notifications",false);
         return false;
     }
-    public static synchronized void enable(Context context,String owner,boolean sms,boolean notifications) {
-        if(!sessionMatches(context,owner)) throw new SecurityException("Sign in before enabling Money intake");
+    public static synchronized void setConsent(Context context,String owner,String sessionId,String source,boolean enabled) {
+        if(sessionId==null || sessionId.isEmpty() || !sessionMatches(context,owner,sessionId))
+            throw new SecurityException("Sign in before enabling Money intake");
+        boolean updateSms="sms".equals(source),updateNotifications="notification".equals(source);
+        if(!updateSms && !updateNotifications) throw new IllegalArgumentException("Choose an alert source");
         SharedPreferences settings=prefs(context);
         try {
+            boolean owned=owner.equals(settings.getString("owner",""));
+            boolean sms=updateSms ? enabled : owned && sourceEnabled(settings,"sms");
+            boolean notifications=updateNotifications ? enabled : owned && sourceEnabled(settings,"notification");
             SharedPreferences.Editor editor=settings.edit().putString("owner",owner).putBoolean("sms",sms).putBoolean("notifications",notifications);
-            if(!owner.equals(settings.getString("owner","")) || (!sms && !notifications)) {
+            if(!owned) {
                 editor.remove("iv").remove("data");
             } else {
-                try {
-                    JSONArray rows=MoneyIntakeQueue.active(store(context,settings,owner),System.currentTimeMillis()-RETENTION_MS,
-                        source -> sms && "sms".equals(source) || notifications && "notification".equals(source),false);
-                    seal(editor,rows,owner);
-                } catch(MoneyIntakeQueue.Unavailable unreadable) {
-                    mark(context,owner,MoneyIntakeQueue.STORAGE_ERROR,false);
-                    // Leave the existing ciphertext in place while applying the new consent.
-                }
+                MoneyIntakeQueue.updateConsent(store(context,settings,owner,editor),System.currentTimeMillis()-RETENTION_MS,
+                    candidate -> sms && "sms".equals(candidate) || notifications && "notification".equals(candidate),!sms || !notifications);
             }
-            if(!sessionMatches(context,owner)) throw new SecurityException("Account changed");
+            if(!sessionMatches(context,owner,sessionId)) throw new SecurityException("Account changed");
             if(!editor.commit()) throw new MoneyIntakeQueue.Unavailable();
         } catch(RuntimeException failed) {
             mark(context,owner,MoneyIntakeQueue.STORAGE_ERROR,false);
@@ -173,11 +177,15 @@ public final class MoneyIntake {
         }
     }
     private static MoneyIntakeQueue.Store store(Context context,SharedPreferences settings,String owner) {
+        return store(context,settings,owner,null);
+    }
+    private static MoneyIntakeQueue.Store store(Context context,SharedPreferences settings,String owner,SharedPreferences.Editor staged) {
         return new MoneyIntakeQueue.Store() {
             @Override public JSONArray read() throws Exception { return readStored(settings,owner); }
             @Override public void write(JSONArray rows) {
-                SharedPreferences.Editor editor=settings.edit();
+                SharedPreferences.Editor editor=staged==null ? settings.edit() : staged;
                 seal(editor,rows,owner);
+                if(staged!=null) return;
                 if(!queueOwnedBy(context,settings,owner)) throw new SecurityException("Account changed");
                 if(!editor.commit()) throw new MoneyIntakeQueue.Unavailable();
             }

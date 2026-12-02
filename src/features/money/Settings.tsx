@@ -8,6 +8,7 @@ import { encryptMoneyBackup } from '../../data/money/backup';
 import type { MoneySettings, MoneySnapshot } from '../../data/money/contract';
 import { makeMoneyCommand } from '../../data/money/value';
 import { isFlagOn } from '../../flags';
+import type { NativeMoneyIntakeSource } from '../../platform/bridge';
 import { backfillMoneyIntake, reconcileMoneyIntake, setMoneyIntake, unlockMoney } from '../../platform/money';
 import { isNative } from '../../platform/native';
 import { Button, Field, Sheet, Switch } from '../../ui/v7/components';
@@ -23,15 +24,15 @@ import { PreferenceOrder } from './PreferenceOrder';
 function DeviceIntake() {
   const read = useDeviceIntakeStatus(true), status = read.data;
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const [guide, setGuide] = useState<'sms' | 'notifications' | null>(null);
+  const [guide, setGuide] = useState<NativeMoneyIntakeSource | null>(null);
   const [confirmReconciliation, setConfirmReconciliation] = useState<string | null>(null);
   const [locked, setLocked] = useState(moneyDeviceLock);
   function refresh() { void read.refetch(); }
-  async function set(input: 'sms' | 'notifications', enabled: boolean) {
+  async function set(source: NativeMoneyIntakeSource, enabled: boolean) {
     if (!status || busy) return;
     setBusy(true); setError('');
     try {
-      await setMoneyIntake({ sms: input === 'sms' ? enabled : status.smsEnabled, notifications: input === 'notifications' ? enabled : status.notificationsEnabled });
+      await setMoneyIntake(source, enabled);
       setGuide(null); refresh();
     } catch { setError('Android could not update this permission. Check the device settings and try again.'); refresh(); }
     finally { setBusy(false); }
@@ -58,7 +59,7 @@ function DeviceIntake() {
   return <MoneySection title="Android"><div className="v7-card money-stack">
     <Switch label="App lock" checked={locked} disabled={busy} onChange={value => void updateLock(value)} info="Use your Android screen lock to open Money after it has been in the background."/>
     {status && <><Switch label="Bank SMS alerts" checked={status.smsEnabled} disabled={busy} onChange={value => { if (value) setGuide('sms'); else void set('sms', false); }}/>
-      <Switch label="Payment notifications" checked={status.notificationsEnabled} disabled={busy} onChange={value => { if (value) setGuide('notifications'); else void set('notifications', false); }}/>
+      <Switch label="Payment notifications" checked={status.notificationsEnabled} disabled={busy} onChange={value => { if (value) setGuide('notification'); else void set('notification', false); }}/>
       {status.notificationsEnabled && !status.notificationAccess && <p className="money-meta">Notification access is awaiting permission in Android settings.</p>}
       {status.pending != null && status.pending > 0 && <p className="money-meta">{status.pending} device alerts waiting to sync.</p>}
       {hasIncompleteIntakeCoverage(status) && <IntakeCoverageMessage status={status}/>}

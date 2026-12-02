@@ -574,6 +574,119 @@ try {
   for (const name of ['alert','reversed','other']) assert.equal(lateRow(name).status,'expired');
   await applied(command('money_settings', 'update', owner, shiftedZone.changed[0].version, { timeZone: 'Asia/Kolkata' }));
 
+  // A completed provider sync can bring in-window Kite fills after the handoff expires.
+  async function openKiteBasket(quantity) {
+    const planId = randomUUID(), id = randomUUID();
+    await applied(command('invest_plans', 'create', planId, 0, {
+      kind: 'rebalance', legs: [{ symbol: 'STOCK', exchange: 'NSE', side: 'BUY', quantity, priceMinor: 14982 }],
+    }));
+    await applied(command('invest_plans', 'accept', planId, 1));
+    const proof = await single('select money_invest_plan_decision($1) value', [planId]);
+    await applied(command('money_decisions', 'choose', proof.id, 1, { chosenKey: 'buy' }));
+    const prepare = { decisionId: proof.id, channel: 'kite_basket', planId };
+    await applied(command('money_executions', 'prepare', id, 0, prepare));
+    const handoff = await applied(command('money_executions', 'handoff', id, 1));
+    assert.equal(handoff.result.orders[0].tag, handoff.result.reference);
+    return { id, prepare };
+  }
+
+  const lateComplete = await openKiteBasket(1), latePartial = await openKiteBasket(2);
+  const lateMismatch = await openKiteBasket(1), wrongKiteEvidence = await openKiteBasket(1), oldKiteBasket = await openKiteBasket(1);
+  const lateBaskets = [lateComplete, latePartial, lateMismatch, wrongKiteEvidence, oldKiteBasket];
+  const otherBroker = randomUUID();
+  await setRole('authenticated', other);
+  await applied(command('money_accounts', 'create', otherBroker, 0, {
+    label: 'Other broker account', kind: 'investment', openingOn: '2000-01-01', balanceMinor: 0,
+  }));
+  await db.exec('reset role');
+  await query(`update money_executions set handed_off_at=now()-(case when id=$2 then interval '46 days' else interval '4 days' end)
+    where user_id=$1 and id=any($3::uuid[])`, [owner, oldKiteBasket.id, lateBaskets.map(basket => basket.id)]);
+  await setRole('service_role');
+  await single('select money_execution_reconcile_due(20) value');
+  await setRole('authenticated', owner);
+  for (const basket of lateBaskets) {
+    basket.expired = await readExecution(basket.id);
+    assert.equal(basket.expired.status, 'expired');
+    assert.equal(basket.expired.observedAt, null);
+  }
+  const ownerReport = await applied(command('money_executions', 'report_failed', latePartial.id, latePartial.expired.version));
+  assert.equal(ownerReport.result.state, 'expired');
+  await db.exec(`reset role;
+    create schema vault;
+    create table vault.decrypted_secrets(name text,decrypted_secret text,created_at timestamptz default now());
+    insert into vault.decrypted_secrets(name,decrypted_secret) values('money_engine_worker_secret',repeat('fixture',5));
+    create schema net;
+    create table net.fixture_worker_calls(id bigint generated always as identity,url text);
+    create function net.http_post(url text,body jsonb default '{}',params jsonb default '{}',
+      headers jsonb default '{}',timeout_milliseconds integer default 1000) returns bigint language sql as $fixture$
+      insert into net.fixture_worker_calls(url) values($1) returning id;
+    $fixture$;`);
+  assert.equal(await single(`select count(*)::int value from money_executions where status in ('prepared','handed_off','observed')`), 0);
+  const kickHandoffs = () => single("select money_worker_kick('handoffs') value");
+  await setRole('authenticated', owner);
+  await assert.rejects(kickHandoffs(), /permission denied/);
+  await setRole('service_role');
+  assert.equal((await single('select money_execution_reconcile_due(20) value')).checked, 0, 'an owner report is not broker activity');
+  assert.equal(await kickHandoffs(), false, 'an expired basket without broker evidence must not wake the worker');
+
+  const localKiteDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+  function lateFill(basket, name, units, afterHours = 1, tag = basket.expired.reference) {
+    const occurred = new Date(Date.parse(basket.expired.handedOffAt) + afterHours * 3_600_000);
+    return { kind: 'trade', valueOn: localKiteDay.format(occurred), occurredAt: occurred.toISOString(), amountMinor: -14982 * units,
+      reference: name, label: 'STOCK', exchange: 'NSE', side: 'BUY', product: 'CNC', basketTag: tag,
+      orderReference: basket.expired.reference, units, priceMinor: 14982, rowHash: hash(name) };
+  }
+  async function syncLateFills(actor, account, name, fills) {
+    const state = hash(name), lease = randomUUID();
+    const job = await single('select money_sync_begin_kite($1,$2,$3) value', [actor, account, state]);
+    assert.equal(await single('select money_sync_claim_kite($1,$2) value', [state, lease]), job);
+    assert.equal(await single('select money_sync_finish_kite($1,$2,$3::jsonb) value', [job, lease, JSON.stringify(fills)]), fills.length);
+  }
+  await syncLateFills(owner, vault, 'first late Kite sync', [
+    lateFill(lateComplete, 'late complete fill', 1), lateFill(latePartial, 'late partial fill', 1), lateFill(lateMismatch, 'late overfill', 2),
+    lateFill(wrongKiteEvidence, 'out-of-window fill', 1, 73), lateFill(wrongKiteEvidence, 'wrong tag fill', 1, 1, 'LM00000000000000'),
+    lateFill(oldKiteBasket, 'beyond late-evidence horizon', 1),
+  ]);
+  await syncLateFills(other, otherBroker, 'another owner late Kite sync', [lateFill(wrongKiteEvidence, 'other owner exact-tag fill', 1)]);
+  assert.equal(await kickHandoffs(), true, 'the scheduled wakeup must dispatch with only eligible expired baskets');
+  const lateKiteCheck = await single('select money_execution_reconcile_due(20) value');
+  await setRole('authenticated', owner);
+  const kiteHistory = await single('select money_execution_history(50) value');
+  const basketRow = basket => kiteHistory.find(row => row.id === basket.id);
+  const kiteTrades = row => row.observations.filter(observation => observation.kind === 'trade' && observation.grade === 'confirmed');
+  assert.equal(basketRow(lateComplete).status, 'reconciled', 'in-window broker evidence reconciles an already expired basket');
+  assert.equal(kiteTrades(basketRow(lateComplete)).length, 1);
+  assert.equal(basketRow(latePartial).status, 'expired');
+  assert.equal(basketRow(latePartial).expiresAt, latePartial.expired.expiresAt);
+  assert.equal(kiteTrades(basketRow(latePartial)).length, 1);
+  assert.equal(basketRow(latePartial).reportedOutcome, 'provider_did_not_complete');
+  assert.equal(basketRow(lateMismatch).status, 'mismatch');
+  assert.equal(basketRow(lateMismatch).mismatch.field, 'quantity');
+  for (const basket of [wrongKiteEvidence, oldKiteBasket]) {
+    assert.equal(basketRow(basket).status, 'expired');
+    assert.equal(kiteTrades(basketRow(basket)).length, 0);
+  }
+  assert.deepEqual(lateKiteCheck, { checked: 3, changed: 2 });
+  await setRole('service_role');
+  assert.deepEqual(await single('select money_execution_reconcile_due(20) value'), { checked: 0, changed: 0 });
+  assert.equal(await kickHandoffs(), false, 'already linked partial fills must not wake the worker');
+  await syncLateFills(owner, vault, 'remaining late Kite sync', [lateFill(latePartial, 'remaining partial fill', 1, 48)]);
+  assert.equal(await kickHandoffs(), true);
+  assert.deepEqual(await single('select money_execution_reconcile_due(20) value'), { checked: 1, changed: 1 });
+  assert.equal(await kickHandoffs(), false);
+  await db.exec('reset role');
+  assert.deepEqual((await query('select url from net.fixture_worker_calls order by id')).map(row => new URL(row.url).search),
+    ['?action=handoffs', '?action=handoffs']);
+  await setRole('authenticated', owner);
+  const completedPartial = await readExecution(latePartial.id);
+  assert.equal(completedPartial.status, 'reconciled');
+  assert.equal(completedPartial.expiresAt, latePartial.expired.expiresAt);
+  assert.equal(kiteTrades((await single('select money_execution_history(50) value')).find(row => row.id === latePartial.id)).length, 2);
+  assert.equal((await run(command('money_executions', 'handoff', latePartial.id, completedPartial.version))).status, 'rejected');
+  const lateRetry = await run(command('money_executions', 'prepare', randomUUID(), 0, latePartial.prepare));
+  assert.equal(lateRetry.status, 'rejected');
+  assert.match(lateRetry.message, /already has a handoff/);
+
   // Equal CAS transactions in different folios are distinct, but overlap within each folio deduplicates.
   const casByFolio = randomUUID();
   await applied(command('money_accounts','create',casByFolio,0,{ label:'Fund account',kind:'investment',openingOn:'2000-01-01',balanceMinor:0 }));

@@ -28,6 +28,7 @@ public final class MoneyIntakeCoverageTest {
         FixtureStore store = new FixtureStore();
         MoneyIntakeCoverage before = new MoneyIntakeCoverage();
         assertTrue(before.mark(store, "first-owner", MoneyIntakeQueue.OVERFLOW, true));
+        assertTrue(before.mark(store, "first-owner", MoneyIntakeQueue.CONSENT_LOSS, true));
         String original = before.get(store, "first-owner").revision;
         assertNull(before.get(store, "other-owner").revision);
         assertTrue(before.mark(store, "other-owner", MoneyIntakeQueue.STORAGE_ERROR, true));
@@ -35,7 +36,7 @@ public final class MoneyIntakeCoverageTest {
         MoneyIntakeCoverage restored = new MoneyIntakeCoverage();
         assertFalse(restored.reconcile(store, "other-owner", original));
         assertEquals(MoneyIntakeQueue.STORAGE_ERROR, restored.get(store, "other-owner").issues);
-        assertEquals(MoneyIntakeQueue.OVERFLOW, restored.get(store, "first-owner").issues);
+        assertEquals(MoneyIntakeQueue.OVERFLOW | MoneyIntakeQueue.CONSENT_LOSS, restored.get(store, "first-owner").issues);
         assertEquals(original, restored.get(store, "first-owner").revision);
         assertTrue(restored.reconcile(store, "first-owner", original));
         assertNull(restored.get(store, "first-owner").revision);

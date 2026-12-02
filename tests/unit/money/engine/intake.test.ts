@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { drainMoneyIntake, moneyIntakeStatus, openMoneyUpi, reconcileMoneyIntake } from '../../../../src/platform/money'
+import { drainMoneyIntake, moneyIntakeStatus, openMoneyUpi, reconcileMoneyIntake, setMoneyIntake } from '../../../../src/platform/money'
 
 const fixtures = vi.hoisted(() => ({
   owner: 'first-owner',
   generation: 1,
-  native: { moneyIntakePending: vi.fn(), moneyIntakeAck: vi.fn(), moneyIntakeStatus: vi.fn(), moneyIntakeReconcile: vi.fn(), moneyOpenUpi: vi.fn() },
+  native: {
+    moneyIntakePending: vi.fn(), moneyIntakeAck: vi.fn(), moneyIntakeStatus: vi.fn(), moneyIntakeReconcile: vi.fn(),
+    moneyIntakeSet: vi.fn(), openMoneyNotificationSettings: vi.fn(), moneyOpenUpi: vi.fn(),
+  },
   loadBridge: vi.fn(),
   checked: vi.fn(),
   rpc: vi.fn(),
@@ -43,6 +46,8 @@ describe('owner-bound Money alert draining', () => {
     fixtures.native.moneyIntakeAck.mockReset().mockResolvedValue(undefined)
     fixtures.native.moneyIntakeStatus.mockReset()
     fixtures.native.moneyIntakeReconcile.mockReset().mockResolvedValue(undefined)
+    fixtures.native.moneyIntakeSet.mockReset().mockResolvedValue(undefined)
+    fixtures.native.openMoneyNotificationSettings.mockReset().mockResolvedValue(undefined)
     fixtures.rpc.mockReset().mockResolvedValue({data:{acceptedIds:['record']},error:null})
     fixtures.checked.mockReset().mockImplementation(async () => ({
       owner: fixtures.owner,
@@ -94,6 +99,25 @@ describe('owner-bound Money alert draining', () => {
     fixtures.native.moneyIntakePending.mockResolvedValue(empty())
     await reconcileMoneyIntake('reviewed-marker')
     expect(fixtures.native.moneyIntakeReconcile).toHaveBeenCalledWith({ ownerId: 'first-owner', reconciliationId: 'reviewed-marker' })
+  })
+
+  it.each(['sms', 'notification'] as const)('disables only %s without asking for another source’s permission', async source => {
+    fixtures.native.moneyIntakeStatus.mockResolvedValue({ smsPermission: 'denied', notificationAccess: false })
+    fixtures.native.moneyIntakePending.mockResolvedValue(empty())
+    await setMoneyIntake(source, false)
+    expect(fixtures.native.moneyIntakeSet).toHaveBeenCalledExactlyOnceWith({ ownerId: 'first-owner', source, enabled: false })
+    expect(fixtures.native.moneyIntakeStatus).not.toHaveBeenCalled()
+    expect(fixtures.native.openMoneyNotificationSettings).not.toHaveBeenCalled()
+  })
+
+  it('opens notification permission settings only for the notification opt-in', async () => {
+    fixtures.native.moneyIntakeStatus.mockResolvedValue({ notificationAccess: false })
+    fixtures.native.moneyIntakePending.mockResolvedValue(empty())
+    await setMoneyIntake('sms', true)
+    expect(fixtures.native.moneyIntakeStatus).not.toHaveBeenCalled()
+    await setMoneyIntake('notification', true)
+    expect(fixtures.native.moneyIntakeSet).toHaveBeenNthCalledWith(2, { ownerId: 'first-owner', source: 'notification', enabled: true })
+    expect(fixtures.native.openMoneyNotificationSettings).toHaveBeenCalledTimes(1)
   })
 })
 

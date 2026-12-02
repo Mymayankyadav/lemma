@@ -14,7 +14,7 @@ import org.json.JSONObject;
 /** Queue policy shared by the encrypted Android store and the JVM fixtures. */
 final class MoneyIntakeQueue {
     static final int LIMIT = 500;
-    static final int OVERFLOW = 1, STORAGE_ERROR = 2, EXPIRED = 4, SIGN_OUT_LOSS = 8;
+    static final int OVERFLOW = 1, STORAGE_ERROR = 2, EXPIRED = 4, SIGN_OUT_LOSS = 8, CONSENT_LOSS = 16;
 
     interface Store {
         JSONArray read() throws Exception;
@@ -87,15 +87,27 @@ final class MoneyIntakeQueue {
 
     static JSONArray active(Store store, long cutoff, Predicate<String> enabled, boolean prune) {
         JSONArray rows = load(store, false), kept = new JSONArray();
-        boolean expired = false;
+        boolean expired = false, disabled = false;
         for (int index = 0; index < rows.length(); index++) {
             JSONObject row = rows.optJSONObject(index);
-            if (!enabled.test(row.optString("source"))) continue;
+            if (!enabled.test(row.optString("source"))) { disabled = true; continue; }
             if (row.optLong("at") < cutoff) { expired = true; continue; }
             kept.put(row);
         }
+        if (disabled) store.mark(CONSENT_LOSS, true);
         if (expired) store.mark(EXPIRED, prune);
         if (prune && rows.length() != kept.length()) save(store, kept, false);
         return kept;
+    }
+
+    static void updateConsent(Store store, long cutoff, Predicate<String> enabled, boolean restricted) {
+        try {
+            save(store, active(store, cutoff, enabled, false), false);
+        } catch (Unavailable unavailable) {
+            if (!restricted) return;
+            // An unreadable or unwritable queue cannot safely retain a mixture of allowed and disabled alerts.
+            store.mark(CONSENT_LOSS, true);
+            save(store, new JSONArray(), false);
+        }
     }
 }
