@@ -109,6 +109,7 @@ for(const theme of ['light','dark'] as const){
    const destinations=[
     process.env.CI_JUNIT_DIR?join(process.env.CI_JUNIT_DIR,'exam-captures'):undefined,
     process.env.LEMMA_EXAM_CAPTURES_DIR,
+    name==='ledger'?'test-results/screens/exam-captures':undefined,
    ]
    for(const destination of destinations){
     if(!destination)continue

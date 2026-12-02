@@ -6,6 +6,12 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N300 Shorten broad Playwright CI runs
+
+Stage: Harden · Status: done · Needs: — · Assigned: chat-64#unna
+Done = Full main CI and broad PRs run the same selected Playwright tests across eight runners. Targeted PRs keep four. Every selected shard is required and its diagnostic artifacts are checked.
+Scope: PR gate, main CI, workflow sharding contract, exam screenshot artifact and CI documentation.
+
 ## N299 Archive, restore and delete paths from the app
 
 Stage: Harden · Status: done · Needs: — · Assigned: chat-5130#q7zt
