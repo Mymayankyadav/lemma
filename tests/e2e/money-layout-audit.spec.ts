@@ -276,6 +276,30 @@ for (const profile of Object.keys(profiles) as (keyof typeof profiles)[]) {
   }
 }
 
+test('Money layout audit · catches each kind of fault when one is planted on a Money screen', async ({ page }) => {
+  // Guards against an audit that passes because it measures nothing.
+  await open(page, 'data', '/money/settings');
+  await page.evaluate(() => {
+    const plant = document.createElement('section');
+    plant.innerHTML = `
+      <div style="display:flex;gap:8px"><button type="button" style="height:44px">Short</button><button type="button" style="height:60px">Tall</button></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start">
+        <div class="v7-field-group"><label>One</label><input class="v7-field"></div>
+        <div class="v7-field-group"><label>Two<br>lines</label><input class="v7-field"></div>
+      </div>
+      <button type="button" class="money-choice" style="width:48px;white-space:nowrap;overflow:visible">Yesterday afternoon</button>
+      <div style="position:relative;height:60px"><button type="button" style="position:absolute;left:0;top:0;width:120px;height:44px">First</button><button type="button" style="position:absolute;left:40px;top:8px;width:120px;height:44px">Second</button></div>
+      <p style="width:200vw">Wider than the screen</p>
+      <div style="position:fixed;left:0;right:0;bottom:0;height:40vh;background:black"></div>`;
+    document.querySelector('main.money-page')!.append(plant);
+  });
+  await settle(page);
+  const found = (await page.evaluate(auditLayout)).join('\n');
+  for (const fault of [/buttons in one row do not line up/, /fields side by side do not line up/, /text spills out of button\.money-choice/,
+    /controls overlap: button "First" and button "Second"/, /outside the screen: p "Wider than the screen"/,
+    /at the end of the page .* stays under div/]) expect(found).toMatch(fault);
+});
+
 test('Money layout audit · demo data · detail screens', async ({ page }) => {
   test.setTimeout(180_000);
   const found: string[] = [];
