@@ -2,7 +2,7 @@ import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join,resolve} from 'node:path'
 import {describe,expect,it} from 'vitest'
 import {renderKotlin} from '../../scripts/tokens/kotlin.mjs'
 import {scheduleColor} from '../../src/lib/schedule'
@@ -141,6 +141,31 @@ describe('OS-L3 Kotlin tokens', () => {
         expect(normalValues[target], `${id} ${alias}`).toBe(expected)
         expect(highValues[target], `${id} high contrast ${alias}`).toBe(expected)
       }
+    }
+  })
+
+  it('exports custom tokens through the CLI to a new output directory', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'lemma-kotlin-cli-'))
+    try {
+      const source = 'custom tokens.json'
+      const destination = join('nested output', 'LemmaTokens.kt')
+      const custom = structuredClone(design)
+      custom.raw.day['surface.page'].$value = '#12345678'
+      custom.foundation.raw['type-lead'].$value = '1.03125rem'
+      writeFileSync(join(directory, source), JSON.stringify(custom))
+
+      const result = spawnSync(process.execPath, [resolve('scripts/tokens/kotlin.mjs'), source, destination], {
+        cwd: directory,
+        encoding: 'utf8',
+        timeout: 4_000,
+        killSignal: 'SIGKILL',
+      })
+      expect(result.status, result.error?.message || result.stderr).toBe(0)
+      const generated = readFileSync(join(directory, destination), 'utf8')
+      expect(generated).toContain('        `surfacePage` = 0x78123456L,')
+      expect(generated).toContain('        const val `lead` = 16.5f')
+    } finally {
+      rmSync(directory, {recursive: true, force: true})
     }
   })
 
