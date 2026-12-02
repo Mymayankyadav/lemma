@@ -1,4 +1,5 @@
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
+vi.mock('../../../supabase/functions/mcp/deps.ts', () => ({createClient: () => ({}), McpServer: class {}, createMcpHandler: () => ({}), z: {}}));
 import {quickCaptureFile, readQuickCaptures, resolveQuickCapture} from '../../../supabase/functions/mcp/tools/quick-captures';
 import {edit} from '../../../supabase/functions/mcp/tools/control';
 import {INSTRUCTIONS} from '../../../supabase/functions/mcp/rules';
