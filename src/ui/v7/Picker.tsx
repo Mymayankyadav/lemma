@@ -20,7 +20,7 @@ export function Picker({label,value,options,onChange,disabled=false,disabledReas
   function close() { setOpen(false); setQuery(''); setDraft(undefined); }
   function choose(option:string) { onChange(option); close(); }
   return <div className="v7-field-group v7-menu-anchor">
-    <span>{label}{optional && <span className="v7-field-optional"> · Optional</span>}</span>
+    <span>{label}{optional && <> <span className="v7-field-optional">· Optional</span></>}</span>
     <button type="button" ref={trigger} disabled={disabled||!!disabledReason} title={disabledReason} aria-label={label+': '+display}
       aria-haspopup={wide ? 'listbox':'dialog'} aria-expanded={open} className="v7-field v7-picker"
       onClick={()=>open ? close() : setOpen(true)} onKeyDown={event=>{

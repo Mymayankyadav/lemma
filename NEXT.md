@@ -14,6 +14,14 @@ Tests: tests/unit/look-0.test.ts.
 Scope: tests/unit/look-0.test.ts and docs/current/N307.md.
 Not: Kotlin token output or the CI workflow.
 
+## N306 Money layout audit, with and without data, and its fixes
+
+Stage: Build · Status: done · Needs: N304 · Assigned: chat-7319#k4wq
+Done = tests/e2e/money-layout-audit.spec.ts opens every Money screen (and one of each detail screen, the replace-entry form, the cash-events and account sheets, and a decision, investment plan and statement import made through the app) with the demo's data and, for every route, with no data (first use), at 360px (100% and 130% text), 412px (115%) and 820px, amounts shown, as the screen opens and with every collapsed section open, and fails on: buttons or chips in one row with different heights or tops; side-by-side form fields whose inputs do not line up; text spilling out of its button, chip, tab, label or card; anything outside the screen outside a sideways scroller, or a page that scrolls sideways; controls drawn over each other; and content left under a bar pinned to the bottom when the page is scrolled to its end. Every violation it found is fixed and it passes.
+Tests: tests/e2e/money-layout-audit.spec.ts.
+Scope: src/features/money/**, the shared field "Optional" hint (src/ui/v7/Controls.tsx, Picker.tsx, components.css, time-log EntrySheetV7), the audit and docs/current/N306.md.
+Not: Visual redesign, new Money features, or screens outside Money.
+
 ## N305 Kotlin design tokens and trust aliases (OS-L3)
 
 Stage: Foundations · Status: done · Needs: — · Assigned: chat-847263#9tsy
