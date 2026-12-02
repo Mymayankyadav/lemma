@@ -6,6 +6,14 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N304 Beta testing turns on every Money capability
+
+Stage: Build · Status: done · Needs: N302 · Assigned: chat-7319#k4wq
+Done = With Settings › Advanced › Beta testing on, Supplies, Invest, Chat connections, the Advanced engine switch and UPI handoffs (Android app, signed in) are on along with core Money and the + menu; with it off they all stay off. Production defaults are unchanged.
+Tests: tests/unit/flags.test.ts and the Beta Money test in tests/e2e/money-ui.spec.ts.
+Scope: src/flags.ts, the tests above and docs/current/N304.md.
+Not: Other unfinished flags, changing any production default, or making UPI handoffs available outside the signed-in Android app.
+
 ## N303 Quick capture: text, photos and files saved for an agent to sort later
 
 Stage: Build · Status: done · Needs: N302 · Assigned: chat-7319#k4wq

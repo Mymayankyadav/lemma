@@ -93,7 +93,8 @@ export const FLAG_DEFAULTS = {
   /** N198: one account preference for future agenda and learning decisions. */
   atlasAgendaV1: true,
 } as const satisfies Record<string, boolean>;
-const betaDefaults = {...FLAG_DEFAULTS, money:true, captureMenu:true};
+/** N301/N302/N304 (Owner): Beta testing devices get every Money capability and the + menu. */
+const betaDefaults = {...FLAG_DEFAULTS, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 
