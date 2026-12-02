@@ -6,6 +6,14 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N307 Kotlin token test gets realistic JVM time limits (bug #1935)
+
+Stage: Build · Status: done · Needs: N305 · Assigned: chat-7319#k4wq
+Done = tests/unit/look-0.test.ts gives kotlinc 90 s to start, 180 s to compile and java 60 s to run the check (were 8 s, 40 s and 8 s), with unchanged assertions, and a regression test proves a compiler that takes 9 s to start is still probed. Closes bug #1935.
+Tests: tests/unit/look-0.test.ts.
+Scope: tests/unit/look-0.test.ts and docs/current/N307.md.
+Not: Kotlin token output or the CI workflow.
+
 ## N305 Kotlin design tokens and trust aliases (OS-L3)
 
 Stage: Foundations · Status: done · Needs: — · Assigned: chat-847263#9tsy
