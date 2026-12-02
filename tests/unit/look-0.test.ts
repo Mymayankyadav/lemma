@@ -180,7 +180,23 @@ describe('OS-L3 Kotlin tokens', () => {
   const compiler = process.env.LEMMA_KOTLINC || 'kotlinc'
   const run = (command: string, args: string[], timeout: number) =>
     spawnSync(command, args, {encoding: 'utf8', timeout, killSignal: 'SIGKILL'})
-  const version = run(compiler, ['-version'], 8_000)
+  // Bug #1935: kotlinc and java each start a JVM, which can take well over 8 s on a CI runner while the whole unit
+  // suite runs in parallel. These limits only stop a hung process; what the test checks is unchanged.
+  const limits = {start: 90_000, compile: 180_000, check: 60_000}
+  const version = run(compiler, ['-version'], limits.start)
+
+  it('still probes a compiler that takes longer than 8 seconds to start (bug #1935)', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'lemma-slow-kotlinc-'))
+    try {
+      const slow = join(directory, 'kotlinc')
+      writeFileSync(slow, '#!/bin/sh\nsleep 9\necho "info: kotlinc-jvm (slow start)" >&2\n', {mode: 0o755})
+      const result = run(slow, ['-version'], limits.start)
+      expect(result.status, result.error?.message).toBe(0)
+      expect(result.stderr).toContain('kotlinc-jvm')
+    } finally {
+      rmSync(directory, {recursive: true, force: true})
+    }
+  }, 30_000)
   const requiresCompiler = process.env.GITHUB_ACTIONS === 'true' || Boolean(process.env.LEMMA_KOTLINC)
 
   it.runIf(requiresCompiler || version.status === 0)('compiles and checks trust aliases on the JVM', () => {
@@ -210,13 +226,13 @@ describe('OS-L3 Kotlin tokens', () => {
         '}',
         '',
       ].join('\n'))
-      expectSuccess(run(compiler, [tokens, check, '-include-runtime', '-d', jar], 40_000))
-      const checked = run('java', ['-jar', jar], 8_000)
+      expectSuccess(run(compiler, [tokens, check, '-include-runtime', '-d', jar], limits.compile))
+      const checked = run('java', ['-jar', jar], limits.check)
       expectSuccess(checked)
       expect(checked.stdout.trim()).toBe(`Checked ${palettes.length} palettes with ${checkCount} trust aliases each`)
       console.info(`${(version.stdout + version.stderr).trim()}\n${checked.stdout.trim()}`)
     } finally {
       rmSync(directory, {recursive: true, force: true})
     }
-  }, 55_000)
+  }, limits.compile + limits.check + 30_000)
 })
