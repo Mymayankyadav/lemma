@@ -22,8 +22,9 @@ const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const fromB64 = (value: string) => Uint8Array.from(atob(value), code => code.charCodeAt(0));
 export const b64url = (bytes: Uint8Array) => b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const fromB64url = (value: string) => fromB64(value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4));
-const bytes = (value: ArrayBuffer | ArrayBufferView) => value instanceof ArrayBuffer ? new Uint8Array(value)
-  : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+// ArrayBuffer.isView, not instanceof: a credential's buffers can come from another realm (an embedded browser, a test DOM).
+const bytes = (value: ArrayBuffer | ArrayBufferView) => ArrayBuffer.isView(value)
+  ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : new Uint8Array(value);
 const random = (size: number) => crypto.getRandomValues(new Uint8Array(size));
 
 /** The signed-in owner. Demo data is not private, so the demo keeps the plain per-screen Show. */
