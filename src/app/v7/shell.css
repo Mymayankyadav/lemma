@@ -121,6 +121,21 @@
  :where(html[data-v7]) .v7-capture-menu button[role=menuitem]:focus-visible {background:var(--v7-role-state-hover);}
  @media (hover:hover) { :where(html[data-v7]) .v7-capture-menu button[role=menuitem]:hover {background:var(--v7-role-state-hover);} }
  :where(html[data-v7]) .v7-capture-menu button[role=menuitem] svg {width:20px;height:20px;flex:none;color:var(--v7-role-text-secondary);}
+ /* N303: Quick capture — text, photos and files kept as they are for an agent to sort. */
+ :where(html[data-v7]) .v7-quick-capture {display:grid;gap:var(--v7-space-3);}
+ :where(html[data-v7]) .v7-quick-capture-add {display:flex;flex-wrap:wrap;gap:var(--v7-space-2);}
+ :where(html[data-v7]) .v7-quick-capture-files {display:grid;gap:var(--v7-space-2);margin:0;padding:0;list-style:none;}
+ :where(html[data-v7]) .v7-quick-capture-files li {display:flex;align-items:center;gap:var(--v7-space-3);min-width:0;padding:var(--v7-space-2);border:var(--v7-hairline) solid var(--v7-role-border-subtle);border-radius:var(--v7-radius-2);background:var(--v7-role-surface-raised);}
+ :where(html[data-v7]) .v7-quick-capture-files img,
+ :where(html[data-v7]) .v7-quick-capture-icon {flex:none;width:48px;height:48px;border-radius:var(--v7-radius-1);object-fit:cover;display:grid;place-items:center;background:var(--v7-role-surface-sunken);color:var(--v7-role-text-secondary);}
+ :where(html[data-v7]) .v7-quick-capture-name {display:grid;flex:1;min-width:0;}
+ :where(html[data-v7]) .v7-quick-capture-name > span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;}
+ :where(html[data-v7]) .v7-quick-capture-name > small,
+ :where(html[data-v7]) .v7-quick-capture-waiting small {color:var(--v7-role-text-secondary);}
+ :where(html[data-v7]) :is(.v7-quick-capture-files,.v7-quick-capture-waiting) button {flex:none;width:var(--v7-touch);height:var(--v7-touch);display:grid;place-items:center;border:0;border-radius:var(--v7-round);background:transparent;color:var(--v7-role-text-secondary);}
+ :where(html[data-v7]) .v7-quick-capture-waiting ul {display:grid;margin:var(--v7-space-2) 0 0;padding:0;list-style:none;}
+ :where(html[data-v7]) .v7-quick-capture-waiting li {display:flex;align-items:center;gap:var(--v7-space-2);min-width:0;}
+ :where(html[data-v7]) .v7-quick-capture-waiting li > span {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 
  /* A–C. Headers and page actions. */
  :where(html[data-v7]) .v7-page-actions {display:flex;align-items:center;gap:var(--v7-space-1);}
