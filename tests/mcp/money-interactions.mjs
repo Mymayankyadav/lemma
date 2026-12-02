@@ -528,7 +528,7 @@ try {
   await setRole('authenticated', other);
   await applied(command('money_accounts', 'create', otherMoneyAccount, 0, { label: 'Other cash', kind: 'cash', openingOn: '2000-01-01', balanceMinor: 0 }));
   await db.exec('reset role');
-  const lateCases = Object.fromEntries(await Promise.all(['unique', 'duplicate', 'alert', 'reversed', 'other'].map(async (name, index) => {
+  const lateCases = Object.fromEntries(await Promise.all(['unique', 'duplicate', 'alert', 'reversed', 'other', 'replacement', 'reconfirmed'].map(async (name, index) => {
     const id = randomUUID(), reference = 'LM' + id.replaceAll('-', '').slice(0, 14).toUpperCase();
     await query(`insert into money_executions(id,user_id,mandate_id,leg_index,channel,reference,status,handed_off_at,handed_off_on,last_checked_at)
       select $1,user_id,mandate_id,$2,'upi_intent',$3,'expired',($4::date+time '23:30') at time zone 'Asia/Kolkata',$4::date,now()-interval '2 days'
@@ -558,6 +558,8 @@ try {
   await seedLateBankFact('alert',owner,main,'alert','alert');
   await seedLateBankFact('other',other,otherMoneyAccount,'other owner');
   const reversedEvidence = await seedLateBankFact('reversed',owner,main,'reversed');
+  const replacedBankEntry = await seedLateBankFact('replacement',owner,main,'original bank posting');
+  const reconfirmedBankEntry = await seedLateBankFact('reconfirmed',owner,main,'original bank posting');
   await setRole('authenticated',owner);
   await applied(command('money_entries','reverse',reversedEvidence,1,{reason:'Bank evidence was superseded'}));
   const settingsVersion = (await single('select money_snapshot() value')).settings.version;
@@ -565,11 +567,13 @@ try {
   assert.equal(await single(`select (handed_off_at at time zone 'Pacific/Kiritimati')::date=handed_off_on+1 value
     from money_executions where id=$1`, [lateCases.unique.id]), true);
   await setRole('service_role');
-  assert.equal((await single('select money_execution_reconcile_due(20) value')).changed,2);
+  assert.equal((await single('select money_execution_reconcile_due(20) value')).changed,4);
   await setRole('authenticated',owner);
   const lateHistory = await single('select money_execution_history() value');
   const lateRow = name => lateHistory.find(row=>row.id===lateCases[name].id);
   assert.equal(lateRow('unique').status,'reconciled');
+  assert.equal(lateRow('replacement').status,'reconciled');
+  assert.equal(lateRow('reconfirmed').status,'reconciled');
   assert.equal(lateRow('duplicate').mismatch.field,'reference');
   for (const name of ['alert','reversed','other']) assert.equal(lateRow(name).status,'expired');
   await applied(command('money_settings', 'update', owner, shiftedZone.changed[0].version, { timeZone: 'Asia/Kolkata' }));
@@ -585,9 +589,10 @@ try {
     await applied(command('money_decisions', 'choose', proof.id, 1, { chosenKey: 'buy' }));
     const prepare = { decisionId: proof.id, channel: 'kite_basket', planId };
     await applied(command('money_executions', 'prepare', id, 0, prepare));
-    const handoff = await applied(command('money_executions', 'handoff', id, 1));
-    assert.equal(handoff.result.orders[0].tag, handoff.result.reference);
-    return { id, prepare };
+    const handoff = command('money_executions', 'handoff', id, 1);
+    const receipt = await applied(handoff);
+    assert.equal(receipt.result.orders[0].tag, receipt.result.reference);
+    return { id, prepare, handoff };
   }
 
   const lateComplete = await openKiteBasket(1), latePartial = await openKiteBasket(2);
@@ -636,11 +641,11 @@ try {
       reference: name, label: 'STOCK', exchange: 'NSE', side: 'BUY', product: 'CNC', basketTag: tag,
       orderReference: basket.expired.reference, units, priceMinor: 14982, rowHash: hash(name) };
   }
-  async function syncLateFills(actor, account, name, fills) {
+  async function syncLateFills(actor, account, name, fills, inserted = fills.length) {
     const state = hash(name), lease = randomUUID();
     const job = await single('select money_sync_begin_kite($1,$2,$3) value', [actor, account, state]);
     assert.equal(await single('select money_sync_claim_kite($1,$2) value', [state, lease]), job);
-    assert.equal(await single('select money_sync_finish_kite($1,$2,$3::jsonb) value', [job, lease, JSON.stringify(fills)]), fills.length);
+    assert.equal(await single('select money_sync_finish_kite($1,$2,$3::jsonb) value', [job, lease, JSON.stringify(fills)]), inserted);
   }
   await syncLateFills(owner, vault, 'first late Kite sync', [
     lateFill(lateComplete, 'late complete fill', 1), lateFill(latePartial, 'late partial fill', 1), lateFill(lateMismatch, 'late overfill', 2),
@@ -686,6 +691,118 @@ try {
   const lateRetry = await run(command('money_executions', 'prepare', randomUUID(), 0, latePartial.prepare));
   assert.equal(lateRetry.status, 'rejected');
   assert.match(lateRetry.message, /already has a handoff/);
+
+  // Confirmed evidence can contradict a basket that previously appeared to be complete.
+  const confirmedKite = await readExecution(lateComplete.id);
+  assert.ok(confirmedKite.reconciledAt);
+  assert.ok(completedPartial.reconciledAt);
+  await setRole('service_role');
+  await syncLateFills(owner, vault, 'replayed Kite evidence after reconciliation', [lateFill(lateComplete, 'late complete fill', 1)], 0);
+  await syncLateFills(owner, vault, 'irrelevant Kite evidence after reconciliation', [
+    lateFill(lateComplete, 'late fill before the handoff', 1, -1),
+    lateFill(lateComplete, 'late fill after the allowed window', 1, 73),
+    lateFill(lateComplete, 'unrelated tag after reconciliation', 1, 2, 'LM00000000000000'),
+  ]);
+  await syncLateFills(other, otherBroker, 'foreign Kite evidence after reconciliation', [lateFill(lateComplete, 'wrong owner after reconciliation', 1, 2)]);
+  assert.equal(await kickHandoffs(), false);
+  assert.deepEqual(await single('select money_execution_reconcile_due(20) value'), { checked: 0, changed: 0 });
+  await syncLateFills(owner, vault, 'contradictory provider evidence after reconciliation', [
+    lateFill(lateComplete, 'additional confirmed stock fill', 1, 2),
+    { ...lateFill(latePartial, 'unexpected tagged leg', 1, 2), label: 'UNPLANNED' },
+  ]);
+  assert.equal(await kickHandoffs(), true, 'a later verified fill must wake the worker even after reconciliation');
+  assert.deepEqual(await single('select money_execution_reconcile_due(20) value'), { checked: 2, changed: 2 });
+  assert.equal(await kickHandoffs(), false);
+  assert.deepEqual(await single('select money_execution_reconcile_due(20) value'), { checked: 0, changed: 0 });
+  await setRole('authenticated', owner);
+  const contradictedKite = await single('select money_execution_history(50) value');
+  for (const [basket, previous, field] of [[lateComplete, confirmedKite, 'quantity'], [latePartial, completedPartial, 'basketLegs']]) {
+    const history = contradictedKite.find(row => row.id === basket.id);
+    assert.equal(history.status, 'mismatch');
+    assert.equal(history.mismatch.field, field);
+    assert.equal(history.reconciledAt, null, 'a mismatch no longer has a current reconciliation timestamp');
+    assert.equal(history.expiresAt, previous.expiresAt);
+    assert.equal(history.version, previous.version + 1);
+    assert.equal(kiteTrades(history).length, 2);
+    assert.equal((await applied(basket.handoff)).result.orders, undefined, 'replayed receipts remain redacted after a mismatch');
+    assert.equal((await run(command('money_executions', 'handoff', basket.id, history.version))).status, 'rejected');
+    const prepareAgain = await run(command('money_executions', 'prepare', randomUUID(), 0, basket.prepare));
+    assert.equal(prepareAgain.status, 'rejected');
+    assert.match(prepareAgain.message, /already has a handoff/);
+  }
+
+  // A separate trusted statement with the same exact reference invalidates a prior unique UPI match.
+  const confirmedUpi = await readExecution(lateCases.unique.id);
+  assert.equal(confirmedUpi.status, 'reconciled');
+  assert.ok(confirmedUpi.reconciledAt);
+  function lateStatement(label, reference, amountMinor) {
+    const openingMinor = 2000000, closingMinor = openingMinor + amountMinor;
+    return { ...batchRequest, fileHash: hash(label), openingMinor, closingMinor, fromOn: lateOn, toOn: lateOn, rows: [
+      { valueOn: lateOn, amountMinor, balanceMinor: closingMinor, narrationText: label, reference },
+    ] };
+  }
+  const previewTrustedBankFact = payload => single('select money_import_preview_service($1,$2::jsonb) value', [owner, JSON.stringify(payload)]);
+  await setRole('service_role');
+  const secondBankFact = await previewTrustedBankFact(lateStatement('Separate bank posting', lateCases.unique.reference, -45000));
+  assert.equal(secondBankFact.status, 'parsed');
+  assert.equal(await kickHandoffs(), false, 'an uncommitted bank statement cannot invalidate a confirmed payment');
+  await setRole('authenticated', owner);
+  const bankReceipt = await applied(command('money_import_batches', 'commit', secondBankFact.id, secondBankFact.version));
+  const bankEntryId = bankReceipt.changed.find(row => row.resource === 'money_entries').id;
+  assert.equal((await single('select money_entry_read($1) value', [bankEntryId])).grade, 'confirmed');
+  await setRole('service_role');
+  assert.equal(await kickHandoffs(), true, 'a second confirmed bank candidate must wake reconciliation');
+  assert.deepEqual(await single('select money_execution_reconcile_due(20) value'), { checked: 1, changed: 1 });
+  assert.equal(await kickHandoffs(), false);
+  await setRole('authenticated', owner);
+  const contradictedUpi = (await single('select money_execution_history(50) value')).find(row => row.id === lateCases.unique.id);
+  assert.equal(contradictedUpi.status, 'mismatch');
+  assert.equal(contradictedUpi.mismatch.field, 'reference');
+  assert.equal(contradictedUpi.reconciledAt, null);
+  assert.equal(contradictedUpi.observations.filter(row => row.kind === 'payment' && row.grade === 'confirmed').length, 1,
+    'ambiguous evidence preserves the previous match without claiming a second payment');
+
+  // The current confirmed set can shrink or change when an earlier bank posting is reversed.
+  const originalUpi = await readExecution(execution);
+  const replacedUpi = await readExecution(lateCases.replacement.id);
+  const reconfirmedHistory = async () => (await single('select money_execution_history(50) value')).find(row => row.id === lateCases.reconfirmed.id);
+  const reconfirmedUpi = await reconfirmedHistory();
+  assert.ok(originalUpi.reconciledAt);
+  assert.ok(replacedUpi.reconciledAt);
+  assert.ok(reconfirmedUpi.reconciledAt);
+  for (const id of [confirmedEntry, replacedBankEntry, reconfirmedBankEntry]) {
+    const previous = await single('select money_entry_read($1) value', [id]);
+    await applied(command('money_entries', 'reverse', id, previous.version, { reason: 'Bank posting reversed' }));
+  }
+  await setRole('service_role');
+  const replacementFact = await previewTrustedBankFact(lateStatement('Replacement bank posting', lateCases.replacement.reference, -46000));
+  const reconfirmedFact = await previewTrustedBankFact(lateStatement('Reaffirming bank posting', lateCases.reconfirmed.reference, -45000));
+  assert.equal(replacementFact.status, 'parsed');
+  assert.equal(reconfirmedFact.status, 'parsed');
+  await setRole('authenticated', owner);
+  await applied(command('money_import_batches', 'commit', replacementFact.id, replacementFact.version));
+  await applied(command('money_import_batches', 'commit', reconfirmedFact.id, reconfirmedFact.version));
+  await setRole('service_role');
+  assert.equal(await kickHandoffs(), true, 'a removed or replaced confirmation must wake reconciliation');
+  assert.deepEqual(await single('select money_execution_reconcile_due(20) value'), { checked: 3, changed: 2 });
+  assert.equal(await kickHandoffs(), false);
+  assert.deepEqual(await single('select money_execution_reconcile_due(20) value'), { checked: 0, changed: 0 });
+  await setRole('authenticated', owner);
+  const removedConfirmation = await readExecution(execution);
+  assert.equal(removedConfirmation.status, 'mismatch', 'a bank alert or owner report cannot replace the reversed bank confirmation');
+  assert.equal(removedConfirmation.mismatch.field, 'bankEvidence');
+  assert.equal(removedConfirmation.reconciledAt, null);
+  assert.equal(removedConfirmation.reportedOutcome, 'provider_did_not_complete');
+  const changedConfirmation = await readExecution(lateCases.replacement.id);
+  assert.equal(changedConfirmation.status, 'mismatch');
+  assert.equal(changedConfirmation.reconciledAt, null);
+  assert.deepEqual(changedConfirmation.mismatch, { field: 'amountMinor', expected: 45000, observed: 46000 });
+  const renewedConfirmation = await reconfirmedHistory();
+  assert.equal(renewedConfirmation.status, 'reconciled');
+  assert.ok(Date.parse(renewedConfirmation.reconciledAt) > Date.parse(reconfirmedUpi.reconciledAt));
+  assert.equal(renewedConfirmation.version, reconfirmedUpi.version + 1);
+  assert.ok(Date.parse(renewedConfirmation.asOf) > Date.parse(reconfirmedUpi.asOf));
+  assert.equal(renewedConfirmation.observations.filter(row => row.kind === 'payment' && row.grade === 'confirmed').length, 2);
 
   // Equal CAS transactions in different folios are distinct, but overlap within each folio deduplicates.
   const casByFolio = randomUUID();

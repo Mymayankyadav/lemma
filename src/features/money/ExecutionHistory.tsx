@@ -23,6 +23,7 @@ const title = (row: ExecutionRecord) => row.title || channel[row.channel];
 const mismatchTitle: Record<string, string> = {
   amountMinor: 'Reported amount differs', quantity: 'Filled quantity differs', basketLegs: 'Broker orders differ from the accepted plan',
   payee: 'Reported payee differs', payeeLabel: 'Reported payee differs', currency: 'Reported currency differs',
+  bankEvidence: 'Bank confirmation needs review', reference: 'Multiple bank records match this reference',
 };
 const stamp = (value: string) => `${moneyDate(value)} · ${moneyClock(value)}`;
 
