@@ -4,7 +4,7 @@ import {isFlagOn} from '../flags';
 import {setV6Root} from './v6Root';
 import {loadShellFonts} from './shellFonts';
 import {setShellRoot} from './shellRoot';
-import {v7Screen,V7_DETAIL_SCREENS} from './v7Kit';
+import {v7Screen,v7ScreenFor,V7_DETAIL_SCREENS} from './v7Kit';
 import {useRouteReadingFocus} from './v7/useRouteReadingFocus';
 import {isMoneyTaskRoute} from '../features/money/taskRoute';
 import OfflineBanner from './OfflineBanner';
@@ -21,7 +21,8 @@ export default function AppShell(){
  const outlet=useOutlet(),location=useLocation(),beta=useSurfaceBeta();
  // V32: the catch-all route (an address Lemma does not know) is a v7 page of its own when v7 is on.
  const matches=useMatches();
- const notFound=matches.some(match=>(match.handle as {notFound?:boolean}|undefined)?.notFound===true);
+ const notFound=matches.some(match=>(match.handle as {notFound?:boolean}|undefined)?.notFound===true)
+  ||(!isFlagOn('money')&&v7ScreenFor(location.pathname)==='money');
  const screen=notFound&&isFlagOn('v7Shell')?'not-found':v7Screen(location.pathname,location.search),v7=screen!==null,v6=isFlagOn('v6Shell')&&!v7;
  useRouteReadingFocus(location.pathname,v7);
  useLayoutEffect(()=>{setShellRoot(v7?'v7':v6?'v6':'legacy');if(!v7)setV6Root(v6);loadShellFonts(v7);return ()=>setShellRoot('legacy');},[v6,v7]);

@@ -12,6 +12,12 @@ Stage: Harden · Status: done · Needs: — · Assigned: chat-64#unna
 Done = Full main CI and broad PRs run the same selected Playwright tests across eight runners. Targeted PRs keep four. Every selected shard is required and its diagnostic artifacts are checked.
 Scope: PR gate, main CI, workflow sharding contract, exam screenshot artifact and CI documentation.
 
+## N301 Include core Money in Beta testing
+
+Stage: Build · Status: done · Needs: — · Assigned: chat-64#unna
+Done = The existing Settings > Advanced > Beta testing switch opens core Money for opted-in devices and removes Money access on opt-out. The choice survives reloads and the five optional Money capabilities keep their independent gates.
+Scope: Money flag resolution, app routing and device activation, Settings copy and the associated regression tests.
+
 ## N299 Archive, restore and delete paths from the app
 
 Stage: Harden · Status: done · Needs: — · Assigned: chat-5130#q7zt

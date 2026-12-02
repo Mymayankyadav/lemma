@@ -1,4 +1,5 @@
 import { isFlagOn } from '../../flags';
+import { SURFACE_BETA_CHANGED } from '../../app/surfaceBetaPreference';
 import { authGeneration, authOwner } from '../authBoundary';
 import { readDeviceSession, subscribeDeviceSession } from '../deviceSession';
 import { getMode } from '../mode';
@@ -337,6 +338,7 @@ export function activateMoneyOutbox(): void {
   subscribeDeviceSession(pump);
   window.addEventListener('online', pump);
   window.addEventListener(MONEY_OUTBOX_CHANGED, pump);
+  window.addEventListener(SURFACE_BETA_CHANGED, pump);
   document.addEventListener('visibilitychange', pump);
   pump();
 }
