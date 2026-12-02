@@ -741,6 +741,36 @@
           }
         },
         {
+          "name": "viz/money-equity",
+          "type": "COLOR",
+          "modes": {
+            "day": "#A8476D",
+            "night": "#D885A2",
+            "day-hc": "#A8476D",
+            "night-hc": "#D885A2"
+          }
+        },
+        {
+          "name": "viz/money-debt",
+          "type": "COLOR",
+          "modes": {
+            "day": "#5E5D59",
+            "night": "#C2C0B6",
+            "day-hc": "#5E5D59",
+            "night-hc": "#C2C0B6"
+          }
+        },
+        {
+          "name": "viz/money-gold",
+          "type": "COLOR",
+          "modes": {
+            "day": "#935F04",
+            "night": "#E0A84F",
+            "day-hc": "#935F04",
+            "night-hc": "#E0A84F"
+          }
+        },
+        {
           "name": "foundation/sans",
           "type": "fontFamily",
           "value": "\"Lemma v7 Instrument Sans\", \"Lemma v7 Sans fallback\", sans-serif"
@@ -2069,6 +2099,39 @@
           }
         },
         {
+          "name": "viz/money-equity",
+          "type": "COLOR",
+          "description": "Equity allocation and legend marks in Money.",
+          "modes": {
+            "day": "#A8476D",
+            "night": "#D885A2",
+            "day-hc": "#A8476D",
+            "night-hc": "#D885A2"
+          }
+        },
+        {
+          "name": "viz/money-debt",
+          "type": "COLOR",
+          "description": "Debt allocation and legend marks in Money.",
+          "modes": {
+            "day": "#5E5D59",
+            "night": "#C2C0B6",
+            "day-hc": "#5E5D59",
+            "night-hc": "#C2C0B6"
+          }
+        },
+        {
+          "name": "viz/money-gold",
+          "type": "COLOR",
+          "description": "Gold allocation and legend marks in Money.",
+          "modes": {
+            "day": "#935F04",
+            "night": "#E0A84F",
+            "day-hc": "#935F04",
+            "night-hc": "#E0A84F"
+          }
+        },
+        {
           "name": "foundation/sans",
           "type": "fontFamily",
           "alias": "{foundation.raw.sans}",
@@ -2814,6 +2877,39 @@
             "night": "#F2B8CB",
             "day-hc": "#A14469",
             "night-hc": "#F2B8CB"
+          }
+        },
+        {
+          "name": "viz/money-equity",
+          "type": "COLOR",
+          "description": "Equity allocation and legend marks in Money.",
+          "modes": {
+            "day": "#A8476D",
+            "night": "#D885A2",
+            "day-hc": "#A8476D",
+            "night-hc": "#D885A2"
+          }
+        },
+        {
+          "name": "viz/money-debt",
+          "type": "COLOR",
+          "description": "Debt allocation and legend marks in Money.",
+          "modes": {
+            "day": "#787771",
+            "night": "#7E7D76",
+            "day-hc": "#787771",
+            "night-hc": "#7E7D76"
+          }
+        },
+        {
+          "name": "viz/money-gold",
+          "type": "COLOR",
+          "description": "Gold allocation and legend marks in Money.",
+          "modes": {
+            "day": "#935F04",
+            "night": "#E0A84F",
+            "day-hc": "#935F04",
+            "night-hc": "#E0A84F"
           }
         },
         {

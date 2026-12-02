@@ -427,6 +427,11 @@ export class LiveAdapter implements LemmaApi {
   // ST-5: a single owner-scoped RPC computes Today, the active resume target,
   // pending count and the daily review quota without downloading full tables.
   // N251: only the v7 screens (Today, Practice) read Home's exam block, so the legacy and v6 shells keep the plain summary.
+  if(isFlagOn('money')){
+   const result=checked(await db.rpc('money_home_summary',{p_include_exam:isFlagOn('examMode')&&currentEffectiveShell()==='v7'})) as import('../types').HomeSummary
+   const {normalizeMoneyTodayCard}=await import('../money/api')
+   return {...result,money:normalizeMoneyTodayCard(result.money)}
+  }
   if(isFlagOn('examMode')&&currentEffectiveShell()==='v7'){
    const result=await db.rpc('exam_home_summary')
    if(!result.error||!['PGRST202','42883'].includes(result.error.code))return checked(result) as import('../types').HomeSummary

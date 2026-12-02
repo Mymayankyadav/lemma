@@ -5,7 +5,7 @@ import LazyOverlay from './LazyOverlay';
 import RoutePending,{updatePendingTab,type RoutePendingHandle} from './RoutePending';
 import {useRouteIntent} from './routeIntent';
 import {dismissTopLayer,hasOpenLayer,restoreLayerFocus,topLayerOwnsHistory} from '../../ui/v7/layers';
-import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type ReactNode,type RefObject} from 'react';
+import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type PointerEvent,type ReactNode,type RefObject} from 'react';
 import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
 import {useDeviceCommands} from '../../platform/useDeviceCommands';
 import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
@@ -79,16 +79,34 @@ function SessionRow({entry}:{entry:StudyEntryRecord}){
  </div>;
 }
 
-type SearchVisit={key:string;opener:HTMLElement|null;initial?:SearchSnapshot};
-/** F. Capture: a tap opens the sheet (a block on Calendar, a thought during a session); a 350 ms press offers the four types. */
+type SearchVisit={key:string;opener:HTMLElement|null;moneyOnly?:boolean;initial?:SearchSnapshot};
+/** F. Capture: a tap follows the current destination, and a 350 ms press opens the picker. */
 function Capture(){
  const uiBeta=useSurfaceBeta();
  const [mode,setMode]=useState<'closed'|'sheet'|'picker'>('closed'),location=useLocation();
+ const navigate=useNavigate();
+ const onMoney=isFlagOn('money')&&/^\/money(?:\/|$)/.test(location.pathname);
  const screens=uiBeta;
  const timer=useRef<number|null>(null),long=useRef(false),opener=useRef<HTMLButtonElement>(null);
- useEffect(()=>{const open=()=>{opener.current?.focus({preventScroll:true});setMode('sheet');};window.addEventListener('v7:capture',open);return()=>window.removeEventListener('v7:capture',open);},[]);
- const down=()=>{if(!onCards)captureModule.warm();long.current=false;timer.current=window.setTimeout(()=>{long.current=true;setMode('picker');},350);};
- const up=()=>{if(timer.current)window.clearTimeout(timer.current);timer.current=null;};
+ useEffect(()=>{
+  const open=()=>{
+   if(onMoney){void navigate('/money/log');return;}
+   opener.current?.focus({preventScroll:true});setMode('sheet');
+  };
+  window.addEventListener('v7:capture',open);
+  return()=>window.removeEventListener('v7:capture',open);
+ },[onMoney,navigate]);
+ useEffect(()=>()=>{if(timer.current!==null)window.clearTimeout(timer.current);},[]);
+ const up=()=>{if(timer.current!==null)window.clearTimeout(timer.current);timer.current=null;};
+ const openPicker=()=>{
+  if(onMoney)opener.current?.focus({preventScroll:true});
+  setMode('picker');
+ };
+ const down=(event:PointerEvent<HTMLButtonElement>)=>{
+  if(event.button!==0)return;
+  up();if(!onCards)captureModule.warm();long.current=false;
+  timer.current=window.setTimeout(()=>{timer.current=null;long.current=true;openPicker();},350);
+ };
  const onCalendar=location.pathname.startsWith('/calendar');
  // On the card library Capture writes a new card (PLAN §6.11).
  const onCards=location.pathname==='/cards';
@@ -97,15 +115,16 @@ function Capture(){
  // R0 · F13: an error toast belongs to the screen that raised it.
  useEffect(()=>clearToasts(item=>item.tone==='danger'),[location.pathname]);
  return <>
-  <button ref={opener} type="button" className="v7-capture" aria-label="Capture" title="Capture" aria-haspopup="dialog" aria-keyshortcuts={screens&&!onCards?'N':undefined}
+  <button ref={opener} type="button" className="v7-capture" aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={onMoney?undefined:'dialog'} aria-keyshortcuts={onMoney?'N Shift+F10':screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
-   onClick={()=>{if(long.current){long.current=false;return;}if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}setMode('sheet');}}
-   onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();setMode('picker');}}}><Plus aria-hidden="true"/>
+   onContextMenu={onMoney?event=>{event.preventDefault();up();if(!long.current){long.current=true;openPicker();}}:undefined}
+   onClick={event=>{if(long.current&&event.detail>0){long.current=false;return;}long.current=false;if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}setMode('sheet');}}
+   onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();openPicker();}}}><Plus aria-hidden="true"/>
    {/* N252: shown only as the iPad's wide rail row (ipad.css). */}
-   <span className="v7-capture-label" aria-hidden="true">Capture</span>{screens&&!onCards&&<ShortcutHint keys="N"/>}</button>
+   <span className="v7-capture-label" aria-hidden="true">{onMoney?'Log money':'Capture'}</span>{screens&&!onCards&&<ShortcutHint keys="N"/>}</button>
   {mode!=='closed'&&<LazyOverlay key={mode} title="Capture" onClose={()=>setMode('closed')} source={captureModule} returnTarget={()=>opener.current}
-   bodyProps={{onClose:()=>setMode('closed'),picker:mode==='picker',initialKind:onCalendar&&mode==='sheet'?'block':null}}/>}
+   bodyProps={{onClose:()=>setMode('closed'),picker:mode==='picker',moneyFirst:onMoney,initialKind:onCalendar&&mode==='sheet'?'block':null}}/>}
  </>;
 }
 
@@ -168,6 +187,7 @@ function LibraryNav({path,pending}:{path:string;pending:number}){
  }
  return <div className="v7-rail-library-frame" data-library-more={more||undefined}>
   <nav ref={scroll} id="v7-rail-library" className="v7-rail-library" aria-label="Library"><p className="v7-eyebrow">Library</p>
+   {isFlagOn('money')&&<Link to="/money" data-v7-state="row" aria-current={path==='/money'||path.startsWith('/money/')?'page':undefined}>Money</Link>}
    {([['/proposals','Inbox'+(pending?' · '+pending:'')],['/cards','Cards'],['/atlas','Atlas'],['/tasks','Tasks'],['/practice','Practice'],['/log','Time log']] as const).map(([to,label])=><Link key={to} to={to} data-v7-state="row" aria-current={path===to||path.startsWith(to+'/')?'page':undefined}>{label}</Link>)}
   </nav>
   {more&&<button type="button" className="v7-rail-library-more" aria-controls="v7-rail-library" onClick={showMore}>More <ChevronDown aria-hidden="true" size={16}/></button>}
@@ -267,11 +287,14 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  },[key,navigation]);
  useEffect(()=>{
   const open=(event:Event)=>{
-   const opener=(event as CustomEvent<HTMLElement>).detail??document.activeElement;
-   setSearching(current=>current?.key===key?current:{key,opener:opener instanceof HTMLElement?opener:null});
+   const trigger=(event as CustomEvent<HTMLElement>).detail;
+   const candidate=trigger??document.activeElement;
+   const opener=candidate instanceof HTMLElement?candidate:null;
+   const moneyOnly=Boolean(opener?.hasAttribute('data-money-search'))||(!trigger&&/^\/money(?:\/|$)/.test(location.pathname));
+   setSearching(current=>current?.key===key?current:{key,opener,moneyOnly});
   };
   window.addEventListener('v7:search',open);return()=>window.removeEventListener('v7:search',open);
- },[key]);
+ },[key,location.pathname]);
  function searchOpener(){
   const opener=searching?.opener;
   if(opener?.isConnected&&opener!==document.body&&opener.getClientRects().length>0)return opener;
@@ -311,7 +334,17 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  useEffect(()=>{
   const keys=(event:KeyboardEvent)=>{
    if(event.target instanceof HTMLElement&&event.target.closest('input,textarea,select,[contenteditable],dialog'))return;
-   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();window.dispatchEvent(new CustomEvent('v7:search'));return;}
+   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){
+    event.preventDefault();
+    if(/^\/money(?:\/|$)/.test(location.pathname)){
+     shell.current?.querySelector<HTMLButtonElement>('main [data-money-search]')?.click();
+    }else window.dispatchEvent(new CustomEvent('v7:search'));
+    return;
+   }
+   if(!immersive&&capture&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&event.key.toLowerCase()==='n'&&/^\/money(?:\/|$)/.test(location.pathname)&&isFlagOn('money')){
+    if(event.isComposing||event.defaultPrevented||hasOpenLayer())return;
+    event.preventDefault();window.dispatchEvent(new Event('v7:capture'));return;
+   }
    if(!wide)return;
    if(event.ctrlKey||event.metaKey||event.altKey)return;
    if(event.key==='?'){event.preventDefault();setShortcuts(true);}
@@ -322,7 +355,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
    else if(!immersive&&event.key.toLowerCase()==='f'){event.preventDefault();navigate(entry?'/focus':'/?quick=1');}
   };
   window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
- },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab]);
+ },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname]);
  function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest('[data-v7-search-opener]'))searchModule.warm();}
  return <div ref={shell} className="v7-shell" data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onPointerOverCapture={event=>{if(event.pointerType==='mouse'){intent.warmLink(event.target,false);warmSearch(event.target);}}}
   onPointerDownCapture={event=>{if(event.button===0){intent.warmLink(event.target);warmSearch(event.target);}}}
@@ -351,9 +384,9 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   {baseMotion&&<div ref={announcement} className="v7-sr-only" aria-live="polite"/>}
   {dataRouter&&<><LayerBack/>{baseMotion&&<RoutePending ref={routePending} shell={shell} trigger={routeTrigger} tabs={tabs} immediate={foundations}/>}</>}
   <Fragment key={colours}>{children}</Fragment>
-  {searching?.key===key&&<LazyOverlay key={key} title="Search" full className="v7-search-dialog"
+  {searching?.key===key&&<LazyOverlay key={key} title={searching.moneyOnly?'Search Money':'Search'} full className="v7-search-dialog"
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule}
-   bodyProps={{onPick:pickSearchItem,initial:searching.initial}}/>}
+   bodyProps={{onPick:pickSearchItem,initial:searching.initial,moneyOnly:searching.moneyOnly}}/>}
   {!immersive&&<Dock className="v7-dock" navigation role="complementary" aria-label="App controls">
    <div className="v7-rail-head"><Link to="/" className="v7-rail-brand" aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link><button type="button" data-v7-search-opener="" onClick={openSearch} aria-keyshortcuts={screens?'Control+K Meta+K':undefined}><Search aria-hidden="true"/><span>Search</span>{screens?<ShortcutHint keys="⌘ / Ctrl K"/>:<kbd>⌘ / Ctrl K</kbd>}</button></div>
    <div className="v7-dock-row">

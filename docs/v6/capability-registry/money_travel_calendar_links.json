@@ -1,0 +1,27 @@
+{
+  "table": "money_travel_calendar_links",
+  "version": 1,
+  "columns": {
+    "user_id": {
+      "classification": "command-managed",
+      "appPath": "Established by the Money app session and never passed by the caller",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Owner identifier omitted from the authenticated Money export",
+      "deletionPolicy": "Removed with the owning account, decision or Calendar block"
+    },
+    "decision_id": {
+      "classification": "command-managed",
+      "appPath": "Links an exact chosen transport proof to a generic Calendar block",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed with the owning account, decision or Calendar block"
+    },
+    "calendar_block_id": {
+      "classification": "command-managed",
+      "appPath": "References the existing owner-scoped Calendar record from Money",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed with the owning account, decision or Calendar block"
+    }
+  }
+}

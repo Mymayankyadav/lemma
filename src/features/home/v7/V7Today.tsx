@@ -1,3 +1,4 @@
+import MoneyTodayCard from '../../money/MoneyTodayCard';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {formatClock,formatShortDate} from '../../../lib/format';
@@ -263,6 +264,7 @@ export default function V7Today(){
     <span className="v7-today-hours" aria-hidden="true">{stripTicks(windowMinutes).map(tick=><span key={tick.label} style={{left:tick.left+'%'}}>{tick.label}</span>)}</span>
    </Link>}
    {!beta&&dailyTargets}
+   {!beta&&isFlagOn('money')&&home.data?.money&&<MoneyTodayCard card={home.data.money}/>}
    {!beta&&(needs.total>0||pending>0)&&<section className="v7-card v7-today-needs" aria-label="Needs you">
     <h2>Needs you</h2>
     {needs.rows.map(row=>row.kind==='overdue'?<div key="overdue" className="v7-today-need"><StatusBadge tone="warning">{row.count} overdue</StatusBadge><span/>
@@ -279,6 +281,7 @@ export default function V7Today(){
    {continuePaths}
    {examRows&&<TodayUpNext>{examRows}</TodayUpNext>}
    {beta&&dailyTargets}
+   {beta&&isFlagOn('money')&&home.data?.money&&<MoneyTodayCard card={home.data.money}/>}
    <Disclosure label="Study details" mountWhenOpen>
     <Suspense fallback={<p role="status">Loading study details…</p>}><StudyDetails/></Suspense>
    </Disclosure>

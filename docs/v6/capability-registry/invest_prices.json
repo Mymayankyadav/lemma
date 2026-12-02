@@ -1,0 +1,12 @@
+{
+  "table": "invest_prices",
+  "version": 1,
+  "columns": {
+    "created_at": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"},
+    "id": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"},
+    "instrument_id": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Internal or app-only; excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"},
+    "price": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"},
+    "price_on": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"},
+    "source": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"}
+  }
+}

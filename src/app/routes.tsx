@@ -3,6 +3,7 @@ import {createLazyModule} from './lazyModule';
 import {lazyRoute} from './lazyRoute';
 import {v7Modules} from './v7/routeScreens';
 import {libraryChunk} from './v7/libraryChunk';
+import {moneyRoutes} from '../features/money/routes';
 // N150 (bug #1375): keeps an E pressed on the Inbox before its code has loaded.
 import '../features/proposals/v7/inboxEarlyKeys';
 
@@ -34,4 +35,5 @@ export const screenRoutes=[
  lazyRoute('/settings',v7?v7Modules.settings:createLazyModule(()=>import('../features/settings/Page'))),
  lazyRoute('/sign-in',v7?v7Modules.signIn:createLazyModule(()=>import('../features/sign-in/Page'))),
  lazyRoute('/kit',v7?v7Modules.kit:createLazyModule(()=>import('../features/kit/Page'))),
+ ...moneyRoutes(),
 ];

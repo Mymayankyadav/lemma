@@ -18,6 +18,8 @@ import type {
   NewCalendarBlock, StudyApi,
 } from '../../../data/study/contract';
 import {useToast} from '../../../ui/Toast';
+import {Link} from 'react-router';
+import {useTravelCalendarLink} from '../../../data/money/travelCalendar';
 import type {CalendarBlockDraft} from './blockDraft';
 import {instantInZone,suggestedBlockStart,zonedInput} from './blockTime';
 export {instantInZone,suggestedBlockStart,zonedInput} from './blockTime';
@@ -84,6 +86,10 @@ export interface BlockSheetProps {
 }
 type Frame=(props:{title:string;eyebrow:string;onClose:()=>void;busy:boolean;footer:ReactNode;children:ReactNode})=>ReactElement;
 const V6Frame:Frame=props=><Dialog {...props}/>;
+function MoneyTravelLink({blockId}:{blockId:string}){
+ const link=useTravelCalendarLink({blockId}).data;
+ return link?<Link className="v7-button v7-secondary" data-v7-state="button" to={'/money/d/'+encodeURIComponent(link.decisionId)}><span className="v7-button-label">Open travel decision in Money</span></Link>:null;
+}
 export default function BlockSheet({block,date,zone:pageZone,initialStart,onClose,onRefresh,v7=false,initialTitle,initialTaskId,initialMinutes,draft,initialProjectId,frame:V7Frame=Sheet,focusTitle=false,returnTarget,onPlaceInCalendar,onShowInCalendar}:BlockSheetProps) {
  const zone=draft?.zone??pageZone;
  const Frame=V6Frame;
@@ -316,6 +322,7 @@ const day=start.slice(0,10);
     {current&&<Picker label="Status" value={Object.keys(statuses).find(key=>statuses[key]===status)??'Planned'} options={Object.keys(statuses)} onChange={text=>setStatus(statuses[text]??'planned')}/>}
     </Disclosure>
     {error&&<p role="alert" className="v7-alert">{error}</p>}
+    {isFlagOn('money')&&current?.kind==='busy'&&<MoneyTravelLink blockId={current.id}/>}
     {current&&onShowInCalendar&&<Button variant="secondary" disabled={saving} onClick={showInCalendar}>Show in Calendar</Button>}
     {current&&!confirmDelete&&<div ref={deleteAction} className="v7-sheet-danger-zone"><Button small variant="ghost" destructive disabled={saving} onClick={()=>setConfirmDelete(true)}>Delete</Button></div>}
     {current&&confirmDelete&&<div ref={confirmation} className="v7-bs-confirm">
