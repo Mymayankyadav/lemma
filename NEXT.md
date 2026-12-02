@@ -6,6 +6,12 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N301 Include core Money in Beta testing
+
+Stage: Build · Status: done · Needs: — · Assigned: chat-64#unna
+Done = The existing Settings > Advanced > Beta testing switch opens core Money for opted-in devices and removes Money access on opt-out. The choice survives reloads and the five optional Money capabilities keep their independent gates.
+Scope: Money flag resolution, app routing and device activation, Settings copy and the associated regression tests.
+
 ## N299 Archive, restore and delete paths from the app
 
 Stage: Harden · Status: done · Needs: — · Assigned: chat-5130#q7zt

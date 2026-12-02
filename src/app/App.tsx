@@ -1,4 +1,6 @@
+import {useEffect} from 'react';
 import {surfaceBetaEnabled} from './surfaceBeta';
+import {subscribeSurfaceBeta} from './surfaceBetaPreference';
 import {StudyUiRelease} from '../data/StudyUiRelease';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createHashRouter, RouterProvider,Navigate,Outlet,type RouteObject } from 'react-router'
@@ -62,6 +64,15 @@ const routes = [{element: <AuthGate><StudyUiRelease><AppShell /></StudyUiRelease
 const router = createHashRouter(v7?[{element:<RouteHandoff/>,HydrateFallback:surfaceBetaEnabled()?RouteFallback:()=>null,children:routes}]:routes)
 router.subscribe(({navigation,location})=>trackPendingInbox(navigation.location?.pathname,location.pathname));
 export default function App(){
+ useEffect(()=>{
+  let moneyEnabled=isFlagOn('money');
+  return subscribeSurfaceBeta(()=>{
+   const enabled=isFlagOn('money');
+   if(enabled===moneyEnabled)return;
+   moneyEnabled=enabled;
+   void queryClient.invalidateQueries({queryKey:['home']});
+  });
+ },[]);
  return <ErrorBoundary><QueryClientProvider client={queryClient}><V7MotionConfig>
   <RouterProvider router={router}/><ToastHost/><PwaStatus/>
  </V7MotionConfig></QueryClientProvider></ErrorBoundary>

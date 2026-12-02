@@ -228,7 +228,7 @@ function Tutor({settings,released}:{settings:Settings;released:boolean}){
 }
 function BetaTesting(){
  const enabled=useSurfaceBeta();
- return <Group title="Beta testing" note="Try the new Today, Atlas, Paths, Tutor and Calendar screens, with updated sheets and transitions. Changes apply immediately on this device.">
+ return <Group title="Beta testing" note="Try Money and the new Today, Atlas, Paths, Tutor and Calendar screens, with updated sheets and transitions. Changes apply immediately on this device.">
   <SwitchRow label="Beta testing" checked={enabled} onChange={setSurfaceBeta}/>
  </Group>;
 }

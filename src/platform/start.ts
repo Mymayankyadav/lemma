@@ -32,6 +32,7 @@ import {offerNotificationsOnce} from './permissions';
 import {askDrift} from './drift';
 import {createNativeSessionSync} from './session';
 import {drainMoneyIntake, MONEY_INTAKE_CHANGED} from './money';
+import {SURFACE_BETA_CHANGED} from '../app/surfaceBetaPreference';
 
 const DRIFT_MS = 2 * 60_000;
 let native: LemmaNativePlugin;
@@ -383,6 +384,7 @@ export async function startNative(): Promise<void> {
   });
   await native.addListener('moneyIntakeCoverage', () => {window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));});
   window.addEventListener('online', () => {void drainMoneyIntake();});
+  window.addEventListener(SURFACE_BETA_CHANGED, () => {void drainMoneyIntake();});
   void syncPush();
   window.addEventListener(FOCUS_CHANGED, () => {void syncTimer();});
   window.addEventListener(DEVICE_PREFS_CHANGED, () => {void syncCalendar();});

@@ -3,6 +3,12 @@ import {FLAG_DEFAULTS,resolveFlags,isFlagOn,resolveEffectiveShell,currentEffecti
 import {setShellRoot} from '../../src/app/shellRoot'
 
 describe('feature flags',()=>{
+ it('enables only core Money for Beta devices and preserves explicit test overrides',()=>{
+  expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=moneyExecute'}))
+   .toEqual({...FLAG_DEFAULTS,money:true})
+  expect(resolveFlags({allowOverrides:false,search:'?flags=money'}).money).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-money'}).money).toBe(false)
+ })
  it('the shells and reviewed feature defaults are on; unreleased flags are off',()=>{
   const {v6Shell,v7Shell,v7Ruler,v7Qed,v7Spread,v7Scratch,v7Paper,v7DeskClock,v7Week,atlasV3,
     atlasAgendaV1,padLocal,uiRepairV1,tutorThreads,tutorScratch,tutorKeyInk,examMode,...rest}=FLAG_DEFAULTS

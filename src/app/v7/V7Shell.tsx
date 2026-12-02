@@ -166,17 +166,21 @@ function useTabLabelsFit(ref:RefObject<HTMLElement|null>,wide:boolean,enabled:bo
 
 function LibraryNav({path,pending}:{path:string;pending:number}){
  const scroll=useRef<HTMLElement>(null),[more,setMore]=useState(false);
+ const moneyEnabled=isFlagOn('money');
  useLayoutEffect(()=>{
   const nav=scroll.current;
   if(!nav)return;
-  const measure=()=>setMore(nav.clientHeight>0&&nav.scrollTop+nav.clientHeight<nav.scrollHeight-1);
+  const measure=()=>{
+   const lastLink=nav.lastElementChild;
+   setMore(Boolean(nav.clientHeight>0&&lastLink&&lastLink.getBoundingClientRect().bottom>nav.getBoundingClientRect().bottom+1));
+  };
   measure();
   const resize=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);
   resize?.observe(nav);
   for(const child of nav.children)resize?.observe(child);
   nav.addEventListener('scroll',measure,{passive:true});
   return()=>{resize?.disconnect();nav.removeEventListener('scroll',measure);};
- },[]);
+ },[moneyEnabled]);
  function showMore(){
   const nav=scroll.current;
   if(!nav)return;
@@ -187,7 +191,7 @@ function LibraryNav({path,pending}:{path:string;pending:number}){
  }
  return <div className="v7-rail-library-frame" data-library-more={more||undefined}>
   <nav ref={scroll} id="v7-rail-library" className="v7-rail-library" aria-label="Library"><p className="v7-eyebrow">Library</p>
-   {isFlagOn('money')&&<Link to="/money" data-v7-state="row" aria-current={path==='/money'||path.startsWith('/money/')?'page':undefined}>Money</Link>}
+   {moneyEnabled&&<Link to="/money" data-v7-state="row" aria-current={path==='/money'||path.startsWith('/money/')?'page':undefined}>Money</Link>}
    {([['/proposals','Inbox'+(pending?' · '+pending:'')],['/cards','Cards'],['/atlas','Atlas'],['/tasks','Tasks'],['/practice','Practice'],['/log','Time log']] as const).map(([to,label])=><Link key={to} to={to} data-v7-state="row" aria-current={path===to||path.startsWith(to+'/')?'page':undefined}>{label}</Link>)}
   </nav>
   {more&&<button type="button" className="v7-rail-library-more" aria-controls="v7-rail-library" onClick={showMore}>More <ChevronDown aria-hidden="true" size={16}/></button>}
