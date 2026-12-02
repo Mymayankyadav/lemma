@@ -8,7 +8,7 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 ## N305 Kotlin design tokens and trust aliases (OS-L3)
 
-Stage: Foundations · Status: open · Needs: — · Assigned: chat-847263#9tsy
+Stage: Foundations · Status: done · Needs: — · Assigned: chat-847263#9tsy
 Done = Generate Kotlin colours for all named theme families and modes, seven trust aliases, the type scale, radii and spacing from the shared design tokens. Web output is byte-identical.
 Tests: Node export checks, LOOK-0 trust alias checks for every palette and contrast mode, and a generated Kotlin snapshot.
 Scope: scripts/tokens/, aliases in src/ui/v7/design-tokens.json, token tests, docs/current/N305.md.

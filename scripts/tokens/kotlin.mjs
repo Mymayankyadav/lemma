@@ -85,14 +85,14 @@ export function renderKotlin(tokens) {
   const foundation = tokens.foundation.raw
   const keys = Object.keys(foundation)
   const scales = {
-    Type: keys.filter((key) => key.startsWith('type-')),
-    Shape: keys.filter((key) => key.startsWith('radius-')).concat([
+    Type: keys.filter((key) => key.startsWith('type-') || key === 'numeric-lg'),
+    Shape: keys.filter((key) => key.startsWith('radius-') || key === 'round').concat([
       'touch', 'button', 'button-small', 'field', 'chip', 'row', 'page-margin',
     ]),
     Space: keys.filter((key) => /^space-\d+$/.test(key)),
   }
   for (const [scale, group] of Object.entries(scales)) {
-    const names = group.map((key) => scale === 'Type' ? key.slice('type-'.length) : key)
+    const names = group.map((key) => scale === 'Type' ? key.replace(/^type-/, '') : key)
     const fields = kotlinNames(names)
     lines.push('    object ' + scale + ' {')
     group.forEach((key, i) => {
