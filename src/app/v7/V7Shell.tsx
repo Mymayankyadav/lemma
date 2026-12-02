@@ -46,6 +46,7 @@ import CaptureMenu from './CaptureMenu';
 import {captureMenuItems,captureMenuRoute,captureMenuTitle,type CaptureMenuChoice} from './captureMenuModel';
 import type {CaptureKind} from './captureModel';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
+const quickCaptureModule=createLazyModule(()=>import('./QuickCaptureSheet'));
 const searchModule=createLazyModule(()=>import('./SearchSheet'));
 
 /** PLAN §6.1: floating tab bar, session row, capture button and the three header kinds. */
@@ -87,7 +88,7 @@ type SearchVisit={key:string;opener:HTMLElement|null;moneyOnly?:boolean;initial?
  *  tap opens a small menu instead, and the drawer then opens for the one thing chosen. */
 function Capture(){
  const uiBeta=useSurfaceBeta();
- const [mode,setMode]=useState<'closed'|'sheet'|'picker'|'menu'|'focused'>('closed'),location=useLocation();
+ const [mode,setMode]=useState<'closed'|'sheet'|'picker'|'menu'|'focused'|'quick'>('closed'),location=useLocation();
  const [focusedKind,setFocusedKind]=useState<CaptureKind>('task');
  const navigate=useNavigate();
  const onMoney=isFlagOn('money')&&/^\/money(?:\/|$)/.test(location.pathname);
@@ -123,6 +124,7 @@ function Capture(){
  const menuTap=menu&&!onCards&&!onMoney;
  function pick(choice:CaptureMenuChoice){
   if(choice==='spend'||choice==='supply'||choice==='money'){setMode('closed');void navigate(captureMenuRoute[choice]);return;}
+  if(choice==='quick'){setMode('quick');return;}
   setFocusedKind(choice);setMode('focused');
  }
  return <>
@@ -135,9 +137,11 @@ function Capture(){
    onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();openPicker();}}}><Plus aria-hidden="true"/>
    {/* N252: shown only as the iPad's wide rail row (ipad.css). */}
    <span className="v7-capture-label" aria-hidden="true">{onMoney?'Log money':'Capture'}</span>{screens&&!onCards&&<ShortcutHint keys="N"/>}</button>
-  {mode==='menu'&&<CaptureMenu anchor={()=>opener.current} items={captureMenuItems({money:isFlagOn('money'),supplies:isFlagOn('moneySupplies')})}
+  {mode==='menu'&&<CaptureMenu anchor={()=>opener.current} items={captureMenuItems({money:isFlagOn('money'),supplies:isFlagOn('moneySupplies'),quick:true})}
    onPick={pick} onClose={()=>setMode(current=>current==='menu'?'closed':current)}/>}
-  {mode!=='closed'&&mode!=='menu'&&<LazyOverlay key={mode} title={mode==='focused'?captureMenuTitle[focusedKind]:'Capture'} onClose={()=>setMode('closed')} source={captureModule} returnTarget={()=>opener.current}
+  {mode==='quick'&&<LazyOverlay key="quick" title="Quick capture" onClose={()=>setMode('closed')} source={quickCaptureModule} returnTarget={()=>opener.current}
+   bodyProps={{onClose:()=>setMode('closed')}}/>}
+  {mode!=='closed'&&mode!=='menu'&&mode!=='quick'&&<LazyOverlay key={mode} title={mode==='focused'?captureMenuTitle[focusedKind]:'Capture'} onClose={()=>setMode('closed')} source={captureModule} returnTarget={()=>opener.current}
    bodyProps={{onClose:()=>setMode('closed'),picker:mode==='picker',moneyFirst:onMoney,focused:mode==='focused',
     initialKind:mode==='focused'?focusedKind:onCalendar&&mode==='sheet'?'block':null}}/>}
  </>;

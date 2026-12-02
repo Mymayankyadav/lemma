@@ -1,3 +1,4 @@
+import {resolveQuickCapture} from './quick-captures.ts';
 import {reviewableProjects} from '../v3.ts';
 import {reuseSubject} from '../v3.ts';
 import {planningFields} from '../planning.ts';
@@ -121,7 +122,7 @@ export async function undo(c:Context,a:any){
   return 'redid A'+a.action;
  }
  await rpc(c,'undo_action',{p_no:a.action,p_force:!!a.force});return 'undid A'+a.action;}
-export async function edit(c:Context,a:any){const {table,row,p:given}=await target(c,a);if(!row)throw Error('Target not found');
+export async function edit(c:Context,a:any){if(typeof a.target==='string'&&a.target.startsWith('capture:'))return resolveQuickCapture(c,a);const {table,row,p:given}=await target(c,a);if(!row)throw Error('Target not found');
  if(table==='settings'){
   c.batch!.push(settingsEditCommand(row,a.set,c.userId,a.expectedVersion));
   return 'edited settings: '+Object.keys(a.set).join(', ');

@@ -6,6 +6,14 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N303 Quick capture: text, photos and files saved for an agent to sort later
+
+Stage: Build · Status: done · Needs: N302 · Assigned: chat-7319#k4wq
+Done = With Beta testing, + › Quick capture opens a drawer with a text box, Take photo, Photos and Files (up to 10 files, 25 MB each). Save uploads the files to the private quick-captures bucket (<owner>/<file id>) and records one quick_captures row through quick_capture_save, which checks each file is the owner's and in no other capture; a retry with the same id returns the saved row. The drawer lists what is waiting to be sorted and can remove a capture (quick_capture_discard, then its files through the Storage API); Undo on the toast removes it too. Through the MCP an agent reads get(what=quick_captures) (oldest first, with 15-minute file links), opens a file with get(what=quick_capture_file, id=<capture>.<file>) (images inline), and records the result with edit target capture:<id> set {status: done|dismissed|open, outcome} through the service-role quick_capture_resolve, which checks the version. Owner-only reads; no browser DML; account-deletion write guard; owner export; FK cascade and the owner Storage sweep on account deletion. Demo keeps captures in the tab without file bytes.
+Tests: tests/mcp/sql/n303-quick-captures.mjs (PGlite, all migrations), tests/unit/data/n303-quick-captures.test.ts, tests/unit/mcp/n303-quick-captures.test.ts and tests/e2e/v7-quick-capture.spec.ts.
+Scope: supabase/migrations/20261218022400_n303_quick_captures.sql, docs/v6/capability-registry/quick_captures.json, src/data/quick-captures/*, src/app/v7/{QuickCaptureSheet,CaptureMenu,captureMenuModel,V7Shell}, shell.css, supabase/functions/mcp/{tools/quick-captures,tools/read,tools/control,server,rules}.ts, the tests above and docs/current/N303.md.
+Not: Agents acting on captures without the user asking, OCR or automatic sorting in the app, sharing files into Quick capture from other apps (the share target keeps its routes), or Quick capture outside Beta testing.
+
 ## N302 + opens a menu, Money leaves Today's header, a passkey shows amounts, the cash chart fits its card
 
 Stage: Build · Status: done · Needs: — · Assigned: chat-7319#k4wq

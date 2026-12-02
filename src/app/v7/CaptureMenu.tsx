@@ -1,12 +1,12 @@
 import {useLayoutEffect,useRef,type ComponentType,type KeyboardEvent,type SVGProps} from 'react';
 import {createPortal} from 'react-dom';
-import {Clock3,IndianRupee,MessageSquareText,Package,Wallet} from 'lucide-react';
+import {Clock3,IndianRupee,MessageSquareText,Package,Wallet,Zap} from 'lucide-react';
 import {MEANING_ICON} from '../../ui/v7/meanings';
 import {dismissTopLayer,registerLayer,requestLayerClose} from '../../ui/v7/layers';
 import type {CaptureMenuChoice,CaptureMenuItem} from './captureMenuModel';
 
 const icons:Record<CaptureMenuChoice,ComponentType<SVGProps<SVGSVGElement>>>={
- task:MEANING_ICON.task,block:Clock3,card:MEANING_ICON.card,thought:MessageSquareText,spend:IndianRupee,supply:Package,money:Wallet,
+ quick:Zap,task:MEANING_ICON.task,block:Clock3,card:MEANING_ICON.card,thought:MessageSquareText,spend:IndianRupee,supply:Package,money:Wallet,
 };
 
 /** N302 (Owner): the + button's small menu, anchored above the button like a tooltip. A pick opens the drawer for that one
