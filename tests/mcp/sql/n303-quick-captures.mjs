@@ -31,7 +31,7 @@ try{
   create function storage.filename(value text) returns text language sql immutable as
     'select (string_to_array(value,''/''))[cardinality(string_to_array(value,''/''))]';
   grant usage on schema storage to authenticated;
-  grant select,insert on storage.objects to authenticated;`);
+  grant select,insert,delete on storage.objects to authenticated;`);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  for(const name of (await readdir(dir)).filter(name=>name.endsWith('.sql')&&!name.includes('_storage')).sort())
   await db.exec(await readFile(new URL(name,dir),'utf8'));
@@ -105,15 +105,32 @@ try{
  await denied(save(randomUUID(),'Reattach',[{id:file,name:'board.jpg'}]),'22023');
  const released=ids=>one('select public.quick_capture_files_removed($1::uuid[]) result',[ids]);
  assert.deepEqual(await released([file]),{released:0,pending:1},'a file Storage still holds stays pending');
- await as(null);
- await q("delete from storage.objects where bucket_id='quick-captures' and name=$1",[owner+'/'+file]);
+ const removeObject=key=>q("delete from storage.objects where bucket_id='quick-captures' and name=$1 returning name",[key]);
+ const stored=async key=>{await as(null);const rows=await q("select name from storage.objects where name=$1",[key]);return rows.length===1;};
+ // Storage lets the owner delete only a file whose capture is gone: not a file in a capture, nor an unclaimed upload.
+ const active=await save(randomUUID(),'Notes PDF',[{id:second,name:'notes.pdf'}]);
+ assert.equal(active.attachments.length,1);
+ await as('authenticated',owner);
+ assert.deepEqual(await removeObject(owner+'/'+second),[]);
+ assert.equal(await stored(owner+'/'+second),true,'a file in a capture is never removed from under it');
+ await as('authenticated',other);
+ assert.deepEqual(await removeObject(owner+'/'+file),[]);
+ await as('authenticated',owner);
+ assert.deepEqual(await removeObject(owner+'/'+file),[{name:owner+'/'+file}]);
  await as('authenticated',other);
  assert.deepEqual(await released([file]),{released:0,pending:0},'another owner cannot release it');
  await as('authenticated',owner);
  assert.deepEqual(await released([file]),{released:1,pending:0});
  assert.deepEqual(await one('select public.quick_capture_pending_files() result'),[]);
+ // The retired key stays a tombstone: it cannot be uploaded or claimed again, so a stale cleanup can never touch a
+ // newer file under it.
+ assert.deepEqual(await q('select state from public.quick_capture_files where file_id=$1',[file]),[{state:'retired'}]);
+ await denied(q(`insert into storage.objects(bucket_id,name,owner_id,metadata) values ('quick-captures',$1,$2,$3)`,
+  [owner+'/'+file,owner,{mimetype:'image/jpeg',size:100}]));
+ await denied(save(randomUUID(),'Reuse',[{id:file,name:'board.jpg'}]),'22023');
+ assert.deepEqual(await released([file]),{released:0,pending:0});
  await denied(released(Array.from({length:101},()=>randomUUID())),'22023');
- console.log('PASS N303 quick captures: owner-only save, read and discard; exclusive file claims; durable removal; connector-only outcome');
+ console.log('PASS N303 quick captures: owner-only save, read and discard; exclusive file claims; durable removal; retired keys never reused; connector-only outcome');
 }finally{
  await db.close();
 }

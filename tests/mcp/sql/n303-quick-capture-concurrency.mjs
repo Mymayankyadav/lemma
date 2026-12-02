@@ -1,7 +1,8 @@
 // N303 (review by chat-9037#v6k2): concurrent quick-capture saves claim each file once. Two captures racing for one
 // file: the second waits on the first's claim and fails, so discarding one can never remove the other's file. Two saves
-// of the same capture id: the second waits and returns the first's row. Native PostgreSQL only: independent clients
-// must actually wait on the lock.
+// of the same capture id: the second waits and returns the first's row. Final cleanup against a save of the same key,
+// and a stale cleanup against later files, can never leave a capture pointing at a removed file. Native PostgreSQL
+// only: independent clients must actually wait on the lock.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
@@ -46,7 +47,7 @@ try{
   create function storage.filename(value text) returns text language sql immutable as
    'select (string_to_array(value,''/''))[cardinality(string_to_array(value,''/''))]';
   grant usage on schema storage to authenticated;
-  grant select,insert on storage.objects to authenticated;
+  grant select,insert,delete on storage.objects to authenticated;
  `);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  const names=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
@@ -104,7 +105,50 @@ try{
  assert.deepEqual(discarded.value,{removed:true,files:[owner+'/'+shared]});
  assert.equal(reused.ok,false);
  assert.match(reused.error,/already in another quick capture/);
- console.log('PASS N303 quick capture concurrency: one capture per file, same-id retries return one row, discarded files stay claimed');
+ const removeObject=(c,id)=>c.query("delete from storage.objects where bucket_id='quick-captures' and name=$1 returning name",[owner+'/'+id]).then(r=>r.rows);
+ const release=(c,ids)=>call(c,'select public.quick_capture_files_removed($1::uuid[]) r',[ids]);
+ const stored=async id=>(await schema.query("select 1 from storage.objects where bucket_id='quick-captures' and name=$1",[owner+'/'+id])).rowCount===1;
+ const claim=async id=>(await schema.query('select state,capture_id from public.quick_capture_files where file_id=$1',[id])).rows[0];
+
+ // Final cleanup against a save of the same key (review: check-then-claim). The cleanup removes the file and retires
+ // the key in an open transaction; the save, which claims before it checks the object, waits and then fails on the
+ // tombstone. No capture ever points at the removed file.
+ assert.deepEqual(await claim(shared),{state:'removing',capture_id:null});
+ const reuse=randomUUID();
+ const [cleaned,raced]=await compete(async c=>{
+  assert.deepEqual(await removeObject(c,shared),[{name:owner+'/'+shared}]);
+  return release(c,[shared]);
+ },c=>save(c,reuse,shared));
+ assert.equal(cleaned.ok,true,cleaned.error);
+ assert.deepEqual(cleaned.value,{released:1,pending:0});
+ assert.equal(raced.ok,false);
+ assert.match(raced.error,/already in another quick capture/);
+ assert.equal(await stored(shared),false);
+ assert.deepEqual(await claim(shared),{state:'retired',capture_id:null});
+ assert.equal((await schema.query('select 1 from public.quick_captures where id=$1',[reuse])).rowCount,0);
+
+ // A save holding a fresh key's claim (uncommitted) against a cleanup of that key: Storage refuses the delete, the
+ // release finds nothing pending, and the save commits with its file intact.
+ const fresh=randomUUID(),freshCapture=randomUUID();
+ await upload(fresh);
+ await a.query('begin');
+ const pendingSave=await save(a,freshCapture,fresh);
+ assert.equal(pendingSave.ok,true,pendingSave.error);
+ assert.deepEqual(await removeObject(b,fresh),[]);
+ assert.deepEqual((await release(b,[fresh])).value,{released:0,pending:0});
+ await a.query('commit');
+ assert.equal(await stored(fresh),true);
+ assert.deepEqual(await claim(fresh),{state:'active',capture_id:freshCapture});
+
+ // A stale cleanup still holding the retired key: it can neither upload a file under it, nor claim it, nor remove a
+ // file that is in a capture.
+ await assert.rejects(b.query("insert into storage.objects(bucket_id,name,owner_id,metadata) values ('quick-captures',$1,$2,$3)",
+  [owner+'/'+shared,owner,{mimetype:'image/jpeg',size:100}]),error=>error.code==='42501');
+ assert.deepEqual(await removeObject(b,shared),[]);
+ assert.equal((await save(b,randomUUID(),shared)).ok,false);
+ assert.deepEqual(await removeObject(b,retried),[]);
+ assert.equal(await stored(retried),true);
+ console.log('PASS N303 quick capture concurrency: one capture per file, same-id retries return one row, cleanup and save never leave a capture without its file, retired keys are never reused');
 }finally{
  for(const c of [a,b,schema])await c?.end().catch(()=>undefined);
  await admin.query('drop database if exists '+name+' with (force)').catch(()=>undefined);
