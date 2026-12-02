@@ -80,7 +80,7 @@ function SessionRow({entry}:{entry:StudyEntryRecord}){
 }
 
 type SearchVisit={key:string;opener:HTMLElement|null;moneyOnly?:boolean;initial?:SearchSnapshot};
-/** F. Capture: a tap opens the sheet (a block on Calendar, a thought during a session); a 350 ms press offers the four types. */
+/** F. Capture: a tap follows the current destination, and a 350 ms press opens the picker. */
 function Capture(){
  const uiBeta=useSurfaceBeta();
  const [mode,setMode]=useState<'closed'|'sheet'|'picker'>('closed'),location=useLocation();
@@ -98,10 +98,14 @@ function Capture(){
  },[onMoney,navigate]);
  useEffect(()=>()=>{if(timer.current!==null)window.clearTimeout(timer.current);},[]);
  const up=()=>{if(timer.current!==null)window.clearTimeout(timer.current);timer.current=null;};
+ const openPicker=()=>{
+  if(onMoney)opener.current?.focus({preventScroll:true});
+  setMode('picker');
+ };
  const down=(event:PointerEvent<HTMLButtonElement>)=>{
   if(event.button!==0)return;
   up();if(!onCards)captureModule.warm();long.current=false;
-  timer.current=window.setTimeout(()=>{timer.current=null;long.current=true;setMode('picker');},350);
+  timer.current=window.setTimeout(()=>{timer.current=null;long.current=true;openPicker();},350);
  };
  const onCalendar=location.pathname.startsWith('/calendar');
  // On the card library Capture writes a new card (PLAN §6.11).
@@ -114,9 +118,9 @@ function Capture(){
   <button ref={opener} type="button" className="v7-capture" aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={onMoney?undefined:'dialog'} aria-keyshortcuts={onMoney?'N Shift+F10':screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
-   onContextMenu={onMoney?event=>{event.preventDefault();up();if(!long.current){long.current=true;setMode('picker');}}:undefined}
+   onContextMenu={onMoney?event=>{event.preventDefault();up();if(!long.current){long.current=true;openPicker();}}:undefined}
    onClick={event=>{if(long.current&&event.detail>0){long.current=false;return;}long.current=false;if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}setMode('sheet');}}
-   onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();setMode('picker');}}}><Plus aria-hidden="true"/>
+   onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();openPicker();}}}><Plus aria-hidden="true"/>
    {/* N252: shown only as the iPad's wide rail row (ipad.css). */}
    <span className="v7-capture-label" aria-hidden="true">{onMoney?'Log money':'Capture'}</span>{screens&&!onCards&&<ShortcutHint keys="N"/>}</button>
   {mode!=='closed'&&<LazyOverlay key={mode} title="Capture" onClose={()=>setMode('closed')} source={captureModule} returnTarget={()=>opener.current}

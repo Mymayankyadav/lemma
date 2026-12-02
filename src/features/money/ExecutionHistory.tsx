@@ -11,7 +11,7 @@ import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { moneyClock, moneyDate } from './format';
-import { handoffId, useHandoffStatus } from './handoffStatus';
+import { handoffId, useHandoffSession, useHandoffStatus } from './handoffStatus';
 
 const channel: Record<ExecutionRecord['channel'], string> = { upi_intent: 'UPI handoff', kite_basket: 'Kite basket', manual: 'Manual handoff' };
 const statuses: Record<ExecutionRecord['status'], string> = {
@@ -48,7 +48,7 @@ export function ExecutionDetail({ snapshot, id }: { snapshot: MoneySnapshot; id:
   const read = useExecutionHistory(snapshot);
   const online = useOnline();
   const lookup = snapshot.mode === 'live' && handoffId.test(id) ? { executionId: id } : null;
-  const detail = useHandoffStatus(lookup, online);
+  const detail = useHandoffStatus(useHandoffSession(), lookup, online);
   const recent = (read.data ?? snapshot.executions)?.find(item => item.id === id);
   const exact = detail.data;
   const row = exact && (!recent || exact.version > recent.version)

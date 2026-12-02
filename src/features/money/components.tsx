@@ -136,14 +136,18 @@ export function MoneyTabs({ label, links, current }: { label: string; links: rea
     const row = nav.current;
     if (!secondary || !row) return;
     const active = row.querySelector<HTMLElement>('[aria-current="page"]');
-    if (active) {
-      const bounds = row.getBoundingClientRect(), tab = active.getBoundingClientRect();
-      if (tab.right > bounds.right) row.scrollLeft += tab.right - bounds.right + 12;
-      else if (tab.left < bounds.left) row.scrollLeft += tab.left - bounds.left - 12;
-    }
-    const measure = () => setMore(row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
-    measure();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    const last = row.lastElementChild;
+    const measure = () => setMore(Boolean(last && last.getBoundingClientRect().right > row.getBoundingClientRect().right));
+    const revealActive = () => {
+      if (active) {
+        const bounds = row.getBoundingClientRect(), tab = active.getBoundingClientRect();
+        if (tab.right > bounds.right) row.scrollLeft += Math.ceil(tab.right - bounds.right) + 1;
+        else if (tab.left < bounds.left) row.scrollLeft -= Math.ceil(bounds.left - tab.left) + 1;
+      }
+      measure();
+    };
+    revealActive();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(revealActive);
     observer?.observe(row);
     for (const link of row.children) observer?.observe(link);
     row.addEventListener('scroll', measure, { passive: true });

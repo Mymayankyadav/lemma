@@ -13,7 +13,7 @@ import { isNative } from '../../platform/native';
 import { Button, Field, Sheet, Switch } from '../../ui/v7/components';
 import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
-import { IntakeCoverageMessage, useDeviceIntakeStatus } from './DeviceIntakeCoverage';
+import { hasIncompleteIntakeCoverage, IntakeCoverageMessage, useDeviceIntakeStatus } from './DeviceIntakeCoverage';
 import { hasMoneyWebPin, moneyDeviceLock, setMoneyDeviceLock, setMoneyWebPin } from './appLock';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
@@ -61,7 +61,7 @@ function DeviceIntake() {
       <Switch label="Payment notifications" checked={status.notificationsEnabled} disabled={busy} onChange={value => { if (value) setGuide('notifications'); else void set('notifications', false); }}/>
       {status.notificationsEnabled && !status.notificationAccess && <p className="money-meta">Notification access is awaiting permission in Android settings.</p>}
       {status.pending != null && status.pending > 0 && <p className="money-meta">{status.pending} device alerts waiting to sync.</p>}
-      {(status.overflow || status.storageError || status.expired) && <IntakeCoverageMessage status={status}/>}
+      {hasIncompleteIntakeCoverage(status) && <IntakeCoverageMessage status={status}/>}
       {status.reconciliationId && <Button disabled={busy} onClick={() => setConfirmReconciliation(status.reconciliationId)}>Record statement reconciliation</Button>}
       {status.smsEnabled && status.smsPermission === 'granted' && <Button disabled={busy} onClick={() => void backfill()}>Read the last 90 days of alerts</Button>}</>}
     {error && <MoneyError>{error}</MoneyError>}

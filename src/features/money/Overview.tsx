@@ -49,7 +49,7 @@ function ForecastAssumption({ chart, amount }: { chart: CashChart; amount?: numb
         const scenario = risk.path === 'opening' ? 'Starting cash' : risk.path === 'delayed' ? 'If income is late, cash' : income ? 'Even with income on time, cash' : 'Projected cash';
         const verb = risk.path === 'opening' ? 'is' : risk.rangeOnly ? 'could be' : 'is projected to be';
         return <span key={risk.path}>{scenario} {verb} <strong>{hidden ? <Amount minor={difference}/> :
-          forecastEstimateText(difference)} {short ? 'short' : 'below your reserve'}</strong> on {moneyDate(risk.date)}. </span>;
+          forecastEstimateText(difference).replace('≈ ', '≈\u00a0')} {short ? 'short' : 'below your reserve'}</strong> on {moneyDate(risk.date)}. </span>;
       })}
       <Link to="/money/forecast#forecast-confidence">Plan for that</Link>
     </div>

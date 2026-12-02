@@ -106,3 +106,36 @@ for (const width of [360, 390, 412]) {
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
+
+for (const width of [360, 1440]) {
+  test(`Forecast labels and event targets fit at ${width}px and 130% text`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await setBetaTesting(page);
+    await page.goto(demo + '#/money');
+    await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+    const show = page.getByRole('button', { name: 'Show amounts', exact: true });
+    await show.click();
+    const labelsOnPreview = page.locator('.money-outlook svg').locator('.money-cash-reserve-label, .money-cash-bracket-label');
+    await expect(labelsOnPreview).toHaveCount(2);
+    await expect.poll(() => labelsOnPreview.evaluateAll(([reserve, bracket]) => {
+      const a = reserve.getBoundingClientRect(), b = bracket.getBoundingClientRect();
+      return a.top >= b.bottom + 1 || b.top >= a.bottom + 1;
+    })).toBe(true);
+
+    await page.getByRole('link', { name: 'Open cash forecast' }).click();
+    await page.getByRole('button', { name: 'Show amounts', exact: true }).click();
+    const scroll = page.locator('.money-cash-scroll');
+    const dates = scroll.locator('[data-cash-date]');
+    await expect(dates).toHaveText(labels);
+    await expect.poll(() => scroll.evaluate(node => node.scrollWidth)).toBe(await scroll.evaluate(node => node.clientWidth));
+    await expect.poll(() => dates.evaluateAll(nodes => {
+      const boxes = nodes.map(node => node.getBoundingClientRect());
+      return boxes.every((box, index) => boxes.slice(index + 1).every(next =>
+        box.right <= next.left || next.right <= box.left || box.bottom <= next.top || next.bottom <= box.top));
+    })).toBe(true);
+    const lastEvent = scroll.getByRole('button', { name: 'Cash events on Thu 3 Dec', exact: true });
+    await expect(lastEvent).toBeInViewport({ ratio: 1 });
+    await lastEvent.click();
+    await expect(page.getByRole('dialog', { name: 'Cash events on Thu 3 Dec' })).toBeVisible();
+  });
+}

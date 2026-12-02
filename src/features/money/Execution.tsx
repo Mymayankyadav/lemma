@@ -2,6 +2,7 @@ import { Shield, Smartphone } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { authGeneration, onAccountChange } from '../../data/authBoundary';
 import type { MoneyReceipt, MoneySnapshot, ProofCard } from '../../data/money/contract';
+import { moneySessionKey } from '../../data/money/session';
 import { makeMoneyCommand } from '../../data/money/value';
 import { openMoneyUpi, unlockMoney } from '../../platform/money';
 import { isNative } from '../../platform/native';
@@ -10,7 +11,7 @@ import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, MoneyEmpty, MoneyError, MoneyLink, MoneyLoading, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
-import { handoffId, handoffUnlockMs, RecordedHandoff, UnknownHandoff, useHandoffStatus } from './handoffStatus';
+import { handoffId, handoffUnlockMs, RecordedHandoff, UnknownHandoff, useHandoffSession, useHandoffStatus } from './handoffStatus';
 
 const upiAddress = /^[a-z0-9][a-z0-9._-]{0,127}@[a-z][a-z0-9.-]{1,63}$/i;
 const capMinor = 1_000_000;
@@ -82,7 +83,12 @@ export function Payees({ snapshot }: { snapshot: MoneySnapshot }) {
   </div>;
 }
 
-export function PaymentHandoff({ snapshot, id }: { snapshot: MoneySnapshot; id: string }) {
+export function PaymentHandoff(props: { snapshot: MoneySnapshot; id: string }) {
+  const sessionKey = useHandoffSession();
+  return <BoundPaymentHandoff key={sessionKey} sessionKey={sessionKey} {...props}/>;
+}
+
+function BoundPaymentHandoff({ snapshot, id, sessionKey }: { snapshot: MoneySnapshot; id: string; sessionKey: string | null }) {
   const action = useMoneyAction(), online = useOnline(), { hidden } = useMoneyPrivacy();
   const [openedId, setOpenedId] = useState<string | null>(null), [opening, setOpening] = useState(false);
   const [checking, setChecking] = useState(false), [error, setError] = useState('');
@@ -90,12 +96,12 @@ export function PaymentHandoff({ snapshot, id }: { snapshot: MoneySnapshot; id: 
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
-    const unsubscribe = onAccountChange(() => { setOpenedId(null); setChecking(false); setError(''); });
-    return () => { mounted.current = false; unsubscribe(); };
+    return () => { mounted.current = false; };
   }, []);
   const proof = snapshot.decisions.find(row => row.code === id || row.id === id);
   const decisionId = proof?.id ?? id;
-  const read = useHandoffStatus(snapshot.mode === 'live' && handoffId.test(decisionId) ? { decisionId } : null, online);
+  const lookup = snapshot.mode === 'live' && handoffId.test(decisionId) ? { decisionId } : null;
+  const read = useHandoffStatus(sessionKey, lookup, online);
   const status = read.data, prepared = status?.status === 'prepared' ? status : null;
   const ready = read.isSuccess && !read.isFetching && !checking;
   const payees = snapshot.payees ?? [];
@@ -103,11 +109,9 @@ export function PaymentHandoff({ snapshot, id }: { snapshot: MoneySnapshot; id: 
   const allowed = proof && isNative() && snapshot.mode === 'live' && proof.kind === 'purchase' && proof.status === 'chosen' && proof.chosenKey === 'buy' &&
     Date.parse(proof.expiresAt) > Date.now() && proof.watermark === snapshot.watermark && proof.amountMinor > 0 && proof.amountMinor <= Math.min(capMinor, snapshot.settings.upiHandoffCapMinor ?? capMinor) &&
     typeof safe === 'number' && proof.amountMinor <= safe && !proof.rules.some(rule => rule.hard && !rule.passed);
-  function currentRequest() {
-    const generation = authGeneration();
-    return () => mounted.current && generation === authGeneration();
-  }
-  async function checkStatus(current = currentRequest(), preparedRequest = false) {
+  const current = () => mounted.current && sessionKey !== null && sessionKey === moneySessionKey();
+  async function checkStatus(preparedRequest = false) {
+    if (!current()) return;
     setChecking(true);
     const next = await read.refetch();
     if (current() && next.isSuccess) {
@@ -117,22 +121,20 @@ export function PaymentHandoff({ snapshot, id }: { snapshot: MoneySnapshot; id: 
   }
   async function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!allowed || !proof || hidden || !online || !ready || status) return;
+    if (!allowed || !proof || hidden || !online || !ready || status || !current()) return;
     const fields = new FormData(event.currentTarget);
     const payee = payees.find(row => row.id === formText(fields, 'payeeId'));
     if (!payee) { setError('Choose a saved payee.'); return; }
     setError('');
-    const current = currentRequest();
     const command = makeMoneyCommand('money_executions', 'prepare', { decisionId: proof.id, channel: 'upi_intent', payeeId: payee.id, noteText: formText(fields, 'note') });
     const result = await action.doCommand(command);
-    if (!result && current()) await checkStatus(current, true);
+    if (!result) await checkStatus(true);
   }
   async function handoff() {
-    if (!allowed || !proof || hidden || !ready || !prepared || !prepared.expiresAt || openedId || attempted.current || !online) return;
+    if (!allowed || !proof || hidden || !ready || !prepared || !prepared.expiresAt || openedId || attempted.current || !online || !current()) return;
     const expiresAt = Math.min(Date.parse(proof.expiresAt), Date.parse(prepared.expiresAt));
     if (!(Date.now() < expiresAt)) { void checkStatus(); return; }
     attempted.current = true; setOpening(true); setError('');
-    const current = currentRequest();
     try {
       await unlockMoney();
     } catch {
@@ -142,33 +144,33 @@ export function PaymentHandoff({ snapshot, id }: { snapshot: MoneySnapshot; id: 
     }
     try {
       if (!current()) return;
-      if (!(Date.now() < expiresAt)) { await checkStatus(current); return; }
+      if (!(Date.now() < expiresAt)) { await checkStatus(); return; }
       const unlockExpiresAt = Date.now() + handoffUnlockMs;
       const result = await action.doCommand(makeMoneyCommand('money_executions', 'handoff', {}, prepared.id, prepared.version));
       if (!current()) return;
       const uri = result?.status === 'applied' ? handoffUri(result, proof) : null;
-      if (uri && Date.now() < Math.min(expiresAt, unlockExpiresAt)) {
-        const launch = await openMoneyUpi(uri, { alreadyUnlocked: true });
+      const launchExpiresAt = Math.min(expiresAt, unlockExpiresAt);
+      if (uri && Date.now() < launchExpiresAt) {
+        const launch = await openMoneyUpi(uri, { alreadyUnlocked: true, expiresAt: launchExpiresAt });
         if (!current()) return;
         if (launch.opened) { setOpenedId(prepared.id); return; }
       }
-      await checkStatus(current);
+      await checkStatus();
     } catch {
-      if (current()) await checkStatus(current);
+      await checkStatus();
     }
     finally { attempted.current = false; setOpening(false); }
   }
   async function cancel() {
-    if (!prepared || opening || !online) return;
-    const current = currentRequest();
+    if (!prepared || opening || !online || !current()) return;
     const result = await action.doCommand(makeMoneyCommand('money_executions', 'cancel', {}, prepared.id, prepared.version), { label: 'Handoff cancelled' });
-    if (!result && current()) await checkStatus(current);
+    if (!result) await checkStatus();
   }
   if (!openedId && status && (status.handedOffAt || !allowed) && !opening) return <RecordedHandoff execution={status} provider="UPI"/>;
-  if (handoffId.test(decisionId) && !openedId && !opening && (read.isError || checking || (!online && !status)))
+  if (lookup && !openedId && !opening && (read.isError || checking || (!online && !status)))
     return <UnknownHandoff online={online} retry={() => void checkStatus()}/>;
+  if (lookup && read.isPending) return <MoneyLoading/>;
   if (!proof || (!allowed && !openedId)) return <MoneyEmpty title="Prepare a new purchase proof first" action={<MoneyLink to="/money/ask">Ask Lemma</MoneyLink>}>The purchase needs a current decision, enough safe-to-spend and an amount within the handoff cap.</MoneyEmpty>;
-  if (read.isPending) return <MoneyLoading/>;
   return <div className="money-stack"><ShowAmounts/>
     <MoneySection title="Payment details"><div className="v7-card money-list"><MoneyRow title={<PrivateText>{proof.title}</PrivateText>} leading={<Smartphone/>} trailing={<Amount minor={proof.amountMinor} detail/>}/></div></MoneySection>
     {openedId ? <MoneyEmpty title="Opened the UPI app" action={<MoneyLink to={`/money/executions/${openedId}`}>See handoff status</MoneyLink>}>

@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import io.github.mymayankyadav.lemma.MoneyIntakeCoverage.Marker;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.text.SimpleDateFormat;
@@ -25,24 +26,13 @@ public final class MoneyIntake {
     private static final String NAME="lemma.money.intake", KEY="lemma.money.intake.v1";
     private static final long RETENTION_MS=90L*86400000;
     private static SharedPreferences prefs(Context context) { return context.getSharedPreferences(NAME,Context.MODE_PRIVATE); }
-    private static SharedPreferences coveragePrefs(Context context) { return context.getSharedPreferences(NAME+".coverage",Context.MODE_PRIVATE); }
+    private static final MoneyIntakeCoverage coverage=new MoneyIntakeCoverage();
     private static long consentGeneration=0;
-    private static Coverage memoryCoverage;
-    static final class Coverage {
-        final String owner, revision;
-        final int issues;
-        Coverage(String owner,int issues,String revision) {
-            this.owner=owner;
-            this.issues=issues;
-            this.revision=revision;
-        }
-        boolean has(int issue) { return (issues & issue)!=0; }
-    }
     static final class Status {
         final boolean smsEnabled,notificationsEnabled;
         final Integer pending;
-        final Coverage coverage;
-        Status(boolean smsEnabled,boolean notificationsEnabled,Integer pending,Coverage coverage) {
+        final Marker coverage;
+        Status(boolean smsEnabled,boolean notificationsEnabled,Integer pending,Marker coverage) {
             this.smsEnabled=smsEnabled;
             this.notificationsEnabled=notificationsEnabled;
             this.pending=pending;
@@ -56,9 +46,16 @@ public final class MoneyIntake {
     }
     public static synchronized void clear(Context context) {
         consentGeneration++;
-        memoryCoverage=null;
-        prefs(context).edit().clear().apply();
-        coveragePrefs(context).edit().clear().apply();
+        SharedPreferences settings=prefs(context);
+        try {
+            Object savedOwner=settings.getAll().get("owner");
+            // The native session has already been removed. The queue's previously verified owner still owns this gap.
+            if(savedOwner instanceof String && !((String)savedOwner).isEmpty() && (settings.contains("iv") || settings.contains("data"))) {
+                recordCoverage(context,(String)savedOwner,MoneyIntakeQueue.SIGN_OUT_LOSS,true);
+            }
+        } finally {
+            settings.edit().clear().apply();
+        }
     }
 
     private static boolean sessionMatches(Context context,String owner) {
@@ -73,8 +70,8 @@ public final class MoneyIntake {
     public static synchronized void enable(Context context,String owner,boolean sms,boolean notifications) {
         if(!sessionMatches(context,owner)) throw new SecurityException("Sign in before enabling Money intake");
         SharedPreferences settings=prefs(context);
-        SharedPreferences.Editor editor=settings.edit().putString("owner",owner).putBoolean("sms",sms).putBoolean("notifications",notifications);
         try {
+            SharedPreferences.Editor editor=settings.edit().putString("owner",owner).putBoolean("sms",sms).putBoolean("notifications",notifications);
             if(!owner.equals(settings.getString("owner","")) || (!sms && !notifications)) {
                 editor.remove("iv").remove("data");
             } else {
@@ -83,14 +80,14 @@ public final class MoneyIntake {
                         source -> sms && "sms".equals(source) || notifications && "notification".equals(source),false);
                     seal(editor,rows,owner);
                 } catch(MoneyIntakeQueue.Unavailable unreadable) {
-                    mark(context,settings,owner,MoneyIntakeQueue.STORAGE_ERROR,false);
+                    mark(context,owner,MoneyIntakeQueue.STORAGE_ERROR,false);
                     // Leave the existing ciphertext in place while applying the new consent.
                 }
             }
             if(!sessionMatches(context,owner)) throw new SecurityException("Account changed");
             if(!editor.commit()) throw new MoneyIntakeQueue.Unavailable();
         } catch(RuntimeException failed) {
-            mark(context,settings,owner,MoneyIntakeQueue.STORAGE_ERROR,false);
+            mark(context,owner,MoneyIntakeQueue.STORAGE_ERROR,false);
             throw new MoneyIntakeQueue.Unavailable();
         }
         consentGeneration++;
@@ -136,27 +133,44 @@ public final class MoneyIntake {
     private static boolean queueOwnedBy(Context context,SharedPreferences settings,String owner) {
         return sessionMatches(context,owner) && owner.equals(settings.getString("owner",""));
     }
-    private static Coverage coverage(Context context,String owner) {
-        if(memoryCoverage!=null && memoryCoverage.owner.equals(owner)) return memoryCoverage;
-        try {
-            SharedPreferences saved=coveragePrefs(context);
-            if(owner.equals(saved.getString("owner",""))) {
-                return new Coverage(owner,saved.getInt("issues",0),saved.getString("revision",null));
+    private static MoneyIntakeCoverage.Store coverageStore(Context context) {
+        return new MoneyIntakeCoverage.Store() {
+            private SharedPreferences preferences() {
+                return context.getSharedPreferences(NAME+".coverage",Context.MODE_PRIVATE);
             }
-        } catch(RuntimeException unavailable) { /* A new issue can still be shown from memory. */ }
-        return new Coverage(owner,0,null);
+            @Override public Marker read(String owner) {
+                SharedPreferences saved=preferences();
+                String issues="issues:"+owner,revision="revision:"+owner;
+                if(saved.contains(issues) || saved.contains(revision)) return readMarker(saved,issues,revision);
+                if(owner.equals(saved.getAll().get("owner"))) {
+                    return readMarker(saved,"issues","revision");
+                }
+                return null;
+            }
+            private Marker readMarker(SharedPreferences saved,String issues,String revision) {
+                int flags=saved.getInt(issues,0);
+                String id=saved.getString(revision,null);
+                if(flags==0 || id==null || id.isEmpty()) throw new MoneyIntakeQueue.Unavailable();
+                return new Marker(flags,id);
+            }
+            @Override public boolean write(String owner,Marker marker) {
+                SharedPreferences saved=preferences();
+                String issues="issues:"+owner,revision="revision:"+owner;
+                SharedPreferences.Editor editor=saved.edit();
+                if(owner.equals(saved.getAll().get("owner"))) editor.remove("owner").remove("issues").remove("revision");
+                if(marker==null) editor.remove(issues).remove(revision);
+                else editor.putInt(issues,marker.issues).putString(revision,marker.revision);
+                return editor.commit();
+            }
+        };
     }
-    private static void mark(Context context,SharedPreferences settings,String owner,int issue,boolean newGap) {
-        if(!queueOwnedBy(context,settings,owner)) return;
-        Coverage before=coverage(context,owner);
-        if(!newGap && before.has(issue)) return;
-        Coverage next=new Coverage(owner,before.issues|issue,UUID.randomUUID().toString());
-        memoryCoverage=next;
-        try {
-            coveragePrefs(context).edit().putString("owner",owner).putInt("issues",next.issues)
-                .putString("revision",next.revision).commit();
-        } catch(RuntimeException unavailable) { /* The in-process warning still identifies the gap. */ }
-        LemmaNativePlugin.signal("moneyIntakeCoverage");
+    private static void mark(Context context,String owner,int issue,boolean newGap) {
+        if(sessionMatches(context,owner)) recordCoverage(context,owner,issue,newGap);
+    }
+    private static void recordCoverage(Context context,String owner,int issue,boolean newGap) {
+        if(coverage.mark(coverageStore(context),owner,issue,newGap)) {
+            LemmaNativePlugin.signal("moneyIntakeCoverage");
+        }
     }
     private static MoneyIntakeQueue.Store store(Context context,SharedPreferences settings,String owner) {
         return new MoneyIntakeQueue.Store() {
@@ -167,11 +181,11 @@ public final class MoneyIntake {
                 if(!queueOwnedBy(context,settings,owner)) throw new SecurityException("Account changed");
                 if(!editor.commit()) throw new MoneyIntakeQueue.Unavailable();
             }
-            @Override public void mark(int issue,boolean newGap) { MoneyIntake.mark(context,settings,owner,issue,newGap); }
+            @Override public void mark(int issue,boolean newGap) { MoneyIntake.mark(context,owner,issue,newGap); }
         };
     }
     public static synchronized void markBackfillIncomplete(Context context,Consent consent) {
-        if(currentConsent(context,consent)) mark(context,prefs(context),consent.owner,MoneyIntakeQueue.OVERFLOW,true);
+        if(currentConsent(context,consent)) mark(context,consent.owner,MoneyIntakeQueue.OVERFLOW,true);
     }
     public static synchronized void receive(Context context,Consent consent,String sender,String raw,long at) {
         if(!currentConsent(context,consent)) return;
@@ -193,18 +207,25 @@ public final class MoneyIntake {
         } catch(MoneyIntakeQueue.Unavailable unavailable) {
             // The queue has already recorded a non-sensitive coverage warning.
         } catch(Exception failed) {
-            mark(context,settings,owner,MoneyIntakeQueue.STORAGE_ERROR,true);
+            mark(context,owner,MoneyIntakeQueue.STORAGE_ERROR,true);
         }
     }
     public static synchronized Status status(Context context,String owner) {
+        if(!sessionMatches(context,owner)) return new Status(false,false,0,MoneyIntakeCoverage.COMPLETE);
+        MoneyIntakeCoverage.Store warnings=coverageStore(context);
         SharedPreferences settings=prefs(context);
-        if(!queueOwnedBy(context,settings,owner)) return new Status(false,false,0,new Coverage(owner,0,null));
-        Integer count;
+        boolean sms=false,notifications=false;
         try {
-            count=MoneyIntakeQueue.active(store(context,settings,owner),System.currentTimeMillis()-RETENTION_MS,
-                source -> sourceEnabled(settings,source),false).length();
-        } catch(MoneyIntakeQueue.Unavailable unavailable) { count=null; }
-        return new Status(sourceEnabled(settings,"sms"),sourceEnabled(settings,"notification"),count,coverage(context,owner));
+            if(!owner.equals(settings.getString("owner",""))) return new Status(false,false,0,coverage.get(warnings,owner));
+            sms=sourceEnabled(settings,"sms");
+            notifications=sourceEnabled(settings,"notification");
+            int count=MoneyIntakeQueue.active(store(context,settings,owner),System.currentTimeMillis()-RETENTION_MS,
+                source -> sourceEnabled(settings,source),true).length();
+            return new Status(sms,notifications,count,coverage.get(warnings,owner));
+        } catch(RuntimeException unavailable) {
+            mark(context,owner,MoneyIntakeQueue.STORAGE_ERROR,false);
+            return new Status(sms,notifications,null,coverage.get(warnings,owner));
+        }
     }
     public static synchronized JSONArray pending(Context context,String owner) {
         SharedPreferences settings=prefs(context);
@@ -230,22 +251,34 @@ public final class MoneyIntake {
         MoneyIntakeQueue.save(queue,kept,false);
     }
     public static synchronized void reconcile(Context context,String owner,String revision) {
+        if(!sessionMatches(context,owner)) throw new SecurityException("Account changed");
         SharedPreferences settings=prefs(context);
-        if(!queueOwnedBy(context,settings,owner)) throw new SecurityException("Account changed");
-        if(revision==null || !revision.equals(coverage(context,owner).revision)) throw new IllegalStateException("Coverage changed");
-        MoneyIntakeQueue.Store queue=store(context,settings,owner);
-        try { MoneyIntakeQueue.load(queue,false); }
-        catch(MoneyIntakeQueue.Unavailable unreadable) {
-            if(!revision.equals(coverage(context,owner).revision)) throw new IllegalStateException("Coverage changed");
-            MoneyIntakeQueue.save(queue,new JSONArray(),false);
+        MoneyIntakeCoverage.Store warnings=coverageStore(context);
+        Marker reviewed=coverage.get(warnings,owner);
+        if(revision==null || !revision.equals(reviewed.revision)) throw new IllegalStateException("Coverage changed");
+        if(queueOwnedBy(context,settings,owner)) {
+            MoneyIntakeQueue.Store queue=store(context,settings,owner);
+            try { MoneyIntakeQueue.load(queue,false); }
+            catch(MoneyIntakeQueue.Unavailable unreadable) {
+                if(!revision.equals(coverage.get(warnings,owner).revision)) throw new IllegalStateException("Coverage changed");
+                MoneyIntakeQueue.save(queue,new JSONArray(),false);
+            }
+            JSONArray remaining=MoneyIntakeQueue.active(queue,System.currentTimeMillis()-RETENTION_MS,
+                source -> sourceEnabled(settings,source),true);
+            if(reviewed.has(MoneyIntakeQueue.STORAGE_ERROR)) MoneyIntakeQueue.save(queue,remaining,false);
         }
-        JSONArray remaining=MoneyIntakeQueue.active(queue,System.currentTimeMillis()-RETENTION_MS,
-            source -> sourceEnabled(settings,source),true);
-        if(!revision.equals(coverage(context,owner).revision)) throw new IllegalStateException("Coverage changed");
-        if(coverage(context,owner).has(MoneyIntakeQueue.STORAGE_ERROR)) MoneyIntakeQueue.save(queue,remaining,false);
-        if(!queueOwnedBy(context,settings,owner) || !coveragePrefs(context).edit().clear().commit())
+        if(!sessionMatches(context,owner) || !coverage.reconcile(warnings,owner,revision))
             throw new MoneyIntakeQueue.Unavailable();
-        memoryCoverage=null;
         LemmaNativePlugin.signal("moneyIntakeCoverage");
+    }
+
+    public static synchronized void forgetDeletedOwner(Context context,String owner) {
+        if(!sessionMatches(context,owner)) throw new SecurityException("Account changed");
+        SharedPreferences settings=prefs(context);
+        if(owner.equals(settings.getString("owner",""))) {
+            consentGeneration++;
+            if(!settings.edit().clear().commit()) throw new MoneyIntakeQueue.Unavailable();
+        }
+        if(!coverage.forget(coverageStore(context),owner)) throw new MoneyIntakeQueue.Unavailable();
     }
 }

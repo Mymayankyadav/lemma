@@ -34,15 +34,20 @@ export function IntakeCoverageMessage({ status }: { status: NativeMoneyIntakeSta
     {status.overflow && <p>The device alert limit was reached. Some alerts may be missing.</p>}
     {status.storageError && <p>Android could not read or save the encrypted alert queue. Some alerts may be missing.</p>}
     {status.expired && <p>Some device alerts aged out before they synced.</p>}
+    {status.signOutLoss && <p>Some unsynced alerts were cleared when you signed out or switched accounts.</p>}
     <p>Reconcile the affected period against bank or card statements.</p>
     <MoneyLink to="/money/import">Import a statement</MoneyLink>
   </div>;
 }
 
+export function hasIncompleteIntakeCoverage(status: NativeMoneyIntakeStatus) {
+  return status.overflow || status.storageError || status.expired || status.signOutLoss;
+}
+
 export function DeviceIntakeCoverage({ live }: { live: boolean }) {
   const read = useDeviceIntakeStatus(live && isNative());
   const status = read.data;
-  if (!live || !isNative() || !status?.available || !(status.overflow || status.storageError || status.expired)) return null;
+  if (!live || !isNative() || !status?.available || !hasIncompleteIntakeCoverage(status)) return null;
   return <section className="v7-card money-stack">
     <IntakeCoverageMessage status={status}/>
     <MoneyLink to="/money/settings">Manage Android alert coverage</MoneyLink>

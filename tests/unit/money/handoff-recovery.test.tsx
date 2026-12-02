@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { authOwner, publishAuth } from '../../../src/data/authBoundary';
+import { publishDeviceSessionChange } from '../../../src/data/deviceSession';
 import type { MoneyCommand, MoneyReceipt, MoneySnapshot, ProofCard } from '../../../src/data/money/contract';
 import type { ExecutionLookup, ExecutionRecord } from '../../../src/data/money/execution-record';
 import { buildMoneyPersona } from '../../../src/data/money/persona';
@@ -15,6 +16,11 @@ import { MoneyPrivacyProvider } from '../../../src/features/money/components';
 const fixture = vi.hoisted(() => ({
   api: { command: vi.fn(), executionStatus: vi.fn(), kitePublicKey: vi.fn() },
   unlock: vi.fn(), openUpi: vi.fn(),
+  deviceSession: null as { ownerId: string; sessionId: string } | null,
+}));
+vi.mock('../../../src/data/deviceSession', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/data/deviceSession')>(),
+  readDeviceSession: () => fixture.deviceSession,
 }));
 vi.mock('../../../src/data/money', () => ({ getMoneyApi: () => fixture.api }));
 vi.mock('../../../src/platform/native', () => ({ isNative: () => true }));
@@ -51,11 +57,13 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   publishAuth({ id: owner });
+  fixture.deviceSession = { ownerId: owner, sessionId: 'initial-session' };
   fixture.unlock.mockResolvedValue(undefined);
   fixture.api.kitePublicKey.mockResolvedValue('FixtureKey123');
 });
 afterEach(() => {
   publishAuth(null);
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -161,5 +169,55 @@ it.each(['upi_intent', 'kite_basket'] as const)('abandons a %s confirmation when
     expect(fixture.api.command).not.toHaveBeenCalled();
     expect(fixture.openUpi).not.toHaveBeenCalled();
     expect(host.querySelector('form[action*="kite.zerodha"]')).toBeNull();
+  } finally { await close(); }
+});
+
+it.each(['upi_intent', 'kite_basket'] as const)('requires new device confirmation after the same owner replaces their %s session', async channel => {
+  const { live, record } = purchaseFixture(channel);
+  const { host, render, close } = mountedHandoff(channel);
+  let finishUnlock!: () => void;
+  fixture.unlock.mockReturnValueOnce(new Promise<void>(resolve => { finishUnlock = resolve; }));
+  fixture.api.executionStatus.mockResolvedValue(record);
+  try {
+    await render(live);
+    await assertView(() => expect(button(host, 'Confirm on this device')?.disabled).toBe(false));
+    await act(async () => button(host, 'Confirm on this device')!.click());
+    await assertView(() => expect(fixture.unlock).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      fixture.deviceSession = { ownerId: owner, sessionId: 'replacement-session' };
+      publishDeviceSessionChange();
+      finishUnlock();
+    });
+    expect(authOwner()).toBe(owner);
+    expect(fixture.api.command).not.toHaveBeenCalled();
+    expect(fixture.openUpi).not.toHaveBeenCalled();
+    expect(host.querySelector('form[action*="kite.zerodha"]')).toBeNull();
+    await assertView(() => expect(button(host, 'Confirm on this device')?.disabled).toBe(false));
+  } finally { await close(); }
+});
+
+it.each(['upi_intent', 'kite_basket'] as const)('shows %s status instead of launching after device confirmation has expired', async channel => {
+  let now = Date.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
+  const { live, record } = purchaseFixture(channel);
+  const { host, render, close } = mountedHandoff(channel);
+  let stored = record;
+  fixture.api.executionStatus.mockImplementation(async () => stored);
+  fixture.api.command.mockImplementation(async (command: MoneyCommand): Promise<MoneyReceipt> => {
+    stored = { ...record, status: 'handed_off', version: 2, handedOffAt: new Date(now).toISOString() };
+    now += 30_001;
+    return { status: 'applied', operationId: command.operationId, actionNo: 1, changed: [], conflict: null,
+      result: channel === 'upi_intent'
+        ? { channel, reference: 'LM00000000000001', amountMinor: 45_000, vpa: 'fixture@okbank', payeeLabel: 'Fixture recipient' }
+        : { channel, reference: 'LM00000000000001', orders: [{ tradingsymbol: 'FIXTURE', exchange: 'NSE', transaction_type: 'BUY', quantity: 1, price: 450, order_type: 'LIMIT', product: 'CNC' }] } };
+  });
+  try {
+    await render(live);
+    await assertView(() => expect(button(host, 'Confirm on this device')?.disabled).toBe(false));
+    await act(async () => button(host, 'Confirm on this device')!.click());
+    await assertView(() => expect(host.textContent).toContain('Handoff already recorded'));
+    expect(fixture.openUpi).not.toHaveBeenCalled();
+    expect(host.querySelector('form[action*="kite.zerodha"]')).toBeNull();
+    expect(fixture.api.command).toHaveBeenCalledTimes(1);
   } finally { await close(); }
 });

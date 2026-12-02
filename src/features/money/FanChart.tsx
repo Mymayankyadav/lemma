@@ -19,11 +19,23 @@ type ScaleEdge = 'up' | 'down';
 type CashPathKey = 'expected' | 'delayed';
 type IndexedCash = { date: string; index: number; value: number };
 
-function plotWidth(available: number, labels: number[], inset: number) {
-  const last = labels.length - 1;
-  const spacing = labels.slice(1).reduce((max, width, index) => Math.max(max,
-    labels[index] * (index === 0 ? 1 : 0.5) + width * (index + 1 === last ? 1 : 0.5) + 3), 0);
-  return Math.max(available, Math.ceil(spacing * last + inset));
+function layoutDates(available: number, labels: number[]) {
+  const left = Math.ceil(Math.max(10, labels[0] / 2 + 4));
+  const rightInset = Math.ceil(Math.max(12, labels[labels.length - 1] / 2 + 4));
+  function neededWidth(stride: 1 | 2) {
+    const spacing = labels.slice(stride).reduce((max, label, index) =>
+      Math.max(max, ((labels[index] + label) / 2 + 3) / stride), 0);
+    return Math.ceil(left + spacing * (labels.length - 1) + rightInset);
+  }
+  const singleRow = neededWidth(1);
+  // At large text sizes use a second row if it keeps the full time axis in view.
+  const stagger = singleRow > available && neededWidth(2) <= available;
+  const width = stagger ? available : Math.max(available, singleRow);
+  return { width, left, right: width - rightInset, stagger };
+}
+
+function markerOffset(coordinate: number, extent: number) {
+  return `clamp(0px, calc(${100 * coordinate / extent}% - var(--v7-touch) / 2), calc(100% - var(--v7-touch)))`;
 }
 
 function offScale(points: CashPoint[], key: CashPathKey, cap: number) {
@@ -117,7 +129,7 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
   const id = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const plot = useRef<SVGSVGElement>(null);
-  const [{ available, labelWidths }, setLayout] = useState<{ available: number; labelWidths: number[] }>({ available: 300, labelWidths: [] });
+  const [{ available, labelWidths, labelHeight }, setLayout] = useState({ available: 300, labelWidths: [] as number[], labelHeight: 16 });
   const { points, openingMinor, reserveMinor, certainty, expectedIncome, decision } = chart;
   const tickLabels = points.map((point, index) => points.length > 7 || index === points.length - 1 ||
     point.date === expectedIncome?.date || /-(?:01|30|31)$/.test(point.date) ? plotDate(point.date) : moneyDate(point.date, true));
@@ -130,9 +142,12 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
     if (!visible || !container || !node) return;
     const measure = () => {
       const available = container.clientWidth;
-      const labelWidths = Array.from(node.querySelectorAll<SVGTextElement>('[data-cash-date]'), text => text.getComputedTextLength?.() ?? 0);
-      if (available > 0) setLayout(prior => available === prior.available && labelWidths.length === prior.labelWidths.length &&
-        labelWidths.every((value, index) => value === prior.labelWidths[index]) ? prior : { available, labelWidths });
+      const ticks = [...node.querySelectorAll<SVGTextElement>('[data-cash-date]')];
+      const labelWidths = ticks.map(tick => tick.getComputedTextLength?.() ?? 0);
+      const labelHeight = ticks[0]?.getBBox?.().height || 16;
+      if (available > 0) setLayout(prior => available === prior.available && labelHeight === prior.labelHeight &&
+        labelWidths.length === prior.labelWidths.length && labelWidths.every((value, index) => value === prior.labelWidths[index])
+        ? prior : { available, labelWidths, labelHeight });
     };
     measure();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
@@ -148,18 +163,18 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
 
   const first = points[0], last = points[points.length - 1];
   const widths = dateLabels.map((label, index) => labelWidths[index] || label.length * 7);
-  const width = plotWidth(available, widths, 22);
-  const left = 10, right = width - 12;
+  const { width, left, right, stagger } = layoutDates(available, widths);
   const start = openingMinor ?? first.expected ?? first.delayed ?? 0;
   const cap = Math.max(100, 1.5 * Math.max(start, reserveMinor));
   const overflow = (['expected', 'delayed'] as const).map(key => offScale(points, key, cap));
   const above = overflow.flatMap(({ key, firstHigh, lastHigh }) => firstHigh ? [{ key, firstHigh, lastHigh }] : []);
   const below = overflow.flatMap(({ key, firstLow, lowest }) => firstLow && lowest ? [{ key, firstLow, lowest }] : []);
-  const rowHeight = Math.ceil(Math.max(18, (widths[0] ?? 0) * 0.6));
-  const top = 10 + above.length * rowHeight;
-  const bottom = top + (preview ? 100 : 154);
-  const height = bottom + 26 + (below.length + (openingMinor !== undefined && openingMinor < 0 ? 1 : 0)) * rowHeight;
-  const dateY = height - 3;
+  const rowHeight = Math.ceil(labelHeight + 3);
+  const top = 6 + above.length * rowHeight;
+  const bottom = top + Math.max(preview ? 88 : 148, 4 * rowHeight);
+  const negativeOpening = Number(openingMinor !== undefined && openingMinor < 0);
+  const dateY = bottom + (below.length + negativeOpening + 1) * rowHeight + 3;
+  const height = dateY + (stagger ? rowHeight : 0) + 4;
   const y = scaleLinear().domain([0, cap]).range([bottom, top]);
   const yMarker = (value: number) => Math.min(bottom, Math.max(top, y(value)));
   const outsideScale = (value: number): ScaleEdge | undefined => value > cap ? 'up' : value < 0 ? 'down' : undefined;
@@ -186,6 +201,9 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
   const reserveLabelY = reserveMinor === 0 ? bottom - 5 : reserveY > bottom - 2 * rowHeight ? bottom - rowHeight - 4 : reserveY + 15;
   const bracketX = lowIndex < 0 ? left : xPoint(lowIndex);
   const bracketNearStart = bracketX - left < 100;
+  const bracketMidY = decision ? (yMarker(decision.minimumMinor) + reserveY) / 2 + 4 : reserveY;
+  const bracketBaseline = lowEdge === 'down' ? bottom - 7 : bracketMidY;
+  const bracketLabelY = Math.abs(bracketBaseline - reserveLabelY) < rowHeight ? reserveLabelY - rowHeight : bracketBaseline;
   const reserveGap = decision ? decision.minimumMinor - reserveMinor : 0;
   const gapText = forecastEstimateText(Math.abs(reserveGap));
   const bracketLabel = reserveGap > 0 ? gapText : reserveGap === 0 ? 'At reserve' :
@@ -216,7 +234,7 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
           role="img" aria-labelledby={`${id}-title`}>
           <title id={`${id}-title`}>{caption}</title>
           <defs><clipPath id={`${id}-clip`}><rect x={left} y={top} width={right - left} height={bottom - top}/></clipPath></defs>
-          <path d={`M${left},${top}V${bottom}H${right}`} className="money-cash-axis"/>
+          <path d={`M${left},${top}V${bottom}H${right}${dateLabels.map((_, index) => `M${x(index)},${bottom}v3`).join('')}`} className="money-cash-axis"/>
           <g clipPath={`url(#${id}-clip)`}>
             {expectedRange && <path d={expectedRange} className="money-cash-band"/>}
             {delayedRange && <path d={delayedRange} className="money-cash-band money-cash-band-delayed"/>}
@@ -246,7 +264,7 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
               !above.some(({ firstHigh }) => lowEdge === 'up' && firstHigh.date === decision.date) &&
               <path className={`money-cash-clip-arrow ${lowEdge === 'down' ? 'money-cash-negative' : 'money-cash-overflow-up'}`}
                 d={arrowPath(bracketX, yMarker(decision.minimumMinor), lowEdge)}/>}
-            <text x={bracketX + (bracketNearStart ? 7 : -7)} y={lowEdge === 'down' ? bottom - 7 : (yMarker(decision.minimumMinor) + reserveY) / 2 + 4}
+            <text x={bracketX + (bracketNearStart ? 7 : -7)} y={bracketLabelY}
               textAnchor={bracketNearStart ? 'start' : 'end'} className="money-cash-bracket-label">{bracketLabel}</text>
           </g>}
           {above.map(({ key, firstHigh, lastHigh }, index) => <g key={`above-${key}`} className="money-cash-overflow-up">
@@ -259,16 +277,16 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
           </g>)}
           {below.map(({ key, firstLow, lowest }, index) => <g key={`below-${key}`} className="money-cash-overflow-down money-cash-negative">
             <path className="money-cash-clip-arrow" d={arrowPath(edgeX(firstLow, key, 'down'), bottom + 3, 'down')}/>
-            <text x={right} y={bottom + (index + 1 + Number(openingMinor !== undefined && openingMinor < 0)) * rowHeight}
+            <text x={right} y={bottom + (index + 1 + negativeOpening) * rowHeight}
               textAnchor="end" className="money-cash-clip-label">↓ {forecastEstimateText(lowest.value)} {key === 'delayed' ? 'if late' : plotDate(lowest.date)}</text>
           </g>)}
           {dateLabels.map((label, index) => <text key={index === 0 && firstIndex ? 'opening' : points[index - firstIndex].date}
             data-cash-date={index === 0 && firstIndex ? 'opening' : points[index - firstIndex].date}
-            x={x(index)} y={dateY} textAnchor={index === 0 ? 'start' : index === dateLabels.length - 1 ? 'end' : 'middle'}
+            x={x(index)} y={dateY + (stagger && index % 2 ? rowHeight : 0)} textAnchor="middle"
             className="money-cash-axis-label">{label}</text>)}
         </svg>
         {onEvent && eventPositions.map(point => <button key={point.date} type="button" className="money-cash-marker-button"
-          style={{ left: `${100 * point.x / width}%`, top: `${100 * point.y / height}%` }}
+          style={{ left: markerOffset(point.x, width), top: markerOffset(point.y, height) }}
           aria-description={point.edge === 'up' ? 'Above the plotted range' : point.edge === 'down' ? 'Below the plotted range' : undefined}
           aria-label={`Cash events on ${moneyDate(point.date)}`} aria-haspopup="dialog" onClick={() => onEvent(point.date)}/>)}
       </div>
@@ -276,7 +294,7 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
     {(delayedCenter || expectedRange || delayedRange) && <figcaption className="money-cash-legend">
         {expectedCenter && <span className="money-cash-key">{expectedIncome ? 'Income on time' : 'Projected cash'}</span>}
         {delayedCenter && <span className="money-cash-key money-cash-key-delayed">Income delayed</span>}
-        {(expectedRange || delayedRange) && <span className="money-cash-key money-cash-key-range">{certainty}% within each scenario</span>}
+        {(expectedRange || delayedRange) && <span className="money-cash-key money-cash-key-range">{certainty}% range<span className="v7-sr-only"> within each scenario</span></span>}
     </figcaption>}
   </figure>;
 }

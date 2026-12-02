@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { MoneySnapshot, ProofCard } from '../../src/data/money/contract';
 import { buildMoneyPersona, moneyId } from '../../src/data/money/persona';
+import { setBetaTesting } from './helpers/beta';
 
 const demo = '/lemma/?demo=1&flags=v7Shell,money,moneySupplies,moneyInvest';
 test.use({ viewport: { width: 360, height: 844 }, hasTouch: true });
@@ -49,6 +50,7 @@ test('Spend’s category split covers all pages in the period', async ({ page })
 });
 
 test('Invest labels the allocation and uses a switch with warning-coloured drift', async ({ page }) => {
+  await setBetaTesting(page);
   await page.goto(`${demo}#/money/invest`);
   const portfolio = page.getByRole('button', { name: /^Portfolio value/ });
   await expect(portfolio).toHaveAttribute('data-v7-state', 'card');
@@ -58,6 +60,8 @@ test('Invest labels the allocation and uses a switch with warning-coloured drift
   await expect(legend).toContainText('Equity');
   await expect(legend).toContainText('Debt');
   await expect(legend).toContainText('Gold');
+  await expect(page.getByRole('heading', { name: 'Allocation vs your targets' })).toHaveCSS('font-family', /Instrument Sans/);
+  await expect(page.getByRole('heading', { name: 'Holdings', exact: true })).toHaveCSS('font-family', /Newsreader/);
   await expect(page.getByText('14.7 pts under target', { exact: true })).toHaveAttribute('data-tone', 'warning');
   await expect(page.getByText('≈ +₹1.47 L to target', { exact: true })).toBeVisible();
   const scope = page.getByRole('switch', { name: 'Only what I can move' });
@@ -102,6 +106,9 @@ test('Accounts keeps action heights even and places full card payment details in
   await expect(card.locator('.money-entry-icon')).toBeVisible();
   await expect(card.locator('.money-account-card-summary > span')).toHaveCount(2);
   await expect(card).toContainText('Usual payment date');
+  const date = card.getByText('Usual payment date Sat 5 Dec', { exact: true });
+  await expect(date).toBeVisible();
+  expect(await date.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   await expect(card).not.toContainText('Statement payment details unavailable');
   await card.click();
   await expect(page.getByText('Statement payment details unavailable', { exact: true })).toBeVisible();

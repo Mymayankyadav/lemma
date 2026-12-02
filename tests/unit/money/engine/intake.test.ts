@@ -1,23 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { drainMoneyIntake, moneyIntakeStatus, reconcileMoneyIntake } from '../../../../src/platform/money'
+import { drainMoneyIntake, moneyIntakeStatus, openMoneyUpi, reconcileMoneyIntake } from '../../../../src/platform/money'
 
 const fixtures = vi.hoisted(() => ({
   owner: 'first-owner',
   generation: 1,
-  native: { moneyIntakePending: vi.fn(), moneyIntakeAck: vi.fn(), moneyIntakeStatus: vi.fn(), moneyIntakeReconcile: vi.fn() },
+  native: { moneyIntakePending: vi.fn(), moneyIntakeAck: vi.fn(), moneyIntakeStatus: vi.fn(), moneyIntakeReconcile: vi.fn(), moneyOpenUpi: vi.fn() },
+  loadBridge: vi.fn(),
   checked: vi.fn(),
   rpc: vi.fn(),
 }))
 
 vi.mock('../../../../src/flags', () => ({ isFlagOn: () => true }))
 vi.mock('../../../../src/platform/native', () => ({ isNative: () => true }))
-vi.mock('../../../../src/platform/bridge', () => ({ lemmaNative: async () => fixtures.native }))
+vi.mock('../../../../src/platform/bridge', () => ({ lemmaNative: async () => {
+  await fixtures.loadBridge()
+  return fixtures.native
+} }))
 vi.mock('../../../../src/data/mode', () => ({ getMode: () => 'live' }))
 vi.mock('../../../../src/data/authBoundary', () => ({
   authOwner: () => fixtures.owner,
   authGeneration: () => fixtures.generation,
 }))
-vi.mock('../../../../src/data/money/session', () => ({ getMoneyOwnerSession: fixtures.checked }))
+vi.mock('../../../../src/data/money/session', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../../src/data/money/session')>(),
+  getMoneyOwnerSession: fixtures.checked,
+}))
 
 function deferred() {
   let resolve!: (value: unknown) => void
@@ -88,4 +95,18 @@ describe('owner-bound Money alert draining', () => {
     await reconcileMoneyIntake('reviewed-marker')
     expect(fixtures.native.moneyIntakeReconcile).toHaveBeenCalledWith({ ownerId: 'first-owner', reconciliationId: 'reviewed-marker' })
   })
+})
+
+it('refuses a UPI launch when confirmation expires while loading the Android bridge', async () => {
+  const loaded = deferred()
+  fixtures.loadBridge.mockReturnValueOnce(loaded.promise)
+  fixtures.native.moneyOpenUpi.mockReset().mockResolvedValue({ opened: true })
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
+  try {
+    const handoff = openMoneyUpi('upi://pay?fixture', { alreadyUnlocked: true, expiresAt: 1100 })
+    clock.mockReturnValue(1100)
+    loaded.resolve(undefined)
+    await expect(handoff).resolves.toEqual({ opened: false })
+    expect(fixtures.native.moneyOpenUpi).not.toHaveBeenCalled()
+  } finally { clock.mockRestore() }
 })

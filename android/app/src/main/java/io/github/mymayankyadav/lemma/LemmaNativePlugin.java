@@ -162,6 +162,7 @@ public class LemmaNativePlugin extends Plugin {
             out.put("overflow",status.coverage.has(MoneyIntakeQueue.OVERFLOW));
             out.put("storageError",status.coverage.has(MoneyIntakeQueue.STORAGE_ERROR));
             out.put("expired",status.coverage.has(MoneyIntakeQueue.EXPIRED));
+            out.put("signOutLoss",status.coverage.has(MoneyIntakeQueue.SIGN_OUT_LOSS));
             out.put("reconciliationId",status.coverage.revision==null?JSONObject.NULL:status.coverage.revision);
             call.resolve(out);
         } catch(RuntimeException unavailable) { call.reject("Money alert status could not be read."); }
@@ -234,6 +235,14 @@ public class LemmaNativePlugin extends Plugin {
             call.resolve();
         } catch(RuntimeException changed) { call.reject("Refresh the Money alert status before recording reconciliation."); }
     }
+    @PluginMethod
+    public void moneyIntakeForgetDeletedOwner(PluginCall call) {
+        String owner=call.getString("ownerId","");
+        try {
+            MoneyIntake.forgetDeletedOwner(getContext(),owner);
+            call.resolve();
+        } catch(RuntimeException unavailable) { call.reject("Could not clear this account's Money alert data."); }
+    }
     private String moneyBackfillRequestId="";
     private MoneyIntake.Consent moneyBackfillConsent;
     @PluginMethod
@@ -296,6 +305,7 @@ public class LemmaNativePlugin extends Plugin {
     }
 
     private String moneyUnlockOwner="";
+    private String moneyUnlockSession="";
     private long moneyUnlockedAt=0;
     private boolean moneyUnlockPending=false;
     private PluginCall moneyUnlockCall;
@@ -305,13 +315,18 @@ public class LemmaNativePlugin extends Plugin {
     public synchronized void moneyUnlock(PluginCall call) {
         if(moneyUnlockPending) { call.reject("A device confirmation is already open."); return; }
         String owner=call.getString("ownerId","");
-        if(!isMoneyOwner(owner)) { call.reject("Sign in before opening a Money handoff."); return; }
+        SessionStore.Session session=SessionStore.load(getContext());
+        if(session==null || owner.isEmpty() || !owner.equals(session.ownerId)) { call.reject("Sign in before opening a Money handoff."); return; }
+        String sessionId=session.authSessionId();
+        if(sessionId.isEmpty()) { call.reject("Sign in before opening a Money handoff."); return; }
         moneyUnlockedAt=0;
         moneyUnlockOwner="";
+        moneyUnlockSession="";
         KeyguardManager keyguard=(KeyguardManager)getContext().getSystemService(Context.KEYGUARD_SERVICE);
         try {
             if(keyguard==null || !keyguard.isDeviceSecure()) { call.reject("Set a device screen lock before using this handoff."); return; }
             moneyUnlockOwner=owner;
+            moneyUnlockSession=sessionId;
             moneyUnlockCall=call;
             moneyUnlockPending=true;
             getActivity().runOnUiThread(() -> beginMoneyUnlock(call,keyguard));
@@ -323,9 +338,13 @@ public class LemmaNativePlugin extends Plugin {
     private synchronized boolean isPendingMoneyUnlock(PluginCall call) {
         return moneyUnlockPending && moneyUnlockCall!=null && moneyUnlockCall.getCallbackId().equals(call.getCallbackId());
     }
+    private boolean isCurrentMoneyUnlock(String owner,String sessionId) {
+        SessionStore.Session session=SessionStore.load(getContext());
+        return session!=null && !owner.isEmpty() && owner.equals(session.ownerId) && !sessionId.isEmpty() && sessionId.equals(session.authSessionId());
+    }
     private synchronized void beginMoneyUnlock(PluginCall call,KeyguardManager keyguard) {
         if(!isPendingMoneyUnlock(call)) return;
-        if(!isMoneyOwner(moneyUnlockOwner)) { failMoneyUnlock(call,"The signed-in account changed."); return; }
+        if(!isCurrentMoneyUnlock(moneyUnlockOwner,moneyUnlockSession)) { failMoneyUnlock(call,"The signed-in account changed."); return; }
         try {
             if(Build.VERSION.SDK_INT>=30) {
                 BiometricPrompt prompt=new BiometricPrompt.Builder(getActivity()).setTitle("Confirm Money handoff")
@@ -352,7 +371,7 @@ public class LemmaNativePlugin extends Plugin {
     }
     private synchronized void completeMoneyUnlock(PluginCall call) {
         if(!isPendingMoneyUnlock(call)) return;
-        if(!isMoneyOwner(moneyUnlockOwner)) { failMoneyUnlock(call,"The signed-in account changed."); return; }
+        if(!isCurrentMoneyUnlock(moneyUnlockOwner,moneyUnlockSession)) { failMoneyUnlock(call,"The signed-in account changed."); return; }
         moneyUnlockPending=false;
         moneyUnlockCall=null;
         moneyUnlockCancellation=null;
@@ -378,6 +397,7 @@ public class LemmaNativePlugin extends Plugin {
         moneyUnlockCall=null;
         moneyUnlockCancellation=null;
         moneyUnlockOwner="";
+        moneyUnlockSession="";
         moneyUnlockedAt=0;
         if(cancellation!=null) try { cancellation.cancel(); }
         catch(RuntimeException ignored) { /* Request state is already invalidated. */ }
@@ -385,12 +405,19 @@ public class LemmaNativePlugin extends Plugin {
     @PluginMethod
     public synchronized void moneyOpenUpi(PluginCall call) {
         String owner=moneyUnlockOwner;
+        String sessionId=moneyUnlockSession;
         long unlocked=moneyUnlockedAt;
         moneyUnlockOwner="";
+        moneyUnlockSession="";
         moneyUnlockedAt=0;
-        if(!owner.equals(call.getString("ownerId","")) || !isMoneyOwner(owner) ||
-            unlocked==0 || android.os.SystemClock.elapsedRealtime()-unlocked>30000) {
+        if(!owner.equals(call.getString("ownerId","")) || !isCurrentMoneyUnlock(owner,sessionId) ||
+            unlocked==0 || android.os.SystemClock.elapsedRealtime()-unlocked>=30000) {
             call.reject("Confirm this handoff with your device screen lock.");
+            return;
+        }
+        Long expiresAt=call.getLong("expiresAt");
+        if(expiresAt!=null && System.currentTimeMillis()>=expiresAt) {
+            call.reject("This Money handoff has expired.");
             return;
         }
         String uri=call.getString("url","");

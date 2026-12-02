@@ -33,15 +33,18 @@ export function useAccountDeletion(){
     return;
    }
    // Fence tutor callbacks synchronously, then clear each device store before signing out.
-   const [tutorRemoved,padsRemoved,moneyRemoved]=await Promise.all([
+   const [tutorRemoved,padsRemoved,moneyRemoved,moneyIntakeRemoved]=await Promise.all([
     !ownerId||removeDeletedOwnerTutorData(ownerId,generation),
     !ownerId||import('../../pad/padCheckpoint').then(pad=>pad.removeDeletedOwnerPads(ownerId,generation)).catch(()=>false),
     !ownerId||import('../../../data/money/outbox').then(money=>money.removeDeletedOwnerMoneyOutbox(ownerId,generation)).catch(()=>false),
+    !ownerId||import('../../../platform/money').then(money=>money.removeDeletedOwnerMoneyIntake(ownerId,generation)).catch(()=>false),
    ]);
-   const remaining=[!(tutorRemoved&&padsRemoved)&&'local Pad and tutor data',!moneyRemoved&&'pending Money entries'].filter(Boolean).join(' and ');
+   const remaining=[!(tutorRemoved&&padsRemoved)&&'local Pad and tutor data',!moneyRemoved&&'pending Money entries',!moneyIntakeRemoved&&'device Money alert data'].filter(Boolean).join(' and ');
    if(authGeneration()!==generation||authOwner()!==ownerId)return;
    await owner.auth.signOut();
-   notify(remaining?`Account deleted. Clear this site’s storage to remove remaining ${remaining}.`:'Account deleted',{tone:remaining?'normal':'success'});
+   const alertNotice=!moneyIntakeRemoved?' Clear Lemma’s app storage in Android settings to remove the remaining alert data.':'';
+   const siteNotice=!(tutorRemoved&&padsRemoved&&moneyRemoved)?' Clear this site’s storage to remove the remaining browser data.':'';
+   notify(remaining?`Account deleted. Some ${remaining} may still be on this device.${siteNotice}${alertNotice}`:'Account deleted',{tone:remaining?'normal':'success'});
    navigate('/sign-in',{replace:true});
   }catch(e){
    setError(e instanceof Error?e.message:'Account deletion could not be verified');

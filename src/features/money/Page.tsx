@@ -176,7 +176,7 @@ function MoneyRoute({ snapshot, path }: { snapshot: MoneySnapshot; path: string 
 }
 
 export default function MoneyPage() {
-  const { pathname, key } = useLocation();
+  const { pathname, search, hash, key } = useLocation();
   const enabled = isFlagOn('money');
   const [ownerGeneration, setOwnerGeneration] = useState(authGeneration);
   const locked = useMoneyLocked();
@@ -188,7 +188,8 @@ export default function MoneyPage() {
   }), []);
   const query = useMoneySnapshot(enabled && !locked);
   const cleaned = pathname.replace(/\/$/, ''), path = aliases[cleaned] ?? cleaned;
-  const viewKey = `${ownerGeneration}/${key}`;
+  // Direct hash navigations can reuse the same history key for distinct Money routes.
+  const viewKey = JSON.stringify([ownerGeneration, key, pathname, search, hash]);
   async function openMoney(confirm: () => Promise<boolean>) {
     if (opening) return;
     const generation = authGeneration(), current = () => generation === authGeneration();

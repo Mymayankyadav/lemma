@@ -1,5 +1,5 @@
 import { authGeneration, authOwner } from '../data/authBoundary';
-import { getMoneyOwnerSession } from '../data/money/session';
+import { getMoneyOwnerSession, moneySessionKey } from '../data/money/session';
 import { getMode } from '../data/mode';
 import { isFlagOn } from '../flags';
 import { lemmaNative, type NativeMoneyIntakeStatus } from './bridge';
@@ -9,15 +9,14 @@ export const MONEY_CHANGED = 'lemma:money-changed';
 export const MONEY_INTAKE_CHANGED = 'lemma:money-intake-changed';
 function requirePhone() {
   if (!isFlagOn('money') || !isNative()) throw new Error('This option is available in the Android app.');
-  const ownerId = authOwner();
-  if (getMode() !== 'live' || !ownerId) throw new Error('Sign in before enabling Money intake.');
-  const generation = authGeneration();
-  return { ownerId, current: () => generation === authGeneration() && ownerId === authOwner() && getMode() === 'live' };
+  const ownerId = authOwner(), sessionKey = moneySessionKey();
+  if (getMode() !== 'live' || !ownerId || !sessionKey) throw new Error('Sign in before enabling Money intake.');
+  return { ownerId, current: () => sessionKey === moneySessionKey() && getMode() === 'live' };
 }
 export async function moneyIntakeStatus(): Promise<NativeMoneyIntakeStatus & { available: boolean }> {
   if (!isNative() || !isFlagOn('money')) return {
     available: false, smsPermission: 'prompt', notificationAccess: false, smsEnabled: false, notificationsEnabled: false,
-    pending: 0, overflow: false, storageError: false, expired: false, reconciliationId: null,
+    pending: 0, overflow: false, storageError: false, expired: false, signOutLoss: false, reconciliationId: null,
   };
   const binding = requirePhone();
   const native = await lemmaNative();
@@ -65,6 +64,17 @@ export async function reconcileMoneyIntake(reconciliationId: string): Promise<vo
   if (!binding.current()) throw new Error('The signed-in account changed.');
   window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));
   await drainMoneyIntake();
+}
+
+/** Remove the native alert data only after permanent account deletion succeeds. */
+export async function removeDeletedOwnerMoneyIntake(ownerId: string, generation: number): Promise<boolean> {
+  if (!isNative()) return true;
+  const current = () => ownerId === authOwner() && generation === authGeneration();
+  if (!current()) return false;
+  const native = await lemmaNative();
+  if (!current()) return false;
+  await native.moneyIntakeForgetDeletedOwner({ ownerId });
+  return true;
 }
 
 let drainInFlight: Promise<void> | null = null;
@@ -120,11 +130,12 @@ export async function unlockMoney(): Promise<void> {
   if (!result.authenticated || !binding.current()) throw new Error('Device confirmation was cancelled or the account changed.');
 }
 /** Opens a reviewed L2 payment intent. The return value describes the app launch only. */
-export async function openMoneyUpi(uri: string, options: { alreadyUnlocked?: boolean } = {}): Promise<{ opened: boolean }> {
+export async function openMoneyUpi(uri: string, options: { alreadyUnlocked?: boolean; expiresAt?: number } = {}): Promise<{ opened: boolean }> {
   const binding = requirePhone();
   if (!isFlagOn('moneyExecute')) throw new Error('Money handoffs are disabled.');
   if (!options.alreadyUnlocked) await unlockMoney();
   const native = await lemmaNative();
   if (!binding.current()) throw new Error('The signed-in account changed.');
-  return native.moneyOpenUpi({ url: uri, ownerId: binding.ownerId });
+  if (options.expiresAt !== undefined && !(Date.now() < options.expiresAt)) return { opened: false };
+  return native.moneyOpenUpi({ url: uri, ownerId: binding.ownerId, expiresAt: options.expiresAt });
 }

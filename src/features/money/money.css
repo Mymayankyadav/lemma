@@ -2,7 +2,7 @@
   .v7-page.money-page {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--v7-space-4);
+    gap: var(--v7-space-3);
     align-content: start;
     max-width: 960px;
     width: 100%;
@@ -42,6 +42,7 @@
     overscroll-behavior-inline: contain;
     scrollbar-width: none;
     gap: var(--v7-space-1);
+    padding-inline-end: var(--v7-space-1);
   }
   .money-tabs-secondary::-webkit-scrollbar { display: none; }
   .money-tabs-secondary > a { flex: none; }
@@ -68,9 +69,6 @@
   .money-stack, .money-section, .money-empty { display: grid; min-width: 0; gap: var(--v7-space-3); align-content: start; }
   .money-label, .money-row-leading, .money-row-end { color: var(--v7-role-text-secondary); }
   .money-page :is(h1,h2,h3), .money-sheet :is(h1,h2,h3) { text-wrap: balance; }
-  :is(.money-page, .money-sheet) .v7-card :is(.v7-card-title, .v7-editorial-subhead) {
-    font: var(--v7-semibold) var(--v7-type-body)/var(--v7-leading-body) var(--v7-sans);
-  }
   /* In a modal the header is inert. Keep the local reveal action for those fields. */
   .money-page:has(> header [data-money-visibility]) .money-inline-reveal:not(dialog *, [role="dialog"] *) { display: none; }
   .money-label { font-size: var(--v7-type-body); }
@@ -303,5 +301,11 @@
     .money-tabs a[aria-current="page"] { border-color: Highlight; }
     .money-fan .money-fan-median, .money-fan .money-chart-reserve { stroke: CanvasText; }
     .money-fan text { fill: CanvasText; }
+  }
+}
+
+@layer v7-states {
+  :is(.money-page, .money-sheet) .v7-card :is(.v7-card-title, .v7-editorial-subhead) {
+    font: var(--v7-semibold) var(--v7-type-body)/var(--v7-leading-body) var(--v7-sans);
   }
 }

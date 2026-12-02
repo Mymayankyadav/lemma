@@ -50,7 +50,7 @@ function Allocation({ snapshot, input, includeLocked, setIncludeLocked, canPrevi
   const recipient = lockedOverweight ? visible.filter(row => row.weight < row.lower).sort((a, b) => b.gapMinor - a.gapMinor)[0] : null;
   const newMoney = recipient ? monthlyContributionToBand({ classMinor: recipient.valueMinor, totalMinor: total, lowerBand: recipient.lower, otherMonthlyMinor: 0, months: 1 }) : null;
   return <section className="v7-card money-stack money-portfolio-allocation">
-    <h2 className="v7-card-title money-asset-title">{targets ? 'Allocation vs your targets' : 'Allocation'}</h2>
+    <h2 className="v7-card-title">{targets ? 'Allocation vs your targets' : 'Allocation'}</h2>
     {!complete && <p className="money-meta">Allocation uses the priced holdings shown here.</p>}
     {!hidden && total > 0 && <div className="money-allocation-breakdown">
       <div className="money-split-bar money-allocation-bar" aria-hidden="true">{visible.filter(row => row.valueMinor > 0).map(row =>

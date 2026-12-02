@@ -4,10 +4,22 @@ vi.mock('@supabase/supabase-js', () => ({ createClient: mocks.createClient }));
 vi.mock('../../../src/data/env', () => ({ supabaseUrl: 'https://example.supabase.co', supabasePublishableKey: 'public-test' }));
 vi.mock('../../../src/data/live/client', () => ({ liveClient: () => ({ auth: { getSession: mocks.getSession } }) }));
 import { publishAuth } from '../../../src/data/authBoundary';
-import { getMoneyOwnerSession } from '../../../src/data/money/session';
+import { getMoneyOwnerSession, moneySessionKey } from '../../../src/data/money/session';
+
+const storageKey = 'sb-example-auth-token';
+const originalSessionId = '27ba7e99-a2be-4ac5-9f32-3c79d9e9f251';
+const ownerId = '27ba7e99-a2be-4ac5-9f32-3c79d9e9f252';
+
+function setSession(sessionId: string, signature: string) {
+  const access_token = `header.${btoa(JSON.stringify({ sub: ownerId, session_id: sessionId }))}.${signature}`;
+  const session = { user: { id: ownerId }, access_token };
+  localStorage.setItem(storageKey, JSON.stringify(session));
+  mocks.getSession.mockResolvedValue({ data: { session }, error: null });
+}
 
 describe('Money request identity', () => {
   beforeEach(() => {
+    localStorage.removeItem(storageKey);
     vi.clearAllMocks(); publishAuth({ id: 'owner-a' });
     mocks.getSession.mockResolvedValue({ data: { session: { user: { id: 'owner-a' }, access_token: 'owner-a-token' } }, error: null });
   });
@@ -44,5 +56,18 @@ describe('Money request identity', () => {
     await expect(getMoneyOwnerSession()).rejects.toThrow('Sign in');
     expect(mocks.getSession).not.toHaveBeenCalled();
     expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+  it('keeps the original identity on refresh and invalidates it on a new same-owner sign-in', async () => {
+    publishAuth({ id: ownerId });
+    setSession(originalSessionId, 'initial');
+    const request = await getMoneyOwnerSession();
+    const binding = moneySessionKey();
+    setSession(originalSessionId, 'refreshed');
+    expect(moneySessionKey()).toBe(binding);
+    expect(() => request.assertCurrent()).not.toThrow();
+    setSession('27ba7e99-a2be-4ac5-9f32-3c79d9e9f253', 'replacement');
+    expect(moneySessionKey()).not.toBe(binding);
+    expect(() => request.assertCurrent()).toThrow('account changed');
+    expect((await getMoneyOwnerSession()).sessionId).toBe('27ba7e99-a2be-4ac5-9f32-3c79d9e9f253');
   });
 });

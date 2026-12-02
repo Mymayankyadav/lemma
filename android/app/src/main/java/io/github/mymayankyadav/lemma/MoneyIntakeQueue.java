@@ -14,7 +14,7 @@ import org.json.JSONObject;
 /** Queue policy shared by the encrypted Android store and the JVM fixtures. */
 final class MoneyIntakeQueue {
     static final int LIMIT = 500;
-    static final int OVERFLOW = 1, STORAGE_ERROR = 2, EXPIRED = 4;
+    static final int OVERFLOW = 1, STORAGE_ERROR = 2, EXPIRED = 4, SIGN_OUT_LOSS = 8;
 
     interface Store {
         JSONArray read() throws Exception;

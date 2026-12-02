@@ -69,7 +69,7 @@ export interface NativeMoneyObservation {
 export interface NativeMoneyIntakeStatus {
   smsPermission: PermissionWord; notificationAccess: boolean; smsEnabled: boolean;
   notificationsEnabled: boolean; pending: number | null;
-  overflow: boolean; storageError: boolean; expired: boolean; reconciliationId: string | null;
+  overflow: boolean; storageError: boolean; expired: boolean; signOutLoss: boolean; reconciliationId: string | null;
 }
 
 export interface LemmaNativePlugin {
@@ -113,8 +113,9 @@ export interface LemmaNativePlugin {
   moneyIntakeAck(options: {ownerId: string; ids: string[]}): Promise<void>;
   moneyIntakeBackfill(options: {ownerId: string; days: number}): Promise<{pending: number | null}>;
   moneyIntakeReconcile(options: {ownerId: string; reconciliationId: string}): Promise<void>;
+  moneyIntakeForgetDeletedOwner(options: {ownerId: string}): Promise<void>;
   moneyUnlock(options: {ownerId: string}): Promise<{authenticated: boolean}>;
-  moneyOpenUpi(options: {url: string; ownerId: string}): Promise<{opened: boolean}>;
+  moneyOpenUpi(options: {url: string; ownerId: string; expiresAt?: number}): Promise<{opened: boolean}>;
 
   /** N163: this phone's Firebase Cloud Messaging token. `configured` is false when the app has no Firebase values; `token` is null until Firebase issues one (a `pushToken` event follows). */
   pushToken(): Promise<{configured: boolean; token: string | null}>;

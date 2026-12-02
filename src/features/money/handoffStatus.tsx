@@ -1,20 +1,26 @@
 import { useQuery } from '@tanstack/react-query';
-import { authGeneration, authOwner } from '../../data/authBoundary';
+import { useSyncExternalStore } from 'react';
+import { authOwner } from '../../data/authBoundary';
+import { subscribeDeviceSession } from '../../data/deviceSession';
 import { getMoneyApi } from '../../data/money';
 import type { ExecutionLookup, ExecutionRecord } from '../../data/money/execution-record';
+import { moneySessionKey } from '../../data/money/session';
 import { MoneyEmpty, MoneyError, MoneyLink } from './components';
 
 export const handoffId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 export const handoffUnlockMs = 30_000;
 
-export function useHandoffStatus(lookup: ExecutionLookup | null, online: boolean) {
-  const owner = authOwner();
+export function useHandoffSession() {
+  return useSyncExternalStore(subscribeDeviceSession, moneySessionKey, () => null);
+}
+
+export function useHandoffStatus(sessionKey: string | null, lookup: ExecutionLookup | null, online: boolean) {
   return useQuery({
-    queryKey: ['money', owner, 'execution-status', authGeneration(), lookup],
-    enabled: Boolean(lookup && owner) && online, retry: false, networkMode: 'always',
+    queryKey: ['money', authOwner(), 'execution-status', sessionKey, lookup],
+    enabled: Boolean(lookup && sessionKey) && online, retry: false, networkMode: 'always',
     queryFn: async () => {
       const api = getMoneyApi();
-      if (!lookup || !api.executionStatus) throw new Error('Handoff status is unavailable.');
+      if (!lookup || !sessionKey || sessionKey !== moneySessionKey() || !api.executionStatus) throw new Error('Handoff status is unavailable.');
       return api.executionStatus(lookup);
     },
   });
