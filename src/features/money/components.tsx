@@ -6,6 +6,9 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { Link, useLocation } from 'react-router';
 import type { EvidenceGrade } from '../../data/money/contract';
 import { hiddenAmount, maskMoney, moneyClock, moneyDate, moneyText } from './format';
+import { toast } from '../../ui/Toast';
+import { amountCheckName, amountPasskeyOfferDeclined, amountPasskeySupport, concealAmounts, confirmAmountPasskey, declineAmountPasskeyOffer,
+  hasAmountPasskey, probeAmountPasskey, setUpAmountPasskey, useAmountsRevealed } from './amountReveal';
 
 export type MoneyGrade = EvidenceGrade;
 export type MoneyEvidence = {
@@ -37,6 +40,10 @@ export function MoneyPrivacyProvider({ blur = true, children }: { blur?: boolean
   const { key } = useLocation();
   const [override, setOverride] = useState<{ key: string; hidden: boolean } | null>(null);
   const [active, setActive] = useState<(EvidenceDetail & { key: string }) | null>(null);
+  // N302: a passkey-confirmed reveal lasts for the whole visit, across Money views, until the app is left.
+  const visit = useAmountsRevealed();
+  const [offer, setOffer] = useState(false), [checking, setChecking] = useState(false), [offerError, setOfferError] = useState('');
+  useEffect(() => { void probeAmountPasskey(); }, []);
   useEffect(() => {
     function conceal() {
       if (document.visibilityState === 'hidden') {
@@ -47,11 +54,38 @@ export function MoneyPrivacyProvider({ blur = true, children }: { blur?: boolean
     document.addEventListener('visibilitychange', conceal);
     return () => document.removeEventListener('visibilitychange', conceal);
   }, [key]);
-  const hidden = override?.key === key ? override.hidden : blur;
+  const hidden = visit ? false : override?.key === key ? override.hidden : blur;
   const detailText = active?.key === key ? factText(active.fact, hidden, true) : '';
-  const value = { hidden, reveal: () => setOverride({ key, hidden: false }), conceal: () => setOverride({ key, hidden: true }), evidence: (detail: EvidenceDetail) => setActive({ ...detail, key }) };
+  const name = amountCheckName();
+  async function check(run: () => Promise<boolean>) {
+    setChecking(true); setOfferError('');
+    try {
+      if (await run()) { setOffer(false); return; }
+      const message = `Amounts stay hidden: the ${name} was not confirmed.`;
+      if (offer) setOfferError(message); else toast(message, { tone: 'danger' });
+    } catch (failure) {
+      const message = failure instanceof DOMException && failure.name === 'NotAllowedError' ? `The ${name} check was cancelled.` : `This device could not use a ${name}.`;
+      if (offer) setOfferError(message); else toast(message, { tone: 'danger' });
+    } finally { setChecking(false); }
+  }
+  function reveal() {
+    if (checking) return;
+    if (hasAmountPasskey()) { void check(confirmAmountPasskey); return; }
+    if (amountPasskeySupport() === true && !amountPasskeyOfferDeclined()) { setOfferError(''); setOffer(true); return; }
+    setOverride({ key, hidden: false });
+  }
+  const value = { hidden, reveal, conceal: () => { concealAmounts(); setOverride({ key, hidden: true }); }, evidence: (detail: EvidenceDetail) => setActive({ ...detail, key }) };
   return <MoneyPrivacy.Provider value={value}>
     {children}
+    {offer && <Sheet open title={`Use a ${name} to show amounts`} onClose={() => { if (!checking) setOffer(false); }} className="money-sheet">
+      <div className="money-stack">
+        <p>{name === 'passkey' ? 'Lemma will ask for this device’s passkey (fingerprint, face or screen lock) before it shows amounts.'
+          : 'Lemma will ask for your Android screen lock before it shows amounts.'} Once shown, amounts stay visible on every Money screen until you leave the app.</p>
+        {offerError && <MoneyError>{offerError}</MoneyError>}
+        <Button variant="primary" loading={checking} onClick={() => void check(setUpAmountPasskey)}>{name === 'passkey' ? 'Set up passkey' : 'Use screen lock'}</Button>
+        <Button variant="ghost" disabled={checking} onClick={() => { declineAmountPasskeyOffer(); setOffer(false); setOverride({ key, hidden: false }); }}>Show on this screen only</Button>
+      </div>
+    </Sheet>}
     {active?.key === key && <Sheet open title={active.label} onClose={() => setActive(null)} className="money-sheet">
       <div className="money-stack money-evidence">
         <div className="money-between"><span className="money-figure-value">{detailText === hiddenAmount ? <HiddenMoney/> : detailText.replaceAll(hiddenAmount, 'hidden amount')}</span><Grade grade={active.fact.grade} asOf={active.fact.asOf}/></div>

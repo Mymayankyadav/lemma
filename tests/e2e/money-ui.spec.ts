@@ -10,16 +10,22 @@ test('Settings Beta testing opens base Money and keeps its optional features gat
   const beta = page.getByRole('switch', { name: 'Beta testing', exact: true });
   const moneyLink = page.getByRole('navigation', { name: 'Page actions' }).getByRole('link', { name: 'Money', exact: true });
   const todayLink = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Today', exact: true });
+  // N302 (Owner): with Beta testing, Money opens from the + menu; Today's header no longer carries a Money link.
+  const capture = page.getByRole('button', { name: 'Capture', exact: true });
+  const openMoney = page.getByRole('menu', { name: 'Add', exact: true }).getByRole('menuitem', { name: 'Open Money', exact: true });
   await expect(beta).not.toBeChecked();
   await todayLink.click();
   await expect(moneyLink).toHaveCount(0);
+  await expect(capture).toHaveAttribute('aria-haspopup', 'dialog');
 
   await page.goto(`${betaMoney}#/settings?section=advanced`);
   await beta.click();
   await expect(beta).toBeChecked();
   await todayLink.click();
-  await expect(moneyLink).toBeVisible();
-  await moneyLink.click();
+  await expect(moneyLink).toHaveCount(0);
+  await expect(capture).toHaveAttribute('aria-haspopup', 'menu');
+  await capture.click();
+  await openMoney.click();
   await expect(page.getByRole('heading', { name: /safe to spend until/i })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Log money', exact: true })).toBeVisible();
@@ -90,7 +96,8 @@ test('Money keeps the five destinations and masks figures again when a new view 
 test('An existing Beta opt-in lets Capture pre-fill and save a Money ledger entry', async ({ page }) => {
   await setBetaTesting(page);
   await page.clock.setFixedTime(new Date('2026-12-01T12:25:00Z'));
-  await page.goto(`${betaMoney}#/`);
+  // The full Capture drawer (still opened by N, a share or a long press) keeps its Spend pre-fill; pin the + tap to it.
+  await page.goto(`${betaMoney.replace('flags=', 'flags=-captureMenu,')}#/`);
   await page.getByRole('button', { name: 'Capture', exact: true }).click();
   await page.getByRole('textbox', { name: 'What do you want to add?' }).fill('₹120 chai cash');
   await page.getByRole('button', { name: 'Spend', exact: true }).click();

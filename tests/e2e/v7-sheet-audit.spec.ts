@@ -1,8 +1,10 @@
 import {setBetaTesting} from './helpers/beta';
 import {expect,test,type Locator} from '@playwright/test';
 import {contrastAt} from './helpers/contrast';
-import {at,DATE,NOW} from './v7-scenes';
+import {at as sceneAt,DATE,NOW} from './v7-scenes';
 
+// These audits measure the full Capture drawer, so the + tap stays on it instead of N302's Beta + menu.
+const at=(route:string)=>sceneAt(route).replace('flags=','flags=-captureMenu,');
 const foundations=(route:string)=>at(route).replace('flags=','flags=uiRepairV1,');
 const pointHits=(control: Locator)=>control.evaluate(element=>{
  const {x,y,width,height}=element.getBoundingClientRect();

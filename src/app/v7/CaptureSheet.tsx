@@ -25,6 +25,7 @@ import {Segmented} from '../../ui/v7/components';
 import {useToast} from '../../ui/Toast';
 import {useActiveFocus} from './focus';
 import {addLabel,captureKinds,captureTaskDraft,defaultStart,kindLabel,parseCapture,type CaptureKind} from './captureModel';
+import {captureMenuTitle} from './captureMenuModel';
 import {takeCaptureText} from '../../platform/share';
 import {useNativeVoice} from '../../platform/voice';
 import {OverlayFrame} from './LazyOverlay';
@@ -57,8 +58,9 @@ export function instantAt(date:string,time:string,zone:string):string{
  if(!instant)throw new Error('Choose a valid local date and time.');
  return instant;
 }
-/** Explicit capture types, removable tokens and a footer that names the result. */
-export default function CaptureSheet({onClose,initialKind=null,picker=false,moneyFirst=false}:{onClose:()=>void;initialKind?:CaptureKind|null;picker?:boolean;moneyFirst?:boolean}){
+/** Explicit capture types, removable tokens and a footer that names the result. N302: `focused` is the drawer opened from
+ *  the + menu for one kind, so it drops the type switcher and the Money row and is titled for that kind. */
+export default function CaptureSheet({onClose,initialKind=null,picker=false,moneyFirst=false,focused=false}:{onClose:()=>void;initialKind?:CaptureKind|null;picker?:boolean;moneyFirst?:boolean;focused?:boolean}){
  const calendar=useCalendarRangeCache(useCalendarIdentity()),cache=useQueryClient();
  const panelMotion=useBaseSurfaceMotion()?'':undefined;
  const refreshBlocks=()=>{void calendar.refresh();void cache.invalidateQueries({queryKey:['home','today-day']});};
@@ -192,7 +194,7 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false,mone
   openCalendarAfterSheet(close,()=>{void navigate('/calendar?view=day&date='+date+'&new=block',{state:{calendarBlockDraft:draft}});});
  }
  function moneyCapture(route:MoneyCaptureRoute){setMoneyCaptureText(text,route);close();void navigate(route);}
- const moneyGroup=kind!=='card'&&isFlagOn('money')&&<div className="v7-capture-types" role="group" aria-label="Money capture">
+ const moneyGroup=!focused&&kind!=='card'&&isFlagOn('money')&&<div className="v7-capture-types" role="group" aria-label="Money capture">
    <Button variant="ghost" disabled={busy} onClick={()=>moneyCapture('/money/log')}><IndianRupee aria-hidden="true"/>Spend</Button>
    {isFlagOn('moneySupplies')&&<Button variant="ghost" disabled={busy} onClick={()=>moneyCapture('/money/supplies/add')}><Package aria-hidden="true"/>Supply</Button>}
    {(moneyFirst||/^(?:should i|can i afford)\b/i.test(text.trim()))&&<Button variant="ghost" disabled={busy} onClick={()=>moneyCapture('/money/ask')}><Split aria-hidden="true"/>Ask Lemma</Button>}
@@ -212,7 +214,7 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false,mone
     <label className="v7-field-group">Thought<textarea className="v7-field" rows={3} maxLength={500} value={thought} onChange={event=>setThought(event.target.value)}/></label>
     {error&&<p role="alert" className="v7-alert">{error}</p>}
    </CaptureDetailFrame>}
- </CaptureStep.Provider>:<OverlayFrame title="Capture" dirty={dirty}
+ </CaptureStep.Provider>:<OverlayFrame title={focused?captureMenuTitle[kind]:'Capture'} dirty={dirty}
   footer={<><Button variant="ghost" className="v7-action-tertiary" onClick={more} disabled={busy||waitingToExpand} title={waitingToExpand?'Waiting for your time zone':undefined}>Add details</Button>
    {reason&&(hasInput||kind==='card')&&<p id="v7-capture-reason" className="v7-disabled-reason v7-footer-reason">{reason}</p>}
    <Button variant="primary" disabled={!!reason||busy} aria-describedby={reason&&(hasInput||kind==='card')?'v7-capture-reason':undefined} onClick={()=>{void save();}}>
@@ -242,7 +244,7 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false,mone
   <p className="v7-sr-only" aria-live="polite">Adds {kind==='block'?'a time block':'a '+kind}</p>
   {tokens.length>0&&<ul className="v7-capture-tokens" aria-label="Recognised">{tokens.map(token=><li key={token.id}>
    <button type="button" aria-label={'Remove '+token.label} onClick={()=>setIgnored(new Set([...ignored,token.id]))}><span>{token.label}</span><X aria-hidden="true"/></button></li>)}</ul>}
-  {!chooseType&&<div className="v7-capture-kinds" data-selected-kind={kind}><Segmented label="Type" options={captureKinds.map(item=>kindLabel[item])} value={kindLabel[kind]}
+  {!chooseType&&!focused&&<div className="v7-capture-kinds" data-selected-kind={kind}><Segmented label="Type" options={captureKinds.map(item=>kindLabel[item])} value={kindLabel[kind]}
    onChange={label=>{const next=captureKinds.find(item=>kindLabel[item]===label);if(next)setChosen(next);}}/></div>}
   {kind!=='card'&&parse.suggestion&&<div className="v7-capture-suggestion">
    <button type="button" className="v7-filter-chip v7-target44" data-v7-state="chip" onClick={()=>{

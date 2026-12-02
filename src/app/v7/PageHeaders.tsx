@@ -45,7 +45,8 @@ export function HubHeader({title,date,settings=false,inbox=true,display=false,co
     <button type="button" aria-label="Search" title={screens?undefined:'Search'} aria-haspopup="dialog" aria-keyshortcuts={screens?'Control+K Meta+K':undefined} data-v7-search-opener="" onClick={openSearch}><Search aria-hidden="true"/>{screens&&<ShortcutHint keys="⌘ / Ctrl K"/>}</button>
     {inbox&&<Link to="/proposals" aria-label={'Inbox'+(pending?', '+pending+' pending':'')} title="Inbox"><Inbox aria-hidden="true"/>{pending>0&&<span className="v7-count-badge" aria-hidden="true">{pending>99?'99+':pending}</span>}</Link>}
     {settings&&<Link to="/settings" aria-label={update!==null?'Settings, a newer version is available':'Settings'} title="Settings"><Settings aria-hidden="true"/>{update!==null&&<span className="v7-update-dot" aria-hidden="true"/>}</Link>}
-    {display&&isFlagOn('money')&&<Link to="/money" aria-label="Money" title="Money"><IndianRupee aria-hidden="true"/></Link>}
+    {/* N302 (Owner): with the + menu, Money opens from there and no longer crowds Today's header. */}
+    {display&&isFlagOn('money')&&!isFlagOn('captureMenu')&&<Link to="/money" aria-label="Money" title="Money"><IndianRupee aria-hidden="true"/></Link>}
     {extraAction}
    </nav>;
  if(!display)return <>

@@ -19,19 +19,41 @@ type ScaleEdge = 'up' | 'down';
 type CashPathKey = 'expected' | 'delayed';
 type IndexedCash = { date: string; index: number; value: number };
 
-function layoutDates(available: number, labels: number[]) {
+/** The dates kept when every label cannot fit: the first, the last and every `step`-th one between them. */
+export function thinnedDates(count: number, step: number): number[] {
+  const shown: number[] = [];
+  for (let index = 0; index < count - 1; index += step) shown.push(index);
+  // A label less than a step before the last one would crowd it; let the last date take its place.
+  if (shown.length > 1 && count - 1 - shown[shown.length - 1] < step) shown.pop();
+  if (count > 0) shown.push(count - 1);
+  return shown;
+}
+
+/** N302: the plot always fits its card. A phone with large text no longer scrolls the chart sideways (the bar that
+ *  appeared under it); the dates take a second row and then thin out, keeping the first and last. */
+export function layoutDates(available: number, labels: number[]) {
+  const count = labels.length;
   const left = Math.ceil(Math.max(10, labels[0] / 2 + 4));
-  const rightInset = Math.ceil(Math.max(12, labels[labels.length - 1] / 2 + 4));
-  function neededWidth(stride: 1 | 2) {
-    const spacing = labels.slice(stride).reduce((max, label, index) =>
+  const rightInset = Math.ceil(Math.max(12, labels[count - 1] / 2 + 4));
+  const fits = (spacing: number) => Math.ceil(left + spacing * (count - 1) + rightInset) <= available;
+  function spacingFor(stride: 1 | 2) {
+    return labels.slice(stride).reduce((max, label, index) =>
       Math.max(max, ((labels[index] + label) / 2 + 3) / stride), 0);
-    return Math.ceil(left + spacing * (labels.length - 1) + rightInset);
   }
-  const singleRow = neededWidth(1);
-  // At large text sizes use a second row if it keeps the full time axis in view.
-  const stagger = singleRow > available && neededWidth(2) <= available;
-  const width = stagger ? available : Math.max(available, singleRow);
-  return { width, left, right: width - rightInset, stagger };
+  const layout = (stagger: boolean, hidden: ReadonlySet<number> = new Set()) =>
+    ({ width: available, left, right: Math.max(left + 1, available - rightInset), stagger, hidden });
+  if (fits(spacingFor(1))) return layout(false);
+  // At large text sizes use a second row if it keeps every date in view.
+  if (fits(spacingFor(2))) return layout(true);
+  for (let step = 2; step < count; step++) {
+    const shown = thinnedDates(count, step);
+    const spacing = shown.slice(1).reduce((max, index, at) => {
+      const previous = shown[at];
+      return Math.max(max, ((labels[previous] + labels[index]) / 2 + 3) / (index - previous));
+    }, 0);
+    if (fits(spacing) || step === count - 1) return layout(false, new Set(labels.map((_, index) => index).filter(index => !shown.includes(index))));
+  }
+  return layout(false);
 }
 
 function markerOffset(coordinate: number, extent: number) {
@@ -163,7 +185,7 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
 
   const first = points[0], last = points[points.length - 1];
   const widths = dateLabels.map((label, index) => labelWidths[index] || label.length * 7);
-  const { width, left, right, stagger } = layoutDates(available, widths);
+  const { width, left, right, stagger, hidden: thinned } = layoutDates(available, widths);
   const start = openingMinor ?? first.expected ?? first.delayed ?? 0;
   const cap = Math.max(100, 1.5 * Math.max(start, reserveMinor));
   const overflow = (['expected', 'delayed'] as const).map(key => offScale(points, key, cap));
@@ -283,7 +305,7 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
           {dateLabels.map((label, index) => <text key={index === 0 && firstIndex ? 'opening' : points[index - firstIndex].date}
             data-cash-date={index === 0 && firstIndex ? 'opening' : points[index - firstIndex].date}
             x={x(index)} y={dateY + (stagger && index % 2 ? rowHeight : 0)} textAnchor="middle"
-            className="money-cash-axis-label">{label}</text>)}
+            visibility={thinned.has(index) ? 'hidden' : undefined} className="money-cash-axis-label">{label}</text>)}
         </svg>
         {onEvent && eventPositions.map(point => <button key={point.date} type="button" className="money-cash-marker-button"
           style={{ left: markerOffset(point.x, width), top: markerOffset(point.y, height) }}
