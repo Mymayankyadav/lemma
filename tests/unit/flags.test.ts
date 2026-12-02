@@ -3,9 +3,11 @@ import {FLAG_DEFAULTS,resolveFlags,isFlagOn,resolveEffectiveShell,currentEffecti
 import {setShellRoot} from '../../src/app/shellRoot'
 
 describe('feature flags',()=>{
- it('enables only core Money for Beta devices and preserves explicit test overrides',()=>{
+ it('enables only core Money and the + menu (N302) for Beta devices and preserves explicit test overrides',()=>{
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=moneyExecute'}))
-   .toEqual({...FLAG_DEFAULTS,money:true})
+   .toEqual({...FLAG_DEFAULTS,money:true,captureMenu:true})
+  expect(FLAG_DEFAULTS.captureMenu).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-captureMenu'}).captureMenu).toBe(false)
   expect(resolveFlags({allowOverrides:false,search:'?flags=money'}).money).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-money'}).money).toBe(false)
  })

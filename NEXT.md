@@ -6,6 +6,14 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N302 + opens a menu, Money leaves Today's header, a passkey shows amounts, the cash chart fits its card
+
+Stage: Build · Status: done · Needs: — · Assigned: chat-7319#k4wq
+Done = With Beta testing (flag captureMenu, on for Beta devices like core Money), tapping + on Today and the other non-Money screens opens a small menu above the button (Task, Time block, Card, Thought, and with Money: Spend, Supply when on, Open Money); a study kind opens the capture drawer for that kind only, titled for it, without the type switcher or the Money row; N, a share and a long press still open the full drawer. Today's header no longer carries the Money link. For a signed-in owner on a device with a platform authenticator (or the Android app's screen lock), Show amounts offers to set up a passkey; once set up, Show asks for it, and amounts then stay shown on every Money screen and Today's Money card until the app is left, the account changes or Hide is pressed. Demo data keeps the per-screen Show. The Overview and Forecast cash chart never scrolls sideways: dates take a second row, then thin out keeping the first and last.
+Tests: tests/unit/v7/n302-capture-menu.test.tsx, tests/unit/money/n302-amount-reveal.test.ts, tests/unit/flags.test.ts, and the Beta + menu path in tests/e2e/money-ui.spec.ts; the full-drawer audits pin -captureMenu.
+Scope: src/app/v7/{CaptureMenu,captureMenuModel,V7Shell,CaptureSheet,PageHeaders}, shell.css, src/flags.ts, src/features/money/{amountReveal,components,Settings,MoneyTodayCard,FanChart}, the tests above and docs/current/N302.md.
+Not: Quick capture with photos and files (N303), a server-side passkey, changing the Money PIN or app lock, or turning captureMenu on outside Beta testing.
+
 ## N300 Shorten broad Playwright CI runs
 
 Stage: Harden · Status: done · Needs: — · Assigned: chat-64#unna

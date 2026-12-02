@@ -115,6 +115,12 @@
  :where(html[data-v7]) .v7-capture-types button {min-height:calc(var(--v7-touch) + var(--v7-space-4));display:flex;align-items:center;gap:var(--v7-space-2);padding-inline:var(--v7-space-4);
   border:var(--v7-hairline) solid var(--v7-role-border-default);border-radius:var(--v7-radius-2);background:var(--v7-role-surface-raised);color:var(--v7-role-text-primary);font:600 var(--v7-type-body)/var(--v7-leading-body) var(--v7-sans);}
  :where(html[data-v7]) .v7-capture-types button:disabled {border-color:var(--v7-role-border-subtle);background:transparent;color:var(--v7-role-text-disabled);}
+ /* N302: the + menu sits just above the button, over the dock's fade, and is sized to its rows. */
+ :where(html[data-v7]) .v7-popover.v7-capture-menu {top:auto;left:auto;width:min(240px,calc(100vw - 16px));z-index:calc(var(--v7-z-dock) + 1);transform-origin:bottom right;}
+ :where(html[data-v7]) .v7-capture-menu button[role=menuitem] {width:100%;font:600 var(--v7-type-body)/var(--v7-leading-body) var(--v7-sans);}
+ :where(html[data-v7]) .v7-capture-menu button[role=menuitem]:focus-visible {background:var(--v7-role-state-hover);}
+ @media (hover:hover) { :where(html[data-v7]) .v7-capture-menu button[role=menuitem]:hover {background:var(--v7-role-state-hover);} }
+ :where(html[data-v7]) .v7-capture-menu button[role=menuitem] svg {width:20px;height:20px;flex:none;color:var(--v7-role-text-secondary);}
 
  /* A–C. Headers and page actions. */
  :where(html[data-v7]) .v7-page-actions {display:flex;align-items:center;gap:var(--v7-space-1);}

@@ -1,5 +1,5 @@
 import { Clock3, Download, Link2, Shield } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authGeneration, authOwner } from '../../data/authBoundary';
 import { getDemoProfile, getMode } from '../../data/mode';
@@ -16,6 +16,7 @@ import { useOnline } from '../../ui/v7/savedCopy';
 import { Amount, Grade, MoneyError, MoneyLink, MoneyRow, MoneySection, PrivateText, ShowAmounts, useMoneyPrivacy } from './components';
 import { hasIncompleteIntakeCoverage, IntakeCoverageMessage, useDeviceIntakeStatus } from './DeviceIntakeCoverage';
 import { hasMoneyWebPin, moneyDeviceLock, setMoneyDeviceLock, setMoneyWebPin } from './appLock';
+import { amountCheckName, amountPasskeySupport, confirmAmountPasskey, hasAmountPasskey, probeAmountPasskey, removeAmountPasskey, setUpAmountPasskey } from './amountReveal';
 import { useMoneyAction } from './actions';
 import { formText, SelectField } from './forms';
 import { moneyDate, parseRupees } from './format';
@@ -145,6 +146,38 @@ function PreferenceLearning({ mode, online }: { mode: MoneySnapshot['mode']; onl
   </Sheet>}</MoneySection>;
 }
 
+/** N302 (Owner): the passkey (or, in the Android app, the screen lock) that Show amounts asks for. */
+function AmountPasskey() {
+  const [supported, setSupported] = useState(amountPasskeySupport);
+  const [saved, setSaved] = useState(hasAmountPasskey);
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    void probeAmountPasskey().then(value => { if (live) setSupported(value); });
+    return () => { live = false; };
+  }, []);
+  if (!supported && !saved) return null;
+  const name = amountCheckName();
+  async function change(enabled: boolean) {
+    if (busy) return;
+    setBusy(true); setError('');
+    try {
+      // Turning the check off needs the check itself, so it cannot be removed just to see amounts.
+      if (enabled ? await setUpAmountPasskey() : await confirmAmountPasskey()) {
+        if (!enabled) removeAmountPasskey();
+        setSaved(enabled);
+      } else setError(`The ${name} was not confirmed.`);
+    } catch (failure) {
+      setError(failure instanceof DOMException && failure.name === 'NotAllowedError' ? `The ${name} check was cancelled.` : `This device could not use a ${name}.`);
+    } finally { setBusy(false); }
+  }
+  return <>
+    <Switch label={name === 'passkey' ? 'Passkey to show amounts' : 'Screen lock to show amounts'} checked={saved} disabled={busy}
+      onChange={value => void change(value)} info="Once confirmed, amounts stay shown on every Money screen until you leave the app."/>
+    {error && <MoneyError>{error}</MoneyError>}
+  </>;
+}
+
 function WebLock() {
   const [enabled, setEnabled] = useState(hasMoneyWebPin);
   const [mode, setMode] = useState<'set' | 'remove' | null>(null);
@@ -247,6 +280,7 @@ export function MoneySettingsPage({ snapshot }: { snapshot: MoneySnapshot }) {
       </form></MoneySection>
       <MoneySection title="Privacy"><div className="v7-card money-stack">
         <Switch label="Blur amounts on open" checked={settings.blurAmounts} onChange={value => void update({ blurAmounts: value })} disabled={action.busy}/>
+        <AmountPasskey/>
         <Switch label="Hide Money on Today" checked={settings.hideOnToday} onChange={value => void update({ hideOnToday: value })} disabled={action.busy}/>
         <Switch label="Count expected income" checked={settings.countExpectedIncome} onChange={value => void update({ countExpectedIncome: value })} disabled={action.busy} info="Income expected during your forecast horizon can affect safe to spend."/>
       </div></MoneySection>

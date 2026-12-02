@@ -21,6 +21,9 @@ export const FLAG_DEFAULTS = {
   moneyChat: false,
   moneyAdvanced: false,
   moneyExecute: false,
+  /** N302 (Owner): + opens a small menu (task, time block, card, thought, Money) and the drawer then opens for that one
+   *  thing; Money leaves Today's header. Build work, on for Beta testing devices with core Money. */
+  captureMenu: false,
   /** Placeholder used by tests to prove the mechanism; remove when the first real flag lands. */
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
@@ -90,7 +93,7 @@ export const FLAG_DEFAULTS = {
   /** N198: one account preference for future agenda and learning decisions. */
   atlasAgendaV1: true,
 } as const satisfies Record<string, boolean>;
-const betaDefaults = {...FLAG_DEFAULTS, money:true};
+const betaDefaults = {...FLAG_DEFAULTS, money:true, captureMenu:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 

@@ -42,6 +42,9 @@ import {markReadingAnchor} from './useRouteReadingFocus';
 import {haptic} from '../../ui/v7/haptics';
 import {useActiveRouteSignature} from './signatureTransition';
 import {ShortcutHint} from '../../ui/KeyHints';
+import CaptureMenu from './CaptureMenu';
+import {captureMenuItems,captureMenuRoute,captureMenuTitle,type CaptureMenuChoice} from './captureMenuModel';
+import type {CaptureKind} from './captureModel';
 const captureModule=createLazyModule(()=>import('./CaptureSheet'));
 const searchModule=createLazyModule(()=>import('./SearchSheet'));
 
@@ -80,12 +83,15 @@ function SessionRow({entry}:{entry:StudyEntryRecord}){
 }
 
 type SearchVisit={key:string;opener:HTMLElement|null;moneyOnly?:boolean;initial?:SearchSnapshot};
-/** F. Capture: a tap follows the current destination, and a 350 ms press opens the picker. */
+/** F. Capture: a tap follows the current destination, and a 350 ms press opens the picker. N302 (Owner): with captureMenu a
+ *  tap opens a small menu instead, and the drawer then opens for the one thing chosen. */
 function Capture(){
  const uiBeta=useSurfaceBeta();
- const [mode,setMode]=useState<'closed'|'sheet'|'picker'>('closed'),location=useLocation();
+ const [mode,setMode]=useState<'closed'|'sheet'|'picker'|'menu'|'focused'>('closed'),location=useLocation();
+ const [focusedKind,setFocusedKind]=useState<CaptureKind>('task');
  const navigate=useNavigate();
  const onMoney=isFlagOn('money')&&/^\/money(?:\/|$)/.test(location.pathname);
+ const menu=isFlagOn('captureMenu');
  const screens=uiBeta;
  const timer=useRef<number|null>(null),long=useRef(false),opener=useRef<HTMLButtonElement>(null);
  useEffect(()=>{
@@ -114,17 +120,26 @@ function Capture(){
  // the bar lopsided; hiding the slot would make the tabs jump while scrolling.
  // R0 · F13: an error toast belongs to the screen that raised it.
  useEffect(()=>clearToasts(item=>item.tone==='danger'),[location.pathname]);
+ const menuTap=menu&&!onCards&&!onMoney;
+ function pick(choice:CaptureMenuChoice){
+  if(choice==='spend'||choice==='supply'||choice==='money'){setMode('closed');void navigate(captureMenuRoute[choice]);return;}
+  setFocusedKind(choice);setMode('focused');
+ }
  return <>
-  <button ref={opener} type="button" className="v7-capture" aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={onMoney?undefined:'dialog'} aria-keyshortcuts={onMoney?'N Shift+F10':screens&&!onCards?'N':undefined}
+  <button ref={opener} type="button" className="v7-capture" aria-label={onMoney?'Log money':'Capture'} title={onMoney?'Log money · hold for more options':'Capture'} aria-description={onMoney?'Hold or press Shift+F10 for all Capture options.':undefined} aria-haspopup={onMoney?undefined:menuTap?'menu':'dialog'} aria-expanded={menuTap?mode==='menu':undefined} aria-keyshortcuts={onMoney?'N Shift+F10':screens&&!onCards?'N':undefined}
    onFocus={()=>{if(!onCards)captureModule.warm();}} onPointerEnter={event=>{if(event.pointerType==='mouse'&&!onCards)captureModule.warm();}}
    onPointerDown={down} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
    onContextMenu={onMoney?event=>{event.preventDefault();up();if(!long.current){long.current=true;openPicker();}}:undefined}
-   onClick={event=>{if(long.current&&event.detail>0){long.current=false;return;}long.current=false;if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}setMode('sheet');}}
+   onClick={event=>{if(long.current&&event.detail>0){long.current=false;return;}long.current=false;if(onCards){window.dispatchEvent(new Event('v7:new-card'));return;}if(onMoney){void navigate('/money/log');return;}
+    if(menuTap){setMode(current=>current==='menu'?'closed':'menu');return;}setMode('sheet');}}
    onKeyDown={event=>{if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){event.preventDefault();openPicker();}}}><Plus aria-hidden="true"/>
    {/* N252: shown only as the iPad's wide rail row (ipad.css). */}
    <span className="v7-capture-label" aria-hidden="true">{onMoney?'Log money':'Capture'}</span>{screens&&!onCards&&<ShortcutHint keys="N"/>}</button>
-  {mode!=='closed'&&<LazyOverlay key={mode} title="Capture" onClose={()=>setMode('closed')} source={captureModule} returnTarget={()=>opener.current}
-   bodyProps={{onClose:()=>setMode('closed'),picker:mode==='picker',moneyFirst:onMoney,initialKind:onCalendar&&mode==='sheet'?'block':null}}/>}
+  {mode==='menu'&&<CaptureMenu anchor={()=>opener.current} items={captureMenuItems({money:isFlagOn('money'),supplies:isFlagOn('moneySupplies')})}
+   onPick={pick} onClose={()=>setMode(current=>current==='menu'?'closed':current)}/>}
+  {mode!=='closed'&&mode!=='menu'&&<LazyOverlay key={mode} title={mode==='focused'?captureMenuTitle[focusedKind]:'Capture'} onClose={()=>setMode('closed')} source={captureModule} returnTarget={()=>opener.current}
+   bodyProps={{onClose:()=>setMode('closed'),picker:mode==='picker',moneyFirst:onMoney,focused:mode==='focused',
+    initialKind:mode==='focused'?focusedKind:onCalendar&&mode==='sheet'?'block':null}}/>}
  </>;
 }
 
