@@ -39,12 +39,13 @@ export function useAccountDeletion(){
     !ownerId||import('../../../data/money/outbox').then(money=>money.removeDeletedOwnerMoneyOutbox(ownerId,generation)).catch(()=>false),
     !ownerId||import('../../../platform/money').then(money=>money.removeDeletedOwnerMoneyIntake(ownerId,generation)).catch(()=>false),
    ]);
-   const remaining=[!(tutorRemoved&&padsRemoved)&&'local Pad and tutor data',!moneyRemoved&&'pending Money entries',!moneyIntakeRemoved&&'device Money alert data'].filter(Boolean).join(' and ');
+   const remaining=[!(tutorRemoved&&padsRemoved)&&'local Pad and tutor data',!moneyRemoved&&'pending Money entries'].filter(Boolean).join(' and ');
    if(authGeneration()!==generation||authOwner()!==ownerId)return;
    await owner.auth.signOut();
    const alertNotice=!moneyIntakeRemoved?' Clear Lemma’s app storage in Android settings to remove the remaining alert data.':'';
-   const siteNotice=!(tutorRemoved&&padsRemoved&&moneyRemoved)?' Clear this site’s storage to remove the remaining browser data.':'';
-   notify(remaining?`Account deleted. Some ${remaining} may still be on this device.${siteNotice}${alertNotice}`:'Account deleted',{tone:remaining?'normal':'success'});
+   const siteNotice=remaining?` Clear this site’s storage to remove remaining ${remaining}.`:'';
+   const cleanupNotice=siteNotice+alertNotice;
+   notify(cleanupNotice?`Account deleted.${cleanupNotice}`:'Account deleted',{tone:cleanupNotice?'normal':'success'});
    navigate('/sign-in',{replace:true});
   }catch(e){
    setError(e instanceof Error?e.message:'Account deletion could not be verified');
