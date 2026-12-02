@@ -7,7 +7,11 @@
     max-width: 960px;
     width: 100%;
     margin-inline: auto;
+    /* N306: one height for every single-line input, select and chip on a Money screen, so side-by-side controls line up
+       (a text input sized by its line height was 2px taller than a select, and chips 2px taller than both). */
+    --money-control: max(var(--v7-touch), var(--v7-field));
   }
+  .money-page :is(input, select).v7-field { min-block-size: max(var(--money-control), calc(1lh + 2 * var(--v7-space-2) + 2 * var(--v7-hairline))); }
 
   .money-page .v7-detail-header { gap: var(--v7-space-1); }
   .money-page .v7-page-actions { gap: 0; }
@@ -221,11 +225,12 @@
     color: var(--v7-role-link-fg);
     font: var(--v7-semibold) var(--v7-type-supporting)/var(--v7-leading-supporting) var(--v7-sans);
   }
-  .money-scroll-table { max-width: 100%; overflow: auto; }
+  /* N306: the caption wraps to the visible width and stays in view while a wide table scrolls under it. */
+  .money-scroll-table { max-width: 100%; overflow: auto; container-type: inline-size; }
   .money-scroll-table table { border-collapse: collapse; width: 100%; font-size: var(--v7-type-supporting); }
   .money-scroll-table :is(th, td) { padding: var(--v7-space-2); text-align: start; border-bottom: var(--v7-hairline) solid var(--v7-role-border-subtle); white-space: nowrap; }
   .money-scroll-table :is(th, caption) { color: var(--v7-role-text-secondary); }
-  .money-scroll-table caption { padding: var(--v7-space-2); text-align: start; }
+  .money-scroll-table caption { position: sticky; inset-inline-start: 0; max-inline-size: 100cqi; padding: var(--v7-space-2); text-align: start; }
 
   .money-today-card { display: grid; gap: var(--v7-space-2); }
   .money-today-link, .money-today-due, .money-today-amount { display: flex; gap: var(--v7-space-2); align-items: center; min-width: 0; }
@@ -242,6 +247,7 @@
   /* N306: two fields share a row only when each has room for its label on one line; on a phone they stack. Side by
      side, fields sit on the row's bottom edge so their inputs line up even when one label is longer. */
   .money-form-columns { display: grid; gap: var(--v7-space-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); align-items: end; }
+  .money-form-columns .money-choice { min-block-size: var(--money-control); }
   .money-native-field { align-content: start; }
   .money-native-field .v7-field { min-width: 0; width: 100%; }
   .money-native-field textarea.v7-field { padding-block: var(--v7-space-2); min-height: 80px; resize: vertical; }
