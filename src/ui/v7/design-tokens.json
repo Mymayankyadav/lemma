@@ -2532,7 +2532,16 @@
     "lemma.density": [
       "comfortable",
       "compact"
-    ]
+    ],
+    "lemma.trustAliases": {
+      "trust.ai": "status.info",
+      "trust.ai-subtle": "status.info-subtle",
+      "trust.yours": "action.bg",
+      "trust.yours-subtle": "selection.subtle",
+      "trust.blocked": "status.warning",
+      "trust.blocked-subtle": "status.warning-subtle",
+      "trust.external-chrome": "surface.sunken"
+    }
   },
   "foundation": {
     "raw": {
