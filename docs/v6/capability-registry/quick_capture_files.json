@@ -1,0 +1,42 @@
+{
+  "table": "quick_capture_files",
+  "version": 1,
+  "description": "N303 (Owner): one claim per quick-capture file. Exclusive claims stop two captures sharing a file; claims of discarded captures stay as pending removals until Storage confirms the file is gone.",
+  "columns": {
+    "file_id": {
+      "classification": "derived",
+      "appPath": "src/data/quick-captures/live.ts (quick_capture_save, quick_capture_discard, quick_capture_pending_files, quick_capture_files_removed) · Storage file UUID; the primary key gives each file to one capture",
+      "mcpPath": "not exposed; get(what=quick_captures) lists files from quick_captures.attachments",
+      "exportPolicy": "owner-scoped export through lemma_export_private.additional_tables",
+      "deletionPolicy": "deleted by quick_capture_files_removed after Storage removal; FK cascade and the owner Storage sweep on account deletion"
+    },
+    "user_id": {
+      "classification": "derived",
+      "appPath": "src/data/quick-captures/live.ts (quick_capture_save, quick_capture_discard, quick_capture_pending_files, quick_capture_files_removed) · Bound to auth.uid() by quick_capture_save",
+      "mcpPath": "not exposed; get(what=quick_captures) lists files from quick_captures.attachments",
+      "exportPolicy": "owner-scoped export through lemma_export_private.additional_tables",
+      "deletionPolicy": "deleted by quick_capture_files_removed after Storage removal; FK cascade and the owner Storage sweep on account deletion"
+    },
+    "capture_id": {
+      "classification": "command-managed",
+      "appPath": "src/data/quick-captures/live.ts (quick_capture_save, quick_capture_discard, quick_capture_pending_files, quick_capture_files_removed) · The capture holding the file; null while its removal is pending",
+      "mcpPath": "not exposed; get(what=quick_captures) lists files from quick_captures.attachments",
+      "exportPolicy": "owner-scoped export through lemma_export_private.additional_tables",
+      "deletionPolicy": "deleted by quick_capture_files_removed after Storage removal; FK cascade and the owner Storage sweep on account deletion"
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "src/data/quick-captures/live.ts (quick_capture_save, quick_capture_discard, quick_capture_pending_files, quick_capture_files_removed) · Claim time",
+      "mcpPath": "not exposed; get(what=quick_captures) lists files from quick_captures.attachments",
+      "exportPolicy": "owner-scoped export through lemma_export_private.additional_tables",
+      "deletionPolicy": "deleted by quick_capture_files_removed after Storage removal; FK cascade and the owner Storage sweep on account deletion"
+    },
+    "removing_since": {
+      "classification": "command-managed",
+      "appPath": "src/data/quick-captures/live.ts (quick_capture_save, quick_capture_discard, quick_capture_pending_files, quick_capture_files_removed) · Set by quick_capture_discard; cleared by quick_capture_files_removed once Storage no longer holds the file",
+      "mcpPath": "not exposed; get(what=quick_captures) lists files from quick_captures.attachments",
+      "exportPolicy": "owner-scoped export through lemma_export_private.additional_tables",
+      "deletionPolicy": "deleted by quick_capture_files_removed after Storage removal; FK cascade and the owner Storage sweep on account deletion"
+    }
+  }
+}

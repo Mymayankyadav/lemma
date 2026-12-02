@@ -13,8 +13,11 @@ export interface QuickCaptureApi{
  save(input:{id:string;body:string;files:readonly QuickCaptureDraftFile[]}):Promise<QuickCapture>;
  /** The newest captures still waiting to be sorted. */
  listOpen(limit?:number):Promise<{items:QuickCapture[];total:number}>;
- /** Remove a capture and its files. */
+ /** Remove a capture and its files. Rejects if a file could not be removed yet; it stays pending for retryCleanup. */
  discard(id:string):Promise<void>;
+ /** Remove files left by an earlier discard whose Storage removal failed or whose reply was lost. Resolves to how many
+  *  are still pending. */
+ retryCleanup():Promise<number>;
 }
 export class QuickCaptureError extends Error{
  constructor(public readonly code:'invalid'|'unavailable',message:string){super(message);this.name='QuickCaptureError';}

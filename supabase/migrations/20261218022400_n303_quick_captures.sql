@@ -23,11 +23,33 @@ grant select,update on public.quick_captures to service_role;
 create policy "Quick capture owner reads" on public.quick_captures
  for select to authenticated using (user_id=(select auth.uid()));
 
+-- One row per stored file. Its primary key gives a file to at most one capture, transactionally, even under concurrent
+-- saves. A row whose capture is gone is a pending removal: it keeps the key until the owner confirms Storage no longer
+-- holds the file, so the file can be neither lost track of nor attached again meanwhile.
+create table public.quick_capture_files (
+ file_id uuid primary key,
+ user_id uuid not null references auth.users(id) on delete cascade,
+ capture_id uuid,
+ created_at timestamptz not null default now(),
+ removing_since timestamptz,
+ check ((capture_id is null)=(removing_since is not null))
+);
+create index quick_capture_files_capture on public.quick_capture_files(capture_id) where capture_id is not null;
+create index quick_capture_files_removing on public.quick_capture_files(user_id,removing_since) where capture_id is null;
+alter table public.quick_capture_files enable row level security;
+revoke insert,update,delete,truncate on public.quick_capture_files from anon,authenticated;
+grant select on public.quick_capture_files to authenticated;
+create policy "Quick capture owner reads file claims" on public.quick_capture_files
+ for select to authenticated using (user_id=(select auth.uid()));
+
 do $deletion_guard$
 begin
  if to_regprocedure('public.lemma_block_account_deletion_writes()') is not null then
   create trigger lemma_account_delete_write_guard
    before insert or update or delete on public.quick_captures for each row
+   execute function public.lemma_block_account_deletion_writes();
+  create trigger lemma_account_delete_write_guard
+   before insert or update or delete on public.quick_capture_files for each row
    execute function public.lemma_block_account_deletion_writes();
  end if;
 end $deletion_guard$;
@@ -53,9 +75,9 @@ begin
  end if;
 end $storage$;
 insert into lemma_export_private.additional_tables (table_name)
-values ('quick_captures') on conflict (table_name) do nothing;
+values ('quick_captures'),('quick_capture_files') on conflict (table_name) do nothing;
 
--- Save one capture after its files are uploaded. A retry with the same id returns the saved row unchanged.
+-- Save one capture after its files are uploaded. A retry with the same id, concurrent or not, returns the saved row.
 create function public.quick_capture_save(p_id uuid,p_body text,p_attachments jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $save$
 declare
@@ -92,11 +114,6 @@ begin
   if files @> pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('id',file_id)) then
    raise exception 'Quick capture files must be distinct' using errcode='22023';
   end if;
-  -- A file belongs to one capture, so removing a capture never removes another one's file.
-  if exists(select 1 from public.quick_captures q where q.user_id=u
-   and q.attachments @> pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('id',file_id))) then
-   raise exception 'This file is already in another quick capture' using errcode='22023';
-  end if;
   select s.metadata->>'mimetype' mime,(s.metadata->>'size')::bigint bytes into object
    from storage.objects s where s.bucket_id='quick-captures' and s.name=u::text||'/'||file_id::text and s.owner_id=u::text;
   if not found or object.bytes is null or object.bytes not between 1 and 26214400 then
@@ -108,30 +125,83 @@ begin
  if pg_catalog.char_length(pg_catalog.btrim(p_body))=0 and pg_catalog.jsonb_array_length(files)=0 then
   raise exception 'Add text, a photo or a file' using errcode='22023';
  end if;
- insert into public.quick_captures(id,user_id,body,attachments) values (p_id,u,p_body,files) returning * into saved;
+ -- A concurrent save of the same id waits here for the other one and then returns its row.
+ insert into public.quick_captures(id,user_id,body,attachments) values (p_id,u,p_body,files)
+  on conflict (id) do nothing returning * into saved;
+ if not found then
+  select * into saved from public.quick_captures where id=p_id;
+  if not found or saved.user_id is distinct from u then raise exception 'Invalid quick capture' using errcode='22023'; end if;
+  return pg_catalog.to_jsonb(saved);
+ end if;
+ -- Each file is claimed once; a file in another capture, or still being removed, fails the whole save.
+ begin
+  insert into public.quick_capture_files(file_id,user_id,capture_id)
+   select (a.value->>'id')::uuid,u,p_id from pg_catalog.jsonb_array_elements(files) a;
+ exception when unique_violation then
+  raise exception 'This file is already in another quick capture' using errcode='22023';
+ end;
  return pg_catalog.to_jsonb(saved);
 end $save$;
 revoke all on function public.quick_capture_save(uuid,text,jsonb) from public,anon,service_role;
 grant execute on function public.quick_capture_save(uuid,text,jsonb) to authenticated;
 
--- The owner removes a capture. The returned storage keys are then removed through the Storage API.
-create function public.quick_capture_discard(p_id uuid)
-returns jsonb language plpgsql security definer set search_path='' as $discard$
+-- The owner's files whose capture is gone, as Storage keys, oldest first (at most 100 per call).
+create function public.quick_capture_pending_files()
+returns jsonb language plpgsql security definer set search_path='' as $pending$
 declare
  u uuid:=auth.uid();
- removed public.quick_captures;
 begin
  if pg_catalog.current_setting('role',true) is distinct from 'authenticated' or u is null then
   raise exception 'Authenticated owner required' using errcode='42501';
  end if;
- delete from public.quick_captures where id=p_id and user_id=u returning * into removed;
- if not found then return pg_catalog.jsonb_build_object('removed',false,'files','[]'::jsonb); end if;
- return pg_catalog.jsonb_build_object('removed',true,'files',
-  (select coalesce(pg_catalog.jsonb_agg(u::text||'/'||(a.value->>'id')),'[]'::jsonb)
-   from pg_catalog.jsonb_array_elements(removed.attachments) a));
+ return (select coalesce(pg_catalog.jsonb_agg(u::text||'/'||f.file_id::text order by f.removing_since,f.file_id),'[]'::jsonb)
+  from (select file_id,removing_since from public.quick_capture_files
+   where user_id=u and capture_id is null order by removing_since,file_id limit 100) f);
+end $pending$;
+revoke all on function public.quick_capture_pending_files() from public,anon,service_role;
+grant execute on function public.quick_capture_pending_files() to authenticated;
+
+-- The owner removes a capture. Its files become pending removals, returned with any earlier ones, so a lost reply or
+-- a failed Storage removal can be retried; quick_capture_files_removed forgets them once Storage confirms.
+create function public.quick_capture_discard(p_id uuid)
+returns jsonb language plpgsql security definer set search_path='' as $discard$
+declare
+ u uuid:=auth.uid();
+ removed boolean;
+begin
+ if pg_catalog.current_setting('role',true) is distinct from 'authenticated' or u is null then
+  raise exception 'Authenticated owner required' using errcode='42501';
+ end if;
+ delete from public.quick_captures where id=p_id and user_id=u;
+ removed:=found;
+ update public.quick_capture_files set capture_id=null,removing_since=pg_catalog.now()
+  where user_id=u and capture_id=p_id;
+ return pg_catalog.jsonb_build_object('removed',removed,'files',public.quick_capture_pending_files());
 end $discard$;
 revoke all on function public.quick_capture_discard(uuid) from public,anon,service_role;
 grant execute on function public.quick_capture_discard(uuid) to authenticated;
+
+-- After Storage removed the files, forget the pending ones it no longer holds. A file still stored stays pending.
+create function public.quick_capture_files_removed(p_file_ids uuid[])
+returns jsonb language plpgsql security definer set search_path='' as $removed$
+declare
+ u uuid:=auth.uid();
+ released integer;
+begin
+ if pg_catalog.current_setting('role',true) is distinct from 'authenticated' or u is null then
+  raise exception 'Authenticated owner required' using errcode='42501';
+ end if;
+ if p_file_ids is null or pg_catalog.cardinality(p_file_ids)>100 then
+  raise exception 'Invalid quick capture files' using errcode='22023';
+ end if;
+ delete from public.quick_capture_files f where f.user_id=u and f.capture_id is null and f.file_id=any(p_file_ids)
+  and not exists(select 1 from storage.objects s where s.bucket_id='quick-captures' and s.name=u::text||'/'||f.file_id::text);
+ get diagnostics released=row_count;
+ return pg_catalog.jsonb_build_object('released',released,'pending',
+  (select count(*) from public.quick_capture_files f where f.user_id=u and f.capture_id is null));
+end $removed$;
+revoke all on function public.quick_capture_files_removed(uuid[]) from public,anon,service_role;
+grant execute on function public.quick_capture_files_removed(uuid[]) to authenticated;
 
 -- The MCP (service role) marks what a capture became, or reopens it. Bound to the owner the connector resolved.
 create function public.quick_capture_resolve(p_owner uuid,p_id uuid,p_status text,p_outcome text,p_expected_version integer)

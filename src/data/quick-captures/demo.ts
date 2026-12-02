@@ -28,5 +28,6 @@ export function createDemoQuickCaptureApi():QuickCaptureApi{
    return {items:open.slice(0,limit).map(item=>structuredClone(item)),total:open.length};
   },
   async discard(id){write(read().filter(item=>item.id!==id));},
+  async retryCleanup(){return 0;},
  };
 }

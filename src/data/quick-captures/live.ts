@@ -40,13 +40,39 @@ export function createLiveQuickCaptureApi():QuickCaptureApi{
    return {items:(data??[]).map(row=>quickCaptureFromRow(row as Record<string,unknown>)),total:count??(data?.length??0)};
   },
   async discard(id){
-   owner();
-   const db=await client();
+   const user=owner(),db=await client();
    const {data,error}=await db.rpc('quick_capture_discard',{p_id:id});
    if(error)throw failed('Could not remove the quick capture.');
-   const files=Array.isArray((data as {files?:unknown})?.files)?((data as {files:unknown[]}).files.filter(path=>typeof path==='string') as string[]):[];
-   // The row is gone; a file left behind by a failed removal is swept with the account.
-   if(files.length)await db.storage.from(QUICK_CAPTURE_BUCKET).remove(files).catch(()=>undefined);
+   // The capture is gone; its files stay claimed as pending removals until Storage confirms them removed.
+   await removeFiles(db,user,pendingKeys((data as {files?:unknown})?.files,user));
+  },
+  async retryCleanup(){
+   const user=owner(),db=await client();
+   const {data,error}=await db.rpc('quick_capture_pending_files');
+   if(error)throw failed('Could not check quick capture files.');
+   return removeFiles(db,user,pendingKeys(data,user));
   },
  };
+}
+
+type Client=Awaited<ReturnType<typeof client>>;
+/** Pure: the owner's well-formed pending Storage keys from a reply. */
+export function pendingKeys(value:unknown,user:string):string[]{
+ if(!Array.isArray(value))return [];
+ return value.filter((key):key is string=>typeof key==='string'&&key.startsWith(user+'/')&&FILE_ID.test(key.slice(user.length+1)));
+}
+const FILE_ID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** Remove the files, then let the server forget the ones Storage no longer holds. Resolves to how many remain pending;
+ *  rejects if Storage or the server reports an error, so the caller never reports a removal that did not happen. */
+async function removeFiles(db:Client,user:string,keys:string[]):Promise<number>{
+ if(!keys.length)return 0;
+ const removal=await db.storage.from(QUICK_CAPTURE_BUCKET).remove(keys);
+ if(removal.error)throw failed('Removed from the list, but its files could not be deleted yet. Lemma will try again.');
+ if(authOwner()!==user)throw failed('The signed-in account changed.');
+ const {data,error}=await db.rpc('quick_capture_files_removed',{p_file_ids:keys.map(key=>key.slice(user.length+1))});
+ if(error)throw failed('Removed from the list, but its files could not be confirmed deleted yet. Lemma will try again.');
+ const pending=Number((data as {pending?:unknown})?.pending??0);
+ if(pending>0&&(data as {released?:unknown})?.released!==keys.length)
+  throw failed('Removed from the list, but some files are still stored. Lemma will try again.');
+ return pending;
 }

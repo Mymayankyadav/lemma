@@ -1,11 +1,15 @@
-import {afterEach, describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createDemoQuickCaptureApi} from '../../../src/data/quick-captures/demo';
+import {createLiveQuickCaptureApi, pendingKeys} from '../../../src/data/quick-captures/live';
 import {
   attachmentSummary, quickCaptureFromRow, quickCaptureId, quickCaptureName, quickCaptureProblem, QUICK_CAPTURE_FILE_BYTES, validateDraft,
 } from '../../../src/data/quick-captures/model';
 import {captureMenuItems} from '../../../src/app/v7/captureMenuModel';
 
 // N303 (Owner): Quick capture keeps text, photos and files as they are for an agent to sort later.
+const live = vi.hoisted(() => ({owner: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', db: null as unknown}));
+vi.mock('../../../src/data/authBoundary', () => ({authOwner: () => live.owner}));
+vi.mock('../../../src/data/live/client', () => ({liveClient: () => live.db}));
 const blob = (bytes: number, type = 'image/jpeg') => new Blob([new Uint8Array(bytes)], {type});
 
 describe('N303 · quick capture drafts', () => {
@@ -65,5 +69,52 @@ describe('N303 · the + menu starts with Quick capture', () => {
   it('puts Quick capture first when it is offered', () => {
     expect(captureMenuItems({money: false, supplies: false, quick: true}).map(item => item.id)).toEqual(['quick', 'task', 'block', 'card', 'thought']);
     expect(captureMenuItems({money: true, supplies: false, quick: true})[0]).toEqual({id: 'quick', label: 'Quick capture'});
+  });
+});
+
+describe('N303 · removing a live capture keeps its files until Storage confirms (review)', () => {
+  const file = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const key = live.owner + '/' + file;
+  function fake(options: {removeError?: boolean}) {
+    const calls: [string, unknown][] = [];
+    let pending = [key];
+    live.db = {
+      rpc: async (name: string, args?: Record<string, unknown>) => {
+        calls.push([name, args]);
+        if (name === 'quick_capture_discard') return {data: {removed: true, files: pending}, error: null};
+        if (name === 'quick_capture_pending_files') return {data: pending, error: null};
+        if (name === 'quick_capture_files_removed') {pending = []; return {data: {released: 1, pending: 0}, error: null};}
+        throw Error('unexpected ' + name);
+      },
+      storage: {from: () => ({remove: async (keys: string[]) => {
+        calls.push(['remove', keys]);
+        return options.removeError ? {data: null, error: {message: 'offline'}} : {data: keys.map(name => ({name})), error: null};
+      }})},
+    };
+    return {calls, setRemoveError: (value: boolean) => {options.removeError = value;}};
+  }
+
+  it('reports a failed Storage removal instead of success, and the next cleanup retries it', async () => {
+    const db = fake({removeError: true});
+    const api = createLiveQuickCaptureApi();
+    await expect(api.discard('cccccccc-cccc-4ccc-8ccc-cccccccccccc')).rejects.toThrow(/could not be deleted yet/);
+    expect(db.calls.map(call => call[0])).toEqual(['quick_capture_discard', 'remove']);
+    db.setRemoveError(false);
+    expect(await api.retryCleanup()).toBe(0);
+    expect(db.calls.slice(2)).toEqual([['quick_capture_pending_files', undefined], ['remove', [key]], ['quick_capture_files_removed', {p_file_ids: [file]}]]);
+    expect(await api.retryCleanup()).toBe(0);
+    expect(db.calls.at(-1)?.[0]).toBe('quick_capture_pending_files');
+  });
+
+  it('a discard removes the files, then lets the server release them', async () => {
+    const db = fake({});
+    const api = createLiveQuickCaptureApi();
+    await api.discard('cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+    expect(db.calls.map(call => call[0])).toEqual(['quick_capture_discard', 'remove', 'quick_capture_files_removed']);
+  });
+
+  it('keeps only the owner’s file keys from a reply', () => {
+    expect(pendingKeys([key, 'other/' + file, live.owner + '/../x', 7], live.owner)).toEqual([key]);
+    expect(pendingKeys(null, live.owner)).toEqual([]);
   });
 });

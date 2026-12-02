@@ -22,7 +22,11 @@ export default function QuickCaptureSheet({onClose}:{onClose:()=>void}){
  latest.current=files;
  useEffect(()=>()=>{for(const item of latest.current)if(item.preview)URL.revokeObjectURL(item.preview);},[]);
  const refresh=()=>{void getQuickCaptureApi().listOpen(3).then(setWaiting).catch(()=>setWaiting(null));};
- useEffect(refresh,[]);
+ useEffect(()=>{
+  refresh();
+  // Files left by an earlier removal that failed or lost its reply are removed now; a failure waits for next time.
+  void getQuickCaptureApi().retryCleanup().catch(()=>undefined);
+ },[]);
  const reason=useMemo(()=>quickCaptureProblem(body,files),[body,files]);
  function add(event:ChangeEvent<HTMLInputElement>){
   const chosen=[...(event.target.files??[])];
@@ -45,28 +49,33 @@ export default function QuickCaptureSheet({onClose}:{onClose:()=>void}){
  async function save(){
   if(busy||reason)return;
   setBusy(true);setError('');
+  const snapshot={id,body,files};
   try{
    const api=getQuickCaptureApi();
-   const made=await api.save({id,body,files});
-   notify('Saved for sorting',{tone:'success',action:{label:'Undo',onClick:()=>api.discard(made.id).catch(()=>notify('Could not remove the quick capture.',{tone:'danger'}))}});
+   const made=await api.save(snapshot);
+   notify('Saved for sorting',{tone:'success',action:{label:'Undo',onClick:()=>api.discard(made.id).catch(problem=>
+    notify(problem instanceof Error?problem.message:'Could not remove the quick capture.',{tone:'danger'}))}});
    // A saved draft is not unsaved work: clear it so closing does not ask to discard it.
-   for(const item of files)if(item.preview)URL.revokeObjectURL(item.preview);
+   for(const item of snapshot.files)if(item.preview)URL.revokeObjectURL(item.preview);
    setBody('');setFiles([]);
    onClose();
   }catch(problem){setError(problem instanceof Error?problem.message:'Could not save. Try again.');}
   finally{setBusy(false);}
  }
  async function discard(capture:QuickCapture){
-  try{await getQuickCaptureApi().discard(capture.id);refresh();}
-  catch{setError('Could not remove the quick capture.');}
+  try{await getQuickCaptureApi().discard(capture.id);}
+  catch(problem){setError(problem instanceof Error?problem.message:'Could not remove the quick capture.');}
+  finally{refresh();}
  }
  const dirty=!!body.trim()||files.length>0;
  return <OverlayFrame title="Quick capture" dirty={dirty}
   footer={<>{reason&&dirty&&<p id="v7-quick-capture-reason" className="v7-disabled-reason v7-footer-reason">{reason}</p>}
    <Button variant="primary" loading={busy} disabled={!!reason} aria-describedby={reason&&dirty?'v7-quick-capture-reason':undefined} onClick={()=>{void save();}}>Save</Button></>}>
   <div className="v7-capture-step v7-quick-capture">
+   {/* Read-only while saving: the saved text is the snapshot sent, so nothing typed meanwhile can be lost. */}
    <textarea data-v7-autofocus="true" className="v7-capture-field" rows={3} maxLength={4000} aria-label="Quick capture text"
-    placeholder="Type, or add a photo or file" value={body} onChange={event=>{setBody(event.target.value);setId(quickCaptureId());}}/>
+    readOnly={busy} aria-busy={busy||undefined}
+    placeholder="Type, or add a photo or file" value={body} onChange={event=>{if(busy)return;setBody(event.target.value);setId(quickCaptureId());}}/>
    <div className="v7-quick-capture-add" role="group" aria-label="Add">
     <Button small variant="ghost" disabled={busy} onClick={()=>camera.current?.click()}><Camera aria-hidden="true"/>Take photo</Button>
     <Button small variant="ghost" disabled={busy} onClick={()=>photos.current?.click()}><ImagePlus aria-hidden="true"/>Photos</Button>

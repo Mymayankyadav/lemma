@@ -38,11 +38,13 @@ try{
  await q('insert into auth.users(id) values ($1),($2)',[owner,other]);
 
  // The table: owner-read only, written only through the commands, guarded during account deletion, exported.
- const [acl]=await q(`select relrowsecurity rls,has_table_privilege('authenticated',oid,'INSERT,UPDATE,DELETE,TRUNCATE') authed_write,
-   has_table_privilege('anon',oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') anon from pg_class where oid='public.quick_captures'::regclass`);
- assert.deepEqual(acl,{rls:true,authed_write:false,anon:false});
- assert.equal(await one("select count(*)::int result from pg_trigger where tgrelid='public.quick_captures'::regclass and tgname='lemma_account_delete_write_guard'"),1);
- assert.equal(await one("select count(*)::int result from lemma_export_private.additional_tables where table_name='quick_captures'"),1);
+ for(const table of ['quick_captures','quick_capture_files']){
+  const [acl]=await q(`select relrowsecurity rls,has_table_privilege('authenticated',oid,'INSERT,UPDATE,DELETE,TRUNCATE') authed_write,
+    has_table_privilege('anon',oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') anon from pg_class where oid=('public.'||$1)::regclass`,[table]);
+  assert.deepEqual(acl,{rls:true,authed_write:false,anon:false},table);
+  assert.equal(await one("select count(*)::int result from pg_trigger where tgrelid=('public.'||$1)::regclass and tgname='lemma_account_delete_write_guard'",[table]),1,table);
+  assert.equal(await one("select count(*)::int result from lemma_export_private.additional_tables where table_name=$1",[table]),1,table);
+ }
  assert.equal(await one("select count(*)::int result from storage.buckets where id='quick-captures' and public=false"),1);
  assert.equal(await one("select has_function_privilege('service_role','public.quick_capture_save(uuid,text,jsonb)','EXECUTE') result"),false);
  assert.equal(await one("select has_function_privilege('authenticated','public.quick_capture_resolve(uuid,uuid,text,text,integer)','EXECUTE') result"),false);
@@ -75,6 +77,7 @@ try{
  assert.deepEqual(await q('select id from public.quick_captures'),[]);
  await denied(save(capture,'Not mine',[]),'22023');
  assert.deepEqual(await one('select public.quick_capture_discard($1) result',[capture]),{removed:false,files:[]});
+ assert.deepEqual(await q('select file_id from public.quick_capture_files'),[]);
  await as('anon');
  await denied(save(randomUUID(),'anon',[]));
 
@@ -93,10 +96,24 @@ try{
 
  // The owner removes a capture and gets the storage keys to remove.
  await as('authenticated',owner);
+ // Its files stay claimed as pending removals until Storage confirms, so a lost reply or failed removal can be retried
+ // and the file cannot be attached again meanwhile.
  assert.deepEqual(await one('select public.quick_capture_discard($1) result',[capture]),{removed:true,files:[owner+'/'+file]});
- assert.deepEqual(await one('select public.quick_capture_discard($1) result',[capture]),{removed:false,files:[]});
+ assert.deepEqual(await one('select public.quick_capture_discard($1) result',[capture]),{removed:false,files:[owner+'/'+file]});
+ assert.deepEqual(await one('select public.quick_capture_pending_files() result'),[owner+'/'+file]);
  assert.equal((await q('select id from public.quick_captures')).length,1);
- console.log('PASS N303 quick captures: owner-only save, read and discard; connector-only outcome with version check');
+ await denied(save(randomUUID(),'Reattach',[{id:file,name:'board.jpg'}]),'22023');
+ const released=ids=>one('select public.quick_capture_files_removed($1::uuid[]) result',[ids]);
+ assert.deepEqual(await released([file]),{released:0,pending:1},'a file Storage still holds stays pending');
+ await as(null);
+ await q("delete from storage.objects where bucket_id='quick-captures' and name=$1",[owner+'/'+file]);
+ await as('authenticated',other);
+ assert.deepEqual(await released([file]),{released:0,pending:0},'another owner cannot release it');
+ await as('authenticated',owner);
+ assert.deepEqual(await released([file]),{released:1,pending:0});
+ assert.deepEqual(await one('select public.quick_capture_pending_files() result'),[]);
+ await denied(released(Array.from({length:101},()=>randomUUID())),'22023');
+ console.log('PASS N303 quick captures: owner-only save, read and discard; exclusive file claims; durable removal; connector-only outcome');
 }finally{
  await db.close();
 }
