@@ -47,7 +47,7 @@
   .money-tabs-secondary::-webkit-scrollbar { display: none; }
   .money-tabs-secondary > a { flex: none; }
   .money-tabs-secondary[data-more-tabs] {
-    mask-image: linear-gradient(to right, black calc(100% - 12px), transparent);
+    mask-image: linear-gradient(to right, black calc(100% - 3rem), transparent);
   }
   .money-tabs-secondary:focus-within { mask-image: none; }
   .money-tabs-secondary a { padding-inline: var(--v7-space-2); border-radius: var(--v7-radius-1); }
@@ -77,7 +77,10 @@
   .money-number { font-variant-numeric: tabular-nums lining-nums; }
   .money-actions, .money-between, .money-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--v7-space-2); min-width: 0; }
   .money-between { justify-content: space-between; }
-  .money-actions > * { flex: 1 1 8.5rem; }
+  /* N306: buttons in a row share one height and size to their labels; when two labels do not fit side by side,
+     each takes the full width instead of wrapping into a taller button next to a shorter one. */
+  .money-actions { align-items: stretch; }
+  .money-actions > * { flex: 1 1 auto; min-width: 0; }
   .money-actions > .money-action-wide { flex-basis: 100%; }
   .money-link-button { text-decoration: none; justify-content: center; text-align: center; }
   .money-link-button > .v7-button-label, .money-actions .v7-button > span:first-child { display: inline-flex; align-items: center; justify-content: center; gap: var(--v7-space-2); }
@@ -236,7 +239,9 @@
   .money-today-due { font-size: var(--v7-type-supporting); }
 
   .money-form { display: grid; gap: var(--v7-space-3); align-content: start; min-width: 0; }
-  .money-form-columns { display: grid; gap: var(--v7-space-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
+  /* N306: two fields share a row only when each has room for its label on one line; on a phone they stack. Side by
+     side, fields sit on the row's bottom edge so their inputs line up even when one label is longer. */
+  .money-form-columns { display: grid; gap: var(--v7-space-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); align-items: end; }
   .money-native-field { align-content: start; }
   .money-native-field .v7-field { min-width: 0; width: 100%; }
   .money-native-field textarea.v7-field { padding-block: var(--v7-space-2); min-height: 80px; resize: vertical; }

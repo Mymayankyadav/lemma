@@ -6,6 +6,14 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N306 Money layout audit, with and without data, and its fixes
+
+Stage: Build · Status: done · Needs: N304 · Assigned: chat-7319#k4wq
+Done = tests/e2e/money-layout-audit.spec.ts opens every Money screen (and one of each detail screen) with the demo's data and with no data (first use), at 360px (100% and 130% text), 412px (115%) and 820px, amounts shown, and fails on: buttons or chips in one row with different heights or tops; side-by-side form fields whose inputs do not line up; text spilling out of its button, chip, tab, label or card; anything outside the screen outside a sideways scroller, or a page that scrolls sideways; and controls drawn over each other. Every violation it found is fixed and it passes.
+Tests: tests/e2e/money-layout-audit.spec.ts.
+Scope: src/features/money/**, the shared field "Optional" hint (src/ui/v7/Controls.tsx, Picker.tsx, components.css, time-log EntrySheetV7), the audit and docs/current/N306.md.
+Not: Visual redesign, new Money features, or screens outside Money.
+
 ## N305 Kotlin design tokens and trust aliases (OS-L3)
 
 Stage: Foundations · Status: done · Needs: — · Assigned: chat-847263#9tsy
