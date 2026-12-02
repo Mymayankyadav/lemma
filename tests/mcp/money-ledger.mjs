@@ -9,10 +9,12 @@ const bank = randomUUID();
 const card = randomUUID();
 const expense = randomUUID();
 const migrations = [
+  '20261207062300_account_delete_guard.sql',
   '20261218005000_money_01_ledger.sql',
   '20261218005100_money_02_ledger_rules.sql',
   '20261218005110_money_02_category_defaults.sql',
   '20261218005200_money_03_command.sql',
+  '20261218022200_money_57_account_deletion.sql',
 ];
 const query = async (sql, args = []) => (await db.query(sql, args)).rows;
 const claims = async (user, client = null) => {

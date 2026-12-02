@@ -67,7 +67,8 @@ try {
     create function public.exam_home_summary() returns jsonb language sql as $summary$ select '{"exam":true}'::jsonb $summary$;
   `);
   const dir = new URL('../../supabase/migrations/', import.meta.url);
-  const migrationFiles = (await readdir(dir)).filter(name => /_money_\d\d_/.test(name)).sort();
+  const migrationFiles = (await readdir(dir)).filter(name =>
+    name === '20261207062300_account_delete_guard.sql' || /_money_\d\d_/.test(name)).sort();
   for (const migration of migrationFiles) {
     await db.exec(await readFile(new URL(migration, dir), 'utf8'));
   }
@@ -1216,6 +1217,76 @@ try {
   assert.equal(await checkedCandidates(), 2);
   await query('delete from money_executions where user_id=$1 and id=$2', [owner, lateCases.duplicate.id]);
   assert.equal(await checkedCandidates(), undefined, 'deleting the execution also deletes the checkpoint');
+
+  // A marked owner may have queued work while permanent deletion waits for Storage cleanup.
+  const queueWorkerFixture = async actor => {
+    await setRole('authenticated', actor);
+    await single('select money_preferences_settings(true) value');
+    const draft = JSON.stringify({ kind: 'meal', title: 'Worker fixture meal', amountMinor: 0, minutesAvailable: 45 });
+    await setRole('service_role');
+    const context = await single('select money_evaluation_context($1,$2::jsonb) value', [actor, draft]);
+    const proof = { kind: 'meal', watermark: context.watermark, expiresAt: context.expiresAt, verdict: 'buy', rules: [],
+      options: [{ key: 'first', feasible: true, learningVector: [1, 0, 0, 0] },
+        { key: 'second', feasible: true, learningVector: [0, 1, 0, 0] }] };
+    const decision = await single('select money_evaluation_save($1,$2::jsonb,$3::jsonb,$4::jsonb) value',
+      [actor, draft, JSON.stringify(context), JSON.stringify(proof)]);
+    await setRole('authenticated', actor);
+    await applied(command('money_decisions', 'choose', decision.id, 1, { chosenKey: 'first' }));
+    const preparedId = randomUUID();
+    await applied(command('money_executions', 'prepare', preparedId, 0, { decisionId: decision.id, channel: 'manual' }));
+    const forecastId = await single('select money_engine_enqueue() value');
+    await db.exec('reset role');
+    await query(`update money_mandates set valid_until=now()-interval '1 minute'
+      where id=(select mandate_id from money_executions where user_id=$1 and id=$2)`, [actor, preparedId]);
+    await query('select lemma_money.enqueue_insights($1)', [actor]);
+    const insightId = await single(`select id value from money_jobs where user_id=$1
+      and idempotency_key='insights:'||lemma_money.watermark($1)`, [actor]);
+    return { preparedId, forecastId, insightId };
+  };
+  const makeJobsDue = async (actor, fixture, forecastDelay, insightDelay) => {
+    await query(`update money_jobs set not_before=now()+interval '1 day'
+      where user_id=$1 and kind in ('forecast','insights')`, [actor]);
+    await query(`update money_jobs set not_before=now()-make_interval(secs=>case id when $1 then $3::int else $4::int end),
+      status='queued',lease_id=null,lease_until=null,attempts=0 where user_id=$5 and id in ($1,$2)`,
+    [fixture.forecastId, fixture.insightId, forecastDelay, insightDelay, actor]);
+  };
+  const deletingWork = await queueWorkerFixture(owner);
+  await query(`update money_jobs set not_before=now()+interval '1 day'
+    where user_id=$1 and kind in ('forecast','insights')`, [other]);
+  await makeJobsDue(owner, deletingWork, 120, 60);
+  const exhaustedJob = await single(`insert into money_jobs(user_id,kind,idempotency_key,not_before,attempts,max_attempts)
+    values($1,'forecast','exhausted-delete-fixture',now()-interval '3 minutes',3,3) returning id value`, [owner]);
+  await query("update money_jobs set created_at=now()-interval '2 days' where kind='forecast'");
+  await setRole('service_role');
+  assert.equal((await single('select money_preferences_claim() value')).owner, owner, 'the marked-owner learner is otherwise eligible');
+  await query('select lemma_begin_account_delete($1)', [owner]);
+  for (const action of ['forecast', 'insights', 'handoffs']) {
+    assert.equal(await single('select money_worker_kick($1) value', [action]), false, `only marked ${action} work stays idle`);
+  }
+  for (const jobId of [deletingWork.forecastId, exhaustedJob]) {
+    assert.equal(await single('select money_engine_claim($1,$2) value', [jobId, randomUUID()]), null);
+  }
+  assert.equal(await single('select money_preferences_claim() value'), null);
+  assert.deepEqual(await single('select money_execution_reconcile_due(20) value'), { checked: 0, changed: 0 });
+  assert.equal(await single('select money_engine_enqueue_due(25) value'), 1, 'daily enqueue still admits the other owner');
+  assert.equal(await single("select money_worker_kick('forecast') value"), true);
+
+  const remainingWork = await queueWorkerFixture(other);
+  await makeJobsDue(other, remainingWork, 60, 120);
+  await setRole('service_role');
+  for (const action of ['forecast', 'insights', 'handoffs']) {
+    assert.equal(await single('select money_worker_kick($1) value', [action]), true, `another owner can wake ${action}`);
+  }
+  assert.equal((await single('select money_engine_claim(null,$1) value', [randomUUID()])).id, remainingWork.forecastId);
+  assert.equal((await single('select money_insights_claim($1) value', [randomUUID()])).owner, other);
+  assert.equal((await single('select money_preferences_claim() value')).owner, other);
+  assert.deepEqual(await single('select money_execution_reconcile_due(20) value'), { checked: 1, changed: 1 });
+  assert.equal(await kickHandoffs(), false);
+  await db.exec('reset role');
+  assert.equal(await single('select status value from money_executions where id=$1', [deletingWork.preparedId]), 'prepared');
+  assert.equal(await single('select status value from money_executions where id=$1', [remainingWork.preparedId]), 'expired');
+  assert.equal(await single('select status value from money_jobs where id=$1', [exhaustedJob]), 'queued');
+  assert.equal(await single('select exists(select 1 from account_deletion_requests where user_id=$1) value', [owner]), true);
 
   console.log('Money imports, bank alerts, recurring forecasts, FIFO trades, decisions, one-time handoff and scoped MCP passed');
 } catch (error) {
