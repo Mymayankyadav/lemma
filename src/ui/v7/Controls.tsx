@@ -76,7 +76,7 @@ export function Field({
   return (
     <div className="v7-field-group">
       {/* KC19: "Optional" is a Supporting-style suffix, not part of the label's words. */}
-      <label htmlFor={fieldId}>{label}{optional && <> <span className="v7-field-optional">· Optional</span></>}</label>
+      <label htmlFor={fieldId}>{label}{optional && <span className="v7-field-optional"> · Optional</span>}</label>
       <input
         {...props}
         id={fieldId}

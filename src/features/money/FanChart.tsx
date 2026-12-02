@@ -56,17 +56,8 @@ export function layoutDates(available: number, labels: number[]) {
   return layout(false);
 }
 
-function markerOffset(coordinate: number, extent: number, size = 'var(--v7-touch)') {
-  return `clamp(0px, calc(${100 * coordinate / extent}% - ${size} / 2), calc(100% - ${size}))`;
-}
-
-/** N306: a marker's tap area is as wide as a touch target, or as the gap to the next marker when days sit closer, so
- * neighbouring markers never cover each other. */
-function markerWidths(xs: number[], extent: number) {
-  return xs.map((x, index) => {
-    const gap = Math.min(...xs.filter((_, other) => other !== index).map(other => Math.abs(other - x)), Infinity);
-    return Number.isFinite(gap) ? `min(var(--v7-touch), ${(100 * gap / extent).toFixed(3)}%)` : 'var(--v7-touch)';
-  });
+function markerOffset(coordinate: number, extent: number) {
+  return `clamp(0px, calc(${100 * coordinate / extent}% - var(--v7-touch) / 2), calc(100% - var(--v7-touch)))`;
 }
 
 function offScale(points: CashPoint[], key: CashPathKey, cap: number) {
@@ -249,7 +240,6 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
     return [{ group, date: point.date, x: edge ? edgeX({ date: point.date, index, value }, point.expected === undefined ? 'delayed' : 'expected', edge) : xPoint(index),
       y: yMarker(value), edge }];
   });
-  const markerWidth = markerWidths(eventPositions.map(point => point.x), width);
   const overflowsInCaption = above.map(({ key, firstHigh, lastHigh }) =>
     `${key === 'delayed' ? 'Delayed cash' : 'Projected cash'} above the scale on ${moneyDate(firstHigh.date)} at ${forecastEstimateText(firstHigh.value)}` +
     (lastHigh && lastHigh.index !== firstHigh.index ? ` and ${moneyDate(lastHigh.date)} at ${forecastEstimateText(lastHigh.value)}.` : '.'));
@@ -317,8 +307,8 @@ export function FanChart({ chart, preview = false, onEvent }: { chart: CashChart
             x={x(index)} y={dateY + (stagger && index % 2 ? rowHeight : 0)} textAnchor="middle"
             visibility={thinned.has(index) ? 'hidden' : undefined} className="money-cash-axis-label">{label}</text>)}
         </svg>
-        {onEvent && eventPositions.map((point, index) => <button key={point.date} type="button" className="money-cash-marker-button"
-          style={{ width: markerWidth[index], left: markerOffset(point.x, width, markerWidth[index]), top: markerOffset(point.y, height) }}
+        {onEvent && eventPositions.map(point => <button key={point.date} type="button" className="money-cash-marker-button"
+          style={{ left: markerOffset(point.x, width), top: markerOffset(point.y, height) }}
           aria-description={point.edge === 'up' ? 'Above the plotted range' : point.edge === 'down' ? 'Below the plotted range' : undefined}
           aria-label={`Cash events on ${moneyDate(point.date)}`} aria-haspopup="dialog" onClick={() => onEvent(point.date)}/>)}
       </div>

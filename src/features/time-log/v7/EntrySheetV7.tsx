@@ -67,7 +67,7 @@ export function EntrySheetV7({entry,onChange,onClose,busy}:{entry:StudyEntryReco
   <form className="v7-form-stack" noValidate onSubmit={event=>{event.preventDefault();save();}}>
    <Field label="What you studied" value={intent} onChange={event=>setIntent(event.target.value)} error={error==='Say what you studied.'?error:undefined}/>
    <Picker label="How focused" value={ratingText(rating)} options={['Not rated',...studyRatings.map(n=>ratingText(n))]} onChange={text=>setRating(studyRatings.find(n=>ratingText(n)===text)??null)}/>
-   <div className="v7-field-group"><label htmlFor={'reflection-'+entry.id}>Reflection <span className="v7-field-optional">· Optional</span></label>
+   <div className="v7-field-group"><label htmlFor={'reflection-'+entry.id}>Reflection<span className="v7-field-optional"> · Optional</span></label>
     <textarea id={'reflection-'+entry.id} className="v7-field v7-textarea" rows={3} value={reflection} onChange={event=>setReflection(event.target.value)} placeholder="What did you learn?"/></div>
    <Picker label="Path" optional value={projectRows.find(p=>p.id===relations.projectId)?.title??'No path'} options={projectNames}
     onChange={name=>{const project=projectRows.find(p=>p.title===name);setRelations(changeStudyProject(relations,project?{id:project.id,subjectId:project.subject.id}:null));}}/>

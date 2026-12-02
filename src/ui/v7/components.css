@@ -58,7 +58,7 @@
  :where(html[data-v7]) .v7-field-group {display:grid;gap:var(--v7-space-2);min-width:0;}
  :where(html[data-v7]) .v7-field-group > :is(label,span) {font-size:var(--v7-type-supporting);font-weight:600;}
  :where(html[data-v7]) .v7-field {width:100%;min-width:0;min-height:var(--v7-field);padding:var(--v7-space-2) var(--v7-space-4);border:var(--v7-hairline) solid var(--v7-role-border-default);border-radius:var(--v7-radius-2);background:var(--v7-role-surface-sunken);color:var(--v7-role-text-primary);}
- :where(html[data-v7]) .v7-field-optional {color:var(--v7-role-text-secondary);font-weight:400;white-space:nowrap;}
+ :where(html[data-v7]) .v7-field-optional {color:var(--v7-role-text-secondary);font-weight:400;}
  :where(html[data-v7]) .v7-field-group > .v7-field-hint {font-size:var(--v7-type-supporting);font-weight:400;color:var(--v7-role-text-secondary);}
  :where(html[data-v7]) .v7-field::placeholder {color:var(--v7-role-text-secondary);opacity:1;}
  :where(html[data-v7]) .v7-field[readonly] {border:0;background:transparent;color:var(--v7-role-text-primary);padding-inline:0;}
