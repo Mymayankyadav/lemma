@@ -735,10 +735,10 @@ try {
   const confirmedUpi = await readExecution(lateCases.unique.id);
   assert.equal(confirmedUpi.status, 'reconciled');
   assert.ok(confirmedUpi.reconciledAt);
-  function lateStatement(label, reference, amountMinor) {
+  function lateStatement(label, reference, amountMinor, valueOn = lateOn) {
     const openingMinor = 2000000, closingMinor = openingMinor + amountMinor;
-    return { ...batchRequest, fileHash: hash(label), openingMinor, closingMinor, fromOn: lateOn, toOn: lateOn, rows: [
-      { valueOn: lateOn, amountMinor, balanceMinor: closingMinor, narrationText: label, reference },
+    return { ...batchRequest, fileHash: hash(label), openingMinor, closingMinor, fromOn: valueOn, toOn: valueOn, rows: [
+      { valueOn, amountMinor, balanceMinor: closingMinor, narrationText: label, reference },
     ] };
   }
   const previewTrustedBankFact = payload => single('select money_import_preview_service($1,$2::jsonb) value', [owner, JSON.stringify(payload)]);
@@ -780,7 +780,7 @@ try {
   assert.equal(replacementFact.status, 'parsed');
   assert.equal(reconfirmedFact.status, 'parsed');
   await setRole('authenticated', owner);
-  await applied(command('money_import_batches', 'commit', replacementFact.id, replacementFact.version));
+  const wrongReplacementReceipt = await applied(command('money_import_batches', 'commit', replacementFact.id, replacementFact.version));
   await applied(command('money_import_batches', 'commit', reconfirmedFact.id, reconfirmedFact.version));
   await setRole('service_role');
   assert.equal(await kickHandoffs(), true, 'a removed or replaced confirmation must wake reconciliation');
@@ -803,6 +803,98 @@ try {
   assert.equal(renewedConfirmation.version, reconfirmedUpi.version + 1);
   assert.ok(Date.parse(renewedConfirmation.asOf) > Date.parse(reconfirmedUpi.asOf));
   assert.equal(renewedConfirmation.observations.filter(row => row.kind === 'payment' && row.grade === 'confirmed').length, 2);
+
+  // Recovery must also work when the correction arrives after the worker has persisted a mismatch.
+  const reverseBankEntry = async id => {
+    const previous = await single('select money_entry_read($1) value', [id]);
+    await applied(command('money_entries', 'reverse', id, previous.version, { reason: 'Corrected bank evidence' }));
+  };
+  const checkUpiCorrection = async (message, changed = 1) => {
+    await setRole('service_role');
+    assert.equal(await kickHandoffs(), true, message);
+    assert.deepEqual(await single('select money_execution_reconcile_due(20) value'), { checked: 1, changed });
+    assert.equal(await kickHandoffs(), false, 'an unchanged evidence set stays idle');
+    assert.deepEqual(await single('select money_execution_reconcile_due(20) value'), { checked: 0, changed: 0 });
+    await setRole('authenticated', owner);
+  };
+  await reverseBankEntry(bankEntryId);
+  await checkUpiCorrection('reversing the extra bank record must reconsider the original exact confirmation');
+  const uniqueAgain = (await single('select money_execution_history(50) value')).find(row => row.id === lateCases.unique.id);
+  assert.equal(uniqueAgain.status, 'reconciled');
+  assert.equal(uniqueAgain.mismatch, null);
+  assert.ok(uniqueAgain.reconciledAt);
+  assert.equal(uniqueAgain.version, contradictedUpi.version + 1);
+  assert.equal(uniqueAgain.observations.filter(row => row.kind === 'payment' && row.grade === 'confirmed').length, 1);
+
+  const postSeparateCycleBankFact = async (label, amountMinor) => {
+    await setRole('service_role');
+    const preview = await previewTrustedBankFact(lateStatement(label, paymentReference, amountMinor, day));
+    assert.equal(preview.status, 'parsed');
+    assert.equal(await kickHandoffs(), false, 'pending statements do not count as current confirmation');
+    await setRole('authenticated', owner);
+    const receipt = await applied(command('money_import_batches', 'commit', preview.id, preview.version));
+    return receipt.changed.find(row => row.resource === 'money_entries').id;
+  };
+  const wrongRecoveryEntry = await postSeparateCycleBankFact('Wrong amount after reversal was inspected', -46000);
+  await checkUpiCorrection('a new candidate must still pass the approved amount check', 0);
+  const wrongRecovery = await readExecution(execution);
+  assert.equal(wrongRecovery.status, 'mismatch');
+  assert.equal(wrongRecovery.reconciledAt, null);
+  assert.deepEqual(wrongRecovery.mismatch, { field: 'amountMinor', expected: 45000, observed: 46000 });
+  assert.equal(wrongRecovery.version, removedConfirmation.version + 1, 'a changed mismatch reason advances the public version');
+  await reverseBankEntry(wrongRecoveryEntry);
+  await checkUpiCorrection('removing the wrong candidate updates the mismatch reason once', 0);
+  const waitingRecovery = await readExecution(execution);
+  assert.equal(waitingRecovery.status, 'mismatch');
+  assert.equal(waitingRecovery.mismatch.field, 'bankEvidence');
+  assert.equal(waitingRecovery.version, wrongRecovery.version + 1);
+
+  await postSeparateCycleBankFact('Exact amount after reversal was inspected', -45000);
+  await checkUpiCorrection('a later unique exact confirmed replacement must restore reconciliation');
+  const restoredPayment = (await single('select money_execution_history(50) value')).find(row => row.id === execution);
+  assert.equal(restoredPayment.status, 'reconciled');
+  assert.equal(restoredPayment.mismatch, null);
+  assert.ok(Date.parse(restoredPayment.reconciledAt) > Date.parse(originalUpi.reconciledAt));
+  assert.equal(restoredPayment.version, waitingRecovery.version + 1);
+  assert.equal(restoredPayment.expiresAt, originalUpi.expiresAt);
+  assert.equal(restoredPayment.reportedOutcome, 'provider_did_not_complete');
+  assert.equal(restoredPayment.observations.filter(row => row.kind === 'payment' && row.grade === 'confirmed').length, 3,
+    'recovery keeps the historical evidence and links the new confirmation once');
+  const prepareAfterRecovery = await run(command('money_executions', 'prepare', randomUUID(), 0, {
+    decisionId: safeDecision.id, channel: 'upi_intent', payeeId: payee, noteText: 'Book',
+  }));
+  assert.equal(prepareAfterRecovery.status, 'rejected');
+  assert.match(prepareAfterRecovery.message, /already has a handoff/);
+  assert.equal((await applied(handoff)).result.vpa, undefined);
+  assert.equal((await run(command('money_executions', 'handoff', execution, restoredPayment.version))).status, 'rejected');
+
+  const wrongReplacementId = wrongReplacementReceipt.changed.find(row => row.resource === 'money_entries').id;
+  await reverseBankEntry(wrongReplacementId);
+  await checkUpiCorrection('the worker inspects the reversal before explicit reconciliation', 0);
+  const waitingExplicit = await readExecution(lateCases.replacement.id);
+  await setRole('service_role');
+  const explicitFact = await previewTrustedBankFact(lateStatement('Exact statement for explicit reconciliation', lateCases.replacement.reference, -45000));
+  await setRole('authenticated', owner);
+  const explicitReceipt = await applied(command('money_import_batches', 'commit', explicitFact.id, explicitFact.version));
+  const explicitEntryId = explicitReceipt.changed.find(row => row.resource === 'money_entries').id;
+  const evidenceLinkId = await single("select id value from money_links where user_id=$1 and entry_id=$2 and role='primary'",
+    [owner, explicitEntryId]);
+  await applied(command('money_executions', 'reconcile', lateCases.replacement.id, waitingExplicit.version, { evidenceLinkId }));
+  const explicitConfirmation = await readExecution(lateCases.replacement.id);
+  assert.equal(explicitConfirmation.status, 'reconciled');
+  assert.equal(explicitConfirmation.version, waitingExplicit.version + 1);
+  await setRole('service_role');
+  assert.equal(await kickHandoffs(), false, 'explicit reconciliation already inspected the unique candidate');
+  assert.deepEqual(await single('select money_execution_reconcile_due(20) value'), { checked: 0, changed: 0 });
+  await setRole('authenticated', owner);
+  assert.deepEqual(await readExecution(lateCases.replacement.id), explicitConfirmation);
+  await reverseBankEntry(explicitEntryId);
+  await checkUpiCorrection('removing an explicitly confirmed candidate must still wake the worker');
+  const reversedExplicit = await readExecution(lateCases.replacement.id);
+  assert.equal(reversedExplicit.status, 'mismatch');
+  assert.equal(reversedExplicit.mismatch.field, 'bankEvidence');
+  assert.equal(reversedExplicit.reconciledAt, null);
+  assert.equal(reversedExplicit.version, explicitConfirmation.version + 1);
 
   // Equal CAS transactions in different folios are distinct, but overlap within each folio deduplicates.
   const casByFolio = randomUUID();
@@ -1112,6 +1204,18 @@ try {
   await setRole('authenticated', other);
   assert.equal((await single('select money_snapshot() value')).obligations.some(row => row.id === statement), false);
   assert.notEqual((await run(command('money_obligations', 'update', statement, 2, { minimumDueMinor: 0 }))).status, 'applied');
+
+  for (const role of ['anon', 'authenticated', 'service_role']) {
+    await setRole(role, owner);
+    await assert.rejects(query('select candidate_ids from money_upi_reconciliation_checks'), /permission denied/);
+    await assert.rejects(query("update money_upi_reconciliation_checks set candidate_ids='{}'"), /permission denied/);
+  }
+  await db.exec('reset role');
+  const checkedCandidates = () => single(`select cardinality(candidate_ids) value from money_upi_reconciliation_checks
+    where user_id=$1 and execution_id=$2`, [owner, lateCases.duplicate.id]);
+  assert.equal(await checkedCandidates(), 2);
+  await query('delete from money_executions where user_id=$1 and id=$2', [owner, lateCases.duplicate.id]);
+  assert.equal(await checkedCandidates(), undefined, 'deleting the execution also deletes the checkpoint');
 
   console.log('Money imports, bank alerts, recurring forecasts, FIFO trades, decisions, one-time handoff and scoped MCP passed');
 } catch (error) {
