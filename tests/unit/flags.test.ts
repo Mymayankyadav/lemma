@@ -3,9 +3,12 @@ import {FLAG_DEFAULTS,resolveFlags,isFlagOn,resolveEffectiveShell,currentEffecti
 import {setShellRoot} from '../../src/app/shellRoot'
 
 describe('feature flags',()=>{
- it('enables only core Money and the + menu (N302) for Beta devices and preserves explicit test overrides',()=>{
-  expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=moneyExecute'}))
-   .toEqual({...FLAG_DEFAULTS,money:true,captureMenu:true})
+ it('enables every Money capability (N304) and the + menu (N302) for Beta devices and preserves explicit test overrides',()=>{
+  const money={money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true}
+  expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
+   .toEqual({...FLAG_DEFAULTS,...money,captureMenu:true})
+  for(const name of Object.keys(money))expect(FLAG_DEFAULTS[name as keyof typeof money],name).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyExecute'}).moneyExecute).toBe(false)
   expect(FLAG_DEFAULTS.captureMenu).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-captureMenu'}).captureMenu).toBe(false)
   expect(resolveFlags({allowOverrides:false,search:'?flags=money'}).money).toBe(false)

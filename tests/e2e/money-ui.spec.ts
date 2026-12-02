@@ -5,7 +5,7 @@ import { setBetaTesting } from './helpers/beta';
 const money = '/lemma/?demo=1&flags=v7Shell,money,moneySupplies,moneyInvest';
 const betaMoney = '/lemma/?demo=1&flags=v7Shell';
 
-test('Settings Beta testing opens base Money and keeps its optional features gated', async ({ page }) => {
+test('Settings Beta testing opens Money with all its capabilities', async ({ page }) => {
   await page.goto(`${betaMoney}#/settings?section=advanced`);
   const beta = page.getByRole('switch', { name: 'Beta testing', exact: true });
   const moneyLink = page.getByRole('navigation', { name: 'Page actions' }).getByRole('link', { name: 'Money', exact: true });
@@ -30,13 +30,18 @@ test('Settings Beta testing opens base Money and keeps its optional features gat
   await page.reload();
   await expect(page.getByRole('button', { name: 'Log money', exact: true })).toBeVisible();
 
-  for (const path of ['supplies', 'invest', 'connections', 'executions']) {
+  // N304 (Owner): Beta testing turns on every Money capability.
+  for (const [path, title] of [['supplies', 'Stock'], ['invest', 'Invest'], ['connections', 'Chat connections']]) {
     await page.goto(`${betaMoney}#/money/${path}`);
-    await expect(page.getByText('This Money view is unavailable.', { exact: true })).toBeVisible();
+    await expect(page.locator('main.money-page h1').first()).toHaveText(title);
+    await expect(page.getByText('This Money view is unavailable.', { exact: true })).toHaveCount(0);
   }
+  // UPI handoff history needs a signed-in account, so the demo still has none.
+  await page.goto(`${betaMoney}#/money/executions`);
+  await expect(page.getByText('This Money view is unavailable.', { exact: true })).toBeVisible();
   await page.goto(`${betaMoney}#/money/settings`);
   await expect(page.getByRole('button', { name: 'Save settings', exact: true })).toBeVisible();
-  await expect(page.getByRole('switch', { name: 'Use Advanced when calibrated', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('switch', { name: 'Use Advanced when calibrated', exact: true })).toBeVisible();
 
   await page.goto(`${betaMoney}#/settings?section=advanced`);
   await expect(beta).toBeChecked();
