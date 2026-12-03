@@ -8,7 +8,7 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 ## N309 Life access and revocation (OS-L6)
 
-Stage: Build · Status: open · Needs: — · Assigned: chat-438003#abf8
+Stage: Build · Status: done · Needs: — · Assigned: chat-438003#abf8
 Done = Add the five owner-scoped Life access tables and capability records, with restrictive read and write boundaries, disabled policy defaults, exact grant checks and atomic owner Stop. Verify with isolated PostgreSQL 17 role, scope, expiry, rollback and concurrent Stop fixtures.
 Tests: Existing PostgreSQL MCP SQL harness with isolated synthetic owners and concurrent connections.
 Scope: One additive OS-L6 migration, capability registry records, tests/mcp/sql/n309-life-access*.mjs, docs/current/N309.md.

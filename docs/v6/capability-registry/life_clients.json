@@ -1,0 +1,42 @@
+{
+  "table": "life_clients",
+  "version": 1,
+  "description": "Life OAuth registrations are bounded metadata without token or credential storage.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. No client registration or update API in OS-L6.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "id": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. No client registration or update API in OS-L6.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "oauth_client_id": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. No client registration or update API in OS-L6.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "label": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. No client registration or update API in OS-L6.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "status": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. No client registration or update API in OS-L6.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    }
+  }
+}
