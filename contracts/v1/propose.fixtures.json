@@ -1,0 +1,40 @@
+{
+  "valid": [
+    {
+      "proposal": {
+        "kind": "create_task",
+        "title": "Synthetic task"
+      },
+      "idempotency_key": "request-fixture"
+    }
+  ],
+  "invalid": [
+    {
+      "proposal": {
+        "kind": "create_task",
+        "title": "Synthetic task"
+      },
+      "idempotency_key": "request-fixture",
+      "execute": true
+    },
+    {
+      "proposal": {
+        "kind": "send",
+        "title": "Synthetic"
+      },
+      "idempotency_key": "request-fixture"
+    }
+  ],
+  "validResults": [
+    {
+      "outcome": "pending",
+      "proposal_ref": "proposal-fixture"
+    }
+  ],
+  "invalidResults": [
+    {
+      "outcome": "done",
+      "proposal_ref": "ref"
+    }
+  ]
+}

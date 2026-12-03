@@ -1,0 +1,9 @@
+{
+  "valid": [
+    "ref-fixture"
+  ],
+  "invalid": [
+    "",
+    "two words"
+  ]
+}

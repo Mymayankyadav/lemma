@@ -6,6 +6,14 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N308 Versioned Life and browser contracts (OS-L1)
+
+Stage: Build · Status: done · Needs: — · Assigned: chat-438003#abf8
+Done = Publish versioned JSON schemas, a manifest and synthetic fixtures for device commands and results, site rules and recipes, and the eight Life/browser tools. Generate deterministic checked-in TypeScript and a Kotlin artifact from those schemas. Reject malformed and unsafe variants and detect generated TypeScript drift.
+Tests: Contract fixtures, generator determinism and drift, TypeScript and Kotlin checks.
+Scope: contracts/**; src/contracts/**; tests/unit/contracts/**; contracts:gen in package.json; docs/current/N308.md.
+Not: Runtime consumers, browser execution, database migrations, connector activation or production deployment.
+
 ## N309 Life access and revocation (OS-L6)
 
 Stage: Build · Status: done · Needs: — · Assigned: chat-438003#abf8

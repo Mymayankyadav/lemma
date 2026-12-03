@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v1/life-search.schema.json",
+  "title": "LifeSearchInput",
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20
+    },
+    "cursor": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+    },
+    "category": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/LifeItemKind"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "query",
+    "limit"
+  ],
+  "$defs": {
+    "Result": {
+      "title": "LifeSearchResult",
+      "type": "object",
+      "properties": {
+        "matches": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.lemma.invalid/life/v1/life-get.schema.json#/$defs/Result"
+          },
+          "minItems": 0,
+          "maxItems": 20
+        },
+        "cursor": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "matches"
+      ]
+    }
+  }
+}
