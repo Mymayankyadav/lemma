@@ -11,10 +11,13 @@ const require = createRequire(import.meta.url)
 const Ajv2020 = require('ajv/dist/2020.js').default
 const contracts = resolve('contracts')
 const readJson = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
+type SchemaEntry = { schema: string; fixtures: string; result?: string }
 const manifest = readJson(join(contracts, 'manifest.json')) as {
   protocolVersion: number
-  schemas: { schema: string; fixtures: string; result?: string }[]
+  schemas: SchemaEntry[]
+  extensions: { protocolVersion: number; schemas: SchemaEntry[] }[]
 }
+const entries = [...manifest.schemas, ...manifest.extensions.flatMap(extension => extension.schemas)]
 
 function temporary(test: (path: string) => void) {
   const directory = mkdtempSync(join(tmpdir(), 'lemma-osl1-test-'))
@@ -31,7 +34,7 @@ describe('OS-L1 contracts', () => {
     const date = new Date(value)
     return Number.isFinite(date.getTime()) && date.toISOString().replace('.000Z', 'Z') === value
   })
-  const contractsByEntry = manifest.schemas.map(entry => ({
+  const contractsByEntry = entries.map(entry => ({
     ...entry,
     schemaDoc: readJson(join(contracts, entry.schema)),
     examples: readJson(join(contracts, entry.fixtures)),
@@ -58,6 +61,89 @@ describe('OS-L1 contracts', () => {
       if (entry.result) checkFixtures(id + entry.result, entry.examples.validResults, entry.examples.invalidResults)
     })
   }
+
+  it('preserves tab operation and receipt shapes across browser and device v2 paths', () => {
+    const browser = contractsByEntry.find(entry => entry.schema === 'v2/browser-tab-act.schema.json')!
+    const device = contractsByEntry.find(entry => entry.schema === 'v2/device-tab-command.schema.json')!
+    const legacyAct = contractsByEntry.find(entry => entry.schema === 'v1/browser-act.schema.json')!
+    const legacyRead = contractsByEntry.find(entry => entry.schema === 'v1/browser-read.schema.json')!
+    const legacyCommand = contractsByEntry.find(entry => entry.schema === 'v1/device-command.schema.json')!
+    const legacyResult = contractsByEntry.find(entry => entry.schema === 'v1/device-result.schema.json')!
+    const checkBrowser = validator.getSchema(browser.schemaDoc.$id)
+    const checkDevice = validator.getSchema(device.schemaDoc.$id)
+    const checkDeviceResult = validator.getSchema(device.schemaDoc.$id + device.result)
+    const checkBrowserResult = validator.getSchema(browser.schemaDoc.$id + browser.result)
+    const roundTrip = (value: unknown) => JSON.parse(JSON.stringify(value))
+
+    const { args: _args, ...requestEnvelope } = device.examples.valid[0]
+    for (const [expected, examples] of [[true, browser.examples.valid], [false, browser.examples.invalid]] as const) {
+      for (const example of examples) {
+        expect(checkBrowser(roundTrip(example))).toBe(expected)
+        expect(checkDevice(roundTrip({ ...requestEnvelope, ...example }))).toBe(expected)
+      }
+    }
+
+    const { result: _result, ...resultEnvelope } = device.examples.validResults[0]
+    for (const [expected, examples] of [
+      [true, browser.examples.validResults], [false, browser.examples.invalidResults],
+    ] as const) {
+      for (const example of examples) {
+        expect(checkBrowserResult(roundTrip(example))).toBe(expected)
+        expect(checkDeviceResult(roundTrip({ ...resultEnvelope, ...example }))).toBe(expected)
+      }
+    }
+
+    const requests = browser.examples.valid
+    expect(requests.map((request: typeof requests[number]) => request.args.operation.kind))
+      .toEqual(['open_tab', 'select_tab', 'close_tab', 'select_tab'])
+    expect(requests[1].args.operation.tab_ref).not.toBe(requests[3].args.operation.tab_ref)
+    expect(browser.examples.validResults[3].result).toEqual({
+      outcome: 'done',
+      receipt: { kind: 'already_selected', tab_ref: requests[3].args.operation.tab_ref },
+    })
+
+    const legacyActRequest = legacyAct.examples.valid[0]
+    const legacyDeviceAct = legacyCommand.examples.valid.find((row: { kind: string }) => row.kind === 'act')
+    const legacyBrowserTabs = { kind: 'tabs', session_id: legacyActRequest.session_id }
+    const legacyDeviceTabs = { ...legacyDeviceAct, kind: 'tabs', args: {} }
+    expect(validator.getSchema(legacyRead.schemaDoc.$id)(legacyBrowserTabs)).toBe(true)
+    expect(validator.getSchema(legacyCommand.schemaDoc.$id)(legacyDeviceTabs)).toBe(true)
+    for (const request of requests) {
+      const { operation } = request.args
+      expect(validator.getSchema(legacyAct.schemaDoc.$id)({ ...legacyActRequest, steps: [operation] })).toBe(false)
+      expect(validator.getSchema(legacyCommand.schemaDoc.$id)({
+        ...legacyDeviceAct, args: { ...legacyDeviceAct.args, steps: [operation] },
+      })).toBe(false)
+      expect(validator.getSchema(legacyRead.schemaDoc.$id)({ ...legacyBrowserTabs, operation })).toBe(false)
+      expect(validator.getSchema(legacyCommand.schemaDoc.$id)({ ...legacyDeviceTabs, args: { operation } })).toBe(false)
+      expect(validator.getSchema(legacyCommand.schemaDoc.$id)({ ...requestEnvelope, ...request })).toBe(false)
+    }
+    expect(checkBrowser(legacyActRequest)).toBe(false)
+    expect(checkDevice(legacyDeviceAct)).toBe(false)
+    expect(checkDeviceResult(legacyResult.examples.valid[0])).toBe(false)
+    expect(validator.getSchema(legacyResult.schemaDoc.$id)(device.examples.validResults[0])).toBe(false)
+  })
+
+  it('keeps every v1 generated declaration intact when the manifest includes v2', () => {
+    temporary(directory => {
+      cpSync(contracts, directory, { recursive: true })
+      const file = join(directory, 'manifest.json')
+      const { extensions: _extensions, ...legacy } = manifest
+      writeFileSync(file, JSON.stringify(legacy))
+      const v1 = generateContracts(directory)
+      const combined = generateContracts()
+      for (const language of ['ts', 'kotlin'] as const) {
+        const declarations = combined[language].trimEnd().split('\n\n')
+        for (const declaration of v1[language].trimEnd().split('\n\n')) {
+          expect(declarations, language).toContain(declaration)
+        }
+      }
+      writeFileSync(file, JSON.stringify({
+        ...legacy, extensions: [{ protocolVersion: 2, schemas: [legacy.schemas[0]] }],
+      }))
+      expect(() => generateContracts(directory)).toThrow('Invalid schema path in contracts manifest')
+    })
+  })
 
   it('enforces projection limits and uses the same synthetic document on both wire paths', () => {
     const browser = contractsByEntry.find(entry => entry.schema === 'v1/browser-read.schema.json')!
@@ -178,10 +264,29 @@ describe('OS-L1 contracts', () => {
       const generated = JSON.stringify(resolve('src/contracts/index.ts'))
       writeFileSync(file, `
         import type {
-          AccessInput, BrowserActResult, BrowserDocumentTarget, DevicePausedPayload, NextDeviceArgs, TabsDeviceArgs,
+          AccessInput, BrowserActResult, BrowserDocumentTarget, BrowserTabActInputV2, BrowserTabActResultV2,
+          BrowserTabOperationV2, DevicePausedPayload, NextDeviceArgs, TabsDeviceArgs,
         } from ${generated}
         const next: NextDeviceArgs = {}
         const tabs: TabsDeviceArgs = {}
+        const select: BrowserTabOperationV2 = { kind: 'select_tab', tab_ref: 'fixture-tab' }
+        const tabAct: BrowserTabActInputV2 = {
+          protocol_version: 2, session_id: 'session-fixture', args: { snapshot_ref: 'snapshot-fixture', operation: select },
+        }
+        // @ts-expect-error a tab request cannot be sent on v1
+        const oldVersion: BrowserTabActInputV2 = { ...tabAct, protocol_version: 1 }
+        // @ts-expect-error the close operation requires an opaque tab reference
+        const noTarget: BrowserTabOperationV2 = { kind: 'close_tab' }
+        // @ts-expect-error open creates a blank tab and accepts no destination
+        const openWithUrl: BrowserTabOperationV2 = { kind: 'open_tab', url: 'https://example.invalid' }
+        const sameTab: BrowserTabActResultV2 = { protocol_version: 2, result: {
+          outcome: 'done', receipt: { kind: 'already_selected', tab_ref: 'fixture-tab' },
+        } }
+        const fabricated: BrowserTabActResultV2 = { protocol_version: 2, result: {
+          outcome: 'waiting_for_owner', request_ref: 'fixture-request',
+          // @ts-expect-error the owner-waiting result cannot carry a completed receipt
+          receipt: { kind: 'opened', tab_ref: 'fixture-tab' },
+        } }
         // @ts-expect-error an empty wire object never accepts a scalar
         const scalar: NextDeviceArgs = 1
         // @ts-expect-error an empty wire object never accepts an array

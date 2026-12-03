@@ -62,13 +62,20 @@ function readManifest(directory) {
   if (manifest.protocolVersion !== 1 || !Array.isArray(manifest.schemas) || manifest.schemas.length === 0) {
     fail('Unsupported contracts manifest')
   }
-  return manifest.schemas.map(entry => {
-    if (!/^v1\/[a-z-]+\.schema\.json$/.test(entry.schema)) fail('Invalid schema path in contracts manifest')
+  const extensions = manifest.extensions ?? []
+  if (!Array.isArray(extensions) || extensions.length > 1 ||
+      extensions.some(entry => entry?.protocolVersion !== 2 ||
+        !Array.isArray(entry.schemas) || entry.schemas.length === 0)) {
+    fail('Unsupported contracts manifest extension')
+  }
+  return [manifest, ...extensions].flatMap(({ protocolVersion, schemas }) => schemas.map(entry => {
+    const pattern = new RegExp('^v' + protocolVersion + '/[a-z-]+\.schema\.json$')
+    if (!pattern.test(entry.schema)) fail('Invalid schema path in contracts manifest')
     const schema = readJson(resolve(directory, entry.schema))
     const id = 'https://schemas.lemma.invalid/life/' + entry.schema
     if (schema.$schema !== draft || schema.$id !== id) fail('Unexpected schema identifier for ' + entry.schema)
     return schema
-  })
+  }))
 }
 
 /** Generate data types from a closed vocabulary. Wire bounds are enforced by the schemas. */

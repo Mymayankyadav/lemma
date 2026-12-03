@@ -1,0 +1,142 @@
+{
+  "valid": [
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "open_tab"}}
+    },
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "select_tab", "tab_ref": "fixture-equal-address-sibling"}}
+    },
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "close_tab", "tab_ref": "fixture-equal-address-sibling"}}
+    },
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "select_tab", "tab_ref": "fixture-selected"}}
+    }
+  ],
+  "invalid": [
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "navigate", "tab_ref": "fixture-selected"}}
+    },
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "select_tab"}}
+    },
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "close_tab", "tab_ref": ""}}
+    },
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "select_tab", "tab_ref": "https://example.invalid/"}}
+    },
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "select_tab", "tab_ref": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}
+    },
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "open_tab", "url": "https://example.invalid/"}}
+    },
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "open_tab", "tab_ref": "fixture-new-tab"}}
+    },
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "select_tab", "tab_ref": "fixture-selected", "already_selected": true}}
+    },
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "close_tab", "tab_ref": "fixture-selected", "force": true}}
+    },
+    {
+      "protocol_version": 1, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "open_tab"}}
+    },
+    {
+      "protocol_version": 3, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "open_tab"}}
+    },
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {"operation": {"kind": "open_tab"}}
+    },
+    {
+      "protocol_version": 2, "session_id": "00000000-0000-4000-8000-000000000101", "owner_approved": true,
+      "args": {"snapshot_ref": "fixture-visible-document", "operation": {"kind": "open_tab"}}
+    }
+  ],
+  "validResults": [
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "done", "receipt": {"kind": "opened", "tab_ref": "fixture-new-tab"}}
+    },
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "done", "receipt": {"kind": "selected", "tab_ref": "fixture-equal-address-sibling"}}
+    },
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "done", "receipt": {"kind": "closed", "tab_ref": "fixture-equal-address-sibling"}}
+    },
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "done", "receipt": {"kind": "already_selected", "tab_ref": "fixture-selected"}}
+    },
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "refused", "reason": "stale_ref"}
+    },
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "refused", "reason": "denied"}
+    },
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "paused", "reason": "offline"}
+    },
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "handed_over", "reason": "owner_required"}
+    },
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "waiting_for_owner", "request_ref": "fixture-owner-request"}
+    }
+  ],
+  "invalidResults": [
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "done"}
+    },
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "done", "receipt": {"kind": "already_selected"}}
+    },
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "done", "receipt": {"kind": "already_selected", "tab_ref": "fixture-selected", "origin": "https://example.invalid/"}}
+    },
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "done", "receipt": {"kind": "closed", "tab_ref": "fixture-selected", "verified": true}}
+    },
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "refused", "reason": "denied", "receipt": {"kind": "opened", "tab_ref": "fixture-new-tab"}}
+    },
+    {
+      "protocol_version": 2,
+      "result": {"outcome": "waiting_for_owner", "request_ref": "fixture-request", "receipt": {"kind": "opened", "tab_ref": "fixture-new-tab"}}
+    },
+    {
+      "protocol_version": 1,
+      "result": {"outcome": "done", "receipt": {"kind": "opened", "tab_ref": "fixture-new-tab"}}
+    }
+  ]
+}

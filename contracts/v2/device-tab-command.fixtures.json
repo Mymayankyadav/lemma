@@ -1,0 +1,63 @@
+{
+  "valid": [
+    {
+      "kind": "tab",
+      "command_id": "00000000-0000-4000-8000-000000000102",
+      "device_id": "00000000-0000-4000-8000-000000000103",
+      "issued_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2026-01-01T00:01:00Z",
+      "correlation_id": "fixture-correlation",
+      "protocol_version": 2,
+      "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {
+        "snapshot_ref": "fixture-visible-document",
+        "operation": {
+          "kind": "open_tab"
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "tab",
+      "command_id": "00000000-0000-4000-8000-000000000102",
+      "device_id": "00000000-0000-4000-8000-000000000103",
+      "issued_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2026-01-01T00:01:00Z",
+      "correlation_id": "fixture-correlation",
+      "protocol_version": 2,
+      "session_id": "00000000-0000-4000-8000-000000000101",
+      "args": {
+        "snapshot_ref": "fixture-visible-document",
+        "operation": {
+          "kind": "navigate",
+          "tab_ref": "fixture-selected"
+        }
+      }
+    }
+  ],
+  "validResults": [
+    {
+      "command_id": "00000000-0000-4000-8000-000000000102",
+      "completed_at": "2026-01-01T00:00:05Z",
+      "protocol_version": 2,
+      "result": {
+        "outcome": "done",
+        "receipt": {
+          "kind": "opened",
+          "tab_ref": "fixture-new-tab"
+        }
+      }
+    }
+  ],
+  "invalidResults": [
+    {
+      "command_id": "00000000-0000-4000-8000-000000000102",
+      "completed_at": "2026-01-01T00:00:05Z",
+      "protocol_version": 2,
+      "result": {
+        "outcome": "done"
+      }
+    }
+  ]
+}

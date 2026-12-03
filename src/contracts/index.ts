@@ -243,6 +243,58 @@ export interface BrowserTab {
   readonly title: ShortLabel
 }
 
+export interface BrowserTabActInputV2 {
+  readonly protocol_version: 2
+  readonly session_id: WireUuid
+  readonly args: BrowserTabArgumentsV2
+}
+
+export interface BrowserTabActResultV2 {
+  readonly protocol_version: 2
+  readonly result: BrowserTabOutcomeV2
+}
+
+export interface BrowserTabArgumentsV2 {
+  readonly snapshot_ref: OpaqueRef
+  readonly operation: BrowserTabOperationV2
+}
+
+export interface BrowserTabDoneV2 {
+  readonly outcome: "done"
+  readonly receipt: BrowserTabReceiptV2
+}
+
+export interface BrowserTabHandedOverV2 {
+  readonly outcome: "handed_over"
+  readonly reason: PolicyError
+}
+
+export type BrowserTabOperationV2 = OpenBrowserTabV2 | SelectBrowserTabV2 | CloseBrowserTabV2
+
+export type BrowserTabOutcomeV2 = BrowserTabDoneV2 | BrowserTabRefusedV2 | BrowserTabWaitingV2 | BrowserTabPausedV2 | BrowserTabHandedOverV2
+
+export interface BrowserTabPausedV2 {
+  readonly outcome: "paused"
+  readonly reason: PolicyError
+}
+
+export type BrowserTabReceiptKindV2 = "opened" | "selected" | "already_selected" | "closed"
+
+export interface BrowserTabReceiptV2 {
+  readonly kind: BrowserTabReceiptKindV2
+  readonly tab_ref: OpaqueRef
+}
+
+export interface BrowserTabRefusedV2 {
+  readonly outcome: "refused"
+  readonly reason: PolicyError
+}
+
+export interface BrowserTabWaitingV2 {
+  readonly outcome: "waiting_for_owner"
+  readonly request_ref: OpaqueRef
+}
+
 export interface BrowserTabs {
   readonly kind: "tabs"
   readonly tabs: ReadonlyArray<BrowserTab>
@@ -251,6 +303,11 @@ export interface BrowserTabs {
 export interface BrowserTabsInput {
   readonly kind: "tabs"
   readonly session_id: WireUuid
+}
+
+export interface CloseBrowserTabV2 {
+  readonly kind: "close_tab"
+  readonly tab_ref: OpaqueRef
 }
 
 export type ContextSection = "agenda" | "deadlines" | "goals" | "notes"
@@ -348,6 +405,25 @@ export interface DeviceStale {
 
 export interface DeviceStalePayload {
   readonly target_ref: OpaqueRef
+}
+
+export interface DeviceTabCommandV2 {
+  readonly kind: "tab"
+  readonly protocol_version: 2
+  readonly command_id: WireUuid
+  readonly device_id: WireUuid
+  readonly issued_at: UtcTimestamp
+  readonly expires_at: UtcTimestamp
+  readonly correlation_id: OpaqueRef
+  readonly session_id: WireUuid
+  readonly args: BrowserTabArgumentsV2
+}
+
+export interface DeviceTabResultV2 {
+  readonly protocol_version: 2
+  readonly command_id: WireUuid
+  readonly completed_at: UtcTimestamp
+  readonly result: BrowserTabOutcomeV2
 }
 
 export interface DeviceWaiting {
@@ -494,6 +570,10 @@ export interface NoteProposal {
 
 export type OpaqueRef = string
 
+export interface OpenBrowserTabV2 {
+  readonly kind: "open_tab"
+}
+
 export interface OpenRecipePage {
   readonly kind: "open_page"
   readonly page_ref: OpaqueRef
@@ -540,6 +620,11 @@ export interface ScopedSiteRule {
 }
 
 export type ScrollDirection = "up" | "down"
+
+export interface SelectBrowserTabV2 {
+  readonly kind: "select_tab"
+  readonly tab_ref: OpaqueRef
+}
 
 export type ShortLabel = string
 

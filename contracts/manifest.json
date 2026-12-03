@@ -65,5 +65,22 @@
       "fixtures": "v1/lookup.fixtures.json",
       "result": "#/$defs/Result"
     }
+  ],
+  "extensions": [
+    {
+      "protocolVersion": 2,
+      "schemas": [
+        {
+          "schema": "v2/browser-tab-act.schema.json",
+          "fixtures": "v2/browser-tab-act.fixtures.json",
+          "result": "#/$defs/Result"
+        },
+        {
+          "schema": "v2/device-tab-command.schema.json",
+          "fixtures": "v2/device-tab-command.fixtures.json",
+          "result": "#/$defs/Result"
+        }
+      ]
+    }
   ]
 }
