@@ -1,0 +1,117 @@
+import { spawnSync } from 'node:child_process'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { generateContracts } from '../../../contracts/generate.mjs'
+
+const require = createRequire(import.meta.url)
+// Ajv 8.20 is already present in the repository lockfile. No consumer needs it.
+const Ajv2020 = require('ajv/dist/2020.js').default
+const contracts = resolve('contracts')
+const readJson = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
+const manifest = readJson(join(contracts, 'manifest.json')) as {
+  protocolVersion: number
+  schemas: { schema: string; fixtures: string; result?: string }[]
+}
+
+function temporary(test: (path: string) => void) {
+  const directory = mkdtempSync(join(tmpdir(), 'lemma-osl1-test-'))
+  try {
+    test(directory)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+describe('OS-L1 contracts', () => {
+  const validator = new Ajv2020({ strict: true })
+  validator.addFormat('date-time', (value: string) => {
+    const date = new Date(value)
+    return Number.isFinite(date.getTime()) && date.toISOString().replace('.000Z', 'Z') === value
+  })
+  const contractsByEntry = manifest.schemas.map(entry => ({
+    ...entry,
+    schemaDoc: readJson(join(contracts, entry.schema)),
+    examples: readJson(join(contracts, entry.fixtures)),
+  }))
+  for (const { schemaDoc } of contractsByEntry) validator.addSchema(schemaDoc)
+
+  function checkFixtures(reference: string, valid: unknown[], invalid: unknown[]) {
+    const check = validator.getSchema(reference)
+    expect(check).toBeDefined()
+    expect(valid.length).toBeGreaterThan(0)
+    expect(invalid.length).toBeGreaterThan(0)
+    for (const [index, example] of valid.entries()) {
+      expect(check(example), `Valid example ${index} of ${reference}: ${JSON.stringify(check.errors)}`).toBe(true)
+    }
+    for (const [index, example] of invalid.entries()) {
+      expect(check(example), `Invalid example ${index} of ${reference}`).toBe(false)
+    }
+  }
+
+  for (const entry of contractsByEntry) {
+    it(`validates ${entry.schema} and its fixtures`, () => {
+      const id = entry.schemaDoc.$id as string
+      checkFixtures(id, entry.examples.valid, entry.examples.invalid)
+      if (entry.result) checkFixtures(id + entry.result, entry.examples.validResults, entry.examples.invalidResults)
+    })
+  }
+
+  it('generates deterministic TypeScript and Kotlin and rejects TypeScript drift', () => {
+    temporary(directory => {
+      const run = (args: string[]) => spawnSync(process.execPath, [join(contracts, 'generate.mjs'), ...args], {
+        encoding: 'utf8',
+      })
+      const ts = join(directory, 'index.ts')
+      const kotlin = join(directory, 'LemmaLifeContracts.kt')
+      const ts2 = join(directory, 'index2.ts')
+      const kotlin2 = join(directory, 'LemmaLifeContracts2.kt')
+      for (const [tsOut, kotlinOut] of [[ts, kotlin], [ts2, kotlin2]]) {
+        const runResult = run(['--ts-out', tsOut, '--kotlin-out', kotlinOut])
+        expect(runResult.status, runResult.stderr).toBe(0)
+      }
+      expect(readFileSync(ts)).toEqual(readFileSync(ts2))
+      expect(readFileSync(kotlin)).toEqual(readFileSync(kotlin2))
+      expect(readFileSync(ts)).toEqual(readFileSync(resolve('src/contracts/index.ts')))
+      expect(run(['--check']).status).toBe(0)
+      writeFileSync(ts, '// stale output\n')
+      expect(run(['--check', '--ts-out', ts]).status).not.toBe(0)
+    })
+  })
+
+  it('fails on unsupported schema vocabulary and unknown references', () => {
+    temporary(directory => {
+      cpSync(contracts, directory, { recursive: true })
+      const file = join(directory, 'v1/browser-act.schema.json')
+      const schema = readJson(file)
+      writeFileSync(file, JSON.stringify({ ...schema, anyOf: [{ type: 'object' }] }))
+      expect(() => generateContracts(directory)).toThrow('Unsupported schema keyword: anyOf')
+      schema.properties.optional_tag = { const: 'example' }
+      writeFileSync(file, JSON.stringify(schema))
+      expect(() => generateContracts(directory)).toThrow('Unsupported optional constant: optional_tag')
+      delete schema.properties.optional_tag
+      schema.properties.session_id = { $ref: 'https://schemas.lemma.invalid/life/v1/nonexistent.schema.json' }
+      writeFileSync(file, JSON.stringify(schema))
+      expect(() => generateContracts(directory)).toThrow('Unknown contract reference')
+    })
+  })
+
+  it('keeps missing values distinct from explicit null in both targets', () => {
+    temporary(directory => {
+      cpSync(contracts, directory, { recursive: true })
+      const file = join(directory, 'v1/life-context.schema.json')
+      const schema = readJson(file)
+      schema.properties.optional_note = { type: ['string', 'null'] }
+      schema.properties.required_note = { type: ['string', 'null'] }
+      schema.required.push('required_note')
+      writeFileSync(file, JSON.stringify(schema))
+      const generated = generateContracts(directory)
+      expect(generated.ts).toContain('readonly optional_note?: string | null')
+      expect(generated.ts).toContain('readonly required_note: string | null')
+      expect(generated.kotlin).toContain('val optional_note: WireField<String?> = WireField.Missing')
+      expect(generated.kotlin).toContain('val required_note: String?')
+    })
+  })
+})

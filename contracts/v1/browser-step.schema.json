@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v1/browser-step.schema.json",
+  "title": "BrowserStep",
+  "oneOf": [
+    {
+      "title": "BrowserClick",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "click"
+        },
+        "target_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "rule_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "target_ref"
+      ]
+    },
+    {
+      "title": "BrowserFillText",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "fill_text"
+        },
+        "target_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "rule_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "target_ref",
+        "text"
+      ]
+    },
+    {
+      "title": "BrowserSelect",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "select"
+        },
+        "target_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "rule_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "option_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "target_ref",
+        "option_ref"
+      ]
+    },
+    {
+      "title": "BrowserNavigate",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "navigate"
+        },
+        "target_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "rule_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "target_ref"
+      ]
+    },
+    {
+      "title": "BrowserScroll",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "scroll"
+        },
+        "direction": {
+          "title": "ScrollDirection",
+          "type": "string",
+          "enum": [
+            "up",
+            "down"
+          ]
+        },
+        "viewport_steps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "direction",
+        "viewport_steps"
+      ]
+    }
+  ]
+}

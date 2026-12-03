@@ -1,0 +1,111 @@
+{
+  "valid": [
+    {
+      "session_id": "11111111-1111-4111-8111-111111111111",
+      "steps": [
+        {
+          "kind": "click",
+          "target_ref": "target-fixture"
+        }
+      ]
+    },
+    {
+      "session_id": "11111111-1111-4111-8111-111111111111",
+      "steps": [
+        {
+          "kind": "click",
+          "target_ref": "target-fixture"
+        },
+        {
+          "kind": "click",
+          "target_ref": "target-fixture"
+        },
+        {
+          "kind": "click",
+          "target_ref": "target-fixture"
+        },
+        {
+          "kind": "click",
+          "target_ref": "target-fixture"
+        },
+        {
+          "kind": "click",
+          "target_ref": "target-fixture"
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "session_id": "11111111-1111-4111-8111-111111111111",
+      "steps": []
+    },
+    {
+      "session_id": "11111111-1111-4111-8111-111111111111",
+      "steps": [
+        {
+          "kind": "click",
+          "target_ref": "target-fixture"
+        },
+        {
+          "kind": "click",
+          "target_ref": "target-fixture"
+        },
+        {
+          "kind": "click",
+          "target_ref": "target-fixture"
+        },
+        {
+          "kind": "click",
+          "target_ref": "target-fixture"
+        },
+        {
+          "kind": "click",
+          "target_ref": "target-fixture"
+        },
+        {
+          "kind": "click",
+          "target_ref": "target-fixture"
+        }
+      ]
+    },
+    {
+      "session_id": "11111111-1111-4111-8111-111111111111",
+      "steps": [
+        {
+          "kind": "click",
+          "target_ref": "ref",
+          "approved": true
+        }
+      ]
+    }
+  ],
+  "validResults": [
+    {
+      "results": [
+        {
+          "step_index": 0,
+          "outcome": "applied"
+        }
+      ]
+    }
+  ],
+  "invalidResults": [
+    {
+      "results": [
+        {
+          "step_index": 5,
+          "outcome": "applied"
+        }
+      ]
+    },
+    {
+      "results": [
+        {
+          "step_index": 0,
+          "outcome": "refused"
+        }
+      ]
+    }
+  ]
+}

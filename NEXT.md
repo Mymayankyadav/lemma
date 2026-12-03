@@ -8,10 +8,10 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 ## N308 Versioned Life and browser contracts (OS-L1)
 
-Stage: Build · Status: open · Needs: — · Assigned: chat-438003#abf8
+Stage: Build · Status: done · Needs: — · Assigned: chat-438003#abf8
 Done = Publish versioned JSON schemas, a manifest and synthetic fixtures for device commands and results, site rules and recipes, and the eight Life/browser tools. Generate deterministic checked-in TypeScript and a Kotlin artifact from those schemas. Reject malformed and unsafe variants and detect generated TypeScript drift.
 Tests: Contract fixtures, generator determinism and drift, TypeScript and Kotlin checks.
-Scope: contracts/**; src/contracts/**; tests/unit/contract/osl1-contracts.test.ts; docs/current/N308.md.
+Scope: contracts/**; src/contracts/**; tests/unit/contracts/**; contracts:gen in package.json; docs/current/N308.md.
 Not: Runtime consumers, browser execution, database migrations, connector activation or production deployment.
 
 ## N307 Kotlin token test gets realistic JVM time limits (bug #1935)

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v1/browser-act.schema.json",
+  "title": "BrowserActInput",
+  "type": "object",
+  "properties": {
+    "session_id": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.lemma.invalid/life/v1/browser-step.schema.json"
+      },
+      "minItems": 1,
+      "maxItems": 5
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "session_id",
+    "steps"
+  ],
+  "$defs": {
+    "Result": {
+      "title": "BrowserActResult",
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepOutcome"
+          },
+          "minItems": 1,
+          "maxItems": 5
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "results"
+      ]
+    }
+  }
+}

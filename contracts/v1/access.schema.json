@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v1/access.schema.json",
+  "title": "AccessInput",
+  "oneOf": [
+    {
+      "title": "AccessStatus",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "status"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "title": "AccessRequest",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "request"
+        },
+        "access_kind": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/AccessKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "access_kind"
+      ]
+    },
+    {
+      "title": "AccessStop",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "stop"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ]
+    }
+  ],
+  "$defs": {
+    "Result": {
+      "title": "AccessResult",
+      "oneOf": [
+        {
+          "title": "AccessStatusResult",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "status"
+            },
+            "state": {
+              "title": "AccessState",
+              "type": "string",
+              "enum": [
+                "unavailable",
+                "pending",
+                "active",
+                "stopped"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "state"
+          ]
+        },
+        {
+          "title": "AccessPendingResult",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "request"
+            },
+            "outcome": {
+              "const": "pending"
+            },
+            "request_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "outcome",
+            "request_ref"
+          ]
+        },
+        {
+          "title": "AccessStopResult",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "stop"
+            },
+            "outcome": {
+              "const": "stopped"
+            },
+            "receipt_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "outcome",
+            "receipt_ref"
+          ]
+        }
+      ]
+    }
+  }
+}
