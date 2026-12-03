@@ -6,6 +6,14 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N309 Life access and revocation (OS-L6)
+
+Stage: Build · Status: open · Needs: — · Assigned: chat-438003#abf8
+Done = Add the five owner-scoped Life access tables and capability records, with restrictive read and write boundaries, disabled policy defaults, exact grant checks and atomic owner Stop. Verify with isolated PostgreSQL 17 role, scope, expiry, rollback and concurrent Stop fixtures.
+Tests: Existing PostgreSQL MCP SQL harness with isolated synthetic owners and concurrent connections.
+Scope: One additive OS-L6 migration, capability registry records, tests/mcp/sql/n309-life-access*.mjs, docs/current/N309.md.
+Not: OAuth registration, Edge or UI integration, browser session cancellation, production activation or deployment.
+
 ## N307 Kotlin token test gets realistic JVM time limits (bug #1935)
 
 Stage: Build · Status: done · Needs: N305 · Assigned: chat-7319#k4wq
