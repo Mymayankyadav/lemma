@@ -6,6 +6,14 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+## N310 PlatformPort for the existing native bridge (OS-L4)
+
+Stage: Build · Status: open · Needs: — · Assigned: chat-438003#abf8
+Done = Add typed, versioned PlatformPort capability discovery from the actual Capacitor native registration and route existing bridge calls through it with the same caller behavior. Native-only capabilities are unsupported on an unbound web or offline host.
+Tests: Focused discovery and bridge compatibility fixtures plus affected existing tests.
+Scope: src/platform/**, existing direct bridge call sites, tests/unit/platform/**, docs/current/N310.md.
+Not: New native methods, Android/A9, browser or personal access, provider or database work, production or release.
+
 ## N308 Versioned Life and browser contracts (OS-L1)
 
 Stage: Build · Status: done · Needs: — · Assigned: chat-438003#abf8
