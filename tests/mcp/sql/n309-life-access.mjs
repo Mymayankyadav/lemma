@@ -31,8 +31,13 @@ const tables = ['life_policy', 'life_clients', 'life_access_requests', 'life_gra
 const owner = randomUUID(), other = randomUUID(), fresh = randomUUID();
 const session = randomUUID(), otherSession = randomUUID(), freshSession = randomUUID();
 const oauthSession = randomUUID(), expiredSession = randomUUID();
+const secondOauthSession = randomUUID(), otherOauthSession = randomUUID(), freshOauthSession = randomUUID();
+const expiredOauthSession = randomUUID();
 const app = randomUUID(), secondApp = randomUUID(), otherApp = randomUUID();
-const client = randomUUID(), secondClient = randomUUID(), otherClient = randomUUID();
+const client = randomUUID(), secondClient = randomUUID(), otherClient = randomUUID(), freshClient = randomUUID();
+const ownerOauth = {clientId: app, sessionId: oauthSession};
+const otherOauth = {clientId: otherApp, sessionId: otherOauthSession};
+const freshOauth = {clientId: app, sessionId: freshOauthSession};
 
 const issuer = 'https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1';
 const claims = (sub, sessionId, extra) => ({
@@ -85,7 +90,12 @@ try {
     insert into auth.sessions values
       ($1,$2,null,null),($3,$4,null,null),($5,$6,null,null),($7,$2,$8,null),($9,$2,null,clock_timestamp())
   `, [session, owner, otherSession, other, freshSession, fresh, oauthSession, app, expiredSession]);
-  await setup.query('insert into public.life_policy(user_id) values ($1),($2),($3)', [owner, other, fresh]);
+  await setup.query(`
+    insert into auth.sessions values
+      ($1,$2,$3,null),($4,$5,$6,null),($7,$8,$9,null),($10,$2,$9,clock_timestamp())
+  `, [secondOauthSession, owner, secondApp, otherOauthSession, other, otherApp, freshOauthSession, fresh,
+    app, expiredOauthSession]);
+  await setup.query('insert into public.life_policy(user_id) values ($1),($2)', [owner, other]);
   assert.deepEqual((await setup.query('select distinct enabled,generation,stopped_at from public.life_policy')).rows,
     [{enabled: false, generation: '0', stopped_at: null}]);
   assert.equal(await value(setup, 'select count(*)::int as value from public.life_grants'), 0);
@@ -94,6 +104,7 @@ try {
   await addClient(owner, client, app);
   await addClient(owner, secondClient, secondApp);
   await addClient(other, otherClient, otherApp);
+  await addClient(fresh, freshClient, app);
   await assert.rejects(addClient(owner, randomUUID(), app), code('23505'));
   await assert.rejects(addClient(owner, randomUUID(), randomUUID()), code('23503'));
   const request = (subject, clientId, scope = 'life.browser', seconds = 900, gen = 0) => value(setup, `
@@ -113,6 +124,28 @@ try {
   const stale = await request(owner, client, 'life.browser', 900, 1);
   const otherRequest = await request(other, otherClient);
   await assert.rejects(request(fresh, otherClient), code('23503'));
+  const freshRequest = await request(fresh, freshClient);
+  const freshApproved = await request(fresh, freshClient);
+  // A valid synthetic grant can exist as a row even without a policy. It must still deny.
+  const freshGrant = await value(setup, `
+    with approved as (
+      update public.life_access_requests set decision='approved', decided_at=clock_timestamp() where id=$1
+      returning *
+    )
+    insert into public.life_grants(user_id,client_id,request_id,scope,generation,issued_at,expires_at)
+    select user_id,client_id,id,scope,generation,decided_at,decided_at+interval '15 minutes' from approved
+    returning id as value
+  `, [freshApproved]);
+  const skewed = await value(setup, `
+    insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at)
+    values ($1,$2,'life.browser',900,0,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')
+    returning id as value
+  `, [owner, client]);
+  const overdue = await value(setup, `
+    insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at)
+    values ($1,$2,'life.browser',900,0,clock_timestamp()-interval '2 hours',clock_timestamp()-interval '1 hour')
+    returning id as value
+  `, [owner, client]);
 
   a = await connect(database); b = await connect(database); gateway = await connect(database);
   await role(a, 'authenticated', claims(owner, session));
@@ -121,15 +154,24 @@ try {
   const stop = db => value(db, 'select public.life_stop_all() as value');
   const decide = (db, id, approve = true) =>
     value(db, 'select lemma_life.decide_access($1,$2) as value', [id, approve]);
-  const allows = (db, subject, clientId, grantId, scope = 'life.browser') =>
-    value(db, 'select lemma_life.grant_allows($1,$2,$3,$4) as value', [subject, clientId, grantId, scope]);
+  const allows = (db, subject, clientId, grantId, scope = 'life.browser', oauth = ownerOauth) =>
+    value(db, 'select lemma_life.grant_allows($1,$2,$3,$4,$5,$6) as value',
+      [subject, clientId, grantId, scope, oauth.clientId, oauth.sessionId]);
   await assert.rejects(decide(a, approved), code('42501'));
-  assert.equal(await allows(gateway, fresh, client, randomUUID()), false);
+  assert.equal(await allows(gateway, fresh, freshClient, freshGrant, 'life.browser', freshOauth), false);
 
   // A privileged synthetic setup is the only way these fixtures enable a policy.
   await setup.query('update public.life_policy set enabled=true where user_id in ($1,$2)', [owner, other]);
   await assert.rejects(decide(a, otherRequest), code('42501'));
   await assert.rejects(decide(a, stale), code('42501'));
+  await assert.rejects(decide(a, skewed), code('42501'));
+  await assert.rejects(decide(a, overdue, false), code('42501'));
+  await assert.rejects(setup.query(
+    "update public.life_access_requests set decision='approved',decided_at=clock_timestamp() where id=$1", [skewed],
+  ), code('23514'));
+  await assert.rejects(setup.query(
+    "update public.life_access_requests set decision='denied',decided_at=clock_timestamp() where id=$1", [overdue],
+  ), code('23514'));
   const grant = await decide(a, approved);
   const otherGrant = await decide(b, otherRequest);
   assert.match(grant, /^[0-9a-f-]{36}$/);
@@ -141,6 +183,21 @@ try {
   assert.equal(await allows(gateway, other, client, grant), false);
   assert.equal(await allows(gateway, owner, client, grant, 'life.lookup'), false);
   assert.equal(await allows(gateway, owner, client, grant, '*'), false);
+  for (const caller of [
+    {clientId: secondApp, sessionId: secondOauthSession},
+    {...ownerOauth, clientId: secondApp},
+    {...ownerOauth, sessionId: secondOauthSession},
+    {...ownerOauth, sessionId: session},
+    {...ownerOauth, sessionId: freshOauthSession},
+    {...ownerOauth, sessionId: expiredOauthSession},
+    {...ownerOauth, sessionId: randomUUID()},
+    {...ownerOauth, clientId: null},
+    {...ownerOauth, sessionId: null},
+  ]) {
+    assert.equal(await allows(gateway, owner, client, grant, 'life.browser', caller), false);
+  }
+  await assert.rejects(value(gateway, 'select lemma_life.grant_allows($1,$2,$3,$4) as value',
+    [owner, client, grant, 'life.browser']), code('42883'));
   await assert.rejects(allows(a, owner, client, grant), code('42501'));
   await assert.rejects(decide(gateway, approved), code('42501'));
   await assert.rejects(stop(gateway), code('42501'));
@@ -247,20 +304,31 @@ try {
   // Serving holds the shared policy lock until the transaction completes.
   await gateway.query('begin');
   assert.equal(await allows(gateway, owner, client, grant), true);
+  const beforeStop = await value(setup, 'select clock_timestamp()::text as value');
   const blockedStop = stop(a);
   const observedStop = blockedStop.then(result => ({result}), error => ({error}));
   await waitForLock(a);
   await gateway.query('commit');
   const stopped = await observedStop;
   assert.ifError(stopped.error);
+  const {stopped_at: stoppedAt} = stopped.result;
+  assert.equal(await value(setup, 'select $1::timestamptz between $2::timestamptz and clock_timestamp() as value',
+    [stoppedAt, beforeStop]), true);
   assert.equal(stopped.result.generation, 1);
   assert.deepEqual(await stop(a), stopped.result);
   assert.equal(await allows(gateway, owner, client, grant), false);
-  assert.equal(await allows(gateway, other, otherClient, otherGrant), true);
+  assert.equal(await allows(gateway, other, otherClient, otherGrant, 'life.browser', otherOauth), true);
   const after = await state(owner);
   assert.equal(after.policy.enabled, false);
   assert.equal(after.grants.find(row => row.id === grant).revoked_at, stopped.result.stopped_at);
   assert.equal(after.requests.find(row => row.id === toCancel).decision, 'cancelled');
+  for (const id of [skewed, overdue]) {
+    assert.deepEqual(after.requests.find(row => row.id === id), {
+      ...before.requests.find(row => row.id === id), decision: 'cancelled', decided_at: stoppedAt,
+    });
+  }
+  assert.equal(await value(setup,
+    'select decided_at < created_at as value from public.life_access_requests where id=$1', [skewed]), true);
   assert.deepEqual(after.audit, before.audit);
   assert.deepEqual(await state(other), otherBefore);
 
@@ -284,15 +352,41 @@ try {
   assert.deepEqual(await observedRead, {result: false});
   assert.equal((await state(owner)).requests.find(row => row.id === competing).decision, 'cancelled');
 
+  // Issuance wins the policy lock. The waiting Stop must see and revoke the new grant.
+  await setup.query('update public.life_policy set enabled=true where user_id=$1', [owner]);
+  const issuing = await request(owner, client, 'life.browser', 900, 2);
+  await a.query('begin');
+  const issued = await decide(a, issuing);
+  const waitingStop = stop(b).then(result => ({result}), error => ({error}));
+  await waitForLock(b);
+  await a.query('commit');
+  const issueThenStop = await waitingStop;
+  assert.ifError(issueThenStop.error);
+  assert.equal(issueThenStop.result.generation, 3);
+  assert.equal((await state(owner)).grants.find(row => row.id === issued).revoked_at, issueThenStop.result.stopped_at);
+  assert.equal(await allows(gateway, owner, client, issued), false);
+
   await role(a, 'authenticated', claims(fresh, freshSession));
+  assert.equal((await state(fresh)).policy, null);
+  await assert.rejects(decide(a, freshRequest), code('42501'));
+  assert.equal((await state(fresh)).policy, null);
   const freshReceipt = await stop(a);
   assert.equal(freshReceipt.generation, 1);
   assert.deepEqual(await stop(a), freshReceipt);
+  const initialized = await state(fresh);
+  assert.equal(initialized.policy.enabled, false);
+  assert.equal(initialized.requests.find(row => row.id === freshRequest).decision, 'cancelled');
+  assert.equal(initialized.grants.find(row => row.id === freshGrant).revoked_at, freshReceipt.stopped_at);
+  const laterRequest = await request(fresh, freshClient, 'life.browser', 900, 1);
+  const laterStop = await stop(a);
+  assert.equal(laterStop.generation, 2);
+  assert.equal((await state(fresh)).requests.find(row => row.id === laterRequest).decided_at, laterStop.stopped_at);
+  assert.deepEqual(await stop(a), laterStop);
   await setup.query('delete from auth.sessions where user_id=$1', [owner]);
   await setup.query('delete from auth.users where id=$1', [owner]);
   assert.deepEqual(await state(owner), {policy: null, grants: null, requests: null, audit: null});
   assert.deepEqual(await state(other), otherBefore);
-  console.log('PASS N309 Life access: role and owner isolation, exact grants, audit, Stop replay and rollback, and real concurrent serving/issuance');
+  console.log('PASS N309 Life access: OAuth binding, owner isolation, audit, clock-skew-safe Stop, replay, rollback and both lock orderings');
 } finally {
   for (const db of [a, b, gateway, setup]) await db?.end().catch(() => undefined);
   await admin.query('drop database if exists ' + database + ' with (force)');

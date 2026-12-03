@@ -51,8 +51,9 @@ create table public.life_access_requests (
   foreign key (user_id, client_id) references public.life_clients(user_id, id) deferrable initially deferred,
   check (pg_catalog.isfinite(created_at) and pg_catalog.isfinite(deadline_at) and deadline_at > created_at),
   check ((decision = 'pending' and decided_at is null) or
-    (decision <> 'pending' and decided_at is not null and pg_catalog.isfinite(decided_at) and decided_at >= created_at)),
-  check (decision not in ('approved', 'denied') or decided_at < deadline_at)
+    (decision <> 'pending' and decided_at is not null and pg_catalog.isfinite(decided_at))),
+  -- Cancellation records the Stop instant even if the wall clock moved backward.
+  check (decision not in ('approved', 'denied') or (decided_at >= created_at and decided_at < deadline_at))
 );
 create index life_access_requests_pending on public.life_access_requests(user_id) where decision = 'pending';
 
@@ -220,15 +221,20 @@ $$;
 revoke all on function lemma_life.decide_access(uuid, boolean) from public, anon, authenticated, service_role;
 grant execute on function lemma_life.decide_access(uuid, boolean) to authenticated;
 
--- A positive decision is usable only in this transaction, while this shared
--- owner-policy lock is held. Passing an ID or seeing a grant row confers nothing.
-create function lemma_life.grant_allows(p_owner uuid, p_client uuid, p_grant uuid, p_scope text)
+-- The trusted gateway must derive these OAuth inputs from a validated access
+-- token. The internal client and verified OAuth session must agree with that token.
+-- A positive decision is usable only while the transaction holds the policy lock.
+create function lemma_life.grant_allows(
+  p_owner uuid, p_client uuid, p_grant uuid, p_scope text,
+  p_verified_oauth_client uuid, p_verified_oauth_session uuid
+)
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare
   v_policy public.life_policy%rowtype;
   v_now timestamptz;
 begin
-  if lemma_life.scope_max(p_scope) is null then
+  if lemma_life.scope_max(p_scope) is null
+     or p_verified_oauth_client is null or p_verified_oauth_session is null then
     return false;
   end if;
   select * into v_policy from public.life_policy where user_id = p_owner for share;
@@ -241,15 +247,18 @@ begin
     join public.life_clients as c on (c.user_id, c.id) = (g.user_id, g.client_id)
     join public.life_access_requests as r on (r.user_id, r.id) = (g.user_id, g.request_id)
     join auth.oauth_clients as app on app.id = c.oauth_client_id and app.deleted_at is null
+    join auth.sessions as s on s.id = p_verified_oauth_session and s.user_id = g.user_id
+      and s.oauth_client_id = app.id
     where (g.user_id, g.client_id, g.id, g.scope) = (p_owner, p_client, p_grant, p_scope)
+      and app.id = p_verified_oauth_client and (s.not_after is null or s.not_after > v_now)
       and g.generation = v_policy.generation and g.revoked_at is null
       and pg_catalog.tstzrange(g.issued_at, g.expires_at, '[)') @> v_now
       and c.status = 'active' and r.decision = 'approved'
   );
 end;
 $$;
-revoke all on function lemma_life.grant_allows(uuid, uuid, uuid, text) from public, anon, authenticated, service_role;
-grant execute on function lemma_life.grant_allows(uuid, uuid, uuid, text) to service_role;
+revoke all on function lemma_life.grant_allows(uuid, uuid, uuid, text, uuid, uuid) from public, anon, authenticated, service_role;
+grant execute on function lemma_life.grant_allows(uuid, uuid, uuid, text, uuid, uuid) to service_role;
 
 create function lemma_life.stop_all()
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -263,7 +272,9 @@ begin
   end if;
   insert into public.life_policy(user_id) values (v_owner) on conflict (user_id) do nothing;
   select * into strict v_policy from public.life_policy where user_id = v_owner for update;
-  if v_policy.enabled or v_policy.stopped_at is null then
+  if v_policy.enabled or v_policy.stopped_at is null or exists (
+    select 1 from public.life_access_requests where user_id = v_owner and decision = 'pending'
+  ) then
     v_stop := pg_catalog.clock_timestamp();
     update public.life_policy
     set enabled = false, generation = generation + 1, stopped_at = v_stop
