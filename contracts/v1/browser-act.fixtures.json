@@ -110,13 +110,23 @@
       "results": []
     },
     {
-      "outcome": "paused",
-      "reason": "offline",
-      "results": []
+      "outcome": "waiting_for_owner",
+      "request_ref": "request-fixture",
+      "results": [
+        {
+          "step_index": 0,
+          "outcome": "applied"
+        },
+        {
+          "step_index": 1,
+          "outcome": "refused",
+          "code": "denied"
+        }
+      ]
     },
     {
-      "outcome": "handed_over",
-      "reason": "owner_required",
+      "outcome": "paused",
+      "reason": "offline",
       "results": []
     },
     {
@@ -126,6 +136,31 @@
         {
           "step_index": 0,
           "outcome": "applied"
+        },
+        {
+          "step_index": 1,
+          "outcome": "refused",
+          "code": "denied"
+        }
+      ]
+    },
+    {
+      "outcome": "handed_over",
+      "reason": "owner_required",
+      "results": []
+    },
+    {
+      "outcome": "handed_over",
+      "reason": "owner_required",
+      "results": [
+        {
+          "step_index": 0,
+          "outcome": "applied"
+        },
+        {
+          "step_index": 1,
+          "outcome": "refused",
+          "code": "denied"
         }
       ]
     }

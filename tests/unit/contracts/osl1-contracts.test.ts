@@ -82,6 +82,57 @@ describe('OS-L1 contracts', () => {
     expect(statusCheck({ ...status, sources: [...sources, status.sources[0]] })).toBe(false)
   })
 
+  it('round-trips bounded choices inside the same field on both snapshot wire paths', () => {
+    const browser = contractsByEntry.find(entry => entry.schema === 'v1/browser-read.schema.json')!
+    const device = contractsByEntry.find(entry => entry.schema === 'v1/device-result.schema.json')!
+    const toolCheck = validator.getSchema(browser.schemaDoc.$id + browser.result)
+    const deviceCheck = validator.getSchema(device.schemaDoc.$id)
+    const snapshot = browser.examples.validResults.find((row: typeof browser.examples.validResults[number]) =>
+      row.document.targets.some((target: { choices?: unknown[] }) => target.choices))
+    const reply = device.examples.valid.find((row: typeof device.examples.valid[number]) =>
+      row.payload.document?.targets.some((target: { choices?: unknown[] }) => target.choices))
+    const fromDevice = JSON.parse(JSON.stringify(reply))
+    const fromTool = JSON.parse(JSON.stringify(snapshot))
+    expect(deviceCheck(fromDevice)).toBe(true)
+    expect(toolCheck(fromTool)).toBe(true)
+    expect(fromDevice.payload).toEqual(fromTool)
+    const { document } = fromTool
+    const field = document.targets.find((target: { choices?: unknown[] }) => target.choices)
+    const choices = Array.from({ length: 20 }, (_, index) => ({ ...field.choices[0], option_ref: `option-${index}` }))
+    const withChoices = (options: typeof choices) =>
+      ({ ...fromTool, document: { ...document, targets: [{ ...field, choices: options }] } })
+    expect(toolCheck(withChoices(choices))).toBe(true)
+    expect(toolCheck(withChoices([...choices, field.choices[0]]))).toBe(false)
+  })
+
+  it('round-trips zero and partial progress from every device interruption to the tool shape', () => {
+    const browser = contractsByEntry.find(entry => entry.schema === 'v1/browser-act.schema.json')!
+    const device = contractsByEntry.find(entry => entry.schema === 'v1/device-result.schema.json')!
+    const toolCheck = validator.getSchema(browser.schemaDoc.$id + browser.result)
+    const deviceCheck = validator.getSchema(device.schemaDoc.$id)
+    for (const outcome of ['paused', 'waiting_for_owner', 'handed_over']) {
+      const examples = device.examples.valid.filter((reply: { outcome: string }) => reply.outcome === outcome)
+      expect(examples.map((reply: { payload: { results?: unknown[] } }) => reply.payload.results?.length))
+        .toEqual([undefined, 0, 2])
+      for (const example of examples) {
+        const reply = JSON.parse(JSON.stringify(example))
+        expect(deviceCheck(reply)).toBe(true)
+        const { results = [], ...detail } = reply.payload
+        const tool = JSON.parse(JSON.stringify({ outcome: reply.outcome, ...detail, results }))
+        expect(toolCheck(tool)).toBe(true)
+        expect(browser.examples.validResults).toContainEqual(tool)
+      }
+      const reply = examples[2]
+      const results = Array.from({ length: 5 }, (_, step_index) => ({ outcome: 'applied', step_index }))
+      const { results: _partial, ...detail } = reply.payload
+      for (const count of [5, 6]) {
+        const batch = count === 5 ? results : [...results, results[0]]
+        expect(deviceCheck({ ...reply, payload: { ...detail, results: batch } })).toBe(count === 5)
+        expect(toolCheck({ outcome, ...detail, results: batch })).toBe(count === 5)
+      }
+    }
+  })
+
   it('generates deterministic TypeScript and Kotlin and rejects TypeScript drift', () => {
     temporary(directory => {
       const run = (args: string[]) => spawnSync(process.execPath, [join(contracts, 'generate.mjs'), ...args], {
@@ -126,7 +177,9 @@ describe('OS-L1 contracts', () => {
       const file = join(directory, 'wire-typecheck.ts')
       const generated = JSON.stringify(resolve('src/contracts/index.ts'))
       writeFileSync(file, `
-        import type { AccessInput, BrowserActResult, NextDeviceArgs, TabsDeviceArgs } from ${generated}
+        import type {
+          AccessInput, BrowserActResult, BrowserDocumentTarget, DevicePausedPayload, NextDeviceArgs, TabsDeviceArgs,
+        } from ${generated}
         const next: NextDeviceArgs = {}
         const tabs: TabsDeviceArgs = {}
         // @ts-expect-error an empty wire object never accepts a scalar
@@ -138,6 +191,11 @@ describe('OS-L1 contracts', () => {
         const fields: NextDeviceArgs = untypedFields
         const paused: BrowserActResult = { outcome: 'paused', reason: 'offline', results: [] }
         const waiting: BrowserActResult = { outcome: 'waiting_for_owner', request_ref: 'fixture', results: [] }
+        const choice = { option_ref: 'fixture', label: 'Paper' }
+        const field: BrowserDocumentTarget = { kind: 'field', target_ref: 'fixture', label: 'Theme', choices: [choice] }
+        // @ts-expect-error choices belong only to fields
+        const button: BrowserDocumentTarget = { kind: 'button', target_ref: 'fixture', label: 'Read', choices: [choice] }
+        const devicePause: DevicePausedPayload = { reason: 'offline', results: [{ outcome: 'applied', step_index: 0 }] }
         // @ts-expect-error a result must identify the batch outcome
         const missingOutcome: BrowserActResult = { results: [] }
         const status = { kind: 'status', sources: [] } as const

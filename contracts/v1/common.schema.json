@@ -214,29 +214,76 @@
           "type": "array",
           "items": {
             "title": "BrowserDocumentTarget",
-            "type": "object",
-            "properties": {
-              "target_ref": {
-                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
-              },
-              "kind": {
-                "title": "BrowserDocumentTargetKind",
-                "type": "string",
-                "enum": [
-                  "link",
-                  "button",
-                  "field"
+            "oneOf": [
+              {
+                "title": "BrowserDocumentLinkOrButton",
+                "type": "object",
+                "properties": {
+                  "target_ref": {
+                    "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+                  },
+                  "kind": {
+                    "title": "BrowserDocumentLinkOrButtonKind",
+                    "type": "string",
+                    "enum": [
+                      "link",
+                      "button"
+                    ]
+                  },
+                  "label": {
+                    "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PlainProjectionText"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "target_ref",
+                  "kind",
+                  "label"
                 ]
               },
-              "label": {
-                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PlainProjectionText"
+              {
+                "title": "BrowserDocumentField",
+                "type": "object",
+                "properties": {
+                  "target_ref": {
+                    "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+                  },
+                  "kind": {
+                    "const": "field"
+                  },
+                  "label": {
+                    "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PlainProjectionText"
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "title": "BrowserDocumentChoice",
+                      "type": "object",
+                      "properties": {
+                        "option_ref": {
+                          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+                        },
+                        "label": {
+                          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PlainProjectionText"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "option_ref",
+                        "label"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 20
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "target_ref",
+                  "kind",
+                  "label"
+                ]
               }
-            },
-            "additionalProperties": false,
-            "required": [
-              "target_ref",
-              "kind",
-              "label"
             ]
           },
           "minItems": 0,
@@ -250,6 +297,15 @@
         "summary",
         "targets"
       ]
+    },
+    "BrowserInterruptedStepResults": {
+      "title": "BrowserInterruptedStepResults",
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepOutcome"
+      },
+      "minItems": 0,
+      "maxItems": 5
     }
   }
 }

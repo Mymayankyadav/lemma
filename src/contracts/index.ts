@@ -98,19 +98,19 @@ export interface BrowserBatchDone {
 export interface BrowserBatchHandedOver {
   readonly outcome: "handed_over"
   readonly reason: PolicyError
-  readonly results: ReadonlyArray<BrowserStepOutcome>
+  readonly results: BrowserInterruptedStepResults
 }
 
 export interface BrowserBatchPaused {
   readonly outcome: "paused"
   readonly reason: PolicyError
-  readonly results: ReadonlyArray<BrowserStepOutcome>
+  readonly results: BrowserInterruptedStepResults
 }
 
 export interface BrowserBatchWaiting {
   readonly outcome: "waiting_for_owner"
   readonly request_ref: OpaqueRef
-  readonly results: ReadonlyArray<BrowserStepOutcome>
+  readonly results: BrowserInterruptedStepResults
 }
 
 export interface BrowserClick {
@@ -119,6 +119,26 @@ export interface BrowserClick {
   readonly rule_ref?: OpaqueRef
 }
 
+export interface BrowserDocumentChoice {
+  readonly option_ref: OpaqueRef
+  readonly label: PlainProjectionText
+}
+
+export interface BrowserDocumentField {
+  readonly target_ref: OpaqueRef
+  readonly kind: "field"
+  readonly label: PlainProjectionText
+  readonly choices?: ReadonlyArray<BrowserDocumentChoice>
+}
+
+export interface BrowserDocumentLinkOrButton {
+  readonly target_ref: OpaqueRef
+  readonly kind: BrowserDocumentLinkOrButtonKind
+  readonly label: PlainProjectionText
+}
+
+export type BrowserDocumentLinkOrButtonKind = "link" | "button"
+
 export interface BrowserDocumentProjection {
   readonly session_id: WireUuid
   readonly snapshot_ref: OpaqueRef
@@ -126,13 +146,7 @@ export interface BrowserDocumentProjection {
   readonly targets: ReadonlyArray<BrowserDocumentTarget>
 }
 
-export interface BrowserDocumentTarget {
-  readonly target_ref: OpaqueRef
-  readonly kind: BrowserDocumentTargetKind
-  readonly label: PlainProjectionText
-}
-
-export type BrowserDocumentTargetKind = "link" | "button" | "field"
+export type BrowserDocumentTarget = BrowserDocumentLinkOrButton | BrowserDocumentField
 
 export interface BrowserFillText {
   readonly kind: "fill_text"
@@ -151,6 +165,8 @@ export interface BrowserHistoryInput {
   readonly session_id: WireUuid
   readonly limit: number
 }
+
+export type BrowserInterruptedStepResults = ReadonlyArray<BrowserStepOutcome>
 
 export interface BrowserNavigate {
   readonly kind: "navigate"
@@ -292,6 +308,7 @@ export interface DeviceHandedOver {
 
 export interface DeviceHandedOverPayload {
   readonly reason: PolicyError
+  readonly results?: BrowserInterruptedStepResults
 }
 
 export interface DevicePaused {
@@ -304,6 +321,7 @@ export interface DevicePaused {
 
 export interface DevicePausedPayload {
   readonly reason: PolicyError
+  readonly results?: BrowserInterruptedStepResults
 }
 
 export interface DeviceRefused {
@@ -342,6 +360,7 @@ export interface DeviceWaiting {
 
 export interface DeviceWaitingPayload {
   readonly request_ref: OpaqueRef
+  readonly results?: BrowserInterruptedStepResults
 }
 
 export type ExactOrigin = string

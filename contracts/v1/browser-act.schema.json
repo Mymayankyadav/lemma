@@ -62,12 +62,7 @@
               "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
             },
             "results": {
-              "type": "array",
-              "items": {
-                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepOutcome"
-              },
-              "minItems": 0,
-              "maxItems": 5
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserInterruptedStepResults"
             }
           },
           "additionalProperties": false,
@@ -88,12 +83,7 @@
               "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
             },
             "results": {
-              "type": "array",
-              "items": {
-                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepOutcome"
-              },
-              "minItems": 0,
-              "maxItems": 5
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserInterruptedStepResults"
             }
           },
           "additionalProperties": false,
@@ -114,12 +104,7 @@
               "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
             },
             "results": {
-              "type": "array",
-              "items": {
-                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepOutcome"
-              },
-              "minItems": 0,
-              "maxItems": 5
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserInterruptedStepResults"
             }
           },
           "additionalProperties": false,

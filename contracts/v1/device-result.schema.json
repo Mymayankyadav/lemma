@@ -208,6 +208,9 @@
           "properties": {
             "request_ref": {
               "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            },
+            "results": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserInterruptedStepResults"
             }
           },
           "additionalProperties": false,
@@ -247,6 +250,9 @@
           "properties": {
             "reason": {
               "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
+            },
+            "results": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserInterruptedStepResults"
             }
           },
           "additionalProperties": false,
@@ -286,6 +292,9 @@
           "properties": {
             "reason": {
               "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
+            },
+            "results": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserInterruptedStepResults"
             }
           },
           "additionalProperties": false,
