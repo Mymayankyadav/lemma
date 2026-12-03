@@ -59,7 +59,12 @@ export async function checkTrustedCore(db, {owner, other, project, as, operation
     [{...moved,zone:'UTC',originalDate:'2026-11-02',start:{date:'2026-11-04',time:'12:00'},end:{date:'2026-11-04',time:'13:00'}}],
     '2026-11-02','2026-11-05');
 
-  const anchors = (await q("select (now()+interval '2 hours')::text as lo,(now()+interval '3 hours')::text as hi,(now()+interval '1 day')::text as horizon"))[0];
+  // Use the database clock to keep both windows in the future. Their UTC times
+  // are fixed so the same-day control cannot accidentally cross midnight.
+  const [{day,next_day:nextDay}] = await q(`select (today+1)::text as day,(today+2)::text as next_day
+    from (select (now() at time zone 'UTC')::date as today) clock`);
+  const anchors = {lo:`${day}T17:15:41.000Z`,hi:`${day}T18:15:41.000Z`,horizon:`${nextDay}T02:00:00.000Z`};
+  const rollover = {lo:`${day}T23:15:41.000Z`,midnight:`${nextDay}T00:00:00.000Z`,hi:`${nextDay}T00:15:41.000Z`};
   await as('service_role');
   const unknown = await snapshot({p_horizon_end:anchors.horizon});
   assert.equal(unknown.status,'ok'); assert.equal(unknown.availability,null);
@@ -71,17 +76,37 @@ export async function checkTrustedCore(db, {owner, other, project, as, operation
   assert.deepEqual(await snapshot({p_horizon_end:anchors.horizon,p_as_of:unknown.asOf,p_watermark:unknown.watermark}),unknown);
   await as();
   await q("update public.settings set capacity=$2 where user_id=$1",[owner,JSON.stringify({weekday_minutes:60})]);
-  const insertBlock = (user,kind,pid) => scalar(`insert into public.calendar_blocks(user_id,kind,title,starts_at,ends_at,time_zone,project_id,buffer_before_minutes)
-    values ($1,$2,'Private title',$3,$4,'UTC',$5,7) returning id as result`,[user,kind,anchors.lo,anchors.hi,pid]);
+  const insertBlock = (user,kind,pid,{lo,hi}=anchors) => scalar(`insert into public.calendar_blocks(user_id,kind,title,starts_at,ends_at,time_zone,project_id,buffer_before_minutes)
+    values ($1,$2,'Private title',$3,$4,'UTC',$5,7) returning id as result`,[user,kind,lo,hi,pid]);
+  const calendar = () => scalar('select public.lemma_calendar_snapshot($1) result',[anchors.horizon]);
+  const interval = row => [row.id,row.projectId,new Date(row.startsAt).toISOString(),new Date(row.endsAt).toISOString()];
+  const fixedRows = result => result.fixed.map(row => [...interval(row),row.bufferBeforeMinutes]);
+  const studyRows = result => result.availability.map(row => [...interval(row),row.capacityDate,row.capacityMinutes]);
   const fixedId = await insertBlock(owner,'busy',null);
   const studyId = await insertBlock(owner,'study',project);
-  await insertBlock(other,'busy',null);
+  const otherFixedId = await insertBlock(other,'busy',null);
+  const sameDayFixed = [fixedId,null,anchors.lo,anchors.hi,7];
+  const sameDayStudy = [studyId,project,anchors.lo,anchors.hi,day,60];
   await as('authenticated',owner);
-  const current = await scalar('select public.lemma_calendar_snapshot($1) result',[anchors.horizon]);
-  assert.deepEqual(current.fixed.map(x=>[x.id,x.bufferBeforeMinutes]),[[fixedId,7]]);
-  assert.deepEqual(current.availability.map(x=>[x.id,x.projectId]),[[studyId,project]]);
+  const current = await calendar();
+  assert.deepEqual(fixedRows(current),[sameDayFixed]);
+  assert.deepEqual(studyRows(current),[sameDayStudy]);
   assert.equal(JSON.stringify(current).includes('Private title'),false);
   await assert.rejects(snapshot({p_horizon_end:anchors.horizon}),failCode('42501'));
+
+  // The busy row stays whole while the declared study interval is sliced by capacity date.
+  await as();
+  const rolloverFixedId = await insertBlock(owner,'busy',null,rollover);
+  const rolloverStudyId = await insertBlock(owner,'study',project,rollover);
+  await as('authenticated',owner);
+  const crossing = await calendar();
+  assert.deepEqual(fixedRows(crossing),[sameDayFixed,[rolloverFixedId,null,rollover.lo,rollover.hi,7]]);
+  assert.deepEqual(studyRows(crossing),[
+    sameDayStudy,
+    [rolloverStudyId,project,rollover.lo,rollover.midnight,day,60],
+    [rolloverStudyId,project,rollover.midnight,rollover.hi,nextDay,60],
+  ]);
+  assert.equal(JSON.stringify(crossing).includes('Private title'),false);
   // A dated exception is appended by the signed owner. The stored source
   // drives the same read, even when the original occurred years ago.
   const originalDate='2020-01-05';
@@ -105,7 +130,9 @@ export async function checkTrustedCore(db, {owner, other, project, as, operation
     [operationId(301),operationId(300)]);
 
   await as('authenticated',other);
-  assert.equal((await scalar('select public.lemma_calendar_snapshot($1) result',[anchors.horizon])).fixed.length,1);
+  const otherCalendar = await calendar();
+  assert.deepEqual(fixedRows(otherCalendar),[[otherFixedId,null,anchors.lo,anchors.hi,7]]);
+  assert.equal(otherCalendar.availability,null);
   await assert.rejects(scalar('select public.lemma_evidence_snapshot($1) result',[project]),failCode('42501'));
   await as('anon');
   await assert.rejects(scalar('select public.lemma_evidence_snapshot() result'),failCode('42501'));
