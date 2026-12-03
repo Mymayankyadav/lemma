@@ -22,6 +22,24 @@
     },
     {
       "kind": "stop_all"
+    },
+    {
+      "kind": "status",
+      "sources": [
+        {
+          "recipe_id": "synthetic-reference",
+          "label": "Sample reference"
+        }
+      ]
+    },
+    {
+      "kind": "status",
+      "grant_ref": "synthetic-grant"
+    },
+    {
+      "kind": "request",
+      "access_kind": "lookup",
+      "recipe_id": "synthetic-reference"
     }
   ],
   "validResults": [
@@ -29,6 +47,21 @@
       "kind": "request",
       "outcome": "pending",
       "request_ref": "request-fixture"
+    },
+    {
+      "kind": "status",
+      "state": "active",
+      "sources": [
+        {
+          "recipe_id": "synthetic-reference",
+          "label": "Sample reference"
+        }
+      ]
+    },
+    {
+      "kind": "status",
+      "state": "unavailable",
+      "sources": []
     }
   ],
   "invalidResults": [
@@ -42,6 +75,32 @@
       "outcome": "stopped",
       "receipt_ref": "ref",
       "owner_id": "11111111-1111-4111-8111-111111111111"
+    },
+    {
+      "kind": "status",
+      "state": "active"
+    },
+    {
+      "kind": "status",
+      "state": "active",
+      "sources": [
+        {
+          "recipe_id": "synthetic-reference",
+          "label": "Sample reference",
+          "grant_ref": "synthetic-grant"
+        }
+      ]
+    },
+    {
+      "kind": "status",
+      "state": "active",
+      "sources": [
+        {
+          "recipe_id": "synthetic-reference",
+          "label": "Sample reference",
+          "url": "https://reference.fixture.invalid/"
+        }
+      ]
     }
   ]
 }

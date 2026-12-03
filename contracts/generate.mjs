@@ -216,11 +216,15 @@ export function generateContracts(directory = contractDir) {
     ts.push('')
     kt.push('')
     if (type.kind === 'object') {
-      ts.push(`export interface ${name} {`)
-      for (const field of type.fields) {
-        ts.push(`  readonly ${field.name}${field.required ? '' : '?'}: ${rendered(field.type, 'ts')}`)
+      if (type.fields.length === 0) {
+        ts.push(`export type ${name} = Readonly<Record<PropertyKey, never>>`)
+      } else {
+        ts.push(`export interface ${name} {`)
+        for (const field of type.fields) {
+          ts.push(`  readonly ${field.name}${field.required ? '' : '?'}: ${rendered(field.type, 'ts')}`)
+        }
+        ts.push('}')
       }
-      ts.push('}')
       const dynamic = type.fields.filter(field => field.type.kind !== 'literal')
       const constant = type.fields.filter(field => field.type.kind === 'literal')
       const parent = variantsOf.get(name)

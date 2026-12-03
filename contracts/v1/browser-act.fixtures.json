@@ -7,7 +7,8 @@
           "kind": "click",
           "target_ref": "target-fixture"
         }
-      ]
+      ],
+      "snapshot_ref": "snapshot-fixture"
     },
     {
       "session_id": "11111111-1111-4111-8111-111111111111",
@@ -32,13 +33,15 @@
           "kind": "click",
           "target_ref": "target-fixture"
         }
-      ]
+      ],
+      "snapshot_ref": "snapshot-fixture"
     }
   ],
   "invalid": [
     {
       "session_id": "11111111-1111-4111-8111-111111111111",
-      "steps": []
+      "steps": [],
+      "snapshot_ref": "snapshot-fixture"
     },
     {
       "session_id": "11111111-1111-4111-8111-111111111111",
@@ -67,7 +70,8 @@
           "kind": "click",
           "target_ref": "target-fixture"
         }
-      ]
+      ],
+      "snapshot_ref": "snapshot-fixture"
     },
     {
       "session_id": "11111111-1111-4111-8111-111111111111",
@@ -77,11 +81,47 @@
           "target_ref": "ref",
           "approved": true
         }
+      ],
+      "snapshot_ref": "snapshot-fixture"
+    },
+    {
+      "session_id": "11111111-1111-4111-8111-111111111111",
+      "steps": [
+        {
+          "kind": "click",
+          "target_ref": "target-fixture"
+        }
       ]
     }
   ],
   "validResults": [
     {
+      "outcome": "done",
+      "results": [
+        {
+          "step_index": 0,
+          "outcome": "applied"
+        }
+      ]
+    },
+    {
+      "outcome": "waiting_for_owner",
+      "request_ref": "request-fixture",
+      "results": []
+    },
+    {
+      "outcome": "paused",
+      "reason": "offline",
+      "results": []
+    },
+    {
+      "outcome": "handed_over",
+      "reason": "owner_required",
+      "results": []
+    },
+    {
+      "outcome": "paused",
+      "reason": "offline",
       "results": [
         {
           "step_index": 0,
@@ -92,6 +132,7 @@
   ],
   "invalidResults": [
     {
+      "outcome": "done",
       "results": [
         {
           "step_index": 5,
@@ -100,12 +141,39 @@
       ]
     },
     {
+      "outcome": "done",
       "results": [
         {
           "step_index": 0,
           "outcome": "refused"
         }
       ]
+    },
+    {
+      "results": [
+        {
+          "step_index": 0,
+          "outcome": "applied"
+        }
+      ]
+    },
+    {
+      "outcome": "done",
+      "results": []
+    },
+    {
+      "outcome": "waiting_for_owner",
+      "results": []
+    },
+    {
+      "outcome": "paused",
+      "reason": "offline"
+    },
+    {
+      "outcome": "handed_over",
+      "reason": "owner_required",
+      "results": [],
+      "approval": true
     }
   ]
 }

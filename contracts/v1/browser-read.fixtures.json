@@ -29,8 +29,27 @@
   "validResults": [
     {
       "kind": "snapshot",
-      "snapshot_ref": "snapshot-fixture",
-      "summary": "Synthetic snapshot"
+      "document": {
+        "session_id": "11111111-1111-4111-8111-111111111111",
+        "snapshot_ref": "snapshot-fixture",
+        "summary": "Synthetic snapshot",
+        "targets": [
+          {
+            "target_ref": "target-fixture",
+            "kind": "button",
+            "label": "Read sample"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "session_id": "11111111-1111-4111-8111-111111111111",
+        "snapshot_ref": "snapshot-fixture",
+        "summary": "Synthetic snapshot",
+        "targets": []
+      }
     }
   ],
   "invalidResults": [
@@ -39,6 +58,102 @@
       "snapshot_ref": "ref",
       "summary": "Synthetic",
       "raw_html": "forbidden"
+    },
+    {
+      "kind": "snapshot",
+      "snapshot_ref": "snapshot-fixture",
+      "summary": "Old draft"
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "session_id": "unbound",
+        "snapshot_ref": "snapshot-fixture",
+        "summary": "Synthetic snapshot",
+        "targets": [
+          {
+            "target_ref": "target-fixture",
+            "kind": "button",
+            "label": "Read sample"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "session_id": "11111111-1111-4111-8111-111111111111",
+        "snapshot_ref": "https://reference.fixture.invalid/",
+        "summary": "Synthetic snapshot",
+        "targets": [
+          {
+            "target_ref": "target-fixture",
+            "kind": "button",
+            "label": "Read sample"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "session_id": "11111111-1111-4111-8111-111111111111",
+        "snapshot_ref": "snapshot-fixture",
+        "summary": "<b>Example</b>",
+        "targets": [
+          {
+            "target_ref": "target-fixture",
+            "kind": "button",
+            "label": "Read sample"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "session_id": "11111111-1111-4111-8111-111111111111",
+        "snapshot_ref": "snapshot-fixture",
+        "summary": "Synthetic snapshot",
+        "targets": [
+          {
+            "target_ref": "target-fixture",
+            "kind": "button",
+            "label": "Example\n"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "session_id": "11111111-1111-4111-8111-111111111111",
+        "snapshot_ref": "snapshot-fixture",
+        "summary": "Synthetic snapshot",
+        "targets": [
+          {
+            "target_ref": "target-fixture",
+            "kind": "button",
+            "label": "Read sample",
+            "selector": "#sample"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "snapshot",
+      "document": {
+        "session_id": "11111111-1111-4111-8111-111111111111",
+        "snapshot_ref": "snapshot-fixture",
+        "summary": "Synthetic snapshot",
+        "targets": [
+          {
+            "target_ref": "target-fixture",
+            "kind": "script",
+            "label": "Read sample"
+          }
+        ]
+      }
     }
   ]
 }

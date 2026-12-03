@@ -123,18 +123,14 @@
             "kind": {
               "const": "snapshot"
             },
-            "snapshot_ref": {
-              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
-            },
-            "summary": {
-              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ShortSummary"
+            "document": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserDocumentProjection"
             }
           },
           "additionalProperties": false,
           "required": [
             "kind",
-            "snapshot_ref",
-            "summary"
+            "document"
           ]
         },
         {

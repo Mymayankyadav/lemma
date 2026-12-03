@@ -7,6 +7,9 @@
     "session_id": {
       "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
     },
+    "snapshot_ref": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+    },
     "steps": {
       "type": "array",
       "items": {
@@ -19,25 +22,113 @@
   "additionalProperties": false,
   "required": [
     "session_id",
+    "snapshot_ref",
     "steps"
   ],
   "$defs": {
     "Result": {
       "title": "BrowserActResult",
-      "type": "object",
-      "properties": {
-        "results": {
-          "type": "array",
-          "items": {
-            "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepOutcome"
+      "oneOf": [
+        {
+          "title": "BrowserBatchDone",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "const": "done"
+            },
+            "results": {
+              "type": "array",
+              "items": {
+                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepOutcome"
+              },
+              "minItems": 1,
+              "maxItems": 5
+            }
           },
-          "minItems": 1,
-          "maxItems": 5
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "results"
+          ]
+        },
+        {
+          "title": "BrowserBatchWaiting",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "const": "waiting_for_owner"
+            },
+            "request_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            },
+            "results": {
+              "type": "array",
+              "items": {
+                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepOutcome"
+              },
+              "minItems": 0,
+              "maxItems": 5
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "request_ref",
+            "results"
+          ]
+        },
+        {
+          "title": "BrowserBatchPaused",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "const": "paused"
+            },
+            "reason": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
+            },
+            "results": {
+              "type": "array",
+              "items": {
+                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepOutcome"
+              },
+              "minItems": 0,
+              "maxItems": 5
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "reason",
+            "results"
+          ]
+        },
+        {
+          "title": "BrowserBatchHandedOver",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "const": "handed_over"
+            },
+            "reason": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
+            },
+            "results": {
+              "type": "array",
+              "items": {
+                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepOutcome"
+              },
+              "minItems": 0,
+              "maxItems": 5
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "reason",
+            "results"
+          ]
         }
-      },
-      "additionalProperties": false,
-      "required": [
-        "results"
       ]
     }
   }

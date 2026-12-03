@@ -27,6 +27,7 @@ export interface AccessStatus {
 export interface AccessStatusResult {
   readonly kind: "status"
   readonly state: AccessState
+  readonly sources: ReadonlyArray<VisibleLookupSource>
 }
 
 export interface AccessStop {
@@ -40,6 +41,7 @@ export interface AccessStopResult {
 }
 
 export interface ActDeviceArgs {
+  readonly snapshot_ref: OpaqueRef
   readonly steps: ReadonlyArray<BrowserStep>
 }
 
@@ -72,12 +74,11 @@ export interface AttachDeviceCommand {
 
 export interface BrowserActInput {
   readonly session_id: WireUuid
+  readonly snapshot_ref: OpaqueRef
   readonly steps: ReadonlyArray<BrowserStep>
 }
 
-export interface BrowserActResult {
-  readonly results: ReadonlyArray<BrowserStepOutcome>
-}
+export type BrowserActResult = BrowserBatchDone | BrowserBatchWaiting | BrowserBatchPaused | BrowserBatchHandedOver
 
 export interface BrowserAttachInput {
   readonly kind: "attach"
@@ -89,11 +90,49 @@ export interface BrowserAttached {
   readonly session_id: WireUuid
 }
 
+export interface BrowserBatchDone {
+  readonly outcome: "done"
+  readonly results: ReadonlyArray<BrowserStepOutcome>
+}
+
+export interface BrowserBatchHandedOver {
+  readonly outcome: "handed_over"
+  readonly reason: PolicyError
+  readonly results: ReadonlyArray<BrowserStepOutcome>
+}
+
+export interface BrowserBatchPaused {
+  readonly outcome: "paused"
+  readonly reason: PolicyError
+  readonly results: ReadonlyArray<BrowserStepOutcome>
+}
+
+export interface BrowserBatchWaiting {
+  readonly outcome: "waiting_for_owner"
+  readonly request_ref: OpaqueRef
+  readonly results: ReadonlyArray<BrowserStepOutcome>
+}
+
 export interface BrowserClick {
   readonly kind: "click"
   readonly target_ref: OpaqueRef
   readonly rule_ref?: OpaqueRef
 }
+
+export interface BrowserDocumentProjection {
+  readonly session_id: WireUuid
+  readonly snapshot_ref: OpaqueRef
+  readonly summary: PlainProjectionText
+  readonly targets: ReadonlyArray<BrowserDocumentTarget>
+}
+
+export interface BrowserDocumentTarget {
+  readonly target_ref: OpaqueRef
+  readonly kind: BrowserDocumentTargetKind
+  readonly label: PlainProjectionText
+}
+
+export type BrowserDocumentTargetKind = "link" | "button" | "field"
 
 export interface BrowserFillText {
   readonly kind: "fill_text"
@@ -148,8 +187,7 @@ export interface BrowserSelect {
 
 export interface BrowserSnapshot {
   readonly kind: "snapshot"
-  readonly snapshot_ref: OpaqueRef
-  readonly summary: ShortSummary
+  readonly document: BrowserDocumentProjection
 }
 
 export interface BrowserSnapshotInput {
@@ -231,8 +269,7 @@ export interface DeviceDoneSession {
 
 export interface DeviceDoneSnapshot {
   readonly kind: "snapshot"
-  readonly snapshot_ref: OpaqueRef
-  readonly summary: ShortSummary
+  readonly document: BrowserDocumentProjection
 }
 
 export interface DeviceDoneSteps {
@@ -416,8 +453,7 @@ export interface LookupTextValue {
 
 export type LookupValue = LookupTextValue | LookupIntegerValue | LookupBooleanValue
 
-export interface NextDeviceArgs {
-}
+export type NextDeviceArgs = Readonly<Record<PropertyKey, never>>
 
 export interface NextDeviceCommand {
   readonly kind: "next"
@@ -443,6 +479,8 @@ export interface OpenRecipePage {
   readonly kind: "open_page"
   readonly page_ref: OpaqueRef
 }
+
+export type PlainProjectionText = string
 
 export type PolicyError = "denied" | "unsupported" | "stale_ref" | "offline" | "expired" | "owner_required" | "invalid_request"
 
@@ -515,8 +553,7 @@ export interface SnapshotDeviceCommand {
   readonly args: SnapshotDeviceArgs
 }
 
-export interface TabsDeviceArgs {
-}
+export type TabsDeviceArgs = Readonly<Record<PropertyKey, never>>
 
 export interface TabsDeviceCommand {
   readonly kind: "tabs"
@@ -541,6 +578,11 @@ export type UtcTimestamp = string
 export interface VisibleContextSection {
   readonly section: ContextSection
   readonly summary: ShortSummary
+}
+
+export interface VisibleLookupSource {
+  readonly recipe_id: OpaqueRef
+  readonly label: PlainProjectionText
 }
 
 export type WireUuid = string

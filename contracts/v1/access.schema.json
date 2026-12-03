@@ -67,12 +67,35 @@
                 "active",
                 "stopped"
               ]
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "title": "VisibleLookupSource",
+                "type": "object",
+                "properties": {
+                  "recipe_id": {
+                    "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+                  },
+                  "label": {
+                    "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PlainProjectionText"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "recipe_id",
+                  "label"
+                ]
+              },
+              "minItems": 0,
+              "maxItems": 20
             }
           },
           "additionalProperties": false,
           "required": [
             "kind",
-            "state"
+            "state",
+            "sources"
           ]
         },
         {

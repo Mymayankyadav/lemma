@@ -189,6 +189,67 @@
           ]
         }
       ]
+    },
+    "PlainProjectionText": {
+      "title": "PlainProjectionText",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "pattern": "^[^<>\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]+(?![\\s\\S])"
+    },
+    "BrowserDocumentProjection": {
+      "title": "BrowserDocumentProjection",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "snapshot_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "summary": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PlainProjectionText"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "title": "BrowserDocumentTarget",
+            "type": "object",
+            "properties": {
+              "target_ref": {
+                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+              },
+              "kind": {
+                "title": "BrowserDocumentTargetKind",
+                "type": "string",
+                "enum": [
+                  "link",
+                  "button",
+                  "field"
+                ]
+              },
+              "label": {
+                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PlainProjectionText"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "target_ref",
+              "kind",
+              "label"
+            ]
+          },
+          "minItems": 0,
+          "maxItems": 20
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "session_id",
+        "snapshot_ref",
+        "summary",
+        "targets"
+      ]
     }
   }
 }

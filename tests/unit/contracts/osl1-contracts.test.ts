@@ -59,6 +59,29 @@ describe('OS-L1 contracts', () => {
     })
   }
 
+  it('enforces projection limits and uses the same synthetic document on both wire paths', () => {
+    const browser = contractsByEntry.find(entry => entry.schema === 'v1/browser-read.schema.json')!
+    const device = contractsByEntry.find(entry => entry.schema === 'v1/device-result.schema.json')!
+    const access = contractsByEntry.find(entry => entry.schema === 'v1/access.schema.json')!
+    const snapshot = browser.examples.validResults[0]
+    const { document } = snapshot
+    const target = document.targets[0]
+    const summary = 'x'.repeat(160)
+    const targets = Array.from({ length: 20 }, (_, index) => ({ ...target, target_ref: `target-${index}` }))
+    expect(device.examples.valid.find((row: { payload: { kind?: string } }) => row.payload.kind === 'snapshot')
+      .payload.document).toEqual(document)
+    const snapshotCheck = validator.getSchema(browser.schemaDoc.$id + browser.result)
+    expect(snapshotCheck({ ...snapshot, document: { ...document, summary, targets } })).toBe(true)
+    expect(snapshotCheck({ ...snapshot, document: { ...document, summary: summary + 'x', targets } })).toBe(false)
+    expect(snapshotCheck({ ...snapshot, document: { ...document, targets: [...targets, target] } })).toBe(false)
+
+    const status = access.examples.validResults.find((row: { kind: string }) => row.kind === 'status')
+    const sources = Array.from({ length: 20 }, (_, index) => ({ ...status.sources[0], recipe_id: `recipe-${index}` }))
+    const statusCheck = validator.getSchema(access.schemaDoc.$id + access.result)
+    expect(statusCheck({ ...status, sources })).toBe(true)
+    expect(statusCheck({ ...status, sources: [...sources, status.sources[0]] })).toBe(false)
+  })
+
   it('generates deterministic TypeScript and Kotlin and rejects TypeScript drift', () => {
     temporary(directory => {
       const run = (args: string[]) => spawnSync(process.execPath, [join(contracts, 'generate.mjs'), ...args], {
@@ -95,6 +118,36 @@ describe('OS-L1 contracts', () => {
       schema.properties.session_id = { $ref: 'https://schemas.lemma.invalid/life/v1/nonexistent.schema.json' }
       writeFileSync(file, JSON.stringify(schema))
       expect(() => generateContracts(directory)).toThrow('Unknown contract reference')
+    })
+  })
+
+  it('typechecks closed empty objects and the repaired output variants', () => {
+    temporary(directory => {
+      const file = join(directory, 'wire-typecheck.ts')
+      const generated = JSON.stringify(resolve('src/contracts/index.ts'))
+      writeFileSync(file, `
+        import type { AccessInput, BrowserActResult, NextDeviceArgs, TabsDeviceArgs } from ${generated}
+        const next: NextDeviceArgs = {}
+        const tabs: TabsDeviceArgs = {}
+        // @ts-expect-error an empty wire object never accepts a scalar
+        const scalar: NextDeviceArgs = 1
+        // @ts-expect-error an empty wire object never accepts an array
+        const array: TabsDeviceArgs = []
+        const untypedFields = { extra: true }
+        // @ts-expect-error an empty wire object has no writable fields even through a variable
+        const fields: NextDeviceArgs = untypedFields
+        const paused: BrowserActResult = { outcome: 'paused', reason: 'offline', results: [] }
+        const waiting: BrowserActResult = { outcome: 'waiting_for_owner', request_ref: 'fixture', results: [] }
+        // @ts-expect-error a result must identify the batch outcome
+        const missingOutcome: BrowserActResult = { results: [] }
+        const status = { kind: 'status', sources: [] } as const
+        // @ts-expect-error callers cannot supply a source discovery projection
+        const statusInput: AccessInput = { kind: status.kind, sources: status.sources }
+      `)
+      const check = spawnSync(process.execPath, [
+        require.resolve('typescript/bin/tsc'), '--strict', '--noEmit', '--skipLibCheck', file,
+      ], { cwd: directory, encoding: 'utf8' })
+      expect(check.status, check.stdout + check.stderr).toBe(0)
     })
   })
 

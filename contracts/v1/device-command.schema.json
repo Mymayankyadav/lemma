@@ -294,6 +294,9 @@
           "title": "ActDeviceArgs",
           "type": "object",
           "properties": {
+            "snapshot_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            },
             "steps": {
               "type": "array",
               "items": {
@@ -305,6 +308,7 @@
           },
           "additionalProperties": false,
           "required": [
+            "snapshot_ref",
             "steps"
           ]
         }
