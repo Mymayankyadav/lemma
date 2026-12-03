@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/browser-tab-act.schema.json",
+  "title": "BrowserTabActInputV2",
+  "type": "object",
+  "properties": {
+    "protocol_version": {
+      "const": 2
+    },
+    "session_id": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+    },
+    "args": {
+      "$ref": "https://schemas.lemma.invalid/life/v2/browser-tab-act.schema.json#/$defs/Args"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "protocol_version",
+    "session_id",
+    "args"
+  ],
+  "$defs": {
+    "Operation": {
+      "title": "BrowserTabOperationV2",
+      "oneOf": [
+        {
+          "title": "OpenBrowserTabV2",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "open_tab"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "title": "SelectBrowserTabV2",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "select_tab"
+            },
+            "tab_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "tab_ref"
+          ]
+        },
+        {
+          "title": "CloseBrowserTabV2",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "close_tab"
+            },
+            "tab_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "tab_ref"
+          ]
+        }
+      ]
+    },
+    "Args": {
+      "title": "BrowserTabArgumentsV2",
+      "type": "object",
+      "properties": {
+        "snapshot_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "operation": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/browser-tab-act.schema.json#/$defs/Operation"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "snapshot_ref",
+        "operation"
+      ]
+    },
+    "Outcome": {
+      "title": "BrowserTabOutcomeV2",
+      "oneOf": [
+        {
+          "title": "BrowserTabDoneV2",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "const": "done"
+            },
+            "receipt": {
+              "title": "BrowserTabReceiptV2",
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "title": "BrowserTabReceiptKindV2",
+                  "type": "string",
+                  "enum": [
+                    "opened",
+                    "selected",
+                    "already_selected",
+                    "closed"
+                  ]
+                },
+                "tab_ref": {
+                  "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "tab_ref"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "receipt"
+          ]
+        },
+        {
+          "title": "BrowserTabRefusedV2",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "const": "refused"
+            },
+            "reason": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "reason"
+          ]
+        },
+        {
+          "title": "BrowserTabWaitingV2",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "const": "waiting_for_owner"
+            },
+            "request_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "request_ref"
+          ]
+        },
+        {
+          "title": "BrowserTabPausedV2",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "const": "paused"
+            },
+            "reason": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "reason"
+          ]
+        },
+        {
+          "title": "BrowserTabHandedOverV2",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "const": "handed_over"
+            },
+            "reason": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Result": {
+      "title": "BrowserTabActResultV2",
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "const": 2
+        },
+        "result": {
+          "$ref": "https://schemas.lemma.invalid/life/v2/browser-tab-act.schema.json#/$defs/Outcome"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "result"
+      ]
+    }
+  }
+}

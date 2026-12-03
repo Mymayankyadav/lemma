@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v1/life-get.schema.json",
+  "title": "LifeGetInput",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/LifeItemKind"
+    },
+    "item_ref": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "item_ref"
+  ],
+  "$defs": {
+    "Result": {
+      "title": "LifeGetResult",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/LifeItemKind"
+        },
+        "item_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "title": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ShortLabel"
+        },
+        "summary": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ShortSummary"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "item_ref",
+        "title",
+        "summary"
+      ]
+    }
+  }
+}

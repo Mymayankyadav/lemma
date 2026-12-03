@@ -1,0 +1,36 @@
+{
+  "valid": [
+    {
+      "kind": "click",
+      "target_ref": "target-fixture"
+    },
+    {
+      "kind": "select",
+      "target_ref": "select-fixture",
+      "option_ref": "option-fixture"
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "run_script",
+      "script": "synthetic"
+    },
+    {
+      "kind": "click",
+      "target_ref": "ref",
+      "permission": "allow"
+    },
+    {
+      "kind": "fill_text",
+      "target_ref": "ref"
+    },
+    {
+      "kind": "navigate",
+      "url": "https://example.invalid"
+    },
+    {
+      "kind": "payment",
+      "target_ref": "ref"
+    }
+  ]
+}

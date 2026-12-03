@@ -1,0 +1,69 @@
+{
+  "valid": [
+    {
+      "group_id": "general",
+      "site_id": "reference",
+      "origin": "https://reference.fixture.invalid",
+      "action_class": "read",
+      "decision": "session-only"
+    },
+    {
+      "group_id": "general",
+      "site_id": "reference",
+      "origin": "https://reference.fixture.invalid",
+      "action_class": "payment",
+      "decision": "blocked"
+    }
+  ],
+  "invalid": [
+    {
+      "group_id": "general",
+      "site_id": "reference",
+      "origin": "https://*.fixture.invalid",
+      "action_class": "read",
+      "decision": "session-only"
+    },
+    {
+      "group_id": "general",
+      "site_id": "reference",
+      "origin": "https://fixture.invalid:443",
+      "action_class": "read",
+      "decision": "session-only"
+    },
+    {
+      "group_id": "general",
+      "site_id": "reference",
+      "origin": "https://reference.fixture.invalid",
+      "action_class": "sensitive.input",
+      "decision": "allow"
+    },
+    {
+      "group_id": "general",
+      "site_id": "reference",
+      "origin": "https://reference.fixture.invalid",
+      "action_class": "send",
+      "decision": "allow"
+    },
+    {
+      "group_id": "general",
+      "site_id": "reference",
+      "origin": "https://reference.fixture.invalid",
+      "action_class": "account.create",
+      "decision": "allow"
+    },
+    {
+      "group_id": "general",
+      "site_id": "reference",
+      "origin": "https://reference.fixture.invalid",
+      "action_class": "order",
+      "decision": "allow"
+    },
+    {
+      "group_id": "general",
+      "site_id": "reference",
+      "origin": "https://reference.fixture.invalid",
+      "action_class": "payment",
+      "decision": "allow"
+    }
+  ]
+}

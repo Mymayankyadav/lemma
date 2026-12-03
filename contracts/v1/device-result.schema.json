@@ -1,0 +1,355 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v1/device-result.schema.json",
+  "title": "DeviceResult",
+  "oneOf": [
+    {
+      "title": "DeviceDone",
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "done"
+        },
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "completed_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "payload": {
+          "title": "DeviceDonePayload",
+          "oneOf": [
+            {
+              "title": "DeviceDoneNone",
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "ack"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "title": "DeviceDoneSession",
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "session"
+                },
+                "session_id": {
+                  "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "session_id"
+              ]
+            },
+            {
+              "title": "DeviceDoneSnapshot",
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "snapshot"
+                },
+                "document": {
+                  "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserDocumentProjection"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "document"
+              ]
+            },
+            {
+              "title": "DeviceDoneTabs",
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "tabs"
+                },
+                "tabs": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserTab"
+                  },
+                  "minItems": 0,
+                  "maxItems": 20
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "tabs"
+              ]
+            },
+            {
+              "title": "DeviceDoneHistory",
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "history"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserTab"
+                  },
+                  "minItems": 0,
+                  "maxItems": 20
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "items"
+              ]
+            },
+            {
+              "title": "DeviceDoneSteps",
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "steps"
+                },
+                "results": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserStepOutcome"
+                  },
+                  "minItems": 1,
+                  "maxItems": 5
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "results"
+              ]
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "protocol_version",
+        "command_id",
+        "completed_at",
+        "payload"
+      ]
+    },
+    {
+      "title": "DeviceRefused",
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "refused"
+        },
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "completed_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "payload": {
+          "title": "DeviceRefusedPayload",
+          "type": "object",
+          "properties": {
+            "code": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "code"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "protocol_version",
+        "command_id",
+        "completed_at",
+        "payload"
+      ]
+    },
+    {
+      "title": "DeviceWaiting",
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "waiting_for_owner"
+        },
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "completed_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "payload": {
+          "title": "DeviceWaitingPayload",
+          "type": "object",
+          "properties": {
+            "request_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            },
+            "results": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserInterruptedStepResults"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "request_ref"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "protocol_version",
+        "command_id",
+        "completed_at",
+        "payload"
+      ]
+    },
+    {
+      "title": "DeviceHandedOver",
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "handed_over"
+        },
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "completed_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "payload": {
+          "title": "DeviceHandedOverPayload",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
+            },
+            "results": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserInterruptedStepResults"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "reason"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "protocol_version",
+        "command_id",
+        "completed_at",
+        "payload"
+      ]
+    },
+    {
+      "title": "DevicePaused",
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "paused"
+        },
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "completed_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "payload": {
+          "title": "DevicePausedPayload",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
+            },
+            "results": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserInterruptedStepResults"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "reason"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "protocol_version",
+        "command_id",
+        "completed_at",
+        "payload"
+      ]
+    },
+    {
+      "title": "DeviceStale",
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "stale_ref"
+        },
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "completed_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "payload": {
+          "title": "DeviceStalePayload",
+          "type": "object",
+          "properties": {
+            "target_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "target_ref"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "protocol_version",
+        "command_id",
+        "completed_at",
+        "payload"
+      ]
+    }
+  ]
+}
