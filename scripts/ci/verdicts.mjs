@@ -65,10 +65,20 @@ export function validReady({ comments, headAt, authorKey, sessions = {}, now = D
   return found;
 }
 
-/** Should the PR carry needs-review? The author said Ready after the last push, fast-gate and scope pass, no changes-requested,
- *  and (v2.0) the PR needs an independent review at all (review-policy.mjs); other PRs merge on Ready without the label. */
-export function needsReviewWanted({ authorKey, comments, headAt, checks, labels, draft, isCi, sessions, now, reviewRequired = true }) {
-  if (!reviewRequired) return false;
+// Bind positive signals to a single immutable revision, even after a bookkeeping
+// merge. Preserve requests for changes, including those without a footer.
+export function forHead(comments, sha) {
+  return comments.filter((c) => {
+    if (!parseReady(c.body) && parseVerdict(c.body)?.kind !== 'approve') return true;
+    if (!/^[0-9a-f]{40}$/.test(sha) || (c.updated_at && c.updated_at !== c.created_at)) return false;
+    const heads = String(c.body).split(/\r?\n/).filter((line) => /^Head:/i.test(line));
+    return heads.length === 1 && heads[0] === `Head: ${sha}` &&
+      /\n---\r?\nHead: [0-9a-f]{40}(?:\r?\n|$)/.test(c.body);
+  });
+}
+
+/** Label eligible PRs after a valid Ready and successful checks. */
+export function needsReviewWanted({ authorKey, comments, headAt, checks, labels, draft, isCi, sessions, now }) {
   if (draft || isCi || !authorKey || labels.has('changes-requested')) return false;
   if (checks['fast-gate'] !== 'success' || checks.scope !== 'success') return false;
   return !!validReady({ comments, headAt, authorKey, sessions, now });

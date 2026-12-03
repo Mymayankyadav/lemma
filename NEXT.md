@@ -4,7 +4,7 @@
 
 This is the **working queue**, ranked for future chats. The 44-entry previous queue is preserved unmodified in [NEXT-before-reconciliation.md](docs/implementation/2026-11-20/NEXT-before-reconciliation.md); individual dispositions and uncertainties are in [LEGACY-DISPOSITION.md](docs/implementation/2026-11-20/LEGACY-DISPOSITION.md). Do not treat archival as proof of completion. The nine task packets live at [implementation handoff](docs/implementation/2026-11-20/README.md).
 
-**Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
+**Picking:** obey `AGENTS.md` incident/review/own-PR order first. Reserve work by acknowledged assignment before coding. Continue any existing PR in place only under the transfer rule in AGENTS.md. Treat historical Assigned fields as attribution. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If a PR already exists, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
 ## N310 PlatformPort for the existing native bridge (OS-L4)
 
@@ -116,7 +116,8 @@ Not: Model, ranking, thresholds, palm or Pencil policy, production telemetry, de
 
 ## N256 Skip expired neural typing requests
 
-Stage: Harden · Status: in progress · Needs: — · Assigned: chat-473926#m4vq
+Stage: Harden · Status: merged, verify remaining outcomes · Needs: — · Assigned: —
+Evidence: [Merged #1894](https://github.com/Mymayankyadav/lemma/pull/1894). Check the recorded tests and outstanding acceptance before opening any follow-up.
 Done = A count result reaching the neural client late does not dispatch the draft; a queued edit expiring before its graph starts does not consume a new prefill. A live edit still scores and existing cached-prefix/epoch rules and expiry accounting hold.
 Tests: tests/unit/tutor/neural-worker-cache.test.ts and existing tutor writing-assistance entry-point regressions.
 Scope: src/features/tutor/writingAid/decoder/{neuralClient,neural.worker}.ts, tests/unit/tutor/neural-worker-cache.test.ts, docs/current/N256.md and this item.
@@ -131,7 +132,8 @@ Not: Changes to tutor input, Atlas graph data, drawing canvases or the palette.
 
 ## N258 Reduce dictionary cold start for tutor typing
 
-Stage: Harden · Status: in progress · Needs: — · Assigned: chat-473926#m4vq
+Stage: Harden · Status: merged, verify remaining outcomes · Needs: — · Assigned: —
+Evidence: [Merged #1896](https://github.com/Mymayankyadav/lemma/pull/1896). Check the recorded tests and outstanding acceptance before opening any follow-up.
 Done = Validate the model without allocating a fresh buffer view for each history or rescanning every edge across several independent passes. Retain strict structural and probability validation, exact ranking and model identity; measure the first usable count reply through the tutor.
 Tests: tests/unit/tutor/ngram-load-validation.test.ts, existing expansion, spatial and exhaustive ordering tests, and the ABBA cold-editor probe.
 Scope: src/features/tutor/writingAid/decoder/kn.ts, scripts/typeahead/measure-cold-keyboard.mjs, the regression test, docs/current/N258.md, its diagnostic receipt and this item.
@@ -155,7 +157,8 @@ Not: Changing deployment isolation/CSP headers or thread counts, model weights, 
 
 ## N254 Warm Lemma palette, tutor keyboard, motion and surface ownership
 
-Stage: Harden · Status: in progress · Needs: N252 · Assigned: chat-568402#d4nw
+Stage: Harden · Status: merged, verify remaining outcomes · Needs: N252 · Assigned: —
+Evidence: [Merged #1886](https://github.com/Mymayankyadav/lemma/pull/1886). Check the recorded tests and outstanding acceptance before opening any follow-up.
 Done = The warm day and night palette covers the app, subject chips and brand assets, with small adjustments for color separation. The UI token HTML shows both themes. The tutor keyboard echoes the typed word, preloads local prediction in a disposable worker, and docks to the iPad window with native key dimensions. A separate pin keeps Lemma open, the keyboard switch selects the device keyboard, and tutor-authored questions and choices render mathematical notation. The motion and surface plan covers shared layer ownership, guarded drafts, route and study transitions, and the recorded audit.
 Tests: Palette, subject emblems, tutor suggestions, iPad key geometry, keyboard switching, questionnaires, layer order and focus, date navigation, Capture handoffs, Calendar, Review, Atlas, Focus and recorded motion in both themes.
 Scope: Shared theme, brand assets, subject components, tutor interface, local writing decoder, v7 app and study surfaces, local audit tooling, related regression tests and docs/current.
@@ -214,7 +217,8 @@ Not: new dependencies; turning the flag on; the tutor's keyboard; claiming physi
 ## N240 Exam preparation and return to study (includes N241–N247)
 
 Owner task: "Implement every thing remaining in this plan in one pr."
-Stage: Build and Harden · Status: implemented in one PR, pending independent review and observed outcomes · Needs: — · Assigned: chat-642810#r8mz
+Stage: Build and Harden · Status: merged, verify remaining outcomes · Needs: — · Assigned: —
+Evidence: [Merged #1864](https://github.com/Mymayankyadav/lemma/pull/1864). Check the recorded tests and outstanding acceptance before opening any follow-up.
 Done = Owner-scoped sittings, exam tutor, scored attempts, card ideas, return to study, a shared legal agenda slot, and prospective shadow replay. Numeric decisions and the default-on release remain gated by observed outcomes.
 Tests: exam command and tutor SQL, shared planner, app and connector scenarios, browser round trips, deterministic replay and paired evaluation.
 Scope: N240–N247 from the supplied exam-mode plan, the R0 transition, and their feature notes.
@@ -365,3 +369,183 @@ Tests: `representative formula and handwriting corpus`; `slow/offline device can
 Scope: src/features/pad/**; tests/unit/pad/**; tests/e2e/pad-local.spec.ts; docs/current/N200.md.
 Not: Replacing the custom math keyboard; Shipping an unlicensed model; Requiring the optional OCR for N198.
 Agent packet: [N200.md](docs/implementation/2026-11-20/tasks/N200.md). Do not auto-select: Needs verified model rights, assets, device and representative corpus; remains blocked and optional.
+
+<!-- coordinated-roadmap -->
+
+These items require a current assignment and the complete authorized specification. Numbers are stable. Verify external conditions separately. N309 is [PR #1943](https://github.com/Mymayankyadav/lemma/pull/1943) and remains held. An absent number does not satisfy an external dependency. Protected work requires an Owner rules PR.
+
+## N311 Versioned build artifacts (OS-L2)
+
+Stage: Build · Status: open · Needs: N308, N305, Owner rules review · Assigned: —
+Done = Verify reproducible archives, checksums and provenance for a single revision in an isolated test.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N311.md.
+Scope: Artifact packaging and verification.
+Not: Publication or signing.
+
+## N312 Transfer build responsibility (OS-L5)
+
+Stage: Build · Status: blocked · Needs: Verified replacement and Owner rules approval · Assigned: —
+Done = Prove release parity before retiring any legacy process and test that existing builds still work.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N312.md.
+Scope: Release workflow and related checks.
+Not: Dropping the existing release path early.
+
+## N313 Life data model (OS-L7)
+
+Stage: Build · Status: blocked · Needs: N309 · Assigned: —
+Done = Check the additive data model with synthetic owners, isolation and replay fixtures.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N313.md.
+Scope: Schema, registry and tests.
+Not: Live data or deployment.
+
+## N314 Memory and Inbox compatibility (OS-L8)
+
+Stage: Build · Status: blocked · Needs: N309 · Assigned: —
+Done = Demonstrate compatible readers, reversible proposals and retained Inbox behavior on isolated fixtures.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N314.md.
+Scope: Schema, registry, adapter types and tests.
+Not: Changing the shipping Inbox workflow.
+
+## N315 Capture ingestion (OS-L9)
+
+Stage: Build · Status: blocked · Needs: N309 · Assigned: —
+Done = Verify permitted, invalid and duplicate captures with synthetic fixtures.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N315.md.
+Scope: Capture endpoint, schema, settings and tests.
+Not: Live traffic.
+
+## N316 Life workspace (OS-L10)
+
+Stage: Build · Status: blocked · Needs: N313, N314 · Assigned: —
+Done = Verify the feature-gated workspace and empty, populated and offline states.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N316.md.
+Scope: Feature, data adapters and tests.
+Not: Default activation.
+
+## N317 Today summary (OS-L11)
+
+Stage: Build · Status: blocked · Needs: N316 · Assigned: —
+Done = Verify additive summary fields and unchanged behavior when disabled.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N317.md.
+Scope: Today UI, summary and tests.
+Not: Removing existing summary fields.
+
+## N318 Optional integration sync (OS-L12)
+
+Stage: Build · Status: blocked · Needs: N313, provider decision · Assigned: —
+Done = Verify bounded import, retry and disconnect on approved fixtures.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N318.md.
+Scope: Sync adapters, settings and tests.
+Not: Connecting live accounts.
+
+## N319 Navigation alternatives (OS-L13)
+
+Stage: Build · Status: blocked · Needs: N316, navigation decision · Assigned: —
+Done = Compare the approved layouts with keyboard, narrow-screen and fallback checks.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N319.md.
+Scope: Shell, feature flag and tests.
+Not: Changing defaults.
+
+## N320 Access history (OS-L14)
+
+Stage: Build · Status: blocked · Needs: N309, N322 · Assigned: —
+Done = Verify visible activity and revocation results against synthetic records.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N320.md.
+Scope: Access UI and tests.
+Not: Changing policy defaults.
+
+## N321 Consent experience (OS-L15)
+
+Stage: Build · Status: blocked · Needs: N309, identity decision · Assigned: —
+Done = Verify the owner-facing consent and refusal flows on isolated fixtures.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N321.md.
+Scope: Consent UI, documentation and tests.
+Not: Enabling a provider.
+
+## N322 Life tool profile (OS-L16)
+
+Stage: Build · Status: blocked · Needs: N321, N313, N314 · Assigned: —
+Done = Check approved read and proposal boundaries with isolated contract tests.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N322.md.
+Scope: Profile adapters and tests.
+Not: Live integration or added permissions.
+
+## N323 Device and session records (OS-L17)
+
+Stage: Build · Status: blocked · Needs: N309 · Assigned: —
+Done = Verify additive records and owner separation with fixtures.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N323.md.
+Scope: Schema, registry and tests.
+Not: Device activation.
+
+## N324 Browser capability contracts (OS-L18)
+
+Stage: Build · Status: blocked · Needs: N322, N323, host acceptance · Assigned: —
+Done = Verify typed requests and refusal paths with reviewed synthetic fixtures.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N324.md.
+Scope: Interface adapters and tests.
+Not: Unapproved actions or live browser access.
+
+## N325 Site permission settings (OS-L19)
+
+Stage: Build · Status: blocked · Needs: N323, host bridge · Assigned: —
+Done = Verify owner-reviewed controls and invalid input handling.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N325.md.
+Scope: Settings UI and tests.
+Not: Changing permissions automatically.
+
+## N326 Collections and memory categories (OS-L20)
+
+Stage: Build · Status: blocked · Needs: N314, N323 · Assigned: —
+Done = Verify category compatibility and isolated collection operations.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N326.md.
+Scope: Schema, feature UI, search and tests.
+Not: Live data changes.
+
+## N327 Scheduled lookup contracts (OS-L21)
+
+Stage: Build · Status: blocked · Needs: N324, host support · Assigned: —
+Done = Verify allowed windows, cancellation and refusal cases with fixtures.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N327.md.
+Scope: Lookup API and tests.
+Not: Enabling unattended activity.
+
+## N328 Optional read-only provider adapter (OS-L22)
+
+Stage: Build · Status: blocked · Needs: Explicit provider selection · Assigned: —
+Done = Prove read-only behavior on approved fixtures.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N328.md.
+Scope: Optional adapter and tests.
+Not: Live account operations.
+
+## N329 Memory search (OS-L23)
+
+Stage: Build · Status: blocked · Needs: N314 · Assigned: —
+Done = Verify ranking and owner isolation on synthetic search results.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N329.md.
+Scope: Schema, indexing, search and tests.
+Not: External processing or spend.
+
+## N330 Briefing views (OS-L24)
+
+Stage: Build · Status: blocked · Needs: N317, N318 · Assigned: —
+Done = Check the gated summaries and empty and unavailable states.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N330.md.
+Scope: Briefing UI and tests.
+Not: Default activation.
+
+## N331 Android source boundary (OS-L25)
+
+Stage: Build · Status: open · Needs: Host import, Owner rules review · Assigned: —
+Done = Verify existing maintenance remains possible while new features use the new host.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N331.md.
+Scope: Scope policy and tests.
+Not: Host removal.
+
+## N332 Legacy host retirement (OS-L26)
+
+Stage: Build · Status: blocked · Needs: 30 verified days after cutover and separate Owner approval · Assigned: —
+Done = Verify replacement parity and recovery evidence before any deletion.
+Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N332.md.
+Scope: Owner-reviewed retirement plan and tests.
+Not: Premature removal or deployment.

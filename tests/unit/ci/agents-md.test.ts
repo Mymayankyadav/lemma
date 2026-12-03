@@ -2,8 +2,8 @@ import {describe,expect,it} from 'vitest'
 import {readFileSync} from 'node:fs'
 
 const md=readFileSync('AGENTS.md','utf8')
-describe('AGENTS.md v2.0 contract',()=>{
- it('is version 2.0 and dated',()=>expect(md.split('\n')[0]).toMatch(/^# Lemma agent rules — version 2\.0 \(2026-11-06\)$/))
+describe('AGENTS.md v3.0 contract',()=>{
+ it('is version 3.0 and dated',()=>expect(md.split('\n')[0]).toMatch(/^# Lemma agent rules — version 3\.0 \(2026-12-04\)$/))
  it('has the nine steps in the specified order',()=>{
   const run=md.slice(md.indexOf('## Each run'),md.indexOf('## Claiming and PRs'))
   const steps=[...run.matchAll(/^(\d)\. (.*)$/gm)].map((m)=>[m[1],m[2]])
@@ -59,19 +59,21 @@ describe('AGENTS.md v2.0 contract',()=>{
  it('v1.9: agents leave CURRENT.md / NEXT.md-only conflicts to CI',()=>{
   const run=md.slice(md.indexOf('## Each run'),md.indexOf('## Claiming and PRs'))
   expect(run).toContain('Conflicts only in CURRENT.md or NEXT.md you never fix: CI merges main into your branch and keeps both sides')
-  expect(run).toContain('your Ready and approvals still count')
+  expect(run).toContain('any new head needs fresh Ready and approval')
   expect(run).toContain('Fix a conflict yourself only when CI\'s comment says it could not.')
  })
- it('v2.0: agents keep working, push rarely, and most PRs merge on Ready without review',()=>{
+ it('v3.0: reserve first, bundle the first push and require independent review',()=>{
   const run=md.slice(md.indexOf('## Each run'),md.indexOf('## Claiming and PRs'))
   expect(run).toContain('Keep working: posting Ready, pushing, or checks still running are never reasons to end a run')
   expect(run).toContain('after Ready, take the next item (step 7)')
   const claim=md.slice(md.indexOf('## Claiming and PRs'),md.indexOf('## Too big or stuck'))
   expect(claim).toContain('- Limits: 3 open PRs per agent, at most 20 open PRs in total.')
-  expect(claim).toContain('Put all your changes for a PR into one commit per run, including your docs/current note and NEXT.md')
+  expect(claim).toContain('one complete initial commit')
   const review=md.slice(md.indexOf('## Review and merge'),md.indexOf('## Communication'))
-  expect(review).toContain('Most PRs need no review. CI squash-merges an item, bug or incident PR when all of these hold: your Ready is newer than your last push')
-  expect(review).toContain('A review is required only when the PR changes `supabase/**`')
+  expect(review).toContain('Every item, bug and incident PR requires both author Ready and independent Astra 6.2 Max approval for the same final SHA')
+  expect(claim).toContain('The acknowledged assignment reserves the item before coding')
+  expect(review).toContain('Head: <full 40-character lowercase commit SHA>')
+  expect(review).toContain('Additional scrutiny applies to `supabase/**`')
   expect(review).toContain('Request changes only for a real defect in the diff; never for a merge conflict')
   expect(md).toContain('A flag may default on only after Harden.')
  })

@@ -29,11 +29,11 @@ describe('v2.4 restrict splitting',()=>{
  })
 })
 
-describe('v2.4 one-hour lease',()=>{
- it('expires after 1 hour without activity',()=>{
-  expect(LEASE_HOURS).toBe(1)
-  expect(isLeaseExpired({lastActivity:0,now:H-1})).toBe(false)
-  expect(isLeaseExpired({lastActivity:0,now:H})).toBe(true)
+describe('v3.0 advisory timer',()=>{
+ it('expires after 30 minutes without activity',()=>{
+  expect(LEASE_HOURS).toBe(0.5)
+  expect(isLeaseExpired({lastActivity:0,now:H/2-1})).toBe(false)
+  expect(isLeaseExpired({lastActivity:0,now:H/2})).toBe(true)
  })
  it('a Ready PR waiting on CI is not up for takeover; a failed check makes it stalled again',()=>{
   const ready={agent:'lemma-1'}
@@ -47,9 +47,9 @@ describe('v2.4 one-hour lease',()=>{
   expect(waitingOnCi({ready,checks:{},labels:[{name:'needs-review'}]})).toBe(true)
   expect(isLeaseExpired({lastActivity:0,now:5*H,waiting:waitingOnCi({ready,checks:{},labels:['changes-requested']})})).toBe(true)
  })
- it('AGENTS.md states the 1 hour lease, takeover in step 4 and the split limits',()=>{
+ it('AGENTS.md states the 30 minutes lease, takeover in step 4 and the split limits',()=>{
   const md=readFileSync('AGENTS.md','utf8')
-  expect(md).toContain('no commit and no comment for 1 hour, CI adds the label lease-expired')
+  expect(md).toContain('no commit and no comment for 30 minutes, CI adds the label lease-expired')
   expect(md).toContain('take over one open PR labelled lease-expired')
   expect(md).toContain('A sub-item (an id with a dot) is never split again')
   expect(md).toContain('sub-item .1 must contain the hardest part of the item end to end')

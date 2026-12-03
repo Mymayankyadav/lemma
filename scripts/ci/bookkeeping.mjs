@@ -5,7 +5,7 @@
 //     below (section-by-section 3-way merge; a section changed differently on both sides falls back to a line merge
 //     that only accepts pure additions). Anything else is left to the author, as before.
 //   - The merge commit gets a `bookkeeping-merge` check run created by the Actions token, which agents cannot create,
-//     and effectiveHeadDate() skips such commits, so the author's Ready and reviewers' approvals stay valid.
+//     and effectiveHeadDate() skips such commits, for activity reporting. Merge signals always use the actual head SHA.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -131,7 +131,7 @@ export function mergeSections(baseText, oursText, theirsText) {
 const label = (key) => (key === PRE ? '(top of file)' : key === TRAILER ? '(closing note)' : key.replace(/\u0000\d+$/, ''));
 
 /** Pure: commits (oldest first, as /pulls/{n}/commits lists them) → committer date (ms) of the newest commit that is
- *  not a verified bookkeeping merge. Ready and verdicts must be newer than this, not than the raw head. */
+ *  not a verified bookkeeping merge. This helper does not determine review freshness. */
 export function effectiveHeadDate(commits, verifiedShas) {
   const list = commits || [];
   for (let i = list.length - 1; i >= 0; i--) if (!verifiedShas.has(list[i].sha)) return new Date(list[i].commit.committer.date).getTime();
