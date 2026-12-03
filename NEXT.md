@@ -8,7 +8,7 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 ## N310 PlatformPort for the existing native bridge (OS-L4)
 
-Stage: Build · Status: open · Needs: — · Assigned: chat-438003#abf8
+Stage: Build · Status: done · Needs: — · Assigned: chat-438003#abf8
 Done = Add typed, versioned PlatformPort capability discovery from the actual Capacitor native registration and route existing bridge calls through it with the same caller behavior. Native-only capabilities are unsupported on an unbound web or offline host.
 Tests: Focused discovery and bridge compatibility fixtures plus affected existing tests.
 Scope: src/platform/**, existing direct bridge call sites, tests/unit/platform/**, docs/current/N310.md.
