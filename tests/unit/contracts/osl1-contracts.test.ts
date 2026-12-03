@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { generateContracts } from '../../../contracts/generate.mjs'
+import type { BrowserActInput, BrowserDocumentProjection, BrowserNavigate } from '../../../src/contracts'
 
 const require = createRequire(import.meta.url)
 // Ajv 8.20 is already present in the repository lockfile. No consumer needs it.
@@ -143,6 +144,86 @@ describe('OS-L1 contracts', () => {
       }))
       expect(() => generateContracts(directory)).toThrow('Invalid schema path in contracts manifest')
     })
+  })
+
+  it.each([1, 2])('requires literal filename separators in the v%i manifest', version => {
+    temporary(directory => {
+      cpSync(contracts, directory, { recursive: true })
+      const file = join(directory, 'manifest.json')
+      const draft = 'https://json-schema.org/draft/2020-12/schema'
+      for (const [name, accepted] of [
+        ['separator-fixture.schema.json', true],
+        ['separator-fixture-schema.json', false],
+        ['separator-fixture.schema-json', false],
+      ] as const) {
+        const schema = 'v' + version + '/' + name
+        const entry = { schema }
+        const indexed = version === 1
+          ? { ...manifest, schemas: [...manifest.schemas, entry] }
+          : { ...manifest, extensions: manifest.extensions.map(extension => ({
+            ...extension, schemas: [...extension.schemas, entry],
+          })) }
+        writeFileSync(file, JSON.stringify(indexed))
+        writeFileSync(join(directory, schema), JSON.stringify({
+          $schema: draft, $id: 'https://schemas.lemma.invalid/life/' + schema,
+          title: 'SeparatorFixture', type: 'string',
+        }))
+        if (accepted) {
+          expect(generateContracts(directory).ts).toContain('export type SeparatorFixture = string')
+        } else {
+          expect(() => generateContracts(directory), schema).toThrow('Invalid schema path in contracts manifest')
+        }
+      }
+    })
+  })
+
+  it('traces a blank tab and refuses navigation references from the prior snapshot', () => {
+    const tab = contractsByEntry.find(entry => entry.schema === 'v2/browser-tab-act.schema.json')!
+    const read = contractsByEntry.find(entry => entry.schema === 'v1/browser-read.schema.json')!
+    const act = contractsByEntry.find(entry => entry.schema === 'v1/browser-act.schema.json')!
+    const open = tab.examples.valid[0]
+    const opened = tab.examples.validResults[0]
+    const previous: BrowserDocumentProjection = {
+      ...read.examples.validResults[0].document,
+      session_id: open.session_id,
+      snapshot_ref: open.args.snapshot_ref,
+    }
+    const blankTab = {
+      tabRef: 'fixture-new-tab',
+      document: {
+        session_id: open.session_id,
+        snapshot_ref: 'fixture-blank-snapshot',
+        summary: 'Blank tab',
+        targets: [],
+      } satisfies BrowserDocumentProjection,
+    }
+    const fresh = blankTab.document
+
+    const resolveFixtureTarget = (observed: BrowserDocumentProjection, request: BrowserActInput, step: BrowserNavigate) =>
+      observed.session_id === request.session_id && observed.snapshot_ref === request.snapshot_ref &&
+      observed.targets.some(target => target.target_ref === step.target_ref) ? 'fixture-match' : 'stale_ref'
+
+    expect(open.args.operation).toEqual({ kind: 'open_tab' })
+    expect(validator.getSchema(tab.schemaDoc.$id)(open)).toBe(true)
+    expect(validator.getSchema(tab.schemaDoc.$id + tab.result)(opened)).toBe(true)
+    // The observation binds the new tab to the fresh document outside the wire reply.
+    expect(opened.result.receipt).toEqual({ kind: 'opened', tab_ref: blankTab.tabRef })
+    for (const document of [previous, fresh]) {
+      expect(validator.getSchema(read.schemaDoc.$id + read.result)({ kind: 'snapshot', document })).toBe(true)
+    }
+    expect(fresh.snapshot_ref).not.toBe(previous.snapshot_ref)
+
+    const priorTarget: BrowserNavigate = { kind: 'navigate', target_ref: previous.targets[0].target_ref }
+    const priorRequest: BrowserActInput = {
+      session_id: previous.session_id, snapshot_ref: previous.snapshot_ref, steps: [priorTarget],
+    }
+    const withFreshSnapshot = { ...priorRequest, snapshot_ref: fresh.snapshot_ref }
+    const checkAct = validator.getSchema(act.schemaDoc.$id)
+    expect(checkAct(priorRequest)).toBe(true)
+    expect(checkAct(withFreshSnapshot)).toBe(true)
+    expect(resolveFixtureTarget(previous, priorRequest, priorTarget)).toBe('fixture-match')
+    expect(resolveFixtureTarget(fresh, priorRequest, priorTarget)).toBe('stale_ref')
+    expect(resolveFixtureTarget(fresh, withFreshSnapshot, priorTarget)).toBe('stale_ref')
   })
 
   it('enforces projection limits and uses the same synthetic document on both wire paths', () => {

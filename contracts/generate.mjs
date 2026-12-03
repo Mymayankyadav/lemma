@@ -68,9 +68,9 @@ function readManifest(directory) {
         !Array.isArray(entry.schemas) || entry.schemas.length === 0)) {
     fail('Unsupported contracts manifest extension')
   }
+  const schemaPath = /^v([12])\/[a-z-]+\.schema\.json$/
   return [manifest, ...extensions].flatMap(({ protocolVersion, schemas }) => schemas.map(entry => {
-    const pattern = new RegExp('^v' + protocolVersion + '/[a-z-]+\.schema\.json$')
-    if (!pattern.test(entry.schema)) fail('Invalid schema path in contracts manifest')
+    if (schemaPath.exec(entry.schema)?.[1] !== String(protocolVersion)) fail('Invalid schema path in contracts manifest')
     const schema = readJson(resolve(directory, entry.schema))
     const id = 'https://schemas.lemma.invalid/life/' + entry.schema
     if (schema.$schema !== draft || schema.$id !== id) fail('Unexpected schema identifier for ' + entry.schema)
