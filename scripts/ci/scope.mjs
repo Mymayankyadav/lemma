@@ -71,7 +71,7 @@ export function evaluateScope(ctx) {
       'rename the PR, e.g. "N2 <summary>", "bug #12 <summary>", "incident #7 <summary>" or "rules: <summary>".'));
   }
 
-  // R3 body line 1 (the claim is the open PR: no lease; the older "· Lease until …" form is still accepted and ignored)
+  // R3 body line 1 (assignment is coordinated separately; the older "· Lease until …" form is still accepted and ignored)
   if (!line1) {
     failures.push(fail('BODY-LINE-1', 'Line 1 of the PR body must be exactly "Agent: <name> · Item: <id>".',
       'make the very first line of the body e.g. "Agent: lemma-1 · Item: N1" (no lease needed; the older "· Lease until <ISO-8601>" form of PRs opened before v1.3 is still accepted).'));
@@ -129,7 +129,7 @@ export function evaluateScope(ctx) {
     if (line1.item.toLowerCase() !== 'rules') {
       const dup = others.filter((p) => { const l = parseLine1(p.body); return l && l.agent.toLowerCase() !== 'ci' && l.item.toLowerCase() === line1.item.toLowerCase(); });
       if (dup.length) failures.push(fail('ONE-PR-PER-ITEM', `Item ${line1.item} already has open PR(s): ${dup.map((p) => '#' + p.number).join(', ')}.`,
-        `do not open a second PR for an item: close this one and push commits to the existing PR's branch; if the existing PR has the lease-expired label, change its line 1 to your name.`));
+        `do not open a second PR for an item. Stop writes and obtain an acknowledged transfer before using the existing PR branch or changing line 1. The lease-expired label alone grants no authority.`));
     }
   }
 
@@ -199,7 +199,7 @@ export function evaluateScope(ctx) {
   if (kind === 'item' && !cls.split && !ownerTask) {
     const stillListed = parseNext(ctx.baseNext).blocks.has(cls.id) && parseNext(ctx.headNext).blocks.has(cls.id);
     if (stillListed) failures.push(fail('NEXT-MD-DONE', `N${cls.id} is still listed in ${NEXT}.`,
-      `delete the whole "## N${cls.id} …" block from ${NEXT} in this PR (from your first push is fine): the item is done when CI merges the PR, and an open PR is already the claim.`));
+      `delete the whole "## N${cls.id} …" block from ${NEXT} in this PR (from your first push is fine): the item is done when CI merges the PR, and an acknowledged transfer is required before taking over existing work.`));
   }
 
   // R6 NEXT.md

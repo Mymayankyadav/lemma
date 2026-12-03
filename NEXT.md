@@ -6,6 +6,8 @@ This is the **working queue**, ranked for future chats. The 44-entry previous qu
 
 **Picking:** obey `AGENTS.md` incident/review/own-PR order first. Reserve work by acknowledged assignment before coding. Continue any existing PR in place only under the transfer rule in AGENTS.md. Treat historical Assigned fields as attribution. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If a PR already exists, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
 
+The coordinated roadmap items N311–N332 require a current assignment and the complete authorized specification. Numbers are stable. Verify external conditions separately. N309 is [PR #1943](https://github.com/Mymayankyadav/lemma/pull/1943) and remains held. An absent number does not satisfy an external dependency. Protected work requires an Owner rules PR.
+
 ## N310 PlatformPort for the existing native bridge (OS-L4)
 
 Stage: Build · Status: done · Needs: — · Assigned: chat-438003#abf8
@@ -369,10 +371,6 @@ Tests: `representative formula and handwriting corpus`; `slow/offline device can
 Scope: src/features/pad/**; tests/unit/pad/**; tests/e2e/pad-local.spec.ts; docs/current/N200.md.
 Not: Replacing the custom math keyboard; Shipping an unlicensed model; Requiring the optional OCR for N198.
 Agent packet: [N200.md](docs/implementation/2026-11-20/tasks/N200.md). Do not auto-select: Needs verified model rights, assets, device and representative corpus; remains blocked and optional.
-
-<!-- coordinated-roadmap -->
-
-These items require a current assignment and the complete authorized specification. Numbers are stable. Verify external conditions separately. N309 is [PR #1943](https://github.com/Mymayankyadav/lemma/pull/1943) and remains held. An absent number does not satisfy an external dependency. Protected work requires an Owner rules PR.
 
 ## N311 Versioned build artifacts (OS-L2)
 

@@ -82,3 +82,14 @@ describe('AGENTS.md v3.0 contract',()=>{
   expect(md).not.toMatch(/^\s*[-\d.]+\s.*\bmerge (it|the PR)\b/im)
  })
 })
+
+// @ts-expect-error plain ESM script
+import {parseNext} from '../../../scripts/ci/lib.mjs'
+it('keeps cross-task holds outside removable item blocks and aligns PR feedback',()=>{
+ const queue=parseNext(readFileSync('NEXT.md','utf8'))
+ for(const block of queue.blocks.values()) expect(block).not.toMatch(/The coordinated roadmap items N311/)
+ expect(readFileSync('scripts/ci/scope.mjs','utf8')).toContain('lease-expired label alone grants no authority')
+ const feedback=readFileSync('scripts/ci/autoresolve.mjs','utf8')
+ expect(feedback).not.toContain('still count')
+ expect(feedback.match(/fresh Ready and independent approval/g)).toHaveLength(2)
+})
