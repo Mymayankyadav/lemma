@@ -76,14 +76,17 @@ function discover(): PlatformCapabilities {
   if (!Array.isArray(methodsField)) return unsupported;
 
   const advertised = methodsField as (MethodHeader | null)[];
-  const canDispatch = (name: string, types: readonly string[]) => {
+  const canDispatch = (name: string, types: readonly (string | undefined)[]) => {
     const entries = advertised.filter(method => method?.name === name);
-    const type = entries.length === 1 ? entries[0]?.rtype : undefined;
-    return typeof type === 'string' && types.includes(type) &&
+    if (entries.length !== 1) return false;
+    const type = entries[0]?.rtype;
+    return types.some(allowed => allowed === type) &&
       (type === 'promise' ? typeof Capacitor.nativePromise === 'function' : typeof Capacitor.nativeCallback === 'function');
   };
+  // Android's JSExport omits rtype for the inherited RETURN_NONE listener pair.
   const methods = methodNames.filter(name => name === 'addListener'
-    ? canDispatch(name, ['none', 'callback']) && canDispatch('removeListener', ['none', 'callback', 'promise'])
+    ? canDispatch(name, [undefined, 'none', 'callback']) &&
+      canDispatch('removeListener', [undefined, 'none', 'callback', 'promise'])
     : canDispatch(name, ['promise']));
   return methods.length ? {kind: 'legacy-android', methods} : unsupported;
 }

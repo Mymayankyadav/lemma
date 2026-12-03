@@ -1,11 +1,11 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-type Method = {name: string; rtype: string};
+type Method = {name: string; rtype?: string};
 const promiseMethod = (name: string): Method => ({name, rtype: 'promise'});
 
 function host(methods: Method[] = [], native = true) {
   const nativePromise = vi.fn<(plugin: string, method: string, options: unknown) => Promise<unknown>>();
-  const nativeCallback = vi.fn(() => 'fixture-listener');
+  const nativeCallback = vi.fn<(plugin: string, method: string, options: unknown, handler: unknown) => string>(() => 'fixture-listener');
   const bridgePost = vi.fn();
   const runtime = {
     isNativePlatform: () => native,
@@ -24,7 +24,10 @@ beforeEach(() => {
   vi.resetModules();
   localStorage.clear();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+});
 
 describe('PlatformPort v1', () => {
   it('leaves the web unbound even when the proxy and a native-looking header are present', async () => {
@@ -74,11 +77,13 @@ describe('PlatformPort v1', () => {
   });
 
   // Capacitor registers a plugin once per page. Exercise the real runtime against one inert page's binding.
-  it('preserves typed operations, caller fallbacks and the paired listener through the real Capacitor proxy', async () => {
+  it('preserves typed calls and runs startup with the Android-exported listener pair', async () => {
     const methods = [
       ...['notificationStatus', 'requestNotifications', 'calendarBusy', 'pushToken',
         'shareTake', 'voiceRecognise', 'shareFile', 'checkPermissions'].map(promiseMethod),
-      {name: 'addListener', rtype: 'none'},
+      // JSExport omits rtype entirely for the inherited RETURN_NONE methods.
+      {name: 'addListener'},
+      {name: 'timerPendingActions'},
     ];
     const {runtime, nativePromise, nativeCallback} = host(methods);
     const {platformPort} = await import('../../../src/platform/port');
@@ -97,7 +102,7 @@ describe('PlatformPort v1', () => {
     const listener = vi.fn();
     await expect(native.addListener('pushToken', listener)).rejects.toMatchObject({code: 'UNIMPLEMENTED'});
     expect(nativeCallback).not.toHaveBeenCalled();
-    methods.push({name: 'removeListener', rtype: 'none'});
+    methods.push({name: 'removeListener'});
     expect(platformPort.discover()).toEqual({
       kind: 'legacy-android',
       methods: ['notificationStatus', 'requestNotifications', 'calendarBusy', 'shareTake',
@@ -129,16 +134,62 @@ describe('PlatformPort v1', () => {
     expect(await requestNotificationPermission()).toBe('denied');
     expect(await requestNotificationPermission()).toBe('unsupported');
 
-    const handle = await native.addListener('pushToken', listener);
-    expect(nativeCallback).toHaveBeenCalledWith('LemmaNative', 'addListener', {eventName: 'pushToken'}, listener);
+    const handle = await native.addListener('timerAction', listener);
+    expect(nativeCallback).toHaveBeenCalledWith('LemmaNative', 'addListener', {eventName: 'timerAction'}, listener);
     await handle.remove();
     expect(nativeCallback).toHaveBeenCalledWith('LemmaNative', 'removeListener', {
-      eventName: 'pushToken', callbackId: 'fixture-listener',
+      eventName: 'timerAction', callbackId: 'fixture-listener',
     }, listener);
     expect(listener).not.toHaveBeenCalled();
 
+    const lemmaHeader = runtime.PluginHeaders[0];
+    const registration = methods.findIndex(method => method.name === 'addListener');
+    const [removed] = methods.splice(registration, 1);
+    await expect(native.addListener('timerAction', listener)).rejects.toMatchObject({code: 'UNIMPLEMENTED'});
+    expect(nativeCallback).toHaveBeenCalledTimes(2);
+    methods.splice(registration, 0, removed);
+    Object.assign(runtime, {nativeCallback: undefined});
+    await expect(native.addListener('timerAction', listener)).rejects.toMatchObject({code: 'UNIMPLEMENTED'});
+    expect(nativeCallback).toHaveBeenCalledTimes(2);
+    Object.assign(runtime, {nativeCallback});
+
     runtime.PluginHeaders = [];
     await expect(native.notificationStatus()).rejects.toMatchObject({code: 'UNIMPLEMENTED'});
+    await expect(native.addListener('timerAction', listener)).rejects.toMatchObject({code: 'UNIMPLEMENTED'});
     expect(nativePromise).toHaveBeenCalledTimes(8);
+    expect(nativeCallback).toHaveBeenCalledTimes(2);
+
+    runtime.PluginHeaders = [lemmaHeader, {name: 'App', methods: [
+      {name: 'addListener'}, {name: 'removeListener'},
+      ...['getInfo', 'getLaunchUrl', 'toggleBackButtonHandler'].map(promiseMethod),
+    ]}];
+    nativePromise.mockImplementation(async (plugin, method) => {
+      if (plugin === 'App' && method === 'getInfo') return {version: ''};
+      if (plugin === 'LemmaNative' && method === 'shareTake') return shares;
+      return {};
+    });
+    nativeCallback.mockClear();
+    sessionStorage.setItem('lemma.demo', '1');
+    const {writeDevicePref} = await import('../../../src/platform/device');
+    writeDevicePref('updateCheckedAt', Date.now());
+    writeDevicePref('welcomeSeen', true);
+    const fetch = vi.fn(() => Promise.reject(new Error('External fetch disabled in fixture')));
+    vi.stubGlobal('fetch', fetch);
+    const interval = vi.spyOn(window, 'setInterval').mockReturnValue(1);
+    try {
+      const {startNative} = await import('../../../src/platform/start');
+      await startNative();
+      const registrations = nativeCallback.mock.calls
+        .filter(([plugin, method]) => plugin === 'LemmaNative' && method === 'addListener')
+        .map(([, , options]) => options);
+      expect(registrations).toEqual([
+        {eventName: 'timerAction'}, {eventName: 'shareReceived'}, {eventName: 'pushToken'},
+        {eventName: 'timerChanged'}, {eventName: 'moneyObservation'}, {eventName: 'moneyIntakeCoverage'},
+      ]);
+      expect(nativePromise).toHaveBeenCalledWith('LemmaNative', 'shareTake', undefined);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      interval.mockRestore();
+    }
   });
 });
