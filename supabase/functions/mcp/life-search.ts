@@ -1,3 +1,5 @@
+import {embedText} from '../embed/model.ts';
+
 type VerifiedLifeGrant = {
   ownerId: string;
   clientId: string;
@@ -28,7 +30,13 @@ type LifeSearchDatabase = {
 /** Called with claims already verified by the Life OAuth gateway. */
 export async function searchLifeMemories(
   db: LifeSearchDatabase, grant: VerifiedLifeGrant, requestId: string, input: MemorySearchInput,
+  vectorize: (query: string) => Promise<number[]> = embedText,
 ): Promise<MemorySearchResult | null> {
+  const query = input.query.trim();
+  const length = Array.from(query).length;
+  if (length < 1 || length > 160) throw new Error('Life search requires 1 to 160 characters');
+  // Text results remain available while inference is unavailable.
+  const embedding = await vectorize(query).catch(() => null);
   const {data, error} = await db.rpc('life_search', {
     p_owner: grant.ownerId,
     p_client: grant.clientId,
@@ -36,7 +44,8 @@ export async function searchLifeMemories(
     p_oauth_client: grant.oauthClientId,
     p_session: grant.sessionId,
     p_request: requestId,
-    p_query: input.query,
+    p_query: query,
+    p_embedding: embedding,
     p_category: input.category ?? null,
     p_limit: input.limit ?? 20,
     p_kinds: input.kinds,
