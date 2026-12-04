@@ -32,6 +32,7 @@ import Activities from '../v6/Activities';
 import Focus from '../v6/Focus';
 import {Group,InfoRow,PlanningLists,ReminderLists,StudyLists,SettingsSaveButtons,SwitchRow} from './SettingsLists';
 import {DataAccount} from './DataAccount';
+import {CaptureTokens} from './CaptureTokens';
 import './settings.css';
 import {isNative} from '../../../platform/native';
 import {useMinWidth} from '../../../app/v7/useMinWidth';
@@ -282,6 +283,7 @@ export default function SettingsV7(){
   {section==='reminders'&&<ReminderLists settings={data}/>}
   {section==='data'&&<>
    <DataAccount demo={getMode()==='demo'} signingOut={signOut.isPending} onSignOut={()=>{void signOut.mutateAsync().then(()=>navigate('/sign-in'));}}/>
+   {isFlagOn('lifeCapture')&&<div className="v7-settings-body"><CaptureTokens/></div>}
    {isNative()&&<div className="v7-settings-body"><Suspense fallback={null}><PhoneAbout/></Suspense></div>}
   </>}
  </>;
