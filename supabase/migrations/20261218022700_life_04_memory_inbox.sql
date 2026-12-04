@@ -26,7 +26,8 @@ create index life_proposals_owner_inbox on public.life_proposals(user_id, status
 alter table public.memories enable row level security;
 alter table public.life_proposals enable row level security;
 revoke all on table public.memories, public.life_proposals from public, anon, authenticated, service_role;
-grant select on table public.memories, public.life_proposals to authenticated;
+grant select (user_id,id,title,body,created_at,updated_at) on public.memories to authenticated;
+grant select on public.life_proposals to authenticated;
 grant select, insert on table public.life_proposals to service_role;
 create policy memories_owner_read on public.memories for select to authenticated
   using (user_id = (select lemma_life.first_party_owner()));

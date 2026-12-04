@@ -40,6 +40,8 @@ const fixtures = [
   'supabase/tests/life_08_browser.sql',
   'supabase/migrations/20261218023000_life_05_capture.sql',
   'supabase/tests/life_05_capture.sql',
+  'supabase/migrations/20261218023100_life_09_collections.sql',
+  'supabase/tests/life_09_collections.sql',
 ];
 const includes = [
   'supabase/migrations/20261120044716_n191_evidence_receipts.sql',

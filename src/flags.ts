@@ -26,6 +26,8 @@ export const FLAG_DEFAULTS = {
   captureMenu: false,
   /** OS-L9: device tokens for Shortcut capture. */
   lifeCapture: false,
+  /** OS-L20: Life Web, Memory and collection review. */
+  life: false,
   /** Placeholder used by tests to prove the mechanism; remove when the first real flag lands. */
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
@@ -96,7 +98,7 @@ export const FLAG_DEFAULTS = {
   atlasAgendaV1: true,
 } as const satisfies Record<string, boolean>;
 /** N301/N302/N304 (Owner): Beta testing devices get every Money capability and the + menu. */
-const betaDefaults = {...FLAG_DEFAULTS, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, lifeCapture:true};
+const betaDefaults = {...FLAG_DEFAULTS, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, lifeCapture:true, life:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 

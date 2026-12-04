@@ -72,3 +72,23 @@ begin
   raise exception 'OS-F1 expected %, got success for %',expected,command;
 end
 $$;
+
+create function life_test.search_grant(p_owner uuid) returns jsonb language plpgsql as $$
+declare
+  oauth_id uuid := gen_random_uuid();
+  session_id uuid := gen_random_uuid();
+  client_id uuid := gen_random_uuid();
+  request_id uuid := gen_random_uuid();
+  grant_id uuid := gen_random_uuid();
+begin
+  insert into auth.oauth_clients(id) values (oauth_id);
+  insert into auth.sessions(id,user_id,oauth_client_id) values (session_id,p_owner,oauth_id);
+  insert into public.life_policy(user_id,enabled) values (p_owner,true) on conflict (user_id) do nothing;
+  insert into public.life_clients(user_id,id,oauth_client_id,label,status) values (p_owner,client_id,oauth_id,'Chat','active');
+  insert into public.life_access_requests(user_id,id,client_id,scope,requested_seconds,generation,deadline_at,decision,decided_at)
+    values (p_owner,request_id,client_id,'life.items.read',3600,0,statement_timestamp()+interval '1 day','approved',clock_timestamp());
+  insert into public.life_grants(user_id,id,client_id,request_id,scope,generation,issued_at,expires_at)
+    values (p_owner,grant_id,client_id,request_id,'life.items.read',0,statement_timestamp(),statement_timestamp()+interval '1 hour');
+  return jsonb_build_object('client',client_id,'grant',grant_id,'oauth',oauth_id,'session',session_id);
+end
+$$;
