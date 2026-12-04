@@ -124,3 +124,54 @@ it('keeps an exact round stale when reload restores the seed card’s future sch
  expect((await fresh.getExactReviewCard(future.cardId))?.state.due).toBe(future.state.due);
  expect(await readAdmittedCard((await getRun(run.id))!,future.cardId)).toBeNull();
 });
+
+it('restores an unchanged seed displaced from its selected path a week later',async()=>{
+ sessionStorage.setItem('lemma.demo','1');
+ const fixture=structuredClone(demoSeedFixture);
+ fixture.notes=fixture.notes.slice(0,2);
+ fixture.reviews=[];
+ fixture.settings.reviewsPerDay=1;
+ let clock=Date.now();
+ const open=()=>new DemoAdapter({fixture,now:()=>clock,timeZone:'UTC',scheduleVersionStorage:sessionStorage});
+ const first=open();
+ const path='project:real-analysis' as const;
+ const filter={decks:[path],sessionId:null,conceptSlug:null,includeNew:true,newOnly:false};
+ const [admitted]=await first.getReviewItems(filter);
+ const run=await startRun({selectedDeckIds:[path],filters:{},cardBudget:1,minuteBudget:1,
+  schedulerVersion:'fsrs-v6',settingsVersion:1},[admitted]);
+ clock=Date.parse(run.startedAt)+7*86400000;
+ const fresh=open(),other=fixture.notes[1];
+ vi.spyOn(data,'getApi').mockReturnValue(fresh);
+ await fresh.rescheduleCard(other.note.noteNo,other.cards[0].ord,'2000-01-01T00:00:00Z');
+ expect((await fresh.getReviewItems(filter)).map(card=>card.cardId)).toEqual([other.cards[0].id]);
+ const current=(await fresh.getExactReviewCard(admitted.cardId,true))!;
+ expect(Date.parse(current.state.lastReview!)).toBeGreaterThan(Date.parse(run.startedAt));
+ expect(current.version).toBe(run.items[0].expectedCardVersion);
+ expect(await readAdmittedCard((await getRun(run.id))!,admitted.cardId)).toEqual(current);
+});
+
+it('preserves a later grade on an authored card saved before scheduling versions',async()=>{
+ sessionStorage.setItem('lemma.demo','1');
+ let clock=Date.now();
+ const open=()=>new DemoAdapter({now:()=>clock,timeZone:'UTC',authoredCardStorage:sessionStorage});
+ const first=open();
+ const {noteNo}=await first.createNote({projectSlug:'real-analysis',front:'Legacy card',back:'Answer',
+  type:'basic',kind:'other'});
+ const [{cardId}]=(await first.getCard(noteNo)).cards;
+ const admitted=(await first.getExactReviewCard(cardId,true))!;
+ const run=await startRun({selectedDeckIds:[],filters:{},cardBudget:1,minuteBudget:1,
+  schedulerVersion:'fsrs-v6',settingsVersion:1},[admitted]);
+ clock=Date.parse(run.startedAt.slice(0,10)+'T12:00:00Z')+86400000;
+ const next=preview(admitted.state,clock,scheduleConfig(await first.getSettings()))[1].card;
+ await first.recordReview({cardId,rating:1,confidence:null,durationMs:100,next});
+ const storageKey='lemma.demo.authored-cards.v1';
+ const legacy=JSON.parse(sessionStorage.getItem(storageKey)!);
+ delete legacy.notes[0].cards[0].version;
+ delete legacy.notes[0].cards[0].undoableReviewId;
+ sessionStorage.setItem(storageKey,JSON.stringify(legacy));
+ sessionStorage.removeItem('lemma.demo.schedule-versions.'+legacy.seed);
+ const fresh=open();
+ vi.spyOn(data,'getApi').mockReturnValue(fresh);
+ expect((await fresh.getExactReviewCard(cardId,true))?.version).toBe(1);
+ expect(await readAdmittedCard((await getRun(run.id))!,cardId)).toBeNull();
+});

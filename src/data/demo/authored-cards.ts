@@ -51,6 +51,7 @@ export class AuthoredCards {
   }catch{return minimum;}
  }
  add(noteNo:number){this.tracked.add(noteNo);}
+ has(noteNo:number){return this.tracked.has(noteNo);}
  firstCard(operationId:string){return this.operations.get(operationId);}
  /** Persist the row and receipt in one tab-storage write. Roll back on failure. */
  commitFirstCard(store:DemoStore,operationId:string,operation:FirstCardOperation){

@@ -155,7 +155,7 @@ async function reviewFixture(page:Page,options:{count:number;paused?:boolean;fut
   if(table==='rpc/home_review_outlook')return reply({decks:deckTree(choose([])),forecast:[]});
   if(table==='rpc/review_selection_decks')return reply(deckTree(dueCards()).filter(deck=>deck.due>0));
   if(table==='rpc/insights')return reply({});
-  if(table==='rpc/review_items')return reply(choose(body.p_decks).map(row=>({cardId:row.card.id,noteId:row.card.note_id,noteNo:row.no,ord:1,
+  if(table==='rpc/review_items')return reply(choose(body.p_decks).map(row=>({cardId:row.card.id,version:row.card.version,noteId:row.card.note_id,noteNo:row.no,ord:1,
    type:'basic',kind:'other',front:row.front,back:row.back,projectSlug:row.slug,glyph:'',checkpointCode:checkpointCode(row),checkpointTitle:null,
    sessionNumber:null,sourceShort:null,pageLabel:null,state:{...row.card,lastReview:row.card.last_review}})));
   if(table==='rpc/search_cards_filtered_page')return reply(records.filter(row=>row.card.user_id===session.user.id).map(row=>({noteNo:row.no,
@@ -487,6 +487,23 @@ test('BUG1760 reopens the admitted card when the selected queue changes order',a
  await page.getByRole('button',{name:/^Good/}).click();
  await expect.poll(()=>fixture.reviewCount()).toBe(1);
  expect(fixture.gradeRequests[0].p_card).toBe(admitted.card.id);
+});
+
+test('BUG1760 offers Skip before grading a saved live card rescheduled after admission',async({page})=>{
+ const fixture=await reviewFixture(page,{count:1,reviewsPerDay:1});
+ const [admitted]=fixture.records;
+ await page.clock.setFixedTime(NOW);
+ await page.goto(live('/review'));
+ await page.getByRole('button',{name:'Start review, 1 card',exact:true}).click();
+ await expect(page.getByRole('article',{name:'Review card'})).toContainText(admitted.front);
+
+ // Simulate a manual reschedule of the admitted card in another session.
+ admitted.card.due=new Date(NOW.getTime()+7*86400000).toISOString();
+ admitted.card.version++;
+ await page.reload();
+ await expect(page.getByRole('button',{name:'Skip stale card'})).toBeVisible();
+ await expect(page.getByRole('button',{name:/Show answer/})).toHaveCount(0);
+ expect(fixture.gradeRequests).toHaveLength(0);
 });
 
 test('reloading before the first grade request reaches the server saves the selected grade once',async({page})=>{

@@ -136,8 +136,13 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  const [frozen,setFrozen]=useState<GradeIntent|null>(null),[changedItem,setChangedItem]=useState<string|null>(null);
  const item=run?.items[run.position],targetCardId=run?.targetCardId??(run?.target?item?.cardId:undefined);
  const cards=useReviewItems(run&&item&&!targetCardId?run.queueFilter??filter:null,run?.id);
- const queuedCard=cards.data?.find(card=>card.cardId===item?.cardId);
- // A later queue can spend its remaining quota on a different card. The saved item keeps its identity.
+ function matchesItem(card:ReviewItem){
+  if(!item||card.cardId!==item.cardId)return false;
+  const version=card.version??(getMode()==='demo'?1:undefined);
+  return version===undefined||version===item.expectedCardVersion;
+ }
+ const queuedCard=cards.data?.find(matchesItem);
+ // The queue may spend its quota elsewhere or cache the version from before an Undo.
  const exactId=targetCardId??(cards.isSuccess&&!queuedCard?item?.cardId:undefined);
  const answer=useMemo<AnswerIdentity>(()=>({link,repair,atomic,generation,runId:run?.id,version:run?.version,itemId:item?.id}),
   [link,repair,atomic,generation,run?.id,run?.version,item?.id]);
@@ -149,7 +154,7 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  const sameAccount=()=>authGeneration()===generation;
  const isCurrentAnswer=()=>currentAnswer.current===answer&&sameAccount();
  const failed=failedGrade?.answer===answer?failedGrade:null;
- const exact=useQuery({queryKey:['review-exact-card',run?.id,exactId],enabled:!!exactId&&!!item,
+ const exact=useQuery({queryKey:['review-exact-card',run?.id,exactId,item?.expectedCardVersion],enabled:!!exactId&&!!item,
   queryFn:async()=>{
    if(run&&(atomic||(run.target&&getMode()==='live'))){
     const {liveClient}=await import('../../../data/live/client');
@@ -159,8 +164,7 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
    }
    return readAdmittedCard(run!,exactId!);
   }});
- const candidate=exactId?(exact.data?.cardId===item?.cardId?exact.data:null):queuedCard;
- const lookedUp=candidate&&getMode()==='demo'&&(candidate.version??1)!==item?.expectedCardVersion?null:candidate;
+ const lookedUp=exactId?(exact.data&&matchesItem(exact.data)?exact.data:null):queuedCard;
  const card=pendingCard.current?.itemId===item?.id?pendingCard.current?.card??lookedUp:lookedUp;
  const lookup=exactId?exact:cards;
  const faces=card?.type==='reverse'&&card.ord===2?{front:card.back,back:card.front}:{front:card?.front??'',back:card?.back??''};

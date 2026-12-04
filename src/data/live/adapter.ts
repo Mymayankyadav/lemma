@@ -960,7 +960,7 @@ export class LiveAdapter implements LemmaApi {
   const detail=await this.getCard(Number(note.data.no)),matched=detail.cards.find(c=>c.cardId===cardId)
   if(!matched||detail.note.status!=='active'||!detail.note.projectSlug)return null
   const n=detail.note
-  return {cardId,noteId:n.noteId,noteNo:n.noteNo,ord:matched.ord,type:n.type,kind:n.kind,
+  return {cardId,version:matched.version,noteId:n.noteId,noteNo:n.noteNo,ord:matched.ord,type:n.type,kind:n.kind,
    front:n.front,back:n.back,projectSlug:n.projectSlug,glyph:'',checkpointCode:n.checkpointCode,
    checkpointTitle:null,sessionNumber:n.sessionNumber,sourceShort:n.sourceShort,pageLabel:n.pageLabel,state:matched.state}
  }
@@ -995,7 +995,7 @@ export class LiveAdapter implements LemmaApi {
     projectSlug:project?.slug??'',checkpointCode:cps[0]?.code??null,
     sessionNumber:sessions[0]?.number??null,
     sourceShort:sources[0]?.short??null,pageLabel:note.page_label},
-    cards:cardRows.map(c=>({cardId:c.id,ord:c.ord,state:cardState(c)})).sort((a,b)=>a.ord-b.ord),
+    cards:cardRows.map(c=>({cardId:c.id,ord:c.ord,state:cardState(c),version:c.version})).sort((a,b)=>a.ord-b.ord),
     history:historyPage.rows,
     comments:commentsPage.rows,
     historyNextCursor:historyPage.nextCursor,

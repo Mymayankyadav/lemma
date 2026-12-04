@@ -2662,10 +2662,13 @@ export class DemoAdapter implements LemmaApi {
     const [card]=this.allItems(undefined,[note],true,cardId);
     const storedCard=note.cards.find(c=>c.id===cardId)!;
     if(card&&typeof demoAdmission==='object'&&(card.version===1||storedCard.version===undefined)){
-      // A reload can restore a future seed schedule. Legacy rows also lack a revision for past grades.
+      // A reload can restore a future seed schedule.
       const {end}=studyDayBounds(this.now(),this.store.settings.timeZone,this.store.settings.rolloverHour);
-      if((card.state.state!==0&&this.dueTime(card.state.due)>=end)||
-        (card.version===1&&demoAdmission.admittedAt&&card.state.lastReview&&Date.parse(card.state.lastReview)>Date.parse(demoAdmission.admittedAt)))return null;
+      if(card.state.state!==0&&this.dueTime(card.state.due)>=end)return null;
+      // Authored cards retain real grade dates across reloads. Seed dates move with the fixture clock.
+      const {admittedAt}=demoAdmission,{lastReview}=card.state;
+      if(card.version===1&&this.authoredCards?.has(card.noteNo)&&admittedAt&&lastReview&&
+        Date.parse(lastReview)>Date.parse(admittedAt))return null;
     }
     return clone(card??null);
   }
