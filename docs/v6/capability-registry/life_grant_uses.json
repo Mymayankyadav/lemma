@@ -1,0 +1,56 @@
+{
+  "table": "life_grant_uses",
+  "version": 1,
+  "description": "Append-only grant decisions. No queries, pages, secrets or raw OAuth values.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Trusted service role may append and read receipts.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion. Stop preserves audit receipts."
+    },
+    "request_key": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Trusted service role may append and read receipts.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion. Stop preserves audit receipts."
+    },
+    "client_id": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Trusted service role may append and read receipts.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion. Stop preserves audit receipts."
+    },
+    "grant_id": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Trusted service role may append and read receipts.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion. Stop preserves audit receipts."
+    },
+    "scope": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Trusted service role may append and read receipts.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion. Stop preserves audit receipts."
+    },
+    "decision": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Trusted service role may append and read receipts.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion. Stop preserves audit receipts."
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Trusted service role may append and read receipts.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion. Stop preserves audit receipts."
+    }
+  }
+}
