@@ -5,12 +5,12 @@ const paths=readFileSync('src/features/projects/Page.tsx','utf8');
 const routes=readFileSync('src/app/routes.tsx','utf8');
 
 describe('FIX #632: Atlas C2 stays below the 4x CPU first-attempt budget',()=>{
- it('keeps Atlas eager without running the 2,500-idea query on Paths mount',()=>{
-  // Two module-only warmup attempts still missed C2 (1109ms/1060ms).
-  // The Atlas route must mount without a deferred chunk; data prefetch stays
-  // on real user intent and never runs as a Paths mount effect.
-  expect(routes).toContain("import Page13 from '../features/atlas/Page'");
+ it('warms the Atlas route and its 2,500-idea query on intent instead of Paths mount',()=>{
+  expect(routes).toContain("lazyRoute('/atlas',v7?v7Modules.atlas:createLazyModule(()=>import('../features/atlas/Page')))");
+  expect(paths).toContain("void import('../atlas/Page')");
   expect(paths).toContain("prefetchAtlasForPaths(queryClient,getMode(),()=>getApi().getAtlas())");
+  for(const handler of ['onPointerEnter','onPointerDown','onFocus'])
+   expect(paths).toContain(handler+'={warmAtlas}');
   const mount=paths.slice(paths.indexOf('export default function Page(){'));
   const effect=mount.slice(0,mount.indexOf('const warmAtlas=useCallback'));
   expect(effect).not.toContain("import('../atlas/Page')");

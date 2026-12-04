@@ -65,7 +65,9 @@ describe('native shares retain accepted input (#1795, #1796)',()=>{
  it('acknowledges successful bytes only after staging all files',async()=>{
   f.items=[{kind:'files',files:[{path:'local-notes',name:'proof.md',mime:'text/markdown'}]}];
   const bytes=new Blob(['My proof'],{type:'text/markdown'});vi.stubGlobal('fetch',async()=>({ok:true,status:200,blob:async()=>bytes}));
-  f.ack.mockImplementation(async()=>{expect(takeSharedSources().map(file=>[file.name,file.size])).toEqual([['proof.md',bytes.size]]);});
+  let staged:File[]|undefined;
+  f.ack.mockImplementation(async()=>{staged=takeSharedSources();});
   await start();expect(f.ack).toHaveBeenCalledOnce();expect(f.ack).toHaveBeenCalledWith({paths:['local-notes']});
+  expect(staged?.map(file=>[file.name,file.size])).toEqual([['proof.md',bytes.size]]);
  });
 });

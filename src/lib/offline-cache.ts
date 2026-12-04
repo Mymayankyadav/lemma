@@ -1,5 +1,5 @@
 import type {QueryClient} from '@tanstack/react-query'
-import type {Settings} from '../data/types'
+import type {Settings,UiPreferences} from '../data/types'
 
 /** AND-8: a bounded, read-only snapshot. Never persist auth, connector or push state. */
 export const OFFLINE_MAX_BYTES=2_000_000
@@ -13,12 +13,14 @@ export interface OfflineSettings {
  v:1
  timeZone:string
  rolloverHour:number
- ui:{mode?:'auto'|'day'|'night'}|null
+ ui:{mode:NonNullable<UiPreferences['mode']>;family?:UiPreferences['family']}|null
  preferredChat:'claude'|'chatgpt'
  defaultStyle:string
  mixDecks:boolean
  newPerDay:number
 }
+const validMode=(value:unknown):value is NonNullable<UiPreferences['mode']>=>value==='auto'||value==='day'||value==='night'
+const validFamily=(value:unknown):value is NonNullable<UiPreferences['family']>=>value==='warm'||value==='catppuccin'||value==='warm-oled'||value==='catppuccin-oled'
 /** Reject unknown or malformed persisted fields before hydration, not just on write. */
 export function isOfflineSettings(value:unknown):value is OfflineSettings {
  if(!value||typeof value!=='object'||Array.isArray(value))return false
@@ -31,11 +33,8 @@ export function isOfflineSettings(value:unknown):value is OfflineSettings {
  if(data.ui===null)return true
  if(!data.ui||typeof data.ui!=='object'||Array.isArray(data.ui))return false
  const ui=data.ui as Record<string,unknown>
- // The owner removed density and motion controls; old snapshots carrying
- // either key must not be hydrated into live Settings.
- if(Object.keys(ui).length!==1||!Object.hasOwn(ui,'mode'))return false
- if(!['auto','day','night'].includes(String(ui.mode)))return false
- return true
+ if(!Object.hasOwn(ui,'mode')||!validMode(ui.mode)||Object.keys(ui).some(key=>key!=='mode'&&key!=='family'))return false
+ return !Object.hasOwn(ui,'family')||validFamily(ui.family)
 }
 export type OfflineKey=readonly string[]
 export interface OfflineEntry {key:string[];data:unknown;savedAt:number}
@@ -46,7 +45,7 @@ export function projectOfflineSettings(settings:Settings):OfflineSettings {
  const ui=settings.ui
  return {
   v:1,timeZone:settings.timeZone,rolloverHour:settings.rolloverHour,
-  ui:ui&&(ui.mode==='auto'||ui.mode==='day'||ui.mode==='night')?{mode:ui.mode}:null,
+  ui:ui&&validMode(ui.mode)?{mode:ui.mode,...(validFamily(ui.family)?{family:ui.family}:{})}:null,
   preferredChat:settings.preferredChat,defaultStyle:settings.defaultStyle,
   mixDecks:settings.mixDecks,newPerDay:settings.newPerDay
  }
@@ -65,7 +64,8 @@ export function isOfflineKey(key:readonly unknown[],owner?:string):key is Offlin
  * Never let snake_case, kebab-case, dots or spaces bypass the offline allowlist. */
 const privateKey=(key:string):boolean=>{
  const normalized=key.replace(/[^a-z0-9]/gi,'').toLowerCase()
- return normalized==='auth'||normalized==='authscope'||normalized==='endpoint'||
+ // N261: the study offline snapshot must never persist Money's nested Home payload.
+ return normalized==='money'||normalized.startsWith('money')||normalized==='auth'||normalized==='authscope'||normalized==='endpoint'||
   /(?:connector|secret|token|authorization|credential|subscription|pushkey|widgetkey|sessionkey|password|apikey|refreshkey|p256dh|authkey|privatekey|servicerolekey|accesskey|vapidkey)/.test(normalized)
 }
 const privateValue=/(?:\/functions\/v1\/mcp\/|\/mcp\/[^\s/]+|bearer\s+\S+|SENTINEL-SECRET|sb_secret_|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b)/i

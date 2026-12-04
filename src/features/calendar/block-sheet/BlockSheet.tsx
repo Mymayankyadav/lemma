@@ -1,10 +1,13 @@
-import {useEffect,useRef, useState, type FormEvent, type ReactElement, type ReactNode} from 'react';
+import {RadioGroup} from '../../../ui/v7/RadioGroup';
+import {useEffect,useId,useLayoutEffect,useRef, useState, type ComponentType, type FormEvent, type ReactElement, type ReactNode} from 'react';
 import {getApi} from '../../../data';
 import {getTaskApi} from '../../../data/tasks';
 import type {TaskRecord} from '../../../data/tasks/contract';
 import type {ProjectSummary,CheckpointView} from '../../../data/types';
 import Dialog from '../../../ui/v6/Dialog';
 import {Button,Chip,DatePicker,Field,Picker,Segmented,Sheet} from '../../../ui/v7/components';
+import type {SheetProps} from '../../../ui/v7/Sheet';
+import {requestLayerClose} from '../../../ui/v7/layers';
 import {TimeField} from '../../../ui/v7/TimeField';
 import {formatDuration} from '../../../lib/format';
 import {Disclosure} from '../../../ui/v7/Disclosure';
@@ -15,42 +18,17 @@ import type {
   NewCalendarBlock, StudyApi,
 } from '../../../data/study/contract';
 import {useToast} from '../../../ui/Toast';
-import {dayKey} from '../model';
+import {Link} from 'react-router';
+import {useTravelCalendarLink} from '../../../data/money/travelCalendar';
 import type {CalendarBlockDraft} from './blockDraft';
+import {instantInZone,suggestedBlockStart,zonedInput} from './blockTime';
+export {instantInZone,suggestedBlockStart,zonedInput} from './blockTime';
 
 /** N220: the block lengths offered as one-tap presets. */
 const BLOCK_LENGTHS:readonly number[]=[25,50,90,120];
 const field='min-h-11 w-full min-w-0 rounded-ctl border border-edge bg-fill-1 px-3 py-2 text-body text-ink';
 const action='min-h-11 rounded-ctl border border-edge px-3 text-label font-semibold text-ink';
 
-/** Convert an instant to wall-clock input in the owner's IANA zone, not device UTC. */
-export function zonedInput(instant:string, zone:string):string {
- const parts=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',
-   day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(instant));
- const field=(key:string)=>parts.find(p=>p.type===key)?.value??'';
- return `${field('year')}-${field('month')}-${field('day')}T${field('hour')}:${field('minute')}`;
-}
-
-/** Reject invalid wall times and DST gaps; select the first occurrence at a fall-back overlap. */
-export function instantInZone(input:string,zone:string):string|null {
- if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(input))return null;
- const [y,m,d,h,min]=input.split(/[-T:]/).map(Number);
- const naive=Date.UTC(y,m-1,d,h,min);
- if(!Number.isFinite(naive)||new Date(naive).toISOString().slice(0,16)!==input)return null;
- try {
-  const offsets=new Set<number>();
-  for(const delta of [-36,-12,0,12,36]){
-   const probe=naive+delta*3600000;
-   const parts=zonedInput(new Date(probe).toISOString(),zone);
-   const [py,pm,pd,ph,pmin]=parts.split(/[-T:]/).map(Number);
-   offsets.add(Date.UTC(py,pm-1,pd,ph,pmin)-probe);
-  }
-  const matches=[...offsets].map(offset=>naive-offset)
-   .filter(time=>zonedInput(new Date(time).toISOString(),zone)===input)
-   .sort((a,b)=>a-b);
-  return matches.length?new Date(matches[0]).toISOString():null;
- }catch{return null}
-}
 export function blockFormInput(values:{
  title:string;kind:CalendarBlockKind;start:string;end:string;zone:string;
  original?:Pick<CalendarBlockDraft,'startsAt'|'endsAt'>;
@@ -82,16 +60,6 @@ function originalInput(block:CalendarBlockRecord,zone:string) {
    end:zonedInput(block.endsAt,zone),status:block.status};
 }
 
-/** Prefer the next 30-minute slot, not the already elapsed 09:00 default. */
-export function suggestedBlockStart(date:string,zone:string,now:Date=new Date()):string{
- if(date!==dayKey(now,zone))return date+'T09:00';
- const wall=zonedInput(now.toISOString(),zone);
- const [day,hour,minute]=[wall.slice(0,10),Number(wall.slice(11,13)),Number(wall.slice(14,16))];
- const next=Math.floor((hour*60+minute)/30+1)*30;
- if(next<1440)return day+'T'+String(Math.floor(next/60)).padStart(2,'0')+':'+String(next%60).padStart(2,'0');
- const following=new Date(Date.parse(day+'T12:00:00Z')+86400000).toISOString().slice(0,10);
- return following+'T00:00';
-}
 function oneHourLater(wall:string):string{
  const [day,hour,minute]=[wall.slice(0,10),Number(wall.slice(11,13)),Number(wall.slice(14,16))];
  const plus=hour*60+minute+60;
@@ -106,6 +74,11 @@ function endAfter(start:string,zone:string,minutes?:number):string{
 export interface BlockSheetProps {
  /** v7 shell: the same form, drawn with the kit's sheet and controls. */
  v7?:boolean;
+ frame?:ComponentType<SheetProps>;
+ focusTitle?:boolean;
+ returnTarget?:()=>HTMLElement|null;
+ onPlaceInCalendar?:(draft:CalendarBlockDraft)=>void;
+ onShowInCalendar?:(block:CalendarBlockRecord,draft?:CalendarBlockDraft)=>void;
  /** Hand-over from quick-add: keep the typed title, the linked task and the chosen length. */
  initialTitle?:string;initialTaskId?:string;initialProjectId?:string;initialMinutes?:number;draft?:CalendarBlockDraft;
  block:CalendarBlockRecord|null;
@@ -113,29 +86,33 @@ export interface BlockSheetProps {
 }
 type Frame=(props:{title:string;eyebrow:string;onClose:()=>void;busy:boolean;footer:ReactNode;children:ReactNode})=>ReactElement;
 const V6Frame:Frame=props=><Dialog {...props}/>;
-export default function BlockSheet({block,date,zone:pageZone,initialStart,onClose,onRefresh,v7=false,initialTitle,initialTaskId,initialMinutes,draft,initialProjectId}:BlockSheetProps) {
+function MoneyTravelLink({blockId}:{blockId:string}){
+ const link=useTravelCalendarLink({blockId}).data;
+ return link?<Link className="v7-button v7-secondary" data-v7-state="button" to={'/money/d/'+encodeURIComponent(link.decisionId)}><span className="v7-button-label">Open travel decision in Money</span></Link>:null;
+}
+export default function BlockSheet({block,date,zone:pageZone,initialStart,onClose,onRefresh,v7=false,initialTitle,initialTaskId,initialMinutes,draft,initialProjectId,frame:V7Frame=Sheet,focusTitle=false,returnTarget,onPlaceInCalendar,onShowInCalendar}:BlockSheetProps) {
  const zone=draft?.zone??pageZone;
  const Frame=V6Frame;
  const look={field,action,primary:action+' bg-amber text-amber-ink',danger:action+' lemma-destructive',label:'text-label',error:'text-label text-again',note:'text-label text-ink-2',
   seg:'ui-segmented flex min-h-12 gap-1 rounded-ctl bg-well p-1',segOn:'min-h-11 flex-1 rounded-ctl px-3 text-label font-semibold bg-raised-2 text-ink',segOff:'min-h-11 flex-1 rounded-ctl px-3 text-label font-semibold text-ink-3',confirm:'rounded-ctl border border-edge p-3'};
- const busy=useRef(false);
+ const busy=useRef(false),formId=useId();
  const requested=initialStart&&Number.isFinite(Date.parse(initialStart))&&/Z$|[+-]\d\d:\d\d$/.test(initialStart)
   ?zonedInput(initialStart,zone):null;
  const proposed=draft?zonedInput(draft.startsAt,zone):requested??suggestedBlockStart(date,zone);
  const notify=useToast();
  const [current,setCurrent]=useState(block);
- const [title,setTitle]=useState(block?.title??draft?.title??initialTitle??'');
+ const [title,setTitle]=useState(draft?.title??block?.title??initialTitle??'');
  const titleEdited=useRef(false);
- const [kind,setKind]=useState<CalendarBlockKind>(block?.kind??draft?.kind??'study');
- const [start,setStart]=useState(block?zonedInput(block.startsAt,zone):proposed);
- const [end,setEnd]=useState(block?zonedInput(block.endsAt,zone):draft?zonedInput(draft.endsAt,zone):endAfter(proposed,zone,initialMinutes));
- const [status,setStatus]=useState<CalendarBlockStatus>(block?.status??'planned');
+ const [kind,setKind]=useState<CalendarBlockKind>(draft?.kind??block?.kind??'study');
+ const [start,setStart]=useState(draft?proposed:block?zonedInput(block.startsAt,zone):proposed);
+ const [end,setEnd]=useState(draft?zonedInput(draft.endsAt,zone):block?zonedInput(block.endsAt,zone):endAfter(proposed,zone,initialMinutes));
+ const [status,setStatus]=useState<CalendarBlockStatus>(draft?.status??block?.status??'planned');
  const [projects,setProjects]=useState<ProjectSummary[]>([]);
  const [tasks,setTasks]=useState<TaskRecord[]>([]);
  const [checkpoints,setCheckpoints]=useState<CheckpointView[]>([]);
- const [projectId,setProjectId]=useState(block?.projectId??draft?.projectId??initialProjectId??'');
- const [checkpointId,setCheckpointId]=useState(block?.checkpointId??'');
- const [taskId,setTaskId]=useState(block?.taskId??(draft?draft.taskId:initialTaskId)??'');
+ const [projectId,setProjectId]=useState((draft?draft.projectId:block?.projectId??initialProjectId)??'');
+ const [checkpointId,setCheckpointId]=useState((draft?draft.checkpointId:block?.checkpointId)??'');
+ const [taskId,setTaskId]=useState((draft?draft.taskId:block?.taskId??initialTaskId)??'');
  const [linksError,setLinksError]=useState('');
  useEffect(()=>{
   if(!v7||block||draft||!initialTaskId||initialTitle)return;
@@ -173,7 +150,34 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
  },[projectId,projects]);
  const [saving,setSaving]=useState(false);
  const [confirmDelete,setConfirmDelete]=useState(false);
+ const confirmation=useRef<HTMLDivElement>(null),deleteAction=useRef<HTMLDivElement>(null);
+ useLayoutEffect(()=>{
+  if(!v7||!confirmDelete||!confirmation.current)return;
+  confirmation.current.querySelector('button')?.focus({preventScroll:true});
+  confirmation.current.scrollIntoView?.({block:'end',inline:'nearest'});
+ },[v7,confirmDelete]);
  const [error,setError]=useState('');
+ const newBaseline=useRef({title:initialTitle??'',kind:draft?.kind??'study',start,end,
+  projectId:draft?.projectId??initialProjectId??'',checkpointId:draft?.checkpointId??'',taskId:draft?.taskId??initialTaskId??'',status:'planned'});
+ const baseline=current?{...originalInput(current,zone),projectId:current.projectId??'',checkpointId:current.checkpointId??'',taskId:current.taskId??''}:newBaseline.current;
+ const dirty=(current?title!==baseline.title:titleEdited.current&&title!==baseline.title||!!draft?.title.trim())||kind!==baseline.kind||start!==baseline.start||end!==baseline.end||
+  status!==baseline.status||projectId!==baseline.projectId||checkpointId!==baseline.checkpointId||taskId!==baseline.taskId;
+ const original=draft??current??undefined;
+ const linkedSubject=projects.find(p=>p.id===projectId)?.subject.id??(projectId===current?.projectId?current?.subjectId:null)??
+  (projectId===(draft?.projectId??'')?draft?.subjectId:null)??null;
+
+ function calendarDraft():CalendarBlockDraft{
+  const times=blockFormInput({title:title.trim()||'Study block',kind,start,end,zone,original});
+  return {title,kind,zone,startsAt:times.startsAt,endsAt:times.endsAt,status,
+   projectId:kind==='study'?projectId||null:null,subjectId:kind==='study'?linkedSubject:null,
+   checkpointId:kind==='study'?checkpointId||null:null,taskId:taskId||null};
+ }
+ function showInCalendar(){
+  try{
+   if(current){onShowInCalendar?.(current,dirty?calendarDraft():undefined);}
+   else onPlaceInCalendar?.(calendarDraft());
+  }catch(error){setError(error instanceof Error?error.message:'Check the block details.');}
+ }
 
  function restore(record:CalendarBlockRecord) {
   setCurrent(record);
@@ -205,12 +209,8 @@ export default function BlockSheet({block,date,zone:pageZone,initialStart,onClos
   event.preventDefault();if(busy.current)return;
   let input:NewCalendarBlock;
   try{
-   input=blockFormInput({title,kind,start,end,zone,original:draft});
-   const project=projects.find(p=>p.id===projectId);
-   input={...input,projectId:projectId||null,
-    subjectId:project?.subject.id??(projectId===current?.projectId?current?.subjectId:null)??
-     (projectId===(draft?.projectId??'')?draft?.subjectId:null)??null,
-    checkpointId:checkpointId||null,taskId:taskId||null};
+   input=blockFormInput({title,kind,start,end,zone,original});
+   input={...input,projectId:projectId||null,subjectId:linkedSubject,checkpointId:checkpointId||null,taskId:taskId||null};
   }
   catch(e){setError(e instanceof Error?e.message:'Invalid block details.');return;}
   busy.current=true;setSaving(true);setError('');setConfirmDelete(false);
@@ -283,12 +283,17 @@ const day=start.slice(0,10);
   const statuses:Record<string,CalendarBlockStatus>={Planned:'planned',Done:'done',Cancelled:'cancelled'};
   const blockLength=Math.round((Date.parse(instantInZone(end,zone)??'')-Date.parse(instantInZone(start,zone)??''))/60000)||0;
   // N125 (kit rule R1 · F17/F39): the footer holds Cancel and the primary action on one row; Delete is the body's last item.
-  return <Sheet open onClose={onClose} title={current?'Edit time block':'New time block'} eyebrow="Time block" footer={<>
-    <Button variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-    <button type="submit" form="n121-block-form" className="v7-button v7-primary" disabled={saving}><span>{saving?'Saving…':current?'Save changes':'Create block'}</span></button>
+  return <V7Frame open onClose={onClose} dirty={dirty} focusTitle={focusTitle} returnTarget={returnTarget} title={current?'Edit time block':'New time block'} eyebrow="Time block" footer={<>
+    {onPlaceInCalendar?<Button variant="secondary" disabled={saving} onClick={showInCalendar}>Place in Calendar</Button>:
+     <Button variant="ghost" disabled={saving} onClick={event=>{
+      const dialog=event.currentTarget.closest('dialog');
+      if(dialog)requestLayerClose(dialog,'close');
+      else onClose();
+     }}>Cancel</Button>}
+    <button type="submit" form={formId} className="v7-button v7-primary" disabled={saving}><span>{saving?'Saving…':current?'Save changes':'Create block'}</span></button>
    </>}>
    {otherZone&&<p className="v7-meta">Planned in {current!.timeZone.split('/').pop()?.replace(/_/g,' ')} time.</p>}
-   <form id="n121-block-form" noValidate onSubmit={event=>{void save(event);}} className="v7-bs">
+   <form id={formId} noValidate onSubmit={event=>{void save(event);}} className="v7-bs">
     {/* N220 (Owner report): no autofocus, so the keyboard opens only when the title is tapped; Start and End are typed
         times and the length is a choice of presets, instead of three full-day rulers. */}
     <Field label="Title" aria-label="Calendar block title" placeholder="e.g. Compactness problems" maxLength={200} value={title} onChange={event=>{titleEdited.current=true;setTitle(event.target.value);}}/>
@@ -317,36 +322,36 @@ const day=start.slice(0,10);
     {current&&<Picker label="Status" value={Object.keys(statuses).find(key=>statuses[key]===status)??'Planned'} options={Object.keys(statuses)} onChange={text=>setStatus(statuses[text]??'planned')}/>}
     </Disclosure>
     {error&&<p role="alert" className="v7-alert">{error}</p>}
-    {current&&!confirmDelete&&<div className="v7-sheet-danger-zone"><Button small variant="ghost" destructive disabled={saving} onClick={()=>setConfirmDelete(true)}>Delete</Button></div>}
-    {current&&confirmDelete&&<div className="v7-bs-confirm">
+    {isFlagOn('money')&&current?.kind==='busy'&&<MoneyTravelLink blockId={current.id}/>}
+    {current&&onShowInCalendar&&<Button variant="secondary" disabled={saving} onClick={showInCalendar}>Show in Calendar</Button>}
+    {current&&!confirmDelete&&<div ref={deleteAction} className="v7-sheet-danger-zone"><Button small variant="ghost" destructive disabled={saving} onClick={()=>setConfirmDelete(true)}>Delete</Button></div>}
+    {current&&confirmDelete&&<div ref={confirmation} className="v7-bs-confirm">
      <p>Delete this block? You can restore it with Undo.</p>
-     <div className="v7-od-actions"><Button small disabled={saving} onClick={()=>setConfirmDelete(false)}>Keep block</Button>
+     <div className="v7-od-actions"><Button small disabled={saving} onClick={()=>{
+      setConfirmDelete(false);requestAnimationFrame(()=>deleteAction.current?.querySelector('button')?.focus());
+     }}>Keep block</Button>
       <Button small destructive disabled={saving} onClick={()=>{void remove();}}>Confirm delete block</Button></div>
     </div>}
    </form>
-  </Sheet>;
+  </V7Frame>;
  }
  return <Frame title={current?'Edit time block':'New time block'} eyebrow={eyebrow}
    onClose={onClose} busy={saving} footer={<>
     {current&&!confirmDelete&&<button type="button" className={look.danger+' mr-auto'} disabled={saving}
       onClick={()=>setConfirmDelete(true)}>Delete block</button>}
     <button type="button" className={look.action} disabled={saving} onClick={onClose}>Cancel</button>
-    <button type="submit" form="n121-block-form" className={look.primary} disabled={saving}>
+    <button type="submit" form={formId} className={look.primary} disabled={saving}>
       {saving?'Saving…':current?'Save changes':'Create block'}
     </button>
    </>}>
    {otherZone&&<p className={look.note}>Planned in {current!.timeZone.split('/').pop()?.replace(/_/g,' ')} time.</p>}
-   <form id="n121-block-form" noValidate onSubmit={event=>{void save(event);}} className="flex flex-col gap-3">
+   <form id={formId} noValidate onSubmit={event=>{void save(event);}} className="flex flex-col gap-3">
     <label className={look.label}>Title
      <input aria-label="Calendar block title" className={look.field} placeholder="e.g. Compactness problems" autoFocus maxLength={200} value={title}
        onChange={event=>setTitle(event.target.value)}/>
     </label>
-    <div role="radiogroup" aria-label="Calendar block type" className={look.seg}>
-     {(['study','busy'] as const).map(value=><button key={value} type="button" role="radio" aria-checked={kind===value}
-      onClick={()=>setKind(value)}
-      className={kind===value?look.segOn:look.segOff}>
-      {value==='study'?'Study':'Busy'}</button>)}
-    </div>
+    <RadioGroup label="Calendar block type" className={look.seg} value={kind} onChange={setKind}
+     options={(['study','busy'] as const).map(value=>({value,className:kind===value?look.segOn:look.segOff,children:value==='study'?'Study':'Busy'}))}/>
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
      <label className={look.label}>Date
       <input aria-label="Calendar block date" type="date" className={look.field}

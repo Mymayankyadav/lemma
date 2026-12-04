@@ -8,7 +8,9 @@ import tailwindcss from '@tailwindcss/vite';
 import {VitePWA} from 'vite-plugin-pwa';
 import {FLAG_DEFAULTS,resolveFlags} from './src/flags';
 import {prePaintPaper} from './src/app/paper';
+import {colourThemes} from './src/styles/colourThemes';
 import {shouldBundlePushWorker, shouldStartPushWorker} from './src/lib/push-build-flag';
+import {documentPreloadBudget} from './scripts/ui-audit/document-preloads';
 import inkModel from './public/models/tutor-symbols/detypify-0.3.0-lemma-v1/manifest.json' with {type:'json'};
 
 const allowOverrides = process.env.VITE_ALLOW_FLAG_OVERRIDES === '1';
@@ -17,7 +19,7 @@ const pushAutoStart = shouldStartPushWorker(FLAG_DEFAULTS.notificationsPush, all
 // Splash and installed-window colours follow the default shell: under v7 the Day paper page, matching the graph-paper
 // Notebook icon (D3 = C); under v6 the Graph-night page. Rolling v7Shell back flips these with it.
 // The build's own flags decide (production builds ignore overrides, so they follow FLAG_DEFAULTS).
-const installColour = resolveFlags({allowOverrides, envFlags: process.env.VITE_FLAGS ?? ''}).v7Shell ? '#F8F5F0' : '#13171D';
+const installColour = resolveFlags({allowOverrides, envFlags: process.env.VITE_FLAGS ?? ''}).v7Shell ? '#FAF9F5' : '#262624';
 // G0 (v7 UX audit r3): the papers index.html paints before the app loads follow the build's v7 flag.
 const paper = prePaintPaper(resolveFlags({allowOverrides, envFlags: process.env.VITE_FLAGS ?? ''}).v7Shell);
 const tutorModelDir = `models/tutor-symbols/${inkModel.assetSetVersion}`;
@@ -69,8 +71,8 @@ export default defineConfig(({mode})=>{const android=mode==='android';return {
  ...(android?{define:Object.fromEntries(Object.entries(loadEnv('production',process.cwd(),'VITE_'))
   .filter(([key])=>!(key in process.env)).map(([key,value])=>['import.meta.env.'+key,JSON.stringify(value)]))}:{}),
  plugins:[
-  {name:'lemma-pre-paint-paper',transformIndexHtml:(html:string)=>html.replaceAll('__PAPER_DAY__',paper.day).replaceAll('__PAPER_NIGHT__',paper.night)},
-  react(),tailwindcss(),tutorSymbolAssets(),
+  {name:'lemma-pre-paint-paper',transformIndexHtml:(html:string)=>html.replaceAll('__PAPER_DAY__',paper.day).replaceAll('__PAPER_NIGHT__',paper.night).replace('__COLOUR_THEMES__',JSON.stringify(colourThemes))},
+  react(),tailwindcss(),tutorSymbolAssets(),documentPreloadBudget(),
   // URL-only overrides require a distinct SW script URL: query params on the page
   // are not available to the service worker when it first evaluates.
   ...(allowOverrides&&!android ? [{
@@ -129,7 +131,7 @@ export default defineConfig(({mode})=>{const android=mode==='android';return {
    },
    workbox:{
     ...(pushEnabled ? {importScripts:['/lemma/lemma-push-worker.js']} : {}),
-    globPatterns:['**/*.{js,css,html,png,svg,woff2}'],
+    globPatterns:['**/*.{js,css,html,png,svg,woff2}', 'assets/ort-wasm-simd-threaded-*.mjs'],
     // Store-listing screenshots are published for Play/PWA installability,
     // not app runtime. Keep them out of first-install Workbox downloads.
     // Model bytes are verified and cached lazily after Draw opens. The worker entry is part of the app shell.

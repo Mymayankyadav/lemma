@@ -63,7 +63,11 @@ describe('N239 MCP integrity',()=>{
   const token='a'.repeat(64);c.db.rpc=vi.fn(async()=>({data:{token,counts:{projects:1,notes:25}},error:null}));
   expect(await remove(c,{target:'proofs',confirm:false})).toBe('proofs: 1 projects, 25 notes. Confirm before deleting. previewToken: '+token);
   expect(from.mock.calls.map(([table])=>table)).toEqual(['projects']);expect(c.batch).toEqual([]);
+  from.mockClear();
   await expect(remove(c,{target:'proofs',confirm:true})).rejects.toThrow(/previewToken/);
+  await expect(remove(c,{target:'proofs',confirm:true,previewToken:'z'.repeat(64)})).rejects.toThrow(/previewToken/);
+  expect(from).not.toHaveBeenCalled();
+  expect(c.batch).toEqual([]);
   await remove(c,{target:'proofs',confirm:true,previewToken:token});
   expect(c.batch[0]).toEqual({op:'delete',table:'projects',where:{id:'p'},expectedScope:token});
  });

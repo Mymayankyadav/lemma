@@ -1,0 +1,68 @@
+import {useEffect} from 'react';
+import {v7ScreenFor} from '../../app/v7Kit';
+
+/**
+ * Quiet Grounds (Lemma background pack): muted, text-free page backgrounds, one per screen and a few for states,
+ * each in light (warm paper) and dark (warm graphite), wide and portrait. They are the "Quiet grounds" paper/sky
+ * choice (the default with Beta testing) for the warm theme family; every other choice, Reduce effects and the other
+ * colour families keep their own page. Decorative only: content stays on solid cards in the quiet middle.
+ */
+const GROUP: Record<string, string> = {
+  'first-terrace': 'study', 'fore-edge': 'study', 'span-study': 'study', counterprint: 'study', 'spline-bed': 'study', 'constant-period': 'study',
+  'folded-watersheds': 'navigation', 'branch-atlas': 'navigation', 'tidal-almanac': 'navigation', 'caustic-index': 'navigation',
+  'tension-loom': 'navigation', 'chamber-sequence': 'navigation',
+  'courtyard-threshold': 'states', 'unfilled-folio-shelf': 'states', 'fogbound-beacon': 'states', 'tracing-the-contours': 'states',
+  'constellated-mend': 'states', 'a-settled-roost': 'states',
+  'contour-cairn': 'progress', 'sunday-concertina': 'progress', 'paper-corona': 'progress', 'cedar-braid': 'progress',
+  'coin-stack': 'money', 'receipt-ribbon': 'money', 'terraced-field': 'money', waymark: 'money',
+  'quiet-hourglass': 'progress', 'bindery-press': 'progress',
+};
+export type Ground = keyof typeof GROUP;
+/** The ground each screen opens on (the pack's own purpose for each design). */
+const SCREEN: Record<string, Ground> = {
+  today: 'first-terrace', focus: 'constant-period', paths: 'folded-watersheds', path: 'chamber-sequence', checkpoint: 'span-study',
+  tutor: 'fore-edge', session: 'fore-edge', card: 'counterprint', cards: 'counterprint', review: 'counterprint', 'review-run': 'counterprint',
+  practice: 'counterprint', 'review-done': 'paper-corona', 'close-day': 'a-settled-roost', atlas: 'branch-atlas', calendar: 'tidal-almanac',
+  tasks: 'tension-loom', 'plan-proposal': 'tension-loom', inbox: 'caustic-index', progress: 'contour-cairn', log: 'sunday-concertina',
+  money: 'cedar-braid', settings: 'bindery-press', 'sign-in': 'courtyard-threshold',
+};
+export function groundForRoute(pathname: string, search = ''): Ground | undefined {
+  const screen = v7ScreenFor(pathname, search);
+  if (screen === 'money') {
+    const section = pathname.split('/')[2];
+    if (!section) return 'coin-stack';
+    if (section === 'spend') return 'receipt-ribbon';
+    if (section === 'invest') return 'terraced-field';
+    if (section === 'decisions') return 'waymark';
+  }
+  if (screen === 'path' && /[?&]tab=exam\b/.test(search)) return 'quiet-hourglass';
+  if (pathname === '/pad' || pathname.startsWith('/pad/')) return 'spline-bed';
+  return screen ? SCREEN[screen] : undefined;
+}
+let routeGround: Ground | undefined;
+const states: Ground[] = [];
+function apply() {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement, ground = states.at(-1) ?? routeGround;
+  if (!ground) {
+    root.removeAttribute('data-v7-ground');
+    for (const v of ['light-wide', 'light-portrait', 'dark-wide', 'dark-portrait']) root.style.removeProperty('--v7-ground-' + v);
+    return;
+  }
+  root.setAttribute('data-v7-ground', ground);
+  const base = import.meta.env.BASE_URL + 'grounds/' + GROUP[ground] + '/' + ground + '/';
+  for (const [tone, shape] of [['light', 'wide'], ['light', 'portrait'], ['dark', 'wide'], ['dark', 'portrait']])
+    root.style.setProperty(`--v7-ground-${tone}-${shape}`, `url("${base}${shape}-${tone}.svg")`);
+}
+/** The shell keeps the page's ground in step with the route. */
+export function useRouteGround(pathname: string, search: string) {
+  useEffect(() => {routeGround = groundForRoute(pathname, search); apply();}, [pathname, search]);
+}
+/** A state (first run, nothing due, an empty library, an error, offline) shows its own ground while it is on screen. */
+export function useStateGround(ground: Ground | undefined) {
+  useEffect(() => {
+    if (!ground) return;
+    states.push(ground); apply();
+    return () => {const at = states.lastIndexOf(ground); if (at >= 0) states.splice(at, 1); apply();};
+  }, [ground]);
+}

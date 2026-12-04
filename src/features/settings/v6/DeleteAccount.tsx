@@ -29,18 +29,23 @@ export function useAccountDeletion(){
    if(response.error||response.data?.deleted!==true)
     throw Error('Could not verify complete account deletion. Your account may still exist.');
    if(authGeneration()!==generation||authOwner()!==ownerId){
-    notify('Account deleted. Local Pad and tutor data may remain on this device because the active account changed.');
+    notify('Account deleted. Local Pad, tutor and Money data may remain on this device because the active account changed.');
     return;
    }
-   // Fence tutor callbacks synchronously, then wait for both stores before signing out.
-   const [tutorRemoved,padsRemoved]=await Promise.all([
+   // Fence tutor callbacks synchronously, then clear each device store before signing out.
+   const [tutorRemoved,padsRemoved,moneyRemoved,moneyIntakeRemoved]=await Promise.all([
     !ownerId||removeDeletedOwnerTutorData(ownerId,generation),
     !ownerId||import('../../pad/padCheckpoint').then(pad=>pad.removeDeletedOwnerPads(ownerId,generation)).catch(()=>false),
+    !ownerId||import('../../../data/money/outbox').then(money=>money.removeDeletedOwnerMoneyOutbox(ownerId,generation)).catch(()=>false),
+    !ownerId||import('../../../platform/money').then(money=>money.removeDeletedOwnerMoneyIntake(ownerId,generation)).catch(()=>false),
    ]);
-   const removed=tutorRemoved&&padsRemoved;
+   const remaining=[!(tutorRemoved&&padsRemoved)&&'local Pad and tutor data',!moneyRemoved&&'pending Money entries'].filter(Boolean).join(' and ');
    if(authGeneration()!==generation||authOwner()!==ownerId)return;
    await owner.auth.signOut();
-   notify(removed?'Account deleted':'Account deleted. Clear this site’s storage to remove remaining local Pad and tutor data.',{tone:removed?'success':'normal'});
+   const alertNotice=!moneyIntakeRemoved?' Clear Lemma’s app storage in Android settings to remove the remaining alert data.':'';
+   const siteNotice=remaining?` Clear this site’s storage to remove remaining ${remaining}.`:'';
+   const cleanupNotice=siteNotice+alertNotice;
+   notify(cleanupNotice?`Account deleted.${cleanupNotice}`:'Account deleted',{tone:cleanupNotice?'normal':'success'});
    navigate('/sign-in',{replace:true});
   }catch(e){
    setError(e instanceof Error?e.message:'Account deletion could not be verified');

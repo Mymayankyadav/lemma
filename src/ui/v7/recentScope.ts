@@ -1,9 +1,20 @@
-import {authGeneration,authOwner,onAccountChange} from '../../data/authBoundary';
+import {authGeneration,authOwner,authSignedOut,onAccountChange} from '../../data/authBoundary';
+import {readDeviceSession} from '../../data/deviceSession';
 import {getDemoProfile,getMode} from '../../data/mode';
 
+const liveSession=(owner:string|null,generation:number)=>JSON.stringify(['live',owner,generation]);
 /** A render/write belongs to one account session, including sign-out and demo transitions. */
 export function recentSession():string {
- return JSON.stringify(getMode()==='demo'?['demo',getDemoProfile()]:['live',authOwner(),authGeneration()]);
+ return getMode()==='demo'?JSON.stringify(['demo',getDemoProfile()]):liveSession(authOwner(),authGeneration());
+}
+/** A saved notebook can mount before the SDK publishes its first identity. */
+export function recentSessionForMountedView():string {
+ if(getMode()==='live'&&!authSignedOut()&&!authOwner()){
+  const restored=readDeviceSession();
+  // Bind only to the first auth publication if it verifies the restored owner.
+  if(restored)return liveSession(restored.ownerId,authGeneration()+1);
+ }
+ return recentSession();
 }
 export function subscribeRecentSession(update:()=>void):()=>void {
  const release=onAccountChange(update);

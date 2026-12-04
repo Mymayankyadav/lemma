@@ -2,13 +2,15 @@
 -- repository's existing future-dated receipt cutover. No applied migration changes.
 -- The privileged receipt helpers cannot be called by browsers directly. This
 -- narrow definer authenticates the owner and scopes every target before using them.
-create function public.create_note_atomic(p_operation uuid,p_input jsonb) returns jsonb
+create function public.create_note_atomic(p_operation uuid,p_input jsonb,p_owner uuid) returns jsonb
 language plpgsql security definer set search_path='' as $note_create$
 declare
  u uuid:=auth.uid(); p public.projects%rowtype; cp uuid; n public.notes%rowtype;
  saved jsonb; result jsonb; a bigint;
 begin
- if u is null or current_setting('role',true) is distinct from 'authenticated' then
+ -- Bind the draft to the owner the client captured before the asynchronous
+ -- request. A different account may have a path with the same slug.
+ if u is null or p_owner is distinct from u or current_setting('role',true) is distinct from 'authenticated' then
   raise exception 'Authenticated owner required' using errcode='42501';
  end if;
  if p_operation is null or jsonb_typeof(p_input) is distinct from 'object'
@@ -48,5 +50,5 @@ begin
  return public.lemma_trusted_receipt_finish(u,p_operation,'note_create',p_input,result);
 end
 $note_create$;
-revoke all on function public.create_note_atomic(uuid,jsonb) from public,anon,service_role;
-grant execute on function public.create_note_atomic(uuid,jsonb) to authenticated;
+revoke all on function public.create_note_atomic(uuid,jsonb,uuid) from public,anon,service_role;
+grant execute on function public.create_note_atomic(uuid,jsonb,uuid) to authenticated;

@@ -12,7 +12,11 @@ under the accompanying SIL Open Font License 1.1 text.
 
 The API returns identical variable binaries for the individual Newsreader and
 Instrument Sans weights; those binaries are deduplicated and declared with
-weight ranges in fonts.css. Family names are prefixed with `Lemma v7` to avoid
+weight ranges in fonts.css. N293 restricts the two preloaded faces to those
+same CSS ranges using `fonttools varLib.instancer`: `wght=400:500` for
+Newsreader and `wght=400:600` for Instrument Sans. This keeps their Latin
+character maps and variation within the declared weights. The two files
+total 66,248 bytes, down from 88,176. Family names are prefixed with `Lemma v7` to avoid
 changing legacy Google Fonts rendering. Only Newsreader normal500 and
 Instrument Sans normal400 are preloaded. The remaining faces load on use.
 The v7 directory is excluded from global service worker precache, so a v6 visit

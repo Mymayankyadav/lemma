@@ -1,5 +1,6 @@
-import {useMemo} from 'react';
+import {useMemo,useRef} from 'react';
 import {renderMarkdown} from '../lib/render';
+import {useMathOverflow} from './useMathOverflow';
 import './math.css';
 
 // Project titles, stage names and the current checkpoint often occur in
@@ -35,6 +36,8 @@ export function renderInlineTex(source:string):string {
 /** Inline tutor-authored Markdown/LaTeX. Used inside headings, chips and prose. */
 export function Tex({source,className=''}:{source:string;className?:string}){
  const html=useMemo(()=>renderInlineTex(source),[source]);
- return <span className={`lemma-math lemma-tex-inline ${className}`} dangerouslySetInnerHTML={{__html:html}}/>;
+ const root=useRef<HTMLSpanElement>(null);
+ useMathOverflow(root,html);
+ return <span ref={root} className={`lemma-math lemma-tex-inline ${className}`} dangerouslySetInnerHTML={{__html:html}}/>;
 }
 export default Tex;

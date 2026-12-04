@@ -1,6 +1,7 @@
 import {useEffect, useState, type ReactNode} from 'react';
 import {isFlagOn} from '../../flags';
-import {Button, Sheet} from '../../ui/v7/components';
+import {Button} from '../../ui/v7/Controls';
+import {Sheet} from '../../ui/v7/Sheet';
 import {useMinWidth} from './useMinWidth';
 import './margin.css';
 

@@ -1,5 +1,5 @@
 import {publishAuth} from '../authBoundary';
-import {readDeviceSession} from '../deviceSession'
+import {deviceSessionId,publishDeviceSessionChange,readDeviceSession} from '../deviceSession'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { LemmaError } from '../api'
 import { supabasePublishableKey, supabaseUrl } from '../env'
@@ -20,11 +20,17 @@ export function liveClient(): SupabaseClient {
       detectSessionInUrl: true,
     },
   })
+  let previousSessionId: string | null = null
   instance.auth.onAuthStateChange((event, session) => {
     // The SDK can emit this after a transient failure refreshing an expired token.
     // It retains the session in storage and emits SIGNED_OUT for a real logout.
     if (event === 'INITIAL_SESSION' && !session && readDeviceSession()) return
     publishAuth(session?.user ? {id:session.user.id,email:session.user.email} : null)
+    const sessionId = session ? deviceSessionId(session.access_token, session.user.id) : null
+    if (sessionId !== previousSessionId) {
+      previousSessionId = sessionId
+      publishDeviceSessionChange()
+    }
   })
   return instance
 }

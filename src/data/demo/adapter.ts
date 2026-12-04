@@ -23,8 +23,6 @@ import type {
 import { LemmaError } from "../api";
 import { makeDemoNotifyData } from "./notify-fixture";
 import { mergeNotifyPrefs } from "../notify";
-import {createDemoConcept,updateDemoConcept,reparentDemoConcept,editDemoLink,
- previewDemoConceptMerge,mergeDemoConcept,demoConceptVersion} from './atlas-command';
 import {decodeCardPageCursor,encodeCardPageCursor,olderThanKey} from "../card-cursor";
 import type {
   AtlasGraph,
@@ -47,6 +45,8 @@ import type {
   Project,
   ProjectDetail,
   ProjectSummary,
+  ProjectDeletePreview,
+  ProjectDeletion,
   Proposal,
   QueueFilter,
   RecordReviewInput,
@@ -69,6 +69,7 @@ import type {
   DemoSource,
   DemoStore,
 } from "./model";
+import {demoConceptVersion} from './model';
 import fixtureText from "./fixture.json?raw";
 import {SOURCE_SEARCH_LIMIT,sourceSearchTerm} from '../source-search';
 import { hydrateFixture } from "./hydrate";
@@ -866,6 +867,7 @@ export class DemoAdapter implements LemmaApi {
       title: cp.title,
       position: cp.position,
       stage: cp.stage ?? null,
+      ...(cp.proposalId?{proposalId:cp.proposalId}:{}),
       dueOn: cp.dueOn ?? null,
       demonstratedAt: cp.demonstratedAt ?? null,
       ui: uiOverride??this.cpUi(cp),
@@ -1239,6 +1241,98 @@ export class DemoAdapter implements LemmaApi {
         .forEach((s,i) => { s.position = i; });
     });
   }
+  async listArchivedProjects() {
+    const stored=new Map(this.store.projects.map(project=>[project.id,project.deletion]));
+    return (await this.listProjects()).filter(project=>project.status==='archived').map(project=>{
+      const deletion=stored.get(project.id);
+      return deletion?{...project,deletion:{requestedAt:deletion.requestedAt,purgeAfter:deletion.purgeAfter}}:project;
+    });
+  }
+  /** N299: the concepts a path touches (its checkpoints' and notes'), as the live preview and purge count them. */
+  private projectConceptIds(id: string): string[] {
+    const ids=new Set<string>();
+    for(const checkpoint of this.store.checkpoints)if(checkpoint.projectId===id)for(const concept of checkpoint.conceptIds)ids.add(concept);
+    for(const note of this.store.notes)if(note.projectId===id&&note.conceptId)ids.add(note.conceptId);
+    for(const misconception of this.store.misconceptions)if(misconception.projectId===id&&misconception.conceptId)ids.add(misconception.conceptId);
+    return [...ids].filter(concept=>this.store.concepts.some(row=>row.id===concept));
+  }
+  private ownPath(id: string) {
+    const project=this.projectById(id);
+    if(project.system)throw new LemmaError("not_found","Path not found");
+    return project;
+  }
+  async getProjectDeletePreview(id: string): Promise<ProjectDeletePreview> {
+    const project=this.ownPath(id),concepts=this.projectConceptIds(id);
+    const usesConcept=(projectId:string,concept:string)=>this.store.checkpoints.some(k=>k.projectId===projectId&&k.conceptIds.includes(concept))
+      ||this.store.notes.some(n=>n.projectId===projectId&&n.conceptId===concept);
+    const others=this.store.projects.filter(p=>p.id!==id&&!p.system);
+    const shared=concepts.filter(concept=>others.some(p=>usesConcept(p.id,concept)));
+    const notes=this.store.notes.filter(note=>note.projectId===id);
+    return {title:project.title,checkpoints:this.store.checkpoints.filter(c=>c.projectId===id).length,
+      sessions:this.store.sessions.filter(s=>s.projectId===id).length,cards:notes.reduce((n,note)=>n+note.cards.length,0),
+      sources:this.store.sources.filter(s=>s.projectId===id).length,timeEntries:0,tasks:0,calendarBlocks:0,
+      concepts:concepts.length,sharedConcepts:shared.length,
+      sharedPaths:others.filter(p=>shared.some(concept=>usesConcept(p.id,concept))).map(p=>p.title)};
+  }
+  async trashProject(id: string, confirmTitle: string): Promise<ProjectDeletion> {
+    return this.transaction(()=>{
+      const project=this.ownPath(id);
+      if(project.deletion)conflict("This path is already in Deleted");
+      if(confirmTitle!==project.title)invalid("Type the path's name exactly to delete it");
+      const requestedAt=new Date().toISOString(),purgeAfter=new Date(Date.now()+7*86_400_000).toISOString();
+      project.deletion={requestedAt,purgeAfter,previousStatus:project.status};
+      project.status="archived";
+      return {requestedAt,purgeAfter};
+    });
+  }
+  async restoreDeletedProject(id: string): Promise<Project> {
+    return this.transaction(()=>{
+      const project=this.ownPath(id),deletion=found(project.deletion,"Deleted path");
+      project.status=deletion.previousStatus;
+      delete project.deletion;
+      const {lastActivityAt:_last,deletion:_gone,...row}=project;
+      return clone(row);
+    });
+  }
+  async purgeProject(id: string): Promise<{ filesPending: number }> {
+    this.transaction(()=>{
+      const project=this.ownPath(id);
+      found(project.deletion,"Deleted path");
+      this.purgeProjectRows(id);
+    });
+    return {filesPending:0};
+  }
+  async purgeExpiredProjects(): Promise<{ purged: number; remaining: number }> {
+    return this.transaction(()=>{
+      const due=this.store.projects.filter(p=>p.deletion&&Date.parse(p.deletion.purgeAfter)<=Date.now()).slice(0,5);
+      for(const project of due)this.purgeProjectRows(project.id);
+      const remaining=this.store.projects.filter(p=>p.deletion&&Date.parse(p.deletion.purgeAfter)<=Date.now()).length;
+      return {purged:due.length,remaining};
+    });
+  }
+  async removeDeletedPathFiles(): Promise<number> {
+    return 0;
+  }
+  /** N299: the path, everything recorded under it, and its concepts with their links (shared ones included). */
+  private purgeProjectRows(id: string) {
+    const concepts=new Set(this.projectConceptIds(id));
+    const notes=new Set(this.store.notes.filter(note=>note.projectId===id).map(note=>note.note.noteId));
+    const cards=new Set(this.store.notes.filter(note=>note.projectId===id).flatMap(note=>note.cards.map(card=>card.id)));
+    const project=this.projectById(id);
+    this.store.projects=this.store.projects.filter(p=>p.id!==id);
+    this.store.checkpoints=this.store.checkpoints.filter(c=>c.projectId!==id);
+    this.store.sources=this.store.sources.filter(s=>s.projectId!==id);
+    this.store.sessions=this.store.sessions.filter(s=>s.projectId!==id);
+    this.store.notes=this.store.notes.filter(note=>!notes.has(note.note.noteId));
+    this.store.reviews=this.store.reviews.filter(review=>!cards.has(review.cardId));
+    this.store.misconceptions=this.store.misconceptions.filter(m=>m.projectId!==id);
+    this.store.checkpointEvents=this.store.checkpointEvents.filter(e=>e.projectId!==id);
+    this.store.proposals=this.store.proposals.filter(p=>p.projectSlug!==project.slug);
+    this.store.concepts=this.store.concepts.filter(concept=>!concepts.has(concept.id));
+    this.store.links=this.store.links.filter(link=>!concepts.has(link.fromId)&&!concepts.has(link.toId));
+    for(const checkpoint of this.store.checkpoints)checkpoint.conceptIds=checkpoint.conceptIds.filter(concept=>!concepts.has(concept));
+    for(const note of this.store.notes)if(note.conceptId&&concepts.has(note.conceptId))note.conceptId=null;
+  }
   async listProjects(withDueCounts=false) {
     // ST-0: scanning 30,000 cards and 6,000 checkpoints separately for each
     // of 60 projects creates millions of redundant reads on the cold Today.
@@ -1483,6 +1577,7 @@ export class DemoAdapter implements LemmaApi {
         if (op.op === "add") {
           const cp: DemoCheckpoint = {
             id: `proposed-${proposal.id}-${i}`,
+            proposalId: proposal.id,
             projectId: p.id,
             code: op.code ?? this.code(p.id, op.after, rows),
             title: op.title,
@@ -1621,8 +1716,13 @@ export class DemoAdapter implements LemmaApi {
       projects.filter(project=>['linear-algebra','topology','real-analysis'].includes(project.slug)||
        this.store.projects.some(row=>row.id===project.id&&!row.id.startsWith('project-stress-'))),
     ):undefined
+    const money=isFlagOn('money')?await (async()=>{
+      const {getDemoMoneyApi}=await import('../money/api');
+      const {todayCardFromSnapshot}=await import('../money/value');
+      return todayCardFromSnapshot(await getDemoMoneyApi().snapshot());
+    })():undefined;
     return {
-      exam,
+      exam, money,
       resume:
         p && cp
           ? {
@@ -2209,7 +2309,7 @@ export class DemoAdapter implements LemmaApi {
   async getReviewTargetItems(target:import('../review-target').ReviewDomainTarget){
     return clone(this.eligible(target.kind==='card'?target.id:undefined,target));
   }
-  getReviewTargetLabel(target:import('../review-target').ReviewDomainTarget){
+  async getReviewTargetLabel(target:import('../review-target').ReviewDomainTarget){
     switch(target.kind){
       case 'card':return 'Saved card';
       case 'path':return this.store.projects.find(row=>row.id===target.id)?.title;
@@ -2695,24 +2795,31 @@ export class DemoAdapter implements LemmaApi {
     return demoConceptVersion(concept);
   }
   async createConcept(...args:Parameters<LemmaApi['createConcept']>):ReturnType<LemmaApi['createConcept']>{
+    const {createDemoConcept}=await import('./atlas-command');
     return this.transaction(()=>createDemoConcept(this.store,args[0]));
   }
   async updateConcept(...args:Parameters<LemmaApi['updateConcept']>):ReturnType<LemmaApi['updateConcept']>{
+    const {updateDemoConcept}=await import('./atlas-command');
     return this.transaction(()=>updateDemoConcept(this.store,args[0],args[1],args[2]));
   }
   async reparentConcept(...args:Parameters<LemmaApi['reparentConcept']>):ReturnType<LemmaApi['reparentConcept']>{
+    const {reparentDemoConcept}=await import('./atlas-command');
     return this.transaction(()=>reparentDemoConcept(this.store,args[0],args[1],args[2]));
   }
   async linkConcept(...args:Parameters<LemmaApi['linkConcept']>):ReturnType<LemmaApi['linkConcept']>{
+    const {editDemoLink}=await import('./atlas-command');
     return this.transaction(()=>editDemoLink(this.store,'link',args[0],args[1],args[2],args[3]));
   }
   async unlinkConcept(...args:Parameters<LemmaApi['unlinkConcept']>):ReturnType<LemmaApi['unlinkConcept']>{
+    const {editDemoLink}=await import('./atlas-command');
     return this.transaction(()=>editDemoLink(this.store,'unlink',args[0],args[1],args[2],args[3]));
   }
   async previewConceptMerge(...args:Parameters<LemmaApi['previewConceptMerge']>):ReturnType<LemmaApi['previewConceptMerge']>{
+    const {previewDemoConceptMerge}=await import('./atlas-command');
     return previewDemoConceptMerge(this.store,args[0],args[1]);
   }
   async mergeConcept(...args:Parameters<LemmaApi['mergeConcept']>):ReturnType<LemmaApi['mergeConcept']>{
+    const {mergeDemoConcept}=await import('./atlas-command');
     return this.transaction(()=>mergeDemoConcept(this.store,args[0],args[1],args[2],args[3]));
   }
   async pinConcept(id: string, x: number | null, y: number | null) {
@@ -2737,23 +2844,15 @@ export class DemoAdapter implements LemmaApi {
   }
   async getInsightData(days: InsightDays): Promise<InsightData> {
     if (![1, 7, 30, 90].includes(days)) invalid("Invalid insight range");
-    const aggregate = makeStressInsightAggregate(this.store,days,this.now(),this.store.settings.timeZone,this.store.settings.rolloverHour);
+    const now=this.now(),{timeZone,rolloverHour}=this.store.settings;
+    const aggregate = makeStressInsightAggregate(this.store,days,now,timeZone,rolloverHour);
     // Match ST-5 live semantics: the browser receives bounded aggregates, not raw history.
     if (aggregate) return {aggregate,reviews:[],sessions:[],checkpointEvents:[],projects:[],misconceptions:[]};
-    const bounds = studyDayBounds(
-        this.now(),
-        this.store.settings.timeZone,
-        this.store.settings.rolloverHour,
-      ),
-      startDay = bounds.index - days + 1;
-    const start = new Date(startDay * DAY).toISOString().slice(0, 10),
-      within = (at: string) =>
-        Date.parse(at) <= this.now() &&
-        studyDay(
-          Date.parse(at),
-          this.store.settings.timeZone,
-          this.store.settings.rolloverHour,
-        ) >= start;
+    const clock=studyClock(rolloverHour,timeZone),startDay=clock.dayIndex(now)-days+1;
+    const within=(at:string)=>{
+      const instant=Date.parse(at);
+      return instant<=now&&clock.dayIndex(instant)>=startDay;
+    };
     return {
       reviews: this.store.reviews
         .filter((r) => !r.undoneAt && within(r.reviewedAt))

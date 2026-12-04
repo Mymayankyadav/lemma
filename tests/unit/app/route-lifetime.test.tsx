@@ -31,7 +31,14 @@ test.each([false,true])('incoming route mounts once through exit (reduced motion
   // The route may still be entering. Every editor that becomes interactive must
   // be the final editor, rather than a transient copy in the exiting wrapper.
   const observed=host.querySelector('input')
-  await act(async()=>{await new Promise(r=>setTimeout(r,600))})
+  // Observe the real completed entrance rather than assuming an unloaded worker
+  // can schedule both exit and entry frames within 600 ms.
+  await vi.waitFor(async()=>{
+   await act(async()=>{await new Promise(r=>requestAnimationFrame(r))})
+   const incoming=host.querySelector('input')
+   expect(incoming).not.toBeNull()
+   if(!reduce)expect(incoming!.parentElement!.style.opacity).toBe('1')
+  },{timeout:2500,interval:25})
   expect(mounts).toBe(1);expect(unmounts).toBe(0)
   const editor=host.querySelector('input')!
   expect(editor).not.toBeNull()

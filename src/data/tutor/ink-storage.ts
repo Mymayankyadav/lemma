@@ -67,16 +67,17 @@ function answerIdentity(text:string,spans?:readonly TutorAcceptedSpan[]):string 
 }
 
 export function removeSubmittedInk(draft:InkDraft,submitted:ReadonlySet<string>,
-  answer?:{question:string;acceptedSpans?:readonly TutorAcceptedSpan[]}):InkDraft {
+  answer?:{question:string;acceptedSpans?:readonly TutorAcceptedSpan[]},retainedImages:readonly string[]=[]):InkDraft {
   const queued=draft.queuedText!==undefined,refs=referencedImageIds(draft.queuedText??'');
   const legacy=refs.length===0&&!draft.inlineImages;
-  const queuedIds=legacy?[...draft.photos.map(photo=>photo.id),...(draft.drawingId&&draft.strokes.length?[draft.drawingId]:[])]:refs;
-  const clearQueue=queued&&!!answer&&queuedIds.length>0&&queuedIds.every(id=>submitted.has(id))&&
+  const queuedIds=legacy?[...new Set([...draft.photos.map(photo=>photo.id),...(draft.drawingId&&draft.strokes.length?[draft.drawingId]:[])])]:refs;
+  const clearQueue=queued&&!!answer&&queuedIds.length>0&&queuedIds.length===submitted.size&&queuedIds.every(id=>submitted.has(id))&&
     (!legacy||!draft.strokes.length||!!draft.drawingId)&&
     answerIdentity(draft.queuedText!,draft.queuedAcceptedSpans)===answerIdentity(answer.question,answer.acceptedSpans);
   // A later answer can reuse an already-sent image. Preserve both its text and
   // its bytes until the confirmed submission matches the queued answer itself.
-  const retained=new Set(queued&&!clearQueue?queuedIds:[]);
+  const retained=new Set(retainedImages);
+  if(queued&&!clearQueue)for(const id of queuedIds)retained.add(id);
   const removable=(id:string)=>submitted.has(id)&&!retained.has(id);
   const staged=draft.stagedDrawing;
   const current=staged&&removable(staged.id)?finishStagedDrawing(draft,staged.id):draft;
@@ -195,8 +196,10 @@ export function writeInkDraft(scope:TutorInkScope,draft:InkDraft) {
 /** Apply selective cleanup to the latest row in the same transaction as the write. */
 export function updateInkDraft(scope:TutorInkScope,change:(draft:InkDraft)=>InkDraft):Promise<InkDraft> {
   return persist({...scope},'readwrite',(store,key)=>store.get(key),(raw,store,key)=>{
-    const before=checkedInkDraft(raw),next=checkedInkDraft(change(before));
-    if(next!==before)store.put(next,key);
+    const before=checkedInkDraft(raw),changed=change(before);
+    if(changed===before)return before;
+    const next=checkedInkDraft(changed);
+    store.put(next,key);
     return next;
   });
 }

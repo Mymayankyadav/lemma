@@ -2,17 +2,19 @@ import {BackToStudy,ExamTutorStart,type TutorExamPanel} from '../exam/TutorExamT
 import {authGeneration,authOwner} from '../../data/authBoundary';
 import {getDemoProfile,getMode} from '../../data/mode';
 import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
-import {Copy, Trash2, X} from 'lucide-react';
+import {ChevronDown, Copy, Trash2, X} from 'lucide-react';
 import {tutorMessageKey, type SavedTutorTurn, type TutorMessageRef} from '../../data/tutor/manual-api';
 import {MathText} from '../../ui/MathText';
+import {Tex} from '../../ui/Tex';
 import {Button, IconButton, Sheet} from '../../ui/v7/components';
 import {useToast} from '../../ui/Toast';
 import type {TutorInkState} from './TutorInk';
 import {referencedImageIds, type TutorAcceptedSpan} from '../../../supabase/functions/_shared/tutor-answer';
 import {TutorComposer} from './TutorComposer';
 import type {TutorAnswerAid} from '../../../supabase/functions/_shared/tutor-answer-aids';
-import {TutorLayout, TutorOverview, type TutorPageContext} from './TutorLayout';
+import {TutorLayout, TutorOverview, useTutorPresence, type TutorPageContext} from './TutorLayout';
 import {TutorSelection, type TutorSelectedMessage} from './TutorMessageSelection';
+import {useSurfaceBeta} from '../../app/surfaceBeta';
 
 export type SendOptions = {includeObjective?: boolean; keepDraft?: boolean; acceptedSpans?: readonly TutorAcceptedSpan[]};
 const hints = [
@@ -35,6 +37,7 @@ type Props = {
   offline: boolean;
   draftWarning?: string;
   hasContext: boolean;
+  sourcePage?: number;
   status: ReactNode;
   pendingStatus: ReactNode;
   sendingText?: string;
@@ -59,7 +62,8 @@ function questionPreview(body: string) {
 }
 
 export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, canSend, readOnly, pending, offline,
-  status, pendingStatus, sendingText, context, connection, transcript, hasContext, draftWarning, listenerSeenAt, resumePrompt, ink, canQueueImage, onDeleteMessages, answerAid, mastery, timedLabel}: Props) {
+  status, pendingStatus, sendingText, context, connection, transcript, hasContext, sourcePage, draftWarning, listenerSeenAt, resumePrompt, ink, canQueueImage, onDeleteMessages, answerAid, mastery, timedLabel}: Props) {
+  const beta = useSurfaceBeta();
   const [examPanel,setExamPanel]=useState<TutorExamPanel>();
   const [view, setView] = useState<'overview' | 'chat'>();
   const [panel, setPanel] = useState<'context' | 'connection' | 'close' | 'question'>();
@@ -84,10 +88,19 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
     (refs?inkDraft?.photos.some(image=>refs.has(image.id))||inkDraft?.editingDrawing&&refs.has(inkDraft.editingDrawing.id)
       :inkDraft?.photos.length));
   const overview = (view ?? (last || draft || hasInk || page.exam ? 'chat' : 'overview')) === 'overview';
+  const startCanvas = overview && beta;
+  useLayoutEffect(() => {
+    // Saving a restored drawing can clear its working ink before the text's image reference reaches this view.
+    // Keep the composer mounted for that handoff once a restored conversation has opened it.
+    if (beta && view === undefined && !overview) setView('chat');
+  }, [beta,view,overview]);
   const latestCompleted = turns.filter(turn => turn.status === 'completed').at(-1);
   const latestReply = latestCompleted?.replyDeleted ? undefined : latestCompleted;
   const question = latestReply?.status === 'completed' ? latestReply.finalReply.nextQuestion || questionPreview(latestReply.finalReply.body) : '';
   const step = page.detail.steps[page.detail.view.currentStep] || page.detail.objective;
+  const presence = useTutorPresence(listenerSeenAt, last?.status === 'awaiting-tutor' ? last.claimExpiresAt : undefined, offline);
+  const clientName = page.client === 'chatgpt' ? 'ChatGPT' : 'Claude';
+  const copyHandoff = beta && pending && !offline && presence === 'Not listening' && getMode() === 'live';
   useLayoutEffect(() => {
     const element = chat.current;
     if (!element || overview) return;
@@ -112,10 +125,12 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
     if (!element || overview || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
       if (follow.current) element.scrollTop = element.scrollHeight;
+      previousHeight.current = element.scrollHeight;
     });
     observer.observe(element);
+    for (const child of element.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [overview]);
+  }, [overview,first,last?.id,last?.version]);
   useEffect(() => {
     if (!selecting || confirmDelete) return;
     function escape(event: KeyboardEvent) {
@@ -182,8 +197,8 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
   }
   const openConnection = () => setPanel('connection');
   const hideHeader = !overview && headerHidden;
-  return <TutorLayout page={page} sequence={latestCompleted?.sequence ?? 0} offline={offline} overview={overview} headerHidden={hideHeader} listenerSeenAt={listenerSeenAt} resumePrompt={resumePrompt}
-    onContext={overview?()=>setPanel('context'):undefined} claimExpiresAt={last?.status==='awaiting-tutor'?last.claimExpiresAt:undefined}
+  return <TutorLayout page={page} sequence={latestCompleted?.sequence ?? 0} offline={offline} overview={overview} headerHidden={hideHeader} presence={presence} resumePrompt={resumePrompt}
+    onContext={overview?()=>setPanel('context'):undefined}
     examPanel={examPanel} onExamPanel={setExamPanel}
     sessionActionsOpen={sessionActionsOpen} onSessionActions={setSessionActionsOpen} answerActions={setAnswerActions}
     onOverview={!overview ? () => {setSelected(new Map()); setView('overview');} : undefined}
@@ -193,10 +208,11 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
       if (element && reply) element.scrollTop += reply.getBoundingClientRect().top - element.getBoundingClientRect().top;
     } : undefined}
     onCloseSession={() => setPanel('close')} onConnection={openConnection}>
-    {!overview && question && <button className="tutor-pinned" type="button" aria-haspopup="dialog" inert={hideHeader} onClick={()=>setPanel('question')}>
-      <span>On the table</span><strong>{question}</strong>
+    {!overview && question && <button className="tutor-pinned" type="button" aria-haspopup="dialog" inert={hideHeader}
+      aria-label={beta ? 'On the table' : undefined} aria-expanded={panel === 'question'} data-v7-state="row" onClick={()=>setPanel('question')}>
+      <span>On the table</span><strong inert={beta}><Tex source={question}/></strong>{beta && <ChevronDown aria-hidden="true"/>}
     </button>}
-    <div className="chat" ref={chat} role="log" aria-label="Conversation" aria-live={selecting ? 'off' : 'polite'} data-selecting={selecting || undefined}
+    <div className="chat" ref={chat} role={startCanvas?'region':'log'} aria-label={startCanvas?'Session overview':'Conversation'} aria-live={startCanvas?undefined:selecting?'off':'polite'} data-selecting={selecting || undefined}
       onScroll={event => {const node = event.currentTarget; follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;}}>
       {status}
       {overview ? <TutorOverview page={page} busy={!last && !canSend} hasTurns={!!last}
@@ -207,15 +223,22 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
           {!first && !readOnly && !sendingText && (page.exam
             ? <ExamTutorStart sitting={page.exam} disabled={!canSend} onSend={text=>send(text,{keepDraft:true})}/>
             : <div className="turn"><div className="msg a">
+            {beta && <span className="who" aria-hidden="true">On the table</span>}
             <div className="bd"><MathText source={step || page.detail.view.title}/></div>
           </div></div>)}
           <TutorSelection.Provider value={{selected, select}}>{transcript}</TutorSelection.Provider>
           {sendingText&&<div className="ans" aria-label="Outgoing message">
             <div className="msg u"><div className="bd">{sendingText}</div></div><span className="ctag">Sending…</span>
           </div>}
-          {pending && <div className="tutor-message-status" role="status">
+          {pending && !copyHandoff && <div className="tutor-message-status" role="status">
             {pendingStatus}
           </div>}
+          {copyHandoff && <section className="tutor-handoff">
+            <div><strong role="status">{clientName} isn’t listening</strong><p>Paste the prompt in {clientName} to pick up your answer.</p></div>
+            <Button variant="ghost" small aria-label="Copy prompt for your tutor" onClick={() => {
+              void navigator.clipboard.writeText(resumePrompt).then(() => notify('Prompt copied')).catch(openConnection);
+            }}><Copy aria-hidden="true"/>Copy</Button>
+          </section>}
         </>}
     </div>
     {panel !== 'context' && draftWarning && <p className="composer-status" role="alert">{draftWarning}</p>}
@@ -241,10 +264,10 @@ export function TutorChat({page, turns, draft, acceptedSpans, onChange, onSend, 
         }}
         notationContext={[question, page.detail.view.title, step]} aidTurnId={latestReply?.id}
         aidSubject={page.project.subject.name.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '')}
-        aidStep={page.detail.view.code + ':' + page.detail.view.currentStep} answerAid={answerAid} mastery={mastery} readOnly={readOnly} pending={pending} hasContext={hasContext}
+        aidStep={page.detail.view.code + ':' + page.detail.view.currentStep} answerAid={answerAid} mastery={mastery} readOnly={readOnly} pending={pending} hasContext={hasContext} sourcePage={sourcePage}
         onContext={() => setPanel('context')}/>
     }
-    {!overview && selecting && <div className="tutor-selection-bar" role="group" aria-label="Selected messages">
+    {!overview && selecting && <div className="tutor-selection-bar" role="group" aria-label="Selected messages" data-v7-toast-clear="">
       <IconButton label="Exit message selection" onClick={() => setSelected(new Map())}><X aria-hidden="true"/></IconButton>
       <span className="tutor-selection-count" role="status">{selected.size} selected</span>
       <Button variant="ghost" onClick={() => void copyMessages()}><Copy aria-hidden="true"/>Copy</Button>

@@ -50,6 +50,16 @@ describe('gate feedback for agents that cannot read logs',()=>{
   expect(isSuperseded([...jobs,{name:'unit-affected',conclusion:'failure'}])).toBe(false)
   expect(isSuperseded([{name:'unit-affected',conclusion:'failure'}])).toBe(false)
  })
+ it('gives reproducible UI gate and ratchet commands without requiring access to job logs',()=>{
+  const items=fastGateItems({jobs:[
+   {name:'ui-audit / chromium UI gates (1/4)',conclusion:'failure',steps:[{name:'Compare design limits to the base',conclusion:'failure'}]},
+   {name:'ui-audit / webkit UI gates (2/4)',conclusion:'failure',steps:[{name:'Run the visual, design and accessibility assertions',conclusion:'failure'}]},
+  ]})
+  expect(items[0]).toContain('ratchet-files.mjs compare <base-ref>')
+  expect(items[0]).toContain('no recorded scene or rule limit may increase')
+  expect(items[1]).toContain('npm run audit:ui:gates -- --project=<browser>')
+  expect(items.join('\n')).not.toContain('open the job')
+ })
  it('the workflows grant what the feedback needs and write it after the gate finishes',()=>{
   const gate=readFileSync('.github/workflows/pr-gate.yml','utf8')
   expect(gate).toMatch(/feedback:\n[\s\S]*needs: \[fast-gate\][\s\S]*checks: write/)

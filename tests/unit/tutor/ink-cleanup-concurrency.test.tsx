@@ -114,6 +114,13 @@ describe('submitted-image cleanup (#1751)',()=>{
    photos:[],queuedText:undefined,queuedAcceptedSpans:undefined,
   });
  });
+ it('preserves a legacy queued answer whose images are a subset of an earlier submission',()=>{
+  const id='11111111-1111-4111-8111-111111111111',removed='22222222-2222-4222-8222-222222222222';
+  const question='A proof with a diagram';
+  const draft={...emptyInk,photos:[photo(id)],queuedText:question};
+  expect(removeSubmittedInk(draft,new Set([id,removed]),{question})).toBe(draft);
+  expect(removeSubmittedInk(draft,new Set([id]),{question})).toMatchObject({photos:[],queuedText:undefined});
+ });
  it('rejects cleanup after an account generation changes',async()=>{
   await writeInkDraft(scope,{...emptyInk,photos:[photo('A')]});
   await act(async()=>root.render(<Tab index={0}/>));await vi.waitFor(()=>expect(tabs[0].ready).toBe(true));

@@ -428,6 +428,11 @@ export class LiveAdapter implements LemmaApi {
   // ST-5: a single owner-scoped RPC computes Today, the active resume target,
   // pending count and the daily review quota without downloading full tables.
   // N251: only the v7 screens (Today, Practice) read Home's exam block, so the legacy and v6 shells keep the plain summary.
+  if(isFlagOn('money')){
+   const result=checked(await db.rpc('money_home_summary',{p_include_exam:isFlagOn('examMode')&&currentEffectiveShell()==='v7'})) as import('../types').HomeSummary
+   const {normalizeMoneyTodayCard}=await import('../money/api')
+   return {...result,money:normalizeMoneyTodayCard(result.money)}
+  }
   if(isFlagOn('examMode')&&currentEffectiveShell()==='v7'){
    const result=await db.rpc('exam_home_summary')
    if(!result.error||!['PGRST202','42883'].includes(result.error.code))return checked(result) as import('../types').HomeSummary
@@ -449,6 +454,61 @@ export class LiveAdapter implements LemmaApi {
   // ST-5: one owner-scoped summary RPC replaces full-table downloads of
   // projects, checkpoints, prerequisites, notes, cards, sessions and sources.
   return checked(await db.rpc('project_summaries')) as ProjectSummary[]
+ }
+ async getProjectDeletePreview(...args: Parameters<LemmaApi['getProjectDeletePreview']>): ReturnType<LemmaApi['getProjectDeletePreview']> {
+  const [id]=args,db=liveClient()
+  await owner(db)
+  return checked(await db.rpc('lemma_project_delete_preview',{p_project:id})) as Awaited<ReturnType<LemmaApi['getProjectDeletePreview']>>
+ }
+ async trashProject(...args: Parameters<LemmaApi['trashProject']>): ReturnType<LemmaApi['trashProject']> {
+  const [id,confirmTitle]=args,db=liveClient()
+  await owner(db)
+  const row=checked(await db.rpc('lemma_trash_project',{p_project:id,p_confirm:confirmTitle})) as Row
+  return {requestedAt:String(row.requestedAt),purgeAfter:String(row.purgeAfter)}
+ }
+ async restoreDeletedProject(...args: Parameters<LemmaApi['restoreDeletedProject']>): ReturnType<LemmaApi['restoreDeletedProject']> {
+  const [id]=args,db=liveClient()
+  await owner(db)
+  return projectRow(checked(await db.rpc('lemma_restore_deleted_project',{p_project:id})) as Row)
+ }
+ async purgeProject(...args: Parameters<LemmaApi['purgeProject']>): ReturnType<LemmaApi['purgeProject']> {
+  const [id]=args,db=liveClient()
+  await owner(db)
+  checked(await db.rpc('lemma_purge_project',{p_project:id}))
+  return {filesPending:await this.removeDeletedPathFiles()}
+ }
+ async purgeExpiredProjects(...args: Parameters<LemmaApi['purgeExpiredProjects']>): ReturnType<LemmaApi['purgeExpiredProjects']> {
+  const db=liveClient()
+  await owner(db)
+  const result=checked(await db.rpc('lemma_purge_expired_projects')) as {purged?:number;remaining?:number}
+  return {purged:Number(result.purged??0),remaining:Number(result.remaining??0)}
+ }
+ /** N299: the purge leaves its files in the owner's storage_cleanup outbox (committed with the purge), so a lost
+  *  response, a closed app or a failed removal is retried here. Only files Storage confirms are acknowledged. */
+ async removeDeletedPathFiles(...args: Parameters<LemmaApi['removeDeletedPathFiles']>): ReturnType<LemmaApi['removeDeletedPathFiles']> {
+  const db=liveClient()
+  await owner(db)
+  for(let page=0;page<20;page++){
+   const pending=checked(await db.rpc('lemma_storage_cleanup_pending',{p_limit:100})) as {id:string;bucket:string;key:string}[]
+   if(!pending.length)return 0
+   const removed:string[]=[]
+   for(const bucket of ['sources','tutor-ink']){
+    const files=pending.filter(file=>file.bucket===bucket)
+    if(!files.length)continue
+    const result=await db.storage.from(bucket).remove(files.map(file=>file.key)).catch((error:unknown)=>({error}))
+    if(result.error)console.warn('Deleted path files could not be removed from '+bucket+' yet',result.error)
+    else removed.push(...files.map(file=>file.id))
+   }
+   if(removed.length)checked(await db.rpc('lemma_storage_cleanup_done',{p_ids:removed}))
+   if(removed.length<pending.length)return pending.length-removed.length
+  }
+  return (checked(await db.rpc('lemma_storage_cleanup_pending',{p_limit:500})) as unknown[]).length
+ }
+ async listArchivedProjects(...args: Parameters<LemmaApi['listArchivedProjects']>): ReturnType<LemmaApi['listArchivedProjects']> {
+  const db=liveClient()
+  await owner(db)
+  // N299: visible_project hides archived paths from every ordinary read; this owner-checked RPC lists them.
+  return checked(await db.rpc('lemma_archived_project_summaries')) as ProjectSummary[]
  }
  async getProject(...args: Parameters<LemmaApi['getProject']>): ReturnType<LemmaApi['getProject']> {
   const [slug]=args,db=liveClient(),uid=await readPathOwner(db),generation=authGeneration()
@@ -484,7 +544,7 @@ export class LiveAdapter implements LemmaApi {
       const candidate=op.after?.match(/^CP(\d+)$/)?.[1]
       const proposedCode=op.code??(candidate?'CP'+candidate+'a':'Proposed')
       views.push({id:'proposed:'+proposal.id+':'+views.length,code:proposedCode,
-        title:op.title,position,ui:'proposed',
+        title:op.title,position,ui:'proposed',stage:op.stage??previous?.stage,proposalId:proposal.id,
         currentStep:0,stepsTotal:op.steps?.length??0,recheckDue:null,dueCards:0})
     }
   }
@@ -511,7 +571,17 @@ export class LiveAdapter implements LemmaApi {
  }
  async updateProject(...args: Parameters<LemmaApi['updateProject']>): ReturnType<LemmaApi['updateProject']> {
   const [id,patch]=args,db=liveClient(),uid=await owner(db)
-  return projectRow(checked(await db.from('projects').update(toDb(patch)).eq('id',id).eq('user_id',uid).select('*').single()) as Row)
+  const {status,...rest}=patch
+  // N299: visible_project hides archived paths, so a direct update can neither return a path it archives nor find
+  // one to restore. Status goes through the owner-checked lemma_set_project_status; other fields are written while
+  // the path is visible (after a restore, before an archive).
+  const setStatus=async()=>checked(await db.rpc('lemma_set_project_status',{p_project:id,p_status:status})) as Row
+  let row:Row|undefined
+  if(status!==undefined&&status!=='archived') row=await setStatus()
+  if(Object.keys(rest).length||status===undefined)
+   row=checked(await db.from('projects').update(toDb(rest)).eq('id',id).eq('user_id',uid).select('*').single()) as Row
+  if(status==='archived') row=await setStatus()
+  return projectRow(row!)
  }
  async getCheckpoint(...args: Parameters<LemmaApi['getCheckpoint']>): ReturnType<LemmaApi['getCheckpoint']> {
   const [slug,code]=args,db=liveClient(),uid=await readPathOwner(db),generation=authGeneration()
@@ -934,30 +1004,31 @@ export class LiveAdapter implements LemmaApi {
  async createNote(...args: Parameters<LemmaApi['createNote']>): ReturnType<LemmaApi['createNote']> {
   const [input]=args,db=liveClient(),generation=authGeneration(),uid=await owner(db)
   const checkAccount=()=>{
-   if(authGeneration()!==generation||(authOwner()!==null&&authOwner()!==uid))
+   if(authGeneration()!==generation||authSignedOut()||(authOwner()!==null&&authOwner()!==uid))
     throw new LemmaError('auth','The card account changed.');
   };
   checkAccount();
   const payload={projectSlug:input.projectSlug,front:input.front,back:input.back,type:input.type,kind:input.kind,
    ...(input.checkpointCode?{checkpointCode:input.checkpointCode}:{})};
   const key=uid+':'+generation+':'+JSON.stringify(payload);
-  const operationId=input.operationId??this.noteCreates.get(key)??crypto.randomUUID();
-  this.noteCreates.set(key,operationId);
+  const explicitOperationId=input.operationId;
+  const operationId=explicitOperationId??this.noteCreates.get(key)??crypto.randomUUID();
+  if(explicitOperationId===undefined)this.noteCreates.set(key,operationId);
   // Note, every card ordinal and the receipt commit together. An uncertain
   // response can be replayed; it must never trigger compensating deletion.
-  const result=await db.rpc('create_note_atomic',{p_operation:operationId,p_input:payload});
+  const result=await db.rpc('create_note_atomic',{p_operation:operationId,p_input:payload,p_owner:uid});
   checkAccount();
   const receipt=checked(result) as {status:string;operationId:string;noteNo:number};
   if(receipt.status==='conflict')throw new LemmaError('conflict','This card creation changed. Reopen the editor.');
   if(receipt.status!=='ok'||receipt.operationId!==operationId||!Number.isSafeInteger(Number(receipt.noteNo)))
    throw new LemmaError('server','Invalid card creation receipt');
-  this.noteCreates.delete(key);
+  if(explicitOperationId===undefined&&this.noteCreates.get(key)===operationId)this.noteCreates.delete(key);
   return {noteNo:Number(receipt.noteNo)}
  }
  async updateNote(...args: Parameters<LemmaApi['updateNote']>): ReturnType<LemmaApi['updateNote']> {
   const [no,patch,expectedVersion,expectedNoteId]=args,db=liveClient(),generation=authGeneration(),uid=await owner(db)
   const checkAccount=()=>{
-   if(authGeneration()!==generation||(authOwner()!==null&&authOwner()!==uid))
+   if(authGeneration()!==generation||authSignedOut()||(authOwner()!==null&&authOwner()!==uid))
     throw new LemmaError('auth','The card account changed.');
   };
   checkAccount();

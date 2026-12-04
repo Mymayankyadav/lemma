@@ -1,0 +1,48 @@
+{
+  "valid": [
+    {
+      "query": "synthetic",
+      "limit": 5
+    }
+  ],
+  "invalid": [
+    {
+      "query": "synthetic",
+      "limit": 21
+    },
+    {
+      "query": "",
+      "limit": 5
+    },
+    {
+      "query": "synthetic",
+      "limit": 5,
+      "private_filter": true
+    }
+  ],
+  "validResults": [
+    {
+      "matches": [
+        {
+          "kind": "task",
+          "item_ref": "task-fixture",
+          "title": "Synthetic title",
+          "summary": "Synthetic projection"
+        }
+      ]
+    }
+  ],
+  "invalidResults": [
+    {
+      "matches": [
+        {
+          "kind": "task",
+          "item_ref": "ref",
+          "title": "Synthetic",
+          "summary": "Synthetic",
+          "metadata": true
+        }
+      ]
+    }
+  ]
+}

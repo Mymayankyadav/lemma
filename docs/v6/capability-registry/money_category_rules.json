@@ -1,0 +1,16 @@
+{
+  "table": "money_category_rules",
+  "version": 1,
+  "columns": {
+    "category_id": {"classification":"owner-editable","appPath":"Money Category Rules owner read and versioned command","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Included in the authenticated Money export","deletionPolicy":"Removed when the owning account is deleted"},
+    "created_at": {"classification":"derived","appPath":"Money Category Rules owner read and versioned command","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Included in the authenticated Money export","deletionPolicy":"Removed when the owning account is deleted"},
+    "enabled": {"classification":"owner-editable","appPath":"Money Category Rules owner read and versioned command","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Included in the authenticated Money export","deletionPolicy":"Removed when the owning account is deleted"},
+    "id": {"classification":"command-managed","appPath":"Money Category Rules owner read and versioned command","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Included in the authenticated Money export","deletionPolicy":"Removed when the owning account is deleted"},
+    "merchant": {"classification":"owner-editable","appPath":"Money Category Rules owner read and versioned command","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Included in the authenticated Money export","deletionPolicy":"Removed when the owning account is deleted"},
+    "method": {"classification":"owner-editable","appPath":"Money Category Rules owner read and versioned command","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Included in the authenticated Money export","deletionPolicy":"Removed when the owning account is deleted"},
+    "priority": {"classification":"owner-editable","appPath":"Money Category Rules owner read and versioned command","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Included in the authenticated Money export","deletionPolicy":"Removed when the owning account is deleted"},
+    "updated_at": {"classification":"derived","appPath":"Money Category Rules owner read and versioned command","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Included in the authenticated Money export","deletionPolicy":"Removed when the owning account is deleted"},
+    "user_id": {"classification":"command-managed","appPath":"Money Category Rules owner read and versioned command","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Repeated owner identifier is omitted","deletionPolicy":"Removed when the owning account is deleted"},
+    "version": {"classification":"derived","appPath":"Money Category Rules owner read and versioned command","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Included in the authenticated Money export","deletionPolicy":"Removed when the owning account is deleted"}
+  }
+}

@@ -1,5 +1,6 @@
-import {act,type ReactNode} from 'react';
+import {act} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import SearchSheet from '../../../src/app/v7/SearchSheet';
 import {publishAuth} from '../../../src/data/authBoundary';
@@ -11,11 +12,11 @@ vi.mock('../../../src/data',()=>({getApi:()=>({getProject:async()=>null,searchCa
 vi.mock('../../../src/data/tasks',()=>({getTaskApi:()=>({listTasks:async()=>({items:[]})})}));
 vi.mock('../../../src/data/StudyUiRelease',()=>({useStudyUi:()=>false}));
 vi.mock('../../../src/flags',()=>({isFlagOn:(name:string)=>name==='v7Room'&&f.room}));
-vi.mock('../../../src/ui/v7/components',()=>({Sheet:({open,children}:{open:boolean;children:ReactNode})=>open?<div>{children}</div>:null,Button:({children,...props}:any)=><button {...props}>{children}</button>}));
-
-let root:Root,host:HTMLElement;
+let root:Root,host:HTMLElement,client:QueryClient;
 const privateItem={id:'path:private',group:'Paths' as const,title:'PRIVATE_OWNER_A_TITLE',parent:'Private A subject',to:'/p/private'};
-const render=(query?:string)=>act(async()=>root.render(<SearchSheet open onClose={()=>{}} onPick={()=>{}} initial={query===undefined?undefined:{query,activeId:null,expanded:[]}}/>));
+const render=(query?:string)=>act(async()=>root.render(<QueryClientProvider client={client}>
+ <SearchSheet onPick={()=>{}} initial={query===undefined?undefined:{query,activeId:null,expanded:[]}}/>
+</QueryClientProvider>));
 async function reopen(){await act(async()=>root.unmount());root=createRoot(host);await render();}
 async function rememberThroughSearch(){
  f.home={projects:[{id:'p',slug:'private',title:privateItem.title,subject:{name:privateItem.parent},system:false}],due:0};
@@ -28,9 +29,9 @@ beforeEach(()=>{
  localStorage.clear();sessionStorage.clear();history.replaceState({},'','/?demo=0');
  publishAuth(null);publishAuth({id:'owner-a'});f.home={projects:[],due:0};f.room=false;
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
- host=document.createElement('div');document.body.append(host);root=createRoot(host);
+ host=document.createElement('div');document.body.append(host);root=createRoot(host);client=new QueryClient();
 });
-afterEach(async()=>{await act(async()=>root.unmount());host.remove();publishAuth(null);vi.restoreAllMocks();});
+afterEach(async()=>{await act(async()=>root.unmount());client.clear();host.remove();publishAuth(null);vi.restoreAllMocks();});
 
 describe('private navigation recents (#1758)',()=>{
  it.each([false,true])('discards rendered and persisted A recents at sign-out and owner changes (room=%s)',async room=>{

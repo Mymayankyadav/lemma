@@ -1,11 +1,13 @@
+import {retryLazy} from '../../app/lazyModule';
 import BlockSheetActions from './block-sheet/BlockSheetActions';
+import BlockSheet from './block-sheet/BlockSheet';
 import OverdueBanner from './deadlines/OverdueBanner';
 import TimeGrid from './grid/TimeGrid';
 import AgendaView,{BlockLines} from './views/AgendaView';
 import {civilDayLabel,civilMonthLabel,civilRangeLabel} from './views/labels';
 import {useToast} from '../../ui/Toast';
 import PlannerLaunch from '../planner/Sheet';
-import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Suspense, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { v7Screen } from '../../app/v7Kit';
 import { Navigate, useSearchParams } from 'react-router';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -22,7 +24,7 @@ import {DueDayItems,dueForDay,emptyCalendarDues,type CalendarDues} from './deadl
 import {loadCalendarDues} from './deadlines/load';
 import { calendarRange, dayCapacity, dayKey, monthBounds, shiftDay, shiftMonth, validDayKey, weekStartDay } from './model';
 
-const V7CalendarDay = lazy(() => import('./v7/V7CalendarDay'));
+const V7CalendarDay = retryLazy(()=>import('./v7/V7CalendarDay'));
 const actionClass = 'min-h-11 rounded-[8px] border border-[var(--control-edge)] bg-[var(--paper)] px-3 text-label text-ink hover:bg-[var(--paper-2)] focus-visible:outline-2 focus-visible:outline-[var(--link)]';
 const arrowClass = 'flex size-11 items-center justify-center rounded-[8px] text-ink hover:bg-[var(--paper-2)] focus-visible:outline-2 focus-visible:outline-[var(--link)]';
 type View = 'agenda' | 'day' | 'week' | 'month';
@@ -234,7 +236,7 @@ function V6Calendar() {
         </div>
       </details>
     </div>
-    <BlockSheetActions showLaunchers={false} blocks={blocks} date={date} zone={zone} ready={phase==='ready'}
+    <BlockSheetActions editor={BlockSheet} showLaunchers={false} blocks={blocks} date={date} zone={zone} ready={phase==='ready'}
       onRefresh={()=>setReload(n=>n+1)} onClosed={restoreFocus}/>
 
     {phase === 'loading' && <p role="status">Loading calendar…</p>}

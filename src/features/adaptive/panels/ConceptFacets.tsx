@@ -4,6 +4,7 @@ import {useAtlasModel,useRefreshAtlas,decideLink,setConceptKind} from '../../../
 import {KINDS,type Kind} from '../../../../supabase/functions/_shared/adaptive/kc';
 import {ProficiencyValue,IntervalBar,StageStrip,GapBadge,LinkKindChip} from '../../../ui/v7/AtlasValues';
 import {Button,Picker} from '../../../ui/v7/components';
+import {Disclosure} from '../../../ui/v7/Disclosure';
 import {isFlagOn} from '../../../flags';
 import {formatShortDate} from '../../../lib/format';
 
@@ -26,6 +27,8 @@ function ConceptFacetsPanel({id}:{id:string}){
  </section>;
 }
 
-export function ConceptFacets({id}:{id:string}) {
-  return isFlagOn('atlasV3')?<ConceptFacetsPanel id={id}/>:null;
+export function ConceptFacets({id,disclosure}:{id:string;disclosure?:{open:boolean;onOpen:(open:boolean)=>void}}) {
+  if(!isFlagOn('atlasV3'))return null;
+  const panel=<ConceptFacetsPanel id={id}/>;
+  return disclosure?<Disclosure label="Details" mountWhenOpen {...disclosure}>{panel}</Disclosure>:panel;
 }

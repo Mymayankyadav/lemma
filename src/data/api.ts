@@ -1,4 +1,4 @@
-import type { Settings, Style, Subject, HomeSummary, ProjectSummary, ProjectDetail, Project, NewProjectInput, CheckpointDetail, IngestProgress, Source, TranscribedSourcePage, SourceTranscriptionStat, SessionSummary, SessionDetail, Proposal, DeckNode, QueueFilter, ReviewItem, RecordReviewInput, CardState, CardRow, CardSearchFilters, CardSearchPage, CardDetail, CardHistoryPage, CardCommentsPage, NoteType, NoteKind, NoteStatus, CardComment, AtlasGraph, InsightData, Rating, PlanRevision, NewProjectDraftInput, PushDevice, SentNotification, NotifyHold, NotifyPreviewRow } from './types'
+import type { Settings, Style, Subject, HomeSummary, ProjectSummary, ProjectDetail, Project, ProjectDeletion, ProjectDeletePreview, NewProjectInput, CheckpointDetail, IngestProgress, Source, TranscribedSourcePage, SourceTranscriptionStat, SessionSummary, SessionDetail, Proposal, DeckNode, QueueFilter, ReviewItem, RecordReviewInput, CardState, CardRow, CardSearchFilters, CardSearchPage, CardDetail, CardHistoryPage, CardCommentsPage, NoteType, NoteKind, NoteStatus, CardComment, AtlasGraph, InsightData, Rating, PlanRevision, NewProjectDraftInput, PushDevice, SentNotification, NotifyHold, NotifyPreviewRow } from './types'
 
 export type LemmaErrorCode = 'not_found' | 'invalid' | 'conflict' | 'offline' | 'auth' | 'server' | 'not_implemented'
 export class LemmaError extends Error {
@@ -51,7 +51,7 @@ export interface LemmaApi {
  getNextStudyDue?():Promise<{day:string;count:number}|null>
  getStudyTargetDue?(target:import('./review-target').ReviewDomainTarget):Promise<number>
  getReviewTargetItems?(target:import('./review-target').ReviewDomainTarget):Promise<ReviewItem[]>
- getReviewTargetLabel?(target:import('./review-target').ReviewDomainTarget):string|undefined
+ getReviewTargetLabel?(target:import('./review-target').ReviewDomainTarget):Promise<string|undefined>
  createFirstCard?(input:import('./types').FirstStudyCardInput):Promise<import('./types').FirstStudyCardReceipt>
  getAdaptiveData(now?:Date): Promise<import('./adaptive/contract').AdaptiveData>
  readonly mode: 'live' | 'demo'
@@ -111,6 +111,21 @@ export interface LemmaApi {
  mergeSubjects(sourceId: string, targetId: string): Promise<void>
  /** List projects by latest activity. */
  listProjects(): Promise<ProjectSummary[]>
+ /** N299: the owner's archived paths and paths in Deleted (with `deletion`), for the Paths library's filters. */
+ listArchivedProjects(): Promise<ProjectSummary[]>
+ /** N299: what deleting a path removes, for its confirmation. */
+ getProjectDeletePreview(id: string): Promise<ProjectDeletePreview>
+ /** N299: move a path to Deleted for 7 days; `confirmTitle` must be its exact title. */
+ trashProject(id: string, confirmTitle: string): Promise<ProjectDeletion>
+ /** N299: bring a path back from Deleted with the status it had. */
+ restoreDeletedProject(id: string): Promise<Project>
+ /** N299: erase a path in Deleted now: every row about it and its concepts; then remove its files. `filesPending`
+  *  counts the owner's files Storage has not yet confirmed removed (they are retried by removeDeletedPathFiles). */
+ purgeProject(id: string): Promise<{ filesPending: number }>
+ /** N299: erase up to one batch of the owner's paths whose 7 days in Deleted are over; `remaining` are still due. */
+ purgeExpiredProjects(): Promise<{ purged: number; remaining: number }>
+ /** N299: remove purged paths' files with Storage and acknowledge each removal; returns how many are still pending. */
+ removeDeletedPathFiles(): Promise<number>
  /** Read a project including proposed checkpoints. */
  getProject(slug: string): Promise<ProjectDetail>
  /** Create a project with a collision-safe slug. */

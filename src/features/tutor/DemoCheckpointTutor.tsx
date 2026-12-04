@@ -97,22 +97,29 @@ function useDraft(key:string,live=false,authorship=false) {
     setDraft({text:value,spans:[...spans],unsaved:!saved})
     return saved
   }
-  function clearIfUnchanged(expected: string) {
+  function readSaved() {
+    if(!active())return null
+    const raw=storage().getItem(key)
+    return raw===null?null:unpack(raw)
+  }
+  function clearIfUnchanged(expected: string,expectedSpans?:readonly TutorAcceptedSpan[]) {
     if(!active())return
     flush()
+    const matchesExpected=(saved:{text:string;spans:readonly TutorAcceptedSpan[]})=>saved.text===expected&&
+      (expectedSpans===undefined||encodeAuthoredDraft(saved.text,saved.spans)===encodeAuthoredDraft(expected,expectedSpans))
     let cleared=false,failed=false
     try {
-      const saved=storage().getItem(key)
-      const matches=saved!==null&&unpack(saved).text===expected
+      const saved=readSaved()
+      const matches=saved!==null&&matchesExpected(saved)
       if(matches)storage().removeItem(key)
       cleared=saved===null||matches
     } catch {failed=true}
     setDraft(current=>{
-      if(current.text!==expected)return current
+      if(!matchesExpected(current))return current
       return {text:'',spans:[],unsaved:failed||(!cleared&&current.unsaved)}
     })
   }
-  return {...draft,change,clearIfUnchanged,flush}
+  return {...draft,change,clearIfUnchanged,flush,readSaved}
 }
 
 /** N234: the demo tutor's sample answer aids (a real tutor sets its own over MCP; see docs/current/N234.md). */
@@ -162,6 +169,15 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     [live,ownerId,generation,profile,pathId,checkpointId]);
   const ink=useTutorInk(inkScope,scratchEnabled);
   const question=useDraft(draftKey+':question',live,true), context=useDraft(draftKey+':context',live)
+  function cleanupSubmittedInk(snapshots:readonly TutorComposerDraft[]) {
+    return ink.update(current=>{
+      // Read the current editable draft during the ink transaction. Another
+      // tab can still reference an older image in a new, unsent answer.
+      const retainedImages=referencedImageIds(question.readSaved()?.text??'');
+      return snapshots.reduce((draft,snapshot)=>snapshot.attachments?.length
+        ?removeSubmittedInk(draft,new Set(snapshot.attachments.map(image=>image.id)),snapshot,retainedImages):draft,current);
+    },{latestStored:true});
+  }
   const followupDraft=useDraft(draftKey+':followup',live)
   function editQuestion(text:string,spans?:readonly TutorAcceptedSpan[],persistImmediately=false) {
     if(followupDraft.text&&text.trim()!==question.text.trim())followupDraft.clearIfUnchanged(followupDraft.text)
@@ -319,7 +335,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     processed.current=thread
     for(const item of thread.reconciled){
       if(item.operation==='start'&&item.status==='submitted'){
-        question.clearIfUnchanged(item.text)
+        question.clearIfUnchanged(item.text,item.acceptedSpans??[])
         if(item.localExcerpt)attachedLocal.clearIfUnchanged(item.localExcerpt)
         if(item.source)sourceDraft.clearIfUnchanged(JSON.stringify(item.source))
       }
@@ -335,8 +351,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   useEffect(()=>{
     if(!scratchEnabled||!ink.ready||!session)return;
     const submitted=session.thread.turns.map(turn=>turn.snapshot).filter(snapshot=>snapshot.attachments?.length);
-    if(submitted.length)void ink.update(current=>submitted.reduce((draft,snapshot)=>
-      removeSubmittedInk(draft,new Set(snapshot.attachments!.map(image=>image.id)),snapshot),current),{latestStored:true}).catch(()=>{});
+    if(submitted.length)void cleanupSubmittedInk(submitted).catch(()=>{});
   },[scratchEnabled,session,ink.ready,ink.draft]);
   useEffect(()=>{
     if(!live||!activeApi)return
@@ -436,8 +451,8 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
         ? await session.api.submitToConnector(id,draft,sequence,connectorUrl)
         : await session.api.submit(id,draft,sequence)
       if(result.kind==='submitted' && !options.keepDraft) {
-        question.clearIfUnchanged(text);attachedLocal.clearIfUnchanged(attachedLocal.text);sourceDraft.clearIfUnchanged(sourceDraft.text)
-        if(hasImages)await ink.update(current=>removeSubmittedInk(current,new Set(attachments.map(image=>image.id)),draft),{latestStored:true}).catch(()=>{})
+        question.clearIfUnchanged(text,draft.acceptedSpans??[]);attachedLocal.clearIfUnchanged(attachedLocal.text);sourceDraft.clearIfUnchanged(sourceDraft.text)
+        if(hasImages)await cleanupSubmittedInk([draft]).catch(()=>{})
       }
       await refresh(session.api).catch(()=>setError('Question confirmed. Reconnect to refresh the conversation.'))
       if(result.kind!=='submitted')setError('The question was not saved. Your draft was kept.')
@@ -616,7 +631,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       <Button disabled={busy||Boolean(thread?.offline)} onClick={()=>void action(async()=>{
         const status=await session.api.retry?.(item.operationId)
         if(status==='submitted'){
-          question.clearIfUnchanged(item.text)
+          question.clearIfUnchanged(item.text,item.acceptedSpans??[])
           if(item.localExcerpt)attachedLocal.clearIfUnchanged(item.localExcerpt)
           if(item.source)sourceDraft.clearIfUnchanged(JSON.stringify(item.source))
         }
@@ -670,7 +685,8 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     const {question:answer,attachments}=turn.snapshot
     return <div className="ans">
       {!turn.questionDeleted&&<TutorChatMessage message={{kind:'question',id:turn.id}} text={tutorAnswerText(answer,attachments)}>
-        <TutorAnswer question={answer} attachments={attachments} owner={ownerId??''}/>
+        <TutorAnswer question={answer} attachments={attachments} owner={ownerId??''}
+          attachmentStatus={turn.status === 'completed' && turn.finalReply.provenance.kind === 'connector' ? 'Sent to tutor' : 'Saved with your answer'}/>
       </TutorChatMessage>}
       {extra.map(item=><TutorChatMessage key={item.id} message={{kind:'followup',id:item.id}} text={item.body}>
         <TutorAnswer question={item.body} owner={ownerId??''}/>
@@ -749,7 +765,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     acceptedSpans={ink.draft.queuedText!==undefined?ink.draft.queuedAcceptedSpans:question.spans} onChange={editQuestion} answerAid={answerAid} mastery={mastery}
     onSend={saveQuestion} ink={scratchEnabled?ink:undefined} canQueueImage={Boolean(thread&&!readOnly&&!busy&&!connectorLoading&&!thread.outbox?.length&&
       (pending&&thread.canSubmit!==false||thread.offline&&!pending))} readOnly={readOnly||busy} pending={!!pending} offline={!!thread?.offline}
-    draftWarning={draftWarning} hasContext={!!(context.text||attachedLocal.text||attachedSource)}
+    draftWarning={draftWarning} hasContext={!!(context.text||attachedLocal.text||attachedSource)} sourcePage={attachedSource?.page}
     canSend={examCanPost&&!!session&&!recoveryOnly&&!busy&&!connectorLoading&&(!pending||!!followupApi)&&!thread?.outbox?.length&&thread?.canSubmit!==false&&preview?.kind!=='preview'}
     listenerSeenAt={thread?.listenerSeenAt} resumePrompt={delivery
       ? 'Continue my Lemma tutor session. Use get(what=tutor_turn, id='+delivery.reference+').'

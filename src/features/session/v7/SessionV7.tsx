@@ -6,7 +6,7 @@ import {ChevronRight,Copy,ExternalLink} from 'lucide-react';
 import {MoreActions} from '../../../ui/v7/ActionSheet';
 import {tutorHref} from '../../tutor/tutorHref';
 import {useProject,useResolveMisconception,useSession,useSettings} from '../../../data/hooks';
-import {DetailHeader} from '../../../app/v7/V7Shell';
+import {DetailHeader} from '../../../app/v7/PageHeaders';
 import {isFlagOn} from '../../../flags';
 import {plainMath} from '../../../lib/plain-math';
 import {Margin} from '../../../app/v7/Margin';
@@ -41,7 +41,7 @@ export default function SessionV7(){
  }
  if(query.isPending)return <main id="main-content" className="v7-page v7-learn" aria-label="Session"><DetailHeader title="Session" back={back}/><Skeleton/><Skeleton/></main>;
  if(query.isError||!session||!summary)return <main id="main-content" className="v7-page v7-learn" aria-label="Session"><DetailHeader title="Session" back={back}/>
-  <div role="alert" className="v7-learn-empty"><p>Session unavailable.</p><Button onClick={()=>{void query.refetch();}}>Try again</Button></div></main>;
+  <div role="alert" className="v7-learn-empty"><h1>Session unavailable.</h1><Button onClick={()=>{void query.refetch();}}>Try again</Button></div></main>;
  const goal=summary.goalMet==='yes'?{tone:'success' as const,text:'Goal met'}:summary.goalMet==='partial'?{tone:'warning' as const,text:'Partly met'}:summary.goalMet==='no'?{tone:'danger' as const,text:'Not yet met'}
   :{tone:'info' as const,text:summary.display==='live'?'Live':summary.display==='paused'?'Paused':'Ended'};
  const events=[...session.events].sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt));

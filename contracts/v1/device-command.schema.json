@@ -1,0 +1,330 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v1/device-command.schema.json",
+  "title": "DeviceCommand",
+  "oneOf": [
+    {
+      "title": "AttachDeviceCommand",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "attach"
+        },
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "device_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "issued_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "expires_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "correlation_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "args": {
+          "title": "AttachDeviceArgs",
+          "type": "object",
+          "properties": {
+            "attach_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "attach_ref"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "protocol_version",
+        "command_id",
+        "device_id",
+        "issued_at",
+        "expires_at",
+        "correlation_id",
+        "args"
+      ]
+    },
+    {
+      "title": "NextDeviceCommand",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "next"
+        },
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "device_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "issued_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "expires_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "correlation_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "args": {
+          "title": "NextDeviceArgs",
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false,
+          "required": []
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "protocol_version",
+        "command_id",
+        "device_id",
+        "issued_at",
+        "expires_at",
+        "correlation_id",
+        "session_id",
+        "args"
+      ]
+    },
+    {
+      "title": "SnapshotDeviceCommand",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "snapshot"
+        },
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "device_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "issued_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "expires_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "correlation_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "args": {
+          "title": "SnapshotDeviceArgs",
+          "type": "object",
+          "properties": {
+            "snapshot_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            }
+          },
+          "additionalProperties": false,
+          "required": []
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "protocol_version",
+        "command_id",
+        "device_id",
+        "issued_at",
+        "expires_at",
+        "correlation_id",
+        "session_id",
+        "args"
+      ]
+    },
+    {
+      "title": "TabsDeviceCommand",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "tabs"
+        },
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "device_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "issued_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "expires_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "correlation_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "args": {
+          "title": "TabsDeviceArgs",
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false,
+          "required": []
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "protocol_version",
+        "command_id",
+        "device_id",
+        "issued_at",
+        "expires_at",
+        "correlation_id",
+        "session_id",
+        "args"
+      ]
+    },
+    {
+      "title": "HistoryDeviceCommand",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "history"
+        },
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "device_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "issued_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "expires_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "correlation_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "args": {
+          "title": "HistoryDeviceArgs",
+          "type": "object",
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "limit"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "protocol_version",
+        "command_id",
+        "device_id",
+        "issued_at",
+        "expires_at",
+        "correlation_id",
+        "session_id",
+        "args"
+      ]
+    },
+    {
+      "title": "ActDeviceCommand",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "act"
+        },
+        "protocol_version": {
+          "const": 1
+        },
+        "command_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "device_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "issued_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "expires_at": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+        },
+        "correlation_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "args": {
+          "title": "ActDeviceArgs",
+          "type": "object",
+          "properties": {
+            "snapshot_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "$ref": "https://schemas.lemma.invalid/life/v1/browser-step.schema.json"
+              },
+              "minItems": 1,
+              "maxItems": 5
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "snapshot_ref",
+            "steps"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "protocol_version",
+        "command_id",
+        "device_id",
+        "issued_at",
+        "expires_at",
+        "correlation_id",
+        "session_id",
+        "args"
+      ]
+    }
+  ]
+}

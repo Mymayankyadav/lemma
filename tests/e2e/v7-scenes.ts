@@ -1,12 +1,14 @@
+import {setBetaTesting} from './helpers/beta.ts';
 import {expect,type Page} from "@playwright/test";
-import {openScratch} from './helpers/scratch.ts';
+import {showTutorReading,showTutorScratch} from './helpers/tutor-reading.ts';
 // The v7 scenes shared by the screen captures (v7-screens.spec.ts) and the rendered design lint (v7-design-lint.spec.ts).
 // Audit seed, clock frozen at Mon 9 Nov 2026, 13:43 IST (en-IN, Asia/Kolkata), as in v7 PLAN §8.
 export const NOW=new Date("2026-11-09T13:43:00+05:30");
 export const DATE="2026-11-09";
 // Keep the audit's original scenarios explicit after N159 releases U4; individual U4 cases opt back in last.
-export const at=(hash:string)=>"/lemma/?demo=1&flags=-v7Ruler,-v7Qed,-v7Spread,-v7Scratch,-v7Paper,-v7DeskClock,-v7Week,v7Shell,v6Shell#"+hash;
-export type Shot={name:string;hash:string;prepare?:(page:Page)=>Promise<void>;frames?:number;wide?:boolean;demo?:"first-use";flags?:string};
+// N302: scenes and the suites that use them record the full Capture drawer, so + stays on it (not the Beta + menu).
+export const at=(hash:string)=>"/lemma/?demo=1&flags=-v7Ruler,-v7Qed,-v7Spread,-v7Scratch,-v7Paper,-v7DeskClock,-v7Week,-captureMenu,v7Shell,v6Shell#"+hash;
+export type Shot={name:string;hash:string;prepare?:(page:Page)=>Promise<void>;frames?:number;wide?:boolean;demo?:"first-use";flags?:string;beta?:boolean};
 export const open=async(page:Page,name:string)=>{
  await page.getByRole("button",{name,exact:true}).first().click({timeout:5000});
  await page.waitForTimeout(200);
@@ -74,12 +76,13 @@ export const shots:Shot[]=[
 
 /** Load a scene the way a person would: fixed clock, colour scheme, reduced motion, then its own preparation. */
 export async function openScene(page:Page,shot:Shot,scheme:"light"|"dark",size:{width:number;height:number;text?:number}){
+ await setBetaTesting(page,shot.beta??false);
  await page.setViewportSize({width:size.width,height:size.height});
  // N157 (V11): a raised system text size, as the root font size (130% is the audit's "Android large text" profile).
  if(size.text&&size.text!==100)await page.addInitScript(scale=>{document.addEventListener("DOMContentLoaded",()=>{document.documentElement.style.fontSize=scale+"%";});},size.text);
  await page.clock.setFixedTime(NOW);
  await page.emulateMedia({colorScheme:scheme,reducedMotion:"reduce"});
- const address=at(shot.hash).replace("demo=1","demo="+(shot.demo??"1"));
+ const address=(shot.beta?"/lemma/?demo=1&flags=v7Shell,v6Shell#"+shot.hash:at(shot.hash)).replace("demo=1","demo="+(shot.demo??"1"));
  await page.goto(shot.flags?address.replace(/(?=#)/,','+shot.flags):address);
  await expect(page.locator("html")).toHaveAttribute("data-v7","");
  await expect(page.locator("#main-content")).toBeVisible({timeout:12000});
@@ -95,33 +98,29 @@ export async function openScene(page:Page,shot:Shot,scheme:"light"|"dark",size:{
 }
 
 export const redesignShots: Shot[] = [
- {name:"today-next-step",hash:"/",flags:"todayNextStep,v7Ruler"},
- {name:"atlas-map",hash:"/atlas",prepare:async page=>{await page.locator(".v7-atlas-sky[data-drawn-extent]").waitFor();}},
- {name:"atlas-list",hash:"/atlas?view=list"},
- {name:"atlas-peek",hash:"/atlas",prepare:async page=>{
+ {beta:true,name:"today-next-step",hash:"/",flags:"v7Ruler"},
+ {beta:true,name:"atlas-map",hash:"/atlas",prepare:async page=>{await page.locator(".v7-atlas-sky[data-drawn-extent]").waitFor();}},
+ {beta:true,name:"atlas-list",hash:"/atlas?view=list"},
+ {beta:true,name:"atlas-peek",hash:"/atlas",prepare:async page=>{
   await page.locator(".v7-atlas-sky[data-drawn-extent]").waitFor();
-  await page.getByRole("button",{name:"Search concepts"}).click();
+  await page.getByRole("button",{name:"Search the Atlas",exact:true}).click();
   const field=page.getByRole("searchbox",{name:"Find a concept"});
   await field.fill("compact");
   await page.getByRole("list",{name:"Matching concepts"}).getByRole("button",{name:/^Compactness\s+Analysis$/}).click();
-  await page.getByRole("region",{name:"Compactness",exact:true}).waitFor();
-  // Search opens the idea's actions; this scenario deliberately captures its peek.
-  await page.getByRole("button",{name:"Show less",exact:true}).click();
+  await expect(field).toHaveCount(0);
+  const peek=page.getByRole("region",{name:"Compactness",exact:true});
+  await expect(peek.getByRole("link",{name:"Continue with tutor",exact:true})).toBeVisible();
+  await expect(peek.getByRole("button",{name:"Show neighbours and actions",exact:true})).toHaveAttribute("aria-expanded","false");
  }},
- {name:"path",hash:"/p/real-analysis"},
- {name:"path-tutor",hash:"/p/real-analysis/tutor"},
- {name:"tutor-start",hash:"/p/real-analysis/cp/CP4/tutor"},
- {name:"tutor-reading",hash:"/p/real-analysis/cp/CP4/tutor",prepare:async page=>{
-  await page.getByRole("button",{name:/^Begin/}).click();
- }},
- {name:"tutor-scratch",hash:"/p/real-analysis/cp/CP4/tutor",flags:"tutorScratch",prepare:async page=>{
-  await page.getByRole("button",{name:"Write a question"}).click();
-  await openScratch(page);
- }},
- {name:"settings-tutor",hash:"/settings?section=tutor"},
- {name:"review-done",hash:"/review/done"},
- {name:"review-empty",hash:"/review",demo:"first-use"},
- {name:"review-nothing-due",hash:"/review",demo:"first-use",prepare:async page=>{
+ {beta:true,name:"path",hash:"/p/real-analysis"},
+ {beta:true,name:"path-tutor",hash:"/p/real-analysis/tutor"},
+ {beta:true,name:"tutor-start",hash:"/p/real-analysis/cp/CP4/tutor"},
+ {beta:true,name:"tutor-reading",hash:"/p/real-analysis/cp/CP4/tutor",flags:"tutorScratch",prepare:showTutorReading},
+ {beta:true,name:"tutor-scratch",hash:"/p/real-analysis/cp/CP4/tutor",flags:"tutorScratch",prepare:showTutorScratch},
+ {beta:true,name:"settings-tutor",hash:"/settings?section=tutor"},
+ {beta:true,name:"review-done",hash:"/review/done"},
+ {beta:true,name:"review-empty",hash:"/review",demo:"first-use"},
+ {beta:true,name:"review-nothing-due",hash:"/review",demo:"first-use",prepare:async page=>{
   const first=page.getByRole("region",{name:"First card"});
   await first.getByRole("button",{name:"Create a path and card"}).click();
   await first.getByLabel("Path name").fill("Topology");
@@ -135,9 +134,9 @@ export const redesignShots: Shot[] = [
   await page.goto(at("/review").replace("demo=1","demo=first-use"));
   await expect(page.getByText("Nothing due",{exact:true})).toBeVisible();
  }},
- {name:"progress-empty",hash:"/insights",demo:"first-use"},
- {name:"today-first-run",hash:"/",demo:"first-use",flags:"todayNextStep"},
- {name:"offline",hash:"/",prepare:async page=>{
+ {beta:true,name:"progress-empty",hash:"/insights",demo:"first-use"},
+ {beta:true,name:"today-first-run",hash:"/",demo:"first-use"},
+ {beta:true,name:"offline",hash:"/",prepare:async page=>{
   await page.evaluate(()=>{
    Object.defineProperty(navigator,"onLine",{configurable:true,value:false});
    dispatchEvent(new Event("offline"));

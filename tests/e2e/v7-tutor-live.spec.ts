@@ -134,6 +134,69 @@ test('Account deletion removes only that owner’s tutor ink and fences a delaye
  expect(retained).not.toContain(currentKey)
 })
 
+test('a confirmed attachment stays available when a newer draft in another tab still uses it',async({page,context})=>{
+ const {owner,cpId,threadId,payload}=await prepareLiveTutor(page)
+ const reused='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',submittedOnly='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+ const question=`Original proof [[lemma-image:${reused}]] [[lemma-image:${submittedOnly}]]`
+ const newerQuestion=`Revised proof [[lemma-image:${reused}]]`
+ const key='lemma.tutor.draft:'+JSON.stringify([owner,'logic',cpId])
+ let thread:TutorThreadView={head:{threadId:null,pendingTurnId:null,lastSequence:0},turns:[],recoveredDrafts:[],canSubmit:true,canConnect:false}
+ let sending=false,release!:()=>void
+ const receipt=new Promise<void>(resolve=>{release=resolve})
+ await page.route('**/storage/v1/**',route=>route.fulfill({json:{}}))
+ await page.route('**/rest/v1/**',async route=>{
+  const request=route.request(),path=new URL(request.url()).pathname.split('/rest/v1/')[1]
+  if(path==='rpc/tutor_thread_state')return route.fulfill({json:thread})
+  if(path==='rpc/tutor_owner_ink_command'){
+   const {p_command:command,p_attachments:attachments}=request.postDataJSON()
+   sending=true
+   await receipt
+   thread={...thread,head:{threadId,pendingTurnId:command.operationId,lastSequence:1},turns:[{
+    id:command.operationId,threadId,sequence:1,version:1,status:'awaiting-tutor',
+    snapshot:{question:command.question,selectedContext:[],attachments},
+   }]}
+   return route.fulfill({json:{status:'submitted',operationId:command.operationId}})
+  }
+  return route.fulfill({json:liveTutorFixtureResponse(payload,path,request.headers().accept)})
+ })
+ const flags='/lemma/?demo=0&flags=v7Shell,tutorThreads,tutorScratch#'
+ await page.goto(flags+'/settings?section=data')
+ await expect(page.getByRole('heading',{name:'Data and account',exact:true})).toBeVisible()
+ await page.evaluate(({key,question,ids})=>new Promise<void>((resolve,reject)=>{
+  localStorage.setItem(key+':question',question)
+  const request=indexedDB.open('lemma-tutor-ink',1)
+  request.onupgradeneeded=()=>request.result.createObjectStore('drafts')
+  request.onerror=()=>reject(request.error)
+  request.onsuccess=()=>{
+   const db=request.result,tx=db.transaction('drafts','readwrite')
+   const photos=ids.map(id=>({id,kind:'photo',mimeType:'image/png',blob:new Blob(['image bytes '+id])}))
+   tx.objectStore('drafts').put({strokes:[],photos,width:3,accent:false,inlineImages:true},key+':ink')
+   tx.oncomplete=()=>{db.close();resolve()}
+   tx.onabort=()=>{db.close();reject(tx.error)}
+  }
+ }),{key,question,ids:[reused,submittedOnly]})
+ await page.evaluate(()=>{location.hash='/p/logic/cp/CP1/tutor'})
+ const newerTab=await context.newPage()
+ try {
+  await newerTab.route('**/lemma/tutor-draft-fixture',route=>route.fulfill({contentType:'text/html',body:'<html></html>'}))
+  await newerTab.goto('/lemma/tutor-draft-fixture')
+  await page.getByRole('button',{name:'Send',exact:true}).click()
+  await expect.poll(()=>sending).toBe(true)
+  await newerTab.evaluate(({key,newerQuestion})=>localStorage.setItem(key+':question',newerQuestion),{key,newerQuestion})
+  release()
+  await expect.poll(()=>newerTab.evaluate(key=>new Promise<string[]>((resolve,reject)=>{
+   const request=indexedDB.open('lemma-tutor-ink')
+   request.onerror=()=>reject(request.error)
+   request.onsuccess=()=>{
+    const db=request.result,tx=db.transaction('drafts'),stored=tx.objectStore('drafts').get(key+':ink')
+    tx.oncomplete=()=>{db.close();resolve(stored.result.photos.map(({id}:{id:string})=>id))}
+    tx.onabort=()=>{db.close();reject(tx.error)}
+   }
+  }),key)).toEqual([reused])
+  expect(await newerTab.evaluate(key=>localStorage.getItem(key+':question'),key)).toBe(newerQuestion)
+ } finally {release();await newerTab.close()}
+})
+
 for(const entry of ['chat','Pad'] as const){
  test('signed-in '+entry+' warns when attaching a source page to a saved draft exceeds storage quota',async({page})=>{
   const {owner,cpId,projectId,payload}=await prepareLiveTutor(page)

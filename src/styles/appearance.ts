@@ -1,27 +1,51 @@
+import {useSyncExternalStore} from 'react';
 import {themes,type ThemeId} from './themes';
 import {syncThemeColour} from '../app/shellRoot';
 import {motionReduced} from '../ui/v7/effects';
+import {colourThemes,type ColourFamily,type ColourThemeId} from './colourThemes';
 export type AppearanceMode='auto'|'day'|'night';
-export interface Appearance {mode:AppearanceMode}
+export interface Appearance {mode:AppearanceMode;family?:ColourFamily}
 export const DEFAULT_APPEARANCE:Appearance={mode:'auto'};
 const valid=(mode:unknown):mode is AppearanceMode=>mode==='auto'||mode==='day'||mode==='night';
+const systemNight=()=>typeof window!=='undefined'&&window.matchMedia('(prefers-color-scheme: dark)').matches;
+function subscribeSystemScheme(notify:()=>void){
+ const media=window.matchMedia('(prefers-color-scheme: dark)');
+ media.addEventListener('change',notify);
+ return()=>media.removeEventListener('change',notify);
+}
+/** Settings must update its selected palette and Auto description with the page. */
+export function useSystemNight(){
+ return useSyncExternalStore(subscribeSystemScheme,systemNight,()=>false);
+}
 function normalize(value:unknown):Appearance {
  const old=value&&typeof value==='object'?value as Record<string,unknown>:{};
- if(valid(old.mode))return {mode:old.mode};
- return {mode:old.theme==='graph'?'day':old.theme==='graph-night'?'night':'auto'};
+ const theme=colourThemes.find(theme=>theme.id===old.theme);
+ const mode=valid(old.mode)?old.mode:theme?.mode??(old.theme==='graph'?'day':old.theme==='graph-night'?'night':'auto');
+ const known=(value:unknown):value is ColourFamily=>colourThemes.some(item=>item.family===value);
+ const family=known(old.family)&&old.family!=='warm'?old.family:theme&&theme.family!=='warm'?theme.family:undefined;
+ return {mode,...(family?{family}:{})};
 }
 export function resolveTheme(mode:AppearanceMode):ThemeId {
- return mode==='auto'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'graph-night':'graph'):mode==='day'?'graph':'graph-night';
+ return mode==='auto'?(systemNight()?'graph-night':'graph'):mode==='day'?'graph':'graph-night';
 }
 export function readAppearance():Appearance {
  try{return normalize(JSON.parse(localStorage.getItem('lemma.ui')||'{}'))}catch{return DEFAULT_APPEARANCE}
 }
-function updateTheme(mode:AppearanceMode){
- const theme=resolveTheme(mode),root=document.documentElement;
+export function resolveColourTheme(appearance:Appearance):ColourThemeId {
+ const mode=resolveTheme(appearance.mode)==='graph-night'?'night':'day';
+ const family=appearance.family??'warm';
+ // OLED families only define a night palette; by day they use their base family's palette.
+ return (colourThemes.find(theme=>theme.family===family&&theme.mode===mode)??colourThemes.find(theme=>theme.family===family.replace(/-oled$/,'')&&theme.mode===mode))!.id;
+}
+function updateTheme(appearance:Appearance){
+ const {mode}=appearance,theme=resolveTheme(mode),root=document.documentElement;
  root.dataset.theme=theme;root.dataset.appearanceMode=mode;
- root.dataset.density='compact';root.dataset.effects='calm';
+ root.dataset.colourTheme=resolveColourTheme(appearance);
+ root.dataset.density='compact';
  delete root.dataset.themePreference;
- document.querySelectorAll('meta[name="theme-color"]').forEach(meta=>meta.setAttribute('content',themes.find(t=>t.id===theme)?.t.bg||'#FAFAF6'));
+ const page=colourThemes.find(item=>item.id===root.dataset.colourTheme)?.preview.page??themes.find(t=>t.id===theme)?.t.bg??'#FAF9F5';
+ root.style.setProperty('--lemma-paper',page);
+ document.querySelectorAll('meta[name="theme-color"]').forEach(meta=>meta.setAttribute('content',page));
  if(root.hasAttribute('data-v7'))syncThemeColour(root);
 }
 export const THEME_TURN_ATTR='data-v7-theme-turn';
@@ -42,14 +66,15 @@ export function turnTheme(update:()=>void):boolean{
 }
 export function applyAppearance(patch:Partial<Appearance>):Appearance {
  const next=normalize({...readAppearance(),...patch});
- if(resolveTheme(next.mode)!==document.documentElement.dataset.theme)turnTheme(()=>updateTheme(next.mode));
- else updateTheme(next.mode);
+ if(resolveColourTheme(next)!==document.documentElement.dataset.colourTheme)turnTheme(()=>updateTheme(next));
+ else updateTheme(next);
  try{localStorage.setItem('lemma.ui',JSON.stringify(next))}catch{/* optional */}
  window.dispatchEvent(new Event('lemma-ui-change'));
  return next;
 }
 if(typeof window!=='undefined'&&window.matchMedia){
  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{
-  if(readAppearance().mode==='auto'){updateTheme('auto');window.dispatchEvent(new Event('lemma-ui-change'))}
+  const appearance=readAppearance();
+  if(appearance.mode==='auto'){updateTheme(appearance);window.dispatchEvent(new Event('lemma-ui-change'))}
  });
 }

@@ -1,0 +1,86 @@
+{
+  "protocolVersion": 1,
+  "schemas": [
+    {
+      "schema": "v1/common.schema.json",
+      "fixtures": "v1/common.fixtures.json"
+    },
+    {
+      "schema": "v1/browser-step.schema.json",
+      "fixtures": "v1/browser-step.fixtures.json"
+    },
+    {
+      "schema": "v1/device-command.schema.json",
+      "fixtures": "v1/device-command.fixtures.json"
+    },
+    {
+      "schema": "v1/device-result.schema.json",
+      "fixtures": "v1/device-result.fixtures.json"
+    },
+    {
+      "schema": "v1/site-rule.schema.json",
+      "fixtures": "v1/site-rule.fixtures.json"
+    },
+    {
+      "schema": "v1/site-recipe.schema.json",
+      "fixtures": "v1/site-recipe.fixtures.json"
+    },
+    {
+      "schema": "v1/life-context.schema.json",
+      "fixtures": "v1/life-context.fixtures.json",
+      "result": "#/$defs/Result"
+    },
+    {
+      "schema": "v1/life-search.schema.json",
+      "fixtures": "v1/life-search.fixtures.json",
+      "result": "#/$defs/Result"
+    },
+    {
+      "schema": "v1/life-get.schema.json",
+      "fixtures": "v1/life-get.fixtures.json",
+      "result": "#/$defs/Result"
+    },
+    {
+      "schema": "v1/propose.schema.json",
+      "fixtures": "v1/propose.fixtures.json",
+      "result": "#/$defs/Result"
+    },
+    {
+      "schema": "v1/access.schema.json",
+      "fixtures": "v1/access.fixtures.json",
+      "result": "#/$defs/Result"
+    },
+    {
+      "schema": "v1/browser-read.schema.json",
+      "fixtures": "v1/browser-read.fixtures.json",
+      "result": "#/$defs/Result"
+    },
+    {
+      "schema": "v1/browser-act.schema.json",
+      "fixtures": "v1/browser-act.fixtures.json",
+      "result": "#/$defs/Result"
+    },
+    {
+      "schema": "v1/lookup.schema.json",
+      "fixtures": "v1/lookup.fixtures.json",
+      "result": "#/$defs/Result"
+    }
+  ],
+  "extensions": [
+    {
+      "protocolVersion": 2,
+      "schemas": [
+        {
+          "schema": "v2/browser-tab-act.schema.json",
+          "fixtures": "v2/browser-tab-act.fixtures.json",
+          "result": "#/$defs/Result"
+        },
+        {
+          "schema": "v2/device-tab-command.schema.json",
+          "fixtures": "v2/device-tab-command.fixtures.json",
+          "result": "#/$defs/Result"
+        }
+      ]
+    }
+  ]
+}

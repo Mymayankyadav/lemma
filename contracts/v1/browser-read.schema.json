@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v1/browser-read.schema.json",
+  "title": "BrowserReadInput",
+  "oneOf": [
+    {
+      "title": "BrowserAttachInput",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "attach"
+        },
+        "attach_code": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "attach_code"
+      ]
+    },
+    {
+      "title": "BrowserNextInput",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "next"
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "session_id"
+      ]
+    },
+    {
+      "title": "BrowserSnapshotInput",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "snapshot"
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "session_id"
+      ]
+    },
+    {
+      "title": "BrowserTabsInput",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "tabs"
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "session_id"
+      ]
+    },
+    {
+      "title": "BrowserHistoryInput",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "history"
+        },
+        "session_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "session_id",
+        "limit"
+      ]
+    }
+  ],
+  "$defs": {
+    "Result": {
+      "title": "BrowserReadResult",
+      "oneOf": [
+        {
+          "title": "BrowserAttached",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "attached"
+            },
+            "session_id": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/WireUuid"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "session_id"
+          ]
+        },
+        {
+          "title": "BrowserSnapshot",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "snapshot"
+            },
+            "document": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserDocumentProjection"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "document"
+          ]
+        },
+        {
+          "title": "BrowserTabs",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "tabs"
+            },
+            "tabs": {
+              "type": "array",
+              "items": {
+                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserTab"
+              },
+              "minItems": 0,
+              "maxItems": 20
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "tabs"
+          ]
+        },
+        {
+          "title": "BrowserHistory",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "history"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/BrowserTab"
+              },
+              "minItems": 0,
+              "maxItems": 20
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "items"
+          ]
+        },
+        {
+          "title": "BrowserReadRefused",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "refused"
+            },
+            "code": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "code"
+          ]
+        }
+      ]
+    }
+  }
+}

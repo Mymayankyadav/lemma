@@ -1,0 +1,14 @@
+{
+  "table": "invest_market_history",
+  "version": 1,
+  "columns": {
+    "asset_classes": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"},
+    "cpi": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"},
+    "created_at": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"},
+    "history_on": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"},
+    "id": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"},
+    "provider": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"},
+    "real_returns": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"},
+    "source_url": {"classification":"derived","appPath":"Money reference data used by the applicable ledger and investment read models","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Shared reference data is outside the owner export","deletionPolicy":"Shared reference data is retained independently of owner deletion"}
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "stage": "validation",
+  "seeds": [
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011
+  ],
+  "origins": 1560,
+  "metrics": {
+    "matchingPrecision": 1,
+    "matchingRecall": 1,
+    "duplicateRate": 0,
+    "seriesPrecision": 1,
+    "nextDateCoverage": 1,
+    "forecastSkillShare": 0.7878205128205128,
+    "forecastCoverage": 0.9022893772893773,
+    "reserveBreachRate": 0.13846153846153847,
+    "timingRobust": true,
+    "supplyCoverage": 0.8365384615384616,
+    "transportReliabilitySlope": 0.8887059437072389,
+    "latencyP95Ms": 6.678136999999879,
+    "hardViolations": 0
+  },
+  "gates": {
+    "matching": true,
+    "series": false,
+    "forecast": true,
+    "reserve": false,
+    "supplies": true,
+    "transport": true,
+    "speed": true
+  },
+  "nextDateTrials": 60,
+  "baselineReserveBreachRate": 0.5346153846153846,
+  "baselineDisplayedMinor": 1351862175,
+  "advancedDisplayedMinor": 458859649,
+  "worlds": [
+    {
+      "kind": "salaried_student",
+      "origins": 312,
+      "reserveBreaches": 6
+    },
+    {
+      "kind": "irregular_earner",
+      "origins": 312,
+      "reserveBreaches": 98
+    },
+    {
+      "kind": "family_transfers",
+      "origins": 312,
+      "reserveBreaches": 9
+    },
+    {
+      "kind": "shock_prone",
+      "origins": 312,
+      "reserveBreaches": 56
+    },
+    {
+      "kind": "investor",
+      "origins": 312,
+      "reserveBreaches": 47
+    }
+  ],
+  "liveGate": "unmeasured",
+  "attestation": false,
+  "policyVersion": "money-prob-1",
+  "targetAlpha": 0.05,
+  "sourceSha256": "27d496021bc3c4a659f3d4bf0cf48e534329ff882e23ebb063d631be798e96c7"
+}

@@ -1,3 +1,5 @@
+import {surfaceBetaEnabled} from './app/surfaceBetaPreference';
+
 /**
  * Feature flags. Production follows the explicit defaults below; releasing a flag changes its default in a
  * reviewed PR. The seven U4 signature defaults were authorized by the Owner on 13 Nov 2026 (N159).
@@ -12,6 +14,16 @@
  * never honour overrides, so rolling a flag back there is a reviewed PR that changes its default.
  */
 export const FLAG_DEFAULTS = {
+  /** N261: Money is Build work. Each capability needs its own release qualification. */
+  money: false,
+  moneySupplies: false,
+  moneyInvest: false,
+  moneyChat: false,
+  moneyAdvanced: false,
+  moneyExecute: false,
+  /** N302 (Owner): + opens a small menu (task, time block, card, thought, Money) and the drawer then opens for that one
+   *  thing; Money leaves Today's header. Build work, on for Beta testing devices with core Money. */
+  captureMenu: false,
   /** Placeholder used by tests to prove the mechanism; remove when the first real flag lands. */
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
@@ -20,7 +32,6 @@ export const FLAG_DEFAULTS = {
   tutorManualDemo: false,
   /** Owner-requested tutor page. Live writes also require the server release capability. */
   tutorThreads: true,
-  todayNextStep: false,
   /** N241: exam setup and prep ledger on a Path. N251 (Owner): on by default at the Owner's request (needs a review),
    *  with the exam tutor, Today's exam card, return to study and card ideas (docs/current/N251.md).
    *  `?flags=-examMode` turns it off in dev/test/e2e builds. */
@@ -82,6 +93,8 @@ export const FLAG_DEFAULTS = {
   /** N198: one account preference for future agenda and learning decisions. */
   atlasAgendaV1: true,
 } as const satisfies Record<string, boolean>;
+/** N301/N302/N304 (Owner): Beta testing devices get every Money capability and the + menu. */
+const betaDefaults = {...FLAG_DEFAULTS, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 
@@ -92,6 +105,8 @@ export type FlagEnv = {
   search?: string;
   /** Comma separated names from VITE_FLAGS. */
   envFlags?: string;
+  /** The existing device-local Beta testing preference. */
+  betaTesting?: boolean;
 };
 
 function names(raw: string | null | undefined): string[] {
@@ -100,7 +115,7 @@ function names(raw: string | null | undefined): string[] {
 
 /** Resolve all flags for the given environment. Pure, so it is unit-testable. */
 export function resolveFlags(env: FlagEnv): Record<FlagName, boolean> {
-  const out: Record<FlagName, boolean> = { ...FLAG_DEFAULTS };
+  const out: Record<FlagName, boolean> = { ...(env.betaTesting ? betaDefaults : FLAG_DEFAULTS) };
   if (!env.allowOverrides) return out;
   const fromQuery = names(new URLSearchParams(env.search ?? '').get('flags'));
   for (const n of [...names(env.envFlags), ...fromQuery]) {
@@ -121,8 +136,19 @@ function currentEnv(): FlagEnv {
   };
 }
 
+let overrides: {search?:string;envFlags?:string;betaTesting:boolean;flags:ReturnType<typeof resolveFlags>} | undefined;
+
+function activeFlags(): Readonly<Record<FlagName, boolean>> {
+  const env=currentEnv();
+  const betaTesting=surfaceBetaEnabled();
+  if(!env.allowOverrides)return betaTesting?betaDefaults:FLAG_DEFAULTS;
+  if(!overrides||overrides.search!==env.search||overrides.envFlags!==env.envFlags||overrides.betaTesting!==betaTesting)
+    overrides={search:env.search,envFlags:env.envFlags,betaTesting,flags:resolveFlags({...env,betaTesting})};
+  return overrides.flags;
+}
+
 export function isFlagOn(name: FlagName): boolean {
-  return resolveFlags(currentEnv())[name];
+  return activeFlags()[name];
 }
 
 /** Select one visual shell without changing the independently resolved flags. */
@@ -132,5 +158,5 @@ export function resolveEffectiveShell(flags: Pick<Record<FlagName, boolean>, 'v6
 }
 
 export function currentEffectiveShell(): EffectiveShell {
-  return resolveEffectiveShell(resolveFlags(currentEnv()));
+  return resolveEffectiveShell(activeFlags());
 }

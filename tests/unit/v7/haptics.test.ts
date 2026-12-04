@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { haptic } from '../../../src/ui/v7/haptics';
+import { haptic, SIGNATURE_HAPTICS } from '../../../src/ui/v7/haptics';
 import { routeMotion } from '../../../src/ui/v7/motion';
 
 describe('v7 interaction helpers', () => {
@@ -17,6 +17,12 @@ describe('v7 interaction helpers', () => {
     const motion = routeMotion(true);
     expect(motion.initial).toEqual({ opacity: 0 });
     expect(motion.transition.duration).toBeLessThanOrEqual(0.16);
+  });
+  it('maps select, success, warning and grade to distinct supported pulses',()=>{
+    const vibrate=vi.fn(()=>true);
+    for(const event of ['select','success','warning','grade'] as const)expect(haptic(event,true,{vibrate})).toBe(true);
+    expect(vibrate.mock.calls).toEqual([[5],[[12,40,20]],[[20,60,20]],[8]]);
+    expect(Object.values(SIGNATURE_HAPTICS)).toHaveLength(4);
   });
 });
 

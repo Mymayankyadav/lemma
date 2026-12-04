@@ -30,6 +30,9 @@ export function renderMarkdown(
     );
   // Sanitize the final math-inclusive output as well as the legacy Markdown stage.
   return DOMPurify.sanitize(html, {
+    // KaTeX's source annotation must stay hidden rather than become raw text
+    // in the MathML tree when the sanitizer removes its container.
+    ADD_TAGS: ["semantics", "annotation"],
     ADD_ATTR: ["data-ref", "data-steps", "role", "tabindex"],
     FORBID_TAGS: ["style", "form", "textarea", "select", "button"],
   });

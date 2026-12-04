@@ -1,0 +1,162 @@
+{
+  "valid": [
+    {
+      "recipe_id": "recipe-fixture",
+      "version": 1,
+      "origin": "https://reference.fixture.invalid",
+      "input_definitions": [
+        {
+          "name": "topic",
+          "type": "text"
+        }
+      ],
+      "steps": [
+        {
+          "kind": "open_page",
+          "page_ref": "page-fixture"
+        },
+        {
+          "kind": "read_field",
+          "field_ref": "field-fixture"
+        }
+      ],
+      "result_fields": [
+        "field-fixture"
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "recipe_id": "recipe-fixture",
+      "version": 1,
+      "origin": "https://user@fixture.invalid",
+      "input_definitions": [
+        {
+          "name": "topic",
+          "type": "text"
+        }
+      ],
+      "steps": [
+        {
+          "kind": "open_page",
+          "page_ref": "page-fixture"
+        },
+        {
+          "kind": "read_field",
+          "field_ref": "field-fixture"
+        }
+      ],
+      "result_fields": [
+        "field-fixture"
+      ]
+    },
+    {
+      "recipe_id": "recipe-fixture",
+      "version": 1,
+      "origin": "https://reference.fixture.invalid",
+      "input_definitions": [
+        {
+          "name": "topic",
+          "type": "text"
+        }
+      ],
+      "steps": [
+        {
+          "kind": "script",
+          "code": "synthetic"
+        }
+      ],
+      "result_fields": [
+        "field-fixture"
+      ]
+    },
+    {
+      "recipe_id": "recipe-fixture",
+      "version": 1,
+      "origin": "https://reference.fixture.invalid",
+      "input_definitions": [
+        {
+          "name": "topic",
+          "type": "text"
+        }
+      ],
+      "steps": [
+        {
+          "kind": "open_page",
+          "page_ref": "page-fixture"
+        },
+        {
+          "kind": "read_field",
+          "field_ref": "field-fixture"
+        },
+        {
+          "kind": "open_page",
+          "page_ref": "page-fixture"
+        },
+        {
+          "kind": "read_field",
+          "field_ref": "field-fixture"
+        },
+        {
+          "kind": "open_page",
+          "page_ref": "page-fixture"
+        },
+        {
+          "kind": "read_field",
+          "field_ref": "field-fixture"
+        },
+        {
+          "kind": "open_page",
+          "page_ref": "page-fixture"
+        },
+        {
+          "kind": "read_field",
+          "field_ref": "field-fixture"
+        },
+        {
+          "kind": "open_page",
+          "page_ref": "page-fixture"
+        },
+        {
+          "kind": "read_field",
+          "field_ref": "field-fixture"
+        },
+        {
+          "kind": "open_page",
+          "page_ref": "page-fixture"
+        },
+        {
+          "kind": "read_field",
+          "field_ref": "field-fixture"
+        }
+      ],
+      "result_fields": [
+        "field-fixture"
+      ]
+    },
+    {
+      "recipe_id": null,
+      "version": 1,
+      "origin": "https://reference.fixture.invalid",
+      "input_definitions": [
+        {
+          "name": "topic",
+          "type": "text"
+        }
+      ],
+      "steps": [
+        {
+          "kind": "open_page",
+          "page_ref": "page-fixture"
+        },
+        {
+          "kind": "read_field",
+          "field_ref": "field-fixture"
+        }
+      ],
+      "result_fields": [
+        "field-fixture"
+      ]
+    }
+  ]
+}

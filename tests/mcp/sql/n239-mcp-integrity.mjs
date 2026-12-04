@@ -28,8 +28,19 @@ try{
  await q("insert into public.checkpoints(id,user_id,project_id,code,position,title,objective,criterion,steps,status,recheck_level,recheck_due) values($1,$2,$3,'CP1',1,'Proof','Prove','Proof accepted','[\"Proof\"]','demonstrated',2,current_date+30)",[cp,owner,project]);
  await q("insert into public.sessions(id,user_id,project_id,number,goal,style,checkpoint_id) values($1,$2,$3,1,'Proof','socratic',$4)",[session,owner,project,cp]);
  const progress=[{op:'rpc',fn:'save_progress',args:{p_user_id:owner,p_project_id:project,p_session_id:session,p_payload:{events:[{kind:'recheck',text:'One clean delayed proof',outcome:'demonstrated'}]}}}];
+ const legacy=structuredClone(progress),legacyOperation=randomUUID();
+ legacy[0].args.operation_id=legacyOperation;
+ await q("insert into public.command_receipts(user_id,operation_id,resource,result) values($1,$2,'mcp_save_progress',$3::jsonb)",
+  [owner,legacyOperation,JSON.stringify({request:progress[0].args,receipt:{action:12345}})]);
+ await assert.rejects(commit('save_progress',legacy),/Operation ID reused/,
+  'a pre-cutover receipt from an untrusted writer cannot acknowledge a progress command');
  const receipt=await commit('save_progress',progress),retry=await commit('save_progress',progress);
  assert.deepEqual(retry,receipt,'lost acknowledgement replays exact action/receipt');
+ const saved=(await q("select trusted_writer_version,result from public.command_receipts where user_id=$1 and resource='mcp_save_progress' and operation_id<>$2",
+  [owner,legacyOperation]))[0];
+ assert.equal(saved.trusted_writer_version,1);
+ assert.match(saved.result._request_sha256,/^[0-9a-f]{64}$/);
+ assert.equal(saved.result.request,undefined,'the receipt stores only a digest of the submitted proof');
  assert.equal((await q('select count(*)::int n from public.session_events where session_id=$1',[session]))[0].n,1,'one learner answer creates one event');
  const checkpoint=(await q('select recheck_level,recheck_due from public.checkpoints where id=$1',[cp]))[0];
  assert.equal(checkpoint.recheck_level,3);assert.ok(checkpoint.recheck_due,'retry cannot retire scheduled recheck');

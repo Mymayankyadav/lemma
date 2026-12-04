@@ -8,14 +8,40 @@ import {botTokenViolations} from '../../../scripts/ci/lib.mjs'
 import {lockMessage} from '../../../scripts/ci/sessions.mjs'
 
 const HEAD='2026-11-04T10:00:00Z'
-const c=(id:number,body:string,at:string,assoc='OWNER')=>({id,body,created_at:at,author_association:assoc})
+const sha='a'.repeat(40)
+const c=(id:number,body:string,at:string,assoc='OWNER')=>({id,body:body+'\n---\nHead: '+sha,created_at:at,author_association:assoc})
 const base=(over:any={})=>({
- pr:{number:9,title:'N1 fix it',body:'Agent: lemma-1 · Item: N1\n\nbody',draft:false,state:'open',baseRef:'main',headSha:'abc',headRepo:'o/r',labels:[]},
+ pr:{number:9,title:'N1 fix it',body:'Agent: lemma-1 · Item: N1\n\nbody',draft:false,state:'open',baseRef:'main',headSha:sha,headRepo:'o/r',labels:[]},
  defaultBranch:'main',repo:'o/r',comments:[] as any[],headCommitDate:HEAD,
  checks:{'fast-gate':'success',scope:'success'},s0:[] as number[],...over,
 })
-const ev=(over:any={})=>evaluateMerge(base(over))
+// Supply an independent Ready only for the verdict fixtures. Ready-only tests
+// and no-signal scenarios keep their original comments.
+const ev=(over:any={})=>{
+ const context=base(over)
+ if(context.comments.some((x:any)=>parseVerdict(x.body))) {
+  context.comments=[...context.comments,c(501,'Ready · Agent: lemma-1','2026-11-04T10:55:00Z')]
+ }
+ return evaluateMerge(context)
+}
 const approve=(agent:string,at='2026-11-04T10:05:00Z',id=1)=>c(id,`Approve · Agent: ${agent}`,at)
+
+describe('revision binding',()=>{
+ it('refuses approvals alone, missing, edited, ambiguous and prior head signals',()=>{
+  const a=approve('lemma-2')
+  const r=c(2,'Ready · Agent: lemma-1','2026-11-04T10:03:00Z')
+  const check=(comments:any[])=>evaluateMerge(base({comments})).merge
+  expect(check([a])).toBe(false)
+  expect(check([r])).toBe(false)
+  expect(check([r,a])).toBe(true)
+  const bad=(v:any)=>[{...v,body:v.body.split('\n')[0]},{...v,updated_at:'2026-11-04T10:07:00Z'},
+   {...v,body:v.body.replace(sha,'b'.repeat(40))},{...v,body:v.body+'\nHead: '+sha}]
+  for(const s of bad(a)) expect(check([r,s])).toBe(false)
+  for(const s of bad(r)) expect(check([s,a])).toBe(false)
+  expect(evaluateMerge(base({comments:[r,a],pr:{...base().pr,headSha:'b'.repeat(40)}})).merge).toBe(false)
+  expect(check([r,a,c(8,'Changes requested · Agent: lemma-7: fix it','2026-11-04T10:06:00Z')])).toBe(false)
+ })
+})
 
 describe('review verdict comments',()=>{
  it('parses exactly the two formats',()=>{

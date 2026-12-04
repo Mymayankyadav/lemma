@@ -108,7 +108,7 @@ grant execute on function public.n239_mcp_delete_scope(uuid,text,jsonb,boolean) 
 
 create or replace function public.mcp_commit(p_user uuid,p_tool text,p_source text,p_summary text,p_commands jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
-declare c jsonb; tbl text; vals jsonb; cols text; sets text; result jsonb; affected int; a bigint; fn text; d jsonb; replay_id uuid; replay_request jsonb; previous public.command_receipts; receipt jsonb; scope jsonb;
+declare c jsonb; tbl text; vals jsonb; cols text; sets text; result jsonb; affected int; a bigint; fn text; d jsonb; replay_id uuid; replay_request jsonb; previous jsonb; receipt jsonb; scope jsonb;
 begin
  if p_user is null or not exists(select 1 from public.settings where user_id=p_user) then raise exception 'Owner not found'; end if;
  if jsonb_typeof(p_commands)<>'array' or jsonb_array_length(p_commands)>150 then raise exception 'Invalid command batch'; end if;
@@ -118,11 +118,10 @@ begin
   if jsonb_array_length(p_commands)<>1 or p_commands->0->>'op'<>'rpc' or p_commands->0->>'fn'<>'save_progress' then raise exception 'Invalid progress batch'; end if;
   replay_request:=(p_commands->0->'args')-'operation_id';
   replay_id:=coalesce((p_commands->0->'args'->>'operation_id')::uuid,md5('mcp_save_progress:'||replay_request::text)::uuid);
-  perform pg_advisory_xact_lock(hashtextextended(p_user::text||replay_id::text,0));
-  select * into previous from public.command_receipts where user_id=p_user and operation_id=replay_id;
-  if found then
-   if previous.resource<>'mcp_save_progress' or previous.result->'request' is distinct from replay_request then raise exception 'Operation ID reused with changed progress'; end if;
-   return previous.result->'receipt';
+  previous:=public.lemma_trusted_receipt_begin(p_user,replay_id,'mcp_save_progress',replay_request);
+  if previous is not null then
+   if previous->>'status'='conflict' then raise exception 'Operation ID reused with different or unverified progress'; end if;
+   return previous;
   end if;
  end if;
  perform set_config('lemma.source',p_source,true); perform set_config('lemma.tool',p_tool,true); perform set_config('lemma.summary',left(p_summary,200),true);
@@ -187,8 +186,7 @@ begin
  select no into a from public.actions where txid=txid_current() and user_id=p_user;
  receipt:=jsonb_build_object('action',a,'result',result,'created',(select coalesce(jsonb_agg(jsonb_build_object('table',table_name,'no',new->'no','code',new->'code','slug',new->'slug')),'[]') from public.action_changes where action_no=a and op='insert'));
  if replay_id is not null then
-  insert into public.command_receipts(user_id,operation_id,resource,result)
-   values(p_user,replay_id,'mcp_save_progress',jsonb_build_object('request',replay_request,'receipt',receipt));
+  return public.lemma_trusted_receipt_finish(p_user,replay_id,'mcp_save_progress',replay_request,receipt);
  end if;
  return receipt;
 end $$;

@@ -1,6 +1,6 @@
 import type {ProjectSummary} from '../types'
 import type {ExamHomeSitting} from './contract'
-import {getDemoExamApi} from './queries'
+import {getDemoExamApi} from './demo-api'
 import {planExam} from '../../../supabase/functions/_shared/exam/plan'
 import {modeOf,projectTime,studyDay} from '../../../supabase/functions/_shared/adaptive/time'
 import {improvedExamRows,recentExamReturn} from '../../../supabase/functions/_shared/exam/return'

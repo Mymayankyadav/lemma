@@ -10,7 +10,9 @@ const as=async(uid,role='authenticated')=>{
  await db.exec('reset role');await q("select set_config('test.uid',$1,false)",[uid]);await db.exec('set role '+role);
 };
 const input={projectSlug:'proofs',front:'A proof',back:'Proof body',type:'basic',kind:'proof'};
-const create=async(payload=input,operation=randomUUID())=>(await one('select public.create_note_atomic($1,$2::jsonb) r',[operation,JSON.stringify(payload)])).r;
+const create=async(payload=input,operation=randomUUID(),expectedOwner=owner)=>(
+ await one('select public.create_note_atomic($1,$2::jsonb,$3) r',[operation,JSON.stringify(payload),expectedOwner])
+).r;
 try{
  await db.exec(`create role anon;create role authenticated;create role service_role;
   create schema auth;create schema extensions;create table auth.users(id uuid primary key);
@@ -21,11 +23,18 @@ try{
  for(const name of (await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort())
   await db.exec(await readFile(new URL(name,dir),'utf8'));
  await q('insert into auth.users(id) values($1),($2)',[owner,other]);
- for(const [uid,slug] of [[owner,'proofs'],[other,'other-only']]){
+ for(const uid of [owner,other])
   await q('insert into public.settings(user_id,connector_secret) values($1,$2)',[uid,uid.replaceAll('-','').padEnd(48,'a')]);
+ for(const [uid,slug] of [[owner,'proofs'],[other,'proofs'],[other,'other-only']])
   await q("insert into public.projects(user_id,slug,title,goal,status) values($1,$2,'Proofs','Prove','active')",[uid,slug]);
- }
+ await as(other);
+ const staleOperation=randomUUID();
+ await assert.rejects(create(input,staleOperation),/Authenticated owner required/,
+  'a switched account cannot save the earlier owner’s draft into a path with the same slug');
+ assert.equal((await one('select count(*)::int n from public.notes')).n,0);
+ assert.equal((await one('select count(*)::int n from public.command_receipts where operation_id=$1',[staleOperation])).n,0);
  await as(owner);
+ await assert.rejects(create(input,randomUUID(),null),/Authenticated owner required/);
  for(const [type,front,ordinals] of [['basic','A proof',[1]],['reverse','A converse',[1,2]],['cloze','{{c1::one}} and {{c3::three}}',[1,3]]]){
   const operation=randomUUID(),payload={...input,type,front};
   const receipt=await create(payload,operation);
@@ -60,7 +69,7 @@ try{
  assert.equal((await one('select count(*)::int n from public.command_receipts where operation_id=$1',[retry])).n,0);
  await db.exec('reset role');await db.exec('drop trigger test_reject_card on public.cards');
  await as(owner);assert.equal((await create(input,retry)).status,'ok','same operation retries a rolled-back transaction');
- await as(other);await assert.rejects(create(),/Project not found for owner/);
+ await as(other);assert.equal((await create(input,randomUUID(),other)).status,'ok');
  await as(owner,'service_role');await assert.rejects(create(),/permission denied/);
  await as(owner,'anon');await assert.rejects(create(),/permission denied/);
  console.log('N239 atomic note creation: variants, owner isolation, lost acknowledgement, history, rollback and Undo pass');

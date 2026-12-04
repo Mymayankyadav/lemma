@@ -16,7 +16,7 @@ import {CalendarClock,Check,ChevronRight,CircleCheck,Copy,MoreHorizontal,BookOpe
 import {ActionSheet} from '../../../ui/v7/ActionSheet';
 import {useCheckpoint,useProject,useSettings} from '../../../data/hooks';
 import type {CheckpointView} from '../../../data/types';
-import {DetailHeader} from '../../../app/v7/V7Shell';
+import {DetailHeader} from '../../../app/v7/PageHeaders';
 import {Margin} from '../../../app/v7/Margin';
 import {Button,IconButton,Skeleton} from '../../../ui/v7/components';
 import {useOnline} from '../../../ui/v7/savedCopy';
@@ -31,6 +31,7 @@ import {ownerZone} from '../../../lib/format';
 import {tutorHref} from '../../tutor/tutorHref';
 import {useToast} from '../../../ui/Toast';
 import {kitSubject} from '../../atlas/v7/model';
+import {pathPlates,topicPlate} from '../../../ui/v7/subjectArt';
 import {nodeStateOf,nodeWord} from '../../project/v7/pathModel';
 import {EvidenceEntry,groupEvidence} from '../../project/v7/Evidence';
 import '../../project/v7/learning.css';
@@ -61,10 +62,10 @@ export default function CheckpointV7(){
   queryFn:async()=>await getApi().getStudyTargetDue?.({kind:'checkpoint',id:view!.id})??0});
  const unavailable=query.error instanceof LemmaError&&['not_found','auth'].includes(query.error.code);
  if(!detail||!view||unavailable)return <main id="main-content" className="v7-page v7-learn" aria-label="Checkpoint"><DetailHeader title="Checkpoint" back={back}/>
-  {!online?<EmptyMoment title="Connect to open this checkpoint." action={{label:'Back to the path',to:back}}/>
+  {!online?<EmptyMoment heading="h1" title="Connect to open this checkpoint." action={{label:'Back to the path',to:back}}/>
    :query.isPending?<><Skeleton/><Skeleton/></>
-   :query.error instanceof LemmaError&&query.error.code==='not_found'?<EmptyMoment title="This checkpoint doesn't exist." action={{label:'Back to the path',to:back}}/>
-   :<div role="alert" className="v7-learn-empty"><p>Could not open this checkpoint.</p><Button onClick={()=>{void query.refetch();}}>Try again</Button></div>}</main>;
+   :query.error instanceof LemmaError&&query.error.code==='not_found'?<EmptyMoment heading="h1" title="This checkpoint doesn't exist." action={{label:'Back to the path',to:back}}/>
+   :<div role="alert" className="v7-learn-empty"><h1>Could not open this checkpoint.</h1><Button onClick={()=>{void query.refetch();}}>Try again</Button></div>}</main>;
  const step=currentStudyStep(view).index;
  const lockedAfter=detail.prereqs.map(code=>project.data?.checkpoints.find(cp=>cp.code===code)).find(cp=>cp&&cp.ui!=='done'&&cp.ui!=='revisit');
  return <main id="main-content" className={'v7-page v7-learn '+klass} aria-label="Checkpoint">
@@ -78,6 +79,8 @@ export default function CheckpointV7(){
     <li key={session.id}><Link to={'/s/'+encodeURIComponent(slug)+'/'+session.number}>{'Session '+session.number}</Link></li>)}</ul>}]:[]),
   ]}/>
   <header className="v7-learn-head">
+   {/* Every checkpoint opens with a subject plate, like a chapter plate (Beta testing): its topic's plate, else a stable pick. */}
+   {(()=>{const plate=(pathPlates(project.data?.subject.name??title,slug,project.data?.checkpoints??[]).get(view.code)??topicPlate(project.data?.subject.name??title,view.title,view.code,slug));return plate?<img className="v7-il-plate v7-topic-plate" src={plate} alt="" width={340} height={255} decoding="async" draggable={false}/>:null;})()}
    <p className="v7-eyebrow">{'Checkpoint '+view.code.replace(/^\D+/,'')+' · '+title}</p>
    <h1 className="v7-learn-title"><Tex source={view.title}/></h1>
    <div className="v7-learn-chips"><StatusBadge tone={stateTone(view.ui)}>{isFlagOn('v7Qed')&&view.ui==='done'&&<ProofEnd/>}{checkpointLabel(view,settings.data?.flags,stateText(view.ui))}</StatusBadge>{view.stage&&<span className="v7-learn-chip">{view.stage}</span>}</div>
@@ -123,7 +126,7 @@ export default function CheckpointV7(){
    {view.ui==='proposed'?<Link className="v7-button v7-primary" to="/proposals?tab=plan"><span>Review this proposal</span></Link>
     :view.ui==='locked'?<p>{lockedAfter?'Unlocks after '+lockedAfter.title:'Complete the preceding checkpoint'}</p>
     :<Button variant="primary" onPointerDown={()=>warmV7Screen('tutor')} onFocus={()=>warmV7Screen('tutor')} onMouseEnter={()=>warmV7Screen('tutor')} onClick={()=>navigate(tutorHref(slug,code))}>Continue with tutor</Button>}
-   <IconButton label="More checkpoint actions" aria-haspopup="dialog" onClick={()=>setMore(true)}><MoreHorizontal aria-hidden="true"/></IconButton>
+   <IconButton label="More checkpoint actions" aria-haspopup="menu" onClick={event=>{event.currentTarget.focus();setMore(true);}}><MoreHorizontal aria-hidden="true"/></IconButton>
   </Dock>
   <ActionSheet open={more} onClose={()=>setMore(false)} title={view.title} label="Checkpoint actions" items={[
    ...(view.ui!=='done'&&view.ui!=='locked'?[{label:'Demonstrate',hint:'Show your proof; your tutor records it if it holds up.',icon:<CircleCheck aria-hidden="true"/>,onClick:()=>launch('Please assess my proof for checkpoint '+view.code+' and record a demonstration only when supported by evidence.')}]:[]),

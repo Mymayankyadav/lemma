@@ -4,9 +4,9 @@ import {recentSession,recentStorageKey} from './recentScope';
 export const ROOM_RECENT_KEY='lemma.v7.room.recent';
 const groups=new Set(['Paths','Checkpoints','Sessions','Cards','Concepts','Tasks']);
 /** Device-local navigation history. Treat stored JSON as untrusted and keep only app destinations. */
-export function readRoomRecent():SearchItem[]{
+export function readRoomRecent(scope=recentSession()):SearchItem[]{
  try{
-  const key=recentStorageKey(ROOM_RECENT_KEY);if(!key)return [];
+  const key=recentStorageKey(ROOM_RECENT_KEY,scope);if(!key)return [];
   const value:unknown=JSON.parse(localStorage.getItem(key)??'[]');
   if(!Array.isArray(value))return [];
   return value.filter((item):item is SearchItem=>!!item&&typeof item==='object'&&typeof item.id==='string'&&
@@ -17,7 +17,7 @@ export function readRoomRecent():SearchItem[]{
 }
 export function rememberRoomItem(item:SearchItem,scope=recentSession()):void{
  if(!groups.has(item.group))return;
- try{const key=recentStorageKey(ROOM_RECENT_KEY,scope);if(key)localStorage.setItem(key,JSON.stringify([item,...readRoomRecent().filter(other=>other.to!==item.to)].slice(0,3)));}
+ try{const key=recentStorageKey(ROOM_RECENT_KEY,scope);if(key)localStorage.setItem(key,JSON.stringify([item,...readRoomRecent(scope).filter(other=>other.to!==item.to)].slice(0,3)));}
  catch{/* Device history is optional. */}
 }
 export function overdueParts(value:{tasks:number;deadlines:number;topics:number}):string{

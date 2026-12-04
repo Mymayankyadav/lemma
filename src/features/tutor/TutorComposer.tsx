@@ -1,11 +1,13 @@
 import {menuFeatures, menuScore, type MenuSource, type WordTrace} from './writingAid/menuRanking';
 import {applyMenuEdit, learnerAuthored, type MenuEdit} from './writingAid/menuEdit';
 import {startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ComponentProps, type KeyboardEvent, type PointerEvent} from 'react';
-import {createPortal} from 'react-dom';
-import {ArrowDown, ArrowUp, ChevronDown, Eye, EyeOff, HelpCircle, Keyboard, MoveRight, Paperclip, PenLine, Radical, Undo2, Redo2, SlidersHorizontal, RefreshCw, Signature, X} from 'lucide-react';
+import {createPortal, flushSync} from 'react-dom';
+import {ArrowDown, ArrowUp, ChevronDown, Ellipsis, Eye, EyeOff, HelpCircle, Keyboard, LifeBuoy, Lightbulb, Mic, MoveRight, Paperclip, PenLine, Pin, Radical, Sigma, Undo2, Redo2, SlidersHorizontal, RefreshCw, Signature, X} from 'lucide-react';
 import {isFlagOn} from '../../flags';
-import {needsTutorInkMigration,TutorInkTray,type TutorInkState} from './TutorInk';
+import {needsTutorInkMigration,TutorDraftAttachment,TutorInkTray,type TutorInkState,type TutorInkTrayHandle} from './TutorInk';
 import {Button,IconButton,Sheet} from '../../ui/v7/components';
+import {useToast} from '../../ui/Toast';
+import {useNativeVoice} from '../../platform/voice';
 import {authGeneration,authOwner} from '../../data/authBoundary';
 import {tutorOwnerDeleted} from '../../data/tutor/local-storage';
 import {MathText} from '../../ui/MathText';
@@ -20,6 +22,7 @@ import {inkIssueText,tutorInkIssue} from '../../data/tutor/ink-storage';
 import {imageReference, readTutorAcceptedSpans, referencedImageIds, tutorAnswerParts, type TutorAcceptedSpan} from '../../../supabase/functions/_shared/tutor-answer';
 import {readTutorAnswer, renderTutorAnswer, setTutorAnswerSelection, TutorAnswerEditor} from './TutorAnswerEditor';
 import {TutorKeyboard, type KeyboardInk} from './TutorKeyboard';
+import {useKeyboardLayout} from './keyboardLayout';
 import {KeyInkWords} from './input/latentInk/KeyInkWords';
 import {useKeyInk, type FlushResult, type KeyEdit} from './input/latentInk/useKeyInk';
 import {editBetween, mapSpan, type TextEdit} from './input/latentInk/rebase';
@@ -33,7 +36,9 @@ import {useTutorInputPreferences} from './input/inputPreferences';
 import {sameEditTarget} from './input/recognitionPolicy';
 import type {EditTarget} from './input/types';
 import {useWritingAid, useWritingAidPreferences, WritingAidSettings, advanceWritingAidAnchor, continueWritingAidAnchor, applyWritingAidProposal, type WritingAidAnchor, type WritingAidProposal} from './writingAid';
-import {LatexWords, SymbolWords, WritingAidBar, WritingAidWords} from './WritingAidBar';
+import {LatexWords, SymbolWords, TypedWordKey, WordLabel, WritingAidBar, WritingAidWords} from './WritingAidBar';
+import {wordSlots} from './writingAid/wordSlots';
+import {trailingSpace, wordAtCaret} from './input/completionPolicy';
 import {unfinishedMath} from './writingAid/latexGrammar';
 import {useLatexSuggestions} from './writingAid/useLatexSuggestions';
 import {currentTypeaheadArm, typeaheadGraphTrial, typeaheadReplayEnabled, usesTutorBias} from './writingAid/replayArm';
@@ -52,8 +57,9 @@ import {EquationLatexField} from './input/EquationLatexField';
 import {TutorEquationPanel} from './input/TutorEquationPanel';
 import {INK_VIEWPORT} from './input/TutorInkPad';
 import {resampleInkPath} from './input/inkGeometry';
+import {INK_LIMITS} from './input/inkSession';
 import {PAD_PAPER, type PadStrokes} from '../../ui/v7/ink/ink';
-import {clearKeyTouches, decoderSymbols, prepareTypeahead, prepareWritingDecoder, recordKeyTouch, writingDecoderReady, type KeyTouch} from './writingAid/decoder/ngramSpatial';
+import {clearKeyTouches, decoderSymbols, recordKeyTouch, type KeyTouch} from './writingAid/decoder/ngramSpatial';
 import './keyboard.css';
 import './input/input.css';
 import './writing-aid.css';
@@ -81,6 +87,7 @@ interface Props {
   pending: boolean;
   onContext: () => void;
   hasContext: boolean;
+  sourcePage?: number;
   headerHidden?: boolean;
   onToggleHeader?: () => void;
   sessionActionsOpen: boolean;
@@ -103,6 +110,11 @@ interface Props {
 type Surface = 'keys' | 'symbol' | 'equation' | 'scratch';
 
 export function TutorComposer(props: Props) {
+  // Owner (30 Nov 2026): with Beta testing the Tutor's answer box, keyboard and scratch pad are exactly the regular ones
+  // (Android Gboard-style keys, the iPadOS-style iPad keys, Draw symbol, the pencil strip and the composer tool row).
+  const screens = false;
+  const notify = useToast();
+  const voice = useNativeVoice();
   const editMenu = props.sessionActionsOpen;
   const field = useRef<HTMLTextAreaElement>(null);
   const richField = useRef<HTMLDivElement>(null);
@@ -114,11 +126,17 @@ export function TutorComposer(props: Props) {
   const [scratch,setScratch]=useState(false);
   const [answerError,setAnswerError]=useState('');
   const [photoActions, setPhotoActions] = useState<HTMLDivElement | null>(null);
+  const [photoShortcut, setPhotoShortcut] = useState<HTMLDivElement | null>(null);
+  const [photoTile, setPhotoTile] = useState<HTMLDivElement | null>(null);
+  const drawingActions = useRef<TutorInkTrayHandle>(null);
+  const sendingDrawing = useRef<{id: string; text: string} | null>(null);
   const pendingDrawingTap = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(pendingDrawingTap.current), []);
   const [shown, setShown] = useState(false);
-  /** N227 (Owner): the keyboard icon in the answer box keeps the keys up and the answer selected while the chat scrolls. */
+  const [deviceKeyboard, setDeviceKeyboard] = useState(false);
   const [pinned, setPinned] = useState(false);
+  // N252: iPadOS's keyboard on an iPad, Gboard's everywhere else.
+  const keyboardLayout = useKeyboardLayout();
   const composerRoot = useRef<HTMLDivElement>(null);
   const [view, setView] = useState('abc');
   const [lastMath, setLastMath] = useState('∀∃');
@@ -146,22 +164,22 @@ export function TutorComposer(props: Props) {
   const authoredAnchor = useRef<WritingAidAnchor | null>(null);
   const acceptedSuggestion = useRef<{before: PadTextHistory; after: PadEdit; proposal: WritingAidProposal} | null>(null);
   const [hideSuggestionUndo, setHideSuggestionUndo] = useState(false);
-  const decoderSeen = useRef(false);
-  const [decoderReady, setDecoderReady] = useState(writingDecoderReady);
-  const shownSuggestions = useRef(0);
   const writingReview = useRef<HTMLDivElement>(null);
   const swipe = useRef<{pointer: number; x: number; y: number; time: number; proposal: WritingAidProposal; cursor: PadEdit} | null>(null);
   const scopeKey = props.inputScopeKey ?? 'tutor-preview';
   const sheetScope = scopeKey + '|' + authGeneration();
   const [settingsScope, setSettingsScope] = useState<string | null>(null);
+  const [moreScope,setMoreScope] = useState<string | null>(null);
   /** N221: the equation chip being edited: its $…$ source at `offset`, and the LaTeX in the sheet. */
   const [equationDraft, setEquationEdit] = useState<{scope: string; source: string; offset: number; tex: string; acceptedSpans: readonly TutorAcceptedSpan[]; remainingSlots: number; error?: string} | null>(null);
   const aidSettings = !props.suspended && settingsScope === sheetScope;
+  const moreTools = screens && !props.suspended && moreScope === sheetScope;
   const equationEdit = !props.suspended && equationDraft?.scope === sheetScope ? equationDraft : null;
   useLayoutEffect(() => {
     setSettingsScope(scope => !props.suspended && scope === sheetScope ? scope : null);
+    setMoreScope(scope => screens && !props.suspended && scope === sheetScope ? scope : null);
     setEquationEdit(draft => !props.suspended && draft?.scope === sheetScope ? draft : null);
-  }, [props.suspended, sheetScope]);
+  }, [props.suspended, screens, sheetScope]);
   /** N221 (Owner): equation mode, where the keys give way to paper; `writeReplace` is the equation it will replace, if any. */
   const [equationMode, setEquationMode] = useState(false);
   const [writeReplace, setWriteReplace] = useState<{source: string; offset: number} | null>(null);
@@ -192,7 +210,14 @@ export function TutorComposer(props: Props) {
   const queue=props.canQueueImage&&hasImage;
   // N228: while the tutor has not replied, a message joins the waiting question as text; pictures wait for the reply.
   const followUp = props.pending && props.canSend;
-  const blocked = readOnly || !queue&&!props.canSend || incomplete || composing || scratch || uncommitted || Boolean(imageIssue);
+  const activeDraft = inkDraft?.inlineImages && inkDraft.strokes.length ? inkDraft : undefined;
+  const canFinishDrawing = editingImageId
+    ? scratch && editingImageId === unfinishedId && !activeDraft
+    : !!activeDraft && !unfinishedId && canInsertImage && refs.length < TUTOR_ATTACHMENT_COUNT;
+  const canSendDrawing = screens && props.ink?.ready && canFinishDrawing
+    && (props.canSend || props.canQueueImage);
+  const blocked = readOnly || (!canSendDrawing && !queue && !props.canSend) || incomplete || composing ||
+    (!screens && scratch) || (uncommitted && !canSendDrawing) || Boolean(imageIssue);
   const editingDisabled = readOnly || composing;
   const inputPrefs = useTutorInputPreferences();
   const editTarget = ():EditTarget => ({scopeKey:scopeKey+'|'+authGeneration(),mountId,...revision.current});
@@ -204,6 +229,7 @@ export function TutorComposer(props: Props) {
       const edited = insertTutorSymbol(history.current.present,id);
       if (!edited || !commit(changePadText(history.current,edited),false,true,true))return false;
       focusAfterSymbol.current=true;
+      setDeviceKeyboard(false);
       setShown(true);
       haptic('snap');
       return true;
@@ -249,9 +275,12 @@ export function TutorComposer(props: Props) {
     expanded: enhancedMenu, fasterTyping: writingPrefs.fasterTyping, middleEdits: enhancedMenu,
     subject: props.aidSubject, step: props.aidStep, question, anchor: authoredAnchor.current, target: editTarget(), mode: writingPrefs.mode,
     surfaces: writingPrefs.surfaces, composing, readOnly: readOnly || scratch || assist.drawing || aidSettings || !shown || props.suspended || provenanceFull};
-  const writing = useWritingAid(writingRequest);
+  const writing = useWritingAid(writingRequest, !deviceKeyboard && !readOnly && !props.suspended && !provenanceFull);
   const aidVisible = dismissedAid !== aidSignature && !editingDisabled && !inkSlots;
   const writingWords = aidVisible ? writing.words : EMPTY_WRITING_WORDS;
+  const typedWord = aidVisible && view === 'abc' && !equationMode && writingPrefs.surfaces.words && eligibleNeuralContext(writingRequest)
+    ? wordAtCaret(cursor, true) : undefined;
+  const proseSlots = useMemo(() => wordSlots(writingWords, typedWord, word => word.label), [writingWords, typedWord]);
   const rankedWritingWords = aidVisible && enhancedMenu ? writing.rankedWords : EMPTY_WRITING_WORDS;
   const rejectionKey = (proposal: WritingAidProposal) => JSON.stringify([proposal.start, proposal.end, proposal.before, proposal.insert]);
   const writingEdit = aidVisible && writing.edit && !rejectedEdits.current.has(rejectionKey(writing.edit)) ? writing.edit : null;
@@ -261,7 +290,6 @@ export function TutorComposer(props: Props) {
   const refreshable = writingWords.length > 0 || Boolean(writingEdit || writingGhost);
   /** With a word in progress, a review of an earlier word yields to current completions. */
   const wordInProgress = cursor.start === cursor.end && /[A-Za-z]$/.test(cursor.text.slice(0, cursor.start)) && writingWords.length > 0;
-  shownSuggestions.current = writingWords.length + Number(Boolean(writingEdit || writingGhost || suggestionUndoable));
   // N221 (Owner): the writing aid's replacement or continuation takes the strip as Gboard shows a correction: for the
   // word at the caret, for a continuation, or at a word boundary. While a new word is typed with its own suggestions,
   // a fix for an earlier word steps aside (the answer still marks it) and returns at the next space. It leaves when
@@ -391,10 +419,13 @@ export function TutorComposer(props: Props) {
       label: entry.label, snapshot: writingRequest, score: entry.score,
       source: replacement.equation ? 'equation' : 'notation', menuPosition: position};
   }
-  const displayedWordMenu = useMemo(() => [menuEntries[1], menuEntries[0], menuEntries[2]].flatMap((entry, position) =>
+  const lexicalMenu = menuEntries.every(entry => entry.word && entry.word.source !== 'symbol');
+  const menuTypedWord = lexicalMenu ? typedWord : undefined;
+  const menuSlots = wordSlots(menuEntries, menuTypedWord, entry => entry.word?.label ?? entry.label);
+  const displayedWordMenu = useMemo(() => menuSlots.flatMap((entry, position) =>
     entry ? [observedEntry(entry, position)] : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [menuEntries.map(entry => entry.key).join('|'), rankedWritingWords, aidSignature]);
+    [menuSlots.map(entry => entry?.key).join('|'), rankedWritingWords, aidSignature]);
   useLayoutEffect(() => {
     liveMenu.current = {key: menuEpoch, target: offeredTarget, entries: enhancedMenu ? menuEntries : entries};
     if (inkSlots) pressedOffer.current = null;
@@ -412,7 +443,7 @@ export function TutorComposer(props: Props) {
       currentCountModel: writing.assetHashes.ngram ?? null, ghost: writingGhost ? proposalEdit(writingGhost) : null,
       correction: shownEdit ? proposalEdit(shownEdit) : null, raw: [...writing.rawTrace ?? [], ...notationTrace ?? []],
       eligible: rankedEntries.map(e => ({...e.edit, base: e.base, features: e.features, score: e.score, family: familyOf(e)})),
-      displayed: [menuEntries[1], menuEntries[0], menuEntries[2]].flatMap(e => e ? [e.edit] : [])});
+      displayed: menuSlots.flatMap(e => e ? [e.edit] : [])});
   });
   useEffect(() => {
     if (!replayDiagnostics) return;
@@ -425,41 +456,30 @@ export function TutorComposer(props: Props) {
   const eligibleLatex = latexOptions.filter(option => entries.some(entry => entry.key === 'latex:' + option.insert)).slice(0, 3);
   const fallback = mathKeys ? 'quick' : 'idle';
   const preferSymbols = symbolSlots.length && (mathKeys || symbolSlots[0].kind !== 'name');
-  const slots = inkSlots ? 'ink' : enhancedMenu ? menuEntries.length ? 'unified' : fallback
+  const slots = inkSlots ? 'ink' : enhancedMenu ? menuEntries.length || menuTypedWord ? 'unified' : fallback
     : equationOptions.length ? 'equation' : preferSymbols ? 'symbols' : eligibleLatex.length ? 'latex'
-      : writingWords.length ? 'words' : symbolSlots.length ? 'symbols' : fallback;
+      : writingWords.length ? 'words' : symbolSlots.length ? 'symbols' : typedWord ? 'words' : fallback;
 
   useEffect(() => {
     const reportVisibility = () => {
       const visible = shown && !editingDisabled && !scratch && !assist.drawing && !aidSettings && !editMenu && slots !== 'ink' && document.visibilityState !== 'hidden';
       writing.shown('words', visible ? slots === 'unified' ? displayedWordMenu : slots === 'words'
-        ? [writingWords[1], writingWords[0], writingWords[2]].filter(Boolean) : [] : [], editMenu);
+        ? proseSlots.filter((word): word is WritingAidProposal => Boolean(word)) : [] : [], editMenu);
       writing.shown('edit', visible && shownEdit && !suggestionUndoable ? [shownEdit] : [], editMenu);
       writing.shown('ghost', visible && writingGhost ? [writingGhost] : [], editMenu);
     };
     reportVisibility();
     document.addEventListener('visibilitychange', reportVisibility);
     return () => document.removeEventListener('visibilitychange', reportVisibility);
-  }, [writing.shown, writingWords, displayedWordMenu, slots, shownEdit, writingGhost, shown, editingDisabled, scratch, assist.drawing, aidSettings, editMenu, suggestionUndoable]);
+  }, [writing.shown, proseSlots, displayedWordMenu, slots, shownEdit, writingGhost, shown, editingDisabled, scratch, assist.drawing, aidSettings, editMenu, suggestionUndoable]);
 
-  // N221: load N219's lexicon for the n-gram and touch decoder when the keyboard opens, and let the tutor's question
-  // (with the checkpoint's title and step) favour its own words while the learner answers it.
-  // Once it is ready, an empty strip is worked out again; a suggestion already shown never changes under the finger.
-  useEffect(() => {
-    if (!shown) return;
-    let live = true;
-    // N233: the Kneser-Ney model loads beside the lexicon (only with typeaheadV2); both must be ready before the strip is re-worked.
-    const workerProse = enhancedMenu && typeof Worker !== 'undefined';
-    void Promise.all([workerProse ? undefined : prepareWritingDecoder(), prepareTypeahead()]).then(() => {
-      if (!live || !workerProse && !writingDecoderReady()) return;
-      setDecoderReady(true);
-      if (decoderSeen.current || shownSuggestions.current) return;
-      decoderSeen.current = true;
-      // A new cursor object recomputes; the edit target's revisions stay, so a picker or drawing in progress stays valid.
-      setCursor(current => ({...current}));
-    });
-    return () => {live = false;};
-  }, [shown, enhancedMenu]);
+  const typedKey = typedWord ? <TypedWordKey key="typed" word={typedWord} epoch={menuEpoch} disabled={editingDisabled} onKeep={() => {
+    remember();
+    const edit = history.current.present;
+    if (editMenu || writingRequest.readOnly || composition.current || !sameEditTarget(offeredTarget, editTarget()) || wordAtCaret(edit, true) !== typedWord) return;
+    if (trailingSpace(edit.text.slice(edit.end))) typeText(edit, ' ', true);
+    else if (edit.text[edit.end] === ' ') change(padEdit(edit.text, edit.end + 1), true);
+  }}/> : undefined;
 
 
   useEffect(() => {
@@ -931,17 +951,33 @@ export function TutorComposer(props: Props) {
     const withImage = imageIds.length > 0;
     const stillUnfinished = props.ink?.ready && Boolean(inkDraft?.strokes.length
       || inkDraft?.editingDrawing && imageIds.includes(inkDraft.editingDrawing.id));
+    if (canSendDrawing && !blocked && !text.includes('□')) {
+      drawingActions.current?.sendDrawing(text);
+      return;
+    }
     const stillBlocked = current ? blocked : readOnly || !(props.canQueueImage && withImage) && !props.canSend
-      || text.includes('□') || composing || scratch || stillUnfinished && (inkDraft?.inlineImages || withImage)
+      || text.includes('□') || composing || scratch && !screens || stillUnfinished && (inkDraft?.inlineImages || withImage)
       || Boolean(tutorInkIssue(text, props.ink));
     if (!stillBlocked && (text.trim()||withImage)) {
-      revision.current.modeRevision++;
-      assist.stop();
-      emitted.current = [];
-      const spans = acceptedSpans.current.get(answer);
-      if (spans?.length) props.onSend(answer.text, spans);
-      else props.onSend(answer.text);
+      if (scratch) closeDrawing(false);
+      dispatchAnswer(answer);
     }
+  }
+  function dispatchAnswer(answer: PadEdit) {
+    revision.current.modeRevision++;
+    assist.stop();
+    emitted.current = [];
+    const spans = acceptedSpans.current.get(answer);
+    if (spans?.length) props.onSend(answer.text, spans);
+    else props.onSend(answer.text);
+  }
+  function sendInsertedDrawing(id: string) {
+    const inserted = sendingDrawing.current;
+    sendingDrawing.current = null;
+    const answer = history.current.present;
+    if (inserted?.id !== id || inserted.text !== answer.text || editingDisabled || props.suspended ||
+      (!props.canSend && !props.canQueueImage) || tutorInkIssue(answer.text,props.ink?.snapshot())) return;
+    dispatchAnswer(answer);
   }
   /** Every intentional way of closing the keys settles a drawing over them first, while its answer is unchanged. */
   function closeKeys() {
@@ -952,7 +988,7 @@ export function TutorComposer(props: Props) {
   /**
    * N227 (Owner: "auto close and open the keyboard when input is not selected or selected respectively"): the keys open
    * when the answer is selected (focusAnswer) and close when the learner touches the chat or the header instead. With
-   * the keyboard icon pressed they stay, and the answer keeps its selection, so the learner can scroll back to the
+   * the pin pressed they stay, and the answer keeps its selection, so the learner can scroll back to the
    * question while typing. Drawing surfaces (scratch pad, equation mode, Draw symbol) are not closed this way.
    */
   useEffect(() => {
@@ -984,6 +1020,27 @@ export function TutorComposer(props: Props) {
     setScratch(false);
     setShown(true);
   }
+  function switchKeyboard() {
+    const input = fieldElement();
+    if (!input || editingDisabled || props.suspended) return;
+    keyInk.settle();
+    remember();
+    const selection = history.current.present;
+    const nextDevice = !deviceKeyboard;
+    input.blur();
+    // iPadOS checks inputmode at focus time. Keep the focus change inside this tap's native user activation.
+    flushSync(() => {
+      assist.stop();
+      setEquationMode(false);
+      setWriteReplace(null);
+      setScratch(false);
+      setPinned(false);
+      setDeviceKeyboard(nextDevice);
+      setShown(!nextDevice);
+    });
+    input.focus({preventScroll: true});
+    selectField(selection);
+  }
   useEffect(() => {
     if (equationMode && shown && !scratch && inputPrefs.recognition && !assist.drawing && !editingDisabled) assist.openDraw();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -994,6 +1051,7 @@ export function TutorComposer(props: Props) {
    */
   function selectSurface(next: Surface) {
     if (editingDisabled && next !== 'keys') return;
+    if (deviceKeyboard) {fieldElement()?.blur(); setDeviceKeyboard(false);}
     // N249: a drawing over the keys is settled (with the keys tapped meanwhile) before the keys give way.
     keyInk.settle();
     if (next !== 'equation') {setEquationMode(false); setWriteReplace(null);}
@@ -1030,12 +1088,12 @@ export function TutorComposer(props: Props) {
    */
   function readSymbol(strokes: PadStrokes, size: {width: number; height: number}) {
     if (!equationMode || !inputPrefs.recognition) return;
-    replayInk(strokes, size);
-    assist.lockAutomatic();
-  }
-  function replayInk(strokes: PadStrokes, size: {width: number; height: number}) {
-    assist.onClear();
-    if (!strokes.length) return;
+    // This is one committed paper revision, not a stream of fresh live pen events. Never
+    // run the symbol model on prefixes replayed from the last revision, or on full equations.
+    if (!strokes.length || strokes.length > INK_LIMITS.strokes) {
+      assist.replacePaperInk(strokes.length ? null : []);
+      return;
+    }
     const points = strokes.map(stroke => stroke.map(point => ({x: point.x / PAD_PAPER.width * size.width, y: point.y / PAD_PAPER.height * size.height})));
     const all = points.flat();
     const left = Math.min(...all.map(point => point.x)), top = Math.min(...all.map(point => point.y));
@@ -1043,16 +1101,13 @@ export function TutorComposer(props: Props) {
     const scale = Math.min((INK_VIEWPORT.width - 24) / Math.max(width, 1), (INK_VIEWPORT.height - 24) / Math.max(height, 1));
     const offsetX = (INK_VIEWPORT.width - width * scale) / 2, offsetY = (INK_VIEWPORT.height - height * scale) / 2;
     let t = performance.now() - strokes.length * 400;
-    points.forEach((stroke, index) => {
+    assist.replacePaperInk(points.map(stroke => {
       const path = resampleInkPath(stroke.map(point => ({x: offsetX + (point.x - left) * scale, y: offsetY + (point.y - top) * scale, t: 0})),
         Math.min(64, Math.max(2, stroke.length)));
       const timed = path.map(point => ({...point, t: t += 8}));
-      const id = 9000 + index;
-      assist.onBegin(id, 'pen', timed[0]);
-      for (const point of timed.slice(1, -1)) assist.onMove(id, point);
-      assist.onEnd(id, timed.at(-1)!);
       t += 120;
-    });
+      return timed;
+    }));
   }
   function keyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.target !== event.currentTarget || composition.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -1141,7 +1196,8 @@ export function TutorComposer(props: Props) {
     remember();
     const edit = history.current.present;
     const image = imageDeletion(edit, true);
-    change(image ? insertNotation(image, '') : deletePadBackward(edit), true);
+    if (image) change(insertNotation(image, ''), true);
+    else commit(changePadText(history.current, deletePadBackward(edit)), true, true, false, true);
   }
   /** The range deleteBackward removes from `edit`: a whole image reference before the caret, or the graphemes it takes. */
   function deletionRange(edit: PadEdit) {
@@ -1172,6 +1228,7 @@ export function TutorComposer(props: Props) {
     drawingOccurrence.current = offset;
     drawingSelection.current = history.current.present;
     fieldElement()?.blur();
+    setDeviceKeyboard(false);
     setShown(false);
     setEditingImageId(id);
     setScratch(true);
@@ -1206,19 +1263,23 @@ export function TutorComposer(props: Props) {
       resumeDrawing();
     }, 280);
   }
-  function closeDrawing() {
+  function closeDrawing(showKeys = true) {
     setScratch(false);
     setEditingImageId(null);
-    setShown(true);
+    setShown(showKeys);
     const saved = drawingSelection.current;
     drawingSelection.current = null;
     drawingOccurrence.current = null;
-    fieldElement()?.focus({preventScroll: true});
+    if (showKeys) fieldElement()?.focus({preventScroll: true});
     if (saved?.text === history.current.present.text) change(saved);
   }
-  function insertImage(id: string, replacesId?: string) {
+  function insertImage(id: string, replacesId?: string, sendAnswer?: string) {
     const edit = history.current.present;
     if (readOnly) return false;
+    if (sendAnswer !== undefined && edit.text !== sendAnswer) {
+      setAnswerError('The answer changed while the drawing was being prepared. Send it again when ready.');
+      return false;
+    }
     const saved = drawingSelection.current;
     const replaced = replacesId && saved?.text === edit.text && imageRanges(edit.text).find(item =>
       item.id === replacesId && item.start === drawingOccurrence.current);
@@ -1236,8 +1297,12 @@ export function TutorComposer(props: Props) {
       setAnswerError('An answer can have up to three images.');
       return false;
     }
-    change(inserted);
-    closeDrawing();
+    if (!commit(changePadText(history.current, inserted))) return false;
+    if (sendAnswer !== undefined) sendingDrawing.current = {id,text:inserted.text};
+    const photoInScratch = screens && scratch && !editingImageId &&
+      props.ink?.snapshot().draft.photos.some(image => image.id === id && image.kind === 'photo');
+    if (photoInScratch) drawingSelection.current = history.current.present;
+    else closeDrawing(sendAnswer === undefined);
     return true;
   }
   function migrateImages(ids: readonly string[]) {
@@ -1253,14 +1318,22 @@ export function TutorComposer(props: Props) {
     if (markers.length) change(withImages);
     return true;
   }
-  function chipAction(id: string, offset: number, action: 'edit' | 'remove') {
+  function chipAction(id: string, offset: number, action: 'edit' | 'remove', focus = true) {
     if (editingDisabled || props.ink?.draft.queuedText !== undefined) return;
     if (action === 'edit') {if (availableIds.has(id)) openDrawing(id, offset); return;}
     const {text} = history.current.present;
     const image = imageRanges(text).find(item => item.id === id && item.start === offset);
     if (image) {
-      fieldElement()?.focus({preventScroll: true});
-      change(insertNotation(padEdit(text, image.start, image.end), ''));
+      if (focus) fieldElement()?.focus({preventScroll: true});
+      const before = history.current.present;
+      const removed = insertNotation(padEdit(text, image.start, image.end), '');
+      if (!commit(changePadText(history.current, removed)) || !screens || focus) return;
+      const generation = authGeneration();
+      notify('Attachment removed', {tone:'success',action:{label:'Undo',onClick:() => {
+        if (authGeneration() === generation && composerRoot.current?.isConnected && history.current.present.text === removed.text) {
+          commit(changePadText(history.current, before));
+        }
+      }}});
     }
   }
   function clipboardPlain(text: string) {
@@ -1295,7 +1368,8 @@ export function TutorComposer(props: Props) {
   }
   function refreshWriting() {
     if (editingDisabled) return;
-    if (writingWords.length) writing.refresh('words', enhancedMenu ? displayedWordMenu.filter(item => item.source !== 'notation' && item.source !== 'equation') : writingWords);
+    if (writingWords.length) writing.refresh('words', enhancedMenu ? displayedWordMenu.filter(item => item.source !== 'notation' && item.source !== 'equation') :
+      proseSlots.filter((word): word is WritingAidProposal => Boolean(word)));
     if (writingEdit) writing.refresh('edit', [writingEdit]);
     if (writingGhost) writing.refresh('ghost', [writingGhost]);
     haptic('snap');
@@ -1354,7 +1428,7 @@ export function TutorComposer(props: Props) {
       pendingSelection.current=null;
     }
     remember();
-    if (!readOnly) {setShown(true); setScratch(false);}
+    if (!readOnly && !deviceKeyboard) {setShown(true); setScratch(false);}
   }
   // N221: in the Android app Hide keyboard sits in the band under the keys, where Gboard's ⌄ is; browsers keep it in the strip.
   const hideButton = (className: string) => <button className={className} type="button" aria-label="Hide keyboard"
@@ -1366,6 +1440,11 @@ export function TutorComposer(props: Props) {
   const drawButton = <button className="sbtn" type="button" aria-label="Draw symbol" disabled={editingDisabled} onPointerDown={keepSelection}
     onClick={()=>{haptic('snap');selectSurface('symbol');}}><PenLine aria-hidden="true"/></button>;
   const surface: Surface = scratch ? 'scratch' : equationMode ? 'equation' : assist.drawing ? 'symbol' : 'keys';
+  function toggleReadingKeys() {
+    haptic('snap');
+    if (shown && surface === 'keys') {setPinned(false); closeKeys();}
+    else selectSurface('keys');
+  }
   // N221 (Owner): the strip's right end is Equation mode (it was Refresh, now in Answer actions): the keys give way
   // to paper and the strip stays. Pressed while equation mode is open; a tap goes back to the keys.
   const equationButton = <button className="sbtn tutor-equation-toggle" type="button" aria-label="Equation mode" aria-pressed={surface === 'equation'}
@@ -1373,12 +1452,24 @@ export function TutorComposer(props: Props) {
     onClick={()=>{haptic('snap');selectSurface(surface === 'equation' ? 'keys' : 'equation');}}><Radical aria-hidden="true"/></button>;
   const keysButton = <button className="sbtn" type="button" aria-label="Keys" onPointerDown={keepSelection}
     onClick={()=>{haptic('snap');selectSurface('keys');}}><Keyboard aria-hidden="true"/></button>;
-  type KeyboardActions = Pick<ComponentProps<typeof TutorKeyboard>, 'onView' | 'onInsert' | 'wordBefore' | 'onBrowse' | 'onDelete' | 'onMove'>;
+  type KeyboardActions = Required<Pick<ComponentProps<typeof TutorKeyboard>, 'onView' | 'onInsert' | 'wordBefore' | 'onBrowse' | 'onDelete'
+    | 'onMove' | 'onTab' | 'onPin' | 'onHide'>>;
   const keyboardActions = useRef<KeyboardActions | null>(null);
   useLayoutEffect(() => {
+    const onInsert: KeyboardActions['onInsert'] = keyInkEnabled
+      ? (text, typed, touch) => keyInk.beforeKeyEdit({kind: 'insert', text, typed, touch}) : insert;
     keyboardActions.current = {
       onView: changeView,
-      onInsert: keyInkEnabled ? (text, typed, touch) => keyInk.beforeKeyEdit({kind: 'insert', text, typed, touch}) : insert,
+      onInsert,
+      // N252: the iPad's tab key does what Tab does on a hardware keyboard here (take the shown continuation, or go to
+      // the next □), and otherwise types a tab, as iPadOS's own key does.
+      onTab: () => {
+        if (writingGhost) {keyInk.settle(); remember(); acceptWriting(writingGhost);}
+        else if (findNotationSlot(history.current.present)) {keyInk.settle(); nextSlot();}
+        else onInsert('\t', true);
+      },
+      onHide: () => {haptic('snap'); setPinned(false); closeKeys();},
+      onPin: pinKeys,
       onDelete: keyInkEnabled ? () => keyInk.beforeKeyEdit({kind: 'delete'}) : deleteBackward,
       wordBefore: () => {const present = history.current.present; return /[A-Za-z]+$/.exec(present.text.slice(0, present.start))?.[0] ?? '';},
       onBrowse: () => {keyInk.settle(); remember(); assist.openPicker();},
@@ -1386,12 +1477,15 @@ export function TutorComposer(props: Props) {
     };
   });
   const keyboardListeners = useMemo<KeyboardActions>(() => ({
+    onPin: () => keyboardActions.current?.onPin(),
     onView: view => keyboardActions.current?.onView(view),
     onInsert: (text, typed, touch) => keyboardActions.current?.onInsert(text, typed, touch),
     onDelete: () => keyboardActions.current?.onDelete(),
     onBrowse: () => keyboardActions.current?.onBrowse(),
     onMove: (direction, count) => keyboardActions.current?.onMove(direction, count),
     wordBefore: () => keyboardActions.current?.wordBefore?.() ?? '',
+    onTab: () => keyboardActions.current?.onTab(),
+    onHide: () => keyboardActions.current?.onHide(),
   }), []);
 
   const inkCapture = useRef(keyInk.bind);
@@ -1411,7 +1505,7 @@ export function TutorComposer(props: Props) {
   [keyInkEnabled, inkBind, keyInk.attach, keyInk.canvas, inkStatus]);
 
   type InkActions = Pick<ComponentProps<typeof TutorInkTray>, 'onPickPhoto' | 'onInsertImage' | 'onCloseDrawing' | 'onMigrateImages'> & {
-    onInsertEquation: (latex: string) => boolean; showKeys: () => void;
+    onInsertEquation: (latex: string) => boolean; showKeys: () => void; collapse: () => void; sendDrawing: (id: string) => void;
   };
   const inkBinding = props.ink?.update;
   const inkGeneration = authGeneration();
@@ -1419,8 +1513,9 @@ export function TutorComposer(props: Props) {
   // Pending photo and migration actions must use the latest committed edit within their original owner and source.
   useLayoutEffect(() => {
     inkActions.current = {binding: inkBinding, scope: scopeKey, generation: inkGeneration, actions: {
-      onPickPhoto: () => {remember(); assist.stop(); drawingSelection.current = history.current.present;},
+      onPickPhoto: () => {remember(); assist.stop(); drawingSelection.current = history.current.present; setMoreScope(null);},
       onInsertImage: insertImage, onCloseDrawing: closeDrawing, onMigrateImages: migrateImages,
+      collapse: () => closeDrawing(false), sendDrawing: sendInsertedDrawing,
       onInsertEquation: insertEquation, showKeys: () => {haptic('snap'); selectSurface('keys');},
     }};
     return () => {inkActions.current = null;};
@@ -1433,10 +1528,12 @@ export function TutorComposer(props: Props) {
     };
     return {
       onPickPhoto: () => current()?.onPickPhoto(),
-      onInsertImage: (id: string, replacesId?: string) => current()?.onInsertImage(id, replacesId) ?? false,
+      onInsertImage: (id: string, replacesId?: string, sendAnswer?: string) => current()?.onInsertImage(id, replacesId, sendAnswer) ?? false,
       onCloseDrawing: () => current()?.onCloseDrawing(),
       onMigrateImages: (ids: string[]) => current()?.onMigrateImages(ids) ?? false,
       onInsertEquation: (latex: string) => current()?.onInsertEquation(latex) ?? false,
+      onCollapse: () => current()?.collapse(),
+      onSendDrawing: (id: string) => current()?.sendDrawing(id),
       leading: <IconButton label="Keys" type="button" onPointerDown={keepSelection}
         onClick={() => current()?.showKeys()}><Keyboard aria-hidden="true"/></IconButton>,
     };
@@ -1457,7 +1554,42 @@ export function TutorComposer(props: Props) {
     };
   }, [keyboardVisible, symbolKeysVisible]);
 
-  return <div ref={composerRoot} className="keyboard-composer" hidden={props.suspended} data-keyboard={keyboardVisible ? 'math' : 'hidden'} data-symbols={symbolKeysVisible || undefined}>
+  const canPin = props.ink && !deviceKeyboard && (keyboardLayout !== 'ipad' || !shown || surface !== 'keys');
+  const headerLabel = props.headerHidden ? 'Show header' : 'Hide header';
+  const sendLabel = queue || canSendDrawing && props.canQueueImage ? 'Queue answer' : 'Send';
+  const sendButton = <IconButton label={sendLabel} data-tutor-send="" type="submit" disabled={blocked || !value.trim() && !hasImage && !canSendDrawing}
+    onPointerDown={keepSelection}><ArrowUp aria-hidden="true"/></IconButton>;
+  const hintLabel = 'Hint ' + Math.max(1,Math.min(4,props.hintLevel??1)) + '/4';
+  const toolLabel = (text:string) => <span className="tutor-tool-label">{text}</span>;
+  const attachments = screens && refs.length ? imageRanges(value).filter(({id}, index, ranges) =>
+    availableIds.has(id) && ranges.findIndex(range => range.id === id) === index) : [];
+  const hasAttachments = Boolean(attachments.length || activeDraft || props.sourcePage);
+  function dictation() {
+    remember();
+    const target = history.current.present;
+    const generation = authGeneration();
+    void voice.listen().then(text => {
+      if (text && authGeneration() === generation && history.current.present === target && composerRoot.current?.isConnected) {
+        change(insertNotation(target,text),true);
+      }
+    }).catch(() => notify('Could not start dictation.'));
+  }
+  function removeDraftDrawing() {
+    const ink = props.ink, removed = activeDraft;
+    if (!ink || !removed || editingDisabled) return;
+    const cleared: typeof removed.strokes = [];
+    void ink.update(current => current.strokes === removed.strokes ? {...current,strokes:cleared,drawingId:undefined} : current).then(() => {
+      if (ink.snapshot().draft.strokes !== cleared) return;
+      notify('Drawing removed', {tone:'success',action:{label:'Undo',onClick:() => {
+        void ink.update(current => current.strokes === cleared && current.queuedText === undefined
+          ? {...current,strokes:removed.strokes,width:removed.width,accent:removed.accent} : current).catch(() => notify('Could not restore the drawing.'));
+      }}});
+    }).catch(() => notify('Could not save the drawing removal.'));
+  }
+  const moreButton = screens && <IconButton label="More composer tools" aria-haspopup="dialog" aria-expanded={moreTools}
+    data-tutor-more="" onPointerDown={keepSelection} onClick={()=>{remember();setMoreScope(sheetScope);}}><Ellipsis aria-hidden="true"/></IconButton>;
+  return <div ref={composerRoot} className="keyboard-composer" hidden={props.suspended} data-scratch={screens && scratch || undefined}
+    data-keyboard={keyboardVisible ? 'math' : 'hidden'} data-symbols={symbolKeysVisible || undefined}>
     {value.includes('$') && !props.ink && <div className="composer-preview"><MathText source={tutorAnswerParts(value).map(part=>part.type==='text'?part.text:' ').join('')}/></div>}
     {answerError && <p className="composer-status" role="alert">{answerError}</p>}
     {recoveryIssue && <div className="composer-status" role={recoveryIssue==='loading'?'status':'alert'}>
@@ -1480,23 +1612,40 @@ export function TutorComposer(props: Props) {
       data-typeahead-latex-sha={replayDiagnostics ? latexAssetSha256 : undefined}
       data-typeahead-neural-sha={replayDiagnostics ? writing.assetHashes.neural : undefined}
       data-typeahead-graph-trial={typeaheadGraphTrial() ? 'unqualified' : undefined} onSubmit={event => {event.preventDefault(); send();}}>
+      {screens && hasAttachments && <div className="tutor-draft-attachments" role="group" aria-label="Answer attachments">
+        {activeDraft && <TutorDraftAttachment ink={activeDraft} label="Drawing"
+          description={canInsertImage ? 'Sends with your answer' : 'Shorten your answer to attach'}
+          onOpen={scratch || editingDisabled ? undefined : resumeDrawing} onRemove={editingDisabled ? undefined : removeDraftDrawing}/>}
+        {attachments.map(({id,start}) => {
+          const image = images?.find(item => item.id.toLowerCase() === id);
+          if (!image) return null;
+          return <TutorDraftAttachment key={id} image={image} ink={inkDraft?.editingDrawing?.id===id?inkDraft.editingDrawing:undefined}
+            label={image.kind === 'drawing' ? 'Drawing' : 'Photo'} description={inkDraft?.queuedText === undefined ? 'Sends with your answer' : 'Queued with your answer'}
+            onOpen={editingDisabled ? undefined : () => chipAction(id,start,'edit')}
+            onRemove={editingDisabled ? undefined : () => chipAction(id,start,'remove',false)}/>;
+        })}
+        {props.sourcePage && <button type="button" className="tutor-attached-source" data-v7-state="row" onClick={props.onContext} aria-haspopup="dialog">
+          <Paperclip aria-hidden="true"/><span><strong>Source</strong><small>Page {props.sourcePage}</small></span>
+        </button>}
+        {props.ink && <div className="tutor-composer-photos" ref={setPhotoTile}/>}
+      </div>}
       <div className="writing-composer-card" data-can-swipe={Boolean(writingGhost) || undefined}
         onPointerDownCapture={beginSwipe} onPointerMove={moveSwipe} onPointerUp={endSwipe} onPointerCancel={stopSwipe}
         onLostPointerCapture={event => {if (event.target === event.currentTarget && swipe.current) stopSwipe();}}>
       <div className="field">
-        {props.ink ? <TutorAnswerEditor editor={richField} restoreSelection={!pendingSelection.current} value={value} images={props.ink.draft.photos}
+        {props.ink ? <TutorAnswerEditor editor={richField} inputMode={deviceKeyboard ? 'text' : 'none'} restoreSelection={!pendingSelection.current} value={value} images={props.ink.draft.photos}
           placeholder={followUp ? 'Add to your question…' : props.pending ? 'Draft your next answer…' : 'Write your answer…'} readOnly={readOnly}
           composing={composing} ghost={ghostSuffix} marked={writingEdit ? {start: writingEdit.start, end: writingEdit.end} : undefined} onSelection={remember} onChip={chipAction} onMath={openEquation} onFocus={event=>{
             if (event.target === event.currentTarget) focusAnswer();
           }} onKeyDown={keyDown}
-          onPointerDown={event=>{if (event.target === event.currentTarget && !readOnly) setShown(true);}}
+          onPointerDown={event=>{if (event.target === event.currentTarget && !readOnly && !deviceKeyboard) setShown(true);}}
           onCompositionStart={event=>beginComposition(event.currentTarget)}
           onCompositionEnd={event=>{
             composition.current = false;
             inputChanged(event.currentTarget);
             setCompositionText(null);
           }}
-          onInput={event=>inputChanged(event.currentTarget, (event.nativeEvent as InputEvent).inputType === 'insertText')}
+          onInput={event=>inputChanged(event.currentTarget, ['insertText', 'deleteContentBackward'].includes((event.nativeEvent as InputEvent).inputType))}
           onCopy={event=>copyAnswer(event)}
           onCut={event=>copyAnswer(event, true)}
           onPaste={pasteAnswer}
@@ -1504,10 +1653,11 @@ export function TutorComposer(props: Props) {
         /> : <div className="writing-editor-wrap">{(ghostSuffix || writingEdit) && <div className="writing-editor-mirror" aria-hidden="true">
           <span>{writingEdit ? <>{value.slice(0, writingEdit.start)}<span data-writing-aid-source="">{value.slice(writingEdit.start, writingEdit.end)}</span>{value.slice(writingEdit.end)}</> : value}</span>{ghostSuffix}
         </div>}<textarea ref={field} aria-label="Your answer" placeholder={followUp ? 'Add to your question…' : props.pending ? 'Draft your next answer…' : 'Write your answer…'}
-          inputMode="none" rows={1} maxLength={MAX_ANSWER_LENGTH} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+          inputMode={deviceKeyboard ? 'text' : 'none'} rows={1} maxLength={MAX_ANSWER_LENGTH} autoComplete="off"
+          autoCorrect={deviceKeyboard ? undefined : 'off'} autoCapitalize={deviceKeyboard ? undefined : 'off'} spellCheck={deviceKeyboard ? undefined : false}
           value={compositionText ?? value} readOnly={readOnly} onSelect={remember} onClick={remember} onFocus={focusAnswer}
           onPointerDown={() => {
-            if (!shown && !readOnly) {
+            if (!shown && !readOnly && !deviceKeyboard) {
               setShown(true);
             }
           }}
@@ -1520,7 +1670,7 @@ export function TutorComposer(props: Props) {
           onChange={event => {
             const edit = fieldSelection(event.currentTarget);
             if (composition.current) setCompositionText(edit.text);
-            else commit(changePadText(history.current, edit), false, false, false, (event.nativeEvent as InputEvent).inputType === 'insertText');
+            else commit(changePadText(history.current, edit), false, false, false, ['insertText', 'deleteContentBackward'].includes((event.nativeEvent as InputEvent).inputType));
           }}
           onScroll={event => {const mirror = event.currentTarget.previousElementSibling; if (mirror) mirror.scrollTop = event.currentTarget.scrollTop;}}
           onPaste={event => {
@@ -1532,26 +1682,61 @@ export function TutorComposer(props: Props) {
           }}
           onDrop={event => event.preventDefault()}
           onKeyDown={keyDown}/></div>}
-        <div className="tutor-composer-tools">
-          {props.ink ? <IconButton label="Keep keyboard open" aria-pressed={pinned} disabled={editingDisabled}
-            onPointerDown={keepSelection} onClick={pinKeys}><Keyboard aria-hidden="true"/></IconButton>
-            : <IconButton label="Keys" aria-pressed={shown} disabled={editingDisabled} onPointerDown={keepSelection}
-              onClick={()=>{if(shown){assist.pause();closeKeys();}else keys();}}><Keyboard aria-hidden="true"/></IconButton>}
+        {screens ? <div className="tutor-field-actions">
+          {voice.available && <IconButton label="Dictate answer" disabled={editingDisabled} onPointerDown={keepSelection} onClick={dictation}><Mic aria-hidden="true"/></IconButton>}
+          {moreButton}{sendButton}
+        </div> : <div className="tutor-composer-tools">
+          {!props.ink && !shown && !deviceKeyboard ? <IconButton label="Keys" disabled={editingDisabled} onPointerDown={keepSelection}
+            onClick={keys}><Keyboard aria-hidden="true"/></IconButton> :
+            <IconButton label={deviceKeyboard ? 'Use Lemma keyboard' : 'Use device keyboard'} disabled={editingDisabled}
+              onPointerDown={keepSelection} onClick={switchKeyboard}><Keyboard aria-hidden="true"/></IconButton>}
+          {canPin &&
+            <IconButton label="Keep keyboard open" aria-pressed={pinned} disabled={editingDisabled}
+              onPointerDown={keepSelection} onClick={pinKeys}><Pin aria-hidden="true"/></IconButton>}
           {props.ink && <div className="tutor-composer-photos" ref={setPhotoActions}/>}
           <IconButton label="Attach context" aria-haspopup="dialog" aria-pressed={props.hasContext} disabled={inkDraft?.queuedText!==undefined}
             onPointerDown={keepSelection} onClick={props.onContext}><Paperclip aria-hidden="true"/></IconButton>
           {!scratch && unfinished && <IconButton label="Unfinished drawing" title="Open unfinished drawing. Double-tap to discard."
             data-unfinished-drawing="" disabled={editingDisabled} onPointerDown={keepSelection} onClick={tapUnfinishedDrawing}><PenLine aria-hidden="true"/></IconButton>}
-          {props.onToggleHeader && <IconButton label={props.headerHidden?'Show header':'Hide header'} data-tutor-header-toggle=""
+          {props.onToggleHeader && <IconButton label={headerLabel} data-tutor-header-toggle=""
             aria-pressed={props.headerHidden} onPointerDown={keepSelection} onClick={props.onToggleHeader}>
             {props.headerHidden?<EyeOff aria-hidden="true"/>:<Eye aria-hidden="true"/>}
           </IconButton>}
-          <IconButton label={queue?'Queue answer':'Send'} data-tutor-send="" type="submit" disabled={blocked || !value.trim()&&!hasImage}
-            onPointerDown={keepSelection}><ArrowUp aria-hidden="true"/></IconButton>
-        </div>
+          {sendButton}
+        </div>}
       </div>
       </div>
+      {screens && <div className="tutor-composer-tools tutor-labelled-tools" role="group" aria-label="Composer tools">
+        {props.ink && <>
+          <IconButton label="Scratch" aria-pressed={scratch} disabled={editingDisabled || !props.ink.ready}
+            data-unfinished-drawing={!scratch && unfinished ? '' : undefined} onPointerDown={keepSelection}
+            onClick={() => scratch ? closeDrawing(false) : unfinished ? resumeDrawing() : pencil()}><PenLine aria-hidden="true"/>{toolLabel('Scratch')}</IconButton>
+          <div className="tutor-composer-photos" ref={setPhotoShortcut}/>
+        </>}
+        <IconButton label={hintLabel} disabled={!props.canSend || editingDisabled} onPointerDown={keepSelection}
+          onClick={()=>props.onAsk('hint')}><Lightbulb aria-hidden="true"/>{toolLabel(hintLabel)}</IconButton>
+        <IconButton label="Stuck" disabled={!props.canSend || editingDisabled} onPointerDown={keepSelection}
+          onClick={()=>props.onAsk('stuck')}><LifeBuoy aria-hidden="true"/>{toolLabel('Stuck')}</IconButton>
+        <IconButton label="Symbols" disabled={editingDisabled} aria-haspopup="dialog" onPointerDown={keepSelection}
+          onClick={keyboardListeners.onBrowse}><Sigma aria-hidden="true"/>{toolLabel('Symbols')}</IconButton>
+        <IconButton label="Keys" aria-pressed={keyboardVisible && surface === 'keys'} disabled={editingDisabled} onPointerDown={keepSelection}
+          onClick={toggleReadingKeys}><Keyboard aria-hidden="true"/>{toolLabel('Keys')}</IconButton>
+      </div>}
     </form>
+    {screens && <Sheet open={moreTools} onClose={()=>setMoreScope(null)} title="More composer tools"
+      returnTarget={()=>composerRoot.current?.querySelector<HTMLButtonElement>('[data-tutor-more]')??null}>
+      {moreTools && <div className="tutor-session-actions tutor-more-tools">
+        {props.ink && <div className="tutor-composer-photos" ref={setPhotoActions}/>}
+        <Button aria-pressed={props.hasContext} disabled={inkDraft?.queuedText!==undefined} onClick={()=>{setMoreScope(null);props.onContext();}}>
+          <Paperclip aria-hidden="true"/>Attach context</Button>
+        <Button disabled={editingDisabled} onClick={()=>{setMoreScope(null);requestAnimationFrame(switchKeyboard);}}>
+          <Keyboard aria-hidden="true"/>{deviceKeyboard ? 'Use Lemma keyboard' : 'Use device keyboard'}</Button>
+        {canPin && <Button aria-pressed={pinned} disabled={editingDisabled} onClick={()=>{setMoreScope(null);requestAnimationFrame(pinKeys);}}>
+          <Pin aria-hidden="true"/>Keep keyboard open</Button>}
+        {props.onToggleHeader && <Button aria-pressed={props.headerHidden} data-tutor-header-toggle=""
+          onClick={()=>{setMoreScope(null);props.onToggleHeader?.();}}>{props.headerHidden?<EyeOff aria-hidden="true"/>:<Eye aria-hidden="true"/>}{headerLabel}</Button>}
+      </div>}
+    </Sheet>}
     {editMenu && props.answerActions && createPortal(<>
         {isFlagOn('writingAidSettings') && <Button onClick={() => {props.onCloseActions(); setSettingsScope(sheetScope);}}><SlidersHorizontal aria-hidden="true"/>Writing assistance</Button>}
         {refreshable && <Button disabled={editingDisabled} onClick={() => {
@@ -1602,11 +1787,12 @@ export function TutorComposer(props: Props) {
       </div>
     </Sheet>}
     {aidSettings && <Sheet open onClose={() => setSettingsScope(null)} title="Writing assistance"><WritingAidSettings showTitle={false}/></Sheet>}
-    {props.ink&&<TutorInkTray {...inkListeners} ink={props.ink} shown={scratch} photoActions={photoActions} photoDisabled={editingDisabled}
+    {props.ink&&<TutorInkTray {...inkListeners} ink={props.ink} shown={scratch} photoActions={photoActions}
+      photoShortcut={photoShortcut} photoTile={photoTile} drawingActions={drawingActions} photoDisabled={editingDisabled}
       editingImageId={editingImageId} canMigrate={!readOnly} answerLength={migrationAnswerLength}
       canInsertImage={canInsertImage} referencedImageIds={refs}/>}
-    {shown ? <div className="kb" data-v7-keyboard="" role="group" aria-label="Answer keyboard" data-decoder={decoderReady ? 'ready' : undefined}
-      data-surface={surface}>
+    {shown ? <div className="kb" data-v7-keyboard="" role="group" aria-label="Answer keyboard" data-decoder={writing.decoderReady ? 'ready' : undefined}
+      data-surface={surface} data-keyboard-layout={keyboardLayout === 'ipad' ? 'ipad' : undefined}>
       {surface === 'equation' ? <>
         <TutorEquationPanel disabled={editingDisabled} replacing={writeReplace?.source} leading={keysButton} trailing={equationButton}
           symbols={{enabled: inputPrefs.recognition, ids: [...new Set([...assist.recognized, ...assist.completions])], actionable: assist.actionable,
@@ -1627,10 +1813,10 @@ export function TutorComposer(props: Props) {
             the suggestion strip", no useless symbols beside the next words): Gboard's frame in every state, Draw symbol
             at the left and Equation mode at the right, the slots between them for one kind of suggestion at a time. */}
         {/* N227 (Owner): with the scratch pad, the strip's pencil opens it (Draw symbol lives on in equation mode). */}
-        {props.ink ? scratchButton : incomplete ? nextSlotButton : drawButton}
-        {slots === 'unified' && <div className="sugg equation-words" role="group" aria-label="Answer suggestions">
-          {[menuEntries[1], menuEntries[0], menuEntries[2]].map((entry, index) => entry
-            ? <button key={entry.slotKey} type="button" className={index === 1 ? 'preferred' : undefined} title={entry.title}
+        {props.ink ? !screens && scratchButton : incomplete ? nextSlotButton : drawButton}
+        {slots === 'unified' && <div className={'sugg ' + (lexicalMenu ? 'writing-aid-words' : 'equation-words')} role="group" aria-label="Answer suggestions">
+          {menuSlots.map((entry, index) => index === 0 && menuTypedWord ? typedKey : entry
+            ? <button key={entry.slotKey} type="button" className={index === 1 ? 'preferred' : undefined} title={entry.title ?? entry.word?.label}
               aria-label={entry.label} disabled={editingDisabled}
               data-typeahead-insert={entry.edit.insert}
               data-typeahead-kind={entry.word?.source === 'symbol' || !entry.word ? 'symbol' : 'word'}
@@ -1646,7 +1832,7 @@ export function TutorComposer(props: Props) {
                 pressedOffer.current = null;
                 if (event.detail && (pressed?.key !== entry.key || pressed.epoch !== menuEpoch)) return;
                 acceptMenu(entry);
-              }}>{entry.math ? <MathText source={entry.math}/> : entry.display}</button>
+              }}>{lexicalMenu && entry.word ? <WordLabel word={entry.word.label}/> : entry.math ? <MathText source={entry.math}/> : entry.display}</button>
             : <button key={'empty' + index} type="button" disabled aria-label="No suggestion"><span aria-hidden="true" className="writing-aid-empty">·</span></button>)}
         </div>}
         {slots === 'ink' && <KeyInkWords view={keyInk.view} disabled={editingDisabled} onChoose={keyInk.choose}/>}
@@ -1663,7 +1849,7 @@ export function TutorComposer(props: Props) {
         {slots === 'symbols' && <SymbolWords options={symbolSlots} disabled={editingDisabled}
           onAccept={option => acceptLegacyNotation('symbol:' + option.symbol.id)}/>}
         {slots === 'latex' && <LatexWords options={eligibleLatex} disabled={editingDisabled} onAccept={option => acceptLegacyNotation('latex:' + option.insert)}/>}
-        <WritingAidWords words={writingWords} disabled={editingDisabled} onAccept={acceptWriting} hidden={slots !== 'words'}/>
+        <WritingAidWords slots={proseSlots} typedKey={typedKey} disabled={editingDisabled} onAccept={acceptWriting} hidden={slots !== 'words'}/>
         {slots === 'quick' && <div className="sugg tutor-quick-math" role="group" aria-label="Quick math symbols">
           {['∀', '∈', ...(props.ink && incomplete ? [] : ['⇒'])].map(symbol => <button key={symbol} type="button" className="qsym" aria-label={symbol}
             disabled={editingDisabled} onPointerDown={keepSelection} onClick={() => {haptic('key'); insert(symbol);}}>{symbol}</button>)}
@@ -1671,14 +1857,15 @@ export function TutorComposer(props: Props) {
         </div>}
         {slots === 'idle' && <div className="sugg">{props.ink && incomplete && nextSlotButton}</div>}
         {equationButton}
-        {hideButton('sbtn')}
+        {/* N252: the iPad's keyboard has its own hide key at the bottom right, as iPadOS's. */}
+        {keyboardLayout !== 'ipad' && hideButton('sbtn')}
         {/* N249: the drawn symbol's readings have the strip to themselves; the correction overlay waits. */}
         {!scratch && slots !== 'ink' && <WritingAidBar words={writingWords} edit={shownEdit} ghost={writingGhost}
           disabled={editingDisabled} undoable={suggestionUndoable} reviewRef={writingReview} exhausted={aidExhausted}
           onAccept={acceptWriting} onUndo={undoWriting} onDismiss={dismissWriting}
           onRefresh={(surface, displayed) => {writing.refresh(surface, displayed); haptic('snap');}}/>}
       </div>
-      <TutorKeyboard view={view} lastMath={lastMath} disabled={editingDisabled} ink={keyboardInk} {...keyboardListeners}/>{hideButton('sbtn kb-band-hide')}</>}
+      <TutorKeyboard view={view} lastMath={lastMath} disabled={editingDisabled} ink={keyboardInk} layout={keyboardLayout} pinned={pinned} {...keyboardListeners}/>{hideButton('sbtn kb-band-hide')}</>}
     </div> : null}
     {assist.picker && <TutorSymbolPicker recent={assist.recent} onPick={assist.onPick} onClose={assist.closePicker} error={assist.error}/>}
   </div>;

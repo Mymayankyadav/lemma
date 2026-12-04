@@ -12,6 +12,24 @@ export function useHome(...args: Parameters<LemmaApi['getHome']>) {
 export function useProjects(...args: Parameters<LemmaApi['listProjects']>) {
  return useQuery({ ...queryDefaults, queryKey: ['projects'], queryFn: () => getApi().listProjects() })
 }
+/** N299: delete a path: preview, move to Deleted, restore, erase now, and erase those past their 7 days. */
+export function useProjectDeletePreview(id: string | null) {
+ return useQuery({ ...queryDefaults, queryKey: ['projects', 'delete-preview', id], queryFn: () => getApi().getProjectDeletePreview(id!), enabled: Boolean(id), staleTime: 0 })
+}
+const deletedPathKeys = ['projects', 'home', 'project', 'session', 'sessions', 'decks', 'cards', 'card', 'atlas', 'insights', 'today', 'calendar', 'tasks', 'proposals']
+export function useTrashProject() {
+ return useWrite((api, value: { id: string; confirmTitle: string }) => api.trashProject(value.id, value.confirmTitle), deletedPathKeys)
+}
+export function useRestoreDeletedProject() {
+ return useWrite((api, id: string) => api.restoreDeletedProject(id), deletedPathKeys)
+}
+export function usePurgeProject() {
+ return useWrite((api, id: string) => api.purgeProject(id), deletedPathKeys)
+}
+/** N299: archived paths for the Paths library; ['projects', …] so every project write refreshes it. */
+export function useArchivedProjects(enabled = true) {
+ return useQuery({ ...queryDefaults, queryKey: ['projects', 'archived'], queryFn: () => getApi().listArchivedProjects(), enabled })
+}
 export function usePlanRevisions(...args: Parameters<LemmaApi['listPlanRevisions']>) {
  return useQuery({ ...queryDefaults, queryKey: ['plan-revisions', args[0]], queryFn: () => getApi().listPlanRevisions(args[0]) })
 }
@@ -63,8 +81,11 @@ export function useCardCommentsPage(...args: Parameters<LemmaApi['getCardComment
 export function useAtlas(...args: Parameters<LemmaApi['getAtlas']>) {
  return useQuery({ ...queryDefaults, queryKey: ['atlas'], queryFn: () => getApi().getAtlas() })
 }
+export function insightQuery(days:Parameters<LemmaApi['getInsightData']>[0]) {
+ return {...queryDefaults,queryKey:['insights',days],queryFn:()=>getApi().getInsightData(days)}
+}
 export function useInsightData(...args: Parameters<LemmaApi['getInsightData']>) {
- return useQuery({ ...queryDefaults, queryKey: ['insights', args[0]], queryFn: () => getApi().getInsightData(args[0]) })
+ return useQuery(insightQuery(args[0]))
 }
 export function useSettings(...args: Parameters<LemmaApi['getSettings']>) {
  return useQuery({ ...queryDefaults, queryKey: ['settings'], queryFn: () => getApi().getSettings() })

@@ -1,11 +1,15 @@
-import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
+import {useMoneySnapshot} from '../../data/money/queries';
+import {useMoneyLocked} from '../../features/money/appLock';
+import {moneySearchItems} from './moneySearch';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {getApi} from '../../data';
 import {useAtlas,useHome} from '../../data/hooks';
 import {getTaskApi} from '../../data/tasks';
-import {Button,Sheet} from '../../ui/v7/components';
+import {Button} from '../../ui/v7/Controls';
 import {tutorHref} from '../../features/tutor/tutorHref';
 import {chatLink} from '../../lib/chat';
 import {FastTex} from '../../ui/FastTex';
+import {spokenMath} from '../../lib/plain-math';
 import {canonicalSearchItem,search,settingResults,type Matched,type SearchGroupName,type SearchItem,type SearchSnapshot} from './searchModel';
 import {searchActionIcon,searchGroupIcon} from './searchIcons';
 import {isFlagOn} from '../../flags';
@@ -14,78 +18,90 @@ import {recentSession,recentStorageKey,subscribeRecentSession} from '../../ui/v7
 import {useStudyUi} from '../../data/StudyUiRelease';
 
 const recentKey='lemma.v7.recent';
-const readRecent=():SearchItem[]=>{try{
- const key=recentStorageKey(recentKey);if(!key)return [];
+const readRecent=(scope:string):SearchItem[]=>{try{
+ const key=recentStorageKey(recentKey,scope);if(!key)return [];
  const items=(JSON.parse(localStorage.getItem(key)??'[]') as SearchItem[]).map(canonicalSearchItem);
  return [...new Map(items.map(item=>[item.id,item])).values()].slice(0,5);
 }catch{return [];}};
-const writeRecent=(item:SearchItem,scope:string)=>{try{const key=recentStorageKey(recentKey,scope);if(key)localStorage.setItem(key,JSON.stringify([item,...readRecent().filter(entry=>entry.id!==item.id)].slice(0,5)));}catch{/* recents are a convenience */}};
-type SearchProps={open:boolean;onClose:()=>void;onPick:(item:SearchItem,snapshot:SearchSnapshot)=>void;initial?:SearchSnapshot};
+const writeRecent=(item:SearchItem,scope:string)=>{try{const key=recentStorageKey(recentKey,scope);if(key)localStorage.setItem(key,JSON.stringify([item,...readRecent(scope).filter(entry=>entry.id!==item.id)].slice(0,5)));}catch{/* recents are a convenience */}};
+type SearchProps={moneyOnly?:boolean;onPick:(item:SearchItem,snapshot:SearchSnapshot)=>void;initial?:SearchSnapshot};
 /** PLAN §6.1 G: search or jump to a path, checkpoint, card, concept, task, setting or action from the data the screens already load. */
 export default function SearchSheet(props:SearchProps){
  const scope=useSyncExternalStore(subscribeRecentSession,recentSession,recentSession);
  const openedScope=useRef(scope);
  // Remount cancels private asynchronous results and clears the cached query,
  // recents and selection, even when this sheet stays open across sign-out.
- return <ScopedSearchSheet key={scope} {...props} initial={openedScope.current===scope?props.initial:undefined} scope={scope}/>;
+ return <ScopedSearchSheet key={scope} {...props} initial={openedScope.current===scope?props.initial:undefined} scope={scope}
+  onPick={(item,snapshot)=>{if(scope===recentSession())props.onPick(item,snapshot);}}/>;
 }
-function ScopedSearchSheet({open,onClose,onPick,initial,scope}:SearchProps&{scope:string}){
+function ScopedSearchSheet({onPick,initial,moneyOnly=false,scope}:SearchProps&{scope:string}){
  const room=isFlagOn('v7Room'),studyRepair=useStudyUi();
  const home=useHome(),atlas=useAtlas();
  const [query,setQuery]=useState(initial?.query??''),[activeId,setActiveId]=useState(initial?.activeId??null);
+ const moneyEnabled=isFlagOn('money'),moneyLocked=useMoneyLocked();
+ const money=useMoneySnapshot(moneyEnabled&&!moneyLocked&&query.trim().length>=2);
+ const moneyItems=useMemo(()=>moneyEnabled?moneySearchItems(moneyLocked||query.trim().length<2?undefined:money.data,query,{invest:isFlagOn('moneyInvest'),supplies:isFlagOn('moneySupplies'),chat:isFlagOn('moneyChat')}):[],[moneyEnabled,moneyLocked,money.data,query]);
  const [expanded,setExpanded]=useState<ReadonlySet<SearchGroupName>>(()=>new Set(initial?.expanded));
  const [checkpoints,setCheckpoints]=useState<SearchItem[]>([]),[tasks,setTasks]=useState<SearchItem[]>([]),[cards,setCards]=useState<SearchItem[]>([]);
  const [sources,setSources]=useState<SearchItem[]>([]);
  const projects=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system),[home.data]);
  // Checkpoints and tasks load once, when search first opens; cards are searched as the query grows.
  useEffect(()=>{
-  if(!open)return;let live=true;
+  if(moneyOnly)return;let live=true;
   void Promise.all(projects.slice(0,12).map(project=>getApi().getProject(project.slug).catch(()=>null))).then(details=>{
    if(!live)return;
    setCheckpoints(details.flatMap(detail=>detail?detail.checkpoints.map(cp=>({id:'cp:'+detail.project.slug+':'+cp.code,group:'Checkpoints' as const,title:cp.title,parent:detail.project.title,to:'/p/'+detail.project.slug+'/cp/'+cp.code})):[]));
   });
   void getTaskApi().listTasks({limit:50}).then(page=>{if(live)setTasks(page.items.map(task=>({id:'task:'+task.id,group:'Tasks' as const,title:task.title,to:'/tasks'})));}).catch(()=>{});
   return()=>{live=false;};
- },[open,projects]);
+ },[projects,moneyOnly]);
  useEffect(()=>{
   setSources([]);
-  if(!open||!studyRepair||query.trim().length<2)return;
+  if(moneyOnly||!studyRepair||query.trim().length<2)return;
   let live=true;
   const timer=window.setTimeout(()=>{void getApi().searchSources(query).then(rows=>{
    if(live)setSources(rows.map(source=>({id:'source:'+source.id,group:'Sources',title:source.title,parent:source.projectTitle,aliases:[source.short,source.filename],to:'/p/'+encodeURIComponent(source.projectSlug)+'?tab=sources&source='+encodeURIComponent(source.id)})));
   }).catch(()=>{});},120);
   return()=>{live=false;window.clearTimeout(timer);};
- },[open,studyRepair,query]);
+ },[studyRepair,query,moneyOnly]);
  useEffect(()=>{
   const text=query.trim();
-  if(!open||text.length<2){setCards([]);return;}
+  if(moneyOnly||text.length<2){setCards([]);return;}
   let live=true;
   const timer=window.setTimeout(()=>{void getApi().searchCards(text).then(rows=>{
    if(live)setCards(rows.slice(0,40).map(row=>({id:'card:'+row.noteNo,group:'Cards' as const,title:row.front,parent:projects.find(project=>project.slug===row.projectSlug)?.title??row.projectSlug,to:'/cards/'+row.noteNo})));
   }).catch(()=>{});},120);
   return()=>{live=false;window.clearTimeout(timer);};
- },[query,open,projects]);
- const items=useMemo<SearchItem[]>(()=>[
+ },[query,projects,moneyOnly]);
+ const items=useMemo<SearchItem[]>(()=>moneyOnly ? moneyItems : [
   ...projects.map(project=>({id:'path:'+project.slug,group:'Paths' as const,title:project.title,parent:project.subject.name,to:'/p/'+project.slug})),
   ...checkpoints,...(studyRepair?sources:[]),...cards,
   ...(atlas.data?.concepts??[]).map(concept=>({id:'concept:'+concept.id,group:'Concepts' as const,title:concept.name,to:'/atlas?id='+concept.id})),
   ...tasks,
+  ...moneyItems,
   ...settingResults,
   ...actions(home.data?.due??0),
- ],[projects,checkpoints,sources,studyRepair,cards,atlas.data,tasks,home.data]);
+ ],[projects,checkpoints,sources,studyRepair,cards,atlas.data,tasks,home.data,moneyItems,moneyOnly]);
  const results=useMemo(()=>search(items,query,expanded),[items,query,expanded]);
- const recent=useMemo(()=>open?(room?readRoomRecent():readRecent()):[],[open,room]);
- const idle=!query.trim(),list:SearchItem[]=idle?[...recent,...items.filter(item=>item.group==='Actions')]:results.flat;
+ const recent=useMemo(()=>!moneyOnly?(room?readRoomRecent(scope):readRecent(scope)):[],[room,moneyOnly,scope]);
+ const idle=!query.trim(),actionItems=moneyOnly?moneyItems:items.filter(item=>item.group==='Actions');
+ const list:SearchItem[]=idle?[...recent,...actionItems]:results.flat;
  // Use the result identity, not its index: asynchronous results can arrive before it after Back.
  const active=Math.max(0,list.findIndex(item=>item.id===activeId));
  const activeItem=list[active];
  const [keepActiveVisible,setKeepActiveVisible]=useState(Boolean(initial?.activeId));
  const fieldRef=useRef<HTMLInputElement>(null),resultsRef=useRef<HTMLDivElement>(null);
+ useLayoutEffect(()=>{fieldRef.current?.focus();},[]);
+ function updateQuery(value:string){
+  setQuery(value);setActiveId(null);setKeepActiveVisible(false);
+  const body=resultsRef.current?.closest<HTMLElement>('.v7-sheet-body');
+  if(body)body.scrollTop=0;
+ }
  // Checkpoint and card results can arrive above a restored selection, moving it after the modal opens.
  // Scroll the sheet body, not the page, and leave space for the sticky search field.
  useEffect(()=>{
-  const field=fieldRef.current,results=resultsRef.current,body=results?.parentElement;
-  if(!open||!keepActiveVisible||!activeItem||!field||!results||!body)return;
+  const field=fieldRef.current,results=resultsRef.current,body=results?.closest<HTMLElement>('.v7-sheet-body');
+  if(!keepActiveVisible||!activeItem||!field||!results||!body)return;
   let frame=0;
   const reveal=()=>{
    cancelAnimationFrame(frame);
@@ -105,28 +121,38 @@ function ScopedSearchSheet({open,onClose,onPick,initial,scope}:SearchProps&{scop
   observer?.observe(results);
   observer?.observe(body);
   return()=>{observer?.disconnect();cancelAnimationFrame(frame);};
- },[open,keepActiveVisible,active,activeItem,results.flat]);
+ },[keepActiveVisible,active,activeItem,results.flat]);
  function openItem(raw:SearchItem){
   const item=canonicalSearchItem(raw);
-  // Source names stay within the current search visit.
-  if(item.group!=='Sources'){
+  // Source and Money names stay within the current search visit.
+  if(item.group!=='Sources'&&item.group!=='Money'){
    if(room)rememberRoomItem(item,scope);else writeRecent({id:item.id,group:item.group,title:item.title,parent:item.parent,to:item.to},scope);
   }
   onPick(item,{query,activeId:item.id,expanded:[...expanded]});
  }
  const row=(item:SearchItem,index:number,hit?:Matched)=>{const Icon=(item.group==='Actions'?searchActionIcon[item.id]:undefined)??searchGroupIcon[item.group];
-  return <li key={item.id+index} role="presentation"><button type="button" role="option" tabIndex={-1} aria-label={item.group==='Settings'?item.title:undefined} id={'v7-search-'+index} aria-selected={index===active} data-active={index===active?'true':'false'} className="v7-search-row"
-   onClick={()=>openItem(item)} onPointerMove={()=>{setKeepActiveVisible(false);setActiveId(item.id);}}>
+  const name=item.group==='Cards'?[spokenMath(item.title)||'Card',item.parent].filter(Boolean).join(' · '):undefined;
+  return <button key={item.id+index} type="button" role="option" tabIndex={-1} aria-label={name} id={'v7-search-'+index} aria-selected={index===active} data-active={index===active?'true':'false'} className="v7-search-row"
+   onMouseDown={event=>event.preventDefault()} onClick={()=>openItem(item)} onPointerMove={()=>{setKeepActiveVisible(false);setActiveId(item.id);}}>
    <Icon aria-hidden="true"/>
    <span>{hit?.match?<>{hit.before}<mark>{hit.match}</mark><span data-rest="">{hit.after}</span></>:item.group==='Cards'?<FastTex source={item.title}/>:item.title}</span>
    {item.parent&&<small>{item.parent}</small>}
-  </button></li>;};
+  </button>;};
  let cursor=0;
- return <Sheet open={open} onClose={onClose} title="Search" full hideTitle>
-  <div className="v7-search-entry"><input ref={fieldRef} data-v7-autofocus="true" className="v7-search-field" type="search" role="combobox" aria-expanded="true" aria-controls="v7-search-results" aria-activedescendant={list.length?'v7-search-'+active:undefined}
-   aria-label="Search" placeholder="Search or jump to…" value={query} onChange={event=>{setQuery(event.target.value);setActiveId(null);setKeepActiveVisible(false);const body=resultsRef.current?.parentElement;if(body)body.scrollTop=0;}}
+ function group(name:string,children:ReactNode,actions=false){
+  const label='v7-search-group-'+name.toLowerCase().replaceAll(' ','-');
+  return <div key={name} className="v7-search-group" role="group" aria-labelledby={label}>
+   <span id={label} className="v7-eyebrow" aria-hidden="true">{name}</span>
+   <div className={'v7-search-options'+(actions?' v7-search-actions':'')} role="presentation">{children}</div>
+  </div>;
+ }
+ return <>
+  <div className="v7-search-entry"><input ref={fieldRef} data-v7-autofocus="true" className="v7-search-field" type="search" role="combobox" aria-autocomplete="list"
+   aria-expanded={!!list.length} aria-controls={list.length?'v7-search-results':undefined} aria-activedescendant={activeItem?'v7-search-'+active:undefined}
+   aria-label="Search" placeholder={moneyOnly?'Search Money…':'Search or jump to…'} value={query} onChange={event=>updateQuery(event.target.value)}
    onKeyDown={event=>{
-    if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+    if(event.key==='Escape'&&query){event.preventDefault();event.stopPropagation();updateQuery('');return;}
+    if(list.length&&(event.key==='ArrowDown'||event.key==='ArrowUp')){
      event.preventDefault();
      const next=Math.max(0,Math.min(list.length-1,active+(event.key==='ArrowDown'?1:-1)));
      setActiveId(list[next]?.id??null);
@@ -134,24 +160,28 @@ function ScopedSearchSheet({open,onClose,onPick,initial,scope}:SearchProps&{scop
     }
     else if(event.key==='Enter'&&activeItem){event.preventDefault();openItem(activeItem);}
    }}/></div>
-  <div ref={resultsRef} id="v7-search-results" role="listbox" aria-label="Results" className="v7-search-groups">
-   {idle?<>
-    {recent.length>0&&<section className="v7-search-group" aria-label={room?'Jump back in':'Recent'}><h2 className="v7-eyebrow">{room?'Jump back in':'Recent'}</h2><ul>{recent.map(item=>row(item,cursor++))}</ul></section>}
-    <section className="v7-search-group" aria-label="Actions"><h2 className="v7-eyebrow">Actions</h2><ul className={room?'v7-search-actions':undefined}>{items.filter(item=>item.group==='Actions').map(item=>row(item,cursor++))}</ul></section>
-   </>:results.groups.length?results.groups.map(group=><section key={group.name} className="v7-search-group" aria-label={group.name}>
-    <h2 className="v7-eyebrow">{group.name}</h2><ul>{group.items.map(item=>row(item,cursor++,item))}</ul>
-    {group.total>group.items.length&&<button type="button" className="v7-button v7-ghost v7-small" onClick={()=>setExpanded(new Set([...expanded,group.name]))}><span>Show all {group.total}</span></button>}
-   </section>):<div className="v7-search-create">
+  <div ref={resultsRef} className="v7-search-groups">
+   {list.length>0?<div id="v7-search-results" role="listbox" aria-label="Results" className="v7-search-listbox">
+    {idle?<>
+     {recent.length>0&&group(room?'Jump back in':'Recent',recent.map(item=>row(item,cursor++)))}
+     {group(moneyOnly?'Money':'Actions',actionItems.map(item=>row(item,cursor++)),room)}
+    </>:results.groups.map(result=>group(result.name,result.items.map(item=>row(item,cursor++,item))))}
+   </div>:<div className="v7-search-create">
     <p className="v7-meta" role="status">∅ Nothing matches “{query.trim()}”.</p>
-    <Button small onClick={()=>onPick({id:'add-task-from-search',group:'Actions',title:'Add task',to:'/tasks?new=1&title='+encodeURIComponent(query.trim().slice(0,200))},{query,activeId,expanded:[...expanded]})}>Add task “{query.trim()}”</Button>
+    {!moneyOnly&&<><Button small onClick={()=>onPick({id:'add-task-from-search',group:'Actions',title:'Add task',to:'/tasks?new=1&title='+encodeURIComponent(query.trim().slice(0,200))},{query,activeId,expanded:[...expanded]})}>Add task “{query.trim()}”</Button>
     {projects.find(project=>project.current)?<Button small onClick={()=>{
      const path=projects.find(project=>project.current)!;
      onPick({id:'ask-tutor-from-search',group:'Actions',title:'Ask your tutor',to:tutorHref(path.slug,path.current!.code)+'?question='+encodeURIComponent(query.trim())},{query,activeId,expanded:[...expanded]});
-    }}>Ask your tutor</Button>:<a className="v7-button v7-small v7-secondary" target="_blank" rel="noopener noreferrer" href={chatLink('claude','Help me with '+query.trim())}>Ask your tutor</a>}
+    }}>Ask your tutor</Button>:<a className="v7-button v7-small v7-secondary" target="_blank" rel="noopener noreferrer" href={chatLink('claude','Help me with '+query.trim())}>Ask your tutor</a>}</>}
    </div>}
+   {!idle&&results.groups.filter(result=>result.total>result.items.length).map(result=><Button key={result.name}
+    variant="ghost" small aria-label={'Show all '+result.total+' '+result.name.toLowerCase()} onClick={()=>{
+     setExpanded(current=>new Set([...current,result.name]));
+     fieldRef.current?.focus();
+    }}>Show all {result.total} {result.name.toLowerCase()}</Button>)}
   </div>
-  <span className="v7-sr-only" role="status">{idle?'':results.flat.length+' results in '+results.groups.length+' groups'}</span>
- </Sheet>;
+  {!idle&&list.length>0&&<span className="v7-sr-only" role="status">{results.flat.length} results in {results.groups.length} groups</span>}
+ </>;
 }
 function actions(due:number):SearchItem[]{
  return [
