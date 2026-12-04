@@ -135,8 +135,11 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration),signedIn=authOwner();
  const atomic=studyRepair&&getMode()==='live';
  const [frozen,setFrozen]=useState<GradeIntent|null>(null),[changedItem,setChangedItem]=useState<string|null>(null);
- const item=run?.items[run.position],exactId=run?.targetCardId??(run?.target?item?.cardId:undefined);
- const cards=useReviewItems(run&&item&&!exactId?run.queueFilter??filter:null,run?.id);
+ const item=run?.items[run.position],targetCardId=run?.targetCardId??(run?.target?item?.cardId:undefined);
+ const cards=useReviewItems(run&&item&&!targetCardId?run.queueFilter??filter:null,run?.id);
+ const queuedCard=cards.data?.find(card=>card.cardId===item?.cardId);
+ // A later queue can spend its remaining quota on a different card. The saved item keeps its identity.
+ const exactId=targetCardId??(cards.isSuccess&&!queuedCard?item?.cardId:undefined);
  const answer=useMemo<AnswerIdentity>(()=>({link,repair,atomic,generation,runId:run?.id,version:run?.version,itemId:item?.id}),
   [link,repair,atomic,generation,run?.id,run?.version,item?.id]);
  const currentAnswer=useRef<AnswerIdentity|null>(null);
@@ -147,10 +150,9 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  const sameAccount=()=>authGeneration()===generation;
  const isCurrentAnswer=()=>currentAnswer.current===answer&&sameAccount();
  const failed=failedGrade?.answer===answer?failedGrade:null;
- // Do not fetch singleton faces from the global quota-ranked prefix.
  const exact=useQuery({queryKey:['review-exact-card',run?.id,exactId],enabled:!!exactId&&!!item,
   queryFn:async()=>{
-   if(run?.target&&getMode()==='live'){
+   if(run&&(atomic||(run.target&&getMode()==='live'))){
     const {liveClient}=await import('../../../data/live/client');
     const {data,error}=await liveClient().rpc('study_run_item_available',{p_run:run.id,p_item:item!.id,p_card:exactId});
     if(error)throw Error(error.message);
@@ -158,7 +160,7 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
    }
    return await getApi().getExactReviewCard?.(exactId!)??null;
   }});
- const lookedUp=exactId?(exact.data?.cardId===item?.cardId?exact.data:null):cards.data?.find(x=>x.cardId===item?.cardId);
+ const lookedUp=exactId?(exact.data?.cardId===item?.cardId?exact.data:null):queuedCard;
  const card=pendingCard.current?.itemId===item?.id?pendingCard.current?.card??lookedUp:lookedUp;
  const lookup=exactId?exact:cards;
  const faces=card?.type==='reverse'&&card.ord===2?{front:card.back,back:card.front}:{front:card?.front??'',back:card?.back??''};

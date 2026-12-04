@@ -1,4 +1,6 @@
 import type {DeckNode,ReviewItem} from '../../../data/types';
+/** The durable command reserves one minute per card and accepts at most 1,440 minutes. */
+export const maxCardsPerRound=1440;
 /** One shared selection for the rendered count and the actual queue. */
 export function reviewBatch(nodes:DeckNode[],items:ReviewItem[],
  selected:ReadonlySet<string>,quota:number){

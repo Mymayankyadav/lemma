@@ -386,6 +386,27 @@ for(const source of ['path link','deck picker','checkpoint picker']){
  });
 }
 
+test('BUG1760 reopens the admitted card when the selected queue changes order',async({page})=>{
+ const fixture=await reviewFixture(page,{count:2,reviewsPerDay:1});
+ const [earlier,admitted]=fixture.records;
+ earlier.card.due=new Date(NOW.getTime()+86400000).toISOString();
+ await page.clock.setFixedTime(NOW);
+ await page.goto(live('/review?path=topology'));
+ await page.getByRole('button',{name:'Start review, 1 card',exact:true}).click();
+ const face=page.getByRole('article',{name:'Review card'});
+ await expect(face).toContainText(admitted.front);
+ expect(fixture.runs[0].items.map(item=>item.card_id)).toEqual([admitted.card.id]);
+
+ // Another card in the same deck now takes the only slot in a fresh queue.
+ earlier.card.due=NOW.toISOString();
+ await page.reload();
+ await expect(face).toContainText(admitted.front);
+ await page.getByRole('button',{name:/Show answer/}).click();
+ await page.getByRole('button',{name:/^Good/}).click();
+ await expect.poll(()=>fixture.reviewCount()).toBe(1);
+ expect(fixture.gradeRequests[0].p_card).toBe(admitted.card.id);
+});
+
 test('reloading before the first grade request reaches the server saves the selected grade once',async({page})=>{
  const fixture=await reviewFixture(page,{count:1});
  await page.clock.setFixedTime(NOW);

@@ -5,6 +5,7 @@ import type {QueueFilter,ReviewItem} from '../../../data/types';
 import {useSettings} from '../../../data/hooks';
 import {useReviewSession} from '../../review-run/store';
 import {currentSettingsVersion,startRun} from '../../review-run/v6/adapter';
+import {maxCardsPerRound} from '../v6/selection';
 
 const allFilter:QueueFilter={decks:[],sessionId:null,conceptSlug:null,includeNew:true,newOnly:false};
 /** Starts a durable run for a batch; the same hand-off as the v6 hub, shared by the hub and "Review 10 more". */
@@ -21,9 +22,10 @@ export function useStartRound(){
   }
   setBusy(true);setIssue(null);
   try{
+   const budget=Math.min(maxCardsPerRound,batch.length);
    const run=await startRun({
     selectedDeckIds:[...selectedDeckIds],filters:{sessionId:null,conceptSlug:null,includeNew:true,newOnly:false},
-    cardBudget:Math.min(2000,batch.length),minuteBudget:Math.min(1440,batch.length),
+    cardBudget:budget,minuteBudget:budget,
     schedulerVersion:'fsrs-v6',settingsVersion:await currentSettingsVersion(),
    },[...batch]);
    navigate('/review/run?run='+encodeURIComponent(run.id));

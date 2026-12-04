@@ -27,7 +27,7 @@ import {ChartColumn,ChevronRight,Library} from 'lucide-react';
 import {kitSubject} from '../../atlas/v7/model';
 import {resumeRun,type DurableRun} from '../../review-run/v6/adapter';
 import {useReviewEstimate} from '../v6/estimate';
-import {defaultSelection,manageableReviewBatch} from '../v6/selection';
+import {defaultSelection,manageableReviewBatch,maxCardsPerRound} from '../v6/selection';
 import {activeSubject,subjectForecast,memoryStats,selectionFor,selectionForSlug,slugOf} from './reviewModel';
 import {useStartRound} from './useStartRound';
 import FirstCardPanel from '../../cards/v7/FirstCardPanel';
@@ -70,7 +70,11 @@ export default function ReviewHubV7(){
  const pathDecks=useMemo(()=>pathSlug?selectionForSlug(nodes,pathSlug):null,[nodes,pathSlug]);
  const scoped=!!pathDecks?.size;
  const selection=selected??(repair||scoped||!decks.data?pathDecks:null);
- const enabled=useMemo(()=>selection??defaultSelection(nodes),[selection,nodes]);
+ const enabled=useMemo(()=>{
+  if(!selection)return defaultSelection(nodes);
+  return new Set(nodes.flatMap(node=>selection.has(node.key)?keysFor(node):
+   node.children.filter(child=>child.due>0&&selection.has(child.key)).map(child=>child.key)));
+ },[selection,nodes]);
  const selectedDeckIds=useMemo(()=>{
   if(selection===null)return allFilter.decks;
   // A project key already includes its checkpoints. An empty selection has no query.
@@ -83,7 +87,7 @@ export default function ReviewHubV7(){
  const selectionLoading=filter!==null&&(cards.isPlaceholderData||cards.isFetching||cards.fetchStatus==='paused'||decks.isFetching||settings.isFetching);
  const previewUnavailable=selectionLoading||cards.isRefetchError;
  const quota=settings.data?.reviewsPerDay??0;
- const eligible=useMemo(()=>(cards.data??[]).slice(0,Math.max(0,quota)),[cards.data,quota]);
+ const eligible=useMemo(()=>(cards.data??[]).slice(0,Math.min(maxCardsPerRound,Math.max(0,quota))),[cards.data,quota]);
  const minutes=useReviewEstimate(eligible.length);
  const examEnabled=isFlagOn('examMode');
  const afterExam=examEnabled&&home.data?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,Date.now()));
@@ -121,7 +125,10 @@ export default function ReviewHubV7(){
  function toggleChild(project:DeckNode,child:DeckNode,value:boolean){
   const next=new Set(enabled);
   value?next.add(child.key):next.delete(child.key);
-  if(project.children.filter(node=>node.due>0).every(node=>next.has(node.key)))next.add(project.key);else next.delete(project.key);
+  const children=project.children.filter(node=>node.due>0);
+  const assigned=children.reduce((sum,node)=>sum+node.due,0);
+  if(assigned>=project.due&&children.every(node=>next.has(node.key)))next.add(project.key);
+  else next.delete(project.key);
   chooseDecks(next);
  }
  const waitingForRound=loading||!!afterExam&&!restored;
