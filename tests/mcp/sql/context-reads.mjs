@@ -139,7 +139,10 @@ try{
   await q(`insert into public.calendar_blocks(user_id,kind,title,starts_at,ends_at,time_zone) values
     ($1,'busy','Before skipped rollover','2026-09-26T13:55:00Z','2026-09-26T14:00:00Z',$2),
     ($1,'busy','After skipped rollover','2026-09-26T14:01:00Z','2026-09-26T14:10:00Z',$2),
-    ($1,'busy','Current during repeated 02:00 hour','2026-04-04T14:01:00Z','2026-04-04T14:10:00Z',$2)`, [other, chatham]);
+    ($1,'busy','After first 03:00','2026-04-04T13:30:00Z','2026-04-04T13:45:00Z',$2),
+    ($1,'busy','Spans the clock change','2026-04-04T13:55:00Z','2026-04-04T15:00:00Z',$2),
+    ($1,'busy','During repeated 02:00 hour','2026-04-04T14:01:00Z','2026-04-04T14:10:00Z',$2),
+    ($1,'busy','After second 03:00','2026-04-04T14:15:00Z','2026-04-04T14:30:00Z',$2)`, [other, chatham]);
   mock.timers.setTime(Date.parse('2026-09-26T13:59:00Z'));
   const beforeGap = await read(other, 'today');
   assert.equal(beforeGap.date, '2026-09-26');
@@ -150,18 +153,27 @@ try{
   assert.equal(afterGap.date, '2026-09-27');
   assert.deepEqual(afterGap.blocks.map(block => block.title), ['After skipped rollover']);
 
-  // In fall, the clock moves from 03:45 back to 02:45. At 02:50, the
-  // reported study date ends at the next occurrence of its 03:00 boundary.
-  mock.timers.setTime(Date.parse('2026-04-04T14:05:00Z'));
-  const backAcrossRollover = await read(other, 'today');
-  assert.equal(backAcrossRollover.date, '2026-04-04');
-  assert.deepEqual(backAcrossRollover.blocks.map(block => block.title), ['Current during repeated 02:00 hour']);
+  // In fall, 03:45 goes back to 02:45 and the local study date moves back
+  // across the 03:00 cutoff. Each date keeps the same blocks across reads.
+  const priorDateBlocks = ['Spans the clock change', 'During repeated 02:00 hour'];
+  const nextDateBlocks = ['After first 03:00', 'Spans the clock change', 'After second 03:00'];
+  for (const [instant, date, titles] of [
+   ['2026-04-04T13:10:00Z', '2026-04-04', priorDateBlocks],
+   ['2026-04-04T13:30:00Z', '2026-04-05', nextDateBlocks],
+   ['2026-04-04T14:05:00Z', '2026-04-04', priorDateBlocks],
+   ['2026-04-04T14:15:00Z', '2026-04-05', nextDateBlocks],
+  ]) {
+   mock.timers.setTime(Date.parse(instant));
+   const report = await read(other, 'today');
+   assert.equal(report.date, date, instant);
+   assert.deepEqual(report.blocks.map(block => block.title), titles, instant);
+  }
  } finally {
   mock.timers.reset();
  }
 
  const [rolloverAcl] = await q(`select bool_or(has_function_privilege(
-   caller, 'public.lemma_study_rollover_instant(timestamp,text)', 'execute'
+   caller, 'public.lemma_study_rollover_range(timestamp,text)', 'execute'
   )) as can_execute from (values ('anon'),('authenticated'),('service_role')) as roles(caller)`);
  assert.equal(rolloverAcl.can_execute, false, 'the rollover resolver is private to the database');
  console.log('N160 context reads: Today, progress and export passed');

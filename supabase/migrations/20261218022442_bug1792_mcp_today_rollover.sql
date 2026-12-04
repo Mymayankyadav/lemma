@@ -1,32 +1,50 @@
 -- BUG1792: list calendar blocks for the active study day, including after midnight.
-create function public.lemma_study_rollover_instant(p_wall timestamp,p_zone text)
-returns timestamptz language plpgsql stable strict set search_path = '' as $rollover$
+-- The real instants at or after this wall-clock cutoff.
+create function public.lemma_study_rollover_range(p_wall timestamp,p_zone text)
+returns tstzmultirange language plpgsql stable strict set search_path = '' as $rollover$
 declare
- v_after timestamptz := public.lemma_civil_instant(p_wall,p_zone,0);
+ v_first timestamptz := public.lemma_civil_instant(p_wall,p_zone,0);
+ v_later timestamptz;
+ v_after timestamptz;
  v_before timestamptz;
  v_probe timestamptz;
+ v_after_offset interval;
 begin
- if v_after is not null then
-  return v_after;
+ if v_first is null then
+  -- A skipped wall time round-trips later by the size of the gap.
+  v_later := p_wall at time zone p_zone;
+  v_before := v_later - ((v_later at time zone p_zone) - p_wall);
+ else
+  v_later := public.lemma_civil_instant(p_wall,p_zone,1);
+  if v_first = v_later then
+   return pg_catalog.tstzmultirange(pg_catalog.tstzrange(v_first,null,'[)'));
+  end if;
+  v_before := v_first;
  end if;
- -- A skipped wall time round-trips later by the size of the gap. This
- -- brackets the transition on the timeline. Zone transitions use whole seconds.
- v_after := p_wall at time zone p_zone;
- v_before := v_after - ((v_after at time zone p_zone) - p_wall);
+
+ -- The two instants bracket an offset change. Find its first second.
  v_before := pg_catalog.date_trunc('second',v_before);
- v_after := pg_catalog.date_trunc('second',v_after);
+ v_after := pg_catalog.date_trunc('second',v_later);
+ v_after_offset := (v_after at time zone p_zone) - (v_after at time zone 'UTC');
  while v_after - v_before > interval '1 second' loop
   v_probe := pg_catalog.date_trunc('second',v_before + (v_after - v_before) / 2);
-  if (v_probe at time zone p_zone) < p_wall then
-   v_before := v_probe;
-  else
+  if (v_probe at time zone p_zone) - (v_probe at time zone 'UTC') = v_after_offset then
    v_after := v_probe;
+  else
+   v_before := v_probe;
   end if;
  end loop;
- return v_after;
+ if v_first is null then
+  return pg_catalog.tstzmultirange(pg_catalog.tstzrange(v_after,null,'[)'));
+ end if;
+
+ -- In a fold, the clock can go back below the cutoff until its next occurrence.
+ return pg_catalog.tstzmultirange(
+  pg_catalog.tstzrange(v_first,v_after,'[)'),
+  pg_catalog.tstzrange(v_later,null,'[)'));
 end
 $rollover$;
-revoke all on function public.lemma_study_rollover_instant(timestamp,text) from public,anon,authenticated,service_role;
+revoke all on function public.lemma_study_rollover_range(timestamp,text) from public,anon,authenticated,service_role;
 
 -- Replace the RPC in place to retain its signature and service-role-only grants.
 create or replace function public.mcp_read(p_user uuid,p_what text,p_args jsonb default '{}'::jsonb)
@@ -34,8 +52,7 @@ returns jsonb language plpgsql security definer set search_path = '' as $read$
 declare
  v_s public.settings%rowtype; v_today date; v_tz text; v_ds timestamp; v_de timestamptz; v_ws integer;
  v_we integer; v_free pg_catalog.int4multirange; v_r pg_catalog.int4range; v_busy record;
- v_rollover interval; v_study_start timestamp; v_study_end timestamp;
- v_block_start timestamptz; v_block_end timestamptz;
+ v_rollover interval; v_study_start timestamp; v_study_day tstzmultirange;
  v_now integer; v_total integer := 0; v_left integer := 0; v_days integer;
  v_page jsonb; v_tasks jsonb; v_blocks jsonb; v_timer jsonb; v_deadlines jsonb; v_home jsonb;
 begin
@@ -85,16 +102,10 @@ begin
  v_today := ((pg_catalog.now() at time zone v_tz) - v_rollover)::date;
  -- Planning uses wall-clock minutes from civil midnight.
  v_ds := v_today::timestamp; v_de := (v_ds + interval '1 day') at time zone v_tz;
- -- The block list uses the study day. Convert both civil boundaries separately.
+ -- Keep the real times at or after the start that are still before the end.
  v_study_start := v_ds + v_rollover;
- v_study_end := v_study_start + interval '1 day';
- v_block_start := public.lemma_study_rollover_instant(v_study_start,v_tz);
- v_block_end := public.lemma_study_rollover_instant(v_study_end,v_tz);
- -- If the clock moved back across rollover, the wall date still selects the
- -- preceding study date. Use the next occurrence of its end boundary.
- if v_block_end <= pg_catalog.now() then
-  v_block_end := coalesce(public.lemma_civil_instant(v_study_end,v_tz,1),v_block_end);
- end if;
+ v_study_day := public.lemma_study_rollover_range(v_study_start,v_tz)
+              - public.lemma_study_rollover_range(v_study_start + interval '1 day',v_tz);
  select coalesce(pg_catalog.jsonb_agg(t order by t->>'due_date' nulls last,t->>'priority_rank',t->>'title'),'[]'::jsonb) into v_tasks from (
   select pg_catalog.jsonb_build_object('id',k.id,'title',k.title,'priority',k.priority,
     'priority_rank',case k.priority when 'high' then 0 when 'normal' then 1 else 2 end,'status',k.status,
@@ -108,7 +119,8 @@ begin
    'status',b.status,'starts_at',b.starts_at,'ends_at',b.ends_at,'task_id',b.task_id,'version',b.version)
    order by b.starts_at),'[]'::jsonb) into v_blocks
   from public.calendar_blocks b where b.user_id = p_user and b.status <> 'cancelled'
-   and b.ends_at > v_block_start and b.starts_at < v_block_end;
+   and b.ends_at > lower(v_study_day) and b.starts_at < upper(v_study_day)
+   and pg_catalog.tstzrange(b.starts_at,b.ends_at,'[)') && v_study_day;
  select pg_catalog.jsonb_build_object('id',e.id,'status',e.status,'intent',e.intent,'mode',e.mode,'version',e.version,
    'intervals',(select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('kind',i.kind,
      'started_at',i.started_at,'ended_at',i.ended_at) order by i.started_at),'[]'::jsonb)
