@@ -1,3 +1,4 @@
+import MoneyInbox from '../../../app/v7/MoneyInbox';
 import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {useStudyUi} from '../../../data/StudyUiRelease';
@@ -243,6 +244,7 @@ export default function InboxV7(){
    {query.isSuccess&&tab==='plan'&&(plans.length?<ul className="v7-inbox-plans">{plans.map(p=><PlanCard key={p.id} proposal={p} project={bySlug.get(p.projectSlug)} onDecide={action=>act(action,[p])}/>)}</ul>
     :<div className="v7-inbox-empty v7-inbox-zero"><Illustration name="inbox" className="v7-inbox-zero-art"/><h2>No plan changes</h2><p>When your tutor proposes a plan or a change, it appears here.</p></div>)}
   </section>
+  {isFlagOn('money')&&<MoneyInbox/>}
   <Sheet open={!!batch} onClose={()=>setBatch(null)} title={'Approve '+(batch?.length??0)+' cards?'}
    footer={<><Button variant="ghost" onClick={()=>setBatch(null)}>Cancel</Button><Button variant="primary" onClick={()=>{if(batch)act('approve',batch);setBatch(null);}}>{'Approve '+(batch?.length??0)}</Button></>}>
    <ul className="v7-inbox-batchlist">{batch?.map(p=><li key={p.id}><MathText source={firstProposalFrontLine(faces(p).front)} cloze={isCloze(p)?{ord:1,revealed:true}:undefined}/></li>)}</ul>

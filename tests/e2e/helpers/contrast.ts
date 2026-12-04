@@ -1,8 +1,8 @@
 import type {Locator} from '@playwright/test';
 
 /** Compare computed colors composited through flat ancestor backgrounds. */
-export async function contrastAt(control:Locator) {
- return control.evaluate(element=>{
+export async function contrastAt(control:Locator, property:'color'|'stroke'='color') {
+ return control.evaluate((element,property)=>{
   // Computed CSS colors can serialize as RGB, OKLCH or color(srgb).
   const context=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
   if(!context)throw Error('Cannot resolve computed colors without a canvas context');
@@ -35,7 +35,9 @@ export async function contrastAt(control:Locator) {
   const parent=ancestors.reverse().reduce((background,style)=>paint(style,background),[255,255,255,1]);
   const style=getComputedStyle(element);
   const inside=paint(style,parent);
-  const foreground=blend(rgba(style.color),inside);
+  const ink=rgba(style[property]);
+  if(property==='stroke')ink[3]*=Number(style.strokeOpacity)*Number(style.opacity);
+  const foreground=blend(ink,inside);
   const edge=blend(rgba(style.borderTopColor),inside);
   return {
    text:contrast(foreground,inside),
@@ -43,5 +45,5 @@ export async function contrastAt(control:Locator) {
    fill:contrast(inside,parent),
    border:parseFloat(style.borderTopWidth),
   };
- });
+ },property);
 }

@@ -12,17 +12,26 @@ test("the new v7 gallery shows Day and Night together, and four contrast modes",
  await expect(pair).toHaveCount(2);
  await expect(pair.nth(0)).toHaveAttribute("data-theme","graph");
  await expect(pair.nth(1)).toHaveAttribute("data-theme","graph-night");
- // 54 includes the shared track and lifted surface roles.
- for(const panel of [pair.nth(0),pair.nth(1)]){
-  await expect(panel.locator(".v7-token-card")).toHaveCount(54);
+ const panels=[pair.nth(0),pair.nth(1)];
+ const moneyMarks=["viz.money-equity","viz.money-debt","viz.money-gold"];
+ for(const panel of panels){
+  await expect(panel.locator(".v7-token-card")).toHaveCount(57);
   await expect(panel.getByText("surface.track",{exact:true})).toBeVisible();
   await expect(panel.getByText("surface.lifted",{exact:true})).toBeVisible();
   await expect(panel.locator(".v7-type-card")).toHaveCount(17);
  }
- await page.getByRole("checkbox",{name:"High contrast comparison"}).check();
- await expect(pair.nth(0)).toHaveAttribute("data-contrast","high");
- await expect(pair.nth(1)).toHaveAttribute("data-contrast","high");
- await page.getByRole("checkbox",{name:"High contrast comparison"}).uncheck();
+ const highContrast=page.getByRole("checkbox",{name:"High contrast comparison"});
+ for(const high of [false,true]){
+  await highContrast.setChecked(high);
+  for(const panel of panels){
+   if(high)await expect(panel).toHaveAttribute("data-contrast","high");
+   for(const role of moneyMarks){
+    const card=panel.locator(".v7-token-card").filter({has:page.getByText(role,{exact:true})});
+    await expect(card.locator('[data-contrast-result="pass"]')).toContainText(role+" on surface.raised");
+   }
+  }
+ }
+ await highContrast.uncheck();
  await page.getByRole("radio",{name:"Night",exact:true}).click();
  await expect(page.locator("html")).toHaveAttribute("data-theme","graph-night");
 });

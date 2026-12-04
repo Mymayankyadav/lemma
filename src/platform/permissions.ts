@@ -11,8 +11,8 @@ export async function requestNotificationPermission(): Promise<'granted' | 'deni
   if (!isNative()) return 'unsupported';
   writeDevicePref('notificationsAsked', true);
   try {
-    const {lemmaNative} = await import('./bridge');
-    return (await (await lemmaNative()).requestNotifications()).permission;
+    const {platformPort} = await import('./port');
+    return (await (await platformPort.native()).requestNotifications()).permission;
   } catch {
     return 'unsupported';
   }

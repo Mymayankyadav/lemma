@@ -65,7 +65,7 @@ describe('scope check',()=>{
   const r=evaluateScope(base({body:'Agent: lemma-1 · Item: N2',openPrs:[open(5,'lemma-2','N2')]}))
   expect(r.failures.map((f:any)=>f.rule)).toEqual(['ONE-PR-PER-ITEM'])
   expect(r.failures[0].msg).toContain('#5')
-  expect(r.failures[0].msg).toContain('push commits to the existing PR')
+  expect(r.failures[0].msg).toContain('continue the existing PR only if your prompt or order names it')
   expect(rules(base({body:'Agent: lemma-1 · Item: N2',openPrs:[open(5,'lemma-2','N3')]}))).toEqual([])
   // CI PRs and the Owner's rules item are exempt
   expect(rules(base({body:'Agent: ci · Item: N2',openPrs:[open(5,'lemma-2','N2')]}))).toEqual([])

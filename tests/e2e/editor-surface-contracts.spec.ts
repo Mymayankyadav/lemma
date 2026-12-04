@@ -4,7 +4,8 @@ import {enableSurfaceBeta} from './helpers/surface-preview';
 test.beforeEach(async({page})=>{await enableSurfaceBeta(page);});
 import {NOW} from './v7-scenes';
 
-const visit=(route:string,theme='day')=>'/lemma/?demo=1&flags=v7Shell,v6Shell&mode='+theme+'#'+route;
+// These contracts open the full Capture drawer from +, so they keep it instead of N302's Beta + menu.
+const visit=(route:string,theme='day')=>'/lemma/?demo=1&flags=v7Shell,v6Shell,-captureMenu&mode='+theme+'#'+route;
 for(const width of [390,700,840,1024,1440]){
   test('picker owns Escape, focus and the editor draft at '+width+' px',async({page})=>{
     await page.setViewportSize({width,height:900});

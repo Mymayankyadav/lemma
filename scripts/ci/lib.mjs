@@ -142,8 +142,8 @@ export function stripFooter(body) {
 }
 
 // ---- Agent names (AGENTS.md v1.4 "Names") ----
-export const NAME_FORMATS = '`lemma-<n>` (scheduled tasks), `chat-<n>#<tag>` (ordinary chats; <tag> = 4 random lowercase letters or digits chosen at the first run and kept for the whole conversation), `owner-setup*`, `priority`, `ci`';
-const NAME_RES = [/^lemma-\d+$/, /^chat-\d+#[a-z0-9]{4}$/, /^owner-setup[A-Za-z0-9_-]*$/, /^priority$/, /^ci$/];
+export const NAME_FORMATS = '`chat-<n>#<tag>` (chats; <tag> = 4 random lowercase letters or digits chosen at the first run and kept for the whole conversation), `codex-<order id>` (Codex sessions started by an order in lemma-control, e.g. codex-B-OS-L6-1), `lemma-<n>`, `owner-setup*`, `priority`, `ci`';
+const NAME_RES = [/^lemma-\d+$/, /^chat-\d+#[a-z0-9]{4}$/, /^codex-[BCDR]-[A-Za-z0-9.-]+$/, /^owner-setup[A-Za-z0-9_-]*$/, /^priority$/, /^ci$/];
 export const validAgentName = (n) => NAME_RES.some((re) => re.test(String(n ?? '').trim()));
 /** `chat-3#ab12` -> `chat-3`; every other name is its own base name. */
 export const baseName = (n) => String(n ?? '').trim().split('#')[0];

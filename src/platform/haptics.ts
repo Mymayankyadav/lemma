@@ -14,8 +14,8 @@ export async function nativeHaptic(pattern: number | number[]): Promise<void> {
  *  system's touch-feedback setting); falls back to a light impact on an older app build without the method. */
 export async function nativeKeyTap(): Promise<void> {
   try {
-    const {lemmaNative} = await import('./bridge');
-    await (await lemmaNative()).keyTap();
+    const {platformPort} = await import('./port');
+    await (await platformPort.native()).keyTap();
   } catch {
     await nativeHaptic(8);
   }

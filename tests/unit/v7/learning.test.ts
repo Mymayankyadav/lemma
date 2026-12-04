@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {CardRow,DeckNode,ProjectSummary,SessionEvent} from '../../../src/data/types';
-import {countByFilter,dueBySlug,groupBySubject,matchesSearch,nowLine,orderPaths,ownPaths,scheduleTone} from '../../../src/features/projects/v7/pathsModel';
+import {countByFilter,dueBySlug,groupBySubject,matchesFilter,matchesSearch,nowLine,orderPaths,ownPaths,scheduleTone} from '../../../src/features/projects/v7/pathsModel';
 import {cardFilters,cardMeta,dueWords,isDueToday,sortCards} from '../../../src/features/cards/v7/cardsModel';
 import {insertAt,macroKeys} from '../../../src/features/cards/v7/editorModel';
 import {eventEyebrow,groupEvidence,outcomeBadge} from '../../../src/features/project/v7/Evidence';
@@ -21,7 +21,12 @@ describe('v7 Paths hub (PLAN §6.8)',()=>{
  it('hides the system path and counts each status',()=>{
   const own=ownPaths(rows);
   expect(own.map(row=>row.slug)).not.toContain('e');
-  expect(countByFilter(own)).toEqual({active:3,paused:0,done:0,archived:1});
+  expect(countByFilter(own)).toEqual({active:3,paused:0,done:0,archived:1,deleted:0});
+ });
+ it('shows a path in Deleted only under Deleted (N299)',()=>{
+  const gone=path({slug:'g',title:'Gone',status:'archived',deletion:{requestedAt:'2026-12-01T10:00:00Z',purgeAfter:'2026-12-08T10:00:00Z'}});
+  expect(countByFilter(ownPaths([...rows,gone]))).toEqual({active:3,paused:0,done:0,archived:1,deleted:1});
+  expect((['active','paused','done','archived','deleted'] as const).filter(filter=>matchesFilter(gone,filter))).toEqual(['deleted']);
  });
  it('orders pinned first, then most recently studied',()=>{
   expect(orderPaths(ownPaths(rows).filter(row=>row.status!=='archived')).map(row=>row.slug)).toEqual(['c','b','a']);

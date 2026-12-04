@@ -1,0 +1,15 @@
+{
+  "table": "money_supply_level_estimates",
+  "version": 1,
+  "columns": {
+    "as_of_on": {"classification":"derived","appPath":"Money Supplies uses estimates for the current owner day","mcpPath":"Internal cache date; excluded from chat and the study registry","exportPolicy":"Recomputed from exported supply observations","deletionPolicy":"Removed with the owning supply or account"},
+    "high": {"classification":"derived","appPath":"Money Supplies displays the estimated quantity range","mcpPath":"Excluded from chat and the study registry","exportPolicy":"Recomputed from exported supply observations","deletionPolicy":"Removed with the owning supply or account"},
+    "item_id": {"classification":"derived","appPath":"Internal reference to the owning supply","mcpPath":"Excluded from chat and the study registry","exportPolicy":"Recomputed from exported supply observations","deletionPolicy":"Removed with the owning supply or account"},
+    "item_version": {"classification":"derived","appPath":"Internal version required to read a current estimate","mcpPath":"Excluded from chat and the study registry","exportPolicy":"Recomputed from exported supply observations","deletionPolicy":"Removed with the owning supply or account"},
+    "low": {"classification":"derived","appPath":"Money Supplies displays the estimated quantity range","mcpPath":"Excluded from chat and the study registry","exportPolicy":"Recomputed from exported supply observations","deletionPolicy":"Removed with the owning supply or account"},
+    "quantity": {"classification":"derived","appPath":"Money Supplies displays the estimated quantity","mcpPath":"Projected as a graded quantity by the purpose- and scope-checked Money profile","exportPolicy":"Recomputed from exported supply observations","deletionPolicy":"Removed with the owning supply or account"},
+    "runout": {"classification":"derived","appPath":"Money Supplies displays the estimated run-out window","mcpPath":"Excluded from chat and the study registry","exportPolicy":"Recomputed from exported supply observations","deletionPolicy":"Removed with the owning supply or account"},
+    "source_id": {"classification":"derived","appPath":"Internal reference to the observation version used by the estimate","mcpPath":"Excluded from chat and the study registry","exportPolicy":"Recomputed from exported supply observations","deletionPolicy":"Removed with the owning supply or account"},
+    "user_id": {"classification":"derived","appPath":"Internal owner scope for the estimates","mcpPath":"Excluded from chat and the study registry","exportPolicy":"Recomputed from exported supply observations","deletionPolicy":"Removed with the owning supply or account"}
+  }
+}

@@ -10,8 +10,8 @@ export function useNativeVoice(): {available: boolean; listen: () => Promise<str
   useEffect(() => {
     if (!isNative()) return;
     let live = true;
-    void import('./bridge').then(async ({lemmaNative}) => {
-      const result = await (await lemmaNative()).voiceAvailable();
+    void import('./port').then(async ({platformPort}) => {
+      const result = await (await platformPort.native()).voiceAvailable();
       if (live) setAvailable(result.available);
     }).catch(() => undefined);
     return () => {live = false;};
@@ -19,8 +19,8 @@ export function useNativeVoice(): {available: boolean; listen: () => Promise<str
   return {
     available,
     listen: async () => {
-      const {lemmaNative} = await import('./bridge');
-      const {text} = await (await lemmaNative()).voiceRecognise({prompt: 'Say what to add'});
+      const {platformPort} = await import('./port');
+      const {text} = await (await platformPort.native()).voiceRecognise({prompt: 'Say what to add'});
       return text?.trim() || null;
     },
   };

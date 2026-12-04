@@ -8,8 +8,9 @@ import {loadShellFonts} from './app/shellFonts'
 import {markNativeApp} from './platform/native'
 import {markAndroid,markIPad} from './platform/ipad'
 import {bootReduceEffects} from './ui/v7/effects'
-import {bootSurfaceBeta} from './app/surfaceBeta'
+import {bootSurfaceBeta,SURFACE_BETA_CHANGED} from './app/surfaceBetaPreference'
 import {installSheetDrag} from './ui/v7/sheetDrag'
+import {isFlagOn} from './flags'
 import {createLazyModule} from './app/lazyModule'
 import {warmInitialRoute} from './app/warmInitialRoute'
 if(isV7Route())setShellRoot('v7')
@@ -26,6 +27,14 @@ const app=createLazyModule(()=>import('./app/mount'))
 warmInitialRoute()
 void app.read().then(({mountApp})=>{
  mountApp(root)
+ // Start the owner-bound Money outbox after the app mounts, including on the web.
+ const startMoneyOutbox=()=>{
+  if(isFlagOn('money'))void import('./data/money/outbox').then(money=>{
+   if(isFlagOn('money'))money.activateMoneyOutbox()
+  }).catch(()=>undefined)
+ }
+ window.addEventListener(SURFACE_BETA_CHANGED,startMoneyOutbox)
+ startMoneyOutbox()
  // N123: the Android app's system surfaces load only inside the app, after the first render.
  if(nativeApp)void import('./platform/start').then(platform=>platform.startNative()).catch(()=>undefined)
 },()=>{

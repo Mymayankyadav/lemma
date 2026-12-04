@@ -1,0 +1,321 @@
+@layer v7-components {
+  .money-forecast-detail { grid-template-columns: minmax(0, 1fr); }
+
+  .v7-card.money-outlook {
+    --money-outlook-padding: var(--v7-space-5);
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: grid;
+    gap: var(--v7-space-2);
+    min-width: 0;
+    padding: var(--v7-space-4) var(--money-outlook-padding) var(--v7-space-3);
+    border-radius: var(--v7-radius-4);
+    background: var(--v7-role-surface-raised);
+    box-shadow: var(--v7-shadow-1);
+  }
+
+  .money-outlook-emblem {
+    position: absolute;
+    z-index: calc(var(--v7-z-base) - 1);
+    inset-block-start: calc(-1 * var(--v7-space-10));
+    inset-inline-end: calc(-1 * var(--v7-space-10));
+    width: var(--v7-emblem-hero);
+    height: var(--v7-emblem-hero);
+    color: var(--v7-role-text-secondary);
+    opacity: var(--v7-hero-alpha);
+    pointer-events: none;
+  }
+
+  .money-overview-intro { display: grid; gap: var(--v7-space-1); }
+  .money-overview-heading {
+    color: var(--v7-role-text-secondary);
+    font: var(--v7-medium) var(--v7-type-supporting)/var(--v7-leading-supporting) var(--v7-sans);
+    text-wrap: balance;
+  }
+
+  .money-overview-figure-line { display: flex; flex-wrap: wrap; align-items: end; gap: var(--v7-space-1) var(--v7-space-2); }
+  .money-overview-amount {
+    color: var(--v7-role-text-primary);
+    font: var(--v7-semibold) var(--v7-type-display)/1 var(--v7-sans);
+    letter-spacing: var(--v7-display-tracking);
+    overflow-wrap: anywhere;
+  }
+
+  .money-forecast-approx { color: var(--v7-role-text-tertiary); font-weight: var(--v7-regular); }
+  .money-overview-context {
+    color: var(--v7-role-text-secondary);
+    font-size: var(--v7-type-supporting);
+    line-height: var(--v7-leading-supporting);
+    overflow-wrap: anywhere;
+  }
+
+  .money-overview-context strong { color: var(--v7-role-text-primary); }
+  .money-forecast-estimate {
+    align-items: end;
+    padding-block-end: var(--v7-space-1);
+    color: var(--v7-role-text-secondary);
+    font-size: var(--v7-type-supporting);
+    font-weight: var(--v7-regular);
+    text-decoration: underline dashed;
+    text-underline-offset: .25em;
+  }
+
+  .money-forecast-assumption {
+    display: flex;
+    align-items: baseline;
+    gap: var(--v7-space-2);
+    margin-block-start: var(--v7-space-2);
+    padding: var(--v7-space-2) var(--v7-space-3);
+    border-radius: var(--v7-radius-2);
+    background: var(--v7-role-status-warning-subtle);
+    color: var(--v7-role-text-primary);
+    font-size: var(--v7-type-supporting);
+    line-height: var(--v7-leading-supporting);
+    overflow-wrap: anywhere;
+  }
+
+  .money-forecast-assumption > svg { flex: none; align-self: flex-start; margin-block-start: var(--v7-space-1); color: var(--v7-role-status-warning); }
+  .money-forecast-assumption a { display: inline-block; position: relative; color: var(--v7-role-link-fg); font-weight: var(--v7-semibold); }
+  .money-forecast-assumption a::after { content: ""; position: absolute; inset: 50% 0 auto; min-height: var(--v7-touch); transform: translateY(-50%); }
+  .money-outlook-chart {
+    margin-inline: calc(-1 * var(--money-outlook-padding));
+    padding: var(--v7-space-2) var(--money-outlook-padding) 0;
+    border-top: var(--v7-hairline) solid var(--v7-role-border-subtle);
+  }
+
+  .money-outlook-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--v7-space-2); }
+  .money-outlook-actions > details { grid-area: 1 / 1 / 2 / -1; }
+  .money-outlook-actions > details > summary { width: fit-content; gap: var(--v7-space-2); }
+  .money-outlook-actions > details:has(+ a) > summary { max-width: calc(100% - 7rem); }
+  .money-outlook-actions > a { grid-area: 1 / 2; text-decoration: none; gap: var(--v7-space-1); }
+  .money-outlook-actions > a svg, .money-outlook-actions summary svg { flex: none; }
+
+  .v7-card.money-overview-metric {
+    min-width: 0;
+    display: grid;
+    align-content: start;
+    gap: var(--v7-space-2);
+    color: var(--v7-role-text-primary);
+    padding: var(--v7-space-3);
+    text-decoration: none;
+  }
+
+  .money-overview-metric-title {
+    display: grid;
+    grid-template-columns: var(--v7-chip) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--v7-space-1);
+    color: var(--v7-role-text-secondary);
+    font-size: var(--v7-type-supporting);
+    overflow-wrap: anywhere;
+  }
+
+  .money-overview-metric-icon {
+    display: grid;
+    place-items: center;
+    width: var(--v7-chip);
+    height: var(--v7-chip);
+    border-radius: var(--v7-radius-1);
+    background: var(--v7-role-selection-subtle);
+    color: var(--v7-role-selection-fg);
+  }
+
+  .money-overview-metric-value { font-size: var(--v7-type-subhead); overflow-wrap: anywhere; }
+  .money-overview-metric .money-meta { font-size: var(--v7-type-caption); overflow-wrap: anywhere; }
+
+  .money-forecast-breakdown {
+    color: var(--v7-role-text-primary);
+  }
+
+  .money-forecast-breakdown summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--v7-touch);
+    color: var(--v7-role-link-fg);
+    font-weight: var(--v7-semibold);
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .money-forecast-breakdown summary::-webkit-details-marker { display: none; }
+  .money-forecast-breakdown[open] summary svg { rotate: 90deg; }
+
+  .money-forecast-breakdown-values {
+    display: grid;
+    gap: var(--v7-space-2);
+    padding-block: var(--v7-space-3);
+    font-size: var(--v7-type-supporting);
+  }
+
+  .money-forecast-breakdown-values > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--v7-space-3);
+  }
+
+  .money-forecast-breakdown-values dd { margin: 0; text-align: end; }
+  .money-forecast-breakdown-values :is(dt, dd) { overflow-wrap: anywhere; }
+  .money-forecast-breakdown-total {
+    padding-block-start: var(--v7-space-2);
+    border-top: var(--v7-hairline) solid var(--v7-role-border-default);
+    font-weight: var(--v7-semibold);
+  }
+
+  .money-cash-figure {
+    --chart-band-edge: var(--v7-role-link-fg);
+    --chart-band-fill: color-mix(in srgb, var(--v7-role-action-bg) 16%, var(--v7-role-surface-raised));
+    min-width: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--v7-space-2);
+  }
+
+  .money-cash-empty {
+    display: grid;
+    min-height: 112px;
+    align-content: center;
+    justify-items: center;
+    gap: var(--v7-space-2);
+    color: var(--v7-role-text-secondary);
+  }
+
+  .money-cash-scroll { min-width: 0; overflow-x: auto; }
+  .money-cash-plot { position: relative; min-width: 0; }
+  .money-cash-svg { display: block; }
+  .money-cash-svg text {
+    font: var(--v7-medium) var(--v7-type-caption) var(--v7-sans);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .money-cash-axis {
+    fill: none;
+    stroke: var(--v7-role-border-default);
+  }
+
+  .money-cash-axis-label { fill: var(--v7-role-text-secondary); }
+  .money-cash-line {
+    fill: none;
+    stroke: var(--v7-role-text-primary);
+    stroke-linejoin: round;
+    stroke-width: 2;
+  }
+
+  .money-cash-line-delayed { stroke-dasharray: 5 4; }
+  .money-cash-clip-arrow { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .money-cash-clip-label { fill: currentColor; }
+  .money-cash-overflow-up { color: var(--v7-role-text-primary); }
+  .money-cash-negative { color: var(--v7-role-status-danger); }
+  .money-cash-band { fill: var(--chart-band-fill); stroke: var(--chart-band-edge); stroke-width: 2; }
+  .money-cash-band-delayed { stroke-dasharray: 3 3; }
+  .money-cash-reserve { stroke: var(--v7-role-status-warning); stroke-width: 1.5; }
+  .money-cash-reserve-label { fill: var(--v7-role-status-warning); }
+  .money-cash-marker, .money-cash-decision { fill: var(--v7-role-surface-raised); stroke: var(--v7-role-text-primary); stroke-width: 2; }
+  .money-cash-bracket { fill: none; stroke: var(--v7-role-selection-fg); stroke-width: 1.5; }
+  .money-cash-bracket-label { fill: var(--v7-role-selection-fg); }
+  .money-cash-bracket-label, .money-cash-reserve-label {
+    paint-order: stroke;
+    stroke: var(--v7-role-surface-raised);
+    stroke-width: 3;
+    stroke-linejoin: round;
+  }
+
+  .money-cash-marker-button {
+    position: absolute;
+    width: var(--v7-touch);
+    height: var(--v7-touch);
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .money-cash-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--v7-space-2) var(--v7-space-3);
+    color: var(--v7-role-text-secondary);
+    font-size: var(--v7-type-caption);
+    line-height: var(--v7-leading-caption);
+    overflow-wrap: anywhere;
+  }
+
+  .money-cash-key { display: inline-flex; gap: var(--v7-space-1); align-items: center; }
+  .money-cash-key::before { content: ""; width: 1.15em; flex: none; border-top: 2px solid var(--v7-role-text-primary); }
+  .money-cash-key-delayed::before { border-top-style: dashed; }
+  .money-cash-key-range::before { height: .55em; border: 1px solid var(--chart-band-edge); background: var(--chart-band-fill); }
+
+  .money-forecast-chart-card h2 { font: var(--v7-semibold) var(--v7-type-body)/var(--v7-leading-body) var(--v7-sans); text-wrap: balance; }
+  .v7-card.money-cash-summary { padding-block: var(--v7-space-1); }
+  .money-cash-summary dl { margin: 0; }
+  .money-cash-summary dl > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--v7-space-2);
+    min-height: var(--v7-touch);
+    padding-block: var(--v7-space-1);
+    color: var(--v7-role-text-secondary);
+    font-size: var(--v7-type-supporting);
+    overflow-wrap: anywhere;
+  }
+  .money-cash-summary dl > div + div, .money-cash-summary .money-chart-table { border-top: var(--v7-hairline) solid var(--v7-role-border-subtle); }
+  .money-cash-summary dd { margin: 0; color: var(--v7-role-text-primary); font-weight: var(--v7-semibold); font-variant-numeric: tabular-nums; text-align: end; }
+  .money-cash-summary dd.money-cash-negative { color: var(--v7-role-status-danger); }
+  #forecast-confidence { scroll-margin-block-start: var(--v7-space-4); text-wrap: balance; }
+  .v7-card.money-forecast-confidence {
+    display: grid;
+    align-content: start;
+    gap: var(--v7-space-3);
+    margin: 0;
+    min-width: 0;
+  }
+
+  .money-forecast-confidence > button { justify-self: start; }
+  .money-forecast-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--v7-space-2); }
+  .money-forecast-level { position: relative; min-width: 0; cursor: pointer; }
+  .money-forecast-level input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .money-forecast-level-copy {
+    display: grid;
+    gap: var(--v7-space-1);
+    min-height: var(--v7-touch);
+    height: 100%;
+    padding: var(--v7-space-2);
+    border: 1px solid var(--v7-role-border-default);
+    border-radius: var(--v7-radius-2);
+    background: var(--v7-role-surface-raised);
+    color: var(--v7-role-text-secondary);
+    font-size: var(--v7-type-supporting);
+    overflow-wrap: anywhere;
+  }
+
+  .money-forecast-level-copy strong { color: var(--v7-role-text-primary); font-size: var(--v7-type-body); }
+  .money-forecast-level input:checked + span {
+    border-color: var(--v7-role-selection-fg);
+    background: var(--v7-role-selection-subtle);
+    color: var(--v7-role-selection-fg);
+  }
+
+  .money-forecast-level input:focus-visible + span { outline: 2px solid var(--v7-role-focus-ring); outline-offset: 2px; }
+  .money-forecast-result {
+    display: grid;
+    gap: var(--v7-space-1);
+    padding: var(--v7-space-2) var(--v7-space-3);
+    border-radius: var(--v7-radius-2);
+    background: var(--v7-role-status-warning-subtle);
+    color: var(--v7-role-text-primary);
+    font-size: var(--v7-type-supporting);
+  }
+
+  @media (forced-colors: active) {
+    .money-cash-line, .money-cash-axis, .money-cash-marker, .money-cash-reserve, .money-cash-bracket, .money-cash-clip-arrow { stroke: CanvasText; }
+    .money-cash-svg text { fill: CanvasText; }
+    .money-cash-bracket-label, .money-cash-reserve-label { stroke: Canvas; }
+    .money-cash-band { fill: Canvas; stroke: CanvasText; }
+    .money-forecast-level input:checked + span { border-color: Highlight; outline: 1px solid Highlight; }
+    .money-forecast-level input:focus-visible + span { outline-color: Highlight; }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "table": "invest_iima_factors",
+  "version": 1,
+  "columns": {
+    "created_at": {"classification":"derived","appPath":"Owner portfolio analytics cites the authenticated IIM Ahmedabad factor release","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Publisher reference data outside the owner export","deletionPolicy":"Versioned publisher reference data has no owner association"},
+    "market": {"classification":"derived","appPath":"Owner portfolio analytics cites the authenticated IIM Ahmedabad factor release","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Publisher reference data outside the owner export","deletionPolicy":"Versioned publisher reference data has no owner association"},
+    "momentum": {"classification":"derived","appPath":"Owner portfolio analytics cites the authenticated IIM Ahmedabad factor release","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Publisher reference data outside the owner export","deletionPolicy":"Versioned publisher reference data has no owner association"},
+    "month_on": {"classification":"derived","appPath":"Owner portfolio analytics cites the authenticated IIM Ahmedabad factor release","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Publisher reference data outside the owner export","deletionPolicy":"Versioned publisher reference data has no owner association"},
+    "release_on": {"classification":"derived","appPath":"Owner portfolio analytics cites the authenticated IIM Ahmedabad factor release","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Publisher reference data outside the owner export","deletionPolicy":"Versioned publisher reference data has no owner association"},
+    "risk_free": {"classification":"derived","appPath":"Owner portfolio analytics cites the authenticated IIM Ahmedabad factor release","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Publisher reference data outside the owner export","deletionPolicy":"Versioned publisher reference data has no owner association"},
+    "size": {"classification":"derived","appPath":"Owner portfolio analytics cites the authenticated IIM Ahmedabad factor release","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Publisher reference data outside the owner export","deletionPolicy":"Versioned publisher reference data has no owner association"},
+    "source_url": {"classification":"derived","appPath":"Owner portfolio analytics cites the authenticated IIM Ahmedabad factor release","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Publisher reference data outside the owner export","deletionPolicy":"Versioned publisher reference data has no owner association"},
+    "value": {"classification":"derived","appPath":"Owner portfolio analytics cites the authenticated IIM Ahmedabad factor release","mcpPath":"Excluded from Money chat and the study registry","exportPolicy":"Publisher reference data outside the owner export","deletionPolicy":"Versioned publisher reference data has no owner association"}
+  }
+}

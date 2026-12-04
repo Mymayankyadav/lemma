@@ -294,6 +294,18 @@
       "status.danger-menu": {
         "$type": "color",
         "$value": "#A63227"
+      },
+      "viz.money-equity": {
+        "$type": "color",
+        "$value": "#A8476D"
+      },
+      "viz.money-debt": {
+        "$type": "color",
+        "$value": "#5E5D59"
+      },
+      "viz.money-gold": {
+        "$type": "color",
+        "$value": "#935F04"
       }
     },
     "night": {
@@ -588,6 +600,18 @@
       "status.danger-menu": {
         "$type": "color",
         "$value": "#FFC1B1"
+      },
+      "viz.money-equity": {
+        "$type": "color",
+        "$value": "#D885A2"
+      },
+      "viz.money-debt": {
+        "$type": "color",
+        "$value": "#C2C0B6"
+      },
+      "viz.money-gold": {
+        "$type": "color",
+        "$value": "#E0A84F"
       }
     }
   },
@@ -2426,6 +2450,75 @@
           }
         ]
       }
+    },
+    "viz.money-equity": {
+      "$type": "color",
+      "$value": "{raw.day.viz.money-equity}",
+      "$description": "Equity allocation and legend marks in Money.",
+      "$extensions": {
+        "lemma.modes": {
+          "night": "{raw.night.viz.money-equity}",
+          "day-hc": "{raw.day.viz.money-equity}",
+          "night-hc": "{raw.night.viz.money-equity}"
+        },
+        "lemma.contrastWith": [
+          "surface.raised"
+        ],
+        "lemma.contrastPairs": [
+          {
+            "foreground": "viz.money-equity",
+            "background": "surface.raised",
+            "minimum": 3,
+            "kind": "data mark"
+          }
+        ]
+      }
+    },
+    "viz.money-debt": {
+      "$type": "color",
+      "$value": "{raw.day.viz.money-debt}",
+      "$description": "Debt allocation and legend marks in Money.",
+      "$extensions": {
+        "lemma.modes": {
+          "night": "{raw.night.viz.money-debt}",
+          "day-hc": "{raw.day.viz.money-debt}",
+          "night-hc": "{raw.night.viz.money-debt}"
+        },
+        "lemma.contrastWith": [
+          "surface.raised"
+        ],
+        "lemma.contrastPairs": [
+          {
+            "foreground": "viz.money-debt",
+            "background": "surface.raised",
+            "minimum": 3,
+            "kind": "data mark"
+          }
+        ]
+      }
+    },
+    "viz.money-gold": {
+      "$type": "color",
+      "$value": "{raw.day.viz.money-gold}",
+      "$description": "Gold allocation and legend marks in Money.",
+      "$extensions": {
+        "lemma.modes": {
+          "night": "{raw.night.viz.money-gold}",
+          "day-hc": "{raw.day.viz.money-gold}",
+          "night-hc": "{raw.night.viz.money-gold}"
+        },
+        "lemma.contrastWith": [
+          "surface.raised"
+        ],
+        "lemma.contrastPairs": [
+          {
+            "foreground": "viz.money-gold",
+            "background": "surface.raised",
+            "minimum": 3,
+            "kind": "data mark"
+          }
+        ]
+      }
     }
   },
   "component": {},
@@ -2439,7 +2532,16 @@
     "lemma.density": [
       "comfortable",
       "compact"
-    ]
+    ],
+    "lemma.trustAliases": {
+      "trust.ai": "status.info",
+      "trust.ai-subtle": "status.info-subtle",
+      "trust.yours": "action.bg",
+      "trust.yours-subtle": "selection.subtle",
+      "trust.blocked": "status.warning",
+      "trust.blocked-subtle": "status.warning-subtle",
+      "trust.external-chrome": "surface.sunken"
+    }
   },
   "foundation": {
     "raw": {
@@ -3634,6 +3736,18 @@
         "link.fg": {
           "$type": "color",
           "$value": "#A14469"
+        },
+        "viz.money-equity": {
+          "$type": "color",
+          "$value": "#A8476D"
+        },
+        "viz.money-debt": {
+          "$type": "color",
+          "$value": "#787771"
+        },
+        "viz.money-gold": {
+          "$type": "color",
+          "$value": "#935F04"
         }
       },
       "night": {
@@ -3700,6 +3814,18 @@
         "link.fg": {
           "$type": "color",
           "$value": "#F2B8CB"
+        },
+        "viz.money-equity": {
+          "$type": "color",
+          "$value": "#D885A2"
+        },
+        "viz.money-debt": {
+          "$type": "color",
+          "$value": "#7E7D76"
+        },
+        "viz.money-gold": {
+          "$type": "color",
+          "$value": "#E0A84F"
         }
       }
     },
@@ -3975,6 +4101,18 @@
         "selection.on-lifted-fg": {
           "$type": "color",
           "$value": "#F2B8CB"
+        },
+        "viz.money-equity": {
+          "$type": "color",
+          "$value": "#D885A2"
+        },
+        "viz.money-debt": {
+          "$type": "color",
+          "$value": "#666560"
+        },
+        "viz.money-gold": {
+          "$type": "color",
+          "$value": "#E0A84F"
         }
       }
     },
@@ -4217,6 +4355,18 @@
         "selection.on-lifted-fg": {
           "$type": "color",
           "$value": "#8839EF"
+        },
+        "viz.money-equity": {
+          "$type": "color",
+          "$value": "#8839EF"
+        },
+        "viz.money-debt": {
+          "$type": "color",
+          "$value": "#797D94"
+        },
+        "viz.money-gold": {
+          "$type": "color",
+          "$value": "#A95800"
         }
       }
     },
@@ -4459,6 +4609,18 @@
         "selection.on-lifted-fg": {
           "$type": "color",
           "$value": "#DDCCFF"
+        },
+        "viz.money-equity": {
+          "$type": "color",
+          "$value": "#B992FF"
+        },
+        "viz.money-debt": {
+          "$type": "color",
+          "$value": "#8F8BA6"
+        },
+        "viz.money-gold": {
+          "$type": "color",
+          "$value": "#F0B46E"
         }
       }
     },
@@ -4701,6 +4863,18 @@
         "selection.on-lifted-fg": {
           "$type": "color",
           "$value": "#DDCCFF"
+        },
+        "viz.money-equity": {
+          "$type": "color",
+          "$value": "#B992FF"
+        },
+        "viz.money-debt": {
+          "$type": "color",
+          "$value": "#646271"
+        },
+        "viz.money-gold": {
+          "$type": "color",
+          "$value": "#F0B46E"
         }
       }
     }

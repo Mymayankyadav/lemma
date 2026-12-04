@@ -52,16 +52,17 @@ for(const size of [{width:1180,height:788},{width:1133,height:712}])test(`the iP
  await page.goto(visit('/'));
  const library=page.getByRole('navigation',{name:'Library'});
  const links=library.getByRole('link');
- await expect(links).toHaveCount(6);
+ const more=page.getByRole('button',{name:'More',exact:true});
+ await expect(links).toHaveCount(7);
+ await expect(library.getByRole('link',{name:'Money',exact:true})).toBeAttached();
  const clipped=await links.last().evaluate(node=>node.getBoundingClientRect().bottom>node.parentElement!.getBoundingClientRect().bottom+1);
  if(clipped){
-  const more=page.getByRole('button',{name:'More',exact:true});
   await expect(more).toBeVisible();
   await more.click();
   await expect(library.locator('a:focus')).toHaveCount(1);
  }
  await page.getByRole('button',{name:'Capture',exact:true}).focus();
- for(let index=0;index<6;index++){
+ for(let index=0;index<7;index++){
   await page.keyboard.press('Tab');
   const link=links.nth(index);
   await expect(link).toBeFocused();
@@ -70,6 +71,7 @@ for(const size of [{width:1180,height:788},{width:1133,height:712}])test(`the iP
    return box.bottom<=settings.top+1&&node.contains(document.elementFromPoint(box.x+6,box.y+box.height/2));
   })).toBe(true);
  }
+ await expect(more).not.toBeVisible();
  await page.keyboard.press('Tab');
  await expect(page.locator('.v7-rail-settings')).toBeFocused();
 });

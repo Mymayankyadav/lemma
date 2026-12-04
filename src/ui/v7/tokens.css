@@ -75,6 +75,9 @@
   --v7-role-status-info: #2B5C85;
   --v7-role-status-info-subtle: #E8EFF7;
   --v7-role-status-danger-menu: #A63227;
+  --v7-role-viz-money-equity: #A8476D;
+  --v7-role-viz-money-debt: #5E5D59;
+  --v7-role-viz-money-gold: #935F04;
   --v7-backdrop: rgb(20 20 19 / 40%);
   --v7-shadow-1: 0 1px 2px rgb(20 20 19 / 6%);
   --v7-shadow-2: 0 4px 12px rgb(20 20 19 / 8%),0 12px 32px rgb(20 20 19 / 10%);
@@ -154,6 +157,9 @@
   --v7-role-status-info: #96BDE6;
   --v7-role-status-info-subtle: #333C47;
   --v7-role-status-danger-menu: #FFC1B1;
+  --v7-role-viz-money-equity: #D885A2;
+  --v7-role-viz-money-debt: #C2C0B6;
+  --v7-role-viz-money-gold: #E0A84F;
   --v7-backdrop: rgb(0 0 0 / 60%);
   --v7-shadow-1: inset 0 1px rgb(255 255 255 / 5%);
   --v7-shadow-2: inset 0 1px rgb(255 255 255 / 5%),0 12px 32px rgb(0 0 0 / 50%);
@@ -233,6 +239,9 @@
   --v7-role-status-info: #2B5C85;
   --v7-role-status-info-subtle: #E8EFF7;
   --v7-role-status-danger-menu: #A63227;
+  --v7-role-viz-money-equity: #A8476D;
+  --v7-role-viz-money-debt: #5E5D59;
+  --v7-role-viz-money-gold: #935F04;
 }
 [data-v7][data-theme="graph-night"][data-contrast="high"] {
   --v7-role-surface-page: #262624;
@@ -308,6 +317,9 @@
   --v7-role-status-info: #96BDE6;
   --v7-role-status-info-subtle: #333C47;
   --v7-role-status-danger-menu: #FFC1B1;
+  --v7-role-viz-money-equity: #D885A2;
+  --v7-role-viz-money-debt: #C2C0B6;
+  --v7-role-viz-money-gold: #E0A84F;
 }
 [data-v7][data-theme="graph"][data-v7-beta] {
   --v7-role-surface-page: #F5F3EF;
@@ -323,6 +335,9 @@
   --v7-role-status-success: #55753A;
   --v7-role-status-danger: #BA3D31;
   --v7-role-link-fg: #A14469;
+  --v7-role-viz-money-equity: #A8476D;
+  --v7-role-viz-money-debt: #787771;
+  --v7-role-viz-money-gold: #935F04;
   --v7-shadow-1: 0 1px 2px rgb(20 20 19 / 6%), 0 0 0 1px var(--v7-role-border-subtle);
 }
 [data-v7][data-theme="graph-night"][data-v7-beta] {
@@ -342,6 +357,9 @@
   --v7-role-status-success: #99BF86;
   --v7-role-status-danger: #FF9985;
   --v7-role-link-fg: #F2B8CB;
+  --v7-role-viz-money-equity: #D885A2;
+  --v7-role-viz-money-debt: #7E7D76;
+  --v7-role-viz-money-gold: #E0A84F;
 }
 [data-v7][data-theme="graph"][data-contrast="high"][data-v7-beta] {
   --v7-role-surface-page: #F5F3EF;
@@ -357,6 +375,9 @@
   --v7-role-status-success: #55753A;
   --v7-role-status-danger: #BA3D31;
   --v7-role-link-fg: #A14469;
+  --v7-role-viz-money-equity: #A8476D;
+  --v7-role-viz-money-debt: #787771;
+  --v7-role-viz-money-gold: #935F04;
 }
 [data-v7][data-theme="graph-night"][data-contrast="high"][data-v7-beta] {
   --v7-role-surface-sunken: #1C1C1A;
@@ -375,6 +396,9 @@
   --v7-role-status-success: #99BF86;
   --v7-role-status-danger: #FF9985;
   --v7-role-link-fg: #F2B8CB;
+  --v7-role-viz-money-equity: #D885A2;
+  --v7-role-viz-money-debt: #7E7D76;
+  --v7-role-viz-money-gold: #E0A84F;
 }
 [data-v7][data-theme="graph-night"]:not([data-v7-beta]) :where([data-v7-lifted],.v7-menu,.v7-picker-list,.v7-toast,.v7-app-toast,.v7-info-tip) {
   --v7-role-surface-overlay: var(--v7-role-surface-lifted);
@@ -569,6 +593,9 @@
   --v7-role-selection-on-lifted: #4D3B40;
   --v7-role-selection-on-lifted-hover: #584147;
   --v7-role-selection-on-lifted-fg: #F2B8CB;
+  --v7-role-viz-money-equity: #D885A2;
+  --v7-role-viz-money-debt: #666560;
+  --v7-role-viz-money-gold: #E0A84F;
 }
 [data-v7][data-theme][data-colour-theme="warm-graphite-oled"][data-contrast="high"], [data-v7][data-theme][data-colour-theme="warm-graphite-oled"][data-v7-beta][data-contrast="high"] {
   --v7-role-text-secondary: #F2EFE7;
@@ -633,6 +660,9 @@
   --v7-role-selection-on-lifted: #F4ECFD;
   --v7-role-selection-on-lifted-hover: #F5EEFD;
   --v7-role-selection-on-lifted-fg: #8839EF;
+  --v7-role-viz-money-equity: #8839EF;
+  --v7-role-viz-money-debt: #797D94;
+  --v7-role-viz-money-gold: #A95800;
 }
 [data-v7][data-theme][data-colour-theme="catppuccin-latte"][data-contrast="high"], [data-v7][data-theme][data-colour-theme="catppuccin-latte"][data-v7-beta][data-contrast="high"] {
   --v7-role-text-secondary: #4C4F69;
@@ -697,6 +727,9 @@
   --v7-role-selection-on-lifted: #3F3353;
   --v7-role-selection-on-lifted-hover: #44375A;
   --v7-role-selection-on-lifted-fg: #DDCCFF;
+  --v7-role-viz-money-equity: #B992FF;
+  --v7-role-viz-money-debt: #8F8BA6;
+  --v7-role-viz-money-gold: #F0B46E;
 }
 [data-v7][data-theme][data-colour-theme="catppuccin-latte-dark"][data-contrast="high"], [data-v7][data-theme][data-colour-theme="catppuccin-latte-dark"][data-v7-beta][data-contrast="high"] {
   --v7-role-text-secondary: #ECEAF8;
@@ -761,6 +794,9 @@
   --v7-role-selection-on-lifted: #463C60;
   --v7-role-selection-on-lifted-hover: #4E436C;
   --v7-role-selection-on-lifted-fg: #DDCCFF;
+  --v7-role-viz-money-equity: #B992FF;
+  --v7-role-viz-money-debt: #646271;
+  --v7-role-viz-money-gold: #F0B46E;
 }
 [data-v7][data-theme][data-colour-theme="catppuccin-latte-dark-oled"][data-contrast="high"], [data-v7][data-theme][data-colour-theme="catppuccin-latte-dark-oled"][data-v7-beta][data-contrast="high"] {
   --v7-role-text-secondary: #ECEAF8;

@@ -1,0 +1,30 @@
+{
+  "table": "money_upi_reconciliation_checks",
+  "version": 1,
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "Internal database reconciliation state",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Excluded from owner exports as derived reconciliation state",
+      "deletionPolicy": "Removed by account purge or by foreign-key cascade from the owning execution",
+      "description": "Owner identifier from the execution's composite key"
+    },
+    "execution_id": {
+      "classification": "derived",
+      "appPath": "Internal database reconciliation state",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Excluded from owner exports as derived reconciliation state",
+      "deletionPolicy": "Removed by account purge or by foreign-key cascade from the owning execution",
+      "description": "Handoff execution whose previously checked evidence is recorded"
+    },
+    "candidate_ids": {
+      "classification": "derived",
+      "appPath": "Internal database reconciliation state",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Excluded from owner exports as derived reconciliation state",
+      "deletionPolicy": "Removed by account purge or by foreign-key cascade from the owning execution",
+      "description": "Up to two confirmed observation identifiers from the last evidence check"
+    }
+  }
+}

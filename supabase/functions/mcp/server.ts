@@ -8,6 +8,7 @@ import { prune } from './schema-prune.ts';
 import { packet } from './packet.ts';
 import { get, readPages, search } from './tools/read.ts';
 import { study } from './tools/study.ts';
+import { quickCaptureFile } from './tools/quick-captures.ts';
 import type {TutorConnector} from './tutor-connector.ts';
 import { savePages } from './tools/transcribe.ts';
 import { startSession, saveProgress, endSession, proposeCards, proposeCardEdits, proposePlan, proposePlanChange, createProject, proposals, decide } from './tools/write.ts';
@@ -44,6 +45,8 @@ export function buildServer(c:Context,tutor?:TutorConnector):McpServer{
           if(a.what==='tutor_turn')return {content:await tutor.content(a.id,a.cursor)};
           return {content:[{type:'text' as const,text:await tutor.next(a.id,toolContext.mcpReq.signal)}]};
         }
+        // N303: a quick capture's photo comes back as an image block, like a tutor attachment.
+        if(n==='get'&&a.what==='quick_capture_file')return {content:await quickCaptureFile(c,a.id)};
         const ctx:Context=readOnly?c:{...c,batch:[]};
         let result=await fn(a,ctx);
         let action:number|null=null;

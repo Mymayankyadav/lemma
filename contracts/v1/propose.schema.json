@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v1/propose.schema.json",
+  "title": "ProposeInput",
+  "type": "object",
+  "properties": {
+    "proposal": {
+      "title": "LifeProposal",
+      "oneOf": [
+        {
+          "title": "TaskProposal",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "create_task"
+            },
+            "title": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ShortLabel"
+            },
+            "due_at": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/UtcTimestamp"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "title"
+          ]
+        },
+        {
+          "title": "NoteProposal",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "draft_note"
+            },
+            "title": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ShortLabel"
+            },
+            "summary": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ShortSummary"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "title",
+            "summary"
+          ]
+        }
+      ]
+    },
+    "idempotency_key": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "proposal",
+    "idempotency_key"
+  ],
+  "$defs": {
+    "Result": {
+      "title": "ProposeResult",
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "pending"
+        },
+        "proposal_ref": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "proposal_ref"
+      ]
+    }
+  }
+}
