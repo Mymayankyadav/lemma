@@ -130,6 +130,40 @@ it('handles export offsets beyond the end without overflowing the cursor', async
   expect(page).toEqual({rows: [], nextCursor: null});
 });
 
+it('keeps two overlapping owner backups readable until each ends or expires (bug #1788)', async () => {
+  const begin = async () => (await q('select public.begin_owner_export() r'))[0].r;
+  const page = async (snapshot: string, table: string | null) =>
+    (await q('select public.owner_export_page($1,$2) r', [snapshot, table]))[0].r;
+  const end = (snapshot: string) => q('select public.end_owner_export($1)', [snapshot]);
+
+  const first = await begin();
+  expect((await page(first, null)).rows).toContainEqual({table_name: 'projects'});
+  await as('admin');
+  await q("update public.projects set title='Updated title' where id=$1", [project]);
+  // Atlas conversion records a checksum in the same table.
+  const [{id: atlasSnapshot}] = await q(`insert into public.owner_export_snapshots(user_id,data)
+    values ($1,'{"evidence":{"count":0},"concepts":{"count":1}}') returning id`, [owner]);
+  await as();
+
+  const second = await begin();
+  expect(second).not.toBe(first);
+  expect((await page(first, 'projects')).rows).toMatchObject([{id: project, title: 'Review'}]);
+  expect((await page(second, 'projects')).rows).toMatchObject([{id: project, title: 'Updated title'}]);
+  await expect(begin()).rejects.toThrow('Two backups are already in progress');
+
+  await as('admin');
+  expect(await q('select id from public.owner_export_snapshots where id=$1', [atlasSnapshot])).toEqual([{id: atlasSnapshot}]);
+  await q("update public.owner_export_snapshots set created_at=now()-interval '15 minutes' where id=$1", [second]);
+  await as();
+  await expect(page(second, 'projects')).rejects.toThrow('Export expired');
+  const replacement = await begin();
+  expect((await page(first, 'projects')).rows).toMatchObject([{id: project, title: 'Review'}]);
+  await end(first);
+  await expect(page(first, 'projects')).rejects.toThrow('Export expired');
+  expect((await page(replacement, 'projects')).rows).toMatchObject([{id: project, title: 'Updated title'}]);
+  await end(replacement);
+});
+
 it('exports every snapshot row once across full, partial and empty pages after live rows are removed', async () => {
   await as('admin');
   const originals = await q("insert into public.tasks(user_id,title) select $1,'Task '||n from generate_series(1,251) n returning id", [owner]);
