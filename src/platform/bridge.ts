@@ -56,6 +56,12 @@ export interface NativeReminder {
   publicTitle: string;
 }
 
+export interface NativeReminderPlan {
+  candidates: NativeReminder[];
+  maxPerDay: number;
+  zone: string;
+}
+
 export interface DeviceCalendarEvent {key: string; title: string; start: number; end: number; description: string; timeZone: string}
 export interface DeviceCalendar {id: string; name: string; account: string; colour: number}
 export interface SharedItem {kind: 'text' | 'file'; text?: string; subject?: string; files?: {path: string; name: string; mime: string; size: number}[]}
@@ -88,7 +94,7 @@ export interface LemmaNativePlugin {
   openExactAlarmSettings(): Promise<void>;
   remindersSet(options: {
     items: NativeReminder[];
-    afterDue?: {at: number; items: NativeReminder[]};
+    schedule?: NativeReminderPlan;
   }): Promise<{scheduled: number}>;
 
   studyModeStatus(): Promise<{access: boolean; enabled: boolean; active: boolean}>;

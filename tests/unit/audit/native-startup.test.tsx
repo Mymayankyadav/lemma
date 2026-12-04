@@ -94,7 +94,10 @@ it.each([
   await vi.waitFor(() => expect(remindersSet).toHaveBeenCalledTimes(1));
   expect(remindersSet).toHaveBeenCalledWith({
    items: [expect.objectContaining({id: 'due', at: Date.parse(first)})],
-   afterDue: {at: Date.parse(first), items: [expect.objectContaining({id: 'due', at: Date.parse(next)})]},
+   schedule: {zone: 'UTC', maxPerDay: 5, candidates: [
+    expect.objectContaining({id: 'due', at: Date.parse(first)}),
+    expect.objectContaining({id: 'due', at: Date.parse(next)}),
+   ]},
   });
  } finally {
   clock.mockRestore();

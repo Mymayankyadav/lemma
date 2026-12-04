@@ -12,7 +12,12 @@ import android.graphics.drawable.Icon;
 import android.os.Build;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TimeZone;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -26,7 +31,9 @@ public class Reminders extends BroadcastReceiver {
     static final String ACTION_FIRE = "io.github.mymayankyadav.lemma.REMINDER";
     static final String ACTION_DO = "io.github.mymayankyadav.lemma.REMINDER_ACTION";
     private static final String PREFS = "lemma.reminders";
-    private static final String LAST_DUE = "lastDeliveredDue";
+    private static final String DAILY_POLICY = "dailyPolicy";
+    private static final String DELIVERIES = "deliveries";
+    private static final long DELIVERY_HISTORY_MS = 48 * 3600_000L;
 
     /** A stable notification and alarm id for a reminder id. Pure. */
     public static int notificationId(String id) {
@@ -42,36 +49,101 @@ public class Reminders extends BroadcastReceiver {
         return new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date());
     }
 
+    private static SimpleDateFormat datesIn(String zone) {
+        SimpleDateFormat date = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
+        date.setTimeZone(TimeZone.getTimeZone(zone));
+        return date;
+    }
+
     public static int set(Context context, JSONArray items) {
         return set(context, items, null);
     }
 
-    static synchronized int set(Context context, JSONArray items, JSONObject afterDue) {
+    static synchronized int set(Context context, JSONArray items, JSONObject schedule) {
         SharedPreferences prefs = prefs(context);
-        SessionStore.Session owner = items.length() == 0 && afterDue == null ? null : SessionStore.load(context);
-        long now = System.currentTimeMillis();
-        if (afterDue != null) {
-            long at = afterDue.optLong("at", Long.MAX_VALUE);
-            JSONArray next = afterDue.optJSONArray("items");
-            String occurrence = dueOccurrence(owner == null ? "" : owner.ownerId, at);
-            // An inexact alarm may already have notified the learner before its nominal study time.
-            if (next != null && (now >= at || occurrence.equals(prefs.getString(LAST_DUE, null)))) items = next;
-        }
+        JSONArray candidates = schedule == null ? null : schedule.optJSONArray("candidates");
+        if (candidates != null) items = candidates;
+        SessionStore.Session owner = items.length() == 0 ? null : SessionStore.load(context);
+        String ownerId = owner == null ? "" : owner.ownerId;
         JSONArray previous = array(prefs.getString("items", "[]"));
         for (int i = 0; i < previous.length(); i++) {
             JSONObject item = previous.optJSONObject(i);
             if (item != null) cancel(context, item.optString("id"));
         }
+        long now = System.currentTimeMillis();
+        DeliveryBudget budget = new DeliveryBudget(prefs, candidates == null ? null : schedule, ownerId, now);
         JSONArray kept = new JSONArray();
+        Set<String> scheduled = new HashSet<>();
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
-            if (item == null || item.optLong("at", 0) <= now || item.optString("id").isEmpty()) continue;
+            if (item == null) continue;
+            String id = item.optString("id");
+            long at = item.optLong("at", 0);
+            if (id.isEmpty() || at <= now || scheduled.contains(id)) continue;
             if(owner!=null)try{item.put("ownerId",owner.ownerId);}catch(JSONException invalid){continue;}
+            if (!budget.reserve(id, at, at)) continue;
+            scheduled.add(id);
             kept.put(item);
         }
-        prefs.edit().putString("items", kept.toString()).apply();
+        SharedPreferences.Editor update = prefs.edit().putString("items", kept.toString());
+        if (candidates == null) update.remove(DAILY_POLICY);
+        else try {
+            update.putString(DAILY_POLICY, new JSONObject(schedule, new String[] {"maxPerDay", "zone"}).toString());
+        } catch (JSONException invalid) {
+            update.remove(DAILY_POLICY);
+        }
+        update.apply();
         rearm(context, now);
         return kept.length();
+    }
+
+    /** Successful local deliveries share the same daily allowance as the pending alarms. */
+    private static final class DeliveryBudget {
+        private final int limit;
+        private final SimpleDateFormat localDay;
+        private final Map<String, Integer> usedByDay = new HashMap<>();
+        private final Set<String> delivered = new HashSet<>();
+        private final JSONArray receipts = new JSONArray();
+
+        DeliveryBudget(SharedPreferences prefs, JSONObject policy, String ownerId, long now) {
+            limit = policy == null ? Integer.MAX_VALUE : Math.max(1, policy.optInt("maxPerDay", Integer.MAX_VALUE));
+            localDay = datesIn(policy == null ? "UTC" : policy.optString("zone", "UTC"));
+            JSONArray history = array(prefs.getString(DELIVERIES, "[]"));
+            for (int i = 0; i < history.length(); i++) {
+                JSONObject receipt = history.optJSONObject(i);
+                if (receipt == null || !ownerId.equals(receipt.optString("ownerId"))) continue;
+                long deliveredAt = receipt.optLong("deliveredAt", 0);
+                if (deliveredAt < now - DELIVERY_HISTORY_MS) continue;
+                String key = occurrence(receipt.optString("id"), receipt.optLong("at", 0));
+                if (!delivered.add(key)) continue;
+                receipts.put(receipt);
+                String day = localDay.format(new Date(deliveredAt));
+                usedByDay.put(day, usedByDay.getOrDefault(day, 0) + 1);
+            }
+        }
+
+        boolean reserve(String id, long at, long deliveredAt) {
+            if (delivered.contains(occurrence(id, at))) return false;
+            String day = localDay.format(new Date(deliveredAt));
+            int used = usedByDay.getOrDefault(day, 0);
+            if (used >= limit) return false;
+            usedByDay.put(day, used + 1);
+            return true;
+        }
+
+        void record(SharedPreferences prefs, String ownerId, String id, long at, long deliveredAt) {
+            try {
+                receipts.put(new JSONObject().put("ownerId", ownerId).put("id", id)
+                    .put("at", at).put("deliveredAt", deliveredAt));
+                prefs.edit().putString(DELIVERIES, receipts.toString()).apply();
+            } catch (JSONException invalid) {
+                // Keep the existing delivery history.
+            }
+        }
+
+        private static String occurrence(String id, long at) {
+            return id + ":" + at;
+        }
     }
 
     /** Account teardown cancels normal alarms, snoozes and already posted notifications. */
@@ -112,11 +184,23 @@ public class Reminders extends BroadcastReceiver {
         long at = item.optLong("at"), now = System.currentTimeMillis();
         boolean exact = AlarmPolicy.exact(Build.VERSION.SDK_INT, Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms());
         try {
-            if (exact) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, fire);
-            else alarms.setWindow(AlarmManager.RTC_WAKEUP, AlarmPolicy.windowStart(at, now), AlarmPolicy.WINDOW_MS, fire);
+            if (exact) {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, fire);
+                return;
+            }
         } catch (SecurityException revoked) {
-            alarms.setWindow(AlarmManager.RTC_WAKEUP, AlarmPolicy.windowStart(at, now), AlarmPolicy.WINDOW_MS, fire);
+            // Exact-alarm access can be revoked between the check and the call.
         }
+        long start = AlarmPolicy.windowStart(at, now);
+        if (start < at && !item.optBoolean("snoozed", false)) {
+            String zone = object(prefs(context).getString(DAILY_POLICY, "{}")).optString("zone", null);
+            if (zone != null) {
+                SimpleDateFormat date = datesIn(zone);
+                // A midnight alarm belongs to the new day's allowance.
+                if (!date.format(new Date(start)).equals(date.format(new Date(at)))) start = at;
+            }
+        }
+        alarms.setWindow(AlarmManager.RTC_WAKEUP, start, AlarmPolicy.WINDOW_MS, fire);
     }
 
     /** Cancels the scheduled alarm of a reminder id (a snooze has its own alarm and is kept until it fires). */
@@ -140,34 +224,38 @@ public class Reminders extends BroadcastReceiver {
         } catch (JSONException | NullPointerException e) {
             return;
         }
-        if (ACTION_FIRE.equals(intent.getAction())) post(context, item);
+        if (ACTION_FIRE.equals(intent.getAction())) post(context, item, true);
         else if (ACTION_DO.equals(intent.getAction())) act(context, item, intent.getStringExtra("action"));
     }
 
-    private static String dueOccurrence(String owner, long at) {
-        return owner + ":" + at;
+    /** Shows a reminder now: the alarm path and N164's push messages both end here. */
+    static void post(Context context, JSONObject item) {
+        post(context, item, false);
     }
 
-    /** Shows a reminder now: the alarm path and N164's push messages both end here. */
-    static synchronized void post(Context context, JSONObject item) {
+    private static synchronized void post(Context context, JSONObject item, boolean local) {
         SessionStore.Session session=SessionStore.load(context);
         String owner=item.optString("ownerId","");if(!owner.isEmpty()&&(session==null||!owner.equals(session.ownerId)))return;
         String id = item.optString("id");
-        String occurrence = "due".equals(id) && item.has("at") && !item.optBoolean("snoozed", false)
-            ? dueOccurrence(owner, item.optLong("at")) : null;
         SharedPreferences prefs = prefs(context);
-        if (occurrence != null && occurrence.equals(prefs.getString(LAST_DUE, null))) return;
+        long at = item.optLong("at", 0), now = System.currentTimeMillis();
+        DeliveryBudget budget = local && at > 0 && !item.optBoolean("snoozed", false)
+            ? new DeliveryBudget(prefs, object(prefs.getString(DAILY_POLICY, "{}")), owner, now) : null;
+        if (budget != null && !budget.reserve(id, at, now)) return;
+        String channel = Channels.forReminder(item.optString("channel"));
+        NotificationManager notices = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (budget != null && (!notices.areNotificationsEnabled() || Channels.blocked(context).contains(channel))) return;
         synchronized(Reminders.class){
             JSONArray posted=array(prefs(context).getString("posted","[]"));posted.put(item);
             prefs(context).edit().putString("posted",posted.toString()).apply();
         }
         if (suppressed(object(prefs(context).getString("notToday", "{}")), id, today())) return;
-        Notification.Builder b = builder(context, Channels.forReminder(item.optString("channel")))
+        Notification.Builder b = builder(context, channel)
             .setContentTitle(item.optString("title"))
             .setContentText(item.optString("body"))
             .setAutoCancel(true)
             .setContentIntent(Links.pending(context, item.optString("route", "/"), notificationId(id) + 1))
-            .setPublicVersion(builder(context, Channels.forReminder(item.optString("channel"))).setContentTitle(item.optString("publicTitle", "Lemma")).build());
+            .setPublicVersion(builder(context, channel).setContentTitle(item.optString("publicTitle", "Lemma")).build());
         JSONArray actions = item.optJSONArray("actions");
         for (int i = 0; actions != null && i < Math.min(3, actions.length()); i++) {
             JSONObject action = actions.optJSONObject(i);
@@ -187,8 +275,8 @@ public class Reminders extends BroadcastReceiver {
             b.addAction(new Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_stat_lemma), action.optString("label"), target).build());
         }
         try {
-            ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).notify(notificationId(id), b.build());
-            if (occurrence != null) prefs.edit().putString(LAST_DUE, occurrence).apply();
+            notices.notify(notificationId(id), b.build());
+            if (budget != null) budget.record(prefs, owner, id, at, now);
         } catch (SecurityException noPermission) {
             // Off in system settings; Today shows the same.
         }

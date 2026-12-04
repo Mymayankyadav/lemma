@@ -558,7 +558,7 @@ public class LemmaNativePlugin extends Plugin {
 
     @PluginMethod
     public void remindersSet(PluginCall call) {
-        int scheduled = Reminders.set(getContext(), call.getArray("items", new JSArray()), call.getObject("afterDue"));
+        int scheduled = Reminders.set(getContext(), call.getArray("items", new JSArray()), call.getObject("schedule"));
         call.resolve(new JSObject().put("scheduled", scheduled));
     }
 

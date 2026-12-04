@@ -3,7 +3,7 @@ import type {CalendarBlockRecord, StudyApi, StudyEntryRecord} from '../../../src
 import type {PendingTimerAction} from '../../../src/platform/bridge'
 import {isNative} from '../../../src/platform/native'
 import {nativeTimerState, replayTimerActions} from '../../../src/platform/timer'
-import {inQuietHours, planReminders, zonedInstant, zonedParts} from '../../../src/platform/reminders'
+import {inQuietHours, planReminderSchedule, planReminders, zonedInstant, zonedParts} from '../../../src/platform/reminders'
 import {authCallback, backStep, closeTopLayer, hasOpenLayer, routeFromUrl} from '../../../src/platform/links'
 import {holdCaptureText, holdSharedSources, routeShare, takeCaptureText, takeSharedSources} from '../../../src/platform/share'
 import {busyBlocks, calendarEvents} from '../../../src/platform/calendar'
@@ -171,14 +171,15 @@ describe('N123 · N1 reminders the phone computes', () => {
     expect(items[0].actions.map(a => a.id)).toEqual(['start_block', 'snooze10'])
     expect(items[0].publicTitle).not.toContain('Real analysis')
   })
-  it('keeps an imminent study block when an early due notification has already been delivered', () => {
-    const items = planReminders({
+  it('gives Android the imminent study block and both due times for a late handoff', () => {
+    const {schedule} = planReminderSchedule({
       prefs: {...prefs, studyTime: '09:00'}, due: 12, now: Date.parse('2026-06-01T08:59:30Z'),
-      dueAfter: Date.parse('2026-06-01T09:00:00Z'), zone: 'UTC', clock24h: true,
+      zone: 'UTC', clock24h: true,
       blocks: [block({startsAt: '2026-06-01T08:59:45Z', endsAt: '2026-06-01T09:30:00Z'})],
     })
-    expect(items).toMatchObject([
+    expect(schedule.candidates).toMatchObject([
       {id: 'block:b1', at: Date.parse('2026-06-01T08:59:45Z')},
+      {id: 'due', at: Date.parse('2026-06-01T09:00:00Z')},
       {id: 'due', at: Date.parse('2026-06-02T09:00:00Z')},
     ])
   })
@@ -187,6 +188,17 @@ describe('N123 · N1 reminders the phone computes', () => {
     expect(quiet).toEqual([])
     const many = Array.from({length: 8}, (_, i) => block({id: 'm' + i, startsAt: new Date(T0 + (i + 1) * 3600_000).toISOString(), endsAt: new Date(T0 + (i + 1) * 3600_000 + 1800_000).toISOString()}))
     expect(planReminders({prefs: {...prefs, maxPerDay: 3}, due: 0, blocks: many, now: T0, zone, clock24h: true})).toHaveLength(3)
+  })
+  it('plans tomorrow’s due reminder when an earlier block fills today’s limit', () => {
+    const items = planReminders({
+      prefs: {...prefs, studyTime: '09:00', maxPerDay: 1}, due: 12, now: Date.parse('2026-06-01T08:59:30Z'),
+      zone: 'UTC', clock24h: true,
+      blocks: [block({startsAt: '2026-06-01T08:59:45Z', endsAt: '2026-06-01T09:30:00Z'})],
+    })
+    expect(items).toMatchObject([
+      {id: 'block:b1', at: Date.parse('2026-06-01T08:59:45Z')},
+      {id: 'due', at: Date.parse('2026-06-02T09:00:00Z')},
+    ])
   })
 })
 
