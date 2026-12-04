@@ -70,7 +70,7 @@ export function planReminders({prefs, due, blocks, now, zone, clock24h, serverDu
   if (!serverDue && prefs.kinds?.due === true && due >= (prefs.dueThreshold ?? 10)) {
     const today = zonedParts(now, zone).date, time = prefs.studyTime ?? '09:00';
     let at = zonedInstant(today, time, zone);
-    if (at <= now + 60_000) at = zonedInstant(addDays(today, 1), time, zone);
+    if (at <= now) at = zonedInstant(addDays(today, 1), time, zone);
     if (!inQuietHours(at, zone, quiet)) out.push({
       id: 'due', channel: 'review', at, route: '/review',
       title: due === 1 ? '1 card due' : due + ' cards due',

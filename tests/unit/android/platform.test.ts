@@ -152,6 +152,17 @@ describe('N123 · N1 reminders the phone computes', () => {
     expect(planReminders({prefs, due: 9, blocks: [], now: T0, zone, clock24h: true})).toEqual([])
     expect(planReminders({prefs: {...prefs, kinds: {due: false}}, due: 50, blocks: [], now: T0, zone, clock24h: true})).toEqual([])
   })
+  it.each([
+    ['2026-06-01T08:59:30Z', '2026-06-01T09:00:00Z'],
+    ['2026-06-01T08:59:59.999Z', '2026-06-01T09:00:00Z'],
+    ['2026-06-01T09:00:00Z', '2026-06-02T09:00:00Z'],
+  ])('plans the next 09:00 due reminder when refreshed at %s', (now, expected) => {
+    const items = planReminders({
+      prefs: {...prefs, studyTime: '09:00'}, due: 12, blocks: [],
+      now: Date.parse(now), zone: 'UTC', clock24h: true,
+    })
+    expect(items).toMatchObject([{id: 'due', at: Date.parse(expected)}])
+  })
   it('reminds when a planned study block starts, with Start now and Snooze', () => {
     const items = planReminders({prefs, due: 0, blocks: [block(), block({id: 'b2', status: 'cancelled'}), block({id: 'b3', kind: 'busy'}),
       block({id: 'b4', startsAt: '2026-11-12T09:00:00Z'}), block({id: 'b5', startsAt: '2026-11-20T09:00:00Z', endsAt: '2026-11-20T10:00:00Z'})], now: T0, zone, clock24h: true})
