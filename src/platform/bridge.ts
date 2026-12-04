@@ -1,6 +1,6 @@
 /**
  * N123 · the TypeScript face of the app's own Kotlin-free native plugin (`LemmaNativePlugin.java`).
- * Every method exists only on Android; callers check `isNative()` first.
+ * Core callers use `platformPort` for runtime capability checks.
  */
 export interface NativeSession {device?:string;ownerId?:string;url: string; key: string; accessToken: string; expiresAt: number}
 
@@ -137,10 +137,18 @@ export function notThenable<T extends object>(proxy: T): T {
 }
 
 let plugin: Promise<LemmaNativePlugin> | null = null;
-/** The plugin, created on first use (the import never runs in a browser). Safe to `await`. */
-export function lemmaNative(): Promise<LemmaNativePlugin> {
+let testPlugin: Promise<LemmaNativePlugin> | null = null;
+
+function loadPlugin(): Promise<LemmaNativePlugin> {
   return plugin ??= import('@capacitor/core').then(({registerPlugin}) => notThenable(registerPlugin<LemmaNativePlugin>('LemmaNative')));
 }
+
+/** Transport seam for the PlatformPort adapter and the low-level bridge test. */
+export function lemmaNative(adapt?: (load: typeof loadPlugin) => Promise<LemmaNativePlugin>): Promise<LemmaNativePlugin> {
+  return testPlugin ?? (adapt ? adapt(loadPlugin) : loadPlugin());
+}
+
 export function setLemmaNativeForTests(fake: LemmaNativePlugin | null): void {
-  plugin = fake ? Promise.resolve(fake) : null;
+  testPlugin = fake ? Promise.resolve(fake) : null;
+  plugin = null;
 }

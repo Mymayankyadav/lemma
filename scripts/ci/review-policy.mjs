@@ -1,5 +1,4 @@
-// v2.0 review policy: which PRs need an independent Approve before CI merges them (ci/review-required.json).
-// Build work behind a default-off flag merges on Ready + green checks; review happens per feature in Harden.
+// Every implementation needs independent review. Preserve specialized review guidance.
 import { matchesAny, readJson } from './lib.mjs';
 
 /** Pure: lines added to src/flags.ts that set a flag default to true (`name: true`). */
@@ -20,5 +19,6 @@ export function reviewRequired(files, cfg = readJson('ci/review-required.json'))
   const flags = (files || []).find((f) => f.filename === cfg.flagsFile);
   const on = flags ? flagsTurnedOn(flags.patch) : [];
   if (on.length) why.push(`it turns a flag on by default (${on.map((l) => '`' + l + '`').join(', ')})`);
-  return { required: why.length > 0, why };
+  if (!why.length) why.push('all implementation PRs require independent review');
+  return { required: true, why };
 }

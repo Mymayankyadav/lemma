@@ -8,7 +8,8 @@ import {useDevicePrefValue} from '../../../platform/useDevicePref';
 import {Sheet} from '../../../ui/v7/components';
 import {useToast} from '../../../ui/Toast';
 import {Group,InfoRow,LinkRow,SwitchRow,ValueRow} from './SettingsLists';
-import {lemmaNative,type DeviceCalendar,type PermissionWord} from '../../../platform/bridge';
+import type {DeviceCalendar,PermissionWord} from '../../../platform/bridge';
+import {platformPort} from '../../../platform/port';
 import {readDevicePref,releaseLinks,writeDevicePref} from '../../../platform/device';
 import {requestNotificationPermission} from '../../../platform/permissions';
 import {studyModeOnReturn} from '../../../platform/studyMode';
@@ -24,28 +25,28 @@ function useStatus<T>(read:()=>Promise<T>):[T|null,()=>void]{
 const permissionWord=(value:PermissionWord|undefined)=>value==='granted'?'Allowed':value==='denied'?'Off':'Not asked yet';
 
 export function PhoneReminders(){
- const read=useCallback(async()=>(await lemmaNative()).notificationStatus(),[]);
+ const read=useCallback(async()=>(await platformPort.native()).notificationStatus(),[]);
  const [status,refresh]=useStatus(read);
  return <Group title="On this phone" info="Lemma reminds you from this phone about cards due at your study time and about planned time blocks. Tutor and digest messages stay in the Inbox. Each kind has its own channel in Android settings.">
   <ValueRow label="Notifications" value={status?permissionWord(status.permission):'…'} hint={status?.channelsBlocked.length?'Some kinds are off in Android settings':undefined}
    onOpen={()=>{void (async()=>{
     if(status?.permission==='prompt'){await requestNotificationPermission();refresh();return;}
-    await (await lemmaNative()).openNotificationSettings({});
+    await (await platformPort.native()).openNotificationSettings({});
    })();}}/>
   <ValueRow label="On-time alarms" value={!status?'…':status.exactAlarms?'On':'Within a minute'}
-   onOpen={()=>{void lemmaNative().then(native=>native.openExactAlarmSettings());}}/>
+   onOpen={()=>{void platformPort.native().then(native=>native.openExactAlarmSettings());}}/>
  </Group>;
 }
 
 export function PhonePlanning(){
  const notify=useToast();
- const readMode=useCallback(async()=>(await lemmaNative()).studyModeStatus(),[]);
- const readCalendar=useCallback(async()=>(await lemmaNative()).calendarStatus(),[]);
+ const readMode=useCallback(async()=>(await platformPort.native()).studyModeStatus(),[]);
+ const readCalendar=useCallback(async()=>(await platformPort.native()).calendarStatus(),[]);
  const [mode,refreshMode]=useStatus(readMode),[calendar]=useStatus(readCalendar);
  const [sync,setSync]=useState(()=>readDevicePref('calendarSync',false)),[busy,setBusy]=useState<string[]>(()=>readDevicePref<string[]>('busyCalendars',[]));
  const [picking,setPicking]=useState<DeviceCalendar[]|null>(null);
  async function studyMode(on:boolean){
-  const native=await lemmaNative();
+  const native=await platformPort.native();
   // AW9: remember the request, so coming back with access granted finishes it (one trip, not two).
   if(on&&!mode?.access){writeDevicePref('studyModeRequestedAt',Date.now());notify('Allow Lemma under “Do Not Disturb access”, then come back: Study mode turns on by itself.');await native.openStudyModeSettings();return;}
   await native.studyModeSetEnabled({enabled:on});writeDevicePref('studyMode',on);writeDevicePref('studyModeRequestedAt',null);refreshMode();
@@ -55,13 +56,13 @@ export function PhonePlanning(){
   if(step==='forget')writeDevicePref('studyModeRequestedAt',null);
   if(step!=='enable')return;
   void (async()=>{
-   const native=await lemmaNative();
+   const native=await platformPort.native();
    await native.studyModeSetEnabled({enabled:true});writeDevicePref('studyMode',true);writeDevicePref('studyModeRequestedAt',null);
    notify('Study mode is on.',{tone:'success'});refreshMode();
   })().catch(()=>undefined);
  },[mode,notify,refreshMode]);
  async function calendarSync(on:boolean){
-  const native=await lemmaNative();
+  const native=await platformPort.native();
   if(on){
    const permission=calendar?.permission==='granted'?'granted':(await native.calendarRequest()).permission;
    if(permission!=='granted'){notify('Lemma needs calendar access to show your blocks there. Nothing changed.',{tone:'danger'});return;}
@@ -73,7 +74,7 @@ export function PhonePlanning(){
   }
  }
  async function pick(){
-  const {calendars}=await (await lemmaNative()).calendarList();
+  const {calendars}=await (await platformPort.native()).calendarList();
   setPicking(Array.isArray(calendars)?calendars:[]);
  }
  function toggleBusy(id:string,on:boolean){
