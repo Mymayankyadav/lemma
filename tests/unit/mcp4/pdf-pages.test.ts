@@ -22,16 +22,20 @@ describe('MCP read_pages numeric PDF indexes',()=>{
 describe('MCP read_pages printed labels', () => {
  const source = {
   id: 'book', short: 'b', title: 'Book', user_id: owner, project_id: examProject.id,
-  has_text: true, page_count: 6,
+  has_text: true, page_count: 7,
  }
  const sourcePages = [
   {page: 5, label: '002', body: 'Second page'},
   {page: 4, label: '001', body: 'First page'},
   {page: 6, label: '003', body: 'Third page'},
- ].map(row => ({...row, source_id: source.id, user_id: owner}))
+ ]
+ const contextWithPages = (pages = sourcePages) => examFixture({
+  sources: [source],
+  source_pages: pages.map(row => ({...row, source_id: source.id, user_id: owner})),
+ }).context
 
  it('reads zero-padded printed labels individually and in consecutive ranges', async () => {
-  const {context} = examFixture({sources: [source], source_pages: sourcePages})
+  const context = contextWithPages()
   const args = {source: source.short}
   await expect(readPages(context, {...args, from: '001'})).resolves.toContain('First page')
   await expect(readPages(context, {...args, from: '002'})).resolves.toContain('Second page')
@@ -44,14 +48,56 @@ describe('MCP read_pages printed labels', () => {
  })
 
  it('treats zero-padded PDF indexes as physical page numbers', async () => {
-  const {context} = examFixture({sources: [source], source_pages: sourcePages})
+  const context = contextWithPages()
   const range = await readPages(context, {source: source.short, from: '004', to: '005', pdf: true})
   expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual(['p.001 (pdf 4)', 'p.002 (pdf 5)'])
  })
 
- it('preserves both explicit labels when their widths differ', () => {
-  expect(pageRange('001', '04')).toEqual(['001', '02', '03', '04'])
+ it('reads intermediate pages whose labels use different padding', async () => {
+  const context = contextWithPages([
+   {page: 4, label: '001', body: 'First page'},
+   {page: 5, label: '000000000002', body: 'Second page'},
+   {page: 6, label: '3', body: 'Third page'},
+   {page: 7, label: '04', body: 'Fourth page'},
+  ])
+  const range = await readPages(context, {source: source.short, from: '001', to: '04'})
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual([
+   'p.001 (pdf 4)', 'p.000000000002 (pdf 5)', 'p.3 (pdf 6)', 'p.04 (pdf 7)',
+  ])
+ })
+
+ it('finds a padded interior label between unpadded bounds', async () => {
+  const context = contextWithPages([
+   {page: 4, label: '1', body: 'First page'},
+   {page: 5, label: '002', body: 'Second page'},
+   {page: 6, label: '3', body: 'Third page'},
+  ])
+  const range = await readPages(context, {source: source.short, from: '1', to: '3'})
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual(['p.1 (pdf 4)', 'p.002 (pdf 5)', 'p.3 (pdf 6)'])
+ })
+
+ it('keeps all five requested pages when an equivalent label appears before the range', async () => {
+  const context = contextWithPages(['2', '001', '002', '003', '004', '005'].map((label, i) => ({
+   page: i + 1, label, body: 'Printed page ' + label,
+  })))
+  const range = await readPages(context, {source: source.short, from: '001', to: '005'})
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual([
+   'p.001 (pdf 2)', 'p.002 (pdf 3)', 'p.003 (pdf 4)', 'p.004 (pdf 5)', 'p.005 (pdf 6)',
+  ])
+ })
+
+ it('prefers the bounds’ padding when two spellings match inside the range', async () => {
+  const context = contextWithPages(['001', '2', '002', '003', '004', '005'].map((label, i) => ({
+   page: i + 1, label, body: 'Printed page ' + label,
+  })))
+  const range = await readPages(context, {source: source.short, from: '001', to: '005'})
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual([
+   'p.001 (pdf 1)', 'p.002 (pdf 3)', 'p.003 (pdf 4)', 'p.004 (pdf 5)', 'p.005 (pdf 6)',
+  ])
+ })
+
+ it('preserves exact bounds with the same numeric value and expands ordinary decimal ranges', () => {
   expect(pageRange('01', '1')).toEqual(['01', '1'])
-  expect(pageRange('9', '11')).toEqual(['9', '10', '11'])
+  expect(pageRange('8', '11')).toEqual(['8', '9', '10', '11'])
  })
 })

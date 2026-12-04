@@ -2,7 +2,7 @@ import { Context, scoped, all } from '../db.ts';
 import { project, checkpoints, checkpoint, session, source } from '../resolve.ts';
 import { settings, packet } from '../packet.ts';
 import { day, ui, display } from '../derive.ts';
-import { cut, capped, date, pageRange, number, validPdfPageIndex } from '../text.ts';
+import { cut, capped, date, pageRange, printedPageLabels, number, validPdfPageIndex } from '../text.ts';
 import { sourceLine } from '../v3.ts';
 import {readExam} from '../exam.ts';
 import {readStudyRecords} from './study-read.ts';
@@ -146,6 +146,40 @@ export async function get(c: Context, a:any):Promise<string>{
   throw new Error('Unknown get what');
 }
 
+type PrintedPage = {source_id: string; page: number; label: string; body: string};
+type PrintedBounds = {first?: number; last?: number; padded: boolean};
+
+function printedRangePages(rows: PrintedPage[], from: string, to: string): PrintedPage[] {
+ const bounds = new Map<string, PrintedBounds>();
+ for (const row of rows) {
+  const range: PrintedBounds = bounds.get(row.source_id) ?? {padded: false};
+  range.padded ||= /^0\d/.test(row.label);
+  if (row.label === from) range.first ??= row.page;
+  if (row.label === to) range.last = row.page;
+  bounds.set(row.source_id, range);
+ }
+
+ // The same printed number can appear elsewhere in the source.
+ const inBounds = rows.filter(row => {
+  if (row.label === from || row.label === to) return true;
+  const range = bounds.get(row.source_id);
+  if (!range?.padded || range.first === undefined || range.last === undefined) return true;
+  return row.page > Math.min(range.first, range.last) && row.page < Math.max(range.first, range.last);
+ });
+
+ const preferredWidth = Math.min(from.length, to.length);
+ const preferredLabels = new Map<string, string>();
+ for (const row of inBounds) {
+  if (row.label === from || row.label === to) continue;
+  const pageNumber = Number(row.label);
+  const key = `${row.source_id}:${pageNumber}`;
+  const preferredLabel = String(pageNumber).padStart(preferredWidth, '0');
+  if (row.label === preferredLabel || !preferredLabels.has(key)) preferredLabels.set(key, row.label);
+ }
+ return inBounds.filter(row => row.label === from || row.label === to ||
+  preferredLabels.get(`${row.source_id}:${Number(row.label)}`) === row.label);
+}
+
 export async function readPages(c:Context,a:any):Promise<string>{
  const p=await project(c,a.project);
  const selected=a.source?[await source(c,p,a.source)]:(await scoped(c,'sources').eq('project_id',p.id)).data||[];
@@ -157,12 +191,15 @@ export async function readPages(c:Context,a:any):Promise<string>{
    throw Error('PDF page indexes must be positive integers');
  let q=scoped(c,'source_pages').in('source_id',readable.map((x:any)=>x.id));
  if(a.pdf)q=q.gte('page',Number(labels[0])).lte('page',Number(labels[labels.length-1])).order('page');
- else q=q.in('label',labels).order('page');
+ else q=q.in('label',printedPageLabels(labels)).order('page');
  const {data,error}=await q.limit(40);
  if(error)throw Error(error.message);
  if(!data?.length)throw Error('No pages found. Use get(what=outline) for page indexes.');
+ const pages = !a.pdf && labels.length > 2
+  ? printedRangePages(data, labels[0], labels[labels.length - 1])
+  : data;
  const parts:string[]=[];
- for(const row of data.slice(0,5)){
+ for(const row of pages.slice(0,5)){
   const src=readable.find((x:any)=>x.id===row.source_id);
   const head='=== '+(src?.short||'?')+' "'+cut(src?.title||'',50)+'" p.'+(row.label||row.page)+' (pdf '+row.page+') ===\\n';
   const room=12000-parts.join('\\n').length-head.length-80;

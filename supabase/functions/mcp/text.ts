@@ -19,16 +19,28 @@ export function number(s: string, letter: string): number {
   if (!m) throw new Error('Use ' + letter + ' followed by a number');
   return Number(m[1]);
 }
-export function pageRange(a: string, b?: string): string[] {
-  if (!b || a === b) return [a];
-  if (!/^\d+$/.test(a) || !/^\d+$/.test(b)) throw new Error('For roman pages, read one page at a time');
-  const first = Number(a), last = Number(b);
-  if (last < first || last - first >= 5) throw new Error('Read at most 5 consecutive pages');
-  // Match the supplied labels exactly and use their shared width for intermediate labels.
-  const width = Math.min(a.length, b.length);
-  const between = Array.from({length: Math.max(0, last - first - 1)}, (_, i) =>
-    String(first + i + 1).padStart(width, '0'));
-  return [a, ...between, b];
+export const MAX_PAGE_LABEL_LENGTH = 12;
+
+export function pageRange(from: string, to?: string): string[] {
+  if (!to || from === to) return [from];
+  if (!/^\d+$/.test(from) || !/^\d+$/.test(to)) throw new Error('For roman pages, read one page at a time');
+  const first = Number(from), last = Number(to);
+  const distance = last - first;
+  if (distance < 0 || distance >= 5) throw new Error('Read at most 5 consecutive pages');
+  const between = Array.from({length: Math.max(0, distance - 1)}, (_, i) => String(first + i + 1));
+  return [from, ...between, to];
+}
+
+export function printedPageLabels(range: string[]): string[] {
+  if (range.length <= 2) return range;
+  const labels = [range[0]];
+  for (const label of range.slice(1, -1)) {
+    for (let width = label.length; width <= MAX_PAGE_LABEL_LENGTH; width++) {
+      labels.push(label.padStart(width, '0'));
+    }
+  }
+  labels.push(range[range.length - 1]);
+  return labels;
 }
 export function normalizedFront(s: string): string {
   return s.toLowerCase().replace(/[$\\]/g,'').replace(/\s+/g,' ').trim();
