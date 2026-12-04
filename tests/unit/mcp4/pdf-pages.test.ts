@@ -133,6 +133,37 @@ describe('MCP read_pages printed labels', () => {
   ])
  })
 
+ it.each([
+  {other: 'plain numbers', labels: ['1', '2', '3', '4', '5']},
+  {other: 'forty copies of the opening label', labels: Array<string>(40).fill('001')},
+ ])('keeps an unqualified padded range together when another book has $other', async ({labels}) => {
+  const otherBook = {...source, id: 'other', short: 'other'}
+  const {context} = examFixture({
+   sources: [{...source, page_count: 55}, {...otherBook, page_count: labels.length}],
+   source_pages: [
+    ...['001', '002', '003', '004', '005'].map((label, i) => ({
+     source_id: source.id, user_id: owner, page: i + 51, label, body: 'Book',
+    })),
+    ...labels.map((label, i) => ({source_id: otherBook.id, user_id: owner, page: i + 1, label, body: 'Other'})),
+   ],
+  })
+  const range = await readPages(context, {from: '001', to: '005'})
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual([
+   'p.001 (pdf 51)', 'p.002 (pdf 52)', 'p.003 (pdf 53)', 'p.004 (pdf 54)', 'p.005 (pdf 55)',
+  ])
+ })
+
+ it.each([
+  {name: 'the closing bound after the start', labels: [...Array<string>(40).fill('003'), '001', '002', '003'],
+   expected: ['p.001 (pdf 41)', 'p.002 (pdf 42)', 'p.003 (pdf 43)']},
+  {name: 'the preferred spelling inside the range', labels: ['001', ...Array<string>(40).fill('2'), '002', '003'],
+   expected: ['p.001 (pdf 1)', 'p.002 (pdf 42)', 'p.003 (pdf 43)']},
+ ])('finds $name after forty earlier matches', async ({labels, expected}) => {
+  const context = contextWithPages(labels.map((label, i) => ({page: i + 1, label, body: label})))
+  const range = await readPages(context, {source: source.short, from: '001', to: '003'})
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual(expected)
+ })
+
  it('preserves exact bounds with the same numeric value and expands ordinary decimal ranges', () => {
   expect(pageRange('01', '1')).toEqual(['01', '1'])
   expect(pageRange('8', '11')).toEqual(['8', '9', '10', '11'])

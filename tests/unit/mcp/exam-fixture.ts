@@ -81,10 +81,11 @@ export function examFixture(overrides:Record<string,RecordRow[]> = {}, options:{
       lte:(key:string,value:unknown)=>add('lte',key,value,item=>item!=null&&compare(item,value)<=0),
       or:(value:string)=>{
         read.filters.push(['or','',value]);
-        const pageWindows = [...value.matchAll(/and\(source_id\.eq\.([^,]+),page\.gte\.(\d+),page\.lte\.(\d+)\)/g)];
+        const pageWindows = [...value.matchAll(/and\(source_id\.eq\.([^,]+),page\.gte\.(\d+)(?:,page\.lte\.(\d+))?\)/g)];
         if (pageWindows.length) {
           tests.push(row=>pageWindows.some(([, sourceId, first, last])=>
-            row.source_id === sourceId && Number(row.page) >= Number(first) && Number(row.page) <= Number(last)));
+            row.source_id === sourceId && Number(row.page) >= Number(first) &&
+            (last === undefined || Number(row.page) <= Number(last))));
           return query;
         }
         const choices = /status\.in\.\(([^)]+)\)/.exec(value)?.[1].split(',') ?? [];
