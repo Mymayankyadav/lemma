@@ -31,16 +31,9 @@ export function pageRange(from: string, to?: string): string[] {
   return [from, ...between, to];
 }
 
-export function printedPageLabels(range: string[]): string[] {
-  if (range.length <= 2) return range;
-  const labels = [range[0]];
-  for (const label of range.slice(1, -1)) {
-    for (let width = label.length; width <= MAX_PAGE_LABEL_LENGTH; width++) {
-      labels.push(label.padStart(width, '0'));
-    }
-  }
-  labels.push(range[range.length - 1]);
-  return labels;
+export function printedPageLabels(label: string): string[] {
+  return Array.from({length: MAX_PAGE_LABEL_LENGTH - label.length + 1}, (_, i) =>
+    label.padStart(label.length + i, '0'));
 }
 export function normalizedFront(s: string): string {
   return s.toLowerCase().replace(/[$\\]/g,'').replace(/\s+/g,' ').trim();

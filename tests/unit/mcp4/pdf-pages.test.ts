@@ -22,7 +22,7 @@ describe('MCP read_pages numeric PDF indexes',()=>{
 describe('MCP read_pages printed labels', () => {
  const source = {
   id: 'book', short: 'b', title: 'Book', user_id: owner, project_id: examProject.id,
-  has_text: true, page_count: 7,
+  has_text: true,
  }
  const sourcePages = [
   {page: 5, label: '002', body: 'Second page'},
@@ -30,7 +30,7 @@ describe('MCP read_pages printed labels', () => {
   {page: 6, label: '003', body: 'Third page'},
  ]
  const contextWithPages = (pages = sourcePages) => examFixture({
-  sources: [source],
+  sources: [{...source, page_count: Math.max(...pages.map(row => row.page))}],
   source_pages: pages.map(row => ({...row, source_id: source.id, user_id: owner})),
  }).context
 
@@ -93,6 +93,43 @@ describe('MCP read_pages printed labels', () => {
   const range = await readPages(context, {source: source.short, from: '001', to: '005'})
   expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual([
    'p.001 (pdf 1)', 'p.002 (pdf 3)', 'p.003 (pdf 4)', 'p.004 (pdf 5)', 'p.005 (pdf 6)',
+  ])
+ })
+
+ it('keeps exact unqualified matches when another source has only padded equivalents', async () => {
+  const otherSource = {...source, id: 'other-book', short: 'other', title: 'Other book'}
+  const {context} = examFixture({
+   sources: [{...source, page_count: 15}, {...otherSource, page_count: 5}],
+   source_pages: Array.from({length: 5}, (_, i) => [
+    {page: i + 11, label: String(i + 1), body: 'Book page', source_id: source.id, user_id: owner},
+    {page: i + 1, label: String(i + 1).padStart(3, '0'), body: 'Other book page', source_id: otherSource.id, user_id: owner},
+   ]).flat(),
+  })
+  const range = await readPages(context, {from: '1', to: '5'})
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual([
+   'p.1 (pdf 11)', 'p.2 (pdf 12)', 'p.3 (pdf 13)', 'p.4 (pdf 14)', 'p.5 (pdf 15)',
+  ])
+ })
+
+ it('keeps the last bound when the same padded label repeats inside the range', async () => {
+  const labels = ['001', ...Array<string>(40).fill('002'), '003', '004', '005']
+  const context = contextWithPages(labels.map((label, i) => ({
+   page: i + 1, label, body: 'Printed page ' + label,
+  })))
+  const range = await readPages(context, {source: source.short, from: '001', to: '005'})
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual([
+   'p.001 (pdf 1)', 'p.002 (pdf 2)', 'p.003 (pdf 42)', 'p.004 (pdf 43)', 'p.005 (pdf 44)',
+  ])
+ })
+
+ it('resolves the exact bounds even when equivalent labels fill the query limit earlier in the book', async () => {
+  const labels = [...Array<string>(40).fill('2'), '001', '002', '003', '004', '005']
+  const context = contextWithPages(labels.map((label, i) => ({
+   page: i + 1, label, body: 'Printed page ' + label,
+  })))
+  const range = await readPages(context, {source: source.short, from: '001', to: '005'})
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual([
+   'p.001 (pdf 41)', 'p.002 (pdf 42)', 'p.003 (pdf 43)', 'p.004 (pdf 44)', 'p.005 (pdf 45)',
   ])
  })
 
