@@ -1,0 +1,33 @@
+import {useMemo} from 'react';
+import {useQuery} from '@tanstack/react-query';
+import {getApi} from '../../../data';
+import {authGeneration,authSignedOut} from '../../../data/authBoundary';
+import {useSettings} from '../../../data/hooks';
+import {getMode} from '../../../data/mode';
+import type {QueueFilter} from '../../../data/types';
+import {useReviewEstimate} from '../../review/v6/estimate';
+import {defaultSelection,manageableReviewBatch,reviewBatch} from '../../review/v6/selection';
+
+const filter:QueueFilter={decks:[],sessionId:null,conceptSlug:null,includeNew:true,newOnly:false};
+
+/** A Today review preview uses the same quota, queue and after-exam cap as Review. */
+export function useTodayReviewRound(enabled:boolean,afterExam:boolean){
+ const settings=useSettings(),allowed=enabled&&!authSignedOut();
+ const decks=useQuery({queryKey:['decks'],queryFn:()=>getApi().getDeckTree(),enabled:allowed,staleTime:30_000});
+ const items=useQuery({queryKey:['review-items',filter],queryFn:()=>getApi().getReviewItems(filter),enabled:allowed,staleTime:30_000});
+ const active=useQuery({queryKey:['today-review-run',getMode(),authGeneration()],enabled:allowed,
+  queryFn:async()=>{const {resumeRun}=await import('../../review-run/v6/adapter');return resumeRun();}});
+ const quota=settings.data?.reviewsPerDay;
+ const batch=useMemo(()=>{
+  if(!enabled||!decks.data||!items.data||quota===undefined)return undefined;
+  const nodes=decks.data.filter(node=>node.due>0||node.children.some(child=>child.due>0));
+  return reviewBatch(nodes,items.data,defaultSelection(nodes),quota).batch;
+ },[enabled,decks.data,items.data,quota]);
+ const estimate=useReviewEstimate(batch?.length??0,allowed);
+ const {batch:manageable,secondsPerCard}=manageableReviewBatch(batch??[],estimate,
+  settings.data?.reviewBudget?.cards??20,settings.data?.reviewBudget?.minutes??10);
+ const useManageable=afterExam&&manageable.length>0;
+ const cards=enabled&&active.isSuccess&&(!afterExam||estimate!==null)?useManageable?manageable:batch:undefined;
+ return {resuming:enabled&&!!active.data,cards,
+  minutes:cards?.length?(useManageable?Math.max(1,Math.ceil(cards.length*secondsPerCard/60)):estimate):null};
+}

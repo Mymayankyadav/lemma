@@ -1,4 +1,3 @@
-.lemma-tutor .keyboard-composer .field {padding-inline-start: 6px;}
 
 /* The key cells stay contiguous. Inset caps leave a visual gap without losing taps. */
 .lemma-tutor .kb {overflow: visible;}
@@ -100,11 +99,8 @@
   font: 600 var(--v7-type-caption)/1.15 var(--v7-sans);
 }
 .lemma-tutor .kb .row.catbar :is(.abc, .bk) {flex: 1 1 0;}
-/* Allocate the remaining height to the conversation. */
+/* Allocate the remaining height to the conversation. Phones use Gboard's geometry at the end of this file. */
 .lemma-tutor .kb {--cell: 48px;}
-@media (max-width: 699px) {
-  .lemma-tutor .kb {--cell: 44px;}
-}
 
 @media (min-width: 560px) and (max-height: 559px) and (orientation: landscape) {
   .lemma-tutor .kb {--cell: clamp(31px, 10dvh, 44px);margin-inline:0;}
@@ -117,7 +113,416 @@
 }
 
 @media (min-height: 560px) {
-  .lemma-tutor:has(.keyboard-composer[data-symbols]) .chat {min-height: 0;}
+  .lemma-tutor[data-tutor-composer][data-tutor-symbol-keys] .chat {min-height: 0;}
   .lemma-tutor .keyboard-composer[data-symbols] .composer textarea {max-height: 76px;}
   .lemma-tutor .keyboard-composer[data-symbols] .composer-preview {max-height: 44px;}
+}
+
+/* N221 (Owner report) · Gboard's keys on every screen: flat caps, the modifier keys, comma, full stop and Enter in one
+   tinted shade with pill ends on ?123 and Enter, and a strip of plain words with thin dividers (no placeholder dots, no
+   raised middle box). */
+:root .lemma-tutor .kb {
+  --key-fn: light-dark(
+    color-mix(in srgb, var(--v7-role-selection-subtle) 55%, var(--v7-role-surface-muted-hover)),
+    color-mix(in srgb, var(--v7-role-selection-subtle) 60%, var(--v7-role-surface-overlay))
+  );
+}
+.lemma-tutor .kb .k::before {top: 5px; bottom: 5px; border-radius: 7px; box-shadow: none;}
+.lemma-tutor .kb .k.go {color: var(--v7-role-text-primary);}
+.lemma-tutor .kb .k.go::before {background: var(--tutor-key-press,var(--key-fn)); border-radius: 9999px;}
+.lemma-tutor .kb .k.go.down::before {background: var(--key-down); filter: none;}
+.lemma-tutor .kb .row.bottom .k.fn.w15::before {border-radius: 9999px;}
+/* Gboard tints comma and full stop like the modifiers; its emoji key (Lemma's maths key) and the space bar are plain keys. */
+.lemma-tutor .kb .row.bottom .k.tint::before {background: var(--tutor-key-press,var(--key-fn));}
+.lemma-tutor .kb .row.bottom .k.sym2::before {background: var(--tutor-key-press,var(--key));}
+.lemma-tutor .kb .row.bottom :is(.k.tint, .k.sym2).down::before {background: var(--key-down);}
+.lemma-tutor .kb .sugg button, .lemma-tutor .kb .sugg button:nth-child(2) {background: transparent; border-radius: 0;}
+.lemma-tutor .kb .sugg button.preferred {font-weight: 600;}
+/* A divider only separates two words, never an empty slot. */
+.lemma-tutor .kb .sugg button:disabled::before, .lemma-tutor .kb .sugg button:disabled + button::before {display: none;}
+.lemma-tutor .kb .sugg .writing-aid-empty {visibility: hidden;}
+
+/* N221 (Owner report: "the space below is bigger but the keys are much longer, not square") · Gboard's portrait
+   geometry, measured on the Owner's own Gboard screenshot (1080 px wide, 2.75 px per dp) and matching AOSP LatinIME's
+   published keyboard height of 1.285 in (205.6 dp = four rows of 51.4 dp):
+   - a 44 px suggestion strip, then 4.6 px before the first row of keys;
+   - ten key pitches across the screen with 0.56% side margins and caps 1.3% of the width apart, 5 px corners;
+   - caps taller than wide: a fifth of each row is the gap between rows;
+   - letters at 23 px, the number hint 3 px inside the cap's top-right corner;
+   - (N297 below corrects these Android figures to the phone's real density) in the Android app, rows 51.4 px apart with 41 px caps (33.5 × 41 on a 393 px screen), 5.7 px
+     under the last row, then the 48 px band Gboard keeps for Android's navigation bar, or the gesture inset when that is
+     taller. A browser has no keyboard navigation bar and its own toolbar below the page, so there the rows are at most
+     44 px (the caps still taller than wide) and the band is the gesture inset (at least 8 px), which keeps the
+     conversation's room at the sizes the Tutor layout tests hold.
+   Short screens scale the rows and the band down; landscape phones keep the compact landscape rules above. */
+@media (max-width: 699px) and (min-height: 560px) {
+  :root .lemma-tutor .kb {
+    --cell: clamp(40px, 5.2dvh, 44px);
+    --cap-gap-y: calc(var(--cell) * .2023);
+    --cap-gap-x: 1.3vw;
+    padding: 0 .56vw calc(5.7px + max(8px, var(--v7-safe-bottom, env(safe-area-inset-bottom))));
+  }
+  /* The keyboard's own band covers the gesture inset; the composer does not add it again. */
+  .lemma-tutor .keyboard-composer[data-keyboard="math"] {padding-bottom: 0;}
+  /* The strip and its gap end 48.6 px down, where Gboard's do; the app's 48 px touch targets take the gap's share. */
+  :root .lemma-tutor .kb .strip {height: auto; min-height: var(--v7-touch); margin-bottom: calc(48.6px - var(--v7-touch));}
+  :root .lemma-tutor .kb .sugg button {height: max(var(--v7-touch), calc(var(--v7-type-supporting) * 2.1 + 6px));}
+  .lemma-tutor .kb .rows {padding: 0;}
+  .lemma-tutor .kb .k {--capl: calc(var(--cap-gap-x) / 2); --capr: calc(var(--cap-gap-x) / 2); font-size: clamp(17px, 5.85vw, 23px);}
+  .lemma-tutor .kb .k.edgeL {--capl: calc(100% / 3 + var(--cap-gap-x) / 2);}
+  .lemma-tutor .kb .k.edgeR {--capr: calc(100% / 3 + var(--cap-gap-x) / 2);}
+  .lemma-tutor .kb .k::before {top: calc(var(--cap-gap-y) / 2); bottom: calc(var(--cap-gap-y) / 2); border-radius: 5px;}
+  .lemma-tutor .kb .k sup {top: calc(var(--cap-gap-y) / 2 + 3px); right: calc(var(--capr) + 3.5px); font-size: 10.5px;}
+  .lemma-tutor .kb .k.lbl {font-size: clamp(12px, 3.6vw, 15px);}
+}
+/* N297 (Owner: "it should match in dimensions"): on Android, in a browser or the app, the keys take Gboard's size in CSS
+   pixels, measured on the Owner's Gboard and Chrome screenshots (1080 × 2396). That phone draws 2.8125 device pixels per
+   CSS pixel: the composer's tools, 44 px apart, are 123.8 device pixels apart, and the browser keys' 40 px rows 112.3.
+   N221 read the same screenshots at 2.75, so its rows came out 51.4 px and the browser rows followed the toolbar-shortened
+   height instead. Gboard: the first cap 52.3 px below the keyboard's top edge; rows 50.4 px apart with 40.4 px caps and
+   6 px corners; letters centred, with a 23.8 px font's x-height; the number hint 2.5 px inside the cap's right edge and as
+   bright as the letter; the last cap 58 px above the screen's bottom (a 5 px gap, then the 48 px navigation band with ⌄
+   centred 43 px from the left and 24 px up, 9 px wide). Chrome draws the page under the gesture bar, so the band is the page's own.
+   Rows and band depend on the large viewport only, so the keys keep their size while the toolbar shows or hides, and
+   shrink only on short screens. Widths are unchanged: they already match to the device pixel. */
+@media (max-width: 699px) and (min-height: 560px) {
+  :root:is([data-native-app],[data-android]) .lemma-tutor .kb {
+    --cell: clamp(40px, 6.7lvh, 50.4px);
+    --cap-gap-y: calc(var(--cell) * .1976);
+    padding-bottom: calc(5px + max(min(48px, 6.4lvh), var(--v7-safe-bottom, env(safe-area-inset-bottom))));
+  }
+  :root:is([data-native-app],[data-android]) .lemma-tutor .kb .strip {margin-bottom: calc(47.3px - var(--v7-touch));}
+  :root:is([data-native-app],[data-android]) .lemma-tutor .kb .k:not(.lbl) {font-size: clamp(17px, 6.2vw, 24px);}
+  :root:is([data-native-app],[data-android]) .lemma-tutor .kb .k::before {border-radius: 6px;}
+  :root:is([data-native-app],[data-android]) .lemma-tutor .kb .k sup {top: calc(var(--cap-gap-y) / 2 + 2.7px); right: calc(var(--capr) + 2px);
+    color: var(--v7-role-text-primary);}
+  /* The sans face sits low in its em box: Gboard's letters are centred in the cap. */
+  :root:is([data-native-app],[data-android]) .lemma-tutor .kb .k .kl {translate: 0 -1.8px;}
+  :root:is([data-native-app],[data-android]) .lemma-tutor .kb .kb-band-hide svg {width: 16px; height: 16px;}
+}
+
+/* N221 (Owner screenshots of Gboard's strip, 1080 px wide): idle, the toolbar's icons are spaced evenly across the strip;
+   while words are offered, an icon centred 23 px from each edge frames three equal word slots (about 101 px each on a
+   393 px screen) with thin dividers, the words in regular weight at about 18.5 px (13 px capitals), long words smaller.
+   Idle, the empty words group takes no width. */
+.lemma-tutor .kb .strip:not([data-words]) .writing-aid-words {flex: 0 0 0; overflow: hidden;}
+.lemma-tutor .kb .strip:not([data-words]) > .sbtn {flex: 1 1 0; width: auto;}
+.lemma-tutor .kb .strip:not([data-words]) > .tutor-quick-math {flex: 3 1 0; border-inline-end: 0; margin: 0; padding: 0;}
+.lemma-tutor .kb .strip:not([data-words]) > .tutor-quick-math > .sbtn {flex: 1 1 0; width: auto;}
+.lemma-tutor .kb .strip[data-words] > .sbtn {flex: none; width: max(var(--v7-touch), 10.4vw);}
+/* N221 (Owner: "aligned layout, same size icons"): at a word boundary the one-tap symbols stay, each the size of every
+   other strip icon, and the next words take what is left between ⇒ and Draw symbol. */
+.lemma-tutor .kb .strip[data-words] > .tutor-quick-math {flex: none; margin: 0; padding: 0;}
+.lemma-tutor .kb .strip[data-words] > .tutor-quick-math > .sbtn {flex: none; width: max(var(--v7-touch), 10.4vw);}
+.lemma-tutor .kb .strip .writing-aid-words button {display: flex; align-items: center; justify-content: center; font: 400 1.15rem/1.1 var(--v7-sans); padding-inline: 4px;
+  color: var(--v7-role-text-primary); white-space: nowrap; overflow: hidden;}
+.lemma-tutor .kb .strip .writing-aid-words button.preferred {font-weight: 400; background: transparent; color: var(--v7-role-text-primary);}
+.lemma-tutor .kb .strip .writing-aid-word-label[data-length="mid"] {--word-scale: .92; font-size: 1rem;}
+.lemma-tutor .kb .strip .writing-aid-word-label[data-length="long"] {--word-scale: .9; font-size: .95rem;}
+.lemma-tutor .kb .strip .writing-aid-word-label[data-length="xlong"] {--word-scale: .88; font-size: .9rem;}
+.lemma-tutor .kb .strip .preferred .writing-aid-word-label[data-length="xlong"] {--word-scale: .8;}
+/* Flex clips just the first fragment on overflow. Both ends stay readable without measuring text on each tap. */
+.lemma-tutor .kb .strip .writing-aid-words .writing-aid-word-label {display: inline-flex; flex: none; width: max-content;
+  max-width: calc(100% / var(--word-scale, 1)); transform: scaleX(var(--word-scale, 1));
+  line-height: 1.15; white-space: nowrap; overflow-wrap: normal; -webkit-line-clamp: none;}
+.lemma-tutor .kb .strip .writing-aid-word-label > :first-child {min-width: 0; overflow: hidden; text-align: start; text-overflow: ellipsis;}
+.lemma-tutor .kb .strip .writing-aid-word-label > :nth-child(2) {flex: none;}
+/* Hide keyboard: in the strip in a browser; in the Android app, in the band under the keys where Gboard draws its ⌄
+   (centred 43 px from the left edge and 24 px above the screen's bottom on the Owner's phone, N297). */
+.lemma-tutor .kb {position: relative;}
+.lemma-tutor .kb .kb-band-hide {display: none;}
+@media (max-width: 699px) and (min-height: 560px) {
+  :root:is([data-native-app],[data-android]) .lemma-tutor .kb .strip > .sbtn[aria-label="Hide keyboard"] {display: none;}
+  :root:is([data-native-app],[data-android]) .lemma-tutor .kb .kb-band-hide {
+    display: grid; position: absolute; left: calc(43px - var(--v7-touch) / 2); bottom: calc(24px - var(--v7-touch) / 2);
+    width: var(--v7-touch); height: var(--v7-touch);
+  }
+}
+
+/* N221 (Owner: "Suggestion Box seems awkward, match this strip to Gboard") · the writing aid's spelling or notation
+   replacement, its continuation and Undo are no longer a card floating over the answer: they take the strip as Gboard
+   shows a correction, the new word in bold in the middle, ✕ (keep what was typed) at the left and Refresh at the right.
+   The word slots stay in place underneath and return when it is chosen or dismissed; the answer still marks the typed
+   word it would replace. A second choice (rare) takes a second row above. */
+.lemma-tutor .kb .strip {position: relative;}
+.lemma-tutor .kb .strip > .writing-aid-floating {
+  position: absolute; inset: auto 0 0 0; z-index: 3; min-height: 100%; width: auto; min-width: 0; max-width: none; max-height: none;
+  display: grid; grid-template-columns: max(var(--v7-touch), 10.4vw) minmax(0, 1fr) max(var(--v7-touch), 10.4vw);
+  grid-auto-rows: minmax(var(--v7-touch), auto); align-items: stretch;
+  border: 0; border-radius: 0; background: var(--kb); box-shadow: none; overflow: visible;
+}
+.lemma-tutor .kb .strip > .writing-aid-floating :is(.writing-aid-floating-body, .writing-aid-floating-choice) {display: contents;}
+.lemma-tutor .kb .strip > .writing-aid-floating .writing-aid-dismiss {grid-area: 1 / 1; border: 0 !important; border-radius: 9999px;}
+.lemma-tutor .kb .strip > .writing-aid-floating .writing-aid-preview {grid-column: 2; grid-row: 1;}
+.lemma-tutor .kb .strip > .writing-aid-floating .writing-aid-refresh {grid-column: 3; grid-row: 1; border-radius: 9999px;}
+.lemma-tutor .kb .strip > .writing-aid-floating .writing-aid-floating-choice + .writing-aid-floating-choice > * {grid-row: 2;}
+.lemma-tutor .kb .strip > .writing-aid-floating :is(.writing-aid-undo, .writing-aid-exhausted) {grid-area: 1 / 2; justify-content: center; text-align: center; align-self: center;}
+.lemma-tutor .kb .strip > .writing-aid-floating .writing-aid-preview {
+  display: flex; align-items: center; justify-content: center; padding: 0 8px; border-radius: 0; text-align: center;
+  font: 600 1.15rem/1.1 var(--v7-sans);
+}
+.lemma-tutor .kb .strip > .writing-aid-floating .writing-aid-preview small {display: none;}
+.lemma-tutor .kb .strip > .writing-aid-floating .writing-aid-diff {justify-content: center; white-space: nowrap; overflow: hidden; overflow-wrap: normal;}
+.lemma-tutor .kb .strip > .writing-aid-floating .writing-aid-diff :is(del, del + svg) {display: none;}
+.lemma-tutor .kb .strip > .writing-aid-floating .writing-aid-diff strong {font: inherit; overflow: hidden; text-overflow: ellipsis;}
+.lemma-tutor .kb .strip > .writing-aid-floating .writing-aid-undo {font: 500 1rem/1.1 var(--v7-sans); width: auto;}
+/* Symbol suggestions: glyphs in the word slots, and a bare name's symbol in the left icon's place. */
+.lemma-tutor .kb .strip .symbol-words button {font: 400 1.45rem/1 var(--v7-glyph); color: var(--v7-role-selection-fg); background: transparent;}
+.lemma-tutor .kb .strip .symbol-words button.preferred {font-weight: 600;}
+.lemma-tutor .kb .strip .latex-words button {min-width: 0; overflow: hidden; color: var(--v7-role-selection-fg); background: transparent; font: 400 1.2rem/1 var(--v7-glyph);}
+.lemma-tutor .kb .strip .latex-words button .latex-token {font: 500 .98rem/1 var(--v7-mono, ui-monospace, monospace); background: none; padding: 0; white-space: nowrap;}
+.lemma-tutor .kb .strip .latex-words button.preferred {font-weight: 600;}
+.lemma-tutor .kb .strip .symbol-beside {font: 400 1.35rem/1 var(--v7-glyph);}
+/* After a suggestion is taken, Undo is one key at the strip's left edge (its label stays for screen readers), so the
+   symbols and words stay usable; the next keystroke retires it. */
+.lemma-tutor .kb .strip > .writing-aid-floating[data-undo] {right: auto; width: max(var(--v7-touch), 10.4vw); grid-template-columns: 1fr; background: var(--kb);}
+.lemma-tutor .kb .strip > .writing-aid-floating[data-undo] .writing-aid-undo {grid-area: 1 / 1; padding: 0; justify-content: center; border-radius: 9999px;
+  font-size: 0; color: var(--v7-role-text-secondary);}
+.lemma-tutor .kb .strip > .writing-aid-floating[data-undo] .writing-aid-undo svg {width: 20px; height: 20px;}
+.lemma-tutor .kb .strip > .writing-aid-floating[data-undo] .writing-aid-dismiss {display: none;}
+
+/* N221 (Owner) · Equation mode sits at the strip's right end, where Refresh was (Refresh is in Answer actions now):
+   the same size as the strip's other icons, on the selection tint while equation mode is open. */
+.lemma-tutor .kb .sbtn.tutor-equation-toggle[aria-pressed="true"] {
+  color: var(--v7-role-selection-fg);
+  background: radial-gradient(circle 18px at center, var(--v7-role-selection-subtle) 17.5px, transparent 18px);
+}
+
+/* Equation mode: only the keys' place changes, and it keeps their four rows. The strip keeps its frame (Keys at the
+   left, Equation mode at the right) and offers readings. N223 (Owner: "keep the drawing by hand and remove all these
+   symbols so the scratch pad can become bigger"): under the strip, one slim row with Read, Undo and Clear, then paper. */
+.lemma-tutor .tutor-equation {display: grid; position: relative; grid-template-rows: auto auto;}
+.lemma-tutor .kb .strip.tutor-equation-strip {display: flex; align-items: center;}
+.lemma-tutor .kb .strip.tutor-equation-strip > .sbtn {flex: none; width: max(var(--v7-touch), 10.4vw);}
+.lemma-tutor .tutor-equation-candidates {
+  flex: 1 1 auto; min-width: 0; height: var(--v7-touch); display: flex; align-items: center; justify-content: safe center; gap: 2px;
+  overflow-x: auto; scrollbar-width: none;
+}
+.lemma-tutor .tutor-equation-candidates > * {flex: none;}
+.lemma-tutor .tutor-equation-reading {
+  display: inline-flex; align-items: center; max-width: 100%; min-height: 36px; padding: 0 14px; border: 0; border-radius: 9999px;
+  background: var(--v7-role-selection-subtle); color: var(--v7-role-text-primary); font-size: 1.05rem; cursor: pointer;
+}
+.lemma-tutor .tutor-equation-reading p {margin: 0; white-space: nowrap;}
+.lemma-tutor .tutor-equation-symbol {
+  min-width: 40px; height: 36px; padding: 0 8px; border: 0; border-radius: 9999px; background: transparent;
+  color: var(--v7-role-selection-fg); font: 400 1.35rem/1 var(--v7-glyph); font-variant-emoji: text;
+}
+.lemma-tutor :is(.tutor-equation-reading, .tutor-equation-symbol, .tutor-equation-ask, .tutor-equation-retry):active {background: var(--key-down);}
+.lemma-tutor :is(.tutor-equation-hint, .tutor-equation-status) {
+  display: inline-flex; align-items: center; gap: 6px; color: var(--v7-role-text-secondary); white-space: nowrap;
+  font: 400 var(--v7-type-caption)/1.2 var(--v7-sans);
+}
+.lemma-tutor .tutor-equation-status progress {width: 72px; height: 6px; accent-color: var(--v7-role-action-bg);}
+.lemma-tutor .tutor-equation-status .tutor-ink-spinner {margin: 0;}
+.lemma-tutor .tutor-equation-status > span {overflow: hidden; text-overflow: ellipsis; max-width: 52vw;}
+.lemma-tutor .tutor-equation-ask {
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid var(--v7-role-border-default);
+  border-radius: 9999px; background: transparent; color: var(--v7-role-text-primary); font: 500 var(--v7-type-caption)/1 var(--v7-sans);
+}
+.lemma-tutor .tutor-equation-ask small {color: var(--v7-role-text-secondary); font-size: inherit;}
+.lemma-tutor :is(.tutor-equation-ask, .tutor-equation-retry) svg {width: 16px; height: 16px;}
+.lemma-tutor .tutor-equation-retry {display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 9999px; background: transparent; color: inherit;}
+.lemma-tutor .tutor-equation-reading.preferred {font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v7-role-selection-fg) 35%, transparent);}
+/* The paper fills the rest, inside the keys' margins: a sheet wider and taller than its window with faint writing lines,
+   scrolled both ways. */
+.lemma-tutor .tutor-equation-body {position: relative; display: grid; height: calc(var(--cell) * 4 + var(--equation-extra, 0px)); min-height: 0;}
+.lemma-tutor .tutor-equation-paper {
+  position: relative; min-height: 0; margin: 10px calc(var(--cap-gap-x, 1.3vw) / 2 + .56vw) 4px; overflow: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; border: 1px solid var(--v7-role-border-subtle); border-radius: 8px; background: var(--v7-role-surface-raised);
+}
+/* N227: the grip in the gap above the paper, as on the scratch pad; dragging it up makes the paper taller. */
+.lemma-tutor .tutor-equation-grip {
+  position: absolute; z-index: 2; top: -6px; left: 50%; transform: translateX(-50%); display: grid; place-items: center;
+  width: 64px; height: 22px; cursor: ns-resize; touch-action: none; user-select: none;
+}
+.lemma-tutor .tutor-equation-grip span {width: 36px; height: 4px; border-radius: 9999px; background: var(--v7-role-border-default);}
+.lemma-tutor .tutor-equation-grip:focus-visible {outline: 2px solid var(--v7-role-focus-ring); outline-offset: -2px; border-radius: 8px;}
+/* Read, Undo and Clear float in the paper's corner and step aside while a stroke is drawn. */
+.lemma-tutor .tutor-equation-float {
+  position: absolute; z-index: 1; top: 16px; right: calc(var(--cap-gap-x, 1.3vw) / 2 + .56vw + 6px); display: flex; align-items: center; gap: 2px;
+  padding: 3px; border: 1px solid var(--v7-role-border-subtle); border-radius: 9999px;
+  background: color-mix(in srgb, var(--v7-role-surface-overlay) 92%, transparent); box-shadow: var(--v7-shadow-1);
+  transition: opacity .15s ease;
+}
+.lemma-tutor .tutor-equation-float[data-hidden] {opacity: 0; pointer-events: none;}
+@media (prefers-reduced-motion: reduce) {.lemma-tutor .tutor-equation-float {transition: none;}}
+.lemma-tutor .tutor-equation-float .sbtn {width: 34px; height: 34px; min-width: 0; min-height: 0; border-radius: 9999px; color: var(--v7-role-text-secondary);}
+.lemma-tutor .tutor-equation-float .sbtn svg {width: 17px; height: 17px;}
+.lemma-tutor .tutor-equation-float .sbtn:disabled {opacity: .4;}
+.lemma-tutor .tutor-equation-read {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 10px; margin-inline-end: 2px; border: 0;
+  border-radius: 9999px; background: var(--v7-role-selection-subtle); color: var(--v7-role-selection-fg);
+  font: 600 var(--v7-type-caption)/1 var(--v7-sans);
+}
+.lemma-tutor .tutor-equation-read svg {width: 16px; height: 16px;}
+.lemma-tutor .tutor-equation-read:disabled {background: transparent; color: var(--v7-role-text-disabled);}
+.lemma-tutor .tutor-equation-read:not(:disabled):active {background: var(--key-down);}
+.lemma-tutor .tutor-equation-sheet {
+  width: max(250%, 40rem); height: 200%;
+  background: repeating-linear-gradient(transparent 0 calc(var(--cell) * 1.1 - 1px),
+    color-mix(in srgb, var(--v7-role-border-default) 45%, transparent) calc(var(--cell) * 1.1 - 1px) calc(var(--cell) * 1.1));
+}
+.lemma-tutor .tutor-equation-sheet svg {display: block; width: 100%; height: 100%; touch-action: none; color: var(--v7-role-text-primary); cursor: crosshair;}
+
+/* N223 (Owner: "lower the footer just for the equation composer"): under the composer, only the gesture inset; Hide
+   keyboard is a tap of the composer's pencil or Keys away, so the band and its ⌄ give their space back. */
+:root .lemma-tutor .kb[data-surface="equation"] {padding-bottom: max(6px, var(--v7-safe-bottom, env(safe-area-inset-bottom)));}
+.lemma-tutor .kb[data-surface="equation"] .kb-band-hide {display: none !important;}
+
+/* Draw symbol keeps the keys' height too, so switching never moves the answer. */
+.lemma-tutor .kb[data-surface="symbol"] .tutor-symbol-ink {min-height: calc(var(--cell) * 4); align-content: space-between;}
+/* Landscape phones have width to spare and no height: the symbol choices stand beside the paper instead of above it. */
+@media (min-width: 560px) and (max-height: 559px) and (orientation: landscape) {
+  .lemma-tutor .kb[data-surface="symbol"] .tutor-symbol-ink {
+    min-height: 0; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "paper results" "tools tools"; align-content: start;
+  }
+  .lemma-tutor .kb[data-surface="symbol"] .tutor-symbol-paper {grid-area: paper;}
+  .lemma-tutor .kb[data-surface="symbol"] .tutor-symbol-tools {grid-area: tools;}
+  .lemma-tutor .kb[data-surface="symbol"] .tutor-ink-results {
+    grid-area: results; flex-direction: column; align-items: flex-start; justify-content: center; width: 136px; overflow: hidden;
+  }
+  .lemma-tutor .kb[data-surface="symbol"] .tutor-ink-candidates + .tutor-ink-candidates::before {display: none;}
+  .lemma-tutor .kb[data-surface="symbol"] .tutor-ink-results .tutor-ink-feedback {white-space: normal;}
+}
+
+/* N223 (Owner: "integrate all this in one hood"; the pencil at the left edge; "the symbols suggested should live inside
+   the suggestion strip"): the strip always has Gboard's frame, an icon at each end and three equal slots between them.
+   Quick symbols in the math layouts and readings of a typed equation use the same slots as word suggestions. */
+.lemma-tutor .kb .strip > .tutor-quick-math, .lemma-tutor .kb .strip[data-words] > .tutor-quick-math {
+  flex: 1 1 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; border: 0;
+}
+.lemma-tutor .kb .strip .tutor-quick-math button {font: 400 1.45rem/1 var(--v7-glyph); color: var(--v7-role-selection-fg); font-variant-emoji: text;}
+.lemma-tutor .kb .strip .equation-words button {min-width: 0; overflow: hidden; color: var(--v7-role-text-primary); font-size: 1.02rem;}
+.lemma-tutor .kb .strip .equation-words button p {margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.lemma-tutor .kb .strip .equation-words button .katex {font-size: 1em;}
+.lemma-tutor .kb .strip .equation-words button.preferred {font-weight: 400; color: var(--v7-role-selection-fg);}
+
+/* N228: the equation paper says when it holds as many strokes as it can. */
+.tutor-equation-full {position: absolute; left: 12px; bottom: 8px; margin: 0; padding: 4px 10px; border-radius: 9999px;
+ background: var(--v7-role-surface-raised); color: var(--v7-role-text-secondary); font: 500 var(--v7-type-caption)/1.3 var(--v7-sans);
+ border: 1px solid var(--v7-role-border-subtle);}
+
+/* N228 (Owner: "full screen scratch pad editing for both scratch and equation"): the drawing surface in the kit's Sheet,
+   stretched over the whole screen. The paper keeps its own proportions (640 by 400) at one scale, large enough to cover
+   the screen, so what is drawn is what is sent; whatever is larger scrolls. The Sheet's header is hidden: the surface has
+   its own full-screen toggle, and Escape leaves. */
+.v7-sheet.tutor-paper-sheet {inset: 0; margin: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; border: 0; border-radius: 0;}
+.v7-sheet.tutor-paper-sheet > :is(.v7-grabber, .v7-sheet-header) {display: none;}
+.v7-sheet.tutor-paper-sheet > .v7-sheet-body {display: flex; flex: 1 1 auto; flex-direction: column; gap: 0; min-height: 0; overflow: hidden;
+  padding: var(--tutor-safe-top) max(env(safe-area-inset-right,0px),var(--safe-area-inset-right,0px))
+    var(--v7-safe-bottom) max(env(safe-area-inset-left,0px),var(--safe-area-inset-left,0px));}
+.lemma-tutor .tutor-paper-safe {position:relative;display:flex;flex:1 1 auto;min-height:0;overflow:hidden;container-type:size;}
+.lemma-tutor .tutor-paper-full {display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; touch-action: none;}
+.lemma-tutor .tutor-paper-full .tutor-equation {display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0;}
+.lemma-tutor .tutor-paper-full .tutor-equation-body {flex: 1 1 auto; height: auto; min-height: 0;}
+.lemma-tutor .tutor-paper-full .tutor-equation-grip {display: none;}
+.lemma-tutor .tutor-paper-full .tutor-equation-paper {container-type: size; margin-block: 4px;}
+.lemma-tutor .tutor-paper-full .tutor-equation-sheet {width: max(100%, 160cqh); height: max(62.5cqw, 100%);}
+@supports not (width: 1cqw) {
+  .lemma-tutor .tutor-paper-full .tutor-equation-sheet {width: max(100vw, 160dvh); height: max(62.5vw, 100dvh);}
+}
+
+/* N228 (Owner: landscape in full screen): the whole surface turned a quarter on a portrait screen. It is laid out as a
+   landscape screen (as wide as the screen is tall) and turned about its top-left corner into place. */
+.lemma-tutor .tutor-paper-full {position: relative;}
+.lemma-tutor .tutor-paper-full[data-turn] {position:absolute;top:0;left:0;width:100cqh;height:100cqw;transform-origin:0 0;}
+.lemma-tutor .tutor-paper-full[data-turn="90"] {transform:translateX(100cqw) rotate(90deg);}
+.lemma-tutor .tutor-paper-full[data-turn="270"] {transform:translateY(100cqh) rotate(-90deg);}
+.lemma-tutor .tutor-paper-rotate {
+  position: absolute; z-index: 2; inset-block-end: var(--v7-space-3); inset-inline-end: var(--v7-space-3);
+  display: grid; place-items: center; inline-size: 40px; block-size: 40px; padding: 0; border-radius: 9999px; cursor: pointer;
+  background: color-mix(in srgb, var(--v7-role-surface-overlay) 88%, transparent); border: 1px solid var(--v7-role-border-subtle);
+  color: var(--v7-role-text-secondary); box-shadow: var(--v7-shadow-1);
+}
+.lemma-tutor .tutor-paper-rotate svg {inline-size: 20px; block-size: 20px;}
+/* N249: one symbol drawn over the keys. The ink lies on a canvas over the rows; nothing moves. */
+.lemma-tutor .kb .rows[data-key-ink] {touch-action: none;}
+.lemma-tutor .kb .rows .tutor-key-ink {position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3;}
+.lemma-tutor .kb .rows .tutor-key-ink-status {position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;}
+
+/* N252 (Owner: "This is how the native keyboard looks on iPad … keyboard layout should depend on the device. Keep the
+   current layout for android devices") · on an iPad the keys follow iPadOS's full-size keyboard, as measured on the
+   Owner's screenshot: rows 12.5 letter keys across (the widths are set on each key), near-square caps about 10 px
+   apart with a hairline shadow underneath, the modifier keys in the tinted shade with iPadOS's symbols (and .?123) in
+   their outer bottom corner, secondary characters grey above their letters, and no enlarged preview. The rows grow
+   with the screen up to iPadOS's pitch; Gboard's rules above stay as they are for every other device. */
+@media (min-height: 560px) {
+  /* The row follows the taller of the screen's height and width, so landscape keys (now as wide as the screen) stay
+     about two-thirds as tall as wide, as iPadOS's are; portrait caps are about 54 pt square. */
+  .lemma-tutor .kb[data-keyboard-layout="ipad"] {--cell: clamp(44px, max(7dvh, 5.4vw), 64px);}
+}
+/* The dock paints to the window edges. Only the caps take the native inset, including the home-indicator band. */
+.lemma-tutor .keyboard-composer:has(> .kb[data-keyboard-layout="ipad"]) {align-self: stretch; padding-bottom: 0;}
+.lemma-tutor .kb[data-keyboard-layout="ipad"] {
+  --ip-gap: clamp(4px, .56vw, 5px);
+  margin-left: calc(-1 * max(var(--v7-page-margin), env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px)));
+  margin-right: calc(-1 * max(var(--v7-page-margin), env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px)));
+  padding: 0 max(var(--ip-gap), env(safe-area-inset-right, 0px)) max(23px, var(--v7-safe-bottom, 0px)) max(var(--ip-gap), env(safe-area-inset-left, 0px));
+  border-start-start-radius: 20px; border-start-end-radius: 20px;
+}
+.lemma-tutor .kb[data-keyboard-layout="ipad"] > .strip {height: max(56px, var(--v7-touch)); min-height: 0; margin-bottom: 0;}
+.lemma-tutor .kb .rows[data-layout="ipad"] {padding: 2px 0 0; --ip-corner: calc(var(--ip-gap) + var(--cell) * .14);}
+@media (min-width: 600px) and (max-height: 559px) and (orientation: landscape) {
+  .lemma-tutor.v7-page[data-tutor-composer]:has(.kb[data-keyboard-layout="ipad"]) {display: flex;}
+  .lemma-tutor .kb[data-keyboard-layout="ipad"] {padding-bottom: max(6px, var(--v7-safe-bottom, 0px));}
+}
+.lemma-tutor .kb .rows[data-layout="ipad"] .k {--capl: var(--ip-gap); --capr: var(--ip-gap); font: 400 min(25px, 2.9vw + 1px, var(--cell) * .42)/1 var(--v7-sans);}
+.lemma-tutor .kb .rows[data-layout="ipad"] .k::before {
+  top: var(--ip-gap); bottom: var(--ip-gap); border-radius: 8px;
+  box-shadow: 0 1px 0 light-dark(rgb(18 27 49 / 24%), rgb(0 0 0 / 45%));
+}
+.lemma-tutor .kb .rows[data-layout="ipad"] .k.sym {font: 400 min(24px, 2.7vw + 1px, var(--cell) * .4)/1 var(--v7-glyph);}
+/* The secondary character, centred above its letter; the letter sits lower to make room. Both scale with the row's
+   height, so the short rows of a landscape iPad keep them apart. */
+.lemma-tutor .kb .rows[data-layout="ipad"] .k sup {
+  top: calc(var(--ip-gap) + var(--cell) * .08); left: var(--capl); right: var(--capr); text-align: center;
+  font: 400 min(14px, var(--cell) * .24)/1 var(--v7-sans); color: var(--v7-role-text-tertiary);
+}
+.lemma-tutor .kb .rows[data-layout="ipad"] .k.dual .kl {
+  top: calc(var(--cell) * .42); bottom: calc(var(--ip-gap) + var(--cell) * .07); padding: 0;
+  font-size: min(22px, var(--cell) * .35);
+}
+/* Modifier symbols: tab, caps lock, the left shift and the maths key at the bottom left; delete, return, the right shift,
+   .?123 and hide at the bottom right; the left .?123 at the bottom centre. */
+.lemma-tutor .kb .rows[data-layout="ipad"] .k.fn svg {width: min(22px, var(--cell) * .38); height: min(22px, var(--cell) * .38);}
+.lemma-tutor .kb .rows[data-layout="ipad"] .k.ip-txt {font: 400 min(16px, 1.8vw + 1px, var(--cell) * .28)/1 var(--v7-sans);}
+.lemma-tutor .kb .rows[data-layout="ipad"] .k:is(.ip-l, .ip-r, .ip-c) .kl {padding: 0 12px var(--ip-corner);}
+.lemma-tutor .kb .rows[data-layout="ipad"] .k.ip-l .kl {place-items: end start;}
+.lemma-tutor .kb .rows[data-layout="ipad"] .k.ip-r .kl {place-items: end end;}
+.lemma-tutor .kb .rows[data-layout="ipad"] .k.ip-c .kl {place-items: end center; padding-inline: 2px;}
+.lemma-tutor .kb .rows[data-layout="ipad"] .k.ip-txt .kl {white-space: nowrap;}
+.lemma-tutor .kb .rows[data-layout="ipad"] .k.ip-sym {font: 400 min(18px, 2.3vw, var(--cell) * .32)/1 var(--v7-glyph);}
+.lemma-tutor .kb .rows[data-layout="ipad"] .k.fn.lit::before {background: var(--tutor-key-press, var(--key));}
+.lemma-tutor .kb .rows[data-layout="ipad"] .ip-hide-icon {display: grid; justify-items: center; gap: 0;}
+.lemma-tutor .kb .rows[data-layout="ipad"] .k.fn .ip-hide-icon svg + svg {width: 13px; height: 13px; margin-top: -3px;}
+.lemma-tutor .kb .rows[data-layout="ipad"] .row.catbar .ip-hide {flex: 0 0 56px;}
+
+/* The short phone layout fits four key rows and the category and suggestion strips.
+   The composer already reserves the bottom safe area. */
+@media (min-width:560px) and (max-height:480px) and (orientation:landscape) {
+ :where(html[data-v7-beta]) .lemma-tutor .kb[data-surface="keys"]:not([data-keyboard-layout="ipad"]) {
+  --tutor-math-category-height:28px;
+  --cell:min(30px,calc((45dvh - var(--v7-touch) - var(--tutor-math-category-height) - 4px) / 4));
+  max-block-size:45dvh;
+  padding-block-end:4px;
+ }
+ :where(html[data-v7-beta]) .lemma-tutor .kb[data-surface="keys"]:not([data-keyboard-layout="ipad"]) > .rows {
+  padding-block-end:0;
+  min-block-size:0;
+ }
+ :where(html[data-v7-beta]) .lemma-tutor .kb[data-surface="keys"]:not([data-keyboard-layout="ipad"]) .rows[data-view="Analysis"] .grid {
+  grid-template-columns:repeat(9,minmax(0,1fr));
+ }
+ :where(html[data-v7-beta]) .lemma-tutor .kb[data-surface="keys"]:not([data-keyboard-layout="ipad"]) .cats button {
+  min-block-size:var(--tutor-math-category-height);
+  font-size:14px;
+  white-space:nowrap;
+ }
+ :where(html[data-v7-beta]) .lemma-tutor .kb[data-surface="keys"]:not([data-keyboard-layout="ipad"]) .grid .k.txt {font-size:14px;}
+ :where(html[data-v7-beta]) .lemma-tutor .kb[data-surface="keys"]:not([data-keyboard-layout="ipad"]) .grid .k.txt .kl {padding:2px 4px;}
+ :where(html[data-v7-beta]) .lemma-tutor .kb[data-surface="keys"]:not([data-keyboard-layout="ipad"]) .k::before {inset-block:2px;}
+ :where(html[data-v7-beta]) .lemma-tutor .kb[data-surface="keys"]:not([data-keyboard-layout="ipad"]) .k sup {top:2px;}
+ :where(html[data-v7-beta]) .lemma-tutor .kb[data-surface="keys"]:not([data-keyboard-layout="ipad"]) .k.ch {font-size:clamp(14px,var(--cell) * .66,20px);}
+ :where(html[data-v7-beta]) .lemma-tutor .kb[data-surface="keys"]:not([data-keyboard-layout="ipad"]) .k:is(.fn,.go) svg {inline-size:18px;block-size:18px;}
 }

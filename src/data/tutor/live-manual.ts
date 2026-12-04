@@ -4,10 +4,13 @@ import {tutorConnectorGrantHash} from '../../../supabase/functions/_shared/tutor
 import {unresolvedTutorImageIds,type TutorAttachment} from './attachment-types'
 import {tutorLocalScopeActive,writeTutorLocal} from './local-storage'
 import type {TutorComposerDraft,TutorContextSelection} from './turn-model'
-import type {ConnectorDelivery,ManualTutor,TutorThreadView} from './manual-api'
+import {tutorMessageKey,withTutorMessageDeletions,type ConnectorDelivery,type ManualTutor,type QuestionnaireSave,type TutorFollowUp,type TutorThreadView} from './manual-api'
+import type {TutorQuestionnaire} from '../../../supabase/functions/_shared/tutor-questionnaire'
+import {readTutorAcceptedSpans,type TutorAcceptedSpan} from '../../../supabase/functions/_shared/tutor-answer'
+import {readAnswerAid, type TutorAnswerAid} from '../../../supabase/functions/_shared/tutor-answer-aids'
 
-type Scope={ownerId:string;generation:number;pathId:string;checkpointId:string;readOnly?:boolean}
-type Command={operation:string;operationId:string;connectorOperationId?:string;attachments?:readonly TutorAttachment[];[key:string]:unknown}
+type Scope={ownerId:string;generation:number;pathId:string;checkpointId:string;sittingId?:string;readOnly?:boolean}
+type Command={operation:string;operationId:string;connectorOperationId?:string;attachments?:readonly TutorAttachment[];acceptedSpans?:readonly TutorAcceptedSpan[];[key:string]:unknown}
 type RpcResult={status:string;operationId:string;grantId?:string;turnId?:string;version?:number;expiresAt?:string}
 type ConnectorReceipt=Pick<ConnectorDelivery,'grantId'|'expiresAt'>
 type ConnectorIntent={operationId:string;version:number;receipt?:ConnectorReceipt}|{stopped:true}
@@ -29,6 +32,8 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
  const scopeKey=JSON.stringify([scope.ownerId,scope.pathId,scope.checkpointId])
  const prefix='lemma.tutor.pending.v1:'+scopeKey+':',cacheKey='lemma.tutor.confirmed.v1:'+scopeKey
  const connectorPrefix='lemma.tutor.connector.v1:'+scopeKey+':'
+ const removedKey='lemma.tutor.draft:'+scopeKey+':removed-messages'
+ const acknowledgedRemovals=new Set<string>()
  let closed=false
  let readSequence=0,confirmedRead=0
  function active(){
@@ -47,7 +52,8 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
   try{return await next}
   finally{if(connectorLocks.get(connectorPrefix)===next)connectorLocks.delete(connectorPrefix)}
  }
- const target={p_owner:scope.ownerId,p_slug:scope.pathId,p_checkpoint:scope.checkpointId}
+ const target={p_owner:scope.ownerId,p_slug:scope.pathId,p_checkpoint:scope.sittingId?null:scope.checkpointId,...(scope.sittingId?{p_sitting:scope.sittingId}:{})}
+ const tutorRpcName=(name:string)=>scope.sittingId?'exam_'+name:name
  function pending(){
   active()
   const rows:Command[]=[]
@@ -70,13 +76,20 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
  function cached():TutorThreadView|undefined {
   try {return JSON.parse(localStorage.getItem(cacheKey)??'null')??undefined} catch {return undefined}
  }
+ function removedMessages(){
+  let saved:unknown
+  try {saved=JSON.parse(localStorage.getItem(removedKey)??'null')}catch{/* The server also filters confirmed removals. */}
+  return new Set([...acknowledgedRemovals,...(Array.isArray(saved)?saved.filter((key):key is string=>typeof key==='string'):[])])
+ }
  function offlineState():TutorThreadView {
   const saved=cached()
   return {...saved,head:saved?.head??{threadId:null,lastSequence:0,pendingTurnId:null},
    turns:saved?.turns??[],recoveredDrafts:saved?.recoveredDrafts??[],canSubmit:false,canConnect:false,offline:true,outbox:outbox()}
  }
  function usable(thread:TutorThreadView):TutorThreadView {
-  return scope.readOnly?{...thread,canSubmit:false,canConnect:false}:thread
+  const removed=removedMessages()
+  const flags=scope.readOnly?{canSubmit:false,canConnect:false}:{}
+  return {...thread,...flags,turns:withTutorMessageDeletions(thread.turns,removed)}
  }
  function readTime(value:string){
   const fraction=/\.(\d+)(?:Z|[+-]\d{2}:?\d{2})$/.exec(value)?.[1]??''
@@ -109,7 +122,7 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
   localStorage.removeItem(prefix+command.operationId)
  }
  function rpcCommand(command:Command){
-  const {connectorOperationId:_,attachments:__ ,...request}=command
+  const {connectorOperationId:_,attachments:__,acceptedSpans:___,...request}=command
   return request
  }
  async function dispatch(command:Command,persist=false):Promise<RpcResult>{
@@ -123,9 +136,11 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
    if(remembered!==null && remembered!==serialized)throw new Error('This pending operation changed.')
    writeTutorLocal(scope,key,serialized)
   }
-  const {data,error}=command.attachments
-   ?await client.rpc('tutor_owner_ink_command',{...target,p_command:rpcCommand(command),p_attachments:command.attachments})
-   :await client.rpc('tutor_owner_command',{...target,p_command:rpcCommand(command)})
+  const {data,error}=!scope.sittingId&&command.acceptedSpans?.length
+   ?await client.rpc('tutor_owner_assisted_start',{...target,p_command:rpcCommand(command),p_attachments:command.attachments??null,p_spans:command.acceptedSpans})
+   :command.attachments
+   ?await client.rpc(tutorRpcName('tutor_owner_ink_command'),{...target,p_command:rpcCommand(command),p_attachments:command.attachments})
+   :await client.rpc(tutorRpcName('tutor_owner_command'),{...target,p_command:rpcCommand(command)})
   active()
   if(error){
    // Database rejection has no partial effect. Keep unknown transport outcomes retriable.
@@ -141,7 +156,7 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
  async function recover(command:Command):Promise<RpcResult>{
   active()
   // This endpoint only reads committed receipts. It cannot submit an unseen operation.
-  const {data,error}=await client.rpc('tutor_owner_receipt',{...target,p_command:rpcCommand(command)})
+  const {data,error}=await client.rpc(tutorRpcName('tutor_owner_receipt'),{...target,p_command:rpcCommand(command)})
   active()
   if(error)throw new TutorRpcError(error.code,'Could not check the saved tutor receipt. Your submission was kept.')
   const result=data as RpcResult
@@ -159,7 +174,10 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
  function start(id:string,draft:TutorComposerDraft,sequence:number):Command {
   const objective=draft.selectedContext.find(selection=>selection.kind==='checkpoint')?.excerpt
   const source=draft.selectedContext.find(selection=>selection.kind==='source')
+  const acceptedSpans=readTutorAcceptedSpans(draft.question,draft.acceptedSpans)
   return {operation:'start',operationId:id,expectedVersion:sequence,question:draft.question,
+   ...(!scope.sittingId&&acceptedSpans.length?{acceptedSpans}:{}),
+   ...(draft.answerMeta?{answerMeta:draft.answerMeta}:{}),
    ...(draft.attachments?.length?{attachments:draft.attachments}:{}),
    ...(draft.localExcerpt?{localExcerpt:draft.localExcerpt.text}:{}),...(objective?{objective}:{}),...(source?{source}:{})}
  }
@@ -205,11 +223,17 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
  }
  return {
   close(){closed=true},
+  readSaved(){
+   active()
+   const saved=cached()
+   if(!saved?.head||!Array.isArray(saved.turns)||!Array.isArray(saved.recoveredDrafts))return
+   return {...usable(saved),canSubmit:false,canConnect:false}
+  },
   async resume(before,reconcile=false,connectorUrl){
    active()
    const request=++readSequence
    async function read(cursor?:number):Promise<TutorThreadView> {
-    const response=await client.rpc('tutor_thread_state',{...target,p_before:cursor??null})
+    const response=await client.rpc(tutorRpcName('tutor_thread_state'),{...target,p_before:cursor??null})
     active()
     if(response.error){
      if(!response.status || response.status>=500)throw new TypeError('Tutor is offline.')
@@ -221,7 +245,7 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
    try {thread=await read(before)}
    catch (error){
     active()
-    if(before===undefined && error instanceof TypeError)return offlineState()
+    if(before===undefined && error instanceof TypeError)return usable(offlineState())
     throw error
    }
    if(before!==undefined)return usable(thread)
@@ -348,6 +372,60 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
   },
   async proposeCard(turnId,version,front,back){
    if((await dispatch(write('suggest_card',turnId,version,{front,back}),true)).status!=='proposed')throw new Error('Card proposal was not saved.')
+  },
+  async deleteMessages(messages){
+   writable()
+   const {data,error}=await client.rpc(tutorRpcName('tutor_delete_messages'),{...target,p_messages:messages})
+   active()
+   if(error||data!==true)throw new Error('Could not confirm the message deletion. Try again.')
+   for(const message of messages)acknowledgedRemovals.add(tutorMessageKey(message))
+   try {writeTutorLocal(scope,removedKey,JSON.stringify([...removedMessages()]))}catch{active()}
+  },
+  followups:{
+   async list(){
+    active()
+    const {data,error}=await client.rpc(tutorRpcName('tutor_followup_state'),target)
+    active()
+    if(error)throw new Error('Could not open your extra messages.')
+    const removed=removedMessages()
+    return Array.isArray(data)?(data as TutorFollowUp[]).filter(message=>!removed.has(tutorMessageKey({kind:'followup',id:message.id}))):[]
+   },
+   async add(turnId,messageId,body){
+    writable()
+    const {data,error}=await client.rpc(tutorRpcName('tutor_followup_add'),{...target,p_turn:turnId,p_message:messageId,p_body:body})
+    active()
+    if(error)throw new TutorRpcError(String(error.code??''),error.code==='40001'
+     ?'The tutor has just replied. Send this as your next answer.'
+     :error.code==='22023'?'Wait for the tutor to reply before posting more.':'Could not confirm your message. It is still in the box.')
+    return (data as {followup:TutorFollowUp}).followup
+   },
+  },
+  /** N234: the tutor's answer aids on this thread, oldest turn first. */
+  answerAids:scope.sittingId?undefined:{
+   async list(){
+    active()
+    const {data,error}=await client.rpc('tutor_answer_aid_state',target)
+    active()
+    if(error)throw new Error('Could not open the tutor\'s answer aids.')
+    return Array.isArray(data)?data.map(readAnswerAid).filter((aid):aid is TutorAnswerAid=>aid!==undefined):[]
+   },
+  },
+  questionnaires:{
+   async list(){
+    active()
+    const {data,error}=await client.rpc(tutorRpcName('tutor_questionnaire_state'),target)
+    active()
+    if(error)throw new Error('Could not open the tutor\'s questionnaires.')
+    return Array.isArray(data)?data as TutorQuestionnaire[]:[]
+   },
+   async save(id,expectedVersion,answers,submit){
+    writable()
+    const {data,error}=await client.rpc('tutor_questionnaire_save',{p_owner:scope.ownerId,p_questionnaire:id,
+     p_expected_version:expectedVersion,p_answers:answers,p_submit:submit})
+    active()
+    if(error)throw new TutorRpcError(String(error.code??''),error.code==='22023'?'Answer every question before submitting.':'Your answers were not saved yet.')
+    return data as QuestionnaireSave
+   },
   },
  }
 }

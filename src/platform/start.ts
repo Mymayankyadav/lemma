@@ -1,5 +1,6 @@
 import {deviceToken} from '../data/study/live';
 import {authGeneration,authOwner,publishAuth} from '../data/authBoundary';
+import {readDeviceSession} from '../data/deviceSession';
 /**
  * N123 · the Android app's start-up: loaded with a dynamic import from main.tsx only when `isNative()`, so none of
  * this (or any `@capacitor/*` module) is in the web bundle's first load.
@@ -16,18 +17,22 @@ import {getThoughtApi} from '../data/parked-thoughts';
 import {FOCUS_CHANGED, announceFocusChange} from '../app/v7/focus';
 import {toast} from '../ui/Toast';
 import type {LemmaNativePlugin} from './bridge';
-import {lemmaNative} from './bridge';
+import {platformPort} from './port';
 import {DEVICE_PREFS_CHANGED, checkForUpdate, readDevicePref} from './device';
 import {backStep, closeTopLayer, hasOpenLayer, routeFromUrl, wantsBackHandler} from './links';
+import {topLayerOwnsHistory} from '../ui/v7/layers';
 import {nativeTimerState, replayTimerActions} from './timer';
 import {createPushRegistrar, resetPushRegistration, serverDelivers, syncPushToken} from './push';
 import {whenRootPainted} from './splash';
 import {planReminders} from './reminders';
 import {calendarEvents, SYNC_AHEAD_MS, SYNC_BACK_MS} from './calendar';
-import {holdCaptureText, holdSharedSources, routeShare, sharedItems} from './share';
+import {MONEY_SHARE_RECEIVED, holdCaptureText, holdMoneyShare, holdSharedSources, routeShare, sharedItems} from './share';
+import {isFlagOn} from '../flags';
 import {offerNotificationsOnce} from './permissions';
 import {askDrift} from './drift';
 import {createNativeSessionSync} from './session';
+import {drainMoneyIntake, MONEY_INTAKE_CHANGED} from './money';
+import {SURFACE_BETA_CHANGED} from '../app/surfaceBetaPreference';
 
 const DRIFT_MS = 2 * 60_000;
 let native: LemmaNativePlugin;
@@ -42,10 +47,10 @@ function go(path: string): void {
   if (route() !== path) window.location.hash = '#' + path;
 }
 /** Open the Capture sheet once Today's shell is there to listen (it may still be loading after a cold start). */
-function openCapture(): void {
+function openCapture(epoch = authGeneration()): void {
   let tries = 0;
   const attempt = () => {
-    if (document.querySelector('dialog[open]')) return;
+    if (epoch !== authGeneration() || document.querySelector('dialog[open]')) return;
     window.dispatchEvent(new Event('v7:capture'));
     if (++tries < 8) window.setTimeout(attempt, 250 * tries);
   };
@@ -142,25 +147,48 @@ export async function syncCalendar(): Promise<void> {
 async function takeShares(): Promise<void> {
   // N126: this runs on every return to the app; with nothing shared (or the list unreadable) it stays silent.
   // Only a share that was actually received and could not be opened is reported.
+  const epoch = authGeneration();
   const items = await sharedItems(native);
   for (const item of items) {
+    if (epoch !== authGeneration()) return;
     try {
-      const target = routeShare(item);
+      const target = routeShare(item, {money: isFlagOn('money')});
       if (target.kind === 'capture') {
         holdCaptureText(target.text);
         go('/');
-        openCapture();
-      } else if (target.kind === 'new-path') {
+        openCapture(epoch);
+      } else if (target.kind === 'money-ask') {
+        const {setMoneyCaptureText} = await import('../data/money/capture');
+        if (epoch !== authGeneration()) return;
+        setMoneyCaptureText(target.text);
+        go('/money/ask');
+      } else if (target.kind === 'new-path' || target.kind === 'money-import' || target.kind === 'money-share') {
+        if (target.files.length > 10 || target.files.some(file => file.size > 20 * 1024 * 1024)) throw new Error('Shared file limit exceeded');
         const {Capacitor} = await import('@capacitor/core');
+        if (epoch !== authGeneration()) return;
         const files = await Promise.all(target.files.map(async file => {
           const blob = await (await fetch(Capacitor.convertFileSrc(file.path))).blob();
+          if (blob.size > 20 * 1024 * 1024) throw new Error('Shared file limit exceeded');
           return new File([blob], file.name, {type: file.mime || blob.type});
         }));
-        holdSharedSources(files);
+        if (epoch !== authGeneration()) return;
         await native.shareAck({paths:target.files.map(file=>file.path)}).catch(()=>undefined);
-        go('/projects/new');
-      } else toast(target.reason, {tone: 'danger'});
-    } catch {toast('Lemma could not open what was shared. Try again.', {tone: 'danger'});}
+        if (epoch !== authGeneration()) return;
+        if (target.kind === 'money-import') {
+          const {setMoneyImportFile} = await import('../features/money/importFile');
+          if (epoch !== authGeneration()) return;
+          setMoneyImportFile(files[0]); go('/money/import');
+        } else if (target.kind === 'money-share') {
+          holdMoneyShare(files);
+          go('/money/share');
+          window.dispatchEvent(new Event(MONEY_SHARE_RECEIVED));
+        }
+        else { holdSharedSources(files); go('/projects/new'); }
+      } else if (target.kind === 'unsupported') toast(target.reason, {tone: 'danger'});
+    } catch {
+      if (epoch !== authGeneration()) return;
+      toast('Lemma could not open what was shared. Try again.', {tone: 'danger'});
+    }
   }
 }
 
@@ -246,7 +274,8 @@ async function connectSession(): Promise<void> {
       onReady: target => {
         dismissFailure?.(); dismissFailure = undefined;
         if (!target.session) return;
-        void syncPush(); void replayActions(); void scheduleReminders(); void syncCalendar();
+        window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));
+        void syncPush(); void replayActions(); void scheduleReminders(); void syncCalendar(); void drainMoneyIntake();
       },
       onFailure: (target, retry) => {
         dismissFailure?.();
@@ -256,7 +285,8 @@ async function connectSession(): Promise<void> {
         {tone: 'danger', duration: 15_000, action: {label: 'Retry', onClick: retry}});
       },
     });
-    db.auth.onAuthStateChange((_event, session) => {
+    db.auth.onAuthStateChange((event, session) => {
+      if (event === 'INITIAL_SESSION' && !session && readDeviceSession()) return;
       publishAuth(session?.user?{id:session.user.id,email:session.user.email}:null);
       cached = null; resetPushRegistration(); dismissFailure?.(); dismissFailure = undefined;
       const ownerId = session?.user.id ?? null;
@@ -278,7 +308,7 @@ async function welcome(): Promise<void> {
 }
 
 export async function startNative(): Promise<void> {
-  native = await lemmaNative();
+  native = await platformPort.native();
   void welcome().catch(() => undefined);
   const {App} = await import('@capacitor/app');
 
@@ -302,7 +332,8 @@ export async function startNative(): Promise<void> {
   if (launch?.url) openLink(launch.url);
 
   await App.addListener('backButton', ({canGoBack}) => {
-    const step = backStep({layerOpen: hasOpenLayer(), route: route(), canGoBack});
+    const layerOpen = hasOpenLayer() && !(canGoBack && topLayerOwnsHistory());
+    const step = backStep({layerOpen, route: route(), canGoBack});
     if (step === 'close-layer') closeTopLayer();
     else if (step === 'history-back') window.history.back();
     else if (step === 'home') go('/');
@@ -337,6 +368,7 @@ export async function startNative(): Promise<void> {
     void replayActions();
     void syncPush();
     void takeShares();
+    void drainMoneyIntake();
     void syncCalendar();
     void checkDrift();
   });
@@ -346,6 +378,13 @@ export async function startNative(): Promise<void> {
   // N163: Firebase issued (or changed) this phone's token; a push changed the timer notification while the app was closed.
   await native.addListener('pushToken', () => {void syncPush();});
   await native.addListener('timerChanged', () => {announceFocusChange();});
+  await native.addListener('moneyObservation', () => {
+    window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));
+    void drainMoneyIntake();
+  });
+  await native.addListener('moneyIntakeCoverage', () => {window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));});
+  window.addEventListener('online', () => {void drainMoneyIntake();});
+  window.addEventListener(SURFACE_BETA_CHANGED, () => {void drainMoneyIntake();});
   void syncPush();
   window.addEventListener(FOCUS_CHANGED, () => {void syncTimer();});
   window.addEventListener(DEVICE_PREFS_CHANGED, () => {void syncCalendar();});

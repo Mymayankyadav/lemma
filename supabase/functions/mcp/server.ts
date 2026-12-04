@@ -8,6 +8,7 @@ import { prune } from './schema-prune.ts';
 import { packet } from './packet.ts';
 import { get, readPages, search } from './tools/read.ts';
 import { study } from './tools/study.ts';
+import { quickCaptureFile } from './tools/quick-captures.ts';
 import type {TutorConnector} from './tutor-connector.ts';
 import { savePages } from './tools/transcribe.ts';
 import { startSession, saveProgress, endSession, proposeCards, proposeCardEdits, proposePlan, proposePlanChange, createProject, proposals, decide } from './tools/write.ts';
@@ -35,12 +36,17 @@ export function buildServer(c:Context,tutor?:TutorConnector):McpServer{
   const register=(n:string,description:string,schema:any,readOnly:boolean,fn:(a:any,ctx:Context)=>Promise<string>)=>{
     m.registerTool(n,{description,inputSchema:lean(schema),annotations:readOnly?noop:write},async(a:any,toolContext)=>{
       try{
-        if(n==='get'&&(a.what==='tutor_turn'||a.what==='tutor_next'||a.what==='tutor_attachment')){
+        if(n==='get'&&(a.what==='tutor_turn'||a.what==='tutor_next'||a.what==='tutor_attachment'||a.what==='tutor_questionnaires'||a.what==='tutor_followups'||a.what==='tutor_answer_aids')){
           if(!tutor)throw Error('Tutor connector unavailable.');
+          if(a.what==='tutor_followups')return {content:[{type:'text' as const,text:await tutor.followups(a.id)}]};
+          if(a.what==='tutor_questionnaires')return {content:[{type:'text' as const,text:await tutor.questionnaires(a.id)}]};
+          if(a.what==='tutor_answer_aids')return {content:[{type:'text' as const,text:await tutor.answerAidList(a.id)}]};
           if(a.what==='tutor_attachment')return {content:await tutor.attachment(a.id)};
-          if(a.what==='tutor_turn')return {content:await tutor.content(a.id)};
+          if(a.what==='tutor_turn')return {content:await tutor.content(a.id,a.cursor)};
           return {content:[{type:'text' as const,text:await tutor.next(a.id,toolContext.mcpReq.signal)}]};
         }
+        // N303: a quick capture's photo comes back as an image block, like a tutor attachment.
+        if(n==='get'&&a.what==='quick_capture_file')return {content:await quickCaptureFile(c,a.id)};
         const ctx:Context=readOnly?c:{...c,batch:[]};
         let result=await fn(a,ctx);
         let action:number|null=null;
@@ -81,6 +87,12 @@ export function buildServer(c:Context,tutor?:TutorConnector):McpServer{
       if(args.command.resource==='tutor_turns'){
         if(!tutor)throw Error('Tutor connector unavailable.');
         receipt=await tutor.write(args);
+      }else if(args.command.resource==='tutor_answer_aids'){
+        if(!tutor)throw Error('Tutor connector unavailable.');
+        receipt=await tutor.setAnswerAids(args);
+      }else if(args.command.resource==='tutor_questionnaires'){
+        if(!tutor)throw Error('Tutor connector unavailable.');
+        receipt=await tutor.attachQuestionnaire(args);
       }else receipt=await study(c,args);
       return {content:[{type:'text' as const,text:JSON.stringify(receipt)}]};
     }catch(err){
@@ -90,7 +102,7 @@ export function buildServer(c:Context,tutor?:TutorConnector):McpServer{
   register('resume',"Resume.",z.object({
     project:optProject,mix:z.boolean().optional(),brief:z.boolean().optional()
   }),true,(a,ctx)=>packet(ctx,a));
-  register('get',"Read, including tutor_turn.",z.object({
+  register('get',"Read.",z.object({
     what:z.enum(['plan','plan_revisions','checkpoint','session','sources','outline','cards','feedback','concepts','projects','prompt','diagnostics','study_entries','calendar_blocks','tasks','resources'])
       .or(S().regex(/^[a-z][a-z0-9_]{0,60}$/)),project:optProject,
     id:S().max(120).optional(),limit:z.number().int().min(1).max(50).optional(),

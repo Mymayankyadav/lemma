@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type CSSProperties,type PointerEvent as ReactPointerEvent} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {readWeekdayMinutes,saveWeekdayMinutes,weekdayOwner,type WeekdayEdit} from '../../data/study-weekdays';
 import {readCapacityOverrides} from '../../data/adaptive/capacity-override';
@@ -6,11 +6,19 @@ import {Button,Sheet} from '../../ui/v7/components';
 import {addDays,studyDay} from '../../lib/calendar';
 import {useSettings} from '../../data/hooks';
 import {formatDuration} from '../../lib/format';
+import {useSurfaceBeta} from '../../app/surfaceBeta';
+import './weekday-capacity.css';
 
 const days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const DAY_MINUTES=1440;
+const PAINTER_UNIT=15;
+const PAINTER_SPAN=Math.log1p(DAY_MINUTES/PAINTER_UNIT);
+const painterLevel=(minutes:number)=>Math.log1p(minutes/PAINTER_UNIT)/PAINTER_SPAN;
+
 export function WeekdayCapacity({requested=false,onOpen}: {requested?:boolean;onOpen?:()=>void}={}){
  const [open,setOpen]=useState(false),[inputs,setInputs]=useState<string[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [copying,setCopying]=useState(false);
+ const beta=useSurfaceBeta();
  const owner=weekdayOwner(),cache=useQueryClient(),settings=useSettings(),lock=useRef(false);
  const pref=useQuery({queryKey:['study-weekdays',owner],queryFn:readWeekdayMinutes,enabled:!!owner});
  const key='lemma.study.weekday-edit.v1.'+owner;
@@ -35,6 +43,12 @@ export function WeekdayCapacity({requested=false,onOpen}: {requested?:boolean;on
  const order=Array.from({length:7},(_,index)=>(first+index)%7);
  function setMinutes(index:number,minutes:number) {
   setInputs(before=>before.map((value,at)=>at===index?String(minutes):value));
+ }
+ function paint(index:number,event:ReactPointerEvent<HTMLInputElement>) {
+  const box=event.currentTarget.previousElementSibling?.getBoundingClientRect();
+  if(!box?.height)return;
+  const level=Math.max(0,Math.min(1,(box.bottom-event.clientY)/box.height));
+  setMinutes(index,Math.round(PAINTER_UNIT*Math.expm1(level*PAINTER_SPAN)));
  }
  function applyPreset(preset:'weekday'|'weekend') {
   setInputs(before=>days.map((_,index)=>String(
@@ -80,14 +94,30 @@ export function WeekdayCapacity({requested=false,onOpen}: {requested?:boolean;on
   {open&&<Sheet open onClose={()=>{if(!lock.current)setOpen(false);}} title="Weekday study minutes" footer={<>
    <Button disabled={busy||copying} onClick={()=>setOpen(false)}>Cancel</Button>
    <Button variant="primary" disabled={copying} loading={busy} onClick={()=>{void save();}}>Save availability</Button></>}>
-   <div className="v7-capacity-painter" aria-label="Weekday study time">
-    {order.map(index=><label key={index}>
-     <span aria-hidden="true">{formatDuration(Number(inputs[index]??0))}</span>
-     <input type="range" min={0} max={1440} step={1} disabled={busy||copying}
-      value={Number(inputs[index]??0)} aria-label={days[index]} aria-valuetext={formatDuration(Number(inputs[index]??0))}
-      onChange={event=>setMinutes(index,event.target.valueAsNumber)}/>
-     <span>{days[index].slice(0,3)}</span>
-    </label>)}
+   <div className="v7-capacity-painter" data-brush={beta||undefined} role="group" aria-label="Weekday study time">
+    {order.map(index=>{
+     const minutes=Number(inputs[index]??0),label=formatDuration(minutes);
+     // The display has room for ordinary sessions. The underlying control still holds whole minutes.
+     const slider=<input type="range" min={0} max={DAY_MINUTES} step={1} disabled={busy||copying}
+      value={minutes} aria-label={days[index]} aria-valuetext={label}
+      onChange={event=>setMinutes(index,event.target.valueAsNumber)}
+      onPointerDown={beta?event=>{
+       if(event.button!==0)return;
+       event.preventDefault();
+       event.currentTarget.focus({preventScroll:true});
+       event.currentTarget.setPointerCapture(event.pointerId);
+       paint(index,event);
+      }:undefined}
+      onPointerMove={beta?event=>{if(event.currentTarget.hasPointerCapture(event.pointerId))paint(index,event);}:undefined}/>;
+     return <label key={index}>
+      <span aria-hidden="true">{label}</span>
+      {beta?<span className="v7-capacity-range" data-empty={minutes===0||undefined}
+       style={{'--v7-capacity-level':painterLevel(minutes)*100+'%'} as CSSProperties}>
+       <span className="v7-capacity-rail" aria-hidden="true"/>{slider}
+      </span>:slider}
+      <span>{days[index].slice(0,3)}</span>
+     </label>;
+    })}
    </div>
    <div className="v7-capacity-presets">
     <Button small disabled={busy||copying} onClick={()=>applyPreset('weekday')}>Weekdays 1 h</Button>

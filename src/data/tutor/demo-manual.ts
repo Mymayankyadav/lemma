@@ -1,4 +1,5 @@
 import { getDemoProfile, getMode } from '../mode'
+import {tutorMessageKey,withTutorMessageDeletions,type TutorMessageRef} from './manual-api'
 import {
   finalizeTutorTurn, previewManualTutorImport, submitTutorTurn,
   type TutorComposerDraft, type TutorReplyDraft, type TutorThreadHead, type TutorTurn,
@@ -12,6 +13,7 @@ type DemoThread = Readonly<{
   head: TutorThreadHead
   turns: readonly TutorTurn[]
   recoveredDrafts: readonly TutorReplyDraft[]
+  deletedMessages?: readonly string[]
 }>
 
 function assertDemo() {
@@ -75,7 +77,18 @@ export async function openDemoManualTutor(scope: DemoCheckpointScope) {
 
   return {
     close: () => db.close(),
-    resume: () => transact('readonly', thread => ({ result: thread })),
+    resume: () => transact('readonly', thread => ({ result: {
+      ...thread, turns: withTutorMessageDeletions(thread.turns,new Set(thread.deletedMessages)),
+    } })),
+    deleteMessages: (messages: readonly TutorMessageRef[]) => transact('readwrite', thread => {
+      const valid = messages.every(message => thread.turns.some(turn =>
+        message.kind === 'question' ? turn.id === message.id :
+          message.kind === 'reply' && turn.status === 'completed' && turn.finalReply.messageId === message.id,
+      ))
+      if (!valid) throw new Error('One of the selected messages is unavailable.')
+      const deletedMessages = [...new Set([...(thread.deletedMessages ?? []), ...messages.map(tutorMessageKey)])]
+      return { result: undefined, next: { ...thread, deletedMessages } }
+    }),
     submit: (turnId: string, draft: TutorComposerDraft) =>
       transact<ReturnType<typeof submitTutorTurn> | { kind: 'duplicate-turn' }>('readwrite', thread => {
         if (thread.turns.some(turn => turn.id === turnId)) return { result: { kind: 'duplicate-turn' } }
@@ -89,7 +102,9 @@ export async function openDemoManualTutor(scope: DemoCheckpointScope) {
       transact<ReturnType<typeof finalizeTutorTurn> | { kind: 'unknown-turn' }>('readwrite', thread => {
         const turn = thread.turns.find(row => row.id === turnId)
         if (!turn) return { result: { kind: 'unknown-turn' } }
-        const candidate = previewManualTutorImport(turnId, messageId, body)
+        const imported = previewManualTutorImport(turnId, messageId, body)
+        const seconds=scope.checkpointId.startsWith('exam:')?Number(/^Timed: (\d{1,4}) seconds/m.exec(body)?.[1]):0
+        const candidate=seconds>=1&&seconds<=3600?{...imported,timedSeconds:seconds}:imported
         if (
           turn.status === 'completed' && turn.finalReply.messageId === messageId && turn.finalReply.body === body
         ) return { result: { kind: 'completed', head: thread.head, turn } }

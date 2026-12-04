@@ -2,7 +2,9 @@ import {expect, test, type CDPSession, type Locator, type Page} from '@playwrigh
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
 import {createWritingAidModel, updateWritingAidModel} from '../../src/features/tutor/writingAid/learning';
 
-const routes = '/lemma/?demo=1&flags=v7Shell,v6Shell,tutorScratch#';
+// N223: suggestions are always on with no settings and no grey text by default; this spec keeps testing the settings and
+// the grey-text continuation behind their flags.
+const routes = '/lemma/?demo=1&flags=v7Shell,v6Shell,tutorScratch,proofAssistGhost,writingAidSettings#';
 const tutor = routes + '/p/real-analysis/cp/CP4/tutor';
 
 async function openAnswer(page: Page) {
@@ -50,6 +52,11 @@ const editPreview = (page: Page) => page.locator('[data-writing-aid-edit]');
 const ghostPreview = (page: Page) => page.locator('[data-writing-aid-ghost]');
 const undoButton = (page: Page) => page.getByRole('button', {name: 'Undo suggestion', exact: true});
 const floating = (page: Page) => page.locator('.writing-aid-floating');
+// N221 (Owner): the strip's right end is Equation mode now; Refresh suggestions is in Session actions.
+const refreshSuggestions = async (page: Page) => {
+  await page.getByRole('button', {name: 'Session actions', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Study session', exact: true}).getByRole('button', {name: 'Refresh suggestions', exact: true}).click();
+};
 const dismissButton = (page: Page) => page.getByRole('button', {name: 'Dismiss suggestion', exact: true});
 const ghostClipping = (page: Page) => page.locator('.writing-editor-mirror').evaluate(node => {
   const range = document.createRange();
@@ -70,15 +77,15 @@ async function storedModel(page: Page) {
 }
 
 async function useFasterTyping(page: Page) {
-  await page.getByRole('button', {name: 'Edit answer', exact: true}).click();
-  await page.getByRole('dialog', {name: 'Answer actions', exact: true})
+  await page.getByRole('button', {name: 'Session actions', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Study session', exact: true})
     .getByRole('button', {name: 'Writing assistance', exact: true}).click();
   await page.getByRole('dialog', {name: 'Writing assistance', exact: true})
     .getByRole('radio', {name: /^Faster typing\b/}).check();
   await page.keyboard.press('Escape');
 }
 
-const offeredWords = async (page: Page) => wordStrip(page).locator('button:enabled').evaluateAll(nodes =>
+const offeredWords = async (page: Page) => wordStrip(page).locator('button[data-typeahead-kind="word"]:enabled').evaluateAll(nodes =>
   nodes.map(node => node.getAttribute('aria-label')!.replace(/^Insert /, '')));
 const surfaceItemWeight = (model: Awaited<ReturnType<typeof storedModel>>, surface: string) =>
   Object.entries(model?.model.weights ?? {}).filter(([key]) => key.startsWith('item:' + surface + ':'))
@@ -113,16 +120,20 @@ test('keyboard refresh replaces the displayed words and records feedback on thos
   const answer = await openAnswer(page);
   await useFasterTyping(page);
   await typeDraft(page, answer, 'I think the re');
-  await expect.poll(async () => (await offeredWords(page)).length).toBe(3);
+  const literal = wordStrip(page).getByRole('button', {name: 'Keep re', exact: true});
+  await expect(literal).toBeVisible();
+  await expect.poll(async () => (await offeredWords(page)).length).toBe(2);
   const first = await offeredWords(page);
-  expect(new Set(first).size).toBe(3);
+  expect(new Set(first).size).toBe(2);
   const before = await storedModel(page);
-  await page.getByRole('button', {name: 'Refresh suggestions', exact: true}).click();
+  await refreshSuggestions(page);
   await expect.poll(async () => {
     const words = await offeredWords(page);
     return words.length > 0 && words.join('|') !== first.join('|');
   }).toBe(true);
   const next = await offeredWords(page);
+  await expect(literal).toBeVisible();
+  expect((await storedModel(page))?.model.weights['item:word:re']).toEqual(before?.model.weights['item:word:re']);
   expect(next.length).toBeGreaterThan(0);
   expect(next.every(word => !first.includes(word))).toBe(true);
   await expect(answer).toHaveJSProperty('textContent', 'I think the re');
@@ -138,7 +149,8 @@ test('a typed different word revokes its earlier visible offers and records weak
   const answer = await openAnswer(page);
   await useFasterTyping(page);
   await typeDraft(page, answer, 'I think the re');
-  await expect.poll(async () => (await offeredWords(page)).length).toBe(3);
+  await expect(wordStrip(page).getByRole('button', {name: 'Keep re', exact: true})).toBeVisible();
+  await expect.poll(async () => (await offeredWords(page)).length).toBe(2);
   const first = await offeredWords(page);
   const before = await storedModel(page);
   // Exposure requires a short dwell before continuing to type.
@@ -209,11 +221,12 @@ test('learned writing preferences can be paused and forgotten without changing t
   const answer = await openAnswer(page);
   await useFasterTyping(page);
   await typeDraft(page, answer, 'I think the re');
-  await expect.poll(async () => (await offeredWords(page)).length).toBe(3);
-  await page.getByRole('button', {name: 'Refresh suggestions', exact: true}).click();
+  await expect(wordStrip(page).getByRole('button', {name: 'Keep re', exact: true})).toBeVisible();
+  await expect.poll(async () => (await offeredWords(page)).length).toBe(2);
+  await refreshSuggestions(page);
   await expect.poll(async () => Object.keys((await storedModel(page))?.model.weights ?? {}).length).toBeGreaterThan(0);
-  await page.getByRole('button', {name: 'Edit answer', exact: true}).click();
-  await page.getByRole('dialog', {name: 'Answer actions', exact: true})
+  await page.getByRole('button', {name: 'Session actions', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Study session', exact: true})
     .getByRole('button', {name: 'Writing assistance', exact: true}).click();
   const settings = page.getByRole('dialog', {name: 'Writing assistance', exact: true});
   const personalize = settings.getByRole('switch', {name: 'Personalize suggestions', exact: true});
@@ -228,8 +241,8 @@ test('learned writing preferences can be paused and forgotten without changing t
   await expect(answer).toHaveJSProperty('textContent', 'I think the re');
   await page.reload();
   await expect(answer).toHaveJSProperty('textContent', 'I think the re');
-  await page.getByRole('button', {name: 'Edit answer', exact: true}).click();
-  await page.getByRole('dialog', {name: 'Answer actions', exact: true})
+  await page.getByRole('button', {name: 'Session actions', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Study session', exact: true})
     .getByRole('button', {name: 'Writing assistance', exact: true}).click();
   await expect(personalize).not.toBeChecked();
   await personalize.click();
@@ -483,8 +496,8 @@ test('the writing switches and full Off setting persist while manual typing and 
   const answer = await openAnswer(page);
   await typeDraft(page, answer, 'We wrote teh');
   await expect(editPreview(page)).toBeVisible();
-  await page.getByRole('button', {name: 'Edit answer', exact: true}).click();
-  await page.getByRole('dialog', {name: 'Answer actions', exact: true})
+  await page.getByRole('button', {name: 'Session actions', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Study session', exact: true})
     .getByRole('button', {name: 'Writing assistance', exact: true}).click();
   const settings = page.getByRole('dialog', {name: 'Writing assistance', exact: true});
   const spelling = settings.getByRole('switch', {name: 'Spelling corrections', exact: true});
@@ -497,8 +510,8 @@ test('the writing switches and full Off setting persist while manual typing and 
   await typeDraft(page, answer, 'Let eps');
   await expect(editPreview(page)).toBeVisible();
 
-  await page.getByRole('button', {name: 'Edit answer', exact: true}).click();
-  await page.getByRole('dialog', {name: 'Answer actions', exact: true})
+  await page.getByRole('button', {name: 'Session actions', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Study session', exact: true})
     .getByRole('button', {name: 'Writing assistance', exact: true}).click();
   await settings.getByRole('radio', {name: /^Off\b/}).check();
   await expect(spelling).toBeDisabled();
@@ -511,8 +524,11 @@ test('the writing switches and full Off setting persist while manual typing and 
   await expect(wordStrip(page).locator('button:enabled')).toHaveCount(0);
   await expect(floating(page)).toHaveCount(0);
   await answer.press('Tab');
-  await expect(page.getByRole('button', {name: 'Edit answer', exact: true})).toBeFocused();
+  await expect(page.getByRole('button', {name: 'Use device keyboard', exact: true})).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', {name: 'Keep keyboard open', exact: true})).toBeFocused();
   await page.getByRole('group', {name: 'Answer keyboard', exact: true}).getByRole('button', {name: 'Space', exact: true}).click();
+  await page.getByRole('button', {name: 'Maths symbols', exact: true}).click();
   await page.getByRole('group', {name: 'Quick math symbols'}).getByRole('button', {name: '∈', exact: true}).click();
   await expect(answer).toHaveJSProperty('textContent', 'Let eps ∈');
 
@@ -525,8 +541,8 @@ test('Off stops recording typing and retires an unfinished acceptance timer', as
   await typeDraft(page, answer, 'We wrote teh');
   await editPreview(page).click();
   await expect(answer).toHaveJSProperty('textContent', 'We wrote the');
-  await page.getByRole('button', {name: 'Edit answer', exact: true}).click();
-  await page.getByRole('dialog', {name: 'Answer actions', exact: true})
+  await page.getByRole('button', {name: 'Session actions', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Study session', exact: true})
     .getByRole('button', {name: 'Writing assistance', exact: true}).click();
   await page.getByRole('dialog', {name: 'Writing assistance', exact: true})
     .getByRole('radio', {name: /^Off\b/}).check();
@@ -552,7 +568,7 @@ test('a read-only tutor draft remains intact with a saved Balanced preference', 
       canSubmit: false, canConnect: false, recoveredDrafts: [], turns: []}});
     return route.fulfill({json: liveTutorFixtureResponse(payload, path, request.headers().accept)});
   });
-  await page.goto('/lemma/?demo=0&flags=v7Shell,tutorThreads#/p/logic/cp/CP1/tutor');
+  await page.goto('/lemma/?demo=0&flags=v7Shell,tutorThreads,-tutorScratch,proofAssistGhost,writingAidSettings#/p/logic/cp/CP1/tutor');
   const answer = page.getByRole('textbox', {name: 'Your answer', exact: true});
   await expect(answer).toHaveJSProperty('readOnly', true);
   await answer.click();
@@ -566,7 +582,7 @@ test('a read-only tutor draft remains intact with a saved Balanced preference', 
 });
 
 test('the default demo textarea supports visible edits, refresh, swipe and Balanced personalization', async ({page, context}) => {
-  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell#/p/real-analysis/cp/CP4/tutor');
+  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,-tutorScratch,proofAssistGhost,writingAidSettings#/p/real-analysis/cp/CP4/tutor');
   await page.getByRole('button', {name: 'Write a question', exact: true}).click();
   const answer = page.getByRole('textbox', {name: 'Your answer', exact: true});
   await expect(answer).toHaveJSProperty('tagName', 'TEXTAREA');
@@ -590,7 +606,7 @@ test('the default demo textarea supports visible edits, refresh, swipe and Balan
   await type('nota');
   await expect(wordStrip(page).getByRole('button', {name: 'Insert notation', exact: true})).toBeVisible();
   const wordsBefore = await offeredWords(page);
-  await page.getByRole('button', {name: 'Refresh suggestions', exact: true}).click();
+  await refreshSuggestions(page);
   await expect.poll(async () => (await offeredWords(page)).join('|')).not.toBe(wordsBefore.join('|'));
   await expect(answer).toHaveValue('nota');
 
@@ -603,8 +619,8 @@ test('the default demo textarea supports visible edits, refresh, swipe and Balan
   await undoButton(page).click();
   await expect(answer).toHaveValue('could you restate');
 
-  await page.getByRole('button', {name: 'Edit answer', exact: true}).click();
-  await page.getByRole('dialog', {name: 'Answer actions', exact: true})
+  await page.getByRole('button', {name: 'Session actions', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Study session', exact: true})
     .getByRole('button', {name: 'Writing assistance', exact: true}).click();
   const settings = page.getByRole('dialog', {name: 'Writing assistance', exact: true});
   await expect(settings.getByRole('radio', {name: /^Balanced\b/})).toBeChecked();
@@ -612,7 +628,7 @@ test('the default demo textarea supports visible edits, refresh, swipe and Balan
 });
 
 test('a capped textarea shows the continuation at its end and still scrolls normally', async ({page, context}) => {
-  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell#/p/real-analysis/cp/CP4/tutor');
+  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,-tutorScratch,proofAssistGhost,writingAidSettings#/p/real-analysis/cp/CP4/tutor');
   await page.getByRole('button', {name: 'Write a question', exact: true}).click();
   const answer = page.getByRole('textbox', {name: 'Your answer', exact: true});
   const draft = 'Explanation '.repeat(18) + '. could you restate';
@@ -635,7 +651,7 @@ for (const {width, height, textSize} of [{width: 320, height: 640, textSize: 160
     await page.addInitScript(size => {
       document.addEventListener('DOMContentLoaded', () => {document.documentElement.style.fontSize = `${size}%`;});
     }, textSize);
-    await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell#/p/real-analysis/cp/CP4/tutor');
+    await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,-tutorScratch,proofAssistGhost,writingAidSettings#/p/real-analysis/cp/CP4/tutor');
     await page.getByRole('button', {name: 'Write a question', exact: true}).click();
     const answer = page.getByRole('textbox', {name: 'Your answer', exact: true});
     await answer.focus();
@@ -653,7 +669,10 @@ for (const {width, height, textSize} of [{width: 320, height: 640, textSize: 160
     const overlaps = (a: NonNullable<typeof suggestionBox>, b: NonNullable<typeof inputBox>) =>
       a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
     expect(overlaps(suggestionBox!, inputBox!)).toBe(false);
-    expect(overlaps(suggestionBox!, keyboardBox!)).toBe(false);
+    // N221 (Owner, 22 Nov): the suggestion sits in the keyboard's strip, as Gboard shows one, above the keys it must not hide.
+    const firstKey = (await board.getByRole('button', {name: 'q', exact: true}).boundingBox())!;
+    expect(suggestionBox!.y).toBeGreaterThanOrEqual(keyboardBox!.y - 1);
+    expect(suggestionBox!.y + suggestionBox!.height).toBeLessThanOrEqual(firstKey.y + 1);
   });
 }
 
@@ -696,7 +715,10 @@ for (const {width, height, textSize, colorScheme} of layouts) {
     const [cardBox, boardBox] = await Promise.all([floating(page).boundingBox(), board.boundingBox()]);
     const intersects = (a: NonNullable<typeof cardBox>, b: NonNullable<typeof boardBox>) =>
       a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-    expect(intersects(cardBox!, boardBox!)).toBe(false);
+    // N221 (Owner, 22 Nov): the suggestion sits in the keyboard's strip, as Gboard shows one, above the keys it must not hide.
+    const firstKey = (await board.getByRole('button', {name: 'q', exact: true}).boundingBox())!;
+    expect(cardBox!.y).toBeGreaterThanOrEqual(boardBox!.y - 1);
+    expect(cardBox!.y + cardBox!.height).toBeLessThanOrEqual(firstKey.y + 1);
     const caretBox = await page.evaluate(() => {
       const selection = window.getSelection();
       if (!selection?.rangeCount) return null;

@@ -66,3 +66,16 @@
 :where(html[data-v7]) .v7-chart-tip-value {display:inline-flex;align-items:center;gap:var(--v7-space-1);white-space:nowrap;}
 :where(html[data-v7]) .v7-chart-tip-value i {display:inline-block;width:8px;height:8px;border-radius:2px;}
 :where(html[data-v7]) .v7-chart-tooltip[data-floating] {position:absolute;bottom:calc(100% + var(--v7-space-1));z-index:2;pointer-events:none;}
+
+:where(html[data-v7]) .v7-chart-canvas {position:relative;}
+:where(html[data-v7]) .v7-chart-canvas > svg.v7-plot {max-width:none;}
+:where(html[data-v7]) .v7-chart-mark-grid {position:absolute;display:grid;}
+:where(html[data-v7]) .v7-chart-mark-grid > button {min-inline-size:24px;min-block-size:24px;border:0;padding:0;border-radius:var(--v7-radius-xs);background:transparent;}
+:where(html[data-v7]) .v7-chart :is(.v7-chart-mark-grid button,.v7-horizontal-bars button,.v7-heatmap button.v7-target-dense):focus-visible {
+ outline:var(--v7-ring) solid var(--v7-role-focus-ring);outline-offset:calc(-1 * var(--v7-ring));
+}
+:where(html[data-v7]) .v7-heatmap .v7-target-dense {pointer-events:auto;min-inline-size:24px;min-block-size:24px;}
+:where(html[data-v7][data-v7-beta]) .v7-chart {--v7-chart-neutral:var(--v7-role-viz-neutral);}
+:where(html[data-v7][data-v7-beta]) .v7-chart-grid {stroke:var(--v7-role-paper-line);}
+:where(html[data-v7][data-v7-beta]) .v7-chart-target {stroke:var(--v7-chart-neutral);}
+:where(html[data-v7][data-v7-beta]) .v7-chart-legend .v7-chart-goal-swatch {height:0;border-top:var(--v7-hairline) dashed var(--v7-chart-neutral);}

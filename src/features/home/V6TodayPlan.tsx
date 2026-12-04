@@ -1,15 +1,17 @@
-import {lazy,Suspense,useEffect,useRef,useState,type ReactNode} from 'react';
+import {retryLazy} from '../../app/lazyModule';
+import {Suspense,useEffect,useRef,useState,type ReactNode} from 'react';
 import {Link} from 'react-router';
 import {CalendarDays,ChevronRight,Folder,Layers,Moon} from 'lucide-react';
 import {useReviewEstimate} from '../review/v6/estimate';
 import {getDayPlanApi} from '../../data/day-plans';
+import {readDayPlan} from './readDayPlan';
 import type {DayPlanRecord,DayPlanItem} from '../../data/day-plans/contract';
 import {getStudyApi} from '../../data/study';
 import type {CalendarBlockRecord} from '../../data/study/contract';
 import {dayBounds} from '../../lib/effort';
 import {formatTime,formatDuration} from '../../lib/format';
 import TaskSheet from '../tasks/TaskSheet';
-const TodayDue=lazy(()=>import('./TodayDue'));
+const TodayDue=retryLazy(()=>import('./TodayDue'));
 const button='min-h-11 self-start rounded-[8px] border border-[var(--control-edge)] bg-[var(--paper)] px-3 text-label font-semibold text-ink disabled:opacity-50';
 export function ownerToday(zone:string,now=new Date()):string{
  const parts=new Intl.DateTimeFormat('en-US',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
@@ -41,22 +43,7 @@ export function nextCalendarBlock(blocks:CalendarBlockRecord[],now:string):Calen
 export async function readTodayPlan(date:string,zone:string):Promise<{
  plan:DayPlanRecord|null;items:DayPlanItem[];blocks:CalendarBlockRecord[];
 }>{
- const api=getDayPlanApi();const plans:DayPlanRecord[]=[];const cursors=new Set<string>();
- let cursor:string|null=null;let total:number|null=null;
- for(let i=0;i<100;i++){
-  const page=await api.listPlans({from:date,through:date,limit:50,cursor});
-  if(page.items.length>50||!Number.isSafeInteger(page.total)||page.total<0)
-   throw Error('Invalid day-plan page');
-  if(total!==null&&page.total!==total)throw Error('Day-plan total changed');
-  total=page.total;plans.push(...page.items);
-  if(!page.nextCursor)break;
-  if(cursors.has(page.nextCursor))throw Error('Repeated day-plan cursor');
-  cursors.add(page.nextCursor);cursor=page.nextCursor;
-  if(i===99)throw Error('Day-plan pagination safety bound');
- }
- if(plans.length!==total||plans.some(p=>p.planDate!==date)||plans.length>1)
-  throw Error('Inconsistent owner day-plan date');
- const plan=plans[0]??null,items:DayPlanItem[]=[];
+ const api=getDayPlanApi(),plan=await readDayPlan(date),items:DayPlanItem[]=[];
  if(plan){
   let itemCursor:string|null=null,itemTotal:number|null=null;
   const seen=new Set<string>();

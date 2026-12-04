@@ -1,18 +1,46 @@
-# NEXT — consolidated remaining Lemma work (Owner decision 2026-11-20)
+# NEXT — legacy items only (rules v4, 2026-12-04)
+
+Tasks for this repository live in one place: the board at https://github.com/Mymayankyadav/lemma-control (`board/tasks.yaml`, specs in `specs/`, live view in issue #1). Builders get a task through a prompt or an order. Do not pick work from this file.
+
+The items below are older NEXT.md items that are not on the board. Control keeps them here for reference until it moves each to the board as a task or closes it. v4 removed the 35 items with `Status: done` and the N311–N332 roadmap block (the roadmap is now the `OS-L` tasks in `lemma-control/specs`); git history keeps them, and the 44-entry queue before 2026-11-20 is in [NEXT-before-reconciliation.md](docs/implementation/2026-11-20/NEXT-before-reconciliation.md).
 
 **Owner release decision (supersedes earlier opt-in/default-off shipping language):** the **new scheduler and learning algorithm ship New by default** with an accessible persistent **Settings > Planning: New / Legacy** selector. **Lemma Pad ships as a full page with its custom math keyboard, enabled by default.** Build flags may remain off until integrated acceptance; N198 must turn them on for the coordinated public release. Prospective randomized practice remains independently safety-qualified, with native fallback when ineligible. Never skip migration, owner isolation, Android or release validation to turn on a flag.
 
-This is the **working queue**, ranked for future chats. The 44-entry previous queue is preserved unmodified in [NEXT-before-reconciliation.md](docs/implementation/2026-11-20/NEXT-before-reconciliation.md); individual dispositions and uncertainties are in [LEGACY-DISPOSITION.md](docs/implementation/2026-11-20/LEGACY-DISPOSITION.md). Do not treat archival as proof of completion. The nine task packets live at [implementation handoff](docs/implementation/2026-11-20/README.md).
+## N256 Skip expired neural typing requests
 
-**Picking:** obey `AGENTS.md` incident/review/own-PR order first. An **existing open PR is its claim**; continue or take it over only under the lease-expired rule. Choose the highest **open** item whose `Needs` are done. An unverified provider/asset entry condition keeps a conditional item **blocked**. If an existing PR is already claimed, independent fixes on that same PR can proceed before its final integration dependency, but may not be called complete. Agents must not open replacement PRs for N191/N192/N193/N195/N196.
+Stage: Harden · Status: merged, verify remaining outcomes · Needs: — · Assigned: —
+Evidence: [Merged #1894](https://github.com/Mymayankyadav/lemma/pull/1894). Check the recorded tests and outstanding acceptance before opening any follow-up.
+Done = A count result reaching the neural client late does not dispatch the draft; a queued edit expiring before its graph starts does not consume a new prefill. A live edit still scores and existing cached-prefix/epoch rules and expiry accounting hold.
+Tests: tests/unit/tutor/neural-worker-cache.test.ts and existing tutor writing-assistance entry-point regressions.
+Scope: src/features/tutor/writingAid/decoder/{neuralClient,neural.worker}.ts, tests/unit/tutor/neural-worker-cache.test.ts, docs/current/N256.md and this item.
+Not: Changing model choice or consent, inference deadline, ranking thresholds, training, N253, formula recognition, or qualifying hardware latency.
 
-## N220 Make the v7 interface consistent across sheets, Calendar, Atlas, Path, Progress, Settings and the answer keyboard
+## N258 Reduce dictionary cold start for tutor typing
 
-Owner task: "Please fix all the issues in just one pr."
-Stage: Harden · Status: done · Needs: — · Assigned: chat-547160#k4sm
-Done = The Owner's November screenshots are fixed in one PR. Headings use one type family and scale; sheets have a spaced eyebrow and title, equal footer buttons and clear the gesture bar, and safe-area insets come from the Android app as well as env(). Calendar has the shared hub header (title, Search, Inbox, ⋯), its view and period arrows on one toolbar row, a dragged block that stays under the finger while the grid auto-scrolls, and time blocks with typed Start and End times and length presets that do not open the keyboard on the title. Atlas shows a button for every subject, names only a few concepts at a distance and keeps its concept peek above the gesture bar. Path shows its emblem and a one-line goal that opens in place, with dates as chips. Practice's time row is one aligned line. Progress puts Your week with its figure, at a reading size, and charts answer a tap with a tip instead of a Table switch. Easy is blue. Settings explanations sit behind (i) tips, and the hosted advanced forms use the kit's type and controls. The answer keyboard follows Gboard: a wide space bar, a key preview that lingers, the system keyboard-tap haptic and tap correction, with the maths symbols in the suggestion strip, compact symbol candidates and a chat-style composer.
-Tests: updated e2e for the Calendar header, block sheet, charts, Atlas rail, Path goal and Inbox-only reminders; new unit tests for tap correction and the typed time field; the v7 kit check and lint.
-Scope: src/ui/v7/**; src/app/v7/**; src/features/{atlas,calendar,home,insights,pad,practice,project,review-run,ritual,focus,settings,tutor}/**; src/platform/{bridge,haptics}.ts; android/app/src/main/java/io/github/mymayankyadav/lemma/LemmaNativePlugin.java; tests/**; docs/current/N220.md.
+Stage: Harden · Status: merged, verify remaining outcomes · Needs: — · Assigned: —
+Evidence: [Merged #1896](https://github.com/Mymayankyadav/lemma/pull/1896). Check the recorded tests and outstanding acceptance before opening any follow-up.
+Done = Validate the model without allocating a fresh buffer view for each history or rescanning every edge across several independent passes. Retain strict structural and probability validation, exact ranking and model identity; measure the first usable count reply through the tutor.
+Tests: tests/unit/tutor/ngram-load-validation.test.ts, existing expansion, spatial and exhaustive ordering tests, and the ABBA cold-editor probe.
+Scope: src/features/tutor/writingAid/decoder/kn.ts, scripts/typeahead/measure-cold-keyboard.mjs, the regression test, docs/current/N258.md, its diagnostic receipt and this item.
+Not: Changing weights, model selection, thresholds, ranking, predictions, persistent data or the N253 right-context logic. No physical-device speed claim.
+
+## N254 Warm Lemma palette, tutor keyboard, motion and surface ownership
+
+Stage: Harden · Status: merged, verify remaining outcomes · Needs: N252 · Assigned: —
+Evidence: [Merged #1886](https://github.com/Mymayankyadav/lemma/pull/1886). Check the recorded tests and outstanding acceptance before opening any follow-up.
+Done = The warm day and night palette covers the app, subject chips and brand assets, with small adjustments for color separation. The UI token HTML shows both themes. The tutor keyboard echoes the typed word, preloads local prediction in a disposable worker, and docks to the iPad window with native key dimensions. A separate pin keeps Lemma open, the keyboard switch selects the device keyboard, and tutor-authored questions and choices render mathematical notation. The motion and surface plan covers shared layer ownership, guarded drafts, route and study transitions, and the recorded audit.
+Tests: Palette, subject emblems, tutor suggestions, iPad key geometry, keyboard switching, questionnaires, layer order and focus, date navigation, Capture handoffs, Calendar, Review, Atlas, Focus and recorded motion in both themes.
+Scope: Shared theme, brand assets, subject components, tutor interface, local writing decoder, v7 app and study surfaces, local audit tooling, related regression tests and docs/current.
+Not: Publishing the app, changing the study algorithm, training models or changing server records.
+
+## N240 Exam preparation and return to study (includes N241–N247)
+
+Owner task: "Implement every thing remaining in this plan in one pr."
+Stage: Build and Harden · Status: merged, verify remaining outcomes · Needs: — · Assigned: —
+Evidence: [Merged #1864](https://github.com/Mymayankyadav/lemma/pull/1864). Check the recorded tests and outstanding acceptance before opening any follow-up.
+Done = Owner-scoped sittings, exam tutor, scored attempts, card ideas, return to study, a shared legal agenda slot, and prospective shadow replay. Numeric decisions and the default-on release remain gated by observed outcomes.
+Tests: exam command and tutor SQL, shared planner, app and connector scenarios, browser round trips, deterministic replay and paired evaluation.
+Scope: N240–N247 from the supplied exam-mode plan, the R0 transition, and their feature notes.
 
 ## N217 Rank-sensitive Scribe replay measurement
 
@@ -21,14 +49,6 @@ Done = Reproduce actual baseline display order on synthetic math-writing example
 Tests: actual baseline visible parity; finite six-candidate chance and smaller pools; blocked/suppressed cases; deterministic synthetic replay.
 Scope: a development-only replay script, tests, protocol and N217 documentation.
 Not: product behavior, policy or flags; learner data; logging, collection or upload; training, APKs, performance or release claims.
-
-## N201 Open the checkpoint tutor chat from the study path
-
-Owner task: "I want exactly this page as chatbot in lemma app when I click on continue with tutor. You can us le already existing contracts to make this page work as it was intended usage. Remove ugly pad and shit"
-Stage: Harden · Status: done · Needs: — · Assigned: chat-174602#75tl
-Done = Both Continue with tutor entry points open the supplied chat design for the selected checkpoint inside Lemma's shared app shell. Navigation hides on phone and desktop to enlarge the conversation; shared Back, Search and session controls remain available. The Gboard-style keyboard provides local autocomplete and respects the app's haptics setting and theme tokens. Sending an answer grants the connected Lemma MCP tutor that turn. The next tutor question appears in the same conversation. Leaving and returning preserves the conversation and draft. Existing saved Pad notes remain accessible through Settings.
-Tests: phone and desktop chat space, full question reading, navigation recovery, keyboard layout and autocomplete, haptics setting, persisted drafts, signed-in grant and reply recovery, ordinary MCP tool discovery and PostgreSQL owner/lease/reply isolation.
-Scope: app routing and v7 navigation, tutor UI, browser adapters, checkpoint and Settings entry points, existing Lemma MCP tutor tools, an additive grant lookup migration and their regression tests.
 
 ## N199 Optional direct native tutor transport when provider eligibility is verified
 

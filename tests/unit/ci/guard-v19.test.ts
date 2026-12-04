@@ -59,7 +59,7 @@ describe('v1.9 autoresolve plan and verification',()=>{
   expect(planFor(['CURRENT.md','src/a.ts'])).toEqual({action:'author',why:'conflicts outside bookkeeping files: src/a.ts'})
   expect(planFor([]).action).toBe('skip')
  })
- it('Ready and approvals are measured against the newest commit that is not a verified CI merge',()=>{
+ it('the historical activity date excludes verified bookkeeping commits',()=>{
   const c=(sha:string,date:string)=>({sha,commit:{committer:{date}}})
   const commits=[c('a','2026-11-06T01:00:00Z'),c('b','2026-11-06T02:00:00Z'),c('m','2026-11-06T03:00:00Z')]
   expect(effectiveHeadDate(commits,new Set(['m']))).toBe(Date.parse('2026-11-06T02:00:00Z'))

@@ -22,6 +22,7 @@ export type CheckpointUi = 'proposed' | 'revisit' | 'done' | 'now' | 'next' | 'l
 /** Optional DB-3 preferences; unknown keys survive future client upgrades. */
 export interface UiPreferences {
  mode?: 'auto' | 'day' | 'night'
+ family?: 'warm' | 'catppuccin' | 'warm-oled' | 'catppuccin-oled'
  world?: string; keep?: string[]; fav?: string[]
  timeline?: 'ascent' | 'metro' | 'line'; timelineKeep?: string[]
  atlas?: 'orbits' | 'branches' | 'outline'; atlasKeep?: string[]
@@ -36,7 +37,7 @@ export interface NotifyPrefs {
  studyTime?: string
  quiet?: {start:string;end:string}
  maxPerDay?: number
- kinds?: Partial<Record<'due'|'deadline'|'behind'|'resume'|'tutor'|'digest'|'plan'|'rhythm',boolean>>
+ kinds?: Partial<Record<'due'|'deadline'|'behind'|'resume'|'tutor'|'digest'|'plan'|'rhythm'|'examMorning'|'examFollowup',boolean>>
  dueThreshold?: 1 | 10 | 25 | 50
  approveCards?: boolean
  digest?: {weekday:0|1|2|3|4|5|6;time:string}
@@ -73,6 +74,7 @@ export interface AttentionPrefs {
 export interface PlanningPrefs {
  window_start:string;window_end:string;gap_minutes:number;
  max_consecutive_minutes:number;daily_minimum_minutes:number;daily_intention:boolean;
+ exam_card_mode?:'later'|'now'|'quiet';
  [key:string]:unknown;
 }
 export interface Settings {
@@ -102,6 +104,13 @@ export interface ProjectStageProgress {
  done: number; total: number; overdue: number
  schedule: 'complete' | 'behind' | 'dated' | 'unscheduled'
 }
+/** N299: a path in Deleted; everything about it is erased after `purgeAfter`. */
+export interface ProjectDeletion { requestedAt: IsoDate; purgeAfter: IsoDate }
+/** N299: what deleting a path removes, for its confirmation. Shared concepts are deleted with their links in `sharedPaths`. */
+export interface ProjectDeletePreview {
+ title: string; checkpoints: number; sessions: number; cards: number; sources: number; timeEntries: number
+ tasks: number; calendarBlocks: number; concepts: number; sharedConcepts: number; sharedPaths: string[]
+}
 export interface ProjectSummary {
  /** Optional until both demo/live adapters supply the ST-5 stage aggregate. */
  stageProgress?: ProjectStageProgress[]
@@ -109,15 +118,19 @@ export interface ProjectSummary {
  scheduleHeadline?: string | null
  pinned?: boolean; system?: boolean
  targetDate?: IsoDate | null; targetLabel?: string | null
+ deadlineAt?:IsoDate|null;lastStudyOn?:IsoDate|null;timeConfirmed?:boolean
  id: string; slug: string; title: string; subject: Subject; status: ProjectStatus; done: number; total: number
  current: {code: string; title: string; step: number; stepsTotal: number} | null
  lastActivityAt: IsoDate | null; cardsCount: number; sessionsCount: number; sourcesCount: number
  /** Titles of this project's own sources, for searching the Paths library without N+1 fetches. */
  sourceTitles?: string[]
+ /** N299: set while the path is in Deleted. */
+ deletion?: ProjectDeletion | null
 }
 export interface Project {
  pinned?: boolean; system?: boolean
  targetDate?: IsoDate | null; targetLabel?: string | null
+ deadlineAt?:IsoDate|null;lastStudyOn?:IsoDate|null;timeConfirmed?:boolean
  id: string; slug: string; title: string; goal: string; style: string; status: ProjectStatus; subjectId: string; createdAt: IsoDate
 }
 export interface CheckpointView {
@@ -127,7 +140,10 @@ export interface CheckpointView {
  stepMeta?: {state?:string;tier?:string;deferred_reason?:string|null;deferred_at?:string|null}[];
  dueOn?: IsoDate | null; demonstratedAt?: IsoDate | null
  stage?: string | null
+ proposalId?: string
  id: string; code: string; title: string; position: number; ui: CheckpointUi; currentStep: number; stepsTotal: number
+ /** Current step from the path read. Existing saved snapshots can omit it. */
+ currentStepText?: string | null;
  recheckDue: IsoDate | null; dueCards: number
 }
 export interface ProjectDetail {
@@ -163,6 +179,7 @@ export interface SessionSummary {
 }
 export interface SessionEvent {
  id: number; kind: EventKind; body: string; outcome: Outcome; hintLevel: number | null; checkpointCode: string | null; createdAt: IsoDate
+ mode?: 'exam' | 'study'; assistance?: 'independent' | 'assisted' | 'reading'; sessionNumber?: number
 }
 export interface SessionDetail {
  summary: SessionSummary; styleName: string; summaryText: string | null; resumeQuestion: string | null; resumeStep: number | null
@@ -285,6 +302,8 @@ export interface InsightData {
  projects: {id: string; title: string; subject: Subject}[]; misconceptions: {label: string; times: number; conceptName: string | null}[]
 }
 export interface HomeSummary {
+ money?:import('./money/contract').MoneyTodayCard
+ exam?:{sittings:import('./exam/contract').ExamHomeSitting[]}
  resume: {projectSlug: string; projectTitle: string; glyph: Glyph; checkpointCode: string | null; checkpointTitle: string | null
  step: number; stepsTotal: number; question: string | null; objective: string | null; pausedAt: IsoDate | null; sessionNumber: number | null} | null
  due: number; pendingProposals: number; projects: ProjectSummary[]

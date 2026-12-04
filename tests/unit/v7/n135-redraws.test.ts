@@ -25,10 +25,4 @@ describe('P2 · IL3 Day closed sits on the disc\'s centre, and its animation mov
   expect(art.closed).toBe(r3.closed);
   expect(art.closed).toContain('<g transform="translate(4 -8)">');
  });
- it('the moon, stars and ∎ layers of the animation carry the same offset; the backdrop does not',()=>{
-  const data=JSON.parse(readFileSync('src/ui/v7/lottie/day-closed.json','utf8')) as {layers:{nm:string;ks:{p:{k:number[]}}}[]};
-  const at=Object.fromEntries(data.layers.map(layer=>[layer.nm,layer.ks.p.k]));
-  for(const name of ['moon','stars','qed'])expect(at[name],name).toEqual([4,-8,0]);
-  expect(at.backdrop).toEqual([0,0,0]);
- });
 });

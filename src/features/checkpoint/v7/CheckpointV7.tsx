@@ -1,3 +1,4 @@
+import {warmV7Screen} from '../../../app/v7/routeScreens';
 import {CheckpointReadiness} from '../../adaptive/panels/LearningDetails';
 import {LemmaError} from '../../../data/api';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
@@ -15,9 +16,10 @@ import {CalendarClock,Check,ChevronRight,CircleCheck,Copy,MoreHorizontal,BookOpe
 import {ActionSheet} from '../../../ui/v7/ActionSheet';
 import {useCheckpoint,useProject,useSettings} from '../../../data/hooks';
 import type {CheckpointView} from '../../../data/types';
-import {DetailHeader} from '../../../app/v7/V7Shell';
+import {DetailHeader} from '../../../app/v7/PageHeaders';
 import {Margin} from '../../../app/v7/Margin';
 import {Button,IconButton,Skeleton} from '../../../ui/v7/components';
+import {useOnline} from '../../../ui/v7/savedCopy';
 import {MetaChip,StatusBadge} from '../../../ui/v7/Status';
 import {isFlagOn} from '../../../flags';
 import {ProofEnd} from '../../../ui/v7/ProofEnd';
@@ -29,6 +31,7 @@ import {ownerZone} from '../../../lib/format';
 import {tutorHref} from '../../tutor/tutorHref';
 import {useToast} from '../../../ui/Toast';
 import {kitSubject} from '../../atlas/v7/model';
+import {pathPlates,topicPlate} from '../../../ui/v7/subjectArt';
 import {nodeStateOf,nodeWord} from '../../project/v7/pathModel';
 import {EvidenceEntry,groupEvidence} from '../../project/v7/Evidence';
 import '../../project/v7/learning.css';
@@ -45,7 +48,7 @@ export default function CheckpointV7(){
  const query=useCheckpoint(slug,code),project=useProject(slug),settings=useSettings(),notify=useToast();
  const [more,setMore]=useState(false),navigate=useNavigate();
  const zone=ownerZone(settings.data),client=settings.data?.preferredChat??'claude';
- const detail=query.data,view=detail?.view;
+ const online=useOnline(),detail=query.data,view=detail?.view;
  const evidence=useMemo(()=>detail?groupEvidence(detail.events,detail.sessions,zone):[],[detail,zone]);
  const title=project.data?.project.title??slug,subject=kitSubject(project.data?.subject.name??''),klass=subjectClass(subject);
  const back='/p/'+encodeURIComponent(slug);
@@ -57,10 +60,12 @@ export default function CheckpointV7(){
  }
  const due=useQuery({queryKey:['checkpoint-review-count',view?.id],enabled:studyRepair&&!!view,
   queryFn:async()=>await getApi().getStudyTargetDue?.({kind:'checkpoint',id:view!.id})??0});
- if(query.isPending)return <main id="main-content" className="v7-page v7-learn" aria-label="Checkpoint"><DetailHeader title="Checkpoint" back={back}/><Skeleton/><Skeleton/></main>;
- if(query.error||!detail||!view)return <main id="main-content" className="v7-page v7-learn" aria-label="Checkpoint"><DetailHeader title="Checkpoint" back={back}/>
-  {query.error instanceof LemmaError&&query.error.code==='not_found'?<EmptyMoment title="This checkpoint doesn't exist." action={{label:'Back to the path',to:back}}/>
-   :<div role="alert" className="v7-learn-empty"><p>{navigator.onLine?'Could not open this checkpoint.':'You’re offline.'}</p><Button onClick={()=>{void query.refetch();}}>Try again</Button></div>}</main>;
+ const unavailable=query.error instanceof LemmaError&&['not_found','auth'].includes(query.error.code);
+ if(!detail||!view||unavailable)return <main id="main-content" className="v7-page v7-learn" aria-label="Checkpoint"><DetailHeader title="Checkpoint" back={back}/>
+  {!online?<EmptyMoment heading="h1" title="Connect to open this checkpoint." action={{label:'Back to the path',to:back}}/>
+   :query.isPending?<><Skeleton/><Skeleton/></>
+   :query.error instanceof LemmaError&&query.error.code==='not_found'?<EmptyMoment heading="h1" title="This checkpoint doesn't exist." action={{label:'Back to the path',to:back}}/>
+   :<div role="alert" className="v7-learn-empty"><h1>Could not open this checkpoint.</h1><Button onClick={()=>{void query.refetch();}}>Try again</Button></div>}</main>;
  const step=currentStudyStep(view).index;
  const lockedAfter=detail.prereqs.map(code=>project.data?.checkpoints.find(cp=>cp.code===code)).find(cp=>cp&&cp.ui!=='done'&&cp.ui!=='revisit');
  return <main id="main-content" className={'v7-page v7-learn '+klass} aria-label="Checkpoint">
@@ -74,6 +79,8 @@ export default function CheckpointV7(){
     <li key={session.id}><Link to={'/s/'+encodeURIComponent(slug)+'/'+session.number}>{'Session '+session.number}</Link></li>)}</ul>}]:[]),
   ]}/>
   <header className="v7-learn-head">
+   {/* Every checkpoint opens with a subject plate, like a chapter plate (Beta testing): its topic's plate, else a stable pick. */}
+   {(()=>{const plate=(pathPlates(project.data?.subject.name??title,slug,project.data?.checkpoints??[]).get(view.code)??topicPlate(project.data?.subject.name??title,view.title,view.code,slug));return plate?<img className="v7-il-plate v7-topic-plate" src={plate} alt="" width={340} height={255} decoding="async" draggable={false}/>:null;})()}
    <p className="v7-eyebrow">{'Checkpoint '+view.code.replace(/^\D+/,'')+' · '+title}</p>
    <h1 className="v7-learn-title"><Tex source={view.title}/></h1>
    <div className="v7-learn-chips"><StatusBadge tone={stateTone(view.ui)}>{isFlagOn('v7Qed')&&view.ui==='done'&&<ProofEnd/>}{checkpointLabel(view,settings.data?.flags,stateText(view.ui))}</StatusBadge>{view.stage&&<span className="v7-learn-chip">{view.stage}</span>}</div>
@@ -95,11 +102,17 @@ export default function CheckpointV7(){
      <span className="v7-sr-only">{state==='deferred'?'Deferred':state==='done'?'Done':state==='current'?'Current step':'Later'}</span>
     </li>;})}</ol></section>}
   {(detail.prereqs.length>0||detail.sourceShort||detail.pages)&&<section aria-label="Prerequisites and sources"><h2 className="v7-learn-h2">Prerequisites</h2>
-   <div className="v7-learn-chiprow">
+   {/* N223 (Owner: "looks weird"): one full-width row each, the title wrapping in its own column and the state at the
+       end, instead of chips that ran off the screen with a long title. */}
+   <ul className="v7-prereqs">
     {detail.prereqs.map(code=>{const cp=project.data?.checkpoints.find(item=>item.code===code);
-     return <Link key={code} className="v7-learn-chip v7-learn-link" to={back+'/cp/'+encodeURIComponent(code)}>{cp?nodeWord[nodeStateOf(cp.ui)]+' · ':''}{cp?.title??code}</Link>;})}
-    {(detail.sourceShort||detail.pages)&&<Link className="v7-learn-chip v7-learn-link" to={back+'?tab=sources'}><BookOpen aria-hidden="true"/>{detail.sourceShort??'Source'}{detail.pages?' · p. '+detail.pages:''}</Link>}
-   </div></section>}
+     return <li key={code}><Link className="v7-prereq" to={back+'/cp/'+encodeURIComponent(code)}>
+      <span className="v7-prereq-title">{cp?.title??code}</span>
+      {cp&&<span className="v7-prereq-state">{nodeWord[nodeStateOf(cp.ui)]}</span>}<ChevronRight aria-hidden="true"/></Link></li>;})}
+    {(detail.sourceShort||detail.pages)&&<li><Link className="v7-prereq" to={back+'?tab=sources'}><BookOpen aria-hidden="true"/>
+     <span className="v7-prereq-title">{detail.sourceShort??'Source'}</span>
+     {detail.pages&&<span className="v7-prereq-state">p. {detail.pages}</span>}<ChevronRight aria-hidden="true"/></Link></li>}
+   </ul></section>}
   {!settings.data?.flags?.recheck_v2&&detail.recheckPrompt&&<section className="v7-learn-card" aria-label="Recheck"><p className="v7-eyebrow">{view.ui==='revisit'?'Recheck due':'Next recheck'}</p><MathText source={detail.recheckPrompt}/></section>}
   {view.ui!=='locked'&&atlas.data&&<p className="v7-learn-empty">Recheck: {view.ui==='revisit'?'due':view.ui==='done'?'not due yet':'not ready yet'}</p>}
   <CheckpointReadiness checkpointId={view.id}/>
@@ -112,8 +125,8 @@ export default function CheckpointV7(){
   <Dock className="v7-learn-bar" role="group" aria-label="Checkpoint actions">
    {view.ui==='proposed'?<Link className="v7-button v7-primary" to="/proposals?tab=plan"><span>Review this proposal</span></Link>
     :view.ui==='locked'?<p>{lockedAfter?'Unlocks after '+lockedAfter.title:'Complete the preceding checkpoint'}</p>
-    :<Button variant="primary" onClick={()=>navigate(tutorHref(slug,code))}>Continue with tutor</Button>}
-   <IconButton label="More checkpoint actions" aria-haspopup="dialog" onClick={()=>setMore(true)}><MoreHorizontal aria-hidden="true"/></IconButton>
+    :<Button variant="primary" onPointerDown={()=>warmV7Screen('tutor')} onFocus={()=>warmV7Screen('tutor')} onMouseEnter={()=>warmV7Screen('tutor')} onClick={()=>navigate(tutorHref(slug,code))}>Continue with tutor</Button>}
+   <IconButton label="More checkpoint actions" aria-haspopup="menu" onClick={event=>{event.currentTarget.focus();setMore(true);}}><MoreHorizontal aria-hidden="true"/></IconButton>
   </Dock>
   <ActionSheet open={more} onClose={()=>setMore(false)} title={view.title} label="Checkpoint actions" items={[
    ...(view.ui!=='done'&&view.ui!=='locked'?[{label:'Demonstrate',hint:'Show your proof; your tutor records it if it holds up.',icon:<CircleCheck aria-hidden="true"/>,onClick:()=>launch('Please assess my proof for checkpoint '+view.code+' and record a demonstration only when supported by evidence.')}]:[]),

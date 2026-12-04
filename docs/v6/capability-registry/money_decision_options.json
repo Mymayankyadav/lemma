@@ -1,0 +1,83 @@
+{
+  "table": "money_decision_options",
+  "version": 1,
+  "columns": {
+    "id": {
+      "classification": "command-managed",
+      "appPath": "Addressed by the Money command and owner-scoped option read",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "user_id": {
+      "classification": "command-managed",
+      "appPath": "Determined from the signed-in app session, never from command input",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Owner identifier omitted from the authenticated export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "kind": {
+      "classification": "command-managed",
+      "appPath": "Used by the scoped meal and travel editor and evaluation",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "label": {
+      "classification": "command-managed",
+      "appPath": "Untrusted owner-entered option name",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "amount_minor": {
+      "classification": "command-managed",
+      "appPath": "Last owner-reported price or zero for a recipe priced from ingredients",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "minutes": {
+      "classification": "command-managed",
+      "appPath": "Owner-reported travel, delivery or preparation duration",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "details": {
+      "classification": "command-managed",
+      "appPath": "Bounded recipe ingredients, route legs and delay buffer owned by the same user",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "archived": {
+      "classification": "command-managed",
+      "appPath": "Archived options cannot appear in a new evaluation",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "version": {
+      "classification": "command-managed",
+      "appPath": "Checks the version before edits and archival",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "Time of the first owner save",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "updated_at": {
+      "classification": "derived",
+      "appPath": "As-of time shown for a saved price or route estimate",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    }
+  }
+}

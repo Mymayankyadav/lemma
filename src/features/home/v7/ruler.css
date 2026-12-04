@@ -24,15 +24,17 @@
   html[data-v7] .v7-shell:not([data-immersive="true"]) .v7-cal-scrubber .v7-ruler-input-track input::-webkit-slider-thumb {height:22px;margin-top:-10px;}
   html[data-v7] .v7-shell:not([data-immersive="true"]) .v7-cal-scrubber .v7-ruler-input-track input::-moz-range-thumb {height:18px;}
   html[data-v7] .v7-shell:not([data-immersive="true"]):has(.v7-cal-scrubber) > .v7-dock {border-top-left-radius:0;border-top-right-radius:0;}
-  html[data-v7]:has(dialog.v7-sheet[open]) .v7-cal-scrubber {visibility:hidden;}
+  html[data-v7] body[data-v7-modal] .v7-cal-scrubber {visibility:hidden;}
  }
  :where(html[data-v7]) .v7-ruler-control {display:grid;gap:4px;min-width:0;}
  :where(html[data-v7]) .v7-ruler-control > label {display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font:600 var(--v7-type-supporting)/1.4 var(--v7-sans);}
- :where(html[data-v7]) .v7-ruler-control output {color:var(--v7-role-selection-fg);font-variant-numeric:tabular-nums;}
+ :where(html[data-v7]) .v7-ruler-control output {color:var(--v7-role-text-secondary);font-variant-numeric:tabular-nums;}
  :where(html[data-v7]) .v7-ruler-input-track {height:36px;margin:0 24px 24px;}
  :where(html[data-v7]) .v7-ruler-input-track input {appearance:none;position:absolute;inset:0;width:100%;min-height:44px;margin:0;background:transparent;cursor:ew-resize;}
  :where(html[data-v7]) .v7-ruler-input-track input::-webkit-slider-runnable-track {height:2px;background:transparent;}
  :where(html[data-v7]) .v7-ruler-input-track input::-webkit-slider-thumb {appearance:none;width:18px;height:32px;margin-top:-15px;border:2px solid var(--v7-role-surface-page);border-radius:4px;background:var(--v7-role-selection-fg);}
+ :where(html[data-v7]) .v7-ruler-rail {position:absolute;inset:calc(var(--v7-touch) / 2 - var(--v7-hairline)) 9px auto;height:var(--v7-ring);border-radius:var(--v7-round);background-color:var(--v7-role-text-tertiary);pointer-events:none;}
+ :where(html[data-v7]) .v7-ruler-fill {display:block;inline-size:var(--v7-ruler-progress);block-size:100%;border-radius:inherit;background-color:var(--v7-role-selection-fg);}
  :where(html[data-v7]) .v7-ruler-input-track input::-moz-range-thumb {width:14px;height:28px;border:2px solid var(--v7-role-surface-page);border-radius:4px;background:var(--v7-role-selection-fg);}
  :where(html[data-v7]) .v7-ruler-card {display:grid;gap:var(--v7-space-2);}
  :where(html[data-v7]) .v7-ruler-card .v7-card-heading a {color:var(--v7-role-text-secondary);font-size:var(--v7-type-supporting);}

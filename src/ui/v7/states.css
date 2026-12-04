@@ -1,30 +1,38 @@
 @layer v7-states {
  /* Filled actions never receive neutral state overlays. These colours are the audited tokens. */
- :where(html[data-v7]) :is(.v7-state-button,.v7-button,.v7-toggle-button,.v7-filter-chip):not(:disabled):active {transform:scale(var(--v7-pressed));}
- :where(html[data-v7]) :is(.v7-state-button,.v7-button,.v7-toggle-button,.v7-filter-chip):not(:disabled):not(.v7-action-primary,.v7-primary,.v7-action-confirm):active,
- :where(html[data-v7]) .v7-force-press :is(.v7-state-button,.v7-button,.v7-toggle-button,.v7-filter-chip):not(.v7-action-primary,.v7-primary,.v7-action-confirm) {background-image:linear-gradient(var(--v7-role-state-pressed),var(--v7-role-state-pressed));}
- :where(html[data-v7]) :is(.v7-action-primary,.v7-primary):not(:disabled):active,
- :where(html[data-v7]) .v7-force-press :is(.v7-action-primary,.v7-primary) {background:var(--v7-role-action-pressed);color:var(--v7-role-text-on-action);}
- :where(html[data-v7]) :is(.v7-action-confirm):not(:disabled):active {background:var(--v7-role-status-danger-hover);}
- :where(html[data-v7]) .v7-force-press :is(.v7-state-button,.v7-button,.v7-toggle-button,.v7-filter-chip) {transform:scale(var(--v7-pressed));}
+ :where(html[data-v7]:not([data-motion="reduced"],[data-v7-beta])) :is(.v7-state-button,.v7-button,.v7-toggle-button,.v7-filter-chip):not(:disabled):active {transform:scale(var(--v7-pressed));}
+ :where(html[data-v7]:not([data-v7-beta])) :is(.v7-state-button,.v7-button,.v7-toggle-button,.v7-filter-chip):not(:disabled):not(.v7-action-primary,.v7-primary,.v7-action-confirm):active,
+ :where(html[data-v7]:not([data-v7-beta])) .v7-force-press :is(.v7-state-button,.v7-button,.v7-toggle-button,.v7-filter-chip):not(.v7-action-primary,.v7-primary,.v7-action-confirm) {background-image:linear-gradient(var(--v7-role-state-pressed),var(--v7-role-state-pressed));}
+ :where(html[data-v7]:not([data-v7-beta])) :is(.v7-action-primary,.v7-primary:not(.v7-danger)):not(:disabled):active,
+ :where(html[data-v7]:not([data-v7-beta])) .v7-force-press :is(.v7-action-primary,.v7-primary:not(.v7-danger)) {background:var(--v7-role-action-pressed);color:var(--v7-role-text-on-action);}
+ :where(html[data-v7]:not([data-v7-beta])) :is(.v7-action-confirm):not(:disabled):active {background:var(--v7-role-status-danger-hover);}
+ :where(html[data-v7]:not([data-motion="reduced"],[data-v7-beta])) .v7-force-press :is(.v7-state-button,.v7-button,.v7-toggle-button,.v7-filter-chip) {transform:scale(var(--v7-pressed));}
+  :where(html[data-v7]) .v7-button {transition:background-color var(--motion-instant),transform var(--motion-instant);}
  :where(html[data-v7]) .v7-force-focus :is(button,input),
- :where(html[data-v7]) :is(button,input,select,[tabindex]):focus-visible {outline:var(--v7-focus-width) solid var(--v7-role-focus-ring);outline-offset:var(--v7-focus-gap);}
+ :where(html[data-v7]:not([data-v7-beta])) :is(button,input,select,[tabindex]):focus-visible {outline:var(--v7-focus-width) solid var(--v7-role-focus-ring);outline-offset:var(--v7-focus-gap);}
  :where(html[data-v7]) .v7-segmented [aria-checked="true"] {border:var(--v7-hairline) solid var(--v7-role-border-default);font-weight:700;color:var(--v7-role-text-primary);}
  :where(html[data-v7]) .v7-tabs button {color:var(--v7-role-text-secondary);}
  :where(html[data-v7]) .v7-tabs [aria-selected="true"] {color:var(--v7-role-text-primary);}
  :where(html[data-v7]) :is(.v7-field,.v7-picker):disabled,
  :where(html[data-v7]) :is(.v7-button,.v7-state-button,.v7-toggle-button,.v7-filter-chip,.v7-icon-button):disabled:not([aria-busy="true"]) {background:transparent;background-image:none;border:var(--v7-hairline) solid var(--v7-role-border-subtle);box-shadow:none;color:var(--v7-role-text-disabled);opacity:1;}
  :where(html[data-v7]) .v7-field-group:has(.v7-picker:disabled) > span {color:var(--v7-role-text-disabled);}
- :where(html[data-v7]) .v7-force-hover :is(input,.v7-switch-visual,.v7-segmented,.v7-tabs) {background-color:var(--v7-role-surface-muted-hover);}
- :where(html[data-v7]) .v7-force-hover :is(.v7-state-button,.v7-button,.v7-filter-chip,.v7-toggle-button):not(.v7-action-primary,.v7-primary,.v7-action-confirm) {background-image:linear-gradient(var(--v7-role-state-hover),var(--v7-role-state-hover));}
- :where(html[data-v7]) .v7-force-hover :is(.v7-action-primary,.v7-primary) {background:var(--v7-role-action-hover);}
+ :where(html[data-v7]:not([data-v7-beta])) .v7-force-hover :is(input,.v7-switch-visual,.v7-segmented,.v7-tabs) {background-color:var(--v7-role-surface-muted-hover);}
+ :where(html[data-v7]:not([data-v7-beta])) .v7-force-hover :is(.v7-state-button,.v7-button,.v7-filter-chip,.v7-toggle-button):not(.v7-action-primary,.v7-primary,.v7-action-confirm) {background-image:linear-gradient(var(--v7-role-state-hover),var(--v7-role-state-hover));}
+ :where(html[data-v7]:not([data-v7-beta])) .v7-force-hover :is(.v7-action-primary,.v7-primary:not(.v7-danger)) {background:var(--v7-role-action-hover);}
  @media(hover:hover) {
-  :where(html[data-v7]) :is(.v7-state-button,.v7-button,.v7-filter-chip,.v7-toggle-button,.v7-icon-button,.v7-path-row):not(:disabled):not(.v7-action-primary,.v7-primary,.v7-action-confirm):hover {background-image:linear-gradient(var(--v7-role-state-hover),var(--v7-role-state-hover));}
-  :where(html[data-v7]) :is(.v7-action-primary,.v7-primary):not(:disabled):hover {background:var(--v7-role-action-hover);}
-  :where(html[data-v7]) .v7-action-confirm:not(:disabled):hover {background:var(--v7-role-status-danger-hover);}
-  :where(html[data-v7]) .v7-tabs button:hover {color:var(--v7-role-text-secondary);}
+  :where(html[data-v7]:not([data-v7-beta])) :is(.v7-state-button,.v7-button,.v7-filter-chip,.v7-toggle-button,.v7-icon-button,.v7-path-row):not(:disabled):not(.v7-action-primary,.v7-primary,.v7-action-confirm):hover {background-image:linear-gradient(var(--v7-role-state-hover),var(--v7-role-state-hover));}
+  :where(html[data-v7]:not([data-v7-beta])) :is(.v7-action-primary,.v7-primary:not(.v7-danger)):not(:disabled):hover {background:var(--v7-role-action-hover);}
+  :where(html[data-v7]:not([data-v7-beta])) :is(.v7-action-confirm,.v7-primary.v7-danger):not(:disabled):hover {background:var(--v7-role-status-danger-hover);}
+  :where(html[data-v7]:not([data-v7-beta])) :is(.v7-sheet,.v7-actions):has(.v7-primary:not(.v7-danger)) .v7-primary.v7-danger:not(:disabled):hover {background:var(--v7-role-status-danger-subtle);}
+  :where(html[data-v7]:not([data-v7-beta])) .v7-tabs button:hover {color:var(--v7-role-text-secondary);}
   /* A held press wins even while the pointer remains over the button. */
-  :where(html[data-v7]) :is(.v7-action-primary,.v7-primary):not(:disabled):hover:active {background:var(--v7-role-action-pressed);}
+  :where(html[data-v7]:not([data-v7-beta])) :is(.v7-action-primary,.v7-primary:not(.v7-danger)):not(:disabled):hover:active {background:var(--v7-role-action-pressed);}
+ }
+}
+@layer v7-states {
+ :where(html[data-v7]:not([data-v7-beta])) :is(.v7-danger:not(.v7-primary),.v7-action-danger):not(:disabled):active {background:var(--v7-role-status-danger-subtle);}
+ @media (hover:hover) {
+  :where(html[data-v7]:not([data-v7-beta])) :is(.v7-danger:not(.v7-primary),.v7-action-danger):not(:disabled):hover {background:var(--v7-role-status-danger-subtle);}
  }
 }
 @layer v7-accessibility {
@@ -36,4 +44,194 @@
  :where(html[data-v7]) .v7-check-choice input:disabled::after {border-color:var(--v7-role-text-disabled);}
  :where(html[data-v7]) .v7-check-choice input:disabled:indeterminate::after {background:var(--v7-role-text-disabled);}
  :where(html[data-v7]) .v7-radio-choice input:disabled:checked::after {background:var(--v7-role-text-disabled);}
+}
+
+/* Colour transitions animate the alpha layer independently of the underlying surface and selection. */
+@property --v7-state-overlay {
+ syntax:'<color>';
+ inherits:true;
+ initial-value:transparent;
+}
+
+@layer v7-states {
+ /* Selection remains legible while hovered with or without the rest of the foundations enabled. */
+ @media (hover:hover) {
+  :where(html[data-v7]) :is(.v7-filter-chip,.v7-toggle-button,.v7-calendar > button,.v7-time-wheel > button,.v7-menu > button,[data-v7-lifted] [role="option"]):is([aria-pressed="true"],[aria-checked="true"],[aria-selected="true"]):hover:not(:disabled) {
+   background-color:var(--v7-role-selection-hover);
+   background-image:none;
+   color:var(--v7-role-selection-fg);
+  }
+ }
+
+ :where(html[data-v7])[data-v7-beta] :where(
+  [data-v7-state]:not([data-v7-state="field"],[data-v7-state="mark"],[data-v7-state="toggle"]),
+  .v7-button,.v7-state-button,.v7-icon-button,.v7-filter-chip,.v7-toggle-button,.v7-badge-action,.v7-action-row,
+  .v7-path-row,.v7-app-toast-action,.v7-app-toast-close,a.v7-card,.v7-segmented > button,.v7-tabs > button,
+  .v7-calendar > button,.v7-menu > button,.v7-time-wheel > button,[data-v7-lifted] [role="option"]
+ ) {
+  --v7-state-overlay:transparent;
+  --v7-state-ink:currentColor;
+  --v7-state-press-ink:var(--v7-state-ink);
+  --v7-state-hover-alpha:8%;
+  --v7-state-press-alpha:12%;
+  --v7-state-press-scale:1;
+  background-image:linear-gradient(var(--v7-state-overlay),var(--v7-state-overlay));
+  transition:--v7-state-overlay var(--motion-state-out) var(--ease-standard),background-color var(--motion-state-out) var(--ease-standard),border-color var(--motion-state-out) var(--ease-standard),scale var(--motion-state-out) var(--ease-standard);
+ }
+ :where(html[data-v7])[data-v7-beta] .v7-button[data-v7-button-size="small"] {background-image:none;}
+ :where(html[data-v7])[data-v7-beta] :is([data-v7-state="row"],.v7-path-row,.v7-action-row) {
+  --v7-state-hover-alpha:6%;
+  --v7-state-press-alpha:10%;
+ }
+ :where(html[data-v7])[data-v7-beta] :is([data-v7-state="card"],a.v7-card) {
+  --v7-state-hover-alpha:4%;
+  --v7-state-press-scale:.99;
+ }
+ :where(html[data-v7])[data-v7-beta] :is(.v7-button,.v7-state-button,.v7-filter-chip,.v7-toggle-button,[data-v7-state="chip"],[data-v7-state="button"]) {--v7-state-press-scale:var(--v7-pressed);}
+ :where([data-v7][data-theme="graph"])[data-v7-beta] {--v7-state-action-press-ink:var(--v7-role-text-primary);}
+ :where([data-v7][data-theme="graph-night"])[data-v7-beta] {--v7-state-action-press-ink:var(--v7-role-text-on-action);}
+ :where(html[data-v7])[data-v7-beta] :is(.v7-button.v7-primary,.v7-action-primary,.v7-action-confirm) {
+  /* Darkening the solid action during press keeps its label above AA in Day. */
+  --v7-state-press-ink:var(--v7-state-action-press-ink);
+ }
+ :where(html[data-v7])[data-v7-beta] :is(.v7-primary.v7-danger,.v7-action-confirm) {--v7-state-ink:var(--v7-state-action-press-ink);}
+ :where(html[data-v7])[data-v7-beta] :is(.v7-icon-button,[data-v7-state="icon"]) > svg {transition:scale var(--motion-state-out) var(--ease-standard);}
+
+ @media (hover:hover) {
+  :where(html[data-v7])[data-v7-beta] :where(
+   [data-v7-state]:not([data-v7-state="field"],[data-v7-state="mark"],[data-v7-state="toggle"]),
+   .v7-button,.v7-state-button,.v7-icon-button,.v7-filter-chip,.v7-toggle-button,.v7-badge-action,.v7-action-row,
+   .v7-path-row,.v7-app-toast-action,.v7-app-toast-close,a.v7-card,.v7-segmented > button,.v7-tabs > button,
+   .v7-calendar > button,.v7-menu > button,.v7-time-wheel > button,[data-v7-lifted] [role="option"]
+  ):hover:not(:where(:disabled,[aria-disabled="true"],[inert] *)) {
+   --v7-state-overlay:color-mix(in srgb,var(--v7-state-ink) var(--v7-state-hover-alpha),transparent);
+   transition-duration:var(--motion-instant);
+  }
+  :where(html[data-v7])[data-v7-beta] :is([data-v7-state="card"],a.v7-card):hover {border-color:var(--v7-role-border-default);}
+  :where(html[data-v7])[data-v7-beta] :is([data-v7-state="field"],.v7-field,.v7-field-frame input):hover:not(:disabled,[readonly]) {border-color:var(--v7-role-border-strong);}
+  :where(html[data-v7])[data-v7-beta] :is([data-v7-state="chip"],[data-v7-state="icon"],[data-v7-state="tab"],.v7-icon-button,.v7-segmented > button,.v7-tabs > button,.v7-filter-chip,.v7-toggle-button,.v7-calendar > button,.v7-time-wheel > button,[data-v7-lifted] [role="option"]):is([aria-current="page"],[aria-checked="true"],[aria-pressed="true"],[aria-selected="true"]):hover:not(:disabled,[aria-disabled="true"]) {
+   --v7-state-overlay:transparent;
+   background-color:var(--v7-role-selection-hover);
+  }
+ }
+
+ /* :active begins on native pointerdown and releases on cancellation, without changing click semantics. */
+ :where(html[data-v7])[data-v7-beta] :where(
+  [data-v7-state]:not([data-v7-state="field"],[data-v7-state="mark"],[data-v7-state="toggle"]),
+  .v7-button,.v7-state-button,.v7-icon-button,.v7-filter-chip,.v7-toggle-button,.v7-badge-action,.v7-action-row,
+  .v7-path-row,.v7-app-toast-action,.v7-app-toast-close,a.v7-card,.v7-segmented > button,.v7-tabs > button,
+  .v7-calendar > button,.v7-menu > button,.v7-time-wheel > button,[data-v7-lifted] [role="option"]
+ ):active:not(:where(:disabled,[aria-disabled="true"],[inert] *)) {
+  --v7-state-overlay:color-mix(in srgb,var(--v7-state-press-ink) var(--v7-state-press-alpha),transparent);
+  scale:var(--v7-state-press-scale);
+  transition-duration:var(--motion-instant),var(--motion-instant),var(--motion-instant),var(--motion-none);
+ }
+ :where(html[data-v7])[data-v7-beta] :is(.v7-icon-button,[data-v7-state="icon"]):where(:active:not(:disabled,[aria-disabled="true"])) > svg {scale:.94;transition-duration:var(--motion-none);}
+ :where(html[data-v7])[data-v7-beta] :is([data-v7-state="chip"],[data-v7-state="icon"],[data-v7-state="tab"],.v7-icon-button,.v7-segmented > button,.v7-tabs > button,.v7-filter-chip,.v7-toggle-button,.v7-calendar > button,.v7-time-wheel > button,[data-v7-lifted] [role="option"]):is([aria-current="page"],[aria-checked="true"],[aria-pressed="true"],[aria-selected="true"]):active:not(:disabled,[aria-disabled="true"]) {
+  --v7-state-overlay:color-mix(in srgb,var(--v7-role-current-surface) 12%,transparent);
+  background-color:var(--v7-role-selection-hover);
+ }
+ :where(html[data-v7])[data-v7-beta] :is(.v7-icon-button,[data-v7-state="chip"],[data-v7-state="tab"],[data-v7-state="icon"]):is([aria-current="page"],[aria-selected="true"],[aria-pressed="true"],[aria-checked="true"]):not(:disabled,[aria-disabled="true"]) {
+  color:var(--v7-role-selection-fg);
+ }
+ :where(html[data-v7])[data-v7-beta] :is(.v7-icon-button,[data-v7-state="icon"])[aria-pressed="true"]:not(:disabled,[aria-disabled="true"]) {
+  background-color:var(--v7-role-selection-subtle);
+ }
+ :where(html[data-v7])[data-v7-beta] .v7-force-hover :is(.v7-button,.v7-state-button,.v7-filter-chip,.v7-toggle-button,.v7-icon-button):not(:disabled) {
+  --v7-state-overlay:color-mix(in srgb,var(--v7-state-ink) var(--v7-state-hover-alpha),transparent);
+ }
+ :where(html[data-v7])[data-v7-beta] .v7-force-press :is(.v7-button,.v7-state-button,.v7-filter-chip,.v7-toggle-button,.v7-icon-button):not(:disabled) {
+  --v7-state-overlay:color-mix(in srgb,var(--v7-state-press-ink) var(--v7-state-press-alpha),transparent);
+  scale:var(--v7-state-press-scale);
+ }
+ :where(html[data-v7])[data-v7-beta] .v7-force-focus :is(.v7-button,.v7-state-button,.v7-filter-chip,.v7-toggle-button,.v7-icon-button) {box-shadow:0 0 0 var(--v7-focus-gap) var(--v7-role-current-surface);}
+
+ :where(html[data-v7])[data-v7-beta] :is(.v7-check-choice input,.v7-radio-choice input,.v7-switch-visual) {transition:box-shadow var(--motion-state-out) var(--ease-standard);}
+ @media (hover:hover) {
+  :where(html[data-v7])[data-v7-beta] :is(.v7-check-choice,.v7-radio-choice):hover input:not(:disabled),
+  :where(html[data-v7])[data-v7-beta] .v7-switch-choice:hover input:not(:disabled) + .v7-switch-visual {
+   box-shadow:0 0 0 var(--v7-space-1) color-mix(in srgb,currentColor 8%,transparent);
+   transition-duration:var(--motion-instant);
+  }
+ }
+ :where(html[data-v7])[data-v7-beta] :is(.v7-check-choice,.v7-radio-choice):active input:not(:disabled),
+ :where(html[data-v7])[data-v7-beta] .v7-switch-choice:active input:not(:disabled) + .v7-switch-visual {
+  box-shadow:0 0 0 var(--v7-space-1) color-mix(in srgb,currentColor 12%,transparent);
+  transition-duration:var(--motion-instant);
+ }
+ :where(html[data-v7])[data-v7-beta] .v7-switch-visual > span {transition:translate var(--motion-quick) var(--ease-standard);}
+ :where(html[data-v7])[data-v7-beta] .v7-switch-choice input:checked + .v7-switch-visual > span {
+  margin-left:0;
+  translate:calc(var(--v7-switch-width) - var(--v7-switch-thumb) - 2 * var(--v7-ring) - 2 * var(--v7-hairline));
+ }
+ :where(html[data-v7])[data-v7-beta] .v7-switch-choice:dir(rtl) input:checked + .v7-switch-visual > span {
+  translate:calc(var(--v7-switch-thumb) - var(--v7-switch-width) + 2 * var(--v7-ring) + 2 * var(--v7-hairline));
+ }
+
+ :where(html[data-v7][data-motion="reduced"])[data-v7-beta] :is([data-v7-state],.v7-button,.v7-state-button,.v7-icon-button,.v7-filter-chip,.v7-toggle-button,a.v7-card):is(:active,.v7-force-press *) {scale:none;}
+ :where(html[data-v7][data-motion="reduced"])[data-v7-beta] :is(.v7-icon-button,[data-v7-state="icon"]) > svg {scale:none;transition:none;}
+ :where(html[data-v7][data-motion="reduced"])[data-v7-beta] .v7-switch-visual > span {transition:none;}
+ @media (prefers-reduced-motion:reduce) {
+  :where(html[data-v7])[data-v7-beta] :is([data-v7-state],.v7-button,.v7-state-button,.v7-icon-button,.v7-filter-chip,.v7-toggle-button,a.v7-card):is(:active,.v7-force-press *) {scale:none;}
+  :where(html[data-v7])[data-v7-beta] :is(.v7-icon-button,[data-v7-state="icon"]) > svg {scale:none;transition:none;}
+  :where(html[data-v7])[data-v7-beta] .v7-switch-visual > span {transition:none;}
+ }
+}
+
+/* Controls with their own unlayered surface paints still use the shared hover layer. */
+@media (hover:hover) {
+ :where(html[data-v7])[data-v7-beta] :is(.v7-today-up-next .v7-row-action,.v7-progress-week-link,.v7-exam-switch > button,.tutor-composer-tools .v7-icon-button) {
+  background-image:linear-gradient(var(--v7-state-overlay),var(--v7-state-overlay));
+ }
+ :where(html[data-v7])[data-v7-beta] .tutor-composer-tools .v7-icon-button[aria-pressed="true"]:hover:not(:disabled) {
+  background-color:var(--v7-role-selection-hover);
+ }
+ :where(html[data-v7])[data-v7-beta] [data-v7-state="mark"]:hover:not(:disabled,:focus-visible) {
+  outline:var(--v7-hairline) solid var(--v7-role-border-strong);
+  outline-offset:calc(-1 * var(--v7-hairline));
+ }
+}
+
+@layer v7-states {
+ @media (hover:hover) {
+  /* Screen-specific controls share the state layer used by the kit. */
+  :where(html[data-v7][data-v7-beta]) :where(button,a[href],summary,[role="button"],[role="tab"],[role="radio"],[role="checkbox"],[role="switch"],[role="option"],[role="menuitem"]):not(:where(
+   [data-v7-state]:not([data-v7-state="mark"]),.v7-button,.v7-icon-button,.v7-state-button,.v7-filter-chip,.v7-toggle-button,.v7-picker,
+   .v7-calendar > button,.v7-menu > button,.v7-time-wheel > button,[data-v7-lifted] [role="option"]
+  )) {
+   --v7-state-overlay:transparent;
+   background-image:linear-gradient(var(--v7-state-overlay),var(--v7-state-overlay));
+   transition:--v7-state-overlay var(--motion-state-out) var(--ease-standard);
+
+   &:hover:not(:where(:disabled,[aria-disabled="true"],[inert] *)) {
+    --v7-state-overlay:color-mix(in srgb,currentColor 8%,transparent);
+    transition-duration:var(--motion-instant);
+   }
+  }
+  :where(html[data-v7][data-v7-beta]) :is(textarea,select,[contenteditable="true"],input:not([type="hidden"],[type="radio"],[type="checkbox"],[type="range"])):hover:not(:disabled,[readonly]),
+  :where(html[data-v7][data-v7-beta]) .v7-time-input:has(input:hover:not(:disabled)) {border-color:var(--v7-role-border-strong);}
+  :where(html[data-v7][data-v7-beta]) input:is([type="checkbox"],[type="radio"],[type="range"]):hover:not(:disabled),
+  :where(html[data-v7][data-v7-beta]) .v7-switch-choice:hover input:not(:disabled) + .v7-switch-visual {
+   box-shadow:0 0 0 var(--v7-space-1) color-mix(in srgb,currentColor 8%,transparent);
+  }
+ }
+}
+
+@layer v7-accessibility {
+ :where(html[data-v7])[data-v7-beta] :is(button,a[href],summary,input:not([type="hidden"]),select,textarea,[role="listbox"],[role="slider"],[data-v7-state]):not(:where([data-reading-anchor],.v7-field:not(.v7-picker,[readonly]),.v7-field-frame input:not([readonly]),.v7-time-input input,[data-v7-state="field"])):focus-visible {
+  outline:var(--v7-focus-width) solid var(--v7-role-focus-ring);
+  outline-offset:var(--v7-focus-gap);
+ }
+ :where(html[data-v7])[data-v7-beta] :is(button,a[href],summary,[role="listbox"],[role="slider"]):not(.v7-field,.v7-chart-mark,[data-v7-state="field"]):focus-visible {
+  box-shadow:0 0 0 var(--v7-focus-gap) var(--v7-role-current-surface);
+ }
+ :where(html[data-v7])[data-v7-beta] :is([data-v7-state="row"],.v7-action-row):focus-visible {
+  outline-offset:calc(-1 * var(--v7-focus-width));
+  box-shadow:none;
+ }
+ @media (forced-colors:active) {
+  :where(html[data-v7])[data-v7-beta] .v7-segmented:has(.v7-selection-indicator) > [aria-checked="true"] {border-color:Highlight;color:Highlight;}
+  :where(html[data-v7])[data-v7-beta] .v7-tabs:has(.v7-selection-indicator) > [aria-selected="true"] {border-bottom-color:Highlight;}
+  :where(html[data-v7])[data-v7-beta] .v7-selection-indicator {visibility:hidden;}
+ }
 }

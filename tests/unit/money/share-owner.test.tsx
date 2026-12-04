@@ -1,0 +1,118 @@
+import { StrictMode, act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { publishAuth } from '../../../src/data/authBoundary';
+import { MoneyShareChoice } from '../../../src/features/money/ShareChoice';
+import { MoneyPrivacyProvider } from '../../../src/features/money/components';
+import { setMoneyImportFile, useMoneyImportFile, type MoneyImportRoute } from '../../../src/features/money/importFile';
+import { parseInvestmentImport } from '../../../src/features/money/parseInvestmentImport';
+import type { SharedItem } from '../../../src/platform/bridge';
+import { MONEY_SHARE_RECEIVED, holdMoneyShare, holdSharedSources, sharedItems, takeMoneyShare, takeSharedSources } from '../../../src/platform/share';
+
+describe('owner-bound native shares', () => {
+  beforeEach(() => publishAuth({ id: 'owner-a' }));
+
+  it('drops a native read completed under a different owner', async () => {
+    let complete!: (result: { items: SharedItem[] }) => void;
+    const result = sharedItems({ shareTake: () => new Promise(resolve => { complete = resolve; }) });
+    publishAuth({ id: 'owner-b' });
+    complete({ items: [{ kind: 'text', text: 'Previous owner capture' }, {
+      kind: 'file', files: [{ name: 'statement.pdf', path: 'private-device-file', mime: 'application/pdf', size: 3 }],
+    }] });
+    expect(await result).toEqual([]);
+  });
+
+  it('clears remaining share and Study staging when the account changes', () => {
+    const file = new File(['file'], 'statement.pdf', { type: 'application/pdf' });
+    holdMoneyShare([file]);
+    holdSharedSources([file]);
+    publishAuth({ id: 'owner-b' });
+    expect(takeMoneyShare()).toEqual([]);
+    expect(takeSharedSources()).toEqual([]);
+  });
+});
+
+describe('Money share destination', () => {
+  let host: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    publishAuth({ id: 'owner-share' });
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+    publishAuth(null);
+  });
+
+  function renderChoice(blur = true) {
+    root.render(<StrictMode><MemoryRouter initialEntries={['/money/share']}>
+      <Routes>
+        <Route path="/money/share" element={<MoneyPrivacyProvider blur={blur}><MoneyShareChoice/></MoneyPrivacyProvider>}/>
+        <Route path="/projects/new" element={<h1>New path</h1>}/>
+      </Routes>
+    </MemoryRouter></StrictMode>);
+  }
+
+  function ImportDestination({ route }: { route: MoneyImportRoute }) {
+    return <output>{useMoneyImportFile(route)?.name}</output>;
+  }
+
+  it('keeps private names out of a batch and holds remaining files when one goes to Study', async () => {
+    const pdf = new File(['pdf'], 'Private equity statement.pdf', { type: 'application/pdf' });
+    const csv = new File(['csv'], 'Private bank export.csv', { type: 'text/csv' });
+    holdMoneyShare([pdf]);
+    await act(async () => renderChoice());
+    expect(host.textContent).not.toContain(pdf.name);
+    expect(host.textContent).toContain('Use as a study source');
+    await act(async () => {
+      holdMoneyShare([csv]);
+      window.dispatchEvent(new Event(MONEY_SHARE_RECEIVED));
+    });
+    expect(Array.from(host.querySelectorAll('option')).map(option => option.textContent)).toEqual(['File 1', 'File 2']);
+    expect(host.textContent).not.toContain(csv.name);
+    await act(async () => Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Use as a study source')!.click());
+    expect(host.textContent).toContain('New path');
+    expect(takeSharedSources()).toEqual([pdf]);
+    expect(takeMoneyShare()).toEqual([csv]);
+  });
+
+  it('shows names when Money privacy is disabled', async () => {
+    const file = new File(['csv'], 'Bank export.csv', { type: 'text/csv' });
+    holdMoneyShare([file]);
+    await act(async () => renderChoice(false));
+    expect(host.textContent).toContain(file.name);
+  });
+
+  it('keeps a staged file through Strict Mode for its selected import route', async () => {
+    const file = new File(['csv'], 'Owner statement.csv', { type: 'text/csv' });
+    setMoneyImportFile(file, '/money/invest/import');
+    await act(async () => root.render(<StrictMode><ImportDestination key="bank" route="/money/import"/></StrictMode>));
+    expect(host.textContent).toBe('');
+    await act(async () => root.render(<StrictMode><ImportDestination key="investment" route="/money/invest/import"/></StrictMode>));
+    expect(host.textContent).toBe(file.name);
+    await act(async () => root.render(<StrictMode><ImportDestination key="again" route="/money/invest/import"/></StrictMode>));
+    expect(host.textContent).toBe('');
+  });
+});
+
+describe('Detailed CAS preview parsing', () => {
+  it('keeps folio identifiers available for local hashing and out of the preview payload', () => {
+    const rawFolio = 'ACCOUNT-FOLIO-771';
+    const report = parseInvestmentImport('cas', [
+      `Folio No: ${rawFolio} Fixture index fund ISIN: INF879O01027`,
+      'Opening balance: 2', 'Closing balance: 2', 'NAV: 10', 'Market value: 20',
+    ].join('\n'));
+    expect(report.valid).toBe(true);
+    expect(report.casFolioIds).toEqual([rawFolio]);
+    expect(JSON.stringify(report.payload)).not.toContain(rawFolio);
+    expect(report.payload?.folios).toEqual([expect.objectContaining({ label: 'Fixture index fund' })]);
+  });
+});

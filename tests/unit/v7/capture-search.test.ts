@@ -15,6 +15,12 @@ describe('v7 capture parsing',()=>{
   expect(parsed.minutes).toBe(90);
   expect(parsed.path?.slug).toBe('real-analysis');
  });
+ it('keeps a chosen task and suggests a block without dropping the due time',()=>{
+  const parsed=parseCapture('Read Rudin chapter 4 tomorrow 5pm',ctx,new Set(),'task');
+  expect(parsed).toMatchObject({kind:'task',suggestion:'block',title:'Read Rudin chapter 4',date:'2026-11-12',time:'17:00'});
+  expect(parseCapture('Read Rudin chapter 4 tomorrow 5pm',ctx,new Set(),'block').suggestion).toBeNull();
+  expect(parseCapture('Read Rudin chapter 4 tomorrow',ctx,new Set(),'task').suggestion).toBeNull();
+ });
  it('treats plain text as a task and "front :: back" as a card',()=>{
   expect(parseCapture('Buy notebook',ctx).kind).toBe('task');
   const card=parseCapture('Limit of a sequence :: A number L such that',ctx);

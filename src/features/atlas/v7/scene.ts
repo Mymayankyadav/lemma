@@ -1,6 +1,8 @@
 import type {LayoutResult} from './layout';
+import type {FocusedAtlas} from './focusedLayout';
+import {TYPED_LINK_STYLE,type TypedEdge} from './typedLinks';
 import type {AtlasModel,StarState} from './model';
-import {roomLabelSpot} from './roomLabels';
+import {roomLabelSpot,type LabelBox} from './roomLabels';
 
 /**
  * Canvas renderer for the v7 Atlas sky (PLAN §6.12). It draws only what is in view,
@@ -11,7 +13,10 @@ export interface Camera{x:number; y:number; k:number}
 export interface Insets{top:number; right:number; bottom:number; left:number}
 export interface ScenePalette{
  night:boolean; sky:string; grid:string; dust:string; text:string; textSecondary:string; mark:string;
+ texture?:boolean;
  link:string; selection:string; focus:string; warning:string; subjects:string[]; sans:string;
+ /** N227: each Atlas V3 typed-link kind's colour. */
+ kinds?:Partial<Record<TypedEdge['kind'],string>>;
 }
 export const MIN_ZOOM=.2,MAX_ZOOM=4;
 /** Below this only constellation names and the largest stars are labelled. */
@@ -24,6 +29,7 @@ const GRID=24,DUST=120,HIT_SLOP=22;
 
 type Ctx=CanvasRenderingContext2D&{letterSpacing?:string};
 interface Sprite{canvas:HTMLCanvasElement; half:number}
+interface ScreenLabel {text:string;box:LabelBox;size:number;weight:number;opacity:number;kind:'concept'|'subject'|'checkpoint'|'selected'|'support'}
 
 function seeded(seed:number):()=>number{let a=seed|0;return ()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};}
 function starPath(ctx:CanvasRenderingContext2D,cx:number,cy:number,outer:number,inner:number){
@@ -56,9 +62,12 @@ export function drawStarMark(ctx:CanvasRenderingContext2D,state:StarState,cx:num
 export class AtlasScene{
  strongEdges=false;
  labelCluster:number|null=null;
+ labelOpacity=1;
  highlighted:ReadonlySet<number>|null=null;
  camera:Camera={x:0,y:0,k:1};
  selected:number|null=null;
+ /** N227: Atlas V3 typed links, drawn when the Layers sheet's Typed links is on. */
+ typedLinks:readonly TypedEdge[]=[];
  private ctx:Ctx;
  private width=1; private height=1; private dpr=1;
  private insets:Insets={top:0,right:0,bottom:0,left:0};
@@ -68,7 +77,9 @@ export class AtlasScene{
  private extent:number[];
  private topLabels:Set<number>;
  private neighbourSet=new Set<number>();
- constructor(private canvas:HTMLCanvasElement,private model:AtlasModel,private layout:LayoutResult,private palette:ScenePalette){
+ private satellites:{text:string;x:number;y:number}[]=[];
+ constructor(private canvas:HTMLCanvasElement,private model:AtlasModel,private layout:LayoutResult,private palette:ScenePalette,private labelLayer:SVGSVGElement|null=null,
+  private focus:FocusedAtlas|null=null){
   const ctx=canvas.getContext('2d');
   if(!ctx)throw new Error('Canvas 2D is unavailable');
   this.ctx=ctx as Ctx;
@@ -78,6 +89,7 @@ export class AtlasScene{
   this.extent=layout.centres.map(()=>0);
   const byCluster=new Map<number,number[]>();
   model.stars.forEach((star,i)=>{
+   if(focus&&!focus.members.has(i))return;
    const [cx,cy]=layout.centres[star.cluster]??[0,0];
    this.extent[star.cluster]=Math.max(this.extent[star.cluster]??0,Math.hypot(layout.x[i]-cx,layout.y[i]-cy));
    byCluster.set(star.cluster,[...(byCluster.get(star.cluster)??[]),i]);
@@ -89,11 +101,14 @@ export class AtlasScene{
  /** N220: screen areas covered by floating controls (the option rail, Back, the concept peek). Labels stay out of them;
   *  unlike the insets, they never change the camera's framing. */
  labelMargin:Insets={top:0,right:0,bottom:0,left:0};
+ labelObstacles:LabelBox[]=[];
  setSize(width:number,height:number,dpr:number){
   this.width=Math.max(1,width);this.height=Math.max(1,height);
   if(dpr!==this.dpr)this.sprites.clear();
   this.dpr=dpr;
-  this.canvas.width=Math.round(this.width*dpr);this.canvas.height=Math.round(this.height*dpr);
+  const pixelsWide=Math.round(this.width*dpr),pixelsHigh=Math.round(this.height*dpr);
+  if(this.canvas.width!==pixelsWide)this.canvas.width=pixelsWide;
+  if(this.canvas.height!==pixelsHigh)this.canvas.height=pixelsHigh;
  }
  select(index:number|null){this.selected=index;this.neighbourSet=new Set(index===null?[]:this.model.neighbours[index]);}
  /** The view centre, offset for the glass header and the sheet. */
@@ -127,6 +142,31 @@ export class AtlasScene{
  }
  /** Camera centred on one star, close enough to read its neighbourhood. */
  focusCamera(index:number,k=Math.max(this.camera.k,1.4)):Camera{return {x:this.layout.x[index],y:this.layout.y[index],k:Math.min(MAX_ZOOM,k)};}
+ focusedCamera():Camera{
+  const {minX,minY,maxX,maxY}=this.layout.bounds,margin=this.insets;
+  const w=Math.max(1,this.width-margin.left-margin.right-100);
+  const available=Math.max(1,this.height-margin.top-margin.bottom);
+  const h=available-Math.min(136,available*.26);
+  const k=Math.max(MIN_ZOOM,Math.min(1.65,w/Math.max(1,maxX-minX),h/Math.max(1,maxY-minY)));
+  return {x:(minX+maxX)/2,y:(minY+maxY)/2,k};
+ }
+ /** Pan only far enough to keep the selected point clear of the inspector and controls. */
+ revealCamera(index:number,sheet:Insets):Camera{
+  const [x,y]=this.toScreen(this.layout.x[index],this.layout.y[index]);
+  const margin=this.labelMargin,padding=32;
+  const left=Math.min(this.width/2,margin.left+padding),right=Math.max(left,this.width-margin.right-padding);
+  const top=Math.min(this.height/2,margin.top+padding),bottom=Math.max(top,this.height-padding);
+  let keepX=Math.max(left,Math.min(right,x)),keepY=Math.max(top,Math.min(bottom,y));
+  const edges={left:sheet.left-padding,right:sheet.right+padding,top:sheet.top-padding,bottom:sheet.bottom+padding};
+  if(keepX>edges.left&&keepX<edges.right&&keepY>edges.top&&keepY<edges.bottom){
+   const options=[
+    {x:edges.left,y:keepY},{x:edges.right,y:keepY},{x:keepX,y:edges.top},{x:keepX,y:edges.bottom},
+   ].filter(point=>point.x>=left&&point.x<=right&&point.y>=top&&point.y<=bottom)
+    .sort((a,b)=>Math.hypot(x-a.x,y-a.y)-Math.hypot(x-b.x,y-b.y));
+   if(options[0]){keepX=options[0].x;keepY=options[0].y;}
+  }
+  return {x:this.camera.x+(x-keepX)/this.camera.k,y:this.camera.y+(y-keepY)/this.camera.k,k:this.camera.k};
+ }
  /** U3: frame one subject with room for every concept label, instead of fitting the whole sky on a phone. */
  clusterCamera(cluster:number):Camera{
   const members=this.model.stars.map((star,i)=>star.cluster===cluster?i:-1).filter(i=>i>=0);
@@ -183,15 +223,18 @@ export class AtlasScene{
   const [x0,y0]=this.toWorld(-40,-40),[x1,y1]=this.toWorld(this.width+40,this.height+40);
   // Constellation tints and names.
   layout.centres.forEach(([cx,cy],cluster)=>{
+   if(this.focus&&cluster!==this.focus.cluster)return;
    const reach=(this.extent[cluster]??0)+48,[sx,sy]=this.toScreen(cx,cy),radius=reach*camera.k;
    if(sx+radius<0||sy+radius<0||sx-radius>this.width||sy-radius>this.height)return;
    const gradient=ctx.createRadialGradient(sx,sy,0,sx,sy,radius);
    gradient.addColorStop(0,this.colour(cluster));gradient.addColorStop(1,'transparent');
-   ctx.globalAlpha=palette.night?.1:.06;ctx.fillStyle=gradient;ctx.beginPath();ctx.arc(sx,sy,radius,0,Math.PI*2);ctx.fill();
+   ctx.globalAlpha=this.focus?(palette.night?.17:.1):palette.night?.1:.06;
+   ctx.fillStyle=gradient;ctx.beginPath();ctx.arc(sx,sy,radius,0,Math.PI*2);ctx.fill();
   });
   ctx.globalAlpha=1;
   // Links: prerequisite = solid with an arrowhead at the dependent concept; related = dotted.
   for(const edge of model.edges){
+   if(this.focus&&(!this.focus.members.has(edge.from)||!this.focus.members.has(edge.to)))continue;
    const ax=layout.x[edge.from],ay=layout.y[edge.from],bx=layout.x[edge.to],by=layout.y[edge.to];
    if(Math.max(ax,bx)<x0||Math.min(ax,bx)>x1||Math.max(ay,by)<y0||Math.min(ay,by)>y1)continue;
    const active=selected!==null&&(edge.from===selected||edge.to===selected);
@@ -199,22 +242,40 @@ export class AtlasScene{
    if(length<1)continue;
    const ux=(ex-sx)/length,uy=(ey-sy)/length,startGap=model.stars[edge.from].radius*camera.k+3,endGap=model.stars[edge.to].radius*camera.k+4;
    if(length<=startGap+endGap)continue;
-   ctx.globalAlpha=this.strongEdges?1:active?1:dimmed?.4*.6:.6;
-   ctx.strokeStyle=active?palette.selection:this.strongEdges?palette.textSecondary:palette.link;
-   ctx.lineWidth=this.strongEdges?(active?2:1.5):(active?1.5:1);
+   ctx.globalAlpha=this.focus?(edge.kind==='related'?.35:.85):this.strongEdges?1:active?1:dimmed?.4*.6:.6;
+   ctx.strokeStyle=this.focus?palette.link:active?palette.selection:this.strongEdges?palette.textSecondary:palette.link;
+   ctx.lineWidth=this.focus?1.25:this.strongEdges?(active?2:1.5):(active?1.5:1);
    ctx.setLineDash(edge.kind==='related'?[2,3]:[]);
    const tx=ex-ux*endGap,ty=ey-uy*endGap;
    ctx.beginPath();ctx.moveTo(sx+ux*startGap,sy+uy*startGap);ctx.lineTo(tx,ty);ctx.stroke();
-   if(edge.kind==='prereq'&&(this.strongEdges||active||camera.k>=NEAR_ZOOM)){
+   if(edge.kind==='prereq'&&(this.focus||this.strongEdges||active||camera.k>=NEAR_ZOOM)){
     ctx.setLineDash([]);const head=active?6:5;
     ctx.beginPath();ctx.moveTo(tx,ty);ctx.lineTo(tx-ux*head-uy*head*.55,ty-uy*head+ux*head*.55);ctx.lineTo(tx-ux*head+uy*head*.55,ty-uy*head-ux*head*.55);ctx.closePath();
     ctx.fillStyle=ctx.strokeStyle;ctx.fill();
    }
   }
+  // N227: typed links as gentle arcs in their kind's colour and dash, so they never sit on a prerequisite line; proposed
+  // links are fainter than approved ones.
+  for(const link of this.typedLinks){
+   if(this.focus&&(!this.focus.members.has(link.from)||!this.focus.members.has(link.to)))continue;
+   const ax=layout.x[link.from],ay=layout.y[link.from],bx=layout.x[link.to],by=layout.y[link.to];
+   if(Math.max(ax,bx)<x0||Math.min(ax,bx)>x1||Math.max(ay,by)<y0||Math.min(ay,by)>y1)continue;
+   const [sx,sy]=this.toScreen(ax,ay),[ex,ey]=this.toScreen(bx,by),length=Math.hypot(ex-sx,ey-sy);
+   if(length<4)continue;
+   const style=TYPED_LINK_STYLE[link.kind],active=selected!==null&&(link.from===selected||link.to===selected);
+   const ux=(ex-sx)/length,uy=(ey-sy)/length,bend=Math.min(40,length*.18);
+   ctx.globalAlpha=(link.proposed?.55:.95)*(dimmed&&!active?.5:1);
+   ctx.strokeStyle=palette.kinds?.[link.kind]||palette.selection;
+   ctx.lineWidth=(link.kind==='equivalent'?2.75:2.25)*(active?1.3:1);
+   ctx.setLineDash(style.dash as number[]);
+   ctx.beginPath();ctx.moveTo(sx,sy);ctx.quadraticCurveTo((sx+ex)/2-uy*bend,(sy+ey)/2+ux*bend,ex,ey);ctx.stroke();
+  }
+  ctx.globalAlpha=1;
   ctx.setLineDash([]);
   // Stars in view.
   const visible:number[]=[];
   for(let i=0;i<model.stars.length;i++){
+   if(this.focus&&!this.focus.members.has(i))continue;
    const x=layout.x[i],y=layout.y[i];
    if(x<x0||x>x1||y<y0||y>y1)continue;
    visible.push(i);
@@ -222,20 +283,38 @@ export class AtlasScene{
   this.visible=visible;
   const scale=Math.min(1.6,Math.max(.75,Math.sqrt(camera.k)));
   for(const i of visible){
-   const sprite=this.sprite(i),[sx,sy]=this.toScreen(layout.x[i],layout.y[i]),half=sprite.half*scale;
-   ctx.globalAlpha=this.highlighted&&!this.highlighted.has(i)?.15:dimmed&&i!==selected&&!this.neighbourSet.has(i)?.4:1;
    const node=this.model.stars[i];
+   const [sx,sy]=this.toScreen(layout.x[i],layout.y[i]);
+   ctx.globalAlpha=this.highlighted&&!this.highlighted.has(i)?.15:!this.focus&&dimmed&&i!==selected&&!this.neighbourSet.has(i)?.4:1;
+   if(this.focus){
+    if(this.focus.supports.includes(i)){
+     const anchor=this.focus.anchor;
+     if(visible.includes(anchor)){
+      const [ax,ay]=this.toScreen(layout.x[anchor],layout.y[anchor]),angle=Math.atan2(ay-sy,ax-sx);
+      ctx.strokeStyle=palette.selection;ctx.lineWidth=1.25;ctx.setLineDash([4,3]);
+      ctx.beginPath();ctx.moveTo(ax+Math.cos(angle+Math.PI)*15,ay+Math.sin(angle+Math.PI)*15);
+      ctx.lineTo(sx+Math.cos(angle)*10,sy+Math.sin(angle)*10);ctx.stroke();
+     }
+     ctx.strokeStyle=palette.selection;ctx.lineWidth=1.5;ctx.setLineDash([3,2]);
+     ctx.beginPath();ctx.arc(sx,sy,7,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
+    }else drawStarMark(ctx,node.state,sx,sy,i===selected?12:node.state==='not_started'?8:7,this.colour(node.cluster),palette);
+    continue;
+   }
+   const sprite=this.sprite(i),half=sprite.half*scale;
    if(node.uncertainty!=null){ctx.save();ctx.globalAlpha*=Math.min(.22,node.uncertainty*.12);ctx.fillStyle=palette.mark;ctx.beginPath();ctx.arc(sx,sy,half*.65,0,Math.PI*2);ctx.fill();ctx.restore();}
    if((node.gap??0)>.2){ctx.save();ctx.setLineDash([3,3]);ctx.strokeStyle=palette.mark;ctx.lineWidth=1;ctx.beginPath();ctx.arc(sx,sy,8*scale,0,Math.PI*2);ctx.stroke();ctx.restore();}
    if(node.certified?.some(Boolean)){ctx.save();ctx.strokeStyle=palette.mark;ctx.lineWidth=1.75;node.certified.forEach((yes,j)=>{if(yes){ctx.beginPath();const n=node.certified!.length;ctx.arc(sx,sy,9*scale,j*2*Math.PI/n+.06,(j+1)*2*Math.PI/n-.06);ctx.stroke();}});ctx.restore();}
    ctx.drawImage(sprite.canvas,sx-half,sy-half,half*2,half*2);
   }
   ctx.globalAlpha=1;
+  if(this.labelLayer)this.satellites.length=0;
   if(selected!==null&&visible.includes(selected))this.drawSelection(selected,scale);
-  this.drawLabels(visible,scale);
+  if(this.labelLayer)this.drawReadableLabels(this.labelLayer,visible,scale);
+  else if(this.labelOpacity>0)this.drawLabels(visible,scale);
  }
  private drawSky(){
   const {ctx,palette,camera}=this;
+  if(palette.texture===false)return;
   if(palette.night){
    ctx.fillStyle=palette.dust;
    for(const [u,v,r,a] of this.dust){ctx.globalAlpha=a;ctx.beginPath();ctx.arc(u*this.width,v*this.height,r,0,Math.PI*2);ctx.fill();}
@@ -251,8 +330,9 @@ export class AtlasScene{
  }
  private drawSelection(i:number,scale:number){
   const {ctx,model,layout,palette,camera}=this,star=model.stars[i],[sx,sy]=this.toScreen(layout.x[i],layout.y[i]);
-  ctx.strokeStyle=palette.focus;ctx.lineWidth=2;ctx.beginPath();ctx.arc(sx,sy,star.radius*1.6*scale+5,0,Math.PI*2);ctx.stroke();
-  if(camera.k<NEAR_ZOOM)return;
+  ctx.strokeStyle=this.focus?palette.selection:palette.focus;ctx.lineWidth=2;ctx.beginPath();
+  ctx.arc(sx,sy,this.focus?25:star.radius*1.6*scale+5,0,Math.PI*2);ctx.stroke();
+  if(this.focus||camera.k<NEAR_ZOOM)return;
   // Closest zoom: checkpoints (squares) and due cards (dots) orbit the selected concept.
   const items=[...star.checkpoints.map(cp=>({kind:'checkpoint' as const,label:cp.code})),...Array.from({length:Math.min(star.due,12)},()=>({kind:'card' as const,label:''}))];
   const orbit=star.radius*1.6*scale+22,colour=this.colour(star.cluster);
@@ -261,8 +341,81 @@ export class AtlasScene{
    const a=-Math.PI/2+n*2*Math.PI/Math.max(items.length,1),x=sx+Math.cos(a)*orbit,y=sy+Math.sin(a)*orbit;
    if(item.kind==='checkpoint'){
     ctx.fillStyle=colour;ctx.fillRect(x-4,y-4,8,8);
-    ctx.fillStyle=palette.textSecondary;ctx.fillText(item.label,x,y+(Math.sin(a)>=0?14:-14));
+    const yLabel=y+(Math.sin(a)>=0?14:-14);
+    if(this.labelLayer)this.satellites.push({text:item.label,x,y:yLabel});
+    else{ctx.fillStyle=palette.textSecondary;ctx.fillText(item.label,x,yLabel);}
    }else{ctx.fillStyle=colour;ctx.beginPath();ctx.arc(x,y,2.5,0,Math.PI*2);ctx.fill();}
+  });
+ }
+ private drawReadableLabels(layer:SVGSVGElement,visible:number[],scale:number){
+  const {ctx,model,layout,palette,camera,labelMargin:margin}=this;
+  const labels:ScreenLabel[]=[];
+  const occupied=visible.map(i=>{
+   const [x,y]=this.toScreen(layout.x[i],layout.y[i]),r=this.focus?(i===this.selected?27:12):model.stars[i].radius*1.6*scale+3;
+   return {x:x-r,y:y-r,width:r*2,height:r*2};
+  });
+  occupied.push(...this.labelObstacles);
+  const bounds={x:margin.left+6,y:margin.top+6,width:this.width-margin.right-margin.left-12,height:this.height-margin.bottom-margin.top-12};
+  const right=bounds.x+bounds.width,bottom=bounds.y+bounds.height;
+  const fits=(x:number,y:number,w:number,h:number)=>x>=bounds.x&&y>=bounds.y&&x+w<=right&&y+h<=bottom
+   &&!occupied.some(box=>x<box.x+box.width&&x+w>box.x&&y<box.y+box.height&&y+h>box.y);
+  const measure=(text:string,size:number,weight:number)=>{
+   ctx.font=weight+' '+size+'px '+palette.sans;
+   return Math.ceil(ctx.measureText(text).width)+6;
+  };
+  const place=(text:string,size:number,weight:number,width:number,kind:ScreenLabel['kind'],opacity:number,preferred:[number,number][],pack=false,anchor?:[number,number])=>{
+   const height=size+8;
+   const natural=preferred.find(([x,y])=>fits(x,y,width,height));
+   const point=natural??(pack?roomLabelSpot(preferred,width,height,bounds,occupied):null);
+   if(!point)return false;
+   const [x,y]=point,box={x,y,width,height};
+   occupied.push(box);
+   labels.push({text,box,size,weight,opacity,kind});
+   if(!natural&&anchor){
+    ctx.globalAlpha=opacity*.35;ctx.strokeStyle=palette.textSecondary;ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(...anchor);ctx.lineTo(Math.max(x,Math.min(x+width,anchor[0])),y+height/2);ctx.stroke();ctx.globalAlpha=1;
+   }
+   return !natural;
+  };
+  const concept=(i:number,selected:boolean,pack:boolean)=>{
+   const star=model.stars[i],[x,y]=this.toScreen(layout.x[i],layout.y[i]);
+   if(x<0||x>this.width||y<0||y>this.height)return false;
+   const text=star.label,size=selected?16:13,weight=selected?600:500,w=measure(text,size,weight),h=size+8;
+   const gap=this.focus?(selected?30:15):star.radius*1.6*scale+7;
+   const muted=!selected&&(this.highlighted&&!this.highlighted.has(i)||!this.focus&&this.selected!==null&&!this.neighbourSet.has(i));
+   const kind=selected?'selected':this.focus?.supports.includes(i)?'support':'concept';
+   return place(text,size,weight,w,kind,this.labelOpacity*(muted?.45:1),
+    [[x+gap,y-h/2],[x-gap-w,y-h/2],[x-w/2,y-gap-h],[x-w/2,y+gap]],pack,[x,y]);
+  };
+  if(this.labelOpacity>0){
+   if(this.selected!==null&&visible.includes(this.selected))concept(this.selected,true,true);
+   for(const info of model.clusters){
+    if(this.focus&&info.index!==this.focus.cluster)continue;
+    const [cx,cy]=layout.centres[info.index]??[0,0],size=12,weight=650,w=measure(info.name.toUpperCase(),size,weight)+info.name.length*2;
+    const [x,y]=this.focus?[this.width/2,Math.max(bounds.y+10,this.toScreen(cx,layout.bounds.minY)[1]-32)]:this.toScreen(cx,cy-(this.extent[info.index]??0)-18);
+    const focused=info.index===this.labelCluster&&visible.some(i=>model.stars[i].cluster===info.index);
+    if(!focused&&(x+w/2<0||x-w/2>this.width||y<0||y>this.height))continue;
+    const left=Math.max(bounds.x,Math.min(right-w,x-w/2));
+    const top=Math.max(bounds.y,Math.min(bottom-size-8,y-(size+8)/2));
+    place(info.name,size,weight,w,'subject',this.labelOpacity,[[left,top]],true);
+   }
+   for(const {text,x,y} of this.satellites){
+    const w=measure(text,12,600);
+    place(text,12,600,w,'checkpoint',this.labelOpacity,[[x-w/2,y-10]]);
+   }
+   let packedLeft=camera.k>=FAR_ZOOM?MAX_PACKED_LABELS:0;
+   const candidates=visible.filter(i=>i!==this.selected&&(this.focus|| (this.labelCluster!==null?model.stars[i].cluster===this.labelCluster:camera.k>=FAR_ZOOM||this.topLabels.has(i))))
+    .sort((a,b)=>model.stars[b].radius-model.stars[a].radius||a-b).slice(0,220);
+   for(const i of candidates)if(concept(i,false,this.labelCluster!==null&&packedLeft>0))packedLeft--;
+  }
+  while(layer.children.length>labels.length)layer.lastElementChild?.remove();
+  labels.forEach(({text,box,size,weight,opacity,kind},i)=>{
+   let node=layer.children[i];
+   if(!node){node=document.createElementNS('http://www.w3.org/2000/svg','text');layer.append(node);}
+   if(node.textContent!==text)node.textContent=text;
+   node.setAttribute('x',String(box.x+3));node.setAttribute('y',String(box.y+box.height/2));
+   node.setAttribute('font-size',String(size));node.setAttribute('font-weight',String(weight));
+   node.setAttribute('data-kind',kind);node.setAttribute('opacity',String(opacity));
   });
  }
  private drawLabels(visible:number[],scale:number){
@@ -294,6 +447,7 @@ export class AtlasScene{
    if(packed){const alpha=ctx.globalAlpha;ctx.globalAlpha=alpha*.25;ctx.strokeStyle=colour;ctx.lineWidth=.6;ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(Math.max(x,Math.min(x+w,sx)),y);ctx.stroke();ctx.globalAlpha=alpha;}
    placed.push([x-2,y-size/2-2,w+4,size+4]);ctx.strokeStyle=palette.sky;ctx.lineWidth=4;ctx.lineJoin='round';ctx.strokeText(text,x,y);ctx.fillStyle=colour;ctx.fillText(text,x,y);
   };
+  ctx.globalAlpha=this.labelOpacity;
   if(this.selected!==null&&visible.includes(this.selected))label(this.selected,16,600,palette.text,true);
   // Constellation names in wide capitals, above each cluster.
   ctx.font='600 12px '+palette.sans;
@@ -303,14 +457,14 @@ export class AtlasScene{
    const [sx,sy]=this.toScreen(cx,cy-(this.extent[cluster]??0)-18),text=info.name.toUpperCase();
    ctx.font='600 12px '+palette.sans;const w=ctx.measureText(text).width;
    if(sx+w/2<0||sx-w/2>this.width||sy<0||sy>this.height)return;
-   ctx.globalAlpha=1;ctx.fillStyle=palette.textSecondary;ctx.textAlign='center';ctx.fillText(text,sx,sy);placed.push([sx-w/2,sy-8,w,16]);
+   ctx.globalAlpha=this.labelOpacity;ctx.fillStyle=palette.textSecondary;ctx.textAlign='center';ctx.fillText(text,sx,sy);placed.push([sx-w/2,sy-8,w,16]);
   });
   if('letterSpacing' in ctx)ctx.letterSpacing='0px';
   ctx.textAlign='left';
   const dim=this.selected!==null;
   const candidates=(this.labelCluster!==null?visible.filter(i=>model.stars[i].cluster===this.labelCluster):camera.k<FAR_ZOOM?visible.filter(i=>this.topLabels.has(i)):visible)
    .filter(i=>i!==this.selected).sort((a,b)=>model.stars[b].radius-model.stars[a].radius||a-b).slice(0,220);
-  for(const i of candidates){ctx.globalAlpha=this.highlighted&&!this.highlighted.has(i)?.2:dim&&!this.neighbourSet.has(i)?.4:1;label(i,13,500,palette.textSecondary,this.labelCluster!==null);}
+  for(const i of candidates){ctx.globalAlpha=this.labelOpacity*(this.highlighted&&!this.highlighted.has(i)?.2:dim&&!this.neighbourSet.has(i)?.4:1);label(i,13,500,palette.textSecondary,this.labelCluster!==null);}
   ctx.globalAlpha=1;
  }
 }

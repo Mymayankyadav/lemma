@@ -9,6 +9,17 @@ const settings={
  connectorUrl:'https://example.test/functions/v1/mcp/SENTINEL-SECRET',access_token:'SENTINEL-SECRET-TOKEN'
 } as unknown as Settings
 describe('AND-8 strict offline snapshot',()=>{
+ it('only persists exam and evidence queries keyed to the snapshot owner',()=>{
+  const client=new QueryClient()
+  const mine=['exam','owner-a','project-a','algebra']
+  const other=['exam-attempts','owner-b','sitting-b','algebra','1']
+  client.setQueryData(mine,{title:'My exam'},{updatedAt:now})
+  client.setQueryData(other,{answers:['Other owner']},{updatedAt:now})
+  const snapshot=snapshotFromClient(client,now,'owner-a')
+  expect(snapshot.entries.map(entry=>entry.key)).toEqual([mine])
+  stageOfflineHandoff('owner-a',other,{answers:['Other owner']},now,now)
+  expect(readOfflineHandoff('owner-a',now)?.entries??[]).toEqual([])
+ })
  it('keeps exactly eight versioned Settings fields and no nested unknown UI keys',()=>{
   const projection=projectOfflineSettings(settings)
   expect(Object.keys(projection).sort()).toEqual(['v','timeZone','rolloverHour','ui','preferredChat','defaultStyle','mixDecks','newPerDay'].sort())
@@ -16,6 +27,23 @@ describe('AND-8 strict offline snapshot',()=>{
   expect(JSON.stringify(projection)).not.toMatch(/density|motion/)
   expect(JSON.stringify(projection)).not.toContain('SENTINEL-SECRET')
  })
+ it.each([['mode-only',undefined],['warm','warm'],['catppuccin','catppuccin']] as const)(
+  'round-trips a %s appearance through the offline handoff',async(_label,family)=>{
+   const client=new QueryClient(),owner='appearance-handoff-fixture'
+   const source={...settings,ui:{...settings.ui,mode:'night' as const,family}}
+   const ui=family===undefined?{mode:'night'}:{mode:'night',family}
+   const expected={...projectOfflineSettings(settings),ui}
+   expect(projectOfflineSettings(source)).toEqual(expected)
+   try{
+    stageOfflineHandoff(owner,['settings'],source,now,now)
+    expect(await hydrateOfflineSnapshot(owner,client,now)).toBe(now)
+    expect(client.getQueryData(['settings'])).toEqual(expected)
+   }finally{
+    clearOfflineHandoff(owner)
+    client.clear()
+   }
+  }
+ )
  it('rejects tampered offline settings on read before they reach React Query',()=>{
   const good=projectOfflineSettings(settings)
   expect(isOfflineSettings(good)).toBe(true)
@@ -25,6 +53,11 @@ describe('AND-8 strict offline snapshot',()=>{
   expect(isOfflineSettings({...good,ui:{mode:'night',motion:'lively'}})).toBe(false)
   expect(isOfflineSettings({...good,ui:{}})).toBe(false)
   expect(isOfflineSettings({...good,ui:{mode:'obsolete'}})).toBe(false)
+  expect(isOfflineSettings({...good,ui:{mode:['night']}})).toBe(false)
+  for(const family of ['obsolete',null,undefined,['catppuccin'],{name:'warm'}]){
+   expect(isOfflineSettings({...good,ui:{mode:'night',family}})).toBe(false)
+  }
+  expect(isOfflineSettings({...good,ui:{mode:'night',family:'catppuccin',density:'compact'}})).toBe(false)
   expect(isOfflineSettings({...good,rolloverHour:'four'})).toBe(false)
   expect(isOfflineSettings({...good,v:2})).toBe(false)
   const entries=[
@@ -43,6 +76,8 @@ describe('AND-8 strict offline snapshot',()=>{
   const good=projectOfflineSettings(settings)
   const snapshot={v:1,savedAt:now,entries:[
    {key:['settings'],savedAt:now,data:{...good,ui:{mode:'night',density:'compact'}}},
+   {key:['settings'],savedAt:now,data:{...good,ui:{mode:'night',family:['catppuccin']}}},
+   {key:['settings'],savedAt:now,data:{...good,ui:{mode:'night',family:'warm',motion:'lively'}}},
    {key:['decks'],savedAt:now,data:[{key:'project:analysis',due:3}]},
    {key:['home'],savedAt:now,data:{title:'Today',push_key:'opaque-push-credential',
     nested:{widget_key:'opaque-widget-credential',author:'Ada',
@@ -94,11 +129,12 @@ describe('AND-8 strict offline snapshot',()=>{
   const client=new QueryClient()
   client.setQueryData(['settings'],settings,{updatedAt:now})
   client.setQueryData(['home'],{title:'Today',authToken:'SENTINEL-SECRET-TOKEN'},{updatedAt:now})
+  client.setQueryData(['checkpoint','analysis','CP4'],{view:{title:'Compactness'},authScope:{generation:1,ownerId:'owner'}},{updatedAt:now})
   client.setQueryData(['review-items','all'],[{front:'sensitive card face'}],{updatedAt:now})
   client.setQueryData(['auth'],{access_token:'SENTINEL-SECRET'},{updatedAt:now})
   const snapshot=snapshotFromClient(client,now)
-  expect(snapshot.entries.map(e=>e.key[0]).sort()).toEqual(['home','settings'])
-  expect(JSON.stringify(snapshot)).not.toMatch(/SENTINEL-SECRET|sensitive card face|access_token|connectorUrl/)
+  expect(snapshot.entries.map(e=>e.key[0]).sort()).toEqual(['checkpoint','home','settings'])
+  expect(JSON.stringify(snapshot)).not.toMatch(/SENTINEL-SECRET|sensitive card face|access_token|connectorUrl|authScope/)
  })
 })
 
@@ -136,6 +172,20 @@ describe('AND-8 rapid full-page navigation handoff',()=>{
    removeItem:key=>{values.delete(key)},clear:()=>values.clear(),key:index=>[...values.keys()][index]??null,
    get length(){return values.size}} as Storage;
  }
+ it('rechecks the owner when an asynchronous snapshot read completes',async()=>{
+  const client=new QueryClient(),owner='startup-fence-fixture'
+  stageOfflineHandoff(owner,['home'],{title:'Previous owner'},now,now)
+  let current=true
+  try{
+   const restore=hydrateOfflineSnapshot(owner,client,now,{canHydrate:()=>current})
+   current=false
+   expect(await restore).toBeNull()
+   expect(client.getQueryData(['home'])).toBeUndefined()
+  }finally{
+   clearOfflineHandoff(owner)
+   client.clear()
+  }
+ })
  it('retains separately visited routes across reloads without exposing another owner',()=>{
   const storage=memoryStorage();
   stageOfflineHandoff('owner-a',['home'],{title:'Today'},now-3000,now,storage);

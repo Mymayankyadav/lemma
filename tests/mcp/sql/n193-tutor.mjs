@@ -5,6 +5,7 @@ import {readdir,readFile} from 'node:fs/promises';
 import {openN191Postgres} from './fixtures/n191-pg-fixture.mjs';
 import {checkTutorInk} from './fixtures/n208-tutor-ink-contract.mjs';
 import {checkRegularTutorConnector} from './fixtures/n201-connector-contract.mjs';
+import {checkFollowups,checkQuestionnaireConnector,checkQuestionnaireOwner} from './fixtures/n228-questionnaire-contract.mjs';
 
 const db=process.env.NOTIF_TEST_DATABASE_URL ? await openN191Postgres(process.env.NOTIF_TEST_DATABASE_URL) :
  new (await import(process.env.PGLITE_MODULE || '@electric-sql/pglite')).PGlite();
@@ -305,11 +306,67 @@ try {
  await as('service_role');await denied(hostCmd(hash,{operation:'get',turnId}));
  if(db.native)await checkRegularTutorConnector({db,owner,other,as,one,ownerCmd,state,denied});
  await checkTutorInk({db,owner,other,slug,objective,seed,as,q,one,ownerCmd,state,denied});
+ await checkQuestionnaireOwner({db,owner,other,slug,checkpoint,as,one,ownerCmd,state,denied});
+ if(db.native)await checkQuestionnaireConnector({db,owner,as,one,ownerCmd,state,denied});
+ await checkFollowups({db,owner,other,slug,checkpoint,as,one,ownerCmd,state,denied,connector:db.native});
+ const followupList=()=>one('select public.tutor_followup_state($1,$2,$3) result',[owner,slug,checkpoint]);
+ const remove=(messages,id=owner)=>one('select public.tutor_delete_messages($1,$2,$3,$4::jsonb) result',[id,slug,checkpoint,JSON.stringify(messages)]);
+ await as('authenticated',owner);
+ const extras=await followupList();
+ const extra=extras[0];
+ const turnWithReply=(await state()).turns.find(turn=>turn.id===extra.turnId);
+ const selected=[{kind:'reply',id:turnWithReply.finalReply.messageId},{kind:'followup',id:extra.id}];
+ await denied(remove([]),'22023');
+ await denied(remove([...selected,{kind:'question',id:unrelated.turnId}]));
+ assert.equal((await state()).turns.find(turn=>turn.id===extra.turnId).replyDeleted,undefined,'a failed batch deletes nothing');
+ assert.deepEqual(await followupList(),extras);
+ await as('anon');await denied(remove(selected));
+ await as('authenticated',other);await denied(remove(selected));
+ await denied(remove(selected,other));
+ await as('authenticated',owner);
+ assert.equal(await remove(selected),true);
+ assert.equal(await remove(selected),true,'deletion can be retried');
+ const afterReply=(await state(owner,checkpoint,turnWithReply.sequence+1)).turns.find(turn=>turn.id===extra.turnId);
+ assert.equal(afterReply.replyDeleted,true);
+ assert.equal(afterReply.questionDeleted,undefined,'the paired learner message is independent');
+ assert.equal((await followupList()).length,extras.length-1);
+ assert.equal(await remove([{kind:'question',id:turnId}]),true);
+ const afterQuestion=(await state()).turns.find(turn=>turn.id===turnId);
+ assert.equal(afterQuestion.questionDeleted,true);
+ assert.equal(afterQuestion.replyDeleted,undefined,'the paired tutor reply stays visible');
+ assert.deepEqual(await ownerReceipt(firstQuestion),first,'deleting messages preserves the saved turn receipt');
+ await as();
+ await db.exec("update public.tutor_release_controls set enabled=true where capability='manual'");
+ const spanProject=await seedForAssistedStart();
+ async function seedForAssistedStart(){
+  const assistedSlug=slug+'-assisted';
+  const path=await one("insert into public.projects(user_id,slug,title,goal,status) values($1,$2,'Assist','Review','active') returning id result",[owner,assistedSlug]);
+  const assistedCheckpoint=await one("insert into public.checkpoints(user_id,project_id,code,position,title,objective,criterion,steps) values($1,$2,'CP1',1,'Assist',$3,'Explain',jsonb_build_array('Explain')) returning id result",[owner,path,objective]);
+  return {assistedSlug,assistedCheckpoint};
+ }
+ const assisted=cmd('start',{expectedVersion:0,question:'𝒰 is open'});
+ const acceptedSpans=[{start:3,end:5,text:'is',source:'word'}];
+ const assist=(spans)=>one('select public.tutor_owner_assisted_start($1,$2,$3,$4::jsonb,null,$5::jsonb) result',
+  [owner,spanProject.assistedSlug,spanProject.assistedCheckpoint,JSON.stringify(assisted),JSON.stringify(spans)]);
+ await as('authenticated',other);await denied(assist(acceptedSpans));
+ await as('authenticated',owner);await denied(assist([{...acceptedSpans[0],start:2}]),'22023');
+ const savedAssist=await assist(acceptedSpans);
+ assert.equal(savedAssist.status,'submitted');
+ assert.deepEqual(await assist(acceptedSpans),savedAssist);
+ await denied(assist([{...acceptedSpans[0],source:'phrase'}]),'22023');
+ const assistedState=await one('select public.tutor_thread_state($1,$2,$3,null) result',[owner,spanProject.assistedSlug,spanProject.assistedCheckpoint]);
+ assert.deepEqual(assistedState.turns[0].snapshot.acceptedSpans,acceptedSpans);
+ assert.equal(assistedState.turns[0].snapshot.question,assisted.question);
+ await as();
+ if(await one("select to_regprocedure('extensions.hmac(bytea,bytea,text)') is not null result")){
+  await db.exec(await readFile(new URL('../../../supabase/tests/tutor_aid_ranking.sql',import.meta.url),'utf8'));
+ }
  await as('service_role');await q('select public.lemma_begin_account_delete($1)',[owner]);
- await as('authenticated',owner);await denied(state());
+ await as('authenticated',owner);await denied(state());await denied(remove(selected));
  await as('service_role');await q('select public.lemma_purge_account_rows($1)',[owner]);
  await as();
  for(const table of exportable)assert.equal(await one(`select count(*)::int result from public.${table} where user_id=$1`,[owner]),0,table+' purged before deleting auth identity');
+ assert.equal(await one('select count(*)::int result from public.tutor_message_deletions where user_id=$1',[owner]),0);
  assert.equal(await one('select count(*)::int result from public.tutor_grant_credentials'),0);
  await q('delete from auth.users where id=$1',[owner]);
  console.log('N193 passed '+(db.native?'independent PostgreSQL connection races':'serial PGlite transitions')+', lease fencing, receipt replay, approval, export and rollback.');

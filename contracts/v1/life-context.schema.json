@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v1/life-context.schema.json",
+  "title": "LifeContextInput",
+  "type": "object",
+  "properties": {
+    "sections": {
+      "type": "array",
+      "items": {
+        "title": "ContextSection",
+        "type": "string",
+        "enum": [
+          "agenda",
+          "deadlines",
+          "goals",
+          "notes"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 4
+    }
+  },
+  "additionalProperties": false,
+  "required": [],
+  "$defs": {
+    "Result": {
+      "title": "LifeContextResult",
+      "type": "object",
+      "properties": {
+        "sections": {
+          "type": "array",
+          "items": {
+            "title": "VisibleContextSection",
+            "type": "object",
+            "properties": {
+              "section": {
+                "title": "ContextSection",
+                "type": "string",
+                "enum": [
+                  "agenda",
+                  "deadlines",
+                  "goals",
+                  "notes"
+                ]
+              },
+              "summary": {
+                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ShortSummary"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "section",
+              "summary"
+            ]
+          },
+          "minItems": 0,
+          "maxItems": 4
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sections"
+      ]
+    }
+  }
+}

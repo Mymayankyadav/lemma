@@ -1,0 +1,38 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`OS-L3 Kotlin tokens > matches the generated Kotlin snapshot 1`] = `
+{
+  "declarations": [
+    "package io.github.mymayankyadav.lemma.tokens",
+    "data class LemmaColors(",
+    "    val \`trustAi\`: Long get() = \`statusInfo\`",
+    "    val \`trustAiSubtle\`: Long get() = \`statusInfoSubtle\`",
+    "    val \`trustYours\`: Long get() = \`actionBg\`",
+    "    val \`trustYoursSubtle\`: Long get() = \`selectionSubtle\`",
+    "    val \`trustBlocked\`: Long get() = \`statusWarning\`",
+    "    val \`trustBlockedSubtle\`: Long get() = \`statusWarningSubtle\`",
+    "    val \`trustExternalChrome\`: Long get() = \`surfaceSunken\`",
+    "object LemmaTokens {",
+    "    val \`warmPaper\` = LemmaColors(",
+    "    val \`warmPaperHighContrast\` = \`warmPaper\`.copy(",
+    "    val \`warmGraphite\` = LemmaColors(",
+    "    val \`warmGraphiteHighContrast\` = \`warmGraphite\`.copy(",
+    "    val \`warmGraphiteOled\` = LemmaColors(",
+    "    val \`warmGraphiteOledHighContrast\` = \`warmGraphiteOled\`.copy(",
+    "    val \`catppuccinLatte\` = LemmaColors(",
+    "    val \`catppuccinLatteHighContrast\` = \`catppuccinLatte\`.copy(",
+    "    val \`catppuccinLatteDark\` = LemmaColors(",
+    "    val \`catppuccinLatteDarkHighContrast\` = \`catppuccinLatteDark\`.copy(",
+    "    val \`catppuccinLatteDarkOled\` = LemmaColors(",
+    "    val \`catppuccinLatteDarkOledHighContrast\` = \`catppuccinLatteDarkOled\`.copy(",
+    "    object Type {",
+    "        const val \`numericLg\` = 40f",
+    "    object Shape {",
+    "        const val \`round\` = 9999f",
+    "    object Space {",
+    "        const val \`space1\` = 4f",
+    "        const val \`space20\` = 80f",
+  ],
+  "sha256": "b4d790d53b29675291ed81908f69711c69f318149c86462912a75eb2fa38257d",
+}
+`;

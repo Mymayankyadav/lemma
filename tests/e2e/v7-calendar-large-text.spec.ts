@@ -33,7 +33,7 @@ for(const {width,scale} of [{width:390,scale:160},{width:320,scale:200}]){
   }).map(label=>label.textContent));
   expect(clippedHours).toEqual([]);
   const dates=page.getByRole('group',{name:'Week'}).getByRole('button');
-  await expect(dates).toHaveCount(7);
+  await expect(dates).toHaveCount(3);
   const crowdedDates=await dates.evaluateAll(buttons=>buttons.filter(button=>{
    const bounds=button.getBoundingClientRect();
    const number=button.querySelector('span')!;

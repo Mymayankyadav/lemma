@@ -60,7 +60,8 @@ test('Atlas v3 link proposals are decided one at a time or by kind',async({page}
 
 test('Atlas v3 suggests study times on the Calendar and adds one only when chosen',async({page})=>{
  await page.clock.setFixedTime(NOW);
- await page.setViewportSize({width:390,height:844});await page.goto(url('calendar?view=week&date=2026-11-09'));
+ // N269: a phone Week shows three days around the date, so open the window that holds Thursday's suggestions.
+ await page.setViewportSize({width:390,height:844});await page.goto(url('calendar?view=week&date=2026-11-12'));
  const add=page.getByRole('button',{name:'Add suggested block Study time',exact:true}),saved=page.getByRole('button',{name:/^Study block, Planned study/});
  await expect(add.first()).toBeVisible();await expect(saved).toHaveCount(0);
  for(const b of await add.all())expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);

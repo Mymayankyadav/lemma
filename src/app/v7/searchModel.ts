@@ -1,10 +1,11 @@
 /** PLAN §6.1 G. Pure ranking and grouping for search, so the order is testable without the data layer. */
-export type SearchGroupName='Paths'|'Checkpoints'|'Sessions'|'Sources'|'Cards'|'Concepts'|'Tasks'|'Settings'|'Actions';
-export const groupOrder:readonly SearchGroupName[]=['Paths','Checkpoints','Sessions','Sources','Cards','Concepts','Tasks','Settings','Actions'];
+export type SearchGroupName='Paths'|'Checkpoints'|'Sessions'|'Sources'|'Cards'|'Concepts'|'Tasks'|'Settings'|'Actions'|'Money';
+export const groupOrder:readonly SearchGroupName[]=['Paths','Checkpoints','Sessions','Sources','Cards','Concepts','Tasks','Settings','Money','Actions'];
 export interface SearchItem{id:string;group:SearchGroupName;title:string;parent?:string;to:string;glyph?:string;aliases?:readonly string[]}
 export const settingResults:readonly SearchItem[]=[
  {id:'setting:Settings',group:'Settings',title:'Settings',to:'/settings'},
  {id:'setting:Reminders',group:'Settings',title:'Reminders',aliases:['Notifications'],to:'/settings?section=reminders'},
+ {id:'setting:Beta testing',group:'Settings',title:'Beta testing',to:'/settings?section=advanced'},
  {id:'setting:Appearance',group:'Settings',title:'Appearance',to:'/settings?section=appearance'},
  {id:'setting:Data',group:'Settings',title:'Data and account',to:'/settings?section=data'},
 ];

@@ -40,7 +40,7 @@ test('Signed-in Calendar refreshes its placed row after the action-number Undo',
    :reply(req.headers().accept?.includes('vnd.pgrst.object')?records[0]??null:records);
   if(table==='rpc/lemma_plan_released')return reply(true);
   if(table==='rpc/bootstrap'||table==='settings')return reply(settings);
-  if(table==='rpc/home_summary')return reply({projects:[],current:null,proposals:0,activeSession:null});
+  if(table==='rpc/home_summary'||table==='rpc/exam_home_summary')return reply({projects:[],current:null,proposals:0,activeSession:null,...(table==='rpc/exam_home_summary'?{exam:{sittings:[]}}:{})});
   if(table==='rpc/home_review_outlook')return reply({decks:[],forecast:[]});
   if(table==='tasks')return rows([row]);
   if(table==='calendar_blocks')return rows(placed?[protectedBlock,placed]:[protectedBlock]);
@@ -87,7 +87,7 @@ test('Signed-in task creation recovers a lost acknowledgement using the original
   const reply=(json:unknown)=>route.fulfill({json});
   if(table==='rpc/lemma_plan_released')return reply(true);
   if(table==='rpc/bootstrap'||table==='settings')return reply(settings);
-  if(table==='rpc/home_summary')return reply({projects:[],current:null,proposals:0,activeSession:null});
+  if(table==='rpc/home_summary'||table==='rpc/exam_home_summary')return reply({projects:[],current:null,proposals:0,activeSession:null,...(table==='rpc/exam_home_summary'?{exam:{sittings:[]}}:{})});
   if(table==='rpc/home_review_outlook')return reply({decks:[],forecast:[]});
   if(table==='rpc/task_command'){
    const p=req.postDataJSON().p;
@@ -111,7 +111,8 @@ test('Signed-in task creation recovers a lost acknowledgement using the original
  const editor=page.getByRole('dialog',{name:'New task'});
  await editor.getByLabel('Title',{exact:true}).fill('Owner midnight task');
  await editor.getByRole('button',{name:'Due: None',exact:true}).click();
- await page.getByRole('dialog',{name:'Due',exact:true}).getByRole('radio',{name:'Date & time',exact:true}).check();
+ await page.getByRole('dialog',{name:'Due',exact:true}).getByRole('radio',{name:'Date & time',exact:true}).click();
+ await expect(editor.getByRole('button',{name:'Due: Date & time',exact:true})).toBeFocused();
  await setTimeRuler(editor.getByRole('slider',{name:'Due time',exact:true}),970);
  await editor.getByRole('button',{name:'Save task'}).click();
  await expect(editor.getByRole('alert')).toContainText('Your changes are still here');

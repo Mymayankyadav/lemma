@@ -1,3 +1,6 @@
+import {useSurfaceBeta} from '../../app/surfaceBeta';
+import {motionReduced} from '../../ui/v7/effects';
+import {durations} from '../../ui/v7/motion';
 import {isFlagOn} from '../../flags';
 import {ProficiencyValue,StageStrip,GapBadge,FitMeter,CardBudget,EstimateRange} from '../../ui/v7/AtlasValues';
 import { useEffect, useId, useState, type ReactNode, type CSSProperties } from "react";
@@ -6,7 +9,7 @@ import * as UI from "../../ui/v7/components";
 import { Chart, Heatmap, HorizontalBars } from "../../ui/v7/Chart";
 import { Emblem } from "../../ui/v7/Emblem";
 import {
-  subjects, SubjectMark, Tag, Badge, ProofBadge, FilterChip, ToggleButton, StateButton,
+  subjects, SubjectMark, Tag, StaticTag, InputChip, AssistChip, Badge, ProofBadge, FilterChip, ToggleButton, StateButton,
   FormField, TimeRangeField, RadioGroup, CheckChoice, SwitchChoice, RangeSlider,
   MasteryBar, StatementCard, StatMeasure, FeedbackBanner,
   SampleToast, EmptyEmblem, ErrorEmblem, CompletionPattern, PathRow, subjectClass, type Subject
@@ -20,7 +23,9 @@ type Theme = "graph" | "graph-night";
 const modes:Theme[]=["graph","graph-night"];
 const name=(theme:Theme)=>theme==="graph"?"Day · paper":"Night · observatory";
 const selectedTokens=Object.keys(tokens.role).filter(key=>!key.startsWith("state."));
-const tokenSource=tokens as unknown as {raw:Record<string,Record<string,{$value:string}>>;role:Record<string,{$description:string;$extensions:{"lemma.contrastWith":string[];"lemma.decorative"?:boolean;"lemma.contrastPairs":{foreground:string;background:string;minimum:number;kind:string}[]}}>};
+const releasedTokens=selectedTokens.filter(key=>!key.startsWith("selection.on-")&&!['paper.line','status.info','status.info-subtle','status.danger-menu'].includes(key));
+type TokenValues = Record<string, Record<string, { $value: string }>>;
+const tokenSource=tokens as unknown as {raw:TokenValues;uiFoundations:{raw:TokenValues};role:Record<string,{$description:string;$extensions:{"lemma.contrastWith":string[];"lemma.decorative"?:boolean;"lemma.contrastPairs":{foreground:string;background:string;minimum:number;kind:string}[]}}>};
 function lum(hex:string){const rgb=hex.slice(1).match(/.{2}/g)!.map(x=>parseInt(x,16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;}
 function contrast(a:string,b:string){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
 /** Page order is the navigation order (audit polish: the nav must follow the page). */
@@ -31,7 +36,7 @@ const sectionId=(title:string)=>"kit-"+(kitSections.find(([,name])=>name===title
 function KitNav(){
   return <details className="v7-kit-nav"><summary>Jump to a section</summary><ol>{kitSections.map(([number,title])=><li key={number}>
     <button type="button" onClick={event=>{const target=document.getElementById(sectionId(title));event.currentTarget.closest("details")?.removeAttribute("open");
-      if(!target)return;const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;target.scrollIntoView({behavior:reduce?"auto":"smooth",block:"start"});target.focus({preventScroll:true});}}>
+      if(!target)return;const reduce=motionReduced();target.scrollIntoView({behavior:reduce?"auto":"smooth",block:"start"});target.focus({preventScroll:true});}}>
       <span className="v7-kit-nav-number">{number}</span>{title}</button></li>)}</ol></details>;
 }
 function Section({number,title,description,children}:{number:string;title:string;description:string;children:ReactNode}){
@@ -39,8 +44,9 @@ function Section({number,title,description,children}:{number:string;title:string
     <h2 className="v7-headline">{title}</h2><p>{description}</p></header>{children}</section>;
 }
 function Compare({children,high=false,density="comfortable"}:{children:(theme:Theme)=>ReactNode;high?:boolean;density?:string}){
+ const uiBeta=useSurfaceBeta();
  return <div className="v7-split" aria-label="Day and Night side-by-side comparison">
-  {modes.map(theme=><div key={theme} data-v7="" data-theme={theme} data-contrast={high?"high":undefined} data-v7-density={density} className="v7-split-panel">
+  {modes.map(theme=><div key={theme} data-v7="" data-theme={theme} data-contrast={high?"high":undefined} data-v7-density={density} data-v7-beta={uiBeta?"true":undefined} className="v7-split-panel">
    <div className="v7-panel-label"><span>{name(theme)}</span><span>{high?"High contrast":"Standard"}</span></div>
    <div className="v7-panel-content">{children(theme)}</div>
   </div>)}
@@ -48,9 +54,14 @@ function Compare({children,high=false,density="comfortable"}:{children:(theme:Th
 }
 function DemoNote({children}:{children:ReactNode}){return <p className="v7-kit-notes">{children}</p>;}
 function TokenPalette({theme,high=false}:{theme:Theme;high?:boolean}){
- const data=tokenSource.raw[theme==="graph"?"day":"night"];
- const resolve=(key:string)=>data[high&&["text.secondary","text.tertiary"].includes(key)?"text.primary":high&&key==="border.default"?"border.strong":key].$value;
- return <div className="v7-token-grid">{selectedTokens.map(key=>{
+ const uiBeta=useSurfaceBeta();
+ const mode=theme==="graph"?"day":"night";
+ const override=uiBeta?tokenSource.uiFoundations.raw[mode]:undefined;
+ const resolve=(key:string)=>{
+  const role=high&&["text.secondary","text.tertiary"].includes(key)?"text.primary":high&&key==="border.default"?"border.strong":key;
+  return (override?.[role]??tokenSource.raw[mode][role]).$value;
+ };
+ return <div className="v7-token-grid">{(override?selectedTokens:releasedTokens).map(key=>{
   const metadata=tokenSource.role[key].$extensions;
   return <div className="v7-token-card" key={key}>
     <span className="v7-token-swatch" style={{"--token-color":"var(--v7-role-"+key.replaceAll(".","-")+")"} as CSSProperties}/>
@@ -103,12 +114,34 @@ function SaveExample(){
  useEffect(()=>{if(state==="idle")return;const timer=setTimeout(()=>setState(state==="saving"?"saved":"idle"),state==="saving"?600:1200);return()=>clearTimeout(timer);},[state]);
  return <StateButton variant="primary" loading={state==="saving"} saved={state==="saved"} onClick={()=>setState("saving")}>Save changes</StateButton>;
 }
+function FoundationsSpecimens() {
+ const [topic, setTopic] = useState(true);
+ const variants = ["primary", "secondary", "ghost", "danger"] as const;
+ const sizes = ["large", "medium", "small"] as const;
+ return <div className="v7-compare-group v7-foundations-specimens">
+   <h3 className="v7-subhead">Shared actions and surfaces</h3>
+   {sizes.map(size => <div key={size} className="v7-demo-row" role="group" aria-label={`${size} buttons`}>
+     {variants.map(variant => <UI.Button key={variant} size={size} variant={variant}>{variant}</UI.Button>)}
+   </div>)}
+   <div className="v7-demo-row">
+     <StaticTag>Read-only label</StaticTag>
+     {topic ? <InputChip label="Topology" onRemove={() => setTopic(false)} /> : <AssistChip onClick={() => setTopic(true)}>Add Topology</AssistChip>}
+     <AssistChip>See related cards</AssistChip>
+   </div>
+   <UI.Card title="Path check-in" meta="Topology · Next session" action={<UI.Button variant="ghost">Open path</UI.Button>}>
+     <UI.ListRow title="Compactness" meta="Checkpoint 4" lead={<SubjectMark subject="Topology" />} onClick={() => setTopic(true)} />
+   </UI.Card>
+   <UI.EmptyState title="No saved checkpoints" action="Find checkpoints" onAction={() => setTopic(true)}>Pinned checkpoints appear here.</UI.EmptyState>
+ </div>;
+}
 function ComponentsPanel(){
+ const uiBeta=useSurfaceBeta();
  const progressId=useId(),libraryId=useId();
  const [filter,setFilter]=useState(true),[all,setAll]=useState(false),[toggle,setToggle]=useState(true),[duration,setDuration]=useState(45);
  const [menuSheet,setMenuSheet]=useState(false);
  const [selection,setSelection]=useState("Overview"),[tab,setTab]=useState("Cards"),[subject,setSubject]=useState("Analysis");
  return <>
+  {uiBeta && <FoundationsSpecimens/>}
   <div className="v7-compare-group"><h3 className="v7-subhead">Actions and button states</h3>
    <div className="v7-demo-row"><SaveExample/><StateButton>Preview</StateButton>
     <StateButton variant="tertiary">View details</StateButton><StateButton variant="danger">Delete session</StateButton></div>
@@ -260,14 +293,14 @@ function ChartsPanel(){
  const weekday=(new Date(end).getUTCDay()+6)%7,start=end-(13*7+weekday)*86400000;
  const activity=Array.from({length:Math.floor((end-start)/86400000)+1},(_,index)=>({date:new Date(start+index*86400000).toISOString().slice(0,10),value:[0,6,22,45,75][index%5]}));
  return <div className="v7-compare-group">
-  <div className="v7-viz-card"><Chart title="Study time" kind="stacked" data={[
+  <div className="v7-viz-card"><Chart title="Study time" heading="h3" kind="stacked" data={[
     {label:"Mon",values:[2,1]},{label:"Tue",values:[3,2]},{label:"Wed",values:[1,2]}]}
     series={[{label:"Analysis",color:"var(--v7-role-subject-analysis)"},{label:"Algebra",color:"var(--v7-role-subject-algebra)"}]} format={n=>n+" h"}/></div>
-  <div className="v7-viz-card"><Chart title="Recall" kind="line" area data={[
+  <div className="v7-viz-card"><Chart title="Recall" heading="h3" kind="line" area data={[
     {label:"Mon",values:[72]},{label:"Tue",values:[86]},{label:"Wed",values:[91]}]}
     series={[{label:"Recall",color:"var(--v7-role-viz-heat4)"}]} format={n=>Math.round(n)+"%"}/></div>
-  <div className="v7-viz-card"><Heatmap title="Activity" data={activity} format={n=>n+" min"}/></div>
-  <div className="v7-viz-card"><HorizontalBars title="Time by subject" data={[
+  <div className="v7-viz-card"><Heatmap title="Activity" heading="h3" data={activity} format={n=>n+" min"}/></div>
+  <div className="v7-viz-card"><HorizontalBars title="Time by subject" heading="h3" data={[
     {label:"Analysis",value:6,color:"var(--v7-role-subject-analysis)"},
     {label:"Algebra",value:4,color:"var(--v7-role-subject-algebra)"},
     {label:"Topology",value:3,color:"var(--v7-role-subject-topology)"}]} format={n=>n+" h"}/></div>
@@ -310,8 +343,8 @@ export default function V7Page(){
       <div className="v7-token-measures">{[1,2,3,4,5,6,8,10,12,16,20].map(step=><div key={step}><i style={{width:`var(--v7-space-${step})`}}/><span>{step*4} px</span></div>)}</div>
       <div className="v7-foundation-examples">{[["xs","xs"],["sm","1"],["md","2"],["lg","3"],["xl","4"]].map(([label,key])=><div key={label}><i className="v7-radius-example" style={{borderRadius:`var(--v7-radius-${key})`}}/><span>radius.{label}</span></div>)}</div>
       <div className="v7-foundation-examples">{[1,2,3].map(level=><div key={level}><i className="v7-elevation-example" style={{boxShadow:`var(--v7-shadow-${level})`}}/><span>Elevation {level}</span></div>)}</div>
-      <p className="v7-meta">Motion: 80 · 120 · 200 · 320 · 600 · 900 ms. Reduced motion removes travel and shimmer.</p>
-      <div className="v7-demo-row">{[["xs",80],["sm",120],["md",200],["lg",320],["xl",600],["emblem",900]].map(([role,ms])=><button key={role} type="button" className="v7-demo-trigger" style={{"--v7-motion-duration":ms+"ms"} as CSSProperties} onClick={event=>{const target=event.currentTarget;target.classList.remove("v7-motion-play");requestAnimationFrame(()=>requestAnimationFrame(()=>target.classList.add("v7-motion-play")));}}>Play {role} · {ms} ms</button>)}</div>
+      <p className="v7-meta">Motion timings in milliseconds. Reduced motion removes travel and keeps loading feedback.</p>
+      <div className="v7-demo-row">{Object.entries({instant:durations.instant,quick:durations.quick,base:durations.base,slow:durations.slow,draw:durations.draw,scenic:durations.scenic}).map(([role,seconds])=><button key={role} type="button" className="v7-demo-trigger" style={{"--v7-motion-duration":seconds+"s"} as CSSProperties} onClick={event=>{const target=event.currentTarget;target.classList.remove("v7-motion-play");requestAnimationFrame(()=>requestAnimationFrame(()=>target.classList.add("v7-motion-play")));}}>Play {role} · {Math.round(seconds*1000)} ms</button>)}</div>
     </>}</Compare>
   </Section>
   <Section number="03" title="Icons and mathematical emblems" description="Nine subjects, stable constructions, three levels of detail. Glyphs are simplified drawings; mathematical symbols use the math font.">

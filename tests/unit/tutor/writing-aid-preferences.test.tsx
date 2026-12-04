@@ -4,7 +4,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {authGeneration, publishAuth} from '../../../src/data/authBoundary';
 import {removeDeletedOwnerTutorData, tutorStorageOwner} from '../../../src/data/tutor/local-storage';
 import {
-  setWritingAidMode, setWritingAidSurface, useWritingAidPreferences,
+  setFasterWritingAid, setWritingAidMode, setWritingAidSurface, useWritingAidPreferences,
 } from '../../../src/features/tutor/writingAid/preferences';
 import {WritingAidSettings} from '../../../src/features/tutor/writingAid/WritingAidSettings';
 import {createWritingAidModel, recordWritingAidVocabulary} from '../../../src/features/tutor/writingAid/learning';
@@ -29,6 +29,8 @@ function Harness() {
 }
 
 beforeEach(async () => {
+  // N223: the stored modes and surfaces apply only with the old settings back behind their flag.
+  window.history.replaceState(null, '', '/?flags=writingAidSettings,proofAssistGhost');
   Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
   localStorage.clear();
   modes.mode = 'live';
@@ -94,6 +96,22 @@ it('blocks stale account writes and removes only the deleted owner’s settings'
   expect(localStorage.getItem(key('other-owner'))).toBe('balanced:15');
 });
 
+it('requires a new opt-in for the experiment and scopes it to the current account', async () => {
+  const originalScope = prefs.scopeKey;
+  await act(async () => {expect(setWritingAidMode('fast', originalScope)).toBe(true);});
+  expect(prefs.fasterTyping).toBe(false);
+  await act(async () => {expect(setFasterWritingAid(true, originalScope)).toBe(true);});
+  expect(prefs.fasterTyping).toBe(true);
+  await act(async () => publishAuth({id: 'other-experiment-owner'}));
+  expect(prefs.fasterTyping).toBe(false);
+  expect(setFasterWritingAid(true, originalScope)).toBe(false);
+  await act(async () => publishAuth({id: owner}));
+  expect(prefs.fasterTyping).toBe(true);
+  await act(async () => {expect(setFasterWritingAid(false, prefs.scopeKey)).toBe(true);});
+  expect(localStorage.getItem(key(owner))).toBe('fast:15');
+  expect(prefs.fasterTyping).toBe(false);
+});
+
 it('falls back on invalid settings and leaves independently stored handwriting preferences intact', async () => {
   const inputKey = key(owner).replace(':writing-aid', ':input-assist');
   localStorage.setItem(inputKey, '3');
@@ -153,4 +171,16 @@ it('rejects stale model saves across Forget and a batched pause and resume', asy
     expect(resumed.enabled).toBe(true);
     expect(Object.keys(resumed.model.vocabulary)).toEqual(['endomorphism']);
   });
+});
+
+it('N223: without the settings flag, suggestions are on for every account with no grey text, whatever was stored', async () => {
+  await act(async () => {expect(setWritingAidMode('off', prefs.scopeKey)).toBe(true);});
+  expect(prefs.mode).toBe('off');
+  window.history.replaceState(null, '', '/');
+  await act(async () => root.render(<Harness/>));
+  expect(prefs.mode).toBe('balanced');
+  expect(prefs.surfaces).toEqual({words: true, replace: true, correction: true, ghost: false});
+  window.history.replaceState(null, '', '/?flags=proofAssistGhost');
+  await act(async () => root.render(<Harness/>));
+  expect(prefs.surfaces.ghost).toBe(true);
 });

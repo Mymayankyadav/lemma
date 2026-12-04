@@ -1,4 +1,15 @@
 @layer v7-components {
+  :where(html[data-v7]) {--v7-bottom-chrome:0px;}
+  :where(html[data-v7]) .v7-dock-fade {display:none;}
+  @media (max-width:699px) {
+    :where(html[data-v7]) .v7-dock-fade {
+      display:block;position:fixed;z-index:calc(var(--v7-z-dock) - 1);pointer-events:none;inset:auto 0 0;
+      height:calc(var(--v7-bottom-chrome,var(--v7-dock-height,0px)) + 32px);
+      background:linear-gradient(transparent,var(--v7-role-surface-page) 32px);
+    }
+    :where(html[data-v7]) .v7-shell:has(.v7-atlas[data-atlas-layer]) .v7-dock-fade,
+    :where(html[data-v7] body[data-v7-modal]) .v7-dock-fade {display:none;}
+  }
   :where(html[data-v7]) .v7-pinned-dock {
     position: fixed;
     z-index: var(--v7-z-dock);
@@ -11,6 +22,7 @@
     inset-inline: 0;
     bottom: 0;
   }
+  :where(html[data-v7]) .v7-pinned-dock[data-inset="edge"]:not(.v7-atlas-detail-dock) {max-width:none;}
 
   :where(html[data-v7]) .v7-pinned-dock:is(.v7-path-bar, .v7-learn-bar) {
     padding: var(--v7-space-2);

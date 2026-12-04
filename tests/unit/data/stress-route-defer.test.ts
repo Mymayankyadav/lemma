@@ -35,7 +35,7 @@ describe('FIX #507 direct-route cold stress hydration',()=>{
   expect(deferred('notes')).toBe(true)
  },30_000)
  it('defers unrelated heavy data for every cold route, not only Today',()=>{
-  const index=readFileSync('src/data/index.ts','utf8')
+  const index=readFileSync('src/data/demo/entry.ts','utf8')
   expect(index).toContain('deferAtlas:true,deferSources:true')
   expect(index).not.toContain('deferAtlas:initialToday')
   expect(index).not.toContain('deferSources:initialToday')

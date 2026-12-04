@@ -1,4 +1,5 @@
 import {expect,test,type Page} from '@playwright/test'
+import {openScratch} from './helpers/scratch';
 import type {TutorThreadView} from '../../src/data/tutor/manual-api'
 import {liveTutorFixtureResponse,prepareLiveTutor} from './helpers/live-tutor'
 
@@ -92,7 +93,7 @@ test('Account deletion removes only that owner’s tutor ink and fences a delaye
  await page.evaluate(()=>{location.hash='/p/logic/cp/CP1/tutor'})
  await expect(page).toHaveURL(/#\/p\/logic\/cp\/CP1\/tutor$/)
  await page.getByRole('button',{name:'Write a question',exact:true}).click()
- await page.getByRole('button',{name:'Scratch',exact:true}).click()
+ await openScratch(page)
  await expect(page.getByRole('button',{name:'Pen',exact:true})).toBeEnabled()
  await page.evaluate(()=>{
   const open=IDBFactory.prototype.open
@@ -158,7 +159,7 @@ for(const entry of ['chat','Pad'] as const){
   },draftKey+':source')
 
   const chat=entry==='chat'
-  await page.goto('/lemma/?demo=0&flags=v7Shell,padLocal,tutorThreads#'+(chat?'/p/logic/cp/CP1/tutor':'/pad?path=logic&checkpoint=CP1'))
+  await page.goto('/lemma/?demo=0&flags=v7Shell,padLocal,tutorThreads,-tutorScratch#'+(chat?'/p/logic/cp/CP1/tutor':'/pad?path=logic&checkpoint=CP1'))
   const tutor=page.getByRole(chat?'main':'dialog',{name:'Checkpoint tutor'})
   if(chat)await tutor.getByRole('button',{name:'Write a question',exact:true}).click()
   else await page.getByRole('button',{name:'Open checkpoint tutor',exact:true}).click()
@@ -169,12 +170,11 @@ for(const entry of ['chat','Pad'] as const){
   await expect(tutor.getByRole('alert').filter({hasText:warning})).toHaveCount(0)
 
   if(chat){
-   await tutor.getByRole('button',{name:'Edit answer',exact:true}).click()
-   await tutor.getByRole('dialog',{name:'Answer actions',exact:true}).getByRole('button',{name:'Context',exact:true}).click()
+   await tutor.getByRole('button',{name:'Attach context',exact:true}).click()
   }
   const context=chat?page.getByRole('dialog',{name:'Context for your tutor'}):tutor
   await context.getByText('Add a page from '+short,{exact:true}).click()
-  await context.getByRole('button',{name:'Preview linked source page'}).click()
+  await context.getByRole('button',{name:'Preview page'}).click()
   await context.getByRole('button',{name:'Add source excerpt'}).click()
   await expect(context.getByRole('region',{name:'Attached source excerpt'})).toContainText(excerpt)
   expect(await page.evaluate(key=>[localStorage.getItem(key+':question'),localStorage.getItem(key+':source')],draftKey)).toEqual([text,null])
@@ -199,6 +199,9 @@ test('live checkpoint restores a lost acknowledgement, accepts a reviewed paste 
   if(path.startsWith('rpc/tutor_')){
    const args=request.postDataJSON()
    expect([args.p_owner,args.p_slug,args.p_checkpoint]).toEqual([owner,'logic',cpId])
+   // N228: the tutor's questionnaires on this thread (none in this fixture).
+   if(path==='rpc/tutor_questionnaire_state')return route.fulfill({json:[]})
+   if(path==='rpc/tutor_followup_state')return route.fulfill({json:[]})
    if(path==='rpc/tutor_thread_state')return route.fulfill({json:thread})
    const c=args.p_command
    if(c.operation==='start'){
@@ -231,7 +234,7 @@ test('live checkpoint restores a lost acknowledgement, accepts a reviewed paste 
   if(request.headers()['accept']?.includes('vnd.pgrst.object')&&Array.isArray(result))result=result[0]??null
   return route.fulfill({json:result})
  })
- await page.goto('/lemma/?demo=0&flags=v7Shell,padLocal,tutorThreads#/pad?path=logic&checkpoint=CP1')
+ await page.goto('/lemma/?demo=0&flags=v7Shell,padLocal,tutorThreads,-tutorScratch#/pad?path=logic&checkpoint=CP1')
  const open=page.getByRole('button',{name:'Open checkpoint tutor'})
  await open.click()
  const dialog=page.getByRole('dialog',{name:'Checkpoint tutor'})
@@ -249,10 +252,14 @@ test('live checkpoint restores a lost acknowledgement, accepts a reviewed paste 
  await dialog.getByRole('button',{name:'Confirm import'}).click()
  const result=dialog.getByRole('article',{name:'Imported reply'})
  await expect(result.getByRole('heading',{name:'Imported by you'})).toBeVisible()
- await result.getByRole('button',{name:'Draft a card',exact:true}).click()
- await result.getByLabel('Front').fill('Is the converse always true?')
- await result.getByLabel('Back').fill('It needs a separate proof.')
- await result.getByRole('button',{name:'Send to proposal review'}).click()
+ // N227: Make a card is an icon under the reply; its fields are in a sheet.
+ await expect(result.getByRole('group',{name:'Reply actions'}).getByRole('button').nth(0)).toHaveAccessibleName('Copy reply')
+ await expect(result.getByRole('group',{name:'Reply actions'}).getByRole('button').nth(3)).toHaveAccessibleName('Make a card')
+ await result.getByRole('button',{name:'Make a card',exact:true}).click()
+ const cardSheet=page.getByRole('dialog',{name:'Make a card'})
+ await cardSheet.getByLabel('Front').fill('Is the converse always true?')
+ await cardSheet.getByLabel('Back').fill('It needs a separate proof.')
+ await cardSheet.getByRole('button',{name:'Propose card'}).click()
  await expect(result.getByRole('link',{name:'Review proposal'})).toHaveAttribute('href',new RegExp('/proposals[?]card='+proposalId+'$'))
  await result.getByRole('link',{name:'Review proposal'}).click()
  await expect(page.locator('[data-proposal="'+proposalId+'"]')).toContainText('Is the converse always true?')
@@ -263,6 +270,61 @@ const savedThread=(threadId:string):TutorThreadView=>({
  head:{threadId,pendingTurnId:null,lastSequence:1},canSubmit:false,canConnect:false,recoveredDrafts:[],
  turns:[{id:'saved-turn',threadId,sequence:1,version:2,status:'completed',snapshot:{question:'Previously saved question',selectedContext:[]},
   finalReply:{turnId:'saved-turn',messageId:'saved-reply',body:'Previously confirmed answer',provenance:{kind:'manual-import',label:'Imported by you'},citations:[],suggestions:[]}}],
+})
+
+test('a focused device refreshes deletions in all loaded Tutor history pages',async({page:writer,browser,baseURL})=>{
+ const device=await browser.newContext({baseURL})
+ try {
+  const reader=await device.newPage()
+  const {threadId,payload}=await prepareLiveTutor(writer)
+  await prepareLiveTutor(reader)
+  const seed=savedThread(threadId), turns:TutorThreadView['turns']=[1,2,3].map(sequence=>({
+   id:'history-turn-'+sequence,threadId,sequence,version:2,status:'completed',
+   snapshot:{question:'History question '+sequence,selectedContext:[]},
+   finalReply:{turnId:'history-turn-'+sequence,messageId:'history-reply-'+sequence,body:'History answer '+sequence,
+    provenance:{kind:'manual-import',label:'Imported by you'},citations:[],suggestions:[]},
+  }))
+  let deleted=false
+  const readerCursors:(number|null)[]=[]
+  for(const target of [writer,reader]){
+   await target.route('**/rest/v1/**',route=>{
+    const request=route.request(),resource=new URL(request.url()).pathname.split('/rest/v1/')[1]
+    if(resource==='rpc/tutor_thread_state'){
+     const cursor=request.postDataJSON().p_before as number|null
+     if(target===reader)readerCursors.push(cursor)
+     const sequence=cursor===null?3:cursor-1,turn=turns[sequence-1]
+     return route.fulfill({json:{...seed,head:{...seed.head,lastSequence:3},canSubmit:true,
+      before:sequence>1?sequence:null,turns:[sequence===1&&deleted?{...turn,questionDeleted:true}:turn]}})
+    }
+    if(resource==='rpc/tutor_delete_messages'){
+     expect(target).toBe(writer)
+     expect(request.postDataJSON().p_messages).toEqual([{kind:'question',id:'history-turn-1'}])
+     deleted=true
+     return route.fulfill({json:true})
+    }
+    return route.fulfill({json:liveTutorFixtureResponse(payload,resource,request.headers().accept)})
+   })
+   await target.goto('/lemma/?demo=0&flags=v7Shell,tutorThreads#/p/logic/cp/CP1/tutor')
+   const load=target.getByRole('button',{name:'Load earlier questions'})
+   await load.click()
+   await expect(target.getByText('History question 2',{exact:true})).toBeVisible()
+   await load.click()
+   await expect(target.getByText('History question 1',{exact:true})).toBeVisible()
+  }
+  await writer.locator('[data-tutor-message="question:history-turn-1"]').press('Space')
+  await writer.getByRole('group',{name:'Selected messages'}).getByRole('button',{name:'Delete',exact:true}).click()
+  await writer.getByRole('dialog',{name:'Delete this message?'}).getByRole('button',{name:'Delete',exact:true}).click()
+  await expect(writer.getByText('History question 1',{exact:true})).toHaveCount(0)
+  // Distinct browser contexts do not share the writer's local deletion cache.
+  readerCursors.length=0
+  await reader.bringToFront()
+  await reader.evaluate(()=>dispatchEvent(new Event('focus')))
+  await expect.poll(()=>readerCursors).toContain(null)
+  await expect(reader.getByText('History question 1',{exact:true})).toHaveCount(0)
+  await expect(reader.getByText('History answer 1',{exact:true})).toBeVisible()
+  await expect(reader.getByText('History question 2',{exact:true})).toBeVisible()
+  await expect(reader.getByText('History question 3',{exact:true})).toBeVisible()
+ }finally {await device.close()}
 })
 
 test('global hold keeps owner history and receipt recovery available without submitting new work',async({page})=>{
@@ -289,7 +351,7 @@ test('global hold keeps owner history and receipt recovery available without sub
   if(request.headers()['accept']?.includes('vnd.pgrst.object')&&Array.isArray(data))data=data[0]??null
   return route.fulfill({json:data})
  })
- await page.goto('/lemma/?demo=0&flags=v7Shell,tutorThreads#/p/logic/cp/CP1/tutor')
+ await page.goto('/lemma/?demo=0&flags=v7Shell,tutorThreads,-tutorScratch#/p/logic/cp/CP1/tutor')
  const tutor=page.getByRole('main',{name:'Checkpoint tutor'})
  await expect(tutor.getByRole('article',{name:'Imported reply'})).toContainText('Previously confirmed answer')
  const draft=tutor.getByRole('textbox',{name:'Your answer'})
@@ -297,7 +359,7 @@ test('global hold keeps owner history and receipt recovery available without sub
  await expect(draft).toHaveJSProperty('readOnly',true)
  await expect(tutor.getByRole('region',{name:'Pending tutor submission'})).toContainText('Never submitted question')
  await expect(tutor.getByRole('button',{name:'Send',exact:true})).toBeDisabled()
- await expect(tutor.getByRole('button',{name:'Draft a card',exact:true})).toHaveCount(0)
+ await expect(tutor.getByRole('button',{name:'Make a card',exact:true})).toHaveCount(0)
  await tutor.getByRole('button',{name:'Check saved receipt'}).click()
  await expect(tutor.getByRole('alert')).toContainText('No saved receipt was found')
  expect(receipts).toContain(committed.operationId);expect(receipts).toContain(unconfirmed.operationId)
@@ -322,7 +384,7 @@ test('a previously available checkpoint reopens its confirmed conversation offli
   if(request.headers()['accept']?.includes('vnd.pgrst.object')&&Array.isArray(data))data=data[0]??null
   return route.fulfill({json:data})
  })
- await page.goto('/lemma/?demo=0&flags=v7Shell,padLocal,tutorThreads#/pad?path=logic&checkpoint=CP1')
+ await page.goto('/lemma/?demo=0&flags=v7Shell,padLocal,tutorThreads,-tutorScratch#/pad?path=logic&checkpoint=CP1')
  const open=page.getByRole('button',{name:'Open checkpoint tutor'}),dialog=page.getByRole('dialog',{name:'Checkpoint tutor'})
  await open.click()
  await expect(dialog.getByRole('article',{name:'Imported reply'})).toContainText('Previously confirmed answer')

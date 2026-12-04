@@ -149,6 +149,8 @@ test('#1331 Calendar date labels carry no year within the current year',async({p
 
 test('#1332 logged sessions and due items are bordered time-first cards',async({page})=>{
  await setup(page,false);
+ // The Nov 28 demo path target falls before the Dec 2 agenda. Keep the fixture in range.
+ await page.clock.setFixedTime(new Date('2026-11-28T12:00:00Z'));
  // N121 G1: the example's saved focus is in the past, so the agenda starts three days back.
  const start=await page.evaluate(()=>{const d=new Date();d.setDate(d.getDate()-3);
   return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');});

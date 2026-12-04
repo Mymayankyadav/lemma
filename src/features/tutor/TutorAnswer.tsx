@@ -27,11 +27,11 @@ export function tutorAnswerText(question:string,attachments:readonly TutorAttach
   return answerParts(question,attachments).map(part=>part.type==='text'?part.text:'['+labels.get(part.id)+' attached here]').join('');
 }
 
-export function TutorAnswer({question,attachments=[],owner}:{question:string;attachments?:readonly TutorAttachment[];owner:string}) {
+export function TutorAnswer({question,attachments=[],owner,attachmentStatus}:{question:string;attachments?:readonly TutorAttachment[];owner:string;attachmentStatus?:string}) {
   const labels=answerImageLabels(question,attachments);
   return <div className="tutor-ordered-answer" aria-label="Your saved answer">
     {answerParts(question,attachments).map((part,index)=>part.type==='text'
       ?<MathText key={index} source={part.text}/>
-      :<TutorImage key={index} owner={owner} attachment={attachments.find(image=>image.id===part.id)!} label={labels.get(part.id)}/>)}
+      :<TutorImage key={index} owner={owner} attachment={attachments.find(image=>image.id===part.id)!} label={labels.get(part.id)} status={attachmentStatus}/>)}
   </div>;
 }

@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v1/site-rule.schema.json",
+  "title": "SiteRule",
+  "oneOf": [
+    {
+      "title": "FixedSiteRule",
+      "type": "object",
+      "properties": {
+        "group_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "site_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "origin": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ExactOrigin"
+        },
+        "action_class": {
+          "title": "FixedActionClass",
+          "type": "string",
+          "enum": [
+            "sensitive.input",
+            "send",
+            "account.create",
+            "order",
+            "payment"
+          ]
+        },
+        "decision": {
+          "const": "blocked"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "group_id",
+        "site_id",
+        "origin",
+        "action_class",
+        "decision"
+      ]
+    },
+    {
+      "title": "ScopedSiteRule",
+      "type": "object",
+      "properties": {
+        "group_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "site_id": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+        },
+        "origin": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ExactOrigin"
+        },
+        "action_class": {
+          "title": "ScopedActionClass",
+          "type": "string",
+          "enum": [
+            "navigate",
+            "read",
+            "download",
+            "field.edit",
+            "form.submit",
+            "upload",
+            "account.sign_in"
+          ]
+        },
+        "decision": {
+          "title": "ScopedSiteDecision",
+          "type": "string",
+          "enum": [
+            "blocked",
+            "ask-every-time",
+            "session-only",
+            "allow"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "group_id",
+        "site_id",
+        "origin",
+        "action_class",
+        "decision"
+      ]
+    }
+  ]
+}

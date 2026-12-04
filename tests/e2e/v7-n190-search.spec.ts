@@ -65,7 +65,11 @@ test('Search opens precise Settings destinations and restores the query, active 
   await page.keyboard.press('Tab');
   expect(await dialog.evaluate(node=>node.contains(document.activeElement)||document.activeElement===document.body)).toBe(true);
  }
- await page.keyboard.press('Escape');
+ await input.focus();
+ await input.press('Escape');
+ await expect(input).toHaveValue('');
+ await expect(input).toBeFocused();
+ await input.press('Escape');
  await expect(dialog).toBeHidden();
  await expect(opener).toBeFocused();
  await opener.press('Enter');
@@ -92,7 +96,7 @@ test('legacy Notifications recents and alias open the same split Settings pane o
  await opener.click();
  const dialog=page.getByRole('dialog',{name:'Search'}),input=dialog.getByRole('combobox',{name:'Search'});
  await expectVisibleFocus(input);
- await expect(dialog.getByRole('region',{name:'Recent'}).getByRole('option',{name:'Reminders',exact:true})).toHaveCount(1);
+ await expect(dialog.getByRole('group',{name:'Recent'}).getByRole('option',{name:'Reminders',exact:true})).toHaveCount(1);
  await dialog.getByRole('option',{name:'Reminders',exact:true}).click();
  await expect(page).toHaveURL(/#\/settings\?section=reminders$/);
  await expect(paneHeading).toHaveText('Reminders');

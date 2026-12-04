@@ -1,5 +1,5 @@
 import type {CalendarBlockKind,NewCalendarBlock} from '../../../data/study/contract';
-import {instantInZone,suggestedBlockStart,zonedInput} from '../block-sheet/BlockSheet';
+import {instantInZone,suggestedBlockStart,zonedInput} from '../block-sheet/blockTime';
 
 /** PLAN §6.6 quick-add: a title, a length, Study or Busy, and an optional path. */
 export const QUICK_LENGTHS=[25,50,90] as const;
