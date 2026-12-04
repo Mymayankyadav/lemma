@@ -1,5 +1,5 @@
 name: sweep
-# Labels and timers: escalate, S1 -> S0 after 2 h without a fix PR, lease-expired, needs-review, merge-conflict
+# Labels and timers: escalate, S1 -> S0 after 2 h without a fix PR, needs-review, merge-conflict (v4: lease-expired is only removed)
 # comments, run-plan metrics. GitHub runs the */30 schedule only every few hours, so the sweep also runs on
 # events. Event runs are throttled (scripts/ci/sweep-throttle.mjs) and "light": they skip the heavy metrics
 # pass unless agent-metrics is older than 30 minutes. Never checks out or runs PR code.

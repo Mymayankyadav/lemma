@@ -47,13 +47,11 @@ describe('v3.0 advisory timer',()=>{
   expect(waitingOnCi({ready,checks:{},labels:[{name:'needs-review'}]})).toBe(true)
   expect(isLeaseExpired({lastActivity:0,now:5*H,waiting:waitingOnCi({ready,checks:{},labels:['changes-requested']})})).toBe(true)
  })
- it('AGENTS.md states the 30 minutes lease, takeover in step 4 and the split limits',()=>{
+ it('v4: AGENTS.md retires the lease and agent splits (the foreman orders continuations)',()=>{
   const md=readFileSync('AGENTS.md','utf8')
-  expect(md).toContain('no commit and no comment for 30 minutes, CI adds the label lease-expired')
-  expect(md).toContain('take over one open PR labelled lease-expired')
-  expect(md).toContain('A sub-item (an id with a dot) is never split again')
-  expect(md).toContain('sub-item .1 must contain the hardest part of the item end to end')
-  expect(md).not.toMatch(/for 3 hours, CI adds the label lease-expired/)
+  expect(md).not.toMatch(/lease-expired/)
+  expect(md).toContain('Tasks are never split by agents.')
+  expect(md).toContain('push, write a hand-off note in the PR body and stop; the foreman orders a continuation')
   expect(md).toContain("only when `current_setting('role',true)='service_role'`")
   expect(md).toContain('revokes `insert, update, delete, truncate` from `anon, authenticated` explicitly')
  })

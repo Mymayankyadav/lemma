@@ -2,6 +2,9 @@ name: PR gate
 # The fast gate every PR must pass. Required check: `fast-gate` (aggregates everything below).
 # Also runnable by workflow_dispatch (inputs pr/base) so CI-opened PRs (revert, calibration) get the
 # exact same check names attached to their head commit.
+# v4: on pull_request events the jobs run only when the PR carries the `ready` label (the builder adds it with Ready);
+# without it every job, fast-gate included, is skipped, and the merge bot never merges on a skipped fast-gate. Adding
+# the label dispatches this workflow on the PR's head (ready-label.yml), so other label changes never re-run it.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -25,6 +28,7 @@ env:
 
 jobs:
   changes:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ready')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -267,7 +271,8 @@ jobs:
   fast-gate:
     name: fast-gate
     needs: [changes, typecheck-lint, unit-affected, smoke-e2e, e2e-affected, sql, ui-audit]
-    if: always()
+    # skipped as a whole (not failed) when `changes` was skipped for want of the ready label
+    if: always() && needs.changes.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

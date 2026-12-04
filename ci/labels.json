@@ -7,10 +7,12 @@
  {"name":"bug","color":"d73a4a","description":"Bug report with reproduction steps"},
  {"name":"confirmed","color":"0e8a16","description":"Bug reproduced by a different agent or shown by a failing test"},
  {"name":"needs-review","color":"1d76db","description":"PR ready for an independent review"},
+ {"name":"ready","color":"0e8a16","description":"v4: Done is met; fast-gate runs and the PR can be reviewed and merged"},
+ {"name":"hold","color":"000000","description":"v4: the Owner or Control holds this PR; CI does not merge it"},
  {"name":"changes-requested","color":"e99695","description":"Review failed; see the exact required changes"},
  {"name":"blocked","color":"5319e7","description":"Blocked on something outside the PR"},
  {"name":"escalate","color":"ff9f1c","description":"3+ No-progress comments from 2+ agents: priority run decides"},
  {"name":"quarantined","color":"bfd4f2","description":"Perf check with <95% pass rate on unchanged main"},
- {"name":"lease-expired","color":"cccccc","description":"30 min public inactivity. Verify the live assignment before any transfer."},
+ {"name":"lease-expired","color":"cccccc","description":"Retired in v4 (the foreman orders continuations); the sweep removes it"},
  {"name":"ci-registry","color":"ededed","description":"CI-maintained state issue; not work"}
 ]
