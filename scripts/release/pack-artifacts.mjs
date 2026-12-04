@@ -133,7 +133,7 @@ function archiveEntries(bytes, epoch) {
       !gzipSync(tar, { level: 9 }).equals(bytes)) fail('Noncanonical archive or compression toolchain mismatch')
   const entries = [], seen = new Set()
   const field = (block, start, length) => block.subarray(start, start + length).toString('ascii').split('\0')[0]
-  let offset = 0, previous = ''
+  let offset = 0, previous = '', indexHtml
   while (offset < tar.length - 1024) {
     const block = tar.subarray(offset, offset + 512)
     const prefix = field(block, 345, 155), name = field(block, 0, 100)
@@ -143,10 +143,11 @@ function archiveEntries(bytes, epoch) {
     const end = offset + 512 + size, padded = end + (512 - size % 512) % 512
     if (padded > tar.length - 1024 || tar.subarray(end, padded).some(byte => byte !== 0)) fail('Invalid archive boundary')
     entries.push({ path, bytes: size, sha256: digest(tar.subarray(offset + 512, end)) })
+    if (path === 'lemma/index.html') indexHtml = new TextDecoder('utf-8', { fatal: true }).decode(tar.subarray(offset + 512, end))
     seen.add(path); previous = path; offset = padded
   }
   if (!entries.length || offset !== tar.length - 1024) fail('Invalid archive trailer')
-  return entries
+  return { entries, indexHtml }
 }
 
 const checksums = directory => [...payloads, 'provenance.json'].sort()
@@ -162,11 +163,66 @@ function contractPaths(manifest) {
   return paths
 }
 
-function checkWeb(paths) {
+function nonempty(entries, path) {
+  if (!entries.some(entry => entry.path === path && entry.bytes > 0)) fail('Missing or empty required asset: ' + path)
+}
+
+export function validateWeb(entries, html) {
+  const paths = entries.map(entry => entry.path)
   for (const path of ['index.html', 'icons/favicon.svg', 'icons/favicon-32.png', 'icons/apple-touch-icon.png']) {
-    if (!paths.includes('lemma/' + path)) fail('Android web bundle is missing ' + path)
+    nonempty(entries, 'lemma/' + path)
   }
   if (paths.some(path => /(^|\/)(sw\.js|workbox-[^/]+\.js|manifest\.webmanifest)$/.test(path))) fail('Android bundle must not contain PWA registration assets')
+  const base = new URL('https://lemma.invalid/lemma/')
+  const reference = value => {
+    if (!value) fail('Startup asset reference is empty')
+    const decoded = value.replace(/&(?:amp|quot|apos|lt|gt|#\d+|#x[\da-f]+);/gi, entity => {
+      const key = entity.slice(1, -1).toLowerCase()
+      return key.startsWith('#') ? String.fromCodePoint(Number.parseInt(key.slice(key[1] === 'x' ? 2 : 1), key[1] === 'x' ? 16 : 10)) :
+        ({ amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' })[key]
+    })
+    if (/^[a-z][a-z0-9+.-]*:/i.test(decoded.trim()) || decoded.trim().startsWith('//') || decoded.includes('\\')) fail('Startup assets must use local paths')
+    const url = new URL(decoded, base)
+    if (url.origin !== base.origin || url.username || url.password || !url.pathname.startsWith('/lemma/')) fail('Startup assets must be local to /lemma/')
+    const path = safePath(decodeURIComponent(url.pathname.slice(1)))
+    nonempty(entries, path)
+    return path
+  }
+  const markup = String(html ?? '').replace(/<!--[\s\S]*?-->/g, '')
+  const tags = /<(\/?)([a-z][a-z0-9:-]*)\b((?:"[^"]*"|'[^']*'|[^'">])*)>/gi
+  let match, templates = 0, moduleEntry = false
+  while ((match = tags.exec(markup))) {
+    const closing = Boolean(match[1]), tag = match[2].toLowerCase()
+    if (tag === 'template') { templates += closing ? -1 : 1; if (templates < 0) fail('Unbalanced HTML template'); continue }
+    if (closing) continue
+    // Raw-text contents and inert templates cannot supply the document's startup entry.
+    if (['script', 'style', 'textarea', 'title', 'noscript', 'xmp', 'iframe', 'noembed', 'noframes'].includes(tag)) {
+      const end = new RegExp('</' + tag + '\\s*>', 'gi'); end.lastIndex = tags.lastIndex
+      if (!end.exec(markup)) fail('Unclosed HTML element: ' + tag)
+      tags.lastIndex = end.lastIndex
+    }
+    if (templates) continue
+    if (tag === 'base') fail('HTML base overrides are outside the isolated build profile')
+    if (!['script', 'link'].includes(tag)) continue
+    const attributes = {}
+    let rest = match[3].trim().replace(/\/$/, '').trim()
+    while (rest) {
+      const attr = /^([a-z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'`=<>]+)))?/i.exec(rest)
+      if (!attr || Object.hasOwn(attributes, attr[1].toLowerCase())) fail('Malformed or duplicate startup attribute')
+      attributes[attr[1].toLowerCase()] = attr[2] ?? attr[3] ?? attr[4] ?? ''
+      rest = rest.slice(attr[0].length).trimStart()
+    }
+    if (tag === 'script') {
+      if (Object.hasOwn(attributes, 'src')) {
+        const path = reference(attributes.src)
+        if ((attributes.type ?? '').trim().toLowerCase() === 'module') {
+          if (!/\.m?js$/.test(path)) fail('Entry module must reference a JavaScript asset')
+          moduleEntry = true
+        }
+      }
+    } else if ((attributes.rel ?? '').toLowerCase().split(/\s+/).some(rel => ['stylesheet', 'modulepreload', 'preload', 'icon', 'apple-touch-icon'].includes(rel))) reference(attributes.href)
+  }
+  if (templates || !moduleEntry) fail('Web page must reference a nonempty local entry module')
 }
 
 function verifyBundle(directory, info) {
@@ -195,12 +251,14 @@ function verifyBundle(directory, info) {
     if (record.bytes !== bytes.length || record.sha256 !== digest(bytes)) fail('Provenance digest mismatch: ' + name)
     if (!bytes.length) fail('Artifact is empty: ' + name)
     if (name.endsWith('.tar.gz')) {
-      equal(record.entries, archiveEntries(bytes, info.source.epoch), 'Archive member inventory mismatch: ' + name)
+      const parsed = archiveEntries(bytes, info.source.epoch)
+      equal(record.entries, parsed.entries, 'Archive member inventory mismatch: ' + name)
       const prefix = name === 'lemma-web.tar.gz' ? 'lemma/' : 'contracts/'
       if (record.entries.some(entry => !entry.path.startsWith(prefix))) fail('Archive root mismatch')
-      if (name === 'lemma-web.tar.gz') checkWeb(record.entries.map(entry => entry.path))
+      if (name === 'lemma-web.tar.gz') validateWeb(record.entries, parsed.indexHtml)
       else {
         equal(record.entries.map(entry => entry.path), [...contractInputs.map(([path]) => path), 'contracts/kotlin/LemmaLifeContracts.kt'].sort(), 'Contracts archive inventory mismatch')
+        nonempty(record.entries, 'contracts/kotlin/LemmaLifeContracts.kt')
         for (const [path, input] of contractInputs) {
           if (record.entries.find(entry => entry.path === path).sha256 !== digest(info.git('show', info.source.revision + ':' + input))) fail('Contracts differ from the revision: ' + path)
         }
@@ -243,7 +301,8 @@ export function packArtifacts({ repo, revision, cache, out }) {
     run(process.execPath, ['scripts/tokens/kotlin.mjs', 'src/ui/v7/design-tokens.json', join(bundle, 'LemmaTokens.kt')])
     run(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--mode', 'android', '--outDir', 'dist-android/lemma', '--emptyOutDir'])
     const web = join(source, 'dist-android/lemma'), webFiles = files(web)
-    checkWeb(webFiles.map(path => 'lemma/' + path))
+    validateWeb(webFiles.map(path => ({ path: 'lemma/' + path, bytes: lstatSync(join(web, path)).size })),
+      new TextDecoder('utf-8', { fatal: true }).decode(readRegular(join(web, 'index.html'))))
     const artifacts = {}
     const tokens = readRegular(join(bundle, 'LemmaTokens.kt'))
     artifacts['LemmaTokens.kt'] = { bytes: tokens.length, sha256: digest(tokens) }

@@ -7,7 +7,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { packArtifacts, verifyArtifacts } from '../../../scripts/release/pack-artifacts.mjs'
+import { packArtifacts, validateWeb, verifyArtifacts } from '../../../scripts/release/pack-artifacts.mjs'
 import { generateContracts } from '../../../contracts/generate.mjs'
 import { renderKotlin } from '../../../scripts/tokens/kotlin.mjs'
 
@@ -16,6 +16,15 @@ const script = fileURLToPath(new URL('../../../scripts/release/pack-artifacts.mj
 const temporary = mkdtempSync(join(tmpdir(), 'n311-test-'))
 const repo = join(temporary, 'repo'), cache = join(temporary, 'cache'), first = join(temporary, 'first'), second = join(temporary, 'second')
 const names = ['LemmaTokens.kt', 'SHA256SUMS', 'contracts.tar.gz', 'lemma-web.tar.gz', 'provenance.json']
+const webHtml = `<!doctype html><html><head>
+<link rel="icon" href="/lemma/icons/favicon.svg">
+<link rel="stylesheet" href="/lemma/assets/app.css">
+<link rel="modulepreload" href="/lemma/assets/shared.js">
+<script>window.fixture = 'inline prepaint';</script>
+<script type="module">window.fixture = 'inline module';</script>
+<script type="module" crossorigin src="/lemma/assets/app.js"></script>
+</head><body>Android fixture</body></html>`
+const webPaths = ['assets/app.css', 'assets/app.js', 'assets/shared.js', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'icons/favicon.svg', 'index.html'].map(path => 'lemma/' + path)
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 const readJson = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
 const write = (path: string, value: string | Buffer) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, value) }
@@ -70,8 +79,10 @@ assert.equal(process.env.SOURCE_DATE_EPOCH,'1700000000');assert.equal(process.en
 assert.equal(existsSync('.env.local'),false);assert.equal(existsSync('.npmrc'),false);
 assert.equal(process.cwd().startsWith(${JSON.stringify(repo + '/')}),false);
 mkdirSync('dist-android/lemma/assets',{recursive:true});
-writeFileSync('dist-android/lemma/index.html','<html>/lemma/ Android fixture</html>');
+writeFileSync('dist-android/lemma/index.html',${JSON.stringify(webHtml)});
 writeFileSync('dist-android/lemma/assets/app.js',readFileSync('input.txt'));
+writeFileSync('dist-android/lemma/assets/shared.js','export const fixture = true;');
+writeFileSync('dist-android/lemma/assets/app.css','body { color: black; }');
 chmodSync('dist-android/lemma/assets/app.js',0o755);utimesSync('dist-android/lemma/assets/app.js',new Date(0),new Date(0));
 cpSync('public/icons','dist-android/lemma/icons',{recursive:true});`)
   git('init', '-q'); git('add', '.'); git('commit', '-qm', 'Pinned build fixture'); revision = git('rev-parse', 'HEAD')
@@ -90,6 +101,40 @@ cpSync('public/icons','dist-android/lemma/icons',{recursive:true});`)
 }, 60000)
 
 afterAll(() => rmSync(temporary, { recursive: true, force: true }))
+
+describe('N311 startup asset validation', () => {
+  const entries = webPaths.map(path => ({ path, bytes: 10 }))
+
+  it('accepts the generated entry, inline scripts and relative startup links with query strings', () => {
+    expect(() => validateWeb(entries, webHtml)).not.toThrow()
+    expect(() => validateWeb(entries, webHtml.replace('/lemma/assets/app.js', './assets/app.js?v=1&amp;mode=android'))).not.toThrow()
+  })
+
+  it.each(['assets/app.js', 'assets/shared.js', 'assets/app.css', 'icons/favicon.svg'].flatMap(path =>
+    ['missing', 'empty'].map(kind => ({ path: 'lemma/' + path, kind }))))('refuses $kind startup asset $path', ({ path, kind }) => {
+    const incomplete = kind === 'missing' ? entries.filter(entry => entry.path !== path) :
+      entries.map(entry => entry.path === path ? { ...entry, bytes: 0 } : entry)
+    expect(() => validateWeb(incomplete, webHtml)).toThrow(/Missing or empty required asset/)
+  })
+
+  it.each([
+    '<html><body>No startup module</body></html>',
+    '<script type="module">window.fixture = true;</script>',
+    '<template><script type="module" src="/lemma/assets/app.js"></script></template>',
+    '<!-- <script type="module" src="/lemma/assets/app.js"></script> -->',
+  ])('requires an active external entry module in %s', html => {
+    expect(() => validateWeb(entries, html)).toThrow(/must reference a nonempty local entry module/)
+  })
+
+  it('requires startup paths to resolve inside the local /lemma/ bundle', () => {
+    expect(() => validateWeb(entries, webHtml.replace('/lemma/assets/app.js', 'https://cdn.example.invalid/app.js'))).toThrow(/local paths/)
+    expect(() => validateWeb(entries, webHtml.replace('/lemma/assets/app.js', '/assets/app.js'))).toThrow(/local to \/lemma\//)
+  })
+
+  it('refuses a page accidentally configured as its own module entry', () => {
+    expect(() => validateWeb(entries, webHtml.replace('/lemma/assets/app.js', '/lemma/index.html'))).toThrow(/JavaScript asset/)
+  })
+})
 
 describe('N311 complete producer and verifier', () => {
   it('reproduces every output from the pin and preserves dirty caller files', () => {
@@ -113,7 +158,7 @@ describe('N311 complete producer and verifier', () => {
       const listing = execFileSync('tar', ['-tvzf', join(first, name), '--numeric-owner', '--full-time'], { encoding: 'utf8', env: { PATH: process.env.PATH, TZ: 'UTC', LC_ALL: 'C' } })
       expect(listing.split('\n').filter(Boolean).every(line => /^-rw-r--r-- 0\/0\s+\d+ 2023-11-14 22:13:20 /.test(line))).toBe(true)
       const paths = execFileSync('tar', ['-tzf', join(first, name)], { encoding: 'utf8' }).trim().split('\n')
-      const expected = name === 'lemma-web.tar.gz' ? ['lemma/assets/app.js', 'lemma/icons/apple-touch-icon.png', 'lemma/icons/favicon-32.png', 'lemma/icons/favicon.svg', 'lemma/index.html'] :
+      const expected = name === 'lemma-web.tar.gz' ? webPaths :
         ['contracts/manifest.json', 'contracts/typescript/index.ts', 'contracts/kotlin/LemmaLifeContracts.kt',
           ...[readJson(join(repo, 'contracts/manifest.json')), ...readJson(join(repo, 'contracts/manifest.json')).extensions]
             .flatMap(version => version.schemas.flatMap((entry: { schema: string; fixtures: string }) => ['contracts/' + entry.schema, 'contracts/' + entry.fixtures]))].sort()
@@ -208,23 +253,28 @@ describe('N311 complete producer and verifier', () => {
         provenance.artifacts[name].entries = provenance.artifacts[name].entries.filter((value: { path: string }) => value.path !== wanted)
       }
       refresh(directory, value => { value.artifacts[name].entries = provenance.artifacts[name].entries })
-    }, /Contracts archive inventory|Android web bundle is missing|Contracts differ from the revision/)
+    }, /Contracts archive inventory|Missing or empty required asset|Contracts differ from the revision/)
   })
 
   it('refuses export attributes, tracked links and late build failures without publishing partial output', () => {
     for (const path of ['.env.local', '.npmrc', 'dist-android']) rmSync(join(repo, path), { recursive: true, force: true })
-    for (const kind of ['ignored', 'substituted', 'symlink', 'build-failure', 'pwa']) {
+    for (const kind of ['ignored', 'substituted', 'symlink', 'build-failure', 'pwa', 'empty-kotlin']) {
       git('reset', '--hard', revision)
       if (kind === 'ignored') write(join(repo, '.gitattributes'), 'input.txt export-ignore\n')
       if (kind === 'substituted') { write(join(repo, '.gitattributes'), 'input.txt export-subst\n'); write(join(repo, 'input.txt'), '$Format:%H$\n') }
       if (kind === 'symlink') symlinkSync('input.txt', join(repo, 'tracked-link'))
       if (kind === 'build-failure') write(join(repo, 'fixture-vite/bin/vite.js'), 'process.exit(23)\n')
       if (kind === 'pwa') write(join(repo, 'fixture-vite/bin/vite.js'), readFileSync(join(repo, 'fixture-vite/bin/vite.js'), 'utf8') + "\nwriteFileSync('dist-android/lemma/assets/sw.js','forbidden');\n")
+      if (kind === 'empty-kotlin') {
+        const path = join(repo, 'contracts/generate.mjs'), generator = readFileSync(path, 'utf8')
+        const empty = generator.replace("kotlin: kt.join('\\n') + '\\n'", "kotlin: ''")
+        expect(empty).not.toBe(generator); write(path, empty)
+      }
       git('add', '-A')
       git('commit', '-qm', kind)
       const out = join(temporary, kind)
       const expected = { ignored: /Git export inventory/, substituted: /Git export differs/, symlink: /unsupported entry/,
-        'build-failure': /vite\.js build --mode android/, pwa: /must not contain PWA/ }[kind]
+        'build-failure': /vite\.js build --mode android/, pwa: /must not contain PWA/, 'empty-kotlin': /Missing or empty required asset: contracts\/kotlin\/LemmaLifeContracts\.kt/ }[kind]
       expect(() => packArtifacts({ repo, revision: git('rev-parse', 'HEAD'), cache, out })).toThrow(expected)
       expect(existsSync(out)).toBe(false)
       expect(readdirSync(temporary).filter(name => name.startsWith('.n311-'))).toEqual([])
