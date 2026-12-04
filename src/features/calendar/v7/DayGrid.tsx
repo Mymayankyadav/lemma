@@ -36,8 +36,8 @@ type Props={
  /** N168: tapping logged study opens its session sheet. */
  onOpenEntry?:(entry:StudyEntryRecord)=>void;
  onAdjust:(block:CalendarBlockRecord,patch:Pick<CalendarBlockPatch,'startsAt'|'endsAt'>)=>void;
- /** Dropping a lifted block on a day in the week strip moves it there. */
- onDropDay:(block:CalendarBlockRecord,day:string,delta:number)=>void;
+ /** Dropping a lifted block on another day in the week strip keeps its local start time. */
+ onDropDay:(block:CalendarBlockRecord,day:string)=>void;
  onSwipe:(direction:1|-1)=>void;
  /** Planner suggestions drawn as outlined, non-interactive blocks until they are added. */
  suggested?:readonly SuggestedBlock[];
@@ -269,19 +269,21 @@ export default function DayGrid({date,zone,clock,entries,blocks,busy=false,now,l
  function endDrag(event:PointerEvent<HTMLElement>){
   const active=drag.current;if(!active||event.pointerId!==active.pointerId)return;
   if(active.frame!==null){cancelAnimationFrame(active.frame);active.frame=null;}
-  if(active.lifted){
-   const node=scroll.current;
-   active.delta=snapDragMinutes(event.clientY-active.y+(node?node.scrollTop-active.scroll0:0),HOUR_PX);
-  }
   drag.current=null;setPreview(null);
   if(!active.lifted)return;
   const block=blockOf(active.id);if(!block)return;
-  const strip=document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-strip-day]');
-  const droppedDay=active.mode==='move'&&strip?.dataset.stripDay!==date?strip?.dataset.stripDay:undefined;
-  if(!active.delta&&!droppedDay)return;
+  const droppedDay=active.mode==='move'
+   ?document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-strip-day]')?.dataset.stripDay
+   :undefined;
+  const node=scroll.current;
+  const delta=droppedDay?0:snapDragMinutes(event.clientY-active.y+(node?node.scrollTop-active.scroll0:0),HOUR_PX);
+  if(!delta&&!droppedDay)return;
   suppress.current=true;window.setTimeout(()=>{suppress.current=false;},0);setMovingByTap(null);
-  if(droppedDay){onDropDay(block,droppedDay,active.delta);return;}
-  const result=active.mode==='move'?moveInterval(block.startsAt,block.endsAt,active.delta):resizeInterval(block.startsAt,block.endsAt,active.delta);
+  if(droppedDay){
+   if(droppedDay!==date)onDropDay(block,droppedDay);
+   return;
+  }
+  const result=active.mode==='move'?moveInterval(block.startsAt,block.endsAt,delta):resizeInterval(block.startsAt,block.endsAt,delta);
   onAdjust(block,{startsAt:result.start,endsAt:result.end});
  }
  function cancelDrag(){

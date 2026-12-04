@@ -20,8 +20,8 @@ import {authGeneration,authOwner,onAccountChange} from '../../../data/authBounda
 import {getMode} from '../../../data/mode';
 import {openStudyTarget,skipChangedStudyItem,targetFromLink} from './scopedRound';
 import {saveGrade,savedGrade,confirmGrade,type GradeIntent} from './gradeIntent';
-import {useHome,useRecordReview,useReviewItems,useSettings} from '../../../data/hooks';
-import type {CardDetail,Confidence,QueueFilter,Rating,ReviewItem} from '../../../data/types';
+import {useHome,useRecordReview,useSettings} from '../../../data/hooks';
+import type {CardDetail,Confidence,Rating,ReviewItem} from '../../../data/types';
 import {preview,scheduleConfig} from '../../../lib/fsrs';
 import {formatInterval} from '../../../lib/format';
 import {noteKindText} from '../../../lib/labels';
@@ -41,7 +41,6 @@ import {playSound,soundsOn} from '../../../ui/v7/sounds';
 import {useMotionReduced} from '../../../ui/v7/effects';
 import {distances,durations,easings} from '../../../ui/v7/motion';
 
-const filter:QueueFilter={decks:[],sessionId:null,conceptSlug:null,includeNew:true,newOnly:false};
 export const gradeNames=['Again','Hard','Good','Easy'] as const;
 const ReviewMath=memo(MathText);
 /** Swipe: right is Good, left is Again, up is Easy (PLAN §6.4 B). */
@@ -105,7 +104,7 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  const foundations=uiBeta;
  const notify=useToast();
  const navigate=useNavigate(),[search]=useSearchParams(),queries=useQueryClient(),home=useHome();
- const settings=useSettings(),cards=useReviewItems(filter),record=useRecordReview();
+ const settings=useSettings(),record=useRecordReview();
  const [run,setRun]=useState<DurableRun|null>(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [failedGrade,setFailedGrade]=useState<FailedGrade|null>(null);
  const [message,setMessage]=useState<string|null>(null),[revealed,setRevealed]=useState(false),[confidence,setConfidence]=useState<Confidence>(null);
@@ -133,9 +132,9 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  const runId=search.get('run'),link=search.toString(),repair=studyRepair;
  const reducedPanel=foundations&&reduced?'':undefined;
  const generation=useSyncExternalStore(onAccountChange,authGeneration,authGeneration),signedIn=authOwner();
- const atomic=studyRepair&&getMode()==='live';
+ const mode=getMode(),atomic=studyRepair&&mode==='live';
  const [frozen,setFrozen]=useState<GradeIntent|null>(null),[changedItem,setChangedItem]=useState<string|null>(null);
- const item=run?.items[run.position],exactId=run?.targetCardId??(run?.target?item?.cardId:undefined);
+ const item=run?.items[run.position];
  const answer=useMemo<AnswerIdentity>(()=>({link,repair,atomic,generation,runId:run?.id,version:run?.version,itemId:item?.id}),
   [link,repair,atomic,generation,run?.id,run?.version,item?.id]);
  const currentAnswer=useRef<AnswerIdentity|null>(null);
@@ -146,20 +145,23 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  const sameAccount=()=>authGeneration()===generation;
  const isCurrentAnswer=()=>currentAnswer.current===answer&&sameAccount();
  const failed=failedGrade?.answer===answer?failedGrade:null;
- // Do not fetch singleton faces from the global quota-ranked prefix.
- const exact=useQuery({queryKey:['review-exact-card',run?.id,exactId],enabled:!!exactId&&!!item,
+ // The run already admitted this item. Its faces are independent of today's queue.
+ const checkAvailability=mode==='live'&&(atomic||!!run?.target);
+ const lookup=useQuery({queryKey:['review-exact-card',mode,generation,run?.id,run?.version,item?.id,item?.cardId,checkAvailability],enabled:!!item,
   queryFn:async()=>{
-   if(run?.target&&getMode()==='live'){
+   if(!run||!item||!sameAccount()||(run.targetCardId!==undefined&&run.targetCardId!==item.cardId))return null;
+   if(checkAvailability){
     const {liveClient}=await import('../../../data/live/client');
-    const {data,error}=await liveClient().rpc('study_run_item_available',{p_run:run.id,p_item:item!.id,p_card:exactId});
+    if(!sameAccount())return null;
+    const {data,error}=await liveClient().rpc('study_run_item_available',{p_run:run.id,p_item:item.id,p_card:item.cardId});
     if(error)throw Error(error.message);
-    if(!data)return null;
+    if(!data||!sameAccount())return null;
    }
-   return await getApi().getExactReviewCard?.(exactId!)??null;
+   const found=await getApi().getExactReviewCard?.(item.cardId);
+   return sameAccount()&&found?.cardId===item.cardId?found:null;
   }});
- const lookedUp=exactId?(exact.data?.cardId===item?.cardId?exact.data:null):cards.data?.find(x=>x.cardId===item?.cardId);
+ const lookedUp=lookup.data;
  const card=pendingCard.current?.itemId===item?.id?pendingCard.current?.card??lookedUp:lookedUp;
- const lookup=exactId?exact:cards;
  const faces=card?.type==='reverse'&&card.ord===2?{front:card.back,back:card.front}:{front:card?.front??'',back:card?.back??''};
  const choices=useMemo(()=>{if(!settings.data||!card)return null;try{return preview(card.state,Date.now(),scheduleConfig(settings.data));}catch{return null;}},[settings.data,card]);
  useEffect(()=>{
@@ -450,6 +452,7 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
    <Button variant="primary" onClick={()=>navigate('/review')}>Start review</Button></div>
  </main>;
  const total=Math.max(1,run.progress.total),shown=Math.min(run.progress.total,run.progress.position+1);
+ const unavailable=(!card&&!lookup.isPending&&!pending&&!frozen)||changedItem===item?.id;
  const savingGrade=busy&&pendingRef.current?.itemId===item?.id?pendingRef.current:null;
  const canQueueUndo=!!savingGrade;
  return <main id="main-content" className="v7-review" aria-label="Review round" data-revealed={revealed?'true':'false'} data-review-motion={reviewMotion||undefined} data-spread={isFlagOn('v7Spread')?'':undefined}>
@@ -473,12 +476,10 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
   {pending&&!busy&&<div className="v7-review-state"><p role="status">Your answer is recorded. Advance without grading again.</p><Button onClick={()=>{void retryAdvance();}}>Retry advance</Button></div>}
   {run.progress.done?<section className="v7-review-state"><p role="status">Round saved. {run.progress.graded} graded; {run.progress.skipped} skipped.</p>
    <Button variant="primary" onClick={()=>navigate('/review/done?run='+encodeURIComponent(run.id))}>See results</Button></section>
-  :item&&run.status==='running'?<>
-   {(!card&&!lookup.isPending&&!pending&&!frozen||changedItem===item.id)?<section className="v7-review-state"><p role="status">{lookup.isError?'Could not load this card. Retry the lookup.':'This card is no longer available for this review.'}</p>
-    <Button disabled={busy||lookup.isError} onClick={()=>{void skip();}}>Skip stale card</Button><Button onClick={()=>{void lookup.refetch();}}>Retry card lookup</Button></section>
-   :card?<section className="v7-review-stage">
+  :item&&run.status==='running'?<section className="v7-review-stage">
+    {/* Keep the outgoing card's fade mounted while the next saved item loads. */}
     <AnimatePresence initial={false}>
-    <ReviewCard key={item.id} ref={attachCard} softExit={reviewMotion&&reduced} signature={signature} className={'v7-review-card '+subjectClass(subject)} aria-label="Review card" aria-busy={!!savingGrade}
+    {card&&!unavailable&&<ReviewCard key={item.id} ref={attachCard} softExit={reviewMotion&&reduced} signature={signature} className={'v7-review-card '+subjectClass(subject)} aria-label="Review card" aria-busy={!!savingGrade}
      data-tracking={tracking||drag?true:undefined} onPointerDown={down} onPointerMove={move} onPointerUp={up}
      onPointerCancel={()=>{dragStart.current=null;setTracking(false);setDrag(null);}}
      style={drag&&!reduced?{transform:dragTransform(drag)}:undefined} data-swipe={swiping?gradeNames[swiping-1].toLowerCase():undefined}>
@@ -500,12 +501,15 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
        {confidence&&<span className="v7-meta">You: {confidence[0].toUpperCase()+confidence.slice(1)}</span>}</p></div>}
      {savingGrade&&<span className="v7-review-pending" role="status">{frozen?'Confirming your grade…':'Saving answer…'}</span>}
      {swiping&&choices&&<p className="v7-review-swipe-label" aria-hidden="true">{gradeNames[swiping-1]} · {formatInterval(choices[swiping].delay/86_400_000)}</p>}
-    </ReviewCard>
+    </ReviewCard>}
     </AnimatePresence>
-    {isFlagOn('v7Scratch')&&<ScratchPad cardKey={item.id}/>}
-    <FirstUseHint key={run.id} name="review-swipe" active={revealed}><p className="v7-review-hint">Swipe: right Good · left Again · up Easy</p></FirstUseHint>
-   </section>:<p role="status" className="v7-review-state">Loading the card…</p>}
-  </>:null}
+    {unavailable?<div className="v7-review-state"><p role="status">{lookup.isError?'Could not load this card. Retry the lookup.':'This card is no longer available for this review.'}</p>
+     <Button disabled={busy||lookup.isError} onClick={()=>{void skip();}}>Skip stale card</Button><Button onClick={()=>{void lookup.refetch();}}>Retry card lookup</Button></div>
+    :card?<>
+     {isFlagOn('v7Scratch')&&<ScratchPad cardKey={item.id}/>}
+     <FirstUseHint key={run.id} name="review-swipe" active={revealed}><p className="v7-review-hint">Swipe: right Good · left Again · up Easy</p></FirstUseHint>
+    </>:<p role="status" className="v7-review-state">Loading the card…</p>}
+  </section>:null}
   {item&&card&&changedItem!==item.id&&(!(pending||frozen)||busy)&&run.status==='running'&&!run.progress.done&&<Dock className="v7-review-dock">
    {!revealed?<Button variant="primary" onClick={reveal}>Show answer<kbd className="v7-review-key" aria-hidden="true">Space</kbd></Button>
    :<div className="v7-review-grades" role="group" aria-label="Grade answer"
