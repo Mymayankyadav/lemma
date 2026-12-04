@@ -79,6 +79,36 @@ describe('MCP read_pages printed labels', () => {
   expect(range).toContain('p.2 (pdf 2)')
  })
 
+ it.each([
+  {from: '001', to: '002', labels: ['1', '2']},
+  {from: '001', to: '003', labels: ['1', '2', '3']},
+  {from: '1', to: '003', labels: ['1', '2', '3']},
+  {from: '001', to: '01', labels: ['1']},
+ ])('reads $from through $to from a book with plain labels', async ({from, to, labels}) => {
+  const context = contextWithPages(labels.map((label, i) => ({label, page: i + 1, body: label})))
+  const range = await readPages(context, {source: source.short, from, to})
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual(labels.map((label, i) => 'p.' + label + ' (pdf ' + (i + 1) + ')'))
+ })
+
+ it('fills plain bounds around a saved padded interior in the same book', async () => {
+  const labels = ['3', '1', '002', '3', '1']
+  const context = contextWithPages(labels.map((label, i) => ({label, page: i + 1, body: label})))
+  const range = await readPages(context, {source: source.short, from: '001', to: '003'})
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual(['p.1 (pdf 2)', 'p.002 (pdf 3)', 'p.3 (pdf 4)'])
+ })
+
+ it.each(['2', '02'])('preserves a partial book’s saved %s when another book has plain bounds', async label => {
+  const otherBook = {...source, id: 'other', short: 'other'}
+  const {context} = examFixture({
+   sources: [source, otherBook].map(book => ({...book, page_count: 2})),
+   source_pages: [source, otherBook].flatMap(book => ['1', book.id === source.id ? label : '3'].map((value, i) => ({
+    source_id: book.id, user_id: owner, page: i + 1, label: value, body: value,
+   }))),
+  })
+  const range = await readPages(context, {from: '1', to: '003'})
+  expect(range).toContain('=== b "Book" p.' + label + ' (pdf 2)')
+ })
+
  it('keeps a partial padded range together when a second book repeats a plain label', async () => {
   const otherBook = {...source, id: 'other', short: 'other', page_count: 40}
   const {context} = examFixture({
@@ -181,21 +211,37 @@ describe('MCP read_pages printed labels', () => {
  it.each([
   {other: 'plain numbers', labels: ['1', '2', '3', '4', '5']},
   {other: 'forty copies of the opening label', labels: Array<string>(40).fill('001')},
- ])('keeps an unqualified padded range together when another book has $other', async ({labels}) => {
+  {other: 'both bounds and no interior pages', labels: ['001', '005']},
+  {other: 'a complete copy at the same PDF positions', labels: ['001', '002', '003', '004', '005'], firstPage: 51},
+ ])('keeps an unqualified padded range together when another book has $other', async ({labels, firstPage = 1}) => {
   const otherBook = {...source, id: 'other', short: 'other'}
   const {context} = examFixture({
-   sources: [{...source, page_count: 55}, {...otherBook, page_count: labels.length}],
+   sources: [{...source, page_count: 55}, {...otherBook, page_count: firstPage + labels.length - 1}],
    source_pages: [
     ...['001', '002', '003', '004', '005'].map((label, i) => ({
      source_id: source.id, user_id: owner, page: i + 51, label, body: 'Book',
     })),
-    ...labels.map((label, i) => ({source_id: otherBook.id, user_id: owner, page: i + 1, label, body: 'Other'})),
+    ...labels.map((label, i) => ({source_id: otherBook.id, user_id: owner, page: i + firstPage, label, body: 'Other'})),
    ],
   })
   const range = await readPages(context, {from: '001', to: '005'})
   expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual([
    'p.001 (pdf 51)', 'p.002 (pdf 52)', 'p.003 (pdf 53)', 'p.004 (pdf 54)', 'p.005 (pdf 55)',
   ])
+  expect(new Set(Array.from(range.matchAll(/=== (\S+) "/g), match => match[1])).size).toBe(1)
+ })
+
+ it('returns every available printed number when books have complementary interior pages', async () => {
+  const otherBook = {...source, id: 'other', short: 'other'}
+  const transcriptions = [[source, ['001', '002', '005']], [otherBook, ['001', '003', '004', '005']]] as const
+  const {context} = examFixture({
+   sources: transcriptions.map(([book, labels]) => ({...book, page_count: labels.length})),
+   source_pages: transcriptions.flatMap(([book, labels]) => labels.map((label, i) => ({
+    source_id: book.id, user_id: owner, page: i + 1, label, body: label,
+   }))),
+  })
+  const range = await readPages(context, {from: '001', to: '005'})
+  expect(Array.from(range.matchAll(/p\.(\d+) \(pdf/g), match => match[1])).toEqual(['001', '002', '003', '004', '005'])
  })
 
  it.each([

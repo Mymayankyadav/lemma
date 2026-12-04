@@ -197,12 +197,48 @@ async function advanceClosingPages(c: Context, ends: Map<string, SourcePage>, pr
  for (const [sourceId, last] of await firstPagePerSource(c, windows, [label])) ends.set(sourceId, last);
 }
 
-async function printedRangePages(c: Context, sourceIds: string[], labels: string[]): Promise<SourcePage[]> {
+function orderPrintedPages(pages: SourcePage[], from: string, to: string): SourcePage[] {
+ // Two explicitly requested bounds can have the same numeric value but different spellings.
+ const requestedLabel = (row: SourcePage) =>
+  row.label === from || row.label === to ? row.label : String(Number(row.label));
+ const bySource = new Map<string, SourcePage[]>();
+ for (const row of pages) {
+  const rows = bySource.get(row.source_id);
+  if (rows) rows.push(row);
+  else bySource.set(row.source_id, [row]);
+ }
+ const books = [...bySource.values()].map(rows => {
+  rows.sort((a, b) => a.page - b.page);
+  const labels = new Set(rows.map(requestedLabel));
+  return {rows, bounds: Number(labels.has(from)) + Number(labels.has(to)), coverage: labels.size};
+ }).sort((a, b) => b.bounds - a.bounds || b.coverage - a.coverage || a.rows[0].page - b.rows[0].page ||
+  a.rows[0].source_id.localeCompare(b.rows[0].source_id));
+
+ // Keep the best matching book together and reserve room for every requested number before duplicates.
+ const first = new Map<string, SourcePage>();
+ const duplicates: SourcePage[] = [];
+ for (const {rows} of books) {
+  for (const row of rows) {
+   const label = requestedLabel(row);
+   if (first.has(label)) duplicates.push(row);
+   else first.set(label, row);
+  }
+ }
+ const distinct = [...first.values()];
+ if (distinct.some(row => row.source_id !== distinct[0].source_id)) {
+  distinct.sort((a, b) => Number(a.label) - Number(b.label) || Number(b.label === from) - Number(a.label === from));
+ }
+ return distinct.concat(duplicates);
+}
+
+async function printedRangePages(c: Context, sourceIds: string[], labels: string[], plainFallback = false): Promise<SourcePage[]> {
  const exact = (values: string[]) => pageRows(sourcePageQuery(c, sourceIds).in('label', values).limit(40));
  if (labels.length === 1) return exact(labels);
 
  const from = labels[0], to = labels[labels.length - 1];
  const intermediate = labels.slice(1, -1);
+ const isPadded = (label: string | null) => /^0\d/.test(label ?? '');
+ const paddedBounds = isPadded(from) || isPadded(to) || plainFallback;
  const sources = sourceIds.map(sourceId => ({sourceId, fromPage: 1}));
  const [literal, starts, ends] = await Promise.all([
   exact(labels), firstPagePerSource(c, sources, [from]), firstPagePerSource(c, sources, [to]),
@@ -213,8 +249,6 @@ async function printedRangePages(c: Context, sourceIds: string[], labels: string
   return last ? [{sourceId: first.source_id, first, last,
    fromPage: Math.min(first.page, last.page) + 1, toPage: Math.max(first.page, last.page) - 1}] : [];
  });
- const isPadded = (label: string | null) => /^0\d/.test(label ?? '');
- const paddedBounds = isPadded(from) || isPadded(to);
  const partialRange = paddedBounds && bounds.length === 0;
  const hasBound = (sourceId: string) => starts.has(sourceId) || ends.has(sourceId);
  const windows: PageWindow[] = bounds.filter(({first, fromPage, toPage}) => fromPage <= toPage &&
@@ -249,7 +283,36 @@ async function printedRangePages(c: Context, sourceIds: string[], labels: string
  if (partialRange) {
   await advanceClosingPages(c, ends, candidates, to);
   const pages = [...starts.values(), ...candidates, ...ends.values()];
-  return pages.sort((a, b) => Number(hasBound(b.source_id)) - Number(hasBound(a.source_id)) || a.page - b.page);
+  if (plainFallback) return orderPrintedPages(pages, from, to);
+  const paddedSources = new Set(pages.filter(row => isPadded(row.label)).map(row => row.source_id));
+  if (!paddedSources.size) {
+   const plain = pageRange(String(Number(from)), String(Number(to)));
+   const canonical = await printedRangePages(c, sourceIds, plain, true);
+   // A book with plain bounds may cover only part of the range another book supplied.
+   const bookPage = (row: SourcePage) => row.source_id + ':' + Number(row.label);
+   const covered = new Set(canonical.map(bookPage));
+   const combined = canonical.concat(pages.filter(row => !covered.has(bookPage(row))));
+   return orderPrintedPages(combined, plain[0], plain[plain.length - 1]);
+  }
+  // Fill a missing padded bound with its plain spelling only on the matching side of saved pages.
+  const edges = new Map<string, {first: number; last: number}>();
+  for (const {source_id, page} of pages) {
+   if (!paddedSources.has(source_id)) continue;
+   const known = edges.get(source_id);
+   edges.set(source_id, {first: Math.min(known?.first ?? page, page), last: Math.max(known?.last ?? page, page)});
+  }
+  const plainFrom = String(Number(from)), plainTo = String(Number(to));
+  if (!starts.size && plainFrom !== from && plainFrom !== to) {
+   const before = [...edges].map(([sourceId, {first}]) => ({sourceId, fromPage: 1, toPage: first - 1}));
+   const matches = await firstPagePerSource(c, before, [plainFrom], false);
+   pages.push(...matches.values());
+  }
+  if (!ends.size && plainTo !== to && plainTo !== from) {
+   const after = [...edges].map(([sourceId, {last}]) => ({sourceId, fromPage: last + 1}));
+   const matches = await firstPagePerSource(c, after, [plainTo]);
+   pages.push(...matches.values());
+  }
+  return orderPrintedPages(pages, from, to);
  }
  const replacements = new Map<string, SourcePage[]>();
  for (const {sourceId, first, last} of bounds) {
@@ -263,7 +326,7 @@ async function printedRangePages(c: Context, sourceIds: string[], labels: string
  const complete = literal.filter(row => completeSources.has(row.source_id) && !replacements.has(row.source_id));
  const partial = literal.filter(row => !completeSources.has(row.source_id) &&
   (!paddedBounds || row.label === from || row.label === to));
- return [...complete, ...[...replacements.values()].flat()].sort((a, b) => a.page - b.page).concat(partial);
+ return orderPrintedPages([...complete, ...[...replacements.values()].flat(), ...partial], from, to);
 }
 
 export async function readPages(c:Context,a:any):Promise<string>{
