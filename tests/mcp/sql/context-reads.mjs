@@ -1,6 +1,7 @@
 // N160 (areas 2, 24, 27): Today, progress and export reads for the connector.
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
+import {mock} from 'node:test';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const owner='11111111-1111-1111-1111-111111111111';
@@ -82,5 +83,57 @@ try{
  assert.equal(theirs.tasks.length,1);assert.equal(theirs.tasks[0].title,"Someone else's");
  assert.equal(theirs.timer,null);
  await assert.rejects(read('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','today'),/Owner not found/);
+
+ // BUG1792: PGlite uses the host clock. At 02:00 in New York, the
+ // 01:30–02:30 block is in progress and the study day ends at 04:00.
+ mock.timers.enable({apis: ['Date'], now: new Date('2026-11-22T07:00:00Z')});
+ try {
+  const zone = 'America/New_York';
+  await q('update public.settings set time_zone = $2, rollover_hour = 4 where user_id = $1', [other, zone]);
+  await q(`insert into public.calendar_blocks(user_id,kind,title,starts_at,ends_at,time_zone)
+    select $1, 'busy', title, starts_at::timestamptz, ends_at::timestamptz, $2
+    from (values
+     ('Ends at study-day start', '2026-11-21T08:00:00Z', '2026-11-21T09:00:00Z'),
+     ('Crosses study-day start', '2026-11-21T08:30:00Z', '2026-11-21T09:30:00Z'),
+     ('Current after-midnight block', '2026-11-22T06:30:00Z', '2026-11-22T07:30:00Z'),
+     ('Crosses study-day end', '2026-11-22T08:30:00Z', '2026-11-22T09:30:00Z'),
+     ('Starts at study-day end', '2026-11-22T09:00:00Z', '2026-11-22T10:00:00Z'),
+     ('Before spring rollover', '2026-03-08T07:30:00Z', '2026-03-08T08:00:00Z'),
+     ('At spring rollover', '2026-03-08T08:00:00Z', '2026-03-08T08:30:00Z'),
+     ('During the first 01:00 hour', '2026-11-01T05:15:00Z', '2026-11-01T05:45:00Z')
+    ) as blocks(title,starts_at,ends_at)`, [other, zone]);
+  const beforeRollover = await read(other, 'today');
+  assert.equal(beforeRollover.date, '2026-11-21');
+  assert.deepEqual(beforeRollover.blocks.map(block => block.title), [
+   'Crosses study-day start',
+   'Current after-midnight block',
+   'Crosses study-day end',
+  ], 'Today returns blocks overlapping the active 04:00-to-04:00 study day');
+
+  // The spring transition makes the study day 23 hours long.
+  mock.timers.setTime(Date.parse('2026-03-08T07:45:00Z'));
+  const spring = await read(other, 'today');
+  assert.equal(spring.date, '2026-03-07');
+  assert.deepEqual(spring.blocks.map(block => block.title), ['Before spring rollover']);
+
+  // 01:00 is repeated in the fall. The study day starts at its first occurrence.
+  await q('update public.settings set rollover_hour = 1 where user_id = $1', [other]);
+  mock.timers.setTime(Date.parse('2026-11-01T05:30:00Z'));
+  const fall = await read(other, 'today');
+  assert.equal(fall.date, '2026-11-01');
+  assert.deepEqual(fall.blocks.map(block => block.title), ['During the first 01:00 hour']);
+
+  await q('update public.settings set rollover_hour = 0 where user_id = $1', [other]);
+  mock.timers.setTime(Date.parse('2026-11-22T07:00:00Z'));
+  const midnightRollover = await read(other, 'today');
+  assert.equal(midnightRollover.date, '2026-11-22');
+  assert.deepEqual(midnightRollover.blocks.map(block => block.title), [
+   'Current after-midnight block',
+   'Crosses study-day end',
+   'Starts at study-day end',
+  ], 'a midnight rollover uses the current civil day');
+ } finally {
+  mock.timers.reset();
+ }
  console.log('N160 context reads: Today, progress and export passed');
 }finally{await db.close()}
