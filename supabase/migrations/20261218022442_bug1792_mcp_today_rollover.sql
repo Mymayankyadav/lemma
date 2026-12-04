@@ -1,4 +1,33 @@
 -- BUG1792: list calendar blocks for the active study day, including after midnight.
+create function public.lemma_study_rollover_instant(p_wall timestamp,p_zone text)
+returns timestamptz language plpgsql stable strict set search_path = '' as $rollover$
+declare
+ v_after timestamptz := public.lemma_civil_instant(p_wall,p_zone,0);
+ v_before timestamptz;
+ v_probe timestamptz;
+begin
+ if v_after is not null then
+  return v_after;
+ end if;
+ -- A skipped wall time round-trips later by the size of the gap. This
+ -- brackets the transition on the timeline. Zone transitions use whole seconds.
+ v_after := p_wall at time zone p_zone;
+ v_before := v_after - ((v_after at time zone p_zone) - p_wall);
+ v_before := pg_catalog.date_trunc('second',v_before);
+ v_after := pg_catalog.date_trunc('second',v_after);
+ while v_after - v_before > interval '1 second' loop
+  v_probe := pg_catalog.date_trunc('second',v_before + (v_after - v_before) / 2);
+  if (v_probe at time zone p_zone) < p_wall then
+   v_before := v_probe;
+  else
+   v_after := v_probe;
+  end if;
+ end loop;
+ return v_after;
+end
+$rollover$;
+revoke all on function public.lemma_study_rollover_instant(timestamp,text) from public,anon,authenticated,service_role;
+
 -- Replace the RPC in place to retain its signature and service-role-only grants.
 create or replace function public.mcp_read(p_user uuid,p_what text,p_args jsonb default '{}'::jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $read$
@@ -59,9 +88,13 @@ begin
  -- The block list uses the study day. Convert both civil boundaries separately.
  v_study_start := v_ds + v_rollover;
  v_study_end := v_study_start + interval '1 day';
- -- Use the first occurrence in a clock fold. PostgreSQL moves skipped times forward.
- v_block_start := coalesce(public.lemma_civil_instant(v_study_start,v_tz,0),v_study_start at time zone v_tz);
- v_block_end := coalesce(public.lemma_civil_instant(v_study_end,v_tz,0),v_study_end at time zone v_tz);
+ v_block_start := public.lemma_study_rollover_instant(v_study_start,v_tz);
+ v_block_end := public.lemma_study_rollover_instant(v_study_end,v_tz);
+ -- If the clock moved back across rollover, the wall date still selects the
+ -- preceding study date. Use the next occurrence of its end boundary.
+ if v_block_end <= pg_catalog.now() then
+  v_block_end := coalesce(public.lemma_civil_instant(v_study_end,v_tz,1),v_block_end);
+ end if;
  select coalesce(pg_catalog.jsonb_agg(t order by t->>'due_date' nulls last,t->>'priority_rank',t->>'title'),'[]'::jsonb) into v_tasks from (
   select pg_catalog.jsonb_build_object('id',k.id,'title',k.title,'priority',k.priority,
     'priority_rank',case k.priority when 'high' then 0 when 'normal' then 1 else 2 end,'status',k.status,
