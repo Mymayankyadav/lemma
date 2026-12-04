@@ -24,7 +24,11 @@ export function pageRange(a: string, b?: string): string[] {
   if (!/^\d+$/.test(a) || !/^\d+$/.test(b)) throw new Error('For roman pages, read one page at a time');
   const first = Number(a), last = Number(b);
   if (last < first || last - first >= 5) throw new Error('Read at most 5 consecutive pages');
-  return Array.from({length:last-first+1},(_,i)=>String(first+i));
+  // Match the supplied labels exactly and use their shared width for intermediate labels.
+  const width = Math.min(a.length, b.length);
+  const between = Array.from({length: Math.max(0, last - first - 1)}, (_, i) =>
+    String(first + i + 1).padStart(width, '0'));
+  return [a, ...between, b];
 }
 export function normalizedFront(s: string): string {
   return s.toLowerCase().replace(/[$\\]/g,'').replace(/\s+/g,' ').trim();
