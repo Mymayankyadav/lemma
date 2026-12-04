@@ -9,7 +9,7 @@ import {summarizeReviewSession} from '../../lib/insights';
 import {motion,useReducedMotion} from 'motion/react';
 import {useCalm} from '../../ui/useCalm';
 import {formatMinutes} from '../../lib/text';
-import {useReviewSession} from '../review-run/store';
+import {afterScheduleWrites,useReviewSession} from '../review-run/store';
 import {Screen} from '../../ui/Screen';
 import {Tile} from '../../ui/Tile';
 import {Slab} from '../../ui/Slab';
@@ -77,9 +77,11 @@ function LegacyReviewDonePage(){
  function retryMissed(){
   if(!settings.data||!missed.length)return;
   const latest=new Map(answers.map(a=>[a.card.cardId,a]));
+  const pending=useReviewSession.getState().current;
   const cards=missed.map(a=>{
    const last=latest.get(a.card.cardId)!;
-   return {...a.card,state:{...last.next,due:new Date().toISOString()}};
+   const card=pending?.cardId===a.card.cardId?pending:{...afterScheduleWrites(last.card,1),state:last.next};
+   return {...card,state:{...card.state,due:new Date().toISOString()}};
   });
   useReviewSession.getState().initialize(cards,settings.data,filter);
   navigate('/review/run');

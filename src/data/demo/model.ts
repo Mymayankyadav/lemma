@@ -73,7 +73,11 @@ export interface DemoNote {
   projectId: string;
   sessionId: string | null;
   conceptId: string | null;
-  cards: { id: string; ord: number; state: CardState; version?:number }[];
+  cards: {
+    id: string; ord: number; state: CardState; version?:number;
+    /** Older saved cards omit this field. A later manual schedule change clears it. */
+    undoableReviewId?:number|null;
+  }[];
   comments: CardComment[];
 }
 type ReviewDatum = InsightData["reviews"][number];

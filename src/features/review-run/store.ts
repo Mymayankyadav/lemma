@@ -42,6 +42,10 @@ interface ReviewState {
  close:()=>void
 }
 const defaultFilter:QueueFilter={decks:[],sessionId:null,conceptSlug:null,includeNew:true,newOnly:false}
+/** A committed grade and its Undo each update the scheduling row once. */
+export function afterScheduleWrites(card:ReviewItem,writes:number):ReviewItem{
+ return card.version===undefined?card:{...card,version:card.version+writes}
+}
 export const useReviewSession=create<ReviewState>((set,get)=>({
  filter:defaultFilter,queue:null,current:null,confidence:null,revealed:false,submitting:false,
  startTime:Date.now(),answers:[],completedRound:false,reminderDriven:false,lastUndo:null,total:0,roundOrder:[],pendingAgain:[],
@@ -65,8 +69,9 @@ export const useReviewSession=create<ReviewState>((set,get)=>({
  committed(receipt){
   const {current,queue,answers,pendingAgain,roundOrder}=get()
   if(!current||!queue||current.cardId!==receipt.card.cardId)return
-  const advanced=advanceQueue(queue,current,receipt.next)
-  const scheduled=afterRoundGrade(advanced,pendingAgain,current,receipt.next,receipt.rating)
+  const graded=afterScheduleWrites(current,1)
+  const advanced=advanceQueue(queue,graded,receipt.next)
+  const scheduled=afterRoundGrade(advanced,pendingAgain,graded,receipt.next,receipt.rating)
   const next=nextCard(scheduled.queue)
   const entry:Answer={...receipt,queueBefore:queue,pendingBefore:pendingAgain,orderBefore:roundOrder}
   set({current:next.item,queue:next.queue,pendingAgain:scheduled.pending,answers:[...answers,entry],lastUndo:entry,
@@ -76,7 +81,7 @@ export const useReviewSession=create<ReviewState>((set,get)=>({
  undoCommitted(){
   const {lastUndo,answers}=get()
   if(!lastUndo || answers.at(-1)?.reviewId!==lastUndo.reviewId)return null
-  set({current:lastUndo.card,queue:lastUndo.queueBefore,pendingAgain:lastUndo.pendingBefore,roundOrder:lastUndo.orderBefore,answers:answers.slice(0,-1),
+  set({current:afterScheduleWrites(lastUndo.card,2),queue:lastUndo.queueBefore,pendingAgain:lastUndo.pendingBefore,roundOrder:lastUndo.orderBefore,answers:answers.slice(0,-1),
    lastUndo:null,confidence:null,revealed:false,submitting:false,startTime:Date.now()})
   return lastUndo
  },

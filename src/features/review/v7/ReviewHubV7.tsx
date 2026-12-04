@@ -125,11 +125,9 @@ export default function ReviewHubV7(){
  }
  function toggleChild(project:DeckNode,child:DeckNode,value:boolean){
   const next=new Set(enabled);
+  // A checkpoint selection stays scoped if another checkpoint becomes due before Start.
+  next.delete(project.key);
   value?next.add(child.key):next.delete(child.key);
-  const children=project.children.filter(node=>node.due>0);
-  const assigned=children.reduce((sum,node)=>sum+node.due,0);
-  if(assigned>=project.due&&children.every(node=>next.has(node.key)))next.add(project.key);
-  else next.delete(project.key);
   chooseDecks(next);
  }
  const waitingForRound=loading||!!afterExam&&!restored;

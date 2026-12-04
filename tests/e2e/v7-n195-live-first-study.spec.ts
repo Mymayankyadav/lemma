@@ -386,6 +386,30 @@ for(const source of ['path link','deck picker','checkpoint picker']){
  });
 }
 
+test('BUG1760 keeps an explicitly selected checkpoint when another becomes due before Start',async({page})=>{
+ const fixture=await reviewFixture(page,{count:5,otherPath:true,reviewsPerDay:2});
+ const selected=fixture.records[4]; // The only Topology CP2 card.
+ const future=new Date(NOW.getTime()+86400000).toISOString();
+ for(const row of fixture.records.slice(0,4))row.card.due=future;
+ await page.clock.setFixedTime(NOW);
+ await page.goto(live('/review?path=algebra'));
+ await page.getByRole('button',{name:'Customise this round'}).click();
+ const picker=page.getByRole('dialog',{name:'Customise this round'});
+ await picker.getByRole('switch',{name:'Algebra',exact:true}).uncheck();
+ const preview=page.waitForRequest(req=>new URL(req.url()).pathname.endsWith('/rpc/review_items'));
+ await picker.getByRole('switch',{name:'CP2 · 1 due',exact:true}).check();
+ const decks=(await preview).postDataJSON().p_decks;
+ await picker.getByRole('button',{name:'Done'}).click();
+ const start=page.getByRole('button',{name:'Start review, 1 card',exact:true});
+ await expect(start).toBeEnabled();
+ fixture.records[0].card.due=NOW.toISOString(); // CP1 now has priority in a whole-path query.
+ await start.click();
+ await expect(page.getByRole('article',{name:'Review card'})).toContainText(selected.front);
+ expect(decks).toEqual(['cp:topology:CP2']);
+ expect(fixture.runs[0].selected_deck_ids).toEqual(decks);
+ expect(fixture.runs[0].items.map(item=>item.card_id)).toEqual([selected.card.id]);
+});
+
 for(const entry of ['picker','path autostart']){
  test(`BUG1760 starts the selected Algebra card from the ${entry} with a paused round`,async({page})=>{
   const fixture=await reviewFixture(page,{count:2,otherPath:true,reviewsPerDay:2});

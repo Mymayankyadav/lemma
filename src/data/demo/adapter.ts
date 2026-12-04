@@ -637,7 +637,7 @@ export class DemoAdapter implements LemmaApi {
   ): ReviewItem {
     return {
       cardId: card.id,
-      ...(card.version===undefined?{}:{version:card.version}),
+      version:card.version??1,
       noteId: note.note.noteId,
       noteNo: note.note.noteNo,
       ord: card.ord,
@@ -2474,6 +2474,7 @@ export class DemoAdapter implements LemmaApi {
       });
       card.state = clone(input.next);
       card.version=(card.version??1)+1;
+      card.undoableReviewId=id;
       this.projectById(note.projectId).lastActivityAt = this.iso();
       return { reviewId: id };
     });
@@ -2493,8 +2494,11 @@ export class DemoAdapter implements LemmaApi {
         this.store.notes.flatMap((n) => n.cards).find((c) => c.id === r.cardId),
         "Card",
       );
+      if(card.undoableReviewId!==undefined&&card.undoableReviewId!==reviewId)
+        conflict("Card changed after this answer");
       card.state = clone(r.prev);
       card.version=(card.version??1)+1;
+      card.undoableReviewId=null;
       r.undoneAt = this.iso();
       return clone(card.state);
     });
@@ -2511,6 +2515,7 @@ export class DemoAdapter implements LemmaApi {
     const card=found(note.cards.find(c=>c.ord===ordinal),'Card');
     card.state.due=new Date(due).toISOString();
     card.version=(card.version??1)+1;
+    card.undoableReviewId=null;
    });
   }
   async resetCard(noteNo:number,ordinal:number):Promise<void>{
@@ -2522,6 +2527,7 @@ export class DemoAdapter implements LemmaApi {
     card.state={state:0,due:this.iso(),stability:0,difficulty:0,
      lastReview:null,step:0,reps:0,lapses:0};
     card.version=(card.version??1)+1;
+    card.undoableReviewId=null;
    });
   }
   async searchSources(...args:Parameters<LemmaApi['searchSources']>):ReturnType<LemmaApi['searchSources']>{
@@ -2629,8 +2635,8 @@ export class DemoAdapter implements LemmaApi {
   async getExactReviewCard(cardId:string,demoAdmission:boolean|{admittedAt:string}=false):Promise<ReviewItem|null>{
     if(!cardId)return null;
     const [card]=demoAdmission===true?this.eligible({cardId}):this.allItems(undefined,this.reviewNotes(),true,cardId);
-    if(card&&card.version===undefined&&typeof demoAdmission==='object'){
-      // Older demo cards have no revision. Their schedule and last grade can still identify a stale item.
+    if(card?.version===1&&typeof demoAdmission==='object'){
+      // Legacy cards start at revision one. Their schedule and last grade can still identify a stale item.
       const {end}=studyDayBounds(this.now(),this.store.settings.timeZone,this.store.settings.rolloverHour);
       if((card.state.state!==0&&this.dueTime(card.state.due)>=end)||
         (card.state.lastReview&&Date.parse(card.state.lastReview)>Date.parse(demoAdmission.admittedAt)))return null;
