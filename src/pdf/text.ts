@@ -6,6 +6,11 @@ export function normalizePageText(
     .map((item) => item.str + (item.hasEOL ? "\n" : " "))
     .join("")
     .replace(/\u0000/g, "")
+    // Keep ASCII minus between single-letter operands, including letters with combining marks.
+    .replace(
+      /(?<![\p{L}\p{M}])(\p{L}\p{M}*-)[ \t]*\n\s*(?=\p{L}\p{M}*(?![\p{L}\p{M}]))/gu,
+      "$1",
+    )
     .replace(/(\p{L})-[ \t]*\n\s*(?=\p{L})/gu, "$1")
     .replace(/[ \t]+/g, " ")
     .replace(/ *\n */g, "\n")

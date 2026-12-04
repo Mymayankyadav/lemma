@@ -81,6 +81,26 @@ it("normalizes spacing and caps each page without joining real paragraph breaks"
   ).toBe("A compact set\n\nNext paragraph");
   expect(normalizePageText([{ str: "a".repeat(30000) }])).toHaveLength(20000);
 });
+
+it("preserves minus signs between single-letter variables across PDF lines", () => {
+  expect(normalizePageText([{ str: "a-", hasEOL: true }, { str: "b" }])).toBe(
+    "a-b",
+  );
+  expect(
+    normalizePageText([
+      { str: "Consider α\u0305- ", hasEOL: true },
+      { str: "  β-", hasEOL: true },
+      { str: "γ\u0305." },
+    ]),
+  ).toBe("Consider α\u0305-β-γ\u0305.");
+});
+
+it("rejoins wrapped words with combining marks after the break", () => {
+  expect(
+    normalizePageText([{ str: "a-", hasEOL: true }, { str: "e\u0301ration" }]),
+  ).toBe("ae\u0301ration");
+});
+
 it("resolves named, numeric and nested destinations while skipping broken bookmarks", async () => {
   const document = {
     numPages: 3,
