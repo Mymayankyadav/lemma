@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v1/site-recipe.schema.json",
+  "title": "SiteRecipe",
+  "type": "object",
+  "properties": {
+    "recipe_id": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "origin": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ExactOrigin"
+    },
+    "input_definitions": {
+      "type": "array",
+      "items": {
+        "title": "RecipeInputDefinition",
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+          },
+          "type": {
+            "title": "RecipeInputType",
+            "type": "string",
+            "enum": [
+              "text",
+              "integer",
+              "boolean"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "type"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 10
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "title": "RecipeReadStep",
+        "oneOf": [
+          {
+            "title": "OpenRecipePage",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "open_page"
+              },
+              "page_ref": {
+                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "page_ref"
+            ]
+          },
+          {
+            "title": "ReadRecipeField",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "read_field"
+              },
+              "field_ref": {
+                "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "field_ref"
+            ]
+          }
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 10
+    },
+    "result_fields": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+      },
+      "minItems": 1,
+      "maxItems": 10
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "recipe_id",
+    "version",
+    "origin",
+    "input_definitions",
+    "steps",
+    "result_fields"
+  ]
+}

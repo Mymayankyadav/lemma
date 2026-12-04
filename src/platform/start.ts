@@ -17,7 +17,7 @@ import {getThoughtApi} from '../data/parked-thoughts';
 import {FOCUS_CHANGED, announceFocusChange} from '../app/v7/focus';
 import {toast} from '../ui/Toast';
 import type {LemmaNativePlugin} from './bridge';
-import {lemmaNative} from './bridge';
+import {platformPort} from './port';
 import {DEVICE_PREFS_CHANGED, checkForUpdate, readDevicePref} from './device';
 import {backStep, closeTopLayer, hasOpenLayer, routeFromUrl, wantsBackHandler} from './links';
 import {topLayerOwnsHistory} from '../ui/v7/layers';
@@ -308,7 +308,7 @@ async function welcome(): Promise<void> {
 }
 
 export async function startNative(): Promise<void> {
-  native = await lemmaNative();
+  native = await platformPort.native();
   void welcome().catch(() => undefined);
   const {App} = await import('@capacitor/app');
 

@@ -1,7 +1,7 @@
 // autoresolve (v1.9, v2.1 waits for a running PR gate): merge main into open PRs whose ONLY merge conflicts are in CURRENT.md / NEXT.md, keeping both
 // sides (scripts/ci/bookkeeping.mjs). Runs from autoresolve.yml on the default branch. It never runs PR code: it only
 // merges files with git. Pushes use CI_BOT_TOKEN so the PR gate runs on the new head; the `bookkeeping-merge` check
-// run (Actions token) marks the commit so Ready and approvals given before it stay valid.
+// run (Actions token) identifies bookkeeping activity. A new revision requires fresh signals.
 //   PR_NUMBER=<n>  only that PR (default: every open PR from this repository)
 //   DRY_RUN=1      report what would happen, push nothing
 import { spawnSync } from 'node:child_process';
@@ -85,10 +85,10 @@ async function handle(number, baseSha, dry) {
     if (push.code !== 0) return `#${number}: push refused (the author probably pushed meanwhile): ${push.err.replaceAll(process.env.CI_BOT_TOKEN || '\u0000', '***')}`;
     await api('POST', repoPath('/check-runs'), {
       name: CHECK_NAME, head_sha: sha, status: 'completed', conclusion: 'success',
-      output: { title: `CI merged ${pr.base.ref}: bookkeeping only`, summary: `Only ${plan.files.join(' and ')} conflicted; resolved section by section. Ready and approvals given before this commit still count.` },
+      output: { title: `CI merged ${pr.base.ref}: bookkeeping only`, summary: `Only ${plan.files.join(' and ')} conflicted; resolved section by section. Obtain fresh Ready and independent approval for ${sha} after checking any holds.` },
     });
     await upsertFeedback({ pr: number, gate: GATE, text: renderFeedback({ gate: GATE, sha, ok: true,
-      note: `CI merged \`${pr.base.ref}\` into this branch (\`${sha.slice(0, 7)}\`) and kept both sides of ${plan.files.map((f) => '`' + f + '`').join(' and ')}. This is bookkeeping only: your Ready and any approval given before it still count, and checks re-run on the new head. Pull before your next push.` }) });
+      note: `CI merged \`${pr.base.ref}\` into this branch (\`${sha.slice(0, 7)}\`) and kept both sides of ${plan.files.map((f) => '`' + f + '`').join(' and ')}. Checks re-run on the new head. After verifying the changes and any holds, obtain fresh Ready and independent approval for ${sha}. Pull before your next push.` }) });
     return `#${number}: resolved ${plan.files.join(', ')} -> ${sha.slice(0, 7)}`;
   } finally {
     git(['worktree', 'remove', '--force', wt]);

@@ -1,0 +1,44 @@
+{
+  "valid": [
+    {},
+    {
+      "sections": [
+        "agenda"
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "sections": [
+        "billing"
+      ]
+    },
+    {
+      "sections": null
+    },
+    {
+      "owner_id": "11111111-1111-4111-8111-111111111111"
+    }
+  ],
+  "validResults": [
+    {
+      "sections": [
+        {
+          "section": "agenda",
+          "summary": "Synthetic agenda"
+        }
+      ]
+    }
+  ],
+  "invalidResults": [
+    {
+      "sections": [
+        {
+          "section": "agenda",
+          "summary": "Synthetic",
+          "raw_row": "forbidden"
+        }
+      ]
+    }
+  ]
+}

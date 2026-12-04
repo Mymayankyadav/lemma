@@ -1,0 +1,64 @@
+{
+  "valid": [
+    {
+      "recipe_id": "recipe-fixture",
+      "inputs": [
+        {
+          "name": "topic",
+          "value": {
+            "type": "text",
+            "value": "synthetic"
+          }
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "recipe_id": "recipe-fixture",
+      "inputs": [
+        {
+          "name": "topic",
+          "value": {
+            "type": "text",
+            "value": "synthetic"
+          }
+        }
+      ],
+      "url": "https://reference.fixture.invalid"
+    },
+    {
+      "recipe_id": "recipe-fixture",
+      "inputs": [
+        {
+          "name": "topic",
+          "value": {
+            "type": "text",
+            "value": true
+          }
+        }
+      ]
+    }
+  ],
+  "validResults": [
+    {
+      "outcome": "done",
+      "summary": "Synthetic result"
+    },
+    {
+      "outcome": "pending",
+      "task_ref": "task-fixture"
+    }
+  ],
+  "invalidResults": [
+    {
+      "outcome": "done",
+      "summary": "Synthetic",
+      "raw_html": "forbidden"
+    },
+    {
+      "outcome": "pending",
+      "summary": "Synthetic"
+    }
+  ]
+}

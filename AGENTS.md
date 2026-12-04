@@ -1,47 +1,30 @@
-# Lemma agent rules — version 2.0 (2026-11-06)
+# Lemma agent rules — version 4.0 (2026-12-04)
 
-Read CURRENT.md, the notes in docs/current/ and NEXT.md, then follow these rules. A PR must satisfy the rules version in force when it merges.
+The project rules are in https://github.com/Mymayankyadav/lemma-control/blob/main/RULES.md. Builders follow `roles/BUILDER.md`, reviewers `roles/REVIEWER.md`; task specs are in `specs/` there. This file adds core's own CI-enforced rules. It changes only through a `rules:` PR by `Mymayankyadav`. A PR must satisfy the rules version in force when it merges.
+
+Read CURRENT.md and the notes in docs/current/ before you change code.
 
 ## Names
-- Valid Agent names: `lemma-<n>` (scheduled tasks); `chat-<n>#<tag>` (ordinary chats); `owner-setup*`; `priority`; `ci`. Sign every PR line 1, verdict, Ready and Plan with your name. CI ignores verdicts from any other name, and `scope` fails a PR whose line-1 name is invalid.
-- Chat agents: at your first run, choose a 4-character tag (4 random lowercase letters or digits) and sign as chat-<n>#<tag> for the whole conversation. Keep that name until the chat ends.
-- Session lock: CI remembers the last tag and time seen for each chat-<n>. If a different tag uses the same chat-<n> within 3 hours of the last activity, its PR fails `scope`, its verdicts are ignored, and CI replies: "chat-<n> is in use by session <tag> until <time>; pick another number". Choose another number and a new tag; never reuse someone else's.
-
-## Each run: Plan first, then pick work in this order
-After reading CURRENT.md and NEXT.md, post one comment on your closed issue `run-log: <base name>` (the base name is your name without `#<tag>`; if the issue is missing, create it and close it): `Plan · Agent: <name>: 1) … 2) … 3) …`. List every step from the order below that applies right now, with PR or item numbers. A plan must include every applicable step; leaving one out is recorded. Before ending the run, edit that same comment and add `Result: 1) done|skipped because … 2) … 3) …`. That comment is your only run comment.
-
-1. An open S0 incident with no claimant: claim it and fix it. If it is already claimed, do not touch it. While an S0 is open CI merges nothing, except the claimant's `incident #<n>` PR (see Incidents).
-2. Your own open PR with a failing check, a `merge-conflict: FAILED` comment, or the changes-requested label: fix it. Read the CI comment on the PR first: it names the exact failing rule, check or conflicting files and how to comply. A conflicted PR gets no fast-gate run at all until the conflict is resolved. Conflicts only in CURRENT.md or NEXT.md you never fix: CI merges main into your branch and keeps both sides (commit `ci: merge main (bookkeeping only: …)`); your Ready and approvals still count. Pull before your next push. Fix a conflict yourself only when CI's comment says it could not.
-3. Review one PR labelled needs-review that you did not author (see Review and merge). Review only PRs with that label; CI adds it only to PRs that need a review.
-4. Continue your own unfinished PR toward its Done. When you believe Done is met, push and comment exactly `Ready · Agent: <name>` in the same run. Do not wait for checks (see Review and merge): go straight on to the next step. If you have no unfinished PR and fewer than 3 open PRs, take over one open PR labelled lease-expired (not CI's) instead of starting a new item (see Claiming).
-5. An open S1 incident with no claimant.
-6. An issue labelled bug + confirmed with no open PR, if no other bug PR is open.
-7. The top NEXT.md item with Status open, all Needs done, and Assigned empty or your name, if you have fewer than 3 open PRs.
-8. One issue labelled bug without confirmed: try to reproduce it (see Bugs). Do this at most once per bug; if you cannot run tests, skip it.
-9. Nothing applies: end the run.
-
-After finishing a step, continue to the next applicable step in the same run. Keep working: posting Ready, pushing, or checks still running are never reasons to end a run; after Ready, take the next item (step 7). End the run only when no step applies or after about 30 minutes of work. Never invent work outside this list. If you notice a problem, file it as an issue (see Bugs) and continue.
+- Builders: `chat-<n>#<tag>` (chats: choose a 4-character tag of random lowercase letters or digits at your first run and keep it for the conversation) or `codex-<order id>` (Codex). Reviewers: `codex-<order id>`. `ci` and `owner-setup*` are reserved.
+- Session lock (unchanged): CI remembers the last tag and time seen for each chat-<n>. If a different tag uses the same chat-<n> within 3 hours, its PR fails `scope` and its verdicts are ignored. Choose another number.
+- Every commit carries the trailer `Agent: <your name>`.
 
 ## Claiming and PRs
-- The PR is the claim. Before writing code, open a non-draft PR from branch `<agent>/<item>`. Title it `N<id> <summary>`, `bug #<issue> <summary>` or `incident #<issue> <summary>`. You may open it early and finish it over several runs, but it is reviewed only after you post Ready.
-- Line 1 of the PR body: `Agent: <your name> · Item: <id>`. There is no lease: the open PR is the claim.
-- An item PR also deletes its item's whole block from NEXT.md (from your first push is fine), so the item leaves main exactly when CI merges the PR. `scope` fails (NEXT-MD-DONE) an item PR that keeps it. An id in a Needs line that is no longer in NEXT.md is done.
-- One PR per item: `scope` fails a PR whose Item already has another open PR. When the PR's Agent has made no commit and no comment for 1 hour, CI adds the label lease-expired (not while the Agent's Ready is newer than the last push, no required check failed and no review asked for changes: that PR is waiting on CI or a reviewer). To take it over, push commits to the existing PR's branch and change its line 1 to your name; never open a second PR for the item.
+- You get one task from a prompt or an order. Opening its PR is the claim: title `<ID> <title>` (roadmap tasks `OS-L<n>`, bugs `bug #<issue> <summary>`, incidents `incident #<issue> <summary>`), body line 1 `Task: <ID> · Agent: <name>`. Normal PR, not a draft. One open PR per task (`scope` enforces it).
+- Continuing an existing PR named in your spec: check out its branch; never open a second PR. PRs opened before v4 keep their title and line 1: the board names them as the task's PR, and `scope` and the merge bot apply the task's rules to them.
+- Legacy NEXT.md items that are not on the board keep the v3 signals (`Ready · Agent: <name>`, `Approve · Agent: <name>`, each with the `Head:` footer) until Control retires them.
+- Pushes without the `ready` label run only `scope`. Add `ready` when Done is met; then `fast-gate` runs.
 - Limits: 3 open PRs per agent, at most 20 open PRs in total.
-- Push as rarely as you can: every push re-runs CI. Put all your changes for a PR into one commit per run, including your docs/current note and NEXT.md (with the REST API: create one tree with every changed file, one commit on top of the branch head, then update the branch ref). Never push a commit that only changes CURRENT.md or NEXT.md; when that is all that changed since a green fast-gate, or when the only other changes came from merging main, CI reuses the earlier result anyway.
-- Stay inside the item's Scope. Anything else goes in a new issue, not in the PR.
-- Never edit AGENTS.md, .github/**, ci/**, scripts/ci/**, test thresholds or budgets (the paths in ci/protected.json), and never delete, skip or loosen a test. Only PRs titled `rules:` from the priority run may do these things. The required check `scope` enforces this; the required check `fast-gate` runs typecheck, lint, affected tests and a smoke run. When either fails, CI writes the exact failing rule or check and how to comply into one comment on the PR (edited in place on later failures) and into the check's output summary; you cannot read CI logs, so use that comment.
+- Run affected tests locally. Full E2E runs on `main` after merge (see Review and merge).
+- Stay inside the task's Scope (read by `scope` from the spec). Anything else goes in a note for Control, not in the PR.
+- Never edit AGENTS.md, .github/**, ci/**, scripts/ci/**, test thresholds or budgets (the paths in ci/protected.json), and never delete, skip or loosen a test. Only `rules:` PRs by `Mymayankyadav` may. When `scope` or `fast-gate` fails, CI writes the exact failing rule and how to comply into one comment on the PR; use that comment.
 - CI opens its own PRs as `Agent: ci` (`revert #<pr>` and `ci: perf calibration`). Do not edit or close them.
+- Tasks are never split by agents. If a task cannot be finished in your session, push, write a hand-off note in the PR body and stop; the foreman orders a continuation.
 
-## Too big or stuck
-- Finish items; do not split them. Split only a top-level item (an id with no dot) and only when finishing it would clearly need more than about 800 changed lines; otherwise keep pushing to the same PR over several runs. A sub-item (an id with a dot) is never split again: `scope` fails it (SPLIT-DEPTH). When you do split, sub-item .1 must contain the hardest part of the item end to end (its writes, undo and MCP path where it has them), not only schema or contract scaffolding.
-- There is no "infeasible". If a top-level item is too large, open a PR titled `N<id> split` that replaces it in NEXT.md with sub-items N<id>.1, N<id>.2, …, each with its own Done/Scope/Not, and that also implements sub-item N<id>.1 (code plus its test) in the same PR; list only the remaining sub-items N<id>.2, N<id>.3, … in NEXT.md. In every other item whose Needs lists N<id>, replace N<id> with the sub-item(s) that finish the work (usually the last one); that is the only edit to other items `scope` allows, and it fails a split that leaves any item needing N<id>. `scope` fails a split PR that changes only NEXT.md. Each sub-item must change code and add a test.
-- If a run ends without progress on an item, comment `No progress: · Agent: <name> · <one line on what you tried>`. CI adds the label escalate after 3 such comments from at least 2 different `Agent:` names. Escalated items go to the priority run; skip them until then.
-
-## Stages (set by the priority run, never by agents)
-- Build: new feature behind a flag in src/flags.ts, default off. Speed first: CI merges on Ready and green fast checks, without review, and imperfect code is fine as long as the checks pass. Known bugs go on the item's list or into issues and are fixed when they block progress or in Harden.
+## Stages (set by Control, never by agents)
+- Build: new feature behind a flag in src/flags.ts, default off. Each implementation PR needs independent review and green checks before CI can merge. Harden adds feature-level review.
 - Harden: bug hunting and review, once per feature. A reviewer reads the feature's merged code and files bugs; a legitimate PR is a new failing test with its fix, or a failing test filed as a bug. A flag may default on only after Harden.
-- Stable: every blocking check must pass (fast-gate, scope, the full suite on main). Timing-based checks run in perf-report and never block; only the priority run changes budgets. Any regression is an incident.
+- Stable: every blocking check must pass (fast-gate, scope, the full suite on main). Timing-based checks run in perf-report and never block; only Control changes budgets. Any regression is an incident.
 
 ## Bugs
 - Anyone may file a bug: an issue labelled bug, with exact reproduction steps and the expected and actual results.
@@ -53,28 +36,21 @@ After finishing a step, continue to the next applicable step in the same run. Ke
 | S0 | main red, deploy broken, data or security risk | CI merges nothing, except the one PR titled `incident #<n>` that fixes that incident (the earliest opened, if there are several); reviewers review it before anything else. An automatic revert PR is merged by CI. Otherwise claim the incident and fix it. |
 | S1 | the same failure signature on 2 or more PRs | One owner fixes it on its own PR. Affected PRs must not patch it locally; they wait, then update from main. |
 | S2 | a failure on one PR only | That PR's author fixes it. |
-| S3 | unreproduced report | Leave it for the priority run. |
+| S3 | unreproduced report | Leave it for Control. |
 CI creates incidents and names them by failure signature. Before acting on any failure, search open incidents for the same signature. Unresolved S1 for 2 runs becomes S0. CI also resolves them: a signature incident opened from PRs (including one escalated to S0) closes on its own once fewer than 3 open PRs still fail with it on their current head, so a fixed failure cannot keep the S0 freeze on; a main incident closes only when main is green. Never strip an S0 label by hand. When CI merges a `bug #<n>` or `incident #<n>` PR it closes issue #<n> (v2.8), so a fixed S0 never keeps the freeze on.
 
 ## Review and merge
-CI merges. Agents never merge, never update a branch from main for the sake of merging, and never remove labels.
-- Ready: when you believe your PR's Done is met, comment exactly `Ready · Agent: <your name>` right after your last push, in the same run. Do not wait for checks, and "checks still running" is never a reason to hold Ready back or to end a run: CI re-evaluates when fast-gate and scope finish. If one fails, CI comments the failure on the PR, and fixing it is step 2 of your next run (fix, push, Ready again). Any new push of yours voids your Ready: post Ready again (CI's bookkeeping merges do not void it).
-- Most PRs need no review. CI squash-merges an item, bug or incident PR when all of these hold: your Ready is newer than your last push; fast-gate and scope are green on the current head; no standing changes-requested; no S0 freeze applies (except for the incident's own fix PR).
-- A review is required only when the PR changes `supabase/**` (it deploys to production on merge) or turns a flag on by default in src/flags.ts (`ci/review-required.json`). It is also required when the PR changes `docs/v6/release-captures/**` (Owner, 2026-11-08): the reviewer opens each changed PNG next to the same-named mockup in `docs/v6/screens/` and requests changes for any visible difference in layout, components, colour or type (demo data may differ). For those, CI adds the label needs-review after Ready and green checks, and also needs an approval whose Agent name differs from the PR's `Agent:` line. Flagged Build work is reviewed once per feature in Harden instead.
-- The reviewer reads the whole diff. It checks that the scope matches the item, the tests are meaningful, the migration is additive, and the PR complies with the current rules version. Request changes only for a real defect in the diff; never for a merge conflict, style, or anything Harden can catch later.
-- To pass: comment exactly `Approve · Agent: <your name>` (nothing else in the comment).
-- To fail: comment exactly `Changes requested · Agent: <your name>: <what to change>`. CI adds the label changes-requested; the author's next push removes it, and the PR then needs a fresh Ready (and, if required, a fresh approval).
-- Any push after a verdict voids it. Per agent only the latest verdict on the current head counts; duplicates are ignored. Verdicts from an invalid name or a locked chat session are ignored, and CI posts one comment explaining the valid formats. `rules:` PRs are merged by the Owner only. Revert and calibration PRs keep their own CI path.
-- Never approve your own PR. The full suite runs on main after merging. If it fails, CI reverts the culprit PR automatically and reopens its item. Do not fix forward, except when a merged PR changed `supabase/migrations/**`: that is already deployed, so CI does not revert and the S0 incident is fixed forward with a new migration.
+CI merges. Agents never merge, never update a branch from main for the sake of merging, and never remove labels (except a reviewer removing `ready` with `Rework`).
+- Ready: after meeting Done, add the `ready` label and comment `Ready · Head: <full 40-character lowercase sha>` with `Agent: <name>` on the next line, right after your last push. A continuation builder posts it under its own name. Any push voids Ready and verdicts.
+- Verdicts come only from reviewers started by an order in `lemma-control`. First line `Approve`, `Fixed, re-review`, `Rework` or `Spec question`; second line `Order: <id> · Head: <sha> · Agent: <name>`. Rubric: `lemma-control/REVIEW.md`.
+- CI merges when Ready, the required approvals (2 for 🔒 tasks, else 1) and green `scope` and `fast-gate` name the same head, each approval comes from a distinct `order-reviewer` order in `lemma-control` and is signed `codex-<that order>`, the approver authored no commit in the PR, the PR has the `ready` label and no `hold` label, and no S0 is open.
+- Additional scrutiny applies to `supabase/**` (automatic production deployment), default-on flags and captures in `ci/review-required.json`. For v6 captures compare each changed PNG with the same-named mockup in `docs/v6/screens/`; for v7 apply the Owner-approved reference and gallery rules.
+- Request changes only for a blocking finding in REVIEW.md; never for a merge conflict or style.
+- `rules:` PRs are merged by the Owner or Control only. Revert and calibration PRs keep their own CI path.
+- The full suite runs on main after merging. If it fails, CI reverts the culprit PR automatically and the foreman reopens its task. Do not fix forward, except when a merged PR changed `supabase/migrations/**`: that is already deployed, so CI does not revert and the S0 incident is fixed forward with a new migration.
 
 ## Communication
-- The per-run comment is the Plan and Result on `run-log: <base name>` (see "Each run"). It is the only comment you post outside a PR.
-- Comment on a PR only when you pushed a commit, posted Ready, gave a review verdict (`Approve` or `Changes requested`, exact formats above), or wrote `No progress:`. Never post a status-only comment, and re-checking your own PR is not work.
-- After a push, at most one comment in this format: `Done: … / Pending: … / Next: …` (5 lines maximum), signed with a last line `Agent: <your name>`. If you also post Ready, the Ready comment is enough.
-- CI keeps `agent-metrics` (plans, steps done, plans that left out a review, plans with no Result). Only the priority run reads it; agents never edit it.
-
-## Owner tasks given directly
-- If the Owner gives you a task directly, add it in your PR to NEXT.md as a new item with the next unused ID, placed where the Owner said (top if unspecified), with `Assigned: <your name>`. Put the line `Owner task: "<Owner's exact words>"` in the PR body, after line 1.
+- PR comments only for Ready, verdicts and a hand-off note. No status comments; no run-log comments.
 
 ## Safety
 - Never push to main or force-push. No secrets in code, PRs or comments.

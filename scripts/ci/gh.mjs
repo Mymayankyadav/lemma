@@ -66,8 +66,12 @@ export function appendSummary(markdown) {
 // Line 1 of an agent PR body: `Agent: <name> · Item: <id>`. The older `… · Lease until <ISO-8601>` form is still
 // accepted (PRs opened before v1.3); its lease value is ignored, the claim is the open PR.
 const LINE1 = /^Agent:\s*([^·]+?)\s*·\s*Item:\s*([^·]+?)\s*(?:·\s*Lease until\s+(\S+))?\s*$/;
+// Rules v4: `Task: <ID> · Agent: <name>` (the task is on the lemma-control board). The v3 form above stays valid.
+const LINE1_TASK = /^Task:\s*([^·\s]+)\s*·\s*Agent:\s*([^·]+?)\s*$/;
 export function parseLine1(body) {
   const first = String(body || '').replace(/^\uFEFF/, '').split(/\r?\n/)[0] ?? '';
+  const t = LINE1_TASK.exec(first);
+  if (t) return { agent: t[2], item: t[1], legacyLease: null, task: true };
   const m = LINE1.exec(first);
   if (!m) return null;
   if (m[3] !== undefined) {
