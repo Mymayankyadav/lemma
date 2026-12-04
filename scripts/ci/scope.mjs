@@ -8,6 +8,7 @@ import { checkSession, lockMessage, loadSessions, saveSessions, touchSession } f
 import { renderFeedback, upsertFeedback, setCheckOutput } from './feedback.mjs';
 import { migrationFindings, existingFunctionNames } from './migrations.mjs';
 import { checkConflict } from './conflicts.mjs';
+import { loadBoard, boardTaskFor, scopeFindings, CONTROL_REPO } from './board.mjs';
 
 const MAX_OPEN_PRS = 20; // v2.6 (Owner): was 12
 const MAX_PRS_PER_AGENT = 3; // v2.0: start the next item while CI checks the first; v2.6 (Owner): was 2
@@ -23,6 +24,9 @@ export function classifyTitle(title) {
   }
   if (/^rules:\s*\S/.test(t)) return { kind: 'rules' };
   if (/^ci: perf calibration\b/.test(t)) return { kind: 'calibration' };
+  // v4: roadmap tasks from the lemma-control board (`OS-L6 <title>`). N-items and bugs may also be board tasks.
+  m = /^(OS-L\d+[a-z]?)\s+\S/.exec(t);
+  if (m) return { kind: 'task', id: m[1] };
   m = /^N(\d+(?:\.\d+)*)\s+(\S.*)$/.exec(t);
   if (m) return { kind: 'item', id: m[1], split: /^split\b/i.test(m[2]) };
   m = /^bug #(\d+)\s+\S/.exec(t);
@@ -57,6 +61,12 @@ export function evaluateScope(ctx) {
   const paths = files.map((f) => f.filename);
   const isCi = line1?.agent?.toLowerCase() === 'ci';
   const kind = cls.kind;
+  // v4: a PR for a task on the lemma-control board (OS-L<n>, BUG<n> via `bug #<n>`, an N-id listed there, or an
+  // in-flight PR the board names as the task's `pr`)
+  const found = boardTaskFor(ctx.number, ctx.title, ctx.board);
+  const boardId = found?.id ?? null;
+  const task = boardId ? ctx.board[boardId] : null;
+  const agentKind = kind === 'item' || kind === 'bug' || kind === 'incident' || kind === 'task';
 
   // A dispatched run attaches its check to the commit it runs on: it must be the PR's own head commit,
   // so a run can never vouch for a different PR.
@@ -67,14 +77,14 @@ export function evaluateScope(ctx) {
 
   // R1 title
   if (!kind) {
-    failures.push(fail('TITLE', `The title "${ctx.title}" does not start with N<id>, bug #<n>, incident #<n>, revert #<n> or rules:.`,
-      'rename the PR, e.g. "N2 <summary>", "bug #12 <summary>", "incident #7 <summary>" or "rules: <summary>".'));
+    failures.push(fail('TITLE', `The title "${ctx.title}" does not start with a task ID (OS-L<n>), N<id>, bug #<n>, incident #<n>, revert #<n> or rules:.`,
+      'rename the PR to the title your prompt or order gives, e.g. "OS-L6 <spec title>", "bug #12 <summary>", "incident #7 <summary>" or "rules: <summary>".'));
   }
 
   // R3 body line 1 (assignment is coordinated separately; the older "· Lease until …" form is still accepted and ignored)
   if (!line1) {
-    failures.push(fail('BODY-LINE-1', 'Line 1 of the PR body must be exactly "Agent: <name> · Item: <id>".',
-      'make the very first line of the body e.g. "Agent: lemma-1 · Item: N1" (no lease needed; the older "· Lease until <ISO-8601>" form of PRs opened before v1.3 is still accepted).'));
+    failures.push(fail('BODY-LINE-1', 'Line 1 of the PR body must be exactly "Task: <ID> · Agent: <name>" (or, for a legacy NEXT.md item, "Agent: <name> · Item: <id>").',
+      'make the very first line of the body e.g. "Task: OS-L6 · Agent: chat-2#k7q3" (no lease needed).'));
   } else if (!validAgentName(line1.agent)) {
     failures.push(fail('AGENT-NAME', `The Agent name "${line1.agent}" is not valid.`,
       `sign with one of: ${NAME_FORMATS}. Chat agents choose a 4-character tag at their first run and keep it for the whole conversation (e.g. chat-2#k7q3).`));
@@ -86,7 +96,21 @@ export function evaluateScope(ctx) {
   // R2 ids
   const nextBase = parseNext(ctx.baseNext);
   const ownerTask = /^Owner task:\s*"(.+)"\s*$/m.test(String(ctx.body || ''));
-  if (kind === 'item') {
+  // v4 task rules: the board (lemma-control board/tasks.json) decides which tasks exist and what each may change
+  if (kind === 'task' && !ctx.board) {
+    failures.push(fail('TASK-BOARD', `The task board could not be read (${ctx.boardError || 'no board'}).`,
+      `nothing to change in the PR: push again or re-run scope later. If it persists, tell Control (board: ${CONTROL_REPO}).`));
+  } else if (kind === 'task' && !task) {
+    failures.push(fail('TASK-ID', `${cls.id} is not a task for this repository on the board.`,
+      `use the exact task ID and title from your prompt or order; tasks live in ${CONTROL_REPO} board/tasks.yaml.`));
+  }
+  if (task && task.done) failures.push(fail('TASK-DONE', `${boardId} is already done on the board.`, 'do not reopen finished work; tell Control if it is not really done.'));
+  if (task && task.lane === 'control') failures.push(fail('TASK-CONTROL', `${boardId} is a Control-lane task.`, 'Control does it with the Owner as a rules: PR; take another prompt.'));
+  const sameTask = (a, b) => String(a).toUpperCase().replace(/^BUG[-#\s]*/, 'BUG') === String(b).toUpperCase();
+  if (task && found.via === 'title' && line1 && !sameTask(line1.item, boardId)) {
+    failures.push(fail('TASK-LINE-1', `Line 1 names "${line1.item}" but the title names task ${boardId}.`, `make line 1 exactly "Task: ${boardId} · Agent: <your name>".`));
+  }
+  if (kind === 'item' && !task) {
     const onMain = nextBase.blocks.has(cls.id);
     const ownerNew = ownerTask && !cls.split && !onMain;
     if (!onMain && !ownerNew) {
@@ -101,7 +125,8 @@ export function evaluateScope(ctx) {
     if (!issue || issue.isPr) failures.push(fail('ISSUE', `#${cls.number} is not an issue in this repository.`, `use the number of the open ${kind} issue.`));
     else {
       if (issue.state !== 'open') failures.push(fail('ISSUE-STATE', `Issue #${cls.number} is not open.`, 'work only on open issues.'));
-      const missing = need.filter((l) => !issue.labels.includes(l));
+      // v4: a bug on the board was checked by Control, which stands in for the confirmed label
+      const missing = need.filter((l) => !issue.labels.includes(l) && !(task && l === 'confirmed'));
       if (missing.length) failures.push(fail('ISSUE-LABELS', `Issue #${cls.number} is missing label(s): ${missing.join(', ')}.`,
         kind === 'bug' ? 'a bug fix needs an issue labelled bug + confirmed (a different agent reproduces it first).' : 'use an issue labelled incident.'));
     }
@@ -129,7 +154,7 @@ export function evaluateScope(ctx) {
     if (line1.item.toLowerCase() !== 'rules') {
       const dup = others.filter((p) => { const l = parseLine1(p.body); return l && l.agent.toLowerCase() !== 'ci' && l.item.toLowerCase() === line1.item.toLowerCase(); });
       if (dup.length) failures.push(fail('ONE-PR-PER-ITEM', `Item ${line1.item} already has open PR(s): ${dup.map((p) => '#' + p.number).join(', ')}.`,
-        `do not open a second PR for an item. Stop writes and obtain an acknowledged transfer before using the existing PR branch or changing line 1. The lease-expired label alone grants no authority.`));
+        `do not open a second PR for a task: close this one and continue the existing PR only if your prompt or order names it; otherwise take the next prompt.`));
     }
   }
 
@@ -146,7 +171,19 @@ export function evaluateScope(ctx) {
   } else if (kind !== 'rules') {
     const hit = files.filter((f) => matchesAny(f.filename, prot.paths) || (f.previous_filename && matchesAny(f.previous_filename, prot.paths)));
     if (hit.length) failures.push(fail('PROTECTED-PATH', `This PR changes protected path(s): ${hit.map((f) => f.filename).join(', ')}.`,
-      'only a PR titled "rules:" may change AGENTS.md, .github/**, ci/**, scripts/ci/**, budget/threshold files or the test-runner configs (see ci/protected.json). Remove those changes, or ask the Owner for a rules PR.'));
+      'only a PR titled "rules:" may change AGENTS.md, .github/**, ci/**, scripts/ci/**, budget/threshold files or the test-runner configs (see ci/protected.json). Remove those changes, or write a one-line note for Control in the PR body.'));
+    // v4: a board task changes only paths in its spec's Scope (docs/current/<ID>.md always allowed)
+    if (task) {
+      // an in-flight PR may keep its note under its legacy id (docs/current/N309.md, docs/current/bug-1816.md)
+      const legacyNote = kind === 'item' ? [`docs/current/N${cls.id}.md`] : kind === 'bug' ? [`docs/current/bug-${cls.number}.md`] : [];
+      const sc = scopeFindings(task, boardId, paths.filter((p) => p !== NEXT), legacyNote);
+      if (sc.outside.length && sc.hint) {
+        warnings.push(`Outside ${boardId}'s Scope as parsed (its Scope line also says: ${task.scope_unreadable.join('; ')}): ${sc.outside.join(', ')}. Reviewer: check these belong to the task.`);
+      } else if (sc.outside.length) {
+        failures.push(fail('TASK-SCOPE', `This PR changes path(s) outside ${boardId}'s Scope (${(task.scope || []).join(', ') || 'none'}): ${sc.outside.join(', ')}.`,
+          `remove those changes; if the task truly needs them, add one line "Notes for Control: <path> because <reason>" to the PR body and leave them out until Control widens the spec.`));
+      }
+    }
     const deleted = files.filter((f) => f.status === 'removed' && isTestFile(f.filename));
     if (deleted.length) failures.push(fail('TEST-DELETED', `This PR deletes test file(s): ${deleted.map((f) => f.filename).join(', ')}.`,
       'never delete a test; fix the code, or file the failing test as a bug.'));
@@ -163,16 +200,16 @@ export function evaluateScope(ctx) {
   }
 
   // R5a additive-only migrations: agent PRs merge straight to production (AGENTS.md "Safety")
-  if (kind === 'item' || kind === 'bug' || kind === 'incident') {
+  if (agentKind) {
     const found = migrationFindings(files, { existing: ctx.existingFunctions || new Set(), body: ctx.body });
     if (found.length) failures.push(fail('MIGRATION-ADDITIVE', `Agent migrations deploy to production on merge and may only add objects, but: ${found.join('; ')}.`,
       'never edit, rename or delete an existing migration; in a NEW migration only create things (tables, columns, indexes, policies, new functions, grants). To change an existing function, keep its signature and behaviour compatible and add the PR body line "Replaces function: <name> (reviewer verified signature and behaviour)". Anything that drops, renames, retypes, deletes, revokes or rewrites existing data needs an Owner `rules:` PR.'));
   }
 
   // R5c v2.6: item notes go in docs/current/<id>.md, not in a new CURRENT.md section (see CURRENT_NOTE_CUTOVER)
-  if ((kind === 'item' || kind === 'bug' || kind === 'incident') && !isCi && ctx.createdAt && ctx.createdAt >= CURRENT_NOTE_CUTOVER && addsCurrentSection(files)) {
+  if (agentKind && !isCi && ctx.createdAt && ctx.createdAt >= CURRENT_NOTE_CUTOVER && addsCurrentSection(files)) {
     failures.push(fail('CURRENT-NOTE', 'This PR adds a new section to CURRENT.md. Every PR appending there made every other open PR conflict and re-run CI (v2.6).',
-      `move that section into a new file docs/current/${kind === 'item' ? 'N' + cls.id : kind + '-' + cls.number}.md (same text, starting with its "## " heading) and leave CURRENT.md unchanged, unless you are correcting an existing section in place. The note satisfies any "record in CURRENT.md" in your item's Done.`));
+      `move that section into a new file docs/current/${boardId || (kind === 'item' ? 'N' + cls.id : kind + '-' + cls.number)}.md (same text, starting with its "## " heading) and leave CURRENT.md unchanged, unless you are correcting an existing section in place. The note satisfies any "record in CURRENT.md" in your item's Done.`));
   }
 
   // R5a v2.4: only a top-level item may be split. Repeated splits shipped the easy first piece and pushed the hard
@@ -196,7 +233,7 @@ export function evaluateScope(ctx) {
   // R6a v1.7: an item PR removes its own item from NEXT.md, so the item leaves main exactly when CI merges the PR.
   // (Before v1.7 merged items stayed listed as open, and agents could pick done work again.) Owner-task PRs that add
   // their item and splits (handled below) are exempt.
-  if (kind === 'item' && !cls.split && !ownerTask) {
+  if (kind === 'item' && !task && !cls.split && !ownerTask) {
     const stillListed = parseNext(ctx.baseNext).blocks.has(cls.id) && parseNext(ctx.headNext).blocks.has(cls.id);
     if (stillListed) failures.push(fail('NEXT-MD-DONE', `N${cls.id} is still listed in ${NEXT}.`,
       `delete the whole "## N${cls.id} …" block from ${NEXT} in this PR (from your first push is fine): the item is done when CI merges the PR, and an acknowledged transfer is required before taking over existing work.`));
@@ -210,7 +247,12 @@ export function evaluateScope(ctx) {
     const clean = !d.changed.length && !d.otherChanged;
     let ok = false;
     let how = 'a PR may only remove its own item from NEXT.md when Done.';
-    if (kind === 'item' && !cls.split) {
+    if (task) {
+      // tasks live on the board; a PR opened before v4 may still remove its own legacy item block
+      const own = /^N(\d+(?:\.\d+)*)$/.exec(boardId)?.[1] ?? (kind === 'item' ? cls.id : null);
+      ok = clean && !d.added.length && (!d.removed.length || (!!own && only(d.removed, [own])));
+      how = `tasks live on the lemma-control board, not in ${NEXT}: leave ${NEXT} unchanged (a PR opened before v4 may only remove its own item block).`;
+    } else if (kind === 'item' && !cls.split) {
       const own = cls.id;
       ok = clean && ((only(d.removed, [own]) && !d.added.length) || (ownerTask && only(d.added, [own]) && !d.removed.length));
       how = `an N${own} PR may only remove its own item when Done, or (with a line Owner task: "<exact words>") add exactly one new item N${own}.`;
@@ -252,7 +294,11 @@ async function main() {
   const pr = await api('GET', repoPath(`/pulls/${number}`));
   const files = await paginate(repoPath(`/pulls/${number}/files`));
   const cls = classifyTitle(pr.title);
+  let board = null;
+  let boardError = null;
+  try { board = await loadBoard(); } catch (e) { boardError = e.message; console.log(`::warning::${e.message}`); }
   const ctx = {
+    board, boardError, number,
     title: pr.title, body: pr.body || '', files,
     baseNext: await getText(NEXT, pr.base.sha), headNext: await getText(NEXT, pr.head.sha), createdAt: pr.created_at,
     openPrs: (await paginate(repoPath('/pulls?state=open'))).filter((p) => p.number !== number).map((p) => ({ number: p.number, body: p.body || '' })),

@@ -1,8 +1,9 @@
 // Scheduled sweep (every 30 minutes, sweep.yml):
 //  1. `escalate` label: an open PR/issue with >=3 `No progress:` comments from >=2 distinct `Agent:` names
 //  2. S1 incident open > 2 h with no fix PR (`incident #<n>` PR) gets S0 added
-//  3. `lease-expired` label: open PR with no commit and no comment from its own Agent for 30 minutes (advisory; removed on
-//     activity). A PR whose Agent said Ready after the last push and has no failed required check is waiting, not stalled.
+//  3. `lease-expired` (retired in v4): the foreman in lemma-control orders a continuation when a PR has had no push for
+//     90 minutes, so the sweep no longer adds this label and removes it where it is left. The lease helpers below stay
+//     exported for their tests.
 //  4. `needs-review` label: only when the PR's author commented `Ready · Agent: <author>` after the last push and
 //     fast-gate and scope pass (the same rule as approve.mjs); removed again after a push or when checks stop passing
 //  5. run plans: every agent posts `Plan · Agent: <name>: 1) … 2) …` on its closed `run-log: <base name>` issue and edits
@@ -10,10 +11,10 @@
 //     writes a per-agent table into the closed issue `agent-metrics` (labelled ci-registry; agents never edit it).
 import { api, paginate, repoPath, ensureLabels, addLabels, parseLine1, GhError } from './gh.mjs';
 import { readJson, commentAgent, stripFooter, agentKey, baseName, chatParts, validAgentName } from './lib.mjs';
-import { forHead, parseVerdict, needsReviewWanted, validReady } from './verdicts.mjs';
+import { forHead, parseVerdict, needsReviewWanted } from './verdicts.mjs';
 import { loadSessions, saveSessions, checkSession, touchSession } from './sessions.mjs';
 import { checkConflict } from './conflicts.mjs';
-import { verifiedBookkeepingShas } from './bookkeeping.mjs';
+import { loadBoard, boardTaskFor } from './board.mjs';
 
 const NO_PROGRESS = /^No progress:\s*(?:·\s*)?Agent:\s*([^·\n]+?)\s*(?:·|$)/;
 const HOUR = 3600e3;
@@ -259,28 +260,23 @@ async function main() {
     await api('POST', repoPath(`/issues/${i.number}/comments`), { body: 'S1 incident open for more than 2 hours with no fix PR: escalated to S0.' });
     console.log(`S0 #${i.number}`);
   }
-  // 3 + 4. lease-expired and needs-review (Ready-driven)
+  // 3 + 4. lease-expired (retired: removed where left) and needs-review (Ready-driven)
   let sessions = null;
+  let board = null;
+  try { board = await loadBoard(); } catch (e) { console.log(`::warning::${e.message}`); }
   for (const i of prs) {
     const line1 = parseLine1(i.body);
     const labels = labelsOf(i);
     const pr = await api('GET', repoPath(`/pulls/${i.number}`));
     const isCi = line1?.agent?.toLowerCase() === 'ci';
     const comments = await paginate(repoPath(`/issues/${i.number}/comments`));
-    const commits = await paginate(repoPath(`/pulls/${i.number}/commits`));
-    const bookkeeping = await verifiedBookkeepingShas(commits, api, repoPath); // v1.9: CI merges are not author activity
     const headAt = Date.parse((await api('GET', repoPath(`/commits/${pr.head.sha}`))).commit.committer.date);
     const signals = forHead(comments, pr.head.sha);
     const checks = await checksOf(pr.head.sha);
-    if (line1 && !isCi) {
-      const lastActivity = lastAgentActivity({ agent: line1.agent, createdAt: pr.created_at, commitDates: commits.filter((c) => !bookkeeping.has(c.sha)).map((c) => c.commit.committer.date), comments });
-      const ready = validReady({ comments: signals, headAt, authorKey: agentKey(line1.agent), now });
-      const expired = isLeaseExpired({ lastActivity, now, waiting: waitingOnCi({ ready, checks, labels: pr.labels }) });
-      if (expired && !labels.has('lease-expired')) { await addLabels(i.number, ['lease-expired']); console.log(`lease-expired #${i.number}`); }
-      if (!expired && labels.has('lease-expired')) await dropLabel(i.number, 'lease-expired');
-    }
+    if (labels.has('lease-expired')) await dropLabel(i.number, 'lease-expired');
     if (line1 && chatParts(line1.agent) && !sessions) sessions = await loadSessions();
-    const want = needsReviewWanted({ authorKey: line1 ? agentKey(line1.agent) : null, comments: signals, headAt, checks, labels, draft: pr.draft, isCi, sessions: sessions?.map || {}, now });
+    const anyAuthor = !!boardTaskFor(i.number, i.title, board); // board tasks: a continuation builder may post Ready
+    const want = needsReviewWanted({ authorKey: line1 ? agentKey(line1.agent) : null, comments: signals, headAt, headSha: pr.head.sha, anyAuthor, checks, labels, draft: pr.draft, isCi, sessions: sessions?.map || {}, now });
     if (want && !labels.has('needs-review')) { await addLabels(i.number, ['needs-review']); console.log(`needs-review #${i.number}`); }
     if (!want && labels.has('needs-review')) await dropLabel(i.number, 'needs-review');
     // merge conflicts appear when main moves (no PR event), so the sweep re-checks every open PR

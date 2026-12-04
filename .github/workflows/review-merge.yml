@@ -1,4 +1,6 @@
 name: review-merge
+# v4: board tasks (lemma-control) use order-signed verdicts (`Approve` / `Fixed, re-review` / `Rework` / `Spec question`,
+# then `Order: <id> · Head: <sha> · Agent: <name>`) and `Ready · Head: <sha>`; see scripts/ci/approve.mjs.
 # CI merges, agents do not. A reviewer comments exactly `Approve · Agent: <name>` or
 # `Changes requested · Agent: <name>: <what to change>`; an author comments `Ready · Agent: <author>` when Done is met
 # (CI then adds needs-review once fast-gate and scope pass). scripts/ci/approve.mjs squash-merges with CI_BOT_TOKEN when
@@ -32,7 +34,8 @@ jobs:
     if: >-
       github.event_name != 'issue_comment' ||
       (github.event.issue.pull_request &&
-       (startsWith(github.event.comment.body, 'Approve') || startsWith(github.event.comment.body, 'Changes requested') || startsWith(github.event.comment.body, 'Ready')))
+       (startsWith(github.event.comment.body, 'Approve') || startsWith(github.event.comment.body, 'Changes requested') || startsWith(github.event.comment.body, 'Ready') ||
+        startsWith(github.event.comment.body, 'Rework') || startsWith(github.event.comment.body, 'Spec question') || startsWith(github.event.comment.body, 'Fixed')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

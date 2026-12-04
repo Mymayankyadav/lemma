@@ -41,7 +41,7 @@ describe('v2.6 item notes in docs/current, not appended to CURRENT.md',()=>{
  })
  it('AGENTS.md, CURRENT.md and docs/current/README.md describe the convention',()=>{
   const md=readFileSync('AGENTS.md','utf8')
-  expect(md).toContain('Read CURRENT.md, the notes in docs/current/ and NEXT.md')
+  expect(md).toContain('Read CURRENT.md and the notes in docs/current/ before you change code.')
   expect(md).toContain('Never add a section to CURRENT.md')
   expect(md).not.toContain('update CURRENT.md in the same PR')
   expect(readFileSync('CURRENT.md','utf8').slice(0,400)).toContain('docs/current/')
