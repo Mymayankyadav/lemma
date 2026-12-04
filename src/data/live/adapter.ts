@@ -950,18 +950,30 @@ export class LiveAdapter implements LemmaApi {
  async getExactReviewCard(cardId:string,demoAdmission=false):Promise<ReviewItem|null> {
   if(demoAdmission)throw new LemmaError('invalid','Start live review through the run command')
   const db=liveClient(),uid=await owner(db)
-  const card=await db.from('cards').select('note_id').eq('user_id',uid).eq('id',cardId).maybeSingle()
-  if(card.error)fail(card.error)
-  if(!card.data)return null
-  const note=await db.from('notes').select('no').eq('user_id',uid).eq('id',card.data.note_id).eq('status','active').maybeSingle()
-  if(note.error)fail(note.error)
-  if(!note.data)return null
-  const detail=await this.getCard(Number(note.data.no)),matched=detail.cards.find(c=>c.cardId===cardId)
-  if(!matched||detail.note.status!=='active'||!detail.note.projectSlug)return null
-  const n=detail.note
-  return {cardId,noteId:n.noteId,noteNo:n.noteNo,ord:matched.ord,type:n.type,kind:n.kind,
-   front:n.front,back:n.back,projectSlug:n.projectSlug,glyph:'',checkpointCode:n.checkpointCode,
-   checkpointTitle:null,sessionNumber:n.sessionNumber,sourceShort:n.sourceShort,pageLabel:n.pageLabel,state:matched.state}
+  const {data:card,error:cardError}=await db.from('cards')
+   .select('id,note_id,version,ord,state,due,stability,difficulty,last_review,step,reps,lapses')
+   .eq('user_id',uid).eq('id',cardId).maybeSingle()
+  if(cardError)fail(cardError)
+  if(!card)return null
+  const {data:note,error:noteError}=await db.from('notes')
+   .select('id,no,front,back,type,kind,project_id,checkpoint_id,session_id,source_id,page_label')
+   .eq('user_id',uid).eq('id',card.note_id).eq('status','active').maybeSingle()
+  if(noteError)fail(noteError)
+  if(!note)return null
+  const missing={data:null,error:null}
+  const [project,checkpoint,session,source]=await Promise.all([
+   db.from('projects').select('slug').eq('user_id',uid).eq('id',note.project_id).neq('status','archived').eq('system',false).maybeSingle(),
+   note.checkpoint_id?db.from('checkpoints').select('code,title').eq('user_id',uid).eq('id',note.checkpoint_id).maybeSingle():missing,
+   note.session_id?db.from('sessions').select('number').eq('user_id',uid).eq('id',note.session_id).maybeSingle():missing,
+   note.source_id?db.from('sources').select('short').eq('user_id',uid).eq('id',note.source_id).maybeSingle():missing,
+  ])
+  const relatedError=project.error??checkpoint.error??session.error??source.error
+  if(relatedError)fail(relatedError)
+  if(!project.data)return null
+  return {cardId:card.id,version:card.version,noteId:note.id,noteNo:Number(note.no),ord:card.ord,type:note.type,kind:note.kind,
+   front:note.front,back:note.back,projectSlug:project.data.slug,glyph:'',checkpointCode:checkpoint.data?.code??null,
+   checkpointTitle:checkpoint.data?.title??null,sessionNumber:session.data?.number??null,
+   sourceShort:source.data?.short??null,pageLabel:note.page_label,state:cardState(card)}
  }
  async getCard(...args: Parameters<LemmaApi['getCard']>): ReturnType<LemmaApi['getCard']> {
   const [no]=args,db=liveClient(),uid=await owner(db)
