@@ -4,7 +4,7 @@ import {MemoryRouter} from 'react-router';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {afterEach,beforeAll,beforeEach,expect,it,vi} from 'vitest';
 import {setSurfaceBeta} from '../../../src/app/surfaceBeta';
-import type {CalendarBlockRecord,StudyApi} from '../../../src/data/study/contract';
+import type {CalendarBlockPatch,CalendarBlockRecord,StudyApi,StudyRange} from '../../../src/data/study/contract';
 import V7CalendarDay from '../../../src/features/calendar/v7/V7CalendarDay';
 import {calendarTransitionChunk} from '../../../src/features/calendar/v7/transitionChunk';
 
@@ -95,4 +95,73 @@ it.each([0,250,750,2000])('keeps a pointer drop pending at %i ms latency and ani
   if(original)Object.defineProperty(document,'elementFromPoint',original);
   else Reflect.deleteProperty(document,'elementFromPoint');
  }
+});
+
+const earlyBlock={...block,startsAt:'2026-03-30T00:30:00.000Z',endsAt:'2026-03-30T01:00:00.000Z'};
+const earlyCard=()=>host.querySelector<HTMLButtonElement>('[data-calendar-block="test-block"]');
+
+async function openEarlyDay(){
+ setSurfaceBeta(false);
+ let saved=earlyBlock;
+ api.listCalendarBlocks.mockImplementation(async({start,end}:StudyRange)=>saved.startsAt<end&&saved.endsAt>start?[saved]:[]);
+ api.updateCalendarBlock.mockImplementation(async(_id:string,_version:number,patch:CalendarBlockPatch)=>{
+  saved={...saved,...patch,version:saved.version+1};
+  return {record:saved,actionNo:null};
+ });
+ await act(async()=>root.render(<QueryClientProvider client={queries}>
+  <MemoryRouter initialEntries={['/calendar?view=day&date=2026-03-30']}><V7CalendarDay/></MemoryRouter>
+ </QueryClientProvider>));
+ await vi.waitFor(()=>expect(earlyCard()).not.toBeNull());
+}
+
+async function dragBlock(source:Element,releaseY:number,dropTarget:Element,beforeRelease?:()=>void){
+ const original=Object.getOwnPropertyDescriptor(document,'elementFromPoint');
+ // The block has pointer capture during the drag. JSDOM needs a separate hit-test result for the release coordinates.
+ Object.defineProperty(document,'elementFromPoint',{value:(x:number,y:number)=>x===170&&y===releaseY?dropTarget:null,configurable:true});
+ const pointer=(type:string,y:number)=>source.dispatchEvent(new PointerEvent(type,{
+  bubbles:true,button:0,clientX:170,clientY:y,pointerId:1,pointerType:'mouse',
+ }));
+ try{
+  await act(async()=>{
+   pointer('pointerdown',260);
+   pointer('pointermove',releaseY);
+   beforeRelease?.();
+   pointer('pointerup',releaseY);
+  });
+ }finally{
+  if(original)Object.defineProperty(document,'elementFromPoint',original);
+  else Reflect.deleteProperty(document,'elementFromPoint');
+ }
+}
+
+it('saves a block at its original clock time when dropped on another date in the week strip',async()=>{
+ await openEarlyDay();
+ const tuesday=host.querySelector<HTMLButtonElement>('[data-strip-day="2026-03-31"]')!;
+ expect(tuesday.getAttribute('aria-pressed')).toBe('false');
+ await dragBlock(earlyCard()!,120,tuesday);
+ expect(api.updateCalendarBlock).toHaveBeenCalledExactlyOnceWith(earlyBlock.id,earlyBlock.version,{
+  startsAt:'2026-03-31T00:30:00.000Z',endsAt:'2026-03-31T01:00:00.000Z',
+ });
+ expect(tuesday.getAttribute('aria-pressed')).toBe('true');
+ await vi.waitFor(()=>expect(earlyCard()?.getAttribute('aria-label')).toContain('00:30–01:00'));
+});
+
+it('keeps a block in place when dropped on its current date in the week strip',async()=>{
+ await openEarlyDay();
+ const monday=host.querySelector<HTMLButtonElement>('[data-strip-day="2026-03-30"]')!;
+ await dragBlock(earlyCard()!,120,monday);
+ expect(api.updateCalendarBlock).not.toHaveBeenCalled();
+ expect(monday.getAttribute('aria-pressed')).toBe('true');
+ expect(earlyCard()?.getAttribute('aria-label')).toContain('00:30–01:00');
+});
+
+it.each([
+ {mode:'move',startsAt:'2026-03-30T01:00:00.000Z',endsAt:'2026-03-30T01:30:00.000Z'},
+ {mode:'resize',startsAt:earlyBlock.startsAt,endsAt:'2026-03-30T01:30:00.000Z'},
+])('accounts for time grid scroll when releasing a $mode drag',async({mode,startsAt,endsAt})=>{
+ await openEarlyDay();
+ const card=earlyCard()!,source=mode==='resize'?card.querySelector('[data-grid-resize]')!:card;
+ const grid=host.querySelector<HTMLElement>('[aria-label="Day time grid"]')!;
+ await dragBlock(source,276,grid,()=>{grid.scrollTop+=16;});
+ expect(api.updateCalendarBlock).toHaveBeenCalledExactlyOnceWith(earlyBlock.id,earlyBlock.version,{startsAt,endsAt});
 });
