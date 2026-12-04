@@ -1,7 +1,7 @@
 import {currentEffectiveShell,isFlagOn} from '../../flags'
 import type { LemmaApi } from '../api'
 import {isAuthSessionMissingError} from '@supabase/supabase-js'
-import { textKind } from '../../pdf/text-source'
+import { MAX_SOURCE_FILE_BYTES, textKind } from '../../pdf/validate'
 import { liveClient } from './client'
 import {authGeneration, authOwner, authSignedOut} from '../authBoundary'
 import { checked, fail, owner, rows, toDb, settingsRow, styleRow, subjectRow, projectRow, sourceRow, sessionRow, checkpointRow, cardState, cardStateDb, commentRow, slugify, noteOrds, type Row } from './helpers'
@@ -619,6 +619,8 @@ export class LiveAdapter implements LemmaApi {
  async addSource(...args: Parameters<LemmaApi['addSource']>): ReturnType<LemmaApi['addSource']> {
   const [projectId,file,onProgress]=args,db=liveClient(),uid=await owner(db)
   checked(await db.from('projects').select('id').eq('user_id',uid).eq('id',projectId).single())
+  if(file.size>MAX_SOURCE_FILE_BYTES)
+   throw new LemmaError('invalid','Choose a file no larger than 50 MB')
   // Detect same-content PDFs before extraction or a second storage upload.
   const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
   const sha256=Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,'0')).join('')
