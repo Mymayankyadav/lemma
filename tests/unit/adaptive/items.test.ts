@@ -30,11 +30,24 @@ describe('items (§10)',()=>{
     expect(fingerprint('Evaluate max (x,y) at x=2 and y=4.')).toBe('v-1juu15o');
     expect(fingerprint('Evaluate $distance(x,y)$ at x=2 and y=4.')).toBe('10-1138jzr');
     expect(fingerprint('Evaluate $distance (x,y)$ at x=2 and y=4.')).toBe('10-1138jzr');
+    expect(fingerprint('Find the entry A[0,1] of the matrix.')).toBe('y-f90ud2');
+    expect(fingerprint('Find the entry A [0,1] of the matrix.')).toBe('y-f90ud2');
   });
-  it('keeps interval boundaries when a LaTeX endpoint contains a comma in set braces',()=>{
-    const closed=fingerprint(String.raw`Is zero in $[\max\{0,-1\},1]$?`);
-    const open=fingerprint(String.raw`Is zero in $(\max\{0,-1\},1)$?`);
+  it.each([String.raw`\max\{0,-1\}`,String.raw`\max\lbrace 0,-1\rbrace`])('keeps interval boundaries with nested comma in %s',endpoint=>{
+    const closed=fingerprint('Is zero in $['+endpoint+',1]$?');
+    const open=fingerprint('Is zero in $('+endpoint+',1)$?');
     expect(closed).not.toBe(open);
+  });
+  it('keeps interval boundaries in prose without a membership operator',()=>{
+    expect(fingerprint('Prove that [0,1] is compact.')).not.toBe(fingerprint('Prove that (0,1) is compact.'));
+  });
+  it('keeps the literal interval boundary next to a named LaTeX delimiter',()=>{
+    const closed=fingerprint(String.raw`Is zero in $\left[0,1\right\rbrack$?`);
+    const halfOpen=fingerprint(String.raw`Is zero in $\left(0,1\right\rbrack$?`);
+    expect(closed).not.toBe(halfOpen);
+    expect(fingerprint(String.raw`Is zero in $\left\lbrack 0,1\right]$?`)).not.toBe(
+      fingerprint(String.raw`Is zero in $\left\lbrack 0,1\right)$?`),
+    );
   });
   it('recognizes intervals next to membership notation',()=>{
     expect(fingerprint('Is zero in[0,1]?')).toBe(fingerprint('Is zero in [0,1]?'));

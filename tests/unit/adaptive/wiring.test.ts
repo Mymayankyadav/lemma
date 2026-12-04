@@ -81,10 +81,18 @@ describe('end_session and save_progress',()=>{
     const rpc=c.batch.find(op=>op.op==='rpc');expect(rpc.args.p_payload.events[0]).toMatchObject({concept:'compactness',level:'understand',recall:true});
     expect(c.notices?.[0]).toMatch(/^LINT diagnostic/);
   });
-  it('save_progress gives open, closed and half-open intervals separate item fingerprints',async()=>{
+  it.each([
+    'Is zero in %s?',
+    'Is zero in 2%s?',
+    String.raw`Is $0\text{ in the interval }%s$?`,
+    String.raw`Is zero in $\frac{1}{2}%s$?`,
+    String.raw`Is zero in $\frac{\sqrt{2}}{2}%s$?`,
+    String.raw`Is zero in $\sqrt{2}%s$?`,
+    'Is 0 ∈ t%s?',
+  ])('save_progress separates all four interval forms in %s',async(prompt)=>{
     const c=ctxWith({items:true,recheck_v2:true});
     const intervals=['[0,1]','(0,1)','[0,1)','(0,1]'];
-    const events=intervals.map(interval=>({kind:'attempt',text:'Answered',outcome:'demonstrated',item:`Is zero in ${interval}?`}));
+    const events=intervals.map(interval=>({kind:'attempt',text:'Answered',outcome:'demonstrated',item:prompt.replace('%s',interval)}));
 
     await saveProgress(c,{project:'topo',session:'S2',events});
 
@@ -92,6 +100,17 @@ describe('end_session and save_progress',()=>{
     const fingerprints=request.args.p_payload.events.map((event:{fp:string})=>event.fp);
     expect(fingerprints).toEqual(intervals.map(()=>expect.any(String)));
     expect(new Set(fingerprints).size).toBe(intervals.length);
+  });
+  it('save_progress reuses the stored fingerprint across spacing variants of a named function',async()=>{
+    const c=ctxWith({items:true,recheck_v2:true});
+    const events=['Evaluate distance(x,y).','Evaluate distance (x,y).'].map(item=>(
+      {kind:'attempt',text:'Answered',outcome:'demonstrated',item}
+    ));
+
+    await saveProgress(c,{project:'topo',session:'S2',events});
+
+    const request=c.batch.find(op=>op.op==='rpc'&&op.fn==='save_progress');
+    expect(request.args.p_payload.events.map((event:{fp:string})=>event.fp)).toEqual(['l-1mfpnn6','l-1mfpnn6']);
   });
   it('start_session marks the sessions it interrupts as abandoned only under recheck_v2',async()=>{
     const old=sessionRow({id:'s0',number:1,checkpoint_id:'other',last_activity_at:'2026-11-17T00:00:00Z'});

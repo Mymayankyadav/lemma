@@ -7,45 +7,80 @@ export type Tag={concept_id:string;level:Level;role:'primary'|'secondary'|'used'
 export type Item={id:string;origin:ItemOrigin;text:string;tags:Tag[];b:number;b_n:number;teaches:boolean;holdout:boolean;
   status:'active'|'needs_transcription'|'retired';has_reference_solution?:boolean};
 
-const INTERVAL_PRECEDERS = new Set([
-  'in', 'within', '\\in', '\\notin', '\\ni', '\\subset', '\\subseteq', '\\supset', '\\supseteq',
+const INTERVAL_CONTEXT = new Set([
+  'in', 'within', 'interval', 'intervals', '\\in', '\\notin', '\\ni', '\\subset', '\\subseteq', '\\supset', '\\supseteq',
   '\\cup', '\\cap', '\\setminus', '\\times', '\\to', '\\rightarrow',
+  '∈', '∉', '∋', '⊂', '⊆', '⊃', '⊇', '∪', '∩', '∖', '×', '→',
 ]);
-const NAMED_FUNCTIONS = new Set([
-  'atan2', 'binom', 'cos', 'exp', 'gcd', 'lcm', 'ln', 'log', 'max', 'min', 'pow', 'sin', 'tan',
-]);
+const TRAILING_TERM = /(\\?[\p{L}\p{N}_]+|\})$/u;
+const DELIMITER_ALIASES = new Map([['\\lparen', '('], ['\\rparen', ')'], ['\\lbrack', '['], ['\\rbrack', ']']]);
 
-function startsInterval(text: string, start: number): boolean {
-  const before = text.slice(0, start).replace(/(?:\\(?:m?left|bigg?l?|q?quad|[ ,:;!>])\s*)+$/, '');
-  if (/\\text\s*\{[^{}]*\b(?:in|within)\s*\}\s*$/.test(before)) return true;
+function texArgumentStart(text: string, end: number): number {
+  let index = end;
+  while (index > 0 && /\s/.test(text[index - 1])) index--;
+  const last = text[index - 1];
+  if (last && /\d/.test(last)) return index - 1;
+  if (last !== '}') return -1;
 
-  const preceding = /(\\?[\p{L}\p{N}_]+|\})(\s*)$/u.exec(before);
-  if (!preceding) return true;
-
-  const [, name, spacing] = preceding;
-  if (INTERVAL_PRECEDERS.has(name)) return true;
-  if (!spacing || NAMED_FUNCTIONS.has(name) || !/^\p{L}{2,}$/u.test(name)) return false;
-
-  // A spaced word in prose can introduce an interval. Inside math it can also name a function.
-  const mathSpans = text.matchAll(/\\\([^\n]*?\\\)|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$|(?<!\\)\$[^\n$]+\$/g);
-  return !Array.from(mathSpans).some(({0: span, index}) => index < start && start < index + span.length);
+  let depth = 1;
+  index--;
+  while (index > 0) {
+    const token = text[--index];
+    if (text[index - 1] === '\\') continue;
+    if (token === '}') depth++;
+    if (token === '{') {
+      depth--;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
 }
 
-// An interval has two comma-separated endpoints. Count commas at the current nesting level
-// so an endpoint can contain its own grouping, and ordinary parentheses keep their old fingerprint.
+function endsWithTexScalar(text: string): boolean {
+  const last = texArgumentStart(text, text.length);
+  if (last < 0) return false;
+  if (/\\sqrt(?:\s*\[[^\]]*\])?\s*$/.test(text.slice(0, last))) return true;
+  const first = texArgumentStart(text, last);
+  return first >= 0 && /\\[dt]?frac\s*$/.test(text.slice(0, first));
+}
+
+function isIntervalPair(prefix: string, square: boolean): boolean {
+  const context = prefix
+    .replace(/\\text\s*\{([^{}]*)\}/g, ' $1 ')
+    .replace(/\\(?:m?left|bigg?l?|q?quad)(?![a-z])|\\[()[\] ,:;!>]|\$/g, ' ')
+    .trimEnd();
+  // A numeric factor or membership expression can introduce an open interval.
+  const preceding = TRAILING_TERM.exec(context);
+  if (!preceding || /^\p{N}+$/u.test(preceding[0]) || INTERVAL_CONTEXT.has(preceding[0]) || endsWithTexScalar(context)) return true;
+  // A name before two parentheses can denote a call. A symbol before square brackets can denote indexing.
+  if (!square) return false;
+
+  const beforeName = context.slice(0, preceding.index).trimEnd();
+  const operator = TRAILING_TERM.exec(beforeName)?.[0] ?? beforeName.at(-1);
+  if (operator && INTERVAL_CONTEXT.has(operator)) return true;
+  return /^\p{L}{2,}$/u.test(preceding[0]) && !/\b(?:array|cell|column|element|entry|index|matrix|row|table)$/.test(beforeName);
+}
+
+// Count commas at the current nesting level so an endpoint can contain its own grouping.
 function intervalDelimiters(text: string): Set<number> {
   const delimiters = new Set<number>();
-  const groups: {start: number; commas: number}[] = [];
-  // Skip escaped math-mode brackets and spacing commas. Escaped set braces still group endpoints.
-  for (const {0: token, index} of text.matchAll(/\\[()[\],]|[()[\]{},]/g)) {
-    if (token === '(' || token === '[' || token === '{') {
-      groups.push({start: index, commas: 0});
+  const groups: {start: number; open: string; commas: number}[] = [];
+  // TeX grouping commands nest commas. Escaped math-mode brackets and spacing commas do not.
+  const tokens = /\\(?:[lr](?:angle|brace|brack|ceil|floor|group|paren|vert)(?![a-z])|[()[\],])|[()[\]{},]/g;
+  for (const {0: spelling, index} of text.matchAll(tokens)) {
+    const token = DELIMITER_ALIASES.get(spelling) ?? spelling;
+    if (token === '(' || token === '[' || token === '{' || token.startsWith('\\l')) {
+      groups.push({start: index, open: token, commas: 0});
     } else if (token === ',') {
       const group = groups.at(-1);
       if (group) group.commas++;
-    } else if (token === ')' || token === ']' || token === '}') {
+    } else if (token === ')' || token === ']' || token === '}' || token.startsWith('\\r')) {
       const group = groups.pop();
-      if (group?.commas === 1 && text[group.start] !== '{' && token !== '}' && startsInterval(text, group.start)) {
+      if (group?.commas !== 1 || (token !== ')' && token !== ']')) continue;
+      const {open} = group;
+      if (open !== '(' && open !== '[') continue;
+      const square = open === '[';
+      if (square !== (token === ']') || isIntervalPair(text.slice(0, group.start), square)) {
         delimiters.add(group.start);
         delimiters.add(index);
       }
