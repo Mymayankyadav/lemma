@@ -18,9 +18,9 @@ const DELIMITER_ALIASES = new Map([['\\lparen', '('], ['\\rparen', ')'], ['\\lbr
 function texArgumentStart(text: string, end: number): number {
   let index = end;
   while (index > 0 && /\s/.test(text[index - 1])) index--;
-  const last = text[index - 1];
-  if (last && /\d/.test(last)) return index - 1;
-  if (last !== '}') return -1;
+  if (text[index - 1] !== '}') {
+    return /(?:\\[a-z]+|[\p{L}\p{N}])$/u.exec(text.slice(0, index))?.index ?? -1;
+  }
 
   let depth = 1;
   index--;
@@ -36,6 +36,13 @@ function texArgumentStart(text: string, end: number): number {
   return -1;
 }
 
+function withoutTexSuperscript(text: string): string {
+  const exponent = texArgumentStart(text, text.length);
+  if (exponent < 0) return text;
+  const base = text.slice(0, exponent).trimEnd();
+  return base.endsWith('^') ? base.slice(0, -1).trimEnd() : text;
+}
+
 function endsWithTexScalar(text: string): boolean {
   const last = texArgumentStart(text, text.length);
   if (last < 0) return false;
@@ -45,10 +52,11 @@ function endsWithTexScalar(text: string): boolean {
 }
 
 function isIntervalPair(prefix: string, square: boolean): boolean {
-  const context = prefix
+  const layoutFree = prefix
     .replace(/\\text\s*\{([^{}]*)\}/g, ' $1 ')
     .replace(/\\(?:m?left|bigg?l?|q?quad)(?![a-z])|\\[()[\] ,:;!>]|\$/g, ' ')
     .trimEnd();
+  const context = withoutTexSuperscript(layoutFree);
   // A numeric factor or membership expression can introduce an open interval.
   const preceding = TRAILING_TERM.exec(context);
   if (!preceding || /^\p{N}+$/u.test(preceding[0]) || INTERVAL_CONTEXT.has(preceding[0]) || endsWithTexScalar(context)) return true;
@@ -64,19 +72,24 @@ function isIntervalPair(prefix: string, square: boolean): boolean {
 // Count commas at the current nesting level so an endpoint can contain its own grouping.
 function intervalDelimiters(text: string): Set<number> {
   const delimiters = new Set<number>();
-  const groups: {start: number; open: string; commas: number}[] = [];
-  // TeX grouping commands nest commas. Escaped math-mode brackets and spacing commas do not.
-  const tokens = /\\(?:[lr](?:angle|brace|brack|ceil|floor|group|paren|vert)(?![a-z])|[()[\],])|[()[\]{},]/g;
+  const groups: {start: number; open: string; commas: number; semicolons: number}[] = [];
+  // TeX grouping commands nest delimiters. Skip math-mode wrappers and escaped spacing.
+  const tokens = /\\(?:[lr](?:angle|brace|brack|ceil|floor|group|paren|vert)(?![a-z])|[()[\],;])|[()[\]{},;]/g;
   for (const {0: spelling, index} of text.matchAll(tokens)) {
     const token = DELIMITER_ALIASES.get(spelling) ?? spelling;
     if (token === '(' || token === '[' || token === '{' || token.startsWith('\\l')) {
-      groups.push({start: index, open: token, commas: 0});
-    } else if (token === ',') {
+      groups.push({start: index, open: token, commas: 0, semicolons: 0});
+    } else if (token === ',' || token === ';') {
       const group = groups.at(-1);
-      if (group) group.commas++;
+      if (!group) continue;
+      if (token === ',') group.commas++;
+      else group.semicolons++;
     } else if (token === ')' || token === ']' || token === '}' || token.startsWith('\\r')) {
       const group = groups.pop();
-      if (group?.commas !== 1 || (token !== ')' && token !== ']')) continue;
+      if (!group || (token !== ')' && token !== ']')) continue;
+      // A semicolon can separate endpoints that themselves contain decimal commas.
+      const hasTwoEndpoints = group.semicolons === 1 || (group.semicolons === 0 && group.commas === 1);
+      if (!hasTwoEndpoints) continue;
       const {open} = group;
       if (open !== '(' && open !== '[') continue;
       const square = open === '[';

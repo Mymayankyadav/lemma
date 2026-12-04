@@ -88,6 +88,7 @@ describe('end_session and save_progress',()=>{
     String.raw`Is zero in $\frac{1}{2}%s$?`,
     String.raw`Is zero in $\frac{\sqrt{2}}{2}%s$?`,
     String.raw`Is zero in $\sqrt{2}%s$?`,
+    String.raw`Is zero in $2^{3}%s$?`,
     'Is 0 ∈ t%s?',
   ])('save_progress separates all four interval forms in %s',async(prompt)=>{
     const c=ctxWith({items:true,recheck_v2:true});

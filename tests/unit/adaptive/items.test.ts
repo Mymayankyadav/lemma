@@ -32,6 +32,9 @@ describe('items (§10)',()=>{
     expect(fingerprint('Evaluate $distance (x,y)$ at x=2 and y=4.')).toBe('10-1138jzr');
     expect(fingerprint('Find the entry A[0,1] of the matrix.')).toBe('y-f90ud2');
     expect(fingerprint('Find the entry A [0,1] of the matrix.')).toBe('y-f90ud2');
+    expect(fingerprint('Evaluate $f^2(x,y)$.')).toBe('g-q59tib');
+    expect(fingerprint('Evaluate $f^2 (x,y)$.')).toBe('g-q59tib');
+    expect(fingerprint('Find the entry A^2[0,1] of the matrix.')).toBe('10-wm44ym');
   });
   it.each([String.raw`\max\{0,-1\}`,String.raw`\max\lbrace 0,-1\rbrace`])('keeps interval boundaries with nested comma in %s',endpoint=>{
     const closed=fingerprint('Is zero in $['+endpoint+',1]$?');
@@ -40,6 +43,11 @@ describe('items (§10)',()=>{
   });
   it('keeps interval boundaries in prose without a membership operator',()=>{
     expect(fingerprint('Prove that [0,1] is compact.')).not.toBe(fingerprint('Prove that (0,1) is compact.'));
+  });
+  it('uses the semicolon between endpoints written with decimal commas',()=>{
+    const forms=['[0,5; 1,5]','(0,5; 1,5)','[0,5; 1,5)','(0,5; 1,5]'];
+    const keys=forms.map(form=>fingerprint('Is 0,5 in '+form+'?'));
+    expect(new Set(keys).size).toBe(forms.length);
   });
   it('keeps the literal interval boundary next to a named LaTeX delimiter',()=>{
     const closed=fingerprint(String.raw`Is zero in $\left[0,1\right\rbrack$?`);
@@ -56,6 +64,7 @@ describe('items (§10)',()=>{
     expect(closed).not.toBe(open);
     expect(fingerprint(String.raw`Is $0\in\quad \left[0,1\right]$?`)).toBe(closed);
     expect(fingerprint(String.raw`Is $0\in\quad (0,1)$?`)).toBe(open);
+    expect(fingerprint(String.raw`Is $0\in\left[0,\;1\right]$?`)).toBe(closed);
   });
   it.each([String.raw`\in\qquad`,String.raw`\text{ in }`])('separates interval boundaries after %s',membership=>{
     expect(fingerprint('Is $0'+membership+' [0,1]$?')).not.toBe(fingerprint('Is $0'+membership+' (0,1)$?'));
