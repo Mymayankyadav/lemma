@@ -52,6 +52,8 @@ export interface ReminderInput {
   due: number;
   blocks: CalendarBlockRecord[];
   now: number;
+  /** Select the next daily due reminder after this instant. Calendar blocks still use the refresh time. */
+  dueAfter?: number;
   zone: string;
   clock24h: boolean;
   /** N164: the server sends `due` over FCM to this phone, so it is not also scheduled here (no duplicate). */
@@ -63,14 +65,14 @@ function clockLabel(ms: number, zone: string, clock24h: boolean): string {
 }
 
 /** Everything the phone should have scheduled right now (the native side replaces its whole schedule with this). */
-export function planReminders({prefs, due, blocks, now, zone, clock24h, serverDue}: ReminderInput): NativeReminder[] {
+export function planReminders({prefs, due, blocks, now, dueAfter = now, zone, clock24h, serverDue}: ReminderInput): NativeReminder[] {
   if (!prefs?.enabled || prefs.mode === 'off') return [];
   const quiet = prefs.quiet;
   const out: NativeReminder[] = [];
   if (!serverDue && prefs.kinds?.due === true && due >= (prefs.dueThreshold ?? 10)) {
-    const today = zonedParts(now, zone).date, time = prefs.studyTime ?? '09:00';
+    const today = zonedParts(dueAfter, zone).date, time = prefs.studyTime ?? '09:00';
     let at = zonedInstant(today, time, zone);
-    if (at <= now) at = zonedInstant(addDays(today, 1), time, zone);
+    if (at <= dueAfter) at = zonedInstant(addDays(today, 1), time, zone);
     if (!inQuietHours(at, zone, quiet)) out.push({
       id: 'due', channel: 'review', at, route: '/review',
       title: due === 1 ? '1 card due' : due + ' cards due',

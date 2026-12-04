@@ -72,13 +72,16 @@ it('clears private query data and the authenticated view when the SDK signs out 
  }finally{await act(async()=>root.unmount());client.clear();host.remove();}
 });
 
-it('schedules tomorrow’s due reminder when the calendar read crosses study time', async () => {
+it.each([
+ ['the calendar read crosses study time', '2026-06-01T09:00:01Z', '2026-06-02T09:00:00Z', '2026-06-03T09:00:00Z'],
+ ['Android receives the plan near study time', '2026-06-01T08:59:59.999Z', '2026-06-01T09:00:00Z', '2026-06-02T09:00:00Z'],
+])('sends the next due times when %s', async (_scenario, readEnd, first, next) => {
  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-06-01T08:59:30Z'));
  try {
   f.due = 12;
   f.notify = {enabled: true, mode: 'daily', studyTime: '09:00', kinds: {due: true, plan: true}};
   f.listCalendarBlocks.mockImplementationOnce(async () => {
-   clock.mockReturnValue(Date.parse('2026-06-01T09:00:01Z'));
+   clock.mockReturnValue(Date.parse(readEnd));
    return [];
   });
   const remindersSet = vi.fn(async () => ({scheduled: 1}));
@@ -89,9 +92,10 @@ it('schedules tomorrow’s due reminder when the calendar read crosses study tim
   f.auth('SIGNED_IN', {user: {id: 'reminder-fixture-owner'}, access_token: 'fixture-token'});
 
   await vi.waitFor(() => expect(remindersSet).toHaveBeenCalledTimes(1));
-  expect(remindersSet).toHaveBeenCalledWith({items: [
-   expect.objectContaining({id: 'due', at: Date.parse('2026-06-02T09:00:00Z')}),
-  ]});
+  expect(remindersSet).toHaveBeenCalledWith({
+   items: [expect.objectContaining({id: 'due', at: Date.parse(first)})],
+   afterDue: {at: Date.parse(first), items: [expect.objectContaining({id: 'due', at: Date.parse(next)})]},
+  });
  } finally {
   clock.mockRestore();
  }

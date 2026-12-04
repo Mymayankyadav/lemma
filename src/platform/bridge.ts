@@ -86,7 +86,10 @@ export interface LemmaNativePlugin {
   requestNotifications(): Promise<{permission: PermissionWord}>;
   openNotificationSettings(options: {channel?: string}): Promise<void>;
   openExactAlarmSettings(): Promise<void>;
-  remindersSet(options: {items: NativeReminder[]}): Promise<{scheduled: number}>;
+  remindersSet(options: {
+    items: NativeReminder[];
+    afterDue?: {at: number; items: NativeReminder[]};
+  }): Promise<{scheduled: number}>;
 
   studyModeStatus(): Promise<{access: boolean; enabled: boolean; active: boolean}>;
   studyModeSetEnabled(options: {enabled: boolean}): Promise<void>;

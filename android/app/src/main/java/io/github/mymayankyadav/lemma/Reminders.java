@@ -26,6 +26,7 @@ public class Reminders extends BroadcastReceiver {
     static final String ACTION_FIRE = "io.github.mymayankyadav.lemma.REMINDER";
     static final String ACTION_DO = "io.github.mymayankyadav.lemma.REMINDER_ACTION";
     private static final String PREFS = "lemma.reminders";
+    private static final String LAST_DUE = "lastDeliveredDue";
 
     /** A stable notification and alarm id for a reminder id. Pure. */
     public static int notificationId(String id) {
@@ -41,24 +42,35 @@ public class Reminders extends BroadcastReceiver {
         return new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date());
     }
 
-    public static synchronized int set(Context context, JSONArray items) {
+    public static int set(Context context, JSONArray items) {
+        return set(context, items, null);
+    }
+
+    static synchronized int set(Context context, JSONArray items, JSONObject afterDue) {
         SharedPreferences prefs = prefs(context);
+        SessionStore.Session owner = items.length() == 0 && afterDue == null ? null : SessionStore.load(context);
+        long now = System.currentTimeMillis();
+        if (afterDue != null) {
+            long at = afterDue.optLong("at", Long.MAX_VALUE);
+            JSONArray next = afterDue.optJSONArray("items");
+            String occurrence = dueOccurrence(owner == null ? "" : owner.ownerId, at);
+            // An inexact alarm may already have notified the learner before its nominal study time.
+            if (next != null && (now >= at || occurrence.equals(prefs.getString(LAST_DUE, null)))) items = next;
+        }
         JSONArray previous = array(prefs.getString("items", "[]"));
         for (int i = 0; i < previous.length(); i++) {
             JSONObject item = previous.optJSONObject(i);
             if (item != null) cancel(context, item.optString("id"));
         }
         JSONArray kept = new JSONArray();
-        long now = System.currentTimeMillis();
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
             if (item == null || item.optLong("at", 0) <= now || item.optString("id").isEmpty()) continue;
-            SessionStore.Session owner=SessionStore.load(context);
             if(owner!=null)try{item.put("ownerId",owner.ownerId);}catch(JSONException invalid){continue;}
             kept.put(item);
         }
         prefs.edit().putString("items", kept.toString()).apply();
-        rearm(context);
+        rearm(context, now);
         return kept.length();
     }
 
@@ -78,7 +90,10 @@ public class Reminders extends BroadcastReceiver {
 
     /** Re-arm every stored reminder and snooze that is still in the future (after boot or a new schedule). */
     public static synchronized void rearm(Context context) {
-        long now = System.currentTimeMillis();
+        rearm(context, System.currentTimeMillis());
+    }
+
+    private static void rearm(Context context, long now) {
         for (String key : new String[] {"items", "snoozed"}) {
             JSONArray list = array(prefs(context).getString(key, "[]")), future = new JSONArray();
             for (int i = 0; i < list.length(); i++) {
@@ -129,11 +144,19 @@ public class Reminders extends BroadcastReceiver {
         else if (ACTION_DO.equals(intent.getAction())) act(context, item, intent.getStringExtra("action"));
     }
 
+    private static String dueOccurrence(String owner, long at) {
+        return owner + ":" + at;
+    }
+
     /** Shows a reminder now: the alarm path and N164's push messages both end here. */
     static synchronized void post(Context context, JSONObject item) {
         SessionStore.Session session=SessionStore.load(context);
         String owner=item.optString("ownerId","");if(!owner.isEmpty()&&(session==null||!owner.equals(session.ownerId)))return;
         String id = item.optString("id");
+        String occurrence = "due".equals(id) && item.has("at") && !item.optBoolean("snoozed", false)
+            ? dueOccurrence(owner, item.optLong("at")) : null;
+        SharedPreferences prefs = prefs(context);
+        if (occurrence != null && occurrence.equals(prefs.getString(LAST_DUE, null))) return;
         synchronized(Reminders.class){
             JSONArray posted=array(prefs(context).getString("posted","[]"));posted.put(item);
             prefs(context).edit().putString("posted",posted.toString()).apply();
@@ -165,6 +188,7 @@ public class Reminders extends BroadcastReceiver {
         }
         try {
             ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).notify(notificationId(id), b.build());
+            if (occurrence != null) prefs.edit().putString(LAST_DUE, occurrence).apply();
         } catch (SecurityException noPermission) {
             // Off in system settings; Today shows the same.
         }

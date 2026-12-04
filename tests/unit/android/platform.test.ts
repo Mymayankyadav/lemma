@@ -171,6 +171,17 @@ describe('N123 · N1 reminders the phone computes', () => {
     expect(items[0].actions.map(a => a.id)).toEqual(['start_block', 'snooze10'])
     expect(items[0].publicTitle).not.toContain('Real analysis')
   })
+  it('keeps an imminent study block when an early due notification has already been delivered', () => {
+    const items = planReminders({
+      prefs: {...prefs, studyTime: '09:00'}, due: 12, now: Date.parse('2026-06-01T08:59:30Z'),
+      dueAfter: Date.parse('2026-06-01T09:00:00Z'), zone: 'UTC', clock24h: true,
+      blocks: [block({startsAt: '2026-06-01T08:59:45Z', endsAt: '2026-06-01T09:30:00Z'})],
+    })
+    expect(items).toMatchObject([
+      {id: 'block:b1', at: Date.parse('2026-06-01T08:59:45Z')},
+      {id: 'due', at: Date.parse('2026-06-02T09:00:00Z')},
+    ])
+  })
   it('respects quiet hours and "at most N a day"', () => {
     const quiet = planReminders({prefs: {...prefs, quiet: {start: '17:00', end: '23:00'}}, due: 20, blocks: [block()], now: T0, zone, clock24h: true})
     expect(quiet).toEqual([])

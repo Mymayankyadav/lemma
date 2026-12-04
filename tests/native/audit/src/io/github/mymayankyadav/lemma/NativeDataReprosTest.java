@@ -5,6 +5,45 @@ public class NativeDataReprosTest {
  static class Row implements Cursor {Object[] data;Row(Object...d){data=d;}boolean moved;public boolean moveToFirst(){moved=true;return true;}public boolean moveToNext(){if(moved)return false;moved=true;return true;}public String getString(int i){return(String)data[i];}public long getLong(int i){return((Number)data[i]).longValue();}public int getInt(int i){return((Number)data[i]).intValue();}public boolean isNull(int i){return data[i]==null;}public void close(){}}
  static class Ctx extends Context {Map<String,Prefs> p=new HashMap<>();final AlarmManager alarms=new AlarmManager();final NotificationManager notifications=new NotificationManager();File cache;Ctx()throws Exception{cache=Files.createTempDirectory("lemma-native-test").toFile();}public SharedPreferences getSharedPreferences(String n,int m){return p.computeIfAbsent(n,k->new Prefs());}public Object getSystemService(String n){return ALARM_SERVICE.equals(n)?alarms:notifications;}public File getCacheDir(){return cache;}public ContentResolver getContentResolver(){return new ContentResolver(){public String getType(Uri u){return "application/pdf";}public Cursor query(Uri u,String[]p,String s,String[]a,String o){return new Row(u.toString().substring(u.toString().lastIndexOf('/')+1),4L);}public InputStream openInputStream(Uri u){return new ByteArrayInputStream(new byte[]{1,2,3,4});}};}}
  @Before public void reset(){PendingIntent.all.clear();ShareIntake.take();}
+ private static JSONArray dueAt(long at) throws JSONException {
+  return new JSONArray().put(new JSONObject().put("id", "due").put("at", at));
+ }
+ private static long armedDueTime(Ctx context) throws JSONException {
+  assertEquals(1, context.alarms.armed.size());
+  Intent intent = context.alarms.armed.values().iterator().next().intent;
+  JSONObject item = new JSONObject(intent.getStringExtra("item"));
+  assertEquals("due", item.getString("id"));
+  return item.getLong("at");
+ }
+ @Test public void nativeHandoffMustLeaveTheNextDueAlarmInstalled() throws Exception {
+  Ctx context = new Ctx();
+  long now = System.currentTimeMillis(), future = now + 30_000, tomorrow = now + 86_400_000;
+  JSONObject afterDue = new JSONObject().put("at", future).put("items", dueAt(tomorrow));
+  assertEquals(1, Reminders.set(context, dueAt(future), afterDue));
+  assertEquals(future, armedDueTime(context));
+
+  long elapsed = now - 1;
+  afterDue.put("at", elapsed);
+  assertEquals(1, Reminders.set(context, dueAt(elapsed), afterDue));
+  assertEquals(tomorrow, armedDueTime(context));
+ }
+ @Test public void refreshingAfterEarlyDeliveryKeepsTheNextDueOccurrence() throws Exception {
+  Ctx context = new Ctx();
+  long now = System.currentTimeMillis(), studyTime = now + 15_000, tomorrow = studyTime + 86_400_000;
+  JSONArray items = dueAt(studyTime);
+  JSONObject afterDue = new JSONObject().put("at", studyTime).put("items", dueAt(tomorrow));
+  Reminders.set(context, items, afterDue);
+  PendingIntent alarm = context.alarms.armed.values().iterator().next();
+  context.alarms.cancel(alarm);
+  new Reminders().onReceive(context, alarm.intent);
+  assertTrue(context.notifications.posted.containsKey(Reminders.notificationId("due")));
+  context.notifications.cancel(Reminders.notificationId("due"));
+  new Reminders().onReceive(context, alarm.intent);
+  assertFalse(context.notifications.posted.containsKey(Reminders.notificationId("due")));
+
+  Reminders.set(context, items, afterDue);
+  assertEquals(tomorrow, armedDueTime(context));
+ }
  @Test public void signoutMustCancelSnoozedPrivateReminder()throws Exception{Ctx c=new Ctx();JSONObject item=new JSONObject().put("id","block:private-A").put("at",System.currentTimeMillis()+60000).put("title","Owner A private project").put("body","private context");Reminders.set(c,new JSONArray().put(item));new Reminders().onReceive(c,new Intent(Reminders.ACTION_DO).putExtra("item",item.toString()).putExtra("action","later"));Reminders.reset(c);System.out.println("alarms after sign-out empty schedule="+c.alarms.armed.size()+" snoozed="+c.getSharedPreferences("lemma.reminders",0).getString("snoozed","[]"));assertEquals("sign-out must remove the owner's snoozed alarm",0,c.alarms.armed.size());}
  @Test public void unsyncedThoughtMustNotBeEvictedByLaterActions()throws Exception{Ctx c=new Ctx();String original=PendingActions.add(c,"thought","entry-A",1,"The only copy of an important proof idea");for(int i=0;i<20;i++)PendingActions.add(c,i%2==0?"pause":"resume","entry-A",1,null);JSONArray items=PendingActions.all(c);boolean found=false;for(int i=0;i<items.length();i++)if(original.equals(items.getJSONObject(i).getString("id")))found=true;System.out.println("queue size="+items.length()+" original thought preserved="+found);assertTrue("unacknowledged thought must not disappear",found);}
  @Test public void multipleSharesMustKeepEveryPendingFileReadable()throws Exception{Ctx c=new Ctx();ShareIntake.capture(c,new Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM,Uri.parse("content://fixture/first.pdf")));ShareIntake.capture(c,new Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM,Uri.parse("content://fixture/second.pdf")));JSONArray items=ShareIntake.take();assertEquals(2,items.length());File first=new File(items.getJSONObject(0).getJSONArray("files").getJSONObject(0).getString("path"));System.out.println("first queued shared file exists="+first.exists());assertTrue("queued shared document must remain readable",first.isFile());}

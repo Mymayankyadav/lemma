@@ -123,7 +123,12 @@ async function scheduleReminders(): Promise<void> {
     const zone = settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC', from = Date.now();
     const blocks = settings.notify?.kinds?.plan ? await getStudyApi().listCalendarBlocks({start: new Date(from).toISOString(), end: new Date(from + 49 * 3600_000).toISOString()}) : [];
     if(!nativeReady(epoch))return;
-    await native.remindersSet({items: planReminders({prefs: settings.notify, due: home.due, blocks, now: Date.now(), zone, clock24h: settings.clock24h ?? true, serverDue: serverDelivers()})});
+    const input = {prefs: settings.notify, due: home.due, blocks, now: Date.now(), zone, clock24h: settings.clock24h ?? true, serverDue: serverDelivers()};
+    const items = planReminders(input);
+    const due = items.find(item => item.id === 'due');
+    // Android can receive the call after study time. Both schedules use the same zone, quiet hours and per-day cap.
+    const afterDue = due && {at: due.at, items: planReminders({...input, dueAfter: due.at})};
+    await native.remindersSet({items, afterDue});
     const shortcuts: {id: string; label: string; route: string}[] = [];
     // N157 (P7): Review is always here (it replaced the static Review), with its count when cards are due.
     shortcuts.push({id: 'review-due', label: (home.due > 0 ? 'Review ' + home.due : 'Review').slice(0, 25), route: '/review'});
