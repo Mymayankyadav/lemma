@@ -8,7 +8,7 @@ import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { LemmaError } from "../data/api";
 import type { IngestProgress } from "../data/types";
 import { normalizePageText } from "./text";
-import {isPdfFile} from "./validate";
+import {isPdfFile, MAX_SOURCE_FILE_BYTES} from "./validate";
 export {isPdfFile} from "./validate";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -106,7 +106,7 @@ export async function parsePdf(
     if (signal?.aborted) throw new LemmaError("invalid", "PDF reading cancelled");
     if (
       file.size === 0 ||
-      file.size > 50 * 1024 * 1024 ||
+      file.size > MAX_SOURCE_FILE_BYTES ||
       !isPdfFile(file)
     )
       throw new LemmaError("invalid", "Choose a PDF under 50 MB");

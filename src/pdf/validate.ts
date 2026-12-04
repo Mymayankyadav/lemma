@@ -1,6 +1,7 @@
 /** Lightweight file-picker validation shared by the cold New project route and
  * the PDF/text ingestion pipeline. Keep pdfjs-dist out of this module. */
 export type TextKind = 'tex' | 'md';
+export const MAX_SOURCE_FILE_BYTES = 50 * 1024 * 1024;
 
 /** Browser document providers sometimes label real PDFs as generic binary files. */
 export function isPdfFile(file:Pick<File,'name'|'type'>):boolean{

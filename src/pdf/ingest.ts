@@ -3,6 +3,7 @@ import type { IngestProgress } from "../data/types";
 import { parsePdf, isPdfFile } from "./parse";
 import type { IngestOptions, IngestResult } from "./parse";
 import { readTextSource, textKind } from "./text-source";
+import { MAX_SOURCE_FILE_BYTES } from "./validate";
 export {isSourceFile} from "./validate";
 
 export { flattenOutline, isPdfFile } from "./parse";
@@ -32,7 +33,7 @@ export async function ingest(file: File, options: IngestOptions = {}): Promise<I
   activeReaders.set(file,abort);
   options.signal?.addEventListener("abort",abort,{once:true});
   try{
-   if(file.size===0||file.size>50*1024*1024)
+   if(file.size===0||file.size>MAX_SOURCE_FILE_BYTES)
     throw new LemmaError("invalid","Choose a nonempty file under 50 MB");
    options.onProgress?.({phase:"reading",page:0,pageCount:0,message:"Reading text"});
    const result=await readTextSource(file,kind);
