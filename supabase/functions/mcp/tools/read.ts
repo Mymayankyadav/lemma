@@ -149,8 +149,8 @@ export async function get(c: Context, a:any):Promise<string>{
 type SourcePage = {source_id: string; page: number; label: string | null; body: string};
 type PageResult = {data: SourcePage[] | null; error: {message: string} | null};
 
-function sourcePageQuery(c: Context, sourceIds: string[]) {
- return scoped(c, 'source_pages', 'source_id,page,label,body').in('source_id', sourceIds).order('page');
+function sourcePageQuery(c: Context, sourceIds: string[], ascending = true) {
+ return scoped(c, 'source_pages', 'source_id,page,label,body').in('source_id', sourceIds).order('page', {ascending});
 }
 
 async function pageRows(query: PromiseLike<PageResult>): Promise<SourcePage[]> {
@@ -161,14 +161,14 @@ async function pageRows(query: PromiseLike<PageResult>): Promise<SourcePage[]> {
 
 type PageWindow = {sourceId: string; fromPage: number; toPage?: number};
 
-async function firstPagePerSource(c: Context, windows: PageWindow[], labels: string[]) {
+async function firstPagePerSource(c: Context, windows: PageWindow[], labels: string[], ascending = true) {
  const first = new Map<string, SourcePage>();
  // Bound the PostgREST filter length. Drop sources as soon as their first match is known.
  const batchSize = 24;
  for (let offset = 0; offset < windows.length; offset += batchSize) {
   let pending = windows.slice(offset, offset + batchSize);
   while (pending.length) {
-   let query = sourcePageQuery(c, pending.map(window => window.sourceId)).in('label', labels);
+   let query = sourcePageQuery(c, pending.map(window => window.sourceId), ascending).in('label', labels);
    if (pending.some(window => window.fromPage > 1 || window.toPage !== undefined)) {
     const filters = pending.map(({sourceId, fromPage, toPage}) => {
      const upper = toPage === undefined ? '' : ',page.lte.' + toPage;
@@ -187,6 +187,16 @@ async function firstPagePerSource(c: Context, windows: PageWindow[], labels: str
  return first;
 }
 
+async function advanceClosingPages(c: Context, ends: Map<string, SourcePage>, preceding: Iterable<SourcePage>, label: string) {
+ const after = new Map<string, number>();
+ for (const row of preceding) {
+  const end = ends.get(row.source_id);
+  if (end && end.page < row.page) after.set(row.source_id, Math.max(row.page, after.get(row.source_id) ?? 0));
+ }
+ const windows = [...after].map(([sourceId, fromPage]) => ({sourceId, fromPage}));
+ for (const [sourceId, last] of await firstPagePerSource(c, windows, [label])) ends.set(sourceId, last);
+}
+
 async function printedRangePages(c: Context, sourceIds: string[], labels: string[]): Promise<SourcePage[]> {
  const exact = (values: string[]) => pageRows(sourcePageQuery(c, sourceIds).in('label', values).limit(40));
  if (labels.length === 1) return exact(labels);
@@ -197,12 +207,7 @@ async function printedRangePages(c: Context, sourceIds: string[], labels: string
  const [literal, starts, ends] = await Promise.all([
   exact(labels), firstPagePerSource(c, sources, [from]), firstPagePerSource(c, sources, [to]),
  ]);
- const afterStart: PageWindow[] = [];
- for (const [sourceId, first] of starts) {
-  const end = ends.get(sourceId);
-  if (end && end.page < first.page) afterStart.push({sourceId, fromPage: first.page});
- }
- for (const [sourceId, last] of await firstPagePerSource(c, afterStart, [to])) ends.set(sourceId, last);
+ await advanceClosingPages(c, ends, starts.values(), to);
  const bounds = [...starts.values()].flatMap(first => {
   const last = ends.get(first.source_id);
   return last ? [{sourceId: first.source_id, first, last,
@@ -210,18 +215,42 @@ async function printedRangePages(c: Context, sourceIds: string[], labels: string
  });
  const isPadded = (label: string | null) => /^0\d/.test(label ?? '');
  const paddedBounds = isPadded(from) || isPadded(to);
- const windows = bounds.filter(({first, fromPage, toPage}) => fromPage <= toPage &&
+ const partialRange = paddedBounds && bounds.length === 0;
+ const hasBound = (sourceId: string) => starts.has(sourceId) || ends.has(sourceId);
+ const windows: PageWindow[] = bounds.filter(({first, fromPage, toPage}) => fromPage <= toPage &&
   (paddedBounds || intermediate.some(label => !literal.some(row =>
    row.source_id === first.source_id && row.label === label && row.page >= fromPage && row.page <= toPage))));
+ if (partialRange && intermediate.length) {
+  // A closing label can repeat before and after the saved interior pages.
+  const closingSources = sources.filter(window => ends.has(window.sourceId));
+  const lastClosings = await firstPagePerSource(c, closingSources, [to], false);
+  for (const {sourceId} of sources) {
+   const start = starts.get(sourceId), end = lastClosings.get(sourceId);
+   windows.push({sourceId, fromPage: (start?.page ?? 0) + 1, toPage: end ? end.page - 1 : undefined});
+  }
+ }
 
  const width = Math.min(from.length, to.length);
  const candidates = (await Promise.all(intermediate.map(async label => {
-  const preferred = await firstPagePerSource(c, windows, [label.padStart(width, '0')]);
+  const spelling = label.padStart(width, '0');
+  const preferred = await firstPagePerSource(c, windows, [spelling]);
   const remaining = windows.filter(window => !preferred.has(window.sourceId));
-  const fallback = await firstPagePerSource(c, remaining, printedPageLabels(label));
+  const anchored = remaining.filter(window => hasBound(window.sourceId));
+  const fallback = await firstPagePerSource(c, anchored, printedPageLabels(label));
+  // With neither endpoint, keep the old plain-number fallback if no better match exists.
+  if (partialRange && !preferred.size && !fallback.size && spelling !== label) {
+   const unbounded = remaining.filter(window => !hasBound(window.sourceId));
+   const plain = await firstPagePerSource(c, unbounded, [label]);
+   return [...plain.values()];
+  }
   return [...preferred.values(), ...fallback.values()];
  }))).flat();
 
+ if (partialRange) {
+  await advanceClosingPages(c, ends, candidates, to);
+  const pages = [...starts.values(), ...candidates, ...ends.values()];
+  return pages.sort((a, b) => Number(hasBound(b.source_id)) - Number(hasBound(a.source_id)) || a.page - b.page);
+ }
  const replacements = new Map<string, SourcePage[]>();
  for (const {sourceId, first, last} of bounds) {
   const matches = candidates.filter(row => row.source_id === sourceId);

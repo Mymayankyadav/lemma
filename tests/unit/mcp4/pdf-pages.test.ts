@@ -47,6 +47,51 @@ describe('MCP read_pages printed labels', () => {
   expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual(['p.001 (pdf 4)', 'p.002 (pdf 5)', 'p.003 (pdf 6)'])
  })
 
+ it.each([
+  {width: 1, first: 2, last: 4},
+  {width: 3, first: 2, last: 4},
+  {width: 3, first: 1, last: 3},
+  {width: 3, first: 1, last: 4},
+ ])('reads saved pages in a partial printed range (width $width, $first through $last)', async ({width, first, last}) => {
+  const label = (page: number) => String(page).padStart(width, '0')
+  const pages = [2, 3].map(page => ({page, label: label(page), body: 'Saved page ' + page}))
+  const context = contextWithPages(pages)
+  const read = (from: string, to?: string) => readPages(context, {source: source.short, from, to})
+  for (const page of pages) await expect(read(page.label)).resolves.toContain(page.body)
+  const range = await read(label(first), label(last))
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual(pages.map(p => 'p.' + p.label + ' (pdf ' + p.page + ')'))
+ })
+
+ it.each([
+  {bound: 'opening', labels: [...Array<string>(40).fill('002'), '001', '02'],
+   expected: ['p.001 (pdf 41)', 'p.02 (pdf 42)']},
+  {bound: 'closing', labels: [...Array<string>(40).fill('003'), '02', '003', '003', '002'],
+   expected: ['p.02 (pdf 41)', 'p.003 (pdf 42)']},
+ ])('uses the known $bound bound for a partial range with repeated labels', async ({labels, expected}) => {
+  const context = contextWithPages(labels.map((label, i) => ({page: i + 1, label, body: label})))
+  const range = await readPages(context, {source: source.short, from: '001', to: '003'})
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual(expected)
+ })
+
+ it('keeps plain interior matches when a partially saved book has neither requested bound', async () => {
+  const context = contextWithPages([{page: 2, label: '2', body: 'Saved page'}])
+  const range = await readPages(context, {source: source.short, from: '001', to: '003'})
+  expect(range).toContain('p.2 (pdf 2)')
+ })
+
+ it('keeps a partial padded range together when a second book repeats a plain label', async () => {
+  const otherBook = {...source, id: 'other', short: 'other', page_count: 40}
+  const {context} = examFixture({
+   sources: [{...source, page_count: 52}, otherBook],
+   source_pages: [
+    ...['001', '002'].map((label, i) => ({source_id: source.id, user_id: owner, page: i + 51, label, body: label})),
+    ...Array.from({length: 40}, (_, i) => ({source_id: otherBook.id, user_id: owner, page: i + 1, label: '2', body: 'Other book'})),
+   ],
+  })
+  const range = await readPages(context, {from: '001', to: '003'})
+  expect(range.match(/p\.\d+ \(pdf \d+\)/g)).toEqual(['p.001 (pdf 51)', 'p.002 (pdf 52)'])
+ })
+
  it('treats zero-padded PDF indexes as physical page numbers', async () => {
   const context = contextWithPages()
   const range = await readPages(context, {source: source.short, from: '004', to: '005', pdf: true})
