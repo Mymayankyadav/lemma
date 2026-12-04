@@ -4,17 +4,19 @@ import {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {useAuth,useHome} from '../../../src/data/hooks';
+import type {NotifyPrefs} from '../../../src/data/types';
 import {startNative} from '../../../src/platform/start';
 import {takeSharedSources} from '../../../src/platform/share';
 import {authCallback} from '../../../src/platform/links';
 
-const f=vi.hoisted(()=>({auth:null as any,native:null as any,launch:null as any,listeners:{} as Record<string,any>,user:{email:'A@example.test'} as any,exchange:vi.fn()}));
+const f=vi.hoisted(()=>({auth:null as any,native:null as any,launch:null as any,listeners:{} as Record<string,any>,user:{email:'A@example.test'} as any,exchange:vi.fn(),
+ due:0,notify:{enabled:false} as NotifyPrefs,listCalendarBlocks:vi.fn()}));
 vi.mock('../../../src/data/live/client',()=>({liveClient:()=>({auth:{
  onAuthStateChange:(cb:any)=>{f.auth=cb;return {data:{subscription:{unsubscribe(){}}}};},exchangeCodeForSession:f.exchange},rpc:async()=>({data:{},error:null})})}));
 vi.mock('../../../src/data/env',()=>({supabaseUrl:'https://example.invalid',supabasePublishableKey:'fake'}));
 vi.mock('../../../src/data/mode',()=>({getMode:()=> 'live'}));
-vi.mock('../../../src/data',()=>({getApi:()=>({getAuth:async()=>f.user,getHome:async()=>({private:'Private proof of A',projects:[],due:0}),getSettings:async()=>({timeZone:'UTC',notify:{enabled:false}})})}));
-vi.mock('../../../src/data/study',()=>({getStudyApi:()=>({activeStudyEntry:async()=>null,listCalendarBlocks:async()=>[]})}));
+vi.mock('../../../src/data',()=>({getApi:()=>({getAuth:async()=>f.user,getHome:async()=>({private:'Private proof of A',projects:[],due:f.due}),getSettings:async()=>({timeZone:'UTC',notify:f.notify})})}));
+vi.mock('../../../src/data/study',()=>({getStudyApi:()=>({activeStudyEntry:async()=>null,listCalendarBlocks:f.listCalendarBlocks})}));
 vi.mock('../../../src/data/parked-thoughts',()=>({getThoughtApi:()=>({})}));
 vi.mock('../../../src/platform/bridge',()=>({lemmaNative:async()=>f.native}));
 vi.mock('../../../src/platform/device',()=>({DEVICE_PREFS_CHANGED:'prefs',checkForUpdate:async()=>{},readDevicePref:()=>false,AUTH_CALLBACK:'io.github.mymayankyadav.lemma://auth/callback',APP_ORIGIN:'https://mymayankyadav.github.io',APP_PATH:'/lemma/'}));
@@ -26,6 +28,7 @@ vi.mock('@capacitor/browser',()=>({Browser:{close:async()=>{}}}));
 let interval:any;
 beforeEach(()=>{
  f.launch=null;f.auth=null;f.listeners={};f.user={email:'A@example.test'};f.exchange.mockReset().mockResolvedValue({error:null});
+ f.due=0;f.notify={enabled:false};f.listCalendarBlocks.mockReset().mockResolvedValue([]);
  f.native=new Proxy({pushToken:async()=>({configured:false,token:null}),timerPendingActions:async()=>({actions:[]}),shareTake:async()=>({items:[]})},{get(target:any,key){if(key==='then')return undefined;return key in target?target[key]:async()=>({});}});
  interval=vi.spyOn(window,'setInterval').mockReturnValue(1);takeSharedSources();
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
@@ -67,4 +70,29 @@ it('clears private query data and the authenticated view when the SDK signs out 
  await vi.waitFor(()=>expect(host.textContent).toBe('Signed out'));
  expect(client.getQueryData(['home'])).toBeUndefined();
  }finally{await act(async()=>root.unmount());client.clear();host.remove();}
+});
+
+it('schedules tomorrow’s due reminder when the calendar read crosses study time', async () => {
+ const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-06-01T08:59:30Z'));
+ try {
+  f.due = 12;
+  f.notify = {enabled: true, mode: 'daily', studyTime: '09:00', kinds: {due: true, plan: true}};
+  f.listCalendarBlocks.mockImplementationOnce(async () => {
+   clock.mockReturnValue(Date.parse('2026-06-01T09:00:01Z'));
+   return [];
+  });
+  const remindersSet = vi.fn(async () => ({scheduled: 1}));
+  f.native.remindersSet = remindersSet;
+
+  await act(async () => { await startNative(); });
+  await vi.waitFor(() => expect(f.auth).toBeTypeOf('function'));
+  f.auth('SIGNED_IN', {user: {id: 'reminder-fixture-owner'}, access_token: 'fixture-token'});
+
+  await vi.waitFor(() => expect(remindersSet).toHaveBeenCalledTimes(1));
+  expect(remindersSet).toHaveBeenCalledWith({items: [
+   expect.objectContaining({id: 'due', at: Date.parse('2026-06-02T09:00:00Z')}),
+  ]});
+ } finally {
+  clock.mockRestore();
+ }
 });
