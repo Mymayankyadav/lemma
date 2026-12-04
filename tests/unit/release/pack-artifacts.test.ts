@@ -59,7 +59,7 @@ beforeAll(() => {
     mkdirSync(dirname(join(repo, path)), { recursive: true }); cpSync(join(root, path), join(repo, path), { recursive: true })
   }
   write(join(repo, 'input.txt'), 'pinned source\n')
-  write(join(repo, '.env.production'), 'VITE_SUPABASE_URL=https://synthetic.invalid\nVITE_FLAGS=poison\n')
+  write(join(repo, '.env.production'), 'VITE_SUPABASE_URL=https://pinned.invalid\nVITE_SUPABASE_PUBLISHABLE_KEY=fixture-publishable-key\nVITE_FLAGS=poison\n')
   write(join(repo, 'package.json'), JSON.stringify({ name: 'n311-fixture', version: '1.0.0', private: true, type: 'module', devDependencies: { vite: 'file:fixture-vite' } }))
   write(join(repo, 'fixture-vite/package.json'), JSON.stringify({ name: 'vite', version: '0.0.0', type: 'module', scripts: { install: 'node -e "process.exit(99)"' } }))
   write(join(repo, 'package-lock.json'), JSON.stringify({ name: 'n311-fixture', version: '1.0.0', lockfileVersion: 3, requires: true, packages: {
@@ -72,8 +72,13 @@ mkdirSync('public/icons',{recursive:true});
 for(const name of ['favicon.svg','favicon-32.png','apple-touch-icon.png'])writeFileSync('public/icons/'+name,'generated icon');`)
   write(join(repo, 'fixture-vite/bin/vite.js'), `import assert from 'node:assert/strict';
 import {cpSync,mkdirSync,readFileSync,writeFileSync,existsSync,chmodSync,utimesSync} from 'node:fs';
+import {parseEnv} from 'node:util';
 assert.deepEqual(process.argv.slice(2),['build','--mode','android','--outDir','dist-android/lemma','--emptyOutDir']);
-for(const name of ['VITE_SUPABASE_URL','VITE_SUPABASE_PUBLISHABLE_KEY','VITE_VAPID_PUBLIC_KEY','VITE_TYPEAHEAD_FP16_URL','VITE_FLAGS'])assert.equal(process.env[name],'');
+const production=parseEnv(readFileSync('.env.production','utf8'));
+assert.equal(process.env.VITE_SUPABASE_URL ?? production.VITE_SUPABASE_URL,'https://pinned.invalid');
+assert.equal(process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? production.VITE_SUPABASE_PUBLISHABLE_KEY,'fixture-publishable-key');
+for(const name of ['VITE_VAPID_PUBLIC_KEY','VITE_TYPEAHEAD_FP16_URL'])assert.equal(process.env[name],undefined);
+assert.equal(process.env.VITE_FLAGS,'');
 assert.equal(process.env.VITE_ALLOW_FLAG_OVERRIDES,'0');assert.equal(process.env.TZ,'UTC');assert.equal(process.env.LC_ALL,'C');
 assert.equal(process.env.SOURCE_DATE_EPOCH,'1700000000');assert.equal(process.env.NODE_OPTIONS,undefined);assert.equal(process.env.VITE_POISON,undefined);
 assert.equal(existsSync('.env.local'),false);assert.equal(existsSync('.npmrc'),false);
@@ -95,7 +100,11 @@ cpSync('public/icons','dist-android/lemma/icons',{recursive:true});`)
   }
   chmodSync(join(repo, 'input.txt'), 0o755); utimesSync(join(repo, 'input.txt'), new Date(0), new Date(0))
   const command = spawnSync(process.execPath, [script, 'pack', '--repo', repo, '--revision', revision, '--cache', cache, '--out', second], {
-    cwd: temporary, encoding: 'utf8', env: { ...process.env, VITE_POISON: 'ambient', VITE_FLAGS: 'poison', VITE_ALLOW_FLAG_OVERRIDES: '1', GIT_DIR: '/nonexistent/ambient-git', TZ: 'Pacific/Honolulu', TMPDIR: repo },
+    cwd: temporary, encoding: 'utf8', env: {
+      ...process.env, VITE_POISON: 'ambient', VITE_FLAGS: 'poison', VITE_ALLOW_FLAG_OVERRIDES: '1',
+      VITE_SUPABASE_URL: 'https://ambient.invalid', VITE_SUPABASE_PUBLISHABLE_KEY: 'ambient-fixture-key',
+      GIT_DIR: '/nonexistent/ambient-git', TZ: 'Pacific/Honolulu', TMPDIR: repo,
+    },
   })
   expect(command.status, command.stderr + command.stdout).toBe(0)
 }, 60000)

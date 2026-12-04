@@ -11,9 +11,9 @@ const payloads = ['LemmaTokens.kt', 'contracts.tar.gz', 'lemma-web.tar.gz']
 const inventory = [...payloads, 'provenance.json', 'SHA256SUMS'].sort()
 const maxBytes = 512 * 1024 * 1024
 const profile = {
-  name: 'android-isolated-v1', mode: 'android', base: '/lemma/',
-  environment: { VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '', VITE_VAPID_PUBLIC_KEY: '',
-    VITE_TYPEAHEAD_FP16_URL: '', VITE_ALLOW_FLAG_OVERRIDES: '0', VITE_FLAGS: '' },
+  name: 'android-release-v1', mode: 'android', base: '/lemma/',
+  // Vite loads public production settings from the pinned source export.
+  environment: { VITE_ALLOW_FLAG_OVERRIDES: '0', VITE_FLAGS: '' },
 }
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 const json = value => JSON.stringify(value, null, 2) + '\n'
