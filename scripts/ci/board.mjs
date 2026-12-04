@@ -59,10 +59,11 @@ export function boardTaskFor(number, title, board, repo = THIS_REPO) {
 }
 
 /** Pure: changed paths outside a task's Scope. hint=true when the Scope line has prose the board could not turn
- *  into globs: then the paths are reported to the reviewer instead of failing. Bugs-lane tasks have an open Scope. */
-export function scopeFindings(task, id, paths) {
+ *  into globs: then the paths are reported to the reviewer instead of failing. Bugs-lane tasks have an open Scope.
+ *  extra: more allowed paths, e.g. the docs/current note an in-flight PR named after its legacy id. */
+export function scopeFindings(task, id, paths, extra = []) {
   if (!task || task.scope_open) return { outside: [], hint: false };
-  const allowed = [...(task.scope || []), `docs/current/${id}.md`];
+  const allowed = [...(task.scope || []), `docs/current/${id}.md`, ...extra];
   return { outside: paths.filter((p) => !matchesAny(p, allowed)), hint: (task.scope_unreadable || []).length > 0 };
 }
 

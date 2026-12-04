@@ -105,6 +105,9 @@ describe('v4.0 scope: board tasks',()=>{
    files:[f('supabase/migrations/20261201000000_life.sql','added','@@\n+create table public.life_access (id uuid);'),f('tests/unit/life.test.ts')]})
   expect(rules(c)).toEqual([])
   expect(rules({...c,board:{}})).toEqual(['NEXT-MD-DONE'])
+  // its docs/current note may keep the legacy id
+  expect(rules({...c,files:[...c.files,f('docs/current/N309.md')]})).toEqual([])
+  expect(rules({...c,files:[...c.files,f('docs/current/N310.md')]})).toEqual(['TASK-SCOPE'])
   expect(boardTaskFor(1943,'N309 x',BOARD)).toEqual({id:'OS-L6',via:'pr'})
   expect(boardTaskFor(77,'OS-L7 x',BOARD)).toEqual({id:'OS-L7',via:'title'})
   expect(boardTaskFor(77,'N1 x',BOARD)).toBeNull()

@@ -174,7 +174,9 @@ export function evaluateScope(ctx) {
       'only a PR titled "rules:" may change AGENTS.md, .github/**, ci/**, scripts/ci/**, budget/threshold files or the test-runner configs (see ci/protected.json). Remove those changes, or write a one-line note for Control in the PR body.'));
     // v4: a board task changes only paths in its spec's Scope (docs/current/<ID>.md always allowed)
     if (task) {
-      const sc = scopeFindings(task, boardId, paths.filter((p) => p !== NEXT));
+      // an in-flight PR may keep its note under its legacy id (docs/current/N309.md, docs/current/bug-1816.md)
+      const legacyNote = kind === 'item' ? [`docs/current/N${cls.id}.md`] : kind === 'bug' ? [`docs/current/bug-${cls.number}.md`] : [];
+      const sc = scopeFindings(task, boardId, paths.filter((p) => p !== NEXT), legacyNote);
       if (sc.outside.length && sc.hint) {
         warnings.push(`Outside ${boardId}'s Scope as parsed (its Scope line also says: ${task.scope_unreadable.join('; ')}): ${sc.outside.join(', ')}. Reviewer: check these belong to the task.`);
       } else if (sc.outside.length) {
