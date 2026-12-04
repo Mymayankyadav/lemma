@@ -3,6 +3,7 @@ package io.github.mymayankyadav.lemma;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import java.io.File;
 import java.io.IOException;
@@ -13,6 +14,34 @@ import org.junit.Test;
 
 /** AW2 (v7 UX audit r3): the backup handed to the share sheet keeps a plain name and a known type. */
 public class ExportsTest {
+    @Test public void sharesAChunkedExportOnlyAfterItsCompleteUtf8PayloadIsWritten() throws IOException {
+        File dir = Files.createTempDirectory("lemma-chunked-export").toFile();
+        String first = "{\"proof\":\"integral ", rest = "∫ 𝄞\"}";
+        long size = (first + rest).getBytes(StandardCharsets.UTF_8).length;
+        try {
+            Exports.Draft draft = new Exports.Draft(dir, "fixture", "backup.json", "application/json", size);
+            draft.append(first);
+            assertThrows(IOException.class, draft::complete);
+            assertThrows(IOException.class, () -> draft.append(rest + "extra"));
+            draft.append(rest);
+            File complete = draft.complete();
+            assertEquals("backup.json", complete.getName());
+            assertEquals(first + rest, new String(Files.readAllBytes(complete.toPath()), StandardCharsets.UTF_8));
+        } finally {Exports.clearCache(dir, file -> {}); dir.delete();}
+    }
+
+    @Test public void accountCacheCleanupInvalidatesAnUnsharedDraft() throws IOException {
+        File dir = Files.createTempDirectory("lemma-abandoned-export").toFile();
+        try {
+            Exports.Draft draft = new Exports.Draft(dir, "fixture", "backup.json", "application/json", 6);
+            draft.append("old");
+            assertTrue(Exports.clearCache(dir, file -> {}));
+            assertThrows(IOException.class, () -> draft.append("new"));
+            assertThrows(IOException.class, draft::complete);
+            assertEquals(0, dir.listFiles().length);
+        } finally {Exports.clearCache(dir, file -> {}); dir.delete();}
+    }
+
     @Test public void revokesTheOldUriBeforeRemovingTheCachedFile() throws IOException {
         File dir = Files.createTempDirectory("lemma-pad-exports").toFile();
         File previous = new File(dir, "lemma-pad.html");

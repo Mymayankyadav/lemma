@@ -51,7 +51,7 @@ export function DataAccount({demo,onSignOut,signingOut}:{demo:boolean;onSignOut:
      :'A JSON copy of your whole record. Keep it somewhere only you can open.'}{devicePads&&' Includes saved Local Pad revisions on this device.'}</InfoTip></span></span>
     <Button small loading={backup.busy} onClick={()=>{void backup.run();}}><Download aria-hidden="true"/>{backup.busy?'Preparing backup…':backup.label}</Button></li>
    {backup.shared&&<li className="v7-data-status" role="status">Your backup is in Android's share sheet. Choose Files to keep it on this phone.</li>}
-   {backup.error&&<li className="v7-data-status" role="alert">{backup.error}</li>}
+   {!confirming&&backup.error&&<li className="v7-data-status" role="alert">{backup.error}</li>}
   </Group>
   <Group title="Delete account">
    <li className="v7-data-row"><span className="v7-set-text"><span className="v7-set-label">Delete account<InfoTip label="Delete account">Removes your study record, files, tutor connection and sign-in for good.</InfoTip></span></span>
@@ -63,6 +63,7 @@ export function DataAccount({demo,onSignOut,signingOut}:{demo:boolean;onSignOut:
    <div className="v7-data-sheet">
     <p>This permanently deletes your study record, uploaded files, tutor connection and sign-in. It cannot be undone.{devicePads&&' Saved Local Pads on this device are also removed. Clear Pad data on your other devices separately.'}{deviceMoney&&' Pending Money entries on this device are also removed. Review them in Spend before deleting your account.'}</p>
     <Button onClick={()=>{void backup.run();}} loading={backup.busy}><Download aria-hidden="true"/>{backup.label} first</Button>
+    {backup.error&&<p className="v7-error" role="alert">{backup.error}</p>}
     <Checkbox label="I have a backup, or I chose not to keep one." checked={deletion.exported} disabled={deletion.busy||deletion.mode!=='live'} onChange={deletion.setExported}/>
     <Field label={'Type '+DELETE_CONFIRMATION+' to confirm'} aria-label="Type delete confirmation" autoComplete="off" value={deletion.confirmation}
      disabled={deletion.busy||deletion.mode!=='live'} onChange={event=>deletion.setConfirmation(event.target.value)}/>

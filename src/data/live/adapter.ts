@@ -72,6 +72,42 @@ async function evidenceEvents(db:ReturnType<typeof liveClient>,uid:string,events
 }
 
 type LiveDb=ReturnType<typeof liveClient>
+
+async function sha256Hex(bytes:ArrayBuffer):Promise<string> {
+ const digest=await crypto.subtle.digest('SHA-256',bytes)
+ return Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,'0')).join('')
+}
+
+async function sourceOriginalParts(db:LiveDb,uid:string,sources:Row[],checkAccount:()=>void):Promise<BlobPart[]> {
+ const originals:BlobPart[]=[]
+ const chunkSize=24*1024 // A multiple of three keeps intermediate Base64 chunks unpadded.
+ for(const source of sources){
+  const path=source.storage_path
+  if(path==null||path==='')continue // Text-only and transcribed sources can have no stored PDF.
+  checkAccount()
+  const incomplete=()=>new LemmaError('server','Source PDF backup is incomplete')
+  const id=source.id
+  if(typeof id!=='string'||!uuidCardPageId.test(id)||path!==`${uid}/${id}.pdf`)throw incomplete()
+  const {data:file,error}=await db.storage.from('sources').download(path)
+  checkAccount()
+  if(error||!file||file.size===0||(source.bytes!=null&&file.size!==Number(source.bytes)))throw incomplete()
+  const buffer=await file.arrayBuffer()
+  // The source row's checksum can describe a text import to which the connector later attached a PDF.
+  const sha256=await sha256Hex(buffer)
+  checkAccount()
+
+  const bytes=new Uint8Array(buffer)
+  const pdf:BlobPart[]=[`    {"id":${JSON.stringify(id)},"sha256":"${sha256}","data":"data:application/pdf;base64,`]
+  for(let offset=0;offset<bytes.length;offset+=chunkSize){
+   pdf.push(btoa(String.fromCharCode(...bytes.subarray(offset,offset+chunkSize))))
+  }
+  pdf.push('"}')
+  if(originals.length)originals.push(',\n')
+  originals.push(new Blob(pdf))
+ }
+ return originals
+}
+
 // Share overlapping Route and Tutor reads. Discard both successes and failures
 // on settlement so a later refresh always reads the current owner data.
 const pendingPathReads=new WeakMap<LiveDb,Map<string,Promise<unknown>>>()
@@ -620,8 +656,7 @@ export class LiveAdapter implements LemmaApi {
   const [projectId,file,onProgress]=args,db=liveClient(),uid=await owner(db)
   checked(await db.from('projects').select('id').eq('user_id',uid).eq('id',projectId).single())
   // Detect same-content PDFs before extraction or a second storage upload.
-  const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
-  const sha256=Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,'0')).join('')
+  const sha256=await sha256Hex(await file.arrayBuffer())
   const same=checked(await db.from('sources').select('id').eq('user_id',uid).eq('project_id',projectId)
    .eq('sha256',sha256).limit(1)) as Row[]
   if(same.length)throw new LemmaError('conflict','Already added')
@@ -1188,8 +1223,13 @@ export class LiveAdapter implements LemmaApi {
   return {aggregate,reviews:[],sessions:[],checkpointEvents:[],projects:[],misconceptions:[]}
  }
  async exportAll(...args: Parameters<LemmaApi['exportAll']>): ReturnType<LemmaApi['exportAll']> {
-  const db=liveClient(),uid=await owner(db)
-  const generation=authGeneration()
+  const db=liveClient(),generation=authGeneration(),uid=await owner(db)
+  const checkAccount=()=>{
+   const currentOwner=authOwner()
+   if(authGeneration()!==generation||authSignedOut()||(currentOwner!==null&&currentOwner!==uid))
+    throw new LemmaError('auth','The export account changed')
+  }
+  checkAccount()
   // Only the owner-scoped SECURITY DEFINER function reads the private registry.
   // The browser never selects undo metadata or other users' domain tables.
   const snapshot=checked(await db.rpc('begin_owner_export')) as string
@@ -1239,8 +1279,8 @@ export class LiveAdapter implements LemmaApi {
    })
    manifest.push({table,count:tables[table].length})
   }
-  const checkAccount=()=>{if(authGeneration()!==generation||authOwner()!==uid)throw new LemmaError('auth','The export account changed')}
-  if(authGeneration()!==generation||(authOwner()!==null&&authOwner()!==uid))throw new LemmaError('auth','The export account changed')
+  checkAccount()
+  const sourceOriginals=await sourceOriginalParts(db,uid,tables.sources??[],checkAccount)
   const savedPads=authOwner()===uid?await (await import('../../features/pad/padDraftStore')).exportSavedPadDrafts(uid,checkAccount):[]
   const tutorImages=[];
   for(const attachment of tables.tutor_turn_attachments??[]){
@@ -1251,15 +1291,19 @@ export class LiveAdapter implements LemmaApi {
    const {imageData}=await import('../tutor/ink-storage');
    tutorImages.push({id:attachment.id,data:await imageData(file)});
   }
-  if(authGeneration()!==generation||(authOwner()!==null&&authOwner()!==uid))throw new LemmaError('auth','The export account changed')
-  result=new Blob([JSON.stringify({
+  checkAccount()
+  const metadata=JSON.stringify({
    format:'lemma-backup-v2',schemaVersion:2,exportedAt:new Date().toISOString(),
    manifest:{registry:'lemma_undo_tables',tables:manifest},tables,
    ...(tutorImages.length?{tutorImages}:{}),
    ...(savedPads.length?{devicePad:{version:1,checkpoints:savedPads}}:{})
-  },null,2)],{type:'application/json'})
+  },null,2)
+  // Keep PDF data in Blob parts so large backups do not become one JavaScript string.
+  result=new Blob(sourceOriginals.length
+   ?[metadata.slice(0,-2),',\n  "sourceOriginals": [\n',...sourceOriginals,'\n  ]\n}']
+   :[metadata],{type:'application/json'})
   }finally{try{await db.rpc('end_owner_export',{p_snapshot:snapshot})}catch{/* snapshot expires; cleanup retries later */}}
-  if(authGeneration()!==generation)throw new LemmaError('auth','The export account changed')
+  checkAccount()
   return result
  }
 }
