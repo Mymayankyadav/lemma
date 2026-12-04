@@ -64,7 +64,7 @@ function splitAt(text: string, marks: { at: number; title: string; level: number
   return out;
 }
 
-/** Long sections become several pages, broken at blank lines (never inside a word). */
+/** Long sections break at blank lines where possible. */
 function chunk(body: string): string[] {
   if (body.length <= MAX_PAGE_CHARS) return [body];
   const parts: string[] = [];
@@ -72,7 +72,13 @@ function chunk(body: string): string[] {
   for (const para of body.split(/\n{2,}/)) {
     if (current && current.length + para.length + 2 > TARGET_CHARS) { parts.push(current); current = ""; }
     if (para.length > MAX_PAGE_CHARS) {
-      for (let i = 0; i < para.length; i += MAX_PAGE_CHARS) parts.push(para.slice(i, i + MAX_PAGE_CHARS));
+      for (let start = 0; start < para.length; ) {
+        let end = Math.min(start + MAX_PAGE_CHARS, para.length);
+        // If the last code unit starts a surrogate pair, move both units to the next page.
+        if ((para.codePointAt(end - 1) ?? 0) > 0xffff) end--;
+        parts.push(para.slice(start, end));
+        start = end;
+      }
       continue;
     }
     current = current ? current + "\n\n" + para : para;
