@@ -386,6 +386,31 @@ for(const source of ['path link','deck picker','checkpoint picker']){
  });
 }
 
+for(const entry of ['picker','path autostart']){
+ test(`BUG1760 starts the selected Algebra card from the ${entry} with a paused round`,async({page})=>{
+  const fixture=await reviewFixture(page,{count:2,otherPath:true,reviewsPerDay:2});
+  await page.clock.setFixedTime(NOW);
+  await page.goto(live('/review'));
+  await page.getByRole('button',{name:'Start review, 2 cards',exact:true}).click();
+  const face=page.getByRole('article',{name:'Review card'});
+  await expect(face).toContainText(fixture.records[0].front);
+  await page.getByRole('button',{name:'Leave',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Resume · 1 of 2',exact:true})).toBeVisible();
+  if(entry==='picker'){
+   await page.getByRole('button',{name:'Customise this round'}).click();
+   const picker=page.getByRole('dialog',{name:'Customise this round'});
+   await picker.getByRole('switch',{name:'Topology',exact:true}).uncheck();
+   await picker.getByRole('button',{name:'Done'}).click();
+   await expect(page.getByLabel('Cards in this round')).toHaveText('1');
+   await page.getByRole('button',{name:'Start review, 1 card',exact:true}).click();
+  }else await page.goto(live('/review?path=algebra&start=1'));
+  const algebra=fixture.records.at(-1)!;
+  await expect(face).toContainText(algebra.front);
+  expect(fixture.runs[0]).toMatchObject({status:'paused',position:0});
+  expect(fixture.runs[1]).toMatchObject({selected_deck_ids:['project:algebra'],items:[{card_id:algebra.card.id}]});
+ });
+}
+
 test('BUG1760 reopens the admitted card when the selected queue changes order',async({page})=>{
  const fixture=await reviewFixture(page,{count:2,reviewsPerDay:1});
  const [earlier,admitted]=fixture.records;

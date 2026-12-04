@@ -158,9 +158,11 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
     if(error)throw Error(error.message);
     if(!data)return null;
    }
-   return await getApi().getExactReviewCard?.(exactId!)??null;
+   const admission=run&&!targetCardId&&getMode()==='demo'?{admittedAt:run.startedAt}:false;
+   return await getApi().getExactReviewCard?.(exactId!,admission)??null;
   }});
- const lookedUp=exactId?(exact.data?.cardId===item?.cardId?exact.data:null):queuedCard;
+ const candidate=exactId?(exact.data?.cardId===item?.cardId?exact.data:null):queuedCard;
+ const lookedUp=candidate&&getMode()==='demo'&&(candidate.version??1)!==item?.expectedCardVersion?null:candidate;
  const card=pendingCard.current?.itemId===item?.id?pendingCard.current?.card??lookedUp:lookedUp;
  const lookup=exactId?exact:cards;
  const faces=card?.type==='reverse'&&card.ord===2?{front:card.back,back:card.front}:{front:card?.front??'',back:card?.back??''};

@@ -73,7 +73,7 @@ export interface DemoNote {
   projectId: string;
   sessionId: string | null;
   conceptId: string | null;
-  cards: { id: string; ord: number; state: CardState }[];
+  cards: { id: string; ord: number; state: CardState; version?:number }[];
   comments: CardComment[];
 }
 type ReviewDatum = InsightData["reviews"][number];

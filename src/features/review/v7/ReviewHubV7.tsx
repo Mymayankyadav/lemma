@@ -70,6 +70,7 @@ export default function ReviewHubV7(){
  const pathDecks=useMemo(()=>pathSlug?selectionForSlug(nodes,pathSlug):null,[nodes,pathSlug]);
  const scoped=!!pathDecks?.size;
  const selection=selected??(repair||scoped||!decks.data?pathDecks:null);
+ const resumable=selection===null?active:null;
  const enabled=useMemo(()=>{
   if(!selection)return defaultSelection(nodes);
   return new Set(nodes.flatMap(node=>selection.has(node.key)?keysFor(node):
@@ -144,9 +145,9 @@ export default function ReviewHubV7(){
  useEffect(()=>{
   if(params.get('start')!=='1'||autoStarted||!restored||loading||previewUnavailable||failed)return;
   setAutoStarted(true);
-  if(active)navigate('/review/run?run='+encodeURIComponent(active.id),{replace:true});
+  if(resumable)navigate('/review/run?run='+encodeURIComponent(resumable.id),{replace:true});
   else if(batch.length)void start(batch,selectedDeckIds);
- },[params,autoStarted,restored,loading,previewUnavailable,failed,active,batch,selectedDeckIds,navigate,start]);
+ },[params,autoStarted,restored,loading,previewUnavailable,failed,resumable,batch,selectedDeckIds,navigate,start]);
  const reviewDetails=<>   <div className="v7-rv-section">
     {forecast.isError&&forecast.data===undefined?<div role="alert"><p className="v7-rv-note">Erratum: the forecast didn’t load. Try again.</p><Button small onClick={()=>{void forecast.refetch();}}>Retry forecast</Button></div>
      :outlook.data.length>0?<Chart compact title="Due each day" kind="stacked" data={outlook.data}
@@ -223,8 +224,8 @@ export default function ReviewHubV7(){
      </div>
     </div>}
     {issue&&<p role="alert" className="v7-rv-note">{issue}</p>}
-    {active&&!(repair&&pathSlug)?<Button variant="primary" onClick={()=>navigate('/review/run?run='+encodeURIComponent(active.id))}>
-     {'Resume · '+Math.min(active.progress.total,active.progress.position+1)+' of '+active.progress.total}</Button>
+    {resumable?<Button variant="primary" onClick={()=>navigate('/review/run?run='+encodeURIComponent(resumable.id))}>
+     {'Resume · '+Math.min(resumable.progress.total,resumable.progress.position+1)+' of '+resumable.progress.total}</Button>
     :<Button variant="primary" aria-label={repair||shortRound?startLabel+', '+count+(count===1?' card':' cards'):'Start '+count+' cards'} disabled={previewUnavailable||count===0} loading={busy}
      onClick={()=>{void start(batch,selectedDeckIds);}}>{startLabel}</Button>}
     <Button variant="ghost" className="v7-rv-customise" onClick={()=>setSheet(true)} disabled={nodes.length===0}>Customise this round</Button>

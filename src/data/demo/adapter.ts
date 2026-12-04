@@ -637,6 +637,7 @@ export class DemoAdapter implements LemmaApi {
   ): ReviewItem {
     return {
       cardId: card.id,
+      ...(card.version===undefined?{}:{version:card.version}),
       noteId: note.note.noteId,
       noteNo: note.note.noteNo,
       ord: card.ord,
@@ -2455,6 +2456,8 @@ export class DemoAdapter implements LemmaApi {
           note.cards.find((c) => c.id === input.cardId),
           "Card",
         );
+      if(input.expectedVersion!==undefined&&input.expectedVersion!==(card.version??1))
+        conflict("Card changed after the round started");
       const minimum=Math.max(0,...this.store.reviews.map(r=>r.id))+1;
       const id=this.authoredCards?.nextReviewId(this.store.seed,minimum)??minimum;
       this.store.reviews.push({
@@ -2470,6 +2473,7 @@ export class DemoAdapter implements LemmaApi {
         undoneAt: null,
       });
       card.state = clone(input.next);
+      card.version=(card.version??1)+1;
       this.projectById(note.projectId).lastActivityAt = this.iso();
       return { reviewId: id };
     });
@@ -2490,6 +2494,7 @@ export class DemoAdapter implements LemmaApi {
         "Card",
       );
       card.state = clone(r.prev);
+      card.version=(card.version??1)+1;
       r.undoneAt = this.iso();
       return clone(card.state);
     });
@@ -2505,6 +2510,7 @@ export class DemoAdapter implements LemmaApi {
     const note=found(this.store.notes.find(n=>n.note.noteNo===noteNo),'Note');
     const card=found(note.cards.find(c=>c.ord===ordinal),'Card');
     card.state.due=new Date(due).toISOString();
+    card.version=(card.version??1)+1;
    });
   }
   async resetCard(noteNo:number,ordinal:number):Promise<void>{
@@ -2515,6 +2521,7 @@ export class DemoAdapter implements LemmaApi {
     const card=found(note.cards.find(c=>c.ord===ordinal),'Card');
     card.state={state:0,due:this.iso(),stability:0,difficulty:0,
      lastReview:null,step:0,reps:0,lapses:0};
+    card.version=(card.version??1)+1;
    });
   }
   async searchSources(...args:Parameters<LemmaApi['searchSources']>):ReturnType<LemmaApi['searchSources']>{
@@ -2619,10 +2626,16 @@ export class DemoAdapter implements LemmaApi {
     }
     return {rows,nextOffset:hasMore?offset+50:null};
   }
-  async getExactReviewCard(cardId:string,demoAdmission=false):Promise<ReviewItem|null>{
+  async getExactReviewCard(cardId:string,demoAdmission:boolean|{admittedAt:string}=false):Promise<ReviewItem|null>{
     if(!cardId)return null;
-    const rows=demoAdmission?this.eligible({cardId}):this.allItems(undefined,this.reviewNotes(),true,cardId);
-    return clone(rows[0]??null);
+    const [card]=demoAdmission===true?this.eligible({cardId}):this.allItems(undefined,this.reviewNotes(),true,cardId);
+    if(card&&card.version===undefined&&typeof demoAdmission==='object'){
+      // Older demo cards have no revision. Their schedule and last grade can still identify a stale item.
+      const {end}=studyDayBounds(this.now(),this.store.settings.timeZone,this.store.settings.rolloverHour);
+      if((card.state.state!==0&&this.dueTime(card.state.due)>=end)||
+        (card.state.lastReview&&Date.parse(card.state.lastReview)>Date.parse(demoAdmission.admittedAt)))return null;
+    }
+    return clone(card??null);
   }
   async getCard(noteNo: number): Promise<CardDetail> {
     const n=this.readOnlyNote(noteNo);

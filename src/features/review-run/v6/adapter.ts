@@ -17,7 +17,10 @@ export async function currentSettingsVersion():Promise<number>{
  return result.data.version;
 }
 export async function cardVersion(id:string):Promise<number|null>{
- if(getMode()==='demo')return null;
+ if(getMode()==='demo'){
+  const card=await getApi().getExactReviewCard?.(id);
+  return card?card.version??1:null;
+ }
  const c=(await import('../../../data/live/client')).liveClient();
  const result=await c.from('cards').select('version').eq('id',id).maybeSingle();
  if(result.error)throw Error(result.error.message);
@@ -74,5 +77,5 @@ export async function undoLast(r:DurableRun):Promise<DurableRun>{
  if(!item)throw new Error('No answer to undo');
  if(getMode()!=='demo')return undoLastGradedRun(r.id,r.version,item.id);
  await getApi().undoReview(item.reviewId!);
- return demoUndoLast(r.id,r.version,item.id);
+ return demoUndoLast(r.id,r.version,item.id,await cardVersion(item.cardId)??undefined);
 }
