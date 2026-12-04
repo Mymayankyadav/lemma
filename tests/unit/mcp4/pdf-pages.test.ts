@@ -231,9 +231,15 @@ describe('MCP read_pages printed labels', () => {
   expect(new Set(Array.from(range.matchAll(/=== (\S+) "/g), match => match[1])).size).toBe(1)
  })
 
- it('returns every available printed number when books have complementary interior pages', async () => {
+ it.each([
+  {bounds: 'both bounds', second: ['001', '003', '004', '005']},
+  {bounds: 'only the opening bound', second: ['001', '003', '004']},
+  {bounds: 'only the closing bound', second: ['003', '004', '005']},
+  {bounds: 'neither bound', second: ['003', '004']},
+  {bounds: 'only plain interior pages', second: ['3', '4']},
+ ])('returns complementary interior pages from a second book with $bounds', async ({second}) => {
   const otherBook = {...source, id: 'other', short: 'other'}
-  const transcriptions = [[source, ['001', '002', '005']], [otherBook, ['001', '003', '004', '005']]] as const
+  const transcriptions = [[source, ['001', '002', '005']], [otherBook, second]] as const
   const {context} = examFixture({
    sources: transcriptions.map(([book, labels]) => ({...book, page_count: labels.length})),
    source_pages: transcriptions.flatMap(([book, labels]) => labels.map((label, i) => ({
@@ -241,7 +247,28 @@ describe('MCP read_pages printed labels', () => {
    }))),
   })
   const range = await readPages(context, {from: '001', to: '005'})
-  expect(Array.from(range.matchAll(/p\.(\d+) \(pdf/g), match => match[1])).toEqual(['001', '002', '003', '004', '005'])
+  const plain = second.includes('3')
+  expect(Array.from(range.matchAll(/p\.(\d+) \(pdf/g), match => match[1])).toEqual([
+   '001', '002', plain ? '3' : '003', plain ? '4' : '004', '005',
+  ])
+ })
+
+ it.each(['001', '002'])('fills the other bound from a plain book when only %s has an exact match', async exact => {
+  const plainBook = {...source, id: 'plain', short: 'plain'}
+  const {context} = examFixture({
+   sources: [{...source, page_count: 1}, {...plainBook, page_count: 2}],
+   source_pages: [
+    {source_id: source.id, user_id: owner, page: 1, label: exact, body: 'Padded copy'},
+    ...['1', '2'].map((label, i) => ({source_id: plainBook.id, user_id: owner, page: i + 1, label, body: 'Plain ' + label})),
+   ],
+  })
+  const query = {from: '001', to: '002'}
+  const qualified = await readPages(context, {...query, source: plainBook.short})
+  expect(qualified).toContain('Plain 1')
+  expect(qualified).toContain('Plain 2')
+  const range = await readPages(context, query)
+  expect(Array.from(range.matchAll(/p\.(\d+) \(pdf/g), match => match[1]).slice(0, 2)).toEqual(
+   exact === '001' ? ['001', '2'] : ['1', '002'])
  })
 
  it.each([

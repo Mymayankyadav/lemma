@@ -231,6 +231,16 @@ function orderPrintedPages(pages: SourcePage[], from: string, to: string): Sourc
  return distinct.concat(duplicates);
 }
 
+async function addMissingPrintedPages(pages: SourcePage[], labels: string[], readOthers: () => Promise<SourcePage[]>) {
+ const missing = new Set(labels.map(Number));
+ for (const page of pages) missing.delete(Number(page.label));
+ if (!missing.size) return;
+ const others = await readOthers();
+ for (const page of others) {
+  if (missing.has(Number(page.label))) pages.push(page);
+ }
+}
+
 async function printedRangePages(c: Context, sourceIds: string[], labels: string[], plainFallback = false): Promise<SourcePage[]> {
  const exact = (values: string[]) => pageRows(sourcePageQuery(c, sourceIds).in('label', values).limit(40));
  if (labels.length === 1) return exact(labels);
@@ -312,6 +322,11 @@ async function printedRangePages(c: Context, sourceIds: string[], labels: string
    const matches = await firstPagePerSource(c, after, [plainTo]);
    pages.push(...matches.values());
   }
+  const plainSources = sourceIds.filter(sourceId => !paddedSources.has(sourceId));
+  if (plainSources.length) {
+   await addMissingPrintedPages(pages, labels, () =>
+    printedRangePages(c, plainSources, pageRange(plainFrom, plainTo), true));
+  }
   return orderPrintedPages(pages, from, to);
  }
  const replacements = new Map<string, SourcePage[]>();
@@ -326,7 +341,13 @@ async function printedRangePages(c: Context, sourceIds: string[], labels: string
  const complete = literal.filter(row => completeSources.has(row.source_id) && !replacements.has(row.source_id));
  const partial = literal.filter(row => !completeSources.has(row.source_id) &&
   (!paddedBounds || row.label === from || row.label === to));
- return orderPrintedPages([...complete, ...[...replacements.values()].flat(), ...partial], from, to);
+ const pages = [...complete, ...[...replacements.values()].flat(), ...partial];
+ if (paddedBounds && completeSources.size < sourceIds.length) {
+  // Only books missing a bound remain. Resolve their own windows for numbers the complete books lack.
+  const partialSources = sourceIds.filter(sourceId => !completeSources.has(sourceId));
+  await addMissingPrintedPages(pages, labels, () => printedRangePages(c, partialSources, labels, plainFallback));
+ }
+ return orderPrintedPages(pages, from, to);
 }
 
 export async function readPages(c:Context,a:any):Promise<string>{
