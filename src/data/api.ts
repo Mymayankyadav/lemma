@@ -5,6 +5,9 @@ export class LemmaError extends Error {
  readonly code: LemmaErrorCode
  constructor(code: LemmaErrorCode, message: string) { super(message); this.name = 'LemmaError'; this.code = code }
 }
+export class BackupTooLargeError extends Error {
+ constructor() { super('The backup exceeds the requested size limit'); this.name = 'BackupTooLargeError' }
+}
 export function notImplemented(name: string): LemmaError { return new LemmaError('not_implemented', `${name} is not implemented yet`) }
 export type SettingsPatch = Partial<Omit<Settings, 'connectorUrl' | 'connectorLastSeenAt' | 'connectorLastClient'>>
 export type StylePatch = Partial<Pick<Style, 'name' | 'instructions'>>
@@ -225,5 +228,5 @@ export interface LemmaApi {
  getInsightData(days: InsightDays): Promise<InsightData>
  /** Export every owner record from registered undo tables, with a count and schema manifest.
   * Fails closed when the owner-authorized registry read endpoint is unavailable. */
- exportAll(): Promise<Blob>
+ exportAll(options?: {maxBytes:number}): Promise<Blob>
 }

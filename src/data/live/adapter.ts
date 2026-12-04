@@ -10,7 +10,7 @@ import {buildAtlasEnvelope,runAtlasMutation,runAtlasPreview} from './atlas-comma
 import { studyDay } from '../../lib/calendar'
 import { ingest } from '../../pdf/ingest'
 import type { ProjectSummary, CheckpointView, ReviewItem, Proposal, AtlasGraph, Settings, SessionEvent } from '../types'
-import { LemmaError, notImplemented } from '../api'
+import { BackupTooLargeError, LemmaError, notImplemented } from '../api'
 import { decodeCardPageCursor, encodeCardPageCursor, uuidCardPageId } from '../card-cursor'
 import {pathForecast} from '../path-review-forecast'
 import {SOURCE_SEARCH_LIMIT,sourceSearchFilter,sourceSearchTerm} from '../source-search'
@@ -1209,6 +1209,7 @@ export class LiveAdapter implements LemmaApi {
   return {aggregate,reviews:[],sessions:[],checkpointEvents:[],projects:[],misconceptions:[]}
  }
  async exportAll(...args: Parameters<LemmaApi['exportAll']>): ReturnType<LemmaApi['exportAll']> {
+  const [options]=args
   const db=liveClient(),generation=authGeneration(),uid=await owner(db)
   const checkAccount=()=>{
    if(authGeneration()!==generation||authSignedOut()||(authOwner()!==null&&authOwner()!==uid))
@@ -1269,7 +1270,7 @@ export class LiveAdapter implements LemmaApi {
   checkAccount()
   const savedPads=authOwner()===uid?await (await import('../../features/pad/padDraftStore')).exportSavedPadDrafts(uid,checkAccount):[]
   const {backupSourceFiles}=await import('./source-backup');
-  const sourceFiles=await backupSourceFiles(db,uid,tables.sources??[],checkAccount);
+  const originals=await backupSourceFiles(db,uid,tables.sources??[],checkAccount,options?.maxBytes);
   const tutorImages=[];
   for(const attachment of tables.tutor_turn_attachments??[]){
    checkAccount();
@@ -1280,13 +1281,15 @@ export class LiveAdapter implements LemmaApi {
    tutorImages.push({id:attachment.id,data:await imageData(file)});
   }
   checkAccount()
-  result=new Blob([JSON.stringify({
+  const records=JSON.stringify({
    format:'lemma-backup-v2',schemaVersion:2,exportedAt:new Date().toISOString(),
    manifest:{registry:'lemma_undo_tables',tables:manifest,
-    originals:{complete:true,count:sourceFiles.length,bytes:sourceFiles.reduce((total,file)=>total+file.bytes,0)}},tables,sourceFiles,
+    originals:{complete:true,count:originals.count,bytes:originals.bytes}},tables,
    ...(tutorImages.length?{tutorImages}:{}),
    ...(savedPads.length?{devicePad:{version:1,checkpoints:savedPads}}:{})
-  },null,2)],{type:'application/json'})
+  },null,2);
+  result=new Blob([records.slice(0,-2),',\n  "sourceFiles": ',originals.json,'\n}'],{type:'application/json'});
+  if(options&&result.size>options.maxBytes)throw new BackupTooLargeError();
   }finally{try{await db.rpc('end_owner_export',{p_snapshot:snapshot})}catch{/* snapshot expires; cleanup retries later */}}
   checkAccount()
   return result

@@ -7,19 +7,30 @@ create function public.n239_mcp_proposal_version_guard() returns trigger
 language plpgsql security invoker set search_path='' as $$
 declare n public.notes;
 begin
+ if tg_op='UPDATE' then
+  if (old.kind='card_edit' or new.kind='card_edit') and (
+   new.kind is distinct from old.kind
+   or new.user_id is distinct from old.user_id
+   or new.project_id is distinct from old.project_id
+   or new.payload->>'note_no' is distinct from old.payload->>'note_no') then
+   raise exception 'Proposal target changed; revise the edit to choose another note' using errcode='40001';
+  end if;
+  if old.status<>'pending' or new.status<>'approved' then return new; end if;
+ elsif new.status<>'pending' then return new;
+ end if;
  if new.kind<>'card_edit' then return new; end if;
+ select * into n from public.notes where user_id=new.user_id
+  and project_id=new.project_id and no=(new.payload->>'note_no')::bigint for share;
+ if not found then raise exception 'Proposal note not found'; end if;
  if tg_op='INSERT' then
-  if new.status<>'pending' then return new; end if;
-  select * into n from public.notes where user_id=new.user_id
-   and project_id=new.project_id and no=(new.payload->>'note_no')::bigint for share;
-  if not found then raise exception 'Proposal note not found'; end if;
   if new.base_target_versions='{}'::jsonb then
    new.base_target_versions:=jsonb_build_object('notes',jsonb_build_object(n.id,n.version));
   elsif new.base_target_versions->'notes'->>n.id::text is distinct from n.version::text then
    raise exception 'Proposal target changed; prepare the edit again' using errcode='40001';
   end if;
- elsif old.status='pending' and new.status='approved' and
-   not exists(select 1 from jsonb_each(coalesce(old.base_target_versions->'notes','{}'))) then
+ -- Approve checks and locks the snapshot versions before applying its edits.
+ -- The note version can already have advanced here, so verify target identity.
+ elsif jsonb_typeof(old.base_target_versions->'notes'->n.id::text) is distinct from 'number' then
   raise exception 'This old card edit has no target version; prepare the edit again' using errcode='40001';
  end if;
  return new;

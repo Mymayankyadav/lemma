@@ -178,8 +178,8 @@ test('a confirmed attachment stays available when a newer draft in another tab s
  await page.evaluate(()=>{location.hash='/p/logic/cp/CP1/tutor'})
  const newerTab=await context.newPage()
  try {
-  await newerTab.route('**/lemma/tutor-draft-fixture',route=>route.fulfill({contentType:'text/html',body:'<html></html>'}))
-  await newerTab.goto('/lemma/tutor-draft-fixture')
+  await newerTab.route('**/tutor-draft-fixture',route=>route.fulfill({contentType:'text/html',body:'<html></html>'}))
+  await newerTab.goto('/tutor-draft-fixture')
   await page.getByRole('button',{name:'Send',exact:true}).click()
   await expect.poll(()=>sending).toBe(true)
   await newerTab.evaluate(({key,newerQuestion})=>localStorage.setItem(key+':question',newerQuestion),{key,newerQuestion})

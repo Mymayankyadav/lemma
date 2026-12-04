@@ -123,6 +123,29 @@ it('lets a newly transcribed source accept the next batch of pages',async()=>{
  const second=context();await expect(savePages(second,{project:'proofs',source:src.short,client:'chatgpt',pages:[{page:2,text:'Second proof'}]})).resolves.toContain('saved pages');
 });
 
+it('preserves the latest page metadata when a prepared transcription only replaces text',async()=>{
+ const original=context();
+ await savePages(original,{project:'proofs',title:'Lecture notes',client:'chatgpt',
+  pages:[{page:1,text:'Original proof',label:'i',confidence:'high'}]});
+ await commit(original);
+ const [src]=await q('select id,short from public.sources where project_id=$1',[project]);
+
+ const replacement=context();
+ await savePages(replacement,{project:'proofs',source:src.short,replace:true,client:'chatgpt',
+  pages:[{page:1,text:'Updated proof'}]});
+ await q("update public.source_pages set label='ii',confidence='check' where source_id=$1 and page=1",[src.id]);
+ await commit(replacement);
+
+ const readPage=async()=>(await q('select body,label,confidence from public.source_pages where source_id=$1 and page=1',[src.id]))[0];
+ expect(await readPage()).toEqual({body:'Updated proof',label:'ii',confidence:'check'});
+
+ const labeled=context();
+ await savePages(labeled,{project:'proofs',source:src.short,replace:true,client:'chatgpt',
+  pages:[{page:1,text:'Reviewed proof',label:'1',confidence:'high'}]});
+ await commit(labeled);
+ expect(await readPage()).toEqual({body:'Reviewed proof',label:'1',confidence:'high'});
+});
+
 it('resolves a source by its exact short name beyond the first 100 sources',async()=>{
  for(let i=0;i<101;i++)await q("insert into public.sources(user_id,project_id,title,short,status,created_at) values($1,$2,$3,$4,'ready',$5)",[owner,project,'Source '+i,'src'+i,new Date(Date.UTC(2020,0,1,0,0,i)).toISOString()]);
  await expect(resolveSource(context(),{id:project},'src100')).resolves.toMatchObject({short:'src100'});

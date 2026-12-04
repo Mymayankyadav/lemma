@@ -81,6 +81,40 @@ try{
  assert.equal((await q('select count(*)::int n from public.reviews where card_id=$1',[second.id]))[0].n,1,'pre-upgrade versionless proposal refuses rather than destroying the later grade');
  console.log('PASS #1814 stale proposal preserves cloze sibling, grade and pending approval');
 
+ const [firstTarget,secondTarget]=await q(
+  "insert into public.notes(user_id,project_id,front,back) values($1,$2,'First target','First proof'),($1,$2,'Second target','Second proof') returning id,no,version",
+  [owner,project]);
+ const originalPayload={note_no:firstTarget.no,back:'Proposed edit'};
+ const retargetedPayload={...originalPayload,note_no:secondTarget.no};
+ const retargetId=(await q(
+  "insert into public.proposals(user_id,project_id,kind,origin,payload) values($1,$2,'card_edit','chatgpt',$3::jsonb) returning id",
+  [owner,project,JSON.stringify(originalPayload)]))[0].id;
+ const updateTarget=()=>q('update public.proposals set payload=$2::jsonb where id=$1',[retargetId,JSON.stringify(retargetedPayload)]);
+ await q("select set_config('test.uid',$1,false)",[owner]);
+ await db.exec('set role authenticated');
+ await assert.rejects(updateTarget(),/Proposal target changed/,'legacy updates cannot reuse a pending proposal for another note');
+ await q("update public.proposals set payload=payload||'{\"back\":\"Edited suggestion\"}'::jsonb where id=$1",[retargetId]);
+ await db.exec('reset role');
+
+ // Recreate a pending row retargeted before the fix, with only the first note's snapshot.
+ await db.exec('alter table public.proposals disable trigger zz_n239_mcp_proposal_version_guard');
+ await updateTarget();
+ await db.exec('alter table public.proposals enable trigger zz_n239_mcp_proposal_version_guard');
+ const currentSecond=(await q("update public.notes set back='New proof from another device' where id=$1 returning front,back,version",
+  [secondTarget.id]))[0];
+ const decide=id=>commit('decide',[{op:'rpc',fn:'approve_proposal',args:{p_id:id}}]);
+ await assert.rejects(decide(retargetId),/no target version/,'approval cannot use the first note version to edit the second note');
+ assert.deepEqual((await q('select front,back,version from public.notes where id=$1',[secondTarget.id]))[0],currentSecond);
+ assert.equal((await q('select status from public.proposals where id=$1',[retargetId]))[0].status,'pending');
+
+ await db.exec('set role authenticated');
+ const successor=(await q('select public.revise_proposal($1,$2::jsonb,null,$3::jsonb) r',
+  [retargetId,JSON.stringify(retargetedPayload),JSON.stringify({notes:{[secondTarget.id]:currentSecond.version}})]))[0].r;
+ await db.exec('reset role');
+ assert.equal((await decide(successor.id)).result.note_no,secondTarget.no);
+ assert.equal((await q('select back from public.notes where id=$1',[secondTarget.id]))[0].back,retargetedPayload.back);
+ console.log('PASS #1814 same-row retargeting is blocked and a revision with the new target version can be approved');
+
  const empty=randomUUID();await q("insert into public.projects(id,user_id,slug,title,goal,status) values($1,$2,'n239-delete','Delete','Proof','active')",[empty,owner]);
  const initial=await preview('projects',{id:empty});
  assert.equal(initial.counts.projects,1);assert.equal(initial.counts.notes,0);

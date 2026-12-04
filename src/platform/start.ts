@@ -47,10 +47,10 @@ function go(path: string): void {
   if (route() !== path) window.location.hash = '#' + path;
 }
 /** Open the Capture sheet once Today's shell is there to listen (it may still be loading after a cold start). */
-function openCapture(epoch = authGeneration()): void {
+function openCapture({epoch = authGeneration(), fromShare = false} = {}): void {
   let tries = 0;
   const attempt = () => {
-    if (epoch !== authGeneration() || !peekCaptureText() || document.querySelector('dialog[open]')) return;
+    if (epoch !== authGeneration() || (fromShare && !peekCaptureText()) || document.querySelector('dialog[open]')) return;
     window.dispatchEvent(new Event('v7:capture'));
     if (++tries < 8) window.setTimeout(attempt, 250 * tries);
   };
@@ -156,7 +156,7 @@ async function takeShares(): Promise<void> {
       if (target.kind === 'capture') {
         holdCaptureText(target.text);
         go('/');
-        openCapture(epoch);
+        openCapture({epoch, fromShare: true});
       } else if (target.kind === 'money-ask') {
         const {setMoneyCaptureText} = await import('../data/money/capture');
         if (epoch !== authGeneration()) return;

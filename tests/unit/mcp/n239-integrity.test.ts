@@ -25,12 +25,16 @@ describe('N239 MCP integrity',()=>{
   await proposeCardEdits(c,{edits:[{card:'N1',front:'Clarified proof',reason:'Clarity'}]});
   expect(c.batch[0]).toMatchObject({table:'proposals',values:{base_target_versions:{notes:{n:7}}}});
  });
- it('sends the observed page body as a transaction precondition and retains existing labels/confidence (#1818/#1813)',async()=>{
+ it('sends the observed page body as a transaction precondition without replacing omitted metadata (#1818/#1813)',async()=>{
   const c=ctx({sources:[{id:'s',project_id:'p',short:'scan',filename:'scan.pdf',has_text:true,page_count:10}],
    source_pages:Array.from({length:10},(_,i)=>({source_id:'s',page:i+1,body:'',label:'00'+(i+1),confidence:'check'}))});
   await savePages(c,{project:'proofs',source:'scan',replace:false,pages:Array.from({length:10},(_,i)=>({page:i+1,text:'Proof '+(i+1)}))});
   expect(c.batch).toHaveLength(10);
-  for(const command of c.batch){expect(command.expected).toEqual({body:''});expect(command.values.label).toBe('00'+command.where.page);expect(command.values.confidence).toBe('check')}
+  for(const command of c.batch){
+   expect(command.expected).toEqual({body:''});
+   expect(command.values).not.toHaveProperty('label');
+   expect(command.values).not.toHaveProperty('confidence');
+  }
  });
  it('protects both global and project prompts with the value read by the caller (#1809)',async()=>{
   for(const scope of ['proofs','all']){

@@ -4,7 +4,7 @@ import type {Root} from 'react-dom/client';
 import {startNative} from '../../../src/platform/start';
 import {holdCaptureText,takeCaptureText,takeSharedSources} from '../../../src/platform/share';
 
-const f=vi.hoisted(()=>({native:null as any,items:[] as any[],ack:vi.fn(),toast:vi.fn(),roots:[] as Array<{root:Root;host:Node}>}));
+const f=vi.hoisted(()=>({native:null as any,items:[] as any[],launchUrl:null as string|null,ack:vi.fn(),toast:vi.fn(),roots:[] as Array<{root:Root;host:Node}>}));
 vi.mock('react-dom/client',async importOriginal=>{
  const actual=await importOriginal<typeof import('react-dom/client')>();
  return {...actual,createRoot:(...args:Parameters<typeof actual.createRoot>)=>{
@@ -19,14 +19,17 @@ vi.mock('../../../src/data/study',()=>({getStudyApi:()=>({activeStudyEntry:async
 vi.mock('../../../src/data/parked-thoughts',()=>({getThoughtApi:()=>({})}));
 vi.mock('../../../src/ui/Toast',()=>({toast:f.toast}));
 vi.mock('../../../src/platform/bridge',()=>({lemmaNative:async()=>f.native}));
-vi.mock('../../../src/platform/device',()=>({DEVICE_PREFS_CHANGED:'prefs',checkForUpdate:async()=>{},readDevicePref:()=>false}));
+vi.mock('../../../src/platform/device',async importOriginal=>({
+ ...await importOriginal<typeof import('../../../src/platform/device')>(),
+ checkForUpdate:async()=>{},readDevicePref:()=>false,
+}));
 vi.mock('../../../src/platform/splash',()=>({whenRootPainted:()=>{}}));
 vi.mock('../../../src/platform/NativeWelcome',()=>({default:()=>null}));
-vi.mock('@capacitor/app',()=>({App:{getInfo:async()=>({version:'1'}),addListener:async()=>({}),getLaunchUrl:async()=>null,toggleBackButtonHandler:async()=>{}}}));
+vi.mock('@capacitor/app',()=>({App:{getInfo:async()=>({version:'1'}),addListener:async()=>({}),getLaunchUrl:async()=>f.launchUrl?{url:f.launchUrl}:null,toggleBackButtonHandler:async()=>{}}}));
 vi.mock('@capacitor/core',()=>({Capacitor:{convertFileSrc:(path:string)=>path}}));
 beforeEach(()=>{
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
- f.items=[];f.ack.mockReset().mockResolvedValue(undefined);f.toast.mockReset();
+ f.items=[];f.launchUrl=null;f.ack.mockReset().mockResolvedValue(undefined);f.toast.mockReset();
  while(takeCaptureText()!==null){/* drain the previous test */}takeSharedSources();
  f.native=new Proxy({pushToken:async()=>({configured:false,token:null}),timerPendingActions:async()=>({actions:[]}),shareTake:async()=>({items:f.items.splice(0)}),shareAck:f.ack},
   {get(target:any,key){if(key==='then')return undefined;return key in target?target[key]:async()=>({});}});
@@ -37,6 +40,11 @@ async function start(){
  // import and its real React render while this test still owns its DOM.
  await act(async()=>{await startNative();await vi.dynamicImportSettled();});
 }
+function runCaptureAttempt(delay:number){
+ const attempt=vi.mocked(window.setTimeout).mock.calls.find(([,ms])=>ms===delay)?.[0];
+ if(typeof attempt!=='function')throw Error('Capture timer was not scheduled.');
+ attempt();
+}
 afterEach(async()=>{
  await act(async()=>{await vi.dynamicImportSettled();});
  await act(async()=>{
@@ -45,7 +53,25 @@ afterEach(async()=>{
  vi.restoreAllMocks();vi.unstubAllGlobals();
 });
 
+it('opens an empty Capture draft from the Android launcher shortcut',async()=>{
+ history.replaceState(null,'','#/review');
+ f.launchUrl='https://mymayankyadav.github.io/lemma/#/?capture=1';
+ const opened=vi.fn();window.addEventListener('v7:capture',opened);
+ try{
+  await start();expect(location.hash).toBe('#/');expect(takeCaptureText()).toBeNull();
+  runCaptureAttempt(50);expect(opened).toHaveBeenCalledOnce();
+ }finally{window.removeEventListener('v7:capture',opened);}
+});
+
 describe('native shares retain accepted input (#1795, #1796)',()=>{
+ it('stops trying to open Capture once the shared text has been consumed',async()=>{
+  f.items=[{kind:'text',text:'Shared proof'}];
+  const consume=vi.fn(takeCaptureText);window.addEventListener('v7:capture',consume);
+  try{
+   await start();runCaptureAttempt(50);runCaptureAttempt(250);
+   expect(consume).toHaveBeenCalledOnce();expect(consume).toHaveReturnedWith('Shared proof');
+  }finally{window.removeEventListener('v7:capture',consume);}
+ });
  it('preserves both texts drained together until each capture consumes one',async()=>{
   f.items=[{kind:'text',text:'Lemma one'},{kind:'text',text:'Lemma two'}];
   await start();

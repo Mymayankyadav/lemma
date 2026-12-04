@@ -6,6 +6,7 @@ import {readFileSync} from 'node:fs';
 import V6Settings,{SETTINGS_SECTIONS} from '../../../src/features/settings/v6/Page';
 import {useSettings,useUpdateSettings,useRotateConnectorSecret,useSignOut} from '../../../src/data/hooks';
 import {getApi} from '../../../src/data';
+import {publishAuth} from '../../../src/data/authBoundary';
 import {useToast} from '../../../src/ui/Toast';
 import type {NotifyPrefs} from '../../../src/data/types';
 
@@ -238,6 +239,20 @@ describe('N28.2.2 Reminders and Export Settings',()=>{
   await click('Download a backup');
   expect(exportAll).toHaveBeenCalledTimes(2);
   expect(notify).toHaveBeenCalledWith('Backup downloaded',{tone:'success'});
+ });
+ it('does not hand a finished backup to the browser after the account changes',async()=>{
+  const create=vi.fn(()=> 'blob:private-backup');
+  Object.defineProperty(URL,'createObjectURL',{configurable:true,value:create});
+  const linkClick=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>undefined);
+  publishAuth({id:'export-owner'});
+  exportAll.mockImplementationOnce(async()=>{
+   publishAuth(null);
+   return new Blob(['{"private":true}'],{type:'application/json'});
+  });
+  await render('/settings?section=export');await click('Download a backup');
+  expect(create).not.toHaveBeenCalled();
+  expect(linkClick).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't download the backup");
  });
  it('keeps flag-off legacy Settings and loading/error states untouched',async()=>{
   const src=readFileSync('src/features/settings/Page.tsx','utf8');
