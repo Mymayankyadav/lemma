@@ -42,16 +42,16 @@ jobs:
           retention-days: 7
 
   # Each Playwright case runs exactly once; separate runners keep the growing
-  # S/X × Graph day/night suite below the 30-minute per-job limit. All four
-  # check runs must succeed, in addition to check, mcp-sql and qa3-screens.
+  # Playwright suite below the 30-minute per-job limit. All eight shards must
+  # succeed, in addition to check, mcp-sql and ui-audit.
   e2e:
-    name: e2e-${{ matrix.shard }}-of-4
+    name: e2e-${{ matrix.shard }}-of-8
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       CI_JUNIT_NAME: e2e-${{ matrix.shard }}
     steps:
@@ -62,20 +62,22 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/v7/install-chromium.mjs
-      - run: npm run e2e -- --shard=${{ matrix.shard }}/4 --pass-with-no-tests
+      - run: npm run e2e -- --shard=${{ matrix.shard }}/8
+      - name: Verify shard JUnit report
+        run: test -s "$CI_JUNIT_DIR/e2e-$CI_JUNIT_NAME.xml"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: junit-e2e-${{ matrix.shard }}
           path: junit/
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: playwright-report-shard-${{ matrix.shard }}
           path: playwright-report/
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
@@ -85,8 +87,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Do not validate an incomplete shard: the 144 ST-0 PNG envelopes are
-  # checked only after every shard succeeds and all artifacts are combined.
+  # Validate the complete set of 144 ST-0 PNG envelopes after all shards
+  # succeed and their screenshot artifacts are combined.
   # Moved to perf-report.yml: it validates the 144 ST-0 screenshots written by the timing-based stress spec,
   # which no longer runs here. Kept (skipped unless the repo variable LEMMA_QA3_IN_CI is 'true') because
   # tests/unit/ci/workflow-sharding.test.ts pins this job.
@@ -227,10 +229,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  ui-audit:
+    uses: ./.github/workflows/ui-audit.yml
+
   # Red main -> one revert PR + one S0 incident (see scripts/ci/revert.mjs, incident.mjs).
   revert:
-    needs: [check, e2e, mcp-sql]
-    if: always() && (needs.check.result == 'failure' || needs.e2e.result == 'failure' || needs.mcp-sql.result == 'failure') && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'selftest/main')
+    needs: [check, e2e, mcp-sql, ui-audit]
+    if: always() && (needs.check.result == 'failure' || needs.e2e.result == 'failure' || needs.mcp-sql.result == 'failure' || needs.ui-audit.result == 'failure') && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'selftest/main')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -244,7 +249,7 @@ jobs:
       # Only main-side events reach this job (push to main / selftest/main, dispatch). The bot token opens and
       # merges CI's own revert PR so it gets its real checks; it is never used by a pull_request job.
       CI_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
-      FAILED_JOBS: ${{ needs.check.result == 'failure' && 'check ' || '' }}${{ needs.e2e.result == 'failure' && 'e2e ' || '' }}${{ needs.mcp-sql.result == 'failure' && 'mcp-sql' || '' }}
+      FAILED_JOBS: ${{ needs.check.result == 'failure' && 'check ' || '' }}${{ needs.e2e.result == 'failure' && 'e2e ' || '' }}${{ needs.mcp-sql.result == 'failure' && 'mcp-sql ' || '' }}${{ needs.ui-audit.result == 'failure' && 'ui-audit' || '' }}
     steps:
       # v1.7: a browser, runner or timing glitch (for example "Unable to capture screenshot", or a unit test that
       # asserts before async state renders) must not freeze every merge and revert an innocent PR. When main goes red,
@@ -287,8 +292,8 @@ jobs:
 
   # Green main -> close the main incident automatically.
   main-green:
-    needs: [check, e2e, mcp-sql]
-    if: needs.check.result == 'success' && needs.e2e.result == 'success' && needs.mcp-sql.result == 'success'
+    needs: [check, e2e, mcp-sql, ui-audit]
+    if: needs.check.result == 'success' && needs.e2e.result == 'success' && needs.mcp-sql.result == 'success' && needs.ui-audit.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

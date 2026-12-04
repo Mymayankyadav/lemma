@@ -1,9 +1,11 @@
+import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {useState} from 'react';
 import {useNavigate} from 'react-router';
 import {Copy} from 'lucide-react';
 import {useSettings,useUpdateSettings} from '../../../data/hooks';
 import {getMode} from '../../../data/mode';
 import {Button,Field,Stepper,Switch} from '../../../ui/v7/components';
+import {TimeField} from '../../../ui/v7/TimeField';
 import {ConnectorAddress} from '../../settings/ConnectorAddress';
 import {useNewPath} from '../../new-project/useNewPath';
 import {useToast} from '../../../ui/Toast';
@@ -19,9 +21,11 @@ export default function WelcomeV7(){
  return isFlagOn('v7Room')?<RoomWelcome/>:<LegacyWelcome/>;
 }
 function LegacyWelcome(){
+ const uiBeta=useSurfaceBeta();
  const navigate=useNavigate(),settings=useSettings(),update=useUpdateSettings(),notify=useToast(),path=useNewPath();
  const [step,setStep]=useState(0),[hours,setHours]=useState(2),[dayEnd,setDayEnd]=useState('17:00'),[remind,setRemind]=useState(true),[busy,setBusy]=useState(false);
  const data=settings.data;
+ const foundations=uiBeta;
  async function finish(extra:Record<string,unknown>={}){
   setBusy(true);
   try{if(data&&getMode()!=='demo')await update.mutateAsync({ui:{...(data.ui??{}),welcomed:true},...extra});}
@@ -42,7 +46,7 @@ function LegacyWelcome(){
   <header className="v7-welcome-head">
    <p className="v7-eyebrow">{'Step '+(step+1)+' of 3'}</p>
    <ol className="v7-welcome-dots" aria-hidden="true">{steps.map((_,index)=><li key={index} data-done={index<=step||undefined}/>)}</ol>
-   <h1 className="v7-learn-title">{steps[step]}</h1>
+   <h1 className={foundations?'v7-welcome-title':'v7-learn-title'}>{steps[step]}</h1>
   </header>
   {step===0&&<section className="v7-welcome-body" aria-label={steps[0]}>
    <p>Lemma works with your AI tutor. Add this address as a connector in Claude or ChatGPT, then ask your tutor to read your study record.</p>
@@ -58,11 +62,11 @@ function LegacyWelcome(){
   </section>}
   {step===2&&<section className="v7-welcome-body" aria-label={steps[2]}>
    <Stepper label="Daily minimum" unit="h" format={n=>n===0?'None':formatDuration(n*60)} value={hours} min={0} max={12} onChange={setHours}/>
-   <Field label="Day ends at" inputMode="numeric" maxLength={5} value={dayEnd} onChange={event=>setDayEnd(event.target.value)} hint="24-hour time, for example 17:00"/>
+   <TimeField label="Day ends at" value={dayEnd} onChange={setDayEnd}/>
    <Switch label="Reminders" checked={remind} onChange={setRemind}/>
    <Button variant="primary" loading={busy} onClick={()=>{void saveDay();}}>Finish</Button>
   </section>}
   <div className="v7-welcome-foot"><Button variant="ghost" disabled={busy} onClick={next}>{step<2?'Skip this step':'Skip and finish'}</Button>
-   {step<2&&step===0&&<Button onClick={next}>Next</Button>}</div>
+   {step===0&&<Button variant={foundations?'primary':'secondary'} onClick={next}>Next</Button>}</div>
  </main>;
 }

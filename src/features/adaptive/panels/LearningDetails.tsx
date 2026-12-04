@@ -11,10 +11,10 @@ import {PracticeQuestion} from '../PracticeQuestion';
 import {TodayScheduler} from '../Views';
 
 /** Details remain reachable without turning the home screen into a diagnostics report. */
-export function StudyModelDetails(){
+export function StudyModelDetailsContent(){
  const atlas=useAtlasModel(),agenda=useAgenda(),home=useHome();
  const model=atlas.data;
- return <Disclosure label="Study details">
+ return <>
   <TodayScheduler/>
   {isFlagOn('atlasV3')&&model&&<div className="v7-learning-details">
    {Object.entries(model.fits).map(([id,fit])=><section key={id}>
@@ -29,7 +29,7 @@ export function StudyModelDetails(){
     {model.model.facts.concepts.find(concept=>concept.id===item.concept_id)?.name} · {item.kind} · {item.reason}
    </li>)}</ol>}
   </div>}
- </Disclosure>;
+ </>;
 }
 
 export function AdaptivePractice(){
@@ -65,12 +65,11 @@ export function CheckpointReadiness({checkpointId}:{checkpointId:string}){
  </li>)}</ul></Disclosure>;
 }
 
-export function PathEstimateDetails({projectId}:{projectId:string}){
- const {data}=useAtlasModel();
+export function PathEstimateDetails({projectId,data}:{projectId:string;data:ReturnType<typeof useAtlasModel>['data']}){
  if(!isFlagOn('atlasV3')||!data)return null;
  const checkpoints=data.checkpoints.filter(checkpoint=>checkpoint.project_id===projectId&&data.durations[checkpoint.id]);
  if(!checkpoints.length&&!data.fits[projectId])return null;
- return <Disclosure label="Plan estimates"><div className="v7-learning-details">
+ return <Disclosure label="Plan estimates" mountWhenOpen><div className="v7-learning-details">
   {data.fits[projectId]&&<FitMeter {...data.fits[projectId]}/>}
   <ul>{checkpoints.map(checkpoint=><li key={checkpoint.id}><strong>{checkpoint.title}</strong> <EstimateRange {...data.durations[checkpoint.id]}/></li>)}</ul>
  </div></Disclosure>;

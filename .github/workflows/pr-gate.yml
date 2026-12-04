@@ -2,6 +2,9 @@ name: PR gate
 # The fast gate every PR must pass. Required check: `fast-gate` (aggregates everything below).
 # Also runnable by workflow_dispatch (inputs pr/base) so CI-opened PRs (revert, calibration) get the
 # exact same check names attached to their head commit.
+# v4: on pull_request events the jobs run only when the PR carries the `ready` label (the builder adds it with Ready);
+# without it every job, fast-gate included, is skipped, and the merge bot never merges on a skipped fast-gate. Adding
+# the label dispatches this workflow on the PR's head (ready-label.yml), so other label changes never re-run it.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -25,6 +28,7 @@ env:
 
 jobs:
   changes:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ready')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -41,7 +45,7 @@ jobs:
       unit: ${{ steps.aff.outputs.unit }}
       e2e: ${{ steps.aff.outputs.e2e }}
       unit_count: ${{ steps.aff.outputs.unit_count || '0' }}
-      e2e_count: ${{ steps.aff.outputs.e2e_count || '0' }}
+      e2e_selected: ${{ steps.reuse.outputs.reuse != 'true' && (steps.aff.outputs.all == 'true' || (steps.aff.outputs.e2e_count || '0') != '0') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -143,14 +147,14 @@ jobs:
 
   e2e-affected:
     needs: changes
-    if: needs.changes.outputs.all == 'true' || needs.changes.outputs.e2e_count != '0'
-    name: e2e-affected-${{ matrix.shard }}-of-4
+    if: needs.changes.outputs.e2e_selected == 'true'
+    name: e2e-affected-${{ matrix.shard }}-of-${{ strategy.job-total }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(needs.changes.outputs.all == 'true' && '[1,2,3,4,5,6,7,8]' || '[1,2,3,4]') }}
     env:
       CI_JUNIT_NAME: affected-${{ matrix.shard }}
     steps:
@@ -164,13 +168,20 @@ jobs:
       - name: Affected e2e specs (shard)
         env:
           FILES: ${{ needs.changes.outputs.e2e }}
-        run: npm run e2e -- $FILES --shard=${{ matrix.shard }}/4 --pass-with-no-tests
+        run: npm run e2e -- $FILES --shard=${{ matrix.shard }}/${{ strategy.job-total }} --pass-with-no-tests
+      - name: Require this shard's JUnit report
+        run: |
+          report="$CI_JUNIT_DIR/e2e-$CI_JUNIT_NAME.xml"
+          if [ ! -s "$report" ]; then
+            echo "::error::Missing or empty JUnit report: $report"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: junit-e2e-affected-${{ matrix.shard }}
           path: junit/
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 7
 
   sql:
@@ -250,10 +261,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  ui-audit:
+    needs: changes
+    if: needs.changes.outputs.reuse != 'true'
+    uses: ./.github/workflows/ui-audit.yml
+    with:
+      base-ref: ${{ github.event.pull_request.base.sha || format('origin/{0}', inputs.base || 'main') }}
+
   fast-gate:
     name: fast-gate
-    needs: [changes, typecheck-lint, unit-affected, smoke-e2e, e2e-affected, sql]
-    if: always()
+    needs: [changes, typecheck-lint, unit-affected, smoke-e2e, e2e-affected, sql, ui-audit]
+    # skipped as a whole (not failed) when `changes` was skipped for want of the ready label
+    if: always() && needs.changes.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -263,8 +282,21 @@ jobs:
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           # v2.0: when only CURRENT.md / NEXT.md changed since a green fast-gate, every test job is skipped on purpose
-          if [ "$(echo "$NEEDS" | jq -r '.changes.outputs.reuse // "false"')" = "true" ]; then must='["changes"]'; echo "Reusing an earlier green fast-gate: the PR's own changes are unchanged."; else must='["changes","typecheck-lint","smoke-e2e"]'; fi
-          bad=$(echo "$NEEDS" | jq -r --argjson must "$must" 'to_entries[] | select(.value.result != "success" and (.value.result != "skipped" or (.key|IN($must[])))) | .key')
+          if [ "$(jq -r '.changes.outputs.reuse // "false"' <<< "$NEEDS")" = "true" ]; then
+            must='["changes"]'
+            echo "Reusing an earlier green fast-gate: the PR's own changes are unchanged."
+          else
+            must='["changes","typecheck-lint","smoke-e2e","ui-audit"]'
+            case "$(jq -r '.changes.outputs.e2e_selected' <<< "$NEEDS")" in
+              true) must=$(jq -c '. + ["e2e-affected"]' <<< "$must") ;;
+              false) ;;
+              *) echo "::error::Missing or invalid E2E selection output"; exit 1 ;;
+            esac
+          fi
+          bad=$(jq -r --argjson must "$must" '
+            ($must - keys)[],
+            (to_entries[] | select(.value.result != "success" and (.value.result != "skipped" or (.key | IN($must[])))) | .key)
+          ' <<< "$NEEDS")
           if [ -n "$bad" ]; then echo "::error::fast-gate failed because of: $bad"; exit 1; fi
 
   report:

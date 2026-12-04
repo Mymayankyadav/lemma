@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {Link} from 'react-router';
 import {Download,LogOut,Trash2} from 'lucide-react';
 import {Button,Checkbox,Field,Sheet} from '../../../ui/v7/components';
+import {countMoneyOutbox,moneyOutboxBinding} from '../../../data/money/outbox';
 import {useBackup} from '../v6/Export';
 import {DELETE_CONFIRMATION,useAccountDeletion} from '../v6/DeleteAccount';
 import {Group} from './SettingsLists';
@@ -18,12 +19,28 @@ export function DataAccount({demo,onSignOut,signingOut}:{demo:boolean;onSignOut:
  const backup=useBackup();
  const deletion=useAccountDeletion();
  const [confirming,setConfirming]=useState(false);
+ const [checkingSignOut,setCheckingSignOut]=useState(false);
+ const [pendingSignOut,setPendingSignOut]=useState<{count:number|null;binding:string}|null>(null);
  const padAvailable=isFlagOn('padLocal');
  const devicePads=!demo&&padAvailable;
+ const deviceMoney=!demo&&isFlagOn('money');
+ async function signOut(){
+  const binding=deviceMoney?moneyOutboxBinding():null;
+  if(!binding){onSignOut();return;}
+  setCheckingSignOut(true);
+  try{
+   const count=await countMoneyOutbox();
+   if(binding!==moneyOutboxBinding())return;
+   if(count) setPendingSignOut({count,binding});
+   else onSignOut();
+  }catch{
+   if(binding===moneyOutboxBinding())setPendingSignOut({count:null,binding});
+  }finally{setCheckingSignOut(false);}
+ }
  return <div className="v7-settings-body v7-data">
   <Group title="Account" info={demo?'You are exploring the example workspace. Sign in with Google to open your own record.':undefined}>
    <li className="v7-data-row"><span className="v7-set-text"><span className="v7-set-label">{demo?'Example workspace':'Your study record'}</span></span>
-    <Button small loading={signingOut} onClick={onSignOut}><LogOut aria-hidden="true"/>Sign out</Button></li>
+    <Button small loading={signingOut||checkingSignOut} onClick={()=>void signOut()}><LogOut aria-hidden="true"/>Sign out</Button></li>
   </Group>
   {padAvailable&&<Group title="Device notes">
    <li className="v7-data-row"><span className="v7-set-text"><span className="v7-set-label">Saved Pad notes<InfoTip label="Saved Pad notes">Open or export notes and drawings saved on this device.</InfoTip></span></span>
@@ -44,7 +61,7 @@ export function DataAccount({demo,onSignOut,signingOut}:{demo:boolean;onSignOut:
    footer={<><Button variant="ghost" onClick={()=>setConfirming(false)}>Keep account</Button>
     <Button variant="primary" destructive loading={deletion.busy} disabled={!deletion.allowed} onClick={()=>{void deletion.requestDeletion();}}>Delete account permanently</Button></>}>
    <div className="v7-data-sheet">
-    <p>This permanently deletes your study record, uploaded files, tutor connection and sign-in. It cannot be undone.{devicePads&&' Saved Local Pads on this device are also removed. Clear Pad data on your other devices separately.'}</p>
+    <p>This permanently deletes your study record, uploaded files, tutor connection and sign-in. It cannot be undone.{devicePads&&' Saved Local Pads on this device are also removed. Clear Pad data on your other devices separately.'}{deviceMoney&&' Pending Money entries on this device are also removed. Review them in Spend before deleting your account.'}</p>
     <Button onClick={()=>{void backup.run();}} loading={backup.busy}><Download aria-hidden="true"/>{backup.label} first</Button>
     <Checkbox label="I have a backup, or I chose not to keep one." checked={deletion.exported} disabled={deletion.busy||deletion.mode!=='live'} onChange={deletion.setExported}/>
     <Field label={'Type '+DELETE_CONFIRMATION+' to confirm'} aria-label="Type delete confirmation" autoComplete="off" value={deletion.confirmation}
@@ -53,5 +70,10 @@ export function DataAccount({demo,onSignOut,signingOut}:{demo:boolean;onSignOut:
     {deletion.error&&<p className="v7-error" role="alert">{deletion.error}</p>}
    </div>
   </Sheet>
+  {pendingSignOut&&pendingSignOut.binding===moneyOutboxBinding()&&<Sheet open onClose={()=>setPendingSignOut(null)} title="Pending money entries"
+   footer={<><Link className="v7-button v7-secondary" to="/money/spend">Review in Spend</Link>
+    <Button variant="primary" onClick={()=>{if(pendingSignOut.binding!==moneyOutboxBinding())return;setPendingSignOut(null);onSignOut();}}>Sign out and keep entries</Button></>}>
+   <p>{pendingSignOut.count===null?'We could not check your saved entries.':`${pendingSignOut.count} ${pendingSignOut.count===1?'entry is':'entries are'} waiting on this device.`} Pending entries stay encrypted here. Sign back into this account to review them in Spend.</p>
+  </Sheet>}
  </div>;
 }

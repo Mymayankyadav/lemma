@@ -42,7 +42,7 @@ test('signed-in first card and grade recover both lost acknowledgements through 
   if(table==='rpc/lemma_plan_released')return answer(true);
   if(table==='rpc/study_run_item_available')return answer(true);
   if(table==='rpc/bootstrap'||table==='settings')return answer(settings);
-  if(table==='rpc/home_summary')return answer({projects:[],current:null,proposals:0,activeSession:null});
+  if(table==='rpc/home_summary'||table==='rpc/exam_home_summary')return answer({projects:[],current:null,proposals:0,activeSession:null,...(table==='rpc/exam_home_summary'?{exam:{sittings:[]}}:{})});
   if(table==='rpc/home_review_outlook')return answer({decks:[],forecast:[]});
   if(table==='rpc/search_cards_filtered_page')return answer(created.length?[{noteNo:14,front,projectSlug:'topology',status:'active',type:'basic',kind:'other',openComments:0}]:[]);
   if(table==='notes')return answer(req.headers().accept?.includes('object')?noteRow:[noteRow]);
@@ -67,6 +67,7 @@ test('signed-in first card and grade recover both lost acknowledgements through 
  await page.getByRole('button',{name:/Show answer/}).click();await expect(page.getByText(back,{exact:true})).toBeVisible();
  await page.getByRole('button',{name:/^Good/}).click();
  await expect(page.getByRole('button',{name:'Retry grade confirmation'})).toBeVisible();
+ expect(graded).toHaveLength(1);
  await page.reload();
  await expect.poll(()=>graded.length).toBe(2);
  await expect(page.getByText(/Round saved. 1 graded/)).toBeVisible();
@@ -97,12 +98,14 @@ type FixtureRun={id:string;user_id:string;position:number;status:'running'|'paus
 
 /** Stateful PostgREST boundary: exercises the production adapter and persisted UI recovery.
  * Actual RLS, concurrent transactions and membership are independently tested by first-study*.mjs. */
-async function reviewFixture(page:Page,options:{count:number;paused?:boolean;future?:boolean;loseGradeAck?:boolean;otherPath?:boolean;released?:boolean}){
+async function reviewFixture(page:Page,options:{count:number;paused?:boolean;future?:boolean;loseGradeAck?:boolean;otherPath?:boolean;released?:boolean;
+ legacyGradeError?:(cardId:string,rating:number)=>string|undefined|Promise<string|undefined>}){
  const ownerId=id(1),otherOwner=id(2),pathId=id(10),checkpointId=id(20),conceptId=id(30);
  const future=new Date(NOW.getTime()+90*86400000).toISOString();
  let session=authSession(ownerId),runNumber=100,reviewNumber=0;
  const runs:FixtureRun[]=[],gradeRequests:Record<string,unknown>[]=[],startRequests:Record<string,unknown>[]=[],exactReads:string[]=[];
  const receipts=new Map<string,Record<string,unknown>>();
+ const previousCards=new Map<number,WireCard>();
  const records:FixtureCard[]=Array.from({length:options.count+(options.otherPath?1:0)},(_,index)=>{
   const other=index>=options.count;
   return {card:{id:id(1000+index),note_id:id(2000+index),user_id:ownerId,ord:1,version:1,state:2,
@@ -136,7 +139,7 @@ async function reviewFixture(page:Page,options:{count:number;paused?:boolean;fut
   const visibleRuns=()=>runs.filter(run=>run.user_id===session.user.id);
   if(table==='rpc/lemma_plan_released')return reply(options.released??true);
   if(table==='rpc/bootstrap'||table==='settings')return reply(studySettings);
-  if(table==='rpc/home_summary')return reply({projects:[],current:null,proposals:0,activeSession:null});
+  if(table==='rpc/home_summary'||table==='rpc/exam_home_summary')return reply({projects:[],current:null,proposals:0,activeSession:null,...(table==='rpc/exam_home_summary'?{exam:{sittings:[]}}:{})});
   if(table==='rpc/home_review_outlook')return reply({decks:['topology','algebra'].map(slug=>({key:'project:'+slug,
    label:slug==='topology'?'Topology':'Algebra',due:dueCards().filter(row=>row.slug===slug).length,children:[]})),forecast:[]});
   if(table==='rpc/insights')return reply({});
@@ -159,7 +162,7 @@ async function reviewFixture(page:Page,options:{count:number;paused?:boolean;fut
    const run=materialize(chosen,{target:{kind,id:scopeId},targetLabel:label});
    return reply({operationId:body.p_operation_id,status:'applied',runId:run.id,runVersion:run.version,actionNo:1});
   }
-  if(table==='rpc/review_runs_command'){
+  if(table==='rpc/review_runs_command'||table==='rpc/review_runs_undo_last'){
    const command=body.p;
    let run:FixtureRun|undefined;
    if(command.operation==='start'){
@@ -169,14 +172,39 @@ async function reviewFixture(page:Page,options:{count:number;paused?:boolean;fut
    }else{
     run=visibleRuns().find(row=>row.id===command.target.id);
     expect(run).toBeDefined();expect(command.expectedVersion).toBe(run!.version);
-    expect(['pause','resume']).toContain(command.operation);
-    run!.status=command.operation==='pause'?'paused':'running';run!.version++;
+    if(command.operation==='advance'){
+     const item=run!.items[run!.position];
+     expect(command.patch).toMatchObject({kind:'graded',item_id:item.id});
+     expect(previousCards.get(command.patch.review_id)?.id).toBe(item.card_id);
+     item.state='graded';item.review_id=command.patch.review_id;run!.position++;
+     if(run!.position===run!.items.length){run!.status='exhausted';run!.ended_at=NOW.toISOString();}
+    }else if(command.operation==='undo_last'){
+     const item=run!.items[run!.position-1];
+     expect(command.patch.item_id).toBe(item.id);
+     const card=records.find(row=>row.card.id===item.card_id)!.card;
+     Object.assign(card,previousCards.get(item.review_id!),{version:card.version+1});
+     item.expected_card_version=card.version;item.state='pending';item.review_id=null;run!.position--;
+    }else{
+     expect(['pause','resume']).toContain(command.operation);
+     run!.status=command.operation==='pause'?'paused':'running';
+    }
+    run!.version++;
    }
    return reply({status:'ok',actionNo:1,run,changed:[{resource:'review_runs',id:run!.id,version:run!.version}]});
   }
   if(table==='rpc/study_run_item_available'){
    const run=visibleRuns().find(row=>row.id===body.p_run),item=run?.items[run.position];
    return reply(!!item&&item.id===body.p_item&&item.card_id===body.p_card);
+  }
+  if(table==='rpc/record_review'){
+   gradeRequests.push(body);
+   const error=await options.legacyGradeError?.(body.p_card,body.p_rating);
+   if(error)return route.fulfill({status:400,json:{message:error}});
+   const card=records.find(row=>row.card.id===body.p_card)!.card;
+   const {expected_version,...next}=body.p_next;
+   expect(expected_version).toBe(card.version);
+   previousCards.set(++reviewNumber,{...card});Object.assign(card,next,{version:card.version+1});
+   return reply(reviewNumber);
   }
   if(table==='rpc/grade_study_run_item'){
    gradeRequests.push(body);
@@ -217,6 +245,7 @@ async function reviewFixture(page:Page,options:{count:number;paused?:boolean;fut
   return reply([]);
  });
  return {ownerId,otherOwner,pathId,checkpointId,conceptId,records,runs,gradeRequests,startRequests,exactReads,
+  createRun:(start=0)=>materialize(records.slice(start)),
   reviewCount:()=>reviewNumber,
   async switchOwner(nextOwner:string){
    session=authSession(nextOwner);
@@ -225,6 +254,67 @@ async function reviewFixture(page:Page,options:{count:number;paused?:boolean;fut
     const channel=new BroadcastChannel(authKey);channel.postMessage({event:'SIGNED_IN',session});channel.close();
    },{authKey,session});
   }};
+}
+
+test('legacy grade retry stays on the revealed card and clears when Undo restores the previous card',async({page})=>{
+ let rejectAgain=true;
+ const fixture=await reviewFixture(page,{count:3,released:false,
+  legacyGradeError:(_card,rating)=>rating===1&&rejectAgain?'Could not save this Again grade':undefined});
+ const run=fixture.createRun();
+ await page.clock.setFixedTime(NOW);await page.goto(live('/review/run?run='+run.id));
+ const question=page.getByRole('group',{name:'Question',exact:true});
+ const retry=page.getByRole('button',{name:'Retry saving answer',exact:true});
+ const reveal=page.getByRole('button',{name:'Show answer',exact:true});
+ await expect(question).toHaveText('Topology question 1');
+ await reveal.click();await page.getByRole('button',{name:/^Good/}).click();
+ await expect(question).toHaveText('Topology question 2');
+ await reveal.click();await page.getByRole('button',{name:/^Again/}).click();
+ await expect(retry).toBeEnabled();
+ await page.getByRole('button',{name:'Undo last answer'}).click();
+ await expect(question).toHaveText('Topology question 1');
+ await expect(reveal).toBeVisible();
+ await expect(retry).toHaveCount(0);
+ await expect(page.getByText('Could not save this Again grade',{exact:true})).toHaveCount(0);
+
+ await reveal.click();await page.getByRole('button',{name:/^Again/}).click();
+ await expect(retry).toBeEnabled();
+ rejectAgain=false;
+ await retry.click();
+ await expect(question).toHaveText('Topology question 2');
+ await expect(retry).toHaveCount(0);
+ expect(fixture.gradeRequests.map(({p_card,p_rating})=>[p_card,p_rating])).toEqual([
+  [run.items[0].card_id,3],[run.items[1].card_id,1],[run.items[0].card_id,1],[run.items[0].card_id,1],
+ ]);
+ expect(fixture.reviewCount()).toBe(2);
+});
+
+for(const rejected of [true,false]){
+ test('a late legacy grade '+(rejected?'failure':'success')+' stays in its own round',async({page})=>{
+  let respond!:()=>void;
+  const response=new Promise<void>(resolve=>{respond=resolve;});
+  const fixture=await reviewFixture(page,{count:4,released:false,legacyGradeError:async()=>{
+   await response;return rejected?'Late error from the first round':undefined;
+  }});
+  const first=fixture.createRun(),next=fixture.createRun(2);
+  await page.clock.setFixedTime(NOW);await page.goto(live('/review/run?run='+first.id));
+  const question=page.getByRole('group',{name:'Question',exact:true});
+  const reveal=page.getByRole('button',{name:'Show answer',exact:true});
+  const again=page.getByRole('button',{name:/^Again/});
+  try{
+   await expect(question).toHaveText('Topology question 1');
+   await reveal.click();await again.click();
+   await expect.poll(()=>fixture.gradeRequests.length).toBe(1);
+   await page.evaluate(id=>{location.hash='/review/run?run='+id;},next.id);
+   await expect(question).toHaveText('Topology question 3');
+   await reveal.click();
+  }finally{respond();}
+  await expect(again).toBeEnabled();
+  await expect(question).toHaveText('Topology question 3');
+  await expect(page.getByRole('button',{name:'Retry saving answer',exact:true})).toHaveCount(0);
+  await expect(page.getByText('Late error from the first round',{exact:true})).toHaveCount(0);
+  expect(first.position).toBe(rejected?0:1);
+  expect(next.position).toBe(0);
+ });
 }
 
 test('one signed-in due card starts from Review, grades once and stays complete after reload',async({page})=>{
@@ -238,6 +328,34 @@ test('one signed-in due card starts from Review, grades once and stays complete 
  await page.reload();await expect(page.getByRole('heading',{name:'Round complete'})).toBeVisible();
  expect(fixture.startRequests).toHaveLength(1);expect(fixture.gradeRequests).toHaveLength(1);expect(fixture.reviewCount()).toBe(1);
  expect(fixture.runs[0]).toMatchObject({position:1,status:'exhausted'});expect(fixture.records[0].card.reps).toBe(4);
+});
+
+test('reloading before the first grade request reaches the server saves the selected grade once',async({page})=>{
+ const fixture=await reviewFixture(page,{count:1});
+ await page.clock.setFixedTime(NOW);
+ await page.goto(live('/review/run?target=path&id='+fixture.pathId));
+ await page.getByRole('button',{name:/Show answer/}).click();
+
+ // Hold the account check that precedes the grade RPC until the original document unloads.
+ const ownerUrl='**/auth/v1/user';
+ let releaseOwnerCheck!:()=>void;
+ const ownerCheck=new Promise<void>(resolve=>{releaseOwnerCheck=resolve;});
+ await page.route(ownerUrl,async route=>{await ownerCheck;await route.fallback();},{times:1});
+ const checkingOwner=page.waitForRequest(ownerUrl);
+ try{
+  await page.getByRole('button',{name:/^Good/}).click();
+  await checkingOwner;
+  await expect(page.getByRole('button',{name:'Retry grade confirmation'})).toHaveCount(0);
+  await expect(page.getByText('Confirming your grade…',{exact:true})).toBeVisible();
+  expect(fixture.gradeRequests).toHaveLength(0);
+  await page.reload({waitUntil:'commit'});
+ }finally{releaseOwnerCheck();}
+
+ await expect(page.getByText('Round saved. 1 graded; 0 skipped.',{exact:true})).toBeVisible();
+ expect(fixture.gradeRequests).toHaveLength(1);
+ expect(fixture.gradeRequests[0]).toMatchObject({p_rating:3,p_item:fixture.runs[0].items[0].id});
+ expect(fixture.reviewCount()).toBe(1);
+ expect(fixture.records[0].card.reps).toBe(4);
 });
 
 test('a signed-in paused 23-card round resumes at the second item and retains progress through reload',async({page})=>{

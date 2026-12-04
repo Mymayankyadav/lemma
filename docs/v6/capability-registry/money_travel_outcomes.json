@@ -1,0 +1,97 @@
+{
+  "table": "money_travel_outcomes",
+  "version": 1,
+  "columns": {
+    "decision_id": {
+      "classification": "command-managed",
+      "appPath": "Owner app ties one versioned outcome to a chosen dated travel proof",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "user_id": {
+      "classification": "command-managed",
+      "appPath": "Taken from the app session and enforced in every Money join",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Owner identifier omitted from the authenticated export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "route_id": {
+      "classification": "command-managed",
+      "appPath": "Private saved route identity from the chosen proof, when available",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "route_version": {
+      "classification": "command-managed",
+      "appPath": "Original saved route version used for adaptation",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "departed_at": {
+      "classification": "command-managed",
+      "appPath": "Owner-reported departure instant with offset",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "arrived_at": {
+      "classification": "command-managed",
+      "appPath": "Owner-reported arrival instant with offset",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "legs": {
+      "classification": "command-managed",
+      "appPath": "Optional directly measured route legs and explicit ride delays only",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "arrived_late": {
+      "classification": "derived",
+      "appPath": "Arrival compared with the stored decision deadline",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "predicted_late": {
+      "classification": "derived",
+      "appPath": "Original comparable forecast only for a departure close to plan",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "grade": {
+      "classification": "command-managed",
+      "appPath": "Observations remain reported",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "version": {
+      "classification": "command-managed",
+      "appPath": "Optimistic concurrency for correcting reported travel evidence",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "Time of the first report",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    },
+    "updated_at": {
+      "classification": "derived",
+      "appPath": "Revision time of the observed evidence",
+      "mcpPath": "Excluded from Money chat and the study registry",
+      "exportPolicy": "Included in the authenticated Money export",
+      "deletionPolicy": "Removed when the owning account is deleted"
+    }
+  }
+}

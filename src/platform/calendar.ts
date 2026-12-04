@@ -42,8 +42,8 @@ export async function deviceBusyBlocks(start: string, end: string, zone: string)
   const calendarIds = readDevicePref<string[]>('busyCalendars', []);
   if (!calendarIds.length) return [];
   try {
-    const {lemmaNative} = await import('./bridge');
-    const native = await lemmaNative();
+    const {platformPort} = await import('./port');
+    const native = await platformPort.native();
     const {busy} = await native.calendarBusy({from: Date.parse(start), to: Date.parse(end), calendarIds});
     return busyBlocks(Array.isArray(busy) ? busy : [], zone);
   } catch {

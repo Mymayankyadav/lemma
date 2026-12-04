@@ -37,7 +37,7 @@ export function useInboxKeys({enabled, ready, onAction, now = () => performance.
     if (before && latest.current.now() - before.at <= PENDING_MS) pending.current = before;
     const keys = (event: KeyboardEvent) => {
       const state = latest.current;
-      if (!state.enabled || typing(event.target)) return;
+      if (!state.enabled || typing(event.target) || (event.target instanceof Element && event.target.closest('[data-math-scroll]'))) return;
       const action = inboxKeyAction(event);
       if (!action) return;
       if (state.ready) {event.preventDefault(); state.onAction(action); return;}

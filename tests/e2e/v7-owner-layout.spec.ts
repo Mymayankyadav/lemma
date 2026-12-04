@@ -1,5 +1,6 @@
 import {expect,test,type Page} from '@playwright/test';
 import {at,NOW} from './v7-scenes';
+import {contrastAt} from './helpers/contrast';
 
 const go=async(page:Page,route:string)=>{
  await page.goto(at(route).replace('#',',v7Room,v7Scratch,v7Ruler#'));
@@ -42,26 +43,26 @@ for(const [width,height,scale] of [[320,640,100],[390,844,160]])test(`Path tabs 
  await page.setViewportSize({width,height});
  await page.addInitScript(value=>document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.fontSize=value+'%'),scale);
  await go(page,'/p/real-analysis');
- // N220 (Owner report): the goal is one line under the title that opens in place; its text is never shown twice.
+ // The goal opens in place and its text is never shown twice.
  const goal=page.locator('.v7-path-goal');
- const trigger=page.locator('.v7-path-head button.v7-path-goal-line').filter({has:goal});
+ const trigger=page.getByRole('button',{name:'More',exact:true});
  const goalText=(await goal.textContent())!;
- const [goalBox,arrowBox,triggerBox]=await Promise.all([
-  goal.boundingBox(),trigger.locator(':scope > svg').boundingBox(),trigger.boundingBox(),
- ]);
- expect(goalBox!.x+goalBox!.width).toBeLessThanOrEqual(arrowBox!.x);
- expect(arrowBox!.x+arrowBox!.width).toBeLessThanOrEqual(triggerBox!.x+triggerBox!.width+.5);
+ const [goalBox,triggerBox]=await Promise.all([goal.boundingBox(),trigger.boundingBox()]);
+ expect(goalBox!.y+goalBox!.height).toBeLessThanOrEqual(triggerBox!.y+.5);
+ expect(triggerBox!.x+triggerBox!.width).toBeLessThanOrEqual(width+.5);
  await expect(trigger).toHaveAttribute('aria-expanded','false');
  await trigger.click();
- await expect(trigger).toHaveAttribute('aria-expanded','true');
+ const less=page.getByRole('button',{name:'Less',exact:true});
+ await expect(less).toHaveAttribute('aria-expanded','true');
  await expect(goal).toHaveText(goalText);
  await expect(goal).toBeVisible();
  await expect(page.locator('.v7-path-head').getByText(goalText,{exact:true})).toHaveCount(1);
  expect(await goal.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
- await trigger.click();
+ await less.click();
  await expect(trigger).toHaveAttribute('aria-expanded','false');
  const tabs=page.getByRole('tablist',{name:'Path sections'});
- await expect(tabs.getByRole('tab')).toHaveCount(4);
+ // N251: real-analysis has a demo exam sitting, so with exam mode on it shows a fifth tab, Exam, which must fit too.
+ await expect(tabs.getByRole('tab')).toHaveCount(5);
  expect(await tabs.evaluate(node=>{
   const box=node.getBoundingClientRect();
   return [...node.querySelectorAll('button')].every(tab=>{
@@ -176,16 +177,15 @@ test('Selected Teaching style is readable in Day with reduced effects',async({pa
  await go(page,'/settings?section=tutor');
  await expect(page.locator('html')).toHaveAttribute('data-theme','graph');
  await page.locator('html').evaluate(node=>node.setAttribute('data-effects','calm'));
+ await expect(page.locator('html')).toHaveAttribute('data-motion','reduced');
  const teaching=page.getByRole('radiogroup',{name:'Teaching style'});
  const selected=teaching.getByRole('radio',{name:'Socratic',exact:true});
  await expect(selected).toHaveAttribute('aria-checked','true');
- const colors=await selected.evaluate(node=>{
-  const style=getComputedStyle(node);
-  return {foreground:style.color,background:style.backgroundColor};
- });
- expect(contrastRatio(colors.foreground,colors.background)).toBeGreaterThanOrEqual(4.5);
- await teaching.getByRole('radio',{name:'Visual',exact:true}).click();
- await expect(teaching.getByRole('radio',{name:'Visual',exact:true})).toHaveAttribute('aria-checked','true');
+ expect((await contrastAt(selected)).text).toBeGreaterThanOrEqual(4.5);
+ const visual=teaching.getByRole('radio',{name:'Visual',exact:true});
+ await visual.click();
+ await expect(visual).toHaveAttribute('aria-checked','true');
+ expect((await contrastAt(visual)).text).toBeGreaterThanOrEqual(4.5);
 });
 
 test('Settings sliders announce and display their count, not only a unit',async({page})=>{
@@ -202,6 +202,9 @@ test('Settings sliders announce and display their count, not only a unit',async(
   await slider.press('ArrowRight');
   await expect(dialog.locator('output')).toHaveText((initial+1)+' '+unit);
   await page.keyboard.press('Escape');
+  const guard=page.getByRole('dialog',{name:'Discard changes?',exact:true});
+  await guard.getByRole('button',{name:'Discard changes',exact:true}).click();
+  await expect(dialog).toBeHidden();
  }
 });
 

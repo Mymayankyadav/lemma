@@ -2,21 +2,14 @@ import {padEdit, type PadEdit} from './padEdit';
 import {initializePadInk, type PadStrokes} from './padInk';
 import {padBackup} from './padExport';
 import {PAD_NOTE_MAX} from './padLimits';
+import {PAD_DB_PREFIX, isPadUuid, type AuthorizedPadScope} from './padScope';
 
 export {PAD_NOTE_MAX} from './padLimits';
-export const PAD_DB_PREFIX = 'lemma-pad-drafts:';
+export {PAD_DB_PREFIX, isPadUuid, type AuthorizedPadScope} from './padScope';
 export const PAD_FIXTURE_DB_PREFIX = 'lemma-pad-fixture:';
-const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-export const isPadUuid = (id: unknown): id is string => typeof id === 'string' && id.length === 36 && UUID.test(id);
 
 export interface PadDraft {readonly edit: PadEdit; readonly strokes: PadStrokes}
 
-/** The host supplies this only after verifying the active owner and the authorized CheckpointDetail.view.id. */
-export interface AuthorizedPadScope {
-  readonly ownerId: string;
-  readonly checkpointId: string;
-  readonly generation: number;
-}
 export interface PadRevision {readonly id: string; readonly draft: PadDraft}
 export interface PadDraftRead {
   readonly status: 'empty' | 'saved' | 'recovered';

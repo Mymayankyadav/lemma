@@ -1,0 +1,24 @@
+// N303 (Owner): quick captures. Text, photos and files saved as they are; an agent sorts them later through the MCP.
+export type QuickCaptureStatus='open'|'done'|'dismissed';
+export interface QuickCaptureFile{id:string;name:string;mime:string;bytes:number}
+export interface QuickCapture{
+ id:string;body:string;attachments:QuickCaptureFile[];status:QuickCaptureStatus;outcome:string|null;
+ resolvedAt:string|null;version:number;createdAt:string;
+}
+/** A file chosen in the drawer, before it is uploaded. */
+export interface QuickCaptureDraftFile{id:string;file:Blob;name:string}
+export interface QuickCaptureApi{
+ readonly mode:'demo'|'live';
+ /** Upload the files, then save the capture. Retrying with the same id and files is safe. */
+ save(input:{id:string;body:string;files:readonly QuickCaptureDraftFile[]}):Promise<QuickCapture>;
+ /** The newest captures still waiting to be sorted. */
+ listOpen(limit?:number):Promise<{items:QuickCapture[];total:number}>;
+ /** Remove a capture and its files. Rejects if a file could not be removed yet; it stays pending for retryCleanup. */
+ discard(id:string):Promise<void>;
+ /** Remove files left by an earlier discard whose Storage removal failed or whose reply was lost. Resolves to how many
+  *  are still pending. */
+ retryCleanup():Promise<number>;
+}
+export class QuickCaptureError extends Error{
+ constructor(public readonly code:'invalid'|'unavailable',message:string){super(message);this.name='QuickCaptureError';}
+}

@@ -44,10 +44,16 @@ test('Tasks controls fit in 200 px and overdue copy names its parts',async({page
  await open(page,'/tasks',360);
  await expect(page.locator('.v7-tk-row').first()).toBeVisible();
  await expect(page.locator('.v7-hub-title')).toHaveText('Tasks');
- const end=await page.locator('.v7-tk-filters').evaluate(node=>node.getBoundingClientRect().bottom);
- expect(end).toBeLessThanOrEqual(200);
+ const filter=page.getByRole('button',{name:'Filter',exact:true});
+ await expect(filter).toBeVisible();
+ const end=(await filter.boundingBox())!;
+ expect(end.y+end.height).toBeLessThanOrEqual(200);
  await expect(page.locator('.v7-tk-overdue')).not.toContainText('Tasks, deadlines and practice');
  await expect(page.locator('.v7-tk-overdue .v7-meta')).toContainText(/\d+ (task|deadline|practice)/);
+ await filter.click();
+ const sheet=page.getByRole('dialog',{name:'Task filters'});
+ await expect(sheet.getByRole('button',{name:'All paths',exact:true})).toBeVisible();
+ await expect(sheet.getByRole('button',{name:'High priority',exact:true})).toBeVisible();
 });
 
 test('Path tabs follow the header; Plan keeps current and finished checkpoints',async({page})=>{
@@ -86,7 +92,7 @@ test('Search shows the three last opened things, action chips and keyboard navig
   await expect(page.getByRole('heading',{name:heading,level:1})).toBeVisible();
  }
  await page.keyboard.press('Control+k');
- const recent=page.getByRole('region',{name:'Jump back in'});
+ const recent=page.getByRole('group',{name:'Jump back in'});
  await expect(recent.getByRole('option')).toHaveCount(3);
  await expect(page.locator('.v7-search-actions')).toBeVisible();
  await page.getByRole('combobox',{name:'Search'}).fill('compact');
@@ -102,7 +108,7 @@ test('Jump back in keeps the checkpoint link after opening its tutor',async({pag
  await expect(tutor.getByRole('heading',{name:'Compactness',exact:true})).toBeVisible();
  await tutor.getByRole('button',{name:'Session actions',exact:true}).click();
  await page.getByRole('dialog',{name:'Study session',exact:true}).getByRole('button',{name:'Search',exact:true}).click();
- const recent=page.getByRole('region',{name:'Jump back in'}).getByRole('option');
+ const recent=page.getByRole('group',{name:'Jump back in'}).getByRole('option');
  await expect(recent).toHaveCount(1);
  await expect(recent).toContainText('Compactness');
  await recent.click();

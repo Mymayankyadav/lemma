@@ -29,17 +29,24 @@ describe('N110 mockup shell',()=>{
   expect(readFileSync('src/ui/v6/mockup.css','utf8')).not.toMatch(/@import|https?:\/\//);
   const shell=readFileSync('src/app/AppShell.tsx','utf8');
   const legacy=readFileSync('src/app/LegacyStyles.tsx','utf8');
-  expect(shell).toContain("import('./LegacyStyles')");
+  expect(shell).toContain("import('./LegacyShell')");
+  expect(readFileSync('src/app/LegacyShell.tsx','utf8')).toContain("import LegacyStyles from './LegacyStyles'");
   for(const css of ['mockup.css','mockup-bindings.css']){
    expect(shell).not.toContain("import '../ui/v6/"+css+"'");
    expect(legacy).toContain("import '../ui/v6/"+css+"'");
   }
  });
- it('ports the mockup palette: navy primary in Day, pale blue in Night',()=>{
+ it('uses the shared rose primary in the day and night mockup shells',()=>{
   const css=readFileSync('src/ui/v6/mockup.css','utf8');
-  expect(css).toContain('html[data-v6][data-theme=graph]{');
-  expect(css).toMatch(/--accent:#294c66/);
-  expect(css).toMatch(/--accent:#aacce5/);
+  const palette=readFileSync('src/styles/palette.css','utf8');
+  for(const [theme,accent] of [['graph','#a8476d'],['graph-night','#d885a2']]){
+   const shell=css.split('html[data-v6][data-theme='+theme+']{').slice(1).map(block=>block.split('}')[0]).join('\n');
+   const shared=palette.split('[data-v7][data-theme="'+theme+'"] {')[1]?.split('}')[0];
+   expect(shared).toContain('--accent: '+accent+';');
+   expect(shell).toContain('--link:var(--accent);');
+   expect(shell).toContain('--amber:var(--accent);');
+   expect(shell).not.toMatch(/--accent\s*:/);
+  }
  });
  it('keeps Inbox and Add on destinations, Cards and Inbox; other details use the menu only',()=>{
   for(const route of v6TabRoutes)expect(v6CompactHeader(route),route).toBe(false);

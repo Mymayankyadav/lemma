@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v1/lookup.schema.json",
+  "title": "LookupInput",
+  "type": "object",
+  "properties": {
+    "recipe_id": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "title": "LookupArgument",
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+          },
+          "value": {
+            "title": "LookupValue",
+            "oneOf": [
+              {
+                "title": "LookupTextValue",
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "text"
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "value"
+                ]
+              },
+              {
+                "title": "LookupIntegerValue",
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "integer"
+                  },
+                  "value": {
+                    "type": "integer",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "value"
+                ]
+              },
+              {
+                "title": "LookupBooleanValue",
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "boolean"
+                  },
+                  "value": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "value"
+                ]
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "value"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 10
+    },
+    "task_ref": {
+      "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "recipe_id",
+    "inputs"
+  ],
+  "$defs": {
+    "Result": {
+      "title": "LookupResult",
+      "oneOf": [
+        {
+          "title": "LookupPending",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "const": "pending"
+            },
+            "task_ref": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/OpaqueRef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "task_ref"
+          ]
+        },
+        {
+          "title": "LookupComplete",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "const": "done"
+            },
+            "summary": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ShortSummary"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "summary"
+          ]
+        },
+        {
+          "title": "LookupRefused",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "const": "refused"
+            },
+            "code": {
+              "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/PolicyError"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "code"
+          ]
+        }
+      ]
+    }
+  }
+}

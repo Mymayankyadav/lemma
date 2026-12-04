@@ -1,0 +1,48 @@
+{
+  "table": "storage_cleanup",
+  "version": 1,
+  "columns": {
+    "id": {
+      "classification": "command-managed",
+      "appPath": "src/data/live/adapter.ts removeDeletedPathFiles via lemma_storage_cleanup_pending / lemma_storage_cleanup_done (owner reads its own rows; written only by lemma_purge_project_rows)",
+      "mcpPath": "none: the MCP cannot purge a path or remove its files (N299)",
+      "exportPolicy": "excluded: storage keys of files already erased with their path, kept only until Storage removal is acknowledged",
+      "deletionPolicy": "removed by lemma_storage_cleanup_done once Storage confirms the removal, or by FK cascade with the account (N299)"
+    },
+    "user_id": {
+      "classification": "command-managed",
+      "appPath": "src/data/live/adapter.ts removeDeletedPathFiles via lemma_storage_cleanup_pending / lemma_storage_cleanup_done (owner reads its own rows; written only by lemma_purge_project_rows)",
+      "mcpPath": "none: the MCP cannot purge a path or remove its files (N299)",
+      "exportPolicy": "excluded: storage keys of files already erased with their path, kept only until Storage removal is acknowledged",
+      "deletionPolicy": "removed by lemma_storage_cleanup_done once Storage confirms the removal, or by FK cascade with the account (N299)"
+    },
+    "bucket": {
+      "classification": "command-managed",
+      "appPath": "src/data/live/adapter.ts removeDeletedPathFiles via lemma_storage_cleanup_pending / lemma_storage_cleanup_done (owner reads its own rows; written only by lemma_purge_project_rows)",
+      "mcpPath": "none: the MCP cannot purge a path or remove its files (N299)",
+      "exportPolicy": "excluded: storage keys of files already erased with their path, kept only until Storage removal is acknowledged",
+      "deletionPolicy": "removed by lemma_storage_cleanup_done once Storage confirms the removal, or by FK cascade with the account (N299)"
+    },
+    "object_key": {
+      "classification": "command-managed",
+      "appPath": "src/data/live/adapter.ts removeDeletedPathFiles via lemma_storage_cleanup_pending / lemma_storage_cleanup_done (owner reads its own rows; written only by lemma_purge_project_rows)",
+      "mcpPath": "none: the MCP cannot purge a path or remove its files (N299)",
+      "exportPolicy": "excluded: storage keys of files already erased with their path, kept only until Storage removal is acknowledged",
+      "deletionPolicy": "removed by lemma_storage_cleanup_done once Storage confirms the removal, or by FK cascade with the account (N299)"
+    },
+    "project_id": {
+      "classification": "command-managed",
+      "appPath": "src/data/live/adapter.ts removeDeletedPathFiles via lemma_storage_cleanup_pending / lemma_storage_cleanup_done (owner reads its own rows; written only by lemma_purge_project_rows)",
+      "mcpPath": "none: the MCP cannot purge a path or remove its files (N299)",
+      "exportPolicy": "excluded: storage keys of files already erased with their path, kept only until Storage removal is acknowledged",
+      "deletionPolicy": "removed by lemma_storage_cleanup_done once Storage confirms the removal, or by FK cascade with the account (N299)"
+    },
+    "created_at": {
+      "classification": "command-managed",
+      "appPath": "src/data/live/adapter.ts removeDeletedPathFiles via lemma_storage_cleanup_pending / lemma_storage_cleanup_done (owner reads its own rows; written only by lemma_purge_project_rows)",
+      "mcpPath": "none: the MCP cannot purge a path or remove its files (N299)",
+      "exportPolicy": "excluded: storage keys of files already erased with their path, kept only until Storage removal is acknowledged",
+      "deletionPolicy": "removed by lemma_storage_cleanup_done once Storage confirms the removal, or by FK cascade with the account (N299)"
+    }
+  }
+}

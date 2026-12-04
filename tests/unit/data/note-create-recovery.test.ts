@@ -2,15 +2,17 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 vi.mock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url',()=>({default:'unused-worker'}));
 const mock=vi.hoisted(()=>({from:vi.fn()}));
-vi.mock('../../../src/data/live/client',()=>({liveClient:()=>({from:mock.from})}));
-vi.mock('../../../src/data/live/helpers',async original=>({...await original<typeof import('../../../src/data/live/helpers')>(),owner:async()=> 'owner-1'}));
+vi.mock('../../../src/data/live/client',()=>({liveClient:()=>({
+ auth:{getUser:async()=>({data:{user:{id:'owner-1'}},error:null})},
+ from:mock.from,
+})}));
 import {publishAuth} from '../../../src/data/authBoundary';
 import {LiveAdapter} from '../../../src/data/live/adapter';
 
 const input={projectSlug:'proofs',front:'Question',back:'Proof',type:'basic' as const,kind:'proof' as const};
 const offline={message:'Failed to fetch'};
 function fixture({committed=true,readError=false,throws=false,partial=false,error=offline as unknown,afterInsert=()=>{},afterRead=()=>{}}={}){
- const state={note:true,cards:[] as number[],reviews:0,deletes:0};
+ const state={note:false,cards:[] as number[],reviews:0,deletes:0};
  const reads:Record<string,unknown>[]=[],writes:string[]=[];
  mock.from.mockImplementation((table:string)=>{
   let action='read';let payload:unknown;const filters:Record<string,unknown>={};
@@ -20,18 +22,28 @@ function fixture({committed=true,readError=false,throws=false,partial=false,erro
    delete:()=>{action='delete';return q;},
    then:(resolve:(value:unknown)=>unknown,reject:(error:unknown)=>unknown)=>Promise.resolve().then(()=>{
     if(table==='projects')return {data:{id:'project-1'},error:null};
-    if(table==='notes'&&action==='insert'){writes.push('note insert');return {data:{id:'note-1',no:42},error:null};}
+    if(table==='notes'&&action==='insert'){
+     writes.push('note insert');state.note=true;
+     return {data:{id:'note-1',no:42},error:null};
+    }
     if(action==='delete'){state.deletes++;state.note=false;state.cards=[];state.reviews=0;return {data:null,error:null};}
     if(table==='cards'&&action==='insert'){
      writes.push('card insert');
-     if(committed){state.cards=(payload as {ord:number}[]).map(c=>c.ord);if(partial)state.cards=state.cards.slice(0,1);state.reviews=1;}
+     if(committed){
+      state.cards=(payload as {ord:number}[]).map(card=>card.ord);
+      if(partial)state.cards=state.cards.slice(0,1);
+      // Another client grades the visible card before the first client receives its response.
+      state.reviews=1;
+     }
      afterInsert();
      if(throws)throw new TypeError('Failed to fetch');
      return {data:null,error};
     }
     if(table==='cards'&&action==='read'){
      reads.push(filters);afterRead();
-     return readError?{data:null,error:offline}:{data:state.cards.map(ord=>({ord})),error:null};
+     return readError
+      ? {data:null,error:{code:'42501',message:'Read not permitted'}}
+      : {data:state.cards.map(ord=>({ord})),error:null};
     }
     throw new Error('Unexpected fixture request '+table+' '+action);
    }).then(resolve,reject),
@@ -44,8 +56,9 @@ describe('bug #1816 uncertain card creation is never compensated by deleting its
  afterEach(()=>vi.unstubAllGlobals());
  it('recovers a committed basic card after a lost acknowledgement and preserves a later grade',async()=>{
   const f=fixture();
-  await expect(new LiveAdapter().createNote(input)).resolves.toEqual({noteNo:42});
+  const [result]=await Promise.allSettled([new LiveAdapter().createNote(input)]);
   expect(f.state).toEqual({note:true,cards:[1],reviews:1,deletes:0});
+  expect(result).toEqual({status:'fulfilled',value:{noteNo:42}});
   expect(f.reads).toEqual([{user_id:'owner-1',note_id:'note-1'}]);
   expect(f.writes).toEqual(['note insert','card insert']);
  });
@@ -78,6 +91,13 @@ describe('bug #1816 uncertain card creation is never compensated by deleting its
   const f=fixture({committed:false});
   await expect(new LiveAdapter().createNote(input)).rejects.toMatchObject({code:'offline'});
   expect(f.state.deletes).toBe(0);
+ });
+ it('rejects a stale owner lookup after sign-out before reading or writing notes',async()=>{
+  publishAuth(null);
+  const f=fixture({error:null});
+  await expect(new LiveAdapter().createNote(input)).rejects.toMatchObject({code:'auth'});
+  expect(mock.from).not.toHaveBeenCalled();
+  expect(f.state.note).toBe(false);
  });
  it('rejects a retired auth generation before reconciliation without a read or delete',async()=>{
   const f=fixture({afterInsert:()=>publishAuth(null)});

@@ -70,11 +70,11 @@ test('the words before a typed equation order its readings', async ({page}) => {
     .toHaveAccessibleName('Insert equation x^{2}+y^{2}=1');
 });
 
-test('symbol names, commands and short forms take the slots; next words come without the idle symbols', async ({page}) => {
+test('symbol names can take the slots while idle prose keeps the strip clear of symbols', async ({page}) => {
   const {keyboard} = await openAnswer(page);
   const symbols = keyboard.getByRole('group', {name: 'Symbol suggestions', exact: true});
   const quick = keyboard.getByRole('group', {name: 'Quick math symbols', exact: true});
-  await expect(quick).toBeVisible();
+  await expect(quick).toHaveCount(0);
   await page.keyboard.type('For eps');
   await expect(symbols.getByRole('button', {name: 'Insert ε (Epsilon)', exact: true})).toBeVisible();
   await expect(quick).toHaveCount(0);
@@ -84,9 +84,7 @@ test('symbol names, commands and short forms take the slots; next words come wit
   await page.keyboard.press('Backspace');
   await page.keyboard.type('x ');
   // At a word boundary with next words, the words have the slots and ∀ ∈ ⇒ are not squeezed beside them.
-  const words = keyboard.getByRole('group', {name: 'Word suggestions', exact: true});
-  await expect(words.or(quick).first()).toBeVisible();
-  await expect.poll(async () => await words.count() + await quick.count()).toBe(1);
+  await expect(quick).toHaveCount(0);
 });
 
 test('equation mode is paper in the keys\' place: symbols as they are drawn, the equation on Read', async ({page, context}) => {
@@ -332,4 +330,43 @@ test('the keys follow the answer: a touch on the chat closes them, unless the ke
   await expect(keep).toHaveAttribute('aria-pressed', 'false');
   await chat.click({position: {x: 12, y: 12}});
   await expect(keyboard).toHaveCount(0);
+});
+
+test('equation paper submits only the complete symbol once per lift and skips over-budget paper', async ({page}) => {
+  test.setTimeout(60000);
+  // Observe only protocol counts, never the drawing, scores or answer. Real model and real user input.
+  await page.addInitScript(() => {
+    const counts={ready:false,submitted:0,completed:0};
+    Object.assign(window,{equationPaperProbe:counts});
+    const Original=window.Worker;
+    window.Worker=class extends Original {
+      constructor(url:string|URL, options?:WorkerOptions) {
+        super(url,options);
+        this.addEventListener('message', event=>{
+          if(event.data?.type==='ready'&&Array.isArray(event.data.classes))counts.ready=true;
+          if(event.data?.type==='result'&&'scores' in event.data)counts.completed++;
+        });
+      }
+      override postMessage(...args:Parameters<Worker['postMessage']>) {
+        if(args[0]?.type==='infer')counts.submitted++;
+        super.postMessage(...args);
+      }
+    };
+  });
+  const probe=()=>page.evaluate(()=>(window as Window&{equationPaperProbe:{ready:boolean;submitted:number;completed:number}}).equationPaperProbe);
+  await page.goto('/lemma/?demo=1&flags=v7Shell,tutorScratch#/settings?section=tutor');
+  await page.getByRole('switch',{name:'Draw single symbols',exact:true}).click();
+  const {keyboard}=await openAnswer(page);
+  await keyboard.getByRole('button',{name:'Equation mode',exact:true}).click();
+  await expect.poll(async()=>(await probe()).ready).toBe(true);
+  for(let i=0;i<13;i++){
+    await writeOnPaper(page,[[[15+i*3,20],[30+i*3,80]]]);
+    if(i<12)await expect.poll(async()=>(await probe()).completed).toBe(i+1);
+    expect((await probe()).submitted).toBe(Math.min(i+1,12));
+  }
+  const panel=page.getByRole('region',{name:'Equation mode',exact:true});
+  await expect(panel.getByRole('button',{name:/Insert symbol/})).toHaveCount(0);
+  await expect(panel.getByRole('button',{name:'Read equation',exact:true})).toBeEnabled();
+  await panel.getByRole('button',{name:'Undo stroke',exact:true}).click();
+  await expect.poll(async()=>(await probe()).completed).toBe(13);
 });

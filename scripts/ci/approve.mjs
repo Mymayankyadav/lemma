@@ -13,6 +13,11 @@
 //        by another session (see sessions.mjs) is ignored; per agent only the LATEST verdict counts;
 //      - no standing "Changes requested" and no changes-requested label (the author's push removes it);
 //      - fast-gate and scope green on the head; no S0 freeze, except for the incident's own fix PR.
+// v4 (tasks on the lemma-control board, see board.mjs): Ready is `Ready · Head: <sha>` + `Agent: <name>` by any valid
+// agent (a continuation builder may finish another agent's PR); approvals are order-signed (`Approve` then
+// `Order: <id> · Head: <sha> · Agent: codex-<id>`), from an order-reviewer issue in lemma-control, by an agent with no
+// `Agent:` commit trailer in the PR, one per order; 2 for a task with lock: true, else 1; the PR carries the `ready`
+// label and no `hold` label. Legacy N-items that are not on the board keep the rules above until Control retires them.
 // ALL_OPEN=1 (ci.yml, after a green main) evaluates every open PR labelled needs-review, oldest first, so approvals that
 // arrived during an S0 freeze are not left waiting for a new comment or check.
 // `rules:` PRs, reverts and calibration PRs are never merged here. The script reads everything through the API from
@@ -23,10 +28,9 @@ import { classifyTitle } from './scope.mjs';
 import { botToken, botOpts, requiredStates, classifyMergeError } from './automerge.mjs';
 import { renderFeedback, upsertFeedback } from './feedback.mjs';
 import { agentKey, validAgentName, NAME_FORMATS, chatParts } from './lib.mjs';
-import { parseVerdict, parseReady, effectiveVerdicts, needsReviewWanted, validReady, isTrusted } from './verdicts.mjs';
-import { reviewRequired } from './review-policy.mjs';
-import { effectiveHeadDate, verifiedBookkeepingShas } from './bookkeeping.mjs';
+import { forHead, parseVerdict, parseReady, effectiveVerdicts, needsReviewWanted, validReady, isTrusted } from './verdicts.mjs';
 import { loadSessions, saveSessions, checkSession, touchSession, lockMessage } from './sessions.mjs';
+import { loadBoard, boardTaskFor, reviewerOrderIds, commitTrailers, orderApprovals } from './board.mjs';
 
 export { parseVerdict, parseReady };
 
@@ -34,7 +38,8 @@ export { parseVerdict, parseReady };
  * Pure decision. ctx = {
  *   pr: { number, title, body, draft, state, baseRef, headSha, headRepo, labels: string[] },
  *   defaultBranch, repo, comments: [{ id, body, created_at, author_association }], headCommitDate (ISO),
- *   checks: { 'fast-gate', scope }, s0: number[], sessions?: {chat-<n>: {tag, seen}}, now?: ms }
+ *   checks: { 'fast-gate', scope }, s0: number[], sessions?: {chat-<n>: {tag, seen}}, now?: ms,
+ *   board?: tasks from board/tasks.json, boardError?: string, orders?: Set of reviewer order ids, trailers?: Set of names }
  * Returns { merge, reasons, approval, addChangesLabel, attempted, ignored: {invalid, locked}, needsReview }.
  */
 export function evaluateMerge(ctx) {
@@ -45,80 +50,109 @@ export function evaluateMerge(ctx) {
   const labels = new Set(pr.labels);
   const now = ctx.now ?? Date.now();
   const authorKey = line1 ? agentKey(line1.agent) : null;
+  const found = boardTaskFor(pr.number, pr.title, ctx.board);
+  const task = found ? ctx.board[found.id] : null;
+  if (kind === 'task' && !ctx.board) reasons.push(`the task board could not be read (${ctx.boardError || 'no board'}); the next event retries`);
   if (pr.state !== 'open') reasons.push('the PR is not open');
   if (pr.draft) reasons.push('the PR is a draft');
   if (pr.baseRef !== ctx.defaultBranch) reasons.push(`the base branch is ${pr.baseRef}, not ${ctx.defaultBranch}`);
   if (pr.headRepo && pr.headRepo !== ctx.repo) reasons.push('the head branch is in another repository');
-  if (!['item', 'bug', 'incident'].includes(kind)) reasons.push(`a "${kind ?? 'unknown'}" PR is not merged by CI (only N<id>, bug #n and incident #n PRs are; the Owner merges rules: PRs)`);
-  if (!line1) reasons.push('line 1 of the PR body is not "Agent: <name> · Item: <id>"');
+  if (!['item', 'bug', 'incident', 'task'].includes(kind) || (kind === 'task' && !task)) reasons.push(`a "${kind ?? 'unknown'}" PR is not merged by CI (only board tasks, N<id>, bug #n and incident #n PRs are; the Owner or Control merges rules: PRs)`);
+  if (!line1) reasons.push('line 1 of the PR body is not "Task: <ID> · Agent: <name>"');
   else if (line1.agent.toLowerCase() === 'ci') reasons.push('CI-opened PRs keep their own landing path');
   else if (!validAgentName(line1.agent)) reasons.push(`the PR's Agent name "${line1.agent}" is not valid (use ${NAME_FORMATS})`);
 
   const headAt = new Date(ctx.headCommitDate).getTime();
-  const v = effectiveVerdicts({ comments: ctx.comments, headAt, sessions: ctx.sessions || {}, now });
+  const comments = forHead(ctx.comments, pr.headSha);
+  const v = effectiveVerdicts({ comments, headAt, headSha: pr.headSha, sessions: ctx.sessions || {}, now });
   const standing = [...v.byAgent.values()];
-  const approvals = standing.filter((x) => x.kind === 'approve' && x.key !== authorKey);
+  const approvals = task
+    ? orderApprovals({ standing, head: pr.headSha, orders: ctx.orders, trailers: ctx.trailers }).filter((x) => x.key !== authorKey)
+    : standing.filter((x) => x.kind === 'approve' && x.key !== authorKey && x.format !== 'order');
+  const needed = task?.lock ? 2 : 1;
   const selfApprovals = standing.filter((x) => x.kind === 'approve' && x.key === authorKey);
   const changes = standing.filter((x) => x.kind === 'changes');
   const addChangesLabel = changes.length > 0 && !labels.has('changes-requested');
 
-  // v2.0: only PRs that touch production paths or turn a flag on need an independent Approve; the rest merge on the
-  // author's Ready (newer than the last push) once fast-gate and scope are green.
-  const needReview = ctx.reviewRequired !== false;
-  const ready = authorKey ? validReady({ comments: ctx.comments, headAt, authorKey, sessions: ctx.sessions || {}, now }) : null;
+  const ready = authorKey ? validReady({ comments, headAt, authorKey, headSha: pr.headSha, anyAuthor: !!task, sessions: ctx.sessions || {}, now }) : null;
+  if (!ready) {
+    reasons.push(task ? `there is no "Ready · Head: ${pr.headSha}" comment (with "Agent: <name>" on the next line) after the last push`
+      : `the author has not commented exactly "Ready · Agent: ${line1?.agent ?? '<author>'}" after the last push with the current Head footer`);
+  }
+  if (task) {
+    if (!labels.has('ready')) reasons.push('the ready label is missing (the builder adds it with Ready; fast-gate runs only with it)');
+    if (labels.has('hold')) reasons.push('the hold label is on: the Owner or Control is holding this PR');
+  }
   if (changes.length) {
     reasons.push(`changes were requested by ${changes[0].agent}: ${changes[0].what}`);
-  } else if (!needReview) {
-    if (!ready) reasons.push(`the author has not commented exactly "Ready · Agent: ${line1?.agent ?? '<author>'}" after the last push (no review is needed for this PR, Ready is enough)`);
+  } else if (task && approvals.length < needed) {
+    const stale = v.stale.filter((x) => x.kind === 'approve');
+    reasons.push(`${approvals.length} of ${needed} order-signed approval(s) on ${pr.headSha.slice(0, 7)}${task.lock ? ' (a 🔒 task needs 2, from different orders)' : ''}`);
+    for (const x of standing.filter((s) => s.kind === 'approve' && !approvals.includes(s))) {
+      const why = x.format !== 'order' ? 'it is not order-signed ("Approve", then "Order: <id> · Head: <sha> · Agent: codex-<id>")'
+        : x.agent !== `codex-${x.order}` ? `it is not signed codex-${x.order}`
+        : !ctx.orders?.has(x.order) ? `order ${x.order} is not a reviewer order in lemma-control`
+        : ctx.trailers?.has(x.agent) ? `${x.agent} has a commit in this PR`
+        : x.key === authorKey ? 'it has the same Agent name as the PR author' : 'another approval already uses that order';
+      reasons.push(`the approval by "${x.agent}" is ignored: ${why}`);
+    }
+    if (stale.length) reasons.push(`the approval by ${stale.pop().agent} is void: it names another head or predates the last push`);
   } else if (!approvals.length) {
     for (const s of selfApprovals) reasons.push(`the approval by "${s.agent}" is ignored: it has the same Agent name as the PR author`);
     // the valid formats and the lock message are explained once, in the agent-names comment
     for (const n of v.invalid) reasons.push(`the verdict by "${n}" is ignored: not a valid Agent name (see the agent-names comment)`);
     for (const l of v.locked) reasons.push(`a verdict by ${l.base} is ignored: that chat number is in use by another session (see the agent-names comment)`);
     if (v.stale.some((x) => x.kind === 'approve')) reasons.push(`the approval by ${v.stale.filter((x) => x.kind === 'approve').pop().agent} is void: a commit was pushed after it. Approve again after reviewing the new head`);
-    if (v.attempted) reasons.push('there is no valid approval (comment exactly "Approve · Agent: <your name>", with a valid name different from the PR author)');
+    if (v.attempted) reasons.push('there is no valid approval (comment exactly "Approve · Agent: <your name>", with a current Head footer and a valid name different from the PR author)');
   }
   if (labels.has('changes-requested') || addChangesLabel) reasons.push('the changes-requested label is present (the author\'s next push removes it; then a fresh approval is needed)');
   for (const n of ['fast-gate', 'scope']) if (ctx.checks[n] !== 'success') reasons.push(`${n} is ${ctx.checks[n] ?? 'missing'} on the current head (it must be green)`);
   const own = (ctx.s0 || []).some((n) => new RegExp(`^incident #${n}\\b`).test(pr.title));
   if ((ctx.s0 || []).length && !own) reasons.push(`merges are frozen by S0 incident(s) ${ctx.s0.map((n) => '#' + n).join(', ')}; only the incident's own fix PR ("incident #<n> …") merges`);
 
-  const needsReview = pr.state === 'open' && needsReviewWanted({ authorKey, comments: ctx.comments, headAt, checks: ctx.checks, labels, draft: pr.draft, isCi: authorKey === 'ci', sessions: ctx.sessions || {}, now, reviewRequired: needReview });
+  const needsReview = pr.state === 'open' && needsReviewWanted({ authorKey, comments, headAt, headSha: pr.headSha, anyAuthor: !!task, checks: ctx.checks, labels, draft: pr.draft, isCi: authorKey === 'ci', sessions: ctx.sessions || {}, now });
   return {
-    merge: reasons.length === 0 && (needReview ? approvals.length > 0 : !!ready),
-    reviewRequired: needReview,
-    reasons, approval: approvals[0] || null, ready: ready || null, addChangesLabel, attempted: v.attempted,
+    merge: reasons.length === 0 && !!ready && approvals.length >= needed,
+    reviewRequired: true, task: found?.id ?? null,
+    reasons, approval: approvals[0] || null, approvals, ready: ready || null, addChangesLabel, attempted: v.attempted,
     ignored: { invalid: v.invalid, locked: v.locked }, needsReview,
   };
 }
 
-/**
- * Pure: the squash commit message and the success note for a merge. A PR that needs no review (v2.0) has no approval,
- * so the text names the author's Ready instead (#895: reading res.approval.agent crashed the no-review merge).
- */
+// Produce success text only after both current signals have passed the gate.
 export function mergeTexts(res, prBody) {
+  if (!res.merge || !res.ready || !res.approval) throw new Error('Ready and approval required');
   const author = parseLine1(prBody || '')?.agent ?? 'unknown';
-  const by = res.approval ? `Approved by Agent: ${res.approval.agent}` : `No review required (v2.0); Ready by Agent: ${res.ready?.agent ?? author}`;
-  const note = res.approval ? `Merged by CI after the approval by ${res.approval.agent}.` : `Merged by CI on the author's Ready and green checks (no review required for this PR).`;
+  const names = (res.approvals?.length ? res.approvals : [res.approval]).map((a) => a.agent).join(', ');
+  const by = `Approved by Agent: ${names}`;
+  const note = `Merged by CI after the approval by ${names}.`;
   return { commitMessage: `Agent: ${author}\n${by}\nMerged by CI (scripts/ci/approve.mjs).`, note };
 }
 
 async function loadContext(number) {
   const pr = await api('GET', repoPath(`/pulls/${number}`));
   const comments = await paginate(repoPath(`/issues/${number}/comments`));
-  // v1.9: a CI bookkeeping merge (autoresolve) does not void Ready or approvals
-  const prCommits = await paginate(repoPath(`/pulls/${number}/commits`));
-  const headAt = effectiveHeadDate(prCommits, await verifiedBookkeepingShas(prCommits, api, repoPath));
+  const headAt = Date.parse((await api('GET', repoPath(`/commits/${pr.head.sha}`))).commit.committer.date);
   const checks = await requiredStates(pr.head.sha);
-  const review = reviewRequired(await paginate(repoPath(`/pulls/${number}/files`)));
+
   const incidents = await paginate(repoPath('/issues?state=open&labels=S0,incident'));
   const line1 = parseLine1(pr.body || '');
   const chatNames = new Set([line1?.agent, ...comments.map((c) => parseVerdict(c.body)?.agent || parseReady(c.body)?.agent)].filter((n) => n && chatParts(n)));
   const reg = chatNames.size ? await loadSessions() : { issue: null, map: {} };
+  let board = null;
+  let boardError = null;
+  let orders = new Set();
+  let trailers = new Set();
+  try { board = await loadBoard(); } catch (e) { boardError = e.message; console.log(`::warning::${e.message}`); }
+  if (boardTaskFor(number, pr.title, board)) {
+    orders = await reviewerOrderIds(api);
+    trailers = commitTrailers(await paginate(repoPath(`/pulls/${number}/commits`)));
+  }
   return {
+    board, boardError, orders, trailers,
     pr: { number, title: pr.title, body: pr.body || '', draft: pr.draft, state: pr.state, baseRef: pr.base.ref, headSha: pr.head.sha, headRepo: pr.head.repo?.full_name, labels: pr.labels.map((l) => l.name) },
     defaultBranch: process.env.DEFAULT_BRANCH || (await api('GET', repoPath(''))).default_branch,
-    repo: REPO, comments, headCommitDate: new Date(headAt).toISOString(), checks, reviewRequired: review.required,
+    repo: REPO, comments, headCommitDate: new Date(headAt).toISOString(), checks,
     s0: process.env.SELFTEST_IGNORE_S0 === 'true' ? [] : incidents.filter((i) => !i.pull_request).map((i) => i.number),
     sessions: reg.map, registry: reg.issue,
   };

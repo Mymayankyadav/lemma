@@ -2,7 +2,9 @@
 export const PAD_PAPER = {width: 640, height: 400} as const;
 export const PAD_INK_LIMIT = {strokes: 96, points: 256, undo: 16} as const;
 
-export interface PadPoint {readonly x: number; readonly y: number}
+export type PadBrush = {readonly width: number; readonly accent: boolean};
+/** Only a stroke's first point carries its brush. Old XY-only strokes use the drawing's default brush. */
+export interface PadPoint {readonly x: number; readonly y: number; readonly brush?: PadBrush}
 export type PadStroke = readonly PadPoint[];
 export type PadStrokes = readonly PadStroke[];
 export interface PadInkHistory {
@@ -27,7 +29,18 @@ function validStroke(stroke: unknown): stroke is PadStroke {
 export function initializePadInk(strokes: unknown = []): PadInkHistory | null {
   if (!Array.isArray(strokes) || strokes.length > PAD_INK_LIMIT.strokes
       || !Array.from(strokes).every(validStroke)) return null;
-  return {strokes: strokes.map(stroke => stroke.map(({x, y}: PadPoint) => ({x, y}))), undo: []};
+  return {strokes: strokes.map((stroke: PadStroke) => withPadStrokeBrush(
+    stroke.map(({x,y}) => ({x,y})), checkedBrush(stroke[0].brush)
+  )), undo: []};
+}
+
+function checkedBrush(brush?: PadBrush): PadBrush | undefined {
+  if (!brush || !Number.isFinite(brush.width) || brush.width < 1 || brush.width > 20 || typeof brush.accent !== 'boolean') return undefined;
+  return {width:brush.width,accent:brush.accent};
+}
+
+export function withPadStrokeBrush(stroke: PadStroke, brush?: PadBrush): PadStroke {
+  return brush && stroke.length && stroke[0].brush !== brush ? [{...stroke[0],brush},...stroke.slice(1)] : stroke;
 }
 
 export function paperPoint(clientX: number, clientY: number,

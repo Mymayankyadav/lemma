@@ -1,0 +1,36 @@
+:where(html[data-v7]) .v7-capacity-painter {
+ display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--v7-space-1);margin-block:var(--v7-space-3);
+}
+:where(html[data-v7]) .v7-capacity-painter label {
+ display:grid;justify-items:center;gap:var(--v7-space-1);font-size:var(--v7-type-caption);text-align:center;
+}
+:where(html[data-v7]) .v7-capacity-painter input {
+ writing-mode:vertical-lr;direction:rtl;inline-size:96px;block-size:100%;min-block-size:28px;accent-color:var(--v7-role-action-bg);
+}
+:where(html[data-v7]) .v7-capacity-presets {display:flex;flex-wrap:wrap;gap:var(--v7-space-1);}
+
+:where(html[data-v7]) .v7-capacity-painter[data-brush] label {
+ grid-template-rows:1fr auto auto;align-items:end;min-inline-size:0;overflow-wrap:anywhere;
+}
+:where(html[data-v7]) .v7-capacity-range {
+ position:relative;justify-self:stretch;block-size:96px;border-radius:var(--v7-radius-1);
+}
+:where(html[data-v7]) .v7-capacity-rail {
+ position:absolute;inset:var(--v7-space-1) 0;pointer-events:none;
+}
+:where(html[data-v7]) .v7-capacity-rail::before {
+ content:"";position:absolute;inset-block:0;inset-inline-start:50%;border-inline-start:var(--v7-hairline) solid var(--v7-role-border-subtle);
+}
+:where(html[data-v7]) .v7-capacity-rail::after {
+ content:"";position:absolute;inset-inline:var(--v7-space-1);inset-block-end:var(--v7-capacity-level);
+ block-size:var(--v7-space-2);transform:translateY(50%);
+ border-block-start:var(--v7-ring) solid var(--v7-role-action-bg);border-radius:var(--v7-radius-2) var(--v7-radius-2) 0 0;
+}
+:where(html[data-v7]) .v7-capacity-range[data-empty] .v7-capacity-rail::after {border-color:var(--v7-role-border-default);}
+:where(html[data-v7]) .v7-capacity-painter[data-brush] input {
+ position:absolute;inset:0;inline-size:100%;block-size:100%;min-block-size:0;
+ margin:0;opacity:0;cursor:ns-resize;touch-action:none;
+}
+:where(html[data-v7]) .v7-capacity-range:has(input:focus-visible) {
+ outline:var(--v7-focus-width) solid var(--v7-role-focus-ring);outline-offset:var(--v7-focus-gap);
+}

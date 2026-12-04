@@ -4,6 +4,7 @@ import { settings, packet } from '../packet.ts';
 import { day, ui, display } from '../derive.ts';
 import { cut, capped, date, pageRange, number, validPdfPageIndex } from '../text.ts';
 import { sourceLine } from '../v3.ts';
+import {readExam} from '../exam.ts';
 import {readStudyRecords} from './study-read.ts';
 import {readTaskRecords} from './task-read.ts';
 import {registeredResources,readRegisteredResource} from './registry.ts';
@@ -11,17 +12,22 @@ import {readNotificationRecords} from './notification-read.ts';
 import {readCalendarOverlaps} from './calendar-read.ts';
 import {readContext,CONTEXT_WHAT} from './context-read.ts';
 import {signedSourceUpload} from './source-upload.ts';
+import {quickCaptureFile,readQuickCaptures} from './quick-captures.ts';
 import {readAdaptive,flagOn} from '../adaptive.ts';
 import {ATLAS_READS} from '../atlas.ts';
 import {readAtlasWorker,readAtlasTagSuggestions} from './atlas-worker-read.ts';
 
 export async function get(c: Context, a:any):Promise<string>{
+  if(a.what==='exam')return readExam(c,a);
   if(a.what==='resources')return registeredResources(c);
   if(a.what==='atlas_worker')return readAtlasWorker(c,a);
   if(a.what==='atlas_tag_suggestions')return readAtlasTagSuggestions(c,a);
   if(['time','queue','feasibility','forecast','node','calibration',...ATLAS_READS].includes(a.what))return readAdaptive(c,a);
   if(a.what==='calendar_overlaps')return readCalendarOverlaps(c,a);
   if(a.what==='source_upload')return signedSourceUpload(c,a);
+  if(a.what==='quick_captures')return readQuickCaptures(c,a);
+  // The connector returns a capture's image inline (server.ts); a direct call gets its text form.
+  if(a.what==='quick_capture_file')return (await quickCaptureFile(c,a.id)).map(x=>x.type==='text'?x.text:'[image '+x.mimeType+']').join('\n');
   if((CONTEXT_WHAT as readonly string[]).includes(a.what))return readContext(c,a);
   if(['push_devices','notify_holds','notifications'].includes(a.what))
     return readNotificationRecords(c,a,'get');

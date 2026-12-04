@@ -34,8 +34,6 @@
  /* Recall chart. Grade colours follow the review grade dock. */
  :where(html[data-v7]) .v7-recall {position:relative;margin:0;display:grid;gap:var(--v7-space-2);}
  :where(html[data-v7]) .v7-recall svg {display:block;width:100%;max-width:640px;height:auto;overflow:visible;}
- /* N157 · V08: an empty full-width line the chart measures itself against (the drawing is at most 640 px). */
- :where(html[data-v7]) .v7-recall-measure {position:absolute;inset:0 0 auto 0;height:0;}
  :where(html[data-v7]) .v7-recall-grid {stroke:var(--v7-role-border-subtle);stroke-width:1;}
  :where(html[data-v7]) .v7-recall-mid {stroke:var(--v7-role-border-default);stroke-width:1;}
  :where(html[data-v7]) .v7-recall-target {stroke:var(--v7-role-text-secondary);stroke-width:1;stroke-dasharray:4 3;}
@@ -59,12 +57,19 @@
  /* Editor. */
  :where(html[data-v7]) .v7-editor {display:grid;gap:var(--v7-space-4);}
  :where(html[data-v7]) .v7-editor-write,:where(html[data-v7]) .v7-editor-preview {display:grid;gap:var(--v7-space-3);align-content:start;min-width:0;}
- :where(html[data-v7]) .v7-editor-split {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--v7-space-5);}
+ :where(html[data-v7]) .v7-editor-split {display:grid;grid-template-columns:minmax(0,1fr);gap:var(--v7-space-5);}
+ :where(html[data-v7]) .v7-editor-split:has(.v7-editor-preview) {grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
  :where(html[data-v7]) .v7-editor-text {min-height:calc(3 * 1.6em + var(--v7-space-4));resize:none;font:400 var(--v7-type-reading)/1.6 var(--v7-serif);}
  :where(html[data-v7]) .v7-editor-key-edge {position:relative;min-width:0;}
  :where(html[data-v7]) .v7-editor-key-edge::after {content:"";position:absolute;inset:0 0 0 auto;width:var(--v7-space-3);pointer-events:none;background:linear-gradient(to right,transparent,var(--v7-role-surface-overlay));}
  :where(html[data-v7]) .v7-editor-keys {display:flex;gap:var(--v7-space-1);overflow-x:auto;padding:var(--v7-space-1) var(--v7-space-4) var(--v7-space-1) var(--v7-space-1);scrollbar-width:thin;}
- :where(html[data-v7]) .v7-editor-key {flex:none;min-width:var(--v7-touch);min-height:var(--v7-touch);padding:0 var(--v7-space-2);border:var(--v7-hairline) solid var(--v7-role-border-default);border-radius:var(--v7-radius-2);background:var(--v7-role-surface-muted);color:var(--v7-role-text-primary);font:500 var(--v7-type-supporting)/1 var(--v7-sans);cursor:pointer;}
+ :where(html[data-v7][data-v7-beta]) .v7-editor-key-edge::after {content:none;}
+ :where(html[data-v7][data-v7-beta]) .v7-editor-keys {overscroll-behavior-inline:contain;scroll-padding-inline:var(--v7-space-5);}
+ :where(html[data-v7]) .v7-editor-key-cue {display:none;position:absolute;inset-block:0;inset-inline-end:0;width:var(--v7-space-8);place-items:center end;pointer-events:none;
+  color:var(--v7-role-text-secondary);background:linear-gradient(to right,transparent,var(--v7-role-surface-overlay) var(--v7-space-4));}
+ :where(html[data-v7]) [data-more-keys] > .v7-editor-key-cue {display:grid;}
+ :where(html[data-v7]) .v7-editor-key-cue svg {width:var(--v7-space-4);height:var(--v7-space-4);}
+ :where(html[data-v7]) .v7-editor-key {flex:none;min-width:var(--v7-touch);min-height:var(--v7-touch);padding:0 var(--v7-space-2);border:var(--v7-hairline) solid var(--v7-role-border-default);border-radius:var(--v7-radius-2);background:var(--v7-role-surface-raised);color:var(--v7-role-text-primary);font:500 var(--v7-type-supporting)/1 var(--v7-sans);cursor:pointer;}
  :where(html[data-v7]) .v7-editor-preview {padding:var(--v7-space-4);border:var(--v7-hairline) solid var(--v7-role-border-subtle);border-radius:var(--v7-radius-3);background:var(--v7-role-surface-raised);}
  :where(html[data-v7]) .v7-editor-front {font:400 1.375rem/1.45 var(--v7-serif);overflow-wrap:anywhere;}
  :where(html[data-v7]) .v7-editor-back {font:400 1.125rem/1.6 var(--v7-serif);overflow-wrap:anywhere;}

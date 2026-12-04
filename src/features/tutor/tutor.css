@@ -65,10 +65,12 @@
 .lemma-tutor .note{align-self:center;display:flex;align-items:center;gap:10px;font:600 var(--v7-type-caption)/1.3 var(--v7-sans);letter-spacing:.08em;text-transform:uppercase;color:var(--v7-role-text-tertiary);text-align:center}
 .lemma-tutor .note::before,.lemma-tutor .note::after{content:"";width:24px;height:1px;background:var(--v7-role-border-subtle)}
 .lemma-tutor .note.strong{color:var(--v7-role-text-secondary)}
-.lemma-tutor .note button{border:0;background:var(--v7-role-surface-muted);border-radius:9999px;padding:6px 12px;font:600 var(--v7-type-caption) var(--v7-sans);letter-spacing:0;text-transform:none;color:var(--v7-role-text-primary)}
+.lemma-tutor .note button{border:var(--v7-hairline) solid var(--v7-role-border-default);background:var(--v7-role-surface-raised);border-radius:9999px;padding:6px 12px;font:600 var(--v7-type-caption) var(--v7-sans);letter-spacing:0;text-transform:none;color:var(--v7-role-text-primary)}
 /* ── composer ── */
 .lemma-tutor .composer{flex:none;padding:4px 0 6px}
 .lemma-tutor .composer textarea{flex:1;min-width:0;height:44px;max-height:120px;border:0;background:transparent;padding:11px 0;color:var(--v7-role-text-primary);font:400 var(--v7-type-body)/1.4 var(--v7-sans);resize:none;caret-color:var(--v7-role-action-bg);overflow-y:auto;outline:none}
+/* N232: the browser sizes the plain answer box to its text, so a tap never measures scrollHeight. */
+@supports (field-sizing: content) {.lemma-tutor .composer textarea{field-sizing:content;height:auto;min-height:44px}}
 .lemma-tutor .composer textarea:focus-visible{outline:none;box-shadow:none}
 .lemma-tutor textarea::placeholder{color:var(--v7-role-text-disabled)}
 .lemma-tutor .send{flex:none;width:var(--v7-touch);height:var(--v7-touch);border:0;border-radius:9999px;background:var(--v7-role-action-bg);color:var(--v7-role-text-on-action);display:grid;place-items:center}
@@ -96,7 +98,7 @@
 .lemma-tutor .rows{display:flex;flex-direction:column;padding:0 0 2px}
 .lemma-tutor .row{display:flex}
 .lemma-tutor .k{position:relative;isolation:isolate;flex:1 1 0;min-width:0;height:var(--cell);border:0;background:transparent;padding:0;color:var(--v7-role-text-primary);display:grid;place-items:center;font:400 24px/1 var(--v7-sans);transition:none;--capl:3px;--capr:3px}
-.lemma-tutor .k::before{content:"";position:absolute;z-index:-1;top:4px;bottom:4px;left:var(--capl);right:var(--capr);border-radius:8px;background:var(--key);box-shadow:var(--v7-shadow-1)}
+.lemma-tutor .k::before{content:"";position:absolute;z-index:-1;top:4px;bottom:4px;left:var(--capl);right:var(--capr);border-radius:8px;background:var(--tutor-key-press,var(--key));box-shadow:var(--v7-shadow-1)}
 .lemma-tutor .k:active{transform:none}
 .lemma-tutor .k.down::before{background:var(--key-down)}
 .lemma-tutor .k .kl{pointer-events:none;position:absolute;top:0;bottom:0;left:var(--capl);right:var(--capr);display:grid;place-items:center}
@@ -105,7 +107,7 @@
 .lemma-tutor .k.mid{font:500 16px/1 var(--v7-glyph)}
 .lemma-tutor .k.w15{flex-grow:1.5}
 .lemma-tutor .k.fn{color:var(--v7-role-text-primary)}
-.lemma-tutor .k.fn::before{background:var(--key-fn)}
+.lemma-tutor .k.fn::before{background:var(--tutor-key-press,var(--key-fn))}
 .lemma-tutor .k.fn.down::before{background:var(--key-down)}
 .lemma-tutor .k.fn svg,.lemma-tutor .k.go svg{width:24px;height:24px;pointer-events:none}
 .lemma-tutor .k.lbl{font:600 15px/1 var(--v7-sans)}
@@ -113,7 +115,7 @@
 .lemma-tutor .k.fn.lit{color:var(--v7-role-selection-fg)}
 .lemma-tutor .k.pill::before{border-radius:9999px}
 .lemma-tutor .k.go{color:var(--v7-role-text-on-action);flex-grow:1.5}
-.lemma-tutor .k.go::before{background:var(--v7-role-action-bg);border-radius:9999px;box-shadow:none}
+.lemma-tutor .k.go::before{background:var(--tutor-key-press,var(--v7-role-action-bg));border-radius:9999px;box-shadow:none}
 .lemma-tutor .k.go.down::before{background:var(--v7-role-action-bg);filter:brightness(1.15)}
 .lemma-tutor .k.space{flex-grow:4.6}
 .lemma-tutor .k.space .kl{font:500 11px var(--v7-sans);letter-spacing:.16em;color:var(--v7-role-text-disabled);text-transform:uppercase;opacity:.75}
@@ -131,7 +133,7 @@
 .lemma-tutor .row.catbar{align-items:center}
 .lemma-tutor .k.abc{flex:0 0 74px}
 .lemma-tutor .cats{flex:1;min-width:0;display:flex;align-items:center;gap:2px;overflow-x:auto;scrollbar-width:none;height:var(--cell);padding:0 4px;mask-image:linear-gradient(90deg,transparent 0,#000 8px,#000 calc(100% - 8px),transparent)}
-.lemma-tutor .cats button{flex:none;height:36px;padding:0 12px;border:0;border-radius:9999px;background:transparent;font:600 13.5px var(--v7-sans);color:var(--v7-role-text-tertiary)}
+.lemma-tutor .cats button{flex:none;height:36px;padding:0 12px;border:0;border-radius:9999px;background:transparent;font:600 13.5px var(--v7-sans);color:var(--v7-role-text-secondary)}
 .lemma-tutor .cats button.cur{background:var(--key);color:var(--v7-role-text-primary);box-shadow:var(--v7-shadow-1)}
 .lemma-tutor .row.catbar .k.bk{flex:0 0 66px}
 .lemma-tutor{font-feature-settings:"lnum" 1,"tnum" 0;text-rendering:optimizeLegibility}
@@ -148,9 +150,9 @@
 
 /* session rail (Segmented, 4 parts) */
 .lemma-tutor .rail{flex:none;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;padding:var(--v7-space-3) 0 0}
-.lemma-tutor .seg-r{min-height:56px;border:1px solid var(--v7-role-border-subtle);border-radius:var(--v7-radius-3);background:var(--v7-role-surface-muted);padding:6px 8px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;text-align:left;min-width:0}
+.lemma-tutor .seg-r{min-height:56px;border:1px solid var(--v7-role-border-subtle);border-radius:var(--v7-radius-3);background:var(--v7-role-state-hover);padding:6px 8px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;text-align:left;min-width:0}
 .lemma-tutor .seg-r b{font:600 var(--v7-type-supporting)/1.2 var(--v7-sans);color:var(--v7-role-text-secondary)}
-.lemma-tutor .seg-r small{font:500 var(--v7-type-caption)/1.2 var(--v7-sans);color:var(--v7-role-text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.lemma-tutor .seg-r small{font:500 var(--v7-type-caption)/1.2 var(--v7-sans);color:var(--v7-role-text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .lemma-tutor .seg-r.cur{background:var(--v7-role-selection-subtle);border-color:transparent}
 .lemma-tutor .seg-r.cur b,.lemma-tutor .seg-r.cur small{color:var(--v7-role-selection-fg)}
 .lemma-tutor .seg-r.done{background:var(--v7-role-status-success-subtle);border-color:transparent}
@@ -163,7 +165,7 @@
 .lemma-tutor .msg.a .bd p{margin:0 0 10px}.lemma-tutor .msg.a .bd p:last-child{margin:0}
 .lemma-tutor .ans{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .lemma-tutor .ctag{font:600 var(--v7-type-caption) var(--v7-sans);color:var(--v7-role-text-tertiary)}
-.lemma-tutor .chip{display:inline-flex;align-items:center;gap:8px;min-height:28px;padding:0 12px;border-radius:9999px;border:0;background:var(--v7-role-surface-muted);color:var(--v7-role-text-secondary);font:500 var(--v7-type-supporting)/1 var(--v7-sans);white-space:nowrap;max-width:100%}
+.lemma-tutor .chip{display:inline-flex;align-items:center;gap:8px;min-height:28px;padding:0 12px;border-radius:9999px;border:var(--v7-hairline) solid var(--v7-role-border-default);background:var(--v7-role-surface-raised);color:var(--v7-role-text-secondary);font:500 var(--v7-type-supporting)/1 var(--v7-sans);white-space:nowrap;max-width:100%}
 .lemma-tutor .chip.subjchip{background:var(--subject-subtle);color:var(--v7-role-text-primary)}
 .lemma-tutor .chip.subjchip .sd{margin:0}
 .lemma-tutor .sd{width:10px;height:10px;border-radius:50%;background:var(--subject);flex:none;display:inline-block;margin-right:8px;vertical-align:middle}
@@ -191,7 +193,7 @@
 .lemma-tutor .cta{min-height:56px;}
 .lemma-tutor .cta svg{width:20px;height:20px}
 .lemma-tutor .duo{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:12px}
-.lemma-tutor .btn{display:inline-flex;align-items:center;justify-content:center;min-height:var(--v7-button);padding:0 20px;border:0;border-radius:var(--v7-radius-3);background:var(--v7-role-surface-muted);color:var(--v7-role-text-primary);font:600 var(--v7-type-body) var(--v7-sans)}
+.lemma-tutor .btn{display:inline-flex;align-items:center;justify-content:center;min-height:var(--v7-button);padding:0 20px;border:var(--v7-hairline) solid var(--v7-role-border-default);border-radius:var(--v7-radius-3);background:var(--v7-role-surface-raised);color:var(--v7-role-text-primary);font:600 var(--v7-type-body) var(--v7-sans)}
 .lemma-tutor .btn.primary{background:var(--v7-role-action-bg);color:var(--v7-role-text-on-action)}
 .lemma-tutor .btn.primary:active{background:var(--v7-role-action-hover)}
 .lemma-tutor .btn.small{min-height:var(--v7-touch)}
@@ -230,12 +232,12 @@
 .lemma-tutor .kb {flex:none; overflow-x:clip;}
 .lemma-tutor .kb .strip {flex:none;}
 .lemma-tutor .kb .grid {scrollbar-width:thin; scrollbar-color:var(--v7-role-border-default) transparent;}
-.lemma-tutor.v7-page:has(.keyboard-composer) {overflow-y:auto; scroll-padding-top:calc(52px + var(--v7-safe-top,env(safe-area-inset-top)));}
-.lemma-tutor.v7-page:has(.keyboard-composer[data-keyboard="math"]) {
+.lemma-tutor.v7-page[data-tutor-composer] {overflow-y:auto; scroll-padding-top:calc(52px + var(--v7-safe-top,env(safe-area-inset-top)));}
+.lemma-tutor.v7-page[data-tutor-composer][data-tutor-keyboard] {
   overflow:clip;
   overflow-anchor:none;
 }
-.lemma-tutor:has(.keyboard-composer[data-keyboard="math"]) .chat {min-height:0;}
+.lemma-tutor[data-tutor-composer][data-tutor-keyboard] .chat {min-height:0;}
 .lemma-tutor .kb .k.space {touch-action: none;}
 .lemma-tutor .kb .k:active::before {background: var(--key-down);}
 .lemma-tutor .tb:disabled, .lemma-tutor .k:disabled {opacity: .4;}
@@ -304,7 +306,7 @@
 .lemma-tutor .tutor-session-progress {
  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--v7-space-1);height:3px;flex:none;
 }
-.lemma-tutor .tutor-session-progress span {background:var(--v7-role-border-subtle);}
+.lemma-tutor .tutor-session-progress span {background:var(--progress-track);}
 .lemma-tutor .tutor-session-progress span[data-reached] {background:var(--v7-role-selection-fg);}
 .lemma-tutor .tutor-start {
  display:grid;gap:var(--v7-space-2);padding:var(--v7-space-3);border-radius:var(--v7-radius-3);
@@ -316,12 +318,30 @@
  font:400 var(--v7-type-supporting)/1.4 var(--v7-sans);color:var(--v7-role-text-secondary);
 }
 .lemma-tutor .tutor-start-actions {display:flex;gap:var(--v7-space-2);align-items:center;}
+.lemma-tutor .tutor-overview-canvas {display:grid;gap:var(--v7-space-3);}
+.lemma-tutor .tutor-overview-canvas .tutor-start,
+.lemma-tutor .tutor-start-info {padding:var(--v7-space-4);}
+.lemma-tutor .tutor-overview-canvas .tutor-start-goal {display:block;overflow:visible;margin-block-start:var(--v7-space-1);}
+.lemma-tutor .tutor-overview-canvas .tutor-start-actions {flex-wrap:wrap;}
+.lemma-tutor .tutor-start-info {
+ display:grid;gap:var(--v7-space-2);min-width:0;overflow-wrap:anywhere;
+ border:var(--v7-hairline) solid var(--v7-role-border-subtle);
+ border-radius:var(--v7-radius-3);background:var(--v7-role-surface-raised);
+}
+.lemma-tutor .tutor-start-info h2 {margin:0;font:600 var(--v7-type-subhead)/var(--v7-leading-subhead) var(--v7-sans);}
+.lemma-tutor .tutor-start-info :is(p,ol) {margin:0;}
+.lemma-tutor .tutor-start-info p {color:var(--v7-role-text-secondary);}
+.lemma-tutor .tutor-start-info ol {list-style:decimal;padding-inline-start:var(--v7-space-5);}
+.lemma-tutor .tutor-start-info li {padding-block:var(--v7-space-1);padding-inline-start:var(--v7-space-1);}
+.lemma-tutor .tutor-start-info li[aria-current="step"] {color:var(--v7-role-selection-fg);font-weight:600;}
+.lemma-tutor .tutor-start-info li small {display:inline-block;margin-inline-start:var(--v7-space-2);font-size:var(--v7-type-caption);}
+.lemma-tutor .tutor-start-info .v7-button {justify-self:start;}
 .lemma-tutor .tutor-pinned {
  min-height:40px;display:flex;align-items:center;gap:var(--v7-space-2);margin-top:var(--v7-space-2);
  padding:var(--v7-space-2);border-radius:var(--v7-round);background:var(--v7-role-surface-raised);
  text-align:left;font-size:var(--v7-type-caption);flex:none;
 }
-.lemma-tutor .tutor-pinned span {font-weight:600;text-transform:uppercase;color:var(--v7-role-selection-fg);white-space:nowrap;}
+.lemma-tutor .tutor-pinned > span {font-weight:600;text-transform:uppercase;color:var(--v7-role-selection-fg);white-space:nowrap;}
 .lemma-tutor .tutor-pinned strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;}
 .lemma-tutor .msg.a {width:100%;font:400 var(--v7-type-reading)/1.52 var(--v7-serif);}
 .lemma-tutor .tbar {grid-template-columns:repeat(auto-fit,minmax(max(var(--v7-touch),calc(var(--v7-type-caption) * 4)),1fr));gap:var(--v7-space-1);padding:var(--v7-space-1);}
@@ -343,10 +363,6 @@
 .lemma-tutor .tutor-image-thumb img {max-width:100%;max-height:160px;border-radius:var(--v7-radius-2);object-fit:contain;}
 .lemma-tutor .tutor-image-view {max-height:70dvh;overflow:auto;}
 .lemma-tutor .tutor-image-view img {max-width:none;min-width:100%;object-fit:contain;}
-@media (max-width:699px) {
- /* N221: the phone keyboard's row, strip and bottom sizes live in keyboard.css (Gboard's measured geometry). */
- .lemma-tutor .tutor-header-clock {display:none;}
-}
 
 @container tutor-composer (max-width:17.5rem) {
  .lemma-tutor .tbar {grid-template-columns:repeat(3,minmax(0,1fr));}
@@ -355,16 +371,16 @@
 /* On short wide screens, keep the transcript independently scrollable beside
    the keyboard while the title and session progress span both columns. */
 @media (min-width:560px) and (max-height:559px) and (orientation:landscape) {
-  .lemma-tutor.v7-page:has(.keyboard-composer[data-keyboard="math"]) {
+  .lemma-tutor.v7-page[data-tutor-composer][data-tutor-keyboard] {
     display:grid;
     grid-template-columns:minmax(0, 1fr) minmax(0, 1.45fr);
     grid-template-rows:auto auto auto minmax(0, 1fr);
     column-gap:var(--v7-space-3);
   }
-  .lemma-tutor:has(.keyboard-composer[data-keyboard="math"]) :is(.tutor-header,.tutor-session-progress) {grid-column:1 / -1;}
-  .lemma-tutor:has(.keyboard-composer[data-keyboard="math"]) .tutor-pinned {grid-area:3 / 1;}
-  .lemma-tutor:has(.keyboard-composer[data-keyboard="math"]) .chat {grid-area:4 / 1;max-height:none;}
-  .lemma-tutor:has(.keyboard-composer[data-keyboard="math"]) > .composer-status {grid-area:3 / 2;}
+  .lemma-tutor[data-tutor-composer][data-tutor-keyboard] :is(.tutor-header,.tutor-session-progress) {grid-column:1 / -1;}
+  .lemma-tutor[data-tutor-composer][data-tutor-keyboard] .tutor-pinned {grid-area:3 / 1;}
+  .lemma-tutor[data-tutor-composer][data-tutor-keyboard] .chat {grid-area:4 / 1;max-height:none;}
+  .lemma-tutor[data-tutor-composer][data-tutor-keyboard] > .composer-status {grid-area:3 / 2;}
   .lemma-tutor .keyboard-composer[data-keyboard="math"] {grid-area:4 / 2;align-self:end;min-width:0;}
   .lemma-tutor .keyboard-composer[data-keyboard="math"] :is(.composer textarea,.tutor-answer-editor) {max-height:44px;}
 }
@@ -395,7 +411,7 @@
 .lemma-tutor .tutor-composer-tools [data-tutor-send] {margin-inline-start:auto;isolation:isolate;color:var(--v7-role-text-on-action);}
 .lemma-tutor .tutor-composer-tools [data-tutor-send]::before {content:"";position:absolute;z-index:-1;inset:5px;border-radius:inherit;background:var(--v7-role-action-bg);}
 .lemma-tutor .tutor-composer-tools [data-tutor-send] svg {inline-size:var(--tutor-composer-send-size);block-size:var(--tutor-composer-send-size);}
-.lemma-tutor .tutor-composer-tools [data-tutor-send]:disabled::before {background:var(--v7-role-surface-muted);}
+.lemma-tutor .tutor-composer-tools [data-tutor-send]:disabled::before {background:var(--v7-role-surface-track);}
 .lemma-tutor .tutor-composer-tools [data-unfinished-drawing] {color:var(--v7-role-selection-fg);}
 .lemma-tutor .tutor-composer-tools [data-unfinished-drawing]::after {content:"";position:absolute;inset-block-start:8px;inset-inline-end:7px;
  width:6px;height:6px;border-radius:50%;background:currentColor;}
@@ -446,3 +462,8 @@
 @media (pointer:coarse) {
  .lemma-tutor .msg[data-tutor-message] {-webkit-touch-callout:none;user-select:none;}
 }
+
+.lemma-tutor .note button:hover,
+.lemma-tutor :is(.chip,.btn):not(:disabled):hover {background:var(--v7-role-state-hover);}
+
+.lemma-tutor :is(.who,.tutor-image-status) {display:none;}

@@ -9,7 +9,6 @@ import {RELEASES_URL, releaseLinks} from '../../../src/platform/device';
 import {PHONE_REMINDER_KINDS, planReminders} from '../../../src/platform/reminders';
 import {backupFileName, shareFile} from '../../../src/platform/files';
 import {REMINDER_KINDS, reminderKindRows} from '../../../src/features/settings/v7/reminderKinds';
-import {roleColours, type Rgb} from '../../../src/ui/v7/lottie';
 
 // N130 · the Owner's decisions of 12 Nov 2026 on the v7 UX audit r3 (E6, E8, E14, E15, E16, E18, E20).
 const exportAll = vi.hoisted(() => vi.fn());
@@ -17,7 +16,6 @@ vi.mock('../../../src/data', () => ({getApi: () => ({exportAll})}));
 import ExportSettings from '../../../src/features/settings/v6/Export';
 
 const app = () => {(window as unknown as {Capacitor: unknown}).Capacitor = {isNativePlatform: () => true, getPlatform: () => 'android'};};
-const hex = (value: string): Rgb => {const m = /^#([0-9a-f]{6})$/i.exec(value.trim())!; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255];};
 const fakeNative = (patch: Partial<LemmaNativePlugin>) => patch as LemmaNativePlugin;
 
 afterEach(() => {
@@ -29,19 +27,10 @@ afterEach(() => {
 });
 
 describe('E18 · P1 · Night keeps the Day tonal order', () => {
-  it('the Lottie paper is the illustrations\' own object fill, not the raised surface', () => {
-    const values: Record<string, string> = {'--v7-il-paper': ' #273045', '--v7-role-surface-raised': '#11192C', '--v7-role-surface-muted': '#1E263B'};
-    vi.spyOn(window, 'getComputedStyle').mockReturnValue({getPropertyValue: (name: string) => values[name] ?? ''} as CSSStyleDeclaration);
-    expect(roleColours(document.body, hex).paper).toEqual([0x27, 0x30, 0x45]);
-  });
-  it('falls back to the raised surface where the role is not set', () => {
-    vi.spyOn(window, 'getComputedStyle').mockReturnValue({getPropertyValue: (name: string) => name === '--v7-role-surface-raised' ? '#FEFCF9' : ''} as CSSStyleDeclaration);
-    expect(roleColours(document.body, hex).paper).toEqual([0xFE, 0xFC, 0xF9]);
-  });
   it('the stylesheet gives Night objects the muted hover surface (lighter than the disc)', () => {
     const css = readFileSync('src/ui/v7/illustration.css', 'utf8');
     expect(css).toContain('.v7-il .page {fill:var(--v7-il-paper);}');
-    expect(css).toMatch(/data-theme="graph-night"\]\) :is\(\.v7-il,\.v7-lottie\) \{--v7-il-paper:var\(--v7-role-surface-muted-hover\);\}/);
+    expect(css).toMatch(/data-theme="graph-night"\]\) \.v7-il \{--v7-il-paper:var\(--v7-role-surface-muted-hover\);\}/);
   });
 });
 

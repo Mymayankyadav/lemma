@@ -1,8 +1,11 @@
-import { createElement, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createElement, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
 import { motionReduced } from "./effects";
-import { Check, ChevronRight, Clock3, LockKeyhole, LoaderCircle, Minus } from "lucide-react";
+import { Check, ChevronRight, Clock3, LockKeyhole, LoaderCircle, Minus, X } from "lucide-react";
 import { Emblem } from "./Emblem";
-import { Toast } from "./components";
+import {Toast} from './components';
+import {IconButton} from './Controls';
+import {StatusIcon,type Tone} from './StatusDisplay';
+export {StatMeasure,StatusIcon,type Tone} from './StatusDisplay';
 import { haptic } from "./haptics";
 import { RulerTime } from "./RulerTime";
 
@@ -11,17 +14,19 @@ export { subjects, SubjectMark, subjectClass, type Subject } from "./Subject";
 export function Tag({ subject }: { subject: Subject }) {
   return <span className={`v7-tag ${subjectClass(subject)}`}><SubjectMark subject={subject} /><span>{subject}</span></span>;
 }
-export type ProofState = "conjecture" | "progress" | "demonstrated" | "review";
-export type Tone = "info" | "success" | "warning" | "danger";
-export function StatusIcon({ tone, size = 20 }: { tone: Tone; size?: number }) {
-  return <svg className="v7-status-icon" width={size} height={size} style={{ width: size, height: size }} viewBox="0 0 20 20" aria-hidden="true">
-    {tone === "warning" ? <path fill="currentColor" d="M8.3 2.8a2 2 0 0 1 3.4 0l7 12.1a2 2 0 0 1-1.7 3H3a2 2 0 0 1-1.7-3Z" /> : tone === "danger" ?
-      <path fill="currentColor" d="M6 1h8l5 5v8l-5 5H6l-5-5V6Z" /> : <circle fill="currentColor" cx="10" cy="10" r="9" />}
-    <g fill="none" stroke="var(--v7-tone-bg, var(--v7-role-surface-raised))" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      {tone === "success" ? <path d="m5.5 10 3 3 6-6" /> : tone === "danger" ? <path d="m7 7 6 6m0-6-6 6" /> : tone === "warning" ? <path d="M10 7v4m0 3h.01" /> : <path d="M10 9v5m0-8h.01" />}
-    </g>
-  </svg>;
+export function StaticTag({ children }: { children: ReactNode }) {
+  return <span className="v7-tag v7-static-tag">{children}</span>;
 }
+export function AssistChip({ className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" {...props} data-v7-state="chip" className={`v7-filter-chip v7-assist-chip ${className}`.trim()} />;
+}
+export function InputChip({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return <span className="v7-tag v7-input-chip">
+    <span>{label}</span>
+    <IconButton label={`Remove ${label}`} onClick={onRemove}><X aria-hidden="true" /></IconButton>
+  </span>;
+}
+export type ProofState = "conjecture" | "progress" | "demonstrated" | "review";
 export function Badge({ tone = "info", children }: { tone?: Tone; children: ReactNode }) {
   return <span className={`v7-badge v7-tone-${tone}`}><StatusIcon tone={tone} size={14} />{children}</span>;
 }
@@ -31,12 +36,12 @@ export function ProofBadge({ state }: { state: ProofState }) {
   return <span className={`v7-badge v7-proof-${state}`}><span className="v7-proof-symbol" aria-hidden="true">{marks[state]}</span>{labels[state]}</span>;
 }
 export function FilterChip({ children, selected, onChange, disabledReason }: { children: ReactNode; selected: boolean; onChange: (next: boolean) => void; disabledReason?: string }) {
-  return <button className="v7-filter-chip" type="button" aria-pressed={selected} disabled={!!disabledReason} title={disabledReason} onClick={() => onChange(!selected)}>
+  return <button className="v7-filter-chip" type="button" data-v7-state="chip" aria-pressed={selected} disabled={!!disabledReason} title={disabledReason} onClick={() => onChange(!selected)}>
     {children}
   </button>;
 }
 export function ToggleButton({ children, selected, onChange, disabledReason }: { children: ReactNode; selected: boolean; onChange: (next: boolean) => void; disabledReason?: string }) {
-  return <button className="v7-toggle-button" type="button" aria-pressed={selected} disabled={!!disabledReason} title={disabledReason} onClick={() => onChange(!selected)}>
+  return <button className="v7-toggle-button" type="button" data-v7-state="chip" aria-pressed={selected} disabled={!!disabledReason} title={disabledReason} onClick={() => onChange(!selected)}>
     {selected && <Check size={20} aria-hidden="true" />}{children}
   </button>;
 }
@@ -180,11 +185,8 @@ export function StatementCard({ kind = "Lemma", subject = "Topology", number = "
   return <article className={`v7-statement v7-statement-${kind.toLowerCase()} ${subjectClass(subject)}`}>
     <p className="v7-eyebrow"><SubjectMark subject={subject} />{kind} {number} · {subject}</p>
     <h3 className="v7-subhead">{copy[kind][0]}</h3><p className="v7-reading">{copy[kind][1]}</p>
-    {(kind === "Theorem" || kind === "Lemma" || kind === "Proof") && <p className="v7-reading"><em>Proof.</em> {kind === "Lemma" ? <>Adjoin the open complement to a cover of the closed subset. A finite subcover of the whole space restricts to one of the subset.</> : <>Apply the defining property of compactness to the given open cover.</>}{demonstrated && <span aria-label="End of demonstrated proof" className="v7-qed">∎</span>}</p>}
+    {(kind === "Theorem" || kind === "Lemma" || kind === "Proof") && <p className="v7-reading"><em>Proof.</em> {kind === "Lemma" ? <>Adjoin the open complement to a cover of the closed subset. A finite subcover of the whole space restricts to one of the subset.</> : <>Apply the defining property of compactness to the given open cover.</>}{demonstrated && <span role="img" aria-label="End of demonstrated proof" className="v7-qed">∎</span>}</p>}
   </article>;
-}
-export function StatMeasure({ label, value, unit, change }: { label: string; value: string; unit: string; change?: string }) {
-  return <div className="v7-stat-measure"><p>{label}</p><strong>{value}{unit&&<small> {unit}</small>}</strong><span>{change ?? "No change yesterday"}</span></div>;
 }
 export function FeedbackBanner({ tone = "warning", action, children, onAction }: { tone?: Tone; action?: string; children: ReactNode; onAction?: () => void }) {
   return <aside className={`v7-feedback-banner v7-tone-${tone}`}><StatusIcon tone={tone} /><div>{children}</div>{action && <button type="button" onClick={onAction}>{action}</button>}</aside>;

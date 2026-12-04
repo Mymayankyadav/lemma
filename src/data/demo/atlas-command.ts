@@ -4,16 +4,13 @@ import {LemmaError,type AtlasConceptPatch,type AtlasLinkKind,
  type AtlasMergeImpact,type AtlasMergePreview,type AtlasMutationResult,
  type NewAtlasConcept} from '../api';
 import type {DemoConcept,DemoStore} from './model';
+import {demoConceptVersion} from './model';
+export {demoConceptVersion} from './model';
 
-type Versioned=DemoConcept&{version?:number};
 const fail=(code:'invalid'|'not_found'|'conflict',message:string):never=>{
  throw new LemmaError(code,message);
 };
-export function demoConceptVersion(c:DemoConcept):number{
- const v=(c as Versioned).version;
- return typeof v==='number'&&Number.isSafeInteger(v)&&v>0?v:1;
-}
-const bump=(c:DemoConcept)=>{(c as Versioned).version=demoConceptVersion(c)+1;};
+const bump=(c:DemoConcept)=>{c.version=demoConceptVersion(c)+1;};
 const find=(data:DemoStore,id:string):DemoConcept=>{
  const concept=data.concepts.find(c=>c.id===id);
  if(!concept) return fail('not_found','Owner concept not found');
@@ -91,7 +88,7 @@ export function createDemoConcept(data:DemoStore,input:NewAtlasConcept):AtlasMut
   const possible=find(data,c.parentId);
   if(possible.subjectId!==subjectId)fail('invalid','Parent must be in same subject');
  }
- (c as Versioned).version=1;
+ c.version=1;
  data.concepts.push(c);
  return result(c);
 }

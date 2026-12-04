@@ -1,6 +1,7 @@
-import {onAccountChange,authSignedOut} from './authBoundary';
+import {onAccountChange,authGeneration,authSignedOut} from './authBoundary';
+import {readDeviceSession} from './deviceSession'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { subscribeOwnerChanges, clearOwnerChangesCursor } from './sync'
 import {LemmaError,type LemmaApi,type NoteStatusGuard} from './api'
 import { getApi } from './index'
@@ -11,14 +12,38 @@ export function useHome(...args: Parameters<LemmaApi['getHome']>) {
 export function useProjects(...args: Parameters<LemmaApi['listProjects']>) {
  return useQuery({ ...queryDefaults, queryKey: ['projects'], queryFn: () => getApi().listProjects() })
 }
+/** N299: delete a path: preview, move to Deleted, restore, erase now, and erase those past their 7 days. */
+export function useProjectDeletePreview(id: string | null) {
+ return useQuery({ ...queryDefaults, queryKey: ['projects', 'delete-preview', id], queryFn: () => getApi().getProjectDeletePreview(id!), enabled: Boolean(id), staleTime: 0 })
+}
+const deletedPathKeys = ['projects', 'home', 'project', 'session', 'sessions', 'decks', 'cards', 'card', 'atlas', 'insights', 'today', 'calendar', 'tasks', 'proposals']
+export function useTrashProject() {
+ return useWrite((api, value: { id: string; confirmTitle: string }) => api.trashProject(value.id, value.confirmTitle), deletedPathKeys)
+}
+export function useRestoreDeletedProject() {
+ return useWrite((api, id: string) => api.restoreDeletedProject(id), deletedPathKeys)
+}
+export function usePurgeProject() {
+ return useWrite((api, id: string) => api.purgeProject(id), deletedPathKeys)
+}
+/** N299: archived paths for the Paths library; ['projects', …] so every project write refreshes it. */
+export function useArchivedProjects(enabled = true) {
+ return useQuery({ ...queryDefaults, queryKey: ['projects', 'archived'], queryFn: () => getApi().listArchivedProjects(), enabled })
+}
 export function usePlanRevisions(...args: Parameters<LemmaApi['listPlanRevisions']>) {
  return useQuery({ ...queryDefaults, queryKey: ['plan-revisions', args[0]], queryFn: () => getApi().listPlanRevisions(args[0]) })
 }
-export function useProject(...args: Parameters<LemmaApi['getProject']>) {
- return useQuery({ ...queryDefaults, queryKey: ['project', args[0]], queryFn: () => getApi().getProject(args[0]) })
+export function projectQuery(slug:string) {
+ return {...queryDefaults,queryKey:['project',slug],queryFn:()=>getApi().getProject(slug)}
 }
-export function useCheckpoint(...args: Parameters<LemmaApi['getCheckpoint']>) {
- return useQuery({ ...queryDefaults, queryKey: ['checkpoint', args[0], args[1]], queryFn: () => getApi().getCheckpoint(args[0], args[1]) })
+export function useProject(slug:string) {
+ return useQuery(projectQuery(slug))
+}
+export function checkpointQuery(slug:string,code:string) {
+ return {...queryDefaults,queryKey:['checkpoint',slug,code],queryFn:()=>getApi().getCheckpoint(slug,code)}
+}
+export function useCheckpoint(slug:string,code:string) {
+ return useQuery({...checkpointQuery(slug,code),enabled:!!slug&&!!code&&!authSignedOut()})
 }
 export function useSessions(...args: Parameters<LemmaApi['listSessions']>) {
  return useQuery({ ...queryDefaults, queryKey: ['sessions', args[0] ?? 'all'], queryFn: () => getApi().listSessions(args[0]) })
@@ -56,8 +81,11 @@ export function useCardCommentsPage(...args: Parameters<LemmaApi['getCardComment
 export function useAtlas(...args: Parameters<LemmaApi['getAtlas']>) {
  return useQuery({ ...queryDefaults, queryKey: ['atlas'], queryFn: () => getApi().getAtlas() })
 }
+export function insightQuery(days:Parameters<LemmaApi['getInsightData']>[0]) {
+ return {...queryDefaults,queryKey:['insights',days],queryFn:()=>getApi().getInsightData(days)}
+}
 export function useInsightData(...args: Parameters<LemmaApi['getInsightData']>) {
- return useQuery({ ...queryDefaults, queryKey: ['insights', args[0]], queryFn: () => getApi().getInsightData(args[0]) })
+ return useQuery(insightQuery(args[0]))
 }
 export function useSettings(...args: Parameters<LemmaApi['getSettings']>) {
  return useQuery({ ...queryDefaults, queryKey: ['settings'], queryFn: () => getApi().getSettings() })
@@ -77,13 +105,16 @@ function useOwnerFeed(owner: string | null | undefined) {
  }, [owner, client])
 }
 export function useAuth(...args: Parameters<LemmaApi['getAuth']>) {
- const client=useQueryClient();
+ const client=useQueryClient()
+ const [savedOwner]=useState(()=>readDeviceSession()?.ownerId)
  useEffect(()=>onAccountChange(user=>{
-  void client.cancelQueries();client.removeQueries({predicate:query=>query.queryKey[0]!=='auth'});clearOwnerChangesCursor();
-  client.setQueryData(['auth'],user?.email?{email:user.email}:null);
- }),[client]);
+  if (!user || authGeneration()!==1 || user.id!==savedOwner) {
+   void client.cancelQueries();client.removeQueries({predicate:query=>query.queryKey[0]!=='auth'});clearOwnerChangesCursor();
+  }
+  client.setQueryData(['auth'],user?.email?{id:user.id,email:user.email}:null);
+ }),[client,savedOwner]);
  const auth = useQuery({ ...queryDefaults, enabled:true,queryKey: ['auth'], queryFn: () => getApi().getAuth() })
- useOwnerFeed(auth.isSuccess ? auth.data?.email ?? null : undefined)
+ useOwnerFeed(auth.isSuccess ? auth.data?.id ?? null : undefined)
  return auth
 }
 export function useReviewLog(...args: Parameters<LemmaApi['getReviewLog']>) {
@@ -159,13 +190,13 @@ export function useDeleteSource() {
  return useWrite((api, value: Parameters<LemmaApi['deleteSource']>[0]) => api.deleteSource(value), ['project', 'projects', 'home'])
 }
 export function useApproveProposal() {
- return useWrite((api, value: { id: Parameters<LemmaApi['approveProposal']>[0]; edit?: Parameters<LemmaApi['approveProposal']>[1] }) => api.approveProposal(value.id, value.edit), ['proposals', 'proposal', 'home', 'decks', 'project', 'projects', 'session', 'sessions', 'atlas', 'cards', 'card'])
+ return useWrite((api, value: { id: Parameters<LemmaApi['approveProposal']>[0]; edit?: Parameters<LemmaApi['approveProposal']>[1] }) => api.approveProposal(value.id, value.edit), ['card-ideas', 'proposals', 'proposal', 'home', 'decks', 'project', 'projects', 'session', 'sessions', 'atlas', 'cards', 'card'])
 }
 export function useRejectProposal() {
- return useWrite((api, value: Parameters<LemmaApi['rejectProposal']>[0]) => api.rejectProposal(value), ['proposals', 'proposal', 'home', 'project', 'session'])
+ return useWrite((api, value: Parameters<LemmaApi['rejectProposal']>[0]) => api.rejectProposal(value), ['card-ideas', 'proposals', 'proposal', 'home', 'project', 'session'])
 }
 export function useApproveAllCards() {
- return useWrite((api, _value: void) => api.approveAllCards(), ['proposals', 'proposal', 'home', 'decks', 'project', 'projects', 'session', 'sessions', 'atlas', 'cards', 'card'])
+ return useWrite((api, _value: void) => api.approveAllCards(), ['card-ideas', 'proposals', 'proposal', 'home', 'decks', 'project', 'projects', 'session', 'sessions', 'atlas', 'cards', 'card'])
 }
 export function useRecordReview() {
  return useWrite((api, value: Parameters<LemmaApi['recordReview']>[0]) => api.recordReview(value), ['card', 'cards', 'card-history-page', 'decks', 'home', 'insights', 'review-log'])

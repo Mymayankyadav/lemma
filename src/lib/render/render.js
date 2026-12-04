@@ -198,7 +198,7 @@ const Render = (() => {
         html = katex.renderToString(mathCloze(tex), {
           displayMode: display, throwOnError: false, errorColor: '#c8372d', strict: 'ignore',
           trust, macros: Object.assign({}, baseMacros), maxExpand: 2000, maxSize: 50,
-        });
+        }).replaceAll('<annotation encoding="application/x-tex">', '<annotation encoding="application/x-tex" aria-hidden="true">');
       } catch (e) {
         html = `<span class="tex-err" title="${esc(e.message || 'LaTeX error')}">${esc(tex)}</span>`;
       }

@@ -8,10 +8,11 @@ import {removeDeletedOwnerTutorData,tutorOwnerDeleted} from '../../../src/data/t
 import DeleteAccount,{DELETE_CONFIRMATION} from '../../../src/features/settings/v6/DeleteAccount'
 import {CheckpointTutor} from '../../../src/features/tutor/DemoCheckpointTutor'
 
-const mocks=vi.hoisted(()=>({invoke:vi.fn(),signOut:vi.fn(),navigate:vi.fn(),notify:vi.fn(),pads:vi.fn(),rpc:vi.fn()}))
+const mocks=vi.hoisted(()=>({invoke:vi.fn(),signOut:vi.fn(),navigate:vi.fn(),notify:vi.fn(),pads:vi.fn(),intake:vi.fn(),rpc:vi.fn()}))
 vi.mock('../../../src/data/mode',()=>({getMode:()=> 'live',getDemoProfile:()=> 'default'}))
 vi.mock('../../../src/data/live/client',()=>({liveClient:()=>({rpc:mocks.rpc,functions:{invoke:mocks.invoke},auth:{signOut:mocks.signOut}})}))
 vi.mock('../../../src/features/pad/padCheckpoint',()=>({removeDeletedOwnerPads:(...args:unknown[])=>mocks.pads(...args)}))
+vi.mock('../../../src/platform/money',()=>({removeDeletedOwnerMoneyIntake:mocks.intake}))
 vi.mock('../../../src/ui/Toast',()=>({useToast:()=>mocks.notify}))
 vi.mock('../../../src/flags',()=>({isFlagOn:()=>true}))
 vi.mock('react-router',async original=>({...await original<typeof import('react-router')>(),useNavigate:()=>mocks.navigate}))
@@ -29,6 +30,7 @@ beforeEach(()=>{
  publishAuth(null);publishAuth({id:owner})
  for(const mock of Object.values(mocks))mock.mockReset()
  mocks.signOut.mockResolvedValue({error:null});mocks.pads.mockResolvedValue(true)
+ mocks.intake.mockResolvedValue(true)
  mocks.rpc.mockImplementation(async name=>({data:name==='lemma_plan_released'?true:emptyThread,error:null,status:200}))
  client=new QueryClient({defaultOptions:{queries:{retry:false}}})
  host=document.createElement('div');document.body.append(host);root=createRoot(host)
@@ -165,6 +167,17 @@ describe('confirmed account deletion cleans local tutor data',()=>{
    expect(mocks.signOut).toHaveBeenCalledTimes(1)
    expect(mocks.notify).toHaveBeenCalledWith(expect.stringContaining('remaining local Pad and tutor data'),{tone:'normal'})
   } finally {vi.unstubAllGlobals()}
+ })
+ it('retains browser cleanup guidance when Android alert cleanup also fails',async()=>{
+  mocks.invoke.mockResolvedValue({data:{deleted:true},error:null})
+  mocks.pads.mockResolvedValue(false)
+  mocks.intake.mockRejectedValue(new Error('Private native fixture'))
+  await render();await confirm()
+  await act(async()=>button('Delete account permanently').click())
+  await vi.waitFor(()=>expect(mocks.navigate).toHaveBeenCalledTimes(1))
+  expect(mocks.intake).toHaveBeenCalledWith(owner,authGeneration())
+  expect(mocks.notify).toHaveBeenCalledWith(
+   'Account deleted. Clear this site’s storage to remove remaining local Pad and tutor data. Clear Lemma’s app storage in Android settings to remove the remaining alert data.',{tone:'normal'})
  })
  it('blocks an already queued draft input after the same-tab deletion fence is set',async()=>{
   await render()

@@ -32,6 +32,24 @@ export function plainMath(source:string):string{
     .replace(/[\\$]/g,'');
 }
 
+/** Flatten the short mathematical expressions used in control names. */
+export function spokenMath(source:string):string{
+  return source
+    .replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g,'$1')
+    .replace(/\\\(([^\n]*?)\\\)|\\\[([\s\S]*?)\\\]|\$\$([\s\S]*?)\$\$|(?<!\\)\$([^\n$]+)\$/g,
+      (_,parens:string|undefined,brackets:string|undefined,display:string|undefined,inline:string|undefined)=>plainMath(
+        (parens??brackets??display??inline??'')
+          .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g,'$1 over $2')
+          .replace(/([_^])(?:\{([^{}]+)\}|(\\[A-Za-z]+|[A-Za-z0-9+-]))/g,
+            (_,operator:string,braced:string|undefined,atom:string|undefined)=>
+              (operator==='_'?' subscript ':' to the power of ')+(braced??atom)+' '),
+      ).trim())
+    .replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')
+    .replace(/\*\*([^*]+)\*\*|\*([^*]+)\*|_([^_]+)_|`([^`]+)`/g,(_,bold,italic,emphasis,code)=>bold??italic??emphasis??code)
+    .replace(/\\\$/g,'$')
+    .replace(/\s+/g,' ').trim();
+}
+
 
 /** Detect math before choosing the Cards list preview's recoverable scroll mode.
  * The renderer supports dollar, \(inline\), and \[display\] delimiters.

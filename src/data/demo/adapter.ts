@@ -1,8 +1,10 @@
+import {currentEffectiveShell,isFlagOn} from '../../flags';
 import {AuthoredCards} from './authored-cards';
 import {authGeneration,authOwner} from '../authBoundary';
 import {firstUseStore,type FirstCardInput,type FirstCardReceipt} from './first-card';
 import {pathForecast} from '../path-review-forecast';
 import {demoConversionProposal} from '../adaptive/demo-conversion';
+import {examIdeaKey} from '../exam/contract';
 import type {
   LemmaApi,
   SettingsPatch,
@@ -21,8 +23,6 @@ import type {
 import { LemmaError } from "../api";
 import { makeDemoNotifyData } from "./notify-fixture";
 import { mergeNotifyPrefs } from "../notify";
-import {createDemoConcept,updateDemoConcept,reparentDemoConcept,editDemoLink,
- previewDemoConceptMerge,mergeDemoConcept,demoConceptVersion} from './atlas-command';
 import {decodeCardPageCursor,encodeCardPageCursor,olderThanKey} from "../card-cursor";
 import type {
   AtlasGraph,
@@ -45,6 +45,8 @@ import type {
   Project,
   ProjectDetail,
   ProjectSummary,
+  ProjectDeletePreview,
+  ProjectDeletion,
   Proposal,
   QueueFilter,
   RecordReviewInput,
@@ -67,6 +69,7 @@ import type {
   DemoSource,
   DemoStore,
 } from "./model";
+import {demoConceptVersion} from './model';
 import fixtureText from "./fixture.json?raw";
 import {SOURCE_SEARCH_LIMIT,sourceSearchTerm} from '../source-search';
 import { hydrateFixture } from "./hydrate";
@@ -253,6 +256,12 @@ export class DemoAdapter implements LemmaApi {
   }
   private store: DemoStore;
   private readonly authoredCards?:AuthoredCards;
+  private readonly examProposalStorage?:Pick<Storage,'getItem'|'setItem'>;
+  private examProposalKey(){return 'lemma.demo-exam-proposals:'+(this.firstUse?'first-use':'default');}
+  private saveExamProposals(){
+    try{this.examProposalStorage?.setItem(this.examProposalKey(),JSON.stringify(this.store.proposals.filter(row=>row.examDraft)));}
+    catch{/* Demo drafts remain in the open tab. */}
+  }
   private readonly firstUse:boolean;
   private stressSourceSeedTitles:Map<string,string[]>|null=null;
   private stressSourceSeedRows:DemoSource[]|null=null;
@@ -397,6 +406,14 @@ export class DemoAdapter implements LemmaApi {
     );
     if(options.authoredCardStorage&&!options.fixture)this.authoredCards=new AuthoredCards(options.authoredCardStorage,this.store,
       this.firstUse?'lemma.demo.first-use.authored.v1':undefined);
+    this.examProposalStorage=isFlagOn('examMode')?options.authoredCardStorage:undefined;
+    try{
+      const savedDrafts=this.examProposalStorage?.getItem(this.examProposalKey());
+      if(savedDrafts){
+        const drafts=JSON.parse(savedDrafts) as DemoProposal[];
+        this.store.proposals.push(...drafts.filter(row=>row.examDraft));
+      }
+    }catch{/* The fixture remains available. */}
     // Snapshot before installing either lazy getter: spreading an accessor
     // from its own materialization path would recursively invoke itself.
     const original={...this.store};
@@ -850,6 +867,7 @@ export class DemoAdapter implements LemmaApi {
       title: cp.title,
       position: cp.position,
       stage: cp.stage ?? null,
+      ...(cp.proposalId?{proposalId:cp.proposalId}:{}),
       dueOn: cp.dueOn ?? null,
       demonstratedAt: cp.demonstratedAt ?? null,
       ui: uiOverride??this.cpUi(cp),
@@ -951,6 +969,7 @@ export class DemoAdapter implements LemmaApi {
       pinned: p.pinned ?? false,
       system: p.system ?? false,
       targetDate: p.targetDate ?? null,
+      deadlineAt:p.deadlineAt,lastStudyOn:p.lastStudyOn,timeConfirmed:p.timeConfirmed,
       targetLabel: p.targetLabel ?? null,
       done: progress.done,
       total: progress.total,
@@ -975,7 +994,7 @@ export class DemoAdapter implements LemmaApi {
     };
   }
   async getAuth() {
-    return { email: "demo@lemma.app" };
+    return { id: 'demo', email: "demo@lemma.app" };
   }
   async signIn() {}
   async signOut() {}
@@ -1222,6 +1241,98 @@ export class DemoAdapter implements LemmaApi {
         .forEach((s,i) => { s.position = i; });
     });
   }
+  async listArchivedProjects() {
+    const stored=new Map(this.store.projects.map(project=>[project.id,project.deletion]));
+    return (await this.listProjects()).filter(project=>project.status==='archived').map(project=>{
+      const deletion=stored.get(project.id);
+      return deletion?{...project,deletion:{requestedAt:deletion.requestedAt,purgeAfter:deletion.purgeAfter}}:project;
+    });
+  }
+  /** N299: the concepts a path touches (its checkpoints' and notes'), as the live preview and purge count them. */
+  private projectConceptIds(id: string): string[] {
+    const ids=new Set<string>();
+    for(const checkpoint of this.store.checkpoints)if(checkpoint.projectId===id)for(const concept of checkpoint.conceptIds)ids.add(concept);
+    for(const note of this.store.notes)if(note.projectId===id&&note.conceptId)ids.add(note.conceptId);
+    for(const misconception of this.store.misconceptions)if(misconception.projectId===id&&misconception.conceptId)ids.add(misconception.conceptId);
+    return [...ids].filter(concept=>this.store.concepts.some(row=>row.id===concept));
+  }
+  private ownPath(id: string) {
+    const project=this.projectById(id);
+    if(project.system)throw new LemmaError("not_found","Path not found");
+    return project;
+  }
+  async getProjectDeletePreview(id: string): Promise<ProjectDeletePreview> {
+    const project=this.ownPath(id),concepts=this.projectConceptIds(id);
+    const usesConcept=(projectId:string,concept:string)=>this.store.checkpoints.some(k=>k.projectId===projectId&&k.conceptIds.includes(concept))
+      ||this.store.notes.some(n=>n.projectId===projectId&&n.conceptId===concept);
+    const others=this.store.projects.filter(p=>p.id!==id&&!p.system);
+    const shared=concepts.filter(concept=>others.some(p=>usesConcept(p.id,concept)));
+    const notes=this.store.notes.filter(note=>note.projectId===id);
+    return {title:project.title,checkpoints:this.store.checkpoints.filter(c=>c.projectId===id).length,
+      sessions:this.store.sessions.filter(s=>s.projectId===id).length,cards:notes.reduce((n,note)=>n+note.cards.length,0),
+      sources:this.store.sources.filter(s=>s.projectId===id).length,timeEntries:0,tasks:0,calendarBlocks:0,
+      concepts:concepts.length,sharedConcepts:shared.length,
+      sharedPaths:others.filter(p=>shared.some(concept=>usesConcept(p.id,concept))).map(p=>p.title)};
+  }
+  async trashProject(id: string, confirmTitle: string): Promise<ProjectDeletion> {
+    return this.transaction(()=>{
+      const project=this.ownPath(id);
+      if(project.deletion)conflict("This path is already in Deleted");
+      if(confirmTitle!==project.title)invalid("Type the path's name exactly to delete it");
+      const requestedAt=new Date().toISOString(),purgeAfter=new Date(Date.now()+7*86_400_000).toISOString();
+      project.deletion={requestedAt,purgeAfter,previousStatus:project.status};
+      project.status="archived";
+      return {requestedAt,purgeAfter};
+    });
+  }
+  async restoreDeletedProject(id: string): Promise<Project> {
+    return this.transaction(()=>{
+      const project=this.ownPath(id),deletion=found(project.deletion,"Deleted path");
+      project.status=deletion.previousStatus;
+      delete project.deletion;
+      const {lastActivityAt:_last,deletion:_gone,...row}=project;
+      return clone(row);
+    });
+  }
+  async purgeProject(id: string): Promise<{ filesPending: number }> {
+    this.transaction(()=>{
+      const project=this.ownPath(id);
+      found(project.deletion,"Deleted path");
+      this.purgeProjectRows(id);
+    });
+    return {filesPending:0};
+  }
+  async purgeExpiredProjects(): Promise<{ purged: number; remaining: number }> {
+    return this.transaction(()=>{
+      const due=this.store.projects.filter(p=>p.deletion&&Date.parse(p.deletion.purgeAfter)<=Date.now()).slice(0,5);
+      for(const project of due)this.purgeProjectRows(project.id);
+      const remaining=this.store.projects.filter(p=>p.deletion&&Date.parse(p.deletion.purgeAfter)<=Date.now()).length;
+      return {purged:due.length,remaining};
+    });
+  }
+  async removeDeletedPathFiles(): Promise<number> {
+    return 0;
+  }
+  /** N299: the path, everything recorded under it, and its concepts with their links (shared ones included). */
+  private purgeProjectRows(id: string) {
+    const concepts=new Set(this.projectConceptIds(id));
+    const notes=new Set(this.store.notes.filter(note=>note.projectId===id).map(note=>note.note.noteId));
+    const cards=new Set(this.store.notes.filter(note=>note.projectId===id).flatMap(note=>note.cards.map(card=>card.id)));
+    const project=this.projectById(id);
+    this.store.projects=this.store.projects.filter(p=>p.id!==id);
+    this.store.checkpoints=this.store.checkpoints.filter(c=>c.projectId!==id);
+    this.store.sources=this.store.sources.filter(s=>s.projectId!==id);
+    this.store.sessions=this.store.sessions.filter(s=>s.projectId!==id);
+    this.store.notes=this.store.notes.filter(note=>!notes.has(note.note.noteId));
+    this.store.reviews=this.store.reviews.filter(review=>!cards.has(review.cardId));
+    this.store.misconceptions=this.store.misconceptions.filter(m=>m.projectId!==id);
+    this.store.checkpointEvents=this.store.checkpointEvents.filter(e=>e.projectId!==id);
+    this.store.proposals=this.store.proposals.filter(p=>p.projectSlug!==project.slug);
+    this.store.concepts=this.store.concepts.filter(concept=>!concepts.has(concept.id));
+    this.store.links=this.store.links.filter(link=>!concepts.has(link.fromId)&&!concepts.has(link.toId));
+    for(const checkpoint of this.store.checkpoints)checkpoint.conceptIds=checkpoint.conceptIds.filter(concept=>!concepts.has(concept));
+    for(const note of this.store.notes)if(note.conceptId&&concepts.has(note.conceptId))note.conceptId=null;
+  }
   async listProjects(withDueCounts=false) {
     // ST-0: scanning 30,000 cards and 6,000 checkpoints separately for each
     // of 60 projects creates millions of redundant reads on the cold Today.
@@ -1387,7 +1498,7 @@ export class DemoAdapter implements LemmaApi {
   }
   async updateProject(id: string, patch: ProjectPatch) {
     return this.transaction(() => {
-      keys(patch, ["title", "goal", "style", "status", "subjectId", "pinned"]);
+      keys(patch, ["title", "goal", "style", "status", "subjectId", "pinned", "deadlineAt", "lastStudyOn", "timeConfirmed"]);
       const p = this.projectById(id);
       if (patch.title !== undefined) text(patch.title, 1, 80, "Title");
       if (patch.goal !== undefined) text(patch.goal, 1, 1200, "Goal");
@@ -1466,6 +1577,7 @@ export class DemoAdapter implements LemmaApi {
         if (op.op === "add") {
           const cp: DemoCheckpoint = {
             id: `proposed-${proposal.id}-${i}`,
+            proposalId: proposal.id,
             projectId: p.id,
             code: op.code ?? this.code(p.id, op.after, rows),
             title: op.title,
@@ -1513,6 +1625,7 @@ export class DemoAdapter implements LemmaApi {
         .map(cp=>({
           ...this.cpView(cp,[],cp.proposed?'proposed':uiById?.get(cp.id)),
           dueCards:dueByCode.get(cp.code)??0,
+          currentStepText:cp.steps[Math.max(0,cp.currentStep)]??null,
         })),
       done,
       total,
@@ -1598,7 +1711,18 @@ export class DemoAdapter implements LemmaApi {
     // from browser navigation, React commit and screenshot readiness waits.
     if(this.virtualStressDue)performance.measure('lemma-stress-home-query',
       {start:queryStarted,end:performance.now()});
+    // N251: only the v7 Today and Practice read the exam block; other shells skip loading the planner for it.
+    const exam=isFlagOn('examMode')&&currentEffectiveShell()==='v7'?await (await import('../exam/home-demo')).demoExamHome(
+      projects.filter(project=>['linear-algebra','topology','real-analysis'].includes(project.slug)||
+       this.store.projects.some(row=>row.id===project.id&&!row.id.startsWith('project-stress-'))),
+    ):undefined
+    const money=isFlagOn('money')?await (async()=>{
+      const {getDemoMoneyApi}=await import('../money/api');
+      const {todayCardFromSnapshot}=await import('../money/value');
+      return todayCardFromSnapshot(await getDemoMoneyApi().snapshot());
+    })():undefined;
     return {
+      exam, money,
       resume:
         p && cp
           ? {
@@ -1713,6 +1837,32 @@ export class DemoAdapter implements LemmaApi {
       }
     }
     return value;
+  }
+  examStudyBookmark(projectId:string,capturedAt:string) {
+    const checkpoints=this.store.checkpoints.filter(row=>row.projectId===projectId);
+    const current=checkpoints.filter(row=>row.status==='in_progress').sort((a,b)=>a.position-b.position)[0];
+    const session=this.store.sessions.filter(row=>row.projectId===projectId&&(!current||row.checkpointCode===current.code))
+      .sort((a,b)=>Date.parse(b.lastActivityAt)-Date.parse(a.lastActivityAt))[0];
+    const checkpoint=current??checkpoints.find(row=>row.code===session?.checkpointCode);
+    return checkpoint?{checkpoint:checkpoint.code,title:checkpoint.title,step:checkpoint.currentStep+1,
+      steps:checkpoint.steps.length,session:session?.number,question:session?.resumeQuestion??undefined,capturedAt}:{capturedAt};
+  }
+  examIdeaProposalState(id:string) {
+    const proposal=this.store.proposals.find(row=>row.id===id)
+    return proposal?{status:proposal.status,noteNo:proposal.examDraft?.noteNo}:undefined
+  }
+  async makeExamIdeaProposal(projectId:string,front:string,back:string,reason:string|null) {
+    const project=this.store.projects.find(row=>row.id===projectId)
+    if(!project)throw new Error('Path unavailable.')
+    const key=examIdeaKey(front)
+    const existing=this.store.proposals.find(row=>row.status==='pending'&&row.projectSlug===project.slug&&row.card&&examIdeaKey(row.card.front)===key)
+    if(existing)return existing.id
+    const id=crypto.randomUUID()
+    this.store.proposals.push({id,kind:'card',projectSlug:project.slug,projectGlyph:'Σ',sessionNumber:null,
+      origin:'other',status:'pending',examDraft:{},reason,createdAt:new Date().toISOString(),card:{front,back,type:'basic',kind:'other'},
+      cardEdit:null,plan:null,planChange:null})
+    this.saveExamProposals()
+    return id
   }
   async listProposals() {
     return this.store.proposals
@@ -2003,7 +2153,7 @@ export class DemoAdapter implements LemmaApi {
       if (proposal.kind === "card") {
         const payload = found(proposal.card ?? undefined, "Card payload");
         if (edit) keys(edit, ["front", "back", "type"]);
-        this.insertNote(project, {
+        const added=this.insertNote(project, {
           front: payload.front,
           back: payload.back,
           type: payload.type,
@@ -2017,6 +2167,10 @@ export class DemoAdapter implements LemmaApi {
           sessionNumber: proposal.sessionNumber,
           origin: proposal.origin,
         });
+        if(proposal.examDraft){
+          proposal.examDraft.noteNo=added.note.noteNo;
+          this.authoredCards?.add(added.note.noteNo);
+        }
       } else if (proposal.kind === "card_edit") {
         const payload = found(proposal.cardEdit ?? undefined, "Card edit"),
           note = this.note(payload.note_no);
@@ -2127,6 +2281,10 @@ export class DemoAdapter implements LemmaApi {
           source.planCheckedAt = proposal.approvedAt;
       }
     });
+    if(this.store.proposals.some(item=>item.id===id&&item.examDraft)){
+      this.authoredCards?.save(this.store);
+      this.saveExamProposals();
+    }
   }
   async rejectProposal(id: string) {
     this.transaction(() => {
@@ -2134,6 +2292,7 @@ export class DemoAdapter implements LemmaApi {
       if (p.status !== "pending") conflict("Proposal is not pending");
       p.status = "rejected";
     });
+    if(this.store.proposals.some(item=>item.id===id&&item.examDraft))this.saveExamProposals();
   }
   async approveAllCards() {
     let count = 0;
@@ -2150,7 +2309,7 @@ export class DemoAdapter implements LemmaApi {
   async getReviewTargetItems(target:import('../review-target').ReviewDomainTarget){
     return clone(this.eligible(target.kind==='card'?target.id:undefined,target));
   }
-  getReviewTargetLabel(target:import('../review-target').ReviewDomainTarget){
+  async getReviewTargetLabel(target:import('../review-target').ReviewDomainTarget){
     switch(target.kind){
       case 'card':return 'Saved card';
       case 'path':return this.store.projects.find(row=>row.id===target.id)?.title;
@@ -2631,24 +2790,31 @@ export class DemoAdapter implements LemmaApi {
     return demoConceptVersion(concept);
   }
   async createConcept(...args:Parameters<LemmaApi['createConcept']>):ReturnType<LemmaApi['createConcept']>{
+    const {createDemoConcept}=await import('./atlas-command');
     return this.transaction(()=>createDemoConcept(this.store,args[0]));
   }
   async updateConcept(...args:Parameters<LemmaApi['updateConcept']>):ReturnType<LemmaApi['updateConcept']>{
+    const {updateDemoConcept}=await import('./atlas-command');
     return this.transaction(()=>updateDemoConcept(this.store,args[0],args[1],args[2]));
   }
   async reparentConcept(...args:Parameters<LemmaApi['reparentConcept']>):ReturnType<LemmaApi['reparentConcept']>{
+    const {reparentDemoConcept}=await import('./atlas-command');
     return this.transaction(()=>reparentDemoConcept(this.store,args[0],args[1],args[2]));
   }
   async linkConcept(...args:Parameters<LemmaApi['linkConcept']>):ReturnType<LemmaApi['linkConcept']>{
+    const {editDemoLink}=await import('./atlas-command');
     return this.transaction(()=>editDemoLink(this.store,'link',args[0],args[1],args[2],args[3]));
   }
   async unlinkConcept(...args:Parameters<LemmaApi['unlinkConcept']>):ReturnType<LemmaApi['unlinkConcept']>{
+    const {editDemoLink}=await import('./atlas-command');
     return this.transaction(()=>editDemoLink(this.store,'unlink',args[0],args[1],args[2],args[3]));
   }
   async previewConceptMerge(...args:Parameters<LemmaApi['previewConceptMerge']>):ReturnType<LemmaApi['previewConceptMerge']>{
+    const {previewDemoConceptMerge}=await import('./atlas-command');
     return previewDemoConceptMerge(this.store,args[0],args[1]);
   }
   async mergeConcept(...args:Parameters<LemmaApi['mergeConcept']>):ReturnType<LemmaApi['mergeConcept']>{
+    const {mergeDemoConcept}=await import('./atlas-command');
     return this.transaction(()=>mergeDemoConcept(this.store,args[0],args[1],args[2],args[3]));
   }
   async pinConcept(id: string, x: number | null, y: number | null) {
@@ -2673,23 +2839,15 @@ export class DemoAdapter implements LemmaApi {
   }
   async getInsightData(days: InsightDays): Promise<InsightData> {
     if (![1, 7, 30, 90].includes(days)) invalid("Invalid insight range");
-    const aggregate = makeStressInsightAggregate(this.store,days,this.now(),this.store.settings.timeZone,this.store.settings.rolloverHour);
+    const now=this.now(),{timeZone,rolloverHour}=this.store.settings;
+    const aggregate = makeStressInsightAggregate(this.store,days,now,timeZone,rolloverHour);
     // Match ST-5 live semantics: the browser receives bounded aggregates, not raw history.
     if (aggregate) return {aggregate,reviews:[],sessions:[],checkpointEvents:[],projects:[],misconceptions:[]};
-    const bounds = studyDayBounds(
-        this.now(),
-        this.store.settings.timeZone,
-        this.store.settings.rolloverHour,
-      ),
-      startDay = bounds.index - days + 1;
-    const start = new Date(startDay * DAY).toISOString().slice(0, 10),
-      within = (at: string) =>
-        Date.parse(at) <= this.now() &&
-        studyDay(
-          Date.parse(at),
-          this.store.settings.timeZone,
-          this.store.settings.rolloverHour,
-        ) >= start;
+    const clock=studyClock(rolloverHour,timeZone),startDay=clock.dayIndex(now)-days+1;
+    const within=(at:string)=>{
+      const instant=Date.parse(at);
+      return instant<=now&&clock.dayIndex(instant)>=startDay;
+    };
     return {
       reviews: this.store.reviews
         .filter((r) => !r.undoneAt && within(r.reviewedAt))

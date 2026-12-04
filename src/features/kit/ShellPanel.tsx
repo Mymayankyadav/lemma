@@ -27,7 +27,7 @@ export default function ShellPanel(){
     {tabs.map(([Icon,label],index)=><span key={label} className="v7-tab" aria-current={index===0?"page":undefined}>
      <span className="v7-tab-icon"><Icon aria-hidden="true"/>{label==="Review"&&<span className="v7-tab-pip">23</span>}</span><span>{label}</span></span>)}
    </nav></div>
-   <span className="v7-capture v7-capture-static" aria-label="Capture specimen"><Plus aria-hidden="true"/></span></div>
+   <span className="v7-capture v7-capture-static" role="img" aria-label="Capture specimen"><Plus aria-hidden="true"/></span></div>
   </div>
   <div className="v7-compare-group"><h3 className="v7-subhead">Hub header</h3>
    <p className="v7-meta">Title 32 on the left, actions on the right, in a sticky solid bar. After 24 px of scrolling the title becomes Subhead 20. Today alone uses Display 44 under a date row.</p>

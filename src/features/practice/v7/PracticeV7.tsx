@@ -1,3 +1,7 @@
+import {RadioGroup} from '../../../ui/v7/RadioGroup';
+import {isFlagOn} from '../../../flags';
+import {TopicReview} from '../../exam/TopicReview';
+import '../../exam/exam.css';
 import {AdaptivePractice} from '../../adaptive/panels/LearningDetails';
 import {Disclosure} from '../../../ui/v7/Disclosure';
 import {useStudyUi} from '../../../data/StudyUiRelease';
@@ -6,7 +10,7 @@ import {Link} from 'react-router';
 import {useHome,useSettings} from '../../../data/hooks';
 import {getPracticeTopicApi} from '../../../data/practice-topics';
 import type {PracticeCadence,PracticeEventRecord,PracticeRating,PracticeTopicRecord} from '../../../data/practice-topics/contract';
-import {HubHeader} from '../../../app/v7/V7Shell';
+import {HubHeader} from '../../../app/v7/PageHeaders';
 import {StatusBadge} from '../../../ui/v7/Status';
 import {Tag} from '../../../ui/v7/KitPrimitives';
 import {kitSubject} from '../../atlas/v7/model';
@@ -15,12 +19,15 @@ import {Button,Segmented,Sheet} from '../../../ui/v7/components';
 import {formatShortDate as formatDay,ownerZone} from '../../../lib/format';
 import {useToast} from '../../../ui/Toast';
 import {clock} from '../../review/v7/reviewModel';
+import {createIntentRead} from '../../../app/v7/intentRead';
 import {loadAllPracticeEvents,loadAllPracticeTopics,parsePracticeCadence} from '../Page';
 import {cadenceText,dueChip,lastText,ratingNames} from './practiceModel';
 import './practice.css';
 
 const ratings:PracticeRating[]=[1,2,3,4];
 const kinds=['Every few days','Depends on my rating'] as const;
+const topics=createIntentRead(()=>loadAllPracticeTopics(),()=>'practice');
+export const warmPractice=()=>topics.warm(undefined);
 
 /** PLAN §6.13 Practice: one card per topic, a small Practice button, and a sheet to record how it went. */
 export default function PracticeV7(){
@@ -35,7 +42,7 @@ export default function PracticeV7(){
  useEffect(()=>{const again=()=>setReload(value=>value+1);window.addEventListener('focus',again);return()=>window.removeEventListener('focus',again);},[]);
  useEffect(()=>{
   let live=true;
-  void loadAllPracticeTopics().then(rows=>{if(live){setItems(rows);setError('');setLoading(false);}})
+  void topics.read(undefined).then(rows=>{if(live){setItems(rows);setError('');setLoading(false);}})
    .catch(failure=>{if(live){setError(failure instanceof Error?failure.message:'Erratum: practice topics didn’t load. Try again.');setLoading(false);}});
   return()=>{live=false;};
  },[reload]);
@@ -53,6 +60,10 @@ export default function PracticeV7(){
   <HubHeader title="Review">
    <nav className="v7-hub-tabs" aria-label="Review sections"><Link to="/review">Due</Link><Link to="/practice" aria-current="page">Practice</Link></nav>
   </HubHeader>
+  {isFlagOn('examMode')&&home.data?.exam?.sittings.filter(sitting=>sitting.status==='active').map(sitting=><section className="v7-exam-ledger" aria-label={'Short topic reviews for '+sitting.title} key={sitting.id}>
+   <h2 className="v7-subhead">Short topic reviews · {sitting.title}</h2>
+   {(sitting.topRows??[]).slice(0,5).map(({row,exposure})=><TopicReview quiet key={row.key} slug={sitting.slug} sittingId={sitting.id} row={row} exposure={exposure}/>)}
+  </section>)}
   <AdaptivePractice/>
   {loading&&<p role="status" className="v7-pr-note">Loading practice topics…</p>}
   {!!error&&<p role="alert" className="v7-alert">{error}</p>}
@@ -106,8 +117,8 @@ function RecordSheet({topic,busy,onClose,onSave}:{topic:PracticeTopicRecord;busy
  return <Sheet open onClose={onClose} title={'Practice: '+topic.title} eyebrow="How did it go?"
   footer={<Button variant="primary" loading={busy} disabled={rating===null} onClick={save}>Save</Button>}>
   <div className="v7-pr-sheet">
-   <div className="v7-pr-ratings" role="radiogroup" aria-label="How did it go?">{ratings.map(value=>
-    <button key={value} type="button" role="radio" aria-checked={rating===value} className="v7-filter-chip" onClick={()=>setRating(value)}>{ratingNames[value]}</button>)}</div>
+   <RadioGroup label="How did it go?" className="v7-pr-ratings" value={rating??undefined} onChange={setRating}
+    options={ratings.map(value=>({value,className:'v7-filter-chip',children:ratingNames[value]}))}/>
    <label className="v7-pr-field">Notes (optional)
     <textarea rows={3} maxLength={4000} value={notes} onChange={event=>setNotes(event.target.value)}/></label>
    {/* N220 (Owner report): the time row is one line of equal-height controls: elapsed time, the timer, then minutes
