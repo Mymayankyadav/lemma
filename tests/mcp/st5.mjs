@@ -43,6 +43,7 @@ try {
   await db.exec('alter table public.'+name+' enable row level security; create policy owner_read on public.'+name+' for select to authenticated using(user_id=(select auth.uid()));')
  }
  await db.exec(await readFile(new URL('../../supabase/migrations/20261031012600_st5_paged_reads.sql',import.meta.url),'utf8'))
+ await db.exec(await readFile(new URL('../../supabase/migrations/20261204163600_bug1791_insights_unassigned.sql',import.meta.url),'utf8'))
  await db.exec(await readFile(new URL('../../supabase/migrations/20261105153000_fix_review_items_prequota.sql',import.meta.url),'utf8'))
  await db.exec(await readFile(new URL('../../supabase/migrations/20261102104500_notification_review_items.sql',import.meta.url),'utf8'))
  await db.exec(await readFile(new URL('../../supabase/migrations/20261031142000_fix_524_deleted_cards_page.sql',import.meta.url),'utf8'))
@@ -224,6 +225,27 @@ try {
  assert.equal(insights.checkpointDays.reduce((sum,d)=>sum+d.demonstrated,0),1)
  assert.deepEqual(insights.mostRevisited,{label:'Closure',times:3,conceptName:'Groups'})
  assert.equal((await q('select public.insights(900) result'))[0].result.reviewDays.length,90)
+
+ // BUG1791: ended sessions from projects without a subject share one bucket.
+ await db.exec(`
+  reset role;
+  insert into public.projects (id,user_id,slug,title,status) values
+   ('17910000-0000-4000-8000-000000000001','${owner}','unassigned-one','Unassigned One','active'),
+   ('17910000-0000-4000-8000-000000000002','${owner}','unassigned-two','Unassigned Two','active');
+  insert into public.sessions (id,user_id,project_id,number,state,started_at,minutes) values
+   ('17910000-0000-4000-8000-000000000003','${owner}','17910000-0000-4000-8000-000000000001',1,'ended',now()-interval '30 minutes',30),
+   ('17910000-0000-4000-8000-000000000004','${owner}','17910000-0000-4000-8000-000000000002',1,'ended',now()-interval '20 minutes',20);
+  set role authenticated;
+ `)
+ const mixedInsights=(await q('select public.insights(7) result'))[0].result
+ assert.equal(mixedInsights.minutes,95)
+ assert.equal(mixedInsights.subjectMinutes.reduce((sum,row)=>sum+row.minutes,0),mixedInsights.minutes,
+  'the subject breakdown includes all ended session minutes')
+ assert.deepEqual(mixedInsights.subjectMinutes[0],{
+  subject:{id:'unassigned',name:'Unassigned',glyph:'∫',hue:'slate',position:9999},minutes:50,
+ })
+ assert.deepEqual(mixedInsights.subjectMinutes.slice(1),insights.subjectMinutes)
+
  await db.exec("select set_config('test.uid','"+other+"',false)")
  const otherInsights=(await q('select public.insights(7) result'))[0].result
  assert.equal(otherInsights.reviews,1);assert.equal(otherInsights.right,0)

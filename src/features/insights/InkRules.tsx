@@ -5,7 +5,7 @@ import {Tex} from '../../ui/Tex';
 import {plainMath} from '../../lib/plain-math';
 import type {Calibration} from '../../lib/insights';
 
-export interface SubjectMinutes {subject:{name:string;glyph:string};minutes:number}
+export interface SubjectMinutes {subject:{id:string;name:string;glyph:string};minutes:number}
 
 /** Keep the six largest subjects visible; group the long tail without losing totals. */
 export function summarizeSubjects(data:SubjectMinutes[],limit=6) {
@@ -16,27 +16,31 @@ export function summarizeSubjects(data:SubjectMinutes[],limit=6) {
 
 export function SubjectRules({data,format}: {data:SubjectMinutes[];format:(minutes:number)=>string}) {
  const [expanded,setExpanded]=useState(false);
- const [fullLabel,setFullLabel]=useState<string|null>(null);
+ const [fullLabelId,setFullLabelId]=useState<string|null>(null);
  const {top,other,otherMinutes}=summarizeSubjects(data);
  const rows=expanded?[...top,...other]:top;
  // Compare individual subjects on their own scale; Other is a labelled aggregate.
  const max=Math.max(1,...top.map(row=>row.minutes));
  return <div role="group" aria-label="Time by subject" className="flex flex-col gap-3">
   {data.length===0?<p className="text-label text-ink-3">No study time recorded yet.</p>:<>
-   {rows.map(row=><div key={row.subject.name} className="flex flex-col gap-1">
-    <div className="flex min-w-0 items-center justify-between gap-3 text-label">
-     <button type="button" title={plainMath(row.subject.name)} aria-label={plainMath(row.subject.name)} onClick={()=>setFullLabel(fullLabel===row.subject.name?null:row.subject.name)}
-      className={`flex min-h-11 min-w-0 flex-1 items-center text-left text-ink-2 ${fullLabel===row.subject.name?'break-words':'overflow-hidden'}`}>
-      <span aria-hidden="true" className="mr-2 shrink-0 font-math italic text-ink-2">{row.subject.glyph}</span>
-      <span className={fullLabel===row.subject.name?'min-w-0 max-w-full overflow-x-auto break-words text-body':'min-w-0 clip-1 text-body'}
-       style={fullLabel===row.subject.name?{maskImage:'linear-gradient(to right, black 0%, black calc(100% - 12px), transparent 100%)'}:undefined}><Tex source={row.subject.name}/></span>
-     </button>
-     <span className="shrink-0 tabular-nums text-ink-2">{format(row.minutes)}</span>
-    </div>
-    <div className="h-1 w-full overflow-hidden rounded-[1px] bg-fill-2">
-     <div className="h-full rounded-[1px] bg-[var(--ink-2)]" style={{width:`${Math.max(0,Math.min(100,row.minutes/max*100))}%`}}/>
-    </div>
-   </div>)}
+   {rows.map(row=>{
+    const {id,name,glyph}=row.subject;
+    const isLabelExpanded=fullLabelId===id;
+    return <div key={id} className="flex flex-col gap-1">
+     <div className="flex min-w-0 items-center justify-between gap-3 text-label">
+      <button type="button" title={plainMath(name)} aria-label={plainMath(name)} onClick={()=>setFullLabelId(current=>current===id?null:id)}
+       className={`flex min-h-11 min-w-0 flex-1 items-center text-left text-ink-2 ${isLabelExpanded?'break-words':'overflow-hidden'}`}>
+       <span aria-hidden="true" className="mr-2 shrink-0 font-math italic text-ink-2">{glyph}</span>
+       <span className={isLabelExpanded?'min-w-0 max-w-full overflow-x-auto break-words text-body':'min-w-0 clip-1 text-body'}
+        style={isLabelExpanded?{maskImage:'linear-gradient(to right, black 0%, black calc(100% - 12px), transparent 100%)'}:undefined}><Tex source={name}/></span>
+      </button>
+      <span className="shrink-0 tabular-nums text-ink-2">{format(row.minutes)}</span>
+     </div>
+     <div className="h-1 w-full overflow-hidden rounded-[1px] bg-fill-2">
+      <div className="h-full rounded-[1px] bg-[var(--ink-2)]" style={{width:`${Math.max(0,Math.min(100,row.minutes/max*100))}%`}}/>
+     </div>
+    </div>;
+   })}
    {other.length>0&&<div className="flex flex-col gap-1">
     <button type="button" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}
      className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-label text-ink-2">
