@@ -8,18 +8,36 @@ const NAME = '([^\\s·:][^·:\\n]*?)';
 const APPROVE = new RegExp(`^Approve\\s*·\\s*Agent:\\s*${NAME}\\s*$`);
 const CHANGES = new RegExp(`^Changes requested\\s*·\\s*Agent:\\s*${NAME}\\s*:\\s*(\\S[\\s\\S]*)$`);
 const READY = new RegExp(`^Ready\\s*·\\s*Agent:\\s*${NAME}\\s*$`);
+// v4 (lemma-control REVIEW.md): first line Approve | Fixed, re-review | Rework | Spec question; second line
+// `Order: <id> · Head: <sha> · Agent: <name>`; findings may follow. Ready is `Ready · Head: <sha>` then `Agent: <name>`.
+const ORDER_KINDS = { approve: 'approve', 'fixed, re-review': 'fixed', rework: 'changes', 'spec question': 'changes' };
+const ORDER_LINE2 = /^Order:\s*([A-Za-z0-9][A-Za-z0-9.-]*)\s*[·|]\s*Head:\s*([0-9a-f]{40})\s*[·|]\s*Agent:\s*(\S+)\s*$/;
+const READY_V4 = /^Ready\s*·\s*Head:\s*([0-9a-f]{40})\s*\r?\nAgent:\s*(\S+)\s*$/;
 
-/** A verdict comment, or null. An Approve must be the whole comment apart from a footer after a `---` line. */
+/** An order-signed verdict (v4), or null. */
+export function parseOrderVerdict(body) {
+  const lines = String(body || '').trim().split(/\r?\n/).map((l) => l.trim());
+  if (lines.length < 2) return null;
+  const word = lines[0].replace(/\.$/, '').toLowerCase();
+  const kind = ORDER_KINDS[word];
+  const m = kind ? ORDER_LINE2.exec(lines[1]) : null;
+  if (!m) return null;
+  return { kind, verdict: word, order: m[1], head: m[2], agent: m[3], format: 'order', what: lines.slice(2).join('\n').trim() };
+}
+
+/** A verdict comment, or null. A legacy Approve must be the whole comment apart from a footer after a `---` line. */
 export function parseVerdict(body) {
   const text = stripFooter(body);
   let m = APPROVE.exec(text);
   if (m) return { kind: 'approve', agent: m[1].trim() };
   m = CHANGES.exec(text);
   if (m) return { kind: 'changes', agent: m[1].trim(), what: m[2].trim() };
-  return null;
+  return parseOrderVerdict(body);
 }
-/** `Ready · Agent: <name>` (the whole comment, footer aside), or null. */
+/** `Ready · Head: <sha>` + `Agent: <name>` (v4), or legacy `Ready · Agent: <name>` (footer aside), or null. */
 export function parseReady(body) {
+  const v4 = READY_V4.exec(String(body || '').trim());
+  if (v4) return { agent: v4[2].trim(), head: v4[1], format: 'v4' };
   const m = READY.exec(stripFooter(body));
   return m ? { agent: m[1].trim() } : null;
 }
@@ -31,7 +49,7 @@ const byTime = (a, b) => new Date(a.created_at) - new Date(b.created_at);
  * is not locked out, written after the head commit (a push voids earlier ones), and only the LATEST per agent
  * (duplicates are ignored). Also reports what was ignored and why.
  */
-export function effectiveVerdicts({ comments, headAt, sessions = {}, now = Date.now() }) {
+export function effectiveVerdicts({ comments, headAt, headSha, sessions = {}, now = Date.now() }) {
   const byAgent = new Map();
   const invalid = new Set();
   const locked = new Map();
@@ -46,18 +64,22 @@ export function effectiveVerdicts({ comments, headAt, sessions = {}, now = Date.
     const lock = checkSession(sessions, v.agent, now);
     if (!lock.ok) { locked.set(v.agent, lock); continue; }
     if (new Date(c.created_at).getTime() <= headAt) { stale.push({ ...v, id: c.id }); continue; }
+    // an order-signed verdict counts only for the head it names
+    if (v.format === 'order' && headSha && v.head !== headSha) { stale.push({ ...v, id: c.id }); continue; }
     byAgent.set(agentKey(v.agent), { ...v, key: agentKey(v.agent), id: c.id, at: new Date(c.created_at).getTime() });
   }
   return { byAgent, invalid: [...invalid], locked: [...locked.values()], stale, attempted };
 }
 
-/** The latest valid `Ready · Agent: <author>` after the head commit, or null. */
-export function validReady({ comments, headAt, authorKey, sessions = {}, now = Date.now() }) {
+/** The latest valid Ready after the head commit, or null. Legacy items: by the line-1 author. Board tasks (anyAuthor):
+ *  by any valid agent, since a continuation builder finishes another agent's PR; a v4 Ready must name headSha. */
+export function validReady({ comments, headAt, authorKey, headSha, anyAuthor = false, sessions = {}, now = Date.now() }) {
   let found = null;
   for (const c of [...comments].sort(byTime)) {
     if (!isTrusted(c)) continue;
     const r = parseReady(c.body);
-    if (!r || !validAgentName(r.agent) || agentKey(r.agent) !== authorKey) continue;
+    if (!r || !validAgentName(r.agent) || (!anyAuthor && agentKey(r.agent) !== authorKey)) continue;
+    if (r.format === 'v4' && headSha && r.head !== headSha) continue;
     if (!checkSession(sessions, r.agent, now).ok) continue;
     if (new Date(c.created_at).getTime() <= headAt) continue;
     found = { ...r, id: c.id, at: new Date(c.created_at).getTime() };
@@ -69,8 +91,13 @@ export function validReady({ comments, headAt, authorKey, sessions = {}, now = D
 // merge. Preserve requests for changes, including those without a footer.
 export function forHead(comments, sha) {
   return comments.filter((c) => {
-    if (!parseReady(c.body) && parseVerdict(c.body)?.kind !== 'approve') return true;
+    const ready = parseReady(c.body);
+    const verdict = parseVerdict(c.body);
+    if (!ready && verdict?.kind !== 'approve') return true;
     if (!/^[0-9a-f]{40}$/.test(sha) || (c.updated_at && c.updated_at !== c.created_at)) return false;
+    // v4 signals name the head in their own lines
+    if (ready?.format === 'v4') return ready.head === sha;
+    if (verdict?.format === 'order') return verdict.head === sha;
     const heads = String(c.body).split(/\r?\n/).filter((line) => /^Head:/i.test(line));
     return heads.length === 1 && heads[0] === `Head: ${sha}` &&
       /\n---\r?\nHead: [0-9a-f]{40}(?:\r?\n|$)/.test(c.body);
@@ -78,8 +105,8 @@ export function forHead(comments, sha) {
 }
 
 /** Label eligible PRs after a valid Ready and successful checks. */
-export function needsReviewWanted({ authorKey, comments, headAt, checks, labels, draft, isCi, sessions, now }) {
+export function needsReviewWanted({ authorKey, comments, headAt, headSha, anyAuthor = false, checks, labels, draft, isCi, sessions, now }) {
   if (draft || isCi || !authorKey || labels.has('changes-requested')) return false;
   if (checks['fast-gate'] !== 'success' || checks.scope !== 'success') return false;
-  return !!validReady({ comments, headAt, authorKey, sessions, now });
+  return !!validReady({ comments, headAt, authorKey, headSha, anyAuthor, sessions, now });
 }
