@@ -8,10 +8,9 @@ import {preview,scheduleConfig} from '../../../lib/fsrs';
 import {formatInterval} from '../../../lib/format';
 import {noteKindText} from '../../../lib/labels';
 import {MathText} from '../../../ui/MathText';
-import {advanceGrade,advanceSkip,cardVersion,getRun,lastGraded,pauseRun,resumeRun,
+import {advanceGrade,advanceSkip,cardVersion,getRun,lastGraded,pauseRun,readAdmittedCard,resumeRun,
  undoLast,unpauseRun,type DurableRun} from './adapter';
 import {Undo2} from 'lucide-react';
-import {getApi} from '../../../data';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {clearPendingGrade,pendingGrade,writePendingGrade,
  type PendingGrade} from './pending';
@@ -31,7 +30,7 @@ export default function ReviewRunV6(){
  const runId=search.get('run');
  const item=run?.items[run.position],exactId=run?.targetCardId;
  const exact=useQuery({queryKey:['review-exact-card',run?.id,exactId],enabled:!!exactId&&!!item,
-  queryFn:async()=>await getApi().getExactReviewCard?.(exactId!)??null});
+  queryFn:()=>readAdmittedCard(run!,exactId!)});
  const card=exactId?(exact.data?.cardId===item?.cardId?exact.data:null):cards.data?.find(x=>x.cardId===item?.cardId);
  const lookup=exactId?exact:cards;
  const faces=card?.type==='reverse'&&card.ord===2?

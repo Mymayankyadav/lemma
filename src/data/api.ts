@@ -187,7 +187,7 @@ export interface LemmaApi {
  searchCardsPage(filter: CardSearchFilters): Promise<CardSearchPage>
  /** Read note content, scheduling, history and comments. */
  /** Read a saved card by ID. Demo can check fresh admission or restore a previously admitted card. */
- getExactReviewCard?(cardId:string, demoAdmission?:boolean|{admittedAt:string}): Promise<ReviewItem|null>
+ getExactReviewCard?(cardId:string, demoAdmission?:boolean|{admittedAt?:string}): Promise<ReviewItem|null>
  getCard(noteNo: number): Promise<CardDetail>
  /** Read the next 20 owner-scoped reviews of one note, newest first. */
  getCardHistoryPage(noteNo: number, cursor?: string): Promise<CardHistoryPage>

@@ -5,7 +5,7 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {afterEach,expect,it,vi} from 'vitest';
 import * as data from '../../../src/data';
 import {DemoAdapter,demoSeedFixture} from '../../../src/data/demo/adapter';
-import {advanceGrade,getRun,startRun,undoLast} from '../../../src/features/review-run/v6/adapter';
+import {advanceGrade,getRun,readAdmittedCard,startExactCard,startRun,undoLast} from '../../../src/features/review-run/v6/adapter';
 import ReviewRoundV7 from '../../../src/features/review-run/v7/ReviewRoundV7';
 import {preview,scheduleConfig} from '../../../src/lib/fsrs';
 
@@ -76,3 +76,51 @@ it.each(['graded elsewhere','rescheduled','quota spent elsewhere'])(
    expect((await api.getExactReviewCard(admitted.cardId))?.state).toEqual(savedState);
   }finally{await act(async()=>root.unmount());host.remove();client.clear();}
  });
+
+it.each(['unchanged','edited after reload'])('checks the scheduling revision of a persisted demo round when the seed is %s',async change=>{
+ sessionStorage.setItem('lemma.demo','1');
+ const clock=Date.now();
+ const reopen=()=>new DemoAdapter({now:()=>clock,timeZone:'UTC',authoredCardStorage:sessionStorage});
+ const first=reopen();
+ const filter={decks:[],sessionId:null,conceptSlug:null,includeNew:true,newOnly:false};
+ const [seed]=await first.getReviewItems(filter);
+ const config=scheduleConfig(await first.getSettings());
+ if(change==='unchanged'){
+  const next=preview(seed.state,clock,config)[3].card;
+  const {reviewId}=await first.recordReview({cardId:seed.cardId,expectedVersion:seed.version,
+   rating:3,confidence:null,durationMs:100,next});
+  await first.undoReview(reviewId);
+ }else{
+  await first.rescheduleCard(seed.noteNo,seed.ord,'2000-01-01T00:00:00.000Z');
+ }
+ const admitted=(await first.getExactReviewCard(seed.cardId,true))!;
+ const {id}=await startRun({selectedDeckIds:[],filters:{},cardBudget:1,minuteBudget:1,
+  schedulerVersion:'fsrs-v6',settingsVersion:1},[admitted]);
+ const fresh=reopen(),saved=(await getRun(id))!;
+ const future=new Date(clock+7*86400000).toISOString();
+ if(change==='edited after reload')await fresh.rescheduleCard(seed.noteNo,seed.ord,future);
+ const current=(await fresh.getExactReviewCard(seed.cardId))!;
+ const grade=fresh.recordReview({cardId:seed.cardId,expectedVersion:saved.items[0].expectedCardVersion,
+  rating:3,confidence:null,durationMs:100,next:preview(current.state,clock,config)[3].card});
+ if(change==='unchanged'){
+  expect(current.state).toEqual(admitted.state);
+  await expect(grade).resolves.toHaveProperty('reviewId');
+ }else{
+  await expect(grade).rejects.toThrow('Card changed');
+  expect((await fresh.getExactReviewCard(seed.cardId))?.state.due).toBe(future);
+ }
+});
+
+it('keeps an exact round stale when reload restores the seed card’s future schedule',async()=>{
+ sessionStorage.setItem('lemma.demo','1');
+ const clock=Date.now();
+ const open=()=>new DemoAdapter({now:()=>clock,timeZone:'UTC',authoredCardStorage:sessionStorage});
+ const first=open(),api=vi.spyOn(data,'getApi').mockReturnValue(first);
+ const future=(await first.getExactReviewCard('card-7-1'))!;
+ expect(Date.parse(future.state.due)).toBeGreaterThan(clock+86400000);
+ await first.rescheduleCard(future.noteNo,future.ord,'2000-01-01T00:00:00.000Z');
+ const run=await startExactCard(future.cardId);
+ const fresh=open();api.mockReturnValue(fresh);
+ expect((await fresh.getExactReviewCard(future.cardId))?.state.due).toBe(future.state.due);
+ expect(await readAdmittedCard((await getRun(run.id))!,future.cardId)).toBeNull();
+});

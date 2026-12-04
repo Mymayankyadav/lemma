@@ -10,7 +10,7 @@ function createStressAdapter(profile:'stress'|'extreme'){
  const start=performance.now();
  const fixture=makeStressStore(demoSeedFixture,profile,{deferSessions:true,deferNotes:true,deferAtlas:true,deferSources:true});
  const generated=performance.now();
- const adapter=new DemoAdapter({fixture,ownedFixture:true});
+ const adapter=new DemoAdapter({fixture,ownedFixture:true,scheduleVersionStorage:tabStorage()});
  const hydrated=performance.now();
  performance.measure('lemma-stress-fixture-generate',{start,end:generated});
  performance.measure('lemma-stress-fixture-hydrate',{start:generated,end:hydrated});

@@ -135,6 +135,7 @@ export interface DemoOptions {
   ownedFixture?: boolean;
   firstUse?: boolean;
   authoredCardStorage?: Pick<Storage,"getItem"|"setItem">;
+  scheduleVersionStorage?: Pick<Storage,"getItem"|"setItem">;
 }
 /** Reuse one pass across the large stress fixture when summarising every
  * project. Single-project reads keep the same standalone summary semantics. */
@@ -256,6 +257,9 @@ export class DemoAdapter implements LemmaApi {
   }
   private store: DemoStore;
   private readonly authoredCards?:AuthoredCards;
+  private readonly versionStorage?:DemoOptions['scheduleVersionStorage'];
+  private readonly versionKey:string;
+  private readonly savedVersions=new Map<string,number>();
   private readonly examProposalStorage?:Pick<Storage,'getItem'|'setItem'>;
   private examProposalKey(){return 'lemma.demo-exam-proposals:'+(this.firstUse?'first-use':'default');}
   private saveExamProposals(){
@@ -406,6 +410,14 @@ export class DemoAdapter implements LemmaApi {
     );
     if(options.authoredCardStorage&&!options.fixture)this.authoredCards=new AuthoredCards(options.authoredCardStorage,this.store,
       this.firstUse?'lemma.demo.first-use.authored.v1':undefined);
+    this.versionStorage=options.scheduleVersionStorage??options.authoredCardStorage;
+    this.versionKey='lemma.demo.schedule-versions.'+this.store.seed;
+    try{
+      const raw=this.versionStorage?.getItem(this.versionKey);
+      if(raw)for(const [id,value] of Object.entries(JSON.parse(raw))){
+        if(typeof value==='number'&&Number.isSafeInteger(value)&&value>1)this.savedVersions.set(id,value);
+      }
+    }catch{/* A fresh fixture also works without tab storage. */}
     this.examProposalStorage=isFlagOn('examMode')?options.authoredCardStorage:undefined;
     try{
       const savedDrafts=this.examProposalStorage?.getItem(this.examProposalKey());
@@ -628,6 +640,19 @@ export class DemoAdapter implements LemmaApi {
       ),
     );
   }
+  private schedulingVersion(card:DemoNote['cards'][number]){
+    return card.version??this.savedVersions.get(card.id)??1;
+  }
+  private advanceSchedule(card:DemoNote['cards'][number],reviewId:number|null){
+    card.version=this.schedulingVersion(card)+1;
+    card.undoableReviewId=reviewId;
+    if(this.versionStorage){
+      // Seed schedules reset on reload. Keep their revision so a later edit cannot reuse it.
+      this.savedVersions.set(card.id,card.version);
+      try{this.versionStorage.setItem(this.versionKey,JSON.stringify(Object.fromEntries(this.savedVersions)));}
+      catch{/* Keep the in-memory revision when storage is full. */}
+    }
+  }
   private item(
     note: DemoNote,
     card: DemoNote["cards"][number],
@@ -637,7 +662,7 @@ export class DemoAdapter implements LemmaApi {
   ): ReviewItem {
     return {
       cardId: card.id,
-      version:card.version??1,
+      version:this.schedulingVersion(card),
       noteId: note.note.noteId,
       noteNo: note.note.noteNo,
       ord: card.ord,
@@ -2456,7 +2481,7 @@ export class DemoAdapter implements LemmaApi {
           note.cards.find((c) => c.id === input.cardId),
           "Card",
         );
-      if(input.expectedVersion!==undefined&&input.expectedVersion!==(card.version??1))
+      if(input.expectedVersion!==undefined&&input.expectedVersion!==this.schedulingVersion(card))
         conflict("Card changed after the round started");
       const minimum=Math.max(0,...this.store.reviews.map(r=>r.id))+1;
       const id=this.authoredCards?.nextReviewId(this.store.seed,minimum)??minimum;
@@ -2473,9 +2498,8 @@ export class DemoAdapter implements LemmaApi {
         undoneAt: null,
       });
       card.state = clone(input.next);
-      card.version=(card.version??1)+1;
-      card.undoableReviewId=id;
       this.projectById(note.projectId).lastActivityAt = this.iso();
+      this.advanceSchedule(card,id);
       return { reviewId: id };
     });
   }
@@ -2494,11 +2518,11 @@ export class DemoAdapter implements LemmaApi {
         this.store.notes.flatMap((n) => n.cards).find((c) => c.id === r.cardId),
         "Card",
       );
-      if(card.undoableReviewId!==undefined&&card.undoableReviewId!==reviewId)
+      const resetSeed=card.version===undefined&&this.savedVersions.has(card.id);
+      if((card.undoableReviewId!==undefined||resetSeed)&&card.undoableReviewId!==reviewId)
         conflict("Card changed after this answer");
       card.state = clone(r.prev);
-      card.version=(card.version??1)+1;
-      card.undoableReviewId=null;
+      this.advanceSchedule(card,null);
       r.undoneAt = this.iso();
       return clone(card.state);
     });
@@ -2514,8 +2538,7 @@ export class DemoAdapter implements LemmaApi {
     const note=found(this.store.notes.find(n=>n.note.noteNo===noteNo),'Note');
     const card=found(note.cards.find(c=>c.ord===ordinal),'Card');
     card.state.due=new Date(due).toISOString();
-    card.version=(card.version??1)+1;
-    card.undoableReviewId=null;
+    this.advanceSchedule(card,null);
    });
   }
   async resetCard(noteNo:number,ordinal:number):Promise<void>{
@@ -2526,8 +2549,7 @@ export class DemoAdapter implements LemmaApi {
     const card=found(note.cards.find(c=>c.ord===ordinal),'Card');
     card.state={state:0,due:this.iso(),stability:0,difficulty:0,
      lastReview:null,step:0,reps:0,lapses:0};
-    card.version=(card.version??1)+1;
-    card.undoableReviewId=null;
+    this.advanceSchedule(card,null);
    });
   }
   async searchSources(...args:Parameters<LemmaApi['searchSources']>):ReturnType<LemmaApi['searchSources']>{
@@ -2632,14 +2654,18 @@ export class DemoAdapter implements LemmaApi {
     }
     return {rows,nextOffset:hasMore?offset+50:null};
   }
-  async getExactReviewCard(cardId:string,demoAdmission:boolean|{admittedAt:string}=false):Promise<ReviewItem|null>{
+  async getExactReviewCard(cardId:string,demoAdmission:boolean|{admittedAt?:string}=false):Promise<ReviewItem|null>{
     if(!cardId)return null;
-    const [card]=demoAdmission===true?this.eligible({cardId}):this.allItems(undefined,this.reviewNotes(),true,cardId);
-    if(card?.version===1&&typeof demoAdmission==='object'){
-      // Legacy cards start at revision one. Their schedule and last grade can still identify a stale item.
+    if(demoAdmission===true)return clone(this.eligible({cardId})[0]??null);
+    const note=this.reviewNotes().find(n=>n.cards.some(c=>c.id===cardId));
+    if(!note)return null;
+    const [card]=this.allItems(undefined,[note],true,cardId);
+    const storedCard=note.cards.find(c=>c.id===cardId)!;
+    if(card&&typeof demoAdmission==='object'&&(card.version===1||storedCard.version===undefined)){
+      // A reload can restore a future seed schedule. Legacy rows also lack a revision for past grades.
       const {end}=studyDayBounds(this.now(),this.store.settings.timeZone,this.store.settings.rolloverHour);
       if((card.state.state!==0&&this.dueTime(card.state.due)>=end)||
-        (card.state.lastReview&&Date.parse(card.state.lastReview)>Date.parse(demoAdmission.admittedAt)))return null;
+        (card.version===1&&demoAdmission.admittedAt&&card.state.lastReview&&Date.parse(card.state.lastReview)>Date.parse(demoAdmission.admittedAt)))return null;
     }
     return clone(card??null);
   }

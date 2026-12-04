@@ -69,7 +69,7 @@ export default function ReviewHubV7(){
  const subjectOf=useMemo(()=>(slug:string):Subject=>subjectBySlug.get(slug)??'Other',[subjectBySlug]);
  const pathDecks=useMemo(()=>pathSlug?selectionForSlug(nodes,pathSlug):null,[nodes,pathSlug]);
  const scoped=!!pathDecks?.size;
- const selection=selected??(repair||scoped||!decks.data?pathDecks:null);
+ const selection=selected??pathDecks;
  const resumable=selection===null?active:null;
  const enabled=useMemo(()=>{
   if(!selection)return defaultSelection(nodes);
@@ -113,10 +113,14 @@ export default function ReviewHubV7(){
  const failed=[decks,cards,settings].some(query=>query.isError&&query.data===undefined);
  // N151 · AN3: "as of HH:MM" beside the hub's numbers when any of them come from the saved copy, not the server.
  const asOf=useSavedCopyAt([decks,cards,settings,home,insights,forecast]);
+ function resetDecks(){
+  setSelected(null);
+  if(pathSlug)navigate('/review',{replace:true});
+ }
  function chooseDecks(next:Set<string>){
-  const all=nodes.every(node=>keysFor(node).every(key=>next.has(key)));
-  setSelected(all?null:next);
-  if(all&&pathSlug)navigate('/review',{replace:true});
+  // The unrestricted filter can also restore all paths when their IDs exceed the command limit.
+  if(nodes.length>maxSelectedDecks&&nodes.every(node=>next.has(node.key)))resetDecks();
+  else setSelected(next);
  }
  function toggleProject(node:DeckNode,value:boolean){
   const next=new Set(enabled);
@@ -217,7 +221,7 @@ export default function ReviewHubV7(){
      <div className="v7-rv-split-bar" aria-hidden="true">{segments.map(segment=><span key={segment.subject} className={subjectClass(segment.subject)} style={{flexGrow:segment.due}}/>)}</div>
      <div className="v7-rv-split-legend" role="group" aria-label="Subjects in this round">
       {segments.map(segment=><button key={segment.subject} type="button" className={'v7-rv-subject '+subjectClass(segment.subject)} aria-pressed={current===segment.subject}
-       onClick={()=>chooseDecks(selectionFor(nodes,subjectOf,current===segment.subject?null:segment.subject))}>
+       onClick={()=>current===segment.subject?resetDecks():chooseDecks(selectionFor(nodes,subjectOf,segment.subject))}>
        <SubjectMark subject={segment.subject}/><span>{segment.subject}</span><strong>{segment.due}</strong></button>)}
      </div>
     </div>}
@@ -228,7 +232,7 @@ export default function ReviewHubV7(){
      onClick={()=>{void start(batch,selectedDeckIds);}}>{startLabel}</Button>}
     <Button variant="ghost" className="v7-rv-customise" onClick={()=>setSheet(true)} disabled={nodes.length===0}>Customise this round</Button>
    </section>
-   {pathSlug&&scoped&&selected===null&&<p className="v7-rv-note">Showing this path only. <button type="button" className="v7-rv-link" onClick={()=>{setSelected(null);navigate('/review',{replace:true});}}>Show all decks</button></p>}
+   {pathSlug&&scoped&&selected===null&&<p className="v7-rv-note">Showing this path only. <button type="button" className="v7-rv-link" onClick={resetDecks}>Show all decks</button></p>}
    {nodes.length===0&&<p role="status" className="v7-rv-note">No cards due. Your review queue is clear.</p>}
    {reviewDetails}
    {nodes.length>0&&<section className="v7-rv-section" aria-label="Review deck selection">
@@ -260,7 +264,7 @@ export default function ReviewHubV7(){
      {node.children.filter(child=>child.due>0).map(child=><div key={child.key} className="v7-rv-child">
       <Switch label={child.label+' · '+child.due+' due'} checked={enabled.has(child.key)} onChange={value=>toggleChild(node,child,value)}/></div>)}
     </div>)}
-    <Button variant="ghost" onClick={()=>{setSelected(null);if(pathSlug)navigate('/review',{replace:true});}}>Reset to all decks</Button>
+    <Button variant="ghost" onClick={resetDecks}>Reset to all decks</Button>
    </div>
   </Sheet>
  </main>;

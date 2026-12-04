@@ -410,6 +410,39 @@ test('BUG1760 keeps an explicitly selected checkpoint when another becomes due b
  expect(fixture.runs[0].items.map(item=>item.card_id)).toEqual([selected.card.id]);
 });
 
+test('BUG1760 keeps an explicitly selected path when a different path becomes due before Start',async({page})=>{
+ const fixture=await reviewFixture(page,{count:2,otherPath:true,reviewsPerDay:1});
+ const [topology,,algebra]=fixture.records;
+ const future=new Date(NOW.getTime()+86400000).toISOString();
+ for(const row of fixture.records.slice(0,2))row.card.due=future;
+ await page.clock.setFixedTime(NOW);
+ await page.goto(live('/review'));
+ await page.getByRole('button',{name:'Customise this round'}).click();
+ const picker=page.getByRole('dialog',{name:'Customise this round'});
+ await expect(picker.getByRole('switch',{name:'Topology',exact:true})).toHaveCount(0);
+ const path=picker.getByRole('switch',{name:'Algebra',exact:true});
+ await path.uncheck();
+ await expect(page.getByLabel('Cards in this round')).toHaveText('0');
+ await path.check();
+ await picker.getByRole('button',{name:'Done'}).click();
+ const start=page.getByRole('button',{name:'Start review, 1 card',exact:true});
+ await expect(start).toBeEnabled();
+ topology.card.due=NOW.toISOString();
+ await start.click();
+ await expect(page.getByRole('article',{name:'Review card'})).toContainText(algebra.front);
+ expect(fixture.runs[0]).toMatchObject({selected_deck_ids:['project:algebra'],items:[{card_id:algebra.card.id}]});
+});
+
+test('BUG1760 an empty path link cannot start an unrelated round before the study release is available',async({page})=>{
+ const fixture=await reviewFixture(page,{count:2,otherPath:true,reviewsPerDay:2,released:false});
+ fixture.records[2].card.due=new Date(NOW.getTime()+86400000).toISOString();
+ await page.clock.setFixedTime(NOW);
+ await page.goto(live('/review?path=algebra&start=1'));
+ await expect(page.getByRole('switch',{name:'Topology · 2 due'})).toBeVisible();
+ await expect(page.getByRole('button',{name:/^Start(?: review,)? 0 cards$/})).toBeDisabled();
+ expect(fixture.startRequests).toHaveLength(0);
+});
+
 for(const entry of ['picker','path autostart']){
  test(`BUG1760 starts the selected Algebra card from the ${entry} with a paused round`,async({page})=>{
   const fixture=await reviewFixture(page,{count:2,otherPath:true,reviewsPerDay:2});

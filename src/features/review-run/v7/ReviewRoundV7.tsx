@@ -15,7 +15,6 @@ import {memo,useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState
 import {useLocation,useNavigate,useSearchParams} from 'react-router';
 import {Undo2,X} from 'lucide-react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {getApi} from '../../../data';
 import {authGeneration,authOwner,onAccountChange} from '../../../data/authBoundary';
 import {getMode} from '../../../data/mode';
 import {openStudyTarget,skipChangedStudyItem,targetFromLink} from './scopedRound';
@@ -33,7 +32,7 @@ import {ImmersiveHeader} from '../../../app/v7/PageHeaders';
 import {Margin} from '../../../app/v7/Margin';
 import {ScratchPad} from './ScratchPad';
 import {kitSubject} from '../../atlas/v7/model';
-import {advanceGrade,advanceSkip,cardVersion,getRun,lastGraded,pauseRun,resumeRun,undoLast,unpauseRun,type DurableRun} from '../v6/adapter';
+import {advanceGrade,advanceSkip,cardVersion,getRun,lastGraded,pauseRun,readAdmittedCard,resumeRun,undoLast,unpauseRun,type DurableRun} from '../v6/adapter';
 import {clearPendingGrade,pendingGrade,writePendingGrade,type PendingGrade} from '../v6/pending';
 import './review.css';
 import {Loader} from '../../../ui/v7/Loader';
@@ -158,8 +157,7 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
     if(error)throw Error(error.message);
     if(!data)return null;
    }
-   const admission=run&&!targetCardId&&getMode()==='demo'?{admittedAt:run.startedAt}:false;
-   return await getApi().getExactReviewCard?.(exactId!,admission)??null;
+   return readAdmittedCard(run!,exactId!);
   }});
  const candidate=exactId?(exact.data?.cardId===item?.cardId?exact.data:null):queuedCard;
  const lookedUp=candidate&&getMode()==='demo'&&(candidate.version??1)!==item?.expectedCardVersion?null:candidate;
