@@ -6,14 +6,6 @@ The items below are older NEXT.md items that are not on the board. Control keeps
 
 **Owner release decision (supersedes earlier opt-in/default-off shipping language):** the **new scheduler and learning algorithm ship New by default** with an accessible persistent **Settings > Planning: New / Legacy** selector. **Lemma Pad ships as a full page with its custom math keyboard, enabled by default.** Build flags may remain off until integrated acceptance; N198 must turn them on for the coordinated public release. Prospective randomized practice remains independently safety-qualified, with native fallback when ineligible. Never skip migration, owner isolation, Android or release validation to turn on a flag.
 
-## N309 Life access and revocation (OS-L6)
-
-Stage: Build · Status: done · Needs: — · Assigned: chat-438003#abf8
-Done = Add the five owner-scoped Life access tables and capability records, with restrictive read and write boundaries, disabled policy defaults, exact grant checks and atomic owner Stop. Verify with isolated PostgreSQL 17 role, scope, expiry, rollback and concurrent Stop fixtures.
-Tests: Existing PostgreSQL MCP SQL harness with isolated synthetic owners and concurrent connections.
-Scope: One additive OS-L6 migration, capability registry records, tests/mcp/sql/n309-life-access*.mjs, docs/current/N309.md.
-Not: OAuth registration, Edge or UI integration, browser session cancellation, production activation or deployment.
-
 ## N256 Skip expired neural typing requests
 
 Stage: Harden · Status: merged, verify remaining outcomes · Needs: — · Assigned: —

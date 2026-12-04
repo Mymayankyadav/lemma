@@ -76,7 +76,8 @@ create table public.life_grants (
     pg_catalog.isfinite(issued_at) and pg_catalog.isfinite(expires_at)
     and expires_at > issued_at and expires_at - issued_at <= lemma_life.scope_max(scope)
   ),
-  check (revoked_at is null or (pg_catalog.isfinite(revoked_at) and revoked_at >= issued_at))
+  -- Stop records the actual revocation time even if the wall clock moved backward.
+  check (revoked_at is null or pg_catalog.isfinite(revoked_at))
 );
 create index life_grants_unrevoked on public.life_grants(user_id, expires_at) where revoked_at is null;
 
@@ -282,7 +283,7 @@ begin
 
     update public.life_grants
     set revoked_at = v_stop
-    where user_id = v_owner and revoked_at is null and issued_at <= v_stop and expires_at > v_stop;
+    where user_id = v_owner and revoked_at is null and expires_at > v_stop;
 
     update public.life_access_requests
     set decision = 'cancelled', decided_at = v_stop
