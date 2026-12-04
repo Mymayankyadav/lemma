@@ -5,11 +5,11 @@
 
 do $$
 begin
-  if current_database() <> 'lemma_os_l6_test' or current_user <> 'postgres'
+  if current_database() !~ '^lemma_os_l6_test(_[0-9a-f]{32})?$' or current_user <> 'postgres'
      or inet_client_addr() is not null or current_setting('server_version_num')::int / 10000 <> 17
      or exists (select from pg_namespace where nspname in ('auth', 'lemma_life', 'life_test', 'life_test_connections'))
      or exists (select from pg_tables where schemaname = 'public') then
-    raise exception 'Use a fresh lemma_os_l6_test database on an isolated PostgreSQL 17 Unix socket';
+    raise exception 'Use a fresh OS-L6 fixture database on an isolated PostgreSQL 17 Unix socket';
   end if;
 end
 $$;

@@ -13,6 +13,23 @@ Owner access requires authenticated, non-anonymous claims from the Lemma Auth is
 | Capability registry entries | `tests/unit/contract/capability-registry.test.ts` checks every public column against its registry entry. The five records describe read, export and deletion behavior. |
 | Atomic owner Stop | The PostgreSQL 17 fixture checks owner isolation, revocation, request cancellation, rollback, repeat calls and contention on the policy row. |
 
-Run `psql -X -U postgres -d lemma_os_l6_test -f supabase/tests/life_01_access.sql` over a Unix socket on a disposable PostgreSQL 17 cluster. Use an empty `lemma_os_l6_test` database with the bundled `dblink` extension available. The fixture uses synthetic Auth rows and claims and separate database sessions for lock checks. [SQL fixture](../../supabase/tests/life_01_access.sql)
+The PR gate and main CI PostgreSQL 17 jobs discover the runner through `tests/mcp/sql/*.mjs`. It selects the official `postgres:17` service published on the port in the localhost `lemma_test` URL. It runs the SQL fixture in a fresh, randomly named database over the service's Unix socket. `psql` uses `ON_ERROR_STOP` so assertion failures fail the job. The runner drops the database and removes its temporary files after each run. [CI runner](../../tests/mcp/sql/life-01-access.mjs)
 
-Nothing left in the migration scope. The shared CI jobs exercise the migration through their existing suites. The dedicated SQL fixture ran locally and needs a Control-lane change for CI discovery.
+To run the CI entry point locally, use `pg@8.16.3` from the SQL jobs' isolated harness and start the disposable service.
+
+```sh
+docker run --rm --detach --name lemma-os-l6-sql --publish 127.0.0.1:55432:5432 \
+  -e POSTGRES_DB=lemma_test -e POSTGRES_PASSWORD=test-only postgres:17
+```
+
+Once PostgreSQL accepts connections, run the fixture and stop the service.
+
+```sh
+NOTIF_TEST_DATABASE_URL=postgres://postgres:test-only@localhost:55432/lemma_test \
+  node tests/mcp/sql/life-01-access.mjs
+docker stop lemma-os-l6-sql
+```
+
+To run the SQL directly, create an empty `lemma_os_l6_test` database on a disposable PostgreSQL 17 cluster with the bundled `dblink` extension available. Connect over a Unix socket and run `psql -X -U postgres -d lemma_os_l6_test -f supabase/tests/life_01_access.sql`. The fixture uses synthetic Auth rows and claims and separate database sessions for lock checks. [SQL fixture](../../supabase/tests/life_01_access.sql)
+
+Nothing left
