@@ -169,8 +169,8 @@ export interface LemmaApi {
  rejectProposal(id: string): Promise<void>
  /** Approve pending card proposals in order. */
  approveAllCards(): Promise<number>
- /** Read the deck tree with daily-limit due counts. */
- getDeckTree(): Promise<DeckNode[]>
+ /** Read daily-limit counts, or the eligible decks before the shared limit for the Review picker. */
+ getDeckTree(scope?:'selection'): Promise<DeckNode[]>
  /** Read the filtered due set with daily limits applied. */
  getReviewItems(filter: QueueFilter): Promise<ReviewItem[]>
  /** Record a review and its browser-computed next state. */

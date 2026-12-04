@@ -44,6 +44,12 @@ describe('N83 v6 demo durable review-run lifecycle',()=>{
    progress:{position:0,total:0,graded:0,skipped:0,remaining:0,done:true}});
   expect(demoRead(run.id)).toEqual(run);
  });
+ it('restores the selected deck and treats empty text filters as their default',()=>{
+  const run=demoStart({...settings,filters:{sessionId:'',conceptSlug:''}},cards);
+  expect(demoRead(run.id)?.queueFilter).toEqual({
+   decks:['project:proof'],sessionId:null,conceptSlug:null,includeNew:true,newOnly:false,
+  });
+ });
 });
 
 describe('N189 exact-card durable review',()=>{

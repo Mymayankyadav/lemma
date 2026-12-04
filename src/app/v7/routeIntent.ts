@@ -1,6 +1,6 @@
 import {useQueryClient} from '@tanstack/react-query';
 import {getApi} from '../../data';
-import {checkpointQuery,projectQuery} from '../../data/hooks';
+import {checkpointQuery,deckTreeQuery,projectQuery,reviewPreviewQuery} from '../../data/hooks';
 import {useCalendarIdentity,calendarRangeQuery} from '../../data/study/calendarRange';
 import {loadRange} from '../../features/calendar/v7/viewModel';
 import {dayKey} from '../../features/calendar/model';
@@ -48,8 +48,8 @@ export function useRouteIntent(enabled:boolean){
     void cache.prefetchQuery({queryKey:['decks'],queryFn:()=>api.getDeckTree()});
     break;
    case '/review':
-    void cache.prefetchQuery({queryKey:['decks'],queryFn:()=>api.getDeckTree()});
-    void cache.prefetchQuery({queryKey:['review-items',reviewFilter],queryFn:()=>api.getReviewItems(reviewFilter)});
+    void cache.prefetchQuery(deckTreeQuery('selection'));
+    if(!new URLSearchParams(search).has('path'))void cache.prefetchQuery(reviewPreviewQuery(reviewFilter));
     break;
    case '/calendar':
     speculative(settings().then(preferences=>{

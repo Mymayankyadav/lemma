@@ -710,9 +710,10 @@ export class DemoAdapter implements LemmaApi {
     const now = this.now();
     return this.allItems().filter(item => item.state.state > 0 && Date.parse(item.state.due) <= now);
   }
-  private eligible(cardId?:string,scope?:import('../review-target').ReviewDomainTarget): ReviewItem[] {
+  private reviewDay() {
+    const now=this.now();
     const {start,end} = studyDayBounds(
-      this.now(),
+      now,
       this.store.settings.timeZone,
       this.store.settings.rolloverHour,
     );
@@ -720,8 +721,14 @@ export class DemoAdapter implements LemmaApi {
       (r) =>
         !r.undoneAt &&
         Date.parse(r.reviewedAt) >= start &&
-        Date.parse(r.reviewedAt) <= this.now(),
+        Date.parse(r.reviewedAt) <= now,
     );
+    return {now,end,answeredToday:today.length,newAnsweredToday:today.filter(r=>r.stateBefore===0).length};
+  }
+  private eligible({cardId,scope,decks=[]}:{
+    cardId?:string;scope?:import('../review-target').ReviewDomainTarget;decks?:QueueFilter['decks'];
+  }={}):ReviewItem[] {
+    const day=this.reviewDay();
     // dueToday never selects a future scheduled card. Avoid constructing
     // 26,000 cloned ReviewItems only to discard them in the 30k-card fixture.
     // Keep every new card, plus every due/learning card before study-day end.
@@ -739,12 +746,12 @@ export class DemoAdapter implements LemmaApi {
     // 4,000 intermediate CardState objects here only delays cold Review-run.
     const privateVirtual=notes===this.virtualReviewNotes &&
       typeof Object.getOwnPropertyDescriptor(this.store,'notes')?.get==='function';
-    return dueToday(this.allItems(state => state.state === 0 ||
-      this.dueTime(state.due) < end,notes,!privateVirtual,cardId), this.store.settings, {
-      now: this.now(),
-      answeredToday: today.length,
-      newAnsweredToday: today.filter((r) => r.stateBefore === 0).length,
-    });
+    const items=this.allItems(state=>state.state===0||this.dueTime(state.due)<day.end,
+      notes,!privateVirtual,cardId);
+    const candidates=decks.length?filterReviewItems(items,{
+      decks,sessionId:null,conceptSlug:null,includeNew:true,newOnly:false,
+    }):items;
+    return dueToday(candidates,this.store.settings,day);
   }
   /** Project needs daily-limited checkpoint counts, not ReviewItem faces.
    * Build only the minimal state/note identity records used by dueToday,
@@ -2307,7 +2314,7 @@ export class DemoAdapter implements LemmaApi {
     return (await this.getReviewTargetItems(target)).length;
   }
   async getReviewTargetItems(target:import('../review-target').ReviewDomainTarget){
-    return clone(this.eligible(target.kind==='card'?target.id:undefined,target));
+    return clone(this.eligible({cardId:target.kind==='card'?target.id:undefined,scope:target}));
   }
   async getReviewTargetLabel(target:import('../review-target').ReviewDomainTarget){
     switch(target.kind){
@@ -2318,9 +2325,10 @@ export class DemoAdapter implements LemmaApi {
     }
   }
   async getReviewItems(filter: QueueFilter) {
-    const eligible = this.eligible();
+    const {decks,...filters}=filter;
+    const eligible = this.eligible({decks});
     const notes=this.reviewNotes();
-    const options={...filter,includeNew:filter.includeNew||filter.newOnly};
+    const options={...filters,decks:[],includeNew:filter.includeNew||filter.newOnly};
     // Generated, unedited stress notes have neither session nor concept
     // associations. An empty metadata map has exactly the same filter
     // semantics without a second O(4,000) scan of the virtual due cohort.
@@ -2359,10 +2367,28 @@ export class DemoAdapter implements LemmaApi {
       ),
     );
   }
-  async getDeckTree(): Promise<DeckNode[]> {
+  private selectionDeckCounts(projects:ReadonlyMap<string,DemoProject>){
+    const projectCounts=new Map<string,number>(),checkpointCounts=new Map<string,number>();
+    const day=this.reviewDay(),settings=this.store.settings;
+    if(day.answeredToday<settings.reviewsPerDay){
+      const includeNew=day.newAnsweredToday<settings.newPerDay;
+      for(const note of this.reviewNotes()){
+        const project=projects.get(note.projectId);
+        if(!project||note.note.status!=='active'||!note.cards.some(({state})=>
+          state.state===0?includeNew:this.dueTime(state.due)<day.end))continue;
+        projectCounts.set(project.slug,(projectCounts.get(project.slug)??0)+1);
+        if(note.note.checkpointCode){
+          const key=cpKey(project.slug,note.note.checkpointCode);
+          checkpointCounts.set(key,(checkpointCounts.get(key)??0)+1);
+        }
+      }
+    }
+    return {projectCounts,checkpointCounts};
+  }
+  async getDeckTree(scope?:'selection'):Promise<DeckNode[]> {
     const activeProjects=new Map(this.store.projects
       .filter(p=>p.status!=="archived"&&!p.system).map(p=>[p.id,p] as const));
-    const {projectCounts,checkpointCounts}=this.dueSnapshot();
+    const {projectCounts,checkpointCounts}=scope==='selection'?this.selectionDeckCounts(activeProjects):this.dueSnapshot();
     const dueCheckpoints=new Map<string,DemoCheckpoint[]>();
     for(const cp of this.store.checkpoints){
       const project=activeProjects.get(cp.projectId);
@@ -2372,7 +2398,7 @@ export class DemoAdapter implements LemmaApi {
     }
     // The deck tree needs project identity and glyph only; re-running
     // listProjects here re-scans every card, source and checkpoint on Today.
-    return this.store.projects.filter(p=>!p.system&&p.status!=="archived")
+    return [...activeProjects.values()].filter(p=>scope!=='selection'||projectCounts.has(p.slug))
       .sort((a,b)=>Date.parse(b.lastActivityAt??"1970-01-01")-Date.parse(a.lastActivityAt??"1970-01-01"))
       .map(p=>({
       key:`project:${p.slug}` as const,
@@ -2595,7 +2621,7 @@ export class DemoAdapter implements LemmaApi {
   }
   async getExactReviewCard(cardId:string,demoAdmission=false):Promise<ReviewItem|null>{
     if(!cardId)return null;
-    const rows=demoAdmission?this.eligible(cardId):this.allItems(undefined,this.reviewNotes(),true,cardId);
+    const rows=demoAdmission?this.eligible({cardId}):this.allItems(undefined,this.reviewNotes(),true,cardId);
     return clone(rows[0]??null);
   }
   async getCard(noteNo: number): Promise<CardDetail> {

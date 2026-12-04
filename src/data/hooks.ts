@@ -1,9 +1,10 @@
 import {onAccountChange,authGeneration,authSignedOut} from './authBoundary';
 import {readDeviceSession} from './deviceSession'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, queryOptions, skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { subscribeOwnerChanges, clearOwnerChangesCursor } from './sync'
 import {LemmaError,type LemmaApi,type NoteStatusGuard} from './api'
+import type {QueueFilter} from './types'
 import { getApi } from './index'
 const queryDefaults = { enabled:()=>!authSignedOut(), staleTime: 30_000, refetchOnWindowFocus: true }
 export function useHome(...args: Parameters<LemmaApi['getHome']>) {
@@ -57,11 +58,31 @@ export function useProposals(...args: Parameters<LemmaApi['listProposals']>) {
 export function useProposal(...args: Parameters<LemmaApi['getProposal']>) {
  return useQuery({ ...queryDefaults, queryKey: ['proposal', args[0]], queryFn: () => getApi().getProposal(args[0]) })
 }
-export function useDeckTree(...args: Parameters<LemmaApi['getDeckTree']>) {
- return useQuery({ ...queryDefaults, queryKey: ['decks'], queryFn: () => getApi().getDeckTree() })
+export function deckTreeQuery(...args: Parameters<LemmaApi['getDeckTree']>) {
+ const [scope]=args
+ return {...queryDefaults,queryKey:scope?['decks',scope]:['decks'],queryFn:()=>getApi().getDeckTree(...args)}
 }
-export function useReviewItems(...args: Parameters<LemmaApi['getReviewItems']>) {
- return useQuery({ ...queryDefaults, queryKey: ['review-items', args[0]], queryFn: () => getApi().getReviewItems(args[0]) })
+export function useDeckTree(...args: Parameters<LemmaApi['getDeckTree']>) {
+ return useQuery(deckTreeQuery(...args))
+}
+export function reviewPreviewQuery(filter:QueueFilter|null) {
+ // Deck invalidations refresh the hub preview without changing the runner's queue.
+ return queryOptions({
+  ...queryDefaults,queryKey:['decks','review-preview',filter],
+  enabled:()=>filter!==null&&!authSignedOut(),
+  queryFn:filter?()=>getApi().getReviewItems(filter):skipToken,
+  placeholderData:filter?keepPreviousData:undefined,
+ })
+}
+export function useReviewPreview(filter:QueueFilter|null) {
+ return useQuery(reviewPreviewQuery(filter))
+}
+export function useReviewItems(filter:QueueFilter|null,runId?:string) {
+ return useQuery({
+  ...queryDefaults,queryKey:runId?['review-items',filter,runId]:['review-items',filter],
+  enabled:()=>filter!==null&&!authSignedOut(),
+  queryFn:filter?()=>getApi().getReviewItems(filter):skipToken,
+ })
 }
 export function useSearchCards(...args: Parameters<LemmaApi['searchCards']>) {
  return useQuery({ ...queryDefaults, queryKey: ['cards', args[0], args[1]], queryFn: () => getApi().searchCards(args[0], args[1]) })
@@ -154,7 +175,7 @@ export function useBootstrap() {
  return useWrite((api, _value: void) => api.bootstrap(), ['settings', 'styles', 'auth'])
 }
 export function useUpdateSettings() {
- return useWrite((api, value: Parameters<LemmaApi['updateSettings']>[0]) => api.updateSettings(value), ['settings','notify-preview','agenda','atlas-model'])
+ return useWrite((api, value: Parameters<LemmaApi['updateSettings']>[0]) => api.updateSettings(value), ['settings','decks','notify-preview','agenda','atlas-model'])
 }
 export function useRotateConnectorSecret() {
  return useWrite((api, _value: void) => api.rotateConnectorSecret(), ['settings'])
@@ -181,7 +202,7 @@ export function useCreateProject() {
  return useWrite((api, value: Parameters<LemmaApi['createProject']>[0]) => api.createProject(value), ['projects', 'home'])
 }
 export function useUpdateProject() {
- return useWrite((api, value: { id: Parameters<LemmaApi['updateProject']>[0]; patch: Parameters<LemmaApi['updateProject']>[1] }) => api.updateProject(value.id, value.patch), ['projects', 'home', 'project'])
+ return useWrite((api, value: { id: Parameters<LemmaApi['updateProject']>[0]; patch: Parameters<LemmaApi['updateProject']>[1] }) => api.updateProject(value.id, value.patch), ['projects', 'home', 'project', 'decks'])
 }
 export function useAddSource() {
  return useWrite((api, value: { projectId: Parameters<LemmaApi['addSource']>[0]; file: Parameters<LemmaApi['addSource']>[1]; onProgress: Parameters<LemmaApi['addSource']>[2] }) => api.addSource(value.projectId, value.file, value.onProgress), ['project', 'projects', 'home'])

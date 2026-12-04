@@ -94,11 +94,12 @@ type WireCard={id:string;note_id:string;user_id:string;ord:number;version:number
 type FixtureCard={card:WireCard;no:number;front:string;back:string;projectId:string;slug:string;checkpointId:string;conceptId:string};
 type FixtureItem={id:string;position:number;card_id:string;expected_card_version:number;state:'pending'|'graded';review_id:number|null};
 type FixtureRun={id:string;user_id:string;position:number;status:'running'|'paused'|'exhausted';version:number;
- filters:{target?:{kind:ScopeKind;id:string};targetLabel?:string};started_at:string;ended_at:string|null;items:FixtureItem[]};
+ filters:{target?:{kind:ScopeKind;id:string};targetLabel?:string};selected_deck_ids:string[];
+ started_at:string;ended_at:string|null;items:FixtureItem[]};
 
 /** Stateful PostgREST boundary: exercises the production adapter and persisted UI recovery.
  * Actual RLS, concurrent transactions and membership are independently tested by first-study*.mjs. */
-async function reviewFixture(page:Page,options:{count:number;paused?:boolean;future?:boolean;loseGradeAck?:boolean;otherPath?:boolean;released?:boolean;
+async function reviewFixture(page:Page,options:{count:number;paused?:boolean;future?:boolean;loseGradeAck?:boolean;otherPath?:boolean;released?:boolean;reviewsPerDay?:number;
  legacyGradeError?:(cardId:string,rating:number)=>string|undefined|Promise<string|undefined>}){
  const ownerId=id(1),otherOwner=id(2),pathId=id(10),checkpointId=id(20),conceptId=id(30);
  const future=new Date(NOW.getTime()+90*86400000).toISOString();
@@ -115,8 +116,19 @@ async function reviewFixture(page:Page,options:{count:number;paused?:boolean;fut
    conceptId:index<9?conceptId:id(31)};
  });
  const dueCards=()=>records.filter(row=>row.card.user_id===session.user.id&&row.card.due<=NOW.toISOString());
- function materialize(selected:FixtureCard[],filters:FixtureRun['filters']={}):FixtureRun{
+ const reviewsPerDay=options.reviewsPerDay??studySettings.reviews_per_day;
+ const checkpointCode=(row:FixtureCard)=>row.checkpointId===id(21)?'CP2':'CP1';
+ const choose=(decks:string[])=>dueCards().filter(row=>!decks.length||
+  decks.includes('project:'+row.slug)||decks.includes('cp:'+row.slug+':'+checkpointCode(row))).slice(0,reviewsPerDay);
+ const deckTree=(cards:FixtureCard[])=>['topology','algebra'].map(slug=>{
+  const projectCards=cards.filter(row=>row.slug===slug);
+  const children=['CP1','CP2'].map(code=>({key:'cp:'+slug+':'+code,label:code,
+   due:projectCards.filter(row=>checkpointCode(row)===code).length,children:[]})).filter(child=>child.due>0);
+  return {key:'project:'+slug,label:slug==='topology'?'Topology':'Algebra',due:projectCards.length,children};
+ });
+ function materialize(selected:FixtureCard[],filters:FixtureRun['filters']={},deckIds:string[]=[]):FixtureRun{
   const run:FixtureRun={id:id(runNumber++),user_id:session.user.id,position:0,status:'running',version:1,filters,
+   selected_deck_ids:deckIds,
    started_at:NOW.toISOString(),ended_at:null,items:selected.map((row,position)=>({id:id(3000+runNumber*100+position),position,
     card_id:row.card.id,expected_card_version:row.card.version,state:'pending',review_id:null}))};
   runs.push(run);return run;
@@ -138,13 +150,13 @@ async function reviewFixture(page:Page,options:{count:number;paused?:boolean;fut
    [...url.searchParams].every(([key,value])=>!value.startsWith('eq.')||String(row[key])===value.slice(3)));
   const visibleRuns=()=>runs.filter(run=>run.user_id===session.user.id);
   if(table==='rpc/lemma_plan_released')return reply(options.released??true);
-  if(table==='rpc/bootstrap'||table==='settings')return reply(studySettings);
+  if(table==='rpc/bootstrap'||table==='settings')return reply({...studySettings,reviews_per_day:reviewsPerDay});
   if(table==='rpc/home_summary'||table==='rpc/exam_home_summary')return reply({projects:[],current:null,proposals:0,activeSession:null,...(table==='rpc/exam_home_summary'?{exam:{sittings:[]}}:{})});
-  if(table==='rpc/home_review_outlook')return reply({decks:['topology','algebra'].map(slug=>({key:'project:'+slug,
-   label:slug==='topology'?'Topology':'Algebra',due:dueCards().filter(row=>row.slug===slug).length,children:[]})),forecast:[]});
+  if(table==='rpc/home_review_outlook')return reply({decks:deckTree(choose([])),forecast:[]});
+  if(table==='rpc/review_selection_decks')return reply(deckTree(dueCards()).filter(deck=>deck.due>0));
   if(table==='rpc/insights')return reply({});
-  if(table==='rpc/review_items')return reply(dueCards().map(row=>({cardId:row.card.id,noteId:row.card.note_id,noteNo:row.no,ord:1,
-   type:'basic',kind:'other',front:row.front,back:row.back,projectSlug:row.slug,glyph:'',checkpointCode:null,checkpointTitle:null,
+  if(table==='rpc/review_items')return reply(choose(body.p_decks).map(row=>({cardId:row.card.id,noteId:row.card.note_id,noteNo:row.no,ord:1,
+   type:'basic',kind:'other',front:row.front,back:row.back,projectSlug:row.slug,glyph:'',checkpointCode:checkpointCode(row),checkpointTitle:null,
    sessionNumber:null,sourceShort:null,pageLabel:null,state:{...row.card,lastReview:row.card.last_review}})));
   if(table==='rpc/search_cards_filtered_page')return reply(records.filter(row=>row.card.user_id===session.user.id).map(row=>({noteNo:row.no,
    front:row.front,projectSlug:row.slug,status:'active',type:'basic',kind:'other',openComments:0})));
@@ -168,7 +180,7 @@ async function reviewFixture(page:Page,options:{count:number;paused?:boolean;fut
    if(command.operation==='start'){
     startRequests.push(command);
     const selectedDecks=command.patch.selected_deck_ids as string[];
-    run=materialize(dueCards().filter(row=>selectedDecks.includes('project:'+row.slug)).slice(0,command.patch.card_budget));
+    run=materialize(choose(selectedDecks).slice(0,command.patch.card_budget),command.patch.filters,selectedDecks);
    }else{
     run=visibleRuns().find(row=>row.id===command.target.id);
     expect(run).toBeDefined();expect(command.expectedVersion).toBe(run!.version);
@@ -329,6 +341,50 @@ test('one signed-in due card starts from Review, grades once and stays complete 
  expect(fixture.startRequests).toHaveLength(1);expect(fixture.gradeRequests).toHaveLength(1);expect(fixture.reviewCount()).toBe(1);
  expect(fixture.runs[0]).toMatchObject({position:1,status:'exhausted'});expect(fixture.records[0].card.reps).toBe(4);
 });
+
+for(const source of ['path link','deck picker','checkpoint picker']){
+ test(`BUG1760 starts an eligible card beyond the global quota from the ${source}`,async({page})=>{
+  const checkpoint=source==='checkpoint picker';
+  const fixture=await reviewFixture(page,{count:checkpoint?5:2,otherPath:!checkpoint,reviewsPerDay:2});
+  let release=()=>{};
+  if(source==='deck picker'){
+   const pending=new Promise<void>(resolve=>{release=resolve;});
+   await page.route('**/rpc/review_items',async route=>{
+    if(route.request().postDataJSON().p_decks.includes('project:algebra'))await pending;
+    await route.fallback();
+   });
+  }
+  await page.clock.setFixedTime(NOW);
+  await page.goto(live(source==='path link'?'/review?path=algebra':'/review'));
+  try{
+   if(source!=='path link'){
+    await expect(page.getByLabel('Cards in this round')).toHaveText('2');
+    await page.getByRole('button',{name:'Customise this round'}).click();
+    const picker=page.getByRole('dialog',{name:'Customise this round'});
+    await picker.getByRole('switch',{name:checkpoint?'CP1 · 4 due':'Topology',exact:true}).uncheck();
+    await picker.getByRole('button',{name:'Done'}).click();
+   }
+   if(source==='deck picker'){
+    await expect(page.getByText('Loading selected cards…',{exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Start review, 2 cards',exact:true})).toBeDisabled();
+   }
+  }finally{release();}
+  if(!checkpoint)await expect(page.getByRole('switch',{name:'Algebra · 1 due'})).toBeVisible();
+  await expect(page.getByLabel('Cards in this round')).toHaveText('1');
+  const start=page.getByRole('button',{name:'Start review, 1 card',exact:true});
+  await expect(start).toBeEnabled();
+  await start.click();
+  await expect(page.getByRole('progressbar',{name:'Review progress'})).toHaveText('1 of 1');
+  const card=fixture.records.at(-1)!;
+  await expect(page.getByRole('article',{name:'Review card'})).toContainText(card.front);
+  expect(fixture.startRequests).toEqual([expect.objectContaining({patch:expect.objectContaining({
+   selected_deck_ids:[checkpoint?'cp:topology:CP2':'project:algebra'],card_budget:1,
+  })})]);
+  expect(fixture.runs[0].items.map(item=>item.card_id)).toEqual([card.card.id]);
+  await page.reload();
+  await expect(page.getByRole('article',{name:'Review card'})).toContainText(card.front);
+ });
+}
 
 test('reloading before the first grade request reaches the server saves the selected grade once',async({page})=>{
  const fixture=await reviewFixture(page,{count:1});

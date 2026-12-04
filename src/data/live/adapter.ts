@@ -839,6 +839,7 @@ export class LiveAdapter implements LemmaApi {
  }
  async getDeckTree(...args: Parameters<LemmaApi['getDeckTree']>): ReturnType<LemmaApi['getDeckTree']> {
   const db=liveClient(),uid=await owner(db)
+  if(args[0]==='selection')return checked(await db.rpc('review_selection_decks'))
   return (await homeReviewOutlook(db,uid)).decks
  }
  async getReviewItems(...args: Parameters<LemmaApi['getReviewItems']>): ReturnType<LemmaApi['getReviewItems']> {

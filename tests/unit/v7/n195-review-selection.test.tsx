@@ -3,6 +3,7 @@ import {createRoot,type Root} from 'react-dom/client';
 import {MemoryRouter,useLocation} from 'react-router';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import ReviewHubV7 from '../../../src/features/review/v7/ReviewHubV7';
+import type {QueueFilter} from '../../../src/data/types';
 
 const fixture=vi.hoisted(()=>({
  start:vi.fn(),homeAvailable:true,
@@ -21,7 +22,10 @@ const fixture=vi.hoisted(()=>({
 }));
 vi.mock('../../../src/data/StudyUiRelease',()=>({useStudyUi:()=>true}));
 vi.mock('../../../src/data/hooks',()=>({
- useDeckTree:()=>({data:fixture.nodes,isSuccess:true}),useReviewItems:()=>({data:fixture.cards}),
+ useDeckTree:()=>({data:fixture.nodes,isSuccess:true}),
+ useReviewPreview:(filter:QueueFilter|null)=>({data:filter?fixture.cards.filter(card=>
+  !filter.decks.length||filter.decks.includes(`project:${card.projectSlug}`)||
+  filter.decks.includes(`cp:${card.projectSlug}:${card.checkpointCode}`)):undefined}),
  useSettings:()=>({data:{reviewsPerDay:100,timeZone:'UTC'},isSuccess:true}),
  useHome:()=>fixture.homeAvailable?{data:{projects:[{id:'path-p',slug:'proofs',subject:{name:'Mathematics'}}]}}:{data:undefined,isError:true},
  useInsightData:()=>({data:{reviews:[]}}),
@@ -71,18 +75,39 @@ it('starts the displayed customized cohort from a saved path URL',async()=>{
 
 it('can start the displayed path when the unrelated home summary is unavailable',async()=>{
  fixture.homeAvailable=false;await render();expect(count()).toBe('2');await press('Start review');
- expect(fixture.start).toHaveBeenCalledWith(fixture.cards.slice(0,2),['project:proofs','cp:proofs:A','cp:proofs:B']);
+ expect(fixture.start).toHaveBeenCalledWith(fixture.cards.slice(0,2),['project:proofs']);
 });
 
 it('resetting to all decks clears the saved path scope and includes the other path',async()=>{
  await render();await press('Customise this round');await press('Reset to all decks');
  expect(host.querySelector('[aria-label="Location"]')?.textContent).toBe('/review');
  expect(count()).toBe('3');await press('Done');await press('Start review');
- expect(fixture.start).toHaveBeenCalledWith(fixture.cards,['project:proofs','cp:proofs:A','cp:proofs:B','project:algebra']);
+ expect(fixture.start).toHaveBeenCalledWith(fixture.cards,[]);
 });
 
 it('keeps an empty saved path empty rather than selecting unrelated cards',async()=>{
  await render('/review?path=empty');expect(count()).toBe('0');
  const start=host.querySelector('button[aria-label="Start review, 0 cards"]') as HTMLButtonElement;
  expect(start.disabled).toBe(true);await press('Start review');expect(fixture.start).not.toHaveBeenCalled();
+});
+
+it('keeps Start disabled when partial selection exceeds the saved run deck limit',async()=>{
+ fixture.nodes.push(...Array.from({length:256},(_,index)=>({
+  key:'project:deck-'+index,label:'Deck '+index,due:1,children:[],
+ })));
+ try{
+  await render('/review');
+  expect(count()).toBe('3');
+  const lastDeck=host.querySelector<HTMLInputElement>('input[aria-label="Deck 255 · 1 due"]')!;
+  await act(async()=>lastDeck.click());
+  expect(host.textContent).toContain('Choose 256 decks or fewer to start a round');
+  const start=host.querySelector<HTMLButtonElement>('button[aria-label="Start review, 0 cards"]')!;
+  expect(start.disabled).toBe(true);
+  start.click();
+  expect(fixture.start).not.toHaveBeenCalled();
+  await act(async()=>lastDeck.click());
+  expect(count()).toBe('3');
+  await press('Start review');
+  expect(fixture.start).toHaveBeenCalledWith(fixture.cards,[]);
+ }finally{fixture.nodes.splice(2);}
 });
