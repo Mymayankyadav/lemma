@@ -81,6 +81,18 @@ describe('end_session and save_progress',()=>{
     const rpc=c.batch.find(op=>op.op==='rpc');expect(rpc.args.p_payload.events[0]).toMatchObject({concept:'compactness',level:'understand',recall:true});
     expect(c.notices?.[0]).toMatch(/^LINT diagnostic/);
   });
+  it('save_progress gives open, closed and half-open intervals separate item fingerprints',async()=>{
+    const c=ctxWith({items:true,recheck_v2:true});
+    const intervals=['[0,1]','(0,1)','[0,1)','(0,1]'];
+    const events=intervals.map(interval=>({kind:'attempt',text:'Answered',outcome:'demonstrated',item:`Is zero in ${interval}?`}));
+
+    await saveProgress(c,{project:'topo',session:'S2',events});
+
+    const request=c.batch.find(op=>op.op==='rpc'&&op.fn==='save_progress');
+    const fingerprints=request.args.p_payload.events.map((event:{fp:string})=>event.fp);
+    expect(fingerprints).toEqual(intervals.map(()=>expect.any(String)));
+    expect(new Set(fingerprints).size).toBe(intervals.length);
+  });
   it('start_session marks the sessions it interrupts as abandoned only under recheck_v2',async()=>{
     const old=sessionRow({id:'s0',number:1,checkpoint_id:'other',last_activity_at:'2026-11-17T00:00:00Z'});
     vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-17T06:00:00Z'));

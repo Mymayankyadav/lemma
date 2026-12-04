@@ -6,9 +6,57 @@ export type ItemOrigin='source_exercise'|'source_example'|'source_theorem'|'plan
 export type Tag={concept_id:string;level:Level;role:'primary'|'secondary'|'used'};
 export type Item={id:string;origin:ItemOrigin;text:string;tags:Tag[];b:number;b_n:number;teaches:boolean;holdout:boolean;
   status:'active'|'needs_transcription'|'retired';has_reference_solution?:boolean};
-/** Stable text fingerprint: case, spacing, punctuation and LaTeX delimiters do not matter. */
+
+const INTERVAL_PRECEDERS = new Set([
+  'in', 'within', '\\in', '\\notin', '\\ni', '\\subset', '\\subseteq', '\\supset', '\\supseteq',
+  '\\cup', '\\cap', '\\setminus', '\\times', '\\to', '\\rightarrow',
+]);
+const NAMED_FUNCTIONS = new Set([
+  'atan2', 'binom', 'cos', 'exp', 'gcd', 'lcm', 'ln', 'log', 'max', 'min', 'pow', 'sin', 'tan',
+]);
+
+function startsInterval(text: string, start: number): boolean {
+  const before = text.slice(0, start).replace(/(?:\\(?:left|bigg?l?|quad|[,;!])\s*)+$/, '');
+  const preceding = /(\\?[\p{L}\p{N}_]+|\})(\s*)$/u.exec(before);
+  if (!preceding) return true;
+
+  // A name next to the opener can denote a call or an index. Allow prose before a standalone pair.
+  const [, name, spacing] = preceding;
+  return INTERVAL_PRECEDERS.has(name) ||
+    (spacing.length > 0 && !NAMED_FUNCTIONS.has(name) && /^\p{L}{2,}$/u.test(name));
+}
+
+// An interval has two comma-separated endpoints. Count commas at the current nesting level
+// so an endpoint can contain its own grouping, and ordinary parentheses keep their old fingerprint.
+function intervalDelimiters(text: string): Set<number> {
+  const delimiters = new Set<number>();
+  const groups: {start: number; commas: number}[] = [];
+  // Skip escaped math-mode brackets and spacing commas. Escaped set braces still group endpoints.
+  for (const {0: token, index} of text.matchAll(/\\[()[\],]|[()[\]{},]/g)) {
+    if (token === '(' || token === '[' || token === '{') {
+      groups.push({start: index, commas: 0});
+    } else if (token === ',') {
+      const group = groups.at(-1);
+      if (group) group.commas++;
+    } else if (token === ')' || token === ']' || token === '}') {
+      const group = groups.pop();
+      if (group?.commas === 1 && text[group.start] !== '{' && token !== '}' && startsInterval(text, group.start)) {
+        delimiters.add(group.start);
+        delimiters.add(index);
+      }
+    }
+  }
+  return delimiters;
+}
+
+/** Stable text fingerprint that keeps interval brackets while normalizing presentation. */
 export function fingerprint(text:string):string{
-  const t=text.toLowerCase().replace(/\\(?:left|right|,|;|!|quad)|[$\s{}()\[\].,;:!?'"`]+/g,' ').replace(/\s+/g,' ').trim();
+  const lower = text.toLowerCase();
+  const delimiters = intervalDelimiters(lower);
+  const t = lower
+    .replace(/\\(?:left|right|,|;|!|quad)|[$\s{}()[\].,;:!?'"`]/g,
+      (token, index) => delimiters.has(index) ? ' ' + token + ' ' : ' ')
+    .replace(/\s+/g, ' ').trim();
   let h=0x811c9dc5;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}
   return t.length.toString(36)+'-'+h.toString(36);
 }

@@ -15,6 +15,33 @@ describe('items (§10)',()=>{
     expect(fingerprint('Prove that  $f$ is continuous.')).toBe(fingerprint('prove that f is continuous'));
     expect(fingerprint('Prove f is continuous')).not.toBe(fingerprint('Prove f is open'));
   });
+  it('keeps interval boundaries with nested endpoints and ignores LaTeX spacing',()=>{
+    const closed=fingerprint('Is zero in [f(0),g(1)]?');
+    const halfOpen=fingerprint('Is zero in (f(0),g(1)]?');
+    expect(closed).not.toBe(halfOpen);
+    expect(fingerprint(String.raw` Is zero in $\left[ f(0),\, g(1) \right]$. `)).toBe(closed);
+    expect(fingerprint(String.raw`Is zero in $\left(\, f(0), g(1)\, \right]$?`)).toBe(halfOpen);
+  });
+  it('keeps the stored fingerprint of an exercise without interval notation',()=>{
+    expect(fingerprint('Prove that $f(x)$ is continuous.')).toBe('s-1yfxtwn');
+    expect(fingerprint('Evaluate f(x,y) at x=2 and y=4.')).toBe('t-1gqpixw');
+    expect(fingerprint('Evaluate $f ( x, y )$ at x=2 and y=4.')).toBe('t-1gqpixw');
+    expect(fingerprint('Evaluate max(x,y) at x=2 and y=4.')).toBe('v-1juu15o');
+    expect(fingerprint('Evaluate max (x,y) at x=2 and y=4.')).toBe('v-1juu15o');
+  });
+  it('keeps interval boundaries when a LaTeX endpoint contains a comma in set braces',()=>{
+    const closed=fingerprint(String.raw`Is zero in $[\max\{0,-1\},1]$?`);
+    const open=fingerprint(String.raw`Is zero in $(\max\{0,-1\},1)$?`);
+    expect(closed).not.toBe(open);
+  });
+  it('recognizes intervals next to membership notation',()=>{
+    expect(fingerprint('Is zero in[0,1]?')).toBe(fingerprint('Is zero in [0,1]?'));
+    const closed=fingerprint(String.raw`Is $0\in\left[0,1\right]$?`);
+    const open=fingerprint(String.raw`Is $0\in\left(0,1\right)$?`);
+    expect(closed).not.toBe(open);
+    expect(fingerprint(String.raw`Is $0\in\quad \left[0,1\right]$?`)).toBe(closed);
+    expect(fingerprint(String.raw`Is $0\in\quad (0,1)$?`)).toBe(open);
+  });
   it('prior difficulty: 1–5 maps to −2…+2; defaults by origin',()=>{
     expect([1,2,3,4,5].map(e=>priorB('source_exercise','use',e))).toEqual([-2,-1,0,1,2]);
     expect(priorB('template','recall')).toBe(-1);expect(priorB('template','understand')).toBe(0.5);expect(priorB('source_exercise','use')).toBe(0);expect(priorB('past_exam','use')).toBe(0.5);
