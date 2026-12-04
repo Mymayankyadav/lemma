@@ -61,4 +61,26 @@ describe(".tex and .md sources",()=>{
     expect(Math.max(...r.pages.map(p=>p.body.length))).toBeLessThanOrEqual(MAX_PAGE_CHARS);
     expect(r.outline).toHaveLength(1);
   });
+  it.each(["md", "tex"] as const)("preserves a mathematical character at the %s page limit", (kind) => {
+    const prefix = "a".repeat(MAX_PAGE_CHARS - 1);
+    const { pages } = splitTextSource(`${prefix}𝑥z`, kind);
+    const bodies = pages.map((page) => page.body);
+
+    expect(bodies.map((body) => body.length)).toEqual([MAX_PAGE_CHARS - 1, 3]);
+    expect(bodies).toEqual([prefix, "𝑥z"]);
+  });
+
+  it("keeps characters whole across successive page boundaries in one paragraph", () => {
+    const expected = [
+      "a".repeat(MAX_PAGE_CHARS - 1),
+      `𝑥${"b".repeat(MAX_PAGE_CHARS - 3)}`,
+      `𝑦${"c".repeat(MAX_PAGE_CHARS - 4)}𝑧`,
+      "z",
+    ];
+    const { pages } = splitTextSource(expected.join(""), "md");
+    const bodies = pages.map((page) => page.body);
+
+    expect(bodies.map((body) => body.length)).toEqual(expected.map((body) => body.length));
+    expect(bodies).toEqual(expected);
+  });
 });
