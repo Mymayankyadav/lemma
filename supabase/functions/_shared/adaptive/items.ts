@@ -16,14 +16,19 @@ const NAMED_FUNCTIONS = new Set([
 ]);
 
 function startsInterval(text: string, start: number): boolean {
-  const before = text.slice(0, start).replace(/(?:\\(?:left|bigg?l?|quad|[,;!])\s*)+$/, '');
+  const before = text.slice(0, start).replace(/(?:\\(?:m?left|bigg?l?|q?quad|[ ,:;!>])\s*)+$/, '');
+  if (/\\text\s*\{[^{}]*\b(?:in|within)\s*\}\s*$/.test(before)) return true;
+
   const preceding = /(\\?[\p{L}\p{N}_]+|\})(\s*)$/u.exec(before);
   if (!preceding) return true;
 
-  // A name next to the opener can denote a call or an index. Allow prose before a standalone pair.
   const [, name, spacing] = preceding;
-  return INTERVAL_PRECEDERS.has(name) ||
-    (spacing.length > 0 && !NAMED_FUNCTIONS.has(name) && /^\p{L}{2,}$/u.test(name));
+  if (INTERVAL_PRECEDERS.has(name)) return true;
+  if (!spacing || NAMED_FUNCTIONS.has(name) || !/^\p{L}{2,}$/u.test(name)) return false;
+
+  // A spaced word in prose can introduce an interval. Inside math it can also name a function.
+  const mathSpans = text.matchAll(/\\\([^\n]*?\\\)|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$|(?<!\\)\$[^\n$]+\$/g);
+  return !Array.from(mathSpans).some(({0: span, index}) => index < start && start < index + span.length);
 }
 
 // An interval has two comma-separated endpoints. Count commas at the current nesting level

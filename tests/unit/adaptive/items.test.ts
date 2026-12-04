@@ -28,6 +28,8 @@ describe('items (§10)',()=>{
     expect(fingerprint('Evaluate $f ( x, y )$ at x=2 and y=4.')).toBe('t-1gqpixw');
     expect(fingerprint('Evaluate max(x,y) at x=2 and y=4.')).toBe('v-1juu15o');
     expect(fingerprint('Evaluate max (x,y) at x=2 and y=4.')).toBe('v-1juu15o');
+    expect(fingerprint('Evaluate $distance(x,y)$ at x=2 and y=4.')).toBe('10-1138jzr');
+    expect(fingerprint('Evaluate $distance (x,y)$ at x=2 and y=4.')).toBe('10-1138jzr');
   });
   it('keeps interval boundaries when a LaTeX endpoint contains a comma in set braces',()=>{
     const closed=fingerprint(String.raw`Is zero in $[\max\{0,-1\},1]$?`);
@@ -41,6 +43,9 @@ describe('items (§10)',()=>{
     expect(closed).not.toBe(open);
     expect(fingerprint(String.raw`Is $0\in\quad \left[0,1\right]$?`)).toBe(closed);
     expect(fingerprint(String.raw`Is $0\in\quad (0,1)$?`)).toBe(open);
+  });
+  it.each([String.raw`\in\qquad`,String.raw`\text{ in }`])('separates interval boundaries after %s',membership=>{
+    expect(fingerprint('Is $0'+membership+' [0,1]$?')).not.toBe(fingerprint('Is $0'+membership+' (0,1)$?'));
   });
   it('prior difficulty: 1–5 maps to −2…+2; defaults by origin',()=>{
     expect([1,2,3,4,5].map(e=>priorB('source_exercise','use',e))).toEqual([-2,-1,0,1,2]);
