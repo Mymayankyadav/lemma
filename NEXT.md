@@ -372,14 +372,6 @@ Scope: src/features/pad/**; tests/unit/pad/**; tests/e2e/pad-local.spec.ts; docs
 Not: Replacing the custom math keyboard; Shipping an unlicensed model; Requiring the optional OCR for N198.
 Agent packet: [N200.md](docs/implementation/2026-11-20/tasks/N200.md). Do not auto-select: Needs verified model rights, assets, device and representative corpus; remains blocked and optional.
 
-## N311 Versioned build artifacts (OS-L2)
-
-Stage: Build · Status: open · Needs: N308, N305, Owner rules review · Assigned: —
-Done = Verify reproducible archives, checksums and provenance for a single revision in an isolated test.
-Tests: Cover the acceptance cases above and affected regressions. Record evidence in docs/current/N311.md.
-Scope: Artifact packaging and verification.
-Not: Publication or signing.
-
 ## N312 Transfer build responsibility (OS-L5)
 
 Stage: Build · Status: blocked · Needs: Verified replacement and Owner rules approval · Assigned: —
