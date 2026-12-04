@@ -1,4 +1,5 @@
 import {reviewTarget,type ReviewDomainTarget} from '../../../data/review-target';
+import type {DeckKey,QueueFilter} from '../../../data/types';
 // N83 owner-scoped durable review run transport. No browser DML:
 // review_runs_command is the only mutation path; SELECT is owner-RLS.
 import {summarizeDurableRun,type DurableRunProgress,
@@ -19,7 +20,7 @@ export type DurableRunStatus='running'|'paused'|'exhausted'|'completed'|'abandon
 export interface DurableRun{
  id:string;status:DurableRunStatus;position:number;version:number;
  startedAt:string;endedAt:string|null;progress:DurableRunProgress;
- targetCardId?:string; scopeLabel?:string; target?:ReviewDomainTarget;
+ targetCardId?:string; scopeLabel?:string; target?:ReviewDomainTarget; queueFilter?:QueueFilter;
  items:ReadonlyArray<DurableRunItem&{id:string;cardId:string;expectedCardVersion:number}>;
 }
 export interface StartRunInput{
@@ -27,6 +28,13 @@ export interface StartRunInput{
  filters:{target?:ReviewDomainTarget;targetLabel?:string;cardId?:string;sessionId?:string|null;conceptSlug?:string|null;
   includeNew?:boolean;newOnly?:boolean};
  cardBudget:number;minuteBudget:number;schedulerVersion:string;settingsVersion:number;
+}
+export function runQueueFilter(deckIds:readonly string[],filters:StartRunInput['filters']):QueueFilter|undefined{
+ const decks=deckIds.filter((key):key is DeckKey=>typeof key==='string'&&(key.startsWith('project:')||key.startsWith('cp:')));
+ const {includeNew=true,newOnly=false}=filters;
+ const sessionId=filters.sessionId||null,conceptSlug=filters.conceptSlug||null;
+ if(!decks.length&&!sessionId&&!conceptSlug&&includeNew&&!newOnly)return undefined;
+ return {decks,sessionId,conceptSlug,includeNew,newOnly};
 }
 const retry=new Map<string,Envelope>();
 function operationId():string{
@@ -77,20 +85,23 @@ export async function readDurableRun(id:string):Promise<DurableRun|null>{
   if(page.data.length<50)break;
   if(offset===2000)throw new Error('Review-run item bound exceeded');
  }
- const savedTarget=(record.filters as Row|null)?.target as Row|undefined;
+ const filters=(record.filters as StartRunInput['filters']|null)??{};
+ const savedTarget=filters.target;
  const scope=savedTarget?reviewTarget(savedTarget.kind,savedTarget.id):null;
  if(scope?.kind==='round')throw Error('Invalid stored review scope');
- const target=(record.filters as Row|null)?.cardId;
+ const target=filters.cardId;
  if(target!==undefined&&(typeof target!=='string'||items.length!==1||items[0].cardId!==target))
   throw Error('Exact-card run did not contain the requested card');
  const position=Number(record.position),status=mapStatus(record.status);
  const progress=summarizeDurableRun(items,position);
  if(status==='exhausted'&&!progress.done)
   throw new Error('Exhausted run has unadvanced items');
+ const queueFilter=runQueueFilter(Array.isArray(record.selected_deck_ids)?record.selected_deck_ids:[],filters);
  return {id:key,status,position,version:version(Number(record.version)),
   startedAt:String(record.started_at),
   endedAt:record.ended_at==null?null:String(record.ended_at),items,progress,
-  ...(scope?{target:scope as ReviewDomainTarget,scopeLabel:typeof (record.filters as Row).targetLabel==='string'?String((record.filters as Row).targetLabel):undefined}:{}),...(typeof target==='string'?{targetCardId:target}:{})};
+  ...(scope?{target:scope as ReviewDomainTarget,scopeLabel:typeof filters.targetLabel==='string'?filters.targetLabel:undefined}:{}),
+  ...(typeof target==='string'?{targetCardId:target}:{}),...(queueFilter?{queueFilter}:{})};
 }
 export async function resumeDurableRun():Promise<DurableRun|null>{
  const c=await db();

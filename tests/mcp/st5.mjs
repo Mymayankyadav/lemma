@@ -47,6 +47,7 @@ try {
  await db.exec(await readFile(new URL('../../supabase/migrations/20261102104500_notification_review_items.sql',import.meta.url),'utf8'))
  await db.exec(await readFile(new URL('../../supabase/migrations/20261031142000_fix_524_deleted_cards_page.sql',import.meta.url),'utf8'))
  await db.exec(await readFile(new URL('../../supabase/migrations/20261031124500_home_review_outlook.sql',import.meta.url),'utf8'))
+ await db.exec(await readFile(new URL('../../supabase/migrations/20261218022500_bug_1760_review_selection_decks.sql',import.meta.url),'utf8'))
  await db.exec([
   "insert into public.subjects values ('22222222-2222-2222-2222-222222222222','11111111-1111-1111-1111-111111111111','Algebra','∫','amber',0),('66666666-6666-6666-6666-666666666666','99999999-9999-9999-9999-999999999999','Private','X','slate',0);",
   "insert into public.projects values ('33333333-3333-3333-3333-333333333333','11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','algebra','Algebra','active',true,false,'2027-01-01','Exam',now()),('44444444-4444-4444-4444-444444444444','11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','archive','Archive','archived',false,false,null,null,now()-interval '1 day'),('55555555-5555-5555-5555-555555555555','11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','system','System','active',false,true,null,null,now()),('66666666-6666-6666-6666-666666666666','99999999-9999-9999-9999-999999999999','66666666-6666-6666-6666-666666666666','private','Private','active',false,false,null,null,now());",
@@ -480,9 +481,23 @@ try {
  assert.ok(freshB.every(x=>x.projectSlug==='notif-b' && x.state.state===0))
  assert.deepEqual((await review("array['project:notif-b'],null,null,false,false")).map(x=>x.item.cardId),
   dailyB.map(x=>x.cardId),'BUG #843: exclude-new does not consume quota with new cards')
+ const legacyDecks=(await q('select public.deck_tree() item')).map(x=>x.item)
+ assert.equal(legacyDecks.find(deck=>deck.key==='project:notif-b').due,0,
+  'the unfiltered review quota was spent on the earlier path')
+ const selectionDecks=async()=>(await q('select public.review_selection_decks() items'))[0].items
+ assert.deepEqual((await selectionDecks()).find(deck=>deck.key==='project:notif-b'),{
+  key:'project:notif-b',label:'Notification B',glyph:'∫',level:0,due:10,children:[
+   {key:'cp:notif-b:CP1',label:'B checkpoint',glyph:'∫',level:1,due:10,children:[]},
+  ],
+ },'BUG1760: the picker exposes a path and checkpoint outside the global quota')
+ assert.equal((await selectionDecks()).find(deck=>deck.key==='project:algebra').due,67,
+  'eligible siblings of one note count once in the picker')
+ assert.equal((await q("select has_function_privilege('anon','public.review_selection_decks()','EXECUTE') allowed"))[0].allowed,false)
  await db.exec("select set_config('test.uid','"+other+"',false)")
  assert.deepEqual((await review("array['project:notif-b'],null,null,true,false")).map(x=>x.item),[],
   'BUG #843: pre-quota filters cannot leak another owner\'s deck')
+ assert.deepEqual((await selectionDecks()).map(deck=>deck.key),['project:private'],
+  'BUG1760: the picker exposes only the current owner\'s eligible decks')
  await db.exec("select set_config('test.uid','"+owner+"',false)")
  console.log('PASS BUG #843 ordinary Review filters before daily quotas and owner isolation')
  
@@ -490,5 +505,15 @@ try {
 
  console.log('PASS NOTIF-7a one-shot 5 vs daily 3, owner isolation, stable prefix, SQL 50 cap and unchanged settings')
 
-
+ await db.exec('reset role')
+ await db.query('update public.settings set new_per_day=0 where user_id=$1',[owner])
+ await db.exec('set role authenticated')
+ assert.equal((await selectionDecks()).find(deck=>deck.key==='project:notif-b').due,5,
+  'new-only candidates stay out of the picker when the new-card quota is spent')
+ await db.exec('reset role')
+ await db.query(`insert into public.reviews(id,user_id,state_before,reviewed_at)
+  select md5('bug1760-answered-'||n)::uuid,$1,2,now() from generate_series(1,3) n`,[owner])
+ await db.exec('set role authenticated')
+ assert.deepEqual(await selectionDecks(),[],'the picker is empty when all review slots have been used')
+ console.log('PASS BUG1760 Review picker eligibility before shared quota, daily limits and owner isolation')
 } finally {await db.close()}

@@ -105,8 +105,8 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  const foundations=uiBeta;
  const notify=useToast();
  const navigate=useNavigate(),[search]=useSearchParams(),queries=useQueryClient(),home=useHome();
- const settings=useSettings(),cards=useReviewItems(filter),record=useRecordReview();
  const [run,setRun]=useState<DurableRun|null>(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
+ const settings=useSettings(),record=useRecordReview();
  const [failedGrade,setFailedGrade]=useState<FailedGrade|null>(null);
  const [message,setMessage]=useState<string|null>(null),[revealed,setRevealed]=useState(false),[confidence,setConfidence]=useState<Confidence>(null);
  const [startTime,setStartTime]=useState(Date.now()),[pending,setPending]=useState<PendingGrade|null>(null);
@@ -136,6 +136,7 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  const atomic=studyRepair&&getMode()==='live';
  const [frozen,setFrozen]=useState<GradeIntent|null>(null),[changedItem,setChangedItem]=useState<string|null>(null);
  const item=run?.items[run.position],exactId=run?.targetCardId??(run?.target?item?.cardId:undefined);
+ const cards=useReviewItems(run&&item&&!exactId?run.queueFilter??filter:null,run?.id);
  const answer=useMemo<AnswerIdentity>(()=>({link,repair,atomic,generation,runId:run?.id,version:run?.version,itemId:item?.id}),
   [link,repair,atomic,generation,run?.id,run?.version,item?.id]);
  const currentAnswer=useRef<AnswerIdentity|null>(null);

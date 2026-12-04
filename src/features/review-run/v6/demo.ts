@@ -2,7 +2,7 @@
 // before the UI moves to the next card.
 import {getDemoProfile} from '../../../data/mode';
 import type {ReviewItem} from '../../../data/types';
-import type {DurableRun,StartRunInput} from './transport';
+import {runQueueFilter,type DurableRun,type StartRunInput} from './transport';
 type Store={schema:1;runs:DurableRun[]};
 const KEY='lemma.v6.demo.review-runs.v1';
 const tabKey=()=>getDemoProfile()==='first-use'?KEY+'.first-use':KEY;
@@ -47,6 +47,7 @@ export function demoStart(input:StartRunInput,selected:ReviewItem[]):DurableRun{
  const store=load(),now=new Date().toISOString();
  const target=input.filters.cardId;
  const scope=input.filters.target;
+ const queueFilter=runQueueFilter(input.selectedDeckIds,input.filters);
  const pool=target===undefined?selected:selected.filter(card=>card.cardId===target);
  if(target!==undefined&&(pool.length!==1||input.selectedDeckIds.length||input.cardBudget<1||input.minuteBudget<1||
   input.filters.sessionId||input.filters.conceptSlug||input.filters.newOnly||input.filters.includeNew===false))
@@ -59,6 +60,7 @@ export function demoStart(input:StartRunInput,selected:ReviewItem[]):DurableRun{
   id:id(),status:items.length?'running':'exhausted',
   position:0,version:1,startedAt:now,endedAt:items.length?null:now,
   ...(target===undefined?{}:{targetCardId:target}),...(scope?{target:scope,scopeLabel:input.filters.targetLabel}:{}),
+  ...(queueFilter?{queueFilter}:{}),
   items,progress:{position:0,total:items.length,graded:0,skipped:0,
    remaining:items.length,done:items.length===0},
  };

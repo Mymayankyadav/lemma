@@ -7,7 +7,9 @@ import {afterEach,beforeAll,beforeEach,describe,expect,it,vi} from 'vitest';
 import {savedCopyAt,useOnline} from '../../../src/ui/v7/savedCopy';
 import {AsOf,asOfTime} from '../../../src/ui/v7/AsOf';
 import {getApi} from '../../../src/data';
+import {useReviewItems} from '../../../src/data/hooks';
 import {getStudyApi} from '../../../src/data/study';
+import type {QueueFilter} from '../../../src/data/types';
 import ReviewHubV7 from '../../../src/features/review/v7/ReviewHubV7';
 import V7Today from '../../../src/features/home/v7/V7Today';
 
@@ -90,15 +92,68 @@ const pinClock=()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Dat
 const SCREEN_MS=20_000;
 const chip=()=>host?.querySelector('.v7-as-of')??null;
 
+it('BUG1760 loads fresh card faces for another saved run in the same deck',async()=>{
+ const queries=client(),api=getApi();
+ const all:QueueFilter={decks:[],sessionId:null,conceptSlug:null,includeNew:true,newOnly:false};
+ const items=await api.getReviewItems(all),first=items[0];
+ const second=items.find(card=>card.projectSlug===first.projectSlug&&card.cardId!==first.cardId);
+ if(!second)throw Error('The demo fixture needs two cards in the same path');
+ const scoped:QueueFilter={...all,decks:[`project:${first.projectSlug}`]};
+ const read=vi.spyOn(api,'getReviewItems').mockResolvedValue([first]);
+ function CurrentCard({runId}:{runId:string}){
+  return <output>{useReviewItems(scoped,runId).data?.[0]?.cardId}</output>;
+ }
+ const renderRun=(runId:string)=><QueryClientProvider client={queries}><CurrentCard runId={runId}/></QueryClientProvider>;
+ await mount(renderRun('first run'));
+ await settle(()=>host?.textContent===first.cardId,'the original run card');
+ read.mockResolvedValue([second]);
+ await act(async()=>root!.render(renderRun('second run')));
+ await settle(()=>host?.textContent===second.cardId,'the new run card');
+ expect(read.mock.calls).toEqual([[scoped],[scoped]]);
+},SCREEN_MS);
+
 describe('N151 the Review hub',()=>{
  beforeEach(pinClock);
+ it('BUG1760 refreshes the preview when a deck changes within the cache lifetime',async()=>{
+  const queries=client(),api=getApi();
+  const items=(await api.getReviewItems({decks:[],sessionId:null,conceptSlug:null,includeNew:true,newOnly:false})).slice(0,2);
+  expect(items).toHaveLength(2);
+  const read=vi.spyOn(api,'getReviewItems').mockResolvedValue(items);
+  await mount(<QueryClientProvider client={queries}><MemoryRouter initialEntries={['/review']}><ReviewHubV7/></MemoryRouter></QueryClientProvider>);
+  const count=()=>host!.querySelector('[aria-label="Cards in this round"]')?.textContent;
+  await settle(()=>count()==='2','the two-card preview');
+  read.mockResolvedValue(items.slice(1));
+  await act(async()=>{await queries.invalidateQueries({queryKey:['decks']});});
+  await settle(()=>count()==='1','the refreshed preview');
+  expect(read).toHaveBeenCalledTimes(2);
+ },SCREEN_MS);
+ it('BUG1760 keeps cached counts read-only until a failed preview refresh is retried',async()=>{
+  const queries=client(),api=getApi();
+  const items=(await api.getReviewItems({decks:[],sessionId:null,conceptSlug:null,includeNew:true,newOnly:false})).slice(0,1);
+  expect(items).toHaveLength(1);
+  const read=vi.spyOn(api,'getReviewItems').mockResolvedValue(items);
+  await mount(<QueryClientProvider client={queries}><MemoryRouter initialEntries={['/review']}><ReviewHubV7/></MemoryRouter></QueryClientProvider>);
+  const button=(text:string)=>[...host!.querySelectorAll('button')].find(button=>button.textContent===text);
+  await settle(()=>button('Start review')?.disabled===false,'an eligible card to start');
+  read.mockRejectedValue(new Error('preview unavailable'));
+  vi.spyOn(api,'getDeckTree').mockResolvedValue([]);
+  await act(async()=>{await queries.invalidateQueries({queryKey:['decks']});});
+  await settle(()=>!!button('Retry selected cards'),'the preview retry');
+  expect(host!.querySelector('[aria-label="Cards in this round"]')?.textContent).toBe('1');
+  expect(chip()).not.toBeNull();
+  expect(button('Start review')?.disabled).toBe(true);
+  read.mockResolvedValue([]);
+  await act(async()=>button('Retry selected cards')!.click());
+  await settle(()=>!button('Start review')&&!button('Retry selected cards'),'the empty preview');
+  expect(read).toHaveBeenCalledTimes(3);
+ },SCREEN_MS);
  it('a failed refresh keeps the numbers and says "as of", instead of the load error',async()=>{
   const queries=client();
   await mount(<QueryClientProvider client={queries}><MemoryRouter initialEntries={['/review']}><ReviewHubV7/></MemoryRouter></QueryClientProvider>);
   await settle(()=>!!host?.querySelector('[aria-label="Cards in this round"]'),'the hub');
   const count=host!.querySelector('[aria-label="Cards in this round"]')!.textContent;
   expect(chip()).toBeNull();
-  const savedAt=queries.getQueryState(['decks'])!.dataUpdatedAt;
+  const savedAt=queries.getQueryState(['decks','selection'])!.dataUpdatedAt;
   vi.spyOn(getApi(),'getDeckTree').mockRejectedValue(new Error('network down'));
   await act(async()=>{await queries.refetchQueries({queryKey:['decks']});});
   await settle(()=>!!chip(),'the "as of" chip');
