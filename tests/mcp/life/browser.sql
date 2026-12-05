@@ -62,6 +62,9 @@ select life_test.ok(pg_temp.browser_begin(older_key,'attach','{"attach_ref":"LMA
 select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-125','newer-attach',false),'issue a new version') from relay_test;
 select life_test.ok(pg_temp.browser_begin(newer_key,'attach','{"attach_ref":"LMA-125"}') ? 'command','queue the newer attempt') from relay_test;
 reset role;
+select life_test.ok((select c.cancelled_at is not null from public.life_device_commands c join lemma_life.browser_calls b
+  on (b.user_id,b.command_id) = (c.user_id,c.id) where (b.user_id,b.request_key) = (f.owner,f.older_key)),
+  'the old in-flight attachment is cancelled before delivery') from relay_test f;
 insert into public.life_device_results(user_id,command_id,outcome,payload)
   select b.user_id,b.command_id,'done',jsonb_build_object('kind','session','session_id',b.session_id)
   from lemma_life.browser_calls b join relay_test f on f.owner = b.user_id and b.request_key in (f.older_key,f.newer_key);

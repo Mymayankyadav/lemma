@@ -1,6 +1,6 @@
 ## OS-L18 · Browser relay and Drive requests
 
-The gateway checks the Life client and the device-command envelope, then waits up to 20 seconds for actions and 25 seconds for `browser_read(next)`. A caller has to attach to a supervised session, and the last verified snapshot binds supported actions. An action call accepts up to five steps. The local relay consumes a code once, caps its life at five minutes and accounts for 60 steps per session. Stop and grant revocation are checked again in the releasing transaction, which writes the call receipt.
+The gateway checks the Life client and the device-command envelope, then waits up to 20 seconds for actions and 25 seconds for `browser_read(next)`. A caller has to attach to a supervised session, and the last verified snapshot binds supported actions. An action call accepts up to five steps. The local relay consumes a code once, caps its life at five minutes and accounts for 60 steps per session. New attachments invalidate earlier commands. Enqueue and release use the exact grant bound to the session, and the releasing transaction writes the call receipt.
 
 Watch and Drive requests go through the same owner and generation checks as the relay. The push function looks up a still-pending request and sends `drive_request` with an opaque request reference and the client label.
 
@@ -9,4 +9,4 @@ Watch and Drive requests go through the same owner and generation checks as the 
 | Phone outcomes, bounds and notification payload | `node --test tests/mcp/life/browser.test.mjs` |
 | Single-use and expired attach codes, one receipt and Stop before release | `tests/mcp/life/browser.sql` passed in PostgreSQL 17 using the local relay migration |
 
-The local integration needs scope confirmation for `20261218023600_life_mcp_browser.sql`. The MCP schema follows the plan template. The fixed v1 device envelope covers attach, next, snapshot, tabs, history, and the representable click, fill and scroll actions. It has no command fields for several MCP options and no action class in device results for the step journal. The gateway refuses options the phone contract cannot represent. Control needs to confirm the remaining wire mapping and the classifier receipt.
+The local integration needs scope confirmation for `20261218023600_life_mcp_browser.sql`. The MCP schema follows the plan template. The fixed v1 device envelope covers attach, next, snapshot, tabs, history, and the representable click, fill and scroll actions. It has no command fields for several MCP options, client identity in attach, or an action class in device results for the step journal. Unfamiliar clients need first-party phone approval through the request flow. Control needs to confirm the remaining wire mapping and the classifier receipt.
