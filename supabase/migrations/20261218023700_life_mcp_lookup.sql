@@ -13,7 +13,8 @@ $$;
 
 -- Trusted enrollment provides the owner's available read recipes. The gateway
 -- accepts only these recipe references and the fixed v1 LookupInput.
-create table lemma_life.lookup_recipes (
+set search_path = lemma_life, pg_catalog;
+create table lookup_recipes (
   user_id uuid not null,
   source text not null check (source ~ '^[a-z][a-z0-9-]{1,31}$'),
   action text not null check (action ~ '^[a-z][a-z0-9_]{1,31}$'),
@@ -23,7 +24,7 @@ create table lemma_life.lookup_recipes (
   primary key (user_id,source,action),
   foreign key (user_id,device_id) references public.app_devices(user_id,id) on delete cascade
 );
-create table lemma_life.lookup_tasks (
+create table lookup_tasks (
   user_id uuid not null,
   id uuid not null default gen_random_uuid(),
   client_id uuid not null,
@@ -41,9 +42,10 @@ create table lemma_life.lookup_tasks (
   foreign key (user_id,device_id) references public.app_devices(user_id,id) on delete cascade,
   foreign key (user_id,grant_id) references public.life_grants(user_id,id) on delete cascade
 );
-create index life_lookup_tasks_by_grant on lemma_life.lookup_tasks(user_id,grant_id);
-create index life_lookup_tasks_expiry on lemma_life.lookup_tasks(expires_at);
-revoke all on table lemma_life.lookup_recipes,lemma_life.lookup_tasks from public,anon,authenticated,service_role;
+create index life_lookup_tasks_by_grant on lookup_tasks(user_id,grant_id);
+create index life_lookup_tasks_expiry on lookup_tasks(expires_at);
+revoke all on table lookup_recipes,lookup_tasks from public,anon,authenticated,service_role;
+reset search_path;
 
 -- A connected phone registers only public source metadata and an opaque recipe reference.
 create function public.life_lookup_source_register(p_device uuid,p_source text,p_action text,p_recipe_ref text,p_label text)
@@ -102,6 +104,7 @@ create function public.life_lookup_begin(p_owner uuid,p_oauth_client uuid,p_auth
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   actor public.life_clients;
+  epoch bigint;
   recipe lemma_life.lookup_recipes;
   window_grant public.life_grants;
   request public.life_access_requests;
@@ -112,7 +115,7 @@ declare
   automatic_request jsonb;
   command_expires timestamptz;
 begin
-  perform 1 from public.life_policy where user_id = p_owner for update;
+  select generation into epoch from public.life_policy where user_id = p_owner for update;
   select * into actor from lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at);
   if actor.id is null then return '{"code":"denied"}'::jsonb; end if;
   now_at := pg_catalog.clock_timestamp();
@@ -140,8 +143,8 @@ begin
       select r.* into request from public.life_access_requests r
         join lemma_life.mcp_access_details d on (d.user_id,d.request_id) = (r.user_id,r.id)
         where (r.user_id,r.client_id,r.scope) = (p_owner,actor.id,'life.lookup') and d.kind = 'lookup'
-          and d.details->'sources' ? p_source order by r.created_at desc,r.id limit 1;
-      if request.id is null then
+          and r.generation = epoch and d.details->'sources' ? p_source order by r.created_at desc,r.id limit 1;
+      if request.id is null or request.decision in ('approved','cancelled') then
         automatic_request := public.life_mcp_request_access(p_owner,p_oauth_client,p_auth_session,p_expires_at,p_request_key,
           jsonb_build_object('op','request','kind','lookup','sources',jsonb_build_array(p_source),'minutes',30,'purpose','Read ' || recipe.label));
         update lemma_life.mcp_call_details set tool = 'lookup',operation = 'request'
@@ -153,7 +156,7 @@ begin
         return automatic_request;
       end if;
       outcome := case when request.decision = 'pending' and request.deadline_at > now_at then 'waiting_for_owner'
-        when request.decision = 'pending' then 'expired' when request.decision = 'denied' then 'denied' else 'waiting_for_owner' end;
+        when request.decision = 'pending' then 'expired' else 'denied' end;
     elsif (select count(*) from lemma_life.lookup_tasks t where (t.user_id,t.grant_id) = (p_owner,window_grant.id)) >= 12 then
       outcome := 'budget_exceeded';
     end if;
@@ -327,7 +330,8 @@ $$;
 revoke all on function public.life_lookup_cancel(uuid,uuid,uuid,bigint,uuid,uuid) from public,anon,authenticated,service_role;
 grant execute on function public.life_lookup_cancel(uuid,uuid,uuid,bigint,uuid,uuid) to service_role;
 
-create table lemma_life.mcp_approval_devices (
+set search_path = lemma_life, pg_catalog;
+create table mcp_approval_devices (
   user_id uuid not null,
   request_id uuid not null,
   device_id uuid not null,
@@ -336,7 +340,8 @@ create table lemma_life.mcp_approval_devices (
   foreign key (user_id,request_id) references public.life_access_requests(user_id,id) on delete cascade,
   foreign key (user_id,device_id,device_key_id) references public.life_device_keys(user_id,app_device_id,id) on delete cascade
 );
-revoke all on table lemma_life.mcp_approval_devices from public,anon,authenticated,service_role;
+revoke all on table mcp_approval_devices from public,anon,authenticated,service_role;
+reset search_path;
 
 -- Only the trusted phone gateway can invoke this after authenticating the
 -- device that presented the approval to the owner.
@@ -400,6 +405,37 @@ end
 $$;
 revoke all on function public.life_phone_decide_access(uuid,uuid,uuid,boolean,uuid) from public,anon,authenticated,service_role;
 grant execute on function public.life_phone_decide_access(uuid,uuid,uuid,boolean,uuid) to service_role;
+
+create function public.life_phone_pending_access(p_device uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.first_party_owner();
+  epoch bigint;
+begin
+  if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
+  select generation into epoch from public.life_policy where user_id = owner_id and enabled for share;
+  if not found then return '[]'::jsonb; end if;
+  perform lemma_life.require_active_device(owner_id,p_device,epoch);
+  return coalesce((
+    select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',r.id,'clientId',c.id,'clientLabel',c.label,
+      'kind',d.kind,'sources',coalesce(d.details->'sources','[]'::jsonb),'task',d.details->>'task',
+      'purpose',d.details->>'purpose','minutes',r.requested_seconds/60,'expiresAt',r.deadline_at))
+      order by r.created_at,r.id)
+    from public.life_access_requests r
+    join lemma_life.mcp_access_details d on (d.user_id,d.request_id) = (r.user_id,r.id)
+    join public.life_clients c on (c.user_id,c.id) = (r.user_id,r.client_id)
+    where (r.user_id,r.generation) = (owner_id,epoch) and c.status = 'active'
+      and r.decision = 'pending' and r.deadline_at > clock_timestamp()
+      and (d.kind <> 'lookup' or not exists (
+        select 1 from jsonb_array_elements_text(d.details->'sources') source
+        where not exists (select 1 from lemma_life.lookup_recipes recipe
+          where (recipe.user_id,recipe.device_id,recipe.source) = (owner_id,p_device,source))
+      ))
+  ),'[]'::jsonb);
+end
+$$;
+revoke all on function public.life_phone_pending_access(uuid) from public,anon,authenticated,service_role;
+grant execute on function public.life_phone_pending_access(uuid) to authenticated;
 -- The Realtime event is a wake-up. The phone checks the current command and
 -- grant here before using either a supervised browser session or a lookup.
 create function lemma_life.live_phone_command(p_owner uuid,p_command uuid)

@@ -55,6 +55,12 @@ update lookup_test set approval = (public.life_mcp_request_access(owner,(chat->>
   '{"op":"request","kind":"lookup","sources":["sample-shop"],"minutes":15,"purpose":"Lookup test"}')#>>'{value,requestId}')::uuid;
 select life_test.ok(public.life_push_request(owner,approval)->>'kind' = 'access_request','lookup requests send the approval kind')
   from lookup_test;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_phone_pending_access(phone) @> jsonb_build_array(jsonb_build_object('id',approval,
+  'kind','lookup','purpose','Lookup test','sources',jsonb_build_array('sample-shop'),'minutes',15)),
+  'the phone sees the exactly requested sources and duration') from lookup_test;
+set local role service_role;
 select life_test.ok(pg_temp.lookup_begin('sample-shop')->>'code' = 'waiting_for_owner','standing consent does not open a lookup window');
 reset role;
 update public.life_access_requests set created_at = now()-interval '11 minutes',deadline_at = now()-interval '1 minute'
@@ -105,6 +111,14 @@ select life_test.ok(public.life_lookup_cancel(owner,(chat->>'oauth')::uuid,(chat
 select life_test.ok(pg_temp.lookup_command() is null,'the lost-response task is cancelled');
 select life_test.ok(pg_temp.lookup_begin('sample-shop') ? 'taskId','the window accepts another reserved call') from generate_series(1,8);
 select life_test.ok(pg_temp.lookup_begin('sample-shop')->>'code' = 'budget_exceeded','the window budget is enforced atomically');
+reset role;
+update public.life_grants g set expires_at = clock_timestamp() from lookup_test f
+  where (g.user_id,g.request_id) = (f.owner,f.approval);
+set local role service_role;
+select pg_temp.lookup_begin('sample-shop') as renewed_request \gset
+select life_test.ok(:'renewed_request'::jsonb @> '{"code":"waiting_for_owner","details":{"notify":true}}' and
+  (:'renewed_request'::jsonb#>>'{details,requestId}')::uuid <> approval,
+  'an expired approved window requests fresh consent and wakes the phone') from lookup_test;
 reset role;
 create temp table watch_fixture as select *,null::uuid as watch_request,gen_random_uuid() as browser,gen_random_uuid() as call_key from lookup_test;
 grant select,update on watch_fixture to service_role,authenticated;
