@@ -57,11 +57,14 @@ function useDraft(key:string,live=false,authorship=false) {
   })
   const lastSaved=useRef(initialSaved)
   const [draft,setDraft] = useState(()=>({...unpack(initialSaved??''),unsaved:false}))
-  function persist(text: string, spans: readonly TutorAcceptedSpan[], delayed=false) {
+  function persist(text: string, spans: readonly TutorAcceptedSpan[], baseline?:string|null) {
     const value=authorship?encodeAuthoredDraft(text,spans):text
     try {
-      // A delayed edit can save while its starting draft is still in storage.
-      if (live&&delayed&&storage().getItem(key)!==lastSaved.current)return false
+      if(live&&baseline!==undefined){
+        const current=storage().getItem(key)
+        // A changed edit can reuse a slot cleared by another tab.
+        if(current!==baseline&&(current!==null||value===baseline))return false
+      }
       if (value&&live)writeTutorLocal({ownerId:captured.ownerId!,generation:captured.generation},key,value)
       else if (value) storage().setItem(key,value)
       else storage().removeItem(key)
@@ -70,7 +73,7 @@ function useDraft(key:string,live=false,authorship=false) {
     } catch {return false}
   }
   /** N232: a keystroke's draft is saved when typing pauses (and when the page is hidden or the tutor closes), not on every tap. */
-  const waiting=useRef<{text:string;spans:readonly TutorAcceptedSpan[];timer:number}|null>(null)
+  const waiting=useRef<{text:string;spans:readonly TutorAcceptedSpan[];baseline:string|null;timer:number}|null>(null)
   function cancelPending() {
     const held=waiting.current
     if(!held)return
@@ -80,7 +83,7 @@ function useDraft(key:string,live=false,authorship=false) {
   }
   function flush() {
     const held=cancelPending()
-    if(held&&active()&&!persist(held.text,held.spans,true))setDraft(current=>current.text===held.text?{...current,unsaved:true}:current)
+    if(held&&active()&&!persist(held.text,held.spans,held.baseline))setDraft(current=>current.text===held.text?{...current,unsaved:true}:current)
   }
   const flushRef=useRef(flush);flushRef.current=flush
   useEffect(()=>{
@@ -94,13 +97,13 @@ function useDraft(key:string,live=false,authorship=false) {
   function change(value: string, typed=false, spans:readonly TutorAcceptedSpan[]=[]) {
     if(!active())return false
     if(typed){
-      // A new typing burst can use a slot that another tab already cleared.
-      if(live&&!waiting.current&&lastSaved.current!==null){
-        try {if(storage().getItem(key)===null)lastSaved.current=null} catch {/* The save will check storage again. */}
-      }
       setDraft({text:value,spans:[...spans],unsaved:false})
-      cancelPending()
-      waiting.current={text:value,spans,timer:window.setTimeout(()=>flushRef.current(),600)}
+      const previous=cancelPending()
+      let baseline=previous?previous.baseline:lastSaved.current
+      if(live&&!previous){
+        try {baseline=storage().getItem(key)} catch {/* Keep the value this composer last read or saved. */}
+      }
+      waiting.current={text:value,spans,baseline,timer:window.setTimeout(()=>flushRef.current(),600)}
       return true
     }
     cancelPending()
@@ -118,14 +121,12 @@ function useDraft(key:string,live=false,authorship=false) {
     if(!active())return
     const matchesExpected=(saved:{text:string;spans:readonly TutorAcceptedSpan[]})=>saved.text===expected&&
       (expectedSpans===undefined||encodeAuthoredDraft(saved.text,saved.spans)===encodeAuthoredDraft(expected,expectedSpans))
-    const submittedPending=waiting.current!==null&&matchesExpected(waiting.current)
-    if(submittedPending)cancelPending()
+    const submittedPending=waiting.current&&matchesExpected(waiting.current)?cancelPending():undefined
     let failed=false
     try {
       const raw=storage().getItem(key)
-      // A confirmed pending save supersedes this composer's previous stored value.
-      // A different value from another tab stays available for its draft and attachments.
-      if(raw!==null&&(matchesExpected(unpack(raw))||(submittedPending&&raw===lastSaved.current))){
+      // A confirmed pending edit can retire the stored draft that it continued in this tab.
+      if(raw!==null&&(matchesExpected(unpack(raw))||(raw===lastSaved.current&&raw===submittedPending?.baseline))){
         storage().removeItem(key)
         lastSaved.current=null
       }

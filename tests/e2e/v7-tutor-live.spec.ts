@@ -236,12 +236,18 @@ for(const [scenario,title] of receiptScenarios)test(title,async({page,context})=
  } finally {release();await newerTab.close()}
 })
 
-for(const cleared of ['before typing','during autosave'] as const){
- test('a fresh Tutor edit saves when another tab confirms Send '+cleared,async({page,context})=>{
+const peerDraftScenarios=[
+ ['fresh','a fresh Tutor edit saves after another tab confirms Send'],
+ ['pending','a pending Tutor edit saves when another tab confirms Send of the old draft'],
+ ['unchanged','Tutor autosave leaves a confirmed answer cleared when its pending text is unchanged'],
+ ['peer-saved','Tutor autosaves a new edit started after another tab saves a draft'],
+] as const
+for(const [scenario,title] of peerDraftScenarios){
+ test(title,async({page,context})=>{
   const {owner,cpId,threadId,payload}=await prepareLiveTutor(page)
   const other=await context.newPage()
   const key='lemma.tutor.draft:'+JSON.stringify([owner,'logic',cpId])+':question'
-  const original='Shared old answer.',fresh='A newer unsent proof.'
+  const original='Shared old answer.',fresh='A newer unsent proof.',peerDraft='An answer saved in the other tab.'
   const flags='/lemma/?demo=0&flags=v7Shell,tutorThreads,-tutorScratch#'
   const tutor=flags+'/p/logic/cp/CP1/tutor'
   let thread:TutorThreadView={head:{threadId:null,pendingTurnId:null,lastSequence:0},turns:[],recoveredDrafts:[],canSubmit:true,canConnect:false}
@@ -265,40 +271,46 @@ for(const cleared of ['before typing','during autosave'] as const){
   try {
    await prepareLiveTutor(other)
    await Promise.all([mockRest(page),mockRest(other)])
+   await page.bringToFront()
    await page.goto(flags+'/settings?section=data')
    await expect(page.getByRole('heading',{name:'Data and account',exact:true})).toBeVisible()
    await page.evaluate(({key,original})=>localStorage.setItem(key,original),{key,original})
    await page.goto(tutor)
    const answer=page.getByRole('textbox',{name:'Your answer',exact:true})
    await expect(answer).toHaveValue(original)
+   await other.bringToFront()
    await other.goto(tutor)
-   await expect(other.getByRole('textbox',{name:'Your answer',exact:true})).toHaveValue(original)
-   await other.getByRole('button',{name:'Send',exact:true}).click()
-   await expect.poll(()=>sentQuestion).toBe(original)
-   await page.bringToFront()
+   const peerAnswer=other.getByRole('textbox',{name:'Your answer',exact:true})
+   await expect(peerAnswer).toHaveValue(original)
    const stored=()=>page.evaluate(key=>localStorage.getItem(key),key)
-   const confirmSend=async()=>{
-    release()
-    await expect.poll(stored).toBeNull()
+   if(scenario==='peer-saved'){
+    await peerAnswer.fill(peerDraft)
+    await expect.poll(stored).toBe(peerDraft)
+   }else {
+    await other.getByRole('button',{name:'Send',exact:true}).click()
+    await expect.poll(()=>sentQuestion).toBe(original)
    }
+   await page.bringToFront()
    const now=Date.now()
    await page.clock.install({time:now})
    await page.clock.pauseAt(now+1000)
-   if(cleared==='during autosave'){
-    await answer.fill('An edit already waiting to be saved.')
+   if(scenario==='pending'||scenario==='unchanged'){
+    await answer.fill(fresh)
+    if(scenario==='unchanged')await answer.fill(original)
     expect(await stored()).toBe(original)
-    await confirmSend()
-    await answer.fill('Another edit in the same typing burst.')
-    await page.clock.runFor(600)
-    expect(await stored()).toBeNull()
-   }else await confirmSend()
-
-   await answer.fill(fresh)
-   expect(await stored()).toBeNull()
+   }
+   if(scenario!=='peer-saved'){
+    release()
+    await expect.poll(stored).toBeNull()
+   }
+   if(scenario==='fresh'||scenario==='peer-saved')await answer.fill(fresh)
+   expect(await stored()).toBe(scenario==='peer-saved'?peerDraft:null)
    await page.clock.runFor(600)
-   expect(await stored()).toBe(fresh)
+   const expected=scenario==='unchanged'?null:fresh
+   expect(await stored()).toBe(expected)
+   await page.clock.resume()
    await page.reload()
-   await expect(answer).toHaveValue(fresh)
+   await expect(answer).toHaveValue(expected??'')
   } finally {release();await other.close()}
  })
 }
