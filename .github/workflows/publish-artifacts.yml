@@ -1,0 +1,119 @@
+name: publish-artifacts
+
+# OS-L2w (Control `rules:` PR). Nightly and on dispatch: build the Android web bundle, contracts and Kotlin tokens with
+# the OS-L2 packager (scripts/release/pack-artifacts.mjs) from one exact commit on main, verify them, attest their
+# build provenance and publish them as release `web-YYYY.MM.DD` (IST date; `.2`, `.3`… if that tag exists).
+# lemma-android's artifacts.lock (A3) pins one of these releases by tag and SHA-256 and checks the attestation.
+# A revision that is already published is not published again. The release is never marked latest, so the APK
+# release that README's install section links to stays latest.
+
+on:
+  schedule:
+    - cron: '17 20 * * *' # 01:47 IST
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: 'Full 40-character commit SHA on main (empty: the head of main)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-artifacts
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # create the release and its tag
+      id-token: write # sign the provenance attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pin the revision
+        id: rev
+        env:
+          WANTED: ${{ inputs.revision }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          if [ -n "$WANTED" ] && [ "$WANTED" != "$sha" ]; then
+            echo "::error::revision must be a full 40-character SHA (got '$WANTED', checked out $sha)"; exit 1
+          fi
+          git fetch --no-tags --quiet origin main
+          git merge-base --is-ancestor "$sha" FETCH_HEAD || { echo "::error::$sha is not on main"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "date=$(TZ=Asia/Kolkata date +%Y.%m.%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Skip a revision that is already published
+        id: seen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.rev.outputs.sha }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" \
+            --jq '.[] | select(.tag_name | startswith("web-")) | select((.body // "") | contains(env.SHA)) | .tag_name' | head -n1)
+          if [ -n "$tag" ]; then
+            echo "::notice::$SHA is already published as $tag"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.seen.outputs.skip != 'true'
+        with:
+          node-version: 22
+
+      - name: Warm the npm cache (no lifecycle scripts)
+        if: steps.seen.outputs.skip != 'true'
+        run: npm ci --ignore-scripts --include=dev --include=optional --no-audit --no-fund --cache "$RUNNER_TEMP/npm-cache"
+
+      - name: Pack
+        if: steps.seen.outputs.skip != 'true'
+        env:
+          SHA: ${{ steps.rev.outputs.sha }}
+        run: node scripts/release/pack-artifacts.mjs pack --repo "$GITHUB_WORKSPACE" --revision "$SHA" --cache "$RUNNER_TEMP/npm-cache" --out "$RUNNER_TEMP/artifacts"
+
+      - name: Verify
+        if: steps.seen.outputs.skip != 'true'
+        env:
+          SHA: ${{ steps.rev.outputs.sha }}
+        run: |
+          node scripts/release/pack-artifacts.mjs verify --repo "$GITHUB_WORKSPACE" --revision "$SHA" --dir "$RUNNER_TEMP/artifacts"
+          (cd "$RUNNER_TEMP/artifacts" && sha256sum --check --strict SHA256SUMS && cat SHA256SUMS)
+
+      - name: Attest build provenance
+        if: steps.seen.outputs.skip != 'true'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/artifacts/lemma-web.tar.gz
+            ${{ runner.temp }}/artifacts/contracts.tar.gz
+            ${{ runner.temp }}/artifacts/LemmaTokens.kt
+            ${{ runner.temp }}/artifacts/provenance.json
+
+      - name: Publish release
+        if: steps.seen.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.rev.outputs.sha }}
+          DATE: ${{ steps.rev.outputs.date }}
+        run: |
+          tag="web-$DATE"; n=1
+          while gh release view "$tag" >/dev/null 2>&1; do n=$((n + 1)); tag="web-$DATE.$n"; done
+          notes=$(printf 'Web bundle, contracts and Kotlin tokens built by scripts/release/pack-artifacts.mjs.\n\nSource revision: %s\nWorkflow run: %s/%s/actions/runs/%s\n\nSHA256SUMS:\n```\n%s\n```\nVerify an asset: gh attestation verify <file> --repo %s\n' \
+            "$SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$(cat "$RUNNER_TEMP/artifacts/SHA256SUMS")" "$GITHUB_REPOSITORY")
+          cd "$RUNNER_TEMP/artifacts"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "Web bundle $tag" --notes "$notes" --latest=false \
+            lemma-web.tar.gz contracts.tar.gz LemmaTokens.kt provenance.json SHA256SUMS
+          echo "Published $tag from $SHA" >> "$GITHUB_STEP_SUMMARY"

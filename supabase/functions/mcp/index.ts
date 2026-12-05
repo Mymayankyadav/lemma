@@ -39,13 +39,16 @@ Deno.serve(async (req:Request)=>{
   if (i >= 0 && path[i + 1] === 'money-worker' && path.length === i + 2) return handleMoneyWorker(req);
   if(req.method==='OPTIONS')return mcpPreflight();
   if(i>=0&&path.length===i+2&&['agenda','practice-question','practice-result'].includes(path[i+1])){
-    const verify=async (token:string)=>{const {data,error}=await adminClient().auth.getUser(token);return error?null:data.user?.id??null;};
-    if(path[i+1]==='practice-result')return browserPracticeResult(req,{verify,
+    const verifyUser=async (token:string)=>{
+      const {data,error}=await adminClient().auth.getUser(token);
+      return error ? null : data.user;
+    };
+    if(path[i+1]==='practice-result')return browserPracticeResult(req,{verifyUser,
       record:async(userId,request)=>recordPractice({db:admin(),userId},request)},cors);
     const delivery=path[i+1]==='practice-question',requestId=req.headers.get('Idempotency-Key');
     if(delivery&&!validPracticeRequest(requestId))return new Response(null,{status:400,headers:cors});
     return browserAgenda(req,{
-      verify,
+      verifyUser,
       read:async userId=>delivery?openPractice({db:admin(),userId},requestId!):readAgenda({db:admin(),userId}),
     },cors);
   }

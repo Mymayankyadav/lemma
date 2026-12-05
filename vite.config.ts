@@ -64,6 +64,8 @@ function tutorSymbolAssets(): Plugin {
 // It is a production build: it reads the same public Supabase settings as the website (.env.production).
 export default defineConfig(({mode})=>{const android=mode==='android';return {
  base:'/lemma/',
+ // GitHub Pages serves the authorization URL directly, before the notebook's hash router loads.
+ ...(!android?{build:{rolldownOptions:{input:['index.html','oauth/consent/index.html']}}}:{}),
  // Use the runtime asset Vite sees in the worker's ORT bundle as the versioned
  // file verified by the asset loader. This packages exactly one copy of WASM.
  worker:{format:'es',rolldownOptions:{output:{assetFileNames:asset=>asset.names.includes(inkModel.files.wasm.path)
@@ -139,6 +141,7 @@ export default defineConfig(({mode})=>{const android=mode==='android';return {
     cleanupOutdatedCaches:true,
     maximumFileSizeToCacheInBytes:4*1024*1024,
     navigateFallback:'/lemma/index.html',
+    navigateFallbackDenylist:[/^\/lemma\/oauth\/consent\/?(?:\?|$)/],
     runtimeCaching:[
      {urlPattern:/^https:\/\/fonts\.googleapis\.com\//,handler:'StaleWhileRevalidate',
       options:{cacheName:'lemma-fonts-css',expiration:{maxEntries:10,maxAgeSeconds:60*60*24*365}}},

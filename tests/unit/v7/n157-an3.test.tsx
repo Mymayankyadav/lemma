@@ -94,6 +94,6 @@ describe('AW17 · a sign-in that does not come back says so', () => {
     expect(signInClosedMessage(false)).toBeNull();
     const auth = source('src/platform/auth.ts');
     expect(auth).toContain("Browser.addListener('browserFinished'");
-    expect(auth).toMatch(/if \(!result\) return href\.startsWith\(AUTH_CALLBACK\);\n  waiting = false;/);
+    expect(auth).toMatch(/if \(!result\) return isAuthCallback\(href, callback\);\n  waiting = false;/);
   });
 });

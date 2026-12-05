@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {expect, test, type BrowserContext, type Page} from '@playwright/test';
 
@@ -5,6 +6,10 @@ const owner = '00000000-0000-4000-8000-000000000001';
 const otherOwner = '00000000-0000-4000-8000-000000000009';
 const projectId = '00000000-0000-4000-8000-000000000002';
 const checkpointId = '00000000-0000-4000-8000-000000000003';
+const sourceId = '00000000-0000-4000-8000-000000000004';
+const sourcePath = `${owner}/${sourceId}.pdf`;
+const pdf = await readFile(new URL('../fixtures/scanned-source.pdf', import.meta.url));
+const pdfSha256 = createHash('sha256').update(pdf).digest('hex');
 const authKey = 'sb-yemqnhnztlbyxmjxidis-auth-token';
 const session = (id: string, seconds = 3600, sessionId = '00000000-0000-4000-8000-000000000012') => {
   const expires = Math.floor(Date.now() / 1000) + seconds;
@@ -27,7 +32,13 @@ async function openPad(page: Page, context: BrowserContext, released = true) {
   const project = {id:projectId, user_id:owner, slug:'analysis', title:'Analysis', status:'active', system:false};
   const checkpoint = {id:checkpointId, user_id:owner, project_id:projectId, code:'CP4', title:'Compactness',
     steps:[], current_step:0, status:'pending', objective:'Prove compactness.', position:1};
-  const state = {verified: 0, disconnected: false, deleted: false, released};
+  const snapshot: Record<string, unknown[]> = {
+    projects:[project],
+    sources:[{id:sourceId, user_id:owner, project_id:projectId, filename:'Scan.pdf', storage_path:sourcePath,
+      has_text:false, status:'ready', bytes:pdf.length, sha256:pdfSha256}],
+    source_pages:[{source_id:sourceId, user_id:owner, page:1, body:''}],
+  };
+  const state = {verified: 0, disconnected: false, deleted: false, pdfAvailable: true, released};
   const payloads: string[] = [];
   const external: string[] = [];
   // Every external request is fulfilled here. No real Supabase, provider or account is touched.
@@ -42,7 +53,14 @@ async function openPad(page: Page, context: BrowserContext, released = true) {
     else if (url.pathname === '/rest/v1/settings' || url.pathname === '/rest/v1/rpc/bootstrap') data = settings;
     else if (url.pathname === '/rest/v1/rpc/begin_owner_export') data = 'fixture-snapshot';
     else if (url.pathname === '/rest/v1/rpc/end_owner_export') data = null;
-    else if (url.pathname === '/rest/v1/rpc/owner_export_page') data = {rows: req.postDataJSON().p_table ? [project] : [{table_name:'projects'}], nextCursor:null};
+    else if (url.pathname === '/rest/v1/rpc/owner_export_page') {
+      const table = req.postDataJSON().p_table;
+      data = {rows: table ? snapshot[table] : Object.keys(snapshot).map(table_name => ({table_name})), nextCursor:null};
+    }
+    else if (url.pathname === `/storage/v1/object/sources/${sourcePath}`) {
+      if (!state.pdfAvailable) return route.fulfill({status:404, json:{message:'Object not found'}});
+      return route.fulfill({body:pdf, contentType:'application/pdf'});
+    }
     else if (url.pathname === '/functions/v1/account-delete') data = {deleted:state.deleted};
     else if (url.pathname === '/auth/v1/logout') data = {};
     else if (url.pathname === '/rest/v1/projects') data = single ? project : [project];
@@ -122,7 +140,7 @@ test('a confirmed release rollback removes the offline receipt and preserves sav
   expect(await page.evaluate(async () => (await indexedDB.databases()).map(db => db.name))).toContain('lemma-pad-drafts:' + owner);
 });
 
-test('account backup includes both saved Pad revisions locally and only confirmed deletion removes this owner’s data', async ({page, context}) => {
+test('the backup before deletion preserves scanned PDFs and saved Pad revisions', async ({page, context}) => {
   test.setTimeout(90_000);
   const {state, payloads} = await openPad(page, context);
   const notes = page.getByRole('textbox', {name:'Pad notes'});
@@ -142,8 +160,15 @@ test('account backup includes both saved Pad revisions locally and only confirme
     });
     location.hash = '/settings?section=data';
   }, {otherOwner, otherMarker});
+  await page.getByRole('button', {name:'Delete…'}).click();
+  const dialog = page.getByRole('dialog', {name:'Delete your account?'});
+  const downloadBackup = dialog.getByRole('button', {name:'Download a backup first', exact:true});
+  state.pdfAvailable = false;
+  await downloadBackup.click();
+  await expect(dialog.getByRole('alert')).toHaveText("Couldn't download the backup. Try again.");
+  state.pdfAvailable = true;
   const downloaded = page.waitForEvent('download');
-  await page.getByRole('button', {name:'Download a backup', exact:true}).click();
+  await downloadBackup.click();
   const path = await (await downloaded).path();
   const backup = JSON.parse(await readFile(path!, 'utf8'));
   expect(backup.devicePad.checkpoints).toHaveLength(1);
@@ -151,8 +176,8 @@ test('account backup includes both saved Pad revisions locally and only confirme
     current:{format:'lemma-pad', version:1, notes:{text:'Final private Pad revision'}},
     previous:{format:'lemma-pad', version:1, notes:{text:'First private Pad revision'}}});
   expect(backup.tables.projects).toHaveLength(1);
-  await page.getByRole('button', {name:'Delete…'}).click();
-  const dialog = page.getByRole('dialog', {name:'Delete your account?'});
+  expect(backup.tables.source_pages).toMatchObject([{source_id:sourceId, body:''}]);
+  expect(backup.sourceOriginals).toEqual([{id:sourceId, sha256:pdfSha256, data:`data:application/pdf;base64,${pdf.toString('base64')}`}]);
   await dialog.getByRole('checkbox').check();
   await dialog.getByRole('textbox').fill('DELETE MY ACCOUNT');
   await dialog.getByRole('button', {name:'Delete account permanently'}).click();

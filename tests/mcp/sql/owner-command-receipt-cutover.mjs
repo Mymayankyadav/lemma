@@ -2,9 +2,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
+import { authJwt } from './fixtures/auth-jwt.mjs';
 import { checkN197Acceptance } from './fixtures/n197-acceptance.mjs';
+import { oauthProviderSchemaSql, postgrestRoleSql } from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 const cutoverFile = '20261218001300_owner_command_receipt_cutover.sql';
+const oauthHookFile = '20261205141500_owner_oauth_pre_request_hook.sql';
 const migrationDir = new URL('../../../supabase/migrations/', import.meta.url);
 const writers = ['calendar_occurrence_changes_command', 'edit_note_atomic', 'lemma_study_timer_command', 'notify_command', 'presets_command',
   'study_command_correction', 'study_command_lifecycle', 'task_command'];
@@ -37,8 +40,13 @@ async function rehearse(db) {
   const migrate = async file => {
     const distinctInstaller = file === cutoverFile && db.historicalRole;
     try {
+      const source = await readFile(new URL(file, migrationDir), 'utf8');
+      if (file === oauthHookFile && db.execOwnerMigration) {
+        await db.execOwnerMigration(source);
+        return;
+      }
       if (distinctInstaller) await db.exec('reset role');
-      await db.exec(await readFile(new URL(file, migrationDir), 'utf8'));
+      await db.exec(source);
       if (distinctInstaller) await db.exec('set role ' + db.historicalRole);
     }
     catch (error) { throw new Error(file + ': ' + error.message, {cause: error}); }
@@ -48,6 +56,7 @@ async function rehearse(db) {
     if (!(await one('select 1 from pg_roles where rolname=$1', [name]))) await db.exec('create role ' + name);
   }
   await db.exec(`create schema auth; create schema extensions; create table auth.users(id uuid primary key);
+    ${authJwt}
     create function auth.uid() returns uuid language sql as $uid$
       select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,
         nullif(current_setting('test.uid',true),'')::uuid) $uid$;
@@ -60,6 +69,7 @@ async function rehearse(db) {
       $$select (string_to_array($1,'/'))[1:cardinality(string_to_array($1,'/'))-1]$$;
     create function storage.filename(text) returns text language sql as
       $$select (string_to_array($1,'/'))[cardinality(string_to_array($1,'/'))]$$;`);
+  await db.exec(oauthProviderSchemaSql);
   for (const file of files.slice(0, cutover)) await migrate(file);
   const beforeSignatures = await signatures();
   assert.equal(beforeSignatures.length, writers.length);
@@ -301,6 +311,7 @@ if (!url) {
     for(const role of runtimeRoles) {
       if(!existingRoles.has(role)) await control.query('create role ' + role);
     }
+    await control.query(postgrestRoleSql);
     await control.query('create role ' + deployer + ' nologin nosuperuser createrole nobypassrls');
     createdDeployer=true;
     await control.query('create role ' + historicalRole + ' nologin nosuperuser createrole nobypassrls');
@@ -321,6 +332,12 @@ if (!url) {
     await client.query('set session authorization ' + deployer);
     await client.query('set role ' + historicalRole);
     await rehearse({historicalRole,query:(sql,args)=>client.query(sql,args),exec:sql=>client.query(sql),
+      async execOwnerMigration(sql) {
+        // PostgREST registration uses the fixture's database administrator.
+        const administrator = new Client({connectionString:endpoint.href});
+        await administrator.connect();
+        try { await administrator.query(sql); } finally { await administrator.end(); }
+      },
       async connect() {
         const connection=new Client({connectionString:endpoint.href,statement_timeout:15000});
         await connection.connect();
@@ -341,7 +358,7 @@ if (!url) {
       if(createdDeployer) await control.query('drop role ' + deployer);
       if(createdHistorical) await control.query('drop role ' + historicalRole);
       if(existingRoles) {
-        for(const role of runtimeRoles) if(!existingRoles.has(role)) {
+        for(const role of [...runtimeRoles, 'authenticator']) if(!existingRoles.has(role)) {
           await control.query('drop role if exists ' + role);
         }
       }

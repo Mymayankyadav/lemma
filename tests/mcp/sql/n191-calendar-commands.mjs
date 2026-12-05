@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
 import {openN191Postgres} from './fixtures/n191-pg-fixture.mjs';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const db=process.env.NOTIF_TEST_DATABASE_URL ? await openN191Postgres(process.env.NOTIF_TEST_DATABASE_URL) :
  new (await import(process.env.PGLITE_MODULE||'@electric-sql/pglite')).PGlite();
 const owner=randomUUID(),other=randomUUID();
@@ -32,6 +33,7 @@ try{
    nullif(current_setting('test.uid',true),'')::uuid) $a$;
   create function extensions.gen_random_bytes(n int) returns bytea language sql as $b$ select decode(repeat('00',n),'hex') $b$;
   grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;`);
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  for(const file of (await readdir(dir)).filter(x=>x.endsWith('.sql')&&!x.includes('_storage')).sort()){
   activeStep=file;await db.exec(await readFile(new URL(file,dir),'utf8'));

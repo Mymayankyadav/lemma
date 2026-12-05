@@ -181,10 +181,11 @@ describe('N123 · N0 links and the back button', () => {
     expect(routeFromUrl('')).toBeNull()
   })
   it('reads the sign-in callback', () => {
-    expect(authCallback('io.github.mymayankyadav.lemma://auth/callback?code=abcdef12-3456')).toEqual({code: 'abcdef12-3456'})
-    expect(authCallback('io.github.mymayankyadav.lemma://auth/callback?error=access_denied&error_description=Cancelled')).toEqual({error: 'Cancelled'})
-    expect(authCallback('io.github.mymayankyadav.lemma://auth/callback?code=<script>')).toBeNull()
-    expect(authCallback('https://mymayankyadav.github.io/lemma/?code=abcdef12')).toBeNull()
+    const callback = 'io.github.mymayankyadav.lemma://auth/callback'
+    expect(authCallback(`${callback}?code=abcdef12-3456`, callback)).toEqual({code: 'abcdef12-3456'})
+    expect(authCallback(`${callback}?error=access_denied&error_description=Cancelled`, callback)).toEqual({error: 'Cancelled'})
+    expect(authCallback(`${callback}?code=<script>`, callback)).toBeNull()
+    expect(authCallback('https://mymayankyadav.github.io/lemma/?code=abcdef12', callback)).toBeNull()
   })
   it('closes the top layer first, then goes back, and leaves only from Today', () => {
     expect(backStep({layerOpen: true, route: '/', canGoBack: false})).toBe('close-layer')

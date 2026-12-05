@@ -1,7 +1,9 @@
 package io.github.mymayankyadav.lemma;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -24,6 +26,37 @@ final class Exports {
         // Never reuse an existing directory, even in the event of a UUID collision.
         if (!share.mkdir()) throw new IOException("Could not create a fresh export folder");
         return new File(share, safeName(name));
+    }
+
+    /** The share intent can only use the file after the declared byte count has arrived. */
+    static final class Draft {
+        final String id;
+        final String mime;
+        private final File file;
+        private final long expectedBytes;
+
+        Draft(File directory, String id, String name, String mime, long expectedBytes) throws IOException {
+            if (id == null || id.isEmpty() || expectedBytes <= 0) throw new IOException("Invalid export");
+            this.id = id;
+            this.mime = mime(mime);
+            this.expectedBytes = expectedBytes;
+            file = newFile(directory, name);
+            if (!file.createNewFile()) throw new IOException("Could not prepare the export file");
+        }
+
+        void append(String text) throws IOException {
+            if (text == null || !file.isFile()) throw new IOException("Export file is unavailable");
+            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+            if (bytes.length > expectedBytes - file.length()) throw new IOException("Export exceeds its expected size");
+            try (FileOutputStream out = new FileOutputStream(file, true)) {
+                out.write(bytes);
+            }
+        }
+
+        File complete() throws IOException {
+            if (!file.isFile() || file.length() != expectedBytes) throw new IOException("Export is incomplete");
+            return file;
+        }
     }
 
     /** Revoke each grant and independently remove its bytes, including legacy flat exports. */

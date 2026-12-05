@@ -2,6 +2,7 @@
 // No production Supabase connection; all migrations are read from this checkout.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
@@ -63,6 +64,7 @@ try {
   "create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$;",
   'grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;'
  ].join('\n'));
+ await db.exec(oauthProviderSchemaSql);
  const files=(await readdir(dir)).filter(name=>name.endsWith('.sql')&&!name.includes('_storage')).sort();
  const versionFile='20261106201000_record_versions.sql';
  assert.ok(files.includes(versionFile),'N38 migration must be present');

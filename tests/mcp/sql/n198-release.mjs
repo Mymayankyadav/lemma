@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readdir, readFile} from 'node:fs/promises';
 import {openN191Postgres} from './fixtures/n191-pg-fixture.mjs';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 const db = process.env.NOTIF_TEST_DATABASE_URL ? await openN191Postgres(process.env.NOTIF_TEST_DATABASE_URL)
   : new (await import(process.env.PGLITE_MODULE || '@electric-sql/pglite')).PGlite();
@@ -23,6 +24,7 @@ try {
       $$select (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid$$;
     create function extensions.gen_random_bytes(n int) returns bytea language sql as $$select decode(repeat('00',n),'hex')$$;
     grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;`);
+  await db.exec(oauthProviderSchemaSql);
   const files = (await readdir(migrations)).filter(name => name.endsWith('.sql') && !name.includes('_storage')).sort();
   const launch = files.filter(name => name.includes('_n198_'));
   for (const name of files.filter(name => !launch.includes(name)))

@@ -1,12 +1,24 @@
 /**
  * N123 · device-local preferences of the Android app (never synced: they describe this phone, not the learner) and
- * the app's fixed addresses. Kept apart from `native.ts` so the website's first load carries only `isNative()`.
+ * the app's addresses. Kept apart from `native.ts` so the website's first load carries only `isNative()`.
  */
+import {isNative} from './native';
+
 /** App Links origin and path (the same as the website, so a shared link opens the app when it is installed). */
 export const APP_ORIGIN = 'https://mymayankyadav.github.io';
 export const APP_PATH = '/lemma/';
-/** OAuth returns here; the Owner adds it to Supabase Auth → URL configuration → Redirect URLs. */
+/** The production OAuth callback, also used when the native app ID is unavailable. */
 export const AUTH_CALLBACK = 'io.github.mymayankyadav.lemma://auth/callback';
+let nativeAuthCallback: Promise<string> | undefined;
+
+/** Resolve the installed app's callback once, sharing the lookup with any concurrent caller. */
+export function getAuthCallback(): Promise<string> {
+  if (!isNative()) return Promise.resolve(AUTH_CALLBACK);
+  return nativeAuthCallback ??= import('@capacitor/app')
+    .then(({App}) => App.getInfo())
+    .then(({id}) => id ? `${id}://auth/callback` : AUTH_CALLBACK)
+    .catch(() => AUTH_CALLBACK);
+}
 
 /** AW3 (v7 UX audit r3, Owner decision E15): the app is installed from GitHub Releases, so updates live there. */
 export const RELEASES_URL = 'https://github.com/Mymayankyadav/lemma/releases';

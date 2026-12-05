@@ -2,7 +2,7 @@
  * N123 · N0 App Links, notification taps, shortcuts and the Android back button. Pure helpers, unit-tested.
  */
 import {dismissTopLayer, hasOpenLayer as hasRegisteredLayer} from '../ui/v7/layers';
-import {APP_ORIGIN, APP_PATH, AUTH_CALLBACK} from './device';
+import {APP_ORIGIN, APP_PATH} from './device';
 
 /** The in-app route for a URL the app was opened with, or null when it is not Lemma's (never navigates elsewhere). */
 export function routeFromUrl(href: string): string | null {
@@ -17,9 +17,15 @@ export function routeFromUrl(href: string): string | null {
   return hash.length > 2048 ? null : hash;
 }
 
+/** Match the callback address before any query or fragment. */
+export function isAuthCallback(href: string, callback: string): boolean {
+  return typeof href === 'string'
+    && (href === callback || href.startsWith(`${callback}?`) || href.startsWith(`${callback}#`));
+}
+
 /** The PKCE code from the OAuth callback, or the error the provider returned. */
-export function authCallback(href: string): {code: string} | {error: string} | null {
-  if (typeof href !== 'string' || !href.startsWith(AUTH_CALLBACK)) return null;
+export function authCallback(href: string, callback: string): {code: string} | {error: string} | null {
+  if (!isAuthCallback(href, callback)) return null;
   let url: URL;
   try {url = new URL(href);} catch {return null;}
   const params = new URLSearchParams(url.search || url.hash.replace(/^#/, ''));

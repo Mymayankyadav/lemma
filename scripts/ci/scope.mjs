@@ -24,8 +24,9 @@ export function classifyTitle(title) {
   }
   if (/^rules:\s*\S/.test(t)) return { kind: 'rules' };
   if (/^ci: perf calibration\b/.test(t)) return { kind: 'calibration' };
-  // v4: roadmap tasks from the lemma-control board (`OS-L6 <title>`). N-items and bugs may also be board tasks.
-  m = /^(OS-L\d+[a-z]?)\s+\S/.exec(t);
+  // v4: roadmap tasks from the lemma-control board (`OS-L6 <title>`), and bundles of them (`OS-F1 <title>`, Control,
+  // 5 Dec 2026). N-items and bugs may also be board tasks.
+  m = /^(OS-[LF]\d+[a-z]?)\s+\S/.exec(t);
   if (m) return { kind: 'task', id: m[1] };
   m = /^N(\d+(?:\.\d+)*)\s+(\S.*)$/.exec(t);
   if (m) return { kind: 'item', id: m[1], split: /^split\b/i.test(m[2]) };
@@ -77,7 +78,7 @@ export function evaluateScope(ctx) {
 
   // R1 title
   if (!kind) {
-    failures.push(fail('TITLE', `The title "${ctx.title}" does not start with a task ID (OS-L<n>), N<id>, bug #<n>, incident #<n>, revert #<n> or rules:.`,
+    failures.push(fail('TITLE', `The title "${ctx.title}" does not start with a task ID (OS-L<n> or a bundle OS-F<n>), N<id>, bug #<n>, incident #<n>, revert #<n> or rules:.`,
       'rename the PR to the title your prompt or order gives, e.g. "OS-L6 <spec title>", "bug #12 <summary>", "incident #7 <summary>" or "rules: <summary>".'));
   }
 

@@ -1,6 +1,7 @@
 // N39: full-migration PGlite check. No real Supabase connection or credentials.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const sql=async(text,values=[]) => (await db.query(text,values)).rows;
@@ -23,6 +24,7 @@ try {
   "create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$;",
   'grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;',
  ].join('\n'));
+ await db.exec(oauthProviderSchemaSql);
 
  const files=(await readdir(dir)).filter(f=>f.endsWith('.sql')&&!f.includes('_storage')).sort();
  assert.ok(files.includes(name),'typed settings migration must be present');
