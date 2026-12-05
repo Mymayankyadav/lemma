@@ -1,0 +1,93 @@
+\documentclass{article}
+\usepackage{amsmath,amsthm,hyperref}
+\title{A Small Book of Spaces}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{definition}{Definition}
+\newtheorem*{remark}{Remark}
+\newcommand{\RR}{\mathbb{R}}
+\newcommand{\norm}[1]{\lVert #1\rVert}
+\renewcommand{\RR}{\mathbf{R}}
+\DeclareMathOperator{\dist}{dist}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\def\zero{0}
+\begin{document}
+\maketitle
+\part{Spaces}
+\section[Short title]{Metric spaces}\label{sec:spaces}
+See \cref{thm:triangle,lem:point}, \eqref{eq:triangle}, \autoref{fig:path},
+\ref{sec:spaces}, and \cite[Chapter 2]{sample}.
+The \emph{metric} on $\RR$ is \textbf{nonnegative}.\footnote{We use real numbers.}
+Read \href{https://example.org/book}{the book} or \url{https://example.org/a%20b}.
+
+\begin{definition}[Distance]\label{def:distance}
+A distance assigns a nonnegative real number.
+\end{definition}
+
+\begin{theorem}[Triangle inequality]\label{thm:triangle}
+For all $x,y,z\in\RR$ the following holds.
+\begin{equation}
+  \dist(x,z)\leq \dist(x,y)+\dist(y,z) \label{eq:triangle}
+\end{equation}
+\begin{proof}[Direct proof]
+Use the triangle inequality of the norm.
+\end{proof}
+\end{theorem}
+
+\begin{lemma}\label{lem:point}
+A point has distance zero from itself.
+\end{lemma}
+\begin{remark}
+This remark is unnumbered.
+\end{remark}
+
+\subsection{Several displays}
+\begin{align}
+x&=1\label{eq:first}\\[2pt]
+y&=2\notag\\
+z&=3\label{eq:last}
+\end{align}
+\begin{gather*}
+p=q\\q=r
+\end{gather*}
+\begin{multline}
+x+y+z \label{eq:multi}\\
+=3+\zero
+\end{multline}
+\begin{multline*}
+a+b\\
+=c
+\end{multline*}
+\[ \norm{x} \]
+
+\subsubsection{Examples}
+\begin{enumerate}
+\item One
+\item Two, with a list:
+  \begin{itemize}
+  \item A nested item
+  \end{itemize}
+\end{enumerate}
+\begin{quote}A short quotation.\end{quote}
+\begin{verbatim}
+% This is code, not a comment.
+\end{verbatim}
+\begin{figure}[ht]
+  \includegraphics[width=2cm]{figures/path.png}
+  \caption{A \emph{short} path.}\label{fig:path}
+\end{figure}
+\begin{table}
+\caption{Distances}\label{tab:distances}
+\begin{tabular}{ll}
+Point & Distance \\
+$x$ & $0$
+\end{tabular}
+\end{table}
+A \unknowncommand{visible {nested} text} survives.
+
+\section{Another section}
+\begin{lemma}\label{lem:new}A fresh counter begins here.\end{lemma}
+\begin{thebibliography}{9}
+\bibitem[Sample]{sample} A. Writer. \emph{A tiny textbook}. 2026.
+\end{thebibliography}
+\end{document}
