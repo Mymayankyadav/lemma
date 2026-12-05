@@ -10,7 +10,7 @@ select public.register_app_device(:'a5_public_key','Phone','android')->>'id' as 
 select life_test.denies(format('select public.life_register_device_key(%L,%L,%L)',
   :'owner_device_id','device',:'off_curve_public_key'),'22023');
 select life_test.denies(format('select public.life_register_device_key(%L,%L,%L)',
-  :'other_device_id','device',:'rules_public_key'));
+  :'other_device_id','device',:'a5_public_key'));
 
 select public.life_register_device_key(:'owner_device_id','device',:'a5_public_key') as device_registration \gset
 select life_test.ok(:'device_registration'::jsonb @> jsonb_build_object(
