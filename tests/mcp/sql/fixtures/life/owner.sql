@@ -19,6 +19,9 @@ end $$;
 create schema auth;
 create schema lemma_receipt_dispatch;
 create table auth.users(id uuid primary key);
+create function auth.uid() returns uuid language sql stable as $$
+  select (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid
+$$;
 create table auth.sessions(id uuid primary key, user_id uuid references auth.users(id),
   oauth_client_id uuid, not_after timestamptz);
 create table auth.oauth_clients(id uuid primary key, deleted_at timestamptz);
@@ -35,8 +38,10 @@ create table public.command_receipts (
 );
 revoke insert, update, delete, truncate, trigger on public.command_receipts from anon, authenticated;
 
+\ir ../../../../../supabase/migrations/20261106200000_lemma_command_registries.sql
 \ir ../../../../../supabase/migrations/20261120044716_n191_evidence_receipts.sql
 \ir ../../../../../supabase/migrations/20261203083839_life_01_access.sql
+\ir ../../../../../supabase/migrations/20261213130000_n160_device_commands.sql
 
 create schema life_test;
 grant usage on schema life_test to anon, authenticated, service_role;
@@ -72,6 +77,12 @@ begin
   raise exception 'OS-F1 expected %, got success for %',expected,command;
 end
 $$;
+
+-- A5's published v2 device vector, the P-256 generator, the reflected A5 point, and an off-curve X = 1.
+\set a5_public_key 'p256v1:AnIBi6AXVT9a23Ns84EzEcPBjrNtCEx4OYV7VAacb00M'
+\set rules_public_key 'p256v1:A2sX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKW'
+\set replacement_public_key 'p256v1:A3IBi6AXVT9a23Ns84EzEcPBjrNtCEx4OYV7VAacb00M'
+\set off_curve_public_key 'p256v1:AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB'
 
 create function life_test.search_grant(p_owner uuid) returns jsonb language plpgsql as $$
 declare

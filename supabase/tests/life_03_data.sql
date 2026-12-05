@@ -47,6 +47,38 @@ begin
 end
 $$;
 
+do $$
+declare
+  observed_at timestamptz := transaction_timestamp();
+  item_key text;
+  observations jsonb[];
+  arrival integer[];
+  observation_index integer;
+begin
+  foreach arrival slice 1 in array array[[1,2,3,4],[2,4,3,1]] loop
+    item_key := 'observations-' || arrival[1];
+    select array_agg(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_activity_items',
+      'operation','save','patch',jsonb_build_object('dedupe_key',item_key,'kind','notification','title',o.title,
+        'occurred_at',observed_at - o.age,'expires_at',observed_at + o.retention)) order by o.position)
+      into observations
+      from (values (1,'Old notification',interval '3 hours',interval '10 days'),
+                   (2,'First notification',interval '2 hours',interval '2 days'),
+                   (3,'Latest notification',interval '1 hour',interval '3 days'))
+        as o(position,title,age,retention);
+    observations[4] := jsonb_build_object('operationId',gen_random_uuid(),'resource','life_mail_messages','operation','save',
+      'patch',jsonb_build_object('message_key',item_key,'dedupe_key',item_key,'subject','Order confirmed',
+        'received_at',observed_at,'expires_at',observed_at + interval '2 days'));
+    foreach observation_index in array arrival loop
+      perform life_test.ok(public.life_command(observations[observation_index])->>'status' = 'applied',
+        'each out-of-order observation receives an applied receipt');
+    end loop;
+    perform life_test.ok(exists(select 1 from public.life_activity_items where dedupe_key = item_key
+      and title = 'Latest notification' and occurred_at = observed_at and expires_at = observed_at + interval '10 days'),
+      'late observations extend expiry without replacing newer notification details');
+  end loop;
+end
+$$;
+
 select life_test.ok((public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
   'resource','life_sources','operation','save','patch','{"kind":"manual","label":"My sources"}'::jsonb))->>'status') = 'applied'
   and (public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
@@ -59,6 +91,48 @@ select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_ran
 select life_test.denies(format($sql$ select public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
   'resource','life_sites','operation','save','patch',jsonb_build_object('origin',%L,'label','Invalid origin'))) $sql$, origin),
   '23514') from unnest(array['https://shop.example:443','https://shop.example:65536','https://127.0.0.1']) entries(origin);
+
+do $$
+declare
+  site_a uuid := gen_random_uuid();
+  site_b uuid := gen_random_uuid();
+  edit_id uuid := gen_random_uuid();
+  save_site jsonb := '{"resource":"life_sites","operation":"save"}';
+  command jsonb;
+  receipt jsonb;
+begin
+  perform life_test.ok(public.life_command(save_site || jsonb_build_object('operationId',gen_random_uuid(),
+    'id',site_a,'patch','{"origin":"https://first.example","label":"First"}'::jsonb))->>'id' = site_a::text,
+    'a new site uses its requested id');
+  perform life_test.ok(public.life_command(save_site || jsonb_build_object('operationId',gen_random_uuid(),
+    'id',site_b,'patch','{"origin":"https://second.example","label":"Second"}'::jsonb))->>'id' = site_b::text,
+    'a second site uses its own id');
+
+  command := save_site || jsonb_build_object('operationId',edit_id,'id',site_a,
+    'patch','{"origin":"https://second.example","label":"Misrouted edit"}'::jsonb);
+  perform life_test.denies(format('select public.life_command(%L::jsonb)',command),'23505');
+  perform life_test.ok((select label from public.life_sites where id = site_a) = 'First'
+    and (select label from public.life_sites where id = site_b) = 'Second',
+    'a conflicting origin leaves both site labels intact');
+  perform life_test.ok(not exists(select 1 from public.command_receipts
+    where user_id = life_test.id('owner') and operation_id = edit_id),
+    'a conflicting origin leaves no command receipt');
+
+  command := command || '{"patch":{"origin":"https://first.example","label":"First edited"}}'::jsonb;
+  receipt := public.life_command(command);
+  perform life_test.ok(receipt->>'status' = 'applied' and receipt->>'id' = site_a::text
+    and (select label from public.life_sites where id = site_a) = 'First edited',
+    'the corrected save updates the explicit site id');
+  perform life_test.ok(public.life_command(command) = receipt,'a repeated site edit replays its receipt');
+
+  receipt := public.life_command(save_site || jsonb_build_object('operationId',gen_random_uuid(),
+    'patch','{"origin":"https://second.example","label":"Second edited"}'::jsonb));
+  perform life_test.ok(receipt->>'status' = 'applied' and receipt->>'id' = site_b::text
+    and (select label from public.life_sites where id = site_b) = 'Second edited',
+    'a save without an id updates the site at its origin');
+end
+$$;
+
 select life_test.denies('update public.life_sources set enabled=true');
 select life_test.denies('delete from public.life_mail_messages');
 

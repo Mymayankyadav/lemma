@@ -33,6 +33,8 @@ create table public.life_activity_items (
   title text not null check (char_length(btrim(title)) between 1 and 240),
   summary text not null default '' check (char_length(summary) <= 500),
   occurred_at timestamptz not null default statement_timestamp() check (isfinite(occurred_at)),
+  -- Mail can advance the aggregate time while leaving the displayed details unchanged.
+  details_observed_at timestamptz check (isfinite(details_observed_at)),
   expires_at timestamptz not null,
   dismissed boolean not null default false,
   primary key (user_id, id),
@@ -150,10 +152,21 @@ begin
         on conflict (user_id,id) do update set kind = excluded.kind, label = excluded.label, enabled = excluded.enabled
         returning id into target_id;
     elsif resource = 'life_sites' then
-      insert into public.life_sites(user_id,id,origin,label)
-        values (owner_id,coalesce(target_id,gen_random_uuid()),patch->>'origin',patch->>'label')
-        on conflict (user_id,origin) do update set label = excluded.label
-        returning id into target_id;
+      if target_id is null then
+        insert into public.life_sites(user_id,origin,label)
+          values (owner_id,patch->>'origin',patch->>'label')
+          on conflict (user_id,origin) do update set label = excluded.label
+          returning id into target_id;
+      else
+        insert into public.life_sites as site (user_id,id,origin,label)
+          values (owner_id,target_id,patch->>'origin',patch->>'label')
+          on conflict (user_id,id) do update set label = excluded.label
+          where site.origin = excluded.origin
+          returning id into target_id;
+        if not found then
+          raise exception 'Site id is already registered to a different origin' using errcode = '23505';
+        end if;
+      end if;
     else
       if target_id is not null then
         raise exception 'Save activity and mail by dedupe key' using errcode = '22023';
@@ -175,27 +188,32 @@ begin
         raise exception 'Life data has already expired' using errcode = '22023';
       end if;
       if resource = 'life_activity_items' then
-        insert into public.life_activity_items
-          (user_id,dedupe_key,source_id,site_id,kind,title,summary,occurred_at,expires_at)
+        insert into public.life_activity_items as item
+          (user_id,dedupe_key,source_id,site_id,kind,title,summary,occurred_at,details_observed_at,expires_at)
         values (owner_id,activity_key,(patch->>'source_id')::uuid,(patch->>'site_id')::uuid,
-          patch->>'kind',patch->>'title',coalesce(patch->>'summary',''),item_time,expiry)
+          patch->>'kind',patch->>'title',coalesce(patch->>'summary',''),item_time,item_time,expiry)
         on conflict (user_id,dedupe_key) do update set
-          (source_id,site_id,kind,title,summary,occurred_at,expires_at,dismissed) =
-          (excluded.source_id,excluded.site_id,excluded.kind,excluded.title,excluded.summary,
-            greatest(life_activity_items.occurred_at,excluded.occurred_at),
-            greatest(life_activity_items.expires_at,excluded.expires_at),
-            life_activity_items.dismissed and life_activity_items.expires_at > pg_catalog.statement_timestamp())
-        where life_activity_items.kind = 'mail' or excluded.occurred_at >= life_activity_items.occurred_at
+          (source_id,site_id,kind,title,summary,details_observed_at) = (
+            select case when replace_details then excluded.source_id else item.source_id end,
+              case when replace_details then excluded.site_id else item.site_id end,
+              case when replace_details then excluded.kind else item.kind end,
+              case when replace_details then excluded.title else item.title end,
+              case when replace_details then excluded.summary else item.summary end,
+              case when replace_details then excluded.details_observed_at
+                else coalesce(item.details_observed_at,item.occurred_at) end
+            from (select item.kind = 'mail' or excluded.occurred_at >=
+              coalesce(item.details_observed_at,item.occurred_at) as replace_details) observation
+          ),
+          occurred_at = greatest(item.occurred_at,excluded.occurred_at),
+          expires_at = greatest(item.expires_at,excluded.expires_at),
+          dismissed = item.dismissed and item.expires_at > pg_catalog.statement_timestamp()
         returning id into target_id;
-        if target_id is null then
-          select id into strict target_id from public.life_activity_items
-            where user_id = owner_id and dedupe_key = activity_key;
-        end if;
       else
         insert into public.life_activity_items(user_id,dedupe_key,source_id,kind,title,occurred_at,expires_at)
         values (owner_id,activity_key,(patch->>'source_id')::uuid,'mail',patch->>'subject',item_time,expiry)
         on conflict (user_id,dedupe_key) do update set
           expires_at = greatest(life_activity_items.expires_at,excluded.expires_at),
+          details_observed_at = coalesce(life_activity_items.details_observed_at,life_activity_items.occurred_at),
           occurred_at = greatest(life_activity_items.occurred_at,excluded.occurred_at)
         where excluded.expires_at > life_activity_items.expires_at
            or excluded.occurred_at > life_activity_items.occurred_at;
