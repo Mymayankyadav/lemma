@@ -2,7 +2,7 @@
 
 The Library lists the sources in visible Paths. Saved positions and section progress use the action journal to supply Continue and the last-read dates. The Library groups active sections into chapters and counts fresh Explained and Crash layers separately. The preparation card accepts the attached Claude conversation URL for OS-L36.
 
-Library imports use the owner’s Sources rows and private uploads. Local PDFs and Markdown use the existing source uploader. The Reader documents parser builds the outline and the Reader command saves it on the first open or import. Scans enter with their original pages. When more pages are transcribed, unchanged chapters keep their Claude layers. The photo picker uploads a PDF of the pages and saves the same page images in quick capture so Claude can transcribe them into the chosen source through `save_pages`. Its JPEGs fit the connector’s 4 MiB inline limit. Retrying a draft reuses its attachment IDs and a fresh draft gets new IDs.
+Library imports use the owner’s Sources rows and private uploads. Local PDFs and Markdown use the existing source uploader. The Reader documents parser builds the outline and the Reader command saves it on the first open or import. Scans enter with their original pages. When a transcription batch reveals an earlier chapter, unchanged chapters keep their IDs, reading state, and Claude layers. The photo picker uploads a PDF of the pages and saves the same page images in quick capture so Claude can transcribe them into the chosen source through `save_pages`. Its JPEGs fit the connector’s 4 MiB inline limit. Retrying a draft reuses its attachment IDs and a fresh draft gets new IDs.
 
 EPUB, LaTeX and archive originals are standard, lossless embedded attachments in a PDF stored at the existing source key. The source keeps the original filename and checksum. Reader preparation recovers the native bytes before parsing. Account export retains the whole PDF and its attachment through the existing backup format. The 50 MiB Storage ceiling includes the PDF cover and attachment. [Embedded files in PDF](https://pdfa.org/files-inside-pdf/)
 
@@ -10,10 +10,13 @@ EPUB, LaTeX and archive originals are standard, lossless embedded attachments in
 
 ### Verification
 
-- `npm test -- tests/unit/reader tests/unit/pdf tests/unit/data/reader.test.ts tests/unit/app/routes-lazy.test.ts` passed 72 tests. They cover ordering, Path defaults, layer preparation, file validation, stable section IDs, scan updates across transcription batches, and photo handoff during an account change.
-- The Edge tests cover verified sessions, arXiv IDs and links, host and redirect restrictions, PDF fallback, download size and concurrent quota reservations. Deno checked the deployable entry point.
-- `tests/e2e/reader-library.spec.ts` passed 9 Chromium tests. The 390×844 and 1180×820 cases cover ZIP and Markdown imports, mocked arXiv imports, oversized and unreadable files, and offline failures. The suite also exercises the default-off route, first Read from a Path, and the photograph PDF and Claude handoff.
-- The existing route and source storage Playwright suites passed 4 tests. The Reader access, command, limit, and structure SQL checks passed with PGlite.
-- The non-performance unit run passed 4,453 tests with one skip before the last scan update. The targeted suite above passed after that update.
+- The targeted Reader, PDF, data, export, and route unit suites passed 113 tests. They cover Library ordering and Claude layer counts, Path defaults, validation, stable section IDs for out-of-order transcription, and the account boundary during preparation and photo handoff.
+- `import-edge.test.ts` covers verified sessions, arXiv IDs and links, host and redirect restrictions, PDF fallback, download size and concurrent quota reservations. Deno checked the deployable entry point.
+- `original.test.ts` independently opens the PDF attachments with PDF.js and compares their bytes. `v6-export.test.ts` checks the backup checksum and recovers the native EPUB bytes from the export.
+- Playwright passed 15 Chromium tests. The Library suite exercised ZIP, Markdown, and mocked arXiv imports at 390×844 and 1180×820, including oversized, unreadable, and offline failures. It also verified the default-off route, first Read from a Path, EPUB upload and byte recovery through mocked private Storage, progress-only Continue, and the inline photograph handoff. The existing route and source storage suites ran against the same production build.
+- The Reader access, command, limits, structure, and history SQL checks passed with PGlite. Repository lint and the production build passed.
+- `LEMMA_PERF=off npm test -- --maxWorkers 3` passed 4,483 tests with one skip. Three independent self-review rounds closed the scan, photo, and Continue findings.
 
 Control owns the `reader-import` deploy step. This branch includes the current Reader data and document bases while their PRs are open.
+
+Nothing left.

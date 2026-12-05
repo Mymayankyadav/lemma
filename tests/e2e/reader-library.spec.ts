@@ -1,6 +1,6 @@
 import { readFile, truncate, writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { sourcePdf } from '../../supabase/functions/reader-import/original';
+import { readerOriginal, sourcePdf } from '../../supabase/functions/reader-import/original';
 import { liveTutorFixtureResponse, prepareLiveTutor } from './helpers/live-tutor';
 
 const viewports = [{ width: 390, height: 844 }, { width: 1180, height: 820 }];
@@ -131,6 +131,54 @@ test('first Read from a Path structures an existing source', async ({ page }) =>
   await expect(page).toHaveURL(/#\/read\?book=/);
   const preparation = page.getByRole('article', { name: 'Compactness problem sheet preparation' });
   await expect(preparation.getByText('Structure found', { exact: true })).toBeVisible();
+});
+
+test('uploads an EPUB original to the private PDF bucket and prepares its chapters', async ({ page }) => {
+  const { owner, projectId, payload } = await prepareLiveTutor(page);
+  const project = { id: projectId, slug: 'logic', title: 'Logic', status: 'active', system: false };
+  const filename = 'book.epub', local = `tests/fixtures/reader/${filename}`;
+  let sourceId = '', stored: Blob | undefined;
+  payload['rpc/project_summaries'] = [project];
+  await page.route('**/storage/v1/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    expect(path).toBe(`/storage/v1/object/sources/${owner}/${sourceId}.pdf`);
+    const body = await new Response(new Uint8Array(request.postDataBuffer()!), {
+      headers: { 'Content-Type': request.headers()['content-type'] },
+    }).formData();
+    stored = [...body.values()].find(value => value instanceof Blob);
+    expect(stored?.type).toBe('application/pdf');
+    return route.fulfill({ status: 201, json: { Key: path } });
+  });
+  await page.route('**/rest/v1/**', async route => {
+    const request = route.request(), key = new URL(request.url()).pathname.replace('/rest/v1/', '');
+    if (key === 'sources' && request.method() === 'POST') {
+      const row = request.postDataJSON();
+      expect(row).toMatchObject({ user_id: owner, project_id: projectId, filename, status: 'uploading' });
+      sourceId = row.id;
+      payload.sources = [{ ...row, short: 'book', outline: [], projects: project }];
+    }
+    if (key === 'sources' && request.method() === 'PATCH') {
+      const [row] = payload.sources as object[];
+      payload.sources = [{ ...row, ...request.postDataJSON() }];
+    }
+    if (key === 'source_pages' && request.method() === 'POST') return route.fulfill({ status: 201, body: '' });
+    if (key === 'rpc/reader_command') {
+      const { p } = request.postDataJSON();
+      payload.reader_sections = p.patch.sections.map((row: object) => ({ ...row, source_id: sourceId }));
+      return route.fulfill({ json: { status: 'ok', actionNo: 1, changed: p.patch.sections } });
+    }
+    return route.fulfill({ json: liveTutorFixtureResponse(payload, key, request.headers().accept) });
+  });
+
+  await page.goto(`./?demo=0&flags=${flags}#/read`);
+  await page.getByLabel('PDF or EPUB file', { exact: true }).setInputFiles(local);
+  await page.getByRole('button', { name: 'Add to Library' }).click();
+  const book = page.getByRole('article', { name: 'book preparation' });
+  await expect(book.getByText('First chapter', { exact: true })).toBeVisible();
+  expect(payload.sources).toEqual([expect.objectContaining({ status: 'ready', storage_path: `${owner}/${sourceId}.pdf`, bytes: stored?.size })]);
+  const original = await readerOriginal(stored!, filename);
+  expect(Buffer.from(await original.arrayBuffer()).equals(await readFile(local))).toBe(true);
 });
 
 test('uses saved reading progress for Continue even without a position', async ({ page }) => {
