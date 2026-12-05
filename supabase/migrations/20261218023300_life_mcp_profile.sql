@@ -11,13 +11,26 @@ create table mcp_call_details (
   foreign key (user_id,request_key) references public.life_grant_uses(user_id,request_key) on delete cascade
 );
 revoke all on table mcp_call_details from public, anon, authenticated, service_role;
+create table connection_revocations (
+  user_id uuid not null,
+  client_id uuid not null,
+  revoked_at timestamptz not null,
+  reconnected_at timestamptz,
+  primary key (user_id,client_id),
+  foreign key (user_id,client_id) references public.life_clients(user_id,id) on delete cascade
+);
+revoke all on table connection_revocations from public, anon, authenticated, service_role;
 reset search_path;
 
 create function lemma_life.mcp_actor(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint)
 returns public.life_clients language sql security definer set search_path = '' as $$
-  select c from public.life_clients c
+  select c.user_id,c.id,c.oauth_client_id,c.label,
+    case when v.revoked_at is not null and (v.reconnected_at is null or s.created_at is null
+      or s.created_at <= v.reconnected_at) then 'disabled' else c.status end
+  from public.life_clients c
   join auth.sessions s on (s.user_id,s.oauth_client_id,s.id) = (c.user_id,c.oauth_client_id,p_auth_session)
   join auth.oauth_clients a on a.id = c.oauth_client_id and a.deleted_at is null
+  left join lemma_life.connection_revocations v on (v.user_id,v.client_id) = (c.user_id,c.id)
   where (c.user_id,c.oauth_client_id) = (p_owner,p_oauth_client)
     and p_expires_at > extract(epoch from pg_catalog.clock_timestamp())
     and (s.not_after is null or s.not_after > pg_catalog.clock_timestamp())
@@ -30,6 +43,7 @@ returns uuid language sql security definer set search_path = '' as $$
   select g.id from public.life_grants g
   join public.life_policy p on p.user_id = g.user_id and p.generation = g.generation
   where (g.user_id,g.client_id,g.scope) = (p_actor.user_id,p_actor.id,p_scope)
+    and p_actor.status = 'active'
     and g.revoked_at is null and g.issued_at <= pg_catalog.clock_timestamp() and g.expires_at > pg_catalog.clock_timestamp()
     and lemma_life.grant_allows(p_actor.user_id,p_actor.id,g.id,p_scope,p_actor.oauth_client_id,p_auth_session)
   order by g.expires_at desc,g.id

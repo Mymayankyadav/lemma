@@ -365,11 +365,12 @@ declare
 begin
   select * into policy from public.life_policy where user_id = p_owner for update;
   select * into call from lemma_life.browser_calls b
-    where (b.user_id,b.request_key) = (p_owner,p_request_key) and b.released_at is null for update;
+    where (b.user_id,b.request_key,b.calling_session) = (p_owner,p_request_key,p_auth_session)
+      and b.released_at is null for update;
   if not found then return '{"code":"expired"}'::jsonb; end if;
   select * into actor from public.life_clients where (user_id,id,oauth_client_id) = (p_owner,call.client_id,p_oauth_client);
   if not found then return '{"code":"denied"}'::jsonb; end if;
-  if (lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at)).id = actor.id and
+  if (lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at)).status = 'active' and
     lemma_life.grant_allows(p_owner,actor.id,call.grant_id,call.scope,p_oauth_client,p_auth_session) then
     grant_id := call.grant_id;
   end if;

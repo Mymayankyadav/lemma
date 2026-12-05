@@ -1,13 +1,4 @@
 set search_path = lemma_life, pg_catalog;
-create table connection_revocations (
-  user_id uuid not null,
-  client_id uuid not null,
-  revoked_at timestamptz not null,
-  primary key (user_id,client_id),
-  foreign key (user_id,client_id) references public.life_clients(user_id,id) on delete cascade
-);
-revoke all on table connection_revocations from public, anon, authenticated, service_role;
-
 create table mcp_browser_step_receipts (
   user_id uuid not null,
   request_key uuid not null,
@@ -23,6 +14,39 @@ create table mcp_browser_step_receipts (
 );
 revoke all on table mcp_browser_step_receipts from public, anon, authenticated, service_role;
 reset search_path;
+
+create index life_oauth_consent_receipt_owner_revision on lemma_life.oauth_consent_receipts(user_id,revision);
+
+-- A Life revoke preserves the OAuth client registration. Only a fresh Auth
+-- authorization processed by the consent transaction can reconnect it.
+create function lemma_life.record_connection_reconnect()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  revocation lemma_life.connection_revocations;
+begin
+  select v.* into revocation from lemma_life.connection_revocations v
+  join public.life_clients c on (c.user_id,c.id) = (v.user_id,v.client_id)
+  where (c.user_id,c.oauth_client_id) = (new.user_id,new.oauth_client_id)
+  for update of v;
+  if not found then return new; end if;
+  if not exists (
+    select 1 from lemma_life.oauth_consent_receipts r
+    join auth.oauth_authorizations a on a.id = r.authorization_id
+    where (r.user_id,r.revision,a.user_id,a.client_id) = (new.user_id,new.revision,new.user_id,new.oauth_client_id)
+      and a.created_at > revocation.revoked_at
+  ) then
+    raise exception 'A fresh OAuth authorization is required to reconnect' using errcode = '42501';
+  end if;
+  if revocation.reconnected_at is null then
+    update lemma_life.connection_revocations set reconnected_at = pg_catalog.clock_timestamp()
+      where (user_id,client_id) = (revocation.user_id,revocation.client_id);
+  end if;
+  return new;
+end
+$$;
+revoke all on function lemma_life.record_connection_reconnect() from public, anon, authenticated, service_role;
+create trigger life_oauth_connection_reconnect after update of revision on lemma_life.oauth_consent_state
+  for each row when (old.revision is distinct from new.revision) execute function lemma_life.record_connection_reconnect();
 
 create function lemma_life.require_owner(p_expected_owner uuid)
 returns uuid language plpgsql stable security definer set search_path = '' as $$
@@ -58,13 +82,12 @@ begin
   select * into client from public.life_clients where (user_id,id) = (owner_id,p_client) for update;
   if not found then raise exception 'Life connection is unavailable' using errcode = '22023'; end if;
   changed_at := pg_catalog.clock_timestamp();
-  if p_action = 'resume' and exists (
+  if p_action in ('suspend','resume') and exists (
     select 1 from lemma_life.connection_revocations v where (v.user_id,v.client_id) = (owner_id,p_client)
-      and not exists (select 1 from public.life_grants g
-        where (g.user_id,g.client_id) = (owner_id,p_client) and g.issued_at > v.revoked_at)
-  ) then raise exception 'Reconnect before resuming this Life connection' using errcode = '42501'; end if;
+      and v.reconnected_at is null
+  ) then raise exception 'Reconnect before changing this Life connection' using errcode = '42501'; end if;
 
-  update public.life_clients set status = case when p_action = 'resume' then 'active' else 'disabled' end
+  update public.life_clients set status = case when p_action = 'suspend' then 'disabled' else 'active' end
     where (user_id,id) = (owner_id,p_client);
   if p_action in ('suspend','revoke') then
     update public.life_access_requests set decision = 'cancelled',decided_at = changed_at
@@ -79,7 +102,7 @@ begin
   end if;
   if p_action = 'revoke' then
     insert into lemma_life.connection_revocations(user_id,client_id,revoked_at) values (owner_id,p_client,changed_at)
-      on conflict (user_id,client_id) do update set revoked_at = excluded.revoked_at;
+      on conflict (user_id,client_id) do update set revoked_at = excluded.revoked_at,reconnected_at = null;
     delete from lemma_life.browser_trusted_clients where (user_id,client_id) = (owner_id,p_client);
     update public.life_grants set revoked_at = changed_at
       where (user_id,client_id) = (owner_id,p_client) and revoked_at is null and expires_at > changed_at;
@@ -105,14 +128,13 @@ begin
         and d.revoked_at is null),'[]'::jsonb),
     'connections',coalesce((
       select jsonb_agg(jsonb_build_object('id',c.id,'label',c.label,'state',
-        case when c.status = 'active' then 'active' when v.revoked_at is not null and not exists (
-          select 1 from public.life_grants new_grant where (new_grant.user_id,new_grant.client_id) = (c.user_id,c.id)
-            and new_grant.issued_at > v.revoked_at
-        ) then 'revoked' else 'suspended' end,
+        case when v.revoked_at is not null and v.reconnected_at is null then 'revoked'
+          when c.status = 'active' then 'active' else 'suspended' end,
         'lastUse',(select max(a.created_at) from public.life_grant_uses a where (a.user_id,a.client_id) = (c.user_id,c.id)),
         'scopes',coalesce((select jsonb_agg(distinct g.scope order by g.scope)
           from public.life_grants g join public.life_policy p on p.user_id = g.user_id and p.generation = g.generation
           where (g.user_id,g.client_id) = (c.user_id,c.id) and c.status = 'active' and p.enabled
+            and (v.revoked_at is null or v.reconnected_at is not null)
             and g.issued_at <= statement_timestamp() and g.expires_at > statement_timestamp() and g.revoked_at is null),'[]'::jsonb))
         order by c.label,c.id)
       from public.life_clients c left join lemma_life.connection_revocations v on (v.user_id,v.client_id) = (c.user_id,c.id)

@@ -257,7 +257,7 @@ begin
     perform lemma_life.mcp_receipt(actor,p_request_key,'life.lookup',null,'lookup',null,'expired');
     return '{"code":"expired"}'::jsonb;
   end if;
-  allowed := job.id is not null and exists (select 1 from public.life_device_commands c join public.life_device_keys d
+  allowed := actor.status = 'active' and job.id is not null and exists (select 1 from public.life_device_commands c join public.life_device_keys d
     on (d.user_id,d.app_device_id,d.id) = (c.user_id,c.device_id,c.device_key_id)
     where (c.user_id,c.id) = (p_owner,job.id) and d.revoked_at is null)
     and lemma_life.grant_allows(p_owner,actor.id,job.grant_id,'life.lookup',p_oauth_client,p_auth_session);
@@ -316,7 +316,8 @@ begin
     end if;
     return '{"code":"expired"}'::jsonb;
   end if;
-  if job.id is null or not lemma_life.grant_allows(p_owner,actor.id,job.grant_id,'life.lookup',p_oauth_client,p_auth_session) then
+  if actor.status <> 'active' or job.id is null
+    or not lemma_life.grant_allows(p_owner,actor.id,job.grant_id,'life.lookup',p_oauth_client,p_auth_session) then
     perform lemma_life.mcp_receipt(actor,p_request_key,'life.lookup',null,'lookup','cancel','denied');
     return '{"code":"denied"}'::jsonb;
   end if;

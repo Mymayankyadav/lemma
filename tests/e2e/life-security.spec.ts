@@ -1,4 +1,5 @@
 import {expect, test, type Page} from '@playwright/test';
+import {securityMigrations} from '../fixtures/security/migrations.mjs';
 import {prepareLiveTutor, liveTutorFixtureResponse} from './helpers/live-tutor';
 import {runLifeSql} from '../mcp/sql/fixtures/life/runner.mjs';
 
@@ -32,8 +33,7 @@ async function securityApi(page: Page, psql: (statement: string) => string) {
 test('the iPad security centre lists AI activity and Stop revokes grants and ends the session', async ({page}) => {
   test.setTimeout(90_000);
   await runLifeSql('postgres:17', [
-    'supabase/migrations/20261218023300_life_mcp_profile.sql',
-    'supabase/migrations/20261218023400_life_mcp_security.sql',
+    ...securityMigrations,
     'tests/fixtures/security/settings.sql',
   ], async (psql: (statement: string) => string) => {
     await page.setViewportSize({width: 1024, height: 1366});
@@ -70,8 +70,7 @@ test('the Life flag gates the Settings entry and bookmarked section', async ({pa
 test('the web rule editor tightens, marks unsigned edits, and locks fixed and looser choices', async ({page}) => {
   test.setTimeout(90_000);
   await runLifeSql('postgres:17', [
-    'supabase/migrations/20261218023300_life_mcp_profile.sql',
-    'supabase/migrations/20261218023400_life_mcp_security.sql',
+    ...securityMigrations,
     'supabase/migrations/20261218023500_life_mcp_rules.sql',
     'tests/fixtures/security/settings.sql', 'tests/fixtures/security/rules.sql',
   ], async (psql: (statement: string) => string) => {

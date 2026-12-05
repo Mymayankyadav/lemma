@@ -11,15 +11,20 @@ const sessionOptions = {auth:{persistSession:false,autoRefreshToken:false}};
 const migrations = [
   '20261120044716_n191_evidence_receipts.sql',
   '20261203083839_life_01_access.sql',
+  '20261204214257_life_oauth_consent.sql',
   '20261218022600_life_03_data.sql',
   '20261218022700_life_04_memory_inbox.sql',
   '20261218022800_life_02_devices.sql',
   '20261218022900_life_08_browser.sql',
   '20261218023100_life_09_collections.sql',
   '20261218023300_life_mcp_profile.sql',
+  '20261218023400_life_mcp_security.sql',
+  '20261218023500_life_mcp_rules.sql',
+  '20261218023600_life_mcp_browser.sql',
+  '20261218023700_life_mcp_lookup.sql',
 ];
 
-async function issuedTokens({origin, anonKey, serviceKey}) {
+async function connectableClient({origin, anonKey, serviceKey}) {
   const auth = `${origin}/auth/v1`;
   const redirect = `${origin}/oauth-test-client/callback`;
   const owner = createClient(origin, anonKey, sessionOptions);
@@ -38,58 +43,65 @@ async function issuedTokens({origin, anonKey, serviceKey}) {
   });
   assert.equal(registration.status,201,'OAuth client registration');
   const {client_id} = await registration.json();
-  const verifier = randomBytes(48).toString('base64url');
-  const state = randomBytes(20).toString('hex');
-  const params = new URLSearchParams({
-    client_id,redirect_uri:redirect,scope:'email profile',response_type:'code',state,
-    code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url'),
-  });
-  const pending = await fetch(`${auth}/oauth/authorize?${params}`,{redirect:'manual'});
-  const location = pending.headers.get('Location');
-  assert.ok(location,'OAuth authorization redirects to consent');
-  const consentUrl = new URL(location,origin);
-  assert.equal(consentUrl.origin,origin);
-  assert.equal(consentUrl.pathname,'/lemma/oauth/consent/');
-  const authorizationId = consentUrl.searchParams.get('authorization_id');
-  assert.ok(authorizationId);
-  const details = await owner.auth.oauth.getAuthorizationDetails(authorizationId);
-  assert.ifError(details.error);
-  const approved = await owner.auth.oauth.approveAuthorization(authorizationId,{skipBrowserRedirect:true});
-  assert.ifError(approved.error);
-  const callback = new URL(approved.data.redirect_url);
-  assert.equal(callback.origin + callback.pathname,redirect);
-  assert.equal(callback.searchParams.get('state'),state);
-  const code = callback.searchParams.get('code');
-  assert.ok(code);
-  const exchanged = await fetch(`${auth}/oauth/token`,{
-    method:'POST',body:new URLSearchParams({
-      grant_type:'authorization_code',client_id,code,code_verifier:verifier,redirect_uri:redirect,
-    }),
-  });
-  assert.equal(exchanged.status,200,'OAuth code exchange');
-  return {admin,ownerToken:signedIn.data.session.access_token,oauthToken:(await exchanged.json()).access_token};
+
+  async function startConsent() {
+    const verifier = randomBytes(48).toString('base64url');
+    const state = randomBytes(20).toString('hex');
+    const params = new URLSearchParams({
+      client_id,redirect_uri:redirect,scope:'email profile',response_type:'code',state,
+      code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url'),
+    });
+    const pending = await fetch(`${auth}/oauth/authorize?${params}`,{redirect:'manual'});
+    const location = pending.headers.get('Location');
+    assert.ok(location,'OAuth authorization redirects to consent');
+    const consentUrl = new URL(location,origin);
+    assert.equal(consentUrl.origin,origin);
+    assert.equal(consentUrl.pathname,'/lemma/oauth/consent/');
+    const authorizationId = consentUrl.searchParams.get('authorization_id');
+    assert.ok(authorizationId);
+    const details = await owner.auth.oauth.getAuthorizationDetails(authorizationId);
+    assert.ifError(details.error);
+    const selection = {p_authorization_id:authorizationId,p_oauth_client_id:client_id,p_scopes:['life.items.read']};
+    assert.ifError((await owner.rpc('life_prepare_oauth_consent',selection)).error);
+    let redirectUrl = details.data.redirect_url;
+    if (!redirectUrl) {
+      const approved = await owner.auth.oauth.approveAuthorization(authorizationId,{skipBrowserRedirect:true});
+      assert.ifError(approved.error);
+      redirectUrl = approved.data.redirect_url;
+    }
+    const callback = new URL(redirectUrl);
+    assert.equal(callback.origin + callback.pathname,redirect);
+    assert.equal(callback.searchParams.get('state'),state);
+    const code = callback.searchParams.get('code');
+    assert.ok(code);
+    return {
+      record: () => owner.rpc('life_record_oauth_consent',selection),
+      async exchange() {
+        const exchanged = await fetch(`${auth}/oauth/token`,{
+          method:'POST',body:new URLSearchParams({
+            grant_type:'authorization_code',client_id,code,code_verifier:verifier,redirect_uri:redirect,
+          }),
+        });
+        assert.equal(exchanged.status,200,'OAuth code exchange');
+        return (await exchanged.json()).access_token;
+      },
+    };
+  }
+
+  return {admin,owner,ownerId:signedIn.data.user.id,ownerToken:signedIn.data.session.access_token,startConsent};
 }
 
-test('GoTrue OAuth tokens can use granted Life tools through PostgREST and receive a committed audit', {timeout:90_000}, async () => {
+test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connection', {timeout:90_000}, async () => {
   const stack = await startConsentStack({browser:false,migrations:() => [
     readFileSync(new URL('./oauth-fixtures.sql',import.meta.url),'utf8'),
     ...migrations.map(name => readFileSync(new URL(`../../../supabase/migrations/${name}`,import.meta.url),'utf8')),
   ].join('\n')});
   try {
-    const {admin,ownerToken,oauthToken} = await issuedTokens(stack);
-    // The owner has an active item-read window. GoTrue supplies the OAuth client, user and session.
+    const {admin,owner,ownerId,ownerToken,startConsent} = await connectableClient(stack);
+    const first = await startConsent();
+    assert.ifError((await first.record()).error);
+    const oauthToken = await first.exchange();
     stack.query(`
-      insert into public.life_policy(user_id,enabled) select id,true from auth.users;
-      insert into public.life_clients(user_id,oauth_client_id,label,status)
-        select u.id,c.id,c.client_name,'active' from auth.users u cross join auth.oauth_clients c;
-      with approved as (
-        insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
-          select user_id,id,'life.items.read',600,0,statement_timestamp(),
-            statement_timestamp()+interval '10 minutes','approved',statement_timestamp()
-          from public.life_clients returning *
-      )
-      insert into public.life_grants(user_id,client_id,request_id,scope,generation,issued_at,expires_at)
-        select user_id,client_id,id,scope,generation,decided_at,decided_at+interval '10 minutes' from approved;
       insert into public.life_activity_items(user_id,dedupe_key,kind,title,expires_at)
         select id,'seminar','seminar','Life integration seminar',statement_timestamp()+interval '1 hour' from auth.users;
     `);
@@ -127,10 +139,33 @@ test('GoTrue OAuth tokens can use granted Life tools through PostgREST and recei
     const {result} = await served.json();
     assert.equal(result.structuredContent.items[0].title,'Life integration seminar');
 
-    stack.query('update public.life_grants set revoked_at = clock_timestamp()');
+    const stale = await startConsent();
+    const overview = () => owner.rpc('life_security_overview',{p_expected_owner:ownerId});
+    const active = await overview();
+    assert.ifError(active.error);
+    const connection = active.data.connections[0];
+    assert.equal(connection.state,'active');
+    const connectionAction = p_action => owner.rpc('life_security_connection',{
+      p_expected_owner:ownerId,p_client:connection.id,p_action,
+    });
+    assert.ifError((await connectionAction('revoke')).error);
+    assert.equal((await overview()).data.connections[0].state,'revoked');
+    assert.equal((await connectionAction('resume')).error?.code,'42501');
+    assert.equal((await stale.record()).error?.code,'42501');
+    assert.equal(stack.query('select count(*) from public.life_grants where revoked_at is null'),'0');
     const denied = await search(oauthToken);
     assert.equal(stack.query('select count(*) from public.life_grant_uses where decision = \'denied\''),'1');
     assert.equal((await denied.json()).result.structuredContent.code,'denied');
+
+    const fresh = await startConsent();
+    assert.ifError((await fresh.record()).error);
+    const renewedToken = await fresh.exchange();
+    const reconnected = (await overview()).data.connections[0];
+    assert.equal(reconnected.id,connection.id);
+    assert.equal(reconnected.state,'active');
+    assert.deepEqual(reconnected.scopes,['life.items.read']);
+    assert.equal((await (await search(renewedToken)).json()).result.structuredContent.items[0].title,'Life integration seminar');
+    assert.equal((await (await search(oauthToken)).json()).result.structuredContent.code,'denied');
   } finally {
     await stack.close();
   }
