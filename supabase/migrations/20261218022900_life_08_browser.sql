@@ -31,6 +31,7 @@ create table public.life_browser_sessions (
   user_id uuid not null references auth.users(id) on delete cascade,
   id uuid not null default gen_random_uuid(),
   device_id uuid not null,
+  device_key_id uuid not null,
   generation bigint not null check (generation >= 0),
   mode text not null check (mode in ('watch','drive','lookup')),
   started_at timestamptz not null default statement_timestamp(),
@@ -38,8 +39,8 @@ create table public.life_browser_sessions (
   ended_at timestamptz,
   end_reason text check (end_reason in ('stopped','expired','owner','handed_over','refused','done')),
   primary key (user_id,id),
-  unique (user_id,device_id,generation,id),
-  foreign key (user_id,device_id) references public.life_device_keys(user_id,id) on delete cascade,
+  unique (user_id,device_id,device_key_id,generation,id),
+  foreign key (user_id,device_id,device_key_id) references public.life_device_keys(user_id,app_device_id,id) on delete cascade,
   check (isfinite(started_at) and isfinite(expires_at)
     and expires_at > started_at and expires_at - started_at <= interval '15 minutes'),
   check ((ended_at is null) = (end_reason is null) and (ended_at is null or isfinite(ended_at)))
@@ -47,8 +48,8 @@ create table public.life_browser_sessions (
 create index life_browser_sessions_open on public.life_browser_sessions(user_id, expires_at) where ended_at is null;
 create index life_browser_sessions_expiry on public.life_browser_sessions(expires_at);
 alter table public.life_device_commands
-  add constraint life_device_commands_session_owner foreign key (user_id,device_id,generation,session_id)
-  references public.life_browser_sessions(user_id,device_id,generation,id) on delete cascade;
+  add constraint life_device_commands_session_owner foreign key (user_id,device_id,device_key_id,generation,session_id)
+  references public.life_browser_sessions(user_id,device_id,device_key_id,generation,id) on delete cascade;
 
 create table public.life_browser_events (
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -144,7 +145,7 @@ begin
       raise exception 'An ended Life session cannot be changed' using errcode = '42501';
     end if;
   elsif new.ended_at is null then
-    perform lemma_life.require_active_device(new.user_id,new.device_id,new.generation);
+    new.device_key_id := lemma_life.require_active_device(new.user_id,new.device_id,new.generation);
     if new.expires_at <= pg_catalog.clock_timestamp() then
       raise exception 'Life session has expired' using errcode = '22023';
     end if;
@@ -160,9 +161,10 @@ create function lemma_life.check_command_session()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if new.session_id is not null then
-    perform lemma_life.require_active_device(new.user_id,new.device_id,new.generation);
+    -- check_active has already pinned the command to the current device key.
     perform 1 from public.life_browser_sessions
-      where (user_id,device_id,generation,id) = (new.user_id,new.device_id,new.generation,new.session_id)
+      where (user_id,device_id,device_key_id,generation,id) =
+        (new.user_id,new.device_id,new.device_key_id,new.generation,new.session_id)
       and ended_at is null and expires_at > pg_catalog.clock_timestamp()
       and expires_at >= new.expires_at for share;
     if not found then raise exception 'Life session is unavailable' using errcode = '42501'; end if;
@@ -173,6 +175,38 @@ $$;
 revoke all on function lemma_life.check_command_session() from public, anon, authenticated, service_role;
 create trigger life_device_commands_check_session before insert on public.life_device_commands
   for each row execute function lemma_life.check_command_session();
+
+create function public.life_revoke_device_keys(p_device_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.first_party_owner();
+  revoked_at_time timestamptz;
+begin
+  if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
+  perform 1 from public.app_devices where (user_id, id) = (owner_id, p_device_id) for no key update;
+  if not found then raise exception 'Life app device is unavailable' using errcode = '42501'; end if;
+  perform 1 from public.life_device_keys
+    where (user_id, app_device_id) = (owner_id, p_device_id) and revoked_at is null for update;
+  if not found then return; end if;
+  revoked_at_time := pg_catalog.clock_timestamp();
+  update public.life_device_keys set revoked_at = revoked_at_time
+    where (user_id, app_device_id) = (owner_id, p_device_id) and revoked_at is null;
+
+  with ended as (
+    update public.life_browser_sessions set ended_at = revoked_at_time, end_reason = 'owner'
+      where (user_id, device_id) = (owner_id, p_device_id) and ended_at is null returning id
+  )
+  insert into public.life_browser_events(user_id,session_id,kind,created_at)
+    select owner_id,id,'ended',revoked_at_time from ended;
+
+  update public.life_device_commands as c set cancelled_at = revoked_at_time
+    where (c.user_id, c.device_id) = (owner_id, p_device_id) and c.cancelled_at is null
+      and c.expires_at > revoked_at_time
+      and not exists (select 1 from public.life_device_results r where (r.user_id, r.command_id) = (c.user_id, c.id));
+end
+$$;
+revoke all on function public.life_revoke_device_keys(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.life_revoke_device_keys(uuid) to authenticated;
 
 -- Preserve L1's owner check, policy lock, grant/request changes and receipt.
 create or replace function lemma_life.stop_all()

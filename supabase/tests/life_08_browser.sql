@@ -2,12 +2,17 @@ begin;
 select life_test.search_grant(id) from life_test.owners;
 insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,deadline_at)
   select user_id,id,'life.browser',300,0,statement_timestamp()+interval '5 minutes' from public.life_clients;
-insert into public.life_device_keys(user_id,label,public_key)
-  select id,'Phone',decode(repeat('72',32),'hex') from life_test.owners;
 insert into public.life_sites(user_id,origin,label) select id,'https://shop.example','Shop' from life_test.owners;
 
 set local role authenticated;
+select life_test.claim('other');
+select public.register_app_device(:'a5_public_key','Other phone','android')->>'id' as other_device_id \gset
+select public.life_register_device_key(:'other_device_id','device',:'a5_public_key') as other_registration \gset
+select public.life_register_device_key(:'other_device_id','rules',:'rules_public_key',repeat('a',64));
 select life_test.claim('owner');
+select public.register_app_device(:'a5_public_key','Phone','android')->>'id' as owner_device_id \gset
+select public.life_register_device_key(:'owner_device_id','device',:'a5_public_key') as owner_registration \gset
+select public.life_register_device_key(:'owner_device_id','rules',:'rules_public_key',repeat('a',64));
 insert into public.life_site_groups(user_id,label) values (life_test.id('owner'),'Shopping');
 select public.life_block_site_rule(g.id,s.id,'read') from public.life_site_groups g join public.life_sites s using(user_id);
 select life_test.ok((select decision from public.life_site_rules) = 'blocked','first-party owner tightens a site rule');
@@ -27,12 +32,14 @@ select life_test.denies(format($sql$
   insert into public.life_site_rules(user_id,group_id,site_id,origin,action_class,decision,signed_by_key_id)
     select s.user_id,g.id,s.id,s.origin,%L,'allow',d.id
     from public.life_sites s join public.life_site_groups g using (user_id) join public.life_device_keys d using (user_id)
+    where d.purpose = 'rules'
 $sql$,fixed_class),'23514') from unnest(array['payment','send']) as fixed(fixed_class);
 
 set local role service_role;
 select life_test.denies('select * from public.life_site_rules');
 insert into public.life_browser_sessions(user_id,device_id,generation,mode,expires_at)
-  select user_id,id,0,'drive',statement_timestamp()+interval '5 minutes' from public.life_device_keys;
+  select user_id,app_device_id,0,'drive',statement_timestamp()+interval '5 minutes'
+    from public.life_device_keys where purpose = 'device';
 insert into public.life_browser_events(user_id,session_id,kind)
   select user_id,id,'started' from public.life_browser_sessions;
 insert into public.life_device_commands(user_id,device_id,generation,session_id,correlation_id,
@@ -80,6 +87,8 @@ insert into public.life_browser_steps(user_id,session_id,command_id,position,act
 set local role authenticated;
 select life_test.claim('owner');
 select life_test.ok((select count(*) from public.life_browser_sessions) = 1
+  and exists(select 1 from public.life_browser_sessions where device_id = :'owner_device_id'
+    and device_key_id = (:'owner_registration'::jsonb->>'id')::uuid)
   and (select count(*) from public.life_browser_events) = 1
   and (select count(*) from public.life_browser_steps) = 1,'browser audit owner isolation');
 select life_test.claim('owner',true);
@@ -113,8 +122,8 @@ select life_test.ok((select ended_at is null from public.life_browser_sessions)
 set local role service_role;
 select life_test.denies($sql$
   insert into public.life_browser_sessions(user_id,device_id,generation,mode,expires_at)
-    select user_id,id,0,'drive',statement_timestamp()+interval '5 minutes'
-      from public.life_device_keys where user_id = life_test.id('owner')
+    select user_id,app_device_id,0,'drive',statement_timestamp()+interval '5 minutes'
+      from public.life_device_keys where user_id = life_test.id('owner') and purpose = 'device'
 $sql$);
 select life_test.denies($sql$
   update public.life_browser_sessions set ended_at = null,end_reason = null where user_id = life_test.id('owner')
@@ -130,9 +139,10 @@ create temp table retention_sessions (
 insert into retention_sessions(name,session_age,audit_age) values
   ('day-old','25 hours','25 hours'),('month-old','40 days','40 days'),
   ('expired-audit','181 days','181 days'),('late-audit','181 days','179 days');
-insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,started_at,expires_at,ended_at,end_reason)
-  select d.user_id,r.id,d.id,0,'drive',now()-r.session_age-interval '5 minutes',now()-r.session_age,now()-r.session_age,'done'
-  from retention_sessions r cross join public.life_device_keys d where d.user_id = life_test.id('other');
+insert into public.life_browser_sessions(user_id,id,device_id,device_key_id,generation,mode,started_at,expires_at,ended_at,end_reason)
+  select d.user_id,r.id,d.app_device_id,d.id,0,'drive',
+    now()-r.session_age-interval '5 minutes',now()-r.session_age,now()-r.session_age,'done'
+  from retention_sessions r cross join public.life_device_keys d where d.user_id = life_test.id('other') and d.purpose = 'device';
 insert into public.life_browser_events(user_id,session_id,kind,created_at)
   select life_test.id('other'),id,'ended',now()-session_age from retention_sessions;
 insert into public.life_browser_steps(user_id,session_id,command_id,position,action_class,decision,created_at)
@@ -150,5 +160,49 @@ select life_test.ok((select array_agg(r.name order by r.name) from public.life_b
 select life_test.ok((select array_agg(r.name order by r.name) from public.life_browser_sessions s
   join retention_sessions r on r.id = s.id) = array['day-old','late-audit','month-old'],
   'old session rows preserve retained audit, including late audit');
+
+set local role service_role;
+insert into public.life_browser_sessions(user_id,device_id,generation,mode,expires_at)
+  values (life_test.id('other'),:'other_device_id',0,'drive',statement_timestamp()+interval '5 minutes')
+  returning id as revoke_session_id \gset
+insert into public.life_device_commands(user_id,device_id,generation,session_id,correlation_id,protocol_version,kind,args,expires_at)
+  values (life_test.id('other'),:'other_device_id',0,:'revoke_session_id','revoke-fixture',1,'snapshot','{}',
+    statement_timestamp()+interval '1 minute');
+
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.denies(format('select public.life_revoke_device_keys(%L)',:'other_device_id'));
+select life_test.claim('other',true);
+select life_test.denies(format('select public.life_revoke_device_keys(%L)',:'other_device_id'));
+select life_test.claim('other');
+select public.life_revoke_device_keys(:'other_device_id');
+select life_test.ok((select count(*) from public.life_device_keys where app_device_id = :'other_device_id' and revoked_at is not null) = 2
+  and exists(select 1 from public.life_browser_sessions where id = :'revoke_session_id' and ended_at is not null)
+  and exists(select 1 from public.life_device_commands where correlation_id = 'revoke-fixture' and cancelled_at is not null),
+  'the owner revokes both phone key purposes, ends its browser session and cancels its queued command');
+select life_test.claim('owner');
+select life_test.ok((select count(*) from public.life_device_keys where app_device_id = :'owner_device_id' and revoked_at is null) = 2,
+  'device revocation leaves the other owner''s keys active');
+
+set local role service_role;
+select life_test.denies(format($sql$
+  insert into public.life_device_commands(user_id,device_id,generation,correlation_id,protocol_version,kind,args,expires_at)
+    values (life_test.id('other'),%L,0,'before-enrollment',1,'attach','{}',statement_timestamp()+interval '1 minute')
+$sql$,:'other_device_id'));
+set local role authenticated;
+select life_test.claim('other');
+select life_test.denies(format('select public.life_register_device_key(%L,%L,%L)',
+  :'other_device_id','device',:'a5_public_key'),'23505');
+select public.life_register_device_key(:'other_device_id','device',:'replacement_public_key') as replacement_registration \gset
+select life_test.ok(:'replacement_registration'::jsonb @> jsonb_build_object(
+    'device_id',:'other_device_id','key_id','2783af55f8c4e7c8a50a8b1bc42755a9457bf83a7c773c4b953f7f79e3470a7b')
+  and :'replacement_registration'::jsonb->>'id' <> :'other_registration'::jsonb->>'id',
+  'the same phone can enroll a distinct device key after owner revocation');
+set local role service_role;
+insert into public.life_device_commands(user_id,device_id,generation,correlation_id,protocol_version,kind,args,expires_at)
+  values (life_test.id('other'),:'other_device_id',0,'new-key-fixture',1,'attach','{}',statement_timestamp()+interval '1 minute')
+  returning device_key_id as new_command_key_id \gset
+select life_test.ok(:'new_command_key_id' = (:'replacement_registration'::jsonb->>'id'),
+  'new commands keep the A5 phone identifier and bind to the replacement signing key');
 rollback;
-\echo OS-L17 browser RLS, prohibited steps, Stop and retention passed
+\echo OS-L17 browser RLS, prohibited steps, Stop, retention and device revocation passed
