@@ -10,7 +10,18 @@ const blockSelector = '[data-reader-block]';
 
 const visibleBlocks = (scroller: HTMLElement) => [...scroller.querySelectorAll<HTMLElement>(blockSelector)]
   .filter(element => element.getClientRects().length > 0);
-const blockText = (block: HTMLElement) => block.innerText.normalize('NFC').replace(/\s+/g, ' ').trim();
+// Text content stays available before a proof or another disclosure is opened.
+const blockText = (block: HTMLElement) => (block.textContent ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+
+function revealSavedProof(block: HTMLElement, quote: NonNullable<ReadingAnchor['quote']>) {
+  const phrase = {...quote, prefix: '', suffix: ''};
+  for (const proof of block.querySelectorAll<HTMLDetailsElement>('details:not([open])')) {
+    const summary = proof.querySelector('summary');
+    if (quoteMatch(blockText(proof), phrase) >= 0 && (!summary || quoteMatch(blockText(summary), phrase) < 0)) {
+      proof.open = true;
+    }
+  }
+}
 
 /** Record a local block position and a quote that can be restored on a different viewport. */
 export function captureReadingAnchor(scroller: HTMLElement, page?: number): ReadingAnchor {
@@ -61,6 +72,7 @@ export function restoreReadingAnchor(scroller: HTMLElement, anchor: ReadingAncho
   const blocks = visibleBlocks(scroller);
   const exactBlock = anchor.block ? blocks.find(element => element.dataset.readerBlock === anchor.block) : undefined;
   if (exactBlock && anchor.fraction > 0 && anchor.fraction < 1 && anchor.offset >= 0) {
+    if (anchor.quote) revealSavedProof(exactBlock, anchor.quote);
     const bounds = exactBlock.getBoundingClientRect();
     scroller.scrollTop += bounds.top - scroller.getBoundingClientRect().top + bounds.height * anchor.offset;
     return;
@@ -80,6 +92,7 @@ export function restoreReadingAnchor(scroller: HTMLElement, anchor: ReadingAncho
     }
     const match = matches.sort((a, b) => a.distance - b.distance)[0];
     if (match) {
+      revealSavedProof(match.block, quote);
       const bounds = match.block.getBoundingClientRect();
       scroller.scrollTop += bounds.top - scroller.getBoundingClientRect().top + bounds.height * match.relative;
       return;

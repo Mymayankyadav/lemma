@@ -57,6 +57,7 @@ for (const mode of modes) test.describe(mode.name, () => {
     await click(layer(page, 'Explained'));
     await expect(layer(page, 'Explained')).toHaveAttribute('aria-pressed', 'true');
     await expect(section(page).getByText(/Written by Claude/)).toContainText(/2026/);
+    await expect(section(page).locator('.reader-attribution time')).toHaveAttribute('datetime', '2026-12-05T10:00:00.000Z');
     const plot = section(page).getByRole('img', {name: 'The winding number'});
     await expect(plot).toBeVisible();
     await click(section(page).getByRole('button', {name: 'Outside'}));

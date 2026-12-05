@@ -119,9 +119,9 @@ function PdfPage({pdf, number}: {pdf: PDFDocumentProxy; number: number}) {
         text = new TextLayer({textContentSource: page.streamTextContent(), container: selectable, viewport});
         // Use physical CSS pixels for the raw box. It is rotated in CSS over
         // the canvas, including in webviews without CSS round() support.
-        const {pageWidth, pageHeight} = viewport.rawDims;
-        selectable.style.width = Math.floor(pageWidth * viewport.scale * viewport.userUnit) + 'px';
-        selectable.style.height = Math.floor(pageHeight * viewport.scale * viewport.userUnit) + 'px';
+        const quarterTurn = viewport.rotation % 180 !== 0;
+        selectable.style.width = Math.floor(quarterTurn ? viewport.height : viewport.width) + 'px';
+        selectable.style.height = Math.floor(quarterTurn ? viewport.width : viewport.height) + 'px';
         await Promise.all([paint.promise, text.render()]);
         if (!removed) {
           mount.replaceChildren(frame);

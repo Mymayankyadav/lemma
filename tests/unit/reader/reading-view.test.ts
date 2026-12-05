@@ -1,6 +1,6 @@
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {readerLayout, resolveReadingVisit, indexSections, siblingSections, applyProgress, type ReadingSection} from '../../../src/features/reader/shared/readingModel';
-import {readingClock, READING_IDLE_MS} from '../../../src/features/reader/shared/readingPosition';
+import {readingClock, restoreReadingAnchor, READING_IDLE_MS} from '../../../src/features/reader/shared/readingPosition';
 import {readingWriteQueue} from '../../../src/features/reader/shared/positionCache';
 import {safeBookSvg} from '../../../src/features/reader/shared/readingAssets';
 import {placeFigures, quoteMatch} from '../../../src/features/reader/shared/readingContent';
@@ -95,4 +95,19 @@ it('removes active and externally referenced content from an archived SVG', () =
   expect(safe).toContain('href="#shape"');
   expect(safe).not.toContain('example.invalid');
   expect(safe).not.toContain('bad()');
+});
+
+it('reopens a proof when the saved quote is inside its collapsed body', () => {
+  const scroller = document.createElement('div');
+  scroller.innerHTML = '<div data-reader-block="proof"><details><summary>Proof</summary>' +
+    '<p>The count is constant on a connected region.</p></details></div>';
+  const block = scroller.firstElementChild as HTMLElement;
+  vi.spyOn(block, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+  vi.spyOn(block, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 120, 300, 100));
+  restoreReadingAnchor(scroller, {
+    block: null, offset: 0, fraction: 0,
+    quote: {exact: 'The count is constant', prefix: '', suffix: 'on a connected region.'},
+  });
+  expect(scroller.querySelector('details')?.open).toBe(true);
+  expect(scroller.scrollTop).toBeGreaterThan(120);
 });

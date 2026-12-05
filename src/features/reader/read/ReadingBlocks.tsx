@@ -154,6 +154,7 @@ function showBlock(block: ReaderBlock, context: Context): ReactNode {
       return <figure className="reader-illustration">
         {image && block.image && <ArchiveImage asset={image} path={block.image} alt={block.alt ?? ''}/>}
         {block.body && <p className="reader-paragraph"><Inline values={block.body} context={context}/></p>}
+        {block.blocks && <BlockList blocks={block.blocks} context={context} nested/>}
         <figcaption>{block.number ? 'Figure ' + block.number + ' · ' : ''}<Inline values={block.caption} context={context}/></figcaption>
       </figure>;
     }
@@ -182,7 +183,7 @@ function BlockList({blocks, context, nested = false}: {blocks: readonly ReaderBl
       data-reader-block={context.primary && !nested ? block.id : undefined}
       data-reader-anchor={context.primary ? block.id : undefined}
       tabIndex={context.primary ? -1 : undefined}>
-      {block.type !== 'figure' || !figures.length ? showBlock(block, context) : null}
+      {showBlock(block, context)}
       {figures.map(figure => <Figure key={figure.id} entry={figure}/>)}
     </div>;
   });

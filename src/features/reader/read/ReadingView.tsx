@@ -200,7 +200,7 @@ export default function ReadingView(props: Props) {
         <article className="reader-section">
           <header className="reader-section-heading">
             {metadata && <p>{metadata}</p>}
-            <h1 id="reader-section-title" tabIndex={-1} ref={headingRef} data-reader-anchor={heading?.id}>
+            <h1 id="reader-section-title" tabIndex={-1} ref={headingRef} data-reader-anchor={layer === 'original' ? heading?.id : undefined}>
               {heading && content && !book.pdf ? <ReadingHeading book={book.id} content={content.original} references={content.references}/> : section.title}
             </h1>
           </header>

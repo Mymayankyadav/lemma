@@ -31,7 +31,7 @@ type ProgressWrite = {
   issued?: {command: ReaderCommand; result: ReadingProgress};
 };
 const pendingProgress = new Map<string, ProgressWrite[]>();
-const knownPositionVersions = new Map<string, number>();
+const knownPositionVersions = new Map<string, {id: string; version: number}>();
 
 onAccountChange(() => {
   indexedBooks.clear();
@@ -83,7 +83,8 @@ function progressModel(row: ReaderProgress): ReadingProgress {
 async function journalDate(owner: string, table: 'reader_layers' | 'reader_positions', record: {id: string; version: number}, handoff?: string) {
   let query = liveClient().from('action_changes').select('actions!inner(created_at)')
     .eq('actions.user_id', owner).eq('table_name', table).eq('row_pk', JSON.stringify({user_id: owner, id: record.id}));
-  if (handoff) query = query.eq('actions.source', 'claude').eq('new->>handoff_id', handoff).eq('new->>cleared', 'false');
+  if (handoff) query = query.eq('actions.source', 'claude').eq('new->>handoff_id', handoff).eq('new->>cleared', 'false')
+    .is('actions.undone_by', null).is('actions.undoes', null);
   else query = query.eq('new->>version', String(record.version));
   const row = checked(await query.order('action_no', {ascending: false}).limit(1).maybeSingle()) as
     {actions: {created_at: string}} | null;
@@ -252,7 +253,8 @@ export const liveReader = {
       for (let attempt = 0; attempt < 3; attempt++) {
         identity.verify();
         const previous = await reader.readPosition(book);
-        if (previous && previous.version !== knownPositionVersions.get(key)) {
+        const known = knownPositionVersions.get(key);
+        if (previous && (!known || previous.id !== known.id || previous.version !== known.version)) {
           const saved = await storedPosition(identity.owner, previous);
           identity.verify();
           if (saved && saved.updatedAt >= position.updatedAt) {
@@ -267,7 +269,7 @@ export const liveReader = {
           patch: {section_id: position.sectionId, layer: position.layer, anchor: quoteFor(position)},
         });
         if (receipt.status === 'ok') {
-          if (receipt.changed[0]) knownPositionVersions.set(key, receipt.changed[0].version);
+          if (receipt.changed[0]) knownPositionVersions.set(key, receipt.changed[0]);
           acknowledgePosition(identity.owner, book, position);
           return null;
         }

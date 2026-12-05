@@ -95,6 +95,9 @@ export function useReadingSession(options: Options) {
     function activity() {
       if (active()) clock.activity(now());
     }
+    function paneActivity(event: Event) {
+      if (event.target !== element) activity();
+    }
     changed();
     const interval = window.setInterval(() => {
       if (positionTimer !== undefined) savePosition();
@@ -102,6 +105,7 @@ export function useReadingSession(options: Options) {
     }, PROGRESS_FLUSH_MS);
     session.current = {finish, changed, flush};
     element.addEventListener('scroll', changed, {passive: true});
+    surface.addEventListener('scroll', paneActivity, {capture: true, passive: true});
     surface.addEventListener('pointerdown', activity, {passive: true});
     surface.addEventListener('pointermove', activity, {passive: true});
     window.addEventListener('keydown', activity);
@@ -116,6 +120,7 @@ export function useReadingSession(options: Options) {
       session.current = null;
       window.clearInterval(interval);
       element.removeEventListener('scroll', changed);
+      surface.removeEventListener('scroll', paneActivity, true);
       surface.removeEventListener('pointerdown', activity);
       surface.removeEventListener('pointermove', activity);
       window.removeEventListener('keydown', activity);

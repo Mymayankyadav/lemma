@@ -59,7 +59,7 @@ export function flattenBlocks(blocks: ReaderBlock[]): ReaderBlock[] {
   while (stack.length) {
     const block = stack.pop()!;
     ordered.push(block);
-    const children = block.type === 'list' ? block.items.flat() : 'blocks' in block ? block.blocks : [];
+    const children = block.type === 'list' ? block.items.flat() : 'blocks' in block ? block.blocks ?? [] : [];
     for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
   }
   return ordered;

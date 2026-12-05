@@ -162,7 +162,10 @@ export async function readerFixture() {
           break;
         case 'action_changes': {
           const row = JSON.parse(eq('row_pk') ?? '{}');
-          data = [{actions: {created_at: positionHistory.get(row.id) ?? at}}];
+          const activeLayer = url.searchParams.get('actions.undone_by') === 'is.null' &&
+            url.searchParams.get('actions.undoes') === 'is.null';
+          const time = row.id === explained.id && !activeLayer ? '2026-12-07T10:00:00.000Z' : at;
+          data = [{actions: {created_at: positionHistory.get(row.id) ?? time}}];
           break;
         }
         default:
