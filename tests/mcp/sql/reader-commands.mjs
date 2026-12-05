@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {openReaderDb, planBlocks, question, quote, readerCommand, readerResources, section} from './fixtures/reader.mjs';
+import {openReaderDb, planBlocks, question, quote, readerCommand, readerResources, readerVersion, section} from './fixtures/reader.mjs';
 
 const f = await openReaderDb();
 try {
@@ -63,65 +63,76 @@ try {
     return receipt;
   }
 
-  await exercise('reader_sections','replace',0,{}, {sections:[s]}, (after,receipt) => {
-    assert.deepEqual(receipt.changed,[{id:book,version:1}]);
+  const outline = await exercise('reader_sections','replace',0,{}, {sections:[s]}, (after,receipt) => {
+    assert.deepEqual(receipt.changed,[{id:book,version:after.reader_sections[0].structure_version}]);
     assert.equal(after.reader_sections[0].body,s.body);
   });
-  await exercise('reader_layers','set',0,layer,
-    {body:'Explained eigenvectors',refs:[{kind:'page',page:1}],structure_version:1},
+  const structure_version = readerVersion(outline);
+  const explained = await exercise('reader_layers','set',0,layer,
+    {body:'Explained eigenvectors',refs:[{kind:'page',page:1}],structure_version},
     after => assert.equal(after.reader_layers[0].body,'Explained eigenvectors'));
-  await exercise('reader_layers','clear',1,layer,{}, after => assert.equal(after.reader_layers[0].cleared,true));
-  await exercise('reader_layers','set',2,layer,
-    {body:'New explanation',refs:[{kind:'section',section_id:s.id}],structure_version:1},
-    after => assert.deepEqual(
-      [after.reader_layers[0].cleared,after.reader_layers[0].version,after.reader_layers[0].body],
-      [false,3,'New explanation']));
-  await exercise('reader_marks','create',0,{id:id.mark},{...passage,kind:'highlight',colour:'pink'},
+  const cleared = await exercise('reader_layers','clear',readerVersion(explained),layer,{},
+    after => assert.equal(after.reader_layers[0].cleared,true));
+  await exercise('reader_layers','set',readerVersion(cleared),layer,
+    {body:'New explanation',refs:[{kind:'section',section_id:s.id}],structure_version},
+    (after,receipt) => {
+      const layer = after.reader_layers[0];
+      assert.deepEqual([layer.cleared,layer.body],[false,'New explanation']);
+      assert.equal(layer.version,readerVersion(receipt));
+      assert.ok(layer.version > readerVersion(cleared));
+    });
+  const mark = await exercise('reader_marks','create',0,{id:id.mark},{...passage,kind:'highlight',colour:'pink'},
     after => assert.equal(after.reader_marks[0].colour,'pink'));
-  await exercise('reader_marks','update',1,{id:id.mark},{colour:'blue',note:'Review'},
+  const updatedMark = await exercise('reader_marks','update',readerVersion(mark),{id:id.mark},{colour:'blue',note:'Review'},
     after => assert.equal(after.reader_marks[0].note,'Review'));
-  await exercise('reader_marks','delete',2,{id:id.mark},{},after => assert.deepEqual(after.reader_marks,[]));
-  await exercise('reader_positions','set',0,{},passage,
+  await exercise('reader_marks','delete',readerVersion(updatedMark),{id:id.mark},{},after => assert.deepEqual(after.reader_marks,[]));
+  const position = await exercise('reader_positions','set',0,{},passage,
     after => assert.deepEqual(after.reader_positions[0].anchor,quote),false);
-  await exercise('reader_progress','set',0,{section_id:s.id,layer:'original'},{status:'skimmed',seconds_read:60},
+  const progress = await exercise('reader_progress','set',0,{section_id:s.id,layer:'original'},{status:'skimmed',seconds_read:60},
     after => assert.equal(after.reader_progress[0].seconds_read,60),false);
-  await exercise('reader_figures','create',0,{id:id.figure},{section_id:s.id,anchor:quote,spec:{elements:[]}},
+  const figure = await exercise('reader_figures','create',0,{id:id.figure},{section_id:s.id,anchor:quote,spec:{elements:[]}},
     after => assert.equal(after.reader_figures[0].author,'owner'));
-  await exercise('reader_figures','update',1,{id:id.figure},{caption:'Unit vector'},
+  const updatedFigure = await exercise('reader_figures','update',readerVersion(figure),{id:id.figure},{caption:'Unit vector'},
     after => assert.equal(after.reader_figures[0].caption,'Unit vector'));
-  await exercise('reader_figures','delete',2,{id:id.figure},{},after => assert.deepEqual(after.reader_figures,[]));
+  await exercise('reader_figures','delete',readerVersion(updatedFigure),{id:id.figure},{},after => assert.deepEqual(after.reader_figures,[]));
   await exercise('reader_checks','create',0,{id:id.check},{section_id:s.id,questions:[question()]},
     after => assert.deepEqual(after.reader_checks[0].questions,[question()]));
-  await exercise('reader_plans','create',0,{id:id.plan},{goal:'exam',ends_at,minutes:15,blocks:block,exam_id:exam},
+  const plan = await exercise('reader_plans','create',0,{id:id.plan},{goal:'exam',ends_at,minutes:15,blocks:block,exam_id:exam},
     after => assert.equal(after.reader_plans[0].exam_id,exam));
-  await exercise('reader_plans','update',1,{id:id.plan},{blocks:[{...block[0],state:'doing'}]},
+  const updatedPlan = await exercise('reader_plans','update',readerVersion(plan),{id:id.plan},{blocks:[{...block[0],state:'doing'}]},
     after => assert.equal(after.reader_plans[0].blocks[0].state,'doing'));
-  await exercise('reader_checks','create',0,{id:id.planCheck},{plan_id:id.plan,block_id:'first',questions:[question()]},
+  const linkedCheck = await exercise('reader_checks','create',0,{id:id.planCheck},{plan_id:id.plan,block_id:'first',questions:[question()]},
     (after,receipt) => {
-      assert.equal(after.reader_plans[0].blocks[0].check_id,id.planCheck);
-      assert.deepEqual(receipt.changed,[{id:id.planCheck,version:1},{id:id.plan,version:3,resource:'reader_plans'}]);
+      const linkedPlan = after.reader_plans[0];
+      const check = after.reader_checks.find(check=>check.id===id.planCheck);
+      assert.equal(linkedPlan.blocks[0].check_id,id.planCheck);
+      assert.ok(linkedPlan.version > readerVersion(updatedPlan));
+      assert.deepEqual(receipt.changed,[
+        {id:id.planCheck,version:check.version},
+        {id:id.plan,version:linkedPlan.version,resource:'reader_plans'},
+      ]);
     });
-  await exercise('reader_check_answers','answer',0,checkAnswer,{answer:'b'},
+  const answer = await exercise('reader_check_answers','answer',0,checkAnswer,{answer:'b'},
     after => assert.equal(after.reader_check_answers[0].answer,'b'));
-  await exercise('reader_check_answers','answer',1,checkAnswer,{answer:'a'},
+  await exercise('reader_check_answers','answer',readerVersion(answer),checkAnswer,{answer:'a'},
     after => assert.equal(after.reader_check_answers[0].answer,'a'));
-  await exercise('reader_plans','delete',3,{id:id.plan},{},after => {
+  await exercise('reader_plans','delete',linkedCheck.changed[1].version,{id:id.plan},{},after => {
     assert.deepEqual(after.reader_plans,[]);
     assert.deepEqual(after.reader_checks.map(check => check.id),[id.check]);
     assert.deepEqual(after.reader_check_answers,[]);
   });
-  await exercise('reader_turns','ask',0,{id:id.turn},{...passage,question:'What is an eigenvector?'},
+  const turn = await exercise('reader_turns','ask',0,{id:id.turn},{...passage,question:'What is an eigenvector?'},
     after => assert.equal(after.reader_turns[0].state,'waiting'));
-  await exercise('reader_turns','cancel',1,{id:id.turn},{},
+  await exercise('reader_turns','cancel',readerVersion(turn),{id:id.turn},{},
     after => assert.equal(after.reader_turns[0].state,'cancelled'));
 
-  const positionUpdate = await f.call(owner,readerCommand('reader_positions','set',book,1,{},
+  const positionUpdate = await f.call(owner,readerCommand('reader_positions','set',book,readerVersion(position),{},
     {section_id:s.id,layer:'explained'}));
-  assert.equal(positionUpdate.changed[0].version,2);
+  assert.ok(readerVersion(positionUpdate) > readerVersion(position));
   assert.equal((await snapshot()).reader_positions[0].anchor,null);
-  const progressUpdate = await f.call(owner,readerCommand('reader_progress','set',book,1,
+  const progressUpdate = await f.call(owner,readerCommand('reader_progress','set',book,readerVersion(progress),
     {section_id:s.id,layer:'original'},{status:'done',seconds_read:120}));
-  assert.equal(progressUpdate.changed[0].version,2);
+  assert.ok(readerVersion(progressUpdate) > readerVersion(progress));
   assert.equal((await snapshot()).reader_progress[0].status,'done');
   console.log('PASS all reader command operations, receipts, conflicts, undo and redo');
 } finally {await f.db.close();}

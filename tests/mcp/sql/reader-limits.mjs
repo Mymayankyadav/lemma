@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {openReaderDb, planBlocks, question, quote, readerCommand, section} from './fixtures/reader.mjs';
+import {openReaderDb, planBlocks, question, quote, readerCommand, readerVersion, section} from './fixtures/reader.mjs';
 
 const f = await openReaderDb();
 try {
@@ -17,19 +17,19 @@ try {
   const position = {section_id:s.id,layer:'original'};
   const largeQuote = {exact:'😀'.repeat(500),prefix:'x'.repeat(64),suffix:'y'.repeat(64),start:10,end:510,page:1};
 
-  await write('reader_sections','replace',0,{sections:[s]});
+  const structureVersion = readerVersion(await write('reader_sections','replace',0,{sections:[s]}));
   await write('reader_sections','replace',0,{sections:[otherSection]},{},otherBook);
   const bodies = [
     {body:'a'.repeat(60001)}, {kind:'preface'}, {words:-1}, {ord:-1},
     {page_from:0},{page_to:0},{page_to:null},{page_from:9,page_to:3},
     {minutes:{original:-1}}, {minutes:{extra:1}}, {minutes:{crash:'2'}},
   ];
-  for (const patch of bodies) await assert.rejects(write('reader_sections','replace',1,{sections:[{...s,...patch}]}));
-  await assert.rejects(write('reader_sections','replace',1,{sections:[{...s,id:7}]}),{code:'22023'});
-  await assert.rejects(write('reader_sections','replace',1,{sections:[s],version:7}),{code:'22023'});
+  for (const patch of bodies) await assert.rejects(write('reader_sections','replace',structureVersion,{sections:[{...s,...patch}]}));
+  await assert.rejects(write('reader_sections','replace',structureVersion,{sections:[{...s,id:7}]}),{code:'22023'});
+  await assert.rejects(write('reader_sections','replace',structureVersion,{sections:[s],version:7}),{code:'22023'});
   assert.equal(await f.value('select length(body) as value from public.reader_sections where id=$1',[s.id]),60000);
 
-  const goodLayer = {body:'x'.repeat(40000),refs,structure_version:1};
+  const goodLayer = {body:'x'.repeat(40000),refs,structure_version:structureVersion};
   for (const patch of [
     {body:'x'.repeat(40001)},{refs:[]},{refs:{}},{refs:[{kind:'page',page:0}]},{refs:[{kind:'page',page:'2'}]},
     {refs:[{kind:'section',section_id:'not-a-uuid'}]},{refs:[{kind:'page',page:11}]},
@@ -97,11 +97,13 @@ try {
   await assert.rejects(write('reader_checks','create',0,{plan_id:p.changed[0].id,block_id:'missing',questions:[question()]}),{code:'P0002'});
   const blockCheck = await write('reader_checks','create',0,{plan_id:p.changed[0].id,block_id:block.id,questions:[question()]});
   await write('reader_check_answers','answer',0,{answer:'a'},{check_id:blockCheck.changed[0].id,question_id:'q1'});
-  const retainedBlock = await write('reader_plans','update',2,{blocks:[{...block,state:'doing'}]},{id:p.changed[0].id});
-  assert.equal(retainedBlock.changed[0].version,3);
+  const linkedPlan = blockCheck.changed[1];
+  const retainedBlock = await write('reader_plans','update',linkedPlan.version,{blocks:[{...block,state:'doing'}]},{id:p.changed[0].id});
+  assert.ok(readerVersion(retainedBlock) > linkedPlan.version);
   assert.equal(await f.value("select blocks->0->>'check_id' as value from public.reader_plans where id=$1",[p.changed[0].id]),
     blockCheck.changed[0].id);
-  const removedBlock = await write('reader_plans','update',3,{blocks:[{...block,id:'different'}]},{id:p.changed[0].id});
+  const removedBlock = await write('reader_plans','update',readerVersion(retainedBlock),
+    {blocks:[{...block,id:'different'}]},{id:p.changed[0].id});
   assert.equal(await f.value('select count(*)::int as value from public.reader_check_answers where check_id=$1',
     [blockCheck.changed[0].id]),0);
   const undoneBlock = await f.undo(owner,removedBlock.actionNo);
@@ -118,9 +120,10 @@ try {
   await assert.rejects(f.q("update public.reader_turns set state='answered',answer=$1 where id=$2",
     ['x'.repeat(20001),turn.changed[0].id]),{code:'23514'});
   // The connector is outside this task; exercise the storage boundary using the test DB owner.
-  await f.q("update public.reader_turns set state='answered',answer=$1,answer_refs=$2 where id=$3",
+  const answeredVersion = await f.value(
+    "update public.reader_turns set state='answered',answer=$1,answer_refs=$2 where id=$3 returning version as value",
     ['eigenvectors ' + 'x'.repeat(19987),JSON.stringify(refs),turn.changed[0].id]);
-  await assert.rejects(write('reader_turns','cancel',2,{}, {id:turn.changed[0].id}),{code:'22023'});
+  await assert.rejects(write('reader_turns','cancel',answeredVersion,{}, {id:turn.changed[0].id}),{code:'22023'});
   assert.equal(await f.value("select tsv @@ plainto_tsquery('english','eigenvector') as value from public.reader_turns where id=$1",
     [turn.changed[0].id]),true);
   for (const table of ['reader_sections','reader_layers','reader_turns']) {
@@ -133,7 +136,7 @@ try {
   for (const expectedVersion of [null,-1,1.5,'1',2147483648]) {
     await assert.rejects(f.call(owner,readerCommand('reader_sections','replace',book,expectedVersion,{}, {sections:[s]})),{code:'22023'});
   }
-  await assert.rejects(f.call(owner,{...readerCommand('reader_sections','replace',book,1,{}, {sections:[s]}),
+  await assert.rejects(f.call(owner,{...readerCommand('reader_sections','replace',book,structureVersion,{}, {sections:[s]}),
     operationId:randomUUID(),owner:other.owner}),{code:'22023'});
   console.log('PASS reader input limits, book-scoped references and full-text indexes');
 } finally {await f.db.close();}

@@ -1,5 +1,7 @@
+import {createClient} from '@supabase/supabase-js';
 import {LemmaError} from './api';
 import {authGeneration, authOwner, authSignedOut} from './authBoundary';
+import {supabasePublishableKey, supabaseUrl} from './env';
 import type {
   ReaderBook, ReaderCheck, ReaderCheckAnswer, ReaderCommand, ReaderFigure, ReaderLayerRecord,
   ReaderMark, ReaderPage, ReaderPageRequest, ReaderPlan, ReaderPosition, ReaderProgress,
@@ -46,13 +48,28 @@ function assertAccount(owner: string, generation: number) {
 }
 
 async function ownerClient() {
-  const db = (await import('./live/client')).liveClient();
-  const {data: {session}, error} = await db.auth.getSession();
+  const generation = authGeneration();
+  if (authSignedOut()) throw new LemmaError('auth', 'Sign in to access the reader.');
+  const shared = (await import('./live/client')).liveClient();
+  const {data: {session}, error} = await shared.auth.getSession();
   if (error || !session) throw new LemmaError('auth', 'Sign in to access the reader.');
   const owner = session.user.id;
-  const generation = authGeneration();
-  assertAccount(owner, generation);
-  return {db, owner, verify: () => assertAccount(owner, generation)};
+  const verify = () => assertAccount(owner, generation);
+  verify();
+  if (!supabaseUrl || !supabasePublishableKey) {
+    throw new LemmaError('server', 'Lemma Supabase configuration is missing');
+  }
+  // Pin this request to its verified bearer. The shared client's auth store
+  // can change before PostgREST sends the request or retries it.
+  const token = session.access_token;
+  const db = createClient(supabaseUrl, supabasePublishableKey, {
+    accessToken: async () => token,
+    global: {fetch: (input, init) => {
+      verify();
+      return fetch(input, init);
+    }},
+  });
+  return {db, owner, verify};
 }
 
 function checked<T>(result: {data: T; error: {message: string; code?: string} | null}, verify: () => void): T {

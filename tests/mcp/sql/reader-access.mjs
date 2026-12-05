@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {fillBook, openReaderDb, readerCommand, readerResources, section} from './fixtures/reader.mjs';
+import {fillBook, openReaderDb, readerCommand, readerResources, readerVersion, section} from './fixtures/reader.mjs';
 
 const f = await openReaderDb();
 try {
@@ -43,11 +43,11 @@ try {
   }
   await f.as(alice.owner, async () => {
     assert.deepEqual(await f.q('select source_id,structure_version from public.reader_books'),
-      [{source_id:alice.book,structure_version:1}]);
+      [{source_id:alice.book,structure_version:aliceRows.structureVersion}]);
   });
   await f.as(null, async () => assert.rejects(f.q('select source_id from public.reader_books'), {code:'42501'}), 'anon');
 
-  const foreign = readerCommand('reader_sections','replace',bob.book,1,{}, {sections:[section()]});
+  const foreign = readerCommand('reader_sections','replace',bob.book,bobRows.structureVersion,{}, {sections:[section()]});
   await assert.rejects(f.call(alice.owner, foreign), {code:'P0002'});
   await assert.rejects(f.call(null, foreign, 'anon'), {code:'42501'});
   await assert.rejects(f.call(null, foreign), {code:'42501'});
@@ -70,20 +70,21 @@ try {
     {check_id:bobRows.check,question_id:'q1'}, {answer:'a'});
   await assert.rejects(f.call(alice.owner,crossBookAnswer),{code:'22023'});
   const citeAnotherOwner = readerCommand('reader_layers','set',alice.book,0,{section_id:aliceRows.section.id,layer:'crash'},
-    {body:'One line',refs:[{kind:'section',section_id:bobRows.section.id}],structure_version:1});
+    {body:'One line',refs:[{kind:'section',section_id:bobRows.section.id}],structure_version:aliceRows.structureVersion});
   await assert.rejects(f.call(alice.owner,citeAnotherOwner),{code:'23503'});
   assert.equal(await f.value('select count(*)::int as value from public.command_receipts where operation_id=$1',
     [citeAnotherOwner.operationId]),0);
   await assert.rejects(f.q('update public.reader_turns set state=$1,answer=$2,figure_id=$3 where id=$4',
     ['answered','Reason',bobRows.figure,aliceRows.turn]),{code:'23503'});
 
-  const setCrash = {...citeAnotherOwner, patch:{body:'One line',refs:[{kind:'page',page:1}],structure_version:1}};
+  const setCrash = {...citeAnotherOwner, patch:{...citeAnotherOwner.patch,refs:[{kind:'page',page:1}]}};
   const handoff = randomUUID();
   const spoof = {...setCrash,patch:{...setCrash.patch,handoff_id:handoff}};
   await f.q("select set_config('lemma.source','claude',false),set_config('lemma.tool','spoof',false),set_config('lemma.summary','Spoofed',false)");
   await assert.rejects(f.call(alice.owner,spoof),{code:'22023'});
   const app = await f.call(alice.owner,setCrash);
-  const worker = await f.call(alice.owner,{...spoof,operationId:randomUUID(),expectedVersion:1},'service_role');
+  const worker = await f.call(alice.owner,{...spoof,operationId:randomUUID(),expectedVersion:readerVersion(app)},'service_role');
+  assert.ok(readerVersion(worker) > readerVersion(app));
   await f.q("select set_config('lemma.source','',false),set_config('lemma.tool','',false),set_config('lemma.summary','',false)");
   assert.deepEqual(await f.q('select source,tool,summary from public.actions where no in ($1,$2) order by no',
     [app.actionNo,worker.actionNo]), [
