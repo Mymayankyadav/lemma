@@ -14,7 +14,7 @@ const hashLocation = () => {
 };
 /** Which v7 screen owns a route, regardless of the flag. */
 export function v7ScreenFor(path: string, _search = ""): V7Screen | null {
-  if (/^\/life(?:\/(?:activity|mail|money|web|memory))?$/.test(path)) return "life";
+  if (/^\/life(?:\/(?:activity|mail|money|web|memory|browser))?$/.test(path)) return "life";
   if (path === "/money" || path.startsWith("/money/")) return "money";
   if (path === "/kit") return "kit";
   if (path === "/atlas") return "atlas";
@@ -36,7 +36,8 @@ export function v7ScreenFor(path: string, _search = ""): V7Screen | null {
   if (/^\/s\/[^/]+\/[^/]+$/.test(path)) return "session";
   if (path === "/cards") return "cards";
   if (/^\/cards\/[^/]+$/.test(path)) return "card";
-  if (path === "/insights") return "progress";
+  if (path === "/more") return "life";
+  if (path === "/insights" || path === "/insights/life") return "progress";
   if (path === "/log") return "log";
   if (path === "/week") return "week";
   if (path === "/settings") return "settings";

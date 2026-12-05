@@ -1,3 +1,4 @@
+import {setOsNavigation,useOsNavigation} from '../../../app/v7/osNavPreference';
 import {retryNamed} from '../../../app/lazyModule';
 import {setTutorAutomatic,setTutorRecognition,useTutorInputPreferences} from '../../tutor/input/inputPreferences';
 import {WritingAidSettings} from '../../tutor/writingAid/WritingAidSettings';
@@ -39,11 +40,12 @@ import {useMinWidth} from '../../../app/v7/useMinWidth';
 import {isFlagOn} from '../../../flags';
 import {PAPERS,SKIES,choosePaper,chooseSky,readPaper,readSky,type Paper,type Sky} from '../../../ui/v7/paper';
 // AW3: the app's version and updates, only inside the Android app.
+const SecuritySettings=retryNamed(()=>import('../../life/NavigationPages'),module=>module.SecuritySettings);
 const PhoneAbout=retryNamed(()=>import('./PhoneSettings'),module=>module.PhoneAbout);
 
 type Mode='auto'|'day'|'night';
-type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'advanced';
-const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',advanced:'Advanced'};
+type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'advanced'|'beta'|'security';
+const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',advanced:'Advanced',beta:'Beta',security:'Security'};
 /** Old `?section=` links keep working: each v6 section id opens the v7 page that now holds it. */
 const legacySection:Record<string,Section>={appearance:'appearance',connector:'tutor',tutor:'tutor',study:'study',activities:'study',focus:'study',planning:'planning',reminders:'reminders',notifications:'reminders',subjects:'subjects',account:'data',export:'data'};
 export const sectionOf=(value:string|null):Section|null=>value?legacySection[value]??((value in sectionTitle)?value as Section:null):null;
@@ -54,6 +56,8 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
  if(!settings)return '';
  switch(section){
   case 'advanced':return 'Beta testing and diagnostics';
+  case 'beta':return 'Navigation options';
+  case 'security':return 'Connections and security';
   case 'appearance':return mode==='auto'?(systemNight?'Night':'Day')+' · follows the system':modeWord[mode];
   case 'tutor':
    if(tutorReleased)return settings.connectorLastSeenAt?'Checkpoint chat · Connector used':'Checkpoint chat';
@@ -65,7 +69,7 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
   case 'data':return getMode()==='demo'?'Example workspace':'Export, sign out or delete';
  }
 }
-const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,advanced:Shapes};
+const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,advanced:Shapes,beta:Shapes,security:Database};
 const groups:Section[][]=[['appearance','tutor'],['study','planning','reminders'],['subjects','data','advanced']];
 
 function ThemeCard({mode}:{mode:Mode}){
@@ -234,6 +238,16 @@ function BetaTesting(){
  </Group>;
 }
 
+function BetaNavigation(){
+ const option=useOsNavigation();
+ return <Group title="Main navigation" note="Choose the five destinations shown on this device.">
+  <RadioGroup label="Main navigation layout" value={option??'A'} options={[
+   {value:'A',children:'Option A · Life and Progress'},
+   {value:'B',children:'Option B · Browser and More'},
+  ]} onChange={value=>setOsNavigation(value==='B'?'B':'A')}/>
+ </Group>;
+}
+
 function SettingsCard({children}:{children:ReactNode}){return <div className="v7-settings-card v7-settings-embedded">{children}</div>;}
 
 /** PLAN §6.14 Settings: grouped index rows with the current value; Appearance and Subjects rebuilt; the other sections keep
@@ -242,7 +256,12 @@ export default function SettingsV7(){
  const uiBeta=useSurfaceBeta();
  const [params,setParams]=useSearchParams(),navigate=useNavigate(),settings=useSettings(),subjects=useSubjects(),signOut=useSignOut();
  const tutorReleased=usePlanRelease('tutorThreads');
- const section=sectionOf(params.get('section'));
+ const osNavigation=useOsNavigation();
+ const navigationSections: Section[] = [];
+ if(osNavigation&&uiBeta)navigationSections.push('beta');
+ if(osNavigation&&isFlagOn('life'))navigationSections.push('security');
+ const requestedSection=sectionOf(params.get('section'));
+ const section=(requestedSection==='beta'||requestedSection==='security')&&!navigationSections.includes(requestedSection)?null:requestedSection;
  const animatePanel=useBaseSurfaceMotion();
  const panelKey=animatePanel?(section??'index')+(section==='study'&&params.get('advanced')==='1'?'-advanced':''):undefined;
  const panelMotion=animatePanel?{'data-v7-panel-motion':'','data-motion-opacity':''}:{};
@@ -262,12 +281,12 @@ export default function SettingsV7(){
  const index=(current:Section|null)=><>
   {settings.isPending&&<Skeleton/>}
   {settings.isError&&<div role="alert" className="v7-progress-error"><p>Erratum: your settings didn’t load. Try again.</p><Button onClick={()=>{void settings.refetch();}}>Retry</Button></div>}
-  {settings.data&&groups.map((group,index)=><ul key={index} className="v7-settings-card">{group.map(item=>{const Icon=icons[item];return <li key={item}>
+  {settings.data&&(navigationSections.length?[...groups,navigationSections]:groups).map((group,index)=><ul key={index} className="v7-settings-card">{group.map(item=>{const Icon=icons[item];return <li key={item}>
    <Link className="v7-settings-row" to={'/settings?section='+item} aria-current={item===current?'page':undefined}><span className="v7-settings-icon" aria-hidden="true"><Icon/></span>
     <span><strong>{sectionTitle[item]}</strong><small>{settingsSummary(item,settings.data,subjects.data?.length??0,mode,systemNight,tutorReleased)}</small></span><ChevronRight aria-hidden="true"/></Link></li>;})}</ul>)}
  </>;
  const content=(section:Section)=>section==='advanced'
-  ?<div className="v7-settings-body"><BetaTesting/><h2 className="v7-subhead">Diagnostics</h2><Diagnostics/></div>
+  ?<div className="v7-settings-body"><BetaTesting/>{uiBeta&&osNavigation&&<BetaNavigation/>}<h2 className="v7-subhead">Diagnostics</h2><Diagnostics/></div>
   :!data?<Skeleton/>:<>
   {section==='appearance'&&<Appearance settings={data}/>}
   {section==='subjects'&&<Subjects settings={data}/>}
@@ -281,6 +300,8 @@ export default function SettingsV7(){
    setParams(next,{replace:true});
   }}/><PlanningGoals/></>}
   {section==='reminders'&&<ReminderLists settings={data}/>}
+  {section==='beta'&&<div className="v7-settings-body"><BetaTesting/><BetaNavigation/></div>}
+  {section==='security'&&<Suspense fallback={<Skeleton/>}><SecuritySettings/></Suspense>}
   {section==='data'&&<>
    <DataAccount demo={getMode()==='demo'} signingOut={signOut.isPending} onSignOut={()=>{void signOut.mutateAsync().then(()=>navigate('/sign-in'));}}/>
    {isFlagOn('lifeCapture')&&<div className="v7-settings-body"><CaptureTokens/></div>}

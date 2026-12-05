@@ -19,7 +19,8 @@ test('Life hub opens its five demo tabs and the original Money screen', async ({
   await mail.getByRole('button', {name: 'Add Algebraic topology seminar to calendar'}).click();
   const editor = page.getByRole('dialog');
   await expect(editor.getByLabel('Title')).toHaveValue('Algebraic topology seminar');
-  await editor.getByRole('button', {name: 'Close', exact: true}).click();
+  await editor.getByRole('button', {name: 'Create block', exact: true}).click();
+  await expect(editor).toBeHidden();
   await tabs.getByRole('link', {name: 'Web'}).click();
   await expect(page.getByRole('region', {name: 'Collections'})).toContainText('Save a collection');
   await tabs.getByRole('link', {name: 'Memory'}).click();

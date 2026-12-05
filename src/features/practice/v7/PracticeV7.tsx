@@ -1,3 +1,5 @@
+import {StudyTabs} from '../../../app/v7/StudyTabs';
+import {useOsNavigation} from '../../../app/v7/osNavPreference';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {isFlagOn} from '../../../flags';
 import {TopicReview} from '../../exam/TopicReview';
@@ -31,6 +33,7 @@ export const warmPractice=()=>topics.warm(undefined);
 
 /** PLAN §6.13 Practice: one card per topic, a small Practice button, and a sheet to record how it went. */
 export default function PracticeV7(){
+ const osNavigation=useOsNavigation();
  const settings=useSettings(),notify=useToast(),home=useHome();
  // PR4/KC2: a topic shows its subject as a Tag (glyph plus name).
  const subjectName=(id:string|null)=>id?home.data?.projects.find(project=>project.subject.id===id)?.subject.name??null:null;
@@ -58,7 +61,7 @@ export default function PracticeV7(){
  return <main id="main-content" className="v7-page v7-pr" aria-label="Practice">
   {/* PR1: Practice is a Review hub tab, so it renders inside the hub header (no Back, no second title). */}
   <HubHeader title="Review">
-   <nav className="v7-hub-tabs" aria-label="Review sections"><Link to="/review">Due</Link><Link to="/practice" aria-current="page">Practice</Link></nav>
+   {osNavigation?<StudyTabs current="practice"/>:<nav className="v7-hub-tabs" aria-label="Review sections"><Link to="/review">Due</Link><Link to="/practice" aria-current="page">Practice</Link></nav>}
   </HubHeader>
   {isFlagOn('examMode')&&home.data?.exam?.sittings.filter(sitting=>sitting.status==='active').map(sitting=><section className="v7-exam-ledger" aria-label={'Short topic reviews for '+sitting.title} key={sitting.id}>
    <h2 className="v7-subhead">Short topic reviews · {sitting.title}</h2>

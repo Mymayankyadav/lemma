@@ -1,0 +1,7 @@
+## OS-L13 Workspace navigation
+
+With `osNav` on, the dock and rail use Today, Study, Calendar, Life and Progress. Study opens Review and links to Paths, Cards, Atlas and Practice. The main Study link and the Review segment show the due count. Progress adds a Life segment that compares the owner’s daily sleep, screen time and logged study. The wide Library rail links to Activity, Mail, Memory, Web and Security.
+
+Settings › Beta keeps the device’s choice between Option A and Option B. Option B shows Browser and More, and the Browser page shows collections, recent activity and the Android launcher instructions. `osNav` defaults off and Beta testing enables it with Option A until the device chooses Option B.
+
+`os-navigation.spec.ts` checks the five destinations, hit areas and geometry at 320, 700 and 1100 px, links to the original Study screens, the Progress Life segment and the persisted Beta selection.

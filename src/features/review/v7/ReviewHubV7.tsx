@@ -1,3 +1,5 @@
+import {StudyTabs} from '../../../app/v7/StudyTabs';
+import {useOsNavigation} from '../../../app/v7/osNavPreference';
 import {useSurfaceBeta} from '../../../app/surfaceBeta';
 import {isFlagOn} from '../../../flags';
 import {recentExamReturn} from '../../../../supabase/functions/_shared/exam/return';
@@ -41,6 +43,7 @@ const keysFor=(node:DeckNode)=>[node.key,...node.children.filter(child=>child.du
 export function roundSplit(count:number,fresh:number):string{return (count-fresh)+' due + '+fresh+' new';}
 /** PLAN §6.4 A: the review hub. One count, one button, then the shape of the week and the decks behind it. */
 export default function ReviewHubV7(){
+ const osNavigation=useOsNavigation();
  const uiBeta=useSurfaceBeta();
  const repair=useStudyUi();
  const combineRounds=uiBeta;
@@ -150,7 +153,7 @@ export default function ReviewHubV7(){
     {label:'Browse cards',icon:<Library/>,onClick:()=>navigate('/cards')},
    ]}/>}>
    {/* PA1/RV6: "Cards" means only the library under Paths, so the hub's tabs are Due and Practice. */}
-   <nav className="v7-hub-tabs" aria-label="Review sections"><Link to="/review" aria-current="page">Due</Link><Link to="/practice">Practice</Link></nav>
+   {osNavigation?<StudyTabs current="review"/>:<nav className="v7-hub-tabs" aria-label="Review sections"><Link to="/review" aria-current="page">Due</Link><Link to="/practice">Practice</Link></nav>}
   </HubHeader>
   {!combineRounds&&!waitingForRound&&offerManageable&&<section className="v7-exam-panel" aria-label="After-exam review">
    <h2 className="v7-subhead">A manageable round</h2>

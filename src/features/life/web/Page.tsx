@@ -6,14 +6,14 @@ import {Button} from '../../../ui/v7/components';
 import {COLLECTION_PAGE_SIZE, collectionCsv, downloadLifeFile, httpUrl, listCollections} from './collections';
 import './life.css';
 
-function LifeWeb() {
+export function CollectionList() {
   const demo = getMode() === 'demo';
   const collections = useInfiniteQuery({queryKey: ['life-collections', demo], initialPageParam: 0,
     queryFn: ({pageParam}) => listCollections(demo, pageParam),
     getNextPageParam: (last, _pages, offset) => last.length > COLLECTION_PAGE_SIZE ? offset + COLLECTION_PAGE_SIZE : undefined,
   });
   const visibleCollections = collections.data?.pages.flatMap(page => page.slice(0, COLLECTION_PAGE_SIZE));
-  return <LifePanel page="web" label="Collections">
+  return <>
       <h2>Collections</h2>
       {collections.isPending && <p role="status">Loading collections…</p>}
       {collections.isError && !collections.isFetchNextPageError && <p role="alert">Collections could not be loaded. <Button onClick={() => void collections.refetch()}>Retry</Button></p>}
@@ -31,9 +31,9 @@ function LifeWeb() {
       {collections.isFetchNextPageError && <p role="alert">More collections could not be loaded.</p>}
       {collections.hasNextPage && <Button variant="secondary" loading={collections.isFetchingNextPage}
         onClick={() => void collections.fetchNextPage()}>Load more collections</Button>}
-  </LifePanel>;
+  </>;
 }
 
 export default function Page() {
-  return <LifeGate><LifeWeb/></LifeGate>;
+  return <LifeGate><LifePanel page="web" label="Collections"><CollectionList/></LifePanel></LifeGate>;
 }
