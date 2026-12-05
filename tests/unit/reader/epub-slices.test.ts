@@ -21,7 +21,7 @@ it('sanitizes bounded slices and restores nesting, entities, and MathML across s
     '<p data-lemma-epub-slice="123" id="formula"><m:math xmlns:m="http://www.w3.org/1998/Math/MathML"><m:mrow>' +
     formula.replace(/<(\/?)mn>/g, '<$1m:mn>') +
     '</m:mrow><m:mtext><b xmlns="http://www.w3.org/1999/xhtml">Bold</b></m:mtext></m:math></p>' +
-    '<p id="safe" onclick="ignored()">Content<script>UNWANTED</script> after a script.</p>' +
+    '<p id="safe" onclick="ignored()">Content<script><![CDATA[const tag = "</script>"; const value = "UNWANTED";]]></script> after a script.</p>' +
     '</section></body></html>'
 
   const sizes: number[] = []

@@ -47,6 +47,18 @@ function declarationEnd(source: string, start: number) {
   return source.length
 }
 
+function rawTextEnd(source: string, name: string, start: number): number | undefined {
+  const delimiters = new RegExp('</' + name.replace(/[.]/g, '\\.') + '\\s*>|<!\\[CDATA\\[|<!--', 'ig')
+  delimiters.lastIndex = start
+  for (let token = delimiters.exec(source); token; token = delimiters.exec(source)) {
+    if (token[0].startsWith('</')) return delimiters.lastIndex
+    const closing = token[0] === '<!--' ? '-->' : ']]>'
+    const end = source.indexOf(closing, delimiters.lastIndex)
+    if (end < 0) return
+    delimiters.lastIndex = end + closing.length
+  }
+}
+
 /** Partition XHTML between lexical tokens and reopen its ancestors for each inert DOM pass. */
 function* markupSlices(kind: MarkupKind, source: string, marker: string, warn: Warn): Generator<string> {
   const stack: Frame[] = []
@@ -152,13 +164,12 @@ function* markupSlices(kind: MarkupKind, source: string, marker: string, warn: W
     const htmlVoid = kind === 'html' && voidTags.has(local)
     const single = /\/\s*>$/.test(token[0]) || htmlVoid
     if (kind === 'html' && !close && !single && rawTags.has(local)) {
-      const end = new RegExp('</' + name.replace(/[.]/g, '\\.') + '\\s*>', 'ig')
-      end.lastIndex = offset
-      if (!end.exec(source)) {
+      const end = rawTextEnd(source, name, offset)
+      if (end === undefined) {
         warn('Unclosed raw-text element in EPUB markup.')
         break
       }
-      offset = end.lastIndex
+      offset = end
       continue
     }
     if (ignored) {

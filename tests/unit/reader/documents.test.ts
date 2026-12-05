@@ -402,10 +402,22 @@ $\firstofpair{x}{y}+\third{a}{b}{z}+\oneword{t}$
       blocks: [expect.objectContaining({ type: 'equation', mathml: expect.stringContaining('<mi>z</mi>') })],
     })
     expect(assertTarget(doc, 'Fig. 1.1', 'figure')).toMatchObject({ image: 'EPUB/images/dot.png', alt: 'Dot' })
+    expect(assertTarget(doc, 'EPUB/text/first.xhtml#wrapped-img', 'figure')).toMatchObject({
+      image: 'EPUB/images/wrapped.png',
+      alt: 'A wrapped diagram',
+    })
+    expect(assertTarget(doc, 'EPUB/text/first.xhtml#named-cell', 'table')).toBe(table)
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: 'EPUB/text/first.xhtml#named-cell',
+        target: doc.references['EPUB/text/first.xhtml#named-cell'],
+      }),
+    )
     const json = JSON.stringify(doc)
     expect(json).not.toMatch(/UNWANTED|javascript:|onload/)
     expect(json).toContain('Unsafe address')
-    expect(Object.keys(doc.assets)).toEqual(['EPUB/images/dot.png'])
+    expect(Object.keys(doc.assets)).toEqual(['EPUB/images/wrapped.png', 'EPUB/images/dot.png'])
     expect(doc.warnings).toEqual([])
   })
 

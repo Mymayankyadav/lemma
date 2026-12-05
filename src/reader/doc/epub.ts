@@ -110,12 +110,14 @@ const blockTags = new Set([
 const isDisplayMath = (node: EpubChild) =>
   typeof node !== 'string' && Boolean(node.mathml) && node.attrs.display === 'block'
 
-/** Keep the inline wrappers on each side of a display, then let sequence emit the display as a block. */
-function splitInlineDisplays(node: EpubChild): EpubChild[] {
+const isWrappedBlock = (node: EpubChild) => typeof node !== 'string' && (node.tag === 'img' || isDisplayMath(node))
+
+/** Keep inline formatting on each side of images and displays promoted to blocks. */
+function splitInlineBlocks(node: EpubChild): EpubChild[] {
   if (typeof node === 'string' || node.mathml || blockTags.has(node.tag) || /^h[1-6]$/.test(node.tag))
     return [node]
-  const children = node.children.flatMap(splitInlineDisplays)
-  if (!children.some(isDisplayMath)) return [node]
+  const children = node.children.flatMap(splitInlineBlocks)
+  if (!children.some(isWrappedBlock)) return [node]
   const result: EpubChild[] = []
   let inline: EpubChild[] = []
   const attrs = { ...node.attrs }
@@ -131,7 +133,7 @@ function splitInlineDisplays(node: EpubChild): EpubChild[] {
     inline = []
   }
   for (const child of children) {
-    if (typeof child !== 'string' && isDisplayMath(child)) {
+    if (typeof child !== 'string' && isWrappedBlock(child)) {
       flush()
       const id = elementId(node)
       if (id && !result.length) {
@@ -319,7 +321,7 @@ class EpubChapter {
       remember(block)
       pending = []
     }
-    for (const child of children.flatMap(splitInlineDisplays)) {
+    for (const child of children.flatMap(splitInlineBlocks)) {
       if (this.builder.full) break
       if (typeof child === 'string') {
         pending.push(child)
@@ -361,7 +363,9 @@ class EpubChapter {
       } else if (containers.has(child.tag) && !this.isFootnote(child)) {
         remember(this.sequence(child.children, parent, childId))
       } else if (blockTags.has(child.tag)) {
-        remember(this.block(child, parent))
+        const block = this.block(child, parent)
+        for (const alias of aliases) this.anchor(block, alias)
+        remember(block)
       } else {
         pending.push(child)
       }
@@ -462,6 +466,7 @@ class EpubChapter {
           const head = elements(node).find((item) => item.tag === 'thead')
           const headerRows = head ? elements(head).filter((item) => item.tag === 'tr').length : undefined
           block = this.builder.add({ type: 'table', rows, headerRows }, parent)
+          for (const cell of descendants(node)) this.anchor(block, elementId(cell))
           break
         }
       }
