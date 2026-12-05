@@ -1,6 +1,7 @@
 // N104 full migration regression: owner, receipt retry, undo and MCP parity.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const q=async(s,p=[])=>(await db.query(s,p)).rows;
@@ -25,6 +26,7 @@ try{
  "create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$;",
  'grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;'
  ].join('\n'));
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  const files=(await readdir(dir)).filter(x=>x.endsWith('.sql')&&!x.includes('_storage')).sort();
  assert(files.includes('20261120010000_card_schedule_command.sql'));

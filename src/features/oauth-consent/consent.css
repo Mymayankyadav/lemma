@@ -1,43 +1,26 @@
+@import '../../styles/palette.css';
+
 :root {
   color-scheme: light dark;
   font: 1rem/1.5 system-ui, sans-serif;
-  --oauth-paper: #f8f6ef;
-  --oauth-card: #fffef9;
-  --oauth-ink: #27251e;
-  --oauth-muted: #555044;
-  --oauth-border: #ded7c7;
-  --oauth-accent: #503e21;
-  --oauth-on-accent: #fffdf6;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --oauth-paper: #1e1d19;
-    --oauth-card: #282620;
-    --oauth-ink: #faf5e9;
-    --oauth-muted: #d5cdbb;
-    --oauth-border: #625a49;
-    --oauth-accent: #e8d3a5;
-    --oauth-on-accent: #282317;
-  }
-}
-
-body {margin: 0; background: var(--oauth-paper); color: var(--oauth-ink); padding: clamp(1rem, 6vw, 4rem) 1rem;}
-.oauth-card {max-width: 34rem; margin: auto; padding: clamp(1rem, 5vw, 2rem); border: 1px solid var(--oauth-border); border-radius: 1rem; background: var(--oauth-card);}
+body {margin: 0; background: var(--bg-page); color: var(--text-primary); padding: clamp(1rem, 6vw, 4rem) 1rem;}
+.oauth-card {max-width: 34rem; margin: auto; padding: clamp(1rem, 5vw, 2rem); border: 1px solid var(--border); border-radius: 1rem; background: var(--bg-card);}
 .oauth-card h1 {font: 500 clamp(1.65rem, 5vw, 2.3rem)/1.16 Georgia, serif; margin: .25rem 0 1.25rem; overflow-wrap: anywhere;}
-.oauth-brand {font: italic 1.2rem Georgia, serif; margin: 0 0 .75rem; color: var(--oauth-muted);}
+.oauth-brand {font: italic 1.2rem Georgia, serif; margin: 0 0 .75rem; color: var(--text-secondary);}
 .oauth-card p, .oauth-request {margin: 0 0 1rem;}
-.oauth-request {border-block: 1px solid var(--oauth-border); padding: .75rem 0;}
+.oauth-request {border-block: 1px solid var(--border); padding: .75rem 0;}
 .oauth-request div + div {margin-top: .5rem;}
-.oauth-request dt {font-size: .875rem; font-weight: 600; color: var(--oauth-muted);}
+.oauth-request dt {font-size: .875rem; font-weight: 600; color: var(--text-secondary);}
 .oauth-request dd {margin: 0; overflow-wrap: anywhere;}
 .oauth-card fieldset {border: 0; margin: 0 0 1rem; padding: 0; min-width: 0;}
 .oauth-card legend {font-size: 1.125rem; font-weight: 650; padding: 0;}
-.oauth-scope {display: flex; align-items: flex-start; gap: .75rem; padding: .625rem 0; border-bottom: 1px solid var(--oauth-border); cursor: pointer;}
-.oauth-scope input {margin: .25rem 0 0; width: 1.125rem; height: 1.125rem; flex-shrink: 0; accent-color: var(--oauth-accent);}
-.oauth-scope span span {display: block; font-size: .875rem; color: var(--oauth-muted);}
+.oauth-scope {display: flex; align-items: flex-start; gap: .75rem; padding: .625rem 0; border-bottom: 1px solid var(--border); cursor: pointer;}
+.oauth-scope input {margin: .25rem 0 0; width: 1.125rem; height: 1.125rem; flex-shrink: 0; accent-color: var(--accent);}
+.oauth-scope span span {display: block; font-size: .875rem; color: var(--text-secondary);}
 .oauth-actions {display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem;}
-.oauth-card button {font: inherit; font-weight: 650; color: inherit; min-height: 44px; padding: .5rem 1rem; background: transparent; border: 1px solid var(--oauth-border); border-radius: .5rem; cursor: pointer;}
-.oauth-card .oauth-primary {background: var(--oauth-accent); color: var(--oauth-on-accent); border-color: var(--oauth-accent);}
-.oauth-card :focus-visible {outline: 2px solid var(--oauth-accent); outline-offset: 3px;}
+.oauth-card button {font: inherit; font-weight: 650; color: inherit; min-height: 44px; padding: .5rem 1rem; background: transparent; border: 1px solid var(--border); border-radius: .5rem; cursor: pointer;}
+.oauth-card .oauth-primary {background: var(--accent); color: var(--on-accent); border-color: var(--accent);}
+.oauth-card :focus-visible {outline: 2px solid var(--accent); outline-offset: 3px;}
 .oauth-card button:disabled {cursor: default; opacity: .55;}

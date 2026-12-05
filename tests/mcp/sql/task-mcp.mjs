@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {tsImport} from 'tsx/esm/api';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 const {readTaskRecords}=await tsImport('../../../supabase/functions/mcp/tools/task-read.ts',import.meta.url);
 const {study}=await tsImport('../../../supabase/functions/mcp/tools/study.ts',import.meta.url);
@@ -89,6 +90,7 @@ try{
     "create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$;",
     'grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;'
   ].join('\n'));
+  await db.exec(oauthProviderSchemaSql);
   const dir=new URL('../../../supabase/migrations/',import.meta.url);
   const files=(await readdir(dir)).filter(x=>x.endsWith('.sql')&&!x.includes('_storage')).sort();
   assert.ok(files.some(x=>x.endsWith('_v6_task_command.sql')));

@@ -1,6 +1,7 @@
 // N93: a real migration boot, historical slugs and immutable edit snapshots.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite(),q=async(s,p=[])=>(await db.query(s,p)).rows;
 const owner='11111111-1111-1111-1111-111111111111';
@@ -16,6 +17,7 @@ const checkpoint1='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const checkpoint2='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 try{
  await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create schema extensions;create table auth.users(id uuid primary key)");
+ await db.exec(oauthProviderSchemaSql);
  await db.exec("create function auth.uid() returns uuid language sql as $auth$select nullif(current_setting('test.uid',true),'')::uuid $auth$");
  await db.exec("create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$");
  await db.exec("grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated");

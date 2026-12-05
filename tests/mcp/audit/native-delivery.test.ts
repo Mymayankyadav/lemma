@@ -3,6 +3,7 @@ import {beforeAll,beforeEach,afterAll,it,expect} from 'vitest';
 import {readFile,readdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {runNoticeTick} from '../../../supabase/functions/push/tick';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 let db:any,uid:string,project:string;
 const q=async(sql:string,args:any[]=[]) => (await db.query(sql,args)).rows;
 async function admin(){await db.exec('reset role');}
@@ -18,6 +19,7 @@ beforeAll(async()=>{
  create function auth.uid() returns uuid language sql as $auth$ select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,nullif(current_setting('test.uid',true),'')::uuid) $auth$;
  create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$;
  grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;`);
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  for(const file of (await readdir(dir)).filter(x=>x.endsWith('.sql')&&!x.includes('_storage')).sort())await db.exec(await readFile(new URL(file,dir),'utf8'));
 },60000);

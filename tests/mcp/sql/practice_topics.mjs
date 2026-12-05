@@ -1,6 +1,7 @@
 // N43.1 owner practice storage: full additive migration PGlite regression.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const owner='11111111-1111-1111-1111-111111111111',other='99999999-9999-9999-9999-999999999999';
@@ -21,6 +22,7 @@ try{
   "create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$;",
   'grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;'
  ].join('\n'));
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  const files=(await readdir(dir)).filter(f=>f.endsWith('.sql')&&!f.includes('_storage')).sort();
  assert.ok(files.includes('20261107123000_v6_practice_topics_schema.sql'));

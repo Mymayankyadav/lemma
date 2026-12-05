@@ -5,6 +5,7 @@ import {checkLocalIngress} from './fixtures/n191-local-ingress.mjs';
 import {checkCorrectionParity} from './fixtures/n191-correction-parity.mjs';
 import {checkTrustedCore} from './fixtures/n191-trusted-core.mjs';
 import {openN191Postgres} from './fixtures/n191-pg-fixture.mjs';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 const localPostgres = process.env.NOTIF_TEST_DATABASE_URL;
 const db = localPostgres ? await openN191Postgres(localPostgres) :
@@ -43,6 +44,7 @@ try {
       select decode(repeat('00',n),'hex') $bytes$;
     grant usage on schema auth to authenticated;
     grant execute on function auth.uid() to authenticated;`);
+  await db.exec(oauthProviderSchemaSql);
   const dir = new URL('../../../supabase/migrations/', import.meta.url);
   for (const name of (await readdir(dir)).filter(n => n.endsWith('.sql') && !n.includes('_storage')).sort()) {
     await db.exec(await readFile(new URL(name, dir), 'utf8'));

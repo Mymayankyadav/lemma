@@ -1,6 +1,6 @@
 # Life OAuth consent
 
-Configure the hosted OAuth server after the consent page and its migration are deployed and OAuth-client tokens have been isolated from first-party APIs. A Supabase OAuth access token carries the signed-in user's identity. Existing APIs that accept that identity must enforce the client boundary before hosted OAuth is enabled. [Supabase token security](https://supabase.com/docs/guides/auth/oauth-server/token-security)
+The Owner enables the hosted OAuth server after OS-L15 and OS-L15b have merged and deployed. OS-L15b isolates OAuth-client tokens from the first-party Data API, Storage and Edge Functions. [OS-L15b](https://github.com/Mymayankyadav/lemma-control/blob/main/specs/OS-L15b.md) · [Supabase token security](https://supabase.com/docs/guides/auth/oauth-server/token-security)
 
 ## Hosted configuration
 
@@ -15,12 +15,22 @@ Supabase handles sign-in scopes such as `openid`, `email`, and `profile`. Lemma 
 
 With Docker and Playwright available, run `npm run e2e -- tests/e2e/oauth-consent.spec.ts`. The test starts disposable PostgreSQL, Supabase Auth, and PostgREST containers, registers two public clients, and runs code exchange and denial through the real local OAuth server. The stack uses synthetic sessions and local endpoints.
 
-The SQL entry point runs in the repository's PostgreSQL 17 CI job. To run it locally, start a disposable service on port 55432, run the fixture, and stop the service.
+The SQL entry point runs in the repository's PostgreSQL 17 CI job. For a local run, use a disposable service on port 55432 and wait for its TCP listener before running the fixture.
 
 ```sh
-docker run --rm --detach --name lemma-os-l15-sql --publish 127.0.0.1:55432:5432 \
-  -e POSTGRES_DB=lemma_test -e POSTGRES_PASSWORD=test-only postgres:17
-NOTIF_TEST_DATABASE_URL=postgres://postgres:test-only@localhost:55432/lemma_test \
-  node tests/mcp/sql/life-oauth-consent.mjs
-docker stop lemma-os-l15-sql
+(
+  set -e
+  docker run --rm --detach --name lemma-os-l15-sql --publish 127.0.0.1:55432:5432 \
+    -e POSTGRES_DB=lemma_test -e POSTGRES_PASSWORD=test-only postgres:17
+  trap 'docker stop lemma-os-l15-sql >/dev/null' EXIT
+  for attempt in $(seq 1 30); do
+    if docker exec lemma-os-l15-sql pg_isready -h 127.0.0.1 -U postgres -d lemma_test; then
+      NOTIF_TEST_DATABASE_URL=postgres://postgres:test-only@localhost:55432/lemma_test \
+        node tests/mcp/sql/life-oauth-consent.mjs
+      exit 0
+    fi
+    sleep 1
+  done
+  exit 1
+)
 ```

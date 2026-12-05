@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { checkN197Acceptance } from './fixtures/n197-acceptance.mjs';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 const cutoverFile = '20261218001300_owner_command_receipt_cutover.sql';
 const migrationDir = new URL('../../../supabase/migrations/', import.meta.url);
@@ -60,6 +61,7 @@ async function rehearse(db) {
       $$select (string_to_array($1,'/'))[1:cardinality(string_to_array($1,'/'))-1]$$;
     create function storage.filename(text) returns text language sql as
       $$select (string_to_array($1,'/'))[cardinality(string_to_array($1,'/'))]$$;`);
+  await db.exec(oauthProviderSchemaSql);
   for (const file of files.slice(0, cutover)) await migrate(file);
   const beforeSignatures = await signatures();
   assert.equal(beforeSignatures.length, writers.length);
