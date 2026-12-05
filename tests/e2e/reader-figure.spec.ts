@@ -105,6 +105,29 @@ test.describe('reader figure kit', () => {
     await expect(page.getByRole('button', { name: 'Small loop' })).toHaveAttribute('aria-pressed', 'false')
   })
 
+  test('the slider keyboard reaches the next step or endpoint from an off-step value', async ({ page }) => {
+    await open(page)
+    const amount = page.getByRole('slider', { name: 'Amount' })
+    for (const [initial, key, expected, step = '0.5'] of [
+      ['0.8', 'ArrowRight', '1'],
+      ['0.6', 'ArrowLeft', '0.5'],
+      ['0.4', 'ArrowUp', '0.5'],
+      ['0.2', 'ArrowDown', '0'],
+      ['0.2', 'Home', '0'],
+      ['0.8', 'End', '1'],
+      ['0.96', 'ArrowRight', '1', '0.3'],
+      ['0.3', 'ArrowRight', '0.4', '0.1'],
+    ]) {
+      await page.evaluate(spec => window.showReaderFigure(spec), {
+        ...fixtures.valid[2],
+        parameters: [{ id: 'amount', label: 'Amount', min: '0', max: '1', step, initial }],
+      })
+      await expect(amount).toHaveAttribute('aria-valuetext', initial)
+      await amount.press(key)
+      await expect(amount).toHaveAttribute('aria-valuetext', expected)
+    }
+  })
+
   test('pointer drags the reference point with snapping and the walker along the curve', async ({ page }) => {
     await open(page)
     await slider(page).press('End')
