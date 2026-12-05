@@ -4,6 +4,7 @@ import {readingClock, restoreReadingAnchor, READING_IDLE_MS} from '../../../src/
 import {readingWriteQueue} from '../../../src/features/reader/shared/positionCache';
 import {safeBookSvg} from '../../../src/features/reader/shared/readingAssets';
 import {placeFigures, quoteMatch} from '../../../src/features/reader/shared/readingContent';
+import type {ReaderBlock} from '../../../src/reader/doc';
 
 const ch: ReadingSection = {id: 'chapter', parentId: null, ord: 0, title: 'Complex Analysis', kind: 'chapter', minutes: {}};
 const first: ReadingSection = {id: 'first', parentId: ch.id, ord: 1, title: 'The winding number', kind: 'section', anchor: 'sec:winding', minutes: {original: 6}};
@@ -100,6 +101,20 @@ describe('reading progress and position writes', () => {
       spec: {}, caption: '', anchor: {exact: 'The count is constant.', prefix: 'Move within the loop.', suffix: '', page: 3},
     };
     const {figures} = placeFigures(blocks, [figure], new Map(), 'first', true);
+    expect([...figures]).toEqual([['target', [figure]]]);
+  });
+
+  it('keeps a figure on its cited PDF page when the quote matches an earlier caption label', () => {
+    const blocks: ReaderBlock[] = [
+      {id: 'caption', page: 2, type: 'figure', caption: [{type: 'text', text: 'Figure 1'}]},
+      {id: 'target', page: 3, type: 'paragraph', content: [{type: 'text', text: 'See Figure 1'}]},
+    ];
+    const references = new Map([['Figure 1', {sectionId: 'first', anchor: 'caption'}]]);
+    const figure = {
+      id: 'plot', source_id: 'book', section_id: 'first', version: 1, author: 'claude' as const,
+      spec: {}, caption: '', anchor: {exact: 'Figure 1', prefix: 'See', suffix: '', page: 3},
+    };
+    const {figures} = placeFigures(blocks, [figure], references, 'first', true);
     expect([...figures]).toEqual([['target', [figure]]]);
   });
 });

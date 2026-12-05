@@ -94,7 +94,7 @@ export function placeFigures(
   sectionId: string, includeUnplaced: boolean,
 ) {
   const ordered = flattenBlocks(blocks);
-  const byId = new Set(ordered.map(block => block.id));
+  const byId = new Map(ordered.map(block => [block.id, block]));
   const text = ordered.map(blockQuote);
   const anchored = new Map<string, ReaderFigure[]>();
   const unplacedFigures: ReaderFigure[] = [];
@@ -102,9 +102,9 @@ export function placeFigures(
     const hint = figure.anchor.exact;
     const target = resolveTarget(references, hint);
     const labeled = target?.sectionId === sectionId ? target.anchor : undefined;
-    const byLabel = labeled && byId.has(labeled) ? labeled : byId.has(hint) ? hint : undefined;
     const page = figure.anchor.page;
-    const onPage = (block: ReaderBlock) => !page || !block.page || block.page === page;
+    const onPage = (block?: ReaderBlock) => !!block && (!page || !block.page || block.page === page);
+    const byLabel = labeled && onPage(byId.get(labeled)) ? labeled : onPage(byId.get(hint)) ? hint : undefined;
     const exact = ordered.findIndex((block, i) =>
       onPage(block) && quoteMatch(text[i], figure.anchor) >= 0);
     const quote = normalized(hint);
