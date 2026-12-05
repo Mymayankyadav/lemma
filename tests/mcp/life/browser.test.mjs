@@ -13,7 +13,7 @@ const key = '90000000-0000-4000-8000-000000000005';
 const signal = AbortSignal.timeout(1_000);
 const attach = cmd.valid.find(command => command.kind === 'attach');
 
-function dbFixture({outcome = 'done', pending = false, closed = false, wrongId = false, budget = false} = {}) {
+function dbFixture({outcome = 'done', pending = false, closed = false, wrongId = false, wrongKind = false, budget = false} = {}) {
   const seen = [];
   let clock = 0;
   const tick = {now:()=>clock,wait:async ms=>{clock+=ms;}};
@@ -31,7 +31,8 @@ function dbFixture({outcome = 'done', pending = false, closed = false, wrongId =
     }
     if (name === 'life_browser_poll') {
       if (pending || closed) return {data:{state:closed ? 'closed' : 'pending'},error:null};
-      return {data:{state:'result',result:{...record,command_id:wrongId ? caller.client : attach.command_id}},error:null};
+      const reply = wrongKind ? results.valid.find(result => result.payload.kind === 'snapshot') : record;
+      return {data:{state:'result',result:{...reply,command_id:wrongId ? caller.client : attach.command_id}},error:null};
     }
     assert.equal(name,'life_browser_release');
     assert.equal(args.p_owner,caller.owner);
@@ -76,10 +77,28 @@ test('waits are bounded for actions and next, and Stop closes the release', asyn
     assert.equal(seen[0][1].p_wait_ms,limit);
     assert.equal(seen.at(-1)[0],'life_browser_release');
   }
-  for (const [fixture,code] of [[{closed:true},'expired'],[{wrongId:true},'refused'],[{budget:true},'budget_exceeded']]) {
+  for (const [fixture,code] of [[{closed:true},'expired'],[{wrongId:true},'refused'],[{wrongKind:true},'refused'],[{budget:true},'budget_exceeded']]) {
     const {db,tick}=dbFixture(fixture);
     assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps:[{click:'e1'}]},signal,tick),{code});
   }
+});
+
+test('a browser disconnect releases an audit without the aborted caller signal', async () => {
+  const abort = new AbortController();
+  let audited = false;
+  const db = {rpc(name,args) {
+    if (name === 'life_browser_begin') return Promise.resolve({data:{command:{...attach,kind:'next',session_id:session,args:{}}},error:null});
+    if (name === 'life_browser_poll') {abort.abort();return Promise.resolve({data:{state:'pending'},error:null});}
+    assert.equal(name,'life_browser_release');
+    assert.equal(args.p_completed_at,null);
+    return {abortSignal(signal) {
+      assert.equal(signal.aborted,false);
+      audited = true;
+      return Promise.resolve({data:{code:'needs_phone'},error:null});
+    }};
+  }};
+  await assert.rejects(relayBrowser(db,caller,key,'browser_read',{op:'next',session},abort.signal),{name:'AbortError'});
+  assert.equal(audited,true);
 });
 
 test('Drive requests send only a committed approval reference to the push sender', async () => {

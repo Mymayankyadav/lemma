@@ -1,6 +1,7 @@
 -- Run in the disposable Life harness after the known security fixture.
 begin;
 create temp table relay_test as select *,gen_random_uuid() as call_key,gen_random_uuid() as stopped_key,
+  gen_random_uuid() as older_key,gen_random_uuid() as newer_key,
   '99000000-0000-4000-8000-000000000001'::uuid as phone,'99000000-0000-4000-8000-000000000002'::uuid as browser
   from life_test.security_chat;
 grant select on relay_test to service_role,authenticated;
@@ -27,9 +28,18 @@ returns jsonb language sql as $$
 $$;
 
 set local role service_role;
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-456','attach-expired',false),'register expiry test code') from relay_test;
+reset role;
+update lemma_life.browser_attach_codes set expires_at = clock_timestamp()-interval '1 second' where attach_ref = 'attach-expired';
+set local role service_role;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-456"}')->>'code' = 'expired','expired code refuses attach');
 select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-123','attach-fixture',false),
   'phone registers an attach code') from relay_test;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-123"}')->>'code' = 'waiting_for_owner',
+  'an unfamiliar client cannot use an unbound attach code');
 reset role;
+insert into lemma_life.browser_trusted_clients(user_id,device_id,client_id)
+  select owner,phone,(chat->>'client')::uuid from relay_test;
 select life_test.ok((select expires_at from lemma_life.browser_attach_codes where consumed_at is null) <= clock_timestamp()+interval '5 minutes',
   'attach expires within five minutes');
 set local role service_role;
@@ -47,11 +57,17 @@ select life_test.ok(pg_temp.browser_release(call_key)#>>'{value,session}' = brow
 select life_test.ok((select count(*) from public.life_grant_uses a where a.request_key = f.call_key) = 1,
   'successful attach is audited once') from relay_test f;
 select life_test.ok(pg_temp.browser_release(call_key)->>'code' = 'expired','result cannot be released twice') from relay_test;
-select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-456','attach-expired',false),'register expiry test code') from relay_test;
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-124','older-attach',false),'register older attempt') from relay_test;
+select life_test.ok(pg_temp.browser_begin(older_key,'attach','{"attach_ref":"LMA-124"}') ? 'command','queue the older attempt') from relay_test;
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-125','newer-attach',false),'issue a new version') from relay_test;
+select life_test.ok(pg_temp.browser_begin(newer_key,'attach','{"attach_ref":"LMA-125"}') ? 'command','queue the newer attempt') from relay_test;
 reset role;
-update lemma_life.browser_attach_codes set expires_at = clock_timestamp()-interval '1 second' where attach_ref = 'attach-expired';
+insert into public.life_device_results(user_id,command_id,outcome,payload)
+  select b.user_id,b.command_id,'done',jsonb_build_object('kind','session','session_id',b.session_id)
+  from lemma_life.browser_calls b join relay_test f on f.owner = b.user_id and b.request_key in (f.older_key,f.newer_key);
 set local role service_role;
-select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-456"}')->>'code' = 'expired','expired code refuses attach');
+select life_test.ok(pg_temp.browser_release(newer_key)#>>'{value,session}' = browser::text,'the newest attachment is bound') from relay_test;
+select life_test.ok(pg_temp.browser_release(older_key)->>'code' = 'expired','a late attach cannot overwrite a newer binding') from relay_test;
 select life_test.ok(pg_temp.browser_begin(stopped_key,'tabs','{}')#>>'{command,kind}' = 'tabs','attached caller queues read') from relay_test;
 reset role;
 insert into public.life_device_results(user_id,command_id,outcome,payload)

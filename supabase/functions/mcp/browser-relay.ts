@@ -1,7 +1,7 @@
 import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-gateway.ts';
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
 import {isObject, uuid, type JsonObject} from './life-schema.ts';
-import {phoneBrowserArgs, validDeviceCommand, validDeviceResult} from './browser-wire.ts';
+import {phoneBrowserArgs, resultForBrowserCommand, validDeviceCommand} from './browser-wire.ts';
 
 export type RelayTiming = {now(): number; wait(ms: number, signal: AbortSignal): Promise<void>};
 const timing: RelayTiming = {
@@ -67,22 +67,29 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
   const phoneArgs = phoneBrowserArgs(op,args);
   const wait = op === 'next' && typeof args.waitSec === 'number' ? args.waitSec * 1000 : op === 'next' ? 25_000 : 20_000;
   const rpc = {...lifeCallerArgs(caller),p_request_key:key};
-  const begin = await lifeRpc(db,'life_browser_begin',{...rpc,p_tool:tool,p_op:op,
-    p_session:args.session ?? null,p_args:phoneArgs,p_wait_ms:wait},signal);
-  if (!isObject(begin.command)) return lifeOutcome(begin);
-  const command = begin.command;
-  if (typeof command.command_id !== 'string' || !validDeviceCommand(command)) {
-    return lifeOutcome(await lifeRpc(db,'life_browser_release',{...rpc,p_completed_at:null,p_valid:false},signal));
+  try {
+    const begin = await lifeRpc(db,'life_browser_begin',{...rpc,p_tool:tool,p_op:op,
+      p_session:args.session ?? null,p_args:phoneArgs,p_wait_ms:wait},signal);
+    if (!isObject(begin.command)) return lifeOutcome(begin);
+    const command = begin.command;
+    if (!validDeviceCommand(command)) {
+      return lifeOutcome(await lifeRpc(db,'life_browser_release',{...rpc,p_completed_at:null,p_valid:false},signal));
+    }
+    const result = await waitForPhone(async () => {
+      const next = await lifeRpc(db,'life_browser_poll',{p_owner:caller.owner,p_request_key:key},signal);
+      return next.state === 'pending' ? undefined : next;
+    },wait,signal,clock);
+    const observed = result?.result;
+    const verified = resultForBrowserCommand(command,observed);
+    const final = await lifeRpc(db,'life_browser_release',{...rpc,
+      p_completed_at:verified ? observed.completed_at : null,
+      p_valid:result === undefined || result.state === 'closed' || verified,
+    },signal);
+    return readProjection(op,args,lifeOutcome(final));
+  } catch (error) {
+    // A disconnect or RPC transport error can happen after the enqueue commits.
+    // Resolve that receipt with its original key and with no releasable result.
+    await lifeRpc(db,'life_browser_release',{...rpc,p_completed_at:null,p_valid:true},AbortSignal.timeout(3_000)).catch(() => {});
+    throw error;
   }
-  const result = await waitForPhone(async () => {
-    const next = await lifeRpc(db,'life_browser_poll',{p_owner:caller.owner,p_request_key:key},signal);
-    return next.state === 'pending' ? undefined : next;
-  },wait,signal,clock);
-  const observed = result?.result;
-  const verified = isObject(observed) && observed.command_id === command.command_id && validDeviceResult(observed);
-  const final = await lifeRpc(db,'life_browser_release',{...rpc,
-    p_completed_at:verified ? observed.completed_at : null,
-    p_valid:result === undefined || result.state === 'closed' || verified,
-  },signal);
-  return readProjection(op,args,lifeOutcome(final));
 }

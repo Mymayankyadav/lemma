@@ -34,6 +34,25 @@ export function phonePayload(schema: unknown, document: string) {
 export const validDeviceCommand = (wire: unknown) => matchesInput(commandSchema,wire);
 export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire);
 
+const outputKinds: Record<string, readonly string[]> = {
+  attach:['session'],next:['ack','snapshot'],snapshot:['snapshot'],tabs:['tabs'],history:['history'],act:['steps'],
+};
+
+export function resultForBrowserCommand(command: JsonObject, wire: unknown): wire is JsonObject {
+  if (!isObject(wire) || wire.command_id !== command.command_id || !validDeviceResult(wire) ||
+      !isObject(wire.payload) || typeof command.kind !== 'string') return false;
+  const payload = wire.payload;
+  if (wire.outcome === 'done' && (typeof payload.kind !== 'string' || !outputKinds[command.kind]?.includes(payload.kind))) return false;
+  if (payload.kind === 'snapshot' && (!isObject(payload.document) || payload.document.session_id !== command.session_id)) return false;
+  if (Array.isArray(payload.results)) {
+    const steps = isObject(command.args) ? command.args.steps : undefined;
+    if (command.kind !== 'act' || !Array.isArray(steps) || payload.results.length > steps.length ||
+        (wire.outcome === 'done' && payload.results.length !== steps.length) ||
+        !payload.results.every((step,index) => isObject(step) && step.step_index === index)) return false;
+  }
+  return true;
+}
+
 /** Map only the browser operations the fixed phone contract can represent. */
 export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | null {
   switch (op) {
