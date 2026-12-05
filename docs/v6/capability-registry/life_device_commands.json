@@ -47,7 +47,7 @@
     },
     "grant_id": {
       "classification": "command-managed",
-      "appPath": "The trusted relay supplies the same-owner grant for the active policy generation when a command is grant-backed.",
+      "appPath": "The trusted relay supplies the same-owner grant for the active policy generation. Issuing and claiming a grant-backed command both require an approved request and an active, undeleted client.",
       "mcpPath": "No direct MCP table access.",
       "exportPolicy": "No portable account export surface in this bundle.",
       "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."

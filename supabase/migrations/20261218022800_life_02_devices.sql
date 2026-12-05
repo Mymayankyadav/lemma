@@ -273,9 +273,15 @@ create function lemma_life.device_command_grant_active(p_owner uuid, p_grant uui
   p_now timestamptz, p_deadline timestamptz)
 returns boolean language sql stable set search_path = '' as $$
   select p_grant is null or exists (
-    select 1 from public.life_grants g where (g.user_id,g.id,g.generation) = (p_owner,p_grant,p_generation)
+    select 1 from public.life_grants g
+    join public.life_clients c on (c.user_id,c.id) = (g.user_id,g.client_id)
+    join auth.oauth_clients app on app.id = c.oauth_client_id and app.deleted_at is null
+    join public.life_access_requests r on (r.user_id,r.client_id,r.scope,r.generation,r.id) =
+      (g.user_id,g.client_id,g.scope,g.generation,g.request_id)
+    where (g.user_id,g.id,g.generation) = (p_owner,p_grant,p_generation)
       and g.scope in ('life.browser','life.watch','life.lookup') and g.revoked_at is null
       and g.issued_at <= p_now and g.expires_at >= p_deadline
+      and c.status = 'active' and r.decision = 'approved'
   );
 $$;
 revoke all on function lemma_life.device_command_grant_active(uuid,uuid,bigint,timestamptz,timestamptz)

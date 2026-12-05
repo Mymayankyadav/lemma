@@ -169,6 +169,35 @@ select life_test.ok(exists(select 1 from public.life_device_commands where id = 
   and grant_id = :'a5_grant_id' and status = 'queued' and version = 1 and claimed_at is null),
   'a queued command retains its same-owner grant and starts at version one');
 
+savepoint disabled_command_client;
+reset role;
+update public.life_clients set status = 'disabled' where id = :'a5_client_id';
+set local role service_role;
+select life_test.denies(format('update public.life_device_commands set status = ''claimed'' where id = %L', :'a5_command_id'));
+select life_test.denies(format($sql$
+  insert into public.life_device_commands(user_id,device_id,generation,grant_id,correlation_id,protocol_version,kind,args,expires_at)
+    values (%L,%L,0,%L,'disabled-client',1,'attach','{}',statement_timestamp()+interval '1 minute')
+$sql$,:'a5_account_id',:'a5_context_device',:'a5_grant_id'));
+rollback to savepoint disabled_command_client;
+release savepoint disabled_command_client;
+
+savepoint deleted_command_oauth_client;
+reset role;
+update auth.oauth_clients set deleted_at = statement_timestamp()
+  where id = (select oauth_client_id from public.life_clients where id = :'a5_client_id');
+set local role service_role;
+select life_test.denies(format('update public.life_device_commands set status = ''claimed'' where id = %L', :'a5_command_id'));
+rollback to savepoint deleted_command_oauth_client;
+release savepoint deleted_command_oauth_client;
+
+savepoint cancelled_command_request;
+reset role;
+update public.life_access_requests set decision = 'cancelled' where id = :'a5_request_id';
+set local role service_role;
+select life_test.denies(format('update public.life_device_commands set status = ''claimed'' where id = %L', :'a5_command_id'));
+rollback to savepoint cancelled_command_request;
+release savepoint cancelled_command_request;
+
 savepoint revoked_command_grant;
 reset role;
 update public.life_grants set revoked_at = statement_timestamp() where id = :'a5_grant_id';

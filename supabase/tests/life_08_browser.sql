@@ -142,12 +142,24 @@ select id as matching_grant_id from public.life_grants where client_id = :'owner
 select id as mismatched_grant_id from public.life_grants where client_id = :'replacement_client_id' and scope = 'life.browser' \gset
 
 set local role service_role;
-insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,client_id,attach_code_hash,attach_expires_at,
-  preset,overrides,allow_history,tabs_max,step_budget,expires_at)
-  values (life_test.id('owner'),:'owner_device_id',0,'drive','Compare two listings',:'owner_client_id',
-    decode(repeat('11',32),'hex'),statement_timestamp()+interval '5 minutes','shopping','{"fixture":true}',true,3,6,
+insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,preset,overrides,
+  allow_history,tabs_max,step_budget,expires_at)
+  values (life_test.id('owner'),:'owner_device_id',0,'drive','Compare two listings','shopping','{"fixture":true}',true,3,6,
     statement_timestamp()+interval '10 minutes')
   returning id as attached_scope_session_id \gset
+select life_test.denies(format($sql$
+  insert into public.life_device_commands(user_id,device_id,generation,session_id,grant_id,correlation_id,
+    protocol_version,kind,args,expires_at)
+  values (life_test.id('owner'),%L,0,%L,%L,'unbound-session-grant',1,'snapshot','{}',statement_timestamp()+interval '1 minute')
+$sql$,:'owner_device_id',:'attached_scope_session_id',:'matching_grant_id'));
+insert into public.life_device_commands(user_id,device_id,generation,session_id,grant_id,correlation_id,
+  protocol_version,kind,args,expires_at)
+  values (life_test.id('owner'),:'owner_device_id',0,:'attached_scope_session_id',null,
+    'owner-local-session',1,'snapshot','{}',statement_timestamp()+interval '1 minute'),
+    (life_test.id('owner'),:'owner_device_id',0,null,:'matching_grant_id',
+    'sessionless-attach',1,'attach','{}',statement_timestamp()+interval '1 minute');
+update public.life_browser_sessions set client_id = :'owner_client_id', attach_code_hash = decode(repeat('11',32),'hex'),
+  attach_expires_at = started_at + interval '5 minutes' where id = :'attached_scope_session_id';
 select life_test.ok(exists(select 1 from public.life_browser_sessions where id = :'attached_scope_session_id'
   and (user_id,client_id) = (life_test.id('owner'),:'owner_client_id'::uuid)
   and state = 'waiting_for_chat' and attach_code_hash = decode(repeat('11',32),'hex')
