@@ -13,14 +13,21 @@ export async function verifyLifeSync(db, owner, other, authenticate) {
   const claim = async () => (await db.query('select public.life_sync_claim() as value')).rows.map(row => row.value);
   const finish = (job, result) => one('select public.life_sync_finish($1,$2,$3,$4) as value',
     [job.owner, job.provider, job.job, JSON.stringify(result)]);
-  const start = {stateHash: 'a'.repeat(64), verifier: 'b'.repeat(43), native: false};
+  const start = {stateHash: 'a'.repeat(64), verifier: 'b'.repeat(43), proofHash: 'd'.repeat(64), native: false};
 
   await service();
   await control('gmail', 'start', start);
-  const consume = () => one('select public.life_sync_oauth_take($1) as value', [start.stateHash]);
-  assert.deepEqual(await consume(), {owner, native: false, verifier: start.verifier});
+  const stage = () => one('select public.life_sync_oauth_stage($1,$2) as value', [start.stateHash, 'fixture-code']);
+  const consume = (person = owner, proofHash = start.proofHash) =>
+    one('select public.life_sync_oauth_take($1,$2) as value', [person, proofHash]);
+  assert.equal(await consume(), null);
+  assert.deepEqual(await stage(), {native: false});
+  assert.equal(await stage(), null);
+  assert.equal(await consume(other), null);
+  assert.equal(await consume(owner, start.stateHash), null);
+  assert.equal((await control('gmail', 'complete', {stateHash: start.stateHash, refresh: 'fixture-bad'})).applied, false);
+  assert.deepEqual(await consume(), {stateHash: start.stateHash, code: 'fixture-code', verifier: start.verifier});
   assert.equal(await consume(), null, 'OAuth state is single-use');
-  assert.equal((await control('gmail', 'complete', {stateHash: 'c'.repeat(64), refresh: 'fixture-bad'})).applied, false);
   assert.equal((await control('gmail', 'complete', {stateHash: start.stateHash, refresh: 'fixture-refresh'})).applied, true);
   const gmail = (await claim()).find(row => row.provider === 'gmail');
   assert.equal(gmail.refresh, 'fixture-refresh');
@@ -50,6 +57,7 @@ export async function verifyLifeSync(db, owner, other, authenticate) {
   await service();
   assert.equal((await control('gmail', 'disconnect')).revoke, 'fixture-rotated');
   await control('gmail', 'start', start);
+  await stage();
   await consume();
   await control('gmail', 'disconnect');
   assert.equal((await control('gmail', 'complete', {stateHash: start.stateHash, refresh: 'fixture-late'})).applied, false);

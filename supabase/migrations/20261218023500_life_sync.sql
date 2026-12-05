@@ -1,13 +1,14 @@
 -- Per-owner configuration, OAuth handshakes and worker leases are private.
 alter table public.life_mail_messages add column sender text check (char_length(sender) <= 120);
 alter table public.life_mail_messages add column important boolean not null default false;
+alter table public.life_activity_items add column schedule_precision text check (schedule_precision in ('exact','date','unknown'));
 alter table public.life_activity_items add column external_url text check (char_length(external_url) <= 500);
 create index life_activity_source_kind_recent on public.life_activity_items(user_id,source_id,kind,occurred_at desc,id);
 
 create view public.life_mail_index_v with (security_invoker=true) as
   select m.id,m.subject,m.snippet,m.sender,m.received_at,m.important,
     s.label as source_label,s.kind as source_kind,
-    a.id as activity_id,a.kind as activity_kind,a.title as activity_title,a.summary as activity_summary,a.occurred_at as activity_at
+    a.id as activity_id,a.kind as activity_kind,a.title as activity_title,a.summary as activity_summary,a.occurred_at as activity_at,a.schedule_precision
   from public.life_mail_messages m
   join public.life_activity_items a on (a.user_id,a.dedupe_key) = (m.user_id,m.dedupe_key)
   left join public.life_sources s on (s.user_id,s.id) = (m.user_id,m.source_id);
@@ -34,6 +35,8 @@ create table lemma_life.sync_oauth (
   state_hash text primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
   verifier text not null,
+  proof_hash text not null,
+  code text,
   native boolean not null,
   expires_at timestamptz not null
 );
@@ -41,8 +44,9 @@ create table lemma_life.sync_youtube_quota (
   day date primary key,
   calls integer not null check (calls between 1 and 100)
 );
-revoke all on table lemma_life.sync_connections, lemma_life.sync_oauth, lemma_life.sync_youtube_quota
-  from public,anon,authenticated,service_role;
+alter table lemma_life.sync_connections enable row level security;
+alter table lemma_life.sync_oauth enable row level security;
+alter table lemma_life.sync_youtube_quota enable row level security;
 
 create function lemma_life.purge_sync_credential()
 returns trigger language plpgsql security definer set search_path = '' as $$
@@ -94,7 +98,7 @@ declare
   connection lemma_life.sync_connections;
   new_source uuid;
   token text;
-  state_hash text := p_payload->>'stateHash';
+  state_digest text := p_payload->>'stateHash';
   label text := case p_provider when 'gmail' then 'Gmail' when 'youtube' then 'YouTube'
     when 'arxiv' then 'arXiv' when 'github' then 'GitHub' end;
 begin
@@ -115,18 +119,21 @@ begin
       values (p_owner,p_provider,new_source) returning * into connection;
   end if;
   if p_action = 'start' then
-    if state_hash is null or state_hash !~ '^[a-f0-9]{64}$' or (p_payload->>'verifier') !~ '^[A-Za-z0-9_-]{43}$' then
+    if coalesce(state_digest,'') !~ '^[a-f0-9]{64}$'
+       or coalesce(p_payload->>'proofHash','') !~ '^[a-f0-9]{64}$'
+       or coalesce(p_payload->>'verifier','') !~ '^[A-Za-z0-9_-]{43}$' then
       raise exception 'Invalid Gmail handshake' using errcode = '22023';
     end if;
     delete from lemma_life.sync_oauth where user_id = p_owner or expires_at <= statement_timestamp();
-    insert into lemma_life.sync_oauth(state_hash,user_id,verifier,native,expires_at)
-      values (state_hash,p_owner,p_payload->>'verifier',coalesce((p_payload->>'native')::boolean,false),
+    insert into lemma_life.sync_oauth(state_hash,user_id,verifier,proof_hash,native,expires_at)
+      values (state_digest,p_owner,p_payload->>'verifier',p_payload->>'proofHash',coalesce((p_payload->>'native')::boolean,false),
         statement_timestamp()+interval '10 minutes');
-    update lemma_life.sync_connections set oauth_attempt = state_hash
+    update lemma_life.sync_connections set oauth_attempt = state_digest
       where (user_id,provider) = (p_owner,p_provider);
     return '{}'::jsonb;
   elsif p_action = 'complete' then
-    if state_hash is null or connection.oauth_attempt is distinct from state_hash then
+    if state_digest is null or connection.oauth_attempt is distinct from state_digest
+       or exists (select from lemma_life.sync_oauth p where p.state_hash = state_digest) then
       return jsonb_build_object('applied',false);
     end if;
     token := nullif(p_payload->>'refresh','');
@@ -162,18 +169,34 @@ $$;
 revoke all on function public.life_sync_control(uuid,text,text,jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.life_sync_control(uuid,text,text,jsonb) to service_role;
 
-create function public.life_sync_oauth_take(p_state_hash text)
+-- The public redirect only stages the one-time code. The initiating app
+-- presents a separate proof under the same authenticated owner to redeem it.
+create function public.life_sync_oauth_stage(p_state_hash text,p_code text)
+returns jsonb language sql security definer set search_path = '' as $$
+  with staged as (
+    update lemma_life.sync_oauth p set code = p_code
+      from lemma_life.sync_connections c where p.state_hash = p_state_hash and p.code is null
+        and p.expires_at > statement_timestamp() and char_length(p_code) between 1 and 2048
+        and (c.user_id,c.provider,c.oauth_attempt) = (p.user_id,'gmail',p.state_hash)
+      returning p.native
+  )
+  select jsonb_build_object('native',native) from staged
+$$;
+revoke all on function public.life_sync_oauth_stage(text,text) from public,anon,authenticated,service_role;
+grant execute on function public.life_sync_oauth_stage(text,text) to service_role;
+
+create function public.life_sync_oauth_take(p_owner uuid,p_proof_hash text)
 returns jsonb language sql security definer set search_path = '' as $$
   with consumed as (
     delete from lemma_life.sync_oauth p using lemma_life.sync_connections c
-     where p.state_hash = p_state_hash and p.expires_at > statement_timestamp()
-       and (c.user_id,c.provider,c.oauth_attempt) = (p.user_id,'gmail',p.state_hash)
-     returning p.user_id,p.verifier,p.native
+     where (p.user_id,p.proof_hash) = (p_owner,p_proof_hash) and p.expires_at > statement_timestamp()
+       and p.code is not null and (c.user_id,c.provider,c.oauth_attempt) = (p.user_id,'gmail',p.state_hash)
+     returning p.state_hash,p.verifier,p.code
   )
-  select jsonb_build_object('owner',user_id,'verifier',verifier,'native',native) from consumed
+  select jsonb_build_object('stateHash',state_hash,'verifier',verifier,'code',code) from consumed
 $$;
-revoke all on function public.life_sync_oauth_take(text) from public,anon,authenticated,service_role;
-grant execute on function public.life_sync_oauth_take(text) to service_role;
+revoke all on function public.life_sync_oauth_take(uuid,text) from public,anon,authenticated,service_role;
+grant execute on function public.life_sync_oauth_take(uuid,text) to service_role;
 
 create function public.life_sync_reserve_youtube()
 returns boolean language sql security definer set search_path = '' as $$
@@ -238,6 +261,7 @@ declare
   expires timestamptz;
   item_key text;
   external_url text;
+  precision text;
   zone text;
   result text := p_result->>'status';
   current_at timestamptz := statement_timestamp();
@@ -259,6 +283,9 @@ begin
     loop
       if nullif(btrim(row->>'key'),'') is null or nullif(btrim(row->>'title'),'') is null then continue; end if;
       item_key := p_provider || ':' || left(row->>'key',160);
+      precision := case when row->>'kind' in ('seminar','deadline') then
+        case when (row->>'at') is not null or (row->'event'->>'time') is not null then 'exact'
+          when (row->'event'->>'date') is not null then 'date' else 'unknown' end end;
       received := (row->'mail'->>'received')::timestamptz;
       occurred := coalesce((row->>'at')::timestamptz,
         ((row->'event'->>'date')::date + coalesce((row->'event'->>'time')::time,
@@ -273,13 +300,13 @@ begin
         when p_provider = 'arxiv' and row->>'url' ~ '^https://arxiv\.org/abs/[A-Za-z0-9./-]+$' then row->>'url'
         when p_provider = 'github' and row->>'url' ~ '^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' then row->>'url'
         end;
-      insert into public.life_activity_items(user_id,source_id,dedupe_key,kind,title,summary,occurred_at,expires_at,external_url)
+      insert into public.life_activity_items(user_id,source_id,dedupe_key,kind,title,summary,occurred_at,expires_at,external_url,schedule_precision)
         values (p_owner,connection.source_id,item_key,row->>'kind',left(btrim(row->>'title'),240),
           case when p_provider = 'gmail' then left(coalesce(row->>'summary',''),200) else left(coalesce(row->>'summary',''),400) end,
-          occurred,expires,external_url)
+          occurred,expires,external_url,precision)
       on conflict (user_id,dedupe_key) do update set
         kind = excluded.kind,title = excluded.title,summary = excluded.summary,occurred_at = excluded.occurred_at,
-        expires_at = excluded.expires_at,external_url = excluded.external_url,source_id = excluded.source_id
+        expires_at = excluded.expires_at,external_url = excluded.external_url,schedule_precision = excluded.schedule_precision,source_id = excluded.source_id
         where life_activity_items.source_id = excluded.source_id;
       if p_provider = 'gmail' and received is not null then
         insert into public.life_mail_messages(user_id,source_id,message_key,dedupe_key,subject,snippet,sender,received_at,expires_at,important)

@@ -34,9 +34,27 @@ export async function changeIntegration(demo: boolean, provider: Provider, actio
       status: action === 'connect' ? 'ready' : 'disconnected'}]));
     return {};
   }
-  const {data, error} = await liveClient().functions.invoke<{authorize?: string}>('life-sync', {
-    body: {action, provider, config, native},
-  });
+  return invokeIntegration({action, provider, config, native});
+}
+
+
+const gmailProofKey = 'lemma.life.gmail-confirmation';
+export function rememberGmailConfirmation(proof: string) {
+  sessionStorage.setItem(gmailProofKey, proof);
+}
+
+export async function confirmGmailConnection() {
+  const proof = sessionStorage.getItem(gmailProofKey);
+  if (!proof) throw new Error('Return to the tab that started the Gmail connection.');
+  try {
+    await invokeIntegration({action: 'confirm', provider: 'gmail', proof});
+  } finally {
+    if (sessionStorage.getItem(gmailProofKey) === proof) sessionStorage.removeItem(gmailProofKey);
+  }
+}
+
+async function invokeIntegration(body: Record<string, unknown>) {
+  const {data, error} = await liveClient().functions.invoke<{authorize?: string; confirmation?: string}>('life-sync', {body});
   if (error) {
     const response = error.context instanceof Response ? await error.context.json().catch(() => null) : null;
     throw new Error(typeof response?.error === 'string' ? response.error : 'The integration could not be updated. Try again.');

@@ -55,17 +55,41 @@ function safeText(text: string): string {
     .replace(/<[^>]*>/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
+const months = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+const monthPattern = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?';
+const isoPattern = String.raw`\b(20\d{2}-\d\d-\d\d)(?:(?:T|\s+(?:at\s+)?)([0-2]\d:[0-5]\d)(?::[0-5]\d)?(Z|[+-]\d\d:\d\d)?)?`;
+const writtenPattern = String.raw`\b(?:(${monthPattern})\.?\s+(\d{1,2})|(\d{1,2})\s+(${monthPattern})\.?)(?:,)?\s+(20\d{2})\b(?:\s+(?:at\s+)?(?:(\d{1,2}):([0-5]\d)(?:\s*(am|pm|a\.m\.|p\.m\.))?|(\d{1,2})\s*(am|pm|a\.m\.|p\.m\.)))?`;
+
+function redactPhones(text: string) {
+  return text.replace(/(?:\(\d{2,4}\)[ .-]*\d[\d .-]{4,}\d|\+?\d[\d ().-]{5,}\d)(?:\s*(?:ext\.?|x)\s*\d{1,6})?/gi, match => {
+    const digits = match.replace(/\D/g, '');
+    return digits.length >= 7 ? '[phone or account number]' : match;
+  });
+}
+
 export function redactMail(value: string, maximum = 200): string {
   const text = safeText(value)
     .replace(/(?:mailto:)?[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu, '[address]')
     .replace(/\b\d{1,6}\s+(?:[\p{L}\d][\p{L}\d.'’-]*\s+){1,6}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl)\b\.?/giu, '[address]')
-    .replace(/(?:\b(?:OTP|PIN|verification code|security code|passcode)\b[\s:=#-]{0,8})\d{4,10}\b/gi, '[security code]')
-    .replace(/(?:\+?\d[\d ().-]{5,}\d|\(\d{2,4}\)[ .-]*\d[\d .-]{4,}\d)(?:\s*(?:ext\.?|x)\s*\d{1,6})?/gi, match => {
-      // Civil dates are useful to the calendar index and carry fewer than nine digits.
-      const digits = match.replace(/\D/g, '');
-      return digits.length >= 9 ? '[phone or account number]' : match;
-    });
-  return bounded(text, maximum);
+    .replace(/(?:\b(?:OTP|PIN|verification code|security code|passcode)\b[\s:=#-]{0,8})\d{4,10}\b/gi, '[security code]');
+  // Recognized calendar text is kept intact when it sits beside a phone number.
+  let result = '', offset = 0;
+  for (const match of text.matchAll(new RegExp(isoPattern + '|' + writtenPattern, 'gi'))) {
+    result += redactPhones(text.slice(offset, match.index)) + match[0];
+    offset = match.index + match[0].length;
+  }
+  return bounded(result + redactPhones(text.slice(offset)), maximum);
+}
+
+function writtenDate(match: RegExpExecArray): Item['event'] {
+  const [, firstMonth, firstDay, secondDay, secondMonth, year, hh, minutes, suffix, h12, suffix12] = match;
+  const hours = hh ?? h12, meridiem = suffix ?? suffix12;
+  const month = months.findIndex(value => value.startsWith((firstMonth || secondMonth).slice(0, 3).toLowerCase())) + 1;
+  const date = year + '-' + String(month).padStart(2, '0') + '-' + (firstDay || secondDay).padStart(2, '0');
+  const h = Number(hours);
+  const time = hours && (minutes || meridiem) && (meridiem ? h >= 1 && h <= 12 : h < 24) ?
+    String(meridiem ? h % 12 + (meridiem[0].toLowerCase() === 'p' ? 12 : 0) : h).padStart(2, '0') + ':' + (minutes ?? '00') : null;
+  return {date, time};
 }
 
 export function calendarFinding(subject: string, snippet: string, now: Date): {
@@ -77,18 +101,20 @@ export function calendarFinding(subject: string, snippet: string, now: Date): {
   const kind = /\b(?:deadlines?|due(?:\s+(?:on|by|before|at|\d))|submit by)\b/i.test(text) ? 'deadline'
     : /\b(?:seminar|colloquium|guest lecture)\b/i.test(text) ? 'seminar' : 'mail';
   if (kind === 'mail') return {kind};
-  const match = /\b(20\d{2}-\d\d-\d\d)(?:(?:T|\s+(?:at\s+)?)([0-2]\d:[0-5]\d)(?::[0-5]\d)?(Z|[+-]\d\d:\d\d)?)?/i.exec(text);
-  if (!match) return {kind};
-  const [, date, maybeTime, offset] = match;
+  const iso = new RegExp(isoPattern, 'i').exec(text);
+  const written = new RegExp(writtenPattern, 'i').exec(text);
+  const finding = iso ? {date: iso[1], time: iso[2] ?? null} : written ? writtenDate(written) : undefined;
+  if (!finding) return {kind};
+  const {date, time} = finding;
   const dateStamp = Date.parse(date + 'T00:00:00Z');
   if (!Number.isFinite(dateStamp) || new Date(dateStamp).toISOString().slice(0, 10) !== date ||
-      dateStamp < now.getTime() - dayMs || dateStamp > now.getTime() + 90 * dayMs ||
-      (maybeTime && Number(maybeTime.slice(0, 2)) > 23)) return {kind};
-  if (maybeTime && offset) {
-    const stamp = Date.parse(date + 'T' + maybeTime + ':00' + offset.toUpperCase());
+      dateStamp < now.getTime() - 90 * dayMs || dateStamp > now.getTime() + 90 * dayMs ||
+      (time && Number(time.slice(0, 2)) > 23)) return {kind};
+  if (time && iso?.[3]) {
+    const stamp = Date.parse(date + 'T' + time + ':00' + iso[3].toUpperCase());
     return Number.isFinite(stamp) ? {kind, at: new Date(stamp).toISOString()} : {kind};
   }
-  return {kind, event: {date, time: maybeTime || null}};
+  return {kind, event: finding};
 }
 
 export function indexGmail(response: unknown, now: Date): Item | null {
@@ -161,10 +187,12 @@ export async function gmail(get: Fetch, accessToken: string, now: Date, continua
   async function getGmail(url: URL) {
     const response = await get(url, {headers, signal: AbortSignal.timeout(9000), redirect: 'error'});
     if (response.status === 401) throw new ProviderError('needs_auth');
+    if (response.status === 404) return null;
     if (!response.ok) throw new ProviderError(response.status === 429 ? 'quota' : 'error');
     return object(await response.json());
   }
   const page = await getGmail(list);
+  if (!page) throw new ProviderError('error');
   const ids = array(page.messages).map(row => string(object(row).id)).filter(id => /^[a-z0-9_-]{1,100}$/i.test(id)).slice(0, 30);
   const output: Item[] = [];
   for (let offset = 0; offset < ids.length; offset += 6) {
@@ -173,14 +201,8 @@ export async function gmail(get: Fetch, accessToken: string, now: Date, continua
       url.searchParams.set('format', 'full');
       // Partial response excludes every body and attachment field.
       url.searchParams.set('fields', 'id,internalDate,labelIds,snippet,payload(headers(name,value))');
-      try {
-        return indexGmail(await getGmail(url), now);
-      } catch (error) {
-        // Inbox messages can disappear between listing and reading. The next
-        // poll can recover other transient provider failures.
-        if (error instanceof ProviderError && error.kind !== 'error') throw error;
-        return null;
-      }
+      const message = await getGmail(url);
+      return message ? indexGmail(message, now) : null;
     }));
     for (const item of group) if (item) output.push(item);
   }

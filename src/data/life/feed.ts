@@ -11,6 +11,7 @@ export type ActivityItem = {
   summary: string;
   occurred_at: string;
   source: Source | null;
+  schedule_precision?: 'exact' | 'date' | 'unknown' | null;
 };
 export type MailMessage = {
   id: string;
@@ -20,7 +21,7 @@ export type MailMessage = {
   important?: boolean;
   received_at: string;
   source: Source | null;
-  activity: Pick<ActivityItem, 'id' | 'title' | 'kind' | 'occurred_at' | 'summary'>;
+  activity: Pick<ActivityItem, 'id' | 'title' | 'kind' | 'occurred_at' | 'summary' | 'schedule_precision'>;
 };
 export type MailFilter = 'Important' | 'All' | 'IMSc' | 'Gmail';
 
@@ -72,7 +73,7 @@ export async function listMail(demo: boolean, filter: MailFilter, offset: number
     return rows.filter(row => acceptMailFilter(row, filter)).slice(offset, offset + LIFE_PAGE_SIZE + 1);
   }
   let query = liveClient().from('life_mail_index_v').select(
-    'id,subject,snippet,sender,important,received_at,source_label,source_kind,activity_id,activity_title,activity_kind,activity_at,activity_summary',
+    'id,subject,snippet,sender,important,received_at,source_label,source_kind,activity_id,activity_title,activity_kind,activity_at,activity_summary,schedule_precision',
   );
   if (filter === 'Important') query = query.or('important.eq.true,activity_kind.neq.mail');
   if (filter === 'Gmail') query = query.eq('source_kind', 'gmail');
@@ -84,7 +85,7 @@ export async function listMail(demo: boolean, filter: MailFilter, offset: number
     received_at: row.received_at,
     source: row.source_label ? {label: row.source_label, kind: row.source_kind} : null,
     activity: {id: row.activity_id, title: row.activity_title, kind: row.activity_kind,
-      occurred_at: row.activity_at, summary: row.activity_summary},
+      occurred_at: row.activity_at, summary: row.activity_summary, schedule_precision: row.schedule_precision},
   }));
 }
 

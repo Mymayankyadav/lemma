@@ -27,7 +27,8 @@ const deps: SyncDependencies = {
   control: (owner, provider, action, payload = {}) => rpc('life_sync_control', {
     p_owner: owner, p_provider: provider, p_action: action, p_payload: payload,
   }),
-  takeOAuth: hash => rpc('life_sync_oauth_take', {p_state_hash: hash}),
+  stageOAuth: (hash, code) => rpc('life_sync_oauth_stage', {p_state_hash: hash, p_code: code}),
+  takeOAuth: (owner, proofHash) => rpc('life_sync_oauth_take', {p_owner: owner, p_proof_hash: proofHash}),
   claim: () => rpc<Job[]>('life_sync_claim'),
   finish: (job, result) => rpc('life_sync_finish', {
     p_owner: job.owner, p_provider: job.provider, p_job: job.job, p_result: result,

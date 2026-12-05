@@ -8,7 +8,7 @@ type SyncStatus = 'ready' | 'needs_auth' | 'quota' | 'error';
 export type Result = {status: SyncStatus; items?: Item[]; refresh?: string; continuation?: string};
 type Action = 'start' | 'complete' | 'connect' | 'disconnect';
 type Key = 'google_client_id' | 'google_client_secret' | 'youtube_key' | 'github_token';
-type OAuth = {owner: string; verifier: string; native: boolean};
+type OAuth = {stateHash: string; verifier: string; code: string};
 
 export type SyncDependencies = {
   fetch: Fetch;
@@ -20,7 +20,8 @@ export type SyncDependencies = {
   owner: (authorization: string) => Promise<string | null>;
   key: (name: Key) => Promise<string | null>;
   control: (owner: string, provider: Provider, action: Action, payload?: unknown) => Promise<{applied?: boolean; revoke?: string | null}>;
-  takeOAuth: (hash: string) => Promise<OAuth | null>;
+  stageOAuth: (hash: string, code: string) => Promise<{native: boolean} | null>;
+  takeOAuth: (owner: string, proofHash: string) => Promise<OAuth | null>;
   claim: () => Promise<Job[]>;
   finish: (job: Job, result: Result) => Promise<boolean>;
   reserveYouTube: () => Promise<boolean>;
@@ -106,13 +107,13 @@ function callbackResult(deps: SyncDependencies, native: boolean, success: boolea
     try {
       const next = new URL(deps.appUrl);
       if (next.protocol !== 'https:' || next.username || next.password) throw new Error('Invalid app URL');
-      next.hash = '/settings?section=integrations&gmail=' + (success ? 'connected' : 'retry');
+      next.hash = '/settings?section=integrations&gmail=' + (success ? 'confirm' : 'retry');
       return new Response(null, {status: 303, headers: {...safeHeaders, Location: next.href}});
     } catch {
       return json({error: 'The Life callback is unavailable.'}, 503);
     }
   }
-  const text = success ? 'Gmail connected. Close this tab to return to Lemma.' :
+  const text = success ? 'Gmail authorized. Close this tab to confirm the connection in Lemma.' :
     'Gmail could not be connected. Return to Lemma to try again.';
   return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Lemma · Gmail</title><p>' + text + '</p></html>', {
     status: success ? 200 : 400, headers: {...safeHeaders, 'Content-Type': 'text/html; charset=utf-8'},
@@ -123,20 +124,29 @@ async function callback(request: Request, deps: SyncDependencies) {
   const params = new URL(request.url).searchParams;
   const state = params.get('state');
   if (!state || !/^[A-Za-z0-9_-]{43}$/.test(state)) return json({error: 'The Gmail connection request has expired.'}, 400);
-  const stateHash = await hash(state);
-  const handoff = await deps.takeOAuth(stateHash);
-  if (!handoff) return json({error: 'The Gmail connection request has expired.'}, 400);
   const code = params.get('code');
-  if (params.has('error') || !code || code.length > 2048) return callbackResult(deps, handoff.native, false);
+  if (params.has('error') || !code || code.length > 2048) return callbackResult(deps, false, false);
+  const handoff = await deps.stageOAuth(await hash(state), code);
+  if (!handoff) return json({error: 'The Gmail connection request has expired.'}, 400);
+  return callbackResult(deps, handoff.native, true);
+}
+
+async function confirmGmail(deps: SyncDependencies, owner: string, proof: unknown) {
+  if (typeof proof !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(proof)) {
+    return json({error: 'Return to the tab that started the Gmail connection.'}, 409);
+  }
+  const google = await googleClient(deps);
+  if (!google) return json({error: 'Gmail is awaiting setup by the Lemma owner.'}, 503);
+  const handoff = await deps.takeOAuth(owner, await hash(proof));
+  if (!handoff) return json({error: 'Authorize Gmail again from this device.'}, 409);
   try {
-    const google = await googleClient(deps);
-    if (!google) return callbackResult(deps, handoff.native, false);
-    const tokens = await googleTokens(deps.fetch, google, {code, verifier: handoff.verifier});
-    if (!tokens.refresh) return callbackResult(deps, handoff.native, false);
-    const outcome = await deps.control(handoff.owner, 'gmail', 'complete', {stateHash, refresh: tokens.refresh});
-    return callbackResult(deps, handoff.native, outcome.applied === true);
+    const tokens = await googleTokens(deps.fetch, google, {code: handoff.code, verifier: handoff.verifier});
+    if (!tokens.refresh) throw new Error('Missing offline authorization');
+    const outcome = await deps.control(owner, 'gmail', 'complete', {stateHash: handoff.stateHash, refresh: tokens.refresh});
+    if (!outcome.applied) return json({error: 'The Gmail connection changed. Try again.'}, 409);
+    return json({status: 'ready'});
   } catch {
-    return callbackResult(deps, handoff.native, false);
+    return json({error: 'Gmail could not be connected. Try again.'}, 503);
   }
 }
 
@@ -147,7 +157,7 @@ export async function handleLifeSync(request: Request, deps: SyncDependencies): 
     if (request.method !== 'POST') return json({error: 'Method unavailable.'}, 405);
     const raw = await request.text();
     if (raw.length > 8192) return json({error: 'Life request is too large.'}, 413);
-    const body = JSON.parse(raw) as {action?: string; provider?: unknown; config?: unknown; native?: boolean} | null;
+    const body = JSON.parse(raw) as {action?: string; provider?: unknown; config?: unknown; native?: boolean; proof?: unknown} | null;
     if (body?.action === 'sync') {
       if (!await verifies(request.headers.get('X-Lemma-Life-Sync'), deps.cronSecret)) return json({error: 'Sync authorization required.'}, 401);
       const jobs = await deps.claim();
@@ -159,6 +169,7 @@ export async function handleLifeSync(request: Request, deps: SyncDependencies): 
     const authorization = request.headers.get('Authorization');
     const owner = authorization?.startsWith('Bearer ') ? await deps.owner(authorization) : null;
     if (!owner) return json({error: 'Sign in to manage Life integrations.'}, 401);
+    if (body?.action === 'confirm' && body.provider === 'gmail') return await confirmGmail(deps, owner, body.proof);
     if (!body || !isProvider(body.provider) || (body.action !== 'connect' && body.action !== 'disconnect')) {
       return json({error: 'Invalid Life integration request.'}, 400);
     }
@@ -175,14 +186,14 @@ export async function handleLifeSync(request: Request, deps: SyncDependencies): 
     if (provider === 'gmail') {
       const google = await googleClient(deps);
       if (!google) return json({error: 'Gmail is awaiting setup by the Lemma owner.'}, 503);
-      const state = randomState(), verifier = randomState();
-      await deps.control(owner, 'gmail', 'start', {stateHash: await hash(state), verifier, native: body.native === true});
+      const state = randomState(), verifier = randomState(), proof = randomState();
+      await deps.control(owner, 'gmail', 'start', {stateHash: await hash(state), verifier, proofHash: await hash(proof), native: body.native === true});
       const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
       url.search = new URLSearchParams({
         client_id: google.id, redirect_uri: google.redirect, response_type: 'code', scope: gmailScope,
         access_type: 'offline', prompt: 'consent', state, code_challenge: await challenge(verifier), code_challenge_method: 'S256',
       }).toString();
-      return json({authorize: url.href});
+      return json({authorize: url.href, confirmation: proof});
     }
     let config: Config;
     try {

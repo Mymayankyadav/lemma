@@ -6,7 +6,7 @@ test('Settings manages all four demo integrations without provider requests', as
     if (/googleapis\.com|api\.github\.com|export\.arxiv\.org/.test(request.url()) &&
         !request.url().startsWith('https://fonts.googleapis.com/')) providerCalls.push(request.url());
   });
-  await page.goto('/lemma/?demo=1&flags=life#/settings');
+  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,life#/settings');
   await page.getByRole('link', {name: 'Integrations Mail and public web sources'}).click();
   const section = page.getByRole('region', {name: 'Life integrations'});
   const area = (label: string) => section.getByRole('listitem').filter({has: section.getByRole('heading', {name: label, exact: true})});

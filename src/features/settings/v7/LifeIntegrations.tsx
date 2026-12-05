@@ -1,8 +1,8 @@
-import {useEffect, useState, type FormEvent} from 'react';
+import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {useSearchParams} from 'react-router';
 import type {Config, Provider} from '../../../../supabase/functions/life-sync/providers';
-import {changeIntegration, integrationQueryKey, integrations, readIntegrations, type IntegrationState} from '../../../data/life/integrations';
+import {changeIntegration, confirmGmailConnection, integrationQueryKey, integrations, readIntegrations, rememberGmailConfirmation, type IntegrationState} from '../../../data/life/integrations';
 import {getMode} from '../../../data/mode';
 import {isNative} from '../../../platform/native';
 import {Button, Field} from '../../../ui/v7/Controls';
@@ -17,15 +17,19 @@ const statusText: Record<IntegrationState['status'], string> = {
 function IntegrationForm({provider, state, demo}: {provider: Provider; state?: IntegrationState; demo: boolean}) {
   const cache = useQueryClient();
   const key = integrationQueryKey(demo);
+  const [confirmationError, setConfirmationError] = useState('');
   const [value, setValue] = useState(state?.config.login ?? state?.config.queries?.join('\n') ?? '');
   const integration = integrations[provider];
   const status = state?.status ?? 'disconnected';
   const connected = status !== 'disconnected';
   const action = useMutation({
     mutationFn: async ({action, config}: {action: 'connect' | 'disconnect'; config: Config}) => {
+      setConfirmationError('');
       const native = isNative();
       const result = await changeIntegration(demo, provider, action, config, native);
       if (!result.authorize) return;
+      if (!result.confirmation) throw new Error('Gmail authorization could not open.');
+      rememberGmailConfirmation(result.confirmation);
       const authorize = new URL(result.authorize);
       if (authorize.origin !== 'https://accounts.google.com') throw new Error('Gmail authorization could not open.');
       if (!native) {
@@ -35,7 +39,8 @@ function IntegrationForm({provider, state, demo}: {provider: Provider; state?: I
       const {Browser} = await import('@capacitor/browser');
       const listener = await Browser.addListener('browserFinished', () => {
         void listener.remove();
-        void cache.invalidateQueries({queryKey: key});
+        void confirmGmailConnection().then(() => cache.invalidateQueries({queryKey: key}),
+          (error: Error) => setConfirmationError(error.message));
       });
       try { await Browser.open({url: authorize.href}); }
       catch (error) { await listener.remove(); throw error; }
@@ -67,24 +72,34 @@ function IntegrationForm({provider, state, demo}: {provider: Provider; state?: I
           onClick={() => action.mutate({action: 'disconnect', config: {}})}>Disconnect</Button>}
       </div>
     </form>
-    {action.isError && <p role="alert">{action.error.message}</p>}
+    {(action.isError || confirmationError) && <p role="alert">{action.error?.message || confirmationError}</p>}
   </li>;
 }
 
 export default function LifeIntegrations() {
   const demo = getMode() === 'demo';
+  const cache = useQueryClient();
   const key = integrationQueryKey(demo);
   const query = useQuery({queryKey: key, queryFn: () => readIntegrations(demo)});
   const [params, setParams] = useSearchParams();
   const gmail = params.get('gmail');
   const [notice, setNotice] = useState('');
+  const handledReturn = useRef(false);
   useEffect(() => {
-    if (gmail !== 'connected' && gmail !== 'retry') return;
-    setNotice(gmail === 'connected' ? 'Gmail connected.' : 'Gmail could not connect. Try again below.');
+    if (!gmail) {handledReturn.current = false; return;}
+    if (handledReturn.current || (gmail !== 'confirm' && gmail !== 'retry')) return;
+    handledReturn.current = true;
+    if (gmail === 'confirm') {
+      setNotice('Confirming the Gmail connection…');
+      void confirmGmailConnection().then(() => {
+        setNotice('Gmail connected.');
+        void cache.invalidateQueries({queryKey: integrationQueryKey(demo)});
+      }, (error: Error) => setNotice(error.message));
+    } else setNotice('Gmail could not connect. Try again below.');
     const next = new URLSearchParams(params);
     next.delete('gmail');
     setParams(next, {replace: true});
-  }, [gmail, params, setParams]);
+  }, [cache, demo, gmail, params, setParams]);
   return <section className="life-data-panel" aria-label="Life integrations">
     {notice && <p role="status">{notice}</p>}
     {query.isPending && <p role="status">Loading integrations…</p>}

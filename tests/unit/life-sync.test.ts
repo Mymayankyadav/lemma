@@ -35,6 +35,12 @@ describe('Life source fixtures', () => {
     expect(items[2]).toMatchObject({title: 'Account security message', summary: '', mail: {important: false}});
     expect(JSON.stringify(items)).not.toContain('123456');
     expect(calendarFinding('Seminar 2026-02-30', '', fixedNow)).toEqual({kind: 'seminar'});
+    expect(calendarFinding('Seminar', 'December 8, 2026 at 4 pm', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}});
+    expect(calendarFinding('Deadline', 'Submit by 9 Dec 2026 at 11:59 p.m.', fixedNow))
+      .toEqual({kind: 'deadline', event: {date: '2026-12-09', time: '23:59'}});
+    expect(redactMail('Seminar 2026-12-08 16:30; call 555-0101 or 6123-4567'))
+      .toBe('Seminar 2026-12-08 16:30; call [phone or account number] or [phone or account number]');
     expect(Array.from(redactMail('😀'.repeat(220))).length).toBe(200);
     expect(redactMail('Call (202) 555-0109 or +91 98765 43210 ext 12')).toBe('Call [phone or account number] or [phone or account number]');
   });
@@ -89,26 +95,33 @@ function deps(overrides: Partial<SyncDependencies> = {}): SyncDependencies {
     appUrl: 'https://lemma.example.test/workspace/', now: () => fixedNow, sleep: async () => undefined,
     owner: async authorization => authorization === 'Bearer first-party' ? 'verified-owner' : null,
     key: async name => 'fixture-' + name, control: async () => ({applied: true}),
-    takeOAuth: async () => null, claim: async () => [], finish: async () => true, reserveYouTube: async () => true,
+    stageOAuth: async () => null, takeOAuth: async () => null, claim: async () => [], finish: async () => true, reserveYouTube: async () => true,
     ...overrides,
   };
 }
 
 it('binds one-use Gmail state to the verified owner, uses PKCE and keeps refresh tokens out of responses', async () => {
-  let state: {stateHash: string; verifier: string; native: boolean} | undefined;
+  let state: {stateHash: string; verifier: string; proofHash: string; native: boolean; code?: string} | undefined;
   const control = vi.fn<SyncDependencies['control']>(async (_owner, _provider, action, payload) => {
     if (action === 'start') state = payload as typeof state;
     if (action === 'disconnect') return {revoke: 'stored-refresh'};
     return {applied: true};
   });
-  const takeOAuth = async (hash: string) => {
-    if (!state || hash !== state.stateHash) return null;
-    const {verifier, native} = state;
+  const stageOAuth: SyncDependencies['stageOAuth'] = async (hash, code) => {
+    if (!state || hash !== state.stateHash || state.code) return null;
+    state.code = code;
+    return {native: state.native};
+  };
+  const takeOAuth: SyncDependencies['takeOAuth'] = async (owner, proofHash) => {
+    if (owner !== 'verified-owner' || !state?.code || proofHash !== state.proofHash) return null;
+    const {stateHash, verifier, code} = state;
     state = undefined;
-    return {owner: 'verified-owner', verifier, native};
+    return {stateHash, verifier, code};
   };
   let verifier: string | undefined;
-  const de = deps({control, takeOAuth, fetch: fetchMock((url, init) => {
+  const de = deps({control, stageOAuth, takeOAuth,
+    owner: async auth => auth === 'Bearer first-party' ? 'verified-owner' : auth === 'Bearer other' ? 'other' : null,
+    fetch: fetchMock((url, init) => {
     if (url.pathname === '/revoke') {
       expect(String(init?.body)).toBe('token=stored-refresh');
       return new Response();
@@ -122,7 +135,8 @@ it('binds one-use Gmail state to the verified owner, uses PKCE and keeps refresh
   expect((await handleLifeSync(post({action: 'connect', provider: 'gmail'}), de)).status).toBe(401);
   const response = await handleLifeSync(post({action: 'connect', provider: 'gmail', owner: 'untrusted-owner'},
     {Authorization: 'Bearer first-party'}), de);
-  const authorization = new URL((await response.json()).authorize);
+  const consent = await response.json();
+  const authorization = new URL(consent.authorize);
   expect(authorization.origin).toBe('https://accounts.google.com');
   expect(authorization.searchParams.get('scope')).toBe(gmailScope);
   expect(authorization.searchParams.get('code_challenge_method')).toBe('S256');
@@ -133,7 +147,14 @@ it('binds one-use Gmail state to the verified owner, uses PKCE and keeps refresh
   const callback = () => new Request(endpoint + '?' + new URLSearchParams({code: 'fixture', state: rawState}));
   const redirect = await handleLifeSync(callback(), de);
   expect(redirect.status).toBe(303);
-  expect(redirect.headers.get('location')).toBe('https://lemma.example.test/workspace/#/settings?section=integrations&gmail=connected');
+  expect(redirect.headers.get('location')).toBe('https://lemma.example.test/workspace/#/settings?section=integrations&gmail=confirm');
+  expect(control).toHaveBeenCalledTimes(1);
+  const confirm = (proof: string, bearer = 'first-party') => handleLifeSync(
+    post({action: 'confirm', provider: 'gmail', proof}, {Authorization: 'Bearer ' + bearer}), de);
+  expect((await confirm(consent.confirmation, 'other')).status).toBe(409);
+  expect((await confirm(rawState)).status).toBe(409);
+  expect(await (await confirm(consent.confirmation)).json()).toEqual({status: 'ready'});
+  expect((await confirm(consent.confirmation)).status).toBe(409);
   expect(control.mock.calls[1]).toEqual(['verified-owner', 'gmail', 'complete',
     expect.objectContaining({refresh: 'stored-refresh'})]);
   expect((await handleLifeSync(callback(), de)).status).toBe(400);
