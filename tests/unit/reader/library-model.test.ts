@@ -1,0 +1,87 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { attachedChatUrl, defaultPath, libraryBooks, uploadKind, uploadProblem, type LibrarySource } from '../../../src/features/reader/library/model';
+import { readerSectionId, structureRows } from '../../../src/features/reader/library/structure';
+import { parseReaderDocument } from '../../../src/reader/doc';
+
+const path = { id: 'p', slug: 'analysis', title: 'Analysis' };
+const source = (id: string, filename: string, title = id): LibrarySource => ({
+  id, path, projectId: path.id, title, short: id, filename, status: 'ready',
+  hasText: true, pageCount: 20, outline: [], createdAt: '2026-01-01T00:00:00Z',
+});
+
+describe('Library model', () => {
+  it('lists every source and picks the three last read, independently of creation order', () => {
+    const sources = [source('A', 'paper.pdf'), source('B', 'arXiv 2411.04120.tar.gz'), source('C', 'notes.md'),
+      source('D', 'book.epub'), source('E', '')];
+    const model = libraryBooks({ sources, sections: [], layers: [], progress: [], positions: [
+      { sourceId: 'A', layer: 'original', readAt: '2026-01-04T10:00:00Z' },
+      { sourceId: 'B', layer: 'explained', readAt: '2026-01-02T10:00:00Z' },
+      { sourceId: 'D', layer: 'crash', readAt: '2026-01-05T10:00:00Z' },
+      { sourceId: 'E', layer: 'original', readAt: '2026-01-01T10:00:00Z' },
+    ] });
+    expect(model.books.map(book => book.kind)).toEqual(['pdf', 'arxiv', 'markdown', 'epub', 'transcription']);
+    expect(model.recent.map(book => book.source.id)).toEqual(['D', 'A', 'B']);
+    expect(model.books[0].pageCount).toBe(20);
+    expect(model.books[1].pageCount).toBeNull();
+    expect(model.books[2].lastRead).toBeNull();
+  });
+
+  it('tracks chapter preparation with fresh Claude layers and the current reading layer', () => {
+    const make = (id: string, kind: string, ord: number, parentId: string | null = null) => ({
+      id, parentId, kind, ord, sourceId: 'book', title: id,
+    });
+    const [book] = libraryBooks({ sources: [source('book', 'book.tex')],
+      sections: [make('c2', 'chapter', 1), make('s1', 'section', 0, 'c1'), make('c1', 'chapter', 0), make('t', 'theorem', 0, 's1')],
+      layers: [
+        { sectionId: 's1', layer: 'explained', author: 'claude', stale: false },
+        { sectionId: 'c1', layer: 'crash', author: 'claude', stale: false },
+        { sectionId: 'c2', layer: 'explained', author: 'claude', stale: true },
+        { sectionId: 'c2', layer: 'crash', author: 'owner', stale: false },
+      ],
+      progress: [{ sectionId: 's1', layer: 'explained', state: 'skimmed' }, { sectionId: 'c2', layer: 'original', state: 'done' }],
+      positions: [{ sourceId: 'book', layer: 'explained', readAt: '2026-01-04T10:00:00Z' }],
+    }).books;
+    expect(book.chapters.map(chapter => chapter.id)).toEqual(['c1', 'c2']);
+    expect(book.theoremCount).toBe(1);
+    expect(book.progress).toBe(33);
+    expect(book.preparation).toEqual({ total: 2, explained: 1, crash: 1, next: 2 });
+    expect([...book.written]).toEqual(['original', 'crash', 'explained']);
+  });
+
+  it('chooses the last available Path and validates files before parsing', () => {
+    const alternate = { id: 'q', slug: 'logic', title: 'Logic' };
+    expect(defaultPath([path, alternate], 'q')).toBe('q');
+    expect(defaultPath([path, alternate], 'deleted')).toBe('p');
+    expect(defaultPath([], 'q')).toBe('');
+    expect(uploadKind({ name: 'archive.TAR.GZ', type: '' })).toBe('latex');
+    expect(uploadKind({ name: 'book.pdf', type: 'application/octet-stream' })).toBe('pdf');
+    expect(uploadKind({ name: 'notes.markdown', type: 'text/plain' })).toBe('markdown');
+    expect(uploadProblem({ name: 'book.epub', type: '', size: 50 * 1024 * 1024 })).toBeNull();
+    expect(uploadProblem({ name: 'book.epub', type: '', size: 50 * 1024 * 1024 + 1 })).toContain('50 MB');
+    expect(uploadProblem({ name: 'book.epub', type: '', size: 0 })).toContain('empty');
+  });
+
+  it('only opens an attached Claude conversation', () => {
+    expect(attachedChatUrl('https://claude.ai/chat/abc-123')).toBe('https://claude.ai/chat/abc-123');
+    expect(attachedChatUrl('https://claude.ai.evil.test/chat/abc-123')).toBeNull();
+    expect(attachedChatUrl('https://claude.ai/new?q=chat')).toBeNull();
+  });
+});
+
+describe('Reader document to a structure replace', () => {
+  it('uses stable UUIDs and preserves hierarchy, theorem anchors and Markdown with TeX', async () => {
+    const tex = String.raw`\documentclass{book}\newtheorem{theorem}{Theorem}\begin{document}
+    \chapter{Sets}\section{Union}\begin{theorem}[Idempotence] $S\cup S=S$ \end{theorem}\end{document}`;
+    const document = await parseReaderDocument(new File([tex], 'sets.tex'));
+    const rows = await structureRows(document, 'source-A');
+    const [chapter, section, theorem] = rows;
+    expect(rows.map(row => row.kind)).toEqual(['chapter', 'section', 'theorem']);
+    expect(section.parent_id).toBe(chapter.id);
+    expect(theorem.parent_id).toBe(section.id);
+    expect(theorem.title).toContain('Idempotence');
+    expect(theorem.body).toContain(String.raw`$S\cup S=S$`);
+    expect(chapter.id).toBe(await readerSectionId('source-A', document.sections[0].id));
+    expect((await structureRows(document, 'source-B'))[0].id).not.toBe(chapter.id);
+  });
+});

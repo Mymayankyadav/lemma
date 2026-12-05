@@ -1,0 +1,182 @@
+import type { Source } from '../../../data/types';
+import { isPdfFile, MAX_SOURCE_FILE_BYTES, textKind } from '../../../pdf/validate';
+
+export type UploadKind = 'pdf' | 'epub' | 'latex' | 'markdown';
+export type BookKind = UploadKind | 'arxiv' | 'transcription' | 'source';
+export type Layer = 'original' | 'explained' | 'crash';
+export type WrittenLayer = Exclude<Layer, 'original'>;
+
+export const bookKindNames: Record<BookKind, string> = {
+  pdf: 'PDF', epub: 'EPUB', latex: 'LaTeX', markdown: 'Markdown',
+  arxiv: 'arXiv', transcription: 'Transcription', source: 'Source',
+};
+
+export interface PathChoice { id: string; slug: string; title: string }
+export interface LibrarySource extends Source { path: PathChoice }
+export interface SectionSummary {
+  id: string;
+  sourceId: string;
+  parentId: string | null;
+  ord: number;
+  kind: string;
+  title: string;
+}
+export interface LayerSummary { sectionId: string; layer: WrittenLayer; author: string; stale: boolean }
+export interface ProgressSummary { sectionId: string; layer: Layer; state: string; readAt?: string | null }
+export interface PositionSummary { sourceId: string; layer: Layer; readAt: string }
+
+export interface LibraryData {
+  sources: readonly LibrarySource[];
+  sections: readonly SectionSummary[];
+  layers: readonly LayerSummary[];
+  progress: readonly ProgressSummary[];
+  positions: readonly PositionSummary[];
+}
+
+/** OS-L36 supplies the attached chat URL. Only Claude conversation links are shown. */
+export function attachedChatUrl(value?: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.origin === 'https://claude.ai' && !url.username && !url.password && /^\/chat\/[\w-]+\/?$/.test(url.pathname)
+      ? url.href : null;
+  } catch { return null; }
+}
+
+export interface LibraryBook {
+  source: LibrarySource;
+  kind: BookKind;
+  sections: readonly SectionSummary[];
+  chapters: readonly SectionSummary[];
+  theoremCount: number;
+  pageCount: number | null;
+  lastRead: string | null;
+  progress: number;
+  written: ReadonlySet<Layer>;
+  preparation: { total: number; explained: number; crash: number; next: number | null };
+}
+
+const structuralKinds = new Set(['part', 'chapter', 'section', 'subsection']);
+const theoremKinds = new Set(['theorem', 'definition', 'lemma', 'proposition', 'corollary']);
+
+export function uploadKind(file: Pick<File, 'name' | 'type'>): UploadKind | null {
+  if (isPdfFile(file)) return 'pdf';
+  if (/\.epub$/i.test(file.name) || file.type === 'application/epub+zip') return 'epub';
+  if (/\.(?:zip|tar\.gz|tex\.gz)$/i.test(file.name)) return 'latex';
+  const text = textKind(file);
+  return text === 'tex' ? 'latex' : text === 'md' ? 'markdown' : null;
+}
+
+export function uploadProblem(file: Pick<File, 'name' | 'type' | 'size'>): string | null {
+  if (file.size > MAX_SOURCE_FILE_BYTES) return 'Choose a file no larger than 50 MB.';
+  if (!file.size) return 'This file is empty and could not be read.';
+  if (!uploadKind(file)) return 'Choose a PDF, EPUB, LaTeX archive, .tex, or Markdown file.';
+  return null;
+}
+
+export function bookKind(source: LibrarySource): BookKind {
+  if (/^arxiv [\w.-]+\.(?:pdf|tex|tex\.gz|tar\.gz|zip)$/i.test(source.filename)) return 'arxiv';
+  return uploadKind({ name: source.filename, type: '' }) ?? (source.filename ? 'source' : 'transcription');
+}
+
+export function importTitle(name: string): string {
+  return name.replace(/\.(?:tar\.gz|tex\.gz|pdf|epub|tex|latex|ltx|zip|md|markdown)$/i, '').trim() || 'Untitled source';
+}
+
+export function defaultPath(paths: readonly PathChoice[], saved: string | null): string {
+  return paths.find(path => path.id === saved)?.id ?? paths[0]?.id ?? '';
+}
+
+function byKey<T>(rows: readonly T[], key: (row: T) => string) {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const id = key(row), group = groups.get(id);
+    if (group) group.push(row);
+    else groups.set(id, [row]);
+  }
+  return groups;
+}
+
+function sectionOrder(sections: readonly SectionSummary[]): SectionSummary[] {
+  const byParent = byKey(sections, section => section.parentId ?? '');
+  const order = (a: SectionSummary, b: SectionSummary) => a.ord - b.ord || a.id.localeCompare(b.id);
+  for (const children of byParent.values()) children.sort(order);
+  const visited = new Set<string>(), ordered: SectionSummary[] = [];
+  function visit(root: SectionSummary) {
+    if (visited.has(root.id)) return;
+    visited.add(root.id);
+    ordered.push(root);
+    for (const child of byParent.get(root.id) ?? []) visit(child);
+  }
+  for (const root of byParent.get('') ?? []) visit(root);
+  // A saved partial tree should still be visible in the Library.
+  for (const section of [...sections].sort(order)) visit(section);
+  return ordered;
+}
+
+function savedBooks(data: LibraryData): LibraryBook[] {
+  const bySource = byKey(data.sections, section => section.sourceId);
+  const positions = new Map(data.positions.map(position => [position.sourceId, position]));
+  const layers = byKey(data.layers.filter(layer => !layer.stale), layer => layer.sectionId);
+  const progress = byKey(data.progress, read => read.sectionId);
+  return data.sources.map(source => {
+    const kind = bookKind(source);
+    const sections = sectionOrder(bySource.get(source.id) ?? []);
+    const structure = sections.filter(section => structuralKinds.has(section.kind));
+    const numberedChapters = sections.filter(section => section.kind === 'chapter');
+    const chapterIds = new Set(numberedChapters.map(section => section.id));
+    const children = new Map(structure.map(section => [section.id, section.parentId]));
+    const units = structure.length ? structure.filter(section => section.kind !== 'part') : sections;
+    // For documents with no chapter headings, the top-level reading sections serve as chapters.
+    const unitIds = new Set(units.map(section => section.id));
+    const chapters = numberedChapters.length ? numberedChapters : units.filter(section => !section.parentId || !unitIds.has(section.parentId));
+    if (!numberedChapters.length) for (const section of chapters) chapterIds.add(section.id);
+    const position = positions.get(source.id);
+    const progressRows = sections.flatMap(section => progress.get(section.id) ?? []);
+    const latest = progressRows.filter(row => row.state !== 'unread' && row.state !== 'skipped')
+      .flatMap(row => row.readAt ? [row.readAt] : []).sort().at(-1);
+    const lastRead = [position?.readAt, latest].flatMap(value => value ? [value] : []).sort().at(-1) ?? null;
+    const currentLayer = position?.layer ?? 'original';
+    const read = new Set(progressRows.filter(row => row.layer === currentLayer && (row.state === 'done' || row.state === 'skimmed')).map(row => row.sectionId));
+    const written = new Set<Layer>(sections.length ? ['original'] : []);
+    for (const section of sections) for (const layer of layers.get(section.id) ?? []) written.add(layer.layer);
+
+    const members = new Map(chapters.map(chapter => [chapter.id, [chapter]]));
+    for (const unit of units) {
+      if (chapterIds.has(unit.id)) continue;
+      let ancestor = unit.parentId;
+      const seen = new Set([unit.id]);
+      while (ancestor && !seen.has(ancestor)) {
+        if (chapterIds.has(ancestor)) { members.get(ancestor)?.push(unit); break; }
+        seen.add(ancestor);
+        ancestor = children.get(ancestor) ?? null;
+      }
+    }
+    const hasClaudeLayer = (section: SectionSummary, layer: WrittenLayer) => layers.get(section.id)?.some(row => row.layer === layer && row.author === 'claude');
+    const complete = (chapter: SectionSummary, layer: WrittenLayer) => {
+      const items = members.get(chapter.id) ?? [chapter];
+      // Claude may write a whole chapter in its own row, or write each section separately.
+      return hasClaudeLayer(chapter, layer) || (items.length > 1 && items.slice(1).every(item => hasClaudeLayer(item, layer)));
+    };
+    const incomplete = chapters.findIndex(chapter => !complete(chapter, 'explained') || !complete(chapter, 'crash'));
+    return {
+      source, kind, sections, chapters, lastRead, written,
+      theoremCount: sections.filter(section => theoremKinds.has(section.kind)).length,
+      pageCount: kind === 'pdf' || kind === 'arxiv' && /\.pdf$/i.test(source.filename) || kind === 'transcription' ? source.pageCount : null,
+      progress: units.length ? Math.round(100 * units.filter(section => read.has(section.id)).length / units.length) : 0,
+      preparation: {
+        total: chapters.length,
+        explained: chapters.filter(chapter => complete(chapter, 'explained')).length,
+        crash: chapters.filter(chapter => complete(chapter, 'crash')).length,
+        next: incomplete < 0 ? null : incomplete + 1,
+      },
+    };
+  });
+}
+
+export function libraryBooks(data: LibraryData): { books: LibraryBook[]; recent: LibraryBook[] } {
+  const books = savedBooks(data).sort((a, b) => a.source.title.localeCompare(b.source.title));
+  const recent = books.filter(book => book.lastRead !== null)
+    .sort((a, b) => (b.lastRead ?? '').localeCompare(a.lastRead ?? '')).slice(0, 3);
+  return { books, recent };
+}
