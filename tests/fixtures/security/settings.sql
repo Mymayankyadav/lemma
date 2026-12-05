@@ -12,8 +12,8 @@ set local role authenticated;
 select life_test.claim('security-fixture');
 select public.life_register_device_key('99000000-0000-4000-8000-000000000001','device',:'a5_public_key');
 commit;
-insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,expires_at)
-  select owner,'99000000-0000-4000-8000-000000000002','99000000-0000-4000-8000-000000000001',0,'drive',
+insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,expires_at)
+  select owner,'99000000-0000-4000-8000-000000000002','99000000-0000-4000-8000-000000000001',0,'drive','Read the sample',
     now()+interval '12 minutes' from life_test.security_chat;
 
 -- All call kinds share the same root receipt relation, including scopes and

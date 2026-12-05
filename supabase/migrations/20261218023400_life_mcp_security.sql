@@ -8,12 +8,28 @@ create table mcp_browser_step_receipts (
   step_kind text not null check (step_kind in ('navigate','click','fill_text','select','scroll')),
   outcome text not null check (outcome in ('applied','refused','paused','stale_ref','unreported')),
   action_class text check (action_class is null),
+  created_at timestamptz not null default clock_timestamp(),
   primary key (user_id,request_key,position),
-  foreign key (user_id,request_key) references public.life_grant_uses(user_id,request_key) on delete cascade,
-  foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade
+  foreign key (user_id,request_key) references public.life_grant_uses(user_id,request_key) on delete cascade
 );
+create index life_mcp_steps_by_age on mcp_browser_step_receipts(created_at);
 revoke all on table mcp_browser_step_receipts from public, anon, authenticated, service_role;
 reset search_path;
+
+-- Keep the v1 journal on its own retention clock. Browser session cleanup may
+-- run before the audit ages out, and v1 results omit the classified rule source.
+create function lemma_life.purge_mcp_step_receipts()
+returns void language sql set search_path = '' as $$
+  delete from lemma_life.mcp_browser_step_receipts where created_at <= statement_timestamp() - interval '180 days'
+$$;
+revoke all on function lemma_life.purge_mcp_step_receipts() from public, anon, authenticated, service_role;
+do $jobs$
+begin
+  if exists (select 1 from pg_catalog.pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('lemma-life-mcp-step-retention','47 3 * * *','select lemma_life.purge_mcp_step_receipts()');
+  end if;
+end
+$jobs$;
 
 create index life_oauth_consent_receipt_owner_revision on lemma_life.oauth_consent_receipts(user_id,revision);
 
@@ -118,10 +134,8 @@ begin
     update public.life_access_requests set decision = 'cancelled',decided_at = changed_at
       where (user_id,client_id) = (owner_id,p_client) and decision = 'pending';
     update public.life_device_commands c set cancelled_at = changed_at
-      where c.user_id = owner_id and c.cancelled_at is null and c.expires_at > changed_at
-        and (exists (select 1 from lemma_life.browser_calls b where (b.user_id,b.command_id,b.client_id) = (owner_id,c.id,p_client)
-          and b.released_at is null) or exists (select 1 from lemma_life.lookup_tasks t
-            where (t.user_id,t.id,t.client_id) = (owner_id,c.id,p_client) and t.completed_at is null));
+      from public.life_grants g where (g.user_id,g.client_id) = (owner_id,p_client)
+        and (c.user_id,c.grant_id) = (g.user_id,g.id) and c.status in ('queued','claimed') and c.expires_at > changed_at;
     update lemma_life.lookup_tasks t set cancelled_at = changed_at
       where (t.user_id,t.client_id) = (owner_id,p_client) and t.cancelled_at is null and t.completed_at is null;
   end if;
@@ -186,8 +200,9 @@ begin
     from public.life_grant_uses g left join lemma_life.mcp_call_details d
       on (d.user_id,d.request_key) = (g.user_id,g.request_key) where g.user_id = owner_id
     union all
-    select b.id,b.created_at,null::uuid,'browser_act',b.action_class,b.decision,b.session_id
-    from public.life_browser_steps b where b.user_id = owner_id
+    select b.id,b.created_at,s.client_id,'browser_act',b.step_kind,b.decision,b.session_id
+    from public.life_browser_steps b join public.life_browser_sessions s
+      on (s.user_id,s.id) = (b.user_id,b.session_id) where b.user_id = owner_id
     union all
     select b.id,g.created_at,g.client_id,'browser_act',b.step_kind,b.outcome,b.session_id
     from lemma_life.mcp_browser_step_receipts b join public.life_grant_uses g

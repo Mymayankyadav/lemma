@@ -131,7 +131,7 @@ begin
     insert into public.life_browser_events(user_id,session_id,kind,created_at)
       select p_owner,id,'stopped',stopped from ended;
     update public.life_device_commands set cancelled_at = stopped
-      where user_id = p_owner and cancelled_at is null and expires_at > stopped
+      where user_id = p_owner and status in ('queued','claimed') and expires_at > stopped
         and not exists (select 1 from public.life_device_results r
           where (r.user_id,r.command_id) = (life_device_commands.user_id,life_device_commands.id));
     perform lemma_life.kick_life_stop_push(p_owner,policy.generation);
