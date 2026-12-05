@@ -45,8 +45,12 @@ set local role service_role;
 insert into public.life_device_commands(user_id,device_id,generation,correlation_id,protocol_version,kind,args,expires_at)
   select user_id,app_device_id,0,'trace-fixture',1,'attach','{"attach_ref":"attach-fixture"}',statement_timestamp()+interval '1 minute'
     from public.life_device_keys where purpose = 'device';
-insert into public.life_device_results(user_id,command_id,outcome,payload)
-  select user_id,id,'refused','{}' from public.life_device_commands;
+insert into public.life_device_results(user_id,command_id,outcome,payload,expires_at)
+  select user_id,id,'refused','{}',statement_timestamp()+interval '7 days' from public.life_device_commands;
+insert into public.life_device_commands(user_id,device_id,generation,correlation_id,protocol_version,kind,args,expires_at)
+  values(life_test.id('owner'),:'owner_device_id',0,'no-result',1,'attach','{}',statement_timestamp()+interval '1 minute');
+select life_test.ok((select bool_and(expires_at = completed_at + interval '24 hours') from public.life_device_results),
+  'browser command kind fixes result retention even if the writer supplies an expiry');
 select life_test.denies($sql$
   insert into public.life_device_commands(user_id,device_id,generation,correlation_id,protocol_version,kind,args,expires_at)
     select user_id,app_device_id,9,'trace-fixture',1,'attach','{"attach_ref":"attach-fixture"}',statement_timestamp()+interval '1 minute'
@@ -75,10 +79,44 @@ select life_test.denies(format('select public.life_register_device_key(%L,%L,%L)
 set local role anon;
 select life_test.denies('select * from public.life_device_commands');
 reset role;
+select id as owner_command_id from public.life_device_commands
+  where user_id = life_test.id('owner') and correlation_id = 'trace-fixture' \gset
 update public.life_device_commands set issued_at = statement_timestamp()-interval '2 minutes',
   expires_at = statement_timestamp()-interval '1 minute' where user_id = life_test.id('owner');
 select lemma_life.purge_device_commands();
+select life_test.ok((select count(*) from public.life_device_results) = 2
+  and exists(select 1 from public.life_device_commands where id = :'owner_command_id' and args = '{}'::jsonb)
+  and not exists(select 1 from public.life_device_commands where user_id = life_test.id('owner') and correlation_id = 'no-result'),
+  'a completed result survives its command deadline');
+
+update public.life_device_results set completed_at = statement_timestamp()-interval '23 hours'
+  where user_id = life_test.id('owner');
+select lemma_life.purge_device_commands();
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(not exists(select 1 from public.life_device_commands where id = :'owner_command_id')
+  and exists(select 1 from public.life_device_results where command_id = :'owner_command_id'),
+  'the result remains readable to its owner while the expired command is hidden');
+select life_test.claim('other');
+select life_test.ok(not exists(select 1 from public.life_device_results where command_id = :'owner_command_id'),
+  'a retained result cannot be read by another owner');
+select life_test.claim('owner',true);
+select life_test.ok(not exists(select 1 from public.life_device_results where command_id = :'owner_command_id'),
+  'OAuth tokens cannot read retained results');
+
+reset role;
+update public.life_device_results set completed_at = statement_timestamp()-interval '24 hours'
+  where user_id = life_test.id('owner');
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(not exists(select 1 from public.life_device_results where command_id = :'owner_command_id'),
+  'the result becomes unreadable at its own deadline before the next purge');
+reset role;
+select lemma_life.purge_device_commands();
 select life_test.ok((select count(*) from public.life_device_commands) = 1
-  and (select count(*) from public.life_device_results) = 1,'purge expires commands and cascades results');
+  and (select count(*) from public.life_device_results) = 1
+  and not exists(select 1 from public.life_device_commands where id = :'owner_command_id')
+  and not exists(select 1 from public.life_device_results where command_id = :'owner_command_id'),
+  'the janitor removes the expired result and its command shell');
 rollback;
-\echo OS-L17 device enrollment, RLS and expiry passed
+\echo OS-L17 device enrollment, command expiry and result retention passed

@@ -160,6 +160,7 @@ create table public.life_device_commands (
 );
 create index life_device_commands_device on public.life_device_commands(user_id, device_id, issued_at desc);
 create index life_device_commands_expiry on public.life_device_commands(expires_at);
+create index life_device_commands_session on public.life_device_commands(user_id, session_id) where session_id is not null;
 
 create table public.life_device_results (
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -168,9 +169,11 @@ create table public.life_device_results (
   -- A v1 snapshot can contain 20 fields of 20 choices with 160-character labels.
   payload jsonb not null check (jsonb_typeof(payload) = 'object' and pg_column_size(payload) <= 384 * 1024),
   completed_at timestamptz not null default statement_timestamp() check (isfinite(completed_at)),
+  expires_at timestamptz not null check (isfinite(expires_at) and expires_at > completed_at),
   primary key (user_id, command_id),
   foreign key (user_id, command_id) references public.life_device_commands(user_id, id) on delete cascade
 );
+create index life_device_results_expiry on public.life_device_results(expires_at);
 
 alter table public.life_device_keys enable row level security;
 alter table public.life_device_commands enable row level security;
@@ -185,9 +188,7 @@ create policy life_device_keys_owner_read on public.life_device_keys for select 
 create policy life_device_commands_owner_read on public.life_device_commands for select to authenticated
   using (user_id = (select lemma_life.first_party_owner()) and expires_at > statement_timestamp());
 create policy life_device_results_owner_read on public.life_device_results for select to authenticated
-  using (user_id = (select lemma_life.first_party_owner()) and exists (
-    select 1 from public.life_device_commands c where (c.user_id,c.id) = (life_device_results.user_id,life_device_results.command_id)
-  ));
+  using (user_id = (select lemma_life.first_party_owner()) and expires_at > statement_timestamp());
 
 -- Serialize new device work with the owner's policy epoch and device revocation.
 create function lemma_life.require_active_device(p_owner uuid, p_device uuid, p_generation bigint)
@@ -220,8 +221,50 @@ revoke all on function lemma_life.check_device_command() from public, anon, auth
 create trigger life_device_commands_check_active before insert on public.life_device_commands
   for each row execute function lemma_life.check_device_command();
 
+create function lemma_life.set_device_result_expiry()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  command_kind text;
+begin
+  select c.kind into command_kind from public.life_device_commands c
+    where (c.user_id, c.id) = (new.user_id, new.command_id) for key share;
+  if not found then raise exception 'Unknown Life device command' using errcode = '23503'; end if;
+  -- The current v1/v2 commands are browser operations. Other device results have a seven-day retention window.
+  new.expires_at := new.completed_at + case
+    when command_kind in ('attach','next','snapshot','tabs','history','act','tab') then interval '24 hours'
+    else interval '168 hours'
+  end;
+  return new;
+end
+$$;
+revoke all on function lemma_life.set_device_result_expiry() from public, anon, authenticated, service_role;
+create trigger life_device_results_expire before insert or update of user_id,command_id,completed_at,expires_at
+  on public.life_device_results for each row execute function lemma_life.set_device_result_expiry();
+
 create function lemma_life.purge_device_commands()
-returns void language sql set search_path = '' as $$
-  delete from public.life_device_commands where expires_at <= statement_timestamp();
+returns void language plpgsql set search_path = '' as $$
+declare
+  cutoff timestamptz := statement_timestamp();
+  expired_command record;
+begin
+  delete from public.life_device_results where expires_at <= cutoff;
+
+  -- Keep the command identity until its last result expires. An in-flight result holds a key-share lock.
+  for expired_command in
+    select c.user_id, c.id, c.args <> '{}'::jsonb as has_args from public.life_device_commands c
+      where c.expires_at <= cutoff
+        and (c.args <> '{}'::jsonb or not exists (select 1 from public.life_device_results r
+          where (r.user_id, r.command_id) = (c.user_id, c.id)))
+      for update of c skip locked
+  loop
+    -- Recheck in a fresh snapshot under the lock in case the result arrived during the scan.
+    delete from public.life_device_commands c where (c.user_id, c.id) = (expired_command.user_id, expired_command.id)
+      and not exists (select 1 from public.life_device_results r where (r.user_id, r.command_id) = (c.user_id, c.id));
+    if not found and expired_command.has_args then
+      update public.life_device_commands c set args = '{}'::jsonb
+        where (c.user_id, c.id) = (expired_command.user_id, expired_command.id);
+    end if;
+  end loop;
+end
 $$;
 revoke all on function lemma_life.purge_device_commands() from public, anon, authenticated, service_role;
