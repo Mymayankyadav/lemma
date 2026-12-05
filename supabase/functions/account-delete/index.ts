@@ -2,6 +2,7 @@
 // Storage removal MUST use the Storage API, never DELETE storage.objects SQL.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import {createClient} from 'npm:@supabase/supabase-js@2.118.0';
+import {verifyAppSession} from '../_shared/app-session.ts';
 
 const CONFIRM='DELETE MY ACCOUNT';
 const headers={
@@ -67,11 +68,13 @@ Deno.serve(async(request:Request)=>{
   autoRefreshToken:false,detectSessionInUrl:false}});
  try{
   // No user ID in request body. This verified user is the ONLY deletion target.
-  const token=bearer.slice(7);
-  const identity=await admin.auth.getUser(token);
-  if(identity.error||!identity.data.user)
-   return error(401,'Sign in required');
-  const userId=identity.data.user.id;
+  const session=await verifyAppSession(bearer.slice(7),async token=>{
+   const identity=await admin.auth.getUser(token);
+   return identity.error?null:identity.data.user;
+  });
+  if(session.status!==200)
+   return error(session.status,session.status===403?'Open Lemma to delete your account':'Sign in required');
+  const userId=session.userId;
   const started=await admin.rpc('lemma_begin_account_delete',{p_owner:userId});
   if(started.error)throw Error('Deletion request could not be secured');
   await purgeOwnerStorage(admin,userId);

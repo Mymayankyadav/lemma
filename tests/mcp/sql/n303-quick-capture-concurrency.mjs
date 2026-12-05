@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
 import {setTimeout as wait} from 'node:timers/promises';
+import {authJwt} from './fixtures/auth-jwt.mjs';
 const {default:pg}=await import(process.env.PG_MODULE||'pg');
 const {Client}=pg;
 const host=process.env.N195_PG_SOCKET;
@@ -34,6 +35,7 @@ try{
  }
  await schema.query(`
   create schema auth; create schema extensions; create table auth.users(id uuid primary key);
+  ${authJwt}
   create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('test.uid',true),'')::uuid $$;
   create function extensions.gen_random_bytes(n int) returns bytea language sql as $$ select decode(repeat('00',n),'hex') $$;
   grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
+import {authJwt} from './fixtures/auth-jwt.mjs';
 import {openN191Postgres} from './fixtures/n191-pg-fixture.mjs';
 import {checkTutorInk} from './fixtures/n208-tutor-ink-contract.mjs';
 import {checkRegularTutorConnector} from './fixtures/n201-connector-contract.mjs';
@@ -37,6 +38,7 @@ try {
   if(!(await q('select 1 from pg_roles where rolname=$1',[role])).length)await db.exec('create role '+role);
  }
  await db.exec(`create schema auth; create schema extensions; create table auth.users(id uuid primary key);
+  ${authJwt}
   create function auth.uid() returns uuid language sql as $a$ select coalesce(
     nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,
     nullif(current_setting('test.uid',true),'')::uuid) $a$;
