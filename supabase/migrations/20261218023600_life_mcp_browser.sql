@@ -273,6 +273,13 @@ begin
     where (s.user_id,s.id,s.generation) = (p_owner,chosen_session,policy.generation)
       and d.revoked_at is null and s.ended_at is null and s.expires_at > launched_at and s.mode in ('drive','watch')
     for share of d;
+    -- A native pause can update the session without taking the owner policy lock.
+    -- Pin the current state and budget after the device key, in revocation order.
+    if found and p_op = 'act' then
+      select s.* into session from public.life_browser_sessions s
+      where (s.user_id,s.id,s.device_key_id,s.generation) = (p_owner,chosen_session,session.device_key_id,policy.generation)
+        and s.ended_at is null and s.expires_at > clock_timestamp() for no key update;
+    end if;
     if not found then outcome := 'expired';
     elsif session.client_id is not null and session.client_id <> actor.id then outcome := 'denied';
     elsif p_op = 'attach' then
