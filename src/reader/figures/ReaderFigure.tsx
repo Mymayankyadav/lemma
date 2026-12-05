@@ -102,10 +102,11 @@ function Figure({ figure }: { figure: PreparedFigure }) {
                 const horizontal = key === 'ArrowLeft' || key === 'ArrowRight'
                 const rtl = horizontal && getComputedStyle(event.currentTarget).direction === 'rtl'
                 const delta = (tick - value) * (rtl ? -direction : direction)
-                // The minimum and step offset can cancel near zero.
-                const scale = Math.max(Math.abs(parameter.min), index * parameter.step, Math.abs(tick), Math.abs(value))
+                // Rounding in the step offset and tick position can accumulate.
+                const offset = index * parameter.step
+                const positionScale = Math.max(Math.abs(parameter.min), Math.abs(tick), Math.abs(value))
                 const roundoff = atMinimum || atMaximum ? 0
-                  : Math.min(parameter.step / 4, scale * Number.EPSILON)
+                  : Math.min(parameter.step / 4, positionScale * Number.EPSILON + offset * Number.EPSILON)
                 if (delta <= roundoff) return
               } else if (!(key === 'Home' && atMinimum) && !(key === 'End' && atMaximum)) {
                 return
