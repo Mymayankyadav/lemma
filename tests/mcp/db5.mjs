@@ -1,8 +1,8 @@
 // DB-5 transcription provenance acceptance against isolated PostgreSQL.
 // Never connect to the owner's Supabase project.
 import assert from 'node:assert/strict';
-import {readFile,readdir} from 'node:fs/promises';
 import {oauthProviderSchemaSql} from '../fixtures/oauth-consent/provider-schema.mjs';
+import {readFile,readdir} from 'node:fs/promises';
 const {PGlite}=await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const db=new PGlite();
 const owner='11111111-1111-1111-1111-111111111111';
