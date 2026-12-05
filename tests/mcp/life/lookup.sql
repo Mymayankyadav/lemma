@@ -60,7 +60,12 @@ select life_test.ok(public.life_lookup_claim(owner,phone,task) is not null,'the 
 select life_test.ok(public.life_lookup_complete(owner,phone,task,'{"outcome":"refused","code":"denied"}'),
   'the phone can refuse a lookup') from lookup_test;
 select life_test.ok(pg_temp.lookup_read()#>>'{details,task,status}' = 'completed','a refused Lookup retains terminal task metadata');
-select life_test.ok(pg_temp.lookup_begin('sample-shop') ? 'taskId','the window accepts another reserved call') from generate_series(1,10);
+update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
+select life_test.ok(public.life_lookup_release(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()-interval '1 second')::bigint,gen_random_uuid(),task,null,true)->>'code' = 'expired',
+  'an expiring caller cannot retrieve the queued lookup') from lookup_test;
+select life_test.ok(public.life_lookup_claim(owner,phone,task) is null,'authorization expiry cancels the queued lookup') from lookup_test;
+select life_test.ok(pg_temp.lookup_begin('sample-shop') ? 'taskId','the window accepts another reserved call') from generate_series(1,9);
 select life_test.ok(pg_temp.lookup_begin('sample-shop')->>'code' = 'budget_exceeded','the window budget is enforced atomically');
 reset role;
 create temp table watch_fixture as select *,null::uuid as watch_request,gen_random_uuid() as browser,gen_random_uuid() as call_key from lookup_test;
@@ -80,6 +85,10 @@ update watch_fixture set watch_request = (public.life_mcp_request_access(owner,(
   '{"op":"request","kind":"watch","task":"Read the open page"}')#>>'{value,requestId}')::uuid;
 select life_test.ok(public.life_phone_decide_access(owner,phone,watch_request,true,browser),'phone approves a Watch-only session')
   from watch_fixture;
+reset role;
+update public.life_grants g set expires_at = clock_timestamp()+interval '8 seconds'
+  from watch_fixture f where (g.user_id,g.request_id) = (f.owner,f.watch_request);
+set local role service_role;
 select life_test.ok(public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
   extract(epoch from now()+interval '2 minutes')::bigint,call_key,'browser_read','next',browser,'{}',20000) ? 'command',
   'approved Watch authorization does not require browser Drive consent') from watch_fixture;
@@ -87,6 +96,14 @@ set local role authenticated;
 select life_test.claim('security-fixture');
 select life_test.ok(public.life_security_connection(owner,(chat->>'client')::uuid,'suspend'),'owner suspends the connection') from watch_fixture;
 reset role;
+select life_test.ok((select c.expires_at <= g.expires_at from public.life_device_commands c
+  join lemma_life.browser_calls b on (b.user_id,b.command_id) = (c.user_id,c.id)
+  join public.life_grants g on (g.user_id,g.id) = (b.user_id,b.grant_id)
+  where (b.user_id,b.request_key,b.scope) = (f.owner,f.call_key,'life.watch')),
+  'a command cannot outlive the exact session grant') from watch_fixture f;
+select life_test.ok((select count(*) > 0 from lemma_life.mcp_call_details a
+  where a.user_id=f.owner and a.tool='lookup' and a.outcome='expired'),
+  'the expiring OAuth caller has an audit receipt') from watch_fixture f;
 select life_test.ok((select c.cancelled_at is not null from public.life_device_commands c
   join lemma_life.browser_calls b on (b.user_id,b.command_id) = (c.user_id,c.id)
   where (b.user_id,b.request_key,b.scope) = (f.owner,f.call_key,'life.watch')),

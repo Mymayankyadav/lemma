@@ -49,6 +49,7 @@ test('discovers stateless MCP and returns a private, sorted tool list within 8,0
 test('only a task-capable modern client receives an MCP task and can poll it', async () => {
   const task = {taskId:session,status:'working',ttlMs:120000,pollIntervalMs:2000,
     createdAt:'2026-12-05T08:00:00Z',lastUpdatedAt:'2026-12-05T08:00:00Z'};
+  let refused = false;
   const p = profile({
     call: async () => ({value:{status:'pending',handle:session,task}}),
     task: async (caller,key,op,id) => {
@@ -56,6 +57,7 @@ test('only a task-capable modern client receives an MCP task and can poll it', a
       assert.notEqual(key,id);
       assert.equal(op,'get');
       assert.equal(id,session);
+      if (refused) return {code:'refused',details:{task:{...task,status:'completed'}}};
       return {value:{status:'complete',untrusted:true,summary:'Example',task:{...task,status:'completed'}}};
     },
   });
@@ -72,6 +74,11 @@ test('only a task-capable modern client receives an MCP task and can poll it', a
   const completed = await (await serveLife(request('tasks/get',{taskId:session,_meta}),p)).json();
   assert.equal(completed.result.status,'completed');
   assert.equal(completed.result.result.structuredContent.untrusted,true);
+  refused = true;
+  const declined = await (await serveLife(request('tasks/get',{taskId:session,_meta}),p)).json();
+  assert.equal(declined.result.status,'completed');
+  assert.equal(declined.result.result.isError,true);
+  assert.equal(declined.result.result.structuredContent.code,'refused');
 });
 
 test('negotiates legacy initialization, acknowledges its notification, and accepts a later tool call', async () => {
