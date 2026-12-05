@@ -43,6 +43,7 @@ export const screenRoutes=[
  lazyRoute('/life/browser',createLazyModule(()=>import('../features/life/NavigationPages').then(module=>({default:module.BrowserPage})))),
  lazyRoute('/more',createLazyModule(()=>import('../features/life/NavigationPages').then(module=>({default:module.MorePage})))),
  lazyRoute('/insights/life',createLazyModule(()=>import('../features/life/Progress'))),
+ lazyRoute('/life/weekly',createLazyModule(()=>import('../features/life/brief/Page'))),
  lazyRoute('/life/web',createLazyModule(()=>import('../features/life/web/Page'))),
  lazyRoute('/life/memory',createLazyModule(()=>import('../features/life/memory/Page'))),
 ];

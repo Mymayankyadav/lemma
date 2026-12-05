@@ -30,6 +30,8 @@ export const FLAG_DEFAULTS = {
   life: false,
   /** OS-L13: Study, Life and the experimental Browser navigation. */
   osNav: false,
+  /** OS-L24: optional morning brief and weekly review. */
+  lifeBriefing: false,
   /** Placeholder used by tests to prove the mechanism; remove when the first real flag lands. */
   ciSelfTest: false,
   /** N198: first study and scoped review use the shared server release control. */
@@ -100,7 +102,7 @@ export const FLAG_DEFAULTS = {
   atlasAgendaV1: true,
 } as const satisfies Record<string, boolean>;
 /** N301/N302/N304 (Owner): Beta testing devices get every Money capability and the + menu. */
-const betaDefaults = {...FLAG_DEFAULTS, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, lifeCapture:true, life:true, osNav:true};
+const betaDefaults = {...FLAG_DEFAULTS, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, lifeCapture:true, life:true, osNav:true, lifeBriefing:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 

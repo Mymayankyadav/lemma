@@ -48,6 +48,7 @@ import {useTodayDay} from './useTodayDay';
 import './today.css';
 
 const StudyDetails=retryNamed(()=>import('../../adaptive/panels/LearningDetails'),module=>module.StudyModelDetailsContent);
+const MorningBrief=retryNamed(()=>import('../../life/brief/View'),module=>module.MorningBrief);
 const BlockSheet=retryLazy(()=>import('../../calendar/block-sheet/BlockSheet'));
 const DesktopDayGrid=retryLazy(()=>import('../../calendar/v7/DayGrid'));
 function SubjectChip({subject,name}:{subject:Subject;name:string}){
@@ -69,6 +70,7 @@ export default function V7Today(){
  const zone=settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
  const day=localDay(zone,date);
  const blockOpener=useRef<HTMLElement|null>(null);
+ const [briefOpen,setBriefOpen]=useState(false);
  const [editingBlock,setEditingBlock]=useState<CalendarBlockRecord|null>(null);
  const [busy,setBusy]=useState(false),[actionError,setActionError]=useState(''),[quick,setQuick]=useState(false);
  const [intention,setIntention]=useState(''),[pathId,setPathId]=useState<string|null>(null);
@@ -270,6 +272,7 @@ export default function V7Today(){
    </Link>}
    {!beta&&dailyTargets}
    {lifeEnabled&&!hideLife&&<LifeTodayCard life={home.data?.life} money={money} zone={zone}/>}
+   {isFlagOn('lifeBriefing')&&!hideLife&&<div><Button variant="secondary" onClick={()=>setBriefOpen(true)}>Morning brief</Button></div>}
    {!lifeEnabled&&!beta&&money&&<MoneyTodayCard card={money}/>}
    {!beta&&(needs.total>0||pending>0)&&<section className="v7-card v7-today-needs" aria-label="Needs you">
     <h2>Needs you</h2>
@@ -305,6 +308,9 @@ export default function V7Today(){
     onAdjust={(block,patch)=>{void act(()=>getStudyApi().updateCalendarBlock(block.id,block.version,patch));}}
     onDropDay={()=>{}} onSwipe={()=>navigate('/calendar?view=day&date='+day)}/></Suspense>
   </aside>}
+  {briefOpen&&isFlagOn('lifeBriefing')&&<Suspense fallback={<p role="status">Opening Life brief…</p>}>
+   <MorningBrief onClose={()=>setBriefOpen(false)}/>
+  </Suspense>}
   {editingBlock&&<Suspense fallback={null}><BlockSheet v7 focusTitle returnTarget={()=>blockOpener.current} block={editingBlock} date={day} zone={zone}
    onClose={()=>setEditingBlock(null)} onRefresh={()=>{void reload();}}
    onShowInCalendar={(block,draft)=>openCalendarAfterSheet(()=>setEditingBlock(null),()=>{
