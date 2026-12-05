@@ -14,6 +14,8 @@ import {surfaceBetaEnabled} from './app/surfaceBetaPreference';
  * never honour overrides, so rolling a flag back there is a reviewed PR that changes its default.
  */
 export const FLAG_DEFAULTS = {
+  /** OS-L29: Reader is available to Beta testing devices as reader surfaces land. */
+  reader: false,
   /** N261: Money is Build work. Each capability needs its own release qualification. */
   money: false,
   moneySupplies: false,
@@ -96,7 +98,7 @@ export const FLAG_DEFAULTS = {
   oauthConsent: false,
 } as const satisfies Record<string, boolean>;
 /** Beta testing devices get features in Build. */
-const betaDefaults = {...FLAG_DEFAULTS, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true};
+const betaDefaults = {...FLAG_DEFAULTS, reader:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 
