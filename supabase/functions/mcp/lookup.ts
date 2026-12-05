@@ -1,0 +1,81 @@
+import contract from '../../../contracts/v1/lookup.schema.json' with {type:'json'};
+import {phonePayload} from './browser-wire.ts';
+import {waitForPhone, type NotifyLifeAccess, type RelayTiming} from './browser-relay.ts';
+import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-gateway.ts';
+import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
+import {isObject, uuid, type JsonObject} from './life-schema.ts';
+
+export const validLookupInput = phonePayload(contract,contract.$id);
+export const validLookupResult = phonePayload(contract.$defs.Result,contract.$id);
+
+/** Recipes only accept the named scalar inputs defined by the phone contract. */
+function lookupInputs(args: JsonObject) {
+  const inputs = Object.entries(isObject(args.args) ? args.args : {}).map(([name,value]) => ({
+    name,value:{type:typeof value === 'string' ? 'text' : typeof value === 'number' ? 'integer' : 'boolean',value},
+  }));
+  if (args.page !== undefined) {
+    if (inputs.some(input => input.name === 'page')) return null;
+    inputs.push({name:'page',value:{type:'integer',value:args.page}});
+  }
+  return validLookupInput({recipe_id:'recipe',inputs}) ? inputs : null;
+}
+
+function lookupProjection(data: JsonObject): LifeCallResult {
+  const original = lifeOutcome(data);
+  if (!('value' in original) || original.value.status !== 'complete') return original;
+  const {wire,source} = original.value;
+  if (!isObject(wire) || !validLookupResult(wire) || wire.outcome !== 'done') return {code:'refused'};
+  return {value:{status:'complete', source, summary:wire.summary, untrusted:true,
+    ...(isObject(original.value.task) ? {task:original.value.task} : {}),
+  }};
+}
+
+async function pollLookup(db: LifeDatabase, caller: OAuthCaller, handle: string, signal: AbortSignal) {
+  return lifeRpc(db,'life_lookup_poll',{...lifeCallerArgs(caller),p_task:handle},signal);
+}
+
+async function releaseLookup(db: LifeDatabase, caller: OAuthCaller, key: string, handle: string, observed: JsonObject,
+  signal: AbortSignal) {
+  return lookupProjection(await lifeRpc(db,'life_lookup_release',{
+    ...lifeCallerArgs(caller),p_request_key:key,p_task:handle,
+    p_observed: observed.state === 'result' ? observed.result : null,
+    p_result_valid: observed.state !== 'result' || validLookupResult(observed.result),
+  },signal));
+}
+
+export async function lookup(db: LifeDatabase, caller: OAuthCaller, key: string, args: JsonObject, signal: AbortSignal,
+  clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
+  const start = await lifeRpc(db,'life_lookup_begin',{
+    ...lifeCallerArgs(caller),p_request_key:key,p_source:args.source,p_action:args.action,p_inputs:lookupInputs(args),
+  },signal);
+  if (typeof start.taskId !== 'string' || !uuid.test(start.taskId)) {
+    const response = lifeOutcome(start);
+    if ('code' in response && response.code === 'waiting_for_owner' && response.details?.notify === true) {
+      const {notify: _, ...details} = response.details;
+      const id = details.requestId;
+      if (notify && typeof id === 'string' && uuid.test(id)) await notify(caller.owner,id,signal).catch(() => {});
+      return {code:response.code,details};
+    }
+    return response;
+  }
+  const handle = start.taskId;
+  const observed = await waitForPhone(async () => {
+    const state = await pollLookup(db,caller,handle,signal);
+    return state.state === 'pending' ? undefined : state;
+  },2_000,signal,clock);
+  return releaseLookup(db,caller,key,handle,observed ?? {state:'pending'},signal);
+}
+
+export async function lookupStatus(db: LifeDatabase, caller: OAuthCaller, key: string, handle: string, signal: AbortSignal) {
+  return releaseLookup(db,caller,key,handle,await pollLookup(db,caller,handle,signal),signal);
+}
+
+export async function lookupCancel(db: LifeDatabase, caller: OAuthCaller, key: string, handle: string, signal: AbortSignal) {
+  return lifeOutcome(await lifeRpc(db,'life_lookup_cancel',{
+    ...lifeCallerArgs(caller),p_request_key:key,p_task:handle,
+  },signal));
+}
+
+export async function accessWithSources(db: LifeDatabase, caller: OAuthCaller, key: string, signal: AbortSignal) {
+  return lifeOutcome(await lifeRpc(db,'life_mcp_status',{...lifeCallerArgs(caller),p_request_key:key},signal));
+}

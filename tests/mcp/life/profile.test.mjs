@@ -17,7 +17,7 @@ const profile = overrides => ({enabled: true, issuer, resource, verify: async to
 function request(method, params, {version = modern, headerOverrides, path = resource, notification = false} = {}) {
   const headers = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream',
     'Authorization': 'Bearer a.b.c', 'Mcp-Method': method, ...(version ? {'MCP-Protocol-Version': version} : {}),
-    ...(typeof params?.name === 'string' ? {'Mcp-Name': params.name} : {}), ...headerOverrides};
+    ...(typeof (params?.name ?? params?.taskId) === 'string' ? {'Mcp-Name': params.name ?? params.taskId} : {}), ...headerOverrides};
   const metadata = version === legacy || !version ? {} : {
     _meta: {'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {}},
   };
@@ -40,10 +40,38 @@ test('discovers stateless MCP and returns a private, sorted tool list within 8,0
   const {result: listed} = JSON.parse(body);
   const names = listed.tools.map(tool => tool.name);
   assert.deepEqual(names, names.toSorted());
-  for (const name of ['access', 'life_context', 'life_get', 'life_search', 'propose']) assert.ok(names.includes(name));
+  assert.deepEqual(names,['access','browser_act','browser_read','life_context','life_get','life_search','lookup','propose']);
   assert.equal(listed.cacheScope, 'private');
   assert.equal(listed.ttlMs, 86_400_000);
   assert.equal(listed.resultType, 'complete');
+});
+
+test('only a task-capable modern client receives an MCP task and can poll it', async () => {
+  const task = {taskId:session,status:'working',ttlMs:120000,pollIntervalMs:2000,
+    createdAt:'2026-12-05T08:00:00Z',lastUpdatedAt:'2026-12-05T08:00:00Z'};
+  const p = profile({
+    call: async () => ({value:{status:'pending',handle:session,task}}),
+    task: async (caller,key,op,id) => {
+      assert.equal(caller.client,client);
+      assert.notEqual(key,id);
+      assert.equal(op,'get');
+      assert.equal(id,session);
+      return {value:{status:'complete',untrusted:true,summary:'Example',task:{...task,status:'completed'}}};
+    },
+  });
+  const args = {name:'lookup',arguments:{source:'example',action:'search'}};
+  const ordinary = await (await serveLife(request('tools/call',args),p)).json();
+  assert.equal(ordinary.result.resultType,'complete');
+  assert.equal(ordinary.result.structuredContent.handle,session);
+  const _meta = {'io.modelcontextprotocol/protocolVersion': modern, 'io.modelcontextprotocol/clientCapabilities': {
+    extensions:{'io.modelcontextprotocol/tasks':{}},
+  }};
+  const offered = await (await serveLife(request('tools/call',{...args,_meta}),p)).json();
+  assert.equal(offered.result.resultType,'task');
+  assert.deepEqual(offered.result.task,task);
+  const completed = await (await serveLife(request('tasks/get',{taskId:session,_meta}),p)).json();
+  assert.equal(completed.result.status,'completed');
+  assert.equal(completed.result.result.structuredContent.untrusted,true);
 });
 
 test('negotiates legacy initialization, acknowledges its notification, and accepts a later tool call', async () => {

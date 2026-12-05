@@ -27,6 +27,10 @@ function inline(schema: InputSchema, uri: string): InputSchema {
 
 const commandSchema = inline(command as unknown as Contract,command.$id);
 const resultSchema = inline(result as unknown as Contract,result.$id);
+export function phonePayload(schema: unknown, document: string) {
+  const projection = inline(schema as InputSchema,document);
+  return (wire: unknown) => matchesInput(projection,wire);
+}
 export const validDeviceCommand = (wire: unknown) => matchesInput(commandSchema,wire);
 export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire);
 

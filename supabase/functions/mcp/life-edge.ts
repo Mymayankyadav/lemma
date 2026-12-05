@@ -1,7 +1,17 @@
 import {adminClient} from './db.ts';
 import {callLife} from './life-gateway.ts';
 import {serveLife} from './life-profile.ts';
-import {relayBrowser, requestLifeAccess} from './browser-relay.ts';
+import {relayBrowser, requestLifeAccess, type NotifyLifeAccess} from './browser-relay.ts';
+import {lookup, lookupStatus, lookupCancel, accessWithSources} from './lookup.ts';
+
+const notifyLifeAccess: NotifyLifeAccess = async (owner,requestId,signal) => {
+  const secret = Deno.env.get('PUSH_SHARED_SECRET');
+  if (!secret) return;
+  await fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/push',{
+    method:'POST',headers:{'Content-Type':'application/json','X-Push-Secret':secret},
+    body:JSON.stringify({lifeAccess:{owner,requestId}}),signal:AbortSignal.any([signal,AbortSignal.timeout(4_000)]),
+  });
+};
 
 export function serveLifeEdge(req: Request): Response | Promise<Response> {
   if (Deno.env.get('LIFE_MCP_ENABLED') !== 'true') return new Response(null, {status: 404, headers: {'Cache-Control': 'no-store'}});
@@ -17,16 +27,15 @@ export function serveLifeEdge(req: Request): Response | Promise<Response> {
       const {data, error} = await db.auth.getClaims(token);
       return error ? null : data?.claims;
     },
+    task: (caller,key,op,id,signal) => op === 'cancel' ? lookupCancel(db,caller,key,id,signal) : lookupStatus(db,caller,key,id,signal),
     async call(caller,key,tool,args,signal) {
+      if (tool === 'lookup') return lookup(db,caller,key,args,signal,undefined,notifyLifeAccess);
+      if (tool === 'access' && args.op === 'status') {
+        return typeof args.handle === 'string' ? lookupStatus(db,caller,key,args.handle,signal) :
+          accessWithSources(db,caller,key,signal);
+      }
       if (tool === 'browser_read' || tool === 'browser_act') return relayBrowser(db,caller,key,tool,args,signal);
-      if (tool === 'access' && args.op === 'request') return requestLifeAccess(db,async (owner,requestId,signal) => {
-        const secret = Deno.env.get('PUSH_SHARED_SECRET');
-        if (!secret) return;
-        await fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/push',{
-          method:'POST',headers:{'Content-Type':'application/json','X-Push-Secret':secret},
-          body:JSON.stringify({lifeAccess:{owner,requestId}}),signal:AbortSignal.any([signal,AbortSignal.timeout(4_000)]),
-        });
-      },caller,key,args,signal);
+      if (tool === 'access' && args.op === 'request') return requestLifeAccess(db,notifyLifeAccess,caller,key,args,signal);
       return callLife(db,caller,key,tool,args,signal);
     },
   });

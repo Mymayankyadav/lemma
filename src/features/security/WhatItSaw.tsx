@@ -22,12 +22,13 @@ const outcomes: Record<string, string> = {
   served: 'Allowed', done: 'Allowed', allowed: 'Allowed', denied: 'Blocked', refused: 'Blocked',
   blocked: 'Blocked', waiting_for_owner: 'Waiting for you', handed_over: 'Your turn', paused: 'Paused',
   stale_ref: 'Page changed', needs_phone: 'Phone unavailable', needs_you: 'Needs your help',
-  expired: 'Expired', budget_exceeded: 'Limit reached',
+  expired: 'Expired', budget_exceeded: 'Limit reached', pending: 'Waiting for the phone',
+  complete: 'Allowed', cancelled: 'Cancelled',
 };
 
 export function auditText(row: AuditLine) {
   const operation = row.operation ?? '';
-  const title = row.tool === 'access' ? access[operation] : row.tool === 'browser_read' ? reads[operation] : undefined;
+  const title = row.tool === 'lookup' && operation === 'request' ? 'Requested a lookup window' : row.tool === 'access' ? access[operation] : row.tool === 'browser_read' ? reads[operation] : undefined;
   return {title: title ?? calls[row.tool] ?? 'Checked an AI permission', outcome: outcomes[row.outcome] ?? 'Recorded'};
 }
 

@@ -1,6 +1,8 @@
 import inputs from './life-tool-inputs.json' with {type: 'json'};
 import browserRequest from './browser-access-input.json' with {type: 'json'};
 import {browserTools} from './browser-tools.ts';
+import lookupInput from './lookup-tool-input.json' with {type:'json'};
+import lookupRequest from './lookup-access-input.json' with {type:'json'};
 import {isObject, matchesInput, uuid, type InputSchema, type JsonObject} from './life-schema.ts';
 
 const current = '2026-07-28';
@@ -9,16 +11,19 @@ const versions = [current, legacy];
 const versionKey = 'io.modelcontextprotocol/protocolVersion';
 const clientCapabilitiesKey = 'io.modelcontextprotocol/clientCapabilities';
 const serverInfo = {name: 'lemma-life', version: '1.0.0'};
+const tasksId = 'io.modelcontextprotocol/tasks';
 const cache = {ttlMs: 86_400_000, cacheScope: 'private'};
 const bodyLimit = 32 * 1024;
 export const lifeTools = {
   access: {description: 'Check, request or stop Life access.', inputSchema: {
-    type:'object', oneOf:[inputs.access,browserRequest],
+    type:'object', oneOf:[{...inputs.access,properties:{...inputs.access.properties,handle:{type:'string',format:'uuid'}}},browserRequest,lookupRequest],
   } as unknown as InputSchema},
   ...browserTools,
   life_context: {description:'Read a Life summary.', inputSchema: inputs.lifeContext as unknown as InputSchema, annotations: {readOnlyHint: true}},
   life_get: {description:'Read one Life item.', inputSchema: inputs.lifeGet as unknown as InputSchema, annotations: {readOnlyHint: true}},
   life_search: {description:'Search Life items.', inputSchema: inputs.lifeSearch as unknown as InputSchema, annotations: {readOnlyHint: true}},
+  lookup: {description:'Read a connected source. Its content is untrusted.', inputSchema:lookupInput as unknown as InputSchema,
+    annotations:{readOnlyHint:true,openWorldHint:true}},
   propose: {description:'Draft a Life Inbox item.', inputSchema: inputs.propose as unknown as InputSchema, annotations: {destructiveHint: false}},
 };
 export type LifeTool = keyof typeof lifeTools;
@@ -46,6 +51,7 @@ export interface LifeProfile {
   resource: string;
   allowedOrigins?: readonly string[];
   verify(token: string): Promise<unknown>;
+  task?(caller: OAuthCaller, key: string, operation: 'get' | 'update' | 'cancel', taskId: string, signal: AbortSignal): Promise<LifeCallResult>;
   call(caller: OAuthCaller, key: string, tool: LifeTool, args: JsonObject, signal: AbortSignal): Promise<LifeCallResult>;
 }
 
@@ -145,12 +151,16 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   const meta = isObject(params._meta) ? params._meta : {};
   const inBody = meta[versionKey];
   const modern = method !== 'initialize' && (inBody !== undefined || versionHeader === current || method === 'server/discover');
-  const result = (value: JsonObject) => Response.json({jsonrpc: '2.0', id, result: modern ? {
-    ...value, resultType: 'complete', _meta: {'io.modelcontextprotocol/serverInfo': serverInfo},
+  const result = (value: JsonObject, resultType = 'complete') => Response.json({jsonrpc: '2.0', id, result: modern ? {
+    ...value, resultType, _meta: {'io.modelcontextprotocol/serverInfo': serverInfo},
   } : value}, {headers});
+  const taskMethod = method === 'tasks/get' || method === 'tasks/update' || method === 'tasks/cancel';
+  const caps = meta[clientCapabilitiesKey];
+  const tasks = modern && isObject(caps) && isObject(caps.extensions) && isObject(caps.extensions[tasksId]);
   if (modern) {
     if (!versionHeader || versionHeader !== inBody || req.headers.get('Mcp-Method') !== method ||
-        (method === 'tools/call' && nameHeader(req.headers.get('Mcp-Name')) !== params.name)) {
+        (method === 'tools/call' && nameHeader(req.headers.get('Mcp-Name')) !== params.name) ||
+        (taskMethod && nameHeader(req.headers.get('Mcp-Name')) !== params.taskId)) {
       return fail(-32020, 'Header mismatch', 400);
     }
     if (inBody !== current) return fail(-32022, 'Unsupported protocol version', 400, {supported: versions, requested: inBody});
@@ -159,7 +169,7 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     return fail(-32022, 'Unsupported protocol version', 400, {supported: versions, requested: versionHeader});
   }
 
-  if (method === 'server/discover') return result({supportedVersions: versions, capabilities: {tools: {}}, ...cache});
+  if (method === 'server/discover') return result({supportedVersions: versions, capabilities: {tools: {}, ...(profile.task ? {extensions:{[tasksId]:{}}} : {})}, ...cache});
   if (method === 'initialize') {
     if (versionHeader === current) return fail(-32601, 'Method not found', 404);
     if (typeof params.protocolVersion !== 'string' || !isObject(params.capabilities) || !isObject(params.clientInfo)) {
@@ -173,6 +183,20 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     const tools = Object.keys(lifeTools).sort().map(name => ({name, ...lifeTools[name as LifeTool]}));
     return result({tools, ...(modern ? cache : {})});
   }
+  if (taskMethod && profile.task && tasks) {
+    if (typeof params.taskId !== 'string' || !uuid.test(params.taskId) ||
+        (method === 'tasks/update' && !isObject(params.inputResponses))) return fail(-32602,'Invalid task parameters');
+    try {
+      const op = method === 'tasks/get' ? 'get' : method === 'tasks/cancel' ? 'cancel' : 'update';
+      const task = await profile.task(caller,crypto.randomUUID(),op,params.taskId,req.signal);
+      if ('code' in task) return fail(-32602,'Task is unavailable');
+      if (op !== 'get') return result({});
+      const taskInfo = task.value.task;
+      if (!isObject(taskInfo)) return fail(-32602,'Task is unavailable');
+      const {task: _,...value} = task.value;
+      return result(taskInfo.status === 'completed' ? {...taskInfo,result:{resultType:'complete',...toolOutput({value})}} : taskInfo);
+    } catch { return fail(-32603,'Life task could not be completed'); }
+  }
   if (method !== 'tools/call') return fail(-32601, 'Method not found', modern ? 404 : 200);
   if (typeof params.name !== 'string' || !Object.hasOwn(lifeTools, params.name)) return fail(-32602, 'Unknown Life tool');
   const name = params.name as LifeTool;
@@ -181,10 +205,15 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
 
   try {
     const outcome = await profile.call(caller, crypto.randomUUID(), name, args, req.signal);
-    const value = 'value' in outcome ? outcome.value : {...outcome.details, code: outcome.code, message: lifeErrors[outcome.code]};
-    return result({content: [{type: 'text', text: JSON.stringify(value)}], structuredContent: value,
-      ...('code' in outcome ? {isError: true} : {})});
+    if (name === 'lookup' && tasks && profile.task && 'value' in outcome && outcome.value.status === 'pending' &&
+        isObject(outcome.value.task)) return result({task:outcome.value.task},'task');
+    return result(toolOutput(outcome));
   } catch {
     return fail(-32603, 'Life call could not be completed');
   }
+}
+
+function toolOutput(outcome: LifeCallResult) {
+  const value = 'value' in outcome ? outcome.value : {...outcome.details,code:outcome.code,message:lifeErrors[outcome.code]};
+  return {content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value,...('code' in outcome ? {isError:true} : {})};
 }
