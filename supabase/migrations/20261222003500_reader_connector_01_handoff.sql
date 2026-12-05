@@ -77,17 +77,29 @@ language sql stable set search_path='' as $enabled$
   )
 $enabled$;
 
--- Lock the connector identity before the session so rotation, stop and a write
--- cannot cross the same authorization boundary in different orders.
-create function public.reader_connector_secret(p_owner uuid,p_hash text) returns text
+-- Serialize handoff commands independently of settings and domain rows. The
+-- connector reconfirms the credential after domain work to match the source
+-- deletion/telemetry lock order and roll back if rotation won the race.
+create function public.reader_handoff_lock(p_owner uuid) returns void
+language sql strict set search_path='' as $lock$
+  select pg_advisory_xact_lock(hashtextextended('lemma:reader-handoff:v1:'||p_owner,0))
+$lock$;
+
+create function public.reader_connector_secret(p_owner uuid,p_hash text,p_confirm boolean default false) returns text
 language plpgsql set search_path='' as $secret$
 declare secret text;
 begin
   if current_setting('role',true) is distinct from 'service_role' or not public.reader_connector_enabled(p_owner) then
     raise exception 'Reader unavailable' using errcode='42501';
   end if;
-  select s.connector_secret into secret from public.settings s
-    where s.user_id=p_owner and encode(sha256(convert_to(s.connector_secret,'UTF8')),'hex')=p_hash for update;
+  if p_confirm then
+    select s.connector_secret into secret from public.settings s
+      where s.user_id=p_owner and encode(sha256(convert_to(s.connector_secret,'UTF8')),'hex')=p_hash for share;
+  else
+    perform public.reader_handoff_lock(p_owner);
+    select s.connector_secret into secret from public.settings s
+      where s.user_id=p_owner and encode(sha256(convert_to(s.connector_secret,'UTF8')),'hex')=p_hash;
+  end if;
   if not found or not public.reader_connector_enabled(p_owner) then
     raise exception 'Reader unavailable' using errcode='42501';
   end if;
@@ -106,7 +118,7 @@ begin
     join public.sources s on (s.user_id,s.id)=(h.user_id,h.source_id)
     join public.projects p on (p.user_id,p.id)=(s.user_id,s.project_id)
     where h.user_id=p_owner and h.grant_hash=public.reader_handoff_verifier(p_secret,p_code)
-      and p.status<>'archived' and not p.system for no key update of h;
+      and p.status<>'archived' and not p.system;
   if not found or handoff.revoked_at is not null or handoff.expires_at<=clock_timestamp() then
     raise exception 'Reader handoff unavailable' using errcode='42501';
   end if;
@@ -147,6 +159,7 @@ begin
   if operation<>'stop' and not public.reader_connector_enabled(owner_id) then
     raise exception 'Reader unavailable' using errcode='42501';
   end if;
+  if operation<>'status' then perform public.reader_handoff_lock(owner_id); end if;
   if operation='start' then
     book_id:=(p->>'sourceId')::uuid;
     if not exists(select 1 from public.reader_sections s join public.sources b on b.user_id=s.user_id and b.id=s.source_id
@@ -154,18 +167,13 @@ begin
         where s.user_id=owner_id and s.source_id=book_id and s.active and project.status<>'archived' and not project.system) then
       raise exception 'Reader book unavailable' using errcode='42501';
     end if;
-    select s.connector_secret into secret from public.settings s where s.user_id=owner_id for update;
+    select s.connector_secret into secret from public.settings s where s.user_id=owner_id;
     if secret is null or secret !~* '^[a-f0-9]{48}$' then
       raise exception 'Set up the study connector before sharing a book' using errcode='22023';
     end if;
   else
     handoff_id:=(p->>'id')::uuid;
-    if operation='stop' then
-      perform 1 from public.settings s where s.user_id=owner_id for update;
-      select * into handoff from public.reader_handoffs h where h.user_id=owner_id and h.id=handoff_id for no key update;
-    else
-      select * into handoff from public.reader_handoffs h where h.user_id=owner_id and h.id=handoff_id;
-    end if;
+    select * into handoff from public.reader_handoffs h where h.user_id=owner_id and h.id=handoff_id;
     if not found then raise exception 'Reader handoff unavailable' using errcode='42501'; end if;
     if operation='status' then
       if not exists(select 1 from public.settings s where s.user_id=owner_id
@@ -184,12 +192,16 @@ begin
       if not found or handoff.grant_hash is distinct from public.reader_handoff_verifier(secret,code) then
         raise exception 'Reader handoff unavailable' using errcode='42501';
       end if;
+      perform 1 from public.settings s where s.user_id=owner_id and s.connector_secret=secret for share;
+      if not found then raise exception 'Reader handoff unavailable' using errcode='42501'; end if;
       return case when handoff.revoked_at is null and handoff.expires_at>clock_timestamp()
         then result||jsonb_build_object('code',code) else public.reader_handoff_state(handoff) end;
     end if;
     return result;
   end if;
   if operation='start' then
+    perform 1 from public.sources s where (s.user_id,s.id)=(owner_id,book_id) for key share;
+    if not found then raise exception 'Reader book unavailable' using errcode='42501'; end if;
     code:=public.reader_handoff_code(secret,op_id);
     update public.reader_handoffs h set revoked_at=clock_timestamp() where h.user_id=owner_id
       and h.source_id=book_id and h.revoked_at is null and h.expires_at>clock_timestamp();
@@ -198,8 +210,11 @@ begin
         clock_timestamp()+interval '10 minutes',
         (select r.section_id from public.reader_positions r where r.user_id=owner_id and r.source_id=book_id))
       returning * into handoff;
+    perform 1 from public.settings s where s.user_id=owner_id and s.connector_secret=secret for share;
+    if not found then raise exception 'Reader handoff unavailable' using errcode='42501'; end if;
   elsif handoff.revoked_at is null then
     update public.reader_handoffs h set revoked_at=clock_timestamp() where h.id=handoff.id returning * into handoff;
+    if not found then raise exception 'Reader handoff unavailable' using errcode='42501'; end if;
   end if;
   result:=public.lemma_trusted_receipt_finish(owner_id,op_id,'reader_handoffs',p,public.reader_handoff_state(handoff));
   return case when operation='start' then result||jsonb_build_object('code',code) else result end;
@@ -224,7 +239,7 @@ create trigger reader_connector_move after insert or update on public.reader_pos
   for each row execute function public.reader_connector_record_move();
 
 revoke all on function public.reader_handoff_code(text,uuid),public.reader_handoff_verifier(text,text),
-  public.reader_connector_enabled(uuid),public.reader_connector_secret(uuid,text),
+  public.reader_connector_enabled(uuid),public.reader_handoff_lock(uuid),public.reader_connector_secret(uuid,text,boolean),
   public.reader_active_handoff(uuid,text,text),public.reader_handoff_state(public.reader_handoffs),
   public.reader_connector_record_move() from public,anon,authenticated,service_role;
 revoke all on function public.reader_handoff_command(jsonb) from public,anon,service_role;

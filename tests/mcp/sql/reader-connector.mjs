@@ -269,12 +269,59 @@ try {
   await f.q("update public.reader_handoffs set expires_at=clock_timestamp()-interval '1 second' where id=$1",[fresh.id]);
   await assert.rejects(sqlConnector(fresh.code,{operation:'next'}),{code:'42501'});
   const rotating=await appHandoff({...start,operationId:randomUUID()});
-  await f.q('update public.settings set connector_secret=$2 where user_id=$1',[alice.owner,randomUUID().replaceAll('-','')+'1'.repeat(16)]);
+  const newSecret=randomUUID().replaceAll('-','')+'1'.repeat(16);
+  const rotateSql='update public.settings set connector_secret=$2 where user_id=$1';
+  if (f.db.native) {
+    // Force the connector to wait on the source while an ordinary deletion or
+    // rotation still has work to do in the other transaction.
+    const raceSource=async (sourceId, mutate, code, turn)=>{
+      const locked=Promise.withResolvers(), release=Promise.withResolvers(), claimant=Promise.withResolvers();
+      const writer=f.db.transaction(async client=>{
+        await client.query('select id from public.sources where user_id=$1 and id=$2 for update',[alice.owner,sourceId]);
+        locked.resolve();
+        await release.promise;
+        await mutate(client);
+      });
+      writer.catch(locked.reject);
+      await locked.promise;
+      const pending=f.db.transaction(async client=>{
+        await client.query('set local role service_role');
+        claimant.resolve(client.processID);
+        return client.query(connectSql,[alice.owner,aliceHash,code,turnCommand('claim',1,{},turn)]);
+      }).then(()=>null,error=>{claimant.reject(error);return error.code;});
+      try {
+        const pid=await claimant.promise;
+        let blocked=false;
+        for (let attempt=0;attempt<200&&!blocked;attempt++) {
+          blocked=await f.value('select cardinality(pg_blocking_pids($1))>0 as value',[pid]);
+          if (!blocked) await delay(20);
+        }
+        assert.equal(blocked,true,'the source transaction must block the claim');
+      } finally {release.resolve();}
+      const [,rejection]=await Promise.all([writer,pending]);
+      assert.equal(rejection,'42501');
+    };
+    const otherSection=await f.value('select id as value from public.reader_sections where user_id=$1 and source_id=$2',[alice.owner,otherBook]);
+    const otherTurn=await f.call(alice.owner,readerCommand('reader_turns','ask',otherBook,0,{}, {
+      ...passage,section_id:otherSection,question:'Can you still read this?',
+    }));
+    const otherGrant=await appHandoff({...start,sourceId:otherBook,operationId:randomUUID()});
+    await raceSource(otherBook,async client=>{
+      await client.query('delete from public.sources where user_id=$1 and id=$2',[alice.owner,otherBook]);
+      await client.query('update public.settings set connector_last_seen_at=now() where user_id=$1',[alice.owner]);
+    },otherGrant.code,otherTurn.changed[0].id);
+    const rotationTurn=(await ask('question')).changed[0].id;
+    await raceSource(book,client=>client.query(rotateSql,[alice.owner,newSecret]),rotating.code,rotationTurn);
+    assert.equal(await f.value('select state as value from public.reader_turns where id=$1',[rotationTurn]),'waiting');
+    assert.equal(await f.value('select count(*)::int as value from public.reader_connector_claims where turn_id=$1',[rotationTurn]),0);
+  } else {
+    await f.q(rotateSql,[alice.owner,newSecret]);
+  }
   assert.equal((await appHandoff({operation:'status',id:rotating.id})).state,'stopped');
   await assert.rejects(read({what:'reader_books'}),/unavailable/i);
   await assert.rejects(service(()=>f.value('select public.reader_connector_access($1,$2) as value',[alice.owner,aliceHash])),{code:'42501'});
   await assert.rejects(sqlConnector(rotating.code,{operation:'next'}),{code:'42501'});
   await assert.rejects(sqlConnector(rotating.code,{operation:'next'},alice.owner,hash(await secret(alice.owner))),{code:'42501'});
   console.log('PASS reader grants, owner checks, limits, all reads and edits, expiry and scripted ask/next/claim/reply/undo');
-  if(f.db.native)console.log('PASS independent PostgreSQL claim race with lock contention');
+  if(f.db.native)console.log('PASS independent PostgreSQL races for claims, deletion and credential rotation');
 } finally {await f.db.close();}

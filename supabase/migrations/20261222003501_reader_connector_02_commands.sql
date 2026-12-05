@@ -125,7 +125,9 @@ begin
       update public.reader_handoffs h set connected_at=coalesce(h.connected_at,stamp),expires_at=stamp+interval '10 minutes',
         section_id=coalesce(move.section_id,turn.section_id,h.section_id),last_move_no=greatest(h.last_move_no,coalesce(move.no,0))
         where h.id=handoff.id returning * into handoff;
+      if not found then raise exception 'Reader handoff unavailable' using errcode='42501'; end if;
     end if;
+    perform public.reader_connector_secret(p_owner,p_connector_hash,true);
     return jsonb_build_object('sourceId',handoff.source_id,'sectionId',handoff.section_id,
       'event',event,'cursor',after_move::text,'expiresAt',handoff.expires_at);
   end if;
@@ -143,7 +145,10 @@ begin
   end if;
   request:=p_command||jsonb_build_object('handoffId',handoff.id);
   response:=public.lemma_trusted_receipt_begin(p_owner,op_id,'reader_turn_connector',request);
-  if response is not null then return response; end if;
+  if response is not null then
+    perform public.reader_connector_secret(p_owner,p_connector_hash,true);
+    return response;
+  end if;
   -- Match the ordinary reader command and undo lock order before taking row locks.
   lock table public.reader_check_answers,public.reader_checks,public.reader_figures,public.reader_layers,
     public.reader_marks,public.reader_plans,public.reader_sections,public.reader_turns in row exclusive mode;
@@ -151,6 +156,7 @@ begin
   select t.* into turn from public.reader_turns t where (t.user_id,t.source_id,t.id)=(p_owner,handoff.source_id,target_turn) for update;
   if not found then raise exception 'Reader turn unavailable' using errcode='42501'; end if;
   if turn.version<>wanted_version then
+    perform public.reader_connector_secret(p_owner,p_connector_hash,true);
     response:=jsonb_build_object('operationId',op_id,'status','conflict','id',turn.id,'version',turn.version);
     return public.lemma_trusted_receipt_finish(p_owner,op_id,'reader_turn_connector',request,response);
   end if;
@@ -225,6 +231,7 @@ begin
   end if;
   update public.reader_handoffs h set expires_at=stamp+interval '10 minutes',
     connected_at=coalesce(h.connected_at,stamp),section_id=turn.section_id where h.id=handoff.id;
+  perform public.reader_connector_secret(p_owner,p_connector_hash,true);
   select a.no into action_no from public.actions a where a.user_id=p_owner and a.txid=txid_current();
   if action_no is null then raise exception 'Reader mutation has no journal action'; end if;
   response:=jsonb_build_object('operationId',op_id,'status',turn.state,'id',turn.id,'version',turn.version,'actionNo',action_no);

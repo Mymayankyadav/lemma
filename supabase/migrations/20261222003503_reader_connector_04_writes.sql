@@ -73,9 +73,11 @@ begin
   if handoff.id is not null and response->>'status'='ok'
     and exists(select 1 from public.actions a where a.user_id=p_owner and a.txid=txid_current()
       and a.no=(response->>'actionNo')::bigint) then
+    perform public.reader_active_handoff(p_owner,secret,p_code);
     update public.reader_handoffs h set connected_at=coalesce(h.connected_at,clock_timestamp()),
       expires_at=clock_timestamp()+interval '10 minutes' where h.id=handoff.id;
   end if;
+  perform public.reader_connector_secret(p_owner,p_connector_hash,true);
   return response;
 end
 $writer$;
