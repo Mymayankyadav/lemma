@@ -76,7 +76,16 @@ reset role;
 drop trigger profile_test_receipt_failure on public.life_grant_uses;
 select life_test.ok(not exists (select 1 from public.life_proposals where title = 'Rolled back'),
   'audit failure rolls back the proposed write');
+create temp table no_grant_caller as
+  select owner,gen_random_uuid() as oauth_id,gen_random_uuid() as session_id from mcp_profile_fixture;
+grant select on no_grant_caller to service_role;
+insert into auth.oauth_clients(id) select oauth_id from no_grant_caller;
+insert into public.life_clients(user_id,oauth_client_id,label,status) select owner,oauth_id,'Scope-less client','active' from no_grant_caller;
+insert into auth.sessions(id,user_id,oauth_client_id) select session_id,owner,oauth_id from no_grant_caller;
 set local role service_role;
+select life_test.ok(public.life_mcp_call(owner,oauth_id,session_id,extract(epoch from now()+interval '1 minute')::bigint,
+  gen_random_uuid(),'access','{"op":"stop"}')->>'code' = 'denied','an active client with no grant cannot stop other clients')
+  from no_grant_caller;
 select life_test.ok(pg_temp.mcp('access','{"op":"stop"}')#>>'{value,stopped}' = 'true','OAuth Stop is scope-reducing');
 select life_test.ok(pg_temp.mcp('life_search','{"query":"ledger"}')->>'code' = 'denied',
   'the same OAuth session cannot read following Stop');
