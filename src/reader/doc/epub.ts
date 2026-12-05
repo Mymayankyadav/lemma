@@ -244,7 +244,12 @@ class EpubChapter {
         continue
       }
       if (child.mathml) {
-        out.push({ type: 'mathml', mathml: child.mathml, text: child.mathText })
+        out.push({
+          type: 'mathml',
+          mathml: child.mathml,
+          text: child.mathText,
+          ...(isDisplayMath(child) ? { display: true } : {}),
+        })
         continue
       }
       switch (child.tag) {

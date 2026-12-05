@@ -252,6 +252,13 @@ b$ from another \(c
       }),
     ])
     expect(allInlines(doc)).toContainEqual(expect.objectContaining({ key: 'eq:sample', text: '(1)' }))
+    expect(
+      allBlocks(doc).filter(
+        (block) =>
+          block.type === 'paragraph' &&
+          block.content.some((item) => item.type === 'text' && item.text === 'Before x=1 after.'),
+      ),
+    ).toHaveLength(2)
     expect(doc.warnings).toEqual([])
   })
 
@@ -286,7 +293,10 @@ $\firstofpair{x}{y}+\third{a}{b}{z}+\oneword{t}$
       title: 'Collected papers',
       children: [{ title: 'Partial results' }],
     })
-    expect(assertTarget(doc, 'fig:dot', 'figure')).toMatchObject({ image: 'book/figures/dot.png' })
+    expect(assertTarget(doc, 'fig:dot', 'figure')).toMatchObject({
+      image: 'book/figures/dot.png',
+      images: ['book/figures/dot.png', 'book/chapters/local.png'],
+    })
     expect(assertTarget(doc, 'principle:end', 'theorem')).toMatchObject({
       kind: 'theorem',
       name: 'Principle',
@@ -346,6 +356,16 @@ $\firstofpair{x}{y}+\third{a}{b}{z}+\oneword{t}$
       content: [{ type: 'text', text: ' after.' }],
     })
     expect(chapter.minutes.original).toBe(chapter.words / 200 + 0.5)
+    const smallSection = chapter.children[0]
+    expect(smallSection.minutes.original).toBe(smallSection.words / 200 + 1)
+    const table = smallSection.blocks.find((block) => block.type === 'table')
+    expect(table?.rows[1][0]).toContainEqual(
+      expect.objectContaining({
+        type: 'mathml',
+        display: true,
+        mathml: expect.stringContaining('<mi>w</mi>'),
+      }),
+    )
     expect(allInlines(doc)).toContainEqual(
       expect.objectContaining({
         type: 'reference',
@@ -414,6 +434,15 @@ $\firstofpair{x}{y}+\third{a}{b}{z}+\oneword{t}$
       expect.arrayContaining(['heading', 'paragraph', 'equation', 'quote', 'list', 'table', 'figure', 'footnote']),
     )
     expect(doc.warnings).toEqual([])
+  })
+
+  it('keeps display TeX in formatted Markdown and charges its reading time', async () => {
+    const doc = await parseReaderDocument(file('wrapped.md', '# Math\n\n**Before $$x=1$$ after.**'))
+    const [section] = doc.sections
+    expect(section.blocks.map((block) => block.type)).toEqual(['heading', 'paragraph', 'equation', 'paragraph'])
+    expect(section.blocks[2]).toMatchObject({ tex: 'x=1' })
+    expect(section.words).toBe(3)
+    expect(section.minutes.original).toBe(3 / 200 + 0.5)
   })
 
   it('uses PDF outline order and physical ranges and indexes printed theorem, equation and figure numbers', async () => {

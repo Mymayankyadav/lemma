@@ -68,6 +68,31 @@ function blockWords(block: ReaderBlock): number {
   }
 }
 
+function inlineDisplays(content: ReaderInline[]): number {
+  let count = 0
+  for (const item of content) {
+    if (item.type === 'math' || item.type === 'mathml') count += item.display ? 1 : 0
+    else if ('content' in item && item.content) count += inlineDisplays(item.content)
+  }
+  return count
+}
+
+function blockDisplays(block: ReaderBlock): number {
+  switch (block.type) {
+    case 'equation':
+      return 1
+    case 'heading':
+    case 'paragraph':
+      return inlineDisplays(block.content)
+    case 'figure':
+      return inlineDisplays(block.caption) + inlineDisplays(block.body ?? [])
+    case 'table':
+      return block.rows.reduce((sum, row) => sum + row.reduce((total, cell) => total + inlineDisplays(cell), 0), 0)
+    default:
+      return 0
+  }
+}
+
 interface Target {
   location: ReaderLocation
   number?: string
@@ -243,7 +268,7 @@ export class DocumentBuilder {
     for (const resolve of this.#afterReferences) resolve()
     for (const { block, section } of this.#blocks) {
       section.words += blockWords(block)
-      if (block.type === 'equation') section.minutes.original += 0.5
+      section.minutes.original += blockDisplays(block) * 0.5
     }
     // A parent's physical PDF page range includes its descendant sections.
     for (let i = this.#sections.length - 1; i >= 0; i--) {

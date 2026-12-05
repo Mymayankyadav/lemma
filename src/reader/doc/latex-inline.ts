@@ -93,7 +93,8 @@ export function inlineTex(
       const display = source[cursor.index] === '$'
       if (display) cursor.index++
       const value = cursor.math(display ? '$$' : '$', !display)
-      if (value !== undefined) result.push({ type: 'math', tex: value.trim() })
+      if (value !== undefined)
+        result.push({ type: 'math', tex: value.trim(), ...(display ? { display: true } : {}) })
       else result.push(...textInline(display ? '$$' : '$'))
     } else if (token[0] === '~') result.push(...textInline(' '))
     else if (token[0] === '{') {
@@ -119,7 +120,8 @@ export function texInlineCommand(
   if (Object.hasOwn(symbols, command)) return textInline(symbols[command])
   if (command === '(' || command === '[') {
     const tex = cursor.math(command === '(' ? '\\)' : '\\]', command === '(')
-    if (tex !== undefined) return [{ type: 'math', tex: tex.trim() }]
+    if (tex !== undefined)
+      return [{ type: 'math', tex: tex.trim(), ...(command === '[' ? { display: true } : {}) }]
     builder.warn('Unclosed LaTeX math delimiter.')
     return textInline('\\' + command)
   }

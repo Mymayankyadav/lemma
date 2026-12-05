@@ -248,9 +248,16 @@ class LatexReader {
           if (name) {
             const source = decodeSource(this.files.get(name)!, (message) => this.builder.warn(message), name)
             const included = this.expandFile(source, name, depth + 1)
-            if (included) {
-              if (command === 'include') parts.push(new TexCursor('\n\n'))
-              parts.push(included, new TexCursor(command === 'include' ? '\n\n' : '\n'))
+            if (included && command === 'include') {
+              parts.push(new TexCursor('\n\n'), included, new TexCursor('\n\n'))
+            } else if (included?.source) {
+              const lineBreak = /[ \t]*\n/y
+              lineBreak.lastIndex = clean.index
+              const endsWithLine = included.source.endsWith('\n')
+              // A line boundary at the end of a file is a space in running text.
+              // Share it with the following line boundary when both are present.
+              parts.push(endsWithLine && lineBreak.test(clean.source) ? included.slice(0, -1) : included)
+              if (!/\s$/.test(included.source)) parts.push(new TexCursor(' '))
             }
           } else
             this.builder.warn(
@@ -745,7 +752,7 @@ class LatexReader {
     const labels: string[] = []
     const caption: ReaderInline[] = []
     const rest: string[] = []
-    let image: string | undefined
+    const images: string[] = []
     let start = 0
     let numbered = false
     for (let token = tokens.exec(raw); token; token = tokens.exec(raw)) {
@@ -757,7 +764,8 @@ class LatexReader {
           cursor.argument('[')
           const path = cursor.argument()?.trim()
           if (!path) continue
-          if (!image) image = this.figureImage(path, source.origin?.(token.index) ?? file)
+          const image = this.figureImage(path, source.origin?.(token.index) ?? file)
+          if (image) images.push(image)
           break
         }
         case 'caption':
@@ -791,7 +799,17 @@ class LatexReader {
     const text = rest.join('').trim()
     const body = text ? inlineTex(text, this.builder, depth + 1) : undefined
     const number = numbered ? this.count('figure', this.#chaptered ? 'chapter' : undefined) : undefined
-    const block = this.builder.add({ type: 'figure', image, caption, number, body }, parent)
+    const block = this.builder.add(
+      {
+        type: 'figure',
+        image: images[0],
+        ...(images.length > 1 ? { images } : {}),
+        caption,
+        number,
+        body,
+      },
+      parent,
+    )
     if (!block) return
     const name = 'Figure'
     const title = plainText(caption).trim() || undefined
