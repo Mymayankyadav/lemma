@@ -225,6 +225,10 @@ begin
   select * into policy from public.life_policy where user_id = p_owner for update;
   select * into actor from lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at);
   if actor.id is null then return '{"code":"denied"}'::jsonb; end if;
+  if actor.status <> 'active' then
+    perform lemma_life.mcp_receipt(actor,p_request_key,scope_name,null,p_tool,p_op,'denied');
+    return '{"code":"denied"}'::jsonb;
+  end if;
   if p_op = 'attach' then
     checked_grant := lemma_life.mcp_grant(actor,scope_name,p_auth_session);
     if checked_grant is null then

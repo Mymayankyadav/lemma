@@ -1,5 +1,5 @@
 begin;
-create temp table lookup_test as select *,null::uuid as approval,null::uuid as task,
+create temp table lookup_test as select *,null::uuid as approval,null::uuid as task,gen_random_uuid() as revoked_session,
   '99000000-0000-4000-8000-000000000001'::uuid as phone from life_test.security_chat;
 grant select,update on lookup_test to service_role,authenticated;
 set local role authenticated;
@@ -92,6 +92,18 @@ set local role service_role;
 select life_test.ok(pg_temp.lookup_result('{"outcome":"done","summary":"Example shop content"}'),
   'the verified phone result goes through the shared device result transaction');
 select life_test.ok(pg_temp.lookup_read()#>>'{value,wire,summary}' = 'Example shop content','transaction releases the verified result');
+reset role;
+insert into auth.sessions(id,user_id,oauth_client_id,created_at)
+  select revoked_session,owner,(chat->>'oauth')::uuid,now()-interval '3 minutes' from lookup_test;
+insert into lemma_life.connection_revocations(user_id,client_id,revoked_at,reconnected_at)
+  select owner,(chat->>'client')::uuid,now()-interval '2 minutes',now()-interval '1 minute' from lookup_test;
+insert into lemma_life.mcp_reconnected_sessions(user_id,client_id,auth_session_id,revoked_at)
+  select f.owner,v.client_id,(f.chat->>'session')::uuid,v.revoked_at from lookup_test f
+  join lemma_life.connection_revocations v on v.user_id = f.owner;
+set local role service_role;
+select life_test.ok(public.life_lookup_poll(owner,(chat->>'oauth')::uuid,revoked_session,
+  extract(epoch from now()+interval '2 minutes')::bigint,task)->>'state' = 'closed',
+  'a revoked OAuth session cannot poll a result from the renewed client grant') from lookup_test;
 update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
 select life_test.ok(pg_temp.lookup_command() is not null,'the fake phone claims a second lookup');
 select life_test.ok(pg_temp.lookup_result('{"outcome":"refused","code":"denied"}'),'the phone can refuse a lookup');

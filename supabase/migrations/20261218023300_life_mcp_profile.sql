@@ -19,18 +19,27 @@ create table connection_revocations (
   primary key (user_id,client_id),
   foreign key (user_id,client_id) references public.life_clients(user_id,id) on delete cascade
 );
-revoke all on table connection_revocations from public, anon, authenticated, service_role;
+create table mcp_reconnected_sessions (
+  user_id uuid not null,
+  client_id uuid not null,
+  auth_session_id uuid not null,
+  revoked_at timestamptz not null,
+  primary key (user_id,client_id,auth_session_id),
+  foreign key (user_id,client_id) references connection_revocations(user_id,client_id) on delete cascade
+);
+revoke all on table connection_revocations,mcp_reconnected_sessions from public, anon, authenticated, service_role;
 reset search_path;
 
 create function lemma_life.mcp_actor(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint)
 returns public.life_clients language sql security definer set search_path = '' as $$
   select c.user_id,c.id,c.oauth_client_id,c.label,
-    case when v.revoked_at is not null and (v.reconnected_at is null or s.created_at is null
-      or s.created_at <= v.reconnected_at) then 'disabled' else c.status end
+    case when v.revoked_at is not null and allowed.auth_session_id is null then 'disabled' else c.status end
   from public.life_clients c
   join auth.sessions s on (s.user_id,s.oauth_client_id,s.id) = (c.user_id,c.oauth_client_id,p_auth_session)
   join auth.oauth_clients a on a.id = c.oauth_client_id and a.deleted_at is null
   left join lemma_life.connection_revocations v on (v.user_id,v.client_id) = (c.user_id,c.id)
+  left join lemma_life.mcp_reconnected_sessions allowed on (allowed.user_id,allowed.client_id,allowed.auth_session_id,allowed.revoked_at)
+    = (c.user_id,c.id,s.id,v.revoked_at)
   where (c.user_id,c.oauth_client_id) = (p_owner,p_oauth_client)
     and p_expires_at > extract(epoch from pg_catalog.clock_timestamp())
     and (s.not_after is null or s.not_after > pg_catalog.clock_timestamp())

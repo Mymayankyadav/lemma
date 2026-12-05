@@ -3,7 +3,7 @@ begin;
 create temp table relay_test as select *,gen_random_uuid() as call_key,gen_random_uuid() as stopped_key,
   gen_random_uuid() as older_key,gen_random_uuid() as newer_key,
   gen_random_uuid() as snapshot_key,gen_random_uuid() as fresh_key,gen_random_uuid() as action_key,
-  gen_random_uuid() as approval_key,
+  gen_random_uuid() as approval_key,gen_random_uuid() as revoked_session,gen_random_uuid() as revoked_key,
   '99000000-0000-4000-8000-000000000001'::uuid as phone,'99000000-0000-4000-8000-000000000002'::uuid as browser
   from life_test.security_chat;
 grant select on relay_test to service_role,authenticated;
@@ -92,6 +92,20 @@ insert into public.life_device_results(user_id,command_id,outcome,payload)
 set local role service_role;
 select life_test.ok(pg_temp.browser_release(newer_key)#>>'{value,session}' = browser::text,'the newest attachment is bound') from relay_test;
 select life_test.ok(pg_temp.browser_release(older_key)->>'code' = 'expired','a late attach cannot overwrite a newer binding') from relay_test;
+reset role;
+insert into auth.sessions(id,user_id,oauth_client_id,created_at)
+  select revoked_session,owner,(chat->>'oauth')::uuid,now()-interval '3 minutes' from relay_test;
+insert into lemma_life.connection_revocations(user_id,client_id,revoked_at,reconnected_at)
+  select owner,(chat->>'client')::uuid,now()-interval '2 minutes',now()-interval '1 minute' from relay_test;
+insert into lemma_life.mcp_reconnected_sessions(user_id,client_id,auth_session_id,revoked_at)
+  select f.owner,v.client_id,(f.chat->>'session')::uuid,v.revoked_at from relay_test f
+  join lemma_life.connection_revocations v on v.user_id = f.owner;
+set local role service_role;
+select life_test.ok(public.life_browser_begin(owner,(chat->>'oauth')::uuid,revoked_session,
+  extract(epoch from now()+interval '2 minutes')::bigint,revoked_key,'browser_read','snapshot',browser,'{}',1000)->>'code' = 'denied',
+  'a revoked OAuth session cannot queue browser work with a renewed client grant') from relay_test;
+select life_test.ok(exists (select 1 from public.life_grant_uses a where a.request_key = f.revoked_key and a.decision = 'denied'),
+  'the revoked caller is audited') from relay_test f;
 select life_test.ok(pg_temp.browser_begin(snapshot_key,'snapshot','{}') ? 'command','queue the first snapshot') from relay_test;
 reset role;
 insert into public.life_device_results(user_id,command_id,outcome,payload)

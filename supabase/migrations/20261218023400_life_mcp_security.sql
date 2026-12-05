@@ -48,6 +48,31 @@ revoke all on function lemma_life.record_connection_reconnect() from public, ano
 create trigger life_oauth_connection_reconnect after update of revision on lemma_life.oauth_consent_state
   for each row when (old.revision is distinct from new.revision) execute function lemma_life.record_connection_reconnect();
 
+-- GoTrue creates the session and consumes the authorization in one exchange
+-- transaction. The authorization FK cascades to this private receipt. Bind
+-- only that transaction's session to the latest recorded consent; timestamps
+-- alone cannot distinguish a late exchange of a previously issued code.
+create function lemma_life.bind_reconnected_oauth_session()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if old.recorded then
+    insert into lemma_life.mcp_reconnected_sessions(user_id,client_id,auth_session_id,revoked_at)
+    select c.user_id,c.id,s.id,v.revoked_at
+    from lemma_life.oauth_consent_state state
+    join public.life_clients c on (c.user_id,c.oauth_client_id) = (state.user_id,state.oauth_client_id)
+    join lemma_life.connection_revocations v on (v.user_id,v.client_id) = (c.user_id,c.id)
+    join auth.sessions s on (s.user_id,s.oauth_client_id) = (c.user_id,c.oauth_client_id)
+    where (state.user_id,state.revision) = (old.user_id,old.revision)
+      and s.created_at > v.reconnected_at and s.xmin = pg_catalog.pg_current_xact_id()::xid
+    on conflict (user_id,client_id,auth_session_id) do nothing;
+  end if;
+  return null;
+end
+$$;
+revoke all on function lemma_life.bind_reconnected_oauth_session() from public, anon, authenticated, service_role;
+create trigger life_oauth_connection_session after delete on lemma_life.oauth_consent_receipts
+  for each row execute function lemma_life.bind_reconnected_oauth_session();
+
 create function lemma_life.require_owner(p_expected_owner uuid)
 returns uuid language plpgsql stable security definer set search_path = '' as $$
 declare

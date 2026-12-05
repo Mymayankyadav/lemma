@@ -200,7 +200,7 @@ begin
     from lemma_life.lookup_tasks t
     join lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at) c on (c.user_id,c.id) = (t.user_id,t.client_id)
     left join public.life_device_results r on (r.user_id,r.command_id) = (t.user_id,t.id)
-    where (t.user_id,t.id) = (p_owner,p_task)
+    where (t.user_id,t.id) = (p_owner,p_task) and c.status = 'active'
       and lemma_life.grant_allows(p_owner,c.id,t.grant_id,'life.lookup',p_oauth_client,p_auth_session);
   return coalesce(state,'{"state":"closed"}'::jsonb);
 end

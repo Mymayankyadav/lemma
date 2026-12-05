@@ -139,6 +139,8 @@ test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connec
     const {result} = await served.json();
     assert.equal(result.structuredContent.items[0].title,'Life integration seminar');
 
+    const earlierApproval = await startConsent();
+    assert.ifError((await earlierApproval.record()).error);
     const stale = await startConsent();
     const overview = () => owner.rpc('life_security_overview',{p_expected_owner:ownerId});
     const active = await overview();
@@ -166,6 +168,8 @@ test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connec
     assert.deepEqual(reconnected.scopes,['life.items.read']);
     assert.equal((await (await search(renewedToken)).json()).result.structuredContent.items[0].title,'Life integration seminar');
     assert.equal((await (await search(oauthToken)).json()).result.structuredContent.code,'denied');
+    const lateToken = await earlierApproval.exchange();
+    assert.equal((await (await search(lateToken)).json()).result.structuredContent.code,'denied');
   } finally {
     await stack.close();
   }
