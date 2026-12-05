@@ -10,19 +10,20 @@ begin
   today := (statement_timestamp() at time zone coalesce(
     (select time_zone from public.settings where user_id = owner_id), 'UTC'))::date;
   with candidates as (
-    (select 1 as priority,'delivery' as kind,a.id,a.title,a.summary,a.occurred_at,null::integer as minutes
+    (select 1 as priority,'delivery' as kind,a.id,a.title,a.summary,a.occurred_at,null::integer as minutes,null::text as precision
       from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
         and a.kind in ('delivery','order') and a.expires_at > statement_timestamp()
         and a.occurred_at between statement_timestamp() - interval '7 days' and statement_timestamp() + interval '7 days'
       order by a.occurred_at desc,a.id limit 1)
     union all
-    (select 2,a.kind,a.id,a.title,a.summary,a.occurred_at,null::integer
+    (select 2,a.kind,a.id,a.title,a.summary,a.occurred_at,null::integer,to_jsonb(a)->>'schedule_precision'
       from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
-        and a.kind in ('seminar','deadline') and a.expires_at > statement_timestamp()
+        and a.kind in ('seminar','deadline') and (to_jsonb(a)->>'schedule_precision') is distinct from 'unknown'
+        and a.expires_at > statement_timestamp()
         and a.occurred_at between statement_timestamp() and statement_timestamp() + interval '7 days'
       order by a.occurred_at,a.id limit 1)
     union all
-    (select 3,'mail',a.id,a.title,''::text,a.occurred_at,null::integer
+    (select 3,'mail',a.id,a.title,''::text,a.occurred_at,null::integer,null::text
       from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
         and a.kind = 'mail' and a.expires_at > statement_timestamp()
         and not exists (select from public.life_mail_messages m join public.life_sources s
@@ -31,12 +32,12 @@ begin
         and a.occurred_at between statement_timestamp() - interval '7 days' and statement_timestamp()
       order by a.occurred_at desc,a.id limit 1)
     union all
-    (select 4,'sleep',null::uuid,'Last night’s sleep','',null::timestamptz,h.sleep_minutes
+    (select 4,'sleep',null::uuid,'Last night’s sleep','',null::timestamptz,h.sleep_minutes,null::text
       from public.life_health_daily h where (h.user_id,h.day) = (owner_id,today)
         and h.sleep_minutes is not null)
   )
   select coalesce(jsonb_agg(jsonb_build_object('id',coalesce(id::text,'sleep'),'kind',kind,'title',title,
-    'detail',summary,'at',occurred_at,'minutes',minutes) order by priority),'[]'::jsonb)
+    'detail',summary,'at',occurred_at,'minutes',minutes,'schedule_precision',precision) order by priority),'[]'::jsonb)
     into rows from candidates;
   return jsonb_build_object('rows',rows);
 end
@@ -191,6 +192,13 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
     select c.* from public.calendar_blocks c cross join owner_scope o cross join bounds b
     where c.user_id = o.id and c.starts_at < b.ends_at and c.ends_at > b.starts_at and c.status <> 'cancelled'
     order by c.starts_at,c.id limit 500
+  ), path_checkpoints as (
+    select c.id,c.code,c.title,c.project_id,c.position,c.status,c.plan_state,c.tier,c.needs_revisit,
+      c.steps->>greatest(0,c.current_step) as current_step_text
+    from public.checkpoints c join public.projects p on (p.user_id,p.id) = (c.user_id,c.project_id)
+    cross join owner_scope o
+    where c.user_id = o.id and c.plan_state = 'active'
+      and p.status <> 'archived' and not p.system
   ), topics as (
     select t.* from public.practice_topics t cross join owner_scope o
     where t.user_id = o.id and t.archived_at is null
@@ -206,6 +214,19 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
     'active',(select row from entries where status in ('running','paused') order by created_at desc,id limit 1),
     'topics',coalesce((select jsonb_agg(to_jsonb(topics)-'user_id' order by next_due_date,id) from topics),'[]'::jsonb),
     'tasks',coalesce((select jsonb_agg(to_jsonb(tasks)-'user_id' order by status,position,created_at,id) from tasks),'[]'::jsonb),
+    'subjects',coalesce((select jsonb_agg(jsonb_build_object('id',s.id,'name',s.name) order by s.position,s.id)
+        from public.subjects s where s.user_id = o.id),'[]'::jsonb),
+    'reviewOpen',exists(select 1 from public.review_runs r where r.user_id = o.id and r.status in ('running','paused')),
+    'weekdaysConfigured',coalesce((select (s.capacity->'weekday_minutes') <> 'null'::jsonb
+      from public.settings s where s.user_id = o.id),false),
+    'planReleased',public.lemma_plan_released(),
+    'checkpointSources',jsonb_build_object(
+      'checkpoints',coalesce((select jsonb_agg(to_jsonb(c) order by c.position,c.id) from path_checkpoints c),'[]'::jsonb),
+      'cpConcepts',coalesce((select jsonb_agg(jsonb_build_object('checkpoint_id',l.checkpoint_id,'concept_id',l.concept_id))
+        from public.checkpoint_concepts l join path_checkpoints c on c.id = l.checkpoint_id where l.user_id = o.id),'[]'::jsonb),
+      'prereqs',coalesce((select jsonb_agg(jsonb_build_object('checkpoint_id',r.checkpoint_id,'prereq_id',r.prereq_id))
+        from public.checkpoint_prereqs r join path_checkpoints c on c.id = r.checkpoint_id where r.user_id = o.id),'[]'::jsonb)
+    ),
     'closed',exists(select 1 from public.day_plans p where p.user_id = o.id and p.plan_date = p_day and p.status = 'closed'),
     'lateDeadlines',
       (select count(*) from public.deadlines d where d.user_id = o.id and d.status = 'open'
@@ -217,3 +238,25 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
 $$;
 revoke all on function public.life_today_day(date,text) from public,anon,authenticated,service_role;
 grant execute on function public.life_today_day(date,text) to authenticated;
+
+
+-- For a first-party visit to Today, add the day's schedule and the small
+-- recommendation inputs to the existing Home response.
+create function public.life_workspace_home(p_include_money boolean,p_include_exam boolean)
+returns jsonb language sql stable security invoker set search_path = '' as $$
+  with owner_scope as (select lemma_life.first_party_owner() as id),
+  preferences as (
+    select coalesce((select time_zone from public.settings where user_id = o.id),'UTC') as zone from owner_scope o
+    where o.id is not null
+  )
+  select (case when p_include_money then public.money_home_summary(p_include_exam)
+    when p_include_exam then public.exam_home_summary()
+    else public.home_summary() end) ||
+    jsonb_build_object('todayWorkspace',(
+      select public.life_today_day((statement_timestamp() at time zone zone)::date,zone)
+        || jsonb_build_object('day',(statement_timestamp() at time zone zone)::date,'zone',zone)
+      from preferences
+    ))
+$$;
+revoke all on function public.life_workspace_home(boolean,boolean) from public,anon,authenticated,service_role;
+grant execute on function public.life_workspace_home(boolean,boolean) to authenticated;

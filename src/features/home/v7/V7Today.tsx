@@ -61,14 +61,15 @@ export default function V7Today(){
  const online=useOnline(),canLoad=online||getMode()==='demo';
  const desktop=useMinWidth(1100),beta=useSurfaceBeta();
  const lifeEnabled=isFlagOn('life'),hideLife=useHideLifeOnToday();
- const compactToday=lifeEnabled&&getMode()!=='demo';
+ const compactToday=lifeEnabled&&getMode()!=='demo'&&home.data?.todayWorkspace!==null;
+ const workspace=home.data?.todayWorkspace;
  const money=isFlagOn('money')?home.data?.money:undefined;
  const {entry,remember}=useActiveFocus(compactToday);
  const signature=useSignatureElement('focus'),sharedNavigation=useSignatureNavigation();
  const openFocus=()=>navigate('/focus',{viewTransition:sharedNavigation});
  const now=useNow(30_000),date=new Date(now);
- const zone=settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
- const day=localDay(zone,date);
+ const zone=workspace?.zone??settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
+ const day=workspace?.day??localDay(zone,date);
  const blockOpener=useRef<HTMLElement|null>(null);
  const [briefOpen,setBriefOpen]=useState(false);
  const [editingBlock,setEditingBlock]=useState<CalendarBlockRecord|null>(null);
@@ -78,8 +79,10 @@ export default function V7Today(){
  const [params,setParams]=useSearchParams();
  useEffect(()=>{if(params.get('quick')!=='1')return;setQuick(true);const next=new URLSearchParams(params);next.delete('quick');setParams(next,{replace:true});},[params,setParams]);
  useEffect(()=>{if(!quick)return;let live=true;void import('../../focus/PresetPicker').then(module=>module.loadActiveFocusPresets()).then(rows=>{if(live)setPresets(rows);}).catch(()=>{});return()=>{live=false;};},[quick]);
- const dayQuery=useTodayDay(day,zone,canLoad&&(!compactToday||settings.isSuccess),compactToday);
- const {data,isError:error,refetch:reload}=dayQuery;
+ const dayQuery=useTodayDay(day,zone,canLoad&&!compactToday);
+ const data=compactToday?workspace:dayQuery.data;
+ const error=compactToday?home.isError:dayQuery.isError;
+ const reload=async()=>{if(compactToday)await home.refetch();else await dayQuery.refetch();};
  const projects=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system&&project.status!=='archived'),[home.data]);
  const projectOf=(id:string|null|undefined)=>projects.find(project=>project.id===id);
  const subjectOf=(id:string|null|undefined)=>{const project=projectOf(id);return {subject:kitSubject(project?.subject.name??''),name:project?.subject.name??''};};
@@ -90,7 +93,7 @@ export default function V7Today(){
  const ready=!!home.data&&!!data;
  const partial=!!home.data&&(!canLoad||error);
  // N151 · AN3: "as of HH:MM" beside the briefing when any of its numbers come from the saved copy, not the server.
- const asOf=useSavedCopyAt([home,settings,dayQuery]);
+ const asOf=useSavedCopyAt(compactToday?[home,settings]:[home,settings,dayQuery]);
  // V03: the same estimate the Review hub prints ("About n min at your pace"); asked for after first paint.
  const reviewMinutes=useReviewEstimate(due,ready&&!beta&&!compactToday);
  const state:HeroState=heroState({session:!!entry,next,now,closed:!!data?.closed,hasPaths:projects.length>0});
@@ -161,7 +164,7 @@ export default function V7Today(){
  };
  const copy=heroCopy[state];
  const firstRun=beta&&state==='first'&&!!home.data&&canLoad;
- const weekday=useQuery({queryKey:['study-weekdays',weekdayOwner()],queryFn:readWeekdayMinutes,enabled:firstRun&&!!weekdayOwner()});
+ const weekday=useQuery({queryKey:['study-weekdays',weekdayOwner()],queryFn:readWeekdayMinutes,enabled:firstRun&&!compactToday&&!!weekdayOwner()});
  const examHome=(ready||partial)&&isFlagOn('examMode')&&home.data?.exam?.sittings.length?home.data:undefined;
  const examRows=beta&&examHome?<TodayExams home={examHome} now={now} rows/>:undefined;
  const nextCommitment=blocks.find(block=>block.status==='planned'&&Date.parse(block.startsAt)>now);
@@ -204,15 +207,15 @@ export default function V7Today(){
     {continuePaths}
    </>}
    {!canLoad?<p className="v7-subhead">{home.data?'Connect to load today’s schedule.':'Connect once to save Today on this device.'}</p>
-    :error||home.error||(compactToday&&settings.isError)?<div className="v7-alert" role="alert">Couldn't load Today. Your study data is safe.
-     <Button small onClick={()=>{void home.refetch();if(compactToday&&settings.isError)void settings.refetch();else void reload();}}>Retry</Button></div>
+    :error||home.error?<div className="v7-alert" role="alert">Couldn't load Today. Your study data is safe.
+     <Button small onClick={()=>{void home.refetch();if(!compactToday)void reload();}}>Retry</Button></div>
     :<div className="v7-today-skeleton" role="status" aria-label="Today loading"><span/><span/><span/></div>}
   </>:<>
-   {beta?firstRun?<TodayFirstRun configured={weekday.data!=null} tutor={Boolean(settings.data?.connectorLastSeenAt)} onFocus={()=>setQuick(true)} signature={signature}/>
+   {beta?firstRun?<TodayFirstRun configured={workspace?.weekdaysConfigured??(weekday.data!=null)} tutor={Boolean(settings.data?.connectorLastSeenAt)} onFocus={()=>setQuick(true)} signature={signature}/>
     :<NextStep key={day} now={now} day={day} zone={zone} clock24h={settings.data?.clock24h??true} localMinute={localMinute(date,zone)} logged={logged} focusMinutes={settings.data?.focusDefaults?.focus_minutes??25}
       due={due} reviewed={data?.answered??0} reviewMinutes={reviewMinutes??10} pending={!!entry} closed={!!data?.closed}
       afterExam={!!examHome?.exam?.sittings.some(sitting=>sitting.status==='finished'&&recentExamReturn(sitting,now))}
-      projects={projects} tasks={data?.tasks??[]} commitment={nextCommitment} onCommitmentDetails={(block,opener)=>{blockOpener.current=opener;setEditingBlock(block);}}
+      workspace={workspace??undefined} projects={projects} tasks={data?.tasks??[]} commitment={nextCommitment} onCommitmentDetails={(block,opener)=>{blockOpener.current=opener;setEditingBlock(block);}}
       signature={signature} startingFocus={busy}
       onFocus={()=>setQuick(true)} onStartFocus={(title,links)=>{void act(async()=>{
         const study=getStudyApi();
@@ -271,8 +274,6 @@ export default function V7Today(){
     <span className="v7-today-hours" aria-hidden="true">{stripTicks(windowMinutes).map(tick=><span key={tick.label} style={{left:tick.left+'%'}}>{tick.label}</span>)}</span>
    </Link>}
    {!beta&&dailyTargets}
-   {lifeEnabled&&!hideLife&&<LifeTodayCard life={home.data?.life} money={money} zone={zone}/>}
-   {isFlagOn('lifeBriefing')&&!hideLife&&<div><Button variant="secondary" onClick={()=>setBriefOpen(true)}>Morning brief</Button></div>}
    {!lifeEnabled&&!beta&&money&&<MoneyTodayCard card={money}/>}
    {!beta&&(needs.total>0||pending>0)&&<section className="v7-card v7-today-needs" aria-label="Needs you">
     <h2>Needs you</h2>
@@ -298,6 +299,8 @@ export default function V7Today(){
     <span><strong>{minutesLabel(logged)} studied today</strong><small>Look back and set up tomorrow.</small></span>
     <Link className="v7-button v7-secondary" to="/today/close"><span>Close the day</span></Link></section>}
    </>}
+   {lifeEnabled&&!hideLife&&<LifeTodayCard life={home.data?.life} money={money} zone={zone}/>}
+   {isFlagOn('lifeBriefing')&&!hideLife&&<div><Button variant="secondary" onClick={()=>setBriefOpen(true)}>Morning brief</Button></div>}
   </>}
   {desktop&&data&&!firstRun&&<aside className="v7-today-desktop-grid" aria-label="Today's calendar">
    <div className="v7-card-heading"><h2 className="v7-headline">Today</h2><Link to="/calendar?view=day">Open calendar</Link></div>

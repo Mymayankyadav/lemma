@@ -2,7 +2,7 @@ import {Link} from 'react-router';
 import {CalendarClock, Mail, Moon, Package} from 'lucide-react';
 import type {LifeTodaySummary} from '../../../data/life/today';
 import type {MoneyTodayCard as MoneyModel} from '../../../data/money/contract';
-import {formatDateTime, formatDuration} from '../../../lib/format';
+import {formatDateTime, formatDuration, formatShortDate} from '../../../lib/format';
 import MoneyTodayCard from '../../money/MoneyTodayCard';
 import {AddLifeCalendarItem} from '../../life/CalendarItem';
 
@@ -22,8 +22,9 @@ export function LifeTodayCard({life, money, zone}: {
       {rows.map(row => {
         const Icon = icons[row.kind];
         const event = (row.kind === 'seminar' || row.kind === 'deadline') && row.at !== null
-          ? {kind: row.kind, title: row.title, occurred_at: row.at} : null;
-        const detail = [event ? formatDateTime(event.occurred_at, {zone}) : null,
+          ? {kind: row.kind, title: row.title, occurred_at: row.at, schedule_precision: row.schedule_precision} : null;
+        const date = event && (row.schedule_precision === 'date' ? formatShortDate(event.occurred_at, {zone}) : formatDateTime(event.occurred_at, {zone}));
+        const detail = [date,
           row.minutes === null ? row.detail : formatDuration(row.minutes)].filter(Boolean).join(' · ');
         return <li key={row.id} className="v7-today-life-row">
           <Icon size={18} aria-hidden="true"/>

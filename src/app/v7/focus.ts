@@ -3,6 +3,7 @@ import {useEffect,useState,useSyncExternalStore} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {authGeneration,authOwner,onAccountChange} from '../../data/authBoundary';
 import {getStudyApi} from '../../data/study';
+import {activeFocusKey} from '../../data/study/activeFocusKey';
 import {getDemoProfile,getMode} from '../../data/mode';
 import type {StudyEntryRecord} from '../../data/study/contract';
 import {timedPhase} from '../../data/study/phase';
@@ -63,7 +64,7 @@ export function useFocusChangeListener(compactToday=false){
  useEffect(()=>{
   const changed=()=>{
    void client.invalidateQueries({queryKey:['active-focus']});
-   if(compactToday)void client.invalidateQueries({queryKey:['home','today-day']});
+   if(compactToday)void client.invalidateQueries({queryKey:['home','workspace']});
   };
   window.addEventListener(FOCUS_CHANGED,changed);
   return ()=>window.removeEventListener(FOCUS_CHANGED,changed);
@@ -78,7 +79,7 @@ export function useActiveFocus(compactToday=false):{entry:StudyEntryRecord|null;
  const query=useQuery({queryKey,
   queryFn:()=>getStudyApi().activeStudyEntry(),enabled:enabled&&!compactToday,staleTime:30_000,refetchInterval:30_000,
   networkMode:demo?'always':'online',retry:false});
- return {entry:query.data??null,loading:enabled&&query.isPending,refresh:()=>{if(compactToday)void client.invalidateQueries({queryKey:['home','today-day']});else if(enabled)void query.refetch();},
+ return {entry:query.data??null,loading:enabled&&query.isPending,refresh:()=>{if(compactToday)void client.invalidateQueries({queryKey:['home','workspace']});else if(enabled)void query.refetch();},
   remember:entry=>{if(enabled&&authGeneration()===generation)client.setQueryData(queryKey,entry);}};
 }
 /** A one-second clock for live timers. */
@@ -92,5 +93,3 @@ export function useNow(intervalMs:number|null=1000):number{
  },[intervalMs]);
  return intervalMs===null?Date.now():now;
 }
-
-export const activeFocusKey=(demo:boolean,owner:string|null,generation:number)=>['active-focus',demo?'demo':'live',owner,generation] as const;

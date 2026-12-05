@@ -23,7 +23,8 @@ import type {ProjectSummary,ReviewItem} from '../../../data/types';
 import {formatClock,formatDuration} from '../../../lib/format';
 import {kitSubject} from '../../atlas/v7/model';
 import {courseAction,fallbackTutor,freeMinutes,nextStep} from './nextStepModel';
-import {readScheduledCheckpoint} from './scheduledCheckpoint';
+import type {LifeTodayWorkspace} from './readLifeTodayDay';
+import {readScheduledCheckpoint, snapshotCheckpoint} from './scheduledCheckpoint';
 import {startsIn} from './todayModel';
 import {useTodayReviewRound} from './useTodayReviewRound';
 
@@ -33,6 +34,7 @@ type Props = {
   now: number; day: string; zone: string; localMinute: number; logged: number; clock24h: boolean;
   focusMinutes: number; due: number; reviewed: number; reviewMinutes: number; pending: boolean; closed: boolean; afterExam: boolean;
   projects: readonly ProjectSummary[]; tasks: readonly TaskRecord[];
+  workspace?: LifeTodayWorkspace;
   commitment?: CalendarBlockRecord;
   signature?: string;
   startingFocus?: boolean;
@@ -67,10 +69,12 @@ function ReviewBreakdown({projects,cards}:{projects:readonly ProjectSummary[];ca
   </span>)}</>;
 }
 
-function NextTutorRow({project,href}:{project:ProjectSummary & {current:NonNullable<ProjectSummary['current']>};href:string}) {
-  const {data} = useQuery(projectQuery(project.slug));
+function NextTutorRow({project,href,workspace}:{project:ProjectSummary & {current:NonNullable<ProjectSummary['current']>};href:string;workspace?:LifeTodayWorkspace}) {
+  const {data} = useQuery({...projectQuery(project.slug), enabled: !workspace && !authSignedOut()});
   const subject = kitSubject(project.subject.name);
-  const step = data?.checkpoints.find(checkpoint=>checkpoint.code===project.current.code)?.currentStepText;
+  const step = workspace ? workspace.checkpointSources.checkpoints.find(checkpoint =>
+    checkpoint.project_id === project.id && checkpoint.code === project.current.code)?.current_step_text :
+    data?.checkpoints.find(checkpoint=>checkpoint.code===project.current.code)?.currentStepText;
   return <li>
     <Link to={href} className="v7-today-next-row" data-v7-state="row">
       <span className="v7-today-next-time">Then</span>
@@ -96,22 +100,24 @@ export function NextStep(props: Props) {
   const target = props.projects.find(project=>project.id===course?.projectId);
   const checkpoint = useQuery({
     queryKey:['today-scheduled-checkpoint',getMode(),authGeneration(),target?.id,target?.slug,course?.kind,course?.id],
-    enabled:!authSignedOut() && !!target && !!course && course.kind!=='practice' && !props.pending && !props.closed && props.localMinute>=240 && props.localMinute<1260,
+    enabled:!props.workspace && !authSignedOut() && !!target && !!course && course.kind!=='practice' && !props.pending && !props.closed && props.localMinute>=240 && props.localMinute<1260,
     queryFn:()=>readScheduledCheckpoint(course!,target!.slug),
     staleTime:30_000,
   });
   const waitingForAgenda = enabled && query.isPending;
-  const recommendation = nextStep(read,{...props,active:props.pending,scopedReview,checkpoint:checkpoint.data,
+  const known = props.workspace && course && target ? snapshotCheckpoint(course,props.workspace.checkpointSources) : checkpoint.data;
+  const recommendation = nextStep(read,{...props,active:props.pending,scopedReview,checkpoint:known,
     loadingCheckpoint:checkpoint.isFetching&&!checkpoint.data,waitingForAgenda});
   const automaticReview = recommendation.href==='/review?start=1';
-  const review = useTodayReviewRound(automaticReview,props.afterExam);
-  const reviewCount = review.cards?.length;
+  const review = useTodayReviewRound(automaticReview&&!props.workspace,props.afterExam);
+  const reviewCount = props.workspace ? props.due : review.cards?.length;
+  const resuming = props.workspace?.reviewOpen ?? review.resuming;
   const step = automaticReview ? {...recommendation,
-    title:review.resuming?'Review in progress':reviewCount?`Review ${reviewCount} ${reviewCount===1?'card':'cards'}`:
+    title:resuming?'Review in progress':reviewCount?`Review ${reviewCount} ${reviewCount===1?'card':'cards'}`:
       reviewCount===0?`${props.due} ${props.due===1?'card':'cards'} due`:'Review cards',
-    action:review.resuming?'Resume review':reviewCount===0?'Open review':'Start review',
-    href:!review.resuming&&reviewCount===0?'/review':recommendation.href,
-    minutes:review.resuming?undefined:review.minutes??undefined,
+    action:resuming?'Resume review':reviewCount===0?'Open review':'Start review',
+    href:!resuming&&reviewCount===0?'/review':recommendation.href,
+    minutes:resuming?undefined:props.workspace?recommendation.minutes:review.minutes??undefined,
   } : recommendation;
   const tutor = fallbackTutor(read,props.projects,waitingForAgenda);
   const tutorPath = props.projects.find(project=>project.current);
@@ -167,9 +173,9 @@ export function NextStep(props: Props) {
           <Info size={14} aria-hidden="true"/>Why this
         </button>
         <h2>{step.title}</h2>
-        {(step.minutes!==undefined||automaticReview&&!review.resuming&&reviewCount!==0)&&<p className="v7-today-next-meta">
+        {(step.minutes!==undefined||automaticReview&&!resuming&&reviewCount!==0)&&<p className="v7-today-next-meta">
           {step.minutes!==undefined?<span>About {formatDuration(step.minutes)}</span>:<span>{props.due} due</span>}
-          {!review.resuming&&review.cards&&<ReviewBreakdown projects={props.projects} cards={review.cards}/>}
+          {!resuming&&review.cards&&<ReviewBreakdown projects={props.projects} cards={review.cards}/>}
         </p>}
       </div>
       <div className="v7-today-next-actions">
@@ -190,7 +196,7 @@ export function NextStep(props: Props) {
     {(hasTutor||commitment)&&<section className="v7-today-later v7-card" aria-label="Later today" data-v7-layer="raised">
       <h2 className="v7-card-title">Later today</h2>
       <ul className="v7-today-then">
-        {thenTutor&&tutorPath?.current&&<NextTutorRow project={{...tutorPath,current:tutorPath.current}} href={thenTutor.href}/>}
+        {thenTutor&&tutorPath?.current&&<NextTutorRow project={{...tutorPath,current:tutorPath.current}} href={thenTutor.href} workspace={props.workspace}/>}
         {commitment&&<li>
           <button type="button" className="v7-today-next-row" data-v7-state="row" aria-haspopup="dialog"
             onClick={event=>props.onCommitmentDetails(commitment,event.currentTarget)}>

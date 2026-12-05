@@ -70,7 +70,14 @@ try {
   }
 
   const {rows: [snapshot]} = await db.query("select public.life_today_day($1,'UTC') as day", [day]);
-  assert.deepEqual(snapshot.day, {blocks: [], entries: [], active: null, tasks: [], topics: [], closed: false, lateDeadlines: 0});
+  assert.deepEqual(snapshot.day, {blocks: [], entries: [], active: null, tasks: [], topics: [], closed: false,
+    lateDeadlines: 0, subjects: [], reviewOpen: false, weekdaysConfigured: false, planReleased: false,
+    checkpointSources: {checkpoints: [], cpConcepts: [], prereqs: []}});
+  const {rows: [workspace]} = await db.query('select public.life_workspace_home(true,true) as data');
+  assert.equal(workspace.data.todayWorkspace.day, day);
+  assert.equal(workspace.data.todayWorkspace.zone, 'UTC');
+  assert.deepEqual(workspace.data.life, after.home.life);
+  assert.ok(workspace.data.money && workspace.data.exam);
   const keep = 'select public.life_decide_memory_proposal($1,true,$2,$3)';
   const proposal = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   await db.query(keep, [proposal, 'Edited title', 'Edited text']);

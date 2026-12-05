@@ -70,6 +70,7 @@ const optionB = [classicTabs[0], studyTab,
  {to: '/more', label: 'More', Icon: Ellipsis,
   match: (path: string) => path === '/more' || lifeTab.match(path) || classicTabs[4].match(path) || path === '/settings'},
 ];
+const emptySubjects: [] = [];
 const lifeLinks = [
  ['/life','Activity'], ['/life/mail','Mail'], ['/life/memory','Memory'], ['/life/web','Web'], ['/settings?section=security','Security'],
 ] as const;
@@ -164,7 +165,7 @@ function Capture(){
 }
 
 /** Keep the single-row dock when all names and adjacent controls fit. */
-function useTabLabelsFit(ref:RefObject<HTMLElement|null>,wide:boolean,enabled:boolean,hasSession:boolean,capture:boolean):boolean{
+function useTabLabelsFit(ref:RefObject<HTMLElement|null>,wide:boolean,enabled:boolean,hasSession:boolean,capture:boolean,layout:string|null):boolean{
  const [fit,setFit]=useState(true);
  useLayoutEffect(()=>{
   const nav=ref.current,row=nav?.parentElement;
@@ -195,7 +196,7 @@ function useTabLabelsFit(ref:RefObject<HTMLElement|null>,wide:boolean,enabled:bo
   let active=true;
   void document.fonts?.ready.then(()=>{if(active)check();}).catch(()=>undefined);
   return()=>{active=false;observer?.disconnect();window.removeEventListener('resize',check);};
- },[ref,wide,enabled,hasSession,capture]);
+ },[ref,wide,enabled,hasSession,capture,layout]);
  return fit;
 }
 
@@ -248,7 +249,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  const tabs=osNavigation==='B'?optionB:osNavigation==='A'?optionA:classicTabs;
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome();
  const compactToday=location.pathname==='/'&&isFlagOn('life')&&getMode()!=='demo';
- const {entry}=useActiveFocus(compactToday);
+ const {entry}=useActiveFocus(compactToday&&home.data?.todayWorkspace!==null);
  const dataRouter=useContext(UNSAFE_DataRouterContext);
  useRouteGround(location.pathname,location.search);
  const beta=uiBeta,foundations=uiBeta,screens=uiBeta,baseMotion=uiBeta;
@@ -260,11 +261,11 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   let cancel=()=>{};
   function next(){
    const to=destinations.shift();
-   if(to)cancel=afterPaintOnIdle(()=>{warm.current(to,beta);next();});
+   if(to)cancel=afterPaintOnIdle(()=>{warm.current(to,beta&&!compactToday);next();});
   }
   next();
   return()=>cancel();
- },[baseMotion,beta,tabs]);
+ },[baseMotion,beta,tabs,compactToday]);
  useFocusChangeListener(compactToday);
  const shell=useRef<HTMLDivElement>(null),routeTrigger=useRef<HTMLAnchorElement|null>(null);
  const routePending=useRef<RoutePendingHandle>(null);
@@ -275,7 +276,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  const key=location.pathname+location.search+'\n'+location.key;
  const searchBack=useRef(new Map<string,SearchVisit>()),previousKey=useRef(key);
  const wide=useMinWidth(700);
- const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide,!immersive,Boolean(entry),capture);
+ const tabbar=useRef<HTMLElement>(null),labelsFit=useTabLabelsFit(tabbar,wide,!immersive,Boolean(entry),capture,osNavigation);
  const indicateTab=useCallback((path:string)=>{
   if(uiBeta&&path!==location.pathname)haptic('select');
   if(!baseMotion)return;
@@ -283,7 +284,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  },[baseMotion,location.pathname,uiBeta,tabs]);
  useLayoutEffect(()=>{updatePendingTab(tabbar.current,-1,false);},[baseMotion,location.key]);
  // A subject colour chosen in Settings redraws every screen in that colour (PLAN §6.14).
- const colours=useSubjectColours();
+ const colours=useSubjectColours(compactToday&&home.data?.todayWorkspace!==null ? home.data?.todayWorkspace?.subjects ?? emptySubjects : undefined);
  // PLAN §6.15: a new owner (no paths, first run neither finished nor skipped) starts on the first-run steps, once.
  const settings=useSettings();
  useLayoutEffect(()=>{

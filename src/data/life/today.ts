@@ -7,6 +7,7 @@ export type LifeTodayRow = {
   detail: string;
   at: string | null;
   minutes: number | null;
+  schedule_precision?: 'exact' | 'date' | 'unknown' | null;
 };
 export type LifeTodaySummary = {rows: LifeTodayRow[]};
 

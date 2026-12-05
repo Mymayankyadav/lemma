@@ -302,6 +302,7 @@ export interface InsightData {
  projects: {id: string; title: string; subject: Subject}[]; misconceptions: {label: string; times: number; conceptName: string | null}[]
 }
 export interface HomeSummary {
+ todayWorkspace?:import('../features/home/v7/readLifeTodayDay').LifeTodayWorkspace|null
  life?:import('./life/today').LifeTodaySummary|null
  money?:import('./money/contract').MoneyTodayCard
  exam?:{sittings:import('./exam/contract').ExamHomeSitting[]}
