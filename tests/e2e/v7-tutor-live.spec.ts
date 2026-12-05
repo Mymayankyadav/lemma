@@ -1,6 +1,7 @@
 import {expect,test,type Page} from '@playwright/test'
 import {openScratch} from './helpers/scratch';
 import type {TutorThreadView} from '../../src/data/tutor/manual-api'
+import {encodeAuthoredDraft} from '../../src/features/tutor/writingAid/authorship'
 import {liveTutorFixtureResponse,prepareLiveTutor} from './helpers/live-tutor'
 
 for(const queued of [false,true]){
@@ -133,6 +134,222 @@ test('Account deletion removes only that owner’s tutor ink and fences a delaye
  expect(retained).toEqual(preserved)
  expect(retained).not.toContain(currentKey)
 })
+
+const receiptScenarios=[
+ ['saved','a confirmed attachment stays available when a newer draft in another tab still uses it'],
+ ['pending','Send preserves a newer tab draft and its image while the final keystroke autosave is pending'],
+ ['elapsed','Send preserves a newer tab draft and its image when the autosave runs before acknowledgement'],
+ ['peer-pending','a Send receipt preserves images while the other Tutor tab is still debouncing its edit'],
+ ['unchanged','Send retires its own earlier saved draft and images while the final keystroke autosave is pending'],
+ ['rejected','Send rejection leaves the pending draft and its images available after autosave'],
+] as const
+for(const [scenario,title] of receiptScenarios)test(title,async({page,context})=>{
+ const {owner,cpId,threadId,payload}=await prepareLiveTutor(page)
+ const reused='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',submittedOnly='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+ const question=`Original proof [[lemma-image:${reused}]] [[lemma-image:${submittedOnly}]]`
+ const peerPending=scenario==='peer-pending'
+ const submittedQuestion=scenario==='saved'||peerPending?question:'Final '+question
+ const competingDraft=scenario==='saved'||scenario==='pending'||scenario==='elapsed'
+ const newerQuestion=`Revised proof [[lemma-image:${reused}]]`
+ const newerDraft=encodeAuthoredDraft(newerQuestion,[{start:0,end:7,text:'Revised',source:'tutor'}])
+ const key='lemma.tutor.draft:'+JSON.stringify([owner,'logic',cpId])
+ let thread:TutorThreadView={head:{threadId:null,pendingTurnId:null,lastSequence:0},turns:[],recoveredDrafts:[],canSubmit:true,canConnect:false}
+ let sentQuestion:string|undefined,refreshedAfterReceipt=false,release!:()=>void
+ const receipt=new Promise<void>(resolve=>{release=resolve})
+ await page.route('**/storage/v1/**',route=>route.fulfill({json:{}}))
+ const mockRest=(target:Page)=>target.route('**/rest/v1/**',async route=>{
+  const request=route.request(),path=new URL(request.url()).pathname.split('/rest/v1/')[1]
+  if(path==='rpc/tutor_thread_state'){
+   if(target===page&&thread.turns.length)refreshedAfterReceipt=true
+   return route.fulfill({json:thread})
+  }
+  if(target===page&&path==='rpc/tutor_owner_ink_command'){
+   const {p_command:command,p_attachments:attachments}=request.postDataJSON()
+   sentQuestion=command.question
+   await receipt
+   if(scenario==='rejected')return route.fulfill({json:{status:'turn-pending',operationId:command.operationId}})
+   thread={...thread,head:{threadId,pendingTurnId:command.operationId,lastSequence:1},turns:[{
+    id:command.operationId,threadId,sequence:1,version:1,status:'awaiting-tutor',
+    snapshot:{question:command.question,selectedContext:[],attachments},
+   }]}
+   return route.fulfill({json:{status:'submitted',operationId:command.operationId}})
+  }
+  return route.fulfill({json:liveTutorFixtureResponse(payload,path,request.headers().accept)})
+ })
+ await mockRest(page)
+ const flags='/lemma/?demo=0&flags=v7Shell,tutorThreads,tutorScratch#'
+ await page.goto(flags+'/settings?section=data')
+ await expect(page.getByRole('heading',{name:'Data and account',exact:true})).toBeVisible()
+ await page.evaluate(({key,question,ids})=>new Promise<void>((resolve,reject)=>{
+  localStorage.setItem(key+':question',question)
+  const request=indexedDB.open('lemma-tutor-ink',1)
+  request.onupgradeneeded=()=>request.result.createObjectStore('drafts')
+  request.onerror=()=>reject(request.error)
+  request.onsuccess=()=>{
+   const db=request.result,tx=db.transaction('drafts','readwrite')
+   const photos=ids.map(id=>({id,kind:'photo',mimeType:'image/png',blob:new Blob(['image bytes '+id])}))
+   tx.objectStore('drafts').put({strokes:[],photos,width:3,accent:false,inlineImages:true},key+':ink')
+   tx.oncomplete=()=>{db.close();resolve()}
+   tx.onabort=()=>{db.close();reject(tx.error)}
+  }
+ }),{key,question,ids:[reused,submittedOnly]})
+ await page.evaluate(()=>{location.hash='/p/logic/cp/CP1/tutor'})
+ const newerTab=await context.newPage()
+ try {
+  const peerAnswer=newerTab.getByRole('textbox',{name:'Your answer',exact:true})
+  if(peerPending){
+   await prepareLiveTutor(newerTab)
+   await mockRest(newerTab)
+   await newerTab.goto(flags+'/p/logic/cp/CP1/tutor')
+   await expect(peerAnswer.getByRole('button',{name:'View photo',exact:true})).toHaveCount(2)
+  }else{
+   await newerTab.route('**/tutor-draft-fixture',route=>route.fulfill({contentType:'text/html',body:'<html></html>'}))
+   await newerTab.goto('/tutor-draft-fixture')
+  }
+  await page.bringToFront()
+  const send=page.getByRole('button',{name:'Send',exact:true})
+  const storedQuestion=()=>newerTab.evaluate(key=>localStorage.getItem(key+':question'),key)
+  await expect(send).toBeEnabled()
+  if(scenario==='saved'||peerPending)await send.click()
+  else {
+   const answer=page.getByRole('textbox',{name:'Your answer',exact:true})
+   const now=Date.now()
+   await page.clock.install({time:now})
+   await page.clock.pauseAt(now+1000)
+   await answer.press('Control+Home')
+   await page.keyboard.insertText('Final ')
+   await expect(answer).toContainText('Final Original proof')
+   await answer.press('Control+Enter')
+  }
+  await expect.poll(()=>sentQuestion).toBe(submittedQuestion)
+  expect(await storedQuestion()).toBe(question)
+  if(peerPending){
+   const now=Date.now()
+   await page.clock.install({time:now})
+   await page.clock.pauseAt(now+1000)
+   await newerTab.bringToFront()
+   await newerTab.clock.install({time:now})
+   await newerTab.clock.pauseAt(now+1000)
+   await peerAnswer.press('Control+Home')
+   await newerTab.keyboard.insertText('Revised ')
+   await expect(peerAnswer).toContainText('Revised Original proof')
+   expect(await storedQuestion()).toBe(question)
+  }
+  if(competingDraft)await newerTab.evaluate(({key,newerDraft})=>localStorage.setItem(key+':question',newerDraft),{key,newerDraft})
+  if(scenario==='elapsed')await page.clock.runFor(600)
+  release()
+  if(peerPending){
+   await expect.poll(()=>refreshedAfterReceipt).toBe(true)
+   expect(await storedQuestion()).toBeNull()
+   await newerTab.clock.runFor(600)
+   await expect.poll(storedQuestion).toBe('Revised '+question)
+   await newerTab.clock.resume()
+   await newerTab.reload()
+   await expect(peerAnswer).toContainText('Revised Original proof')
+   await expect(peerAnswer.getByRole('button',{name:'View photo',exact:true})).toHaveCount(2)
+  }
+  if(scenario==='rejected'){
+   await expect(page.getByText('The question was not saved. Your draft was kept.',{exact:true})).toBeVisible()
+   await page.clock.runFor(600)
+  }
+  const storedPhotos=()=>newerTab.evaluate(key=>new Promise<string[]>((resolve,reject)=>{
+   const request=indexedDB.open('lemma-tutor-ink')
+   request.onerror=()=>reject(request.error)
+   request.onsuccess=()=>{
+    const db=request.result,tx=db.transaction('drafts'),stored=tx.objectStore('drafts').get(key+':ink')
+    tx.oncomplete=()=>{db.close();resolve(stored.result.photos.map(({id}:{id:string})=>id))}
+    tx.onabort=()=>{db.close();reject(tx.error)}
+   }
+  }),key)
+  const expectedQuestion=peerPending?'Revised '+question:competingDraft?newerDraft:scenario==='rejected'?submittedQuestion:null
+  const expectedPhotos=competingDraft?[reused]:scenario==='rejected'||peerPending?[reused,submittedOnly]:[]
+  await expect.poll(async()=>({question:await storedQuestion(),photos:await storedPhotos()}))
+   .toEqual({question:expectedQuestion,photos:expectedPhotos})
+  if(scenario==='pending'||scenario==='unchanged'){
+   await page.clock.runFor(600)
+   expect(await storedQuestion()).toBe(expectedQuestion)
+  }
+ } finally {release();await newerTab.close()}
+})
+
+const peerDraftScenarios=[
+ ['fresh','a fresh Tutor edit saves after another tab confirms Send'],
+ ['pending','a pending Tutor edit saves when another tab confirms Send of the old draft'],
+ ['unchanged','Tutor autosave leaves a confirmed answer cleared when its pending text is unchanged'],
+ ['peer-saved','Tutor autosaves a new edit started after another tab saves a draft'],
+] as const
+for(const [scenario,title] of peerDraftScenarios){
+ test(title,async({page,context})=>{
+  const {owner,cpId,threadId,payload}=await prepareLiveTutor(page)
+  const other=await context.newPage()
+  const key='lemma.tutor.draft:'+JSON.stringify([owner,'logic',cpId])+':question'
+  const original='Shared old answer.',fresh='A newer unsent proof.',peerDraft='An answer saved in the other tab.'
+  const flags='/lemma/?demo=0&flags=v7Shell,tutorThreads,-tutorScratch#'
+  const tutor=flags+'/p/logic/cp/CP1/tutor'
+  let thread:TutorThreadView={head:{threadId:null,pendingTurnId:null,lastSequence:0},turns:[],recoveredDrafts:[],canSubmit:true,canConnect:false}
+  let sentQuestion:string|undefined,release!:()=>void
+  const receipt=new Promise<void>(resolve=>{release=resolve})
+  const mockRest=(target:Page)=>target.route('**/rest/v1/**',async route=>{
+   const request=route.request(),path=new URL(request.url()).pathname.split('/rest/v1/')[1]
+   if(path==='rpc/tutor_thread_state')return route.fulfill({json:thread})
+   if(target===other&&path==='rpc/tutor_owner_command'){
+    const {p_command:command}=request.postDataJSON()
+    sentQuestion=command.question
+    await receipt
+    thread={...thread,head:{threadId,pendingTurnId:command.operationId,lastSequence:1},turns:[{
+     id:command.operationId,threadId,sequence:1,version:1,status:'awaiting-tutor',
+     snapshot:{question:command.question,selectedContext:[]},
+    }]}
+    return route.fulfill({json:{status:'submitted',operationId:command.operationId}})
+   }
+   return route.fulfill({json:liveTutorFixtureResponse(payload,path,request.headers().accept)})
+  })
+  try {
+   await prepareLiveTutor(other)
+   await Promise.all([mockRest(page),mockRest(other)])
+   await page.bringToFront()
+   await page.goto(flags+'/settings?section=data')
+   await expect(page.getByRole('heading',{name:'Data and account',exact:true})).toBeVisible()
+   await page.evaluate(({key,original})=>localStorage.setItem(key,original),{key,original})
+   await page.goto(tutor)
+   const answer=page.getByRole('textbox',{name:'Your answer',exact:true})
+   await expect(answer).toHaveValue(original)
+   await other.bringToFront()
+   await other.goto(tutor)
+   const peerAnswer=other.getByRole('textbox',{name:'Your answer',exact:true})
+   await expect(peerAnswer).toHaveValue(original)
+   const stored=()=>page.evaluate(key=>localStorage.getItem(key),key)
+   if(scenario==='peer-saved'){
+    await peerAnswer.fill(peerDraft)
+    await expect.poll(stored).toBe(peerDraft)
+   }else {
+    await other.getByRole('button',{name:'Send',exact:true}).click()
+    await expect.poll(()=>sentQuestion).toBe(original)
+   }
+   await page.bringToFront()
+   const now=Date.now()
+   await page.clock.install({time:now})
+   await page.clock.pauseAt(now+1000)
+   if(scenario==='pending'||scenario==='unchanged'){
+    await answer.fill(fresh)
+    if(scenario==='unchanged')await answer.fill(original)
+    expect(await stored()).toBe(original)
+   }
+   if(scenario!=='peer-saved'){
+    release()
+    await expect.poll(stored).toBeNull()
+   }
+   if(scenario==='fresh'||scenario==='peer-saved')await answer.fill(fresh)
+   expect(await stored()).toBe(scenario==='peer-saved'?peerDraft:null)
+   await page.clock.runFor(600)
+   const expected=scenario==='unchanged'?null:fresh
+   expect(await stored()).toBe(expected)
+   await page.clock.resume()
+   await page.reload()
+   await expect(answer).toHaveValue(expected??'')
+  } finally {release();await other.close()}
+ })
+}
 
 for(const entry of ['chat','Pad'] as const){
  test('signed-in '+entry+' warns when attaching a source page to a saved draft exceeds storage quota',async({page})=>{

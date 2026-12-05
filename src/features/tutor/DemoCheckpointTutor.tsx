@@ -20,7 +20,7 @@ import {tutorMessageKey,withTutorMessageDeletions,type ManualTutor,type SavedTut
 import {getDemoProfile,getMode} from '../../data/mode'
 import {addLocalTutorExcerpt,LOCAL_TUTOR_EXCERPT_LIMIT,previewLocalTutorExcerpt} from '../../data/tutor/local-excerpt'
 import {openDemoManualTutor} from '../../data/tutor/demo-manual'
-import {subscribeTutorLocalCleanup,tutorLocalScopeActive,tutorOwnerDeleted,tutorStorageOwner,writeTutorLocal} from '../../data/tutor/local-storage'
+import {readTutorPendingImageIds,subscribeTutorLocalCleanup,tutorLocalScopeActive,tutorOwnerDeleted,tutorPendingImagesPrefix,tutorStorageOwner,writeTutorLocal} from '../../data/tutor/local-storage'
 import {isFlagOn} from '../../flags'
 import {Button,IconButton,Sheet} from '../../ui/v7/components'
 import {SquarePlus} from 'lucide-react'
@@ -46,73 +46,131 @@ const subscribe=(refresh:()=>void)=>{
   return ()=>{account();cleanup()}
 }
 const authKey=()=>JSON.stringify([authOwner(),authGeneration(),Boolean(authOwner()&&tutorOwnerDeleted(authOwner()!))])
+// A tab can crash without retiring its marker. Old markers must not pin submitted copies indefinitely.
+const pendingImageLifetime=24*60*60_000
 
 function useDraft(key:string,live=false,authorship=false) {
   const storage=()=>live?localStorage:sessionStorage
   const captured=useRef({key,ownerId:live?tutorStorageOwner(key):null,generation:authGeneration()}).current
   const active=()=>!live||(captured.key===key&&captured.ownerId!==null&&tutorLocalScopeActive({ownerId:captured.ownerId,generation:captured.generation}))
   const unpack=(raw:string)=>authorship?decodeAuthoredDraft(raw):{text:raw,spans:[] as TutorAcceptedSpan[]}
-  const [draft,setDraft] = useState(() => {
-    let text=''
-    try { if(active())text=storage().getItem(key) ?? '' } catch {/* No stored draft is available. */}
-    return {...unpack(text),unsaved:false}
+  const [initialSaved] = useState(() => {
+    try {return active()?storage().getItem(key):null} catch {return null}
   })
-  function persist(text: string, spans?: readonly TutorAcceptedSpan[]) {
+  const lastSaved=useRef(initialSaved)
+  const [draft,setDraft] = useState(()=>({...unpack(initialSaved??''),unsaved:false}))
+  const imageHold=useRef<{key:string;ids:string;expiresAt:number;text:string;spans:readonly TutorAcceptedSpan[]}|null>(null)
+  function releasePendingImages() {
+    const hold=imageHold.current
+    if(!hold)return
+    imageHold.current=null
+    try {localStorage.removeItem(hold.key)} catch {/* Stale markers expire. */}
+  }
+  function protectPendingImages(text:string,spans:readonly TutorAcceptedSpan[]):boolean {
+    if(!live||!authorship)return true
+    const ids=referencedImageIds(text)
+    if(!ids.length){releasePendingImages();return true}
+    const previous=imageHold.current,signature=ids.join(','),now=Date.now()
+    if(previous?.ids===signature&&previous.expiresAt>now){
+      imageHold.current={...previous,text,spans}
+      return true
+    }
+    try {
+      const holdKey=previous?.key??tutorPendingImagesPrefix(key)+crypto.randomUUID()
+      const expiresAt=now+pendingImageLifetime
+      writeTutorLocal({ownerId:captured.ownerId!,generation:captured.generation},holdKey,JSON.stringify({expiresAt,ids}))
+      imageHold.current={key:holdKey,ids:signature,expiresAt,text,spans}
+      return true
+    }catch{return false}
+  }
+  function persist(text: string, spans: readonly TutorAcceptedSpan[], baseline?:string|null) {
     const value=authorship?encodeAuthoredDraft(text,spans):text
     try {
+      if(live&&baseline!==undefined){
+        const current=storage().getItem(key)
+        // A changed edit can reuse a slot cleared by another tab.
+        if(current!==baseline&&(current!==null||value===baseline))return false
+      }
       if (value&&live)writeTutorLocal({ownerId:captured.ownerId!,generation:captured.generation},key,value)
       else if (value) storage().setItem(key,value)
       else storage().removeItem(key)
+      lastSaved.current=value||null
+      releasePendingImages()
       return true
     } catch {return false}
   }
   /** N232: a keystroke's draft is saved when typing pauses (and when the page is hidden or the tutor closes), not on every tap. */
-  const waiting=useRef<{value:string;spans:readonly TutorAcceptedSpan[];timer:number}|null>(null)
-  function flush() {
+  const waiting=useRef<{text:string;spans:readonly TutorAcceptedSpan[];baseline:string|null;timer:number}|null>(null)
+  function cancelPending() {
     const held=waiting.current
     if(!held)return
     window.clearTimeout(held.timer)
     waiting.current=null
-    if(active()&&!persist(held.value,held.spans))setDraft(current=>current.text===held.value?{...current,unsaved:true}:current)
+    return held
+  }
+  function flush() {
+    const held=cancelPending()
+    if(held&&active()&&!persist(held.text,held.spans,held.baseline))setDraft(current=>current.text===held.text?{...current,unsaved:true}:current)
   }
   const flushRef=useRef(flush);flushRef.current=flush
   useEffect(()=>{
     const hide=()=>{if(document.visibilityState==='hidden')flushRef.current()}
-    const leave=()=>flushRef.current()
+    const leave=(event:PageTransitionEvent)=>{flushRef.current();if(!event.persisted)releasePendingImages()}
     document.addEventListener('visibilitychange',hide)
     window.addEventListener('pagehide',leave)
-    return ()=>{document.removeEventListener('visibilitychange',hide);window.removeEventListener('pagehide',leave);flushRef.current()}
+    return ()=>{document.removeEventListener('visibilitychange',hide);window.removeEventListener('pagehide',leave);flushRef.current();releasePendingImages()}
   },[])
   /** `change` saves at once (the result says whether it was saved); `typed` is for keystrokes and saves after a short pause. */
   function change(value: string, typed=false, spans:readonly TutorAcceptedSpan[]=[]) {
     if(!active())return false
     if(typed){
+      const previous=cancelPending()
+      let baseline=previous?previous.baseline:lastSaved.current
+      if(live&&!previous){
+        try {baseline=storage().getItem(key)} catch {/* Keep the value this composer last read or saved. */}
+      }
+      // Publish the small image reference set before deferring the full text write.
+      if(!protectPendingImages(value,spans)){
+        const saved=persist(value,spans,baseline)
+        setDraft({text:value,spans:[...spans],unsaved:!saved})
+        return saved
+      }
+      waiting.current={text:value,spans,baseline,timer:window.setTimeout(()=>flushRef.current(),600)}
       setDraft({text:value,spans:[...spans],unsaved:false})
-      if(waiting.current)window.clearTimeout(waiting.current.timer)
-      waiting.current={value,spans,timer:window.setTimeout(()=>flushRef.current(),600)}
       return true
     }
-    if(waiting.current){window.clearTimeout(waiting.current.timer);waiting.current=null}
+    cancelPending()
     const saved=persist(value,spans)
     setDraft({text:value,spans:[...spans],unsaved:!saved})
     return saved
   }
-  function clearIfUnchanged(expected: string) {
+  function readSaved() {
+    if(!active())return null
+    const raw=storage().getItem(key)
+    return raw===null?null:unpack(raw)
+  }
+  const readPending=()=>active()?waiting.current?.text:undefined
+  function clearIfUnchanged(expected: string,expectedSpans?:readonly TutorAcceptedSpan[]) {
     if(!active())return
-    flush()
-    let cleared=false,failed=false
+    const matchesExpected=(saved:{text:string;spans:readonly TutorAcceptedSpan[]})=>saved.text===expected&&
+      (expectedSpans===undefined||encodeAuthoredDraft(saved.text,saved.spans)===encodeAuthoredDraft(expected,expectedSpans))
+    const submittedPending=waiting.current&&matchesExpected(waiting.current)?cancelPending():undefined
+    let failed=false
     try {
-      const saved=storage().getItem(key)
-      const matches=saved!==null&&unpack(saved).text===expected
-      if(matches)storage().removeItem(key)
-      cleared=saved===null||matches
+      const raw=storage().getItem(key)
+      // A confirmed pending edit can retire the stored draft that it continued in this tab.
+      if(raw!==null&&(matchesExpected(unpack(raw))||(raw===lastSaved.current&&raw===submittedPending?.baseline))){
+        storage().removeItem(key)
+        lastSaved.current=null
+      }
     } catch {failed=true}
+    if(imageHold.current&&matchesExpected(imageHold.current))releasePendingImages()
     setDraft(current=>{
-      if(current.text!==expected)return current
-      return {text:'',spans:[],unsaved:failed||(!cleared&&current.unsaved)}
+      if(!matchesExpected(current))return current
+      return {text:'',spans:[],unsaved:failed}
     })
   }
-  return {...draft,change,clearIfUnchanged,flush}
+  return {...draft,change,clearIfUnchanged,flush,readSaved,readPending}
 }
 
 /** N234: the demo tutor's sample answer aids (a real tutor sets its own over MCP; see docs/current/N234.md). */
@@ -162,6 +220,15 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     [live,ownerId,generation,profile,pathId,checkpointId]);
   const ink=useTutorInk(inkScope,scratchEnabled);
   const question=useDraft(draftKey+':question',live,true), context=useDraft(draftKey+':context',live)
+  function cleanupSubmittedInk(snapshots:readonly TutorComposerDraft[]) {
+    return ink.update(current=>{
+      // Read markers before saved text. A peer writes its text before releasing its marker.
+      const pendingImages=live?readTutorPendingImageIds(draftKey+':question'):[];
+      const retainedImages=[...pendingImages,...referencedImageIds(question.readSaved()?.text??''),...referencedImageIds(question.readPending()??'')];
+      return snapshots.reduce((draft,snapshot)=>snapshot.attachments?.length
+        ?removeSubmittedInk(draft,new Set(snapshot.attachments.map(image=>image.id)),snapshot,retainedImages):draft,current);
+    },{latestStored:true});
+  }
   const followupDraft=useDraft(draftKey+':followup',live)
   function editQuestion(text:string,spans?:readonly TutorAcceptedSpan[],persistImmediately=false) {
     if(followupDraft.text&&text.trim()!==question.text.trim())followupDraft.clearIfUnchanged(followupDraft.text)
@@ -319,7 +386,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
     processed.current=thread
     for(const item of thread.reconciled){
       if(item.operation==='start'&&item.status==='submitted'){
-        question.clearIfUnchanged(item.text)
+        question.clearIfUnchanged(item.text,item.acceptedSpans??[])
         if(item.localExcerpt)attachedLocal.clearIfUnchanged(item.localExcerpt)
         if(item.source)sourceDraft.clearIfUnchanged(JSON.stringify(item.source))
       }
@@ -334,8 +401,8 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   useEffect(()=>{setGrant(undefined)},[pendingId])
   useEffect(()=>{
     if(!scratchEnabled||!ink.ready||!session)return;
-    const submitted=new Set(session.thread.turns.flatMap(turn=>turn.snapshot.attachments?.map(image=>image.id)??[]));
-    if(submitted.size)void ink.update(current=>removeSubmittedInk(current,submitted)).catch(()=>{});
+    const submitted=session.thread.turns.map(turn=>turn.snapshot).filter(snapshot=>snapshot.attachments?.length);
+    if(submitted.length)void cleanupSubmittedInk(submitted).catch(()=>{});
   },[scratchEnabled,session,ink.ready,ink.draft]);
   useEffect(()=>{
     if(!live||!activeApi)return
@@ -371,6 +438,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       return;
     }
     const body=text.trim()
+    const acceptedSpans=options.acceptedSpans??(text===question.text?question.spans:[])
     let retry:FollowupDraft|undefined
     try {
       const stored:FollowupDraft|null=JSON.parse(followupDraft.text||'null')
@@ -392,7 +460,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
         const saved=await followupApi.add(attempt.turnId,attempt.id,attempt.body)
         ++followupRead.current
         setFollowups(list=>list.some(item=>item.id===saved.id)?list:[...list,saved])
-        question.clearIfUnchanged(text)
+        question.clearIfUnchanged(text,acceptedSpans)
         followupDraft.clearIfUnchanged(stored)
       } catch (err) {
         if(err instanceof Error&&'code' in err&&err.code==='40001')followupDraft.clearIfUnchanged(stored)
@@ -422,8 +490,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       assertCurrent();
       const draft:TutorComposerDraft={
         question:text.trim()?text:IMAGE_ONLY_ANSWER,
-        ...((options.acceptedSpans ?? (text===question.text?question.spans:undefined))?.length &&
-          {acceptedSpans:options.acceptedSpans ?? question.spans}),
+        ...(acceptedSpans.length&&{acceptedSpans}),
         ...(!options.keepDraft&&timer?{answerMeta:timer.answer()}:{}),
         ...(attachments.length&&{attachments}),
         ...(local?.kind==='preview' ? {localExcerpt:addLocalTutorExcerpt(local)} : {}),
@@ -435,8 +502,8 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
         ? await session.api.submitToConnector(id,draft,sequence,connectorUrl)
         : await session.api.submit(id,draft,sequence)
       if(result.kind==='submitted' && !options.keepDraft) {
-        question.clearIfUnchanged(text);attachedLocal.clearIfUnchanged(attachedLocal.text);sourceDraft.clearIfUnchanged(sourceDraft.text)
-        if(hasImages)await ink.update(current=>removeSubmittedInk(current,new Set(attachments.map(image=>image.id)))).catch(()=>{})
+        question.clearIfUnchanged(text,draft.acceptedSpans??[]);attachedLocal.clearIfUnchanged(attachedLocal.text);sourceDraft.clearIfUnchanged(sourceDraft.text)
+        if(hasImages)await cleanupSubmittedInk([draft]).catch(()=>{})
       }
       await refresh(session.api).catch(()=>setError('Question confirmed. Reconnect to refresh the conversation.'))
       if(result.kind!=='submitted')setError('The question was not saved. Your draft was kept.')
@@ -615,7 +682,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       <Button disabled={busy||Boolean(thread?.offline)} onClick={()=>void action(async()=>{
         const status=await session.api.retry?.(item.operationId)
         if(status==='submitted'){
-          question.clearIfUnchanged(item.text)
+          question.clearIfUnchanged(item.text,item.acceptedSpans??[])
           if(item.localExcerpt)attachedLocal.clearIfUnchanged(item.localExcerpt)
           if(item.source)sourceDraft.clearIfUnchanged(JSON.stringify(item.source))
         }

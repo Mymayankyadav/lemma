@@ -5,6 +5,9 @@ export class LemmaError extends Error {
  readonly code: LemmaErrorCode
  constructor(code: LemmaErrorCode, message: string) { super(message); this.name = 'LemmaError'; this.code = code }
 }
+export class BackupTooLargeError extends Error {
+ constructor() { super('The backup exceeds the requested size limit'); this.name = 'BackupTooLargeError' }
+}
 export function notImplemented(name: string): LemmaError { return new LemmaError('not_implemented', `${name} is not implemented yet`) }
 export type SettingsPatch = Partial<Omit<Settings, 'connectorUrl' | 'connectorLastSeenAt' | 'connectorLastClient'>>
 export type StylePatch = Partial<Pick<Style, 'name' | 'instructions'>>
@@ -13,7 +16,7 @@ export type ProjectPatch = Partial<Pick<Project, 'title' | 'goal' | 'style' | 's
 export type SubjectPatch = Partial<Pick<Subject, 'name' | 'glyph' | 'position'>>
 export type SourcePatch = Partial<Pick<Source, 'title' | 'kind'>>
 export interface ProposalEdit { front?: string; back?: string; type?: NoteType; kind?: NoteKind }
-export interface CreateNoteInput { projectSlug: string; front: string; back: string; type: NoteType; kind: NoteKind; checkpointCode?: string }
+export interface CreateNoteInput { projectSlug: string; front: string; back: string; type: NoteType; kind: NoteKind; checkpointCode?: string; operationId?:string }
 export type NotePatch = Partial<Pick<CardDetail['note'], 'front' | 'back' | 'type' | 'kind' | 'tags'>>
 export interface NoteStatusGuard {
  noteId:string
@@ -34,7 +37,8 @@ export interface NewAtlasConcept {
 export interface AtlasConceptPatch {name?:string;blurb?:string|null}
 export interface AtlasMergeImpact {
  childConcepts:number;incomingPrerequisites:number;outgoingPrerequisites:number;
- relatedConcepts:number;notesAndCards:number;checkpointRefs:number
+ relatedConcepts:number;notesAndCards:number;checkpointRefs:number;
+ misconceptions?:number;practiceTopics?:number
 }
 export interface AtlasMutationResult {
  status:'ok';actionNo:number|null;
@@ -44,7 +48,8 @@ export interface AtlasMutationResult {
 }
 export interface AtlasMergePreview {
  status:'ok';actionNo:null;changed:[];
- sourceVersion:number;keepVersion:number;impact:AtlasMergeImpact
+ sourceVersion:number;keepVersion:number;impact:AtlasMergeImpact;
+ mergeAllowed?:boolean;protectedDependencies?:Record<string,number>
 }
 export interface LemmaApi {
  getNextStudyDue?():Promise<{day:string;count:number}|null>
@@ -195,8 +200,8 @@ export interface LemmaApi {
  getCardCommentsPage(noteNo: number, cursor?: string): Promise<CardCommentsPage>
  /** Create an owner-authored note without approval. */
  createNote(input: CreateNoteInput): Promise<{ noteNo: number }>
- /** Edit note content and reconcile card ordinals. */
- updateNote(noteNo: number, patch: NotePatch): Promise<void>
+ /** Edit the version actually opened in the editor and reconcile card ordinals. Live writes require that snapshot. */
+ updateNote(noteNo: number, patch: NotePatch, expectedVersion?:number, expectedNoteId?:string): Promise<void>
  /** Activate, suspend or soft-delete a note. */
  setNoteStatus(noteNo: number, status: NoteStatus, guard?: NoteStatusGuard): Promise<void>
  /** Leave a note for the tutor. */
@@ -224,5 +229,5 @@ export interface LemmaApi {
  getInsightData(days: InsightDays): Promise<InsightData>
  /** Export every owner record from registered undo tables, with a count and schema manifest.
   * Fails closed when the owner-authorized registry read endpoint is unavailable. */
- exportAll(): Promise<Blob>
+ exportAll(options?: {maxBytes:number}): Promise<Blob>
 }

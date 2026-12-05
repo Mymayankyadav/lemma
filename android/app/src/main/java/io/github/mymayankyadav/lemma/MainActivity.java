@@ -11,24 +11,42 @@ import com.getcapacitor.BridgeActivity;
 
 /** N123 · the Capacitor activity: the existing React app, plus Lemma's native plugin and share intake. */
 public class MainActivity extends BridgeActivity {
+    private static final String LAUNCH_SHARE_HANDLED = "lemma.launchShareHandled";
+    private Intent creatingLaunchIntent;
+    private boolean launchShareHandled;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(LemmaNativePlugin.class);
-        super.onCreate(savedInstanceState);
+        launchShareHandled = savedInstanceState != null && savedInstanceState.getBoolean(LAUNCH_SHARE_HANDLED);
+        creatingLaunchIntent = getIntent();
+        try {
+            super.onCreate(savedInstanceState);
+        } finally {
+            creatingLaunchIntent = null;
+        }
         configureLabDebugging(getIntent());
         applyOrientation(getResources().getConfiguration());
         applyPaper();
         applyTextZoom(getResources().getConfiguration());
         keepRunningOnBack();
         Channels.create(this);
-        ShareIntake.capture(this, getIntent());
+    }
+
+    @Override
+    public void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(LAUNCH_SHARE_HANDLED, launchShareHandled);
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         configureLabDebugging(intent);
-        ShareIntake.capture(this, intent);
+        // BridgeActivity.load forwards the launch intent here before onCreate returns.
+        boolean launch = intent != null && intent == creatingLaunchIntent;
+        if (launch && launchShareHandled) return;
+        if (ShareIntake.capture(this, intent) && launch) launchShareHandled = true;
     }
 
     private void configureLabDebugging(Intent intent) {

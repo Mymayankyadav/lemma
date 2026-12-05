@@ -1,5 +1,5 @@
 import {deviceToken} from '../data/study/live';
-import {authGeneration,authOwner,publishAuth} from '../data/authBoundary';
+import {authGeneration,authOwner,authSignedOut,onAccountChange,publishAuth} from '../data/authBoundary';
 import {readDeviceSession} from '../data/deviceSession';
 /**
  * N123 · the Android app's start-up: loaded with a dynamic import from main.tsx only when `isNative()`, so none of
@@ -16,7 +16,7 @@ import {getStudyApi} from '../data/study';
 import {getThoughtApi} from '../data/parked-thoughts';
 import {FOCUS_CHANGED, announceFocusChange} from '../app/v7/focus';
 import {toast} from '../ui/Toast';
-import type {LemmaNativePlugin} from './bridge';
+import type {LemmaNativePlugin, SharedItem} from './bridge';
 import {platformPort} from './port';
 import {DEVICE_PREFS_CHANGED, checkForUpdate, readDevicePref} from './device';
 import {backStep, closeTopLayer, hasOpenLayer, routeFromUrl, wantsBackHandler} from './links';
@@ -26,7 +26,7 @@ import {createPushRegistrar, resetPushRegistration, serverDelivers, syncPushToke
 import {whenRootPainted} from './splash';
 import {planReminders} from './reminders';
 import {calendarEvents, SYNC_AHEAD_MS, SYNC_BACK_MS} from './calendar';
-import {MONEY_SHARE_RECEIVED, holdCaptureText, holdMoneyShare, holdSharedSources, routeShare, sharedItems} from './share';
+import {MONEY_SHARE_RECEIVED, bindShareSession, holdCaptureText, holdMoneyShare, holdSharedSources, peekCaptureText, routeShare, sharedItems} from './share';
 import {isFlagOn} from '../flags';
 import {offerNotificationsOnce} from './permissions';
 import {askDrift} from './drift';
@@ -47,10 +47,12 @@ function go(path: string): void {
   if (route() !== path) window.location.hash = '#' + path;
 }
 /** Open the Capture sheet once Today's shell is there to listen (it may still be loading after a cold start). */
-function openCapture(epoch = authGeneration()): void {
+function openCapture(sharedSession?: () => boolean): void {
+  const epoch = authGeneration();
   let tries = 0;
   const attempt = () => {
-    if (epoch !== authGeneration() || document.querySelector('dialog[open]')) return;
+    const requested = sharedSession ? sharedSession() && !!peekCaptureText() : epoch === authGeneration();
+    if (!requested || document.querySelector('dialog[open]')) return;
     window.dispatchEvent(new Event('v7:capture'));
     if (++tries < 8) window.setTimeout(attempt, 250 * tries);
   };
@@ -144,49 +146,149 @@ export async function syncCalendar(): Promise<void> {
   } catch {/* retried on the next resume */}
 }
 
-async function takeShares(): Promise<void> {
+const SHARED_FILE_LIMIT = 20 * 1024 * 1024;
+const SHARE_RETRY_KEY = 'lemma.android.pending-shared-files';
+const cachedSharePath = /\/cache\/shared\/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}-[^/\\\u0000-\u001f]+$/i;
+type ShareFileSession = ReturnType<typeof readDeviceSession>;
+let shareReads = Promise.resolve();
+let pendingFileShares: {item: SharedItem; isCurrent: () => boolean}[] = [];
+
+function shareFileSession(): ShareFileSession {
+  if (getMode() !== 'live' || authSignedOut()) return null;
+  const saved = readDeviceSession(), owner = authOwner();
+  return saved && (!owner || saved.ownerId === owner) ? saved : null;
+}
+
+function sameShareFileSession(a: ShareFileSession, b: ShareFileSession): boolean {
+  return !!a && !!b && a.ownerId === b.ownerId && a.sessionId === b.sessionId;
+}
+
+function isCachedFileShare(item: SharedItem): boolean {
+  return item?.kind === 'file' && Array.isArray(item.files) && item.files.length > 0 && item.files.length <= 10
+    && item.files.every(file => file && typeof file.path === 'string' && file.path.startsWith('/')
+      && !file.path.split('/').includes('..') && cachedSharePath.test(file.path)
+      && typeof file.name === 'string' && typeof file.mime === 'string'
+      && Number.isSafeInteger(file.size) && file.size > 0);
+}
+
+function readShareRetries(binding: ShareFileSession): SharedItem[] {
+  try {
+    const entry = JSON.parse(localStorage.getItem(SHARE_RETRY_KEY) ?? 'null');
+    if (!entry) return [];
+    const owner = authOwner();
+    if (authSignedOut() || (owner && owner !== entry.session?.ownerId) || (binding && !sameShareFileSession(binding, entry.session))) {
+      localStorage.removeItem(SHARE_RETRY_KEY);
+      return [];
+    }
+    return binding && Array.isArray(entry.items) ? entry.items.filter(isCachedFileShare) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveShareRetries(binding: ShareFileSession): void {
+  if (!binding) return;
+  try {
+    const items = pendingFileShares.filter(share => share.isCurrent()).map(share => share.item).filter(isCachedFileShare);
+    if (items.length) localStorage.setItem(SHARE_RETRY_KEY, JSON.stringify({session: binding, items}));
+    else localStorage.removeItem(SHARE_RETRY_KEY);
+  } catch {/* Pending descriptors can still be retried in this WebView. */}
+}
+
+onAccountChange(() => {
+  pendingFileShares = pendingFileShares.filter(share => share.isCurrent());
+  readShareRetries(shareFileSession());
+});
+
+function takeShares(): Promise<void> {
+  const isCurrent = bindShareSession(), binding = shareFileSession();
+  // An incoming share and an app resume can arrive together. Only one may hand off a retained file.
+  shareReads = shareReads.then(() => handoffShares(binding, isCurrent)).catch(() => undefined);
+  return shareReads;
+}
+
+async function handoffShares(binding: ShareFileSession, isCurrent: () => boolean): Promise<void> {
   // N126: this runs on every return to the app; with nothing shared (or the list unreadable) it stays silent.
   // Only a share that was actually received and could not be opened is reported.
-  const epoch = authGeneration();
-  const items = await sharedItems(native);
+  if (!isCurrent()) return;
+  const received = await sharedItems(native, isCurrent);
+  if (!isCurrent()) return;
+  // The bridge drains descriptors. Keep them before fetching bytes so a recreated WebView can retry.
+  const fileSessionCurrent = () => isCurrent() && (!binding || sameShareFileSession(binding, shareFileSession()));
+  const retries = pendingFileShares.filter(share => share.isCurrent()).map(share => share.item);
+  const paths = new Set<string>();
+  const restored = fileSessionCurrent() ? readShareRetries(binding) : [];
+  const items = [...retries, ...restored, ...received].filter(item => {
+    if (item?.kind !== 'file' || !Array.isArray(item.files) || !item.files.length) return true;
+    const key = JSON.stringify(item.files.map(file => file?.path));
+    if (paths.has(key)) return false;
+    paths.add(key);
+    return true;
+  });
+  pendingFileShares = items.filter(item => item?.kind === 'file' && item.files?.length).map(item => ({item, isCurrent: fileSessionCurrent}));
+  if (fileSessionCurrent()) saveShareRetries(binding);
+  const finishFileShare = (item: SharedItem) => {
+    if (item?.kind !== 'file') return;
+    pendingFileShares = pendingFileShares.filter(share => share.item !== item);
+    saveShareRetries(binding);
+  };
   for (const item of items) {
-    if (epoch !== authGeneration()) return;
+    if (!isCurrent()) return;
+    if (item?.kind === 'file' && !fileSessionCurrent()) continue;
+    let retryFile = false;
     try {
       const target = routeShare(item, {money: isFlagOn('money')});
       if (target.kind === 'capture') {
         holdCaptureText(target.text);
         go('/');
-        openCapture(epoch);
+        openCapture(isCurrent);
       } else if (target.kind === 'money-ask') {
         const {setMoneyCaptureText} = await import('../data/money/capture');
-        if (epoch !== authGeneration()) return;
+        if (!isCurrent()) return;
         setMoneyCaptureText(target.text);
         go('/money/ask');
       } else if (target.kind === 'new-path' || target.kind === 'money-import' || target.kind === 'money-share') {
-        if (target.files.length > 10 || target.files.some(file => file.size > 20 * 1024 * 1024)) throw new Error('Shared file limit exceeded');
+        if (target.files.length > 10 || target.files.some(file => !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > SHARED_FILE_LIMIT)) {
+          throw new Error('Invalid shared file size or file limit exceeded');
+        }
+        retryFile = true;
         const {Capacitor} = await import('@capacitor/core');
-        if (epoch !== authGeneration()) return;
+        if (!fileSessionCurrent()) continue;
         const files = await Promise.all(target.files.map(async file => {
-          const blob = await (await fetch(Capacitor.convertFileSrc(file.path))).blob();
-          if (blob.size > 20 * 1024 * 1024) throw new Error('Shared file limit exceeded');
+          const response = await fetch(Capacitor.convertFileSrc(file.path), {cache: 'no-store'});
+          if (!response.ok || response.status === 206) throw new Error('Could not read the complete shared file.');
+          const blob = await response.blob();
+          if (blob.size !== file.size) throw new Error('Shared file size did not match.');
           return new File([blob], file.name, {type: file.mime || blob.type});
         }));
-        if (epoch !== authGeneration()) return;
-        await native.shareAck({paths:target.files.map(file=>file.path)}).catch(()=>undefined);
-        if (epoch !== authGeneration()) return;
+        if (!fileSessionCurrent()) continue;
+        let destination = '/projects/new';
         if (target.kind === 'money-import') {
           const {setMoneyImportFile} = await import('../features/money/importFile');
-          if (epoch !== authGeneration()) return;
-          setMoneyImportFile(files[0]); go('/money/import');
+          if (!fileSessionCurrent()) continue;
+          setMoneyImportFile(files[0]);
+          destination = '/money/import';
         } else if (target.kind === 'money-share') {
           holdMoneyShare(files);
-          go('/money/share');
-          window.dispatchEvent(new Event(MONEY_SHARE_RECEIVED));
+          destination = '/money/share';
+        } else {
+          holdSharedSources(files);
         }
-        else { holdSharedSources(files); go('/projects/new'); }
-      } else if (target.kind === 'unsupported') toast(target.reason, {tone: 'danger'});
+        retryFile = false;
+        if (!fileSessionCurrent()) continue;
+        finishFileShare(item);
+        await native.shareAck({paths:target.files.map(file=>file.path)}).catch(()=>undefined);
+        if (!fileSessionCurrent()) continue;
+        go(destination);
+        if (target.kind === 'money-share') window.dispatchEvent(new Event(MONEY_SHARE_RECEIVED));
+      } else if (target.kind === 'unsupported') {
+        finishFileShare(item);
+        toast(target.reason, {tone: 'danger'});
+      }
     } catch {
-      if (epoch !== authGeneration()) return;
+      if (!isCurrent()) return;
+      if (item?.kind === 'file' && !fileSessionCurrent()) continue;
+      if (!retryFile) finishFileShare(item);
       toast('Lemma could not open what was shared. Try again.', {tone: 'danger'});
     }
   }

@@ -6,6 +6,23 @@ const deletedPrefix='lemma.tutor.deleted.v1:'
 const deletedOwners=new Set<string>()
 const listeners=new Set<()=>void>()
 
+export const tutorPendingImagesPrefix=(questionKey:string)=>questionKey+':pending-images:'
+
+export function readTutorPendingImageIds(questionKey:string):string[] {
+ const prefix=tutorPendingImagesPrefix(questionKey),now=Date.now(),ids=new Set<string>()
+ for(const key of Object.keys(localStorage)){
+  if(!key.startsWith(prefix)||!tutorStorageOwner(key))continue
+  const raw=localStorage.getItem(key)
+  if(raw===null)continue
+  try {
+   const pending=JSON.parse(raw)
+   if(pending.expiresAt<=now||!Number.isFinite(pending.expiresAt)||!Array.isArray(pending.ids))continue
+   for(const id of pending.ids)if(typeof id==='string')ids.add(id)
+  }catch{/* A malformed marker does not describe a live draft. */}
+ }
+ return [...ids]
+}
+
 /** Parse the complete JSON tuple, including quoted colons, brackets and escapes. */
 export function tutorStorageOwner(key:string):string|null {
  const prefix=['lemma.tutor.pending.v1:','lemma.tutor.confirmed.v1:','lemma.tutor.connector.v1:','lemma.tutor.draft:'].find(value=>key.startsWith(value))
@@ -25,6 +42,7 @@ export function tutorStorageOwner(key:string):string|null {
    const valid=prefix==='lemma.tutor.confirmed.v1:'?suffix==='':
     (prefix==='lemma.tutor.pending.v1:'||prefix==='lemma.tutor.connector.v1:')?suffix.startsWith(':')&&suffix.length>1:
      [':question',':context',':source',':attached-local',':ink',':followup',':removed-messages'].includes(suffix)||
+     /^:question:pending-images:[0-9a-f-]{36}$/.test(suffix)||
      ([':input-assist',':writing-aid',':writing-aid-model'].includes(suffix)&&scope[1]==='input'&&scope[2]==='preferences')||
      (suffix.startsWith(':reply:')&&suffix.length>7)||
      // N228: a questionnaire's unsaved answers, kept until the server has them.

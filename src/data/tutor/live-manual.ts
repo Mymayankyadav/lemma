@@ -71,7 +71,8 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
  }
  function outbox(){
   return pending().map(c=>({operation:c.operation,operationId:c.operationId,text:String(c.body??c.question??c.front??''),
-   turnId:typeof c.turnId==='string'?c.turnId:undefined,localExcerpt:typeof c.localExcerpt==='string'?c.localExcerpt:undefined,source:c.source as TutorContextSelection|undefined}))
+   turnId:typeof c.turnId==='string'?c.turnId:undefined,localExcerpt:typeof c.localExcerpt==='string'?c.localExcerpt:undefined,source:c.source as TutorContextSelection|undefined,
+   ...(c.acceptedSpans?.length?{acceptedSpans:c.acceptedSpans}:{})}))
  }
  function cached():TutorThreadView|undefined {
   try {return JSON.parse(localStorage.getItem(cacheKey)??'null')??undefined} catch {return undefined}
@@ -259,6 +260,7 @@ export function openLiveManualTutor(scope:Scope):ManualTutor {
       if(status==='unconfirmed')continue
       reconciled.push({operation:operation.operation,status,text:String(operation.question??operation.body??operation.front??''),
        turnId:operation.connectorOperationId?turnId:typeof operation.turnId==='string'?operation.turnId:undefined,
+       ...(operation.acceptedSpans?.length?{acceptedSpans:operation.acceptedSpans}:{}),
        ...(typeof operation.localExcerpt==='string'?{localExcerpt:operation.localExcerpt}:{}),
        ...(operation.source?{source:operation.source as TutorContextSelection}:{})})
      } catch {active()}
