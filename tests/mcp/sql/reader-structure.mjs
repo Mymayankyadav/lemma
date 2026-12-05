@@ -103,5 +103,30 @@ try {
   assert.equal(await f.value('select structure_version as value from public.reader_books where source_id=$1',[otherBook]),2);
   await f.undo(owner,undoReopened.as);
   assert.deepEqual(await activeOutline(),[{id:reopenedSection.id,structure_version:3}]);
+
+  const pinnedAnchor = {...quote,start:5,end:19,page:1};
+  const pinned = await write('reader_marks','create',0,{
+    section_id:reopenedSection.id,layer:'original',kind:'highlight',colour:'green',anchor:pinnedAnchor,
+  },{},otherBook);
+  const readPinned = async () => (await f.q('select section_id,anchor from public.reader_marks where user_id=$1 and id=$2',
+    [owner,pinned.changed[0].id]))[0];
+
+  const movedSection = section({page_from:2,page_to:2});
+  const moved = await replace(3,[movedSection],otherBook);
+  const movedMark = {section_id:movedSection.id,anchor:{...pinnedAnchor,page:2}};
+  assert.deepEqual(await readPinned(),movedMark,'a unique quote match updates a page hint left outside the new section');
+  const undoMove = await f.undo(owner,moved.actionNo);
+  assert.deepEqual(await readPinned(),{section_id:reopenedSection.id,anchor:pinnedAnchor});
+  await f.undo(owner,undoMove.as);
+  assert.deepEqual(await readPinned(),movedMark);
+
+  const pageOneDuplicate = section({page_from:1,page_to:1,ord:1});
+  await replace(4,[{...movedSection,label:'1.1'},pageOneDuplicate],otherBook);
+  assert.deepEqual(await readPinned(),movedMark,'a later duplicate on the old page must not steal the mark');
+
+  const multiPage = section({page_from:3,page_to:4});
+  await replace(5,[multiPage],otherBook);
+  assert.deepEqual(await readPinned(),{section_id:multiPage.id,anchor:{...quote,start:5,end:19}},
+    'drop the obsolete hint when the new section spans several pages');
   console.log('PASS atomic reader structure replacement, stale layers, quote remapping and undo/redo');
 } finally {await f.db.close();}

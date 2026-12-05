@@ -573,7 +573,10 @@ begin
     ), distinct_matches as (
       select id, start_at from ranked where rank = 1 group by id, start_at
     )
-    select id, start_at, count(*) over () as ties into best from distinct_matches limit 1;
+    select m.id, m.start_at, s.page_from, s.page_to, count(*) over () as ties into best
+    from distinct_matches m join public.reader_sections s
+      on (s.user_id,s.source_id,s.id) = (p_owner,p_source,m.id)
+    limit 1;
 
     if not found or best.ties <> 1 or (best.start_at is null and mark.anchor->>'exact' <> '') then continue; end if;
     next_anchor := mark.anchor;
@@ -582,6 +585,15 @@ begin
         'start', best.start_at, 'end', best.start_at + length(mark.anchor->>'exact'));
     elsif best.id <> mark.section_id then
       next_anchor := next_anchor - array['start','end'];
+    end if;
+    -- A stale hint can draw a mark to a duplicate on a later rebuild.
+    -- Only the original layer is confined to the section's page range.
+    if mark.layer = 'original' and best.page_from is not null
+      and (next_anchor->>'page')::int not between best.page_from and best.page_to then
+      next_anchor := next_anchor - 'page';
+      if best.page_from = best.page_to then
+        next_anchor := next_anchor || jsonb_build_object('page',best.page_from);
+      end if;
     end if;
     if (best.id, next_anchor) is distinct from (mark.section_id, mark.anchor) then
       update public.reader_marks set section_id = best.id, anchor = next_anchor
