@@ -22,3 +22,11 @@ it('exports declared columns in order with native numbers, booleans and empty ce
   ], columns))
     .toBe('Width (cm),Reviewed,"\'=Source, label",Note\r\n-12.5,false,"\'@field",""\r\n0,true,"",""\r\n');
 });
+
+it('exports exact database numbers beyond JavaScript precision', () => {
+  const data = JSON.parse('{"reference":9007199254740993}') as {reference: number};
+  expect(data.reference).toBe(Number('9007199254740992'));
+  expect(collectionCsv([
+    {position: 1, title: null, url: null, note: '', data, number_text: {reference: '9007199254740993'}},
+  ], [{name: 'Reference', key: 'reference', type: 'number'}])).toBe('Reference\r\n9007199254740993\r\n');
+});

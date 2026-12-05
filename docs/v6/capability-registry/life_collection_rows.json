@@ -51,6 +51,13 @@
       "mcpPath": "No direct MCP table access.",
       "exportPolicy": "Included in the owner CSV export in the collection's declared column order.",
       "deletionPolicy": "Removed by owning account deletion."
+    },
+    "number_text": {
+      "classification": "derived",
+      "appPath": "The database supplies exact decimal strings for numeric cells in owner displays and CSV.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "Used to render the original numeric values in owner CSV exports.",
+      "deletionPolicy": "Removed by owning account deletion."
     }
   }
 }

@@ -1,3 +1,13 @@
+-- Preserve PostgreSQL's exact decimal spelling for browser exports, where a
+-- JSON number is otherwise decoded as a JavaScript double.
+create function lemma_life.collection_number_text(p_data jsonb)
+returns jsonb language sql immutable strict set search_path = '' as $$
+  select coalesce(pg_catalog.jsonb_object_agg(cell.key, cell.value::text), '{}'::jsonb)
+  from pg_catalog.jsonb_each(p_data) as cell(key,value)
+  where pg_catalog.jsonb_typeof(cell.value) = 'number';
+$$;
+revoke all on function lemma_life.collection_number_text(jsonb) from public, anon, authenticated, service_role;
+
 create table public.life_collections (
   user_id uuid not null references auth.users(id) on delete cascade,
   id uuid not null default gen_random_uuid(),
@@ -18,7 +28,9 @@ create table public.life_collection_rows (
   url text check (url is null or (char_length(url) <= 2048
     and url ~ '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$')),
   note text not null default '' check (char_length(note) <= 1000),
-  data jsonb not null check (jsonb_typeof(data) = 'object' and pg_column_size(data) <= 4096),
+  data jsonb not null check (jsonb_typeof(data) = 'object' and pg_column_size(data) <= 4096
+    and octet_length(data::text) <= 4096),
+  number_text jsonb generated always as (lemma_life.collection_number_text(data)) stored not null,
   primary key (user_id,collection_id,position),
   foreign key (user_id,collection_id) references public.life_collections(user_id,id) on delete cascade
 );

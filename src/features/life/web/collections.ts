@@ -3,7 +3,7 @@ import {liveClient} from '../../../data/live/client';
 export type CollectionValue = string | number | boolean | null;
 export type CollectionColumn = {name: string; type: string; key?: string};
 export type CollectionRow = {position: number; title: string | null; url: string | null; note: string;
-  data?: Record<string, CollectionValue>};
+  data?: Record<string, CollectionValue>; number_text?: Record<string, string>};
 export type Collection = {id: string; title: string; columns?: CollectionColumn[]; rows: CollectionRow[]};
 export type CapturePayload = {type: 'text'; text: string} | {type: 'url'; url: string} | {type: 'file'; name: string; bytes: number};
 export type LifeInboxItem =
@@ -48,7 +48,7 @@ export async function listLifeInbox(demo: boolean, kinds: ('collection' | 'captu
 export async function listCollections(demo: boolean, offset: number): Promise<Collection[]> {
   if (demo) return demoCollections().slice(offset, offset + COLLECTION_PAGE_SIZE + 1);
   const {data, error} = await liveClient().from('life_collections')
-    .select('id,title,columns,rows:life_collection_rows(position,title,url,note,data)')
+    .select('id,title,columns,rows:life_collection_rows(position,title,url,note,data,number_text)')
     .order('created_at', {ascending: false}).order('id')
     .order('position', {referencedTable: 'rows'}).range(offset, offset + COLLECTION_PAGE_SIZE);
   if (error) throw new Error('Collections could not be loaded');
@@ -89,22 +89,32 @@ export function httpUrl(value: string | null): string | undefined {
   return undefined;
 }
 
-export function collectionValue(row: CollectionRow, column: CollectionColumn): CollectionValue {
+export function collectionCell(row: CollectionRow, column: CollectionColumn): {value: CollectionValue; text: string} {
   const key = column.key ?? column.name;
-  if (row.data) return Object.hasOwn(row.data, key) ? row.data[key] ?? null : null;
-  return key === 'title' || key === 'url' || key === 'note' ? row[key] ?? null : null;
+  let value: CollectionValue = null;
+  if (row.data) {
+    if (Object.hasOwn(row.data, key)) value = row.data[key] ?? null;
+  } else if (key === 'title' || key === 'url' || key === 'note') {
+    value = row[key] ?? null;
+  }
+  const decimal = typeof value === 'number' && row.number_text && Object.hasOwn(row.number_text, key)
+    ? row.number_text[key] : undefined;
+  const text = typeof decimal === 'string' && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(decimal)
+    ? decimal : String(value ?? '');
+  return {value, text};
 }
 
-function csvCell(value: CollectionValue, quoteText: boolean) {
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  const text = value ?? '';
+function csvCell(text: string, quoteText: boolean) {
   const safe = /^(?:\s*[=+\-@＝＋－＠]|[\t\r\n])/.test(text) ? "'" + text : text;
   return quoteText || /[",\r\n]/.test(safe) ? '"' + safe.replaceAll('"', '""') + '"' : safe;
 }
 
 export function collectionCsv(rows: readonly CollectionRow[], columns: readonly CollectionColumn[] = legacyColumns): string {
   const header = columns.map(column => csvCell(column.name, false)).join(',');
-  const lines = rows.map(row => columns.map(column => csvCell(collectionValue(row, column), true)).join(','));
+  const lines = rows.map(row => columns.map(column => {
+    const {value, text} = collectionCell(row, column);
+    return typeof value === 'number' || typeof value === 'boolean' ? text : csvCell(text, true);
+  }).join(','));
   return [header, ...lines].join('\r\n') + '\r\n';
 }
 

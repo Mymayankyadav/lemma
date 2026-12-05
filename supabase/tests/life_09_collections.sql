@@ -40,8 +40,9 @@ grant select on typed_collection_case,invalid_typed_collection_case to authentic
 insert into typed_collection_case(payload) values ('{
   "columns":[{"name":"Width (cm)","key":"width_cm","type":"number"},
     {"name":"author","type":"string"},{"name":"Available","key":"available","type":"boolean"},
-    {"name":"Source","key":"source","type":"url"}],
-  "rows":[{"title":"Desk","width_cm":12.5,"author":"Proof notes","available":false,"source":"https://example.test/desk"},
+    {"name":"Source","key":"source","type":"url"}, {"name":"reference","type":"number"}],
+  "rows":[{"title":"Desk","width_cm":12.5,"author":"Proof notes","available":false,
+      "source":"https://example.test/desk","reference":9007199254740993},
     {"width_cm":-2,"author":null,"available":true}]
 }');
 insert into public.life_proposals(user_id,id,kind,title,payload)
@@ -50,6 +51,7 @@ insert into invalid_typed_collection_case(payload,sqlstate) values
   ('{"columns":[{"name":"width_cm","type":"number"}],"rows":[{"width_cm":"12.5"}]}','22023'),
   ('{"columns":[{"name":"Author","key":"author","type":"text"},{"name":"author","type":"text"}],"rows":[{"author":"Notes"}]}','22023'),
   ('{"columns":[{"name":"link","type":"url"}],"rows":[{"link":"javascript:alert(1)"}]}','22023'),
+  ('{"columns":[{"name":"width_cm","type":"number"}],"rows":[{"width_cm":1e5000}]}','23514'),
   (jsonb_build_object('columns','[{"name":"description","type":"text"}]'::jsonb,
     'rows',jsonb_build_array(jsonb_build_object('description',repeat('x',4096)))),'23514');
 insert into public.life_proposals(user_id,id,kind,title,payload)
@@ -61,9 +63,10 @@ select life_test.ok(exists (
   select 1 from public.life_collections c join typed_collection_case t on c.proposal_id = t.proposal_id
   where c.columns = t.payload->'columns'
     and exists (select 1 from public.life_collection_rows r where r.collection_id = c.id and r.position = 1 and r.title = 'Desk'
-      and r.data = '{"width_cm":12.5,"author":"Proof notes","available":false,"source":"https://example.test/desk"}')
+      and r.data = '{"width_cm":12.5,"author":"Proof notes","available":false,"source":"https://example.test/desk","reference":9007199254740993}'
+      and r.number_text = '{"width_cm":"12.5","reference":"9007199254740993"}')
     and exists (select 1 from public.life_collection_rows r where r.collection_id = c.id and r.position = 2
-      and r.title is null and r.data = '{"width_cm":-2,"author":null,"available":true}')
+      and r.title is null and r.data = '{"width_cm":-2,"author":null,"available":true}' and r.number_text = '{"width_cm":"-2"}')
 ), 'approval preserves declared column order, numbers, text, booleans and nulls');
 select life_test.ok(public.life_save_collection(t.proposal_id) = c.id
   and (select count(*) from public.life_collection_rows where collection_id = c.id) = 2,
@@ -74,7 +77,7 @@ select life_test.denies(format('select public.life_save_collection(%L)',proposal
 select life_test.ok(not exists(select 1 from public.life_collections c
     join invalid_typed_collection_case t on t.proposal_id = c.proposal_id)
   and (select count(*) from public.life_proposals p
-    join invalid_typed_collection_case t on t.proposal_id = p.id where p.status = 'pending' and p.decided_at is null) = 4,
+    join invalid_typed_collection_case t on t.proposal_id = p.id where p.status = 'pending' and p.decided_at is null) = 5,
   'bad cell types, duplicate keys, unsafe URLs, and oversized row data leave proposals pending');
 rollback to savepoint typed_collections;
 release savepoint typed_collections;
