@@ -271,8 +271,11 @@ revoke all on function lemma_life.require_active_device(uuid,uuid,bigint) from p
 
 create function lemma_life.device_command_grant_active(p_owner uuid, p_grant uuid, p_generation bigint,
   p_now timestamptz, p_deadline timestamptz)
-returns boolean language sql stable set search_path = '' as $$
-  select p_grant is null or exists (
+returns boolean language plpgsql stable set search_path = '' as $$
+begin
+  if p_grant is null then return true; end if;
+  -- Resolve the managed Auth catalog only when checking an OAuth grant, as in L1.
+  return exists (
     select 1 from public.life_grants g
     join public.life_clients c on (c.user_id,c.id) = (g.user_id,g.client_id)
     join auth.oauth_clients app on app.id = c.oauth_client_id and app.deleted_at is null
@@ -283,6 +286,7 @@ returns boolean language sql stable set search_path = '' as $$
       and g.issued_at <= p_now and g.expires_at >= p_deadline
       and c.status = 'active' and r.decision = 'approved'
   );
+end
 $$;
 revoke all on function lemma_life.device_command_grant_active(uuid,uuid,bigint,timestamptz,timestamptz)
   from public, anon, authenticated, service_role;
