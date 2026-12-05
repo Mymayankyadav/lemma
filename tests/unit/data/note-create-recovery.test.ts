@@ -66,13 +66,16 @@ describe('bug #1816 uncertain card creation is never compensated by deleting its
   expect(f.writes).toEqual(['atomic note and cards']);
   expect(mock.from).not.toHaveBeenCalled();
  });
- it('replays a committed creation on HTTP 520 through the real PostgREST client',async()=>{
+ it.each([
+  ['plain text',()=>new Response('Web server returned an unknown error',{status:520})],
+  ['JSON',()=>Response.json({code:'520',message:'Web server returned an unknown error'},{status:520})],
+ ] as const)('replays a committed creation on HTTP 520 with a %s body through the real PostgREST client',async(_format,gatewayError)=>{
   const f=fixture();
   const fetch=vi.fn<typeof globalThis.fetch>(async(url,options)=>{
    expect(String(url)).toBe('https://lemma.invalid/rest/v1/rpc/create_note_atomic');
    expect(options?.method).toBe('POST');
    const {data,error}=await mock.rpc('create_note_atomic',JSON.parse(String(options?.body)));
-   return error?new Response('Web server returned an unknown error',{status:520}):Response.json(data);
+   return error?gatewayError():Response.json(data);
   });
   const client=createClient('https://lemma.invalid','test-publishable-key',{
    auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},

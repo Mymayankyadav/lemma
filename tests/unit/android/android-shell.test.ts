@@ -86,4 +86,10 @@ describe('N7/N123 Android shell', () => {
     expect(activity.match(/\bShareIntake\.capture\(/g)).toHaveLength(1)
     expect(activity).toMatch(/void onNewIntent\(Intent intent\)\s*\{[^}]*ShareIntake\.capture\(this, intent\)/)
   })
+  it('restores share intake state for the launch delivery only', () => {
+    const activity = readFileSync('android/app/src/main/java/io/github/mymayankyadav/lemma/MainActivity.java', 'utf8')
+    expect(activity).toMatch(/launchShareHandled\s*=\s*savedInstanceState != null && savedInstanceState\.getBoolean\((\w+)\);[\s\S]*outState\.putBoolean\(\1, launchShareHandled\)/)
+    expect(activity).toMatch(/creatingLaunchIntent\s*=\s*getIntent\(\);\s*try\s*\{\s*super\.onCreate\(savedInstanceState\);\s*\}\s*finally\s*\{\s*creatingLaunchIntent\s*=\s*null;/)
+    expect(activity).toMatch(/boolean (\w+) = intent != null && intent == creatingLaunchIntent;\s*if \(\1 && launchShareHandled\) return;\s*if \(ShareIntake\.capture\(this, intent\) && \1\) launchShareHandled = true;/)
+  })
 })
