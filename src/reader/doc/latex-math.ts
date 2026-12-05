@@ -28,11 +28,22 @@ interface Macro {
 
 interface Binding {
   at: number
-  value?: Macro
+  value: Macro
+}
+
+interface Scope {
+  parent?: Bindings
+  history: Map<string, Binding[]>
+}
+
+interface Bindings {
+  scope: Scope
+  at: number
+  rootAt: number
 }
 
 interface Formula {
-  at: number
+  bindings: Bindings
   tex: string
   update: (tex: string) => void
 }
@@ -49,71 +60,84 @@ function letters(index: number) {
 }
 
 export function createLatexMath(builder: DocumentBuilder) {
-  const history = new Map<string, Binding[]>()
-  const scopes: Map<string, Macro | undefined>[] = []
+  const root: Scope = { history: new Map() }
+  const declarations: { name: string; macro: Macro }[] = []
   const formulas: Formula[] = []
-  const seenInlines = new WeakSet<ReaderInline>()
   const macros = builder.document.macros
+  let active = root
+  let current: Bindings = { scope: root, at: 0, rootAt: 0 }
   let version = 0
 
-  function bindingAt(name: string, at: number) {
-    const bindings = history.get(name)
-    if (!bindings) return
-    let low = 0,
-      high = bindings.length
-    while (low < high) {
-      const middle = (low + high) >>> 1
-      if (bindings[middle].at <= at) low = middle + 1
-      else high = middle
+  function bindingAt(name: string, bindings: Bindings) {
+    for (let view: Bindings | undefined = bindings; view; view = view.scope.parent) {
+      const history = view.scope.history.get(name)
+      if (!history) continue
+      let low = 0,
+        high = history.length
+      while (low < high) {
+        const middle = (low + high) >>> 1
+        if (history[middle].at <= view.at) low = middle + 1
+        else high = middle
+      }
+      if (low > 0) return history[low - 1].value
     }
-    return bindings[low - 1]?.value
-  }
-
-  function bind(name: string, value: Macro | undefined) {
-    const bindings = history.get(name) ?? []
-    bindings.push({ at: ++version, value })
-    history.set(name, bindings)
-    if (value) macros[name] = value.body
-    else delete macros[name]
   }
 
   function define(name: string, body: string, optional?: string) {
-    const scope = scopes.at(-1)
-    if (scope && !scope.has(name)) scope.set(name, bindingAt(name, version))
-    bind(name, { body, optional })
+    const macro = { body, optional }
+    const history = active.history.get(name) ?? []
+    const at = ++version
+    current = {
+      scope: active,
+      at,
+      rootAt: active === root ? at : current.rootAt,
+    }
+    history.push({ at: version, value: macro })
+    active.history.set(name, history)
+    declarations.push({ name, macro })
   }
 
-  function scope(work: () => void) {
-    const saved = new Map<string, Macro | undefined>()
-    scopes.push(saved)
+  function snapshot() {
+    return current
+  }
+
+  function hasMacro(name: string) {
+    return bindingAt(name, current) !== undefined
+  }
+
+  function scope<T>(work: () => T, parent = current): T {
+    const previousScope = active
+    const previousBindings = current
+    active = { parent, history: new Map() }
+    current = parent
     try {
-      work()
+      return work()
     } finally {
-      scopes.pop()
-      for (const [name, value] of saved) bind(name, value)
+      active = previousScope
+      current = previousBindings
     }
   }
 
-  function inlines(content: ReaderInline[]): ReaderInline[] {
-    for (const item of content) {
-      if (item.type === 'math' && !seenInlines.has(item)) {
-        seenInlines.add(item)
-        formulas.push({
-          at: version,
-          tex: item.tex,
-          update: (tex) => {
-            item.tex = tex
-          },
-        })
-      } else if ('content' in item && item.content) inlines(item.content)
+  function inline(source: string, display = false): ReaderInline {
+    const item: Extract<ReaderInline, { type: 'math' }> = {
+      type: 'math',
+      tex: source.trim(),
+      ...(display ? { display: true } : {}),
     }
-    return content
+    formulas.push({
+      bindings: current,
+      tex: item.tex,
+      update: (tex) => {
+        item.tex = tex
+      },
+    })
+    return item
   }
 
   function equation(block: Extract<ReaderBlock, { type: 'equation' }>) {
     if (block.tex !== undefined) {
       formulas.push({
-        at: version,
+        bindings: current,
         tex: block.tex,
         update: (tex) => {
           block.tex = tex
@@ -125,40 +149,40 @@ export function createLatexMath(builder: DocumentBuilder) {
   function finish() {
     const commandKnown = new Map<string, boolean>()
     const canonical = new Set<string>()
-    const firstUse = formulas[0]?.at ?? version
-    for (const name of Object.keys(macros)) {
+    const firstUse = formulas.reduce((first, formula) => Math.min(first, formula.bindings.rootAt), current.at)
+    for (const [name, history] of root.history) {
       // A later first declaration can shadow an earlier built-in or undefined name.
-      if (history.get(name)![0].at > firstUse) delete macros[name]
-      else canonical.add(name)
+      if (history[0].at <= firstUse) {
+        canonical.add(name)
+        macros[name] = history.at(-1)!.value.body
+      }
     }
 
-    const aliases = new Map<number, Map<string, string>>()
-    const definitions: { key: string; macro: Macro; at: number }[] = []
+    const aliases = new Map<Bindings, Map<string, string>>()
+    const definitions: { key: string; macro: Macro; bindings: Bindings }[] = []
     let reserved: Set<string> | undefined
     let nextAlias = 0
 
     function authoredNames() {
-      const names = new Set(history.keys())
+      const names = new Set<string>()
       const mention = (source: string) => {
         for (const token of source.matchAll(/\\LemmaReaderBound[A-Za-z@]*/g)) names.add(token[0])
       }
       for (const formula of formulas) mention(formula.tex)
-      for (const bindings of history.values()) {
-        for (const { value } of bindings) {
-          if (!value) continue
-          mention(value.body)
-          if (value.optional !== undefined) mention(value.optional)
-        }
+      for (const { name, macro } of declarations) {
+        names.add(name)
+        mention(macro.body)
+        if (macro.optional !== undefined) mention(macro.optional)
       }
       return names
     }
 
-    function nameAt(name: string, macro: Macro, at: number) {
-      if (at === version && canonical.has(name)) return name
-      let aliasesAt = aliases.get(at)
+    function nameAt(name: string, macro: Macro, bindings: Bindings) {
+      if (bindings === current && canonical.has(name)) return name
+      let aliasesAt = aliases.get(bindings)
       if (!aliasesAt) {
         aliasesAt = new Map()
-        aliases.set(at, aliasesAt)
+        aliases.set(bindings, aliasesAt)
       }
       const existing = aliasesAt.get(name)
       if (existing) return existing
@@ -168,7 +192,7 @@ export function createLatexMath(builder: DocumentBuilder) {
         key = aliasPrefix + letters(nextAlias++)
       } while (reserved.has(key))
       aliasesAt.set(name, key)
-      definitions.push({ key, macro, at })
+      definitions.push({ key, macro, bindings })
       return key
     }
 
@@ -186,7 +210,7 @@ export function createLatexMath(builder: DocumentBuilder) {
       return recognized
     }
 
-    function normalize(source: string, at: number, depth = 0): () => string {
+    function normalize(source: string, bindings: Bindings, depth = 0): () => string {
       if (depth >= MAX_TEX_DEPTH) {
         builder.warn('LaTeX math macro nesting limit reached.')
         return () => source
@@ -198,14 +222,14 @@ export function createLatexMath(builder: DocumentBuilder) {
       for (let token = commands.exec(source); token; token = commands.exec(source)) {
         const name = token[1].length > 1 ? token[1].replace(/\*$/, '') : token[1]
         const spelling = '\\' + name
-        const macro = bindingAt(spelling, at)
+        const macro = bindingAt(spelling, bindings)
         cursor.index = commands.lastIndex
         if (macro) {
-          const alias = nameAt(spelling, macro, at)
+          const alias = nameAt(spelling, macro, bindings)
           const optional =
             macro.optional === undefined
               ? undefined
-              : normalize(cursor.argument('[') ?? macro.optional, at, depth + 1)
+              : normalize(cursor.argument('[') ?? macro.optional, bindings, depth + 1)
           if (alias === spelling && !optional) continue
           const prefix = source.slice(start, token.index)
           const suffix = token[0].slice(spelling.length)
@@ -242,25 +266,25 @@ export function createLatexMath(builder: DocumentBuilder) {
       return () => pieces.map((resolve) => resolve()).join('') + tail
     }
 
-    for (const { at, tex, update } of formulas) {
-      const resolve = normalize(tex, at)
+    for (const { bindings, tex, update } of formulas) {
+      const resolve = normalize(tex, bindings)
       builder.afterReferences(() => update(resolve()))
     }
     for (const name of canonical) {
-      const resolve = normalize(macros[name], version)
+      const resolve = normalize(macros[name], current)
       builder.afterReferences(() => {
         macros[name] = resolve()
       })
     }
     // Resolve dependencies under the calling formula's bindings. Register each
     // alias before visiting its body so recursive macros remain KaTeX's responsibility.
-    for (const { key, macro, at } of definitions) {
-      const resolve = normalize(macro.body, at)
+    for (const { key, macro, bindings } of definitions) {
+      const resolve = normalize(macro.body, bindings)
       builder.afterReferences(() => {
         macros[key] = resolve()
       })
     }
   }
 
-  return { define, scope, inlines, equation, finish }
+  return { define, hasMacro, snapshot, scope, inline, equation, finish }
 }

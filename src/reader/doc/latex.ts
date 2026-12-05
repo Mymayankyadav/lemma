@@ -1,8 +1,8 @@
 import { MAX_EXPANDED_BYTES, decode, decodeSource } from './archive'
 import { DocumentBuilder, plainText, textInline } from './document'
 import { theoremKind, theoremNames } from './headings'
-import { inlineTex, MAX_TEX_DEPTH, texInlineCommand } from './latex-inline'
-import type { TexFootnote } from './latex-inline'
+import { inlineTex, MAX_TEX_DEPTH, texInlineCommand, texMacroCommands } from './latex-inline'
+import type { TexFootnote, TexInlineContext } from './latex-inline'
 import { createLatexMath } from './latex-math'
 import { cleanTex, joinTex, splitTex, TexCursor, verbatimEnvs } from './latex-syntax'
 import { archivePath, imageType } from './paths'
@@ -63,8 +63,19 @@ interface Theorem {
   within?: string
 }
 
-type LabelBlock = { block: ReaderBlock; number?: string; name?: string; title?: string }
-type PendingFootnote = { key: string; number: string; source: TexCursor }
+type LabelBlock = {
+  block: ReaderBlock
+  number?: string
+  name?: string
+  title?: string
+}
+type LatexMath = ReturnType<typeof createLatexMath>
+type PendingFootnote = {
+  key: string
+  number: string
+  source: TexCursor
+  bindings: ReturnType<LatexMath['snapshot']>
+}
 
 const ignoredCommands = new Set([
   'documentclass',
@@ -172,7 +183,7 @@ function mainFile(files: ReadonlyMap<string, Uint8Array>, builder: DocumentBuild
 class LatexReader {
   readonly #theorems = new Map<string, Theorem>()
   readonly #numberWithin = new Map<string, string>()
-  readonly #math: ReturnType<typeof createLatexMath>
+  readonly #math: LatexMath
   readonly #counters = new Map<string, number>()
   readonly #sectionNumbers = sectioning.map(() => 0)
   readonly #sectionOrdinals = sectioning.map(() => 0)
@@ -195,8 +206,19 @@ class LatexReader {
     this.#math = createLatexMath(builder)
   }
 
-  private inlines(source: string | TexCursor, depth: number, footnote?: TexFootnote) {
-    return this.#math.inlines(inlineTex(source, this.builder, depth, footnote))
+  private inlineContext(footnote?: TexFootnote): TexInlineContext {
+    return {
+      builder: this.builder,
+      inline: this.#math.inline,
+      hasMacro: this.#math.hasMacro,
+      macro: (cursor, command, starred) => this.macro(cursor, command, starred),
+      scope: this.#math.scope,
+      footnote,
+    }
+  }
+
+  private inlines(source: string, depth: number) {
+    return this.#math.scope(() => inlineTex(source, this.inlineContext(), depth))
   }
 
   run(source: string, file: string) {
@@ -286,7 +308,12 @@ class LatexReader {
   parse(
     cursor: TexCursor,
     file: string,
-    options: { visible: boolean; depth: number; parent?: ReaderBlock[]; until?: string },
+    options: {
+      visible: boolean
+      depth: number
+      parent?: ReaderBlock[]
+      until?: string
+    },
   ) {
     const { visible, depth, parent, until } = options
     const builder = this.builder
@@ -303,9 +330,10 @@ class LatexReader {
     const footnote = (source: TexCursor) => {
       const number = String(++this.#footnotes)
       const key = 'footnote:' + number
-      footnotes.push({ key, number, source })
+      footnotes.push({ key, number, source, bindings: this.#math.snapshot() })
       return builder.reference('footnote', key, number)
     }
+    const inlineContext = this.inlineContext(visible ? footnote : undefined)
     const flush = () => {
       if (content[0]?.type === 'text') content[0].text = content[0].text.trimStart()
       const last = content.at(-1)
@@ -322,7 +350,15 @@ class LatexReader {
         builder.target(block, [note.key], { number: note.number })
         const previous = this.#lastLabel
         this.#lastLabel = { block, number: note.number, name: 'Footnote' }
-        this.#math.scope(() => this.parse(note.source, file, { visible, depth: depth + 1, parent: blocks }))
+        this.#math.scope(
+          () =>
+            this.parse(note.source, file, {
+              visible,
+              depth: depth + 1,
+              parent: blocks,
+            }),
+          note.bindings,
+        )
         this.#lastLabel = previous
       }
     }
@@ -356,7 +392,9 @@ class LatexReader {
           builder.warn('Unclosed LaTeX group.')
           cursor.index++
           append('{')
-        } else if (visible) content.push(...this.inlines(argument, depth + 1, footnote))
+        } else if (visible) {
+          content.push(...this.#math.scope(() => inlineTex(argument, inlineContext, depth + 1)))
+        } else this.#math.scope(() => this.parse(argument, file, { visible, depth: depth + 1 }))
         continue
       }
       if (token[0] === '$') {
@@ -369,7 +407,7 @@ class LatexReader {
         } else if (visible && display) {
           flush()
           this.equations(math, 'equation*', parent)
-        } else if (visible) content.push(...this.#math.inlines([{ type: 'math', tex: math.trim() }]))
+        } else if (visible) content.push(this.#math.inline(math))
         continue
       }
 
@@ -423,8 +461,7 @@ class LatexReader {
         if (visible && label) this.label(label)
       } else if (bare === 'newtheorem') {
         this.newTheorem(cursor, command.endsWith('*'))
-      } else if (['newcommand', 'renewcommand', 'DeclareMathOperator', 'def'].includes(bare)) {
-        if (footnotes.length) flush()
+      } else if (texMacroCommands.has(bare)) {
         this.macro(cursor, bare, command.endsWith('*'))
       } else if (command === 'bibliography') {
         flush()
@@ -483,8 +520,8 @@ class LatexReader {
           this.#chaptered = true
         if (['setlength', 'addtolength'].includes(command)) cursor.argument()
       } else if (!noOutputCommands.has(command)) {
-        const inlines = texInlineCommand(cursor, command, builder, depth, visible ? footnote : undefined)
-        if (visible) content.push(...this.#math.inlines(inlines))
+        const inlines = texInlineCommand(cursor, command, inlineContext, depth)
+        if (visible) content.push(...inlines)
       }
     }
     flush()

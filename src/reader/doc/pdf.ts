@@ -9,8 +9,9 @@ const figureCaption = /^(?:fig\.?|figure)\s+(\d+(?:\.\d+)*)(?:\s*[:.]\s*|\s+|$)(
 const equationNumber = /^(.*?)\s*\((\d+(?:\.\d+)*[a-z]?)\)\s*$/i
 const looksMathematical = (line: string) =>
   /[=<>±×÷∫∑∏√∈≈≤≥^_]|\\[a-zA-Z]|[\p{L}\p{N})]\s*\+\s*[\p{L}\p{N}(]/u.test(line)
+// A title word is separated from the rest of the line. Function calls such as Re(z) stay with the equation.
 const hasProseTitle = (title: string) =>
-  /^\p{Lu}[\p{L}\p{M}]+(?=\s|[\p{P}]|$)|\p{L}[\p{L}\p{M}]+\s+\p{L}[\p{L}\p{M}]+/u.test(title)
+  /^(?=[\p{L}\p{M}]*\p{Lu})\p{L}[\p{L}\p{M}]{2,}\s+(?![\s(])|^\p{L}{2,}\s+\p{L}{2,}\s+\p{L}/u.test(title)
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
 
 function heading(

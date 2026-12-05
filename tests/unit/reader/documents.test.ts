@@ -325,24 +325,71 @@ $\quantity$ $\indirect$ $\chosen$
     expect(doc.warnings).toEqual([])
   })
 
-  it('keeps a built-in binding before its first local redefinition', async () => {
+  it('restores a built-in between its local and global redefinitions', async () => {
     const doc = await parseReaderDocument(
       file(
         'builtin.tex',
         String.raw`
 \documentclass{article}
 \begin{document}
-$\sqrt{x}$
+\begin{quote}
 \renewcommand{\sqrt}[1]{#1+1}
+$\sqrt{x}$
+\end{quote}
+$\sqrt{x}$
+\renewcommand{\sqrt}[1]{#1+2}
 $\sqrt{x}$
 \end{document}`,
       ),
     )
     const markup = allInlines(doc)
       .filter((item) => item.type === 'math')
-      .map((item) => katex.renderToString(item.tex, { macros: doc.macros, output: 'mathml' }))
-    expect(markup[0]).toContain('<msqrt>')
-    expect(markup[1]).toContain('<mi>x</mi><mo>+</mo><mn>1</mn>')
+      .map((item) =>
+        katex.renderToString(item.tex, {
+          macros: doc.macros,
+          output: 'mathml',
+        }),
+      )
+    expect(markup[0]).toContain('<mi>x</mi><mo>+</mo><mn>1</mn>')
+    expect(markup[1]).toContain('<msqrt>')
+    expect(markup[2]).toContain('<mi>x</mi><mo>+</mo><mn>2</mn>')
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('binds math inside brace groups, formatting arguments, and deferred footnotes', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'brace-bindings.tex',
+        String.raw`
+\documentclass{article}
+\newcommand{\quantity}{x}
+\begin{document}
+$\quantity$
+{\renewcommand{\quantity}{y}$\quantity$ \emph{\renewcommand{\quantity}{z}$\quantity$}
+$\quantity$\footnote{$\quantity$}}
+$\quantity$
+\renewcommand{\quantity}{w}
+$\quantity$
+\end{document}`,
+      ),
+    )
+    const math = allInlines(doc)
+      .filter((item) => item.type === 'math')
+      .map((item) =>
+        katex.renderToString(item.tex, {
+          macros: doc.macros,
+          output: 'mathml',
+        }),
+      )
+    expect(math.map((markup) => /<mi>([a-z])<\/mi>/.exec(markup)?.[1])).toEqual([
+      'x',
+      'y',
+      'z',
+      'y',
+      'x',
+      'w',
+      'y',
+    ])
     expect(doc.warnings).toEqual([])
   })
 
@@ -352,19 +399,20 @@ $\sqrt{x}$
         'starred-break.tex',
         String.raw`
 \begin{align}
-x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}
+x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
 \end{align}`,
       ),
     )
     const equation = assertTarget(doc, 'eq:two', 'equation')
     expect(equation).toMatchObject({
       tex: expect.stringContaining('\\\\[3pt]'),
-      rows: [{ number: '1' }, { number: '2' }],
+      rows: [{ number: '1' }, { number: '2' }, { number: '3' }],
     })
     if (equation.type !== 'equation' || !equation.tex) throw new Error('Missing equation TeX')
     const markup = katex.renderToString(equation.tex, { macros: doc.macros, output: 'mathml' })
     expect(markup).toContain('rowspacing=')
-    expect(markup).not.toMatch(/>∗<|<mi>p<|<mi>t</)
+    expect(markup.match(/>∗</g)).toHaveLength(1)
+    expect(markup).not.toMatch(/<mi>p<|<mi>t</)
     expect(doc.references['eq:two'].row).toBe(1)
   })
 
@@ -387,9 +435,16 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}
     expect(doc.assets['book/figures/dot.png'].bytes.slice(0, 4)).toEqual(new Uint8Array([137, 80, 78, 71]))
     expect(assertTarget(doc, 'cite:outer', 'paragraph')).toBeDefined()
     expect(assertTarget(doc, 'footnote:1', 'footnote')).toMatchObject({
-      blocks: [expect.objectContaining({ type: 'figure', image: 'book/chapters/local.png' })],
+      blocks: [
+        expect.objectContaining({
+          type: 'figure',
+          image: 'book/chapters/local.png',
+        }),
+      ],
     })
-    expect(doc.assets['book/chapters/local.png']).toMatchObject({ mediaType: 'image/png' })
+    expect(doc.assets['book/chapters/local.png']).toMatchObject({
+      mediaType: 'image/png',
+    })
     expect(doc.warnings).toEqual(['Cyclic LaTeX include: book/paper.tex'])
   })
 
@@ -492,9 +547,17 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}
     )
     expect(assertTarget(doc, 'EPUB/text/first.xhtml#formula-figure', 'figure')).toMatchObject({
       caption: [{ type: 'text', text: 'A formula diagram.' }],
-      blocks: [expect.objectContaining({ type: 'equation', mathml: expect.stringContaining('<mi>z</mi>') })],
+      blocks: [
+        expect.objectContaining({
+          type: 'equation',
+          mathml: expect.stringContaining('<mi>z</mi>'),
+        }),
+      ],
     })
-    expect(assertTarget(doc, 'Fig. 1.1', 'figure')).toMatchObject({ image: 'EPUB/images/dot.png', alt: 'Dot' })
+    expect(assertTarget(doc, 'Fig. 1.1', 'figure')).toMatchObject({
+      image: 'EPUB/images/dot.png',
+      alt: 'Dot',
+    })
     expect(assertTarget(doc, 'EPUB/text/first.xhtml#wrapped-img', 'figure')).toMatchObject({
       image: 'EPUB/images/wrapped.png',
       alt: 'A wrapped diagram',
@@ -589,7 +652,15 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}
         {
           page: 1,
           label: '1',
-          body: '1. Overview\n1.1 Development of C++ (2024)\n1.2 Testing x+y = z (2025)\n1.3 The survey (2024)\n1.4 x + y = z (4.12)',
+          body: [
+            '1. Overview',
+            '1.1 Development of C++ (2024)',
+            '1.2 Testing x+y = z (2025)',
+            '1.3 The survey (2024)',
+            '1.4 iOS + Android (2024)',
+            '1.5 x + y = z (4.12)',
+            '1.6 Re(f(z)) = 0 (4.13)',
+          ].join('\n'),
         },
       ],
     })
@@ -609,7 +680,16 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}
       title: 'The survey (2024)',
       number: '1.3',
     })
-    expect(assertTarget(doc, '(4.12)', 'equation')).toMatchObject({ number: '4.12' })
+    expect(doc.sections[0].children[3]).toMatchObject({
+      title: 'iOS + Android (2024)',
+      number: '1.4',
+    })
+    expect(assertTarget(doc, '(4.12)', 'equation')).toMatchObject({
+      number: '4.12',
+    })
+    expect(assertTarget(doc, '(4.13)', 'equation')).toMatchObject({
+      number: '4.13',
+    })
   })
 
   it('estimates original minutes by words and displayed equations, with independent section estimates', async () => {
