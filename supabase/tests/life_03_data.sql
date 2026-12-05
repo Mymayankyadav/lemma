@@ -91,6 +91,48 @@ select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_ran
 select life_test.denies(format($sql$ select public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
   'resource','life_sites','operation','save','patch',jsonb_build_object('origin',%L,'label','Invalid origin'))) $sql$, origin),
   '23514') from unnest(array['https://shop.example:443','https://shop.example:65536','https://127.0.0.1']) entries(origin);
+
+do $$
+declare
+  site_a uuid := gen_random_uuid();
+  site_b uuid := gen_random_uuid();
+  edit_id uuid := gen_random_uuid();
+  save_site jsonb := '{"resource":"life_sites","operation":"save"}';
+  command jsonb;
+  receipt jsonb;
+begin
+  perform life_test.ok(public.life_command(save_site || jsonb_build_object('operationId',gen_random_uuid(),
+    'id',site_a,'patch','{"origin":"https://first.example","label":"First"}'::jsonb))->>'id' = site_a::text,
+    'a new site uses its requested id');
+  perform life_test.ok(public.life_command(save_site || jsonb_build_object('operationId',gen_random_uuid(),
+    'id',site_b,'patch','{"origin":"https://second.example","label":"Second"}'::jsonb))->>'id' = site_b::text,
+    'a second site uses its own id');
+
+  command := save_site || jsonb_build_object('operationId',edit_id,'id',site_a,
+    'patch','{"origin":"https://second.example","label":"Misrouted edit"}'::jsonb);
+  perform life_test.denies(format('select public.life_command(%L::jsonb)',command),'23505');
+  perform life_test.ok((select label from public.life_sites where id = site_a) = 'First'
+    and (select label from public.life_sites where id = site_b) = 'Second',
+    'a conflicting origin leaves both site labels intact');
+  perform life_test.ok(not exists(select 1 from public.command_receipts
+    where user_id = life_test.id('owner') and operation_id = edit_id),
+    'a conflicting origin leaves no command receipt');
+
+  command := command || '{"patch":{"origin":"https://first.example","label":"First edited"}}'::jsonb;
+  receipt := public.life_command(command);
+  perform life_test.ok(receipt->>'status' = 'applied' and receipt->>'id' = site_a::text
+    and (select label from public.life_sites where id = site_a) = 'First edited',
+    'the corrected save updates the explicit site id');
+  perform life_test.ok(public.life_command(command) = receipt,'a repeated site edit replays its receipt');
+
+  receipt := public.life_command(save_site || jsonb_build_object('operationId',gen_random_uuid(),
+    'patch','{"origin":"https://second.example","label":"Second edited"}'::jsonb));
+  perform life_test.ok(receipt->>'status' = 'applied' and receipt->>'id' = site_b::text
+    and (select label from public.life_sites where id = site_b) = 'Second edited',
+    'a save without an id updates the site at its origin');
+end
+$$;
+
 select life_test.denies('update public.life_sources set enabled=true');
 select life_test.denies('delete from public.life_mail_messages');
 

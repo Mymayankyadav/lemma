@@ -152,10 +152,21 @@ begin
         on conflict (user_id,id) do update set kind = excluded.kind, label = excluded.label, enabled = excluded.enabled
         returning id into target_id;
     elsif resource = 'life_sites' then
-      insert into public.life_sites(user_id,id,origin,label)
-        values (owner_id,coalesce(target_id,gen_random_uuid()),patch->>'origin',patch->>'label')
-        on conflict (user_id,origin) do update set label = excluded.label
-        returning id into target_id;
+      if target_id is null then
+        insert into public.life_sites(user_id,origin,label)
+          values (owner_id,patch->>'origin',patch->>'label')
+          on conflict (user_id,origin) do update set label = excluded.label
+          returning id into target_id;
+      else
+        insert into public.life_sites as site (user_id,id,origin,label)
+          values (owner_id,target_id,patch->>'origin',patch->>'label')
+          on conflict (user_id,id) do update set label = excluded.label
+          where site.origin = excluded.origin
+          returning id into target_id;
+        if not found then
+          raise exception 'Site id is already registered to a different origin' using errcode = '23505';
+        end if;
+      end if;
     else
       if target_id is not null then
         raise exception 'Save activity and mail by dedupe key' using errcode = '22023';
