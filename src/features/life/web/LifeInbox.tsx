@@ -1,9 +1,9 @@
-import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/react-query';
 import {Link} from 'react-router';
 import {getMode} from '../../../data/mode';
 import {liveClient} from '../../../data/live/client';
 import {Button} from '../../../ui/v7/components';
-import {downloadLifeFile, httpUrl, listLifeInbox, saveCollection, type LifeInboxItem} from './collections';
+import {downloadLifeFile, httpUrl, LIFE_INBOX_PAGE_SIZE, listLifeInbox, saveCollection, type LifeInboxItem} from './collections';
 import './life.css';
 
 type InboxAction = {kind: 'save' | 'discard' | 'download'; item: LifeInboxItem};
@@ -14,7 +14,11 @@ export function LifeInbox({collections, captures}: {collections: boolean; captur
   if (collections) kinds.push('collection');
   if (captures) kinds.push('capture');
   const cache = useQueryClient();
-  const items = useQuery({queryKey: ['life-inbox', demo, ...kinds], queryFn: () => listLifeInbox(demo, kinds)});
+  const items = useInfiniteQuery({queryKey: ['life-inbox', demo, ...kinds], initialPageParam: 0,
+    queryFn: ({pageParam}) => listLifeInbox(demo, kinds, pageParam),
+    getNextPageParam: (last, _pages, offset) => last.length > LIFE_INBOX_PAGE_SIZE ? offset + LIFE_INBOX_PAGE_SIZE : undefined,
+  });
+  const visibleItems = items.data?.pages.flatMap(page => page.slice(0, LIFE_INBOX_PAGE_SIZE));
   const action = useMutation({
     mutationFn: async ({kind, item}: InboxAction) => {
       if (kind === 'save' && item.kind === 'collection') return saveCollection(demo, item);
@@ -40,11 +44,11 @@ export function LifeInbox({collections, captures}: {collections: boolean; captur
       <Link to="/life/web">Web</Link><Link to="/life/memory">Memory</Link>
     </nav>}
     {items.isPending && <p role="status">Loading Life items…</p>}
-    {items.isError && <p role="alert">Life Inbox items could not be loaded. <Button onClick={() => void items.refetch()}>Retry</Button></p>}
-    {items.data?.length === 0 && <p>No Life items waiting.</p>}
+    {items.isError && !items.isFetchNextPageError && <p role="alert">Life Inbox items could not be loaded. <Button onClick={() => void items.refetch()}>Retry</Button></p>}
+    {visibleItems?.length === 0 && <p>No Life items waiting.</p>}
     {action.isError && <p role="alert">{action.error.message}</p>}
     {action.isSuccess && action.variables.kind === 'save' && <p role="status">Collection saved.</p>}
-    <ul className="life-data-list">{items.data?.map(item => <li key={item.id}>
+    <ul className="life-data-list">{visibleItems?.map(item => <li key={item.id}>
       <h3>{item.title}</h3>
       {item.kind === 'collection' ? <>
         <p>Collection · {Array.isArray(item.payload.rows) ? item.payload.rows.length : 0} links and notes</p>
@@ -57,5 +61,8 @@ export function LifeInbox({collections, captures}: {collections: boolean; captur
         <Button variant="secondary" onClick={() => action.mutate({kind: 'discard', item})} disabled={action.isPending}>Discard capture</Button>
       </>}
     </li>)}</ul>
+    {items.isFetchNextPageError && <p role="alert">More Life items could not be loaded.</p>}
+    {items.hasNextPage && <Button variant="secondary" loading={items.isFetchingNextPage}
+      onClick={() => void items.fetchNextPage()}>Load more Life items</Button>}
   </section>;
 }

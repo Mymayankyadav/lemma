@@ -3,6 +3,8 @@ import {liveClient} from '../../../data/live/client';
 export type Category = {id: string; label: string; chat_readable: boolean};
 export type Memory = {id: string; category_id: string | null; title: string; body: string};
 type MemoryData = {categories: Category[]; memories: Memory[]};
+export const MEMORY_PAGE_SIZE = 50;
+const CATEGORY_BATCH_SIZE = 100;
 const STORAGE = 'lemma.example.life-memories.v1';
 const example: MemoryData = {
   categories: [{id: 'study', label: 'Study', chat_readable: true}],
@@ -11,15 +13,25 @@ const example: MemoryData = {
 const demoData = (): MemoryData => JSON.parse(localStorage.getItem(STORAGE) ?? JSON.stringify(example)) as MemoryData;
 const persist = (data: MemoryData) => localStorage.setItem(STORAGE, JSON.stringify(data));
 
-export async function loadMemories(demo: boolean): Promise<MemoryData> {
-  if (demo) return demoData();
+export async function loadCategories(demo: boolean): Promise<Category[]> {
+  if (demo) return demoData().categories;
   const db = liveClient();
-  const [categories, memories] = await Promise.all([
-    db.from('memory_categories').select('id,label,chat_readable').order('label'),
-    db.from('memories').select('id,category_id,title,body').order('updated_at', {ascending: false}).limit(200),
-  ]);
-  if (categories.error || memories.error) throw new Error('Memories could not be loaded');
-  return {categories: categories.data as Category[], memories: memories.data as Memory[]};
+  const categories: Category[] = [];
+  for (let offset = 0; ; offset += CATEGORY_BATCH_SIZE) {
+    const {data, error} = await db.from('memory_categories').select('id,label,chat_readable')
+      .order('label').order('id').range(offset, offset + CATEGORY_BATCH_SIZE - 1);
+    if (error) throw new Error('Memory categories could not be loaded');
+    categories.push(...data);
+    if (data.length < CATEGORY_BATCH_SIZE) return categories;
+  }
+}
+
+export async function loadMemories(demo: boolean, offset: number): Promise<Memory[]> {
+  if (demo) return demoData().memories.slice(offset, offset + MEMORY_PAGE_SIZE + 1);
+  const {data, error} = await liveClient().from('memories').select('id,category_id,title,body')
+    .order('updated_at', {ascending: false}).order('id').range(offset, offset + MEMORY_PAGE_SIZE);
+  if (error) throw new Error('Memories could not be loaded');
+  return data as Memory[];
 }
 
 export async function setChatAccess(demo: boolean, id: string, enabled: boolean) {

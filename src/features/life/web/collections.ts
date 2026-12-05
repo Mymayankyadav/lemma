@@ -6,6 +6,8 @@ export type CapturePayload = {type: 'text'; text: string} | {type: 'url'; url: s
 export type LifeInboxItem =
   | {id: string; kind: 'collection'; title: string; payload: {rows: CollectionRow[]}}
   | {id: string; kind: 'capture'; title: string; payload: CapturePayload};
+export const LIFE_INBOX_PAGE_SIZE = 30;
+export const COLLECTION_PAGE_SIZE = 20;
 
 const STORAGE = 'lemma.example.life-collections.v1';
 const demoProposal = {
@@ -19,21 +21,23 @@ function demoCollections(): Collection[] {
   return JSON.parse(localStorage.getItem(STORAGE) ?? '[]') as Collection[];
 }
 
-export async function listLifeInbox(demo: boolean, kinds: ('collection' | 'capture')[]): Promise<LifeInboxItem[]> {
+export async function listLifeInbox(demo: boolean, kinds: ('collection' | 'capture')[], offset: number): Promise<LifeInboxItem[]> {
   if (demo) {
-    return kinds.includes('collection') && !demoCollections().some(row => row.id === demoProposal.id) ? [demoProposal] : [];
+    return offset === 0 && kinds.includes('collection') && !demoCollections().some(row => row.id === demoProposal.id) ? [demoProposal] : [];
   }
   const {data, error} = await liveClient().from('inbox_items_v').select('id,kind,item')
-    .eq('domain', 'life').eq('status', 'pending').in('kind', kinds).order('created_at', {ascending: false}).limit(50);
+    .eq('domain', 'life').eq('status', 'pending').in('kind', kinds)
+    .order('created_at', {ascending: false}).order('id').range(offset, offset + LIFE_INBOX_PAGE_SIZE);
   if (error) throw new Error('Life Inbox items could not be loaded');
   return (data ?? []).map(row => row.item as LifeInboxItem);
 }
 
-export async function listCollections(demo: boolean): Promise<Collection[]> {
-  if (demo) return demoCollections();
+export async function listCollections(demo: boolean, offset: number): Promise<Collection[]> {
+  if (demo) return demoCollections().slice(offset, offset + COLLECTION_PAGE_SIZE + 1);
   const {data, error} = await liveClient().from('life_collections')
     .select('id,title,rows:life_collection_rows(position,title,url,note)')
-    .order('created_at', {ascending: false}).order('position', {referencedTable: 'life_collection_rows'}).limit(50);
+    .order('created_at', {ascending: false}).order('id')
+    .order('position', {referencedTable: 'rows'}).range(offset, offset + COLLECTION_PAGE_SIZE);
   if (error) throw new Error('Collections could not be loaded');
   return data as Collection[];
 }
