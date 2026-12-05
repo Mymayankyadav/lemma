@@ -66,3 +66,45 @@ test('the Life flag gates the Settings entry and bookmarked section', async ({pa
   await expect(page.getByRole('link', {name: /Connections and security/})).toHaveCount(0);
   await expect(page.getByRole('button', {name: 'Stop all AI access'})).toHaveCount(0);
 });
+
+test('the web rule editor tightens, marks unsigned edits, and locks fixed and looser choices', async ({page}) => {
+  test.setTimeout(90_000);
+  await runLifeSql('postgres:17', [
+    'supabase/migrations/20261218023300_life_mcp_profile.sql',
+    'supabase/migrations/20261218023400_life_mcp_security.sql',
+    'supabase/migrations/20261218023500_life_mcp_rules.sql',
+    'tests/fixtures/security/settings.sql', 'tests/fixtures/security/rules.sql',
+  ], async (psql: (statement: string) => string) => {
+    await securityApi(page, psql);
+    const query = (sql: string) => JSON.parse(psql("set role authenticated; select life_test.claim('security-fixture'); " + sql).split('\n').at(-1)!);
+    await page.route('**/rest/v1/rpc/life_site_rule*', async route => {
+      const request = route.request();
+      const args = request.postDataJSON();
+      expect(args.p_expected_owner).toBe(owner);
+      if (request.url().endsWith('life_site_rules_snapshot')) {
+        return route.fulfill({json: query(`select public.life_site_rules_snapshot('${owner}')`)});
+      }
+      expect(args.p_change).toMatchObject({targetKind:'site',target:'https://catalogue.invalid',action:'navigate',decision:'ask-every-time'});
+      expect(args.p_change.revision).toMatch(/^[0-9a-f]{64}$/);
+      const change = JSON.stringify(args.p_change).replaceAll("'", "''");
+      return route.fulfill({json: query(`select public.life_site_rule_tighten('${owner}','${change}'::jsonb)`)});
+    });
+    await page.goto(settings);
+    await page.getByRole('link', {name: /Connections and security/}).click();
+    await page.getByRole('link', {name: 'Site rules', exact: true}).click();
+    await page.getByLabel('Group or site').selectOption('site:https://catalogue.invalid');
+    const navigate = page.getByRole('group', {name: /^Navigate/});
+    const allow = navigate.getByRole('radio', {name:'Allow',exact:true});
+    const ask = navigate.getByRole('radio', {name:'Ask each time'});
+    await expect(allow).toBeChecked();
+    await ask.click();
+    await expect(ask).toBeChecked();
+    await expect(allow).toBeDisabled();
+    await expect(navigate.getByRole('radio', {name:'Allow this session'})).toBeDisabled();
+    await expect(navigate.getByText('Unsigned on this device')).toBeVisible();
+    await expect(page.getByRole('group', {name:'Pay',exact:true})).toHaveCount(0);
+    expect(psql("select unsigned and applied from lemma_life.policy_edits where action_class='navigate'")).toBe('t');
+    await page.getByRole('button', {name: 'Rules for this session'}).click();
+    await expect(ask).toBeChecked();
+  });
+});

@@ -103,3 +103,39 @@
 .life-security-stop {
   justify-self: start;
 }
+
+.life-site-rule-list li {
+  padding-block: 10px;
+  border-top: var(--v7-hairline) solid var(--v7-role-border-subtle);
+}
+.life-site-rule-list fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+.life-site-rule-list legend {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.life-site-rule-list legend small {
+  font-weight: 400;
+}
+.life-site-rule-choices {
+  display: flex;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+.life-site-rule-choices label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 44px;
+}
+.life-site-rule-choices label:has(input:disabled) {
+  color: var(--v7-role-text-disabled);
+}
+.life-site-rule-fixed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

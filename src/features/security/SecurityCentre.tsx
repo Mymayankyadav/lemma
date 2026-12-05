@@ -9,6 +9,7 @@ import {hasMoneyWebPin, unlockMoneyWeb} from '../money/appLock';
 import {WhatItSaw} from './WhatItSaw';
 import {emptySnapshot, securityRpc, type Connection, type ConnectionAction, type SecuritySnapshot} from './data';
 import {securityPlatform} from './platform';
+import {SiteRules} from './rules/SiteRules';
 import './security.css';
 
 export const securityHref = '/settings?section=security';
@@ -115,6 +116,7 @@ function Centre({view, generation, port}: {view: string | null; generation: numb
   const title = confirm === 'stop' ? 'Stop all AI access' : confirm?.action === 'revoke' ? 'Revoke connection' :
     confirm?.action === 'resume' ? 'Resume connection' : 'Suspend connection';
 
+  if (view === 'rules') return <SiteRules demo={demo} generation={generation} back={securityHref}/>;
   if (view === 'audit') return <div className="v7-settings-body life-security">
     <Link to={securityHref}>Connections and security</Link>
     <WhatItSaw connections={snapshot?.connections ?? []} generation={generation} demo={demo}/>
