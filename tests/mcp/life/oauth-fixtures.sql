@@ -1,0 +1,11 @@
+-- Disposable stand-ins for the pre-Life Inbox tables and trusted command ledger.
+grant service_role to authenticator;
+create table public.proposals (
+  id uuid primary key, user_id uuid not null, kind text not null, status text not null, created_at timestamptz not null
+);
+create table public.money_proposals (like public.proposals including all);
+create schema lemma_receipt_dispatch;
+create table public.command_receipts (
+  user_id uuid not null references auth.users(id), operation_id uuid not null, resource text not null,
+  result jsonb not null, trusted_writer_version smallint, primary key (user_id,operation_id)
+);
