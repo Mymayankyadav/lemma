@@ -1,0 +1,249 @@
+export const providers = ['gmail', 'youtube', 'arxiv', 'github'] as const;
+export type Provider = typeof providers[number];
+export type Config = {queries?: string[]; login?: string};
+export type Item = {
+  key: string;
+  title: string;
+  summary: string;
+  kind: 'mail' | 'seminar' | 'deadline' | 'web';
+  at?: string;
+  event?: {date: string; time: string | null};
+  url?: string;
+  mail?: {sender: string; received: string; important: boolean};
+};
+export type Fetch = typeof fetch;
+type ObjectRow = Record<string, unknown>;
+
+const object = (value: unknown): ObjectRow => value && typeof value === 'object' && !Array.isArray(value) ? value as ObjectRow : {};
+const array = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+const string = (value: unknown) => typeof value === 'string' ? value : '';
+const bounded = (value: string, size: number) => Array.from(value.trim()).slice(0, size).join('');
+const dayMs = 86_400_000;
+const named: Record<string, string> = {amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' '};
+export const gmailScope = 'https://www.googleapis.com/auth/gmail.readonly';
+
+export function isProvider(value: unknown): value is Provider {
+  return typeof value === 'string' && providers.some(provider => provider === value);
+}
+
+export function normalizeConfig(provider: Provider, input: unknown): Config {
+  const config = object(input);
+  if (provider === 'gmail') return {};
+  if (provider === 'github') {
+    const login = string(config.login).trim();
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i.test(login)) throw new Error('Enter a valid GitHub username.');
+    return {login};
+  }
+  const values = Array.from(new Set(array(config.queries).map(value => string(value).trim()).filter(Boolean)));
+  const max = provider === 'arxiv' ? 5 : 1;
+  if (!values.length || values.length > max || values.some(value => value.length > 160)) {
+    throw new Error(provider === 'arxiv' ? 'Enter up to five queries of at most 160 characters.' : 'Enter one search query of at most 160 characters.');
+  }
+  return {queries: values};
+}
+
+export function decodeEntities(text: string): string {
+  return text.replace(/&(?:#(x[\da-f]{1,6}|\d{1,7})|([a-z]{2,6}));/gi, (entity, numeric, name) => {
+    if (name) return named[name.toLowerCase()] ?? entity;
+    const point = numeric.startsWith('x') || numeric.startsWith('X') ? parseInt(numeric.slice(1), 16) : Number(numeric);
+    return point > 0 && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff) ? String.fromCodePoint(point) : ' ';
+  });
+}
+
+function safeText(text: string): string {
+  return decodeEntities(decodeEntities(text.slice(0, 8000)))
+    .replace(/<[^>]*>/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function redactMail(value: string, maximum = 200): string {
+  const text = safeText(value)
+    .replace(/(?:mailto:)?[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu, '[address]')
+    .replace(/\b\d{1,6}\s+(?:[\p{L}\d][\p{L}\d.'’-]*\s+){1,6}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl)\b\.?/giu, '[address]')
+    .replace(/(?:\b(?:OTP|PIN|verification code|security code|passcode)\b[\s:=#-]{0,8})\d{4,10}\b/gi, '[security code]')
+    .replace(/(?:\+?\d[\d ().-]{5,}\d|\(\d{2,4}\)[ .-]*\d[\d .-]{4,}\d)(?:\s*(?:ext\.?|x)\s*\d{1,6})?/gi, match => {
+      // Civil dates are useful to the calendar index and carry fewer than nine digits.
+      const digits = match.replace(/\D/g, '');
+      return digits.length >= 9 ? '[phone or account number]' : match;
+    });
+  return bounded(text, maximum);
+}
+
+export function calendarFinding(subject: string, snippet: string, now: Date): {
+  kind: 'mail' | 'seminar' | 'deadline';
+  event?: Item['event'];
+  at?: string;
+} {
+  const text = safeText(subject + ' ' + snippet);
+  const kind = /\b(?:deadlines?|due(?:\s+(?:on|by|before|at|\d))|submit by)\b/i.test(text) ? 'deadline'
+    : /\b(?:seminar|colloquium|guest lecture)\b/i.test(text) ? 'seminar' : 'mail';
+  if (kind === 'mail') return {kind};
+  const match = /\b(20\d{2}-\d\d-\d\d)(?:(?:T|\s+(?:at\s+)?)([0-2]\d:[0-5]\d)(?::[0-5]\d)?(Z|[+-]\d\d:\d\d)?)?/i.exec(text);
+  if (!match) return {kind};
+  const [, date, maybeTime, offset] = match;
+  const dateStamp = Date.parse(date + 'T00:00:00Z');
+  if (!Number.isFinite(dateStamp) || new Date(dateStamp).toISOString().slice(0, 10) !== date ||
+      dateStamp < now.getTime() - dayMs || dateStamp > now.getTime() + 90 * dayMs ||
+      (maybeTime && Number(maybeTime.slice(0, 2)) > 23)) return {kind};
+  if (maybeTime && offset) {
+    const stamp = Date.parse(date + 'T' + maybeTime + ':00' + offset.toUpperCase());
+    return Number.isFinite(stamp) ? {kind, at: new Date(stamp).toISOString()} : {kind};
+  }
+  return {kind, event: {date, time: maybeTime || null}};
+}
+
+export function indexGmail(response: unknown, now: Date): Item | null {
+  const message = object(response);
+  const id = string(message.id);
+  const received = Number(message.internalDate);
+  if (!/^[a-z0-9_-]{1,100}$/i.test(id) || !received || received < now.getTime() - 90 * dayMs ||
+      received > now.getTime() + dayMs) return null;
+  const headers = array(object(message.payload).headers).map(object);
+  const header = (name: string) => string(headers.find(row => string(row.name).toLowerCase() === name)?.value);
+  const subject = header('subject');
+  const snippet = string(message.snippet);
+  const {kind, event, at} = calendarFinding(subject, snippet, now);
+  const sensitive = /\b(?:password|otp|passcode|verification code|one[- ]time code|reset code|credit card number)\b/i.test(safeText(subject + ' ' + snippet));
+  const sender = redactMail(header('from').split('<', 1)[0], 120);
+  const title = sensitive ? 'Account security message' : redactMail(subject, 240) || 'No subject';
+  return {
+    key: id,
+    kind: sensitive ? 'mail' : kind,
+    title,
+    summary: sensitive ? '' : redactMail(snippet),
+    ...(sensitive ? {} : {event, at}),
+    mail: {sender: sender && sender !== '[address]' ? sender : 'Gmail', received: new Date(received).toISOString(),
+      important: !sensitive && (array(message.labelIds).includes('IMPORTANT') || array(message.labelIds).includes('STARRED'))},
+  };
+}
+
+export class ProviderError extends Error {
+  constructor(readonly kind: 'needs_auth' | 'quota' | 'error') {
+    super(kind);
+  }
+}
+
+async function request(get: Fetch, url: string | URL, init: RequestInit = {}) {
+  const response = await get(url, {...init, signal: AbortSignal.timeout(9000), redirect: 'error'});
+  if (!response.ok) throw new ProviderError(response.status === 429 ? 'quota' : 'error');
+  return response;
+}
+
+export type GoogleClient = {id: string; secret: string; redirect: string};
+
+export async function googleTokens(get: Fetch, client: GoogleClient, args: {code: string; verifier: string} | {refresh: string}) {
+  const body = new URLSearchParams({client_id: client.id, client_secret: client.secret});
+  if ('refresh' in args) {
+    body.set('grant_type', 'refresh_token');
+    body.set('refresh_token', args.refresh);
+  } else {
+    body.set('grant_type', 'authorization_code');
+    body.set('redirect_uri', client.redirect);
+    body.set('code', args.code);
+    body.set('code_verifier', args.verifier);
+  }
+  const response = await get('https://oauth2.googleapis.com/token', {
+    method: 'POST', body, signal: AbortSignal.timeout(9000), redirect: 'error',
+  });
+  const data = object(await response.json());
+  if (!response.ok) throw new ProviderError(data.error === 'invalid_grant' ? 'needs_auth' : 'error');
+  if (data.scope && !string(data.scope).split(' ').includes(gmailScope)) throw new ProviderError('needs_auth');
+  const access = string(data.access_token);
+  if (!access) throw new ProviderError('needs_auth');
+  return {access, refresh: string(data.refresh_token)};
+}
+
+export async function gmail(get: Fetch, accessToken: string, now: Date, continuation?: string): Promise<{items: Item[]; next?: string}> {
+  const headers = {Authorization: 'Bearer ' + accessToken};
+  const list = new URL('https://gmail.googleapis.com/gmail/v1/users/me/messages');
+  list.searchParams.set('q', 'in:inbox newer_than:7d');
+  list.searchParams.set('maxResults', '30');
+  if (continuation) list.searchParams.set('pageToken', continuation);
+  async function getGmail(url: URL) {
+    const response = await get(url, {headers, signal: AbortSignal.timeout(9000), redirect: 'error'});
+    if (response.status === 401) throw new ProviderError('needs_auth');
+    if (!response.ok) throw new ProviderError(response.status === 429 ? 'quota' : 'error');
+    return object(await response.json());
+  }
+  const page = await getGmail(list);
+  const ids = array(page.messages).map(row => string(object(row).id)).filter(id => /^[a-z0-9_-]{1,100}$/i.test(id)).slice(0, 30);
+  const output: Item[] = [];
+  for (let offset = 0; offset < ids.length; offset += 6) {
+    const group = await Promise.all(ids.slice(offset, offset + 6).map(async id => {
+      const url = new URL(list.origin + list.pathname + '/' + id);
+      url.searchParams.set('format', 'full');
+      // Partial response excludes every body and attachment field.
+      url.searchParams.set('fields', 'id,internalDate,labelIds,snippet,payload(headers(name,value))');
+      try {
+        return indexGmail(await getGmail(url), now);
+      } catch (error) {
+        // Inbox messages can disappear between listing and reading. The next
+        // poll can recover other transient provider failures.
+        if (error instanceof ProviderError && error.kind !== 'error') throw error;
+        return null;
+      }
+    }));
+    for (const item of group) if (item) output.push(item);
+  }
+  return {items: output, next: bounded(string(page.nextPageToken), 512) || undefined};
+}
+
+export async function youtube(get: Fetch, query: string, key: string, reserve: () => Promise<boolean>): Promise<Item[]> {
+  if (!await reserve()) throw new ProviderError('quota');
+  const url = new URL('https://www.googleapis.com/youtube/v3/search');
+  url.search = new URLSearchParams({part: 'snippet', q: query, maxResults: '12', type: 'video', key}).toString();
+  const response = await get(url, {signal: AbortSignal.timeout(9000), redirect: 'error'});
+  if (!response.ok) {
+    const error = object(object(await response.json().catch(() => null)).error);
+    const reason = string(object(array(error.errors)[0]).reason);
+    throw new ProviderError(response.status === 429 || /quota|dailyLimit/i.test(reason) ? 'quota' : 'error');
+  }
+  return array(object(await response.json()).items).flatMap(value => {
+    const row = object(value);
+    const id = string(object(row.id).videoId);
+    const snippet = object(row.snippet);
+    const title = bounded(safeText(string(snippet.title)), 240);
+    if (!/^[\w-]{11}$/.test(id) || !title) return [];
+    return [{key: id, kind: 'web', title, summary: bounded(safeText(string(snippet.description)), 400),
+      url: 'https://www.youtube.com/watch?v=' + id}];
+  });
+}
+
+export async function arxiv(get: Fetch, query: string): Promise<Item[]> {
+  const url = new URL('https://export.arxiv.org/api/query');
+  url.search = new URLSearchParams({search_query: query, max_results: '12', sortBy: 'submittedDate', sortOrder: 'descending'}).toString();
+  const response = await request(get, url, {headers: {Accept: 'application/atom+xml'}});
+  const xml = (await response.text()).slice(0, 300_000);
+  if (!/<feed\b/.test(xml) || /<!DOCTYPE|<!ENTITY/i.test(xml)) throw new ProviderError('error');
+  const output: Item[] = [];
+  for (const [, entry] of xml.matchAll(/<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/g)) {
+    const value = (tag: 'id' | 'title' | 'summary') => new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(entry)?.[1] ?? '';
+    const item = /^https?:\/\/arxiv\.org\/abs\/([\w.-]+(?:\/[\w.-]+)?)$/.exec(safeText(value('id')));
+    const title = bounded(safeText(value('title')), 240);
+    if (!item || !title) continue;
+    output.push({key: item[1], kind: 'web', title, summary: bounded(safeText(value('summary')), 400),
+      url: 'https://arxiv.org/abs/' + item[1]});
+  }
+  return output.slice(0, 12);
+}
+
+const eventLabels: Record<string, string> = {
+  PushEvent: 'Push', PullRequestEvent: 'Pull request', IssuesEvent: 'Issue', IssueCommentEvent: 'Issue comment',
+  ReleaseEvent: 'Release', CreateEvent: 'Created a ref', WatchEvent: 'Starred a repository', ForkEvent: 'Fork',
+};
+
+export async function github(get: Fetch, login: string, key: string): Promise<Item[]> {
+  const url = 'https://api.github.com/users/' + encodeURIComponent(login) + '/events/public?per_page=30';
+  const response = await request(get, url, {headers: {
+    Authorization: 'Bearer ' + key, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
+  }});
+  return array(await response.json()).flatMap(value => {
+    const event = object(value);
+    const id = string(event.id);
+    const name = string(object(event.repo).name);
+    const label = eventLabels[string(event.type)];
+    const at = string(event.created_at);
+    if (event.public !== true || !/^\d{1,40}$/.test(id) || !/^[\w.-]+\/[\w.-]+$/.test(name) || !label || !Number.isFinite(Date.parse(at))) return [];
+    return [{key: id, kind: 'web', title: bounded(label + ' · ' + name, 240), summary: '', at,
+      url: 'https://github.com/' + name}];
+  });
+}

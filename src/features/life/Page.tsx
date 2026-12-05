@@ -3,6 +3,7 @@ import {Activity, ArrowUpRight, CalendarClock, Package, Sparkles} from 'lucide-r
 import {Link, Navigate, useLocation} from 'react-router';
 import type {ReactNode} from 'react';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
+import {integrationQueryKey, integrations, readIntegrations} from '../../data/life/integrations';
 import {getMode} from '../../data/mode';
 import {isFlagOn} from '../../flags';
 import {LIFE_PAGE_SIZE, listActivity, listNeedsReview, type ActivityItem} from '../../data/life/feed';
@@ -36,6 +37,8 @@ function LifeActivity() {
     listLifeInbox(true, ['collection'], 0), listMemoryProposals(true),
   ])).flatMap((items, index) => items.map(item => ({id: item.id, title: item.title, kind: index === 0 ? 'collection' : 'memory'})))
     : listNeedsReview(false)});
+  const sources = useQuery({queryKey: integrationQueryKey(demo), queryFn: () => readIntegrations(demo)});
+  const needsConnection = (sources.data ?? []).filter(source => source.status === 'needs_auth' || source.status === 'error');
   const rows = feed.data?.pages.flatMap(page => page.slice(0, LIFE_PAGE_SIZE)) ?? [];
   const deliveries = rows.filter(row => row.kind === 'order' || row.kind === 'delivery');
   const week = rows.filter(row => row.kind !== 'order' && row.kind !== 'delivery');
@@ -44,18 +47,20 @@ function LifeActivity() {
   const collections = pending.filter(row => row.kind === 'collection');
 
   return <LifePanel page="activity" label="Activity">
-    {(feed.isPending || proposals.isPending) && <p role="status">Loading Life activity…</p>}
-    {(feed.isError || proposals.isError) && <p role="alert">Some activity could not be loaded.{' '}
+    {(feed.isPending || proposals.isPending || sources.isPending) && <p role="status">Loading Life activity…</p>}
+    {(feed.isError || proposals.isError || sources.isError) && <p role="alert">Some activity could not be loaded.{' '}
       <Button onClick={() => {
         if (feed.isFetchNextPageError) void feed.fetchNextPage();
         else if (feed.isError) void feed.refetch();
         if (proposals.isError) void proposals.refetch();
+        if (sources.isError) void sources.refetch();
       }}>Retry</Button></p>}
-    <Group title="Needs you" empty={!demo && proposals.isSuccess && needsReview.length === 0}>
-      {demo && <li className="life-feed-row">
+    <Group title="Needs you" empty={sources.isSuccess && proposals.isSuccess && needsReview.length === 0 && needsConnection.length === 0}>
+      {needsConnection.map(source => <li key={source.provider} className="life-feed-row">
         <span className="life-feed-icon"><ArrowUpRight size={18} aria-hidden="true"/></span>
-        <div><h3>Reconnect Gmail</h3><Link to="/settings?section=integrations">Open Integrations</Link></div>
-      </li>}
+        <div><h3>{source.status === 'needs_auth' ? 'Reconnect ' + integrations[source.provider].label :
+          integrations[source.provider].label + ' sync failed'}</h3><Link to="/settings?section=integrations">Open Integrations</Link></div>
+      </li>)}
       {needsReview.map(row => <li className="life-feed-row" key={row.id}>
         <span className="life-feed-icon"><Activity size={18} aria-hidden="true"/></span>
         <div><h3>{row.title}</h3><Link to={row.kind === 'memory' ? '/life/memory' : '/proposals'}>Review</Link></div>

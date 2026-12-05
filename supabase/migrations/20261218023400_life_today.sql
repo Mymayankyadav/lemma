@@ -25,6 +25,9 @@ begin
     (select 3,'mail',a.id,a.title,''::text,a.occurred_at,null::integer
       from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
         and a.kind = 'mail' and a.expires_at > statement_timestamp()
+        and not exists (select from public.life_mail_messages m join public.life_sources s
+          on (s.user_id,s.id)=(m.user_id,m.source_id) where (m.user_id,m.dedupe_key)=(a.user_id,a.dedupe_key)
+            and s.kind='gmail' and not coalesce((to_jsonb(m)->>'important')::boolean,true))
         and a.occurred_at between statement_timestamp() - interval '7 days' and statement_timestamp()
       order by a.occurred_at desc,a.id limit 1)
     union all

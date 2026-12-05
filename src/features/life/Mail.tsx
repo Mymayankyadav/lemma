@@ -27,13 +27,13 @@ function IndexedMail() {
       const Icon = calendar ? CalendarClock : MailIcon;
       return <li key={row.id} className="life-feed-row">
         <span className="life-feed-icon"><Icon size={18} aria-hidden="true"/></span>
-        <div><h2>{row.subject}</h2><p>{[row.source?.label, row.snippet].filter(Boolean).join(' · ')}</p></div>
+        <div><h2>{row.subject}</h2><p>{[row.source?.label, row.sender !== row.source?.label ? row.sender : null, row.snippet].filter(Boolean).join(' · ')}</p></div>
         {calendar && <AddLifeCalendarItem item={row.activity}/>}
       </li>;
     })}</ul>
     {messages.hasNextPage && <Button variant="secondary" loading={messages.isFetchingNextPage}
       onClick={() => void messages.fetchNextPage()}>Load more mail</Button>}
-    <p>Lemma keeps a mail index with the subject and a short snippet. Full emails stay in Gmail or on your phone.</p>
+    <p>Lemma keeps a mail index with the sender, subject and a short snippet. Full emails stay in Gmail or on your phone.</p>
   </LifePanel>;
 }
 

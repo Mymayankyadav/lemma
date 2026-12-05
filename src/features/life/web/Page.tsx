@@ -4,6 +4,7 @@ import {getMode} from '../../../data/mode';
 import {LifeGate, LifePanel} from '../Layout';
 import {Button} from '../../../ui/v7/components';
 import {COLLECTION_PAGE_SIZE, collectionCsv, downloadLifeFile, httpUrl, listCollections} from './collections';
+import {ProviderResults} from './ProviderResults';
 import './life.css';
 
 export function CollectionList() {
@@ -35,5 +36,5 @@ export function CollectionList() {
 }
 
 export default function Page() {
-  return <LifeGate><LifePanel page="web" label="Collections"><CollectionList/></LifePanel></LifeGate>;
+  return <LifeGate><LifePanel page="web" label="Collections"><CollectionList/><ProviderResults/></LifePanel></LifeGate>;
 }

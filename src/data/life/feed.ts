@@ -16,6 +16,8 @@ export type MailMessage = {
   id: string;
   subject: string;
   snippet: string;
+  sender?: string|null;
+  important?: boolean;
   received_at: string;
   source: Source | null;
   activity: Pick<ActivityItem, 'id' | 'title' | 'kind' | 'occurred_at' | 'summary'>;
@@ -41,7 +43,7 @@ export function exampleActivity(now = new Date()): ActivityItem[] {
 }
 
 export function acceptMailFilter(row: MailMessage, filter: MailFilter) {
-  if (filter === 'Important') return row.activity.kind !== 'mail';
+  if (filter === 'Important') return !!row.important || row.activity.kind !== 'mail';
   if (filter === 'Gmail') return row.source?.kind === 'gmail';
   if (filter === 'IMSc') return row.source?.label.toLowerCase() === 'imsc';
   return true;
@@ -69,17 +71,21 @@ export async function listMail(demo: boolean, filter: MailFilter, offset: number
     }));
     return rows.filter(row => acceptMailFilter(row, filter)).slice(offset, offset + LIFE_PAGE_SIZE + 1);
   }
-  const source = filter === 'Gmail' || filter === 'IMSc' ? 'life_sources!inner' : 'life_sources';
-  let query = liveClient().from('life_mail_messages').select(
-    `id,subject,snippet,received_at,source:${source}(label,kind),activity:life_activity_items!inner(id,title,kind,occurred_at,summary)`,
+  let query = liveClient().from('life_mail_index_v').select(
+    'id,subject,snippet,sender,important,received_at,source_label,source_kind,activity_id,activity_title,activity_kind,activity_at,activity_summary',
   );
-  if (filter === 'Important') query = query.neq('activity.kind', 'mail');
-  if (filter === 'Gmail') query = query.eq('source.kind', 'gmail');
-  if (filter === 'IMSc') query = query.ilike('source.label', 'imsc');
-  const {data, error} = await query.order('received_at', {ascending: false}).order('id')
-    .range(offset, offset + LIFE_PAGE_SIZE);
+  if (filter === 'Important') query = query.or('important.eq.true,activity_kind.neq.mail');
+  if (filter === 'Gmail') query = query.eq('source_kind', 'gmail');
+  if (filter === 'IMSc') query = query.ilike('source_label', 'imsc');
+  const {data, error} = await query.order('received_at', {ascending: false}).order('id').range(offset, offset + LIFE_PAGE_SIZE);
   if (error) throw new Error('Mail could not be loaded.');
-  return (data ?? []) as unknown as MailMessage[];
+  return (data ?? []).map(row => ({
+    id: row.id, subject: row.subject, snippet: row.snippet, sender: row.sender, important: row.important,
+    received_at: row.received_at,
+    source: row.source_label ? {label: row.source_label, kind: row.source_kind} : null,
+    activity: {id: row.activity_id, title: row.activity_title, kind: row.activity_kind,
+      occurred_at: row.activity_at, summary: row.activity_summary},
+  }));
 }
 
 export type LifeProposal = {id: string; title: string; kind: string};

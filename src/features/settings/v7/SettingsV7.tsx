@@ -41,12 +41,13 @@ import {useMinWidth} from '../../../app/v7/useMinWidth';
 import {isFlagOn} from '../../../flags';
 import {PAPERS,SKIES,choosePaper,chooseSky,readPaper,readSky,type Paper,type Sky} from '../../../ui/v7/paper';
 // AW3: the app's version and updates, only inside the Android app.
+const LifeIntegrations=retryNamed(()=>import('./LifeIntegrations'),module=>module.default);
 const SecuritySettings=retryNamed(()=>import('../../life/NavigationPages'),module=>module.SecuritySettings);
 const PhoneAbout=retryNamed(()=>import('./PhoneSettings'),module=>module.PhoneAbout);
 
 type Mode='auto'|'day'|'night';
-type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'advanced'|'beta'|'security';
-const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',advanced:'Advanced',beta:'Beta',security:'Security'};
+type Section='appearance'|'tutor'|'study'|'planning'|'reminders'|'subjects'|'data'|'advanced'|'beta'|'security'|'integrations';
+const sectionTitle:Record<Section,string>={appearance:'Appearance',tutor:'Tutor',study:'Study and review',planning:'Planning',reminders:'Reminders',subjects:'Subjects',data:'Data and account',advanced:'Advanced',beta:'Beta',security:'Security',integrations:'Integrations'};
 /** Old `?section=` links keep working: each v6 section id opens the v7 page that now holds it. */
 const legacySection:Record<string,Section>={appearance:'appearance',connector:'tutor',tutor:'tutor',study:'study',activities:'study',focus:'study',planning:'planning',reminders:'reminders',notifications:'reminders',subjects:'subjects',account:'data',export:'data'};
 export const sectionOf=(value:string|null):Section|null=>value?legacySection[value]??((value in sectionTitle)?value as Section:null):null;
@@ -59,6 +60,7 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
   case 'advanced':return 'Beta testing and diagnostics';
   case 'beta':return 'Navigation options';
   case 'security':return 'Connections and security';
+  case 'integrations':return 'Mail and public web sources';
   case 'appearance':return mode==='auto'?(systemNight?'Night':'Day')+' · follows the system':modeWord[mode];
   case 'tutor':
    if(tutorReleased)return settings.connectorLastSeenAt?'Checkpoint chat · Connector used':'Checkpoint chat';
@@ -70,7 +72,7 @@ export function settingsSummary(section:Section,settings:Settings|undefined,subj
   case 'data':return getMode()==='demo'?'Example workspace':'Export, sign out or delete';
  }
 }
-const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,advanced:Shapes,beta:Shapes,security:Database};
+const icons:Record<Section,typeof Palette>={appearance:Palette,tutor:MessageCircle,study:MEANING_ICON.study,planning:CalendarClock,reminders:Bell,subjects:Shapes,data:Database,advanced:Shapes,beta:Shapes,security:Database,integrations:Database};
 const groups:Section[][]=[['appearance','tutor'],['study','planning','reminders'],['subjects','data','advanced']];
 
 function ThemeCard({mode}:{mode:Mode}){
@@ -265,9 +267,10 @@ export default function SettingsV7(){
  const osNavigation=useOsNavigation();
  const navigationSections: Section[] = [];
  if(osNavigation&&uiBeta)navigationSections.push('beta');
+ if(isFlagOn('life'))navigationSections.push('integrations');
  if(osNavigation&&isFlagOn('life'))navigationSections.push('security');
  const requestedSection=sectionOf(params.get('section'));
- const section=(requestedSection==='beta'||requestedSection==='security')&&!navigationSections.includes(requestedSection)?null:requestedSection;
+ const section=(requestedSection==='beta'||requestedSection==='security'||requestedSection==='integrations')&&!navigationSections.includes(requestedSection)?null:requestedSection;
  const animatePanel=useBaseSurfaceMotion();
  const panelKey=animatePanel?(section??'index')+(section==='study'&&params.get('advanced')==='1'?'-advanced':''):undefined;
  const panelMotion=animatePanel?{'data-v7-panel-motion':'','data-motion-opacity':''}:{};
@@ -308,6 +311,7 @@ export default function SettingsV7(){
   }}/><PlanningGoals/></>}
   {section==='reminders'&&<ReminderLists settings={data}/>}
   {section==='beta'&&<div className="v7-settings-body"><BetaTesting/><BetaNavigation/></div>}
+  {section==='integrations'&&<Suspense fallback={<Skeleton/>}><LifeIntegrations/></Suspense>}
   {section==='security'&&<Suspense fallback={<Skeleton/>}><SecuritySettings/></Suspense>}
   {section==='data'&&<>
    <DataAccount demo={getMode()==='demo'} signingOut={signOut.isPending} onSignOut={()=>{void signOut.mutateAsync().then(()=>navigate('/sign-in'));}}/>

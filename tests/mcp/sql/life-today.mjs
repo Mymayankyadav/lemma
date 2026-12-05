@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile, readdir} from 'node:fs/promises';
+import {verifyLifeSync} from './fixtures/life/sync.mjs';
 
 const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const db = new PGlite();
@@ -62,7 +63,10 @@ try {
     assert.deepEqual(compatible, Object.fromEntries(Object.entries(before[key]).filter(([name]) => name !== 'money')));
     assert.deepEqual(life.rows.map(row => row.title), ['Owner parcel', 'Topology seminar', 'Library notice', 'Last night’s sleep']);
     assert.equal(life.rows[3].minutes, 455);
-    if (key === 'combined') assert.deepEqual(money, {...before.combined.money, asOf: money.asOf});
+    if (key === 'combined') {
+      const withoutTimestamp = value => JSON.parse(JSON.stringify(value, (name, item) => name === 'asOf' ? undefined : item));
+      assert.deepEqual(withoutTimestamp(money), withoutTimestamp(before.combined.money));
+    }
   }
 
   const {rows: [snapshot]} = await db.query("select public.life_today_day($1,'UTC') as day", [day]);
@@ -79,6 +83,7 @@ try {
   assert.equal((await db.query("select public.life_today_day($1,'UTC') as day", [day])).rows[0].day, null);
   await assert.rejects(db.query(keep, [proposal, null, null]), /First-party Life owner required/);
   console.log('PASS Home, exam and Money keep their fields; Life data and decisions stay first-party and owner scoped.');
+  await verifyLifeSync(db, owner, other, authenticate);
 } finally {
   await db.close();
 }

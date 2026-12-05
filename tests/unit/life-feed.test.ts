@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 
 const {from, query} = vi.hoisted(() => {
   const query = {
-    select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), neq: vi.fn().mockReturnThis(),
+    select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(),
     gte: vi.fn().mockReturnThis(), lte: vi.fn().mockReturnThis(), ilike: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(), range: vi.fn(),
   };
@@ -25,17 +25,17 @@ describe('Life feed adapters', () => {
 
   it('filters live mail before paging and confines the activity feed to available rows around today', async () => {
     query.range.mockResolvedValue({data: [{id: 'indexed'}], error: null});
-    expect(await listMail(false, 'Important', LIFE_PAGE_SIZE)).toEqual([{id: 'indexed'}]);
-    expect(from).toHaveBeenLastCalledWith('life_mail_messages');
-    expect(query.select).toHaveBeenLastCalledWith(expect.stringContaining('activity:life_activity_items!inner('));
-    expect(query.neq).toHaveBeenLastCalledWith('activity.kind', 'mail');
+    expect(await listMail(false, 'Important', LIFE_PAGE_SIZE)).toEqual([expect.objectContaining({id: 'indexed'})]);
+    expect(from).toHaveBeenLastCalledWith('life_mail_index_v');
+    expect(query.select).toHaveBeenLastCalledWith(expect.stringContaining('activity_kind,'));
+    expect(query.or).toHaveBeenLastCalledWith('important.eq.true,activity_kind.neq.mail');
     expect(query.range).toHaveBeenLastCalledWith(30, 60);
 
     await listMail(false, 'Gmail', 0);
-    expect(query.select).toHaveBeenLastCalledWith(expect.stringContaining('source:life_sources!inner('));
-    expect(query.eq).toHaveBeenLastCalledWith('source.kind', 'gmail');
+    expect(query.select).toHaveBeenLastCalledWith(expect.stringContaining('source_label,source_kind,'));
+    expect(query.eq).toHaveBeenLastCalledWith('source_kind', 'gmail');
     await listMail(false, 'IMSc', 0);
-    expect(query.ilike).toHaveBeenLastCalledWith('source.label', 'imsc');
+    expect(query.ilike).toHaveBeenLastCalledWith('source_label', 'imsc');
 
     const now = new Date('2026-12-05T12:00:00Z');
     vi.useFakeTimers({now});

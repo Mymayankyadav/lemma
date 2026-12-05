@@ -1,0 +1,7 @@
+{
+  "kind": "youtube#searchListResponse",
+  "items": [
+    {"id": {"kind": "youtube#video", "videoId": "aaaaaaaaaaa"}, "snippet": {"title": "Compactness &amp; limits", "description": "An example lecture."}},
+    {"id": {"kind": "youtube#channel", "channelId": "example"}, "snippet": {"title": "A channel result"}}
+  ]
+}
