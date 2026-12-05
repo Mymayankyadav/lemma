@@ -63,7 +63,11 @@ export function instantAt(date:string,time:string,zone:string):string{
 export default function CaptureSheet({onClose,initialKind=null,picker=false,moneyFirst=false,focused=false}:{onClose:()=>void;initialKind?:CaptureKind|null;picker?:boolean;moneyFirst?:boolean;focused?:boolean}){
  const calendar=useCalendarRangeCache(useCalendarIdentity()),cache=useQueryClient();
  const panelMotion=useBaseSurfaceMotion()?'':undefined;
- const refreshBlocks=()=>{void calendar.refresh();void cache.invalidateQueries({queryKey:['home','today-day']});};
+ const refreshBlocks=()=>{
+  void calendar.refresh();
+  void cache.invalidateQueries({queryKey:['home','today-day']});
+  void cache.invalidateQueries({queryKey:['home','workspace']});
+ };
  const home=useHome(),settings=useSettings(),{entry}=useActiveFocus(),navigate=useNavigate(),notify=useToast();
  const zone=settings.data?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone??'UTC';
  const [text,setText]=useState(()=>takeCaptureText()??''),voice=useNativeVoice(),[chosen,setChosen]=useState<CaptureKind|null>(initialKind),[ignored,setIgnored]=useState<ReadonlySet<string>>(new Set());

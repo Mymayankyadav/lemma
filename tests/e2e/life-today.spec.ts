@@ -20,7 +20,7 @@ for (const boot of ['direct', 'navigate'] as const) test(`live Beta Today reuses
     current: {code: 'CP1', title: 'Implications', step: 0, stepsTotal: 1}};
   const checkpoint = {id: cpId, code: 'CP1', title: 'Implications', project_id: projectId, position: 1,
     status: 'in_progress', plan_state: 'active', current_step_text: 'Prove the converse'};
-  const workspace = {day, zone: 'UTC', blocks: [], entries: [], active: null, topics: [], tasks: [], closed: false,
+  const workspace = {day, zone: 'UTC', blocks: [] as Record<string, unknown>[], entries: [], active: null, topics: [], tasks: [], closed: false,
     lateDeadlines: 0, planReleased: true, weekdaysConfigured: true, reviewOpen: false, reviewProjects: Array(4).fill('logic'), subjects: [],
     checkpointSources: {checkpoints: [checkpoint], cpConcepts: [], prereqs: []}};
   payload['rpc/life_workspace_home'] = {projects: [project], resume: null, due: 4, pendingProposals: 0,
@@ -37,6 +37,14 @@ for (const boot of ['direct', 'navigate'] as const) test(`live Beta Today reuses
     const resource = new URL(request.url()).pathname.split('/rest/v1/')[1];
     if (measuring && (boot === 'navigate' || !shell.has(resource))) requests.push(resource);
     if (resource === 'rpc/register_app_device') return intercepted.fulfill({json: null});
+    if (resource === 'rpc/study_command') {
+      const {p} = request.postDataJSON();
+      expect(p.resource).toBe('calendar_blocks');
+      const id = '77777777-7777-4777-8777-777777777777';
+      workspace.blocks = p.operation === 'create' ? [{...p.patch, id, version: 1, status: 'planned'}] : [];
+      payload.calendar_blocks = workspace.blocks;
+      return intercepted.fulfill({json: {status: 'ok', changed: [{id}]}});
+    }
     return intercepted.fulfill({json: liveTutorFixtureResponse(payload, resource, request.headers().accept)});
   });
   await page.route('**/functions/v1/**', intercepted => {
@@ -69,6 +77,18 @@ for (const boot of ['direct', 'navigate'] as const) test(`live Beta Today reuses
   if (boot === 'direct') expect(requests, 'Today and shared workspace feature requests').toHaveLength(3);
   else expect(requests.length, 'All REST and Edge requests while entering Today').toBeLessThanOrEqual(3);
   expect(await page.locator('*').count()).toBeLessThanOrEqual(1500);
+  if (boot === 'direct') await test.step('Capture save and undo refresh the Today calendar', async () => {
+    const ruler = page.getByRole('region', {name: 'Today', exact: true});
+    await expect(ruler.getByText('Nothing else planned today')).toHaveCount(1);
+    await page.getByRole('button', {name: 'Capture', exact: true}).click();
+    await page.getByRole('menuitem', {name: 'Time block', exact: true}).click();
+    const capture = page.getByRole('dialog', {name: 'New time block', exact: true});
+    await capture.getByRole('textbox', {name: 'What do you want to add?'}).fill('Read Euclid today 1pm 30m');
+    await capture.getByRole('button', {name: 'Add block', exact: true}).click();
+    await expect(ruler.getByText(/Next at .*Read Euclid/)).toHaveCount(1);
+    await page.getByRole('button', {name: 'Undo', exact: true}).click();
+    await expect(ruler.getByText('Nothing else planned today')).toHaveCount(1);
+  });
 });
 
 test('Today shows four Life highlights without Money and can hide the card', async ({page}) => {
