@@ -113,6 +113,8 @@ export function collectionCsv(rows: readonly CollectionRow[], columns: readonly 
   const header = columns.map(column => csvCell(column.name, false)).join(',');
   const lines = rows.map(row => columns.map(column => {
     const {value, text} = collectionCell(row, column);
+    // An unquoted empty field represents null in declared columns.
+    if (value === null && columns !== legacyColumns) return '';
     return typeof value === 'number' || typeof value === 'boolean' ? text : csvCell(text, true);
   }).join(','));
   return [header, ...lines].join('\r\n') + '\r\n';
