@@ -1,4 +1,4 @@
-import {lemmaNative, type LemmaNativePlugin, type NativeRuleChange, type NativeRulesSetResult} from './bridge';
+import {lemmaNative, type LemmaNativePlugin} from './bridge';
 import {isNative} from './native';
 
 // Keep this closed to the existing typed bridge surface. Capacitor also exports
@@ -71,18 +71,19 @@ type NativeWindow = Window & {
 
 const unsupported: PlatformCapabilities = Object.freeze({kind: 'unsupported', methods: Object.freeze([] as const)});
 const lifePluginName = 'LemmaLife';
+const isLifeMethod = (method: PlatformMethod) => method === 'rulesSet' || method === 'setSecureWindow' || method === 'confirmAppLock';
 
-function lifeRulesDispatch(host: NativeWindow) {
+function lifeDispatch(host: NativeWindow, method: PlatformMethod) {
   const cap = host.Capacitor;
   if (host.top !== host || host.location.origin !== 'https://localhost' || !host.location.pathname.startsWith('/lemma/') ||
       !Array.isArray(cap?.PluginHeaders) || typeof cap.nativePromise !== 'function') return null;
   const headers = (cap.PluginHeaders as (PluginHeader | null)[]).filter(header => header?.name === lifePluginName);
   const methods = headers.length === 1 ? headers[0]?.methods : null;
   if (!Array.isArray(methods)) return null;
-  const entries = (methods as (MethodHeader | null)[]).filter(method => method?.name === 'rulesSet');
+  const entries = (methods as (MethodHeader | null)[]).filter(entry => entry?.name === method);
   if (entries.length !== 1 || entries[0]?.rtype !== 'promise') return null;
   const send = cap.nativePromise;
-  return (options: {changes: NativeRuleChange[]}) => send.call(cap,lifePluginName,'rulesSet',options) as Promise<NativeRulesSetResult>;
+  return (options: unknown) => send.call(cap,lifePluginName,method,options ?? {});
 }
 
 function discover(): PlatformCapabilities {
@@ -91,9 +92,7 @@ function discover(): PlatformCapabilities {
   if (typeof androidBridge?.postMessage !== 'function' || !Array.isArray(Capacitor?.PluginHeaders)) return unsupported;
   const headers = (Capacitor.PluginHeaders as (PluginHeader | null)[]).filter(header => header?.name === 'LemmaNative');
   const methodsField = headers.length === 1 ? headers[0]?.methods : undefined;
-  if (!Array.isArray(methodsField)) return unsupported;
-
-  const advertised = methodsField as (MethodHeader | null)[];
+  const advertised = Array.isArray(methodsField) ? methodsField as (MethodHeader | null)[] : [];
   const canDispatch = (name: string, types: readonly (string | undefined)[]) => {
     const entries = advertised.filter(method => method?.name === name);
     if (entries.length !== 1) return false;
@@ -103,7 +102,7 @@ function discover(): PlatformCapabilities {
   };
   // Android's JSExport omits rtype for the inherited RETURN_NONE listener pair.
   const methods = methodNames.filter(name => {
-    if (name === 'rulesSet') return lifeRulesDispatch(window as NativeWindow) !== null;
+    if (isLifeMethod(name)) return lifeDispatch(window as NativeWindow,name) !== null;
     if (name === 'addListener') return canDispatch(name, [undefined, 'none', 'callback']) &&
       canDispatch('removeListener', [undefined, 'none', 'callback', 'promise']);
     return canDispatch(name, ['promise']);
@@ -124,10 +123,10 @@ function guardNative(native: LemmaNativePlugin | null): LemmaNativePlugin {
   // Every key is in the exhaustive Core table; forwarding preserves its arguments and result.
   return Object.freeze(Object.fromEntries(methodNames.map(method => [method, async (...args: unknown[]) => {
     const bound = requireMethod(native, method);
-    if (method === 'rulesSet') {
-      const dispatch = lifeRulesDispatch(window as NativeWindow);
+    if (isLifeMethod(method)) {
+      const dispatch = lifeDispatch(window as NativeWindow,method);
       if (!dispatch) throw new Error('Update the app');
-      return dispatch(args[0] as {changes: NativeRuleChange[]});
+      return dispatch(args[0]);
     }
     return Reflect.apply(bound[method], bound, args);
   }]))) as unknown as LemmaNativePlugin;

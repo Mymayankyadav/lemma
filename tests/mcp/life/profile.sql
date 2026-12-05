@@ -1,5 +1,14 @@
 -- Run after the Life migrations in the disposable OS-F1 harness.
 begin;
+create schema vault;
+create table vault.decrypted_secrets(name text,decrypted_secret text);
+insert into vault.decrypted_secrets values ('push_shared_secret','disposable-fixture-secret');
+create schema net;
+create temp table life_stop_wake(body jsonb);
+create function net.http_post(url text,body jsonb default '{}',params jsonb default '{}',headers jsonb default '{}',
+  timeout_milliseconds integer default 5000) returns bigint language sql as $$
+  insert into pg_temp.life_stop_wake(body) values (body) returning 1::bigint
+$$;
 create table if not exists public.calendar_blocks (
   id uuid primary key default gen_random_uuid(), user_id uuid not null, kind text not null,
   title text not null, starts_at timestamptz not null, ends_at timestamptz not null, status text not null
@@ -92,5 +101,16 @@ select life_test.ok(pg_temp.mcp('life_search','{"query":"ledger"}')->>'code' = '
 reset role;
 select life_test.ok((select count(*) from public.life_grant_uses) = (select count(*) from lemma_life.mcp_call_details),
   'all tool calls have one root receipt and call details');
+select life_test.ok((select body->'lifeStop' from life_stop_wake) = jsonb_build_object('owner',owner,'epoch','1'),
+  'the OAuth Stop enqueues its committed epoch for FCM') from mcp_profile_fixture;
+set local role authenticated;
+select life_test.claim('other');
+select public.life_stop_all();
+reset role;
+select life_test.ok((select count(*) from life_stop_wake where body#>>'{lifeStop,owner}' = life_test.id('other')::text) = 1,
+  'first-party Stop enqueues the same phone signal');
+set local role service_role;
+select life_test.ok(public.life_push_stop(owner,'1') and not public.life_push_stop(owner,'0'),
+  'the push sender checks the current stopped epoch') from mcp_profile_fixture;
 rollback;
 \echo OS-L16 Life gateway transactions, grant audits, OAuth RLS and Stop passed

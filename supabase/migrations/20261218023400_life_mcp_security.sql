@@ -1,13 +1,14 @@
-create table lemma_life.connection_revocations (
+set search_path = lemma_life, pg_catalog;
+create table connection_revocations (
   user_id uuid not null,
   client_id uuid not null,
   revoked_at timestamptz not null,
   primary key (user_id,client_id),
   foreign key (user_id,client_id) references public.life_clients(user_id,id) on delete cascade
 );
-revoke all on table lemma_life.connection_revocations from public, anon, authenticated, service_role;
+revoke all on table connection_revocations from public, anon, authenticated, service_role;
 
-create table lemma_life.mcp_browser_step_receipts (
+create table mcp_browser_step_receipts (
   user_id uuid not null,
   request_key uuid not null,
   id uuid not null default gen_random_uuid(),
@@ -20,7 +21,8 @@ create table lemma_life.mcp_browser_step_receipts (
   foreign key (user_id,request_key) references public.life_grant_uses(user_id,request_key) on delete cascade,
   foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade
 );
-revoke all on table lemma_life.mcp_browser_step_receipts from public, anon, authenticated, service_role;
+revoke all on table mcp_browser_step_receipts from public, anon, authenticated, service_role;
+reset search_path;
 
 create function lemma_life.require_owner(p_expected_owner uuid)
 returns uuid language plpgsql stable security definer set search_path = '' as $$

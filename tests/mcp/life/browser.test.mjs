@@ -4,7 +4,7 @@ import cmd from '../../../contracts/v1/device-command.fixtures.json' with {type:
 import results from '../../../contracts/v1/device-result.fixtures.json' with {type:'json'};
 import {validDeviceCommand, validDeviceResult, phoneBrowserArgs} from '../../../supabase/functions/mcp/browser-wire.ts';
 import {relayBrowser, requestLifeAccess, waitForPhone} from '../../../supabase/functions/mcp/browser-relay.ts';
-import {sendLifeAccessNotice} from '../../../supabase/functions/push/life-access.ts';
+import {sendLifeAccessNotice,sendLifeStopNotice} from '../../../supabase/functions/push/life-access.ts';
 
 const caller = {owner:'90000000-0000-4000-8000-000000000001', client:'90000000-0000-4000-8000-000000000002',
   session:'90000000-0000-4000-8000-000000000003', expiresAt:2_000_000_000};
@@ -154,4 +154,14 @@ test('Drive requests send only a committed approval reference to the push sender
   };
   await requestLifeAccess(db,notify,caller,key,{op:'request',kind:'drive',task:'A private task'},signal);
   assert.deepEqual(events,['life_mcp_request_access',key]);
+});
+
+test('Stop sends the policy epoch without request details',async () => {
+  const sender = {async send(token,data,options) {
+    assert.equal(token,'fixture-only');
+    assert.deepEqual(data,{kind:'stop',epoch:'7'});
+    assert.equal(options.collapseKey,'life-stop');
+    return 'sent';
+  }};
+  assert.equal(await sendLifeStopNotice(sender,[{id:key,token:'fixture-only'}],'7'),1);
 });

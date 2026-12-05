@@ -28,3 +28,26 @@ it('dispatches rulesSet only through an advertised LemmaLife promise method',asy
     vi.unstubAllGlobals();
   }
 });
+
+it('discovers and uses A16 through the LemmaLife header alone', async () => {
+  const nativePromise = vi.fn().mockResolvedValueOnce({ok:true}).mockResolvedValueOnce({authenticated:true});
+  vi.stubGlobal('androidBridge',{postMessage:vi.fn()});
+  vi.stubGlobal('Capacitor',{
+    getPlatform:() => 'android',isNativePlatform:() => true,nativePromise,Plugins:{},
+    PluginHeaders:[{name:'LemmaLife',methods:[
+      {name:'setSecureWindow',rtype:'promise'},{name:'confirmAppLock',rtype:'promise'},
+    ]}],
+  });
+  try {
+    const {platformPort} = await import('../../../src/platform/port');
+    expect(platformPort.discover().methods).toEqual(['setSecureWindow','confirmAppLock']);
+    const native = await platformPort.native();
+    expect(await native.setSecureWindow({enabled:true})).toEqual({ok:true});
+    expect(await native.confirmAppLock()).toEqual({authenticated:true});
+    expect(nativePromise.mock.calls).toEqual([
+      ['LemmaLife','setSecureWindow',{enabled:true}],['LemmaLife','confirmAppLock',{}],
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

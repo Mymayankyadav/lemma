@@ -1,5 +1,6 @@
 -- Life MCP uses service-role RPCs. OAuth callers never receive Data API table access.
-create table lemma_life.mcp_call_details (
+set search_path = lemma_life, pg_catalog;
+create table mcp_call_details (
   user_id uuid not null,
   request_key uuid not null,
   tool text not null,
@@ -9,7 +10,8 @@ create table lemma_life.mcp_call_details (
   primary key (user_id,request_key),
   foreign key (user_id,request_key) references public.life_grant_uses(user_id,request_key) on delete cascade
 );
-revoke all on table lemma_life.mcp_call_details from public, anon, authenticated, service_role;
+revoke all on table mcp_call_details from public, anon, authenticated, service_role;
+reset search_path;
 
 create function lemma_life.mcp_actor(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint)
 returns public.life_clients language sql security definer set search_path = '' as $$
@@ -51,6 +53,34 @@ $$;
 revoke all on function lemma_life.mcp_receipt(public.life_clients,uuid,text,uuid,text,text,text)
   from public, anon, authenticated, service_role;
 
+-- Use the same Vault and pg_net setup as push_kick. PostgreSQL commits the
+-- policy change before pg_net can send its queued request.
+create function lemma_life.kick_life_stop_push(p_owner uuid,p_epoch bigint)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  secret text;
+begin
+  if to_regprocedure('net.http_post(text,jsonb,jsonb,jsonb,integer)') is null
+    or to_regclass('vault.decrypted_secrets') is null then return; end if;
+  execute 'select decrypted_secret from vault.decrypted_secrets where name = $1' into secret using 'push_shared_secret';
+  if secret is null then return; end if;
+  perform net.http_post(url := 'https://yemqnhnztlbyxmjxidis.supabase.co/functions/v1/push',
+    headers := jsonb_build_object('Content-Type','application/json','x-push-secret',secret),
+    body := jsonb_build_object('lifeStop',jsonb_build_object('owner',p_owner,'epoch',p_epoch::text)),
+    timeout_milliseconds := 5000);
+exception when others then null;
+end
+$$;
+revoke all on function lemma_life.kick_life_stop_push(uuid,bigint) from public,anon,authenticated,service_role;
+
+create function public.life_push_stop(p_owner uuid,p_epoch text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.life_policy where user_id = p_owner and generation::text = p_epoch
+    and not enabled and stopped_at is not null)
+$$;
+revoke all on function public.life_push_stop(uuid,text) from public,anon,authenticated,service_role;
+grant execute on function public.life_push_stop(uuid,text) to service_role;
+
 -- Both the app and the OAuth profile Stop the current policy generation through
 -- the same implementation. Callers establish identity before entering it.
 create function lemma_life.stop_for_owner(p_owner uuid)
@@ -81,6 +111,7 @@ begin
       where user_id = p_owner and cancelled_at is null and expires_at > stopped
         and not exists (select 1 from public.life_device_results r
           where (r.user_id,r.command_id) = (life_device_commands.user_id,life_device_commands.id));
+    perform lemma_life.kick_life_stop_push(p_owner,policy.generation);
   end if;
   return pg_catalog.jsonb_build_object('generation',policy.generation,'stopped_at',policy.stopped_at);
 end
@@ -201,7 +232,7 @@ end
 $$;
 revoke all on function lemma_life.mcp_get(uuid,jsonb,timestamptz) from public, anon, authenticated, service_role;
 
-create function lemma_life.mcp_context(p_owner uuid,p_args jsonb,p_at timestamptz)
+create function lemma_life.mcp_life_context_value(p_owner uuid,p_args jsonb,p_at timestamptz)
 returns jsonb language plpgsql stable set search_path = '' as $$
 declare
   day date := coalesce((p_args->>'date')::date,(p_at at time zone 'UTC')::date);
@@ -236,7 +267,7 @@ begin
     'sections',sections,'untrusted',true));
 end
 $$;
-revoke all on function lemma_life.mcp_context(uuid,jsonb,timestamptz) from public, anon, authenticated, service_role;
+revoke all on function lemma_life.mcp_life_context_value(uuid,jsonb,timestamptz) from public, anon, authenticated, service_role;
 
 create function public.life_mcp_call(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
   p_request_key uuid,p_tool text,p_args jsonb)
@@ -305,7 +336,7 @@ begin
       outcome := '{"code":"denied"}'::jsonb;
     else
       case p_tool
-        when 'life_context' then outcome := lemma_life.mcp_context(p_owner,p_args,decision_time);
+        when 'life_context' then outcome := lemma_life.mcp_life_context_value(p_owner,p_args,decision_time);
         when 'life_search' then outcome := lemma_life.mcp_search(p_owner,p_args,decision_time);
         when 'life_get' then outcome := lemma_life.mcp_get(p_owner,p_args,decision_time);
         when 'propose' then
