@@ -1,0 +1,232 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/reader-figure.schema.json",
+  "title": "ReaderFigureSpecV1",
+  "description": "A data-only interactive figure. The consumer also checks references, expression syntax, numeric ranges and the 65536-byte UTF-8 limit.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "title", "description", "view_box", "elements"],
+  "properties": {
+    "version": { "const": 1 },
+    "title": { "$ref": "#/$defs/ReaderFigureText" },
+    "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "view_box": { "$ref": "#/$defs/ReaderFigureViewBox" },
+    "axes": { "type": "boolean" },
+    "grid": { "$ref": "#/$defs/ReaderFigureGrid" },
+    "elements": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "$ref": "#/$defs/ReaderFigureElement" } },
+    "parameters": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/ReaderFigureParameter" } },
+    "play": { "$ref": "#/$defs/ReaderFigurePlay" },
+    "chips": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/ReaderFigureChip" } },
+    "readouts": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/ReaderFigureReadout" } }
+  },
+  "$defs": {
+    "ReaderFigureText": { "title": "ReaderFigureText", "type": "string", "minLength": 1, "maxLength": 120 },
+    "ReaderFigureId": { "title": "ReaderFigureId", "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}(?![\\s\\S])" },
+    "ReaderFigureExpression": {
+      "title": "ReaderFigureExpression",
+      "description": "Math expression, for example -0.5 or 2*pi. Configuration fields use constant real expressions.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "ReaderFigureColor": {
+      "title": "ReaderFigureColor", "type": "string",
+      "enum": ["ink", "muted", "accent", "analysis", "geometry", "success"]
+    },
+    "ReaderFigureViewBox": {
+      "title": "ReaderFigureViewBox", "type": "object", "additionalProperties": false,
+      "required": ["x_min", "x_max", "y_min", "y_max"],
+      "properties": {
+        "x_min": { "$ref": "#/$defs/ReaderFigureExpression" }, "x_max": { "$ref": "#/$defs/ReaderFigureExpression" },
+        "y_min": { "$ref": "#/$defs/ReaderFigureExpression" }, "y_max": { "$ref": "#/$defs/ReaderFigureExpression" }
+      }
+    },
+    "ReaderFigureGrid": {
+      "title": "ReaderFigureGrid", "type": "object", "additionalProperties": false, "required": ["x_step", "y_step"],
+      "properties": {
+        "x_step": { "$ref": "#/$defs/ReaderFigureExpression" }, "y_step": { "$ref": "#/$defs/ReaderFigureExpression" }
+      }
+    },
+    "ReaderFigureDomain": {
+      "title": "ReaderFigureDomain", "type": "object", "additionalProperties": false, "required": ["min", "max"],
+      "properties": {
+        "min": { "$ref": "#/$defs/ReaderFigureExpression" }, "max": { "$ref": "#/$defs/ReaderFigureExpression" }
+      }
+    },
+    "ReaderFigureSamples": { "title": "ReaderFigureSamples", "type": "integer", "minimum": 2, "maximum": 2000 },
+    "ReaderFigurePosition": {
+      "title": "ReaderFigurePosition",
+      "oneOf": [
+        {
+          "title": "ReaderFigureXY", "type": "object", "additionalProperties": false, "required": ["kind", "x", "y"],
+          "properties": {
+            "kind": { "const": "xy" }, "x": { "$ref": "#/$defs/ReaderFigureExpression" },
+            "y": { "$ref": "#/$defs/ReaderFigureExpression" }
+          }
+        },
+        {
+          "title": "ReaderFigurePointPosition", "type": "object", "additionalProperties": false, "required": ["kind", "point"],
+          "properties": { "kind": { "const": "point" }, "point": { "$ref": "#/$defs/ReaderFigureId" } }
+        },
+        {
+          "title": "ReaderFigureCurvePosition", "type": "object", "additionalProperties": false, "required": ["kind", "curve", "at"],
+          "properties": {
+            "kind": { "const": "on_curve" }, "curve": { "$ref": "#/$defs/ReaderFigureId" },
+            "at": { "$ref": "#/$defs/ReaderFigureExpression" }
+          }
+        }
+      ]
+    },
+    "ReaderFigureXYBinding": {
+      "title": "ReaderFigureXYBinding", "type": "object", "additionalProperties": false, "required": ["x", "y"],
+      "properties": { "x": { "$ref": "#/$defs/ReaderFigureId" }, "y": { "$ref": "#/$defs/ReaderFigureId" } }
+    },
+    "ReaderFigureDrag": {
+      "title": "ReaderFigureDrag",
+      "oneOf": [
+        {
+          "title": "ReaderFigureFreeDrag", "type": "object", "additionalProperties": false, "required": ["kind"],
+          "properties": {
+            "kind": { "const": "free" }, "snap": { "$ref": "#/$defs/ReaderFigureExpression" },
+            "bind": { "$ref": "#/$defs/ReaderFigureXYBinding" }
+          }
+        },
+        {
+          "title": "ReaderFigureCurveDrag", "type": "object", "additionalProperties": false, "required": ["kind", "target"],
+          "properties": {
+            "kind": { "const": "curve" }, "target": { "$ref": "#/$defs/ReaderFigureId" },
+            "parameter": { "$ref": "#/$defs/ReaderFigureId" }
+          }
+        },
+        {
+          "title": "ReaderFigureSegmentDrag", "type": "object", "additionalProperties": false, "required": ["kind", "target"],
+          "properties": { "kind": { "const": "segment" }, "target": { "$ref": "#/$defs/ReaderFigureId" } }
+        },
+        {
+          "title": "ReaderFigureRegionDrag", "type": "object", "additionalProperties": false, "required": ["kind", "target"],
+          "properties": { "kind": { "const": "region" }, "target": { "$ref": "#/$defs/ReaderFigureId" } }
+        }
+      ]
+    },
+    "ReaderFigureElement": {
+      "title": "ReaderFigureElement",
+      "oneOf": [
+        {
+          "title": "ReaderFigureFunction", "type": "object", "additionalProperties": false,
+          "required": ["kind", "id", "domain", "y"],
+          "properties": {
+            "kind": { "const": "function" }, "id": { "$ref": "#/$defs/ReaderFigureId" },
+            "domain": { "$ref": "#/$defs/ReaderFigureDomain" }, "samples": { "$ref": "#/$defs/ReaderFigureSamples" },
+            "y": { "$ref": "#/$defs/ReaderFigureExpression" }, "until": { "$ref": "#/$defs/ReaderFigureExpression" },
+            "color": { "$ref": "#/$defs/ReaderFigureColor" }
+          }
+        },
+        {
+          "title": "ReaderFigureParametric", "type": "object", "additionalProperties": false,
+          "required": ["kind", "id", "domain", "x", "y"],
+          "properties": {
+            "kind": { "const": "parametric" }, "id": { "$ref": "#/$defs/ReaderFigureId" },
+            "domain": { "$ref": "#/$defs/ReaderFigureDomain" }, "samples": { "$ref": "#/$defs/ReaderFigureSamples" },
+            "x": { "$ref": "#/$defs/ReaderFigureExpression" }, "y": { "$ref": "#/$defs/ReaderFigureExpression" },
+            "until": { "$ref": "#/$defs/ReaderFigureExpression" }, "color": { "$ref": "#/$defs/ReaderFigureColor" }
+          }
+        },
+        {
+          "title": "ReaderFigureComplex", "type": "object", "additionalProperties": false,
+          "required": ["kind", "id", "domain", "z"],
+          "properties": {
+            "kind": { "const": "complex" }, "id": { "$ref": "#/$defs/ReaderFigureId" },
+            "domain": { "$ref": "#/$defs/ReaderFigureDomain" }, "samples": { "$ref": "#/$defs/ReaderFigureSamples" },
+            "z": { "$ref": "#/$defs/ReaderFigureExpression" }, "until": { "$ref": "#/$defs/ReaderFigureExpression" },
+            "color": { "$ref": "#/$defs/ReaderFigureColor" }
+          }
+        },
+        {
+          "title": "ReaderFigurePoint", "type": "object", "additionalProperties": false,
+          "required": ["kind", "id", "label", "position"],
+          "properties": {
+            "kind": { "const": "point" }, "id": { "$ref": "#/$defs/ReaderFigureId" },
+            "label": { "$ref": "#/$defs/ReaderFigureText" }, "position": { "$ref": "#/$defs/ReaderFigurePosition" },
+            "drag": { "$ref": "#/$defs/ReaderFigureDrag" }, "color": { "$ref": "#/$defs/ReaderFigureColor" }
+          }
+        },
+        {
+          "title": "ReaderFigureLine", "type": "object", "additionalProperties": false,
+          "required": ["kind", "id", "from", "to"],
+          "properties": {
+            "kind": { "title": "ReaderFigureLineKind", "type": "string", "enum": ["segment", "vector"] },
+            "id": { "$ref": "#/$defs/ReaderFigureId" }, "from": { "$ref": "#/$defs/ReaderFigurePosition" },
+            "to": { "$ref": "#/$defs/ReaderFigurePosition" }, "color": { "$ref": "#/$defs/ReaderFigureColor" }
+          }
+        },
+        {
+          "title": "ReaderFigureCircle", "type": "object", "additionalProperties": false,
+          "required": ["kind", "id", "center", "radius"],
+          "properties": {
+            "kind": { "const": "circle" }, "id": { "$ref": "#/$defs/ReaderFigureId" },
+            "center": { "$ref": "#/$defs/ReaderFigurePosition" }, "radius": { "$ref": "#/$defs/ReaderFigureExpression" },
+            "color": { "$ref": "#/$defs/ReaderFigureColor" }
+          }
+        },
+        {
+          "title": "ReaderFigurePolygon", "type": "object", "additionalProperties": false,
+          "required": ["kind", "id", "vertices"],
+          "properties": {
+            "kind": { "title": "ReaderFigurePolygonKind", "type": "string", "enum": ["polygon", "region"] },
+            "id": { "$ref": "#/$defs/ReaderFigureId" }, "color": { "$ref": "#/$defs/ReaderFigureColor" },
+            "vertices": { "type": "array", "minItems": 3, "maxItems": 100, "items": { "$ref": "#/$defs/ReaderFigurePosition" } }
+          }
+        },
+        {
+          "title": "ReaderFigureLabel", "type": "object", "additionalProperties": false,
+          "required": ["kind", "id", "position", "text"],
+          "properties": {
+            "kind": { "const": "label" }, "id": { "$ref": "#/$defs/ReaderFigureId" },
+            "position": { "$ref": "#/$defs/ReaderFigurePosition" }, "text": { "$ref": "#/$defs/ReaderFigureText" },
+            "tex": { "type": "boolean" }, "color": { "$ref": "#/$defs/ReaderFigureColor" }
+          }
+        }
+      ]
+    },
+    "ReaderFigureParameter": {
+      "title": "ReaderFigureParameter", "type": "object", "additionalProperties": false,
+      "required": ["id", "label", "min", "max", "step", "initial"],
+      "properties": {
+        "id": { "$ref": "#/$defs/ReaderFigureId" }, "label": { "$ref": "#/$defs/ReaderFigureText" },
+        "min": { "$ref": "#/$defs/ReaderFigureExpression" }, "max": { "$ref": "#/$defs/ReaderFigureExpression" },
+        "step": { "$ref": "#/$defs/ReaderFigureExpression" }, "initial": { "$ref": "#/$defs/ReaderFigureExpression" },
+        "slider": { "type": "boolean", "description": "Set false to use a parameter without showing its slider." }
+      }
+    },
+    "ReaderFigurePlay": {
+      "title": "ReaderFigurePlay", "type": "object", "additionalProperties": false, "required": ["parameter", "duration_ms"],
+      "properties": {
+        "parameter": { "$ref": "#/$defs/ReaderFigureId" }, "duration_ms": { "type": "integer", "minimum": 100, "maximum": 60000 }
+      }
+    },
+    "ReaderFigureChipValue": {
+      "title": "ReaderFigureChipValue", "type": "object", "additionalProperties": false, "required": ["parameter", "value"],
+      "properties": {
+        "parameter": { "$ref": "#/$defs/ReaderFigureId" }, "value": { "$ref": "#/$defs/ReaderFigureExpression" }
+      }
+    },
+    "ReaderFigureChip": {
+      "title": "ReaderFigureChip", "type": "object", "additionalProperties": false, "required": ["label", "values"],
+      "properties": {
+        "label": { "$ref": "#/$defs/ReaderFigureText" },
+        "values": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/ReaderFigureChipValue" } }
+      }
+    },
+    "ReaderFigureReadoutFormat": {
+      "title": "ReaderFigureReadoutFormat", "type": "string", "enum": ["decimal", "integer", "scientific", "complex"]
+    },
+    "ReaderFigureReadout": {
+      "title": "ReaderFigureReadout", "type": "object", "additionalProperties": false, "required": ["label", "expression", "format"],
+      "properties": {
+        "label": { "$ref": "#/$defs/ReaderFigureText" }, "expression": { "$ref": "#/$defs/ReaderFigureExpression" },
+        "format": { "$ref": "#/$defs/ReaderFigureReadoutFormat" }, "digits": { "type": "integer", "minimum": 0, "maximum": 8 },
+        "unit": { "$ref": "#/$defs/ReaderFigureText" }
+      }
+    }
+  }
+}
