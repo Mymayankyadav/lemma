@@ -29,6 +29,22 @@ returns jsonb language sql as $$
     (public.life_browser_poll(owner,key)#>>'{result,completed_at}')::timestamptz,true)
   from relay_test
 $$;
+create function pg_temp.complete_browser(key uuid,result jsonb)
+returns boolean language plpgsql as $$
+declare
+  fixture record;
+begin
+  select f.owner,f.phone,b.command_id,o.session_id,d.key_id into strict fixture
+    from relay_test f join lemma_life.browser_calls b on (b.user_id,b.request_key) = (f.owner,key)
+    join life_test.owners o on o.id = f.owner
+    join public.life_device_keys d on (d.user_id,d.app_device_id,d.purpose) = (f.owner,f.phone,'device');
+  perform life_test.claim('security-fixture');
+  if public.life_phone_command(fixture.phone,fixture.command_id,1) is null then return false; end if;
+  return public.life_record_phone_result(fixture.owner,fixture.session_id,fixture.command_id,fixture.key_id,
+    date_trunc('second',clock_timestamp()),'done',result,2,
+    sha256(convert_to(result::text,'UTF8')),decode('3006020101020102','hex'));
+end
+$$;
 
 set local role service_role;
 select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-456','attach-expired',false),'register expiry test code') from relay_test;
@@ -54,6 +70,8 @@ select life_test.denies($sql$select public.life_phone_pending_access(phone) from
 set local role service_role;
 select life_test.ok(public.life_phone_decide_access(owner,phone,:'drive_request',true,browser),
   'the owner approves the unfamiliar client on the phone') from relay_test;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'snapshot','{}')->>'code' = 'denied',
+  'phone approval still requires a successful attach before browser reads');
 select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-127','attach-fixture',false),
   'issue a fresh code for the approved attachment') from relay_test;
 reset role;
@@ -69,9 +87,13 @@ select life_test.ok((select c.client_id = (f.chat->>'client')::uuid and g.reques
   from lemma_life.browser_attach_codes c join public.life_grants g on (g.user_id,g.id) = (c.user_id,c.grant_id)
   where (c.user_id,c.attach_ref) = (f.owner,'attach-fixture') and c.client_id is not null),
   'the server consumes the code for the exact approved client and grant') from relay_test f;
-insert into public.life_device_results(user_id,command_id,outcome,payload)
-  select b.user_id,b.command_id,'done',jsonb_build_object('kind','session','session_id',b.session_id)
-  from lemma_life.browser_calls b join relay_test f on (f.owner,f.call_key) = (b.user_id,b.request_key);
+select life_test.ok(pg_temp.complete_browser(call_key,jsonb_build_object('kind','session','session_id',browser)),
+  'the claimed attach accepts its signed completion') from relay_test;
+select life_test.ok((select c.status = 'done' and c.version = 3 and c.grant_id = b.grant_id and r.result_sha256 is not null
+  from lemma_life.browser_calls b join public.life_device_commands c on (c.user_id,c.id) = (b.user_id,b.command_id)
+  join public.life_device_results r on (r.user_id,r.command_id) = (c.user_id,c.id)
+  where (b.user_id,b.request_key) = (f.owner,f.call_key)),
+  'enqueue, claim and completion retain the exact grant and signature evidence') from relay_test f;
 set local role service_role;
 select life_test.ok(pg_temp.browser_release(call_key)#>>'{value,session}' = browser::text,'phone result attaches the caller')
   from relay_test;
@@ -86,9 +108,10 @@ reset role;
 select life_test.ok((select c.cancelled_at is not null from public.life_device_commands c join lemma_life.browser_calls b
   on (b.user_id,b.command_id) = (c.user_id,c.id) where (b.user_id,b.request_key) = (f.owner,f.older_key)),
   'the old in-flight attachment is cancelled before delivery') from relay_test f;
-insert into public.life_device_results(user_id,command_id,outcome,payload)
-  select b.user_id,b.command_id,'done',jsonb_build_object('kind','session','session_id',b.session_id)
-  from lemma_life.browser_calls b join relay_test f on f.owner = b.user_id and b.request_key in (f.older_key,f.newer_key);
+select life_test.ok(not pg_temp.complete_browser(older_key,jsonb_build_object('kind','session','session_id',browser)),
+  'the superseded attach can no longer claim its command') from relay_test;
+select life_test.ok(pg_temp.complete_browser(newer_key,jsonb_build_object('kind','session','session_id',browser)),
+  'the current attach can still complete') from relay_test;
 set local role service_role;
 select life_test.ok(pg_temp.browser_release(newer_key)#>>'{value,session}' = browser::text,'the newest attachment is bound') from relay_test;
 select life_test.ok(pg_temp.browser_release(older_key)->>'code' = 'expired','a late attach cannot overwrite a newer binding') from relay_test;
@@ -108,22 +131,20 @@ select life_test.ok(exists (select 1 from public.life_grant_uses a where a.reque
   'the revoked caller is audited') from relay_test f;
 select life_test.ok(pg_temp.browser_begin(snapshot_key,'snapshot','{}') ? 'command','queue the first snapshot') from relay_test;
 reset role;
-insert into public.life_device_results(user_id,command_id,outcome,payload)
-  select b.user_id,b.command_id,'done',jsonb_build_object('kind','snapshot','document',
-    jsonb_build_object('session_id',b.session_id,'snapshot_ref','old-snapshot','summary','Fixture snapshot',
-      'targets','[{"target_ref":"target-fixture","kind":"button","label":"Fixture button"}]'::jsonb))
-  from lemma_life.browser_calls b join relay_test f on (f.owner,f.snapshot_key) = (b.user_id,b.request_key);
+select life_test.ok(pg_temp.complete_browser(snapshot_key,jsonb_build_object('kind','snapshot','document',
+    jsonb_build_object('session_id',browser,'snapshot_ref','old-snapshot','summary','Fixture snapshot',
+      'targets','[{"target_ref":"target-fixture","kind":"button","label":"Fixture button"}]'::jsonb))),
+  'the phone posts the first snapshot') from relay_test;
 set local role service_role;
 select life_test.ok(pg_temp.browser_release(snapshot_key)#>>'{value,payload,document,targets,0,target_ref}' = 'e1',
   'the released snapshot gives an action-compatible reference for an opaque phone target') from relay_test;
 select life_test.ok(pg_temp.browser_begin(fresh_key,'next','{}') ? 'command','queue the next snapshot') from relay_test;
 reset role;
-insert into public.life_device_results(user_id,command_id,outcome,payload)
-  select b.user_id,b.command_id,'done',jsonb_build_object('kind','snapshot','document',
-    jsonb_build_object('session_id',b.session_id,'snapshot_ref','new-snapshot','summary','Fixture snapshot',
+select life_test.ok(pg_temp.complete_browser(fresh_key,jsonb_build_object('kind','snapshot','document',
+    jsonb_build_object('session_id',browser,'snapshot_ref','new-snapshot','summary','Fixture snapshot',
       'targets','[{"target_ref":"field-fixture","kind":"field","label":"Sample theme",
-        "choices":[{"option_ref":"option-fixture","label":"Paper"}]}]'::jsonb))
-  from lemma_life.browser_calls b join relay_test f on (f.owner,f.fresh_key) = (b.user_id,b.request_key);
+        "choices":[{"option_ref":"option-fixture","label":"Paper"}]}]'::jsonb))),
+  'the phone posts the refreshed snapshot') from relay_test;
 set local role service_role;
 select life_test.ok(pg_temp.browser_release(fresh_key)#>'{value,payload,document,targets,0}' =
   '{"target_ref":"e2","kind":"field","label":"Sample theme","choices":[{"option_ref":"option-fixture","label":"Paper"}]}',
@@ -138,9 +159,8 @@ select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'act','{"steps":[{"k
   'one action batch consumes the snapshot binding');
 reset role;
 select life_test.ok(not exists (select 1 from lemma_life.mcp_browser_step_receipts),'step receipt waits for release');
-insert into public.life_device_results(user_id,command_id,outcome,payload)
-  select b.user_id,b.command_id,'done','{"kind":"steps","results":[{"step_index":0,"outcome":"applied"}]}'::jsonb
-  from lemma_life.browser_calls b join relay_test f on (f.owner,f.action_key) = (b.user_id,b.request_key);
+select life_test.ok(pg_temp.complete_browser(action_key,'{"kind":"steps","results":[{"step_index":0,"outcome":"applied"}]}'),
+  'the phone posts the action result') from relay_test;
 set local role service_role;
 select life_test.ok(pg_temp.browser_release(action_key)#>>'{value,status}' = 'done','phone result releases the action') from relay_test;
 reset role;
@@ -150,9 +170,8 @@ select life_test.ok((select step_kind = 'select' and outcome = 'applied' and act
 set local role service_role;
 select life_test.ok(pg_temp.browser_begin(stopped_key,'tabs','{}')#>>'{command,kind}' = 'tabs','attached caller queues read') from relay_test;
 reset role;
-insert into public.life_device_results(user_id,command_id,outcome,payload)
-  select b.user_id,b.command_id,'done','{"kind":"tabs","tabs":[]}'::jsonb
-  from lemma_life.browser_calls b join relay_test f on (f.owner,f.stopped_key) = (b.user_id,b.request_key);
+select life_test.ok(pg_temp.complete_browser(stopped_key,'{"kind":"tabs","tabs":[]}'),
+  'the phone posts the tab list before Stop') from relay_test;
 set local role authenticated;
 select life_test.claim('security-fixture');
 select public.life_security_stop(owner) from relay_test;
@@ -161,5 +180,14 @@ select life_test.ok(pg_temp.browser_release(stopped_key)->>'code' = 'expired','S
   from relay_test;
 select life_test.ok((select count(*) from public.life_grant_uses a where a.request_key = f.stopped_key and a.decision = 'denied')=1,
   'Stop denial still has a transaction receipt') from relay_test f;
+reset role;
+select life_test.ok(exists (select 1 from public.life_browser_events e where (e.user_id,e.session_id,e.kind) = (f.owner,f.browser,'stopped')),
+  'Stop preserves the base session event') from relay_test f;
+delete from public.life_browser_sessions s using relay_test f where (s.user_id,s.id) = (f.owner,f.browser);
+select life_test.ok(exists (select 1 from lemma_life.mcp_browser_step_receipts a where a.request_key = f.action_key),
+  'the v1 step journal survives session cleanup') from relay_test f;
+update lemma_life.mcp_browser_step_receipts set created_at = now()-interval '181 days';
+select lemma_life.purge_mcp_step_receipts();
+select life_test.ok(not exists (select 1 from lemma_life.mcp_browser_step_receipts),'the v1 step journal expires after 180 days');
 rollback;
 \echo OS-L18 browser attach, snapshot references, expiry, release audit and Stop passed

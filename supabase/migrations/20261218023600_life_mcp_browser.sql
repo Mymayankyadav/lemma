@@ -41,7 +41,6 @@ create table browser_bindings (
   snapshot_ref text,
   snapshot_targets jsonb not null default '{}'::jsonb,
   next_target_ref integer not null default 1 check (next_target_ref between 1 and 100000),
-  steps_used smallint not null default 0 check (steps_used between 0 and 60),
   allow_history boolean not null default false,
   primary key (user_id,session_id),
   foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade,
@@ -91,7 +90,7 @@ begin
   update lemma_life.browser_attach_codes set consumed_at = changed_at
     where (user_id,session_id) = (p_owner,p_session) and consumed_at is null;
   update public.life_device_commands c set cancelled_at = changed_at
-    where c.user_id = p_owner and c.cancelled_at is null and c.expires_at > changed_at and exists (
+    where c.user_id = p_owner and c.status in ('queued','claimed') and c.expires_at > changed_at and exists (
       select 1 from lemma_life.browser_calls b where (b.user_id,b.command_id,b.session_id) = (p_owner,c.id,p_session)
         and b.attachment_version <> new_version and b.released_at is null);
   return new_version;
@@ -215,6 +214,7 @@ declare
   args jsonb := p_args;
   launched_at timestamptz;
   grant_expires timestamptz;
+  command_expires timestamptz;
   steps integer;
   phone_steps jsonb;
 begin
@@ -268,6 +268,7 @@ begin
     where (s.user_id,s.id,s.generation) = (p_owner,chosen_session,policy.generation)
       and d.revoked_at is null and s.ended_at is null and s.expires_at > launched_at and s.mode in ('drive','watch');
     if not found then outcome := 'expired';
+    elsif session.client_id is not null and session.client_id <> actor.id then outcome := 'denied';
     elsif p_op = 'attach' then
       scope_name := case when session.mode = 'watch' then 'life.watch' else 'life.browser' end;
       select * into binding from lemma_life.browser_bindings b
@@ -280,6 +281,7 @@ begin
         select 1 from lemma_life.browser_trusted_clients t
         where (t.user_id,t.device_key_id,t.client_id) = (p_owner,session.device_key_id,actor.id)
       ) then outcome := 'waiting_for_owner'; end if;
+    elsif session.state = 'waiting_for_chat' or session.client_id is null then outcome := 'denied';
     else
       if p_op = 'history' and not binding.allow_history then outcome := 'denied';
       elsif p_op = 'act' then
@@ -287,7 +289,7 @@ begin
         if session.mode <> 'drive' then outcome := 'denied';
         elsif binding.snapshot_ref is null then outcome := 'stale_ref';
         elsif steps is null or steps not between 1 and 5 then outcome := 'refused';
-        elsif binding.steps_used + steps > 60 then outcome := 'budget_exceeded';
+        elsif session.steps_used + steps > least(60,session.step_budget) then outcome := 'budget_exceeded';
         elsif exists (
           select 1 from jsonb_array_elements(args->'steps') as s(step)
           where step ? 'target_ref' and (binding.snapshot_targets->(step->>'target_ref')) is null
@@ -303,7 +305,9 @@ begin
   end if;
   if outcome is null then
     select expires_at into grant_expires from public.life_grants where (user_id,id) = (p_owner,checked_grant);
-    if grant_expires <= pg_catalog.clock_timestamp() then outcome := 'expired'; end if;
+    command_expires := least(session.expires_at,grant_expires,launched_at+p_wait_ms*interval '1 ms',
+      to_timestamp(p_expires_at),session.attach_expires_at,code.expires_at);
+    if command_expires <= pg_catalog.clock_timestamp() then outcome := 'expired'; end if;
   end if;
   if outcome is not null then
     perform lemma_life.mcp_receipt(actor,p_request_key,scope_name,checked_grant,p_tool,p_op,outcome);
@@ -313,12 +317,14 @@ begin
     update lemma_life.browser_attach_codes set consumed_at = launched_at,client_id = actor.id,grant_id = checked_grant
       where (user_id,digest) = (p_owner,code.digest);
   elsif p_op = 'act' then
-    update lemma_life.browser_bindings set steps_used = steps_used + steps,snapshot_ref = null,snapshot_targets = '{}'::jsonb
+    update public.life_browser_sessions set steps_used = steps_used + steps where (user_id,id) = (p_owner,chosen_session);
+    update lemma_life.browser_bindings set snapshot_ref = null,snapshot_targets = '{}'::jsonb
       where (user_id,session_id) = (p_owner,chosen_session);
   end if;
-  insert into public.life_device_commands(user_id,device_id,generation,session_id,correlation_id,protocol_version,kind,args,issued_at,expires_at)
+  insert into public.life_device_commands(user_id,device_id,generation,session_id,grant_id,correlation_id,
+    protocol_version,kind,args,issued_at,expires_at)
     values (p_owner,session.device_id,policy.generation,case when p_op <> 'attach' then chosen_session end,
-      p_request_key::text,1,p_op,args,launched_at,least(session.expires_at,grant_expires,launched_at+p_wait_ms*interval '1 ms')) returning * into command;
+      checked_grant,p_request_key::text,1,p_op,args,launched_at,command_expires) returning * into command;
   insert into lemma_life.browser_calls(user_id,request_key,command_id,session_id,client_id,calling_session,scope,grant_id,attachment_version,tool,operation,allow_history)
     values (p_owner,p_request_key,command.id,chosen_session,actor.id,p_auth_session,scope_name,checked_grant,attachment_version,
       p_tool,p_op,coalesce(code.allow_history,false));
@@ -344,7 +350,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     join public.life_policy p on (p.user_id,p.generation) = (c.user_id,c.generation)
     left join public.life_device_results r on (r.user_id,r.command_id) = (c.user_id,c.id)
     where (b.user_id,b.request_key) = (p_owner,p_request_key) and p.enabled
-      and b.released_at is null and c.cancelled_at is null and s.ended_at is null
+      and b.released_at is null and c.status in ('queued','claimed','done') and s.ended_at is null
       and (r.command_id is not null or c.expires_at > statement_timestamp())
   ),'{"state":"closed"}'::jsonb)
 $$;
@@ -393,13 +399,19 @@ begin
   else
     select r.* into device_result from public.life_device_results r
       join public.life_device_commands c on (c.user_id,c.id) = (r.user_id,r.command_id)
-    where (r.user_id,r.command_id) = (p_owner,call.command_id) and c.cancelled_at is null
+    where (r.user_id,r.command_id,c.grant_id) = (p_owner,call.command_id,call.grant_id) and c.status = 'done'
+      and r.result_sha256 is not null
       and r.completed_at between c.issued_at and c.expires_at
       and date_trunc('second',r.completed_at) = p_completed_at;
     if not found then outcome := 'expired';
     elsif device_result.outcome = 'done' and call.operation = 'attach' then
       if device_result.payload->>'session_id' is distinct from call.session_id::text then outcome := 'refused';
+      elsif exists (select 1 from public.life_browser_sessions s where (s.user_id,s.id) = (p_owner,call.session_id)
+        and ((s.client_id is not null and s.client_id <> actor.id) or s.attach_expires_at <= t)) then outcome := 'expired';
       else
+        update public.life_browser_sessions set client_id = actor.id,
+          state = case when state = 'waiting_for_chat' then 'active' else state end
+          where (user_id,id) = (p_owner,call.session_id);
         insert into lemma_life.browser_bindings(user_id,session_id,client_id,scope,grant_id,attachment_version,allow_history)
           values (p_owner,call.session_id,actor.id,call.scope,call.grant_id,call.attachment_version,call.allow_history)
           on conflict (user_id,session_id) do update set client_id = excluded.client_id,
@@ -437,7 +449,7 @@ begin
   update lemma_life.browser_calls set released_at = t where (user_id,request_key) = (p_owner,p_request_key);
   if p_completed_at is null then
     update public.life_device_commands set cancelled_at = t
-      where (user_id,id) = (p_owner,call.command_id) and cancelled_at is null;
+      where (user_id,id) = (p_owner,call.command_id) and status in ('queued','claimed');
   end if;
   perform lemma_life.mcp_receipt(actor,p_request_key,call.scope,grant_id,call.tool,call.operation,outcome);
   update lemma_life.mcp_call_details set session_id = call.session_id where (user_id,request_key) = (p_owner,p_request_key);
