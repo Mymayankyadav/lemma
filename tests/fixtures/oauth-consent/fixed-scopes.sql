@@ -34,7 +34,7 @@ from (values
   ('zero-scope-fixture', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000002', 'pending', null, 's256', interval '5 minutes'),
   ('older-selection', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'pending', null, 's256', interval '5 minutes'),
   ('narrower-selection', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'pending', null, 's256', interval '5 minutes'),
-  ('before-clear-fixture', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'pending', null, 's256', interval '5 minutes'),
+  ('revoked-consent', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'pending', null, 's256', interval '5 minutes'),
   ('before-stop-fixture', '10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'pending', null, 's256', interval '5 minutes')
 ) as fixture(name, user_id, client_id, status, code, method, expiry);
 insert into auth.oauth_consents(user_id, client_id) values
@@ -49,6 +49,7 @@ set local role authenticated;
 select pg_temp.reject($q$select * from lemma_life.oauth_consent_receipts$q$, '42501');
 set local request.jwt.claims = '{"iss":"https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1","aud":"authenticated","role":"authenticated","is_anonymous":false,"sub":"10000000-0000-0000-0000-000000000001","session_id":"20000000-0000-0000-0000-000000000001","client_id":"30000000-0000-0000-0000-000000000001"}';
 select pg_temp.reject($q$select public.life_record_oauth_consent('approved-fixture', '30000000-0000-0000-0000-000000000001', array['life.browser'])$q$, '42501');
+select pg_temp.assert_true(public.life_oauth_preapproved_details('unprepared-fixture') is null, 'OAuth tokens cannot read review details');
 select set_config('request.jwt.claims', (current_setting('request.jwt.claims')::jsonb - 'client_id')::text, true);
 
 do $$
@@ -74,8 +75,13 @@ select pg_temp.reject($q$select public.life_record_oauth_consent('approved-fixtu
 select pg_temp.reject($q$select public.life_record_oauth_consent('approved-fixture', '30000000-0000-0000-0000-000000000001', array[['life.browser'], ['life.watch']])$q$, '22023');
 select pg_temp.reject($q$insert into public.life_clients(user_id, oauth_client_id, label) values ('10000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'bypass')$q$, '42501');
 select pg_temp.assert_true((select count(*) from public.life_clients) = 0 and (select count(*) from public.life_policy) = 0, 'rejected requests are side-effect free');
-select pg_temp.assert_true(public.life_oauth_consent_recovery('unprepared-fixture')->>'clientId' = '30000000-0000-0000-0000-000000000001', 'recovery finds the approved client');
-select pg_temp.assert_true(public.life_oauth_consent_recovery('foreign-fixture') is null and public.life_oauth_consent_recovery('pending-fixture') is null, 'recovery is limited to the owner and approved requests');
+select pg_temp.assert_true(public.life_oauth_preapproved_details('unprepared-fixture') = jsonb_build_object(
+  'clientId', '30000000-0000-0000-0000-000000000001', 'clientName', 'Fixture app',
+  'ownerId', '10000000-0000-0000-0000-000000000001', 'redirectUri', 'https://client.example.test/callback', 'scope', 'email profile'),
+  'preapproved review returns only the matching metadata');
+select pg_temp.assert_true(public.life_oauth_preapproved_details('foreign-fixture') is null
+  and public.life_oauth_preapproved_details('pending-fixture') is null
+  and public.life_oauth_preapproved_details('expired-fixture') is null, 'review requires the owner and a completed live request');
 
 select public.life_prepare_oauth_consent('approved-fixture', '30000000-0000-0000-0000-000000000001',
   array['life.watch', 'life.lookup', 'life.propose', 'life.items.read', 'life.context.read', 'life.browser']);
@@ -85,13 +91,13 @@ select pg_temp.reject($q$select public.life_prepare_oauth_consent('approved-fixt
 select public.life_prepare_oauth_consent('zero-scope-fixture', '30000000-0000-0000-0000-000000000002', array[]::text[]);
 select public.life_prepare_oauth_consent('older-selection', '30000000-0000-0000-0000-000000000001', array['life.lookup']);
 select public.life_prepare_oauth_consent('narrower-selection', '30000000-0000-0000-0000-000000000001', array['life.browser']);
-select public.life_prepare_oauth_consent('before-clear-fixture', '30000000-0000-0000-0000-000000000001', array['life.browser']);
+select public.life_prepare_oauth_consent('revoked-consent', '30000000-0000-0000-0000-000000000001', array['life.browser']);
 select pg_temp.assert_true((select count(*) from public.life_grants) = 0 and (select count(*) from public.life_policy) = 0, 'preparation creates no policy or grants');
 select pg_temp.reject($q$select public.life_record_oauth_consent('approved-fixture', '30000000-0000-0000-0000-000000000001', array['life.browser'])$q$, '42501');
 
 reset role;
 update auth.oauth_authorizations set status = 'approved', authorization_code = authorization_id
-where authorization_id in ('approved-fixture', 'zero-scope-fixture', 'older-selection', 'narrower-selection', 'before-clear-fixture');
+where authorization_id in ('approved-fixture', 'zero-scope-fixture', 'older-selection', 'narrower-selection', 'revoked-consent');
 set local role authenticated;
 select public.life_record_oauth_consent('approved-fixture', '30000000-0000-0000-0000-000000000001',
   array['life.watch', 'life.lookup', 'life.propose', 'life.items.read', 'life.context.read', 'life.browser']);
@@ -132,26 +138,16 @@ update auth.oauth_consents set revoked_at = clock_timestamp() where client_id = 
 update public.life_grants set issued_at = clock_timestamp() - interval '2 hours', expires_at = clock_timestamp() - interval '1 hour 55 minutes'
 where scope = 'life.browser' and revoked_at is null;
 set local role authenticated;
-select pg_temp.reject($q$select public.life_record_oauth_consent('before-clear-fixture', '30000000-0000-0000-0000-000000000001', array['life.browser'])$q$, '42501');
-select pg_temp.reject($q$select public.life_clear_oauth_consent('foreign-fixture', '30000000-0000-0000-0000-000000000001', 0, null)$q$, '42501');
+select pg_temp.reject($q$select public.life_record_oauth_consent('revoked-consent', '30000000-0000-0000-0000-000000000001', array['life.browser'])$q$, '42501');
+select pg_temp.assert_true(public.life_oauth_preapproved_details('revoked-consent') is null, 'review requires active Auth consent');
 reset role;
 update auth.oauth_consents set revoked_at = null where client_id = '30000000-0000-0000-0000-000000000001';
 set local role authenticated;
-select set_config('lemma_test.clear_snapshot', public.life_oauth_consent_recovery('before-clear-fixture')::text, true);
-create function pg_temp.try_clear_snapshot() returns boolean language sql as $$
-  select public.life_clear_oauth_consent('before-clear-fixture', '30000000-0000-0000-0000-000000000001',
-    (current_setting('lemma_test.clear_snapshot')::jsonb ->> 'revision')::bigint,
-    (current_setting('lemma_test.clear_snapshot')::jsonb ->> 'grantedAt')::timestamptz)
-$$;
-select pg_temp.assert_true(pg_temp.try_clear_snapshot(), 'the observed owner approval can be cleared once');
+select public.life_prepare_oauth_consent('unprepared-fixture', '30000000-0000-0000-0000-000000000001', array[]::text[]);
+select public.life_record_oauth_consent('unprepared-fixture', '30000000-0000-0000-0000-000000000001', array[]::text[]);
 select pg_temp.assert_true((select array_agg(scope) from public.life_grants where revoked_at is null) =
-  array['life.watch'], 'clearing an approval revokes its standing permissions');
-reset role;
-update auth.oauth_consents set granted_at = clock_timestamp() where client_id = '30000000-0000-0000-0000-000000000001';
-set local role authenticated;
-select pg_temp.assert_true(not pg_temp.try_clear_snapshot() and public.life_oauth_consent_recovery('before-clear-fixture') is null,
-  'an old Clear attempt cannot remove a newer approval or reopen the old recovery');
-select pg_temp.reject($q$select public.life_record_oauth_consent('before-clear-fixture', '30000000-0000-0000-0000-000000000001', array['life.browser'])$q$, '42501');
+  array['life.watch'], 'reopening consent with zero scopes revokes standing permissions including expired grants');
+select pg_temp.reject($q$select public.life_record_oauth_consent('revoked-consent', '30000000-0000-0000-0000-000000000001', array['life.browser'])$q$, '42501');
 
 select public.life_prepare_oauth_consent('before-stop-fixture', '30000000-0000-0000-0000-000000000001', array['life.browser']);
 reset role;
@@ -170,4 +166,4 @@ select pg_temp.reject($q$select public.life_record_oauth_consent('before-stop-fi
 select pg_temp.assert_true((select count(*) from public.life_grants where revoked_at is null) = 0, 'an old OAuth request cannot cross Stop');
 rollback;
 
-select 'OS-L15 fixed scopes, first-party authority, bounded grants, retries, scope replacement, recovery and Stop passed';
+select 'OS-L15 fixed scopes, first-party authority, bounded grants, retries, scope replacement, preapproved review and Stop passed';

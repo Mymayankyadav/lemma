@@ -10,6 +10,7 @@ create table auth.oauth_consents (
 create table auth.oauth_authorizations (
   id uuid primary key default gen_random_uuid(), authorization_id text unique not null,
   user_id uuid references auth.users(id), client_id uuid references auth.oauth_clients(id),
+  redirect_uri text not null default 'https://client.example.test/callback', scope text not null default 'email profile',
   status text not null, authorization_code text, code_challenge_method text,
   created_at timestamptz not null, expires_at timestamptz not null
 );
