@@ -1,5 +1,7 @@
 begin;
-insert into public.life_policy(user_id,enabled) select id,true from life_test.owners;
+select life_test.search_grant(id) from life_test.owners;
+insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,deadline_at)
+  select user_id,id,'life.browser',300,0,statement_timestamp()+interval '5 minutes' from public.life_clients;
 insert into public.life_device_keys(user_id,label,public_key)
   select id,'Phone',decode(repeat('72',32),'hex') from life_test.owners;
 insert into public.life_sites(user_id,origin,label) select id,'https://shop.example','Shop' from life_test.owners;
@@ -19,6 +21,13 @@ select life_test.ok((select count(*) from public.life_site_groups) = 0
   and (select count(*) from public.life_site_rules) = 0,'OAuth cannot see rules or group');
 select life_test.denies('select public.life_block_site_rule(null,null,''read'')');
 select life_test.denies('select public.life_stop_all()');
+
+reset role;
+select life_test.denies(format($sql$
+  insert into public.life_site_rules(user_id,group_id,site_id,origin,action_class,decision,signed_by_key_id)
+    select s.user_id,g.id,s.id,s.origin,%L,'allow',d.id
+    from public.life_sites s join public.life_site_groups g using (user_id) join public.life_device_keys d using (user_id)
+$sql$,fixed_class),'23514') from unnest(array['payment','send']) as fixed(fixed_class);
 
 set local role service_role;
 select life_test.denies('select * from public.life_site_rules');
@@ -60,14 +69,12 @@ insert into public.life_device_results(user_id,command_id,outcome,payload)
 select life_test.ok((select octet_length(payload::text) > 260000 from public.life_device_results),
   'store the largest UTF-8 snapshot accepted by the v1 projection contract');
 
-select life_test.denies($sql$
+select life_test.denies(format($sql$
   insert into public.life_browser_steps(user_id,session_id,command_id,position,action_class,decision)
-    select user_id,session_id,id,1,'order','allowed' from public.life_device_commands
-$sql$,'23514');
-select life_test.denies($sql$
-  insert into public.life_browser_steps(user_id,session_id,command_id,position,action_class,decision)
-    select user_id,session_id,id,1,'payment','allowed' from public.life_device_commands
-$sql$,'23514');
+    select user_id,session_id,id,1,%L,%L from public.life_device_commands
+$sql$,fixed_class,execution_decision),'23514')
+from (values ('order','allowed'),('payment','allowed'),('order','approved'),('payment','approved'))
+  as forbidden(fixed_class,execution_decision);
 insert into public.life_browser_steps(user_id,session_id,command_id,position,action_class,decision)
   select user_id,session_id,id,1,'order','handed_over' from public.life_device_commands where kind = 'act';
 set local role authenticated;
@@ -88,6 +95,9 @@ begin
   perform life_test.ok(receipt->>'generation' = '1'
     and (select ended_at from public.life_browser_sessions) = (receipt->>'stopped_at')::timestamptz
     and (select end_reason from public.life_browser_sessions) = 'stopped'
+    and (select revoked_at from public.life_grants) = (receipt->>'stopped_at')::timestamptz
+    and exists(select 1 from public.life_access_requests where scope = 'life.browser' and decision = 'cancelled'
+      and decided_at = (receipt->>'stopped_at')::timestamptz)
     and exists(select 1 from public.life_browser_events where kind = 'stopped')
     and (select count(*) from public.life_device_commands where cancelled_at = (receipt->>'stopped_at')::timestamptz) = 2,
     'Stop ends sessions, records audit and cancels pending device work in one transaction');
@@ -96,7 +106,10 @@ begin
 end
 $$;
 select life_test.claim('other');
-select life_test.ok((select ended_at is null from public.life_browser_sessions),'Stop leaves the other owner running');
+select life_test.ok((select ended_at is null from public.life_browser_sessions)
+  and (select revoked_at is null from public.life_grants)
+  and exists(select 1 from public.life_access_requests where scope = 'life.browser' and decision = 'pending'),
+  'Stop leaves the other session, grant and pending request in place');
 set local role service_role;
 select life_test.denies($sql$
   insert into public.life_browser_sessions(user_id,device_id,generation,mode,expires_at)
@@ -110,13 +123,32 @@ $sql$);
 reset role;
 update public.life_browser_sessions set started_at = statement_timestamp()-interval '1 hour',
     expires_at = statement_timestamp()-interval '55 minutes' where user_id = life_test.id('other');
-update public.life_browser_sessions set started_at = statement_timestamp()-interval '31 days',
-    expires_at = statement_timestamp()-interval '31 days'+interval '5 minutes' where user_id = life_test.id('owner');
+
+create temp table retention_sessions (
+  id uuid not null default gen_random_uuid(), name text primary key, session_age interval not null, audit_age interval not null
+);
+insert into retention_sessions(name,session_age,audit_age) values
+  ('day-old','25 hours','25 hours'),('month-old','40 days','40 days'),
+  ('expired-audit','181 days','181 days'),('late-audit','181 days','179 days');
+insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,started_at,expires_at,ended_at,end_reason)
+  select d.user_id,r.id,d.id,0,'drive',now()-r.session_age-interval '5 minutes',now()-r.session_age,now()-r.session_age,'done'
+  from retention_sessions r cross join public.life_device_keys d where d.user_id = life_test.id('other');
+insert into public.life_browser_events(user_id,session_id,kind,created_at)
+  select life_test.id('other'),id,'ended',now()-session_age from retention_sessions;
+insert into public.life_browser_steps(user_id,session_id,command_id,position,action_class,decision,created_at)
+  select life_test.id('other'),id,gen_random_uuid(),1,'read','allowed',now()-audit_age from retention_sessions;
+
 select lemma_life.purge_browser_history();
-select life_test.ok((select count(*) from public.life_browser_sessions) = 1
-  and (select end_reason from public.life_browser_sessions) = 'expired'
-  and (select count(*) from public.life_browser_events) = 1
-  and (select count(*) from public.life_browser_steps) = 1
-  and (select count(*) from public.life_device_commands) = 3,'purge expires sessions and removes old audit rows');
+select life_test.ok((select count(*) from public.life_browser_sessions where end_reason = 'expired') = 1,
+  'purge closes expired sessions');
+select life_test.ok((select count(*) from public.life_browser_events) = 3
+  and not exists (select 1 from public.life_browser_events e join retention_sessions r on r.id = e.session_id),
+  'events expire after one day even when the session and its audit remain');
+select life_test.ok((select array_agg(r.name order by r.name) from public.life_browser_steps a
+  join retention_sessions r on r.id = a.session_id) = array['day-old','late-audit','month-old'],
+  'step audit survives past 30 days and expires after 180 days');
+select life_test.ok((select array_agg(r.name order by r.name) from public.life_browser_sessions s
+  join retention_sessions r on r.id = s.id) = array['day-old','late-audit','month-old'],
+  'old session rows preserve retained audit, including late audit');
 rollback;
 \echo OS-L17 browser RLS, prohibited steps, Stop and retention passed

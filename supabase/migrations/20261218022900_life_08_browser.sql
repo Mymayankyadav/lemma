@@ -59,6 +59,7 @@ create table public.life_browser_events (
   primary key (user_id,session_id,id),
   foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade
 );
+create index life_browser_events_created_at on public.life_browser_events(created_at);
 
 create table public.life_browser_steps (
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -76,6 +77,7 @@ create table public.life_browser_steps (
   constraint life_browser_steps_fixed_blocked check (
     action_class not in ('sensitive.input','send','account.create','order','payment') or decision <> 'allowed')
 );
+create index life_browser_steps_created_at on public.life_browser_steps(created_at);
 
 alter table public.life_site_groups enable row level security;
 alter table public.life_site_rules enable row level security;
@@ -218,10 +220,29 @@ end
 $$;
 
 create function lemma_life.purge_browser_history()
-returns void language sql set search_path = '' as $$
+returns void language plpgsql set search_path = '' as $$
+declare
+  purge_at timestamptz := pg_catalog.statement_timestamp();
+  old_session record;
+begin
   update public.life_browser_sessions set ended_at = expires_at,end_reason = 'expired'
-    where ended_at is null and expires_at <= statement_timestamp();
-  delete from public.life_browser_sessions where expires_at <= statement_timestamp() - interval '30 days';
+    where ended_at is null and expires_at <= purge_at;
+  delete from public.life_browser_events where created_at <= purge_at - interval '1 day';
+  delete from public.life_browser_steps where created_at <= purge_at - interval '180 days';
+
+  -- Check for surviving children after locking the parent. A writer holding the
+  -- foreign key lock keeps that session out of this pass.
+  for old_session in
+    select s.user_id,s.id from public.life_browser_sessions s
+    where s.ended_at is not null and s.expires_at <= purge_at - interval '30 days'
+    for update skip locked
+  loop
+    delete from public.life_browser_sessions s
+      where (s.user_id,s.id) = (old_session.user_id,old_session.id)
+      and not exists (select 1 from public.life_browser_events e where (e.user_id,e.session_id) = (s.user_id,s.id))
+      and not exists (select 1 from public.life_browser_steps a where (a.user_id,a.session_id) = (s.user_id,s.id));
+  end loop;
+end
 $$;
 revoke all on function lemma_life.purge_browser_history() from public, anon, authenticated, service_role;
 

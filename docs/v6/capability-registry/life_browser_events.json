@@ -1,7 +1,7 @@
 {
   "table": "life_browser_events",
   "version": 1,
-  "description": "Life browser events in the Life data layer.",
+  "description": "Life browser event metadata. The daily purge removes events at least one day old.",
   "columns": {
     "user_id": {
       "classification": "derived",

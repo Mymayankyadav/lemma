@@ -1,7 +1,7 @@
 {
   "table": "life_browser_sessions",
   "version": 1,
-  "description": "Life browser sessions in the Life data layer.",
+  "description": "Life browser session metadata. The purge keeps expired session rows while retained events or step audit reference them.",
   "columns": {
     "user_id": {
       "classification": "derived",

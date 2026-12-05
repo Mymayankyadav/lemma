@@ -1,7 +1,7 @@
 {
   "table": "life_browser_steps",
   "version": 1,
-  "description": "Life browser steps in the Life data layer.",
+  "description": "Life browser step audit. The daily purge removes audit rows at least 180 days old.",
   "columns": {
     "user_id": {
       "classification": "derived",
