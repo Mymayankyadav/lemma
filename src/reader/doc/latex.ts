@@ -2,7 +2,8 @@ import { MAX_EXPANDED_BYTES, decode, decodeSource } from './archive'
 import { DocumentBuilder, plainText, textInline } from './document'
 import { theoremKind, theoremNames } from './headings'
 import { inlineTex, MAX_TEX_DEPTH, texInlineCommand } from './latex-inline'
-import { prepareMath } from './latex-math'
+import type { TexFootnote } from './latex-inline'
+import { createLatexMath } from './latex-math'
 import { cleanTex, joinTex, splitTex, TexCursor, verbatimEnvs } from './latex-syntax'
 import { archivePath, imageType } from './paths'
 import type { EquationRow, ReaderBlock, ReaderInline, ReaderSectionKind, TheoremKind } from './types'
@@ -171,7 +172,7 @@ function mainFile(files: ReadonlyMap<string, Uint8Array>, builder: DocumentBuild
 class LatexReader {
   readonly #theorems = new Map<string, Theorem>()
   readonly #numberWithin = new Map<string, string>()
-  readonly #optionalMacros = new Map<string, string>()
+  readonly #math: ReturnType<typeof createLatexMath>
   readonly #counters = new Map<string, number>()
   readonly #sectionNumbers = sectioning.map(() => 0)
   readonly #sectionOrdinals = sectioning.map(() => 0)
@@ -190,13 +191,19 @@ class LatexReader {
   constructor(
     readonly builder: DocumentBuilder,
     readonly files: ReadonlyMap<string, Uint8Array>,
-  ) {}
+  ) {
+    this.#math = createLatexMath(builder)
+  }
+
+  private inlines(source: string | TexCursor, depth: number, footnote?: TexFootnote) {
+    return this.#math.inlines(inlineTex(source, this.builder, depth, footnote))
+  }
 
   run(source: string, file: string) {
     this.#mainPath = file
     this.file(source, file, true, 0)
     if (!this.#bibliographyItems && !this.builder.full) this.bibliographyFile(file, [], 0)
-    prepareMath(this.builder, this.#optionalMacros)
+    this.#math.finish()
     for (const update of this.#updateTitles) this.builder.afterReferences(update)
   }
 
@@ -315,7 +322,7 @@ class LatexReader {
         builder.target(block, [note.key], { number: note.number })
         const previous = this.#lastLabel
         this.#lastLabel = { block, number: note.number, name: 'Footnote' }
-        this.parse(note.source, file, { visible, depth: depth + 1, parent: blocks })
+        this.#math.scope(() => this.parse(note.source, file, { visible, depth: depth + 1, parent: blocks }))
         this.#lastLabel = previous
       }
     }
@@ -349,7 +356,7 @@ class LatexReader {
           builder.warn('Unclosed LaTeX group.')
           cursor.index++
           append('{')
-        } else if (visible) content.push(...inlineTex(argument, builder, depth + 1, footnote))
+        } else if (visible) content.push(...this.inlines(argument, depth + 1, footnote))
         continue
       }
       if (token[0] === '$') {
@@ -362,7 +369,7 @@ class LatexReader {
         } else if (visible && display) {
           flush()
           this.equations(math, 'equation*', parent)
-        } else if (visible) content.push({ type: 'math', tex: math.trim() })
+        } else if (visible) content.push(...this.#math.inlines([{ type: 'math', tex: math.trim() }]))
         continue
       }
 
@@ -392,7 +399,7 @@ class LatexReader {
           continue
         }
         flush()
-        if (visible) this.environment(cursor, environment, atFile, depth, parent)
+        if (visible) this.#math.scope(() => this.environment(cursor, environment, atFile, depth, parent))
         else if (environment !== 'document') cursor.environment(environment, verbatimEnvs.has(environment))
       } else if (command === 'end') {
         const environment = cursor.argument()?.trim()
@@ -417,6 +424,7 @@ class LatexReader {
       } else if (bare === 'newtheorem') {
         this.newTheorem(cursor, command.endsWith('*'))
       } else if (['newcommand', 'renewcommand', 'DeclareMathOperator', 'def'].includes(bare)) {
+        if (footnotes.length) flush()
         this.macro(cursor, bare, command.endsWith('*'))
       } else if (command === 'bibliography') {
         flush()
@@ -433,7 +441,7 @@ class LatexReader {
       } else if (command === 'title') {
         const title = cursor.argument()
         if (title) {
-          const content = inlineTex(title, builder, depth + 1)
+          const content = this.inlines(title, depth + 1)
           const initial = plainText(content)
           builder.document.title = initial
           this.#updateTitles.push(() => {
@@ -476,7 +484,7 @@ class LatexReader {
         if (['setlength', 'addtolength'].includes(command)) cursor.argument()
       } else if (!noOutputCommands.has(command)) {
         const inlines = texInlineCommand(cursor, command, builder, depth, visible ? footnote : undefined)
-        if (visible) content.push(...inlines)
+        if (visible) content.push(...this.#math.inlines(inlines))
       }
     }
     flush()
@@ -485,7 +493,7 @@ class LatexReader {
 
   heading(level: number, starred: boolean, raw: string, depth: number, parent?: ReaderBlock[]) {
     const builder = this.builder
-    const content = inlineTex(raw, builder, depth + 1)
+    const content = this.inlines(raw, depth + 1)
     const title = plainText(content).trim()
     let number: string | undefined
     if (!parent) {
@@ -566,8 +574,7 @@ class LatexReader {
         return
       }
       if (name && body !== undefined) {
-        this.#optionalMacros.delete(name)
-        this.builder.document.macros[name] = body
+        this.#math.define(name, body)
       } else this.builder.warn('Incomplete LaTeX \\def declaration.')
       return
     }
@@ -578,10 +585,8 @@ class LatexReader {
       this.builder.warn('Incomplete LaTeX macro declaration.')
       return
     }
-    if (defaultArg !== undefined) this.#optionalMacros.set(name, defaultArg)
-    else this.#optionalMacros.delete(name)
     if (command === 'DeclareMathOperator') {
-      this.builder.document.macros[name] = '\\operatorname' + (starred ? '*' : '') + '{' + body + '}'
+      this.#math.define(name, '\\operatorname' + (starred ? '*' : '') + '{' + body + '}')
     } else {
       // KaTeX infers the arity of string macros from their placeholders.
       // Consume unused arguments before the body so its last command can still take following input.
@@ -594,7 +599,7 @@ class LatexReader {
       for (let i = 1; i <= arity; i++) {
         if (!argumentsUsed.includes('#' + i)) unused += '#' + i
       }
-      this.builder.document.macros[name] = unused ? '\\@firstoftwo{}{' + unused + '}' + body : body
+      this.#math.define(name, unused ? '\\@firstoftwo{}{' + unused + '}' + body : body, defaultArg)
     }
   }
 
@@ -605,7 +610,7 @@ class LatexReader {
     const kind = theoremKind(bare)
     if (bare === 'proof' || declared || kind) {
       const title = cursor.argument('[')
-      const titleContent = title === undefined ? undefined : inlineTex(title, builder, depth + 1)
+      const titleContent = title === undefined ? undefined : this.inlines(title, depth + 1)
       const display = titleContent && plainText(titleContent)
       const blocks: ReaderBlock[] = []
       const theorem = declared ?? {
@@ -733,6 +738,7 @@ class LatexReader {
       parent,
     )
     if (!block) return
+    this.#math.equation(block)
     this.#lastLabel = { block, number, name: 'Equation' }
     rows.forEach((row, i) => {
       const labels = cleaned[i].labels
@@ -775,7 +781,7 @@ class LatexReader {
           if (text === undefined) continue
           const extracted = takeLabels(text)
           labels.push(...extracted.labels)
-          caption.push(...inlineTex(extracted.text, this.builder, depth + 1))
+          caption.push(...this.inlines(extracted.text, depth + 1))
           numbered ||= token[1] === 'caption'
           break
         }
@@ -797,7 +803,7 @@ class LatexReader {
     }
     rest.push(raw.slice(start))
     const text = rest.join('').trim()
-    const body = text ? inlineTex(text, this.builder, depth + 1) : undefined
+    const body = text ? this.inlines(text, depth + 1) : undefined
     const number = numbered ? this.count('figure', this.#chaptered ? 'chapter' : undefined) : undefined
     const block = this.builder.add(
       {
@@ -885,9 +891,7 @@ class LatexReader {
   table(raw: string, depth: number, parent?: ReaderBlock[]) {
     const rows = splitTex(raw.replace(/\\(?:hline|toprule|midrule|bottomrule)\b/g, ''), 'row')
       .filter((part) => part.text.trim())
-      .map((part) =>
-        splitTex(part.text, 'cell').map((cell) => inlineTex(cell.text.trim(), this.builder, depth + 1)),
-      )
+      .map((part) => splitTex(part.text, 'cell').map((cell) => this.inlines(cell.text.trim(), depth + 1)))
     const block = this.builder.add({ type: 'table', rows }, parent)
     if (block) {
       const number = this.count('table', this.#chaptered ? 'chapter' : undefined)
@@ -914,12 +918,12 @@ class LatexReader {
         continue
       }
       const index = ++this.#bibliographyItems
-      const number = label === undefined ? String(index) : plainText(inlineTex(label, this.builder, depth + 1))
+      const number = label === undefined ? String(index) : plainText(this.inlines(label, depth + 1))
       const text = part.text
         .slice(cursor.index)
         .replace(/\\newblock\s*/g, ' ')
         .trim()
-      const content = inlineTex(text.replace(/\s+/g, ' '), this.builder, depth + 1)
+      const content = this.inlines(text.replace(/\s+/g, ' '), depth + 1)
       const block = this.builder.add(
         { type: 'paragraph', content: [...textInline('[' + number + '] '), ...content] },
         parent,

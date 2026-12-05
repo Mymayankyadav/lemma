@@ -7,7 +7,10 @@ const numberedBox =
   /^(theorem|definition|lemma|proposition|corollary|example|exercise|remark)\s+(\d+(?:\.\d+)*)(?:\s*\(([^()\n]+)\))?\s*[:.]?\s*(.*)$/i
 const figureCaption = /^(?:fig\.?|figure)\s+(\d+(?:\.\d+)*)(?:\s*[:.]\s*|\s+|$)(.*)$/i
 const equationNumber = /^(.*?)\s*\((\d+(?:\.\d+)*[a-z]?)\)\s*$/i
-const looksMathematical = (line: string) => /[=<>±×÷∫∑∏√∈≈≤≥^_+]|\\[a-zA-Z]/.test(line)
+const looksMathematical = (line: string) =>
+  /[=<>±×÷∫∑∏√∈≈≤≥^_]|\\[a-zA-Z]|[\p{L}\p{N})]\s*\+\s*[\p{L}\p{N}(]/u.test(line)
+const hasProseTitle = (title: string) =>
+  /^\p{Lu}[\p{L}\p{M}]+(?=\s|[\p{P}]|$)|\p{L}[\p{L}\p{M}]+\s+\p{L}[\p{L}\p{M}]+/u.test(title)
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
 
 function heading(
@@ -103,7 +106,7 @@ function detectedHeading(line: string) {
   if (!number.prefix && !number.number.includes('.') && /^\d+[.:]/.test(line) && !/^\p{Lu}/u.test(number.title))
     return
   const level = number.prefix === 'part' ? -1 : number.prefix === 'chapter' ? 0 : number.number.split('.').length
-  return { level, number: number.number }
+  return { level, number: number.number, title: number.title }
 }
 
 export function buildPdf(extracted: IngestResult, builder: DocumentBuilder) {
@@ -153,8 +156,8 @@ export function buildPdf(extracted: IngestResult, builder: DocumentBuilder) {
           ? possibleEquation
           : null
       const proof = /^(proof)(?:\s*\(([^()]+)\))?(?:[.:]\s*|\s*$)(.*)$/i.exec(line)
-      const found = outline.size || box || figure || equation || proof ? undefined : detectedHeading(line)
-      if (found) {
+      const found = outline.size || box || figure || proof ? undefined : detectedHeading(line)
+      if (found && (!equation || hasProseTitle(found.title))) {
         flush()
         caption = container = undefined
         if (found.level <= 0) chapter = found.level === 0 ? found.number : undefined

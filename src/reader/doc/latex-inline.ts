@@ -4,7 +4,7 @@ import { safeLink } from './paths'
 import type { ReaderInline, ReferenceStyle } from './types'
 
 export const MAX_TEX_DEPTH = 40
-type Footnote = (source: TexCursor) => ReaderInline
+export type TexFootnote = (source: TexCursor) => ReaderInline
 
 const symbols: Readonly<Record<string, string>> = {
   '%': '%',
@@ -65,7 +65,7 @@ export function inlineTex(
   input: string | TexCursor,
   builder: DocumentBuilder,
   depth = 0,
-  footnote?: Footnote,
+  footnote?: TexFootnote,
 ): ReaderInline[] {
   const cursor = typeof input === 'string' ? new TexCursor(input) : input
   const { source } = cursor
@@ -115,7 +115,7 @@ export function texInlineCommand(
   command: string,
   builder: DocumentBuilder,
   depth: number,
-  footnote?: Footnote,
+  footnote?: TexFootnote,
 ): ReaderInline[] {
   if (Object.hasOwn(symbols, command)) return textInline(symbols[command])
   if (command === '(' || command === '[') {

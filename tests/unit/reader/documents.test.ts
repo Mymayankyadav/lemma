@@ -287,6 +287,87 @@ $\firstofpair{x}{y}+\third{a}{b}{z}+\oneword{t}$
     expect(doc.warnings).toEqual([])
   })
 
+  it('renders each formula with the macro bindings in effect at its use', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'redefinitions.tex',
+        String.raw`
+\documentclass{article}
+\newcommand{\quantity}{x}
+\newcommand{\indirect}{\quantity}
+\newcommand{\chosen}[1][\indirect]{#1}
+\begin{document}
+$\quantity$ $\indirect$ $\chosen$
+\begin{equation}\indirect\end{equation}
+\renewcommand{\quantity}{y}
+$\quantity$ $\indirect$ $\chosen$
+\begin{equation}\indirect\end{equation}
+\begin{quote}
+\renewcommand{\quantity}{z}
+$\quantity$ $\indirect$ $\chosen[7]$
+\end{quote}
+$\quantity$ $\indirect$ $\chosen$
+\end{document}`,
+      ),
+    )
+    const visible = (tex: string) =>
+      new DOMParser().parseFromString(
+        katex.renderToString(tex, { macros: doc.macros, output: 'html' }),
+        'text/html',
+      ).body.textContent
+    const inlines = allInlines(doc).flatMap((item) => (item.type === 'math' ? [visible(item.tex)] : []))
+    const displays = allBlocks(doc).flatMap((item) =>
+      item.type === 'equation' && item.tex ? [visible(item.tex)] : [],
+    )
+    expect(inlines).toEqual(['x', 'x', 'x', 'y', 'y', 'y', 'z', 'z', '7', 'y', 'y', 'y'])
+    expect(displays).toEqual(['x', 'y'])
+    expect(doc.macros['\\quantity']).toBe('y')
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('keeps a built-in binding before its first local redefinition', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'builtin.tex',
+        String.raw`
+\documentclass{article}
+\begin{document}
+$\sqrt{x}$
+\renewcommand{\sqrt}[1]{#1+1}
+$\sqrt{x}$
+\end{document}`,
+      ),
+    )
+    const markup = allInlines(doc)
+      .filter((item) => item.type === 'math')
+      .map((item) => katex.renderToString(item.tex, { macros: doc.macros, output: 'mathml' }))
+    expect(markup[0]).toContain('<msqrt>')
+    expect(markup[1]).toContain('<mi>x</mi><mo>+</mo><mn>1</mn>')
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('consumes starred alignment breaks and preserves the row spacing', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'starred-break.tex',
+        String.raw`
+\begin{align}
+x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}
+\end{align}`,
+      ),
+    )
+    const equation = assertTarget(doc, 'eq:two', 'equation')
+    expect(equation).toMatchObject({
+      tex: expect.stringContaining('\\\\[3pt]'),
+      rows: [{ number: '1' }, { number: '2' }],
+    })
+    if (equation.type !== 'equation' || !equation.tex) throw new Error('Missing equation TeX')
+    const markup = katex.renderToString(equation.tex, { macros: doc.macros, output: 'mathml' })
+    expect(markup).toContain('rowspacing=')
+    expect(markup).not.toMatch(/>∗<|<mi>p<|<mi>t</)
+    expect(doc.references['eq:two'].row).toBe(1)
+  })
+
   it('expands gzip and ustar, resolves a .bbl and image, and warns on recursive includes', async () => {
     const doc = await parseReaderDocument(file('book.tar.gz'))
     expect(doc.sections[0], doc.warnings.join(' ')).toMatchObject({
@@ -318,8 +399,20 @@ $\firstofpair{x}{y}+\third{a}{b}{z}+\oneword{t}$
     expect(doc.sections).toHaveLength(1)
     expect(doc.sections[0]).toMatchObject({ kind: 'part', title: 'Algebra', number: 'I' })
     const [chapter, last] = doc.sections[0].children
-    expect(chapter).toMatchObject({ kind: 'chapter', title: 'First chapter' })
-    expect(last).toMatchObject({ kind: 'chapter', title: 'Last chapter' })
+    expect(chapter).toMatchObject({ kind: 'chapter', title: 'First chapter', label: 'start' })
+    expect(assertTarget(doc, 'EPUB/text/first.xhtml#start', 'heading').id).toBe(chapter.blocks[0].id)
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: 'EPUB/text/first.xhtml#start',
+        target: doc.references['EPUB/text/first.xhtml#start'],
+      }),
+    )
+    expect(last).toMatchObject({ kind: 'chapter', title: 'Last chapter', label: 'finish' })
+    expect(assertTarget(doc, 'EPUB/text/second.xhtml#finish', 'heading')).toMatchObject({
+      id: last.blocks[0].id,
+      content: [{ type: 'text', text: 'Final work' }],
+    })
     expect(chapter.children[0].title).toBe('A smaller section')
     expect(chapter.children[0].children[0]).toMatchObject({
       title: 'A small detail',
@@ -492,15 +585,31 @@ $\firstofpair{x}{y}+\third{a}{b}{z}+\oneword{t}$
       pageCount: 1,
       hasText: true,
       outline: [],
-      pages: [{ page: 1, label: '1', body: '1. Overview\n1.1 The survey (2024)\nText under the heading.' }],
+      pages: [
+        {
+          page: 1,
+          label: '1',
+          body: '1. Overview\n1.1 Development of C++ (2024)\n1.2 Testing x+y = z (2025)\n1.3 The survey (2024)\n1.4 x + y = z (4.12)',
+        },
+      ],
     })
     expect(doc.sections[0].children[0]).toMatchObject({
       kind: 'subsection',
-      title: 'The survey (2024)',
+      title: 'Development of C++ (2024)',
       number: '1.1',
     })
     expect(assertTarget(doc, '§1.1', 'heading')).toMatchObject({ page: 1 })
-    expect(allBlocks(doc).some((block) => block.type === 'equation')).toBe(false)
+    expect(doc.sections[0].children[1]).toMatchObject({
+      kind: 'subsection',
+      title: 'Testing x+y = z (2025)',
+      number: '1.2',
+    })
+    expect(doc.sections[0].children[2]).toMatchObject({
+      kind: 'subsection',
+      title: 'The survey (2024)',
+      number: '1.3',
+    })
+    expect(assertTarget(doc, '(4.12)', 'equation')).toMatchObject({ number: '4.12' })
   })
 
   it('estimates original minutes by words and displayed equations, with independent section estimates', async () => {
