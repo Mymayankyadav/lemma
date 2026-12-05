@@ -21,15 +21,24 @@ test('the v2 lookup result signature binds the exact JSON, owner, device, comman
   const reply = fixture.validResults[0];
   const exact = JSON.stringify(reply,null,2);
   const uuidBytes = id => Buffer.from(id.replaceAll('-',''),'hex');
-  const payload = Buffer.concat([
+  const framePrefix = Buffer.concat([
+    Buffer.from('lemma.a5.local\0','ascii'),Buffer.of(1,1,0,0,0,120),
     Buffer.from('lemma.device-result.v1\0','ascii'),uuidBytes(owner),uuidBytes(command.device_id),
-    uuidBytes(command.command_id),Buffer.of(1),uuidBytes(command.session_id),createHash('sha256').update(exact).digest(),
+    uuidBytes(command.command_id),Buffer.of(1),uuidBytes(command.session_id),
   ]);
-  const frame = Buffer.concat([Buffer.from('lemma.a5.local\0','ascii'),Buffer.of(1,1,0,0,0,120),payload]);
-  assert.equal(frame.length,141);
-  const signature = sign('sha256',frame,pair.privateKey).toString('base64');
+  function signResult(json) {
+    const frame = Buffer.concat([framePrefix,createHash('sha256').update(json).digest()]);
+    assert.equal(frame.length,141);
+    return sign('sha256',frame,pair.privateKey).toString('base64');
+  }
+  const signature = signResult(exact);
   const valid = await verifyPhoneResult(owner,authority,exact,signature);
   assert.deepEqual(valid?.payload,reply.result);
+  for (const name of ['command_id','\\u0063ommand_id']) {
+    const duplicate = `{"${name}":"${command.command_id}",${exact.slice(1)}`;
+    assert.deepEqual(JSON.parse(duplicate),reply);
+    assert.equal(await verifyPhoneResult(owner,authority,duplicate,signResult(duplicate)),null);
+  }
   assert.equal(await verifyPhoneResult(owner,authority,JSON.stringify(reply),signature),null);
   assert.equal(await verifyPhoneResult(command.device_id,authority,exact,signature),null);
   for (const field of ['device_id','command_id','session_id']) {

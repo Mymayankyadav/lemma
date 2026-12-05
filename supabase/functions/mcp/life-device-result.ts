@@ -33,6 +33,33 @@ async function resultFrame(owner: string, device: string, command: string, sessi
   return frame;
 }
 
+// The JSON is already valid. Scan its strings to catch duplicate root member
+// names, including differently escaped spellings, before using the parsed object.
+function hasUniqueResultMembers(json: string): boolean {
+  const names = new Set<string>();
+  let depth = 0;
+  for (let index = 0; index < json.length; index++) {
+    const token = json[index];
+    if (token === '{' || token === '[') depth++;
+    else if (token === '}' || token === ']') depth--;
+    else if (token === '"') {
+      let end = index + 1;
+      while (json[end] !== '"') end += json[end] === '\\' ? 2 : 1;
+      if (depth === 1) {
+        let next = end + 1;
+        while (/\s/.test(json[next] ?? '')) next++;
+        if (json[next] === ':') {
+          const name: string = JSON.parse(json.slice(index,end + 1));
+          if (names.has(name)) return false;
+          names.add(name);
+        }
+      }
+      index = end;
+    }
+  }
+  return true;
+}
+
 /** The signed context comes from the queued command, and the digest covers the exact supplied bytes. */
 export async function verifyPhoneResult(owner: string, authority: unknown, exactJson: string, signature: string) {
   if (!isObject(authority) || !isObject(authority.command) || !exactJson.isWellFormed() ||
@@ -41,7 +68,7 @@ export async function verifyPhoneResult(owner: string, authority: unknown, exact
   if (exact.length > 1024*1024) return null;
   let body: unknown;
   try {body = JSON.parse(exactJson);} catch {return null;}
-  if (!isObject(body)) return null;
+  if (!isObject(body) || !hasUniqueResultMembers(exactJson)) return null;
   const command = authority.command;
   if (typeof command.device_id !== 'string' || typeof command.command_id !== 'string' || !uuid.test(owner) ||
       body.command_id !== command.command_id || body.protocol_version !== command.protocol_version ||

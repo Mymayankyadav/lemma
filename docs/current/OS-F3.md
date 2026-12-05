@@ -9,3 +9,5 @@
 | [OS-L21](OS-L21.md) | Lookup approval, bounded tasks, budget and untrusted result projection |
 
 The branch includes the routes, PlatformPort adapters, five migrations and the additive v2 Lookup contract authorized by Control. PRs #1988 and #1987 are the stacked bases. OS-F1’s v2 command constraint needs to accept the new `lookup` kind before Lookup can enqueue through the shared device queue. Control also needs to specify how Core authenticates signed phone approval, session setup and attach registration. The signed result upload and first-party approval read have their own verified paths.
+
+Run `node tests/mcp/sql/life-mcp.mjs` for the gateway tests, the local GoTrue OAuth integration and the PostgreSQL fixtures. The PR gate discovers this entry point alongside the existing SQL tests.
