@@ -51,11 +51,12 @@ begin
 end
 $$;
 revoke all on function lemma_life.track_legacy_rule_edit() from public, anon, authenticated, service_role;
-create trigger life_policy_tracks_legacy_rule_edit before insert or update of decision,signed_by_key_id,updated_at,origin,action_class,group_id
+create trigger life_policy_tracks_legacy_rule_edit before insert or update of decision,signed_by_key_id,updated_at,origin,
+    action_class,group_id,scope,session_id,made_on,signed_statement,device_signature
   on public.life_site_rules
   for each row execute function lemma_life.track_legacy_rule_edit();
 
-create function lemma_life.rule_choice(p_owner uuid,p_kind text,p_target text,p_action text,p_session uuid)
+create function lemma_life.rule_override(p_owner uuid,p_kind text,p_target text,p_action text,p_session uuid)
 returns jsonb language sql stable set search_path = '' as $$
   with edits as (
     select p.id,p.session_id,p.decision,p.created_at as changed_at,
@@ -66,26 +67,77 @@ returns jsonb language sql stable set search_path = '' as $$
       where (p.user_id,p.target_kind,p.target,p.action_class) = (p_owner,p_kind,p_target,p_action)
         and p.applied and (p.session_id is null or p.session_id = p_session)
   ), legacy as (
-    select r.site_id as id,r.decision,r.updated_at as changed_at,
-      jsonb_build_object('action',p_action,'decision',r.decision,'unsigned',r.signed_by_key_id is null) as choice
-      from public.life_site_rules r where r.user_id = p_owner and p_kind = 'site'
-        and (r.origin,r.action_class) = (p_target,p_action)
-      order by lemma_life.rule_decision_rank(r.decision),r.updated_at desc,r.group_id limit 1
+    select distinct on (r.session_id) r.id,r.session_id,r.decision,r.updated_at as changed_at,
+      jsonb_build_object('action',p_action,'decision',r.decision,'unsigned',r.made_on = 'web') ||
+      case when r.made_on = 'phone' then jsonb_build_object('policyEdit',jsonb_build_object(
+        'statement',r.signed_statement,'signatureBase64',replace(encode(r.device_signature,'base64'),chr(10),'')),
+        'acceptedAt',r.updated_at) else '{}'::jsonb end as choice
+      from public.life_site_rules r where (r.user_id,r.action_class) = (p_owner,p_action)
+        and (r.session_id is null or r.session_id = p_session)
+        and ((p_kind = 'site' and r.origin = p_target) or (p_kind = 'group' and r.origin is null and '_' || r.group_id::text = p_target))
+      order by r.session_id,lemma_life.rule_decision_rank(r.decision),r.updated_at desc,r.id
+  ), choices as (
+    select * from edits
+    union all select * from legacy
   ), saved as (
-    select * from (
-      select id,decision,changed_at,choice from edits where session_id is null
-      union all select id,decision,changed_at,choice from legacy
-    ) candidates order by changed_at desc,lemma_life.rule_decision_rank(decision),id limit 1
+    select * from choices where session_id is null order by changed_at desc,lemma_life.rule_decision_rank(decision),id limit 1
   ), session_edit as (
-    select * from edits where session_id = p_session order by changed_at desc,id limit 1
+    select * from choices where session_id = p_session order by changed_at desc,lemma_life.rule_decision_rank(decision),id limit 1
   )
   select coalesce((
     select s.choice from session_edit s left join saved p on true
     where p.changed_at is null or s.changed_at > p.changed_at or
       lemma_life.rule_decision_rank(s.decision) <= lemma_life.rule_decision_rank(p.decision)
-  ),(select choice from saved),jsonb_build_object('action',p_action,'decision','blocked','unsigned',false))
+  ),(select choice from saved))
+$$;
+revoke all on function lemma_life.rule_override(uuid,text,text,text,uuid) from public, anon, authenticated, service_role;
+
+create function lemma_life.rule_choice(p_owner uuid,p_kind text,p_target text,p_action text,p_session uuid)
+returns jsonb language sql stable set search_path = '' as $$
+  select coalesce(lemma_life.rule_override(p_owner,p_kind,p_target,p_action,p_session),(
+    select inherited.choice from public.life_site_groups g
+    cross join lateral (select lemma_life.rule_override(p_owner,'group','_' || g.id::text,p_action,p_session) as choice) inherited
+    where p_kind = 'site' and g.user_id = p_owner and p_target = any(g.sites) and inherited.choice is not null
+    order by lemma_life.rule_decision_rank(inherited.choice->>'decision'),g.id limit 1
+  ),jsonb_build_object('action',p_action,'decision','blocked','unsigned',false))
 $$;
 revoke all on function lemma_life.rule_choice(uuid,text,text,text,uuid) from public, anon, authenticated, service_role;
+
+-- OS-F1 guards its own group rule rows. Apply the same tightening boundary to
+-- the policy edits made in this editor and invalidate proofs on membership edits.
+create function lemma_life.track_rule_group_membership()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  adds_sites boolean := not (old.sites @> new.sites);
+  removes_sites boolean := not (new.sites @> old.sites);
+begin
+  if not (adds_sites or removes_sites) then return new; end if;
+  insert into lemma_life.rule_policy_revisions(user_id,revision)
+    values (new.user_id,encode(sha256(uuid_send(gen_random_uuid())),'hex'))
+    on conflict (user_id) do update set revision = excluded.revision;
+  if current_setting('role',true) = 'authenticated' and exists (
+    select 1 from (
+      select null::uuid as id union all select id from public.life_browser_sessions
+        where user_id = old.user_id and ended_at is null and expires_at > statement_timestamp()
+    ) session cross join unnest(array['read','navigate','download','field.edit','form.submit','upload','account.sign_in']) a(action)
+    cross join lateral (select lemma_life.rule_override(old.user_id,'group','_' || old.id::text,a.action,session.id)->>'decision' as value) d
+    where (adds_sites and d.value <> 'blocked') or (removes_sites and d.value <> 'allow')
+  ) then raise exception 'Loosening Life group membership requires phone approval' using errcode = '42501'; end if;
+  return new;
+end
+$$;
+revoke all on function lemma_life.track_rule_group_membership() from public, anon, authenticated, service_role;
+create trigger life_policy_tracks_group_membership before update of sites on public.life_site_groups
+  for each row execute function lemma_life.track_rule_group_membership();
+
+create function lemma_life.rule_site_origins(p_owner uuid)
+returns table(origin text) language sql stable set search_path = '' as $$
+  select s.origin from public.life_sites s where s.user_id = p_owner
+  union select unnest(g.sites) from public.life_site_groups g where g.user_id = p_owner
+  union select r.origin from public.life_site_rules r where r.user_id = p_owner and r.origin is not null
+  union select e.target from lemma_life.policy_edits e where e.user_id = p_owner and e.target_kind = 'site' and e.applied
+$$;
+revoke all on function lemma_life.rule_site_origins(uuid) from public, anon, authenticated, service_role;
 
 create function lemma_life.active_rule_session(p_owner uuid)
 returns public.life_browser_sessions language sql stable set search_path = '' as $$
@@ -127,10 +179,10 @@ begin
     select 'group' as kind,'_' || id::text as target,label,null::text as inherited_group
       from public.life_site_groups where user_id = owner_id
     union all
-    select 'site',s.origin,s.label,(select min(g.label) from public.life_site_groups g
-      join public.life_site_rules r on (r.user_id,r.group_id) = (g.user_id,g.id)
-      where (r.user_id,r.site_id) = (s.user_id,s.id))
-      from public.life_sites s where s.user_id = owner_id
+    select 'site',site.origin,coalesce(s.label,site.origin),(select min(g.label) from public.life_site_groups g
+      where g.user_id = owner_id and site.origin = any(g.sites))
+      from lemma_life.rule_site_origins(owner_id) site
+      left join public.life_sites s on (s.user_id,s.origin) = (owner_id,site.origin)
   )
   select coalesce(jsonb_agg(jsonb_build_object('kind',t.kind,'target',t.target,'label',t.label,
     'inheritedGroup',t.inherited_group,
@@ -172,7 +224,7 @@ begin
     or lemma_life.rule_decision_rank(requested) is null or action_wire is null
     or action_wire not in ('read','navigate','download','field.edit','form.submit','upload','account.sign_in')
     or (kind = 'group' and not exists (select 1 from public.life_site_groups g where (g.user_id,'_' || g.id::text) = (owner_id,target_ref)))
-    or (kind = 'site' and not exists (select 1 from public.life_sites s where (s.user_id,s.origin) = (owner_id,target_ref))) then
+    or (kind = 'site' and not exists (select 1 from lemma_life.rule_site_origins(owner_id) s where s.origin = target_ref)) then
     raise exception 'Invalid Life site rule' using errcode = '22023';
   end if;
 

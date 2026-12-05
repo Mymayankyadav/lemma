@@ -14,8 +14,8 @@ select public.life_register_device_key(other_phone,'device',:'replacement_public
 select public.life_register_device_key(other_phone,'rules','p256v1:AmsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKW',repeat('e',64))
   ->>'key_id' as other_rules_key from rule_session_fixture \gset
 reset role;
-insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,started_at,expires_at)
-  select owner,other_session,other_phone,0,'watch',clock_timestamp(),clock_timestamp()+interval '5 minutes' from rule_session_fixture;
+insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,started_at,expires_at)
+  select owner,other_session,other_phone,0,'watch','Watch the sample',clock_timestamp(),clock_timestamp()+interval '5 minutes' from rule_session_fixture;
 insert into lemma_life.rule_policy_revisions(user_id,revision)
   select owner,repeat('c',64) from rule_session_fixture
   on conflict (user_id) do update set revision = excluded.revision;
@@ -73,5 +73,27 @@ select life_test.ok(r.site_id = '99000000-0000-4000-8000-000000000014' and polic
   'reconnecting a Lookup source restores the association without writing a new policy')
   from public.life_site_rules r join lemma_life.rule_policy_revisions policy on policy.user_id = r.user_id
   join rule_session_fixture f on f.owner = r.user_id where r.origin = 'https://catalogue.invalid' and r.action_class = 'read';
+
+insert into public.life_site_groups(user_id,id,label,sites)
+  select owner,'99000000-0000-4000-8000-000000000015','Archive',array['https://archive.invalid'] from rule_session_fixture;
+insert into public.life_site_rules(user_id,group_id,action_class,decision,made_on,signed_statement,device_signature,signed_by_key_id)
+  select f.owner,'99000000-0000-4000-8000-000000000015','navigate','allow','phone','fixture signed group statement',
+    decode('3006020101020102','hex'),k.id from rule_session_fixture f join public.life_device_keys k
+    on (k.user_id,k.key_id) = (f.owner,:'original_rules_key');
+select life_test.ok(lemma_life.rule_choice(owner,'site','https://archive.invalid','navigate',null) @>
+  '{"decision":"allow","unsigned":false,"policyEdit":{"statement":"fixture signed group statement","signatureBase64":"MAYCAQECAQI="}}',
+  'a member origin inherits the group decision and its stored phone evidence') from rule_session_fixture;
+insert into lemma_life.policy_edits(user_id,target_kind,target,action_class,decision,unsigned,applied)
+  select owner,'group','_99000000-0000-4000-8000-000000000003','download','blocked',true,true from rule_session_fixture;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select public.life_block_site_rule('99000000-0000-4000-8000-000000000003','99000000-0000-4000-8000-000000000014','navigate',other_session)
+  from rule_session_fixture;
+select life_test.denies($sql$update public.life_site_groups set sites='{}'
+  where id='99000000-0000-4000-8000-000000000003'$sql$);
+reset role;
+select life_test.ok(lemma_life.rule_choice(owner,'site','https://catalogue.invalid','navigate',null)->>'decision' = 'allow'
+  and lemma_life.rule_choice(owner,'site','https://catalogue.invalid','navigate',other_session)->>'decision' = 'blocked',
+  'a base session-only block stays in the matching session') from rule_session_fixture;
 rollback;
 \echo OS-L19 session rule revision and phone binding passed
