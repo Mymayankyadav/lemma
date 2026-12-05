@@ -58,7 +58,8 @@ function BriefReport({brief, zone}: {brief: Brief; zone: string}) {
     <section className="life-feed-group">
       <h2>Seminars and deadlines</h2>
       {brief.events.length ? <ul className="life-brief-list">{brief.events.slice(0, 5).map(row => <li key={row.id}>
-        <span>{formatDateTime(row.occurred_at, {zone})}</span><strong>{row.title}</strong>
+        <span>{row.schedule_precision === 'unknown' ? 'Date to confirm' : row.schedule_precision === 'date' ?
+          formatShortDate(row.occurred_at, {zone}) : formatDateTime(row.occurred_at, {zone})}</span><strong>{row.title}</strong>
       </li>)}</ul> : <p>No seminars or deadlines in this period.</p>}
     </section>
     <section className="life-feed-group">
@@ -66,7 +67,8 @@ function BriefReport({brief, zone}: {brief: Brief; zone: string}) {
       {brief.averageSleep === null ? <p>No sleep data for this period.</p> :
         <p>{formatDuration(brief.averageSleep)} {weekly ? `average sleep across ${plural(brief.sleepDays, 'tracked day')}` : 'of sleep logged'}</p>}
       {brief.comparison ? <p>{formatDuration(brief.comparison.screen)} screen time · {formatDuration(brief.comparison.study)} study
-        {weekly && ` across the same ${plural(brief.comparison.days, 'tracked day')}`}</p> : <p>No screen time data for this period.</p>}
+        {weekly ? ` across the same ${plural(brief.comparison.days, 'tracked day')}`
+          : ` · ${formatShortDate(brief.comparison.through, {zone})}`}</p> : <p>No screen time data for this period.</p>}
     </section>
     <ContextForChat brief={brief}/>
   </>;

@@ -32,7 +32,7 @@ it('compares screen time and study only on matching days and accounts for DST an
   expect(brief.logged).toBe(115);
   expect(brief.averageSleep).toBe(435);
   expect(brief.sleepDays).toBe(2);
-  expect(brief.comparison).toEqual({days: 1, screen: 0, study: 55});
+  expect(brief.comparison).toEqual({days: 1, through: '2026-11-02', screen: 0, study: 55});
 });
 
 it('shows upcoming calendar and Life items and keeps source text out of the contract-shaped chat result', () => {
@@ -61,4 +61,15 @@ it('shows upcoming calendar and Life items and keeps source text out of the cont
   }
   expect(narrativePrompt(report)).toContain('from the life_context result below');
   expect(narrativePrompt(report)).not.toContain('Private');
+});
+
+
+it('Morning uses the last completed device day when today has no screen aggregate', () => {
+  const brief = briefRules({period: 'morning', now, zone, due: 4, blocks: [], rows: [], entries: [
+    entry('today', '2026-11-02T12:00:00Z', '2026-11-02T12:30:00Z'),
+    entry('yesterday', '2026-11-01T12:00:00Z', '2026-11-01T13:00:00Z'),
+  ], daily: [{day: '2026-11-01', screen: 120, sleep: 435}, {day: '2026-11-02', screen: null, sleep: 460}]});
+  expect(brief.logged).toBe(30);
+  expect(brief.averageSleep).toBe(460);
+  expect(brief.comparison).toEqual({days: 1, through: '2026-11-01', screen: 120, study: 60});
 });

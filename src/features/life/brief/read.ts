@@ -14,7 +14,7 @@ async function activity(demo: boolean, start: string, end: string): Promise<Acti
   const items: ActivityItem[] = [];
   for (let offset = 0; ; offset += 100) {
     const {data, error} = await db.from('life_activity_items')
-      .select('id,kind,title,summary,occurred_at,source:life_sources(label,kind)')
+      .select('id,kind,title,summary,occurred_at,schedule_precision,source:life_sources(label,kind)')
       .in('kind', ['delivery','order','seminar','deadline']).eq('dismissed', false)
       .gte('occurred_at', start).lt('occurred_at', end).order('occurred_at').order('id')
       .range(offset, offset + 99);
@@ -31,17 +31,18 @@ export function useLifeBrief(period: BriefPeriod) {
   const demo = getMode() === 'demo';
   const zone = ownerZone(settings.data);
   const now = new Date();
-  const {today, first, days, range, activityEnd} = briefDates(now, zone, period);
+  const {today, studyFirst, studyDays, range, studyRange, activityEnd} = briefDates(now, zone, period);
   const result = useQuery({
     queryKey: ['life-brief', demo, authOwner(), authGeneration(), period, today, zone],
     enabled: demo || settings.isSuccess,
     queryFn: async () => {
       const study = getStudyApi();
       const [entries, blocks, rows, daily] = await Promise.all([
-        study.listStudyEntries(range), study.listCalendarBlocks(range),
-        activity(demo, range.start, activityEnd), readDailyLife(demo, first, days),
+        study.listStudyEntries(studyRange), study.listCalendarBlocks(range),
+        activity(demo, range.start, activityEnd), readDailyLife(demo, studyFirst, studyDays),
       ]);
-      return {period, zone, entries, blocks, rows, daily};
+      return {period, zone, entries, blocks, rows,
+        daily: demo && period === 'morning' ? daily.map(row => row.day === today ? {...row, screen: null} : row) : daily};
     },
   });
   return {

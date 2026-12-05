@@ -1,6 +1,6 @@
 import {expect, test} from '@playwright/test';
 
-const route = (path: string, flags = 'life,lifeBriefing') => '/lemma/?demo=1&flags=' + flags + '#' + path;
+const route = (path: string, flags = 'life,lifeBriefing') => '/lemma/?demo=1&flags=v7Shell,v6Shell,' + flags + '#' + path;
 
 test('Today opens the rule-based Morning brief and the weekly review', async ({page}) => {
   await page.clock.setFixedTime(new Date('2026-12-05T10:00:00Z'));

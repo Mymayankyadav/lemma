@@ -20,25 +20,30 @@ export function briefDates(now: Date, zone: string, period: BriefPeriod) {
   const today = dayKey(now, zone);
   const days = period === 'weekly' ? 7 : 1;
   const first = shiftDay(today, 1 - days);
-  return {today, first, days, range: calendarRange(first, zone, days), activityEnd: calendarRange(today, zone, 8).end};
+  const studyFirst = period === 'morning' ? shiftDay(today, -1) : first;
+  const studyDays = period === 'morning' ? 2 : days;
+  return {today, first, days, studyFirst, studyDays, range: calendarRange(first, zone, days),
+    studyRange: calendarRange(studyFirst, zone, studyDays), activityEnd: calendarRange(today, zone, 8).end};
 }
 
 export function briefRules(facts: Facts) {
-  const {first, today, days, range, activityEnd} = briefDates(facts.now, facts.zone, facts.period);
-  const study = savedSlices(facts.entries, range);
+  const {first, today, studyFirst, studyDays, range, studyRange, activityEnd} = briefDates(facts.now, facts.zone, facts.period);
+  const study = savedSlices(facts.entries, studyRange);
   const metrics = new Map(facts.daily.map(day => [day.day, day]));
-  const daily = Array.from({length: days}, (_, offset) => {
-    const day = shiftDay(first, offset);
+  const measured = Array.from({length: studyDays}, (_, offset) => {
+    const day = shiftDay(studyFirst, offset);
     const span = calendarRange(day, facts.zone);
     const minutes = study.reduce((sum, slice) => sum + Math.max(0,
       Math.min(Date.parse(slice.end), Date.parse(span.end)) - Math.max(Date.parse(slice.start), Date.parse(span.start))) / 60_000, 0);
     return {day, study: Math.round(minutes), sleep: metrics.get(day)?.sleep ?? null, screen: metrics.get(day)?.screen ?? null};
   });
+  const daily = measured.filter(day => day.day >= first);
   const sleep = daily.flatMap(day => day.sleep === null ? [] : [day.sleep]);
   const averageSleep = sleep.length ? Math.round(sleep.reduce((total, value) => total + value, 0) / sleep.length) : null;
-  const paired = daily.filter(day => day.screen !== null);
+  const tracked = measured.filter(day => day.screen !== null);
+  const paired = facts.period === 'morning' ? tracked.slice(-1) : tracked;
   const comparison = paired.length ? {
-    days: paired.length,
+    days: paired.length, through: paired[paired.length - 1].day,
     screen: paired.reduce((total, day) => total + (day.screen ?? 0), 0),
     study: paired.reduce((total, day) => total + day.study, 0),
   } : null;
@@ -56,7 +61,7 @@ export function briefRules(facts: Facts) {
     period: facts.period, first, today, daily, logged: daily.reduce((sum, day) => sum + day.study, 0),
     due: Math.max(0, facts.due),
     averageSleep, sleepDays: sleep.length, comparison, calendar, deliveries,
-    events: facts.period === 'morning' ? events.filter(row => Date.parse(row.occurred_at) >= current) : events,
+    events: facts.period === 'morning' ? events.filter(row => row.schedule_precision === 'unknown' || Date.parse(row.occurred_at) >= current) : events,
   };
 }
 
@@ -66,7 +71,7 @@ export type Brief = ReturnType<typeof briefRules>;
 // only: provider-supplied text and private schedule titles stay in the workspace.
 export function lifeContext(brief: Brief) {
   const comparisons = brief.comparison
-    ? `${formatDuration(brief.comparison.screen)} screen time and ${formatDuration(brief.comparison.study)} study across ${brief.comparison.days} tracked days`
+    ? `${formatDuration(brief.comparison.screen)} screen time and ${formatDuration(brief.comparison.study)} study across ${brief.comparison.days} tracked days through ${brief.comparison.through}`
     : 'Screen time unavailable';
   return {sections: [
     {section: 'agenda', summary: `${brief.first} through ${brief.today}. ${brief.calendar.length} calendar blocks in this brief.`},
