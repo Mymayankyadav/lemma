@@ -29,6 +29,7 @@ export type RuleSnapshot = {
   revision: string;
   defaultsRevision: string | null;
   sessionId: string | null;
+  sessionRevision: string | null;
   targets: (RuleTarget & {permanent: RuleChoice[]; session: RuleChoice[]})[];
 };
 export type RuleProof = {statement: string; signature: string};

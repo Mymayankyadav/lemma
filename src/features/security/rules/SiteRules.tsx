@@ -10,7 +10,7 @@ import {decisions, decisionName, fixedActions, loosens, ruleActions,
   type RuleAction, type RuleChange, type RuleChoice, type RuleDecision, type RuleSnapshot} from './model';
 import {phoneRules} from './phone';
 
-const example: RuleSnapshot = {revision: '', defaultsRevision: null, sessionId: null, targets: []};
+const example: RuleSnapshot = {revision: '', defaultsRevision: null, sessionId: null, sessionRevision: null, targets: []};
 
 export function SiteRules({generation, demo, back}: {generation: number; demo: boolean; back: string}) {
   const cache = useQueryClient();
@@ -24,7 +24,8 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
   const phone = phoneRules();
   const selected = data?.targets.find(row => row.kind + ':' + row.target === target) ?? data?.targets[0];
   const liveSession = view === 'session' ? data?.sessionId : null;
-  const editable = !demo && (!isPending && Boolean(data)) && (view === 'permanent' || !!liveSession);
+  const revision = view === 'session' ? data?.sessionRevision : data?.revision;
+  const editable = !demo && !isPending && !!revision && (view === 'permanent' || !!liveSession);
   const changeRule = useMutation({
     async mutationFn({change, prior}: {change: RuleChange; prior: RuleDecision}) {
       const owner = authOwner();
@@ -84,9 +85,9 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
                     const tooLoose = loosens(prior, decision) && (!phone.available() || !data.defaultsRevision);
                     return <label key={decision}>
                       <input type="radio" name={action} checked={decision === prior} disabled={tooLoose}
-                        onChange={() => changeRule.mutate({prior, change: {
+                        onChange={() => revision && changeRule.mutate({prior, change: {
                           targetKind: selected.kind, target: selected.target, action, scope: view,
-                          decision, revision: data.revision, sessionId: liveSession ?? null,
+                          decision, revision, sessionId: liveSession ?? null,
                         }})}/>
                       {decisionName[decision]}
                     </label>;
