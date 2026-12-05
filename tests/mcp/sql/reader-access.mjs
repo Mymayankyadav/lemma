@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {fillBook, openReaderDb, readerCommand, readerResources, section} from './fixtures/reader.mjs';
+import {fillBook, openReaderDb, readerCommand, readerResources, readerVersion, section} from './fixtures/reader.mjs';
 
 const f = await openReaderDb();
 try {
@@ -15,8 +15,7 @@ try {
     assert.deepEqual(registry, [{command_fn: 'reader_command', mcp_ok: false, schema: readerResources[table]}], table);
     assert.equal(await f.value('select relrowsecurity as value from pg_class where oid=$1::regclass', [table]), true, table);
     assert.equal(await f.value('select count(*)::int as value from lemma_export_private.resources where table_name=$1',[table]), 1, table);
-    assert.equal(await f.value('select count(*)::int as value from public.lemma_undo_tables where table_name=$1',[table]),
-      ['reader_positions','reader_progress'].includes(table) ? 0 : 1, table);
+    assert.equal(await f.value('select count(*)::int as value from public.lemma_undo_tables where table_name=$1',[table]),1,table);
     assert.equal(await f.value('select count(*)::int as value from pg_trigger where tgrelid=$1::regclass and tgname=$2',
       [table, 'lemma_account_delete_write_guard']), 1, table);
     for (const student of [alice,bob]) {
@@ -43,11 +42,11 @@ try {
   }
   await f.as(alice.owner, async () => {
     assert.deepEqual(await f.q('select source_id,structure_version from public.reader_books'),
-      [{source_id:alice.book,structure_version:1}]);
+      [{source_id:alice.book,structure_version:aliceRows.structureVersion}]);
   });
   await f.as(null, async () => assert.rejects(f.q('select source_id from public.reader_books'), {code:'42501'}), 'anon');
 
-  const foreign = readerCommand('reader_sections','replace',bob.book,1,{}, {sections:[section()]});
+  const foreign = readerCommand('reader_sections','replace',bob.book,bobRows.structureVersion,{}, {sections:[section()]});
   await assert.rejects(f.call(alice.owner, foreign), {code:'P0002'});
   await assert.rejects(f.call(null, foreign, 'anon'), {code:'42501'});
   await assert.rejects(f.call(null, foreign), {code:'42501'});
@@ -70,20 +69,21 @@ try {
     {check_id:bobRows.check,question_id:'q1'}, {answer:'a'});
   await assert.rejects(f.call(alice.owner,crossBookAnswer),{code:'22023'});
   const citeAnotherOwner = readerCommand('reader_layers','set',alice.book,0,{section_id:aliceRows.section.id,layer:'crash'},
-    {body:'One line',refs:[{kind:'section',section_id:bobRows.section.id}],structure_version:1});
+    {body:'One line',refs:[{kind:'section',section_id:bobRows.section.id}],structure_version:aliceRows.structureVersion});
   await assert.rejects(f.call(alice.owner,citeAnotherOwner),{code:'23503'});
   assert.equal(await f.value('select count(*)::int as value from public.command_receipts where operation_id=$1',
     [citeAnotherOwner.operationId]),0);
   await assert.rejects(f.q('update public.reader_turns set state=$1,answer=$2,figure_id=$3 where id=$4',
     ['answered','Reason',bobRows.figure,aliceRows.turn]),{code:'23503'});
 
-  const setCrash = {...citeAnotherOwner, patch:{body:'One line',refs:[{kind:'page',page:1}],structure_version:1}};
+  const setCrash = {...citeAnotherOwner, patch:{...citeAnotherOwner.patch,refs:[{kind:'page',page:1}]}};
   const handoff = randomUUID();
   const spoof = {...setCrash,patch:{...setCrash.patch,handoff_id:handoff}};
   await f.q("select set_config('lemma.source','claude',false),set_config('lemma.tool','spoof',false),set_config('lemma.summary','Spoofed',false)");
   await assert.rejects(f.call(alice.owner,spoof),{code:'22023'});
   const app = await f.call(alice.owner,setCrash);
-  const worker = await f.call(alice.owner,{...spoof,operationId:randomUUID(),expectedVersion:1},'service_role');
+  const worker = await f.call(alice.owner,{...spoof,operationId:randomUUID(),expectedVersion:readerVersion(app)},'service_role');
+  assert.ok(readerVersion(worker) > readerVersion(app));
   await f.q("select set_config('lemma.source','',false),set_config('lemma.tool','',false),set_config('lemma.summary','',false)");
   assert.deepEqual(await f.q('select source,tool,summary from public.actions where no in ($1,$2) order by no',
     [app.actionNo,worker.actionNo]), [
@@ -97,14 +97,18 @@ try {
   assert.equal(await f.value("select result->>'_request_sha256' is not null and result->>'_request' is null as value from public.command_receipts where operation_id=$1",
     [setCrash.operationId]),true);
 
+  const reading = () => Promise.all(['reader_positions','reader_progress'].map(table =>
+    f.q('select * from public.' + table + ' where user_id=$1',[bob.owner])));
+  const savedReading = await reading();
+  assert.deepEqual(savedReading.map(rows => rows.length),[1,1]);
   const sourceDelete = await f.as(bob.owner, async () => {
     await f.q('delete from public.sources where id=$1',[bob.book]);
     return f.value('select max(no)::int as value from public.actions where user_id=$1',[bob.owner]);
   });
   for (const table of tables) assert.equal(await f.value('select count(*)::int as value from public.' + table + ' where user_id=$1',[bob.owner]),0);
   const undoDelete = await f.undo(bob.owner,sourceDelete);
-  for (const table of tables) assert.equal(await f.value('select count(*)::int as value from public.' + table + ' where user_id=$1',[bob.owner]),
-    ['reader_positions','reader_progress'].includes(table) ? 0 : 1, table);
+  for (const table of tables) assert.equal(await f.value('select count(*)::int as value from public.' + table + ' where user_id=$1',[bob.owner]),1,table);
+  assert.deepEqual(await reading(),savedReading);
   await f.undo(bob.owner,undoDelete.as);
   for (const table of tables) assert.equal(await f.value('select count(*)::int as value from public.' + table + ' where user_id=$1',[bob.owner]),0);
   console.log('PASS reader ACLs, book ownership, trusted provenance and source cascade undo/redo');
