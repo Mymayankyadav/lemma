@@ -2,6 +2,8 @@
 
 The L2 and L8 migrations add device keys, commands and results, site groups and rules, and browser sessions with events and step decisions. Commands accept the opaque correlation IDs used by the v1 device and v2 tab contracts. All owner reads require a live first-party session. The site-rule RPC permits an owner to block an action. Positive rule decisions require a signed device reference and a separately verified phone writer. The database rejects allowed order, payment and other fixed blocked classes even for the service writer.
 
+Browser rules persist by canonical origin when an owner forgets a lookup connection. Reconnecting associates the existing rules with the new connection.
+
 After calling `register_app_device`, the first-party app calls `life_register_device_key` with `p_device_id`, `p_purpose`, and `p_public_key` in Android A5's `p256v1:` form. For `rules` it also sends `p_installed_defaults_revision`, a lowercase 64-character hexadecimal revision. The RPC validates that the 33-byte SEC1 point is on P-256 and derives A5's SHA-256 key ID from its DER SPKI. The receipt includes `id` for the Life key row and `device_id` for the app device used on the wire. [Android A5 key format](https://github.com/Mymayankyadav/lemma-android/blob/main/docs/current/A5.md)
 
 Each device has one live key per purpose. Repeating enrollment keeps the pinned key and can refresh its rules revision. A first-party owner calls `life_revoke_device_keys(p_device_id)` before enrolling a different key for that device. Revocation retires both keys, ends that phone's open browser sessions, and cancels its pending commands. New commands and sessions bind to the active device key, including after a replacement. OAuth-client tokens cannot enroll or revoke keys.
