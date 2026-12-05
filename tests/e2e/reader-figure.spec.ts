@@ -1,0 +1,187 @@
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { build, preview } from 'vite'
+import type { InlineConfig, PreviewServer } from 'vite'
+import type { ReaderFigureSpecV1 } from '../../src/contracts'
+
+const fixtures: { valid: ReaderFigureSpecV1[] } = JSON.parse(
+  readFileSync(new URL('../../contracts/v2/reader-figure.fixtures.json', import.meta.url), 'utf8'),
+)
+
+declare global {
+  interface Window {
+    showReaderFigure(data: unknown): { milliseconds: number; samples: number; length: number }
+  }
+}
+
+test.describe('reader figure kit', () => {
+  test.describe.configure({ mode: 'default' })
+  test.use({ reducedMotion: 'no-preference' })
+  const fixture = 'tests/e2e/fixtures/reader-figure/index.html'
+  let output: string
+  let server: PreviewServer | undefined
+  let url: string
+
+  test.beforeAll(async () => {
+    output = await mkdtemp(join(tmpdir(), 'lemma-reader-figure-'))
+    const config: InlineConfig = {
+      configFile: false,
+      publicDir: false,
+      logLevel: 'error',
+      build: { outDir: output, rollupOptions: { input: resolve(fixture) } },
+      preview: { host: '127.0.0.1', port: 0 },
+    }
+    await build(config)
+    server = await preview(config)
+    const address = server.httpServer.address()
+    if (!address || typeof address === 'string') throw new Error('The reader figure fixture has no HTTP port')
+    url = 'http://127.0.0.1:' + address.port + '/' + fixture
+  })
+
+  test.afterAll(async () => {
+    try {
+      await server?.close()
+    } finally {
+      if (output) await rm(output, { recursive: true, force: true })
+    }
+  })
+
+  async function open(page: Page, theme: 'light' | 'dark' = 'light') {
+    await page.goto(url + '?theme=' + theme)
+    await expect(page.getByRole('img', { name: 'The winding number' })).toBeVisible()
+  }
+
+  const slider = (page: Page) => page.getByRole('slider', { name: 'Curve progress' })
+  const turns = (page: Page) => page.getByRole('status', { name: 'Turns' })
+  const sliderValue = async (page: Page) => Number(await slider(page).getAttribute('aria-valuetext'))
+
+  for (const theme of ['light', 'dark'] as const) {
+    test('captures the winding reference in ' + theme, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme })
+      await open(page, theme)
+      await expect(page.getByRole('img', { name: 'The winding number' })).toHaveAccessibleDescription(fixtures.valid[0].description)
+      await expect(page.getByRole('button', { name: 'Small loop' })).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('foreignObject .katex-html').first()).toBeVisible()
+      await expect(page.locator('figure')).toHaveScreenshot('winding-' + theme + '.png', {
+        animations: 'disabled', scale: 'css', maxDiffPixelRatio: 0.015,
+      })
+    })
+  }
+
+  test('keyboard controls the slider, both draggable points and winding presets', async ({ page }) => {
+    await open(page)
+    await slider(page).press('Home')
+    await expect(turns(page)).toHaveText('0 turns')
+    await slider(page).press('ArrowRight')
+    expect(await sliderValue(page)).toBeGreaterThan(0)
+    await slider(page).press('End')
+    await expect(turns(page)).toHaveText('2 turns')
+
+    for (const [label, count] of [['Outside', 0], ['Big loop', 1], ['Small loop', 2]] as const) {
+      const chip = page.getByRole('button', { name: label })
+      await chip.press('Enter')
+      await expect(chip).toHaveAttribute('aria-pressed', 'true')
+      await expect(turns(page)).toHaveText(count + ' turns')
+    }
+
+    await slider(page).press('Home')
+    const walker = page.getByRole('button', { name: 'Move along the curve' })
+    await walker.focus()
+    await page.keyboard.press('ArrowUp')
+    expect(await sliderValue(page)).toBeCloseTo(Math.PI / 180)
+    await expect(walker).toBeFocused()
+
+    const origin = page.getByRole('button', { name: 'Move z₀' })
+    const initial = await origin.getAttribute('style')
+    await origin.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(origin).toBeFocused()
+    expect(await origin.getAttribute('style')).not.toBe(initial)
+    await expect(page.getByRole('button', { name: 'Small loop' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('pointer drags the reference point with snapping and the walker along the curve', async ({ page }) => {
+    await open(page)
+    await slider(page).press('End')
+    await page.getByRole('button', { name: 'Big loop' }).click()
+    const plot = (await page.locator('.reader-figure__plot').boundingBox())!
+    const origin = (await page.getByRole('button', { name: 'Move z₀' }).boundingBox())!
+    const x = origin.x + origin.width / 2
+    const y = origin.y + origin.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - plot.width / 7.33, y + 0.5, { steps: 4 })
+    await page.mouse.up()
+    await expect(page.getByRole('button', { name: 'Small loop' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(turns(page)).toHaveText('2 turns')
+
+    await slider(page).press('Home')
+    const walker = (await page.getByRole('button', { name: 'Move along the curve' }).boundingBox())!
+    await page.mouse.move(walker.x + walker.width / 2, walker.y + walker.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(plot.x + (2.23 / 7.33) * plot.width, plot.y + (0.94 / 3.88) * plot.height, { steps: 6 })
+    await page.mouse.up()
+    expect(await sliderValue(page)).toBeCloseTo(Math.PI / 2, 1)
+  })
+
+  test('Play pauses, resumes and reaches the final winding value', async ({ page }) => {
+    await page.clock.install()
+    await open(page)
+    await slider(page).press('Home')
+    await page.getByRole('button', { name: 'Play' }).click()
+    await page.clock.runFor(640)
+    expect(await sliderValue(page)).toBeGreaterThan(0)
+    expect(await sliderValue(page)).toBeLessThan(2 * Math.PI)
+    await page.getByRole('button', { name: 'Pause' }).click()
+    const paused = await sliderValue(page)
+    await page.clock.runFor(500)
+    expect(await sliderValue(page)).toBe(paused)
+    await page.getByRole('button', { name: 'Play' }).click()
+    await page.clock.runFor(4600)
+    await expect(page.getByRole('button', { name: 'Play' })).toBeEnabled()
+    await expect(turns(page)).toHaveText('2 turns')
+  })
+
+  test('a reduced-motion preference stops Play and leaves manual controls available', async ({ page }) => {
+    await page.clock.install()
+    await open(page)
+    await slider(page).press('Home')
+    await page.getByRole('button', { name: 'Play' }).click()
+    await page.clock.runFor(400)
+    await expect(page.getByRole('button', { name: 'Pause' })).toBeEnabled()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(page.getByRole('button', { name: 'Play' })).toBeDisabled()
+    const paused = await sliderValue(page)
+    await page.clock.runFor(800)
+    expect(await sliderValue(page)).toBe(paused)
+    await slider(page).press('ArrowRight')
+    expect(await sliderValue(page)).toBeGreaterThan(paused)
+  })
+
+  test('mounts and lays out a 2000-sample curve in under 16 ms in Chromium', async ({ page }) => {
+    await open(page)
+    const base = fixtures.valid[2]
+    const spec = {
+      ...base, view_box: { x_min: '-7', x_max: '7', y_min: '-2', y_max: '2' },
+      elements: [{ kind: 'function', id: 'sine', domain: { min: '-2*pi', max: '2*pi' }, y: 'sin(t)*cos(2*t)', samples: 2000 }],
+    }
+    await page.bringToFront()
+    const results = await page.evaluate(async spec => {
+      for (let i = 0; i < 3; i++) window.showReaderFigure(spec)
+      const results = []
+      for (let i = 0; i < 11; i++) {
+        await new Promise(requestAnimationFrame)
+        results.push(window.showReaderFigure(spec))
+      }
+      return results
+    }, spec)
+    expect(results.every(({ samples, length }) => samples === 2000 && length > 10)).toBe(true)
+    const times = results.map(({ milliseconds }) => milliseconds).sort((a, b) => a - b)
+    console.log('2000 samples: median Chromium mount and layout ' + times[5].toFixed(2) + ' ms')
+    expect(times[5]).toBeLessThan(16)
+  })
+})
