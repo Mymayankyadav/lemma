@@ -4,6 +4,35 @@ import type { EpubMarkup, EpubNode, ReadEpubMarkup } from './epub-markup'
 const MAX_DOM_DEPTH = 90
 const MAX_DOM_NODES = 800_000
 const MATHML = 'http://www.w3.org/1998/Math/MathML'
+const XHTML = 'http://www.w3.org/1999/xhtml'
+const XMLNS = 'http://www.w3.org/2000/xmlns/'
+
+/** The HTML parser only assigns the MathML namespace to unprefixed math tags. */
+function normalizeXhtml(source: string) {
+  if (!/<[\w.-]+:[\w.-]+\b/.test(source) || /<!ENTITY/i.test(source)) return source
+  const xml = new DOMParser().parseFromString(source, 'application/xhtml+xml')
+  if (xml.getElementsByTagName('parsererror').length) return source
+
+  for (const element of Array.from(xml.getElementsByTagName('*'))) {
+    for (const attribute of Array.from(element.attributes)) {
+      if (
+        attribute.namespaceURI === XMLNS &&
+        attribute.prefix === 'xmlns' &&
+        (attribute.value === XHTML || attribute.value === MATHML)
+      ) {
+        element.removeAttributeNode(attribute)
+      }
+    }
+    if (!element.prefix || (element.namespaceURI !== XHTML && element.namespaceURI !== MATHML)) continue
+    const normalized = xml.createElementNS(element.namespaceURI, element.localName)
+    for (const attribute of element.attributes) {
+      normalized.setAttributeNS(attribute.namespaceURI, attribute.name, attribute.value)
+    }
+    while (element.firstChild) normalized.appendChild(element.firstChild)
+    element.replaceWith(normalized)
+  }
+  return new XMLSerializer().serializeToString(xml.documentElement)
+}
 
 /** Browser workers have no DOM. Only inert parsing and sanitization run here. */
 export const readEpubMarkup: ReadEpubMarkup = async (kind, source) => {
@@ -14,7 +43,7 @@ export const readEpubMarkup: ReadEpubMarkup = async (kind, source) => {
     if (xml.getElementsByTagName('parsererror').length) return { truncated: false }
     element = xml.documentElement
   } else {
-    const safe = DOMPurify.sanitize(source, {
+    const safe = DOMPurify.sanitize(normalizeXhtml(source), {
       WHOLE_DOCUMENT: true,
       RETURN_DOM: true,
       USE_PROFILES: { html: true, mathMl: true },

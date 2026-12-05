@@ -134,6 +134,25 @@ function removeMathNotes(raw: string) {
   return { tex: fragments.join('').trim(), tag, starredTag, suppress, labels }
 }
 
+function takeLabels(source: string) {
+  const labels: string[] = []
+  const pieces: string[] = []
+  const commands = /\\([A-Za-z@]+\*?|[^\n])/g
+  const cursor = new TexCursor(source)
+  let start = 0
+  for (let token = commands.exec(source); token; token = commands.exec(source)) {
+    if (token[1] !== 'label') continue
+    cursor.index = commands.lastIndex
+    const label = cursor.argument()?.trim()
+    if (!label) continue
+    pieces.push(source.slice(start, token.index))
+    start = commands.lastIndex = cursor.index
+    labels.push(label)
+  }
+  pieces.push(source.slice(start))
+  return { labels, text: pieces.join('') }
+}
+
 function mainFile(files: ReadonlyMap<string, Uint8Array>, builder: DocumentBuilder) {
   const texFiles = [...files.keys()].filter((path) => /\.(?:tex|ltx|latex)$/i.test(path)).sort()
   const withClass = texFiles.filter((file) =>
@@ -159,6 +178,7 @@ class LatexReader {
   readonly #activeFiles = new Set<string>()
   readonly #loadedBibliographies = new Set<string>()
   readonly #graphicPaths: string[] = []
+  #mainPath = ''
   #expanded = 0
   #bibliographyItems = 0
   #footnotes = 0
@@ -172,6 +192,7 @@ class LatexReader {
   ) {}
 
   run(source: string, file: string) {
+    this.#mainPath = file
     this.file(source, file, true, 0)
     if (!this.#bibliographyItems && !this.builder.full) this.bibliographyFile(file, [], 0)
     prepareMath(this.builder, this.#optionalMacros)
@@ -365,11 +386,17 @@ class LatexReader {
       } else if (command === 'title') {
         const title = cursor.argument()
         if (title) builder.document.title = plainText(inlineTex(title, builder, depth + 1))
+      } else if (bare === 'includegraphics') {
+        cursor.argument('[')
+        const path = cursor.argument()?.trim()
+        if (path && visible) {
+          flush()
+          builder.add({ type: 'figure', image: this.figureImage(path, file), caption: [] }, parent)
+        }
       } else if (command === 'graphicspath') {
         const paths = new TexCursor(cursor.argument() ?? '')
         for (let path = paths.argument(); path !== undefined; path = paths.argument()) {
-          const directory = archivePath(path, file) ?? ''
-          if (path && directory) this.#graphicPaths.push(directory + '/')
+          for (const directory of this.resolvePaths(path, file)) this.#graphicPaths.push(directory + '/')
         }
       } else if (bare === 'numberwithin' || bare === 'counterwithin') {
         const counter = cursor.argument()?.trim()
@@ -522,7 +549,10 @@ class LatexReader {
       const block =
         bare === 'proof'
           ? builder.add({ type: 'proof', title: display, blocks }, parent)
-          : builder.add({ type: 'theorem', kind: theorem.kind, title: display, number, blocks }, parent)
+          : builder.add(
+              { type: 'theorem', kind: theorem.kind, name: theorem.title, title: display, number, blocks },
+              parent,
+            )
       if (!block) return
       const name = bare === 'proof' ? 'Proof' : theorem.title
       this.#lastLabel = { block, number: bare === 'proof' ? undefined : number, name, title: display ?? name }
@@ -643,7 +673,10 @@ class LatexReader {
     const tokens = /\\([A-Za-z@]+\*?|[^\n])/g
     const labels: string[] = []
     const caption: ReaderInline[] = []
+    const rest: string[] = []
     let image: string | undefined
+    let start = 0
+    let numbered = false
     for (let token = tokens.exec(raw); token; token = tokens.exec(raw)) {
       const cursor = new TexCursor(raw)
       cursor.index = tokens.lastIndex
@@ -652,39 +685,67 @@ class LatexReader {
         case 'includegraphics*': {
           cursor.argument('[')
           const path = cursor.argument()?.trim()
-          if (path && !image) image = this.figureImage(path, file)
+          if (!path) continue
+          if (!image) image = this.figureImage(path, file)
           break
         }
         case 'caption':
         case 'caption*': {
           cursor.argument('[')
           const text = cursor.argument()
-          if (text) caption.push(...inlineTex(text, this.builder, depth + 1))
+          if (text === undefined) continue
+          const extracted = takeLabels(text)
+          labels.push(...extracted.labels)
+          caption.push(...inlineTex(extracted.text, this.builder, depth + 1))
+          numbered ||= token[1] === 'caption'
           break
         }
         case 'label': {
           const label = cursor.argument()?.trim()
-          if (label) labels.push(label)
+          if (!label) continue
+          labels.push(label)
           break
         }
+        case 'centering':
+        case 'raggedleft':
+        case 'raggedright':
+          break
+        default:
+          continue
       }
-      tokens.lastIndex = cursor.index
+      rest.push(raw.slice(start, token.index))
+      start = tokens.lastIndex = cursor.index
     }
-    const number = this.count('figure', this.#chaptered ? 'chapter' : undefined)
-    const block = this.builder.add({ type: 'figure', image, caption, number }, parent)
+    rest.push(raw.slice(start))
+    const text = rest.join('').trim()
+    const body = text ? inlineTex(text, this.builder, depth + 1) : undefined
+    const number = numbered ? this.count('figure', this.#chaptered ? 'chapter' : undefined) : undefined
+    const block = this.builder.add({ type: 'figure', image, caption, number, body }, parent)
     if (!block) return
     const name = 'Figure'
-    this.#lastLabel = { block, number, name }
-    this.builder.target(block, [...labels, 'Fig. ' + number, 'Figure ' + number], { number, name })
+    const title = plainText(caption).trim() || undefined
+    this.#lastLabel = { block, number, name, title }
+    this.builder.target(block, [...labels, ...(number ? ['Fig. ' + number, 'Figure ' + number] : [])], {
+      number,
+      name,
+      title,
+    })
+  }
+
+  resolvePaths(request: string, file: string) {
+    return [...new Set([archivePath(request, this.#mainPath), archivePath(request, file)])].filter(
+      (path): path is string => path !== undefined,
+    )
   }
 
   figureImage(path: string, file: string) {
-    const relative = archivePath(path, file)
+    const paths = this.resolvePaths(path, file)
+    const [relative] = paths
     if (!relative) {
       this.builder.warn('Invalid LaTeX image path: ' + path.slice(0, 120))
       return
     }
-    const variants = [relative, ...this.#graphicPaths.map((prefix) => archivePath(prefix + path) ?? relative)]
+    const variants = [...paths, ...this.#graphicPaths.map((prefix) => archivePath(prefix + path) ?? relative)]
     const extensions = ['', '.pdf', '.png', '.jpg', '.jpeg', '.svg', '.webp']
     for (const candidate of variants) {
       for (const extension of extensions) {
@@ -772,11 +833,13 @@ class LatexReader {
   }
 
   bibliographyFile(file: string, names: string[], depth: number) {
-    const root = file.replace(/\.[^.\/]+$/, '') + '.bbl'
+    const fromMain = this.#mainPath.replace(/\.[^.\/]+$/, '') + '.bbl'
+    const fromFile = file.replace(/\.[^.\/]+$/, '') + '.bbl'
     const nearby = [...this.files.keys()].filter((path) => /\.bbl$/i.test(path))
     const paths = [
-      root,
-      ...names.map((name) => archivePath(name.replace(/\.bib$/i, '') + '.bbl', file)),
+      fromMain,
+      ...names.flatMap((name) => this.resolvePaths(name.replace(/\.(?:bib|bbl)$/i, '') + '.bbl', file)),
+      fromFile,
       ...(nearby.length === 1 ? nearby : []),
     ]
     const found = paths.find((path) => path && this.files.has(path))
@@ -799,8 +862,9 @@ class LatexReader {
   }
 
   include(request: string, file: string, visible: boolean, depth: number, parent?: ReaderBlock[]) {
-    const resolved = archivePath(request, file)
-    const name = resolved && (this.files.has(resolved) ? resolved : resolved + '.tex')
+    const name = this.resolvePaths(request, file)
+      .flatMap((path) => [path, path + '.tex'])
+      .find((path) => this.files.has(path))
     const bytes = name ? this.files.get(name) : undefined
     if (!name || !bytes) {
       this.builder.warn('Missing or invalid LaTeX include: ' + request.slice(0, 120))

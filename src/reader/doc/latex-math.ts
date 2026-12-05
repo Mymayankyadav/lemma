@@ -109,8 +109,10 @@ export function prepareMath(builder: DocumentBuilder, defaults: ReadonlyMap<stri
       } else if (block.type === 'table') {
         for (const row of block.rows) for (const cell of row) inline(cell)
       } else if ('content' in block) inline(block.content)
-      else if (block.type === 'figure') inline(block.caption)
-      else if ('blocks' in block) blocks(block.blocks)
+      else if (block.type === 'figure') {
+        inline(block.caption)
+        if (block.body) inline(block.body)
+      } else if ('blocks' in block) blocks(block.blocks)
       else if (block.type === 'list') for (const item of block.items) blocks(item)
     }
   }

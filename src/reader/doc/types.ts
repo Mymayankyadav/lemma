@@ -31,7 +31,7 @@ export interface EquationRow {
 export type BlockContent =
   | { type: 'heading'; level: number; content: ReaderInline[] }
   | { type: 'paragraph'; content: ReaderInline[] }
-  | { type: 'theorem'; kind: TheoremKind; number?: string; title?: string; blocks: ReaderBlock[] }
+  | { type: 'theorem'; kind: TheoremKind; name?: string; number?: string; title?: string; blocks: ReaderBlock[] }
   | { type: 'proof'; title?: string; blocks: ReaderBlock[] }
   | {
       type: 'equation'
@@ -45,7 +45,14 @@ export type BlockContent =
   | { type: 'list'; ordered: boolean; start?: number; items: ReaderBlock[][] }
   | { type: 'quote'; blocks: ReaderBlock[] }
   | { type: 'code'; text: string; language?: string }
-  | { type: 'figure'; image?: string; caption: ReaderInline[]; number?: string; alt?: string }
+  | {
+      type: 'figure'
+      image?: string
+      caption: ReaderInline[]
+      body?: ReaderInline[]
+      number?: string
+      alt?: string
+    }
   | { type: 'table'; rows: ReaderInline[][][]; headerRows?: number }
   | { type: 'footnote'; number: string; blocks: ReaderBlock[] }
 

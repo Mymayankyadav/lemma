@@ -162,6 +162,33 @@ Text $\field,\field[C],\unknownmath{x}$.
     expect(doc.warnings).toEqual(['Unknown LaTeX command \\unknownmath.'])
   })
 
+  it('preserves wrapped inline TeX, caption labels, and unknown figure content', async () => {
+    const source = String.raw`
+\documentclass{article}
+\begin{document}
+A number $a +
+b$ from another \(c
+ + d\). See \autoref{fig:inside}.
+\begin{figure}
+\centering
+\unknowndiagram{Preserved diagram}
+\caption{A diagram\label{fig:inside}}
+\end{figure}
+\end{document}`
+    const doc = await parseReaderDocument(file('float.tex', source))
+    expect(allInlines(doc)).toContainEqual({ type: 'math', tex: 'a +\nb' })
+    expect(allInlines(doc)).toContainEqual({ type: 'math', tex: 'c\n + d' })
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({ type: 'reference', key: 'fig:inside', text: 'Figure 1' }),
+    )
+    expect(assertTarget(doc, 'fig:inside', 'figure')).toMatchObject({
+      number: '1',
+      caption: [{ type: 'text', text: 'A diagram' }],
+      body: [{ type: 'text', text: '\\unknowndiagram{Preserved diagram}' }],
+    })
+    expect(doc.warnings).toEqual(['Unknown LaTeX command \\unknowndiagram.'])
+  })
+
   it('selects the LaTeX main file and expands relative ZIP includes up to a missing file', async () => {
     const doc = await parseReaderDocument(file('two-files.zip'))
     expect(doc.sections[0], doc.warnings.join(' ')).toMatchObject({
@@ -186,6 +213,11 @@ Text $\field,\field[C],\unknownmath{x}$.
       children: [{ title: 'Partial results' }],
     })
     expect(assertTarget(doc, 'fig:dot', 'figure')).toMatchObject({ image: 'book/figures/dot.png' })
+    expect(assertTarget(doc, 'principle:end', 'theorem')).toMatchObject({
+      kind: 'theorem',
+      name: 'Principle',
+      number: '1',
+    })
     expect(doc.assets['book/figures/dot.png']).toMatchObject({ mediaType: 'image/png' })
     expect(doc.assets['book/figures/dot.png'].bytes.slice(0, 4)).toEqual(new Uint8Array([137, 80, 78, 71]))
     expect(assertTarget(doc, 'cite:outer', 'paragraph')).toBeDefined()
@@ -195,10 +227,23 @@ Text $\field,\field[C],\unknownmath{x}$.
   it('follows EPUB spine and nav, keeps MathML and links, and sanitizes XHTML', async () => {
     const doc = await parseReaderDocument(file('book.epub'))
     expect(doc.title, doc.warnings.join(' ')).toBe('Mathematics from EPUB')
-    expect(doc.sections.map((section) => section.title)).toEqual(['First chapter', 'Last chapter'])
-    expect(doc.sections[0].children[0].title).toBe('A smaller section')
+    expect(doc.sections).toHaveLength(1)
+    expect(doc.sections[0]).toMatchObject({ kind: 'part', title: 'Algebra', number: 'I' })
+    const [chapter, last] = doc.sections[0].children
+    expect(chapter).toMatchObject({ kind: 'chapter', title: 'First chapter' })
+    expect(last).toMatchObject({ kind: 'chapter', title: 'Last chapter' })
+    expect(chapter.children[0].title).toBe('A smaller section')
     const child = assertTarget(doc, 'EPUB/text/first.xhtml#small', 'heading')
-    expect(child.id).toBe(doc.sections[0].children[0].blocks[0].id)
+    expect(child.id).toBe(chapter.children[0].blocks[0].id)
+    const heading = assertTarget(doc, 'EPUB/text/first.xhtml#whole', 'heading')
+    expect(heading.id).toBe(chapter.blocks[0].id)
+    expect(heading).toMatchObject({
+      content: expect.arrayContaining([
+        expect.objectContaining({ type: 'mathml', mathml: expect.stringContaining('<mi>V</mi>') }),
+        { type: 'text', text: ' and its applications' },
+      ]),
+    })
+    expect(doc.sections[0].children).toHaveLength(2)
     expect(allInlines(doc)).toContainEqual(
       expect.objectContaining({ type: 'mathml', mathml: expect.stringContaining('<mi>x</mi>') }),
     )
