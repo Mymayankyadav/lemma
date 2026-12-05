@@ -28,7 +28,12 @@ insert into public.life_browser_events(user_id,session_id,kind)
   select user_id,id,'started' from public.life_browser_sessions;
 insert into public.life_device_commands(user_id,device_id,generation,session_id,correlation_id,
   protocol_version,kind,args,expires_at)
-  select user_id,device_id,generation,id,gen_random_uuid(),1,'act','{}',statement_timestamp()+interval '1 minute'
+  select user_id,device_id,generation,id,'trace-fixture',1,'act','{}',statement_timestamp()+interval '1 minute'
+    from public.life_browser_sessions;
+insert into public.life_device_commands(user_id,device_id,generation,session_id,correlation_id,
+  protocol_version,kind,args,expires_at)
+  select user_id,device_id,generation,id,'fixture-correlation',2,'tab',
+    '{"snapshot_ref":"fixture-visible-document","operation":{"kind":"open_tab"}}',statement_timestamp()+interval '1 minute'
     from public.life_browser_sessions;
 select life_test.denies($sql$
   insert into public.life_browser_steps(user_id,session_id,command_id,position,action_class,decision)
@@ -39,7 +44,7 @@ select life_test.denies($sql$
     select user_id,session_id,id,1,'payment','allowed' from public.life_device_commands
 $sql$,'23514');
 insert into public.life_browser_steps(user_id,session_id,command_id,position,action_class,decision)
-  select user_id,session_id,id,1,'order','handed_over' from public.life_device_commands;
+  select user_id,session_id,id,1,'order','handed_over' from public.life_device_commands where kind = 'act';
 set local role authenticated;
 select life_test.claim('owner');
 select life_test.ok((select count(*) from public.life_browser_sessions) = 1
@@ -59,7 +64,7 @@ begin
     and (select ended_at from public.life_browser_sessions) = (receipt->>'stopped_at')::timestamptz
     and (select end_reason from public.life_browser_sessions) = 'stopped'
     and exists(select 1 from public.life_browser_events where kind = 'stopped')
-    and (select cancelled_at from public.life_device_commands) = (receipt->>'stopped_at')::timestamptz,
+    and (select count(*) from public.life_device_commands where cancelled_at = (receipt->>'stopped_at')::timestamptz) = 2,
     'Stop ends sessions, records audit and cancels pending device work in one transaction');
   perform life_test.ok(public.life_stop_all() = receipt
     and (select count(*) from public.life_browser_events where kind = 'stopped') = 1,'Stop replay is idempotent');
@@ -87,6 +92,6 @@ select life_test.ok((select count(*) from public.life_browser_sessions) = 1
   and (select end_reason from public.life_browser_sessions) = 'expired'
   and (select count(*) from public.life_browser_events) = 1
   and (select count(*) from public.life_browser_steps) = 1
-  and (select count(*) from public.life_device_commands) = 1,'purge expires sessions and removes old audit rows');
+  and (select count(*) from public.life_device_commands) = 2,'purge expires sessions and removes old audit rows');
 rollback;
 \echo OS-L17 browser RLS, prohibited steps, Stop and retention passed

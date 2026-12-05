@@ -15,15 +15,17 @@ create table public.life_device_commands (
   device_id uuid not null,
   generation bigint not null check (generation >= 0),
   session_id uuid,
-  correlation_id uuid not null,
-  protocol_version smallint not null check (protocol_version in (1,2)),
-  kind text not null check (kind in ('attach','next','snapshot','tabs','history','act')),
+  correlation_id text not null check (correlation_id ~ '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$'),
+  protocol_version smallint not null,
+  kind text not null,
   args jsonb not null check (jsonb_typeof(args) = 'object' and pg_column_size(args) <= 4096),
   issued_at timestamptz not null default statement_timestamp(),
   expires_at timestamptz not null,
   cancelled_at timestamptz check (cancelled_at is null or isfinite(cancelled_at)),
   primary key (user_id, id),
   foreign key (user_id, device_id) references public.life_device_keys(user_id, id) on delete cascade,
+  check ((protocol_version = 1 and kind in ('attach','next','snapshot','tabs','history','act'))
+    or (protocol_version = 2 and kind = 'tab')),
   check ((kind = 'attach') = (session_id is null)),
   check (isfinite(issued_at) and isfinite(expires_at)
     and expires_at > issued_at and expires_at - issued_at <= interval '5 minutes')
