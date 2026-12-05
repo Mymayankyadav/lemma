@@ -1,6 +1,6 @@
 # Life OAuth consent
 
-The Owner enables the hosted OAuth server after OS-L15 and OS-L15b have merged and deployed. OS-L15b isolates OAuth-client tokens from the first-party Data API, Storage and Edge Functions. [OS-L15b](https://github.com/Mymayankyadav/lemma-control/blob/main/specs/OS-L15b.md) · [Supabase token security](https://supabase.com/docs/guides/auth/oauth-server/token-security)
+The Owner enables the hosted OAuth server after OS-L15, OS-L15b and OS-L15c have merged and deployed. OS-L15b isolates OAuth-client tokens from the first-party Data API, Storage and Edge Functions. OS-L15c covers Realtime and the browser routes in the `mcp` Edge Function. [OS-L15b](https://github.com/Mymayankyadav/lemma-control/blob/main/specs/OS-L15b.md) · [OS-L15c](https://github.com/Mymayankyadav/lemma-control/blob/main/specs/OS-L15c.md) · [Supabase token security](https://supabase.com/docs/guides/auth/oauth-server/token-security)
 
 ## Hosted configuration
 

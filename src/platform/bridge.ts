@@ -106,6 +106,12 @@ export interface LemmaNativePlugin {
   shortcutsSet(options: {items: {id: string; label: string; route: string}[]}): Promise<void>;
   /** AW2: write `text` to the app's cache as `name` and open Android's share sheet with it. */
   shareFile(options: {name: string; mime: string; text: string; title?: string}): Promise<{shared: boolean}>;
+  shareFileChunk(options:
+    | {operation: 'start'; id: string; name: string; mime: string; bytes: number}
+    | {operation: 'append'; id: string; text: string}
+    | {operation: 'finish'; id: string; title: string}
+    | {operation: 'cancel'; id: string}
+  ): Promise<{shared: boolean} | undefined>;
 
   moneyIntakeStatus(options: {ownerId: string}): Promise<NativeMoneyIntakeStatus>;
   moneyIntakeSet(options: {ownerId: string; source: NativeMoneyIntakeSource; enabled: boolean}): Promise<void>;

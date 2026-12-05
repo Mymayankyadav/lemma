@@ -45,14 +45,19 @@ export async function savePages(c:Context,a:{
  for(const page of a.pages){
   const old:any=byPage.get(page.page);
   if(old?.body&&!a.replace){skipped++;continue}
-  const values={body:page.text,label:page.label||String(page.page),
-   transcribed_by:client,transcribed_at:now,confidence:page.confidence||'high'};
+  const transcription={body:page.text,transcribed_by:client,transcribed_at:now};
+  const label=page.label||String(page.page);
   if(old){
+   // Leave omitted fields out of the update so the database keeps their current values.
+   const values={...transcription,
+    ...(page.label!==undefined?{label}:{}),
+    ...(page.confidence!==undefined?{confidence:page.confidence}:{})};
    c.batch.push({op:'update',table:'source_pages',
     where:{source_id:src.id,page:page.page},values});
   }else{
    c.batch.push({op:'insert',table:'source_pages',
-    values:{user_id:c.userId,source_id:src.id,page:page.page,...values}});
+    values:{user_id:c.userId,source_id:src.id,page:page.page,...transcription,
+     label,confidence:page.confidence??'high'}});
   }
   saved++;
  }

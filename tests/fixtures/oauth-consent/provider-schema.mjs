@@ -1,6 +1,14 @@
-// Provider-owned tables supplied by GoTrue in the real stack. SQL replay
-// fixtures load this subset after creating their local auth.users table.
+// Supabase supplies the PostgREST connection role and GoTrue tables before
+// app migrations. SQL replay fixtures load this after creating auth.users.
 export const oauthProviderSchemaSql = `
+do $role$
+begin
+  if not exists(select from pg_roles where rolname = 'authenticator') then
+    create role authenticator noinherit;
+  end if;
+end
+$role$;
+
 create table auth.oauth_clients (id uuid primary key, client_name text, deleted_at timestamptz);
 create table auth.oauth_consents (
   user_id uuid references auth.users(id), client_id uuid references auth.oauth_clients(id),

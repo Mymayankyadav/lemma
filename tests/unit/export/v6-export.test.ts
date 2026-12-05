@@ -1,4 +1,8 @@
+// @vitest-environment node
 import {beforeEach,describe,expect,it,vi} from 'vitest';
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {publishAuth} from '../../../src/data/authBoundary';
 import {LiveAdapter} from '../../../src/data/live/adapter';
 import {liveClient} from '../../../src/data/live/client';
 
@@ -8,6 +12,9 @@ const owner='11111111-1111-4111-8111-111111111111';
 function harness(registered:string[],data:Record<string,Row[]>,error:string|null=null,foreign=false){
  const calls:Array<{table:string|null;cursor:string|null;limit:number}>=[];
  const from=vi.fn();
+ const download=vi.fn<(key:string)=>Promise<{data:Blob|null;error:{message:string}|null}>>();
+ const storage=vi.fn(()=>({download}));
+ const getUser=vi.fn(async()=>({data:{user:{id:owner}},error:null}));
  const rpc=vi.fn(async(name:string,args:{p_table:string|null;p_offset:number;p_limit:number}={p_table:null,p_offset:0,p_limit:100})=>{
   if(name==='begin_owner_export')return {data:'snapshot-id',error:null};
   if(name==='end_owner_export')return {data:null,error:null};
@@ -26,19 +33,98 @@ function harness(registered:string[],data:Record<string,Row[]>,error:string|null
   return {data:{rows,nextCursor:start+rows.length<all.length?String(start+rows.length):null},error:null};
  });
  vi.mocked(liveClient).mockReturnValue({
-  auth:{getUser:async()=>({data:{user:{id:owner}},error:null})},rpc,from
+  auth:{getUser},rpc,from,storage:{from:storage}
  } as never);
- return {rpc,from,calls};
+ return {rpc,from,calls,download,storage,getUser};
 }
 async function exportData(){
  const blob=await new LiveAdapter().exportAll();
  return JSON.parse(await blob.text()) as {
   format:string;schemaVersion:number;
   manifest:{registry:string;tables:Array<{table:string;count:number}>};
-  tables:Record<string,Row[]>
+  tables:Record<string,Row[]>;
+  sourceOriginals?:{id:string;sha256:string;data:string}[];
  };
 }
-beforeEach(()=>{vi.clearAllMocks()});
+beforeEach(()=>{vi.clearAllMocks();publishAuth({id:owner});});
+const scanId='22222222-2222-4222-8222-222222222222';
+const legacyId='33333333-3333-4333-8333-333333333333';
+const filePath=(id:string)=>`${owner}/${id}.pdf`;
+const scanRow={user_id:owner,id:scanId,filename:'Handwritten proof.pdf',storage_path:filePath(scanId),status:'ready',has_text:false};
+const scanFixture=new URL('../../fixtures/scanned-source.pdf',import.meta.url);
+
+describe('account backup source originals',()=>{
+ it('recovers the PDF bytes from the backup when a scanned page has no extracted text',async()=>{
+  const pdf=await readFile(scanFixture);
+  const scanSha256=createHash('sha256').update(pdf).digest('hex');
+  const legacy=new Uint8Array(50_000).map((_,index)=>index%256);
+  const h=harness(['sources','source_pages'],{
+   sources:[
+    {...scanRow,bytes:pdf.length,sha256:scanSha256},
+    {user_id:owner,id:legacyId,storage_path:filePath(legacyId),bytes:null,sha256:null},
+    {user_id:owner,id:'text-only',filename:'Notes.md',storage_path:null},
+   ],
+   source_pages:[{user_id:owner,source_id:scanId,page:1,body:''}],
+  });
+  h.download.mockResolvedValueOnce({data:new Blob([pdf]),error:null});
+  h.download.mockResolvedValueOnce({data:new Blob([legacy]),error:null});
+
+  const backup=await exportData();
+  expect(backup.tables.source_pages).toMatchObject([{source_id:scanId,body:''}]);
+  expect(backup.sourceOriginals?.map(original=>original.id)).toEqual([scanId,legacyId]);
+  expect(backup.sourceOriginals?.[0].sha256).toBe(scanSha256);
+  expect(backup.sourceOriginals?.[0].data===`data:application/pdf;base64,${pdf.toString('base64')}`).toBe(true);
+  expect(backup.sourceOriginals?.[1].data===`data:application/pdf;base64,${Buffer.from(legacy).toString('base64')}`).toBe(true);
+  expect(h.storage).toHaveBeenCalledWith('sources');
+  expect(h.download.mock.calls).toEqual([[filePath(scanId)],[filePath(legacyId)]]);
+ });
+
+ it('rejects a backup with an unavailable original and ends the snapshot',async()=>{
+  const h=harness(['sources'],{sources:[scanRow]});
+  h.download.mockResolvedValue({data:null,error:{message:'Object not found'}});
+  await expect(new LiveAdapter().exportAll()).rejects.toThrow('Source PDF backup is incomplete');
+  expect(h.rpc).toHaveBeenLastCalledWith('end_owner_export',{p_snapshot:'snapshot-id'});
+ });
+
+ it('backs up an attached PDF when the source checksum describes its original Markdown import',async()=>{
+  const pdf=await readFile(scanFixture);
+  const textSha256=createHash('sha256').update('# Markdown source').digest('hex');
+  const source={...scanRow,filename:'Notes.md',bytes:pdf.length,sha256:textSha256};
+  const h=harness(['sources'],{sources:[source]});
+  h.download.mockResolvedValue({data:new Blob([pdf]),error:null});
+  const backup=await exportData();
+  expect(backup.tables.sources[0].sha256).toBe(textSha256);
+  expect(backup.sourceOriginals).toEqual([{
+   id:scanId,sha256:createHash('sha256').update(pdf).digest('hex'),data:`data:application/pdf;base64,${pdf.toString('base64')}`,
+  }]);
+ });
+
+ it('rejects a truncated original when a byte count was recorded',async()=>{
+  const h=harness(['sources'],{sources:[{...scanRow,bytes:50}]});
+  h.download.mockResolvedValue({data:new Blob(['truncated PDF']),error:null});
+  await expect(new LiveAdapter().exportAll()).rejects.toThrow('Source PDF backup is incomplete');
+ });
+
+ it('rejects a source path outside its owner folder before accessing storage',async()=>{
+  const h=harness(['sources'],{sources:[{...scanRow,storage_path:`${legacyId}/${scanId}.pdf`}]});
+  await expect(new LiveAdapter().exportAll()).rejects.toThrow('Source PDF backup is incomplete');
+  expect(h.download).not.toHaveBeenCalled();
+ });
+
+ it('does not open a snapshot from an owner lookup completed after sign-out',async()=>{
+  const h=harness(['sources'],{sources:[scanRow]});
+  let completeLookup!:()=>void;
+  h.getUser.mockImplementationOnce(()=>new Promise(resolve=>{
+   completeLookup=()=>resolve({data:{user:{id:owner}},error:null});
+  }));
+  const pending=new LiveAdapter().exportAll();
+  publishAuth(null);
+  completeLookup();
+  await expect(pending).rejects.toThrow('The export account changed');
+  expect(h.rpc).not.toHaveBeenCalled();
+ });
+});
+
 describe('N95 owner-only export RPC and stable keyset pages',()=>{
  it('exports every registered table, exact counts, and no connector secrets',async()=>{
   const h=harness(['settings','tasks','study_entries','parked_thoughts'],{

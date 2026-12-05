@@ -49,6 +49,9 @@ export interface DemoProject extends Project {
   /** N299: set while the path is in Deleted. */
   deletion?: { requestedAt: string; purgeAfter: string; previousStatus: Project["status"] };
 }
+export function unassignedProjectSubject(): Subject {
+  return { id: "", name: "Unassigned", glyph: "·", hue: "slate", position: 999 };
+}
 export interface DemoSession {
   id: string;
   projectId: string;
