@@ -5,13 +5,32 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 
-export function docker(...args) {
+function docker(...args) {
   return execFileSync('docker', ['--host=unix:///var/run/docker.sock', ...args], {
     encoding: 'utf8', timeout: 60_000,
   }).trim();
 }
 
-export function runLifeSql(container, extraFixtures = []) {
+export async function runLifeSql(image, extraFixtures = []) {
+  // PostgreSQL roles are cluster-wide. Use a fresh cluster even when the CI job already has a service.
+  const container = 'lemma-os-f1-' + randomUUID();
+  try {
+    docker('run', '--rm', '--detach', '--network', 'none', '--name', container,
+      '-e', 'POSTGRES_PASSWORD=test-only', image);
+    for (let attempt = 0; ; attempt++) {
+      const ready = docker('exec', container, 'sh', '-c',
+        'if [ "$(cat /proc/1/comm)" = postgres ] && pg_isready -U postgres >/dev/null; then printf ready; fi');
+      if (ready === 'ready') break;
+      if (attempt === 29) throw new Error('The disposable Life database did not start');
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    runFixtures(container, extraFixtures);
+  } finally {
+    if (docker('ps', '-a', '--filter', 'name=^/' + container + '$', '--format', '{{.ID}}')) docker('stop', container);
+  }
+}
+
+function runFixtures(container, extraFixtures) {
   const root = fileURLToPath(new URL('../../../../../', import.meta.url));
   const database = 'lemma_os_f1_test_' + randomUUID().replaceAll('-', '');
   const fixtures = [

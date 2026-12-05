@@ -18,7 +18,8 @@ create table public.life_device_commands (
   correlation_id text not null check (correlation_id ~ '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$'),
   protocol_version smallint not null,
   kind text not null,
-  args jsonb not null check (jsonb_typeof(args) = 'object' and pg_column_size(args) <= 4096),
+  -- The v1 wire limit is five fill-text steps of up to 300 Unicode characters each.
+  args jsonb not null check (jsonb_typeof(args) = 'object' and pg_column_size(args) <= 8 * 1024),
   issued_at timestamptz not null default statement_timestamp(),
   expires_at timestamptz not null,
   cancelled_at timestamptz check (cancelled_at is null or isfinite(cancelled_at)),
@@ -37,7 +38,8 @@ create table public.life_device_results (
   user_id uuid not null references auth.users(id) on delete cascade,
   command_id uuid not null,
   outcome text not null check (outcome in ('done','refused','waiting_for_owner','handed_over','paused','stale_ref')),
-  payload jsonb not null check (jsonb_typeof(payload) = 'object' and pg_column_size(payload) <= 16384),
+  -- A v1 snapshot can contain 20 fields of 20 choices with 160-character labels.
+  payload jsonb not null check (jsonb_typeof(payload) = 'object' and pg_column_size(payload) <= 384 * 1024),
   completed_at timestamptz not null default statement_timestamp() check (isfinite(completed_at)),
   primary key (user_id, command_id),
   foreign key (user_id, command_id) references public.life_device_commands(user_id, id) on delete cascade

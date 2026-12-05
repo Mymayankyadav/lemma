@@ -28,13 +28,38 @@ insert into public.life_browser_events(user_id,session_id,kind)
   select user_id,id,'started' from public.life_browser_sessions;
 insert into public.life_device_commands(user_id,device_id,generation,session_id,correlation_id,
   protocol_version,kind,args,expires_at)
-  select user_id,device_id,generation,id,'trace-fixture',1,'act','{}',statement_timestamp()+interval '1 minute'
+  select user_id,device_id,generation,id,'trace-fixture',1,'act',jsonb_build_object(
+    'snapshot_ref',repeat('s',64), 'steps',(select jsonb_agg(jsonb_build_object(
+      'kind','fill_text','target_ref',repeat('t',64),'rule_ref',repeat('r',64),'text',repeat(chr(128218),300)))
+      from generate_series(1,5))),statement_timestamp()+interval '1 minute'
     from public.life_browser_sessions;
 insert into public.life_device_commands(user_id,device_id,generation,session_id,correlation_id,
   protocol_version,kind,args,expires_at)
   select user_id,device_id,generation,id,'fixture-correlation',2,'tab',
     '{"snapshot_ref":"fixture-visible-document","operation":{"kind":"open_tab"}}',statement_timestamp()+interval '1 minute'
     from public.life_browser_sessions;
+
+-- A snapshot can contain 20 fields of 20 choices each, with UTF-8 labels at their wire limit.
+with snapshot_command as (
+  insert into public.life_device_commands(user_id,device_id,generation,session_id,correlation_id,
+    protocol_version,kind,args,expires_at)
+    select user_id,device_id,generation,id,'snapshot-fixture',1,'snapshot','{}',statement_timestamp()+interval '1 minute'
+    from public.life_browser_sessions where user_id = life_test.id('other')
+    returning user_id,id,session_id
+), targets as (
+  select jsonb_agg(jsonb_build_object('target_ref',repeat('t',62) || lpad(field::text,2,'0'),
+    'kind','field','label',repeat(chr(128218),160),'choices',(
+      select jsonb_agg(jsonb_build_object('option_ref',repeat('o',62) || lpad(option::text,2,'0'),
+        'label',repeat(chr(128218),160))) from generate_series(1,20) option))) as items
+  from generate_series(1,20) field
+)
+insert into public.life_device_results(user_id,command_id,outcome,payload)
+  select c.user_id,c.id,'done',jsonb_build_object('kind','snapshot','document',jsonb_build_object(
+    'session_id',c.session_id,'snapshot_ref',repeat('s',64),'summary',repeat(chr(128218),160),'targets',t.items))
+  from snapshot_command c cross join targets t;
+select life_test.ok((select octet_length(payload::text) > 260000 from public.life_device_results),
+  'store the largest UTF-8 snapshot accepted by the v1 projection contract');
+
 select life_test.denies($sql$
   insert into public.life_browser_steps(user_id,session_id,command_id,position,action_class,decision)
     select user_id,session_id,id,1,'order','allowed' from public.life_device_commands
@@ -92,6 +117,6 @@ select life_test.ok((select count(*) from public.life_browser_sessions) = 1
   and (select end_reason from public.life_browser_sessions) = 'expired'
   and (select count(*) from public.life_browser_events) = 1
   and (select count(*) from public.life_browser_steps) = 1
-  and (select count(*) from public.life_device_commands) = 2,'purge expires sessions and removes old audit rows');
+  and (select count(*) from public.life_device_commands) = 3,'purge expires sessions and removes old audit rows');
 rollback;
 \echo OS-L17 browser RLS, prohibited steps, Stop and retention passed
