@@ -1,6 +1,7 @@
 import {randomBytes, randomUUID} from 'node:crypto';
 import {readFile, readdir} from 'node:fs/promises';
 import {oauthProviderSchemaSql} from '../../../fixtures/oauth-consent/provider-schema.mjs';
+import {openN191Postgres} from './n191-pg-fixture.mjs';
 
 export const readerResources = {
   reader_sections: {operations: ['replace'], fields: ['sections']},
@@ -17,9 +18,10 @@ export const readerResources = {
 
 export const migrations = new URL('../../../../supabase/migrations/', import.meta.url);
 
-export async function openReaderDb() {
-  const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
-  const db = new PGlite();
+export async function openReaderDb({connector = false, postgres} = {}) {
+  const db = postgres ? await openN191Postgres(postgres) : new (await import(process.env.PGLITE_MODULE || '@electric-sql/pglite')).PGlite({
+    extensions: connector ? await import('@electric-sql/pglite/contrib/pgcrypto') : {},
+  });
   const q = async (sql, args = []) => (await db.query(sql, args)).rows;
   const value = async (sql, args = []) => (await q(sql, args))[0]?.value;
   const source = async (owner, project, short) => value(`
@@ -44,20 +46,24 @@ export async function openReaderDb() {
   };
 
   try {
+    for (const role of ['anon','authenticated','service_role']) {
+      if (!(await q('select 1 from pg_roles where rolname=$1', [role])).length) {
+        await db.exec('create role ' + role + (role === 'service_role' ? ' bypassrls' : ''));
+      }
+    }
     await db.exec(`
-      create role anon;
-      create role authenticated;
-      create role service_role bypassrls;
       create schema auth;
       create schema extensions;
       create table auth.users(id uuid primary key);
       create function auth.uid() returns uuid language sql as $auth$
-        select nullif(current_setting('test.uid',true),'')::uuid
+        select coalesce((nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid,
+          nullif(current_setting('test.uid',true),'')::uuid)
       $auth$;
       grant usage on schema auth to anon, authenticated, service_role;
+      ${connector ? 'create extension pgcrypto with schema extensions;' : `
       create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$
         select decode(repeat('00',n),'hex')
-      $bytes$;
+      $bytes$;`}
       alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
     `);
     await db.exec(oauthProviderSchemaSql);
