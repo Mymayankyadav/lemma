@@ -7,6 +7,7 @@ import { parseMcpReply } from '../../supabase/functions/mcp/protocol.ts'
 import { readerConnector } from '../../supabase/functions/mcp/reader-connector.ts'
 import { readerSelftest } from '../../supabase/functions/mcp/reader-selftest.ts'
 import { buildServer, TOOL_NAMES } from '../../supabase/functions/mcp/server.ts'
+import { PdfAssets } from '../../supabase/functions/mcp/reader-pdf-assets.ts'
 
 const secret = 'a'.repeat(48)
 const book = randomUUID()
@@ -95,11 +96,14 @@ Deno.test('reader tools use the study profile, preserve the tool list budget and
 })
 
 function pdfFixture() {
-  const shapes = ['0 0 1 rg 5 5 30 40 re f', '1 0 0 rg 5 5 50 60 re f']
+  const shapes = ['/Unsupported gs 0 0 1 rg 5 5 30 40 re f', '1 0 0 rg 5 5 50 60 re f 0 0 0 rg BT /Math 20 Tf 65 100 Td (A) Tj ET']
+  const glyph = '600 0 0 0 600 700 d1 0 0 600 700 re f'
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources <<>> /Contents 5 0 R >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 140] /Resources <<>> /Contents 6 0 R >>',
-    ...shapes.map(shape => `<< /Length ${shape.length} >>\nstream\n${shape}\nendstream`)]
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /ExtGState << /Unsupported 9 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 140] /Resources << /Font << /Math 7 0 R >> >> /Contents 6 0 R >>',
+    ...shapes.map(shape => `<< /Length ${shape.length} >>\nstream\n${shape}\nendstream`),
+    '<< /Type /Font /Subtype /Type3 /FontBBox [0 0 600 700] /FontMatrix [.001 0 0 .001 0 0] /CharProcs << /A 8 0 R >> /Encoding << /Type /Encoding /Differences [65 /A] >> /FirstChar 65 /LastChar 65 /Widths [600] /Resources <<>> >>',
+    `<< /Length ${glyph.length} >>\nstream\n${glyph}\nendstream`, '<< /Type /ExtGState /BM /Hue >>']
   let pdf = '%PDF-1.4\n'
   const offsets = objects.map((object, i) => {
     const position = pdf.length
@@ -109,7 +113,29 @@ function pdfFixture() {
   return pdf + `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`
 }
 
-Deno.test('read_pages sends the selected visual PDF page and bounds image requests', async () => {
+async function decodePdfPng(encoded: string) {
+  const png = Buffer.from(encoded, 'base64')
+  assert.deepEqual(Array.from(png.subarray(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10])
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20)
+  const chunks: Buffer[] = []
+  for (let i = 8; i < png.length;) {
+    const length = png.readUInt32BE(i)
+    if (png.subarray(i + 4, i + 8).toString() === 'IDAT') chunks.push(png.subarray(i + 8, i + 8 + length))
+    i += length + 12
+  }
+  const zlib = new Blob([Buffer.concat(chunks)]).stream().pipeThrough(new DecompressionStream('deflate'))
+  const scanlines = new Uint8Array(await new Response(zlib).arrayBuffer())
+  assert.equal(scanlines.length, height * (1 + width * 4))
+  return { width, height, pixel(x: number, y: number) {
+    const begin = y * (1 + width * 4)
+    assert.equal(scanlines[begin], 1)
+    const pixel = [0, 0, 0, 0]
+    for (let i = 0; i <= x; i++) for (let n = 0; n < 4; n++) pixel[n] = (pixel[n] + scanlines[begin + 1 + i * 4 + n]) & 255
+    return pixel
+  } }
+}
+
+Deno.test('read_pages returns a real page PNG, including glyphs, without native bindings', async () => {
   const pdf = pdfFixture()
   const controller = new AbortController()
   const server = Deno.serve({ hostname: '127.0.0.1', port: 0, signal: controller.signal, onListen: () => {} },
@@ -152,23 +178,33 @@ Deno.test('read_pages sends the selected visual PDF page and bounds image reques
     assert.notEqual(page.isError,true,JSON.stringify(page))
     assert.equal(signed,1)
     assert.equal(page.content[0].text,'Matrices · PDF page 2')
-    const visual = page.content.at(-1)
-    if (Deno.env.get('READER_TEST_PNG') === '1') assert.equal(visual.type, 'image')
-    if (visual.type === 'image') {
-      assert.equal(visual.mimeType,'image/png')
-      const bytes = Buffer.from(visual.data,'base64')
-      assert.deepEqual([bytes.readUInt32BE(16),bytes.readUInt32BE(20)],[240,280])
-    } else {
-      assert.equal(visual.resource.mimeType,'application/pdf')
-      assert.equal(visual.resource.uri,`lemma:reader/${book}/pdf/2`)
-      const { getDocument } = await import('npm:pdfjs-dist@6.4.299/legacy/build/pdf.mjs')
-      const task = getDocument({ data: Uint8Array.from(Buffer.from(visual.resource.blob,'base64')) })
-      try {
-        const extracted = await task.promise
-        assert.equal(extracted.numPages,1)
-        assert.equal((await extracted.getPage(1)).getViewport({ scale: 1 }).width,120)
-      } finally { await task.destroy() }
-    }
+    const visual = page.content[1]
+    assert.deepEqual([visual.type, visual.mimeType], ['image', 'image/png'])
+    const png = await decodePdfPng(visual.data)
+    assert.deepEqual([png.width, png.height], [240, 280])
+    assert.deepEqual(png.pixel(20, 240), [255, 0, 0, 255]) // Red box on page 2.
+    assert.deepEqual(png.pixel(140, 65), [0, 0, 0, 255]) // Embedded Type 3 glyph.
+    assert.deepEqual(png.pixel(200, 100), [255, 255, 255, 255])
     assert.ok(!JSON.stringify(page).includes('/private'))
+
+    const fallback = await on.tool('read_pages', { ...args, from: '1' })
+    assert.notEqual(fallback.isError,true,JSON.stringify(fallback))
+    const attached = fallback.content.at(-1)
+    assert.equal(attached.type,'resource')
+    assert.equal(attached.resource.mimeType,'application/pdf')
+    assert.equal(attached.resource.uri,`lemma:reader/${book}/pdf/1`)
+    const { getDocument } = await import('npm:pdfjs-dist@6.4.299/legacy/build/pdf.mjs')
+    const extracted = getDocument({ data: Uint8Array.from(Buffer.from(attached.resource.blob,'base64')) })
+    try {
+      const document = await extracted.promise
+      assert.equal(document.numPages,1)
+      assert.equal((await document.getPage(1)).getViewport({scale:1}).width,100)
+    } finally { await extracted.destroy() }
   } finally { controller.abort(); await server.finished }
+})
+
+Deno.test('PDF support-file fetches refuse names outside the pinned package', async () => {
+  const assets = new PdfAssets()
+  await assert.rejects(assets.fetch({ kind: 'cMapUrl', filename: '../../private.txt' }), /Unknown PDF.js support file/)
+  await assert.rejects(assets.fetch({ kind: 'standardFontDataUrl', filename: 'https://example.test/other.pfb' }), /Unknown PDF.js support file/)
 })
