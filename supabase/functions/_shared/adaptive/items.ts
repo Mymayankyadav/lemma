@@ -7,78 +7,23 @@ export type Tag={concept_id:string;level:Level;role:'primary'|'secondary'|'used'
 export type Item={id:string;origin:ItemOrigin;text:string;tags:Tag[];b:number;b_n:number;teaches:boolean;holdout:boolean;
   status:'active'|'needs_transcription'|'retired';has_reference_solution?:boolean};
 
-const INTERVAL_CONTEXT = new Set([
-  'in', 'within', 'interval', 'intervals', '\\in', '\\notin', '\\ni', '\\subset', '\\subseteq', '\\supset', '\\supseteq',
-  '\\cup', '\\cap', '\\setminus', '\\times', '\\to', '\\rightarrow',
-  '∈', '∉', '∋', '⊂', '⊆', '⊃', '⊇', '∪', '∩', '∖', '×', '→',
-]);
-const TRAILING_TERM = /(\\?[\p{L}\p{N}_]+|\})$/u;
-const DELIMITER_ALIASES = new Map([['\\lparen', '('], ['\\rparen', ')'], ['\\lbrack', '['], ['\\rbrack', ']']]);
+const PAIR_OPEN = new Set(['(', '[', '\\lparen', '\\lbrack']);
+const PAIR_CLOSE = new Set([')', ']', '\\rparen', '\\rbrack']);
 
-function texArgumentStart(text: string, end: number): number {
-  let index = end;
-  while (index > 0 && /\s/.test(text[index - 1])) index--;
-  if (text[index - 1] !== '}') {
-    return /(?:\\[a-z]+|[\p{L}\p{N}])$/u.exec(text.slice(0, index))?.index ?? -1;
-  }
-
-  let depth = 1;
-  index--;
-  while (index > 0) {
-    const token = text[--index];
-    if (text[index - 1] === '\\') continue;
-    if (token === '}') depth++;
-    if (token === '{') {
-      depth--;
-      if (depth === 0) return index;
-    }
-  }
-  return -1;
+function isProsePair(body: string): boolean {
+  const plain = body.replace(/\\(?:left|right|,|;|!|quad)|\$/g, ' ');
+  return /^[\p{L}\p{N}\s,;."'?!:]+$/u.test(plain) &&
+    /(?:\p{L}{2,}\s+[\p{L}\p{N}]+|[\p{L}\p{N}]+\s+\p{L}{2,})/u.test(plain);
 }
 
-function withoutTexSuperscript(text: string): string {
-  const exponent = texArgumentStart(text, text.length);
-  if (exponent < 0) return text;
-  const base = text.slice(0, exponent).trimEnd();
-  return base.endsWith('^') ? base.slice(0, -1).trimEnd() : text;
-}
-
-function endsWithTexScalar(text: string): boolean {
-  const last = texArgumentStart(text, text.length);
-  if (last < 0) return false;
-  if (/\\sqrt(?:\s*\[[^\]]*\])?\s*$/.test(text.slice(0, last))) return true;
-  const first = texArgumentStart(text, last);
-  return first >= 0 && /\\[dt]?frac\s*$/.test(text.slice(0, first));
-}
-
-function isIntervalPair(prefix: string, square: boolean): boolean {
-  const layoutFree = prefix
-    .replace(/\\text\s*\{([^{}]*)\}/g, ' $1 ')
-    .replace(/\\(?:m?left|bigg?l?|q?quad)(?![a-z])|\\[()[\] ,:;!>]|\$/g, ' ')
-    .trimEnd();
-  const context = withoutTexSuperscript(layoutFree);
-  // A numeric factor or membership expression can introduce an open interval.
-  const preceding = TRAILING_TERM.exec(context);
-  if (!preceding || /^\p{N}+$/u.test(preceding[0]) || INTERVAL_CONTEXT.has(preceding[0]) || endsWithTexScalar(context)) return true;
-  // A name before two parentheses can denote a call. A symbol before square brackets can denote indexing.
-  if (!square) return false;
-
-  const beforeName = context.slice(0, preceding.index).trimEnd();
-  const operator = TRAILING_TERM.exec(beforeName)?.[0] ?? beforeName.at(-1);
-  if (operator && INTERVAL_CONTEXT.has(operator)) return true;
-  return /^\p{L}{2,}$/u.test(preceding[0]) && !/\b(?:array|cell|column|element|entry|index|matrix|row|table)$/.test(beforeName);
-}
-
-// Count commas at the current nesting level so an endpoint can contain its own grouping.
-function intervalDelimiters(text: string): Set<number> {
-  const delimiters = new Set<number>();
-  const groups: {start: number; open: string; commas: number; semicolons: number}[] = [];
-  // TeX grouping commands nest delimiters. Skip math-mode wrappers and escaped spacing.
+// A square bracket denotes an included endpoint. Nested groups own their separators.
+function pairedDelimiterOffsets(text: string): Set<number> {
+  const kept = new Set<number>();
+  const groups: {open: string; offset: number; start: number; commas: number; semicolons: number}[] = [];
   const tokens = /\\(?:[lr](?:angle|brace|brack|ceil|floor|group|paren|vert)(?![a-z])|[()[\],;])|[()[\]{},;]/g;
-  for (const {0: spelling, index} of text.matchAll(tokens)) {
-    const token = DELIMITER_ALIASES.get(spelling) ?? spelling;
+  for (const {0: token, index} of text.matchAll(tokens)) {
     if (token === '(' || token === '[' || token === '{' || token.startsWith('\\l')) {
-      groups.push({start: index, open: token, commas: 0, semicolons: 0});
+      groups.push({open: token, offset: index, start: index + token.length, commas: 0, semicolons: 0});
     } else if (token === ',' || token === ';') {
       const group = groups.at(-1);
       if (!group) continue;
@@ -86,32 +31,41 @@ function intervalDelimiters(text: string): Set<number> {
       else group.semicolons++;
     } else if (token === ')' || token === ']' || token === '}' || token.startsWith('\\r')) {
       const group = groups.pop();
-      if (!group || (token !== ')' && token !== ']')) continue;
-      // A semicolon can separate endpoints that themselves contain decimal commas.
-      const hasTwoEndpoints = group.semicolons === 1 || (group.semicolons === 0 && group.commas === 1);
-      if (!hasTwoEndpoints) continue;
-      const {open} = group;
-      if (open !== '(' && open !== '[') continue;
-      const square = open === '[';
-      if (square !== (token === ']') || isIntervalPair(text.slice(0, group.start), square)) {
-        delimiters.add(group.start);
-        delimiters.add(index);
-      }
+      if (!group || !PAIR_OPEN.has(group.open) || !PAIR_CLOSE.has(token)) continue;
+      const twoOperands = group.semicolons === 1 || (group.semicolons === 0 && group.commas === 1);
+      if (!twoOperands || isProsePair(text.slice(group.start, index))) continue;
+      if (group.open === '[') kept.add(group.offset);
+      if (token === ']') kept.add(index);
     }
   }
-  return delimiters;
+  return kept;
 }
 
-/** Stable text fingerprint that keeps interval brackets while normalizing presentation. */
-export function fingerprint(text:string):string{
+function normalizedItemText(text: string, preservePairs: boolean): string {
   const lower = text.toLowerCase();
-  const delimiters = intervalDelimiters(lower);
-  const t = lower
+  const kept = preservePairs ? pairedDelimiterOffsets(lower) : new Set<number>();
+  return lower
     .replace(/\\(?:left|right|,|;|!|quad)|[$\s{}()[\].,;:!?'"`]/g,
-      (token, index) => delimiters.has(index) ? ' ' + token + ' ' : ' ')
+      (token, offset) => kept.has(offset) ? ' ' + token + ' ' : ' ')
     .replace(/\s+/g, ' ').trim();
-  let h=0x811c9dc5;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}
-  return t.length.toString(36)+'-'+h.toString(36);
+}
+
+function hashItemText(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return text.length.toString(36) + '-' + hash.toString(36);
+}
+
+export function legacyFingerprint(text: string): string {
+  return hashItemText(normalizedItemText(text, false));
+}
+
+/** Carry the legacy lookup key and the fingerprint with paired delimiters retained. */
+export function fingerprint(text: string): string {
+  return 'v2-' + legacyFingerprint(text) + '-' + hashItemText(normalizedItemText(text, true));
 }
 const EST=[-2,-1,0,1,2];
 /** Prior difficulty: an owner/tutor estimate of 1–5 maps to −2…+2; otherwise a default by origin and level (§10.3). */

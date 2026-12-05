@@ -90,6 +90,9 @@ describe('end_session and save_progress',()=>{
     String.raw`Is zero in $\sqrt{2}%s$?`,
     String.raw`Is zero in $2^{3}%s$?`,
     'Is 0 ∈ t%s?',
+    'Is zero in ${2}%s$?',
+    String.raw`Is zero in $2\pi%s$?`,
+    'Evaluate $s%s$ for $s=2$.',
   ])('save_progress separates all four interval forms in %s',async(prompt)=>{
     const c=ctxWith({items:true,recheck_v2:true});
     const intervals=['[0,1]','(0,1)','[0,1)','(0,1]'];
@@ -102,7 +105,7 @@ describe('end_session and save_progress',()=>{
     expect(fingerprints).toEqual(intervals.map(()=>expect.any(String)));
     expect(new Set(fingerprints).size).toBe(intervals.length);
   });
-  it('save_progress reuses the stored fingerprint across spacing variants of a named function',async()=>{
+  it('save_progress sends the same key with the legacy fingerprint for both spellings of a named function',async()=>{
     const c=ctxWith({items:true,recheck_v2:true});
     const events=['Evaluate distance(x,y).','Evaluate distance (x,y).'].map(item=>(
       {kind:'attempt',text:'Answered',outcome:'demonstrated',item}
@@ -111,7 +114,9 @@ describe('end_session and save_progress',()=>{
     await saveProgress(c,{project:'topo',session:'S2',events});
 
     const request=c.batch.find(op=>op.op==='rpc'&&op.fn==='save_progress');
-    expect(request.args.p_payload.events.map((event:{fp:string})=>event.fp)).toEqual(['l-1mfpnn6','l-1mfpnn6']);
+    const [first,second]=request.args.p_payload.events.map((event:{fp:string})=>event.fp);
+    expect(first).toMatch(/^v2-l-1mfpnn6-[a-z0-9]+-[a-z0-9]+$/);
+    expect(second).toBe(first);
   });
   it('start_session marks the sessions it interrupts as abandoned only under recheck_v2',async()=>{
     const old=sessionRow({id:'s0',number:1,checkpoint_id:'other',last_activity_at:'2026-11-17T00:00:00Z'});

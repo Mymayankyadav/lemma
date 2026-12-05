@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {fingerprint,priorB,updateB,uncalibrated,templateItem,normalizeProfile,coreLevels,draftProfile} from '../../../supabase/functions/_shared/adaptive/items.ts';
+import {fingerprint,legacyFingerprint,priorB,updateB,uncalibrated,templateItem,normalizeProfile,coreLevels,draftProfile} from '../../../supabase/functions/_shared/adaptive/items.ts';
 import {buildDigest,renderDigest,type EvidenceFact} from '../../../supabase/functions/_shared/adaptive/digest.ts';
 import {readFileSync,readdirSync,statSync} from 'node:fs';
 import {join} from 'node:path';
@@ -22,19 +22,26 @@ describe('items (§10)',()=>{
     expect(fingerprint(String.raw` Is zero in $\left[ f(0),\, g(1) \right]$. `)).toBe(closed);
     expect(fingerprint(String.raw`Is zero in $\left(\, f(0), g(1)\, \right]$?`)).toBe(halfOpen);
   });
-  it('keeps the stored fingerprint of an exercise without interval notation',()=>{
-    expect(fingerprint('Prove that $f(x)$ is continuous.')).toBe('s-1yfxtwn');
-    expect(fingerprint('Evaluate f(x,y) at x=2 and y=4.')).toBe('t-1gqpixw');
-    expect(fingerprint('Evaluate $f ( x, y )$ at x=2 and y=4.')).toBe('t-1gqpixw');
-    expect(fingerprint('Evaluate max(x,y) at x=2 and y=4.')).toBe('v-1juu15o');
-    expect(fingerprint('Evaluate max (x,y) at x=2 and y=4.')).toBe('v-1juu15o');
-    expect(fingerprint('Evaluate $distance(x,y)$ at x=2 and y=4.')).toBe('10-1138jzr');
-    expect(fingerprint('Evaluate $distance (x,y)$ at x=2 and y=4.')).toBe('10-1138jzr');
-    expect(fingerprint('Find the entry A[0,1] of the matrix.')).toBe('y-f90ud2');
-    expect(fingerprint('Find the entry A [0,1] of the matrix.')).toBe('y-f90ud2');
-    expect(fingerprint('Evaluate $f^2(x,y)$.')).toBe('g-q59tib');
-    expect(fingerprint('Evaluate $f^2 (x,y)$.')).toBe('g-q59tib');
-    expect(fingerprint('Find the entry A^2[0,1] of the matrix.')).toBe('10-wm44ym');
+  it('carries the stored fingerprint in the new key for legacy lookup',()=>{
+    const examples=[
+      ['Prove that $f(x)$ is continuous.','s-1yfxtwn'],
+      ['Evaluate f(x,y) at x=2 and y=4.','t-1gqpixw'],
+      ['Evaluate $f ( x, y )$ at x=2 and y=4.','t-1gqpixw'],
+      ['Evaluate max(x,y) at x=2 and y=4.','v-1juu15o'],
+      ['Evaluate max (x,y) at x=2 and y=4.','v-1juu15o'],
+      ['Evaluate $distance(x,y)$ at x=2 and y=4.','10-1138jzr'],
+      ['Evaluate $distance (x,y)$ at x=2 and y=4.','10-1138jzr'],
+      ['Find the entry A[0,1] of the matrix.','y-f90ud2'],
+      ['Find the entry A [0,1] of the matrix.','y-f90ud2'],
+      ['Evaluate $f^2(x,y)$.','g-q59tib'],
+      ['Evaluate $f^2 (x,y)$.','g-q59tib'],
+      ['Find the entry A^2[0,1] of the matrix.','10-wm44ym'],
+      ['Find the value in $A[0,1]$.','n-15k56hn'],
+    ];
+    for(const [prompt,stored] of examples){
+      expect(legacyFingerprint(prompt)).toBe(stored);
+      expect(fingerprint(prompt).startsWith('v2-'+stored+'-')).toBe(true);
+    }
   });
   it.each([String.raw`\max\{0,-1\}`,String.raw`\max\lbrace 0,-1\rbrace`])('keeps interval boundaries with nested comma in %s',endpoint=>{
     const closed=fingerprint('Is zero in $['+endpoint+',1]$?');
@@ -43,6 +50,12 @@ describe('items (§10)',()=>{
   });
   it('keeps interval boundaries in prose without a membership operator',()=>{
     expect(fingerprint('Prove that [0,1] is compact.')).not.toBe(fingerprint('Prove that (0,1) is compact.'));
+  });
+  it('ignores decorative delimiters in headings and instructions',()=>{
+    expect(fingerprint('[Exercise 5] Evaluate $f(2)$.')).toBe(fingerprint('Exercise 5: Evaluate $f(2)$.'));
+    expect(fingerprint('Calculate x. (Show your work.)')).toBe(fingerprint('Calculate x. Show your work.'));
+    expect(fingerprint('[Exercise 5, part B] Evaluate $f(2)$.')).toBe(fingerprint('Exercise 5, part B: Evaluate $f(2)$.'));
+    expect(fingerprint('Calculate x. (Show your work, please.)')).toBe(fingerprint('Calculate x. Show your work, please.'));
   });
   it('uses the semicolon between endpoints written with decimal commas',()=>{
     const forms=['[0,5; 1,5]','(0,5; 1,5)','[0,5; 1,5)','(0,5; 1,5]'];
