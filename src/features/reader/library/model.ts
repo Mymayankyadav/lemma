@@ -7,10 +7,16 @@ export type Layer = 'original' | 'explained' | 'crash';
 export type WrittenLayer = Exclude<Layer, 'original'>;
 export const SCANNED_STRUCTURE_ANCHOR = 'lemma:scanned-pdf';
 
-export function scannedPageCount(anchor?: string | null): number | null {
-  if (anchor === SCANNED_STRUCTURE_ANCHOR) return 0;
-  const match = /^lemma:scanned-pdf:(\d+)$/.exec(anchor ?? '');
-  return match ? Number(match[1]) : null;
+export function scannedPageCount(anchors: Iterable<string | null | undefined>): number | null {
+  let count: number | null = null, legacy: number | null = null;
+  for (const anchor of anchors) {
+    if (anchor === SCANNED_STRUCTURE_ANCHOR) legacy ??= 0;
+    const section = /^lemma:scanned-pdf:section:(\d+):/.exec(anchor ?? '');
+    if (section) count = (count ?? 0) + Number(section[1]);
+    const whole = /^lemma:scanned-pdf:(\d+)$/.exec(anchor ?? '');
+    if (whole) legacy = Math.max(legacy ?? 0, Number(whole[1]));
+  }
+  return count ?? legacy;
 }
 
 export const bookKindNames: Record<BookKind, string> = {
@@ -173,7 +179,7 @@ function savedBooks(data: LibraryData): LibraryBook[] {
       return hasClaudeLayer(chapter, layer) || (items.length > 1 && items.slice(1).every(item => hasClaudeLayer(item, layer)));
     };
     const incomplete = chapters.findIndex(chapter => !complete(chapter, 'explained') || !complete(chapter, 'crash'));
-    const scanPageCount = sections.map(section => scannedPageCount(section.anchor)).find(count => count !== null) ?? null;
+    const scanPageCount = scannedPageCount(sections.map(section => section.anchor));
     return {
       source, kind, sections, chapters, lastRead, written,
       theoremCount: sections.filter(section => theoremKinds.has(section.kind)).length,

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { attachedChatUrl, bookKind, defaultPath, libraryBooks, uploadKind, uploadProblem, type LibrarySource } from '../../../src/features/reader/library/model';
+import { attachedChatUrl, bookKind, defaultPath, libraryBooks, scannedPageCount, SCANNED_STRUCTURE_ANCHOR, uploadKind, uploadProblem, type LibrarySource } from '../../../src/features/reader/library/model';
 import { pdfStructure, readerSectionId, structureRows } from '../../../src/features/reader/library/structure';
 import { parseReaderDocument } from '../../../src/reader/doc';
 
@@ -67,6 +67,15 @@ describe('Library model', () => {
     expect(attachedChatUrl('https://claude.ai/chat/abc-123')).toBe('https://claude.ai/chat/abc-123');
     expect(attachedChatUrl('https://claude.ai.evil.test/chat/abc-123')).toBeNull();
     expect(attachedChatUrl('https://claude.ai/new?q=chat')).toBeNull();
+  });
+
+  it('adds section-level scan counts and still recognizes a legacy whole-book count', () => {
+    const marker = SCANNED_STRUCTURE_ANCHOR;
+    expect(scannedPageCount([`${marker}:section:2:chapter-1`, `${marker}:section:1:chapter-2`, null])).toBe(3);
+    expect(scannedPageCount([`${marker}:3`, `${marker}:3`])).toBe(3);
+    expect(scannedPageCount([`${marker}:section:0:chapter-1`])).toBe(0);
+    expect(scannedPageCount([marker])).toBe(0);
+    expect(scannedPageCount(['ordinary-section'])).toBeNull();
   });
 });
 

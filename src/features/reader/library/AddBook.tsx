@@ -1,11 +1,12 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { FileArchive, FileText, Image, NotebookText, ScrollText } from 'lucide-react';
 import { Link } from 'react-router';
+import { quickCaptureId } from '../../../data/quick-captures/model';
 import { Button, Field } from '../../../ui/v7/Controls';
 import { defaultPath, type PathChoice } from './model';
 
 export type AddRequest = { path: PathChoice } & (
-  { kind: 'file'; file: File } | { kind: 'arxiv'; id: string } | { kind: 'photos'; files: readonly File[] }
+  { kind: 'file'; file: File } | { kind: 'arxiv'; id: string } | { kind: 'photos'; files: readonly File[]; captureId: string }
 );
 type Format = 'pages' | 'latex' | 'markdown' | 'arxiv' | 'photos';
 const choices = [
@@ -29,17 +30,22 @@ export function AddBook({ paths, preferredPath, loading, busy, onAdd }: {
   const [arxiv, setArxiv] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const inputs = useRef<Partial<Record<Format, HTMLInputElement | null>>>({});
+  const photoDraft = useRef<{ pathId: string; captureId: string } | null>(null);
   const path = paths.find(choice => choice.id === defaultPath(paths, selectedPath || preferredPath));
   function choose(choice: Format) {
     setFiles([]);
     setFormat(choice);
+    photoDraft.current = null;
     if (choice !== 'arxiv') inputs.current[choice]?.click();
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !path) return;
     if (format === 'arxiv' && arxiv.trim()) onAdd({ kind: 'arxiv', id: arxiv.trim(), path });
-    else if (format === 'photos' && files.length) onAdd({ kind: 'photos', files, path });
+    else if (format === 'photos' && files.length) {
+      if (photoDraft.current?.pathId !== path.id) photoDraft.current = { pathId: path.id, captureId: quickCaptureId() };
+      onAdd({ kind: 'photos', files, path, captureId: photoDraft.current.captureId });
+    }
     else if (files[0]) onAdd({ kind: 'file', file: files[0], path });
   }
   const canSubmit = !busy && !!path && (format === 'arxiv' ? arxiv.trim().length > 0 : files.length > 0);
@@ -62,7 +68,7 @@ export function AddBook({ paths, preferredPath, loading, busy, onAdd }: {
             multiple={choice.id === 'photos'} disabled={!path || busy} ref={element => { inputs.current[choice.id] = element; }}
             onChange={event => {
               const selected = Array.from(event.target.files ?? []);
-              if (selected.length) { setFiles(selected); setFormat(choice.id); }
+              if (selected.length) { setFiles(selected); setFormat(choice.id); photoDraft.current = null; }
               event.target.value = '';
             }}/>}
         </div>)}

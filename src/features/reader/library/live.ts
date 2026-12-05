@@ -1,21 +1,30 @@
+import { createClient } from '@supabase/supabase-js';
 import { LemmaError } from '../../../data/api';
-import { authGeneration, authOwner } from '../../../data/authBoundary';
+import { authGeneration, authOwner, authSignedOut } from '../../../data/authBoundary';
+import { supabasePublishableKey, supabaseUrl } from '../../../data/env';
 import { liveClient } from '../../../data/live/client';
 import { checked, sourceRow } from '../../../data/live/helpers';
 import type { ReaderGeneratedLayer, ReaderPosition, ReaderProgress, ReaderSection } from '../../../data/reader';
 import type { IngestResult } from '../../../pdf/ingest';
 import { MAX_SOURCE_FILE_BYTES } from '../../../pdf/validate';
+import { readerOriginal } from '../../../../supabase/functions/reader-import/original';
 import type { LibraryData, LibrarySource, PositionSummary } from './model';
 
 export async function libraryOwner() {
-  const db = liveClient();
-  const { data: { session }, error } = await db.auth.getSession();
+  const { data: { session }, error } = await liveClient().auth.getSession();
   if (error || !session) throw new LemmaError('auth', 'Sign in to open your Library.');
   const userId = session.user.id, generation = authGeneration();
   const verify = () => {
-    if (authGeneration() !== generation || (authOwner() !== null && authOwner() !== userId))
+    if (authSignedOut() || authGeneration() !== generation || (authOwner() !== null && authOwner() !== userId))
       throw new LemmaError('auth', 'The signed-in account changed.');
   };
+  verify();
+  if (!supabaseUrl || !supabasePublishableKey) throw new LemmaError('server', 'Lemma Supabase configuration is missing');
+  // Use the verified bearer for every request, even if the SDK session changes while an import is in flight.
+  const db = createClient(supabaseUrl, supabasePublishableKey, {
+    accessToken: async () => session.access_token,
+    global: { fetch: (input, init) => { verify(); return fetch(input, init); } },
+  });
   return { db, userId, verify };
 }
 type LibraryOwner = Awaited<ReturnType<typeof libraryOwner>>;
@@ -43,15 +52,18 @@ export async function liveSource(id: string): Promise<LibrarySource> {
   return librarySource(row);
 }
 
-async function lastRead(context: LibraryOwner, position: Pick<ReaderPosition, 'id' | 'source_id' | 'layer'>): Promise<PositionSummary | null> {
+type ReadQuery = { table: 'reader_positions' | 'reader_progress'; ids: string[] };
+
+async function lastRead(context: LibraryOwner, { table, ids }: ReadQuery) {
   const { db, userId } = context;
-  // OS-L29 records each position change in the action journal, including its device-independent time.
-  const result = await db.from('action_changes').select('actions!inner(created_at)')
-    .eq('actions.user_id', userId).eq('table_name', 'reader_positions')
-    .eq('row_pk', JSON.stringify({ user_id: userId, id: position.id })).not('new', 'is', null)
-    .order('action_no', { ascending: false }).limit(1);
-  const row = (checked(result) as unknown as { actions: { created_at: string } }[])[0];
-  return row ? { sourceId: position.source_id, layer: position.layer, readAt: row.actions.created_at } : null;
+  // The action journal timestamps positions and progress across devices.
+  const query = db.from('action_changes').select('row_pk,actions!inner(created_at)')
+    .eq('actions.user_id', userId).eq('table_name', table).not('new', 'is', null);
+  if (ids.length === 1) query.eq('row_pk', JSON.stringify({ user_id: userId, id: ids[0] }));
+  else query.in('row_pk->>id', ids);
+  const result = await query.order('action_no', { ascending: false }).limit(1);
+  const [row] = checked(result) as unknown as { row_pk: { id: string }; actions: { created_at: string } }[];
+  return row ? { id: row.row_pk.id, time: row.actions.created_at } : null;
 }
 
 export async function liveLibrary(): Promise<LibraryData> {
@@ -68,28 +80,59 @@ export async function liveLibrary(): Promise<LibraryData> {
         .eq('cleared', false).eq('stale', false).order('id').range(first, last)),
     allRows<Pick<ReaderPosition, 'id' | 'source_id' | 'layer'>>((first, last) =>
       db.from('reader_positions').select('id,source_id,layer').eq('user_id', userId).order('id').range(first, last)),
-    allRows<Pick<ReaderProgress, 'section_id' | 'layer' | 'status'>>((first, last) =>
-      db.from('reader_progress').select('section_id,layer,status').eq('user_id', userId).order('id').range(first, last)),
+    allRows<Pick<ReaderProgress, 'id' | 'source_id' | 'section_id' | 'layer' | 'status'>>((first, last) =>
+      db.from('reader_progress').select('id,source_id,section_id,layer,status').eq('user_id', userId).order('id').range(first, last)),
   ]);
   const visible = new Set(sources.map(source => source.id as string));
-  const readPositions: PositionSummary[] = [];
-  const readable = positions.filter(position => visible.has(position.source_id));
-  for (let offset = 0; offset < readable.length; offset += 8) {
-    verify();
-    const read = await Promise.all(readable.slice(offset, offset + 8).map(position => lastRead(context, position)));
-    readPositions.push(...read.filter(position => position !== null));
+  const visibleSections = new Set(sections.filter(section => visible.has(section.source_id)).map(section => section.id));
+  const visiblePositions = positions.filter(position => visible.has(position.source_id));
+  const visibleProgress = progress.filter(row => visibleSections.has(row.section_id));
+  const queries: ReadQuery[] = visiblePositions.map(({ id }) => ({ table: 'reader_positions', ids: [id] }));
+  const progressBySource = new Map<string, string[]>();
+  for (const { id, source_id, status } of visibleProgress) {
+    if (status === 'unread' || status === 'skipped') continue;
+    const previous = progressBySource.get(source_id);
+    if (previous) previous.push(id);
+    else progressBySource.set(source_id, [id]);
   }
+  // Only the most recent progress in each group is needed to rank the book.
+  for (const ids of progressBySource.values()) {
+    for (let offset = 0; offset < ids.length; offset += 48) {
+      queries.push({ table: 'reader_progress', ids: ids.slice(offset, offset + 48) });
+    }
+  }
+  const times = { reader_positions: new Map<string, string>(), reader_progress: new Map<string, string>() };
+  for (let offset = 0; offset < queries.length; offset += 8) {
+    verify();
+    await Promise.all(queries.slice(offset, offset + 8).map(async query => {
+      const match = await lastRead(context, query);
+      if (match) times[query.table].set(match.id, match.time);
+    }));
+  }
+  const readPositions: PositionSummary[] = visiblePositions.flatMap(({ id, source_id, layer }) => {
+    const readAt = times.reader_positions.get(id);
+    return readAt ? [{ sourceId: source_id, layer, readAt }] : [];
+  });
   verify();
   return {
     sources: sources.map(librarySource),
     sections: sections.map(row => ({ id: row.id, sourceId: row.source_id, parentId: row.parent_id, kind: row.kind, ord: row.ord, title: row.title, anchor: row.anchor })),
     layers: layers.map(row => ({ sectionId: row.section_id, layer: row.layer, author: row.author, stale: row.stale })),
     positions: readPositions,
-    progress: progress.map(row => ({ sectionId: row.section_id, layer: row.layer, state: row.status })),
+    progress: visibleProgress.map(row => ({ sectionId: row.section_id, layer: row.layer, state: row.status,
+      readAt: times.reader_progress.get(row.id) })),
   };
 }
 
-export type IndexedPages = IngestResult & { transcribedCount: number };
+export async function sourceSectionAnchors(sourceId: string): Promise<(string | null)[]> {
+  const { db, userId, verify } = await libraryOwner();
+  const rows = await allRows<Pick<ReaderSection, 'anchor'>>((first, last) => db.from('reader_sections').select('anchor')
+    .eq('user_id', userId).eq('source_id', sourceId).eq('active', true).order('id').range(first, last));
+  verify();
+  return rows.map(row => row.anchor);
+}
+
+export type IndexedPages = IngestResult & { transcribedPages: number[] };
 
 export async function existingPages(source: LibrarySource): Promise<IndexedPages> {
   const { db, userId, verify } = await libraryOwner();
@@ -98,7 +141,7 @@ export async function existingPages(source: LibrarySource): Promise<IndexedPages
   verify();
   const pageCount = Math.max(source.pageCount ?? 0, pages.at(-1)?.page ?? 0);
   return { pageCount, outline: source.outline, hasText: pages.some(page => !!page.body.trim()),
-    transcribedCount: pages.filter(page => !!page.transcribed_at).length,
+    transcribedPages: pages.filter(page => !!page.transcribed_at).map(page => page.page),
     pages: pages.map(({ page, label, body }) => ({ page, label: label ?? String(page), body })) };
 }
 
@@ -113,7 +156,9 @@ export async function originalFile(source: LibrarySource): Promise<File | null> 
   const { data, error } = await db.storage.from('sources').download(path);
   verify();
   if (error || !data) throw new LemmaError('server', 'Could not open the original upload. Try again.');
-  return new File([data], source.filename, { type: data.type });
+  const original = await readerOriginal(data, source.filename);
+  verify();
+  return new File([original], source.filename, { type: original.type });
 }
 
 export async function invokeArxiv(id: string, pathId: string): Promise<string> {

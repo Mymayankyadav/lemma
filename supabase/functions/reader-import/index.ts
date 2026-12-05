@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0';
 import { ImportProblem } from './arxiv.ts';
 import { readerImport } from './handler.ts';
+import { SourceUploadTooLarge } from './original.ts';
 import { IMPORT_QUOTA_RESOURCE, reserveImport, type ImportReceipts } from './rate.ts';
 import { SourceUploadConflict, storeOriginal } from './source.ts';
 
@@ -64,6 +65,7 @@ Deno.serve(readerImport({
       });
     } catch (error) {
       if (error instanceof SourceUploadConflict) throw new ImportProblem(409, error.message);
+      if (error instanceof SourceUploadTooLarge) throw new ImportProblem(413, error.message);
       throw unavailable();
     }
   },

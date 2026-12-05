@@ -1,9 +1,12 @@
 import type { ReaderSectionInput } from '../../../data/reader';
 import { MAX_SOURCE_FILE_BYTES } from '../../../pdf/validate';
-import { parseReaderPdf, type ReaderBlock, type ReaderDocument, type ReaderInline, type ReaderSection } from '../../../reader/doc';
+import { MAX_READER_SECTIONS, parseReaderPdf, type ReaderBlock, type ReaderDocument, type ReaderInline, type ReaderSection } from '../../../reader/doc';
 import type { IngestResult } from '../../../pdf/ingest';
+import { SCANNED_STRUCTURE_ANCHOR } from './model';
 
 const CONTENT_LIMIT = 60_000;
+const SCAN_CHILD_ORDER = 2_000_000_000;
+const SCAN_ORDER_PAGES = Math.floor(SCAN_CHILD_ORDER / MAX_READER_SECTIONS);
 const theoremKinds = new Set(['theorem', 'definition', 'lemma', 'proposition', 'corollary']);
 
 function codeFence(code: string, minimum: number) {
@@ -107,37 +110,76 @@ function theoremBlocks(blocks: ReaderBlock[]): Extract<ReaderBlock, { type: 'the
   ]);
 }
 
-export async function structureRows(document: ReaderDocument, sourceId: string): Promise<ReaderSectionInput[]> {
+export async function structureRows(document: ReaderDocument, sourceId: string, scan = false): Promise<ReaderSectionInput[]> {
   const drafts: (Omit<ReaderSectionInput, 'id' | 'parent_id'> & { key: string; parent: string | null })[] = [];
+  const matches = new Map<string, number>();
+
+  // A later transcription can reveal a heading in front of the first saved chapter.
+  // Key scanned headings by their own page and heading rather than their parser position.
+  function scanKey(page: number | undefined, kind: string, label: string | undefined, title: string) {
+    const identity = JSON.stringify([page, kind, label, title]);
+    const copy = matches.get(identity) ?? 0;
+    matches.set(identity, copy + 1);
+    return `scan:${identity}:${copy}`;
+  }
 
   function visit(sections: ReaderSection[], parent: string | null) {
-    for (const [ord, section] of sections.entries()) {
+    const usePageOrder = scan && sections.every(section => (section.pageFrom ?? 1) <= SCAN_ORDER_PAGES);
+    const pageOrders = new Map<number, number>();
+    for (const [index, section] of sections.entries()) {
       const title = section.title.trim() || document.title?.trim() || 'Text';
       const [body, ...continued] = splitBody(blocksText(section.blocks));
+      const page = section.pageFrom ?? 1;
+      const label = section.number ?? section.label;
+      const key = scan ? scanKey(section.pageFrom, section.kind, label, title) : section.id;
+      const onPage = pageOrders.get(page) ?? 0;
+      pageOrders.set(page, onPage + 1);
+      const ord = usePageOrder ? (page - 1) * MAX_READER_SECTIONS + onPage : index;
       drafts.push({
-        key: section.id, parent, ord, kind: section.kind, title, body,
-        label: section.number ?? section.label ?? null,
-        anchor: section.label ?? section.id,
+        key, parent, ord, kind: section.kind, title, body,
+        label: label ?? null,
+        anchor: section.label ?? key,
         page_from: section.pageFrom ?? null,
         page_to: section.pageFrom === undefined ? null : section.pageTo ?? section.pageFrom,
         words: section.words, minutes: section.minutes,
       });
-      visit(section.children, section.id);
+      visit(section.children, key);
+      const childOrder = scan ? SCAN_CHILD_ORDER : section.children.length;
       for (const [i, part] of continued.entries()) drafts.push({
-        key: `${section.id}-continued-${i}`, parent: section.id, ord: section.children.length + i,
+        key: `${key}-continued-${i}`, parent: key, ord: childOrder + i,
         kind: 'other', title: `${title} (continued)`, body: part,
       });
-      for (const [i, block] of theoremBlocks(section.blocks).entries()) drafts.push({
-        key: block.id, parent: section.id, ord: section.children.length + continued.length + i,
-        kind: block.kind, title: heading(block), label: block.number ?? null, anchor: block.id,
-        body: splitBody(blocksText(block.blocks))[0], page_from: block.page ?? null, page_to: block.page ?? null,
-      });
+      for (const [i, block] of theoremBlocks(section.blocks).entries()) {
+        const title = heading(block);
+        const blockKey = scan ? scanKey(block.page, block.kind, block.number, title) : block.id;
+        drafts.push({
+          key: blockKey, parent: key, ord: childOrder + continued.length + i,
+          kind: block.kind, title, label: block.number ?? null, anchor: blockKey,
+          body: splitBody(blocksText(block.blocks))[0], page_from: block.page ?? null, page_to: block.page ?? null,
+        });
+      }
     }
   }
 
   visit(document.sections, null);
   const ids = new Map(await Promise.all(drafts.map(async ({ key }) => [key, await readerSectionId(sourceId, key)] as const)));
   return drafts.map(({ key, parent, ...row }) => ({ ...row, id: ids.get(key)!, parent_id: parent ? ids.get(parent)! : null }));
+}
+
+/** Record each transcribed page once so a later batch leaves unrelated section anchors intact. */
+export function markScanSections(sections: ReaderSectionInput[], transcribedPages: number[]) {
+  const starts = sections.filter(section => section.page_from != null && !theoremKinds.has(section.kind))
+    .sort((a, b) => a.page_from! - b.page_from!);
+  const ordered = starts.length ? starts : sections.slice(0, 1);
+  const counts = ordered.map(() => 0);
+  let index = 0;
+  for (const page of transcribedPages) {
+    while (index + 1 < ordered.length && page >= ordered[index + 1].page_from!) index++;
+    counts[index]++;
+  }
+  for (const [i, section] of ordered.entries()) {
+    section.anchor = `${SCANNED_STRUCTURE_ANCHOR}:section:${counts[i]}:${section.anchor ?? ''}`;
+  }
 }
 
 /** Searchable text for legacy source pages when the native file is EPUB or a LaTeX archive. */

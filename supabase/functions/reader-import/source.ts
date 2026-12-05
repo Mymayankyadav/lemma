@@ -1,10 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { sourcePdf, type ReaderOriginalExtension } from './original.ts';
 
-export const readerOriginalFormats = {
-  pdf: 'application/pdf', epub: 'application/epub+zip', zip: 'application/zip',
-  'tar.gz': 'application/gzip', 'tex.gz': 'application/gzip', tex: 'text/x-tex',
-} as const;
-export type ReaderOriginalExtension = keyof typeof readerOriginalFormats;
+export type { ReaderOriginalExtension } from './original.ts';
 
 export interface SourceText {
   pageCount: number;
@@ -51,6 +48,7 @@ export async function saveSourceText(db: SupabaseClient, owner: string, sourceId
 export async function storeOriginal(
   db: SupabaseClient, owner: string, pathId: string, upload: OriginalUpload, extracted?: SourceText,
 ) {
+  const stored = sourcePdf(upload.file, upload.extension);
   const sha = await sourceHash(upload.file);
   const existing = checked(await db.from('sources').select('id,status').eq('user_id', owner)
     .eq('project_id', pathId).eq('sha256', sha).limit(1));
@@ -61,12 +59,12 @@ export async function storeOriginal(
 
   const title = upload.title.trim().slice(0, 120) || 'Untitled source';
   const sourceId = crypto.randomUUID();
-  const path = `${owner}/${sourceId}.${upload.extension}`;
+  const path = `${owner}/${sourceId}.pdf`;
   const bucket = db.storage.from('sources');
   // Upload against an existing rows-based reservation so the ordinary source lifecycle can recover it.
   const inserted = await db.from('sources').insert({ id: sourceId, user_id: owner, project_id: pathId,
     title, filename: upload.filename, kind: 'book',
-    bytes: upload.file.size, sha256: sha, status: 'uploading', has_text: false,
+    bytes: stored.size, sha256: sha, status: 'uploading', has_text: false,
   }).select('id').single();
   if (inserted.error?.code === '23505') {
     const duplicate = checked(await db.from('sources').select('id,status').eq('user_id', owner)
@@ -81,10 +79,10 @@ export async function storeOriginal(
         .eq('project_id', pathId).eq('sha256', sha).maybeSingle();
       if (reserved.data?.status !== 'uploading') checked(inserted);
     }
-    const result = await bucket.upload(path, upload.file, { upsert: false, contentType: readerOriginalFormats[upload.extension] });
+    const result = await bucket.upload(path, stored, { upsert: false, contentType: 'application/pdf' });
     if (result.error) {
       const info = await bucket.info(path);
-      if (info.error || info.data?.size !== upload.file.size) throw new Error(result.error.message);
+      if (info.error || info.data?.size !== stored.size) throw new Error(result.error.message);
     }
     checked(await db.from('sources').update({ storage_path: path, status: 'extracting' })
       .eq('user_id', owner).eq('id', sourceId).select('id').single());

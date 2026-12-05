@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { createClient } from '@supabase/supabase-js';
 import { arxivId, downloadArxiv, MAX_ARXIV_BYTES } from '../../../supabase/functions/reader-import/arxiv';
 import { readerImport } from '../../../supabase/functions/reader-import/handler';
+import { readerOriginal } from '../../../supabase/functions/reader-import/original';
 import { reserveImport, type ImportReceipts } from '../../../supabase/functions/reader-import/rate';
 import { saveSourceText, storeOriginal } from '../../../supabase/functions/reader-import/source';
 
@@ -174,11 +175,15 @@ it('indexes a dense PDF page within the existing source-page character limit', a
 it('recovers a committed source reservation when its response is lost', async () => {
   let row: { id: string; status: string; sha256: string } | null = null;
   let storedPath = '';
+  let stored: Blob | undefined;
   const fetch: typeof globalThis.fetch = async (request, init) => {
     const url = new URL(String(request));
     const method = init?.method ?? 'GET';
     if (url.pathname.startsWith('/storage/')) {
       storedPath = url.pathname;
+      const body = init?.body;
+      if (body instanceof FormData) stored = [...body.values()].find(value => value instanceof Blob);
+      if (!stored || stored.type !== 'application/pdf') return Response.json({ message: 'Only PDFs are accepted.' }, { status: 415 });
       return Response.json({ Key: storedPath });
     }
     if (method === 'POST') {
@@ -196,6 +201,8 @@ it('recovers a committed source reservation when its response is lost', async ()
   const id = await storeOriginal(db, userId, pathId, {
     file: new Blob([paper]), filename: 'paper.tex', extension: 'tex', title: 'Paper',
   });
-  expect(row).toMatchObject({ id, status: 'ready', user_id: userId, project_id: pathId });
-  expect(storedPath).toBe(`/storage/v1/object/sources/${userId}/${id}.tex`);
+  expect(row).toMatchObject({ id, status: 'ready', user_id: userId, project_id: pathId, bytes: stored?.size,
+    storage_path: `${userId}/${id}.pdf`, filename: 'paper.tex' });
+  expect(storedPath).toBe(`/storage/v1/object/sources/${userId}/${id}.pdf`);
+  expect(await (await readerOriginal(stored!, 'paper.tex')).text()).toBe(paper);
 });

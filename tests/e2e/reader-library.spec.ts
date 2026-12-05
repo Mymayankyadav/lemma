@@ -1,5 +1,6 @@
 import { readFile, truncate, writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { sourcePdf } from '../../supabase/functions/reader-import/original';
 import { liveTutorFixtureResponse, prepareLiveTutor } from './helpers/live-tutor';
 
 const viewports = [{ width: 390, height: 844 }, { width: 1180, height: 820 }];
@@ -63,8 +64,9 @@ for (const viewport of viewports) {
     test('imports an arXiv link through the function and saves the real parsed structure', async ({ page }) => {
       const { owner, projectId, payload } = await prepareLiveTutor(page);
       const sourceId = '7450f258-e26b-4b67-b2ff-ae663e5c7bd0', id = '2411.04120';
-      const filename = `arXiv ${id}.zip`, object = `${owner}/${sourceId}.zip`;
+      const filename = `arXiv ${id}.zip`, object = `${owner}/${sourceId}.pdf`;
       const zip = await readFile('tests/fixtures/reader/two-files.zip');
+      const pdf = Buffer.from(await sourcePdf(new Blob([zip]), 'zip').arrayBuffer());
       const path = { id: projectId, title: 'Logic', slug: 'logic', status: 'active', system: false };
       payload['rpc/project_summaries'] = [path];
       payload.sources = [];
@@ -76,14 +78,14 @@ for (const viewport of viewports) {
         ++paperCalls;
         expect(route.request().postDataJSON()).toEqual({ arxiv: `https://arxiv.org/abs/${id}`, pathId: projectId });
         payload.sources = [{ id: sourceId, user_id: owner, project_id: projectId, title: `arXiv ${id}`, short: 'paper',
-          filename, bytes: zip.length, storage_path: object, page_count: null, status: 'ready', has_text: false,
+          filename, bytes: pdf.length, storage_path: object, page_count: null, status: 'ready', has_text: false,
           outline: [], created_at: '2026-12-05T00:00:00Z', projects: path }];
         await route.fulfill({ status: 201, json: { sourceId } });
       });
       await page.route('**/storage/v1/**', async route => {
         expect(new URL(route.request().url()).pathname).toBe(`/storage/v1/object/sources/${object}`);
         ++downloaded;
-        await route.fulfill({ contentType: 'application/zip', body: zip });
+        await route.fulfill({ contentType: 'application/pdf', body: pdf });
       });
       await page.route('**/rest/v1/**', async route => {
         const request = route.request(), key = new URL(request.url()).pathname.replace('/rest/v1/', '');
@@ -131,20 +133,76 @@ test('first Read from a Path structures an existing source', async ({ page }) =>
   await expect(preparation.getByText('Structure found', { exact: true })).toBeVisible();
 });
 
+test('uses saved reading progress for Continue even without a position', async ({ page }) => {
+  const { owner, projectId, payload } = await prepareLiveTutor(page);
+  const project = { id: projectId, slug: 'logic', title: 'Logic', status: 'active', system: false };
+  const sources = [
+    { id: '10000000-0000-4000-8000-000000000001', title: 'Progress only' },
+    { id: '10000000-0000-4000-8000-000000000002', title: 'Earlier position' },
+  ];
+  const [progressSource, positionSource] = sources;
+  const sectionIds = ['30000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003'];
+  const progressIds = ['40000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000002'];
+  const positionId = '50000000-0000-4000-8000-000000000001';
+  const progressDate = '2026-12-05T12:30:00+00:00', positionDate = '2026-12-04T12:30:00+00:00';
+  payload['rpc/project_summaries'] = [project];
+  payload.sources = sources.map(source => ({ ...source, user_id: owner, project_id: projectId, filename: `${source.title}.pdf`,
+    projects: project, page_count: 2, status: 'ready', has_text: true, outline: [], created_at: positionDate }));
+  payload.reader_sections = sectionIds.map((id, index) => ({ id, source_id: index < 2 ? progressSource.id : positionSource.id,
+    parent_id: null, ord: index, kind: 'section', title: 'Introduction' }));
+  payload.reader_progress = progressIds.map((id, index) => ({ id, source_id: progressSource.id, section_id: sectionIds[index],
+    layer: 'original', status: 'done' }));
+  payload.reader_positions = [{ id: positionId, source_id: positionSource.id, layer: 'original' }];
+  await page.route('**/rest/v1/**', async route => {
+    const request = route.request(), url = new URL(request.url()), key = url.pathname.replace('/rest/v1/', '');
+    if (key === 'action_changes') {
+      expect(url.searchParams.get('actions.user_id')).toBe(`eq.${owner}`);
+      const progress = url.searchParams.get('table_name') === 'eq.reader_progress';
+      if (progress) expect(url.searchParams.get('row_pk->>id')).toBe(`in.(${progressIds.join(',')})`);
+      else expect(url.searchParams.get('row_pk')).toBe(`eq.${JSON.stringify({ user_id: owner, id: positionId })}`);
+      return route.fulfill({ json: [{ row_pk: { id: progress ? progressIds[1] : positionId },
+        actions: { created_at: progress ? progressDate : positionDate } }] });
+    }
+    return route.fulfill({ json: liveTutorFixtureResponse(payload, key, request.headers().accept) });
+  });
+
+  await page.goto(`./?demo=0&flags=${flags}#/read`);
+  const recent = page.getByRole('region', { name: 'Continue' }).getByRole('link');
+  await expect(recent.nth(0)).toContainText(progressSource.title);
+  await expect(recent.nth(1)).toContainText(positionSource.title);
+  const row = page.getByRole('region', { name: 'All books' }).getByRole('link', { name: /Progress only/ });
+  await expect(row).toContainText('100% read');
+  await expect(row.locator('time')).toHaveAttribute('datetime', progressDate);
+});
+
 test('hands page photos to the existing transcription flow with the chosen Path', async ({ page }) => {
   await page.goto(`./?demo=1&flags=${flags}#/read`);
   const select = page.getByLabel('Add to Path');
   await select.selectOption('project-topology');
-  const pixels = await page.evaluate(() => {
+  const photoInput = page.getByLabel('Photos of pages file', { exact: true });
+  const largeJpegBytes = await photoInput.evaluate(async (input: HTMLInputElement) => {
     const canvas = document.createElement('canvas');
-    canvas.width = 4;
-    canvas.height = 6;
-    return canvas.toDataURL('image/png').split(',')[1];
+    canvas.width = canvas.height = 2400;
+    const context = canvas.getContext('2d')!;
+    const pixels = context.createImageData(canvas.width, canvas.height);
+    let seed = 19;
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+      pixels.data[i] = seed & 255;
+      pixels.data[i + 1] = (seed >>> 8) & 255;
+      pixels.data[i + 2] = (seed >>> 16) & 255;
+      pixels.data[i + 3] = 255;
+    }
+    context.putImageData(pixels, 0, 0);
+    const photo = await new Promise<Blob>(resolve => canvas.toBlob(file => resolve(file!), 'image/png'));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([photo], 'page.png', { type: 'image/png' }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    const jpeg = await new Promise<Blob>(resolve => canvas.toBlob(file => resolve(file!), 'image/jpeg', .9));
+    return jpeg.size;
   });
-  await page.getByLabel('Photos of pages file', { exact: true }).setInputFiles({
-    name: 'page.png', mimeType: 'image/png',
-    buffer: Buffer.from(pixels, 'base64'),
-  });
+  expect(largeJpegBytes).toBeGreaterThan(4 * 1024 * 1024);
   await page.getByRole('button', { name: 'Save photos' }).click();
   const chat = page.getByRole('link', { name: 'Open Claude to transcribe' });
   await expect(chat).toBeVisible();
@@ -155,4 +213,8 @@ test('hands page photos to the existing transcription flow with the chosen Path'
   expect(url.origin).toBe('https://claude.ai');
   expect(url.searchParams.get('q')).toMatch(/quick_capture_file.*save_pages for source photos on the Path topology/);
   expect(url.searchParams.get('q')).toContain('Set client to claude');
+  const [capture] = await page.evaluate(() => JSON.parse(sessionStorage.getItem('lemma.v7.demo.quick-captures.v1') ?? '[]'));
+  expect(url.searchParams.get('q')).toContain(`${capture.id}.${capture.attachments[0].id}`);
+  expect(capture.attachments[0].mime).toBe('image/jpeg');
+  expect(capture.attachments[0].bytes).toBeLessThanOrEqual(4 * 1024 * 1024);
 });
