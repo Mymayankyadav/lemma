@@ -66,12 +66,13 @@ try {
     [question(),question()], [question({kind:'essay'})], [question({prompt:''})], [question({explanation:1})],
     [question({options:['a']})], [question({options:Array.from({length:9},(_,i)=>''+i)})], [question({options:['a','a']})],
     [question({answer:'c'})], [question({kind:'msq',answer:['a','a']})], [question({kind:'msq',answer:[]})],
-    [question({kind:'short',answer:5})], [question({anchor:{exact:'missing context'}})],
+    [question({kind:'short',answer:5})], [question({kind:'short',options:undefined})],
+    [question({anchor:{exact:'missing context'}})],
   ];
   for (const questions of wrongQuestions) await assert.rejects(write('reader_checks','create',0,{section_id:s.id,questions}),{code:'23514'});
   const correctQuestions = [
     question(),question({id:'msq',kind:'msq',options:['a','b','c'],answer:['a','b']}),
-    question({id:'short',kind:'short',options:undefined,answer:'Linearly independent'}),
+    question({id:'short',kind:'short',answer:'Linearly independent'}),
     ...Array.from({length:7},(_,i)=>question({id:'extra'+i,options:['a','b','c','d','e','f','g','h']})),
   ];
   const check = await write('reader_checks','create',0,{section_id:s.id,questions:correctQuestions});
@@ -94,8 +95,21 @@ try {
   await assert.rejects(write('reader_plans','create',0,{...plan,blocks:[block],ends_at:'infinity'}),{code:'23514'});
   const p = await write('reader_plans','create',0,{...plan,blocks:[block]});
   await assert.rejects(write('reader_checks','create',0,{plan_id:p.changed[0].id,block_id:'missing',questions:[question()]}),{code:'P0002'});
-  await write('reader_checks','create',0,{plan_id:p.changed[0].id,block_id:block.id,questions:[question()]});
-  await assert.rejects(write('reader_plans','update',2,{blocks:[{...block,id:'different'}]},{id:p.changed[0].id}),{code:'23503'});
+  const blockCheck = await write('reader_checks','create',0,{plan_id:p.changed[0].id,block_id:block.id,questions:[question()]});
+  await write('reader_check_answers','answer',0,{answer:'a'},{check_id:blockCheck.changed[0].id,question_id:'q1'});
+  const retainedBlock = await write('reader_plans','update',2,{blocks:[{...block,state:'doing'}]},{id:p.changed[0].id});
+  assert.equal(retainedBlock.changed[0].version,3);
+  assert.equal(await f.value("select blocks->0->>'check_id' as value from public.reader_plans where id=$1",[p.changed[0].id]),
+    blockCheck.changed[0].id);
+  const removedBlock = await write('reader_plans','update',3,{blocks:[{...block,id:'different'}]},{id:p.changed[0].id});
+  assert.equal(await f.value('select count(*)::int as value from public.reader_check_answers where check_id=$1',
+    [blockCheck.changed[0].id]),0);
+  const undoneBlock = await f.undo(owner,removedBlock.actionNo);
+  assert.equal(await f.value('select count(*)::int as value from public.reader_check_answers where check_id=$1',
+    [blockCheck.changed[0].id]),1);
+  await f.undo(owner,undoneBlock.as);
+  assert.equal(await f.value('select count(*)::int as value from public.reader_check_answers where check_id=$1',
+    [blockCheck.changed[0].id]),0);
 
   const ask = {...position,anchor:quote,question:'q'.repeat(4000)};
   const turn = await write('reader_turns','ask',0,ask);
