@@ -191,12 +191,14 @@ export function splitTex(
     ) {
       const cursor = new TexCursor(source)
       cursor.index = tokens.lastIndex
-      if (separator === 'row') cursor.argument('[')
-      parts.push({
-        text: source.slice(start, match.index),
-        start,
-        separator: source.slice(match.index, cursor.index),
-      })
+      let spelling = match[0]
+      if (separator === 'row') {
+        if (source[cursor.index] === '*') cursor.index++
+        const spacing = cursor.index
+        if (source[cursor.index] === '[') cursor.argument('[')
+        spelling += source.slice(spacing, cursor.index)
+      }
+      parts.push({ text: source.slice(start, match.index), start, separator: spelling })
       start = tokens.lastIndex = cursor.index
     }
   }

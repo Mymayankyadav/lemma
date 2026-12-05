@@ -4,7 +4,18 @@ import { safeLink } from './paths'
 import type { ReaderInline, ReferenceStyle } from './types'
 
 export const MAX_TEX_DEPTH = 40
-type Footnote = (source: TexCursor) => ReaderInline
+export type TexFootnote = (source: TexCursor) => ReaderInline
+export const texMacroCommands = new Set(['newcommand', 'renewcommand', 'DeclareMathOperator', 'def'])
+
+export interface TexInlineContext {
+  builder: DocumentBuilder
+  inline: (tex: string, display?: boolean) => ReaderInline
+  hasMacro: (name: string) => boolean
+  macro: (cursor: TexCursor, command: string, starred: boolean) => void
+  scope: <T>(work: () => T) => T
+  footnote?: TexFootnote
+  consume?: (cursor: TexCursor, command: string) => boolean
+}
 
 const symbols: Readonly<Record<string, string>> = {
   '%': '%',
@@ -61,16 +72,11 @@ export const texReferenceCommands: Readonly<Record<string, ReferenceStyle>> = {
   cite: 'cite',
 }
 
-export function inlineTex(
-  input: string | TexCursor,
-  builder: DocumentBuilder,
-  depth = 0,
-  footnote?: Footnote,
-): ReaderInline[] {
+export function inlineTex(input: string | TexCursor, context: TexInlineContext, depth = 0): ReaderInline[] {
   const cursor = typeof input === 'string' ? new TexCursor(input) : input
   const { source } = cursor
   if (depth >= MAX_TEX_DEPTH) {
-    builder.warn('LaTeX nesting limit reached.')
+    context.builder.warn('LaTeX nesting limit reached.')
     return textInline(source.slice(cursor.index))
   }
   const result: ReaderInline[] = []
@@ -84,7 +90,7 @@ export function inlineTex(
     if (token[0] === '\\') {
       cursor.index--
       const command = cursor.command()
-      if (command) result.push(...texInlineCommand(cursor, command, builder, depth, footnote))
+      if (command) result.push(...texInlineCommand(cursor, command, context, depth))
       else {
         cursor.index++
         result.push(...textInline('\\'))
@@ -93,14 +99,13 @@ export function inlineTex(
       const display = source[cursor.index] === '$'
       if (display) cursor.index++
       const value = cursor.math(display ? '$$' : '$', !display)
-      if (value !== undefined)
-        result.push({ type: 'math', tex: value.trim(), ...(display ? { display: true } : {}) })
+      if (value !== undefined) result.push(context.inline(value, display))
       else result.push(...textInline(display ? '$$' : '$'))
     } else if (token[0] === '~') result.push(...textInline(' '))
     else if (token[0] === '{') {
       cursor.index--
       const group = cursor.argumentCursor()
-      if (group !== undefined) result.push(...inlineTex(group, builder, depth + 1, footnote))
+      if (group !== undefined) result.push(...context.scope(() => inlineTex(group, context, depth + 1)))
       else {
         cursor.index++
         result.push(...textInline('{'))
@@ -113,15 +118,15 @@ export function inlineTex(
 export function texInlineCommand(
   cursor: TexCursor,
   command: string,
-  builder: DocumentBuilder,
+  context: TexInlineContext,
   depth: number,
-  footnote?: Footnote,
 ): ReaderInline[] {
+  const { builder, footnote, inline, macro, scope } = context
+  if (context.consume?.(cursor, command)) return []
   if (Object.hasOwn(symbols, command)) return textInline(symbols[command])
   if (command === '(' || command === '[') {
     const tex = cursor.math(command === '(' ? '\\)' : '\\]', command === '(')
-    if (tex !== undefined)
-      return [{ type: 'math', tex: tex.trim(), ...(command === '[' ? { display: true } : {}) }]
+    if (tex !== undefined) return [inline(tex, command === '[')]
     builder.warn('Unclosed LaTeX math delimiter.')
     return textInline('\\' + command)
   }
@@ -134,13 +139,17 @@ export function texInlineCommand(
   if (emphasis.has(command)) {
     const argument = cursor.argumentCursor()
     if (argument === undefined) return textInline('\\' + command)
-    const content = inlineTex(argument, builder, depth + 1, footnote)
+    const content = scope(() => inlineTex(argument, context, depth + 1))
     if (command === 'texttt') return [{ type: 'code', text: plainText(content) }]
     if (command === 'textbf') return [{ type: 'strong', content }]
     if (['emph', 'textit', 'textsl'].includes(command)) return [{ type: 'emphasis', content }]
     return content
   }
   const name = command.replace(/\*$/, '')
+  if (texMacroCommands.has(name)) {
+    macro(cursor, name, command.endsWith('*'))
+    return []
+  }
   if (Object.hasOwn(texReferenceCommands, name)) {
     const before = name === 'cite' ? cursor.argument('[') : undefined
     const after = before === undefined ? undefined : cursor.argument('[')
@@ -155,20 +164,20 @@ export function texInlineCommand(
       .filter(Boolean)
     const result: ReaderInline[] = []
     if (before !== undefined && after !== undefined)
-      result.push(...inlineTex(before + ' ', builder, depth + 1, footnote))
+      result.push(...scope(() => inlineTex(before + ' ', context, depth + 1)))
     keys.forEach((key, i) => {
       if (i > 0) result.push(...textInline(', '))
       result.push(builder.reference(texReferenceCommands[name], key, '\\' + name + '{' + key + '}'))
     })
     const note = after ?? before
-    if (note) result.push(...inlineTex(', ' + note, builder, depth + 1, footnote))
+    if (note) result.push(...scope(() => inlineTex(', ' + note, context, depth + 1)))
     return result
   }
   if (command === 'href' || command === 'url') {
     const argument = cursor.argument()
     if (argument === undefined) return textInline('\\' + command)
     const label = command === 'href' ? cursor.argumentCursor() : undefined
-    const content = label === undefined ? textInline(argument) : inlineTex(label, builder, depth + 1, footnote)
+    const content = label === undefined ? textInline(argument) : scope(() => inlineTex(label, context, depth + 1))
     const href = safeLink(argument)
     return href ? [{ type: 'link', href, content }] : content
   }
@@ -184,7 +193,6 @@ export function texInlineCommand(
     /* Collect groups. */
   }
   const raw = '\\' + command + cursor.source.slice(start, cursor.index)
-  if (!Object.hasOwn(builder.document.macros, '\\' + command))
-    builder.warn('Unknown LaTeX command \\' + command + '.')
+  if (!context.hasMacro('\\' + command)) builder.warn('Unknown LaTeX command \\' + command + '.')
   return textInline(raw)
 }

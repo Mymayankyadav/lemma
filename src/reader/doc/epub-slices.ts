@@ -285,9 +285,11 @@ export async function readEpubEntry(
       warn('Could not parse an EPUB markup slice.')
       continue
     }
-    if (!root) {
-      root = { ...part.root, children: [] }
-      delete root.sliceId
+    if (!root) root = { ...part.root, children: [] }
+    else if (kind === 'html' && !root.sliceId && part.root.sliceId) {
+      // The DOM can synthesize a body before its actual opening tag reaches a slice.
+      root.attrs = part.root.attrs
+      root.sliceId = part.root.sliceId
     }
     append(root, part.root.children)
     if (total >= MAX_NODES) {
@@ -295,7 +297,10 @@ export async function readEpubEntry(
       break
     }
   }
-  if (kind === 'html' && root) keepMath(root)
+  if (root) {
+    delete root.sliceId
+    if (kind === 'html') keepMath(root)
+  }
   return { root, truncated }
 
   function append(parent: EpubNode, items: EpubChild[]) {

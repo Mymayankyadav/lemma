@@ -174,10 +174,13 @@ class EpubChapter {
   }
 
   read(root: EpubNode) {
-    const entry = this.toc.find((item) => !item.fragment)
+    const bodyId = elementId(root)
+    const bodyEntry = bodyId ? this.#navById.get(bodyId) : undefined
+    const entry = bodyEntry ?? this.toc.find((item) => !item.fragment)
     if (entry) this.openNav(entry)
     this.sequence(root.children)
     if (!this.#chapterStart && !this.builder.full) this.fallback()
+    this.anchor(this.#chapterStart, bodyId)
     for (const entry of this.#navById.values()) {
       if (this.builder.full) break
       this.builder.warn(
@@ -330,7 +333,13 @@ class EpubChapter {
       const heading = /^h([1-6])$/.exec(child.tag)
       const childId = elementId(child)
       const display = isDisplayMath(child)
-      const aliases = child.anchorAliases ?? []
+      const aliases = [...(child.anchorAliases ?? [])]
+      if (heading) {
+        for (const element of descendants(child)) {
+          const id = elementId(element)
+          if (id && id !== childId) aliases.push(id)
+        }
+      }
       const entry =
         (childId ? this.#navById.get(childId) : undefined) ??
         aliases.map((id) => this.#navById.get(id)).find((item) => item !== undefined)
@@ -346,14 +355,16 @@ class EpubChapter {
         const depth = Number(heading[1]) - 1
         const preceding = this.#pendingHeading
         this.#pendingHeading = undefined
-        if (preceding && (entry || preceding.fragment || depth === 0 || title === preceding.title)) {
-          if (content.length) preceding.block.content = content
-          this.anchor(preceding.block, childId)
-          remember(preceding.block)
-        } else {
-          const at = this.#chapterStart ? this.#rootDepth + Math.max(this.toc.length ? 1 : 0, depth) : 0
-          remember(this.heading(at, title, content, childId, parent))
+        const matchesNav = preceding && (entry || preceding.fragment || depth === 0 || title === preceding.title)
+        const at = this.#chapterStart ? this.#rootDepth + Math.max(this.toc.length ? 1 : 0, depth) : 0
+        const block = matchesNav ? preceding.block : this.heading(at, title, content, childId, parent)
+        if (matchesNav && content.length) preceding.block.content = content
+        this.anchor(block, childId)
+        for (const alias of aliases) {
+          this.anchor(block, alias)
+          if (block && !parent) this.#navById.delete(alias)
         }
+        remember(block)
       } else if (display && child.mathml) {
         if (!parent) this.fallback()
         const block = this.builder.add({ type: 'equation', mathml: child.mathml }, parent)

@@ -75,6 +75,24 @@ it('bounds package XML parsing while preserving the ordered manifest', async () 
   expect(warnings).toEqual([])
 })
 
+it('keeps body attributes when the head spans several slices', async () => {
+  const metadata = '<meta name="description" content="' + 'x'.repeat(4500) + '"/>'
+  const warnings: string[] = []
+  const result = await readEpubEntry(
+    'html',
+    '<html><head>' + metadata.repeat(4) + '</head><body id="start"><h1>Chapter</h1></body></html>',
+    readEpubMarkup,
+    (warning) => warnings.push(warning),
+  )
+  expect(result.root).toMatchObject({
+    tag: 'body',
+    attrs: { id: 'start' },
+    children: [{ tag: 'h1' }],
+  })
+  expect(result.root?.sliceId).toBeUndefined()
+  expect(warnings).toEqual([])
+})
+
 it('preserves one newline when a CRLF pair crosses a slice boundary', async () => {
   const before = 'Z'.repeat(16231)
   const after = 'Y'.repeat(500)
