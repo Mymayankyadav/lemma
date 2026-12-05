@@ -1,6 +1,5 @@
-// Supabase supplies the PostgREST connection role and GoTrue tables before
-// app migrations. SQL replay fixtures load this after creating auth.users.
-export const oauthProviderSchemaSql = `
+// Supabase supplies the PostgREST connection role before app migrations.
+export const postgrestRoleSql = `
 do $role$
 begin
   if not exists(select from pg_roles where rolname = 'authenticator') then
@@ -8,7 +7,10 @@ begin
   end if;
 end
 $role$;
+`
 
+// SQL replay fixtures load the GoTrue tables after creating auth.users.
+export const oauthProviderSchemaSql = `${postgrestRoleSql}
 create table auth.oauth_clients (id uuid primary key, client_name text, deleted_at timestamptz);
 create table auth.oauth_consents (
   user_id uuid references auth.users(id), client_id uuid references auth.oauth_clients(id),
