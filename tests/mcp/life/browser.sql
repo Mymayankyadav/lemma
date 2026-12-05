@@ -44,6 +44,14 @@ select public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'sess
   extract(epoch from now()+interval '2 minutes')::bigint,approval_key,
   '{"op":"request","kind":"drive","task":"Read the sample"}')#>>'{value,requestId}' as drive_request
   from relay_test \gset
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_phone_pending_access(phone) @> jsonb_build_array(
+    jsonb_build_object('id',:'drive_request','kind','drive','task','Read the sample','clientLabel','Chat')),
+  'the first-party phone can read the request details before approval') from relay_test;
+select life_test.claim('security-fixture',true);
+select life_test.denies($sql$select public.life_phone_pending_access(phone) from relay_test$sql$);
+set local role service_role;
 select life_test.ok(public.life_phone_decide_access(owner,phone,:'drive_request',true,browser),
   'the owner approves the unfamiliar client on the phone') from relay_test;
 select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-127','attach-fixture',false),

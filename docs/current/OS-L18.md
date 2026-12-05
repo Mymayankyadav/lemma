@@ -4,6 +4,8 @@ The gateway checks the Life client and device-command envelope, then waits up to
 
 Watch and Drive requests go through the same owner and generation checks as the relay. The push function looks up a pending request and sends `drive_request` with an opaque request reference and the client label. A new client needs that phone approval before the server binds an attach reference to the client and its grant.
 
+The first-party phone reads request details with `life_phone_pending_access`. Session setup, attach registration and approval writes remain service-only until Control specifies how the server verifies the phone’s local approval and setup calls. [Gateway plan](https://github.com/Mymayankyadav/lemma-control/blob/main/plan/06-mcp-gateway.md)
+
 | Check | Evidence |
 | --- | --- |
 | Phone outcomes, polling deadlines and notification payload | `node --test tests/mcp/life/browser.test.mjs` |

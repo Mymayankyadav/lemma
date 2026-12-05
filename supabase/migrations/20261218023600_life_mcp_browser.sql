@@ -1,11 +1,12 @@
-create table lemma_life.browser_attachment_versions (
+set search_path = lemma_life, pg_catalog;
+create table browser_attachment_versions (
   user_id uuid not null,
   session_id uuid not null,
   version bigint not null,
   primary key (user_id,session_id),
   foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade
 );
-create table lemma_life.browser_trusted_clients (
+create table browser_trusted_clients (
   user_id uuid not null,
   device_key_id uuid not null,
   client_id uuid not null,
@@ -13,7 +14,7 @@ create table lemma_life.browser_trusted_clients (
   foreign key (user_id,device_key_id) references public.life_device_keys(user_id,id) on delete cascade,
   foreign key (user_id,client_id) references public.life_clients(user_id,id) on delete cascade
 );
-create table lemma_life.browser_attach_codes (
+create table browser_attach_codes (
   user_id uuid not null,
   digest bytea not null,
   session_id uuid not null,
@@ -30,7 +31,7 @@ create table lemma_life.browser_attach_codes (
   foreign key (user_id,grant_id) references public.life_grants(user_id,id) on delete cascade,
   check ((client_id is null) = (grant_id is null) and (client_id is null or consumed_at is not null))
 );
-create table lemma_life.browser_bindings (
+create table browser_bindings (
   user_id uuid not null,
   session_id uuid not null,
   client_id uuid not null,
@@ -46,7 +47,7 @@ create table lemma_life.browser_bindings (
   foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade,
   foreign key (user_id,client_id) references public.life_clients(user_id,id) on delete cascade
 );
-create table lemma_life.browser_calls (
+create table browser_calls (
   user_id uuid not null,
   request_key uuid not null,
   command_id uuid not null,
@@ -64,7 +65,7 @@ create table lemma_life.browser_calls (
   foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade,
   foreign key (user_id,client_id) references public.life_clients(user_id,id) on delete cascade
 );
-create table lemma_life.mcp_access_details (
+create table mcp_access_details (
   user_id uuid not null,
   request_id uuid not null,
   kind text not null check (kind in ('drive','watch','lookup')),
@@ -72,8 +73,9 @@ create table lemma_life.mcp_access_details (
   primary key (user_id,request_id),
   foreign key (user_id,request_id) references public.life_access_requests(user_id,id) on delete cascade
 );
-revoke all on table lemma_life.browser_attachment_versions,lemma_life.browser_trusted_clients,lemma_life.browser_attach_codes,lemma_life.browser_bindings,lemma_life.browser_calls,lemma_life.mcp_access_details
+revoke all on table browser_attachment_versions,browser_trusted_clients,browser_attach_codes,browser_bindings,browser_calls,mcp_access_details
   from public,anon,authenticated,service_role;
+reset search_path;
 
 -- The caller holds the owner policy lock. Advancing the attachment revokes
 -- every outstanding command and attach code from the previous attachment.
