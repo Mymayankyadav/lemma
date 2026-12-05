@@ -7,7 +7,7 @@ import type { MathValue } from './complex'
 import { compileExpression, isReservedName } from './expression'
 import type { CompiledExpression } from './expression'
 import {
-  atFraction, clamp, curvePoint, insideRegion, interpolate, nearestCurveParameter, sampleCurve,
+  atFraction, clamp, closestDefinedParameter, curvePoint, insideRegion, interpolate, nearestCurveParameter, sampleCurve,
   segmentFraction, snapToBounds, stepAlongCurve, width, winding,
 } from './geometry'
 import type { Bounds, Coordinate, Range, SampledCurve } from './geometry'
@@ -32,7 +32,7 @@ export type Parameter = Range & {
 
 type Control =
   | { kind: 'free'; bounds: Bounds; snap?: number; bind?: { x: Parameter; y: Parameter } }
-  | { kind: 'curve'; curve: SampledCurve; at: number; parameter?: Parameter }
+  | { kind: 'curve'; curve: SampledCurve; limits: Range; at: number; parameter?: Parameter }
   | { kind: 'segment'; from: Coordinate; to: Coordinate; at: number }
   | { kind: 'region'; vertices: readonly Coordinate[] }
 
@@ -59,6 +59,7 @@ type PreparedElement = {
 }
 type Readout = { spec: ReaderFigureReadout; expression: CompiledExpression }
 type Chip = { label: string; values: Values }
+type CurveSpec = Extract<ReaderFigureElement, { kind: 'function' | 'parametric' | 'complex' }>
 
 export type PreparedFigure = {
   readonly spec: ReaderFigureSpecV1
@@ -73,7 +74,8 @@ export type PreparedFigure = {
 }
 
 const EMPTY = new Map<string, number>()
-const isCurve = (kind: ReaderFigureElement['kind']) => kind === 'function' || kind === 'parametric' || kind === 'complex'
+const isCurve = (element: ReaderFigureElement): element is CurveSpec =>
+  element.kind === 'function' || element.kind === 'parametric' || element.kind === 'complex'
 
 function checked<T>(field: string, action: () => T): T {
   try {
@@ -177,9 +179,16 @@ function compileFigure(spec: ReaderFigureSpecV1): PreparedFigure {
 
   const names = new Set(parameters.keys())
   const sourceElements = new Map<string, ReaderFigureElement>()
+  const curveDomains = new Map<string, Range>()
   for (const [index, element] of spec.elements.entries()) {
-    if (sourceElements.has(element.id)) throw new FigureSpecError('$.elements[' + index + '].id', 'Duplicate element')
+    const field = '$.elements[' + index + ']'
+    if (sourceElements.has(element.id)) throw new FigureSpecError(field + '.id', 'Duplicate element')
     sourceElements.set(element.id, element)
+    if (isCurve(element)) {
+      const min = constant(element.domain.min, field + '.domain.min')
+      const max = constant(element.domain.max, field + '.domain.max')
+      curveDomains.set(element.id, range(min, max, field + '.domain.max'))
+    }
   }
 
   function parameterAt(id: string, field: string) {
@@ -190,7 +199,7 @@ function compileFigure(spec: ReaderFigureSpecV1): PreparedFigure {
 
   function expectElement(id: string, field: string, kind: 'curve' | 'point' | 'segment' | 'region') {
     const member = sourceElements.get(id)
-    const correct = member && (kind === 'curve' ? isCurve(member.kind) :
+    const correct = member && (kind === 'curve' ? isCurve(member) :
       kind === 'region' ? member.kind === 'polygon' || member.kind === 'region' : member.kind === kind)
     if (!correct) throw new FigureSpecError(field, 'Expected a ' + kind + ' reference, got ' + id)
   }
@@ -252,8 +261,7 @@ function compileFigure(spec: ReaderFigureSpecV1): PreparedFigure {
       case 'function':
       case 'parametric':
       case 'complex': {
-        const domain = range(constant(element.domain.min, base + '.domain.min'),
-          constant(element.domain.max, base + '.domain.max'), base + '.domain.max')
+        const domain = curveDomains.get(element.id)!
         const until = element.until === undefined ? undefined : expression(element.until, base + '.until')
         const z = element.kind === 'complex' ? expression(element.z, base + '.z', true) : undefined
         const x = element.kind === 'parametric' ? expression(element.x, base + '.x', true) : undefined
@@ -303,6 +311,13 @@ function compileFigure(spec: ReaderFigureSpecV1): PreparedFigure {
           if (bound && (!original || element.position.kind !== 'on_curve' || element.position.at.trim() !== bound.id)) {
             throw new FigureSpecError(base + '.drag.parameter', 'Use this parameter as the point’s position on the drag curve')
           }
+          const domain = curveDomains.get(drag.target)!
+          const limits = bound
+            ? { min: Math.max(domain.min, bound.min), max: Math.min(domain.max, bound.max) }
+            : domain
+          if (limits.max <= limits.min) {
+            throw new FigureSpecError(base + '.drag.parameter', 'The parameter and the curve need an overlapping range')
+          }
           return { ...prepared, resolve(frame) {
             const curve = geometryAt(frame, drag.target, 'curve')?.curve
             if (!curve) return null
@@ -312,12 +327,13 @@ function compileFigure(spec: ReaderFigureSpecV1): PreparedFigure {
             else if (original) at = real(original.evaluate(frame.values))
             else {
               const initial = start(frame)
-              if (initial) at = nearestCurveParameter(curve, initial)
+              if (initial) at = nearestCurveParameter(curve, initial, limits)
             }
             if (at === null) return null
-            at = clamp(at, curve)
+            at = closestDefinedParameter(curve, at, limits)
+            if (at === null) return null
             const position = curvePoint(curve, at)
-            return position ? { kind: 'point', position, label, control: { kind: 'curve', at, curve, parameter: bound } } : null
+            return position ? { kind: 'point', position, label, control: { kind: 'curve', at, curve, limits, parameter: bound } } : null
           } }
         }
         if (drag.kind === 'segment') {
@@ -457,14 +473,13 @@ export function movePoint(
   const pointer = 'x' in target ? target : point.position
 
   if (control.kind === 'curve') {
-    const value = arrows
-      ? stepAlongCurve(control.curve, control.at + direction * (control.parameter?.step ?? width(control.curve) / 100),
-        direction, control.parameter ?? control.curve)
-      : nearestCurveParameter(control.curve, pointer, control.at)
-    if (value === null) return state
-    const at = clamp(value, control.curve)
+    const at = arrows
+      ? stepAlongCurve(control.curve, control.at + direction * (control.parameter?.step ?? width(control.limits) / 100),
+        direction, control.limits)
+      : nearestCurveParameter(control.curve, pointer, control.limits, control.at)
+    if (at === null) return state
     return control.parameter
-      ? changeValues(state, new Map([[control.parameter.id, clamp(at, control.parameter)]]))
+      ? changeValues(state, new Map([[control.parameter.id, at]]))
       : move(at)
   }
   if (control.kind === 'segment') {

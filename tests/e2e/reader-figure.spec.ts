@@ -15,6 +15,7 @@ const fixtures: { valid: ReaderFigureSpecV1[] } = JSON.parse(
 declare global {
   interface Window {
     showReaderFigure(data: unknown): { milliseconds: number; samples: number; length: number }
+    updateReaderFigure(data: unknown): void
   }
 }
 
@@ -134,8 +135,12 @@ test.describe('reader figure kit', () => {
     await slider(page).press('Home')
     await page.getByRole('button', { name: 'Play' }).click()
     await page.clock.runFor(640)
-    expect(await sliderValue(page)).toBeGreaterThan(0)
-    expect(await sliderValue(page)).toBeLessThan(2 * Math.PI)
+    const beforeRefresh = await sliderValue(page)
+    expect(beforeRefresh).toBeGreaterThan(0)
+    expect(beforeRefresh).toBeLessThan(2 * Math.PI)
+    await page.evaluate(({ view_box, ...spec }) => window.updateReaderFigure({ view_box, ...spec }), fixtures.valid[0])
+    await page.clock.runFor(100)
+    expect(await sliderValue(page)).toBeGreaterThan(beforeRefresh)
     await page.getByRole('button', { name: 'Pause' }).click()
     const paused = await sliderValue(page)
     await page.clock.runFor(500)

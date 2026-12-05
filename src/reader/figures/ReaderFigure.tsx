@@ -5,40 +5,38 @@ import { atFraction, width } from './geometry'
 import {
   changeValues, drawFigure, formatReadout, initialState, movePoint, prepareReaderFigure, sliderIndex, sliderValue,
 } from './model'
-import type { PreparedFigure } from './model'
+import type { Parameter, PreparedFigure } from './model'
 import { Plot } from './Plot'
 import './figure.css'
 
 function Figure({ figure }: { figure: PreparedFigure }) {
   const { spec, bounds, grid, play } = figure
   const [state, setState] = useState(() => initialState(figure))
-  const [run, setRun] = useState<{ from: number }>()
+  const [run, setRun] = useState<{ from: number; startedAt: number; parameter: Parameter; duration: number }>()
   const reducedMotion = useMotionReduced()
   const scene = useMemo(() => drawFigure(figure, state), [figure, state])
 
   useEffect(() => {
-    if (!play || !run) return
+    if (!run) return
     if (reducedMotion) {
       setRun(undefined)
       return
     }
-    let start: number | undefined
+    const { duration, from, parameter, startedAt } = run
     let frame: number
     function tick(time: number) {
       if (motionReduced()) {
         setRun(undefined)
         return
       }
-      start ??= time
-      const { parameter, duration } = play!
-      const progress = Math.min(1, (time - start) / duration + run!.from)
+      const progress = Math.min(1, Math.max(0, (time - startedAt) / duration) + from)
       setState(previous => changeValues(previous, new Map([[parameter.id, atFraction(parameter, progress)]])))
       if (progress < 1) frame = requestAnimationFrame(tick)
       else setRun(undefined)
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [play, run, reducedMotion])
+  }, [run, reducedMotion])
 
   function togglePlay() {
     if (!play || reducedMotion) return
@@ -49,7 +47,7 @@ function Figure({ figure }: { figure: PreparedFigure }) {
     const { parameter } = play
     const value = state.values.get(parameter.id)!
     const from = value >= parameter.max ? 0 : (value - parameter.min) / width(parameter)
-    setRun({ from })
+    setRun({ from, startedAt: performance.now(), parameter, duration: play.duration })
   }
 
   const sliders = figure.parameters.filter(parameter => parameter.slider)
