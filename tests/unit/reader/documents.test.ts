@@ -658,8 +658,10 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
             '1.2 Testing x+y = z (2025)',
             '1.3 The survey (2024)',
             '1.4 iOS + Android (2024)',
-            '1.5 x + y = z (4.12)',
-            '1.6 Re(f(z)) = 0 (4.13)',
+            '1.5 A Study of x+y = z (2025)',
+            '1.6 A New Algorithm for x+y (2026)',
+            '1.7 x + y = z (4.12)',
+            '1.8 Re(f(z)) = 0 (4.13)',
           ].join('\n'),
         },
       ],
@@ -684,6 +686,8 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
       title: 'iOS + Android (2024)',
       number: '1.4',
     })
+    expect(assertTarget(doc, '§1.5', 'heading')).toMatchObject({ page: 1 })
+    expect(assertTarget(doc, '§1.6', 'heading')).toMatchObject({ page: 1 })
     expect(assertTarget(doc, '(4.12)', 'equation')).toMatchObject({
       number: '4.12',
     })
