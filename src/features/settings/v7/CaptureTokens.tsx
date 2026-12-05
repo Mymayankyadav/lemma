@@ -1,4 +1,4 @@
-import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/react-query';
 import {useState, type FormEvent} from 'react';
 import {getMode} from '../../../data/mode';
 import {liveClient} from '../../../data/live/client';
@@ -13,13 +13,21 @@ type CaptureToken = {
   last_used_at: string | null;
 };
 const DEMO_KEY = 'lemma.example.capture-tokens.v1';
+const TOKEN_PAGE_SIZE = 50;
 const demoTokens = (): CaptureToken[] => JSON.parse(localStorage.getItem(DEMO_KEY) ?? '[]') as CaptureToken[];
 
-async function listTokens(demo: boolean): Promise<CaptureToken[]> {
-  if (demo) return demoTokens();
+async function listTokens(demo: boolean, offset: number): Promise<CaptureToken[]> {
+  if (demo) {
+    const ordered = demoTokens().sort((a, b) => Number(a.revoked_at !== null) - Number(b.revoked_at !== null)
+      || (b.revoked_at ?? '').localeCompare(a.revoked_at ?? '')
+      || b.expires_at.localeCompare(a.expires_at) || a.id.localeCompare(b.id));
+    return ordered.slice(offset, offset + TOKEN_PAGE_SIZE + 1);
+  }
+  // Keep every revocable device (at most 30) above expired and revoked history.
   const {data, error} = await liveClient().from('life_capture_tokens')
     .select('id,label,expires_at,revoked_at,last_used_at')
-    .order('created_at', {ascending: false}).limit(100);
+    .order('revoked_at', {ascending: false, nullsFirst: true})
+    .order('expires_at', {ascending: false}).order('id').range(offset, offset + TOKEN_PAGE_SIZE);
   if (error) throw new Error('Capture tokens could not be loaded');
   return data as CaptureToken[];
 }
@@ -61,7 +69,13 @@ export function CaptureTokens() {
   const demo = getMode() === 'demo';
   const cache = useQueryClient();
   const key = ['capture-tokens', demo] as const;
-  const tokens = useQuery({queryKey: key, queryFn: () => listTokens(demo)});
+  const tokens = useInfiniteQuery({
+    queryKey: key,
+    initialPageParam: 0,
+    queryFn: ({pageParam}) => listTokens(demo, pageParam),
+    getNextPageParam: (last, _pages, offset) => last.length > TOKEN_PAGE_SIZE ? offset + TOKEN_PAGE_SIZE : undefined,
+  });
+  const visibleTokens = tokens.data?.pages.flatMap(page => page.slice(0, TOKEN_PAGE_SIZE));
   const create = useMutation({
     mutationFn: (label: string) => createToken(demo, label),
     onSuccess: () => cache.invalidateQueries({queryKey: key}),
@@ -98,12 +112,12 @@ export function CaptureTokens() {
 
   return <Group title="Capture tokens" note="Use a separate token for each device that sends to your Inbox.">
     {tokens.isPending && <InfoRow label="Loading capture tokens"/>}
-    {tokens.isError && <li className="v7-set-row">
+    {tokens.isError && !tokens.isFetchNextPageError && <li className="v7-set-row">
       <span role="alert">Capture tokens could not be loaded.</span>
       <Button onClick={() => void tokens.refetch()}>Retry</Button>
     </li>}
-    {tokens.data?.length === 0 && <InfoRow label="No capture tokens"/>}
-    {tokens.data?.map(token => {
+    {visibleTokens?.length === 0 && <InfoRow label="No capture tokens"/>}
+    {visibleTokens?.map(token => {
       const state = tokenState(token);
       return <li key={token.id} className="v7-set-row">
         <span className="v7-set-text"><strong>{token.label}</strong>
@@ -112,6 +126,11 @@ export function CaptureTokens() {
           disabled={revoke.isPending} onClick={() => revoke.mutate(token.id)}>Revoke</Button>}
       </li>;
     })}
+    {tokens.hasNextPage && <li className="v7-set-row">
+      {tokens.isFetchNextPageError && <span role="alert">More tokens could not be loaded.</span>}
+      <Button variant="secondary" loading={tokens.isFetchingNextPage}
+        onClick={() => void tokens.fetchNextPage()}>Load more tokens</Button>
+    </li>}
     {revoke.isError && <li className="v7-set-row" role="alert">{revoke.error.message}</li>}
     <li className="v7-set-row">
       <form onSubmit={issue} className="v7-set-text">

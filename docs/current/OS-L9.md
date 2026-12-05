@@ -1,6 +1,6 @@
 ## OS-L9 · Shortcut capture
 
-Life stores daily health and app-category usage totals under first-party owner RLS. Settings › Data and account lists capture device tokens, issues a token once and lets the owner revoke it. Only a SHA-256 digest is stored. The capture RPC locks the credential through submission, so a revocation and an in-flight capture have a defined order.
+Life stores daily health and app-category usage totals under first-party owner RLS. Settings › Data and account lists active device tokens first and loads older tokens in pages. It displays a new token once and lets the owner revoke it. Only a SHA-256 digest is stored. The capture RPC locks the credential through submission, so a revocation and an in-flight capture have a defined order.
 
 The Edge Function accepts a text or URL JSON object or a multipart file of up to 1 MiB. It stores the capture in `inbox_items_v` and keeps attachment bytes in private storage linked to the proposal. The [guide](../guide.md#send-to-your-inbox-with-apple-shortcuts) has the Shortcut steps.
 
