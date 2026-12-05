@@ -1,0 +1,65 @@
+import lookupCommand from '../../../contracts/v2/device-lookup-command.schema.json' with {type:'json'};
+import {verifyEnrolledP256} from '../../../src/features/security/rules/signature.ts';
+import {phonePayload,resultForBrowserCommand,validDeviceCommand} from './browser-wire.ts';
+import {isObject,uuid} from './life-schema.ts';
+
+export const validLookupCommand = phonePayload(lookupCommand,lookupCommand.$id);
+export const validLookupDeviceResult = phonePayload(lookupCommand.$defs.Result,lookupCommand.$id);
+const encoder = new TextEncoder();
+const frameDomain = encoder.encode('lemma.a5.local\0');
+const resultDomain = encoder.encode('lemma.device-result.v1\0');
+
+const uuidBytes = (id: string) => {
+  const hex = id.replaceAll('-','');
+  return Uint8Array.from({length:16},(_,index) => Number.parseInt(hex.slice(index*2,index*2+2),16));
+};
+
+async function resultFrame(owner: string, device: string, command: string, session: string | null, exact: Uint8Array<ArrayBuffer>) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',exact));
+  const parts = [
+    resultDomain,uuidBytes(owner),uuidBytes(device),uuidBytes(command),Uint8Array.of(session ? 1 : 0),
+    ...(session ? [uuidBytes(session)] : []),digest,
+  ];
+  const length = parts.reduce((total,part) => total+part.length,0);
+  const frame = new Uint8Array(frameDomain.length+6+length);
+  frame.set(frameDomain);
+  frame.set([1,1],frameDomain.length);
+  new DataView(frame.buffer).setUint32(frameDomain.length+2,length);
+  let offset = frameDomain.length+6;
+  for (const part of parts) {
+    frame.set(part,offset);
+    offset += part.length;
+  }
+  return frame;
+}
+
+/** The signed context comes from the queued command, and the digest covers the exact supplied bytes. */
+export async function verifyPhoneResult(owner: string, authority: unknown, exactJson: string, signature: string) {
+  if (!isObject(authority) || !isObject(authority.command) || !exactJson.isWellFormed() ||
+      typeof authority.publicKey !== 'string' || typeof authority.keyId !== 'string') return null;
+  const exact = encoder.encode(exactJson);
+  if (exact.length > 1024*1024) return null;
+  let body: unknown;
+  try {body = JSON.parse(exactJson);} catch {return null;}
+  if (!isObject(body)) return null;
+  const command = authority.command;
+  if (typeof command.device_id !== 'string' || typeof command.command_id !== 'string' || !uuid.test(owner) ||
+      body.command_id !== command.command_id || body.protocol_version !== command.protocol_version ||
+      typeof body.completed_at !== 'string') return null;
+  let outcome: unknown, payload: unknown;
+  if (command.protocol_version === 2) {
+    if (!validLookupCommand(command) || !validLookupDeviceResult(body) || !isObject(body.result)) return null;
+    outcome = body.result.outcome;
+    if (outcome !== 'done' && outcome !== 'refused') return null;
+    payload = body.result;
+  } else {
+    if (!validDeviceCommand(command) || !resultForBrowserCommand(command,body)) return null;
+    outcome = body.outcome;
+    payload = body.payload;
+  }
+  if (typeof outcome !== 'string' || !isObject(payload)) return null;
+  const session = typeof command.session_id === 'string' ? command.session_id : null;
+  const frame = await resultFrame(owner,command.device_id,command.command_id,session,exact);
+  return await verifyEnrolledP256(authority.publicKey,authority.keyId,signature,frame) ?
+    {outcome,payload,completedAt:body.completed_at,key:authority.keyId} : null;
+}

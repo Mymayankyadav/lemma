@@ -1,9 +1,15 @@
 begin;
 create temp table lookup_test as select *,null::uuid as approval,null::uuid as task,
   '99000000-0000-4000-8000-000000000001'::uuid as phone from life_test.security_chat;
-grant select,update on lookup_test to service_role;
-insert into lemma_life.lookup_recipes(user_id,source,action,device_id,recipe_ref,label)
-  select owner,'sample-shop','search',phone,'sample-search','Sample shop' from lookup_test;
+grant select,update on lookup_test to service_role,authenticated;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_lookup_source_register(phone,'sample-shop','search','sample-search','Sample shop'),
+  'the first-party enrolled phone registers source metadata') from lookup_test;
+select life_test.claim('security-fixture',true);
+select life_test.denies($sql$select public.life_lookup_source_register(phone,'oauth-write','search','invalid','Invalid')
+  from lookup_test$sql$);
+reset role;
 with approved as (
   insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
     select owner,(chat->>'client')::uuid,'life.lookup',900,0,now(),now()+interval '10 minutes','approved',clock_timestamp() from lookup_test
@@ -26,6 +32,18 @@ returns jsonb language sql as $$
       extract(epoch from now()+interval '2 minutes')::bigint,task)->'result',true)
   from lookup_test
 $$;
+create function pg_temp.lookup_command()
+returns jsonb language sql as $$
+  select public.life_phone_result_authority(f.owner,o.session_id,f.task)->'command'
+    from lookup_test f join life_test.owners o on o.id = f.owner
+$$;
+create function pg_temp.lookup_result(result jsonb)
+returns boolean language sql as $$
+  select public.life_record_phone_result(f.owner,o.session_id,f.task,k.key_id,date_trunc('second',clock_timestamp()),
+    result->>'outcome',result)
+    from lookup_test f join life_test.owners o on o.id = f.owner
+    join public.life_device_keys k on (k.user_id,k.app_device_id,k.purpose) = (f.owner,f.phone,'device')
+$$;
 
 set local role service_role;
 select life_test.ok(public.life_mcp_status(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
@@ -46,25 +64,37 @@ select life_test.ok(pg_temp.lookup_begin('sample-shop')->>'code' = 'expired','an
 select life_test.ok(not public.life_phone_decide_access(owner,phone,approval,true,null),'the fake phone cannot approve an expired request') from lookup_test;
 update lookup_test set approval = (public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
   extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
-  '{"op":"request","kind":"lookup","sources":["sample-shop"],"minutes":15,"purpose":"Lookup test"}')#>>'{value,requestId}')::uuid;
+  '{"op":"request","kind":"lookup","sources":["sample-shop"],"purpose":"Lookup test"}')#>>'{value,requestId}')::uuid;
 select life_test.ok(public.life_phone_decide_access(owner,phone,approval,true,null),'the authenticated phone approves the new window') from lookup_test;
+reset role;
+select life_test.ok((select expires_at-issued_at from public.life_grants where request_id = approval) = interval '30 minutes',
+  'the default approval opens a 30-minute Lookup window') from lookup_test;
+select life_test.ok(lemma_life.scope_max('life.lookup') = interval '60 minutes' and
+  lemma_life.scope_max('life.browser') = interval '15 minutes' and lemma_life.scope_max('life.watch') = interval '15 minutes',
+  'Lookup has the larger bound and the supervised scopes keep their limits');
+set local role service_role;
 update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
 select life_test.ok(pg_temp.lookup_read()#>>'{value,handle}' = task::text,'task handle is available while the phone works') from lookup_test;
-select life_test.ok(public.life_lookup_claim(owner,phone,task)->>'recipe_id' = 'sample-search',
-  'the fake phone claims the fixed recipe and inputs') from lookup_test;
-select life_test.ok(public.life_lookup_complete(owner,phone,task,'{"outcome":"done","summary":"Example shop content"}'),
-  'the phone posts its projection') from lookup_test;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_phone_command(phone,task) @> jsonb_build_object(
+    'kind','lookup','protocol_version',2,'device_id',phone,'session_id',task,'command_id',task,
+    'args',jsonb_build_object('recipe_id','sample-search','inputs','[]'::jsonb))
+  and public.life_phone_command(gen_random_uuid(),task) is null,
+  'the enrolled device claims the v2 command with its session and scalar recipe inputs') from lookup_test;
+set local role service_role;
+select life_test.ok(pg_temp.lookup_result('{"outcome":"done","summary":"Example shop content"}'),
+  'the verified phone result goes through the shared device result transaction');
 select life_test.ok(pg_temp.lookup_read()#>>'{value,wire,summary}' = 'Example shop content','transaction releases the verified result');
 update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
-select life_test.ok(public.life_lookup_claim(owner,phone,task) is not null,'the fake phone claims a second lookup') from lookup_test;
-select life_test.ok(public.life_lookup_complete(owner,phone,task,'{"outcome":"refused","code":"denied"}'),
-  'the phone can refuse a lookup') from lookup_test;
+select life_test.ok(pg_temp.lookup_command() is not null,'the fake phone claims a second lookup');
+select life_test.ok(pg_temp.lookup_result('{"outcome":"refused","code":"denied"}'),'the phone can refuse a lookup');
 select life_test.ok(pg_temp.lookup_read()#>>'{details,task,status}' = 'completed','a refused Lookup retains terminal task metadata');
 update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
 select life_test.ok(public.life_lookup_release(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
   extract(epoch from now()-interval '1 second')::bigint,gen_random_uuid(),task,null,true)->>'code' = 'expired',
   'an expiring caller cannot retrieve the queued lookup') from lookup_test;
-select life_test.ok(public.life_lookup_claim(owner,phone,task) is null,'authorization expiry cancels the queued lookup') from lookup_test;
+select life_test.ok(pg_temp.lookup_command() is null,'authorization expiry cancels the queued lookup');
 update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
 select life_test.ok(public.life_lookup_release(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
   extract(epoch from now()+interval '2 minutes')::bigint,task,task,null,true)#>>'{value,status}' = 'pending',
@@ -72,7 +102,7 @@ select life_test.ok(public.life_lookup_release(owner,(chat->>'oauth')::uuid,(cha
 select life_test.ok(public.life_lookup_cancel(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
   extract(epoch from now()+interval '2 minutes')::bigint,task,task) ? 'value',
   'cleanup with the same key remains successful after a lost release response') from lookup_test;
-select life_test.ok(public.life_lookup_claim(owner,phone,task) is null,'the lost-response task is cancelled') from lookup_test;
+select life_test.ok(pg_temp.lookup_command() is null,'the lost-response task is cancelled');
 select life_test.ok(pg_temp.lookup_begin('sample-shop') ? 'taskId','the window accepts another reserved call') from generate_series(1,8);
 select life_test.ok(pg_temp.lookup_begin('sample-shop')->>'code' = 'budget_exceeded','the window budget is enforced atomically');
 reset role;

@@ -8,4 +8,4 @@
 | [OS-L18](OS-L18.md) | Supported browser command relay including select by snapshot option reference, Drive push, attach expiry and Stop-before-release verification |
 | [OS-L21](OS-L21.md) | Lookup approval, bounded tasks, budget and untrusted result projection |
 
-The branch contains the in-scope code and tests. The local integration adds the deployable database functions, route registrations and platform adapters. Control needs to confirm those paths and the fixed phone contracts before all five members can meet Done. PRs #1988 and #1987 are the stacked bases.
+The branch includes the routes, PlatformPort adapters, five migrations and the additive v2 Lookup contract authorized by Control. PRs #1988 and #1987 are the stacked bases. OS-F1’s v2 command constraint needs to accept the new `lookup` kind before Lookup can enqueue through the shared device queue.

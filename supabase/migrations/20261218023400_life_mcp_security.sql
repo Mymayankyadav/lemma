@@ -69,8 +69,9 @@ begin
       where (user_id,client_id) = (owner_id,p_client) and decision = 'pending';
     update public.life_device_commands c set cancelled_at = changed_at
       where c.user_id = owner_id and c.cancelled_at is null and c.expires_at > changed_at
-        and exists (select 1 from lemma_life.browser_calls b where (b.user_id,b.command_id,b.client_id) = (owner_id,c.id,p_client)
-          and b.released_at is null);
+        and (exists (select 1 from lemma_life.browser_calls b where (b.user_id,b.command_id,b.client_id) = (owner_id,c.id,p_client)
+          and b.released_at is null) or exists (select 1 from lemma_life.lookup_tasks t
+            where (t.user_id,t.id,t.client_id) = (owner_id,c.id,p_client) and t.completed_at is null));
     update lemma_life.lookup_tasks t set cancelled_at = changed_at
       where (t.user_id,t.client_id) = (owner_id,p_client) and t.cancelled_at is null and t.completed_at is null;
   end if;
@@ -116,7 +117,9 @@ begin
       where c.user_id = owner_id),'[]'::jsonb),
     'phones',coalesce((select jsonb_agg(jsonb_build_object('id',d.app_device_id,'label',d.label,'createdAt',d.created_at,
       'revokedAt',d.revoked_at) order by d.revoked_at nulls first,d.created_at desc,d.id)
-      from public.life_device_keys d where d.user_id = owner_id and d.purpose = 'device'),'[]'::jsonb));
+      from (select distinct on (k.app_device_id) k.* from public.life_device_keys k
+        where k.user_id = owner_id and k.purpose = 'device'
+        order by k.app_device_id,k.revoked_at nulls first,k.created_at desc,k.id) d),'[]'::jsonb));
 end
 $$;
 revoke all on function public.life_security_overview(uuid) from public, anon, authenticated, service_role;
