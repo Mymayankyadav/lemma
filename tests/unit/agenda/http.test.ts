@@ -2,9 +2,11 @@ import {it,expect,vi} from 'vitest'
 import {browserAgenda} from '../../../supabase/functions/mcp/agenda-http'
 import {readAgenda,agendaQueue} from '../../../supabase/functions/mcp/agenda'
 import type {Context} from '../../../supabase/functions/mcp/db'
+import {edgeUserToken} from '../fixtures/edge-user-token'
 it('binds the read exclusively to the verified browser user and rejects caller-proposed state',async()=>{
-  const auth={verify:vi.fn(async token=>token==='session.token'?'verified-owner':null),read:vi.fn(async()=>({released:false,agenda:null}))}
-  const url='https://example.invalid/functions/v1/mcp/agenda',headers={Authorization:'Bearer session.token'}
+  const owner='verified-owner',token=edgeUserToken(owner)
+  const auth={verifyUser:vi.fn(async candidate=>candidate===token?{id:owner}:null),read:vi.fn(async()=>({released:false,agenda:null}))}
+  const url='https://example.invalid/functions/v1/mcp/agenda',headers={Authorization:`Bearer ${token}`}
   for(const [req,status] of [[new Request(url),405],[new Request(url,{method:'POST'}),401],
     [new Request(url+'?owner=other',{method:'POST',headers}),400],[new Request(url,{method:'POST',headers,body:'{"asOf":"future"}'}),400]] as const)
     expect((await browserAgenda(req,auth,{})).status).toBe(status)
