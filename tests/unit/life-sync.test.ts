@@ -3,7 +3,7 @@ import xml from '../fixtures/life-sync/arxiv.xml?raw';
 import gmailFixture from '../fixtures/life-sync/gmail.json';
 import githubFixture from '../fixtures/life-sync/github.json';
 import youtubeFixture from '../fixtures/life-sync/youtube.json';
-import {arxiv, calendarFinding, github, gmail, gmailScope, normalizeConfig, redactMail, youtube, type Fetch} from '../../supabase/functions/life-sync/providers';
+import {arxiv, calendarFinding, github, gmail, gmailScope, indexGmail, normalizeConfig, redactMail, youtube, type Fetch} from '../../supabase/functions/life-sync/providers';
 import {handleLifeSync, type Job, type Result, type SyncDependencies} from '../../supabase/functions/life-sync/handler';
 
 const fixedNow = new Date('2026-12-05T12:00:00Z');
@@ -61,6 +61,18 @@ describe('Life source fixtures', () => {
       .toBe('[address]. Seminar on 2026-12-08.');
     expect(redactMail('Ship to: 2 Esplanade, Example City, State 99999\nDeadline 2026-12-09.'))
       .toBe('[address] Deadline 2026-12-09.');
+  });
+
+  it.each([
+    ['Sign-in challenge', 'Your PIN is 654321.', '654321'],
+    ['Access alert', 'Your security code is 748205.', '748205'],
+    ['Account notification', 'Your 2FA code is 917846.', '917846'],
+  ])('keeps credentials out of indexed %s mail', (subject, snippet, credential) => {
+    const item = indexGmail({id: 'fixture-sign-in', internalDate: String(fixedNow.getTime()),
+      labelIds: ['INBOX', 'IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '', mail: {important: false}});
+    expect(JSON.stringify(item)).not.toContain(credential);
+    expect(redactMail(snippet)).not.toContain(credential);
   });
 
   it('associates dates in the same clause and preserves explicit calendar offsets', () => {

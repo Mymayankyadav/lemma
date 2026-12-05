@@ -62,6 +62,11 @@ const monthPattern = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?
 const isoPattern = String.raw`\b(20\d{2}-\d\d-\d\d)(?:(?:T|\s+(?:at\s+)?)([0-2]?\d:[0-5]\d)(?::[0-5]\d)?(?:\s*(am|pm|a\.m\.|p\.m\.)(?![A-Za-z]))?(Z|[+-]\d\d:\d\d)?)?`;
 const writtenPattern = String.raw`\b(?:(${monthPattern})\.?\s+(\d{1,2})|(\d{1,2})\s+(${monthPattern})\.?)(?:,)?\s+(20\d{2})\b(?:\s+(?:at\s+)?(?:(\d{1,2}):([0-5]\d)(?:\s*(am|pm|a\.m\.|p\.m\.))?|(\d{1,2})\s*(am|pm|a\.m\.|p\.m\.)))?`;
 
+const credentialLabel = String.raw`\b(?:passwords?|otps?|pins?|passcodes?|cvv|cvc|(?:credit|debit) card numbers?|(?:verification|security|confirmation|authentication|authenticator|one[- ]time|log[- ]?in|sign[- ]?in|reset|two[- ]factor|2fa|mfa) codes?)\b`;
+const credentialReference = new RegExp(credentialLabel, 'i');
+const labelledCredential = new RegExp(credentialLabel +
+  String.raw`(?:[\s:=#-]+(?:code|is|number)\b){0,2}[\s:=#-]*\p{Nd}{3,10}(?!\p{Nd})`, 'giu');
+
 function redactPhones(text: string) {
   return text.replace(/(?:\(\p{Nd}{2,4}\)[ .\p{Pd}−]*\p{Nd}[\p{Nd} .\/\p{Pd}−]{4,}\p{Nd}|[+＋]?\p{Nd}[\p{Nd} ().\/\p{Pd}−]{5,}\p{Nd})(?:\s*(?:ext\.?|x)\s*\p{Nd}{1,6})?/giu, match => {
     const digits = match.match(/\p{Nd}/gu);
@@ -75,7 +80,7 @@ export function redactMail(value: string, maximum = 200): string {
     .replace(/\s+/g, ' ')
     .replace(/(?:mailto:)?[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu, '[address]')
     .replace(/(?<![\p{L}\p{Nd}])\p{Nd}{1,6}\s+(?:[\p{L}\p{Nd}][\p{L}\p{Nd}.'’-]*\s+){1,6}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl)\b\.?/giu, '[address]')
-    .replace(/(?:\b(?:OTP|PIN|verification code|security code|passcode)\b[\s:=#-]{0,8})\p{Nd}{4,10}(?!\p{Nd})/giu, '[security code]');
+    .replace(labelledCredential, '[security code]');
   // Recognized calendar text is kept intact when it sits beside a phone number.
   let result = '', offset = 0;
   for (const match of text.matchAll(new RegExp(isoPattern + '|' + writtenPattern, 'gi'))) {
@@ -191,7 +196,7 @@ export function indexGmail(response: unknown, now: Date): Item | null {
   const subject = header('subject');
   const snippet = string(message.snippet);
   const {kind, event, at} = calendarFinding(subject, snippet, now);
-  const sensitive = /\b(?:password|otp|passcode|verification code|one[- ]time code|reset code|credit card number)\b/i.test(safeText(subject + ' ' + snippet));
+  const sensitive = credentialReference.test(safeText(subject + ' ' + snippet));
   const sender = redactMail(header('from').split('<', 1)[0], 120);
   const title = sensitive ? 'Account security message' : redactMail(subject, 240) || 'No subject';
   return {
