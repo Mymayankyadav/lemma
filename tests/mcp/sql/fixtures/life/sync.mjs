@@ -49,6 +49,8 @@ export async function verifyLifeSync(db, owner, other, authenticate) {
   assert.deepEqual(stored, {sender: 'Example Office', snippet: 'a'.repeat(200), activity_kind: 'seminar', important: true});
   await assert.rejects(db.query('select public.life_sync_claim()'), /permission denied/i);
   await assert.rejects(db.query('select * from vault.decrypted_secrets'), /permission denied/i);
+  await assert.rejects(db.query('select * from lemma_life.sync_oauth'), /permission denied/i);
+  await assert.rejects(db.query('update lemma_life.sync_mail_metadata set important = false'), /permission denied/i);
   await authenticate(true);
   assert.equal(await one('select public.life_sync_owner() as value'), null);
   assert.deepEqual(await one('select public.life_sync_status() as value'), []);

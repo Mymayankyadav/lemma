@@ -92,29 +92,53 @@ function writtenDate(match: RegExpExecArray): Item['event'] {
   return {date, time};
 }
 
+const deadlinePattern = String.raw`\b(?:deadlines?|due(?:\s+(?:on|by|before|at|\d))|submit by)\b`;
+const seminarPattern = String.raw`\b(?:seminar|colloquium|guest lecture)\b`;
+const otherDate = /\b(?:opens?|starts? taking|posted|published|announced)\b/i;
+
 export function calendarFinding(subject: string, snippet: string, now: Date): {
   kind: 'mail' | 'seminar' | 'deadline';
   event?: Item['event'];
   at?: string;
 } {
   const text = safeText(subject + ' ' + snippet);
-  const kind = /\b(?:deadlines?|due(?:\s+(?:on|by|before|at|\d))|submit by)\b/i.test(text) ? 'deadline'
-    : /\b(?:seminar|colloquium|guest lecture)\b/i.test(text) ? 'seminar' : 'mail';
+  const deadlines = [...text.matchAll(new RegExp(deadlinePattern, 'gi'))];
+  const seminars = [...text.matchAll(new RegExp(seminarPattern, 'gi'))];
+  const kind = deadlines.length ? 'deadline' : seminars.length ? 'seminar' : 'mail';
   if (kind === 'mail') return {kind};
-  const iso = new RegExp(isoPattern, 'i').exec(text);
-  const written = new RegExp(writtenPattern, 'i').exec(text);
-  const finding = iso ? {date: iso[1], time: iso[2] ?? null} : written ? writtenDate(written) : undefined;
-  if (!finding) return {kind};
-  const {date, time} = finding;
-  const dateStamp = Date.parse(date + 'T00:00:00Z');
-  if (!Number.isFinite(dateStamp) || new Date(dateStamp).toISOString().slice(0, 10) !== date ||
-      dateStamp < now.getTime() - 90 * dayMs || dateStamp > now.getTime() + 90 * dayMs ||
-      (time && Number(time.slice(0, 2)) > 23)) return {kind};
-  if (time && iso?.[3]) {
-    const stamp = Date.parse(date + 'T' + time + ':00' + iso[3].toUpperCase());
-    return Number.isFinite(stamp) ? {kind, at: new Date(stamp).toISOString()} : {kind};
-  }
-  return {kind, event: finding};
+  const candidates = [
+    ...[...text.matchAll(new RegExp(isoPattern, 'gi'))].map(match => ({
+      match, value: {date: match[1], time: match[2] ?? null}, offset: match[3],
+    })),
+    ...[...text.matchAll(new RegExp(writtenPattern, 'gi'))].map(match => ({
+      match, value: writtenDate(match), offset: undefined,
+    })),
+  ].flatMap(({match, value, offset}) => {
+    if (!value) return [];
+    const {date, time} = value;
+    const dateStamp = Date.parse(date + 'T00:00:00Z');
+    if (!Number.isFinite(dateStamp) || new Date(dateStamp).toISOString().slice(0, 10) !== date ||
+        dateStamp < now.getTime() - 90 * dayMs || dateStamp > now.getTime() + 90 * dayMs ||
+        (time && Number(time.slice(0, 2)) > 23)) return [];
+    const stamp = time && offset ? Date.parse(date + 'T' + time + ':00' + offset.toUpperCase()) : null;
+    if (stamp !== null && !Number.isFinite(stamp)) return [];
+    return [{
+      start: match.index, end: match.index + match[0].length,
+      date, time, at: stamp === null ? undefined : new Date(stamp).toISOString(),
+    }];
+  });
+  const markers = kind === 'deadline' ? deadlines : seminars;
+  const related = candidates.filter(candidate => markers.some(marker => {
+    const markerEnd = marker.index + marker[0].length;
+    const gap = candidate.start >= markerEnd ? text.slice(markerEnd, candidate.start) :
+      candidate.end <= marker.index ? text.slice(candidate.end, marker.index) : '';
+    return gap.length <= 64 && !/[.!?;]/.test(gap) && !otherDate.test(gap);
+  }));
+  const possible = related.length ? related : candidates.length === 1 && !otherDate.test(text) ? candidates : [];
+  const distinct = new Map(possible.map(item => [item.at ?? item.date + 'T' + item.time, item]));
+  if (distinct.size !== 1) return {kind};
+  const event = distinct.values().next().value!;
+  return event.at ? {kind, at: event.at} : {kind, event: {date: event.date, time: event.time}};
 }
 
 export function indexGmail(response: unknown, now: Date): Item | null {

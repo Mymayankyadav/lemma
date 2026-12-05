@@ -39,6 +39,10 @@ describe('Life source fixtures', () => {
       .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}});
     expect(calendarFinding('Deadline', 'Submit by 9 Dec 2026 at 11:59 p.m.', fixedNow))
       .toEqual({kind: 'deadline', event: {date: '2026-12-09', time: '23:59'}});
+    expect(calendarFinding('Call for applications', 'Registration opens 2026-12-01 at 09:00. Deadline 2026-12-09 at 17:00.', fixedNow))
+      .toEqual({kind: 'deadline', event: {date: '2026-12-09', time: '17:00'}});
+    expect(calendarFinding('Application deadline', 'Registration opens 2026-12-01 at 09:00.', fixedNow)).toEqual({kind: 'deadline'});
+    expect(calendarFinding('Deadline', 'Deadline 2026-12-08 or 2026-12-09.', fixedNow)).toEqual({kind: 'deadline'});
     expect(redactMail('Seminar 2026-12-08 16:30; call 555-0101 or 6123-4567'))
       .toBe('Seminar 2026-12-08 16:30; call [phone or account number] or [phone or account number]');
     expect(Array.from(redactMail('😀'.repeat(220))).length).toBe(200);

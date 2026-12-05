@@ -1,17 +1,24 @@
 -- Per-owner configuration, OAuth handshakes and worker leases are private.
-alter table public.life_mail_messages add column sender text check (char_length(sender) <= 120);
-alter table public.life_mail_messages add column important boolean not null default false;
-alter table public.life_activity_items add column schedule_precision text check (schedule_precision in ('exact','date','unknown'));
-alter table public.life_activity_items add column external_url text check (char_length(external_url) <= 500);
 create index life_activity_source_kind_recent on public.life_activity_items(user_id,source_id,kind,occurred_at desc,id);
 
+create view public.life_activity_index_v with (security_invoker=true) as
+  select a.id,a.kind,a.title,a.summary,a.occurred_at,a.dismissed,
+    s.label as source_label,s.kind as source_kind,am.external_url,am.schedule_precision
+  from public.life_activity_items a
+  left join public.life_sources s on (s.user_id,s.id) = (a.user_id,a.source_id)
+  left join lemma_life.sync_activity_metadata am on (am.user_id,am.activity_id) = (a.user_id,a.id);
+grant select on public.life_activity_index_v to authenticated;
+
 create view public.life_mail_index_v with (security_invoker=true) as
-  select m.id,m.subject,m.snippet,m.sender,m.received_at,m.important,
+  select m.id,m.subject,m.snippet,mm.sender,m.received_at,coalesce(mm.important,false) as important,
     s.label as source_label,s.kind as source_kind,
-    a.id as activity_id,a.kind as activity_kind,a.title as activity_title,a.summary as activity_summary,a.occurred_at as activity_at,a.schedule_precision
+    a.id as activity_id,a.kind as activity_kind,a.title as activity_title,a.summary as activity_summary,a.occurred_at as activity_at,
+    am.schedule_precision
   from public.life_mail_messages m
   join public.life_activity_items a on (a.user_id,a.dedupe_key) = (m.user_id,m.dedupe_key)
-  left join public.life_sources s on (s.user_id,s.id) = (m.user_id,m.source_id);
+  left join public.life_sources s on (s.user_id,s.id) = (m.user_id,m.source_id)
+  left join lemma_life.sync_mail_metadata mm on (mm.user_id,mm.message_id) = (m.user_id,m.id)
+  left join lemma_life.sync_activity_metadata am on (am.user_id,am.activity_id) = (a.user_id,a.id);
 grant select on public.life_mail_index_v to authenticated;
 
 create table lemma_life.sync_connections (
@@ -260,6 +267,8 @@ declare
   received timestamptz;
   expires timestamptz;
   item_key text;
+  saved_activity uuid;
+  saved_mail uuid;
   external_url text;
   precision text;
   zone text;
@@ -300,22 +309,32 @@ begin
         when p_provider = 'arxiv' and row->>'url' ~ '^https://arxiv\.org/abs/[A-Za-z0-9./-]+$' then row->>'url'
         when p_provider = 'github' and row->>'url' ~ '^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' then row->>'url'
         end;
-      insert into public.life_activity_items(user_id,source_id,dedupe_key,kind,title,summary,occurred_at,expires_at,external_url,schedule_precision)
+      insert into public.life_activity_items(user_id,source_id,dedupe_key,kind,title,summary,occurred_at,expires_at)
         values (p_owner,connection.source_id,item_key,row->>'kind',left(btrim(row->>'title'),240),
           case when p_provider = 'gmail' then left(coalesce(row->>'summary',''),200) else left(coalesce(row->>'summary',''),400) end,
-          occurred,expires,external_url,precision)
+          occurred,expires)
       on conflict (user_id,dedupe_key) do update set
         kind = excluded.kind,title = excluded.title,summary = excluded.summary,occurred_at = excluded.occurred_at,
-        expires_at = excluded.expires_at,external_url = excluded.external_url,schedule_precision = excluded.schedule_precision,source_id = excluded.source_id
-        where life_activity_items.source_id = excluded.source_id;
+        expires_at = excluded.expires_at
+        where life_activity_items.source_id = excluded.source_id
+      returning id into saved_activity;
+      if saved_activity is null then continue; end if;
+      insert into lemma_life.sync_activity_metadata(user_id,activity_id,external_url,schedule_precision)
+        values (p_owner,saved_activity,external_url,precision)
+        on conflict (user_id,activity_id) do update set external_url = excluded.external_url,
+          schedule_precision = excluded.schedule_precision;
       if p_provider = 'gmail' and received is not null then
-        insert into public.life_mail_messages(user_id,source_id,message_key,dedupe_key,subject,snippet,sender,received_at,expires_at,important)
+        insert into public.life_mail_messages(user_id,source_id,message_key,dedupe_key,subject,snippet,received_at,expires_at)
           values (p_owner,connection.source_id,item_key,item_key,left(btrim(row->>'title'),240),
-            left(coalesce(row->>'summary',''),200),left(row->'mail'->>'sender',120),received,received + interval '90 days',
-            coalesce((row->'mail'->>'important')::boolean,false))
-        on conflict (user_id,message_key) do update set subject = excluded.subject,snippet = excluded.snippet,
-          sender = excluded.sender,important = excluded.important
-          where life_mail_messages.source_id = excluded.source_id;
+            left(coalesce(row->>'summary',''),200),received,received + interval '90 days')
+        on conflict (user_id,message_key) do update set subject = excluded.subject,snippet = excluded.snippet
+          where life_mail_messages.source_id = excluded.source_id
+        returning id into saved_mail;
+        if saved_mail is not null then
+          insert into lemma_life.sync_mail_metadata(user_id,message_id,sender,important)
+            values (p_owner,saved_mail,left(row->'mail'->>'sender',120),coalesce((row->'mail'->>'important')::boolean,false))
+          on conflict (user_id,message_id) do update set sender = excluded.sender,important = excluded.important;
+        end if;
       end if;
     end loop;
     if p_provider in ('youtube','arxiv') then

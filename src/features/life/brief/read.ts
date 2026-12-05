@@ -13,13 +13,17 @@ async function activity(demo: boolean, start: string, end: string): Promise<Acti
   const db = (await import('../../../data/live/client')).liveClient();
   const items: ActivityItem[] = [];
   for (let offset = 0; ; offset += 100) {
-    const {data, error} = await db.from('life_activity_items')
-      .select('id,kind,title,summary,occurred_at,schedule_precision,source:life_sources(label,kind)')
+    const {data, error} = await db.from('life_activity_index_v')
+      .select('id,kind,title,summary,occurred_at,schedule_precision,source_kind,source_label')
       .in('kind', ['delivery','order','seminar','deadline']).eq('dismissed', false)
       .gte('occurred_at', start).lt('occurred_at', end).order('occurred_at').order('id')
       .range(offset, offset + 99);
     if (error) throw new Error('Life activity could not be loaded.');
-    const page = (data ?? []) as unknown as ActivityItem[];
+    const page: ActivityItem[] = (data ?? []).map(row => ({
+      id: row.id, kind: row.kind, title: row.title, summary: row.summary, occurred_at: row.occurred_at,
+      source: row.source_label ? {label: row.source_label, kind: row.source_kind} : null,
+      schedule_precision: row.schedule_precision,
+    }));
     items.push(...page);
     if (page.length < 100) return items;
   }
