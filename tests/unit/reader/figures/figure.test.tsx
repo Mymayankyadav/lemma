@@ -142,6 +142,28 @@ describe('reader figure contract and renderer', () => {
     }
   })
 
+  it('reaches decimal snap points at the edge of the view box with the keyboard', () => {
+    const base = fixtures.valid[2]
+    const figure = prepare({
+      ...base,
+      view_box: { x_min: '0.2', x_max: '0.3', y_min: '-0.3', y_max: '-0.2' },
+      elements: [{
+        ...base.elements[0],
+        position: { kind: 'xy', x: '0.2', y: '-0.2' },
+        drag: { kind: 'free', snap: '0.1' },
+      }],
+    })
+    const start = initialState(figure)
+    const point = drawFigure(figure, start).elements[0].shape
+    if (point?.kind !== 'point') throw new Error('Expected a visible point')
+
+    const right = movePoint(start, 'origin', point, { dx: 1, dy: 0 }, figure.bounds)
+    expect(drawFigure(figure, right).elements[0].shape).toMatchObject({ position: { x: 0.3, y: -0.2 } })
+
+    const down = movePoint(start, 'origin', point, { dx: 0, dy: -1 }, figure.bounds)
+    expect(drawFigure(figure, down).elements[0].shape).toMatchObject({ position: { x: 0.2, y: -0.3 } })
+  })
+
   it('keeps a keyboard-driven curve point on defined samples at a gap', () => {
     const curve = sampleCurve({ min: 0, max: 3 }, 4, t => t === 1 ? null : { x: t, y: 0 })
     expect(stepAlongCurve(curve, 0.01, 1, curve)).toBe(2)
