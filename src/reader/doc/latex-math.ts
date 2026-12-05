@@ -149,13 +149,11 @@ export function createLatexMath(builder: DocumentBuilder) {
   function finish() {
     const commandKnown = new Map<string, boolean>()
     const canonical = new Set<string>()
+    const preserveUnbound = new Set<string>()
     const firstUse = formulas.reduce((first, formula) => Math.min(first, formula.bindings.rootAt), current.at)
     for (const [name, history] of root.history) {
-      // A later first declaration can shadow an earlier built-in or undefined name.
-      if (history[0].at <= firstUse) {
-        canonical.add(name)
-        macros[name] = history.at(-1)!.value.body
-      }
+      // Only use the original name in formulas when every earlier root scope had a binding.
+      if (history[0].at <= firstUse) canonical.add(name)
     }
 
     const aliases = new Map<Bindings, Map<string, string>>()
@@ -257,8 +255,9 @@ export function createLatexMath(builder: DocumentBuilder) {
               '}',
           )
           start = commands.lastIndex = cursor.index
-        } else if (!known(spelling)) {
-          builder.warn('Unknown LaTeX command ' + spelling + '.')
+        } else {
+          if (root.history.has(spelling)) preserveUnbound.add(spelling)
+          if (!known(spelling)) builder.warn('Unknown LaTeX command ' + spelling + '.')
         }
       }
       if (!pieces.length) return () => source
@@ -270,10 +269,10 @@ export function createLatexMath(builder: DocumentBuilder) {
       const resolve = normalize(tex, bindings)
       builder.afterReferences(() => update(resolve()))
     }
-    for (const name of canonical) {
-      const resolve = normalize(macros[name], current)
+    for (const [name, history] of root.history) {
+      const resolve = normalize(history.at(-1)!.value.body, current)
       builder.afterReferences(() => {
-        macros[name] = resolve()
+        if (!preserveUnbound.has(name)) macros[name] = resolve()
       })
     }
     // Resolve dependencies under the calling formula's bindings. Register each

@@ -331,14 +331,16 @@ $\quantity$ $\indirect$ $\chosen$
         'builtin.tex',
         String.raw`
 \documentclass{article}
+\newcommand{\radical}{\sqrt{x}}
 \begin{document}
 \begin{quote}
 \renewcommand{\sqrt}[1]{#1+1}
 $\sqrt{x}$
 \end{quote}
-$\sqrt{x}$
+$\radical$
 \renewcommand{\sqrt}[1]{#1+2}
 $\sqrt{x}$
+\newcommand{\late}{z}
 \end{document}`,
       ),
     )
@@ -353,6 +355,44 @@ $\sqrt{x}$
     expect(markup[0]).toContain('<mi>x</mi><mo>+</mo><mn>1</mn>')
     expect(markup[1]).toContain('<msqrt>')
     expect(markup[2]).toContain('<mi>x</mi><mo>+</mo><mn>2</mn>')
+    expect(doc.macros['\\late']).toBe('z')
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('applies local macro declarations in figure source order', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'figure-bindings.tex',
+        String.raw`
+\documentclass{article}
+\newcommand{\quantity}{x}
+\begin{document}
+Before $\quantity$.
+\begin{figure}
+$\quantity$
+\renewcommand{\quantity}{y}
+\includegraphics{diagram.png}
+\caption{Figure $\quantity$}\label{fig:local}
+$\quantity$
+\end{figure}
+After $\quantity$.
+\end{document}`,
+      ),
+    )
+    const values = (inlines: ReaderInline[]) =>
+      inlines.flatMap((item) => {
+        if (item.type !== 'math') return []
+        const html = katex.renderToString(item.tex, { macros: doc.macros, output: 'html' })
+        return [new DOMParser().parseFromString(html, 'text/html').body.textContent]
+      })
+    const figure = assertTarget(doc, 'fig:local', 'figure')
+    if (figure.type !== 'figure') throw new Error('Expected a figure')
+    expect(figure.image).toBe('diagram.png')
+    expect(values(figure.caption)).toEqual(['y'])
+    expect(values(figure.body ?? [])).toEqual(['x', 'y'])
+    expect(values(allBlocks(doc).flatMap((block) => (block.type === 'paragraph' ? block.content : [])))).toEqual([
+      'x', 'x',
+    ])
     expect(doc.warnings).toEqual([])
   })
 

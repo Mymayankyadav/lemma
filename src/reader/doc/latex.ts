@@ -790,57 +790,59 @@ class LatexReader {
   }
 
   figure(source: TexCursor, file: string, depth: number, parent?: ReaderBlock[]) {
-    const raw = source.source
-    const tokens = /\\([A-Za-z@]+\*?|[^\n])/g
     const labels: string[] = []
     const caption: ReaderInline[] = []
-    const rest: string[] = []
     const images: string[] = []
-    let start = 0
     let numbered = false
-    for (let token = tokens.exec(raw); token; token = tokens.exec(raw)) {
-      const cursor = new TexCursor(raw)
-      cursor.index = tokens.lastIndex
-      switch (token[1]) {
+    const context = this.inlineContext()
+    context.consume = (cursor, command) => {
+      const start = cursor.index
+      switch (command) {
         case 'includegraphics':
         case 'includegraphics*': {
           cursor.argument('[')
           const path = cursor.argument()?.trim()
-          if (!path) continue
-          const image = this.figureImage(path, source.origin?.(token.index) ?? file)
+          if (!path) break
+          const origin = cursor.origin?.(start - command.length - 1) ?? file
+          const image = this.figureImage(path, origin)
           if (image) images.push(image)
-          break
+          return true
         }
         case 'caption':
         case 'caption*': {
           cursor.argument('[')
           const text = cursor.argument()
-          if (text === undefined) continue
+          if (text === undefined) break
           const extracted = takeLabels(text)
           labels.push(...extracted.labels)
           caption.push(...this.inlines(extracted.text, depth + 1))
-          numbered ||= token[1] === 'caption'
-          break
+          numbered ||= command === 'caption'
+          return true
         }
         case 'label': {
           const label = cursor.argument()?.trim()
-          if (!label) continue
+          if (!label) break
           labels.push(label)
-          break
+          return true
         }
         case 'centering':
         case 'raggedleft':
         case 'raggedright':
-          break
-        default:
-          continue
+          return true
       }
-      rest.push(raw.slice(start, token.index))
-      start = tokens.lastIndex = cursor.index
+      cursor.index = start
+      return false
     }
-    rest.push(raw.slice(start))
-    const text = rest.join('').trim()
-    const body = text ? this.inlines(text, depth + 1) : undefined
+    const contents = inlineTex(source, context, depth + 1)
+    const visible = (item: ReaderInline) => item.type !== 'text' || !!item.text.trim()
+    const start = contents.findIndex(visible)
+    let end = contents.length - 1
+    while (end > start && !visible(contents[end])) end--
+    const body = start < 0 ? undefined : contents.slice(start, end + 1)
+    const first = body?.[0]
+    const last = body?.at(-1)
+    if (first?.type === 'text') first.text = first.text.trimStart()
+    if (last?.type === 'text') last.text = last.text.trimEnd()
     const number = numbered ? this.count('figure', this.#chaptered ? 'chapter' : undefined) : undefined
     const block = this.builder.add(
       {

@@ -14,6 +14,7 @@ export interface TexInlineContext {
   macro: (cursor: TexCursor, command: string, starred: boolean) => void
   scope: <T>(work: () => T) => T
   footnote?: TexFootnote
+  consume?: (cursor: TexCursor, command: string) => boolean
 }
 
 const symbols: Readonly<Record<string, string>> = {
@@ -121,6 +122,7 @@ export function texInlineCommand(
   depth: number,
 ): ReaderInline[] {
   const { builder, footnote, inline, macro, scope } = context
+  if (context.consume?.(cursor, command)) return []
   if (Object.hasOwn(symbols, command)) return textInline(symbols[command])
   if (command === '(' || command === '[') {
     const tex = cursor.math(command === '(' ? '\\)' : '\\]', command === '(')
