@@ -88,20 +88,18 @@ begin
   if jsonb_array_length(value) not between 1 and 10 then return false; end if;
   for question in select * from jsonb_array_elements(value) loop
     if not public.reader_object(question, array['id','kind','prompt','options','answer','explanation','anchor'],
-        array['id','kind','prompt','answer','explanation','anchor'])
+        array['id','kind','prompt','options','answer','explanation','anchor'])
       or not public.reader_text(question->'id', 1)
       or not public.reader_text(question->'prompt', 1)
       or not public.reader_text(question->'explanation', 1)
       or not public.reader_quote_valid(question->'anchor') then return false; end if;
     options := question->'options';
-    if options is not null or question->>'kind' in ('mcq','msq') then
-      if jsonb_typeof(options) is distinct from 'array' then return false; end if;
-      option_count := jsonb_array_length(options);
-      if option_count not between 2 and 8 or exists (
-        select 1 from jsonb_array_elements(options) as x(option) where not public.reader_text(option, 1)
-      ) or option_count <> (select count(distinct option) from jsonb_array_elements(options) as x(option))
-      then return false; end if;
-    end if;
+    if jsonb_typeof(options) is distinct from 'array' then return false; end if;
+    option_count := jsonb_array_length(options);
+    if option_count not between 2 and 8 or exists (
+      select 1 from jsonb_array_elements(options) as x(option) where not public.reader_text(option, 1)
+    ) or option_count <> (select count(distinct option) from jsonb_array_elements(options) as x(option))
+    then return false; end if;
     if public.reader_response_valid(question, question->'answer') is distinct from true then return false; end if;
   end loop;
   return jsonb_array_length(value) = (select count(distinct q->>'id') from jsonb_array_elements(value) as x(q));
@@ -424,8 +422,9 @@ begin
 end
 $$;
 
-create function public.reader_check_plan(p_owner uuid, p_source uuid, p_plan uuid, blocks jsonb)
-returns void language plpgsql set search_path = '' as $$
+create function public.reader_plan_blocks(p_owner uuid, p_source uuid, p_plan uuid, blocks jsonb)
+returns jsonb language plpgsql set search_path = '' as $$
+declare normalized jsonb;
 begin
   if exists (
     select 1 from jsonb_array_elements(blocks) as b(block)
@@ -439,13 +438,18 @@ begin
       select 1 from public.reader_checks c where (c.user_id,c.source_id,c.plan_id,c.block_id,c.id) =
         (p_owner,p_source,p_plan,block->>'id',(block->>'check_id')::uuid)
     )
-  ) or exists (
-    select 1 from public.reader_checks c
-    where (c.user_id,c.source_id,c.plan_id) = (p_owner,p_source,p_plan) and not exists (
-      select 1 from jsonb_array_elements(blocks) as b(block)
-      where block->>'id' = c.block_id and (block->>'check_id')::uuid = c.id
-    )
-  ) then raise exception 'Plan changes must preserve the checks attached to its blocks' using errcode = '23503'; end if;
+  ) then raise exception 'A plan block check must belong to that block' using errcode = '23503'; end if;
+
+  -- Retained blocks keep their checks if the patch omits the link. Removing
+  -- a block removes its check and answers inside the same reversible action.
+  select jsonb_agg(case when c.id is null then block else block || jsonb_build_object('check_id',c.id) end order by ord)
+    into normalized
+  from jsonb_array_elements(blocks) with ordinality as b(block,ord)
+  left join public.reader_checks c on (c.user_id,c.source_id,c.plan_id,c.block_id) =
+    (p_owner,p_source,p_plan,block->>'id');
+  delete from public.reader_checks c where (c.user_id,c.source_id,c.plan_id) = (p_owner,p_source,p_plan)
+    and not exists (select 1 from jsonb_array_elements(blocks) as b(block) where block->>'id' = c.block_id);
+  return normalized;
 end
 $$;
 
@@ -803,6 +807,13 @@ begin
     v_author := 'claude';
   end if;
 
+  -- Exam deletion takes its parent row lock before clearing plan links.
+  -- Keep that order when setting a link, and lock an existing command
+  -- target before reading its version so concurrent FK edits are visible.
+  if v_resource = 'reader_plans' and patch->>'exam_id' is not null then
+    select e.project_id into exam_project from public.exam_sittings e
+      where (e.user_id,e.id) = (owner_id,(patch->>'exam_id')::uuid) for key share;
+  end if;
   if v_resource in ('reader_layers','reader_progress') then
     v_section_id := (target->>'section_id')::uuid;
     layer_name := target->>'layer';
@@ -810,10 +821,12 @@ begin
       or (v_resource = 'reader_layers' and layer_name = 'original') then
       raise exception 'Invalid reader section or layer target' using errcode = '22023';
     end if;
-    execute format('select to_jsonb(t) from public.%I t where (t.user_id,t.source_id,t.section_id,t.layer) = ($1,$2,$3,$4)',v_resource)
+    execute format('select to_jsonb(t) from public.%I t
+      where (t.user_id,t.source_id,t.section_id,t.layer) = ($1,$2,$3,$4) for no key update',v_resource)
       into row_data using owner_id,v_source_id,v_section_id,layer_name;
   elsif v_resource = 'reader_positions' then
-    select to_jsonb(t) into row_data from public.reader_positions t where (t.user_id,t.source_id) = (owner_id,v_source_id);
+    select to_jsonb(t) into row_data from public.reader_positions t
+      where (t.user_id,t.source_id) = (owner_id,v_source_id) for no key update;
   elsif v_resource = 'reader_check_answers' then
     v_check_id := (target->>'check_id')::uuid;
     v_question_id := target->>'question_id';
@@ -821,9 +834,10 @@ begin
       raise exception 'Invalid reader check answer target' using errcode = '22023';
     end if;
     select to_jsonb(t) into row_data from public.reader_check_answers t
-      where (t.user_id,t.source_id,t.check_id,t.question_id) = (owner_id,v_source_id,v_check_id,v_question_id);
+      where (t.user_id,t.source_id,t.check_id,t.question_id) = (owner_id,v_source_id,v_check_id,v_question_id) for no key update;
   elsif v_resource <> 'reader_sections' and row_id is not null then
-    execute format('select to_jsonb(t) from public.%I t where (t.user_id,t.source_id,t.id) = ($1,$2,$3)',v_resource)
+    execute format('select to_jsonb(t) from public.%I t
+      where (t.user_id,t.source_id,t.id) = ($1,$2,$3) for no key update',v_resource)
       into row_data using owner_id,v_source_id,row_id;
   end if;
 
@@ -899,13 +913,11 @@ begin
           if not public.reader_blocks_valid(patch->'blocks') then
             raise exception 'Invalid reader plan blocks' using errcode = '22023';
           end if;
-          perform public.reader_check_plan(owner_id,v_source_id,row_id,patch->'blocks');
+          patch := jsonb_set(patch, '{blocks}', public.reader_plan_blocks(owner_id,v_source_id,row_id,patch->'blocks'));
         end if;
         if patch ? 'exam_id' then
-          if patch->>'exam_id' is not null then
-            select e.project_id into exam_project from public.exam_sittings e
-              where (e.user_id,e.id) = (owner_id,(patch->>'exam_id')::uuid) for key share;
-            if not found then raise exception 'Reader exam not found' using errcode = 'P0002'; end if;
+          if patch->>'exam_id' is not null and exam_project is null then
+            raise exception 'Reader exam not found' using errcode = 'P0002';
           end if;
           patch := patch || jsonb_build_object('exam_project_id',exam_project);
         end if;
@@ -915,7 +927,7 @@ begin
           select ord::integer - 1 into block_index from public.reader_plans r
             cross join lateral jsonb_array_elements(r.blocks) with ordinality as b(block,ord)
             where (r.user_id,r.source_id,r.id) = (owner_id,v_source_id,v_plan_id)
-              and block->>'id' = patch->>'block_id' and block->>'check_id' is null;
+              and block->>'id' = patch->>'block_id' and block->>'check_id' is null for no key update of r;
           if not found then raise exception 'Available reader plan block not found' using errcode = 'P0002'; end if;
         end if;
       when 'reader_check_answers' then
@@ -961,7 +973,7 @@ revoke all on function public.reader_object(jsonb,text[],text[]), public.reader_
   public.reader_text(jsonb,integer,integer), public.reader_quote_valid(jsonb), public.reader_minutes_valid(jsonb),
   public.reader_refs_valid(jsonb,integer), public.reader_response_valid(jsonb,jsonb), public.reader_questions_valid(jsonb),
   public.reader_blocks_valid(jsonb), public.reader_touch_version(), public.reader_check_refs(uuid,uuid,jsonb),
-  public.reader_check_plan(uuid,uuid,uuid,jsonb), public.reader_section_delete_refs(), public.reader_journalled_refs(),
+  public.reader_plan_blocks(uuid,uuid,uuid,jsonb), public.reader_section_delete_refs(), public.reader_journalled_refs(),
   public.reader_quote_hit(text,jsonb), public.reader_reanchor_marks(uuid,uuid,uuid[]),
   public.reader_replace_structure(uuid,uuid,integer,jsonb), public.reader_write_row(text,uuid,uuid,uuid,jsonb,text)
   from public, anon, authenticated, service_role;
