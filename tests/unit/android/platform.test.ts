@@ -3,7 +3,7 @@ import type {CalendarBlockRecord, StudyApi, StudyEntryRecord} from '../../../src
 import type {PendingTimerAction} from '../../../src/platform/bridge'
 import {isNative} from '../../../src/platform/native'
 import {nativeTimerState, replayTimerActions} from '../../../src/platform/timer'
-import {inQuietHours, planReminders, zonedInstant, zonedParts} from '../../../src/platform/reminders'
+import {inQuietHours, planReminderSchedule, planReminders, zonedInstant, zonedParts} from '../../../src/platform/reminders'
 import {authCallback, backStep, closeTopLayer, hasOpenLayer, routeFromUrl} from '../../../src/platform/links'
 import {holdCaptureText, holdSharedSources, routeShare, takeCaptureText, takeSharedSources} from '../../../src/platform/share'
 import {busyBlocks, calendarEvents} from '../../../src/platform/calendar'
@@ -152,6 +152,17 @@ describe('N123 · N1 reminders the phone computes', () => {
     expect(planReminders({prefs, due: 9, blocks: [], now: T0, zone, clock24h: true})).toEqual([])
     expect(planReminders({prefs: {...prefs, kinds: {due: false}}, due: 50, blocks: [], now: T0, zone, clock24h: true})).toEqual([])
   })
+  it.each([
+    ['2026-06-01T08:59:30Z', '2026-06-01T09:00:00Z'],
+    ['2026-06-01T08:59:59.999Z', '2026-06-01T09:00:00Z'],
+    ['2026-06-01T09:00:00Z', '2026-06-02T09:00:00Z'],
+  ])('plans the next 09:00 due reminder when refreshed at %s', (now, expected) => {
+    const items = planReminders({
+      prefs: {...prefs, studyTime: '09:00'}, due: 12, blocks: [],
+      now: Date.parse(now), zone: 'UTC', clock24h: true,
+    })
+    expect(items).toMatchObject([{id: 'due', at: Date.parse(expected)}])
+  })
   it('reminds when a planned study block starts, with Start now and Snooze', () => {
     const items = planReminders({prefs, due: 0, blocks: [block(), block({id: 'b2', status: 'cancelled'}), block({id: 'b3', kind: 'busy'}),
       block({id: 'b4', startsAt: '2026-11-12T09:00:00Z'}), block({id: 'b5', startsAt: '2026-11-20T09:00:00Z', endsAt: '2026-11-20T10:00:00Z'})], now: T0, zone, clock24h: true})
@@ -160,11 +171,34 @@ describe('N123 · N1 reminders the phone computes', () => {
     expect(items[0].actions.map(a => a.id)).toEqual(['start_block', 'snooze10'])
     expect(items[0].publicTitle).not.toContain('Real analysis')
   })
+  it('gives Android the imminent study block and both due times for a late handoff', () => {
+    const {schedule} = planReminderSchedule({
+      prefs: {...prefs, studyTime: '09:00'}, due: 12, now: Date.parse('2026-06-01T08:59:30Z'),
+      zone: 'UTC', clock24h: true,
+      blocks: [block({startsAt: '2026-06-01T08:59:45Z', endsAt: '2026-06-01T09:30:00Z'})],
+    })
+    expect(schedule.candidates).toMatchObject([
+      {id: 'block:b1', at: Date.parse('2026-06-01T08:59:45Z'), endsAt: Date.parse('2026-06-01T09:30:00Z')},
+      {id: 'due', at: Date.parse('2026-06-01T09:00:00Z')},
+      {id: 'due', at: Date.parse('2026-06-02T09:00:00Z')},
+    ])
+  })
   it('respects quiet hours and "at most N a day"', () => {
     const quiet = planReminders({prefs: {...prefs, quiet: {start: '17:00', end: '23:00'}}, due: 20, blocks: [block()], now: T0, zone, clock24h: true})
     expect(quiet).toEqual([])
     const many = Array.from({length: 8}, (_, i) => block({id: 'm' + i, startsAt: new Date(T0 + (i + 1) * 3600_000).toISOString(), endsAt: new Date(T0 + (i + 1) * 3600_000 + 1800_000).toISOString()}))
     expect(planReminders({prefs: {...prefs, maxPerDay: 3}, due: 0, blocks: many, now: T0, zone, clock24h: true})).toHaveLength(3)
+  })
+  it('plans tomorrow’s due reminder when an earlier block fills today’s limit', () => {
+    const items = planReminders({
+      prefs: {...prefs, studyTime: '09:00', maxPerDay: 1}, due: 12, now: Date.parse('2026-06-01T08:59:30Z'),
+      zone: 'UTC', clock24h: true,
+      blocks: [block({startsAt: '2026-06-01T08:59:45Z', endsAt: '2026-06-01T09:30:00Z'})],
+    })
+    expect(items).toMatchObject([
+      {id: 'block:b1', at: Date.parse('2026-06-01T08:59:45Z')},
+      {id: 'due', at: Date.parse('2026-06-02T09:00:00Z')},
+    ])
   })
 })
 

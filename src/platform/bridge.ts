@@ -47,6 +47,7 @@ export interface NativeReminder {
   id: string;
   channel: 'review' | 'calendar' | 'plan' | 'resume' | 'digest' | 'tutor';
   at: number;
+  endsAt?: number;
   title: string;
   body: string;
   /** Route opened by a tap, e.g. `/review`. */
@@ -54,6 +55,12 @@ export interface NativeReminder {
   actions: {id: 'open' | 'later' | 'not_today' | 'snooze10' | 'start_block'; label: string; route?: string}[];
   /** Lock-screen text when the content is private. */
   publicTitle: string;
+}
+
+export interface NativeReminderPlan {
+  candidates: NativeReminder[];
+  maxPerDay: number;
+  zone: string;
 }
 
 export interface DeviceCalendarEvent {key: string; title: string; start: number; end: number; description: string; timeZone: string}
@@ -86,7 +93,10 @@ export interface LemmaNativePlugin {
   requestNotifications(): Promise<{permission: PermissionWord}>;
   openNotificationSettings(options: {channel?: string}): Promise<void>;
   openExactAlarmSettings(): Promise<void>;
-  remindersSet(options: {items: NativeReminder[]}): Promise<{scheduled: number}>;
+  remindersSet(options: {
+    items: NativeReminder[];
+    schedule?: NativeReminderPlan;
+  }): Promise<{scheduled: number}>;
 
   studyModeStatus(): Promise<{access: boolean; enabled: boolean; active: boolean}>;
   studyModeSetEnabled(options: {enabled: boolean}): Promise<void>;
