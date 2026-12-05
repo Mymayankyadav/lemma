@@ -9,24 +9,38 @@ create table public.life_site_groups (
 
 create table public.life_site_rules (
   user_id uuid not null references auth.users(id) on delete cascade,
+  id uuid not null default gen_random_uuid(),
   group_id uuid not null,
   site_id uuid,
-  origin text not null,
+  -- A null origin is group-wide; a disconnected site keeps its origin.
+  origin text,
   action_class text not null check (action_class in ('sensitive.input','send','account.create','order',
     'payment','navigate','read','download','field.edit','form.submit','upload','account.sign_in')),
   decision text not null default 'blocked' check (decision in ('blocked','ask-every-time','session-only','allow')),
+  scope text not null default 'all' check (scope in ('all','session')),
+  session_id uuid,
+  made_on text not null default 'web' check (made_on in ('web','phone')),
   signed_by_key_id uuid,
+  signed_statement text check (octet_length(signed_statement) between 1 and 4096),
+  device_signature bytea check (octet_length(device_signature) between 8 and 72),
+  version integer not null default 1 check (version > 0),
   updated_at timestamptz not null default statement_timestamp(),
-  primary key (user_id,group_id,origin,action_class),
+  primary key (user_id,id),
+  unique nulls not distinct (user_id,group_id,origin,action_class,session_id),
   foreign key (user_id,group_id) references public.life_site_groups(user_id,id) deferrable initially deferred,
   foreign key (user_id,site_id,origin) references public.life_sites(user_id,id,origin)
     on delete set null (site_id) deferrable initially deferred,
   foreign key (user_id,signed_by_key_id) references public.life_device_keys(user_id,id) deferrable initially deferred,
-  check (decision = 'blocked' or (signed_by_key_id is not null
+  check (site_id is null or origin is not null),
+  check ((scope = 'session') = (session_id is not null)),
+  check ((made_on = 'web' and signed_by_key_id is null and signed_statement is null and device_signature is null)
+    or (made_on = 'phone' and signed_by_key_id is not null and signed_statement is not null and device_signature is not null)),
+  check (decision = 'blocked' or (made_on = 'phone'
     and action_class not in ('sensitive.input','send','account.create','order','payment')))
 );
 create index life_site_rules_site on public.life_site_rules(user_id,origin,site_id);
 create index life_site_rules_device on public.life_site_rules(user_id,signed_by_key_id);
+create index life_site_rules_session on public.life_site_rules(user_id,session_id) where session_id is not null;
 
 -- A lookup connection can be forgotten independently of the browser policy.
 -- Reconnecting restores the association without changing the retained decision.
@@ -49,6 +63,19 @@ create table public.life_browser_sessions (
   device_key_id uuid not null,
   generation bigint not null check (generation >= 0),
   mode text not null check (mode in ('watch','drive','lookup')),
+  client_id uuid,
+  attach_code_hash bytea check (octet_length(attach_code_hash) = 32),
+  attach_expires_at timestamptz,
+  task text not null check (char_length(btrim(task)) between 1 and 200),
+  preset text not null default 'research' check (preset in ('research','shopping','errands','custom')),
+  overrides jsonb not null default '{}' check (jsonb_typeof(overrides) = 'object' and pg_column_size(overrides) <= 4096),
+  allow_history boolean not null default false,
+  tabs_max integer not null default 8 check (tabs_max between 1 and 8),
+  step_budget integer not null default 300 check (step_budget between 1 and 1000),
+  steps_used integer not null default 0 check (steps_used between 0 and step_budget),
+  state text not null default 'waiting_for_chat' check (state in ('waiting_for_chat','active','paused','handed_over','ended')),
+  pause_reason text check (pause_reason in ('owner_touch','left_browser','locked','approval','hand_over','idle','stop','expired')),
+  last_event_seq bigint not null default 0 check (last_event_seq >= 0),
   started_at timestamptz not null default statement_timestamp(),
   expires_at timestamptz not null,
   ended_at timestamptz,
@@ -56,12 +83,20 @@ create table public.life_browser_sessions (
   primary key (user_id,id),
   unique (user_id,device_id,device_key_id,generation,id),
   foreign key (user_id,device_id,device_key_id) references public.life_device_keys(user_id,app_device_id,id) on delete cascade,
+  foreign key (user_id,client_id) references public.life_clients(user_id,id),
   check (isfinite(started_at) and isfinite(expires_at)
     and expires_at > started_at and expires_at - started_at <= interval '15 minutes'),
-  check ((ended_at is null) = (end_reason is null) and (ended_at is null or isfinite(ended_at)))
+  check ((ended_at is null) = (end_reason is null) and (ended_at is null or isfinite(ended_at))),
+  check ((state = 'ended') = (ended_at is not null)),
+  check ((attach_code_hash is null) = (attach_expires_at is null)),
+  check (attach_expires_at is null or (client_id is not null and state = 'waiting_for_chat'
+    and attach_expires_at > started_at and attach_expires_at <= expires_at
+    and attach_expires_at - started_at <= interval '5 minutes'))
 );
 create index life_browser_sessions_open on public.life_browser_sessions(user_id, expires_at) where ended_at is null;
 create index life_browser_sessions_expiry on public.life_browser_sessions(expires_at);
+alter table public.life_site_rules add constraint life_site_rules_session_owner
+  foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade;
 alter table public.life_device_commands
   add constraint life_device_commands_session_owner foreign key (user_id,device_id,device_key_id,generation,session_id)
   references public.life_browser_sessions(user_id,device_id,device_key_id,generation,id) on delete cascade;
@@ -70,9 +105,13 @@ create table public.life_browser_events (
   user_id uuid not null references auth.users(id) on delete cascade,
   session_id uuid not null,
   id uuid not null default gen_random_uuid(),
-  kind text not null check (kind in ('started','snapshot','waiting_for_owner','paused','handed_over','stopped','ended')),
+  seq bigint not null check (seq > 0),
+  kind text not null check (kind in ('started','page','owner_message','approval','handover_done','paused','resumed',
+    'ended','snapshot','waiting_for_owner','handed_over','stopped')),
+  payload jsonb not null default '{}' check (jsonb_typeof(payload) = 'object' and pg_column_size(payload) <= 8192),
   created_at timestamptz not null default statement_timestamp(),
   primary key (user_id,session_id,id),
+  unique (user_id,session_id,seq),
   foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade
 );
 create index life_browser_events_created_at on public.life_browser_events(created_at);
@@ -106,7 +145,8 @@ grant select on table public.life_site_groups, public.life_site_rules, public.li
   public.life_browser_events, public.life_browser_steps to authenticated;
 grant insert (user_id,label), update (label) on public.life_site_groups to authenticated;
 grant select, insert on table public.life_browser_sessions, public.life_browser_events, public.life_browser_steps to service_role;
-grant update (ended_at,end_reason) on public.life_browser_sessions to service_role;
+grant update (client_id,attach_code_hash,attach_expires_at,state,pause_reason,steps_used,ended_at,end_reason)
+  on public.life_browser_sessions to service_role;
 
 create policy life_site_groups_owner_read on public.life_site_groups for select to authenticated
   using (user_id = (select lemma_life.first_party_owner()));
@@ -126,45 +166,93 @@ create policy life_browser_steps_owner_read on public.life_browser_steps for sel
 
 -- Only the first-party owner can tighten a rule. A phone-signed loosening path
 -- requires a separate verifier. A public-key row alone carries no rule authority.
-create function lemma_life.block_site_rule(p_group uuid,p_site uuid,p_action text)
+create function lemma_life.block_site_rule(p_group uuid,p_site uuid,p_action text,p_session uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   owner_id uuid := lemma_life.first_party_owner();
   site_origin text;
 begin
   if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
-  select origin into site_origin from public.life_sites where (user_id,id) = (owner_id,p_site) for share;
-  if not found or not exists (select 1 from public.life_site_groups where (user_id,id) = (owner_id,p_group)) then
-    raise exception 'Unknown site or rule group' using errcode = '22023';
+  if not exists (select 1 from public.life_site_groups where (user_id,id) = (owner_id,p_group)) then
+    raise exception 'Unknown rule group' using errcode = '22023';
   end if;
-  insert into public.life_site_rules(user_id,group_id,site_id,origin,action_class)
-    values (owner_id,p_group,p_site,site_origin,p_action)
-    on conflict (user_id,group_id,origin,action_class) do update
-    set site_id = excluded.site_id, decision = 'blocked', signed_by_key_id = null,
-      updated_at = pg_catalog.statement_timestamp();
+  if p_site is not null then
+    select origin into site_origin from public.life_sites where (user_id,id) = (owner_id,p_site) for share;
+    if not found then raise exception 'Unknown site' using errcode = '22023'; end if;
+  end if;
+  if p_session is not null then
+    perform 1 from public.life_browser_sessions where (user_id,id) = (owner_id,p_session)
+      and ended_at is null and expires_at > pg_catalog.clock_timestamp() for share;
+    if not found then raise exception 'Life session is unavailable' using errcode = '42501'; end if;
+  end if;
+  insert into public.life_site_rules(user_id,group_id,site_id,origin,action_class,scope,session_id)
+    values (owner_id,p_group,p_site,site_origin,p_action,case when p_session is null then 'all' else 'session' end,p_session)
+    on conflict (user_id,group_id,origin,action_class,session_id) do update
+    set site_id = excluded.site_id, decision = 'blocked', made_on = 'web',
+      signed_by_key_id = null, signed_statement = null, device_signature = null,
+      version = life_site_rules.version + 1, updated_at = pg_catalog.statement_timestamp();
 end
 $$;
-revoke all on function lemma_life.block_site_rule(uuid,uuid,text) from public, anon, authenticated, service_role;
-grant execute on function lemma_life.block_site_rule(uuid,uuid,text) to authenticated;
-create function public.life_block_site_rule(p_group uuid,p_site uuid,p_action text)
+revoke all on function lemma_life.block_site_rule(uuid,uuid,text,uuid) from public, anon, authenticated, service_role;
+grant execute on function lemma_life.block_site_rule(uuid,uuid,text,uuid) to authenticated;
+create function public.life_block_site_rule(p_group uuid,p_site uuid,p_action text,p_session uuid default null)
 returns void language sql set search_path = '' as $$
-  select lemma_life.block_site_rule(p_group,p_site,p_action)
+  select lemma_life.block_site_rule(p_group,p_site,p_action,p_session)
 $$;
-revoke all on function public.life_block_site_rule(uuid,uuid,text) from public, anon, authenticated, service_role;
-grant execute on function public.life_block_site_rule(uuid,uuid,text) to authenticated;
+revoke all on function public.life_block_site_rule(uuid,uuid,text,uuid) from public, anon, authenticated, service_role;
+grant execute on function public.life_block_site_rule(uuid,uuid,text,uuid) to authenticated;
+
+create function lemma_life.check_site_rule_signer()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  signing_device uuid;
+begin
+  select app_device_id into signing_device from public.life_device_keys
+    where (user_id,id) = (new.user_id,new.signed_by_key_id) and purpose = 'rules' and revoked_at is null for share;
+  if not found or (new.session_id is not null and not exists (
+    select 1 from public.life_browser_sessions where (user_id,id,device_id) = (new.user_id,new.session_id,signing_device)
+  )) then
+    raise exception 'Life rules signing key is unavailable for this target' using errcode = '42501';
+  end if;
+  return new;
+end
+$$;
+revoke all on function lemma_life.check_site_rule_signer() from public, anon, authenticated, service_role;
+create trigger life_site_rules_check_signer before insert or update of signed_by_key_id,signed_statement,device_signature,session_id
+  on public.life_site_rules for each row when (new.signed_by_key_id is not null)
+  execute function lemma_life.check_site_rule_signer();
 
 create function lemma_life.check_browser_session()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if tg_op = 'UPDATE' then
-    if old.ended_at is not null and (new.ended_at,new.end_reason) is distinct from (old.ended_at,old.end_reason) then
+    if old.ended_at is not null
+       and (new.ended_at,new.end_reason,new.state) is distinct from (old.ended_at,old.end_reason,old.state) then
       raise exception 'An ended Life session cannot be changed' using errcode = '42501';
     end if;
-  elsif new.ended_at is null then
-    new.device_key_id := lemma_life.require_active_device(new.user_id,new.device_id,new.generation);
-    if new.expires_at <= pg_catalog.clock_timestamp() then
-      raise exception 'Life session has expired' using errcode = '22023';
+    if old.client_id is not null and new.client_id is distinct from old.client_id then
+      raise exception 'A Life session cannot change clients' using errcode = '42501';
     end if;
+    if old.state <> 'waiting_for_chat' and new.state = 'waiting_for_chat' then
+      raise exception 'Life session attach state cannot reopen' using errcode = '42501';
+    end if;
+    if old.state = 'waiting_for_chat' and new.state = 'active'
+       and old.attach_expires_at <= pg_catalog.clock_timestamp() then
+      raise exception 'Life session attach code has expired' using errcode = '42501';
+    end if;
+  else
+    new.last_event_seq := 0;
+    if new.ended_at is null then
+      new.device_key_id := lemma_life.require_active_device(new.user_id,new.device_id,new.generation);
+      if new.expires_at <= pg_catalog.clock_timestamp() then
+        raise exception 'Life session has expired' using errcode = '22023';
+      end if;
+    end if;
+  end if;
+  if new.ended_at is not null then new.state := 'ended'; end if;
+  if tg_op = 'UPDATE' and old.state = 'waiting_for_chat' and new.state <> 'waiting_for_chat' then
+    new.attach_code_hash := null;
+    new.attach_expires_at := null;
   end if;
   return new;
 end
@@ -172,6 +260,26 @@ $$;
 revoke all on function lemma_life.check_browser_session() from public, anon, authenticated, service_role;
 create trigger life_browser_sessions_check_active before insert or update on public.life_browser_sessions
   for each row execute function lemma_life.check_browser_session();
+
+-- The session owns the cursor, so expired queue rows never allow a sequence to be reused.
+create function lemma_life.sequence_browser_event()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  next_seq bigint;
+begin
+  update public.life_browser_sessions set last_event_seq = last_event_seq + 1
+    where (user_id,id) = (new.user_id,new.session_id) returning last_event_seq into next_seq;
+  if not found then raise exception 'Life session is unavailable' using errcode = '23503'; end if;
+  if new.seq is not null and new.seq <> next_seq then
+    raise exception 'Life browser event sequence is out of order' using errcode = '22023';
+  end if;
+  new.seq := next_seq;
+  return new;
+end
+$$;
+revoke all on function lemma_life.sequence_browser_event() from public, anon, authenticated, service_role;
+create trigger life_browser_events_sequence before insert on public.life_browser_events
+  for each row execute function lemma_life.sequence_browser_event();
 
 create function lemma_life.check_command_session()
 returns trigger language plpgsql security definer set search_path = '' as $$
@@ -197,6 +305,7 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare
   owner_id uuid := lemma_life.first_party_owner();
   revoked_at_time timestamptz;
+  ended_session_id uuid;
 begin
   if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
   perform 1 from public.app_devices where (user_id, id) = (owner_id, p_device_id) for no key update;
@@ -208,12 +317,13 @@ begin
   update public.life_device_keys set revoked_at = revoked_at_time
     where (user_id, app_device_id) = (owner_id, p_device_id) and revoked_at is null;
 
-  with ended as (
+  for ended_session_id in
     update public.life_browser_sessions set ended_at = revoked_at_time, end_reason = 'owner'
       where (user_id, device_id) = (owner_id, p_device_id) and ended_at is null returning id
-  )
-  insert into public.life_browser_events(user_id,session_id,kind,created_at)
-    select owner_id,id,'ended',revoked_at_time from ended;
+  loop
+    insert into public.life_browser_events(user_id,session_id,kind,created_at)
+      values (owner_id,ended_session_id,'ended',revoked_at_time);
+  end loop;
 
   update public.life_device_commands as c set cancelled_at = revoked_at_time
     where (c.user_id, c.device_id) = (owner_id, p_device_id) and c.cancelled_at is null
@@ -231,6 +341,7 @@ declare
   v_owner uuid := lemma_life.first_party_owner();
   v_policy public.life_policy%rowtype;
   v_stop timestamptz;
+  ended_session_id uuid;
 begin
   if v_owner is null then
     raise exception 'First-party Life owner required' using errcode = '42501';
@@ -253,12 +364,13 @@ begin
     set decision = 'cancelled', decided_at = v_stop
     where user_id = v_owner and decision = 'pending';
 
-    with ended as (
+    for ended_session_id in
       update public.life_browser_sessions set ended_at = v_stop, end_reason = 'stopped'
       where user_id = v_owner and ended_at is null returning id
-    )
-    insert into public.life_browser_events(user_id,session_id,kind,created_at)
-      select v_owner,id,'stopped',v_stop from ended;
+    loop
+      insert into public.life_browser_events(user_id,session_id,kind,created_at)
+        values (v_owner,ended_session_id,'stopped',v_stop);
+    end loop;
 
     update public.life_device_commands set cancelled_at = v_stop
       where user_id = v_owner and cancelled_at is null and expires_at > v_stop
@@ -280,8 +392,8 @@ begin
   delete from public.life_browser_events where created_at <= purge_at - interval '1 day';
   delete from public.life_browser_steps where created_at <= purge_at - interval '180 days';
 
-  -- Check for surviving children after locking the parent. A writer holding the
-  -- foreign key lock keeps that session out of this pass.
+  -- Keep audit and queue parents until their independent retention windows end.
+  -- The command janitor preserves a command while it still has a result.
   for old_session in
     select s.user_id,s.id from public.life_browser_sessions s
     where s.ended_at is not null and s.expires_at <= purge_at - interval '30 days'
@@ -290,7 +402,8 @@ begin
     delete from public.life_browser_sessions s
       where (s.user_id,s.id) = (old_session.user_id,old_session.id)
       and not exists (select 1 from public.life_browser_events e where (e.user_id,e.session_id) = (s.user_id,s.id))
-      and not exists (select 1 from public.life_browser_steps a where (a.user_id,a.session_id) = (s.user_id,s.id));
+      and not exists (select 1 from public.life_browser_steps a where (a.user_id,a.session_id) = (s.user_id,s.id))
+      and not exists (select 1 from public.life_device_commands c where (c.user_id,c.session_id) = (s.user_id,s.id));
   end loop;
 end
 $$;

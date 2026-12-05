@@ -12,7 +12,7 @@ select public.life_register_device_key(:'other_device_id','rules',:'rules_public
 select life_test.claim('owner');
 select public.register_app_device(:'a5_public_key','Phone','android')->>'id' as owner_device_id \gset
 select public.life_register_device_key(:'owner_device_id','device',:'a5_public_key') as owner_registration \gset
-select public.life_register_device_key(:'owner_device_id','rules',:'rules_public_key',repeat('a',64));
+select public.life_register_device_key(:'owner_device_id','rules',:'rules_public_key',repeat('a',64))->>'id' as owner_rules_key_id \gset
 insert into public.life_site_groups(user_id,label) values (life_test.id('owner'),'Shopping');
 select public.life_block_site_rule(g.id,s.id,'read') from public.life_site_groups g join public.life_sites s using(user_id);
 select life_test.ok((select decision from public.life_site_rules) = 'blocked','first-party owner tightens a site rule');
@@ -44,19 +44,153 @@ select life_test.denies('select public.life_stop_all()');
 
 reset role;
 select life_test.denies(format($sql$
-  insert into public.life_site_rules(user_id,group_id,site_id,origin,action_class,decision,signed_by_key_id)
-    select s.user_id,g.id,s.id,s.origin,%L,'allow',d.id
+  insert into public.life_site_rules(user_id,group_id,site_id,origin,action_class,decision,
+    made_on,signed_by_key_id,signed_statement,device_signature)
+    select s.user_id,g.id,s.id,s.origin,%L,'allow','phone',d.id,'fixture policy edit',decode('3006020101020101','hex')
     from public.life_sites s join public.life_site_groups g using (user_id) join public.life_device_keys d using (user_id)
     where d.purpose = 'rules'
 $sql$,fixed_class),'23514') from unnest(array['payment','send']) as fixed(fixed_class);
 
 set local role service_role;
 select life_test.denies('select * from public.life_site_rules');
-insert into public.life_browser_sessions(user_id,device_id,generation,mode,expires_at)
-  select user_id,app_device_id,0,'drive',statement_timestamp()+interval '5 minutes'
+insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
+  select user_id,app_device_id,0,'drive','Review the shop',statement_timestamp()+interval '5 minutes'
     from public.life_device_keys where purpose = 'device';
 insert into public.life_browser_events(user_id,session_id,kind)
   select user_id,id,'started' from public.life_browser_sessions;
+
+-- Isolate the storage cases from the Stop and retention scenarios below.
+savepoint browser_storage;
+reset role;
+set constraints all immediate;
+select id as owner_client_id from public.life_clients where user_id = life_test.id('owner') \gset
+select id as other_client_id from public.life_clients where user_id = life_test.id('other') \gset
+select life_test.search_grant(life_test.id('owner'))->>'client' as replacement_client_id \gset
+select id as owner_scope_session_id from public.life_browser_sessions where user_id = life_test.id('owner') \gset
+select id as other_scope_session_id from public.life_browser_sessions where user_id = life_test.id('other') \gset
+select g.id as owner_group_id,s.id as owner_site_id from public.life_site_groups g join public.life_sites s using (user_id)
+  where g.user_id = life_test.id('owner') \gset
+
+set local role service_role;
+insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,client_id,attach_code_hash,attach_expires_at,
+  preset,overrides,allow_history,tabs_max,step_budget,expires_at)
+  values (life_test.id('owner'),:'owner_device_id',0,'drive','Compare two listings',:'owner_client_id',
+    decode(repeat('11',32),'hex'),statement_timestamp()+interval '5 minutes','shopping','{"fixture":true}',true,3,6,
+    statement_timestamp()+interval '10 minutes')
+  returning id as attached_scope_session_id \gset
+select life_test.ok(exists(select 1 from public.life_browser_sessions where id = :'attached_scope_session_id'
+  and (user_id,client_id) = (life_test.id('owner'),:'owner_client_id'::uuid)
+  and state = 'waiting_for_chat' and attach_code_hash = decode(repeat('11',32),'hex')
+  and attach_expires_at = started_at + interval '5 minutes' and task = 'Compare two listings'
+  and preset = 'shopping' and overrides = '{"fixture":true}'::jsonb and allow_history
+  and tabs_max = 3 and step_budget = 6 and steps_used = 0),
+  'waiting browser session keeps its client binding, attach deadline and options');
+select life_test.denies(format($sql$
+  insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,client_id,expires_at)
+    values (life_test.id('owner'),%L,0,'drive','Wrong client',%L,statement_timestamp()+interval '10 minutes')
+$sql$,:'owner_device_id',:'other_client_id'),'23503');
+select life_test.denies(format($sql$
+  insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,client_id,attach_code_hash,
+    attach_expires_at,expires_at)
+    values (life_test.id('owner'),%L,0,'drive','Invalid attach state',%L,decode(repeat('11',%s),'hex'),
+      statement_timestamp()+%L::interval,statement_timestamp()+interval '10 minutes')
+$sql$,:'owner_device_id',client_id,hash_bytes,deadline),'23514')
+from (values (:'owner_client_id',32,'6 minutes'),(:'owner_client_id',32,null),
+  (:'owner_client_id',31,'5 minutes'),(null,32,'5 minutes')) as invalid(client_id,hash_bytes,deadline);
+select life_test.denies(format('update public.life_browser_sessions set client_id = %L where id = %L',
+  :'replacement_client_id',:'attached_scope_session_id'));
+update public.life_browser_sessions set state = 'active' where id = :'attached_scope_session_id';
+select life_test.ok(exists(select 1 from public.life_browser_sessions where id = :'attached_scope_session_id'
+  and state = 'active' and client_id = :'owner_client_id' and attach_code_hash is null and attach_expires_at is null),
+  'activating the browser session clears the attach reference and keeps the client');
+select life_test.denies(format('update public.life_browser_sessions set state = %L where id = %L',
+  'waiting_for_chat',:'attached_scope_session_id'));
+
+insert into public.life_browser_events(user_id,session_id,kind,payload,created_at)
+  values (life_test.id('owner'),:'attached_scope_session_id','page','{"page":"listing"}',
+    statement_timestamp()-interval '25 hours');
+insert into public.life_browser_events(user_id,session_id,seq,kind,payload,created_at)
+  values (life_test.id('owner'),:'attached_scope_session_id',2,'owner_message','{"message":"Continue?"}',
+    statement_timestamp()-interval '26 hours');
+select life_test.denies(format($sql$
+  insert into public.life_browser_events(user_id,session_id,seq,kind)
+    values (life_test.id('owner'),%L,2,'approval')
+$sql$,:'attached_scope_session_id'),'22023');
+select life_test.denies(format($sql$
+  insert into public.life_browser_events(user_id,session_id,kind,payload)
+    values (life_test.id('owner'),%L,'page',jsonb_build_object('oversized',repeat('x',8192)))
+$sql$,:'attached_scope_session_id'),'23514');
+select life_test.ok((select jsonb_agg(jsonb_build_array(seq,kind,payload) order by seq)
+  from public.life_browser_events where session_id = :'attached_scope_session_id') =
+  '[[1,"page",{"page":"listing"}],[2,"owner_message",{"message":"Continue?"}]]'::jsonb,
+  'browser events retain payloads and drain by sequence even when timestamps are reversed');
+reset role;
+select lemma_life.purge_browser_history();
+select life_test.ok(not exists(select 1 from public.life_browser_events where session_id = :'attached_scope_session_id'),
+  'the queue can be fully purged while its session remains');
+set local role service_role;
+insert into public.life_browser_events(user_id,session_id,kind,payload)
+  values (life_test.id('owner'),:'attached_scope_session_id','approval','{"approved":false}');
+select life_test.ok((select seq from public.life_browser_events where session_id = :'attached_scope_session_id') = 3,
+  'purging old events does not reset their session sequence');
+
+reset role;
+select life_test.denies(format($sql$
+  insert into public.life_site_rules(user_id,group_id,site_id,origin,action_class,scope,session_id)
+    values (life_test.id('owner'),%L,%L,'https://shop.example','read','session',%L)
+$sql$,:'owner_group_id',:'owner_site_id',:'other_scope_session_id'),'23503');
+select life_test.denies(format($sql$
+  insert into public.life_site_rules(user_id,group_id,site_id,origin,action_class,decision,scope,session_id,
+    made_on,signed_by_key_id,device_signature)
+    values (life_test.id('owner'),%L,%L,'https://shop.example','read','ask-every-time','session',%L,
+      'phone',%L,decode('3006020101020101','hex'))
+$sql$,:'owner_group_id',:'owner_site_id',:'attached_scope_session_id',:'owner_rules_key_id'),'23514');
+select life_test.denies(format($sql$
+  insert into public.life_site_rules(user_id,group_id,site_id,origin,action_class,decision,scope,session_id,
+    made_on,signed_by_key_id,signed_statement,device_signature)
+    values (life_test.id('owner'),%L,%L,'https://shop.example','read','ask-every-time','session',%L,
+      'phone',%L,'fixture policy edit',decode('3006020101020101','hex'))
+$sql$,:'owner_group_id',:'owner_site_id',:'attached_scope_session_id',(:'owner_registration'::jsonb->>'id')));
+insert into public.life_site_rules(user_id,group_id,site_id,origin,action_class,decision,scope,session_id,
+  made_on,signed_by_key_id,signed_statement,device_signature)
+  values (life_test.id('owner'),:'owner_group_id',:'owner_site_id','https://shop.example','read','ask-every-time',
+    'session',:'attached_scope_session_id','phone',:'owner_rules_key_id','fixture policy edit',decode('3006020101020101','hex'))
+  returning id as signed_scope_rule_id \gset
+
+set local role authenticated;
+select life_test.claim('owner');
+select public.life_block_site_rule(:'owner_group_id',:'owner_site_id','read',:'owner_scope_session_id');
+select life_test.ok((select count(*) from public.life_site_rules where action_class = 'read') = 3
+  and exists(select 1 from public.life_site_rules where scope = 'all' and session_id is null and decision = 'blocked')
+  and exists(select 1 from public.life_site_rules where scope = 'session' and session_id = :'owner_scope_session_id'
+    and decision = 'blocked')
+  and exists(select 1 from public.life_site_rules where id = :'signed_scope_rule_id' and scope = 'session'
+    and session_id = :'attached_scope_session_id' and decision = 'ask-every-time' and made_on = 'phone'
+    and signed_by_key_id = :'owner_rules_key_id' and signed_statement = 'fixture policy edit'
+    and device_signature = decode('3006020101020101','hex') and version = 1),
+  'persistent and distinct session rules coexist and keep the phone signature evidence');
+select public.life_block_site_rule(:'owner_group_id',:'owner_site_id','read',:'attached_scope_session_id');
+select life_test.ok(exists(select 1 from public.life_site_rules where id = :'signed_scope_rule_id'
+  and decision = 'blocked' and made_on = 'web' and signed_by_key_id is null
+  and signed_statement is null and device_signature is null and version = 2)
+  and (select count(*) from public.life_site_rules where version = 1) = 2,
+  'tightening replaces only the selected session decision and clears its signature evidence');
+select public.life_block_site_rule(:'owner_group_id',null,'read',:'owner_scope_session_id');
+select life_test.ok(exists(select 1 from public.life_site_rules where scope = 'session'
+  and session_id = :'owner_scope_session_id' and site_id is null and origin is null and decision = 'blocked'),
+  'a group-wide restriction has its own target within a session');
+select life_test.claim('other');
+select life_test.ok(not exists(select 1 from public.life_site_rules where scope = 'session')
+  and not exists(select 1 from public.life_browser_events where session_id = :'attached_scope_session_id'),
+  'another owner cannot read scoped rules or browser queue payloads');
+select life_test.claim('owner',true);
+select life_test.ok(not exists(select 1 from public.life_site_rules where scope = 'session')
+  and not exists(select 1 from public.life_browser_events where session_id = :'attached_scope_session_id'),
+  'OAuth cannot read scoped rules or browser queue payloads');
+rollback to savepoint browser_storage;
+release savepoint browser_storage;
+
+set local role service_role;
 insert into public.life_device_commands(user_id,device_id,generation,session_id,correlation_id,
   protocol_version,kind,args,expires_at)
   select user_id,device_id,generation,id,'trace-fixture',1,'act',jsonb_build_object(
@@ -119,6 +253,7 @@ begin
   perform life_test.ok(receipt->>'generation' = '1'
     and (select ended_at from public.life_browser_sessions) = (receipt->>'stopped_at')::timestamptz
     and (select end_reason from public.life_browser_sessions) = 'stopped'
+    and (select state from public.life_browser_sessions) = 'ended'
     and (select revoked_at from public.life_grants) = (receipt->>'stopped_at')::timestamptz
     and exists(select 1 from public.life_access_requests where scope = 'life.browser' and decision = 'cancelled'
       and decided_at = (receipt->>'stopped_at')::timestamptz)
@@ -136,12 +271,15 @@ select life_test.ok((select ended_at is null from public.life_browser_sessions)
   'Stop leaves the other session, grant and pending request in place');
 set local role service_role;
 select life_test.denies($sql$
-  insert into public.life_browser_sessions(user_id,device_id,generation,mode,expires_at)
-    select user_id,app_device_id,0,'drive',statement_timestamp()+interval '5 minutes'
+  insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
+    select user_id,app_device_id,0,'drive','Try after Stop',statement_timestamp()+interval '5 minutes'
       from public.life_device_keys where user_id = life_test.id('owner') and purpose = 'device'
 $sql$);
 select life_test.denies($sql$
   update public.life_browser_sessions set ended_at = null,end_reason = null where user_id = life_test.id('owner')
+$sql$);
+select life_test.denies($sql$
+  update public.life_browser_sessions set state = 'active' where user_id = life_test.id('owner')
 $sql$);
 
 reset role;
@@ -154,8 +292,8 @@ create temp table retention_sessions (
 insert into retention_sessions(name,session_age,audit_age) values
   ('day-old','25 hours','25 hours'),('month-old','40 days','40 days'),
   ('expired-audit','181 days','181 days'),('late-audit','181 days','179 days');
-insert into public.life_browser_sessions(user_id,id,device_id,device_key_id,generation,mode,started_at,expires_at,ended_at,end_reason)
-  select d.user_id,r.id,d.app_device_id,d.id,0,'drive',
+insert into public.life_browser_sessions(user_id,id,device_id,device_key_id,generation,mode,task,started_at,expires_at,ended_at,end_reason)
+  select d.user_id,r.id,d.app_device_id,d.id,0,'drive','Past browser session',
     now()-r.session_age-interval '5 minutes',now()-r.session_age,now()-r.session_age,'done'
   from retention_sessions r cross join public.life_device_keys d where d.user_id = life_test.id('other') and d.purpose = 'device';
 insert into public.life_browser_events(user_id,session_id,kind,created_at)
@@ -176,9 +314,39 @@ select life_test.ok((select array_agg(r.name order by r.name) from public.life_b
   join retention_sessions r on r.id = s.id) = array['day-old','late-audit','month-old'],
   'old session rows preserve retained audit, including late audit');
 
+-- An expired session can be cleaned only after the command janitor releases its last result.
+savepoint browser_result_retention;
 set local role service_role;
-insert into public.life_browser_sessions(user_id,device_id,generation,mode,expires_at)
-  values (life_test.id('other'),:'other_device_id',0,'drive',statement_timestamp()+interval '5 minutes')
+insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
+  values (life_test.id('other'),:'other_device_id',0,'drive','Keep completed work',statement_timestamp()+interval '5 minutes')
+  returning id as result_session_id \gset
+insert into public.life_device_commands(user_id,device_id,generation,session_id,correlation_id,protocol_version,kind,args,expires_at)
+  values (life_test.id('other'),:'other_device_id',0,:'result_session_id','retained-result',1,'snapshot','{}',
+    statement_timestamp()+interval '1 minute') returning id as retained_command_id \gset
+insert into public.life_device_results(user_id,command_id,outcome,payload)
+  values (life_test.id('other'),:'retained_command_id','done','{}');
+reset role;
+update public.life_device_commands set issued_at = now()-interval '40 days 1 minute', expires_at = now()-interval '40 days'
+  where id = :'retained_command_id';
+update public.life_browser_sessions set started_at = now()-interval '40 days 5 minutes', expires_at = now()-interval '40 days',
+  ended_at = now()-interval '40 days', end_reason = 'done' where id = :'result_session_id';
+select lemma_life.purge_device_commands();
+select lemma_life.purge_browser_history();
+select life_test.ok(exists(select 1 from public.life_browser_sessions where id = :'result_session_id')
+  and exists(select 1 from public.life_device_results where command_id = :'retained_command_id'),
+  'the browser janitor preserves a younger result and its command and session parents');
+update public.life_device_results set completed_at = now()-interval '2 days' where command_id = :'retained_command_id';
+select lemma_life.purge_device_commands();
+select lemma_life.purge_browser_history();
+select life_test.ok(not exists(select 1 from public.life_browser_sessions where id = :'result_session_id')
+  and not exists(select 1 from public.life_device_commands where id = :'retained_command_id'),
+  'the command and session parents expire after their last result is purged');
+rollback to savepoint browser_result_retention;
+release savepoint browser_result_retention;
+
+set local role service_role;
+insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
+  values (life_test.id('other'),:'other_device_id',0,'drive','Open while keys are valid',statement_timestamp()+interval '5 minutes')
   returning id as revoke_session_id \gset
 insert into public.life_device_commands(user_id,device_id,generation,session_id,correlation_id,protocol_version,kind,args,expires_at)
   values (life_test.id('other'),:'other_device_id',0,:'revoke_session_id','revoke-fixture',1,'snapshot','{}',
