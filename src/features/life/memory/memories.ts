@@ -31,7 +31,7 @@ export async function loadCategories(demo: boolean): Promise<Category[]> {
 
 export async function loadMemories(demo: boolean, offset: number): Promise<Memory[]> {
   if (demo) return demoData().memories.slice(offset, offset + MEMORY_PAGE_SIZE + 1);
-  const {data, error} = await liveClient().from('memories').select('id,category_id,title,body,source_label')
+  const {data, error} = await liveClient().from('life_memory_index_v').select('id,category_id,title,body,source_label')
     .order('updated_at', {ascending: false}).order('id').range(offset, offset + MEMORY_PAGE_SIZE);
   if (error) throw new Error('Memories could not be loaded');
   return data as Memory[];

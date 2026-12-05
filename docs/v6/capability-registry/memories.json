@@ -58,13 +58,6 @@
       "mcpPath": "Search projection is gated by the owner grant and the category chat permission.",
       "exportPolicy": "Excluded from portable export.",
       "deletionPolicy": "Removed by owning account deletion."
-    },
-    "source_label": {
-      "classification": "derived",
-      "appPath": "Owner-visible origin label assigned when a memory is saved. Read through Life with first-party owner RLS.",
-      "mcpPath": "No direct MCP table access.",
-      "exportPolicy": "The Life workspace displays the value.",
-      "deletionPolicy": "Removed with the memory or owning account."
     }
   }
 }
