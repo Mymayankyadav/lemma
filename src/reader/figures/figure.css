@@ -81,7 +81,7 @@
   outline: 2px solid var(--v7-role-focus-ring, Highlight);
   outline-offset: 2px;
 }
-.reader-figure__point:focus-visible { z-index: 1; outline: none; }
+.reader-figure__point:focus-visible { z-index: calc(var(--v7-z-base) + 1); outline: none; }
 
 .reader-figure__chips {
   display: grid;
