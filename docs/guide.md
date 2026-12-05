@@ -25,6 +25,12 @@ For a safe walkthrough without touching your real account, use [the deterministi
 
 In **Settings**, find the **Connector** URL and add it as a remote MCP server in your supported AI chat application. Connect with the exact private URL from your Settings page. Do **not** paste or publish it in a repository, public issue, screenshot, chat message or support request. Rotating the connector secret invalidates the old URL; update any connected AI clients after rotation. The API includes 14 approved tools and remains owner-scoped.
 
+### Connect Lemma Life
+
+When the Life beta is enabled, add the Life MCP endpoint ending in `/functions/v1/mcp/life` to an OAuth-capable client. Sign in to Lemma on the consent page and review the options before allowing access. Remove a connection or pause Life access from **Settings → Connections and security**. The deployment and OAuth registration steps are in the consent runbook. [Life OAuth setup](operations/life-oauth-consent.md)
+
+For supervised Drive, create a dedicated **Lemma Drive** project in your chat client and enable only the Lemma connectors there. Start or approve Drive on your phone and keep the browser in view. If you choose **Always allow** for `browser_act` in that project, your phone will still ask whenever your site rules require approval. Use the phone’s Stop control or **Stop all AI access** in Settings to end access.
+
 If the tutor does not appear connected, open Settings, confirm the URL in the AI client's connector configuration, then have the tutor list your projects. In the app, refresh the Home page to update connection status. You retain the right to approve all proposals and amendments.
 
 ## Send to your Inbox with Apple Shortcuts

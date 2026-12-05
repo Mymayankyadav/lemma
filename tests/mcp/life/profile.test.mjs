@@ -1,0 +1,156 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {serveLife, lifeErrors, oauthCaller} from '../../../supabase/functions/mcp/life-profile.ts';
+import {callLife} from '../../../supabase/functions/mcp/life-gateway.ts';
+
+const modern = '2026-07-28', legacy = '2025-11-25';
+const issuer = 'http://127.0.0.1:54321/auth/v1';
+const resource = 'http://127.0.0.1:54321/functions/v1/mcp/life';
+const owner = '10000000-0000-4000-a000-000000000001';
+const client = '20000000-0000-4000-a000-000000000002';
+const session = '30000000-0000-4000-a000-000000000003';
+const claims = () => ({sub: owner, client_id: client, session_id: session, aud: 'authenticated',
+  role: 'authenticated', is_anonymous: false, iss: issuer, exp: Math.floor(Date.now() / 1000) + 30});
+const profile = overrides => ({enabled: true, issuer, resource, verify: async token => token === 'a.b.c' ? claims() : null,
+  call: async () => ({value: {stopped: true}}), ...overrides});
+
+function request(method, params, {version = modern, headerOverrides, path = resource, notification = false} = {}) {
+  const headers = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream',
+    'Authorization': 'Bearer a.b.c', 'Mcp-Method': method, ...(version ? {'MCP-Protocol-Version': version} : {}),
+    ...(typeof params?.name === 'string' ? {'Mcp-Name': params.name} : {}), ...headerOverrides};
+  const metadata = version === legacy || !version ? {} : {
+    _meta: {'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {}},
+  };
+  return new Request(path, {method: 'POST', headers, body: JSON.stringify({
+    jsonrpc: '2.0', ...(notification ? {} : {id: 71}), method, params: {...metadata, ...params},
+  })});
+}
+const call = (tool, args) => request('tools/call', {name: tool, arguments: args});
+
+test('discovers stateless MCP and returns a private, sorted tool list within 8,000 characters', async () => {
+  const response = await serveLife(request('server/discover'), profile());
+  const {result} = await response.json();
+  assert.deepEqual(result.supportedVersions, [modern, legacy]);
+  assert.equal(result.resultType, 'complete');
+  assert.equal(result._meta['io.modelcontextprotocol/serverInfo'].name, 'lemma-life');
+  assert.equal(response.headers.get('Mcp-Session-Id'), null);
+  const list = await serveLife(request('tools/list'), profile());
+  const body = await list.text();
+  assert.ok(body.length <= 8000, body.length);
+  const {result: listed} = JSON.parse(body);
+  const names = listed.tools.map(tool => tool.name);
+  assert.deepEqual(names, names.toSorted());
+  for (const name of ['access', 'life_context', 'life_get', 'life_search', 'propose']) assert.ok(names.includes(name));
+  assert.equal(listed.cacheScope, 'private');
+  assert.equal(listed.ttlMs, 86_400_000);
+  assert.equal(listed.resultType, 'complete');
+});
+
+test('negotiates legacy initialization, acknowledges its notification, and accepts a later tool call', async () => {
+  const initialize = request('initialize', {protocolVersion: legacy, capabilities: {}, clientInfo: {name: 'fixture', version: '1'}},
+    {version: null});
+  const {result} = await (await serveLife(initialize, profile())).json();
+  assert.equal(result.protocolVersion, legacy);
+  assert.equal(result.resultType, undefined);
+  const initialized = request('notifications/initialized', {}, {version: legacy, notification: true});
+  assert.equal((await serveLife(initialized, profile())).status, 202);
+  const oldCall = request('tools/call', {name: 'access', arguments: {op: 'stop'}}, {version: legacy});
+  assert.deepEqual((await (await serveLife(oldCall, profile())).json()).result.structuredContent, {stopped: true});
+});
+
+test('returns version negotiation, method, and header errors without invoking a tool', async () => {
+  const p = profile({call: async () => assert.fail('tool must not run')});
+  const cases = [
+    [request('ping', {}, {version: '1900-01-01'}), 400, -32022],
+    [request('ping', {}, {headerOverrides: {'Mcp-Method': 'tools/call'}}), 400, -32020],
+    [request('tools/call', {name: 'access'}, {headerOverrides: {'Mcp-Name': 'life_get'}}), 400, -32020],
+    [request('unknown'), 404, -32601],
+    [request('tools/call', {name: 'constructor'}), 200, -32602],
+  ];
+  for (const [req, status, code] of cases) {
+    const res = await serveLife(req, p);
+    assert.equal(res.status, status);
+    assert.equal((await res.json()).error.code, code);
+  }
+});
+
+test('a verified Life OAuth token must have the configured issuer, role, audience, and live claim bounds', async () => {
+  assert.equal(oauthCaller(claims(), issuer)?.owner, owner);
+  const replacements = [{iss: issuer + '-other'}, {exp: 1}, {nbf: Math.ceil(Date.now() / 1000) + 60},
+    {role: 'service_role'}, {aud: 'other'}, {is_anonymous: true}, {client_id: undefined}, {session_id: null}];
+  for (const replace of replacements) {
+    const res = await serveLife(call('access', {op: 'status'}), profile({
+      verify: async () => ({...claims(), ...replace}), call: async () => assert.fail('invalid token accepted'),
+    }));
+    assert.equal(res.status, 401);
+    assert.match(res.headers.get('WWW-Authenticate'), /oauth-protected-resource/);
+  }
+  const resourceMetadata = await serveLife(new Request(resource + '/.well-known/oauth-protected-resource'), profile());
+  assert.deepEqual((await resourceMetadata.json()).authorization_servers, [issuer]);
+  assert.equal((await serveLife(call('access', {op: 'status'}), profile({enabled: false}))).status, 404);
+  assert.equal((await serveLife(request('ping', {}, {headerOverrides: {Origin: 'https://example.invalid'}}), profile())).status, 403);
+});
+
+test('all baseline tool schemas reject absent, invalid, or extra fields', async () => {
+  const p = profile({call: async () => assert.fail('invalid tool input reached the transaction')});
+  const cases = [
+    ['access', {op: 'status', client: owner}],
+    ['life_context', {date: '2026-02-30'}],
+    ['life_context', {sections: ['today', 'today']}],
+    ['life_search', {query: 'x', limit: 21}],
+    ['life_search', {query: 'x', since: 'then'}],
+    ['life_search', {query: 'x', user_id: owner}],
+    ['life_get', {}],
+    ['life_get', {handle: 'mail:short'}],
+    ['propose', {kind: 'note', reason: 'Review', payload: {}, evidence: [{handle: 'abc', owner}]}],
+    ['propose', {kind: 'note', reason: 'Review', payload: {title: 'x'}, approve: true}],
+  ];
+  for (const [tool, args] of cases) {
+    const json = await (await serveLife(call(tool, args), p)).json();
+    assert.equal(json.error.code, -32602, tool);
+  }
+});
+
+test('each documented Life error is structured and carries the same code in the legacy text block', async () => {
+  for (const [code, message] of Object.entries(lifeErrors)) {
+    const res = await serveLife(call('access', {op: 'status'}), profile({call: async () => ({code})}));
+    const {result} = await res.json();
+    assert.equal(result.isError, true);
+    assert.deepEqual(result.structuredContent, {code, message});
+    assert.deepEqual(JSON.parse(result.content[0].text), {code, message});
+  }
+});
+
+test('the only operation precedes release and is bound to the validated identity and signal', async () => {
+  const started = Promise.withResolvers(), transaction = Promise.withResolvers();
+  const req = call('life_search', {query: 'ledger'});
+  const db = {rpc(name, args) {
+    assert.equal(name, 'life_mcp_call');
+    assert.equal(args.p_owner, owner);
+    assert.equal(args.p_oauth_client, client);
+    assert.equal(args.p_auth_session, session);
+    assert.match(args.p_request_key, /^[0-9a-f-]{36}$/);
+    assert.equal(args.p_tool, 'life_search');
+    assert.deepEqual(args.p_args, {query: 'ledger'});
+    return Object.assign(transaction.promise, {abortSignal(signal) {
+      assert.equal(signal, req.signal);
+      started.resolve();
+      return transaction.promise;
+    }});
+  }};
+  let released = false;
+  const response = serveLife(req, profile({call: (...args) => callLife(db, ...args)})).then(value => {
+    released = true;
+    return value;
+  });
+  await started.promise;
+  assert.equal(released, false);
+  transaction.resolve({data: {value: {items: [{title: 'Ledger'}], untrusted: true}}, error: null});
+  assert.equal((await (await response).json()).result.structuredContent.items[0].title, 'Ledger');
+
+  const unavailable = {rpc: async () => ({error: 'audit failed', data: {value: {private: true}}})};
+  const denied = await serveLife(call('life_search', {query: 'x'}), profile({call: (...args) => callLife(unavailable, ...args)}));
+  const json = await denied.json();
+  assert.equal(json.error.code, -32603);
+  assert.equal(json.result, undefined);
+});

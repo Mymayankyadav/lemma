@@ -1,0 +1,13 @@
+## OS-L16 · Life MCP profile
+
+The Life endpoint uses OAuth and is disabled unless `LIFE_MCP_ENABLED=true`. It handles stateless MCP 2026-07-28 discovery and lists and MCP 2025-11-25 initialization and calls. The advertised schemas come from the Life tool template. Browser and Lookup tools are covered by their own bundle members. [MCP discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)
+
+The gateway accepts a verified Supabase Auth token with a matching issuer, authenticated audience, owner, OAuth client and session. It sends the validated identity and arguments to one database transaction per tool. The transaction evaluates owner access and records the use before returning a result. Proposals remain pending in the Inbox. Memory reads respect the category’s chat-access setting.
+
+| Check | Evidence |
+| --- | --- |
+| Protocol versions, sorted tools and 8,000-character list | `node --test tests/mcp/life/profile.test.mjs` |
+| Closed input schemas, OAuth claims and every documented tool error | `node --test tests/mcp/life/profile.test.mjs` |
+| RLS, transactional checks, grant audit and Stop | `tests/mcp/life/profile.sql` passed in the disposable PostgreSQL 17 Life harness with the local profile migration |
+
+The local integration includes the Edge entry point and `20261218023300_life_mcp_profile.sql`. Both need Control’s scope confirmation. The hosted OAuth isolation and consent deployment remain in OS-L15.

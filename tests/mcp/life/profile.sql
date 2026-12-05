@@ -1,0 +1,87 @@
+-- Run after the Life migrations in the disposable OS-F1 harness.
+begin;
+create table if not exists public.calendar_blocks (
+  id uuid primary key default gen_random_uuid(), user_id uuid not null, kind text not null,
+  title text not null, starts_at timestamptz not null, ends_at timestamptz not null, status text not null
+);
+create temp table mcp_profile_fixture as
+  select life_test.id('owner') as owner, life_test.search_grant(life_test.id('owner')) as chat,
+    gen_random_uuid() as receipt, gen_random_uuid() as memory, gen_random_uuid() as hidden;
+grant select on mcp_profile_fixture to authenticated,service_role;
+
+insert into public.life_activity_items(user_id,dedupe_key,kind,title,summary,expires_at)
+  select owner,'mine','note','Ledger item','Example summary',now()+interval '1 day' from mcp_profile_fixture;
+insert into public.life_activity_items(user_id,dedupe_key,kind,title,expires_at)
+  values (life_test.id('other'),'other','note','Other ledger entry',now()+interval '1 day');
+insert into public.memory_categories(user_id,id,label,chat_readable)
+  select owner,memory,'Shared',true from mcp_profile_fixture union all
+  select owner,hidden,'Private',false from mcp_profile_fixture;
+insert into public.memories(user_id,title,body,category_id)
+  select owner,'Ledger memory','Example memory',memory from mcp_profile_fixture union all
+  select owner,'Ledger hidden','Private memory',hidden from mcp_profile_fixture;
+
+with approved as (
+  insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
+  select owner,(chat->>'client')::uuid,s.scope,600,0,now(),now()+interval '1 hour','approved',clock_timestamp()
+  from mcp_profile_fixture cross join (values ('life.context.read'),('life.propose')) s(scope)
+  returning id,user_id,client_id,scope
+)
+insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
+  select user_id,id,client_id,scope,0,now(),now()+interval '10 minutes' from approved;
+
+create function pg_temp.mcp(tool text,args jsonb,call_id uuid default gen_random_uuid())
+returns jsonb language sql as $$
+  select public.life_mcp_call(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+    extract(epoch from now()+interval '1 minute')::bigint,call_id,tool,args)
+  from mcp_profile_fixture
+$$;
+
+set local role authenticated;
+select life_test.claim('owner',true);
+select life_test.ok((select count(*) from public.life_activity_items) = 0
+  and (select count(*) from public.memories) = 0 and (select count(*) from public.life_grants) = 0
+  and (select count(*) from public.life_proposals) = 0, 'OAuth cannot read Life tables');
+select life_test.denies($call$select pg_temp.mcp('life_search','{"query":"ledger"}')$call$);
+
+set local role service_role;
+select life_test.ok((pg_temp.mcp('life_search','{"query":"ledger","limit":1}',receipt)#>'{value,items,0}') ? 'handle',
+  'authorized search returns an opaque handle') from mcp_profile_fixture;
+select life_test.ok((select count(*) from public.life_grant_uses where request_key = receipt and decision = 'served') = 1,
+  'search result has exactly one transaction receipt') from mcp_profile_fixture;
+select life_test.ok(jsonb_array_length(pg_temp.mcp('life_search','{"query":"ledger"}')#>'{value,items}') = 2,
+  'search filters cross-owner and disabled memory categories');
+select life_test.ok(pg_temp.mcp('life_get','{"handle":"activity:missing"}')->>'code' = 'refused',
+  'get fails closed on a bad handle');
+select life_test.ok(pg_temp.mcp('life_get',jsonb_build_object('handle',
+  pg_temp.mcp('life_search','{"query":"ledger","kinds":["activity"]}')#>>'{value,items,0,handle}'))
+  #>>'{value,item,title}' = 'Ledger item','get retrieves the scoped item by its search handle');
+select life_test.ok(pg_temp.mcp('life_context','{"sections":["activity","calendar"]}')#>'{value,sections}' ? 'calendar',
+  'context includes the requested sections');
+select life_test.ok(pg_temp.mcp('propose','{"kind":"note","payload":{"title":"Draft note"},"reason":"Review"}')
+  #>>'{value,status}' = 'pending', 'proposals are pending');
+select life_test.ok(pg_temp.mcp('access','{"op":"status"}')#>>'{value,state}' = 'active',
+  'client can see its own access status');
+
+reset role;
+create function pg_temp.audit_failure() returns trigger language plpgsql as $$
+begin
+  raise exception 'Test receipt failed' using errcode = '23514';
+end $$;
+create trigger profile_test_receipt_failure before insert on public.life_grant_uses
+  for each row execute function pg_temp.audit_failure();
+set local role service_role;
+select life_test.denies($call$select pg_temp.mcp('propose','{"kind":"note","payload":{"title":"Rolled back"},"reason":"Test"}')$call$,
+  '23514');
+reset role;
+drop trigger profile_test_receipt_failure on public.life_grant_uses;
+select life_test.ok(not exists (select 1 from public.life_proposals where title = 'Rolled back'),
+  'audit failure rolls back the proposed write');
+set local role service_role;
+select life_test.ok(pg_temp.mcp('access','{"op":"stop"}')#>>'{value,stopped}' = 'true','OAuth Stop is scope-reducing');
+select life_test.ok(pg_temp.mcp('life_search','{"query":"ledger"}')->>'code' = 'denied',
+  'the same OAuth session cannot read following Stop');
+reset role;
+select life_test.ok((select count(*) from public.life_grant_uses) = (select count(*) from lemma_life.mcp_call_details),
+  'all tool calls have one root receipt and call details');
+rollback;
+\echo OS-L16 Life gateway transactions, grant audits, OAuth RLS and Stop passed
