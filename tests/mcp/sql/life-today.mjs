@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile, readdir} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
+import {authJwt} from './fixtures/auth-jwt.mjs';
 import {verifyLifeSync} from './fixtures/life/sync.mjs';
 
 const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
@@ -35,6 +37,8 @@ try {
     create function extensions.gen_random_bytes(n int) returns bytea language sql as $$select decode(repeat('00',n),'hex')$$;
     grant usage on schema auth to authenticated,service_role;
   `);
+  await db.exec(authJwt);
+  await db.exec(oauthProviderSchemaSql);
   const migrations = new URL('../../../supabase/migrations/', import.meta.url);
   const files = (await readdir(migrations)).filter(file => file.endsWith('.sql') && !file.includes('_storage')).sort();
   for (const file of files.filter(file => file < '20261218023400_life_today.sql')) {
@@ -56,6 +60,7 @@ try {
     insert into public.cards(user_id,note_id,ord,state,due)
       select $1,notes.id,1,2,statement_timestamp()-interval '1 day' from notes`, [owner]);
   await authenticate();
+  await db.query('select lemma_oauth.check_data_request()');
   const before = await summary();
   assert.equal(before.home.due, 23);
   await db.exec('reset role');
@@ -102,6 +107,7 @@ try {
   await assert.rejects(db.query("update lemma_life.memory_origins set label = 'Saved from a proposal'"), /permission denied/i);
   assert.equal((await db.query('select status from public.life_proposals')).rows[0].status, 'approved');
   await authenticate(true);
+  await assert.rejects(db.query('select lemma_oauth.check_data_request()'), {code: '42501'});
   assert.equal((await db.query('select public.home_summary() as home')).rows[0].home.life, null);
   assert.equal((await db.query("select public.life_today_day($1,'UTC') as day", [day])).rows[0].day, null);
   await assert.rejects(db.query(keep, [proposal, null, null]), /First-party Life owner required/);
