@@ -6,7 +6,7 @@ import ReviewHubV7 from '../../../src/features/review/v7/ReviewHubV7';
 import type {QueueFilter} from '../../../src/data/types';
 
 const fixture=vi.hoisted(()=>({
- start:vi.fn(),homeAvailable:true,reviewsPerDay:100,
+ start:vi.fn(),refetch:async()=>{},homeAvailable:true,reviewsPerDay:100,
  nodes:[
   {key:'project:proofs',label:'Proofs',due:2,children:[
    {key:'cp:proofs:A',label:'Checkpoint A',due:1,children:[]},
@@ -22,8 +22,8 @@ const fixture=vi.hoisted(()=>({
 }));
 vi.mock('../../../src/data/StudyUiRelease',()=>({useStudyUi:()=>true}));
 vi.mock('../../../src/data/hooks',()=>({
- useDeckTree:()=>({data:fixture.nodes,isSuccess:true}),
- useReviewPreview:(filter:QueueFilter|null)=>({data:filter?fixture.cards.filter(card=>
+ useDeckTree:()=>({data:fixture.nodes,isSuccess:true,refetch:fixture.refetch}),
+ useReviewPreview:(filter:QueueFilter|null)=>({refetch:fixture.refetch,data:filter?fixture.cards.filter(card=>
   !filter.decks.length||filter.decks.includes(`project:${card.projectSlug}`)||
   filter.decks.includes(`cp:${card.projectSlug}:${card.checkpointCode}`)):undefined}),
  useSettings:()=>({data:{reviewsPerDay:fixture.reviewsPerDay,timeZone:'UTC'},isSuccess:true}),

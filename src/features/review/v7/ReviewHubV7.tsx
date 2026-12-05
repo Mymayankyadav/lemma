@@ -8,7 +8,7 @@ import {formatShortDate} from '../../../lib/format';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import {useEffect,useMemo,useState} from 'react';
 import {Illustration} from '../../../ui/v7/Illustration';
-import {Link,useNavigate,useSearchParams} from 'react-router';
+import {Link,useLocation,useNavigate,useSearchParams,type Location} from 'react-router';
 import {useQuery} from '@tanstack/react-query';
 import {getApi} from '../../../data';
 import {useDeckTree,useHome,useInsightData,useReviewPreview,useSettings} from '../../../data/hooks';
@@ -47,19 +47,20 @@ export default function ReviewHubV7(){
  const repair=useStudyUi();
  const combineRounds=uiBeta;
  const reduceCounts=useMotionReduced()&&uiBeta;
- const navigate=useNavigate(),[params]=useSearchParams(),pathSlug=params.get('path');
+ const navigate=useNavigate(),location=useLocation(),[params]=useSearchParams(),pathSlug=params.get('path');
  const decks=useDeckTree('selection'),settings=useSettings(),home=useHome(),insights=useInsightData(30);
  // A successful deck/settings refresh also refreshes scheduling buckets. This
  // includes returning from a grade, Undo or a note/path edit within one minute.
  const forecast=useQuery({queryKey:['path-review-forecast',decks.dataUpdatedAt,settings.dataUpdatedAt],queryFn:()=>getApi().getPathReviewForecast(),staleTime:60_000,
   // A new deck/settings fetch time is a new key: keep the last chart up while it refetches, never blank it to "Loading".
   placeholderData:previous=>previous,enabled:decks.isSuccess&&settings.isSuccess});
- const [restored,setRestored]=useState(false),[startedLink,setStartedLink]=useState<URLSearchParams|null>(null);
+ const [restored,setRestored]=useState(false),[startedLink,setStartedLink]=useState<Location|null>(null);
+ const [refreshedLink,setRefreshedLink]=useState<Location|null>(null);
  const [details,setDetails]=useState(false);
  const [active,setActive]=useState<DurableRun|null>(null),[sheet,setSheet]=useState(false);
  // The hub can stay mounted when a link changes its search parameters.
- const [picker,setPicker]=useState<{link:URLSearchParams;keys:Set<string>}|null>(null);
- const selected=picker?.link===params?picker.keys:null;
+ const [picker,setPicker]=useState<{link:Location;keys:Set<string>}|null>(null);
+ const selected=picker?.link===location?picker.keys:null;
  const [fullRound,setFullRound]=useState(false);
  const {start,busy,issue}=useStartRound();
  useEffect(()=>{
@@ -88,7 +89,19 @@ export default function ReviewHubV7(){
  const tooManyDecks=selectedDeckIds.length>maxSelectedDecks;
  const filter=selection===null?allFilter:selectedDeckIds.length&&!tooManyDecks?{...allFilter,decks:selectedDeckIds}:null;
  const cards=useReviewPreview(filter);
- const selectionLoading=filter!==null&&(cards.isPlaceholderData||cards.isFetching||cards.fetchStatus==='paused'||decks.isFetching||settings.isFetching);
+ const {refetch:refreshCards}=cards,{refetch:refreshDecks}=decks;
+ const refreshingLink=!!pathSlug&&refreshedLink!==location;
+ useEffect(()=>{
+  if(!pathSlug)return;
+  // A new link needs current eligibility, including when both reads have a fresh cached copy.
+  let current=true;
+  const options={cancelRefetch:false};
+  void Promise.allSettled([refreshCards(options),refreshDecks(options)]).then(()=>{
+   if(current)setRefreshedLink(location);
+  });
+  return ()=>{current=false;};
+ },[location,pathSlug,refreshCards,refreshDecks]);
+ const selectionLoading=filter!==null&&(refreshingLink||cards.isPlaceholderData||cards.isFetching||cards.fetchStatus==='paused'||decks.isFetching||settings.isFetching);
  const previewUnavailable=selectionLoading||cards.isRefetchError;
  const quota=settings.data?.reviewsPerDay??0;
  const eligible=useMemo(()=>(cards.data??[]).slice(0,Math.min(maxCardsPerRound,Math.max(0,quota))),[cards.data,quota]);
@@ -121,9 +134,10 @@ export default function ReviewHubV7(){
   if(pathSlug)navigate('/review',{replace:true});
  }
  function chooseDecks(next:Set<string>){
+  if(refreshingLink)return;
   // The unrestricted filter can also restore all paths when their IDs exceed the command limit.
   if(nodes.length>maxSelectedDecks&&nodes.every(node=>next.has(node.key)))resetDecks();
-  else setPicker({link:params,keys:next});
+  else setPicker({link:location,keys:next});
  }
  function toggleProject(node:DeckNode,value:boolean){
   const next=new Set(enabled);
@@ -148,11 +162,11 @@ export default function ReviewHubV7(){
  const hasCards=libraryCount>0||!!nextDue.data;
  const checkingLibrary=empty&&!hasCards&&(home.isPending||nextDue.isFetching);
  useEffect(()=>{
-  if(params.get('start')!=='1'||startedLink===params||!restored||loading||previewUnavailable||failed)return;
-  setStartedLink(params);
+  if(params.get('start')!=='1'||startedLink===location||!restored||loading||previewUnavailable||failed)return;
+  setStartedLink(location);
   if(resumable)navigate('/review/run?run='+encodeURIComponent(resumable.id),{replace:true});
   else if(batch.length)void start(batch,selectedDeckIds);
- },[params,startedLink,restored,loading,previewUnavailable,failed,resumable,batch,selectedDeckIds,navigate,start]);
+ },[params,location,startedLink,restored,loading,previewUnavailable,failed,resumable,batch,selectedDeckIds,navigate,start]);
  const reviewDetails=<>   <div className="v7-rv-section">
     {forecast.isError&&forecast.data===undefined?<div role="alert"><p className="v7-rv-note">Erratum: the forecast didn’t load. Try again.</p><Button small onClick={()=>{void forecast.refetch();}}>Retry forecast</Button></div>
      :outlook.data.length>0?<Chart compact title="Due each day" kind="stacked" data={outlook.data}
@@ -233,7 +247,7 @@ export default function ReviewHubV7(){
      {'Resume · '+Math.min(resumable.progress.total,resumable.progress.position+1)+' of '+resumable.progress.total}</Button>
     :<Button variant="primary" aria-label={repair||shortRound?startLabel+', '+count+(count===1?' card':' cards'):'Start '+count+' cards'} disabled={previewUnavailable||count===0} loading={busy}
      onClick={()=>{void start(batch,selectedDeckIds);}}>{startLabel}</Button>}
-    <Button variant="ghost" className="v7-rv-customise" onClick={()=>setSheet(true)} disabled={nodes.length===0}>Customise this round</Button>
+    <Button variant="ghost" className="v7-rv-customise" onClick={()=>setSheet(true)} disabled={refreshingLink||nodes.length===0}>Customise this round</Button>
    </section>
    {pathSlug&&selected===null&&<p className="v7-rv-note">Showing this path only. <button type="button" className="v7-rv-link" onClick={resetDecks}>Show all decks</button></p>}
    {nodes.length===0&&count===0&&<p role="status" className="v7-rv-note">No cards due. Your review queue is clear.</p>}

@@ -435,6 +435,56 @@ for(const previous of ['customising the round','opening an empty path link']){
  });
 }
 
+for(const autoStart of [false,true]){
+ test(`BUG1760 revisit a previously empty Algebra path (autostart=${autoStart})`,async({page})=>{
+  const fixture=await reviewFixture(page,{count:2,otherPath:true,reviewsPerDay:2});
+  const algebra=fixture.records[2];
+  algebra.card.due=new Date(NOW.getTime()+7*86400000).toISOString();
+  await page.clock.setFixedTime(NOW);
+  await page.goto(live('/review?path=algebra'));
+  await expect(page.getByRole('button',{name:'Start review, 0 cards',exact:true})).toBeDisabled();
+  await page.getByRole('link',{name:'Due',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Start review, 2 cards',exact:true})).toBeEnabled();
+
+  algebra.card.due=NOW.toISOString();
+  algebra.card.version++;
+  await page.evaluate(hash=>{window.location.hash=hash;},'/review?path=algebra'+(autoStart?'&start=1':''));
+  if(!autoStart){
+   const start=page.getByRole('button',{name:'Start review, 1 card',exact:true});
+   await expect(start).toBeEnabled();
+   await start.click();
+  }
+  await expect(page.getByRole('article',{name:'Review card'})).toContainText(algebra.front);
+  expect(fixture.runs).toHaveLength(1);
+  expect(fixture.runs[0]).toMatchObject({selected_deck_ids:['project:algebra'],items:[{card_id:algebra.card.id}]});
+ });
+}
+
+test('BUG1760 picker keeps a newly eligible linked path when adding another deck',async({page})=>{
+ const fixture=await reviewFixture(page,{count:2,otherPath:true,reviewsPerDay:3});
+ const algebra=fixture.records[2];
+ algebra.card.due=new Date(NOW.getTime()+7*86400000).toISOString();
+ await page.clock.setFixedTime(NOW);
+ await page.goto(live('/review'));
+ await expect(page.getByRole('switch',{name:'Topology · 2 due'})).toBeVisible();
+ await expect(page.getByRole('switch',{name:'Algebra · 1 due'})).toHaveCount(0);
+ algebra.card.due=NOW.toISOString();
+ algebra.card.version++;
+ await page.evaluate(()=>{window.location.hash='/review?path=algebra';});
+ await expect(page.getByRole('button',{name:'Start review, 1 card',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'Customise this round'}).click();
+ const picker=page.getByRole('dialog',{name:'Customise this round'});
+ await expect(picker.getByRole('switch',{name:'Algebra',exact:true})).toBeChecked();
+ await picker.getByRole('switch',{name:'Topology',exact:true}).check();
+ await picker.getByRole('button',{name:'Done'}).click();
+ const start=page.getByRole('button',{name:'Start review, 3 cards',exact:true});
+ await expect(start).toBeEnabled();
+ await start.click();
+ await expect(page.getByRole('progressbar',{name:'Review progress'})).toHaveText('1 of 3');
+ expect(fixture.runs[0].selected_deck_ids).toEqual(['project:topology','project:algebra']);
+ expect(fixture.runs[0].items.map(item=>item.card_id)).toEqual(fixture.records.map(row=>row.card.id));
+});
+
 test('BUG1760 keeps an explicitly selected checkpoint when another becomes due before Start',async({page})=>{
  const fixture=await reviewFixture(page,{count:5,otherPath:true,reviewsPerDay:2});
  const selected=fixture.records[4]; // The only Topology CP2 card.
