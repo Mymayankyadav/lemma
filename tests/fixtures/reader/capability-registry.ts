@@ -76,10 +76,9 @@ export const readerCapabilities = Object.entries(columns).map(([table, groups]) 
         classification: classification as ReaderColumnKind,
         appPath: session ? 'Redacted reader_handoff_command status' : 'src/data/reader.ts owner reads and reader_command',
         mcpPath: session ? 'Private reader_connector_command session state' : [read && 'Reader get', command && 'Reader study'].filter(Boolean).join(' and ') || 'App only',
-        exportPolicy: session ? 'Private reader session state excluded from export' : telemetry
-          ? 'Owner export through additional_tables' : 'Owner export through lemma_undo_tables',
+        exportPolicy: session ? 'Private reader session state excluded from export' : 'Owner export through lemma_undo_tables',
         deletionPolicy: session ? 'Owner purge or source and handoff cascade' : telemetry
-          ? 'Owner purge or section cascade' : 'Owner purge, source cascade, and journal undo',
+          ? 'Owner purge or reversible source cascade' : 'Owner purge, source cascade, and journal undo',
       }])
     )),
   };

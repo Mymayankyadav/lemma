@@ -98,6 +98,14 @@ export function readerCommand(resource, operation, source_id, expectedVersion, t
   return {operationId: randomUUID(), schemaVersion: 1, resource, operation, target: {source_id, ...target}, expectedVersion, patch};
 }
 
+export function readerVersion(receipt) {
+  const version = receipt.changed?.[0]?.version;
+  if (receipt.status !== 'ok' || !Number.isInteger(version) || version <= 0) {
+    throw new Error('Reader command did not return a revision');
+  }
+  return version;
+}
+
 export const quote = {exact: 'an eigenvector', prefix: 'Take ', suffix: ' first.'};
 export function section(overrides = {}) {
   return {id: randomUUID(), ord: 0, kind: 'chapter', title: 'Eigenbases', body: 'Take an eigenvector first.',
@@ -118,9 +126,9 @@ export async function fillBook(fixture, student) {
   const write = (resource, operation, patch, target = {}, expected = 0) =>
     fixture.call(student.owner, readerCommand(resource, operation, student.book, expected, target, patch));
   const passage = {section_id: s.id, layer: 'original', anchor: quote};
-  const layer = await write('reader_sections', 'replace', {sections: [s]});
+  const structureVersion = readerVersion(await write('reader_sections', 'replace', {sections: [s]}));
   await write('reader_layers', 'set', {body: 'An eigenvector.', refs: [{kind: 'section', section_id: s.id}],
-    structure_version: layer.changed[0].version}, {section_id: s.id, layer: 'explained'});
+    structure_version: structureVersion}, {section_id: s.id, layer: 'explained'});
   await write('reader_marks', 'create', {...passage, kind: 'note', note: 'Review'});
   await write('reader_positions', 'set', passage);
   await write('reader_progress', 'set', {status: 'reading', seconds_read: 12}, {section_id: s.id, layer: 'original'});
@@ -131,5 +139,5 @@ export async function fillBook(fixture, student) {
   await write('reader_plans', 'create', {goal: 'exam', ends_at: '2026-12-31T12:00:00Z', minutes: 15,
     blocks: planBlocks(s.id), exam_id: student.exam});
   const turn = await write('reader_turns', 'ask', {...passage, question: 'Why this eigenvector?'});
-  return {section: s, check: check_id, figure: fig.changed[0].id, turn: turn.changed[0].id};
+  return {section: s, structureVersion, check: check_id, figure: fig.changed[0].id, turn: turn.changed[0].id};
 }
