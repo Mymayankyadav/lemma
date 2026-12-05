@@ -8,8 +8,8 @@
  * rotates refresh tokens and treats a reused one as theft, so two holders would sign each other out.
  */
 import type {SupabaseClient} from '@supabase/supabase-js';
-import {AUTH_CALLBACK} from './device';
-import {authCallback} from './links';
+import {getAuthCallback} from './device';
+import {authCallback, isAuthCallback} from './links';
 
 /**
  * N157 · AW17: when the sign-in tab is closed and no callback arrives (the learner gave up, or the app's address is not
@@ -23,7 +23,8 @@ const reportToast = (message: string) => {void import('../ui/Toast').then(({toas
 export const signInClosedMessage = (stillWaiting: boolean): string | null => stillWaiting ? SIGN_IN_DID_NOT_RETURN : null;
 
 export async function nativeSignIn(db: SupabaseClient, report: (message: string) => void = reportToast): Promise<void> {
-  const {data, error} = await db.auth.signInWithOAuth({provider: 'google', options: {redirectTo: AUTH_CALLBACK, skipBrowserRedirect: true}});
+  const redirectTo = await getAuthCallback();
+  const {data, error} = await db.auth.signInWithOAuth({provider: 'google', options: {redirectTo, skipBrowserRedirect: true}});
   if (error) throw error;
   if (!data?.url) throw new Error('Sign-in could not start. Try again.');
   const {Browser} = await import('@capacitor/browser');
@@ -41,8 +42,9 @@ export async function nativeSignIn(db: SupabaseClient, report: (message: string)
 
 /** Finish sign-in from the callback URL; true when the URL was the callback (handled, successfully or not). */
 export async function finishNativeSignIn(href: string, db: () => Promise<SupabaseClient>, report: (message: string) => void): Promise<boolean> {
-  const result = authCallback(href);
-  if (!result) return href.startsWith(AUTH_CALLBACK);
+  const callback = await getAuthCallback();
+  const result = authCallback(href, callback);
+  if (!result) return isAuthCallback(href, callback);
   waiting = false;
   try {
     const {Browser} = await import('@capacitor/browser');
