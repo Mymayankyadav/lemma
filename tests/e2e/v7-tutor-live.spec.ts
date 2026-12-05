@@ -236,6 +236,73 @@ for(const [scenario,title] of receiptScenarios)test(title,async({page,context})=
  } finally {release();await newerTab.close()}
 })
 
+for(const cleared of ['before typing','during autosave'] as const){
+ test('a fresh Tutor edit saves when another tab confirms Send '+cleared,async({page,context})=>{
+  const {owner,cpId,threadId,payload}=await prepareLiveTutor(page)
+  const other=await context.newPage()
+  const key='lemma.tutor.draft:'+JSON.stringify([owner,'logic',cpId])+':question'
+  const original='Shared old answer.',fresh='A newer unsent proof.'
+  const flags='/lemma/?demo=0&flags=v7Shell,tutorThreads,-tutorScratch#'
+  const tutor=flags+'/p/logic/cp/CP1/tutor'
+  let thread:TutorThreadView={head:{threadId:null,pendingTurnId:null,lastSequence:0},turns:[],recoveredDrafts:[],canSubmit:true,canConnect:false}
+  let sentQuestion:string|undefined,release!:()=>void
+  const receipt=new Promise<void>(resolve=>{release=resolve})
+  const mockRest=(target:Page)=>target.route('**/rest/v1/**',async route=>{
+   const request=route.request(),path=new URL(request.url()).pathname.split('/rest/v1/')[1]
+   if(path==='rpc/tutor_thread_state')return route.fulfill({json:thread})
+   if(target===other&&path==='rpc/tutor_owner_command'){
+    const {p_command:command}=request.postDataJSON()
+    sentQuestion=command.question
+    await receipt
+    thread={...thread,head:{threadId,pendingTurnId:command.operationId,lastSequence:1},turns:[{
+     id:command.operationId,threadId,sequence:1,version:1,status:'awaiting-tutor',
+     snapshot:{question:command.question,selectedContext:[]},
+    }]}
+    return route.fulfill({json:{status:'submitted',operationId:command.operationId}})
+   }
+   return route.fulfill({json:liveTutorFixtureResponse(payload,path,request.headers().accept)})
+  })
+  try {
+   await prepareLiveTutor(other)
+   await Promise.all([mockRest(page),mockRest(other)])
+   await page.goto(flags+'/settings?section=data')
+   await expect(page.getByRole('heading',{name:'Data and account',exact:true})).toBeVisible()
+   await page.evaluate(({key,original})=>localStorage.setItem(key,original),{key,original})
+   await page.goto(tutor)
+   const answer=page.getByRole('textbox',{name:'Your answer',exact:true})
+   await expect(answer).toHaveValue(original)
+   await other.goto(tutor)
+   await expect(other.getByRole('textbox',{name:'Your answer',exact:true})).toHaveValue(original)
+   await other.getByRole('button',{name:'Send',exact:true}).click()
+   await expect.poll(()=>sentQuestion).toBe(original)
+   await page.bringToFront()
+   const stored=()=>page.evaluate(key=>localStorage.getItem(key),key)
+   const confirmSend=async()=>{
+    release()
+    await expect.poll(stored).toBeNull()
+   }
+   const now=Date.now()
+   await page.clock.install({time:now})
+   await page.clock.pauseAt(now+1000)
+   if(cleared==='during autosave'){
+    await answer.fill('An edit already waiting to be saved.')
+    expect(await stored()).toBe(original)
+    await confirmSend()
+    await answer.fill('Another edit in the same typing burst.')
+    await page.clock.runFor(600)
+    expect(await stored()).toBeNull()
+   }else await confirmSend()
+
+   await answer.fill(fresh)
+   expect(await stored()).toBeNull()
+   await page.clock.runFor(600)
+   expect(await stored()).toBe(fresh)
+   await page.reload()
+   await expect(answer).toHaveValue(fresh)
+  } finally {release();await other.close()}
+ })
+}
+
 for(const entry of ['chat','Pad'] as const){
  test('signed-in '+entry+' warns when attaching a source page to a saved draft exceeds storage quota',async({page})=>{
   const {owner,cpId,projectId,payload}=await prepareLiveTutor(page)

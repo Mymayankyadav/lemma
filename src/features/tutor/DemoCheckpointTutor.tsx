@@ -60,7 +60,7 @@ function useDraft(key:string,live=false,authorship=false) {
   function persist(text: string, spans: readonly TutorAcceptedSpan[], delayed=false) {
     const value=authorship?encodeAuthoredDraft(text,spans):text
     try {
-      // A delayed edit still belongs to the last draft this composer loaded or saved.
+      // A delayed edit can save while its starting draft is still in storage.
       if (live&&delayed&&storage().getItem(key)!==lastSaved.current)return false
       if (value&&live)writeTutorLocal({ownerId:captured.ownerId!,generation:captured.generation},key,value)
       else if (value) storage().setItem(key,value)
@@ -94,6 +94,10 @@ function useDraft(key:string,live=false,authorship=false) {
   function change(value: string, typed=false, spans:readonly TutorAcceptedSpan[]=[]) {
     if(!active())return false
     if(typed){
+      // A new typing burst can use a slot that another tab already cleared.
+      if(live&&!waiting.current&&lastSaved.current!==null){
+        try {if(storage().getItem(key)===null)lastSaved.current=null} catch {/* The save will check storage again. */}
+      }
       setDraft({text:value,spans:[...spans],unsaved:false})
       cancelPending()
       waiting.current={text:value,spans,timer:window.setTimeout(()=>flushRef.current(),600)}

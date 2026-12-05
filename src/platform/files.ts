@@ -12,7 +12,8 @@ const SHARE_CHUNK_BYTES = 256 * 1024;
 export const ANDROID_BRIDGE_STRING_LIMIT=2**28-16;
 
 export function supportsChunkedFileShare():boolean {
-  return platformPort.discover().methods.includes('shareFileChunk');
+  const capabilities = platformPort.discover();
+  return capabilities.kind === 'legacy-android' && capabilities.methods.includes('shareFileChunk');
 }
 
 function fitsAndroidShare(text:string,name:string,mime:string,title:string) {
