@@ -18,3 +18,5 @@ In project `yemqnhnztlbyxmjxidis`, use **Authentication → URL Configuration** 
 ## Remaining
 
 The PR includes the consent UI, recovery logic, tests and setup notes. The verification above uses the local integration. The PR needs Control to widen the scope to include the static route, Vite integration, core beta flag and additive migration. The browser and SQL acceptance tests require those files. Hosted activation also requires first-party API isolation for OAuth client tokens.
+
+Recovery still has a race across the Life transaction and Supabase Auth. The Life transaction checks the exact approval the owner reviewed. The subsequent Auth request revokes the client's current approval by client ID. A new approval made between those actions can be revoked by the earlier request. [Supabase Auth revocation handler](https://github.com/supabase/auth/blob/v2.199.0/internal/api/oauthserver/handlers.go#L609-L628)
