@@ -1,5 +1,6 @@
 -- Disposable stand-ins for the pre-Life Inbox tables and trusted command ledger.
 grant service_role to authenticator;
+grant usage on schema auth to anon, authenticated, service_role;
 create table public.proposals (
   id uuid primary key, user_id uuid not null, kind text not null, status text not null, created_at timestamptz not null
 );

@@ -12,6 +12,8 @@ const migrations = [
   '20261120044716_n191_evidence_receipts.sql',
   '20261203083839_life_01_access.sql',
   '20261204214257_life_oauth_consent.sql',
+  '20261205105822_oauth_client_token_boundary.sql',
+  '20261205141500_owner_oauth_pre_request_hook.sql',
   '20261218022600_life_03_data.sql',
   '20261218022700_life_04_memory_inbox.sql',
   '20261218022800_life_02_devices.sql',
@@ -119,16 +121,18 @@ test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connec
       body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',
         params:{name:'life_search',arguments:{query:'seminar'}}}),
     }),options);
-    const directRead = async token => {
-      const response = await fetch(`${stack.origin}/rest/v1/life_activity_items?select=title`,{
-        headers:{Authorization:`Bearer ${token}`},
-      });
-      assert.equal(response.status,200);
-      return response.json();
-    };
-
-    assert.deepEqual(await directRead(ownerToken),[{title:'Life integration seminar'}]);
-    assert.deepEqual(await directRead(oauthToken),[]);
+    const directRead = token => fetch(`${stack.origin}/rest/v1/life_activity_items?select=title`,{
+      headers:{Authorization:`Bearer ${token}`},
+    });
+    const ownerRead = await directRead(ownerToken);
+    assert.equal(ownerRead.status,200);
+    assert.deepEqual(await ownerRead.json(),[{title:'Life integration seminar'}]);
+    const oauthRead = await directRead(oauthToken);
+    assert.equal(oauthRead.status,403);
+    assert.equal((await oauthRead.json()).message,'OAuth client tokens must use the MCP gateway');
+    const oauthRpc = createClient(stack.origin,stack.anonKey,{...sessionOptions,accessToken:async () => oauthToken});
+    assert.equal((await oauthRpc.rpc('life_security_overview',{p_expected_owner:ownerId})).error?.message,
+      'OAuth client tokens must use the MCP gateway');
     assert.equal((await search(ownerToken)).status,401);
     assert.equal((await search(oauthToken,{...profile,issuer:`${stack.origin}/different-issuer`})).status,401);
     assert.equal(stack.query('select count(*) from public.life_grant_uses'),'0');
