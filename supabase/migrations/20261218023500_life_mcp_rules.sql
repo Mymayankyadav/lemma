@@ -1,8 +1,9 @@
-create table lemma_life.rule_policy_revisions (
+set search_path = lemma_life, pg_catalog;
+create table rule_policy_revisions (
   user_id uuid primary key references auth.users(id) on delete cascade,
   revision text not null check (revision ~ '^[0-9a-f]{64}$')
 );
-create table lemma_life.policy_edits (
+create table policy_edits (
   user_id uuid not null references auth.users(id) on delete cascade,
   id uuid not null default gen_random_uuid(),
   target_kind text not null check (target_kind in ('site','group')),
@@ -18,10 +19,11 @@ create table lemma_life.policy_edits (
   primary key (user_id,id),
   foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade
 );
-create index life_policy_edits_target on lemma_life.policy_edits(user_id,target_kind,target,action_class,session_id,created_at desc,id)
+create index life_policy_edits_target on policy_edits(user_id,target_kind,target,action_class,session_id,created_at desc,id)
   where applied;
-revoke all on table lemma_life.rule_policy_revisions, lemma_life.policy_edits
+revoke all on table rule_policy_revisions, policy_edits
   from public, anon, authenticated, service_role;
+reset search_path;
 
 create function lemma_life.initial_rule_revision(p_owner uuid)
 returns text language sql immutable strict set search_path = '' as $$
@@ -35,22 +37,51 @@ returns int language sql immutable strict set search_path = '' as $$
 $$;
 revoke all on function lemma_life.rule_decision_rank(text) from public, anon, authenticated, service_role;
 
+-- Older first-party clients still write blocks through life_block_site_rule.
+-- Order those writes with policy edits and invalidate outstanding proofs.
+create function lemma_life.track_legacy_rule_edit()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into lemma_life.rule_policy_revisions(user_id,revision)
+    values (new.user_id,encode(sha256(uuid_send(gen_random_uuid())),'hex'))
+    on conflict (user_id) do update set revision = excluded.revision;
+  new.updated_at := clock_timestamp();
+  return new;
+end
+$$;
+revoke all on function lemma_life.track_legacy_rule_edit() from public, anon, authenticated, service_role;
+create trigger life_policy_tracks_legacy_rule_edit before insert or update on public.life_site_rules
+  for each row execute function lemma_life.track_legacy_rule_edit();
+
 create function lemma_life.rule_choice(p_owner uuid,p_kind text,p_target text,p_action text,p_session uuid)
 returns jsonb language sql stable set search_path = '' as $$
-  select coalesce((
-    select jsonb_build_object('action',p.action_class,'decision',p.decision,'unsigned',p.unsigned) ||
+  with edits as (
+    select p.id,p.session_id,p.decision,p.created_at as changed_at,
+      jsonb_build_object('action',p.action_class,'decision',p.decision,'unsigned',p.unsigned) ||
       case when p.unsigned then '{}'::jsonb else jsonb_build_object('policyEdit',
-        jsonb_build_object('statement',p.statement,'signatureBase64',p.signature),'acceptedAt',p.created_at) end
-    from lemma_life.policy_edits p
-    where (p.user_id,p.target_kind,p.target,p.action_class) = (p_owner,p_kind,p_target,p_action)
-      and p.applied and (p.session_id is null or p.session_id = p_session)
-    order by p.session_id nulls last,p.created_at desc,p.id limit 1
-  ),(
-    select jsonb_build_object('action',p_action,'decision',r.decision,'unsigned',r.signed_by_key_id is null)
-    from public.life_site_rules r where r.user_id = p_owner and p_kind = 'site'
-      and (r.origin,r.action_class) = (p_target,p_action)
-    order by lemma_life.rule_decision_rank(r.decision) limit 1
-  ),jsonb_build_object('action',p_action,'decision','blocked','unsigned',false))
+        jsonb_build_object('statement',p.statement,'signatureBase64',p.signature),'acceptedAt',p.created_at) end as choice
+      from lemma_life.policy_edits p
+      where (p.user_id,p.target_kind,p.target,p.action_class) = (p_owner,p_kind,p_target,p_action)
+        and p.applied and (p.session_id is null or p.session_id = p_session)
+  ), legacy as (
+    select r.site_id as id,r.decision,r.updated_at as changed_at,
+      jsonb_build_object('action',p_action,'decision',r.decision,'unsigned',r.signed_by_key_id is null) as choice
+      from public.life_site_rules r where r.user_id = p_owner and p_kind = 'site'
+        and (r.origin,r.action_class) = (p_target,p_action)
+      order by lemma_life.rule_decision_rank(r.decision),r.updated_at desc,r.group_id limit 1
+  ), saved as (
+    select * from (
+      select id,decision,changed_at,choice from edits where session_id is null
+      union all select id,decision,changed_at,choice from legacy
+    ) candidates order by changed_at desc,lemma_life.rule_decision_rank(decision),id limit 1
+  ), session_edit as (
+    select * from edits where session_id = p_session order by changed_at desc,id limit 1
+  )
+  select coalesce((
+    select s.choice from session_edit s left join saved p on true
+    where p.id is null or s.changed_at > p.changed_at or
+      lemma_life.rule_decision_rank(s.decision) <= lemma_life.rule_decision_rank(p.decision)
+  ),(select choice from saved),jsonb_build_object('action',p_action,'decision','blocked','unsigned',false))
 $$;
 revoke all on function lemma_life.rule_choice(uuid,text,text,text,uuid) from public, anon, authenticated, service_role;
 

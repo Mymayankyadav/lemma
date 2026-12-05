@@ -17,7 +17,8 @@ reset role;
 insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,started_at,expires_at)
   select owner,other_session,other_phone,0,'watch',clock_timestamp(),clock_timestamp()+interval '5 minutes' from rule_session_fixture;
 insert into lemma_life.rule_policy_revisions(user_id,revision)
-  select owner,repeat('c',64) from rule_session_fixture;
+  select owner,repeat('c',64) from rule_session_fixture
+  on conflict (user_id) do update set revision = excluded.revision;
 
 set local role authenticated;
 select life_test.claim('security-fixture');
@@ -40,5 +41,24 @@ select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'other_rule
       'publicKey','026b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
   'the active phone supplies its enrolled P-256 point and defaults revision')
 from rule_session_fixture f join life_test.owners o on o.id = f.owner;
+select life_test.ok(public.life_rule_record(f.owner,o.session_id,:'original_rules_key',jsonb_build_object(
+  'scope','permanent','targetKind','site','target','https://catalogue.invalid','action','read','decision','allow','revision',repeat('c',64)),
+  jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',:'original_rules_key',f.owner,
+    f.original_phone,repeat('c',64),repeat('d',64),'site','https://catalogue.invalid','read','permanent','blocked','allow',
+    floor(extract(epoch from clock_timestamp())),ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),
+    'signature','fixture already verified by the edge'))->>'applied' = 'true',
+  'the verified phone loosening applies') from rule_session_fixture f join life_test.owners o on o.id = f.owner;
+reset role;
+select life_test.ok(lemma_life.rule_choice(owner,'site','https://catalogue.invalid','read',null)->>'decision' = 'allow',
+  'the phone snapshot sees the verified edit') from rule_session_fixture;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select public.life_site_rules_snapshot(owner)->>'revision' as before_legacy_block from rule_session_fixture \gset
+select public.life_block_site_rule('99000000-0000-4000-8000-000000000003','99000000-0000-4000-8000-000000000004','read');
+select life_test.ok(public.life_site_rules_snapshot(owner)->>'revision' <> :'before_legacy_block',
+  'a legacy block invalidates existing policy proofs') from rule_session_fixture;
+reset role;
+select life_test.ok(lemma_life.rule_choice(owner,'site','https://catalogue.invalid','read',null)->>'decision' = 'blocked',
+  'the newer legacy block supersedes an older signed allow') from rule_session_fixture;
 rollback;
 \echo OS-L19 session rule revision and phone binding passed
