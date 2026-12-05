@@ -182,11 +182,14 @@ returns jsonb language plpgsql stable set search_path = '' as $$
 declare
   cursor_time timestamptz;
   cursor_handle text;
+  cursor_mode text;
+  ranking_mode text;
   search_from timestamptz;
   search_until timestamptz;
   row_limit integer := coalesce((p_args->>'limit')::integer,20);
   query_text text := pg_catalog.lower(pg_catalog.btrim(p_args->>'query'));
-  memory_only boolean := p_args->'kinds' = '["memory"]'::jsonb;
+  memory_only boolean := coalesce(p_args->'kinds' = '["memory"]'::jsonb,false);
+  vector_available boolean := p_embedding is not null and pg_catalog.to_regtype('extensions.vector') is not null;
   candidate_limit constant integer := 120;
   result jsonb;
 begin
@@ -194,13 +197,21 @@ begin
   if p_args ? 'until' then search_until := (p_args->>'until')::timestamptz; end if;
   if p_args ? 'cursor' then
     cursor_handle := pg_catalog.split_part(p_args->>'cursor','|',2);
+    cursor_mode := nullif(pg_catalog.split_part(p_args->>'cursor','|',3),'');
     if cursor_handle !~ '^[a-z]+:[a-f0-9-]{36}$'
-      or pg_catalog.split_part(p_args->>'cursor','|',3) <> ''
+      or pg_catalog.regexp_count(p_args->>'cursor','[|]') not between 1 and 2
+      or (cursor_mode is not null and (not memory_only or cursor_mode not in ('text','vector')))
       or not pg_catalog.pg_input_is_valid(pg_catalog.split_part(p_args->>'cursor','|',1),'timestamp with time zone')
       then return '{"code":"refused"}'::jsonb; end if;
     cursor_time := pg_catalog.split_part(p_args->>'cursor','|',1)::timestamptz;
   end if;
   if query_text = '' or row_limit not between 1 and 20 then return '{"code":"refused"}'::jsonb; end if;
+  if cursor_mode = 'vector' and not vector_available then
+    return '{"code":"refused","details":{"reason":"memory_rank_unavailable"}}'::jsonb;
+  end if;
+  if memory_only then
+    ranking_mode := coalesce(cursor_mode,case when vector_available then 'vector' else 'text' end);
+  end if;
   -- L23 returns up to sixty candidates from each index. Keep their blended
   -- ordering, then include the literal matches the general search already returns.
   with categories as (
@@ -210,7 +221,7 @@ begin
   ), memory_ranks as materialized (
     select (m.value->>'id')::uuid as id,m.position
     from categories c cross join lateral jsonb_array_elements(
-      lemma_life.rank_memories(p_owner,p_args->>'query',c.id,candidate_limit,p_embedding)
+      lemma_life.rank_memories(p_owner,p_args->>'query',c.id,candidate_limit,case when ranking_mode = 'vector' then p_embedding end)
     ) with ordinality as m(value,position)
   ), cursor_rank as (
     select coalesce((select r.position from memory_ranks r where 'memory:' || r.id = cursor_handle),candidate_limit+1) as position
@@ -232,7 +243,7 @@ begin
   select pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object('items',coalesce(
     jsonb_agg(to_jsonb(n) - 'pos' - 'id' - 'memory_rank' order by n.pos) filter (where n.pos <= row_limit),'[]'::jsonb),
     'untrusted',true,'nextCursor',case when count(*) > row_limit then
-      max(to_char(n.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || n.handle)
+      max(to_char(n.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || n.handle || coalesce('|' || ranking_mode,''))
         filter (where n.pos = row_limit) end))
     into result from numbered n;
   return pg_catalog.jsonb_build_object('value',result);
