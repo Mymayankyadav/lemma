@@ -1,0 +1,159 @@
+import {expect, test, type Page} from '@playwright/test';
+import axe from 'axe-core';
+import {newReaderPage, readerFixture, readerUrl} from './fixture';
+
+const section = (page: Page) => page.getByRole('region', {name: /The winding number|Reading the example|Cauchy|Compactness/});
+const layer = (page: Page, name: string) => page.getByRole('group', {name: 'Reading layer'}).getByRole('button', {name});
+
+async function audit(page: Page) {
+  await page.addScriptTag({content: axe.source});
+  const violations = await page.evaluate(async () => (await window.axe.run('.reader-frame', {
+    runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'],
+  })).violations.map(({id, nodes}) => ({id, nodes: nodes.map(node => node.target)})));
+  expect(violations).toEqual([]);
+}
+
+const modes = [
+  {name: 'phone', viewport: {width: 390, height: 844}, hasTouch: true, layout: 'phone'},
+  {name: 'ipad', viewport: {width: 1180, height: 820}, hasTouch: true, layout: 'wide'},
+  {name: 'desktop', viewport: {width: 1440, height: 900}, hasTouch: false, layout: 'wide'},
+] as const;
+
+for (const mode of modes) test.describe(mode.name, () => {
+  test.describe.configure({timeout: 60_000});
+  test.use({viewport: mode.viewport, hasTouch: mode.hasTouch, serviceWorkers: 'block', deviceScaleFactor: 1});
+
+  test('reads a LaTeX book, follows references, opens an original PDF and resumes', async ({page, browser, baseURL}) => {
+    const fixture = await readerFixture();
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.latex));
+    await expect(page.getByRole('heading', {level: 1, name: 'The winding number'})).toBeVisible();
+    await expect(page.locator('.reader-view')).toHaveAttribute('data-layout', mode.layout);
+    const search = page.getByRole('button', {name: 'Search book'});
+    const click = async (control: ReturnType<Page['getByRole']>) => mode.hasTouch ? control.tap() : control.click();
+    expect((await search.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    if (mode.layout === 'phone') {
+      await click(page.getByRole('button', {name: 'Contents'}));
+      await expect(page.getByRole('navigation', {name: 'Book contents'})).toBeVisible();
+      await click(page.getByRole('button', {name: 'Close contents'}));
+      await expect(page.getByRole('button', {name: 'Ask Claude about this section…'})).toBeVisible();
+    } else {
+      await expect(page.getByRole('navigation', {name: 'Book contents'})).toBeVisible();
+      await expect(page.getByRole('complementary', {name: 'Original'})).toBeVisible();
+    }
+    await expect(section(page).locator('.katex-mathml math').first()).toBeAttached();
+    await expect(section(page).locator('.reader-equation-number').first()).toHaveText('(1.1)');
+    await click(section(page).locator('summary'));
+    await expect(section(page).getByText('A small movement', {exact: false})).toBeVisible();
+    await click(section(page).getByRole('link', {name: 'Footnote 1'}));
+    await expect(section(page).getByRole('note', {name: 'Footnote 1'})).toBeVisible();
+
+    await click(section(page).getByRole('link', {name: 'Theorem 1.1', exact: true}));
+    await expect(page.getByRole('heading', {level: 1, name: "Cauchy's theorem"})).toBeVisible();
+    await expect(section(page).locator('[data-reader-anchor]:focus')).toContainText('Integrals around a small loop');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('heading', {level: 1, name: 'The winding number'})).toBeVisible();
+
+    await click(layer(page, 'Explained'));
+    await expect(layer(page, 'Explained')).toHaveAttribute('aria-pressed', 'true');
+    await expect(section(page).getByText(/Written by Claude/)).toContainText(/2026/);
+    await expect(section(page).locator('.reader-attribution time')).toHaveAttribute('datetime', '2026-12-05T10:00:00.000Z');
+    const plot = section(page).getByRole('img', {name: 'The winding number'});
+    await expect(plot).toBeVisible();
+    await click(section(page).getByRole('button', {name: 'Outside'}));
+    await expect(section(page).getByRole('button', {name: 'Outside'})).toHaveAttribute('aria-pressed', 'true');
+    await click(section(page).getByRole('link', {name: 'Footnote 1'}));
+    await expect(layer(page, 'Explained')).toHaveAttribute('aria-pressed', 'true');
+    await expect(section(page).getByRole('note', {name: 'Footnote 1'}))
+      .toContainText('This explanation uses the continuous choice of an angle along the curve.');
+    await click(page.getByRole('navigation', {name: 'Original citations'}).getByRole('link', {name: /Cauchy's theorem/}));
+    await expect(layer(page, 'Original')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('/');
+    await expect(page.getByRole('dialog', {name: 'Search book'})).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', {name: 'Search book'})).toHaveCount(0);
+
+    await click(layer(page, 'Crash'));
+    await expect(section(page).getByText('Crash hasn’t been written for this section yet.')).toBeVisible();
+    await click(section(page).getByRole('button', {name: 'Ask Claude', exact: true}));
+    await expect(page.getByRole('dialog', {name: 'Ask Claude'})).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('heading', {name: 'The winding number', level: 1})).toBeVisible();
+    expect([...fixture.progress.values()].some(row => row.layer === 'crash' && row.status === 'done')).toBe(false);
+    await page.keyboard.press('l');
+    await expect(layer(page, 'Original')).toHaveAttribute('aria-pressed', 'true');
+
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id, '?layer=original&page=2'));
+    await expect(page.getByRole('heading', {level: 1, name: 'Compactness'})).toBeVisible();
+    const canvas = page.getByRole('img', {name: 'Original PDF page 2'});
+    await expect(canvas).toBeVisible();
+    const text = page.getByRole('region', {name: 'Selectable text for PDF page 2'});
+    await expect(text).toContainText(/A com-?\s*pact set admits a finite subcover/);
+    await expect(text).toHaveAttribute('data-main-rotation', '90');
+    const title = await text.locator('span').first().boundingBox();
+    const bounds = await canvas.boundingBox();
+    expect(title!.height).toBeGreaterThan(title!.width);
+    expect(title!.x).toBeGreaterThan(bounds!.x + bounds!.width / 2);
+    expect(title!.x + title!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width);
+    const selected = await text.locator('span').first().evaluate(span => {
+      const range = document.createRange();
+      range.selectNodeContents(span);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return {text: selection.toString(), userSelect: getComputedStyle(span).userSelect};
+    });
+    expect(selected.text).toContain('Compactness');
+    expect(selected.userSelect).toBe('text');
+    await click(page.getByRole('button', {name: 'Next page'}));
+    await expect(page.getByRole('img', {name: 'Original PDF page 3'})).toBeVisible();
+    await expect.poll(() => fixture.positions.get(fixture.ids.pdf)?.anchor?.page).toBe(3);
+    await page.reload();
+    await expect(page.getByRole('img', {name: 'Original PDF page 3'})).toBeVisible();
+
+    await page.goto(readerUrl(fixture.ids.latex, fixture.example.id));
+    const reading = section(page);
+    await expect(reading.getByText('A curve can be traversed twice.', {exact: false})).toBeAttached();
+    await reading.evaluate(element => {
+      const paragraph = [...element.querySelectorAll('p')].find(p => p.textContent?.startsWith('A curve can be traversed twice.'));
+      if (!paragraph) throw new Error('Missing position fixture paragraph');
+      element.scrollTop = paragraph.getBoundingClientRect().top - element.getBoundingClientRect().top + 8;
+    });
+    await expect.poll(() => {
+      const saved = fixture.positions.get(fixture.ids.latex);
+      return saved?.section_id === fixture.example.id && !!saved.anchor?.exact;
+    }).toBe(true);
+    await page.reload();
+    await expect(page.getByRole('heading', {level: 1, name: 'Reading the example'})).toBeAttached();
+    await expect.poll(() => reading.evaluate(element => element.scrollTop)).toBeGreaterThan(100);
+    expect([...fixture.progress.values()].some(row => row.status === 'done')).toBe(true);
+
+    if (mode.name === 'desktop') {
+      const other = await browser.newContext({viewport: {width: 390, height: 844}, baseURL, serviceWorkers: 'block'});
+      try {
+        const nextDevice = await newReaderPage(other, fixture);
+        await nextDevice.goto(readerUrl(fixture.ids.latex));
+        await expect(nextDevice.getByRole('heading', {level: 1, name: 'Reading the example'})).toBeAttached();
+        await expect.poll(() => section(nextDevice).evaluate(element => element.scrollTop)).toBeGreaterThan(100);
+      } finally {await other.close();}
+    }
+  });
+
+  for (const theme of ['light', 'dark'] as const) test('captures and audits ' + theme, async ({page}, info) => {
+    const fixture = await readerFixture();
+    await page.emulateMedia({colorScheme: theme});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id, '?layer=explained'));
+    await expect(section(page).getByText(/Written by Claude/)).toBeVisible();
+    await expect(section(page).getByRole('img', {name: 'The winding number'})).toBeVisible();
+    await audit(page);
+    await page.evaluate(() => document.fonts.ready);
+    const screenshot = await page.screenshot({animations: 'disabled', scale: 'css'});
+    await info.attach('reader-' + mode.name + '-' + theme, {body: screenshot, contentType: 'image/png'});
+    if (process.env.LEMMA_READER_CAPTURES) {
+      await page.screenshot({path: 'tests/fixtures/reader/screens/reader-' + mode.name + '-' + theme + '.png',
+        animations: 'disabled', scale: 'css'});
+    }
+  });
+});
