@@ -9,6 +9,7 @@ import { mcpCorsHeaders as cors,mcpPreflight } from './http-cors.ts';
 import {serveTutor} from './tutor-profile.ts';
 import {tutorConnector} from './tutor-connector.ts';
 import { serveMoney, serveMoneyAppEvaluation, validatedMoneyCaller } from './money-profile.ts';
+import { serveLifeEdge } from './life-edge.ts';
 import { handleMoneyWorker } from '../money-engine/handler.ts';
 import { handleMoneySync } from '../money-sync/handler.ts';
 
@@ -35,6 +36,10 @@ async function owner(secret:string):Promise<string|null>{
 Deno.serve(async (req:Request)=>{
   const path=new URL(req.url).pathname.split('/');
   const i=path.indexOf('mcp');
+  if (i >= 0 && path[i + 1] === 'life' && (path.length === i + 2 ||
+      (path.length === i + 4 && path[i + 2] === '.well-known' && path[i + 3] === 'oauth-protected-resource'))) {
+    return serveLifeEdge(req);
+  }
   if (i >= 0 && path[i + 1] === 'money-sync') return handleMoneySync(req);
   if (i >= 0 && path[i + 1] === 'money-worker' && path.length === i + 2) return handleMoneyWorker(req);
   if(req.method==='OPTIONS')return mcpPreflight();

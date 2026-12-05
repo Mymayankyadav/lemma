@@ -11,4 +11,4 @@ The gateway accepts a verified Supabase Auth token with a matching issuer, authe
 | RLS, transactional checks, grant audit and Stop | `tests/mcp/life/profile.sql` passed in the disposable PostgreSQL 17 Life harness with the local profile migration |
 | OAuth issuance, issuer check, table isolation and audit before response | `node --import tsx --test tests/mcp/life/oauth.integration.mjs` passed with the OS-L15 GoTrue and PostgREST configuration and the local profile migration |
 
-The local integration includes the Edge entry point and `20261218023300_life_mcp_profile.sql`. Both need Control’s scope confirmation. The integration test uses GoTrue’s OAuth approval API and a seeded Life grant. The hosted consent page and the app’s grant issuance remain in OS-L15.
+The Edge entry point and `20261218023300_life_mcp_profile.sql` are wired in this branch. The integration test uses GoTrue’s OAuth approval API and a seeded Life grant. The hosted consent page and the app’s grant issuance are covered separately by OS-L15’s consent tests. [Life connector guide](../guide/life-connector.md)
