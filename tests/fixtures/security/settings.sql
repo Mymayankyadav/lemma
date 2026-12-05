@@ -4,9 +4,14 @@ insert into auth.sessions(id,user_id) select session_id,id from life_test.owners
 create table life_test.security_chat as
   select life_test.id('security-fixture') as owner,life_test.search_grant(life_test.id('security-fixture')) as chat;
 grant select on life_test.security_chat to authenticated;
-insert into public.life_device_keys(user_id,id,label,public_key)
-  select owner,'99000000-0000-4000-8000-000000000001','Example Android',decode(repeat('ab',32),'hex')
+insert into public.app_devices(user_id,id,device_key,platform,label)
+  select owner,'99000000-0000-4000-8000-000000000001',:'a5_public_key','android','Example Android'
   from life_test.security_chat;
+begin;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select public.life_register_device_key('99000000-0000-4000-8000-000000000001','device',:'a5_public_key');
+commit;
 insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,expires_at)
   select owner,'99000000-0000-4000-8000-000000000002','99000000-0000-4000-8000-000000000001',0,'drive',
     now()+interval '12 minutes' from life_test.security_chat;

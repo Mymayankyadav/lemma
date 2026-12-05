@@ -10,6 +10,7 @@ import {serveTutor} from './tutor-profile.ts';
 import {tutorConnector} from './tutor-connector.ts';
 import { serveMoney, serveMoneyAppEvaluation, validatedMoneyCaller } from './money-profile.ts';
 import { serveLifeEdge } from './life-edge.ts';
+import { serveLifeRules } from './life-rules-edge.ts';
 import { handleMoneyWorker } from '../money-engine/handler.ts';
 import { handleMoneySync } from '../money-sync/handler.ts';
 
@@ -36,6 +37,9 @@ async function owner(secret:string):Promise<string|null>{
 Deno.serve(async (req:Request)=>{
   const path=new URL(req.url).pathname.split('/');
   const i=path.indexOf('mcp');
+  if (i >= 0 && path[i + 1] === 'life' && path[i + 2] === 'rules' && path.length === i + 3) {
+    return Deno.env.get('LIFE_MCP_ENABLED') === 'true' ? serveLifeRules(req) : new Response(null, {status: 404});
+  }
   if (i >= 0 && path[i + 1] === 'life' && (path.length === i + 2 ||
       (path.length === i + 4 && path[i + 2] === '.well-known' && path[i + 3] === 'oauth-protected-resource'))) {
     return serveLifeEdge(req);

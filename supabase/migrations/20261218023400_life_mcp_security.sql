@@ -95,8 +95,9 @@ begin
   return pg_catalog.jsonb_build_object(
     'stopped',coalesce((select not p.enabled and p.stopped_at is not null from public.life_policy p where p.user_id = owner_id),false),
     'sessions', coalesce((select jsonb_agg(jsonb_build_object('id',s.id,'mode',s.mode,'expiresAt',s.expires_at,
-      'deviceId',d.id,'device',d.label) order by s.started_at desc)
-      from public.life_browser_sessions s join public.life_device_keys d on (d.user_id,d.id) = (s.user_id,s.device_id)
+      'deviceId',d.app_device_id,'device',d.label) order by s.started_at desc)
+      from public.life_browser_sessions s join public.life_device_keys d
+        on (d.user_id,d.app_device_id,d.id) = (s.user_id,s.device_id,s.device_key_id)
       where s.user_id = owner_id and s.ended_at is null and s.expires_at > statement_timestamp()
         and d.revoked_at is null),'[]'::jsonb),
     'connections',coalesce((
@@ -113,9 +114,9 @@ begin
         order by c.label,c.id)
       from public.life_clients c left join lemma_life.connection_revocations v on (v.user_id,v.client_id) = (c.user_id,c.id)
       where c.user_id = owner_id),'[]'::jsonb),
-    'phones',coalesce((select jsonb_agg(jsonb_build_object('id',d.id,'label',d.label,'createdAt',d.created_at,
+    'phones',coalesce((select jsonb_agg(jsonb_build_object('id',d.app_device_id,'label',d.label,'createdAt',d.created_at,
       'revokedAt',d.revoked_at) order by d.revoked_at nulls first,d.created_at desc,d.id)
-      from public.life_device_keys d where d.user_id = owner_id),'[]'::jsonb));
+      from public.life_device_keys d where d.user_id = owner_id and d.purpose = 'device'),'[]'::jsonb));
 end
 $$;
 revoke all on function public.life_security_overview(uuid) from public, anon, authenticated, service_role;

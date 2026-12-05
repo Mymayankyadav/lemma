@@ -6,14 +6,13 @@ const digest = /^[0-9a-f]{64}$/;
 const epoch = /^(0|[1-9][0-9]{0,11})$/;
 const base64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const p256Order = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
-const spkiPrefix = Uint8Array.of(0x30,0x59,0x30,0x13,0x06,0x07,0x2a,0x86,0x48,0xce,0x3d,0x02,0x01,
-  0x06,0x08,0x2a,0x86,0x48,0xce,0x3d,0x03,0x01,0x07,0x03,0x42,0x00,0x04);
+const compressedP256 = /^0[23][0-9a-f]{64}$/;
 
 export type RulesAuthority = {
   keyId: string;
   ownerId: string;
   phoneId: string;
-  spki: string;
+  publicKey: string;
   policyRevision: string;
   defaultsRevision: string;
   priorDecision: RuleDecision;
@@ -57,6 +56,22 @@ function signatureScalars(der: Uint8Array): Uint8Array<ArrayBuffer> | null {
   return at === der.length ? raw : null;
 }
 
+/** A5's key ID hashes the canonical SPKI of the enrolled SEC1 point. */
+export async function verifyEnrolledP256(point: string, keyId: string, signature: string, message: Uint8Array<ArrayBuffer>) {
+  if (!compressedP256.test(point) || !digest.test(keyId)) return false;
+  const der = decode(signature);
+  const raw = der && signatureScalars(der);
+  if (!raw) return false;
+  const bytes = Uint8Array.from({length: 33}, (_,index) => Number.parseInt(point.slice(index*2,index*2+2),16));
+  try {
+    const publicKey = await crypto.subtle.importKey('raw',bytes,{name:'ECDSA',namedCurve:'P-256'},true,['verify']);
+    const spki = await crypto.subtle.exportKey('spki',publicKey);
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',spki));
+    if (Array.from(hash,byte => byte.toString(16).padStart(2,'0')).join('') !== keyId) return false;
+    return await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},publicKey,raw,message);
+  } catch { return false; }
+}
+
 export async function verifyRuleEdit(proof: RuleProof, change: RuleChange, authority: RulesAuthority,
   now = Math.floor(Date.now() / 1000)): Promise<boolean> {
   if (typeof proof.statement !== 'string' || proof.statement.length > 1024 || typeof proof.signature !== 'string') return false;
@@ -76,15 +91,5 @@ export async function verifyRuleEdit(proof: RuleProof, change: RuleChange, autho
   const from = Number(issued), until = Number(expires);
   if (from > now || now >= until || until - from > 300) return false;
 
-  const bytes = decode(authority.spki);
-  const der = decode(proof.signature);
-  if (!bytes || bytes.length !== 91 || !spkiPrefix.every((byte, index) => bytes[index] === byte) || !der) return false;
-  const raw = signatureScalars(der);
-  if (!raw) return false;
-  try {
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-    if (Array.from(hash, byte => byte.toString(16).padStart(2,'0')).join('') !== key) return false;
-    const publicKey = await crypto.subtle.importKey('spki', bytes, {name: 'ECDSA', namedCurve: 'P-256'}, false, ['verify']);
-    return await crypto.subtle.verify({name: 'ECDSA', hash: 'SHA-256'}, publicKey, raw, new TextEncoder().encode(proof.statement));
-  } catch { return false; }
+  return verifyEnrolledP256(authority.publicKey,key,proof.signature,new TextEncoder().encode(proof.statement));
 }

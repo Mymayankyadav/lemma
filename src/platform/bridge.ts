@@ -1,4 +1,11 @@
-import type {NativeRuleChange, NativeRulesSetResult} from '../features/security/rules/phone';
+import type {RuleAction, RuleDecision} from '../features/security/rules/model';
+
+export type NativeRuleChange = {target: string; actionClass: RuleAction; decision: RuleDecision; scope: 'all' | 'session'};
+export type NativeRulesSetResult = {
+  ok: true;
+  applied: number;
+  changes: (NativeRuleChange & {policyEdit?: {statement: string; signatureBase64: string}})[];
+} | {ok: false; error: string};
 
 /**
  * N123 · the TypeScript face of the app's own Kotlin-free native plugin (`LemmaNativePlugin.java`).

@@ -1,0 +1,232 @@
+create table lemma_life.rule_policy_revisions (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  revision text not null check (revision ~ '^[0-9a-f]{64}$')
+);
+create table lemma_life.policy_edits (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  id uuid not null default gen_random_uuid(),
+  target_kind text not null check (target_kind in ('site','group')),
+  target text not null,
+  action_class text not null,
+  decision text not null check (decision in ('blocked','ask-every-time','session-only','allow')),
+  session_id uuid,
+  statement text,
+  signature text,
+  unsigned boolean not null,
+  applied boolean not null,
+  created_at timestamptz not null default pg_catalog.clock_timestamp(),
+  primary key (user_id,id),
+  foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade
+);
+create index life_policy_edits_target on lemma_life.policy_edits(user_id,target_kind,target,action_class,session_id,created_at desc,id)
+  where applied;
+revoke all on table lemma_life.rule_policy_revisions, lemma_life.policy_edits
+  from public, anon, authenticated, service_role;
+
+create function lemma_life.initial_rule_revision(p_owner uuid)
+returns text language sql immutable strict set search_path = '' as $$
+  select pg_catalog.encode(pg_catalog.sha256(pg_catalog.uuid_send(p_owner)),'hex')
+$$;
+revoke all on function lemma_life.initial_rule_revision(uuid) from public, anon, authenticated, service_role;
+
+create function lemma_life.rule_decision_rank(p_value text)
+returns int language sql immutable strict set search_path = '' as $$
+  select pg_catalog.array_position(array['blocked','ask-every-time','session-only','allow'],p_value)
+$$;
+revoke all on function lemma_life.rule_decision_rank(text) from public, anon, authenticated, service_role;
+
+create function lemma_life.rule_choice(p_owner uuid,p_kind text,p_target text,p_action text,p_session uuid)
+returns jsonb language sql stable set search_path = '' as $$
+  select coalesce((
+    select jsonb_build_object('action',p.action_class,'decision',p.decision,'unsigned',p.unsigned) ||
+      case when p.unsigned then '{}'::jsonb else jsonb_build_object('policyEdit',
+        jsonb_build_object('statement',p.statement,'signatureBase64',p.signature),'acceptedAt',p.created_at) end
+    from lemma_life.policy_edits p
+    where (p.user_id,p.target_kind,p.target,p.action_class) = (p_owner,p_kind,p_target,p_action)
+      and p.applied and (p.session_id is null or p.session_id = p_session)
+    order by p.session_id nulls last,p.created_at desc,p.id limit 1
+  ),(
+    select jsonb_build_object('action',p_action,'decision',r.decision,'unsigned',r.signed_by_key_id is null)
+    from public.life_site_rules r where r.user_id = p_owner and p_kind = 'site'
+      and (r.origin,r.action_class) = (p_target,p_action)
+    order by lemma_life.rule_decision_rank(r.decision) limit 1
+  ),jsonb_build_object('action',p_action,'decision','blocked','unsigned',false))
+$$;
+revoke all on function lemma_life.rule_choice(uuid,text,text,text,uuid) from public, anon, authenticated, service_role;
+
+create function lemma_life.active_rule_session(p_owner uuid)
+returns public.life_browser_sessions language sql stable set search_path = '' as $$
+  select s from public.life_browser_sessions s join public.life_device_keys d
+    on (d.user_id,d.app_device_id,d.id) = (s.user_id,s.device_id,s.device_key_id)
+  where s.user_id = p_owner and s.mode in ('watch','drive') and s.ended_at is null
+    and s.expires_at > statement_timestamp() and d.revoked_at is null
+  order by s.started_at desc,s.id limit 1
+$$;
+revoke all on function lemma_life.active_rule_session(uuid) from public, anon, authenticated, service_role;
+
+create function lemma_life.session_rule_revision(p_revision text,p_session uuid,p_device uuid)
+returns text language sql immutable strict set search_path = '' as $$
+  select encode(sha256(convert_to(p_revision || ':' || p_session || ':' || p_device,'UTF8')),'hex')
+$$;
+revoke all on function lemma_life.session_rule_revision(text,uuid,uuid) from public, anon, authenticated, service_role;
+
+create function public.life_site_rules_snapshot(p_expected_owner uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.require_owner(p_expected_owner);
+  state lemma_life.rule_policy_revisions;
+  session_ref uuid;
+  session_phone uuid;
+  base_revision text;
+  installed_defaults text;
+  listing jsonb;
+begin
+  select * into state from lemma_life.rule_policy_revisions where user_id = owner_id;
+  select id,device_id into session_ref,session_phone from lemma_life.active_rule_session(owner_id);
+  base_revision := coalesce(state.revision,lemma_life.initial_rule_revision(owner_id));
+  select k.installed_defaults_revision into installed_defaults
+    from public.life_device_keys k join public.life_device_keys d
+      on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
+    where k.user_id = owner_id and k.purpose = 'rules' and k.algorithm = 'p256' and k.revoked_at is null
+      and d.purpose = 'device' and d.revoked_at is null and (session_phone is null or d.app_device_id = session_phone)
+    order by k.created_at desc,k.id limit 1;
+  with targets as (
+    select 'group' as kind,'_' || id::text as target,label,null::text as inherited_group
+      from public.life_site_groups where user_id = owner_id
+    union all
+    select 'site',s.origin,s.label,(select min(g.label) from public.life_site_groups g
+      join public.life_site_rules r on (r.user_id,r.group_id) = (g.user_id,g.id)
+      where (r.user_id,r.site_id) = (s.user_id,s.id))
+      from public.life_sites s where s.user_id = owner_id
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('kind',t.kind,'target',t.target,'label',t.label,
+    'inheritedGroup',t.inherited_group,
+    'permanent',(select jsonb_agg(lemma_life.rule_choice(owner_id,t.kind,t.target,a.action,null) order by a.action)
+      from unnest(array['read','navigate','download','field.edit','form.submit','upload','account.sign_in']) a(action)),
+    'session',case when session_ref is null then '[]'::jsonb else
+      (select jsonb_agg(lemma_life.rule_choice(owner_id,t.kind,t.target,a.action,session_ref) order by a.action)
+      from unnest(array['read','navigate','download','field.edit','form.submit','upload','account.sign_in']) a(action)) end)
+    order by t.kind,t.label,t.target),'[]'::jsonb) into listing from targets t;
+  return jsonb_build_object('revision',base_revision,
+    'defaultsRevision',installed_defaults,'sessionId',session_ref,
+    'sessionRevision',lemma_life.session_rule_revision(base_revision,session_ref,session_phone),'targets',listing);
+end
+$$;
+revoke all on function public.life_site_rules_snapshot(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.life_site_rules_snapshot(uuid) to authenticated;
+
+create function lemma_life.save_rule_edit(owner_id uuid,p_change jsonb,p_proof jsonb,p_key text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  kind text := p_change->>'targetKind';
+  target_ref text := p_change->>'target';
+  action_wire text := p_change->>'action';
+  requested text := p_change->>'decision';
+  scope text := p_change->>'scope';
+  session_ref uuid := (p_change->>'sessionId')::uuid;
+  current_state lemma_life.rule_policy_revisions;
+  current_session public.life_browser_sessions;
+  trusted_revision text;
+  enrolled_defaults text;
+  prior text;
+  signed boolean := false;
+  allowed boolean;
+  edit_id uuid;
+begin
+  if jsonb_typeof(p_change) is distinct from 'object' or kind is null or kind not in ('site','group')
+    or target_ref is null or scope is null or scope not in ('session','permanent')
+    or (scope = 'session') is distinct from (session_ref is not null)
+    or lemma_life.rule_decision_rank(requested) is null or action_wire is null
+    or action_wire not in ('read','navigate','download','field.edit','form.submit','upload','account.sign_in')
+    or (kind = 'group' and not exists (select 1 from public.life_site_groups g where (g.user_id,'_' || g.id::text) = (owner_id,target_ref)))
+    or (kind = 'site' and not exists (select 1 from public.life_sites s where (s.user_id,s.origin) = (owner_id,target_ref))) then
+    raise exception 'Invalid Life site rule' using errcode = '22023';
+  end if;
+
+  insert into lemma_life.rule_policy_revisions(user_id,revision)
+    values (owner_id,lemma_life.initial_rule_revision(owner_id)) on conflict (user_id) do nothing;
+  select * into current_state from lemma_life.rule_policy_revisions where user_id = owner_id for update;
+  trusted_revision := current_state.revision;
+  if session_ref is not null then
+    perform 1 from public.life_policy where user_id = owner_id and enabled for update;
+    if not found then return '{"applied":false,"stale":true}'::jsonb; end if;
+    select * into current_session from lemma_life.active_rule_session(owner_id);
+    if current_session.id is distinct from session_ref then return '{"applied":false,"stale":true}'::jsonb; end if;
+    trusted_revision := lemma_life.session_rule_revision(current_state.revision,session_ref,current_session.device_id);
+  end if;
+  if trusted_revision is distinct from p_change->>'revision' then
+    return '{"applied":false,"stale":true}'::jsonb;
+  end if;
+  prior := lemma_life.rule_choice(owner_id,kind,target_ref,action_wire,session_ref)->>'decision';
+  if p_key is not null then
+    select k.installed_defaults_revision into enrolled_defaults
+      from public.life_device_keys k join public.life_device_keys d
+        on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
+      where (k.user_id,k.key_id) = (owner_id,p_key) and k.purpose = 'rules' and k.algorithm = 'p256'
+        and k.revoked_at is null and d.purpose = 'device' and d.revoked_at is null
+        and k.app_device_id::text = pg_catalog.split_part(p_proof->>'statement',chr(10),4)
+        and (scope = 'permanent' or d.id = current_session.device_key_id) for share of k,d;
+    signed := found and enrolled_defaults = pg_catalog.split_part(p_proof->>'statement',chr(10),6)
+      and trusted_revision = pg_catalog.split_part(p_proof->>'statement',chr(10),5)
+      and prior = pg_catalog.split_part(p_proof->>'statement',chr(10),11)
+      and extract(epoch from pg_catalog.clock_timestamp()) < pg_catalog.split_part(p_proof->>'statement',chr(10),14)::bigint;
+  end if;
+  allowed := coalesce(signed,false) or lemma_life.rule_decision_rank(requested) <= lemma_life.rule_decision_rank(prior);
+  insert into lemma_life.policy_edits(user_id,target_kind,target,action_class,decision,session_id,statement,signature,unsigned,applied)
+    values (owner_id,kind,target_ref,action_wire,requested,session_ref,left(p_proof->>'statement',1024),left(p_proof->>'signature',128),
+      not coalesce(signed,false),allowed)
+    returning id into edit_id;
+  if allowed then
+    update lemma_life.rule_policy_revisions set revision = pg_catalog.encode(pg_catalog.sha256(pg_catalog.uuid_send(edit_id)),'hex')
+      where user_id = owner_id;
+  end if;
+  return jsonb_build_object('applied',allowed,'unsigned',not coalesce(signed,false));
+end
+$$;
+revoke all on function lemma_life.save_rule_edit(uuid,jsonb,jsonb,text) from public, anon, authenticated, service_role;
+
+create function public.life_site_rule_tighten(p_expected_owner uuid,p_change jsonb)
+returns jsonb language sql security definer set search_path = '' as $$
+  select lemma_life.save_rule_edit(lemma_life.require_owner(p_expected_owner),p_change,null,null)
+$$;
+revoke all on function public.life_site_rule_tighten(uuid,jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.life_site_rule_tighten(uuid,jsonb) to authenticated;
+
+create function lemma_life.rule_session(owner_id uuid,p_auth_session uuid)
+returns boolean language sql stable set search_path = '' as $$
+  select exists (select 1 from auth.sessions s where (s.user_id,s.id) = (owner_id,p_auth_session)
+    and s.oauth_client_id is null and (s.not_after is null or s.not_after > statement_timestamp()))
+$$;
+revoke all on function lemma_life.rule_session(uuid,uuid) from public, anon, authenticated, service_role;
+
+create function public.life_rule_authority(p_owner uuid,p_auth_session uuid,p_key text,p_change jsonb)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  return (select jsonb_build_object('ownerId',p_owner,'phoneId',k.app_device_id,'keyId',k.key_id,
+    'publicKey',encode(k.public_key,'hex'),
+    'policyRevision',case when p_change->>'scope' = 'permanent' then coalesce(p.revision,lemma_life.initial_rule_revision(p_owner))
+      else lemma_life.session_rule_revision(coalesce(p.revision,lemma_life.initial_rule_revision(p_owner)),s.id,s.device_id) end,
+    'defaultsRevision',k.installed_defaults_revision,'priorDecision',
+    lemma_life.rule_choice(p_owner,p_change->>'targetKind',p_change->>'target',p_change->>'action',(p_change->>'sessionId')::uuid)->>'decision')
+  from public.life_device_keys k join public.life_device_keys d on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
+  left join lemma_life.rule_policy_revisions p on p.user_id = k.user_id
+  left join lemma_life.active_rule_session(p_owner) s on s.id = (p_change->>'sessionId')::uuid and s.device_key_id = d.id
+  where (p_change->>'scope' = 'permanent' or s.id is not null) and (k.user_id,k.key_id) = (p_owner,p_key)
+    and k.purpose = 'rules' and k.algorithm = 'p256' and k.installed_defaults_revision is not null
+    and k.revoked_at is null and d.purpose = 'device' and d.revoked_at is null and lemma_life.rule_session(p_owner,p_auth_session));
+end
+$$;
+revoke all on function public.life_rule_authority(uuid,uuid,text,jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.life_rule_authority(uuid,uuid,text,jsonb) to service_role;
+
+create function public.life_rule_record(p_owner uuid,p_auth_session uuid,p_key text,p_change jsonb,p_proof jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  perform 1 from auth.sessions s where (s.user_id,s.id) = (p_owner,p_auth_session)
+    and s.oauth_client_id is null and (s.not_after is null or s.not_after > pg_catalog.clock_timestamp()) for share;
+  if not found then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
+  return lemma_life.save_rule_edit(p_owner,p_change,p_proof,p_key);
+end
+$$;
+revoke all on function public.life_rule_record(uuid,uuid,text,jsonb,jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.life_rule_record(uuid,uuid,text,jsonb,jsonb) to service_role;

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {createHash, generateKeyPairSync, sign} from 'node:crypto';
+import {createHash, ECDH, generateKeyPairSync, sign, type KeyObject} from 'node:crypto';
 import {describe, expect, it, vi} from 'vitest';
 import type {PlatformPort} from '../../../src/platform/port';
 import {phoneRules} from '../../../src/features/security/rules/phone';
@@ -14,8 +14,10 @@ const change: RuleChange = {targetKind: 'site', target: 'https://catalogue.inval
   scope: 'permanent', revision, sessionId: null, decision: 'allow'};
 const pair = generateKeyPairSync('ec', {namedCurve: 'prime256v1'});
 const spki = pair.publicKey.export({type: 'spki', format: 'der'});
+const point = (key: KeyObject) =>
+  ECDH.convertKey(key.export({type:'spki',format:'der'}).subarray(-65),'prime256v1',undefined,'hex','compressed');
 const authority: RulesAuthority = {ownerId: owner, phoneId: phone, policyRevision: revision, priorDecision: 'blocked',
-  defaultsRevision: 'b'.repeat(64), keyId: createHash('sha256').update(spki).digest('hex'), spki: spki.toString('base64')};
+  defaultsRevision: 'b'.repeat(64), keyId: createHash('sha256').update(spki).digest('hex'), publicKey: point(pair.publicKey)};
 
 function proof(target = change, from = now, to = now + 300) {
   const statement = ['org.lemma.browser.rules/policy-edit/v1', authority.keyId, authority.ownerId, authority.phoneId,
@@ -37,7 +39,8 @@ describe('Life rule authority', () => {
     const fixed: RuleChange = {...change,action:'payment'};
     const wrongKey = generateKeyPairSync('ec', {namedCurve: 'prime256v1'});
     await expect(verifyRuleEdit({...good,statement:good.statement.replace('navigate','read')},change,authority,now)).resolves.toBe(false);
-    await expect(verifyRuleEdit(good,change,{...authority,spki:wrongKey.publicKey.export({type:'spki',format:'der'}).toString('base64')},now)).resolves.toBe(false);
+    await expect(verifyRuleEdit(good,change,{...authority,publicKey:point(wrongKey.publicKey)},now)).resolves.toBe(false);
+    await expect(verifyRuleEdit(good,change,{...authority,defaultsRevision:'e'.repeat(64)},now)).resolves.toBe(false);
     await expect(verifyRuleEdit({...good,signature:Buffer.from('not-der').toString('base64')},change,authority,now)).resolves.toBe(false);
     await expect(verifyRuleEdit(proof(fixed),fixed,authority,now)).resolves.toBe(false);
     await expect(verifyRuleEdit(good,change,authority,now+300)).resolves.toBe(false);
@@ -47,12 +50,13 @@ describe('Life rule authority', () => {
 
   it('loosening calls Android rulesSet and retains its exact signature but the website has no call', async () => {
     const signed = proof();
-    const rulesSet = vi.fn(async () => ({ok:true,changes:[signed]}));
+    const nativeChange = {target:'https://catalogue.invalid',actionClass:'navigate',scope:'all',decision:'allow'};
+    const applied = {...nativeChange,policyEdit:{statement:signed.statement,signatureBase64:signed.signature}};
+    const rulesSet = vi.fn(async () => ({ok:true,applied:1,changes:[applied]}));
     const mock = {discover:() => ({kind:'legacy-android',methods:['rulesSet']}),native:async()=>({rulesSet})} as unknown as PlatformPort;
     await expect(phoneRules(mock,false).authorize(change)).rejects.toThrow('Change this on your phone.');
     expect(rulesSet).not.toHaveBeenCalled();
     expect(await phoneRules(mock,true).authorize(change)).toEqual(signed);
-    expect(rulesSet).toHaveBeenCalledExactlyOnceWith({changes:[{targetKind:'site',target:'https://catalogue.invalid',
-      action:'navigate',scope:'permanent',decision:'allow'}]});
+    expect(rulesSet).toHaveBeenCalledExactlyOnceWith({changes:[nativeChange]});
   });
 });
