@@ -54,9 +54,12 @@ export default function ReviewHubV7(){
  const forecast=useQuery({queryKey:['path-review-forecast',decks.dataUpdatedAt,settings.dataUpdatedAt],queryFn:()=>getApi().getPathReviewForecast(),staleTime:60_000,
   // A new deck/settings fetch time is a new key: keep the last chart up while it refetches, never blank it to "Loading".
   placeholderData:previous=>previous,enabled:decks.isSuccess&&settings.isSuccess});
- const [restored,setRestored]=useState(false),[autoStarted,setAutoStarted]=useState(false);
+ const [restored,setRestored]=useState(false),[startedLink,setStartedLink]=useState<URLSearchParams|null>(null);
  const [details,setDetails]=useState(false);
- const [active,setActive]=useState<DurableRun|null>(null),[selected,setSelected]=useState<Set<string>|null>(null),[sheet,setSheet]=useState(false);
+ const [active,setActive]=useState<DurableRun|null>(null),[sheet,setSheet]=useState(false);
+ // The hub can stay mounted when a link changes its search parameters.
+ const [picker,setPicker]=useState<{link:URLSearchParams;keys:Set<string>}|null>(null);
+ const selected=picker?.link===params?picker.keys:null;
  const [fullRound,setFullRound]=useState(false);
  const {start,busy,issue}=useStartRound();
  useEffect(()=>{
@@ -68,7 +71,6 @@ export default function ReviewHubV7(){
  const subjectBySlug=useMemo(()=>new Map((home.data?.projects??[]).map(project=>[project.slug,kitSubject(project.subject.name)])),[home.data]);
  const subjectOf=useMemo(()=>(slug:string):Subject=>subjectBySlug.get(slug)??'Other',[subjectBySlug]);
  const pathDecks=useMemo(()=>pathSlug?selectionForSlug(nodes,pathSlug):null,[nodes,pathSlug]);
- const scoped=!!pathDecks?.size;
  const selection=selected??pathDecks;
  const resumable=selection===null?active:null;
  const enabled=useMemo(()=>{
@@ -77,11 +79,12 @@ export default function ReviewHubV7(){
    node.children.filter(child=>child.due>0&&selection.has(child.key)).map(child=>child.key)));
  },[selection,nodes]);
  const selectedDeckIds=useMemo(()=>{
-  if(selection===null)return allFilter.decks;
+  // The URL names a project even when the cached picker predates its first eligible card.
+  if(selected===null)return pathSlug?[`project:${pathSlug}` as const]:allFilter.decks;
   // A project key already includes its checkpoints. An empty selection has no query.
   return nodes.flatMap(node=>enabled.has(node.key)?[node.key]:
    node.children.filter(child=>enabled.has(child.key)).map(child=>child.key));
- },[selection,enabled,nodes]);
+ },[selected,pathSlug,enabled,nodes]);
  const tooManyDecks=selectedDeckIds.length>maxSelectedDecks;
  const filter=selection===null?allFilter:selectedDeckIds.length&&!tooManyDecks?{...allFilter,decks:selectedDeckIds}:null;
  const cards=useReviewPreview(filter);
@@ -114,13 +117,13 @@ export default function ReviewHubV7(){
  // N151 · AN3: "as of HH:MM" beside the hub's numbers when any of them come from the saved copy, not the server.
  const asOf=useSavedCopyAt([decks,cards,settings,home,insights,forecast]);
  function resetDecks(){
-  setSelected(null);
+  setPicker(null);
   if(pathSlug)navigate('/review',{replace:true});
  }
  function chooseDecks(next:Set<string>){
   // The unrestricted filter can also restore all paths when their IDs exceed the command limit.
   if(nodes.length>maxSelectedDecks&&nodes.every(node=>next.has(node.key)))resetDecks();
-  else setSelected(next);
+  else setPicker({link:params,keys:next});
  }
  function toggleProject(node:DeckNode,value:boolean){
   const next=new Set(enabled);
@@ -145,11 +148,11 @@ export default function ReviewHubV7(){
  const hasCards=libraryCount>0||!!nextDue.data;
  const checkingLibrary=empty&&!hasCards&&(home.isPending||nextDue.isFetching);
  useEffect(()=>{
-  if(params.get('start')!=='1'||autoStarted||!restored||loading||previewUnavailable||failed)return;
-  setAutoStarted(true);
+  if(params.get('start')!=='1'||startedLink===params||!restored||loading||previewUnavailable||failed)return;
+  setStartedLink(params);
   if(resumable)navigate('/review/run?run='+encodeURIComponent(resumable.id),{replace:true});
   else if(batch.length)void start(batch,selectedDeckIds);
- },[params,autoStarted,restored,loading,previewUnavailable,failed,resumable,batch,selectedDeckIds,navigate,start]);
+ },[params,startedLink,restored,loading,previewUnavailable,failed,resumable,batch,selectedDeckIds,navigate,start]);
  const reviewDetails=<>   <div className="v7-rv-section">
     {forecast.isError&&forecast.data===undefined?<div role="alert"><p className="v7-rv-note">Erratum: the forecast didn’t load. Try again.</p><Button small onClick={()=>{void forecast.refetch();}}>Retry forecast</Button></div>
      :outlook.data.length>0?<Chart compact title="Due each day" kind="stacked" data={outlook.data}
@@ -232,8 +235,8 @@ export default function ReviewHubV7(){
      onClick={()=>{void start(batch,selectedDeckIds);}}>{startLabel}</Button>}
     <Button variant="ghost" className="v7-rv-customise" onClick={()=>setSheet(true)} disabled={nodes.length===0}>Customise this round</Button>
    </section>
-   {pathSlug&&scoped&&selected===null&&<p className="v7-rv-note">Showing this path only. <button type="button" className="v7-rv-link" onClick={resetDecks}>Show all decks</button></p>}
-   {nodes.length===0&&<p role="status" className="v7-rv-note">No cards due. Your review queue is clear.</p>}
+   {pathSlug&&selected===null&&<p className="v7-rv-note">Showing this path only. <button type="button" className="v7-rv-link" onClick={resetDecks}>Show all decks</button></p>}
+   {nodes.length===0&&count===0&&<p role="status" className="v7-rv-note">No cards due. Your review queue is clear.</p>}
    {reviewDetails}
    {nodes.length>0&&<section className="v7-rv-section" aria-label="Review deck selection">
     <h2 className="v7-headline">Decks</h2>
