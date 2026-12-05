@@ -12,8 +12,10 @@ create table public.life_sources (
 create table public.life_sites (
   user_id uuid not null references auth.users(id) on delete cascade,
   id uuid not null default gen_random_uuid(),
-  origin text not null check (length(origin) <= 253 and origin ~
-    '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[1-9][0-9]{0,4})?$'),
+  -- Match ExactOrigin in contracts/v1/common.schema.json. Site rules compare the stored string exactly.
+  origin text not null check (origin ~
+    '^https://(?=[a-z0-9.-]{1,253}(?::|$))(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$'
+    and origin !~ ':443$'),
   label text not null check (char_length(btrim(label)) between 1 and 120),
   created_at timestamptz not null default statement_timestamp(),
   primary key (user_id, id),
@@ -84,7 +86,7 @@ create policy life_activity_owner_read on public.life_activity_items for select 
 create policy life_mail_owner_read on public.life_mail_messages for select to authenticated
   using (user_id = (select lemma_life.first_party_owner()) and expires_at > statement_timestamp());
 
-create function lemma_life.command(p jsonb)
+create function lemma_life.data_command(p jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   owner_id uuid := lemma_life.first_party_owner();
@@ -192,9 +194,11 @@ begin
       else
         insert into public.life_activity_items(user_id,dedupe_key,source_id,kind,title,occurred_at,expires_at)
         values (owner_id,activity_key,(patch->>'source_id')::uuid,'mail',patch->>'subject',item_time,expiry)
-        on conflict (user_id,dedupe_key) do update set expires_at = excluded.expires_at,
+        on conflict (user_id,dedupe_key) do update set
+          expires_at = greatest(life_activity_items.expires_at,excluded.expires_at),
           occurred_at = greatest(life_activity_items.occurred_at,excluded.occurred_at)
-        where excluded.expires_at > life_activity_items.expires_at;
+        where excluded.expires_at > life_activity_items.expires_at
+           or excluded.occurred_at > life_activity_items.occurred_at;
         insert into public.life_mail_messages
           (user_id,message_key,dedupe_key,source_id,subject,snippet,received_at,expires_at)
         values (owner_id,patch->>'message_key',activity_key,(patch->>'source_id')::uuid,
@@ -217,12 +221,12 @@ begin
       'status',case when target_id is null then 'missing' else 'applied' end));
 end
 $$;
-revoke all on function lemma_life.command(jsonb) from public, anon, authenticated, service_role;
-grant execute on function lemma_life.command(jsonb) to authenticated;
+revoke all on function lemma_life.data_command(jsonb) from public, anon, authenticated, service_role;
+grant execute on function lemma_life.data_command(jsonb) to authenticated;
 
 create function public.life_command(p jsonb)
 returns jsonb language sql set search_path = '' as $$
-  select lemma_life.command(p)
+  select lemma_life.data_command(p)
 $$;
 revoke all on function public.life_command(jsonb) from public, anon, authenticated, service_role;
 grant execute on function public.life_command(jsonb) to authenticated;

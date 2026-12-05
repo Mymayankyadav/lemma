@@ -21,11 +21,44 @@ select life_test.ok((public.life_command(notification ||
 select life_test.ok((select count(*) from public.command_receipts
   where trusted_writer_version = 1 and user_id = life_test.id('owner') and resource in ('life_activity_items','life_mail_messages')) = 2,
   'trusted receipts recorded once');
+
+do $$
+declare
+  observed_at timestamptz := transaction_timestamp();
+  item_key text;
+  notification jsonb;
+  mail jsonb;
+begin
+  foreach item_key in array array['notification-first','mail-first'] loop
+    notification := jsonb_build_object('operationId',gen_random_uuid(),'resource','life_activity_items','operation','save',
+      'patch',jsonb_build_object('kind','order','dedupe_key',item_key,'title','Order on its way',
+        'occurred_at',observed_at - interval '1 hour','expires_at',observed_at + interval '3 days'));
+    mail := jsonb_build_object('operationId',gen_random_uuid(),'resource','life_mail_messages','operation','save',
+      'patch',jsonb_build_object('message_key',item_key,'dedupe_key',item_key,'subject','Order confirmed',
+        'received_at',observed_at,'expires_at',observed_at + interval '2 days'));
+    if item_key = 'notification-first' then perform public.life_command(notification); end if;
+    perform public.life_command(mail);
+    if item_key = 'mail-first' then perform public.life_command(notification); end if;
+  end loop;
+  perform life_test.ok((select count(*) from public.life_activity_items
+    where dedupe_key in ('notification-first','mail-first') and kind = 'order' and title = 'Order on its way'
+      and occurred_at = observed_at and expires_at = observed_at + interval '3 days') = 2,
+    'either arrival order keeps the notification title, latest observation, and longest expiry');
+end
+$$;
+
 select life_test.ok((public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
   'resource','life_sources','operation','save','patch','{"kind":"manual","label":"My sources"}'::jsonb))->>'status') = 'applied'
   and (public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
   'resource','life_sites','operation','save','patch','{"origin":"https://shop.example","label":"Shop"}'::jsonb))->>'status') = 'applied',
   'owner saves source and site with receipts');
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_sites','operation','save','patch',jsonb_build_object('label','Longest origin',
+    'origin','https://' || repeat(repeat('a',63) || '.',3) || repeat('b',61) || ':65535')))->>'status' = 'applied',
+  'accept the maximum canonical hostname and port');
+select life_test.denies(format($sql$ select public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_sites','operation','save','patch',jsonb_build_object('origin',%L,'label','Invalid origin'))) $sql$, origin),
+  '23514') from unnest(array['https://shop.example:443','https://shop.example:65536','https://127.0.0.1']) entries(origin);
 select life_test.denies('update public.life_sources set enabled=true');
 select life_test.denies('delete from public.life_mail_messages');
 
