@@ -65,12 +65,19 @@ test('only a task-capable modern client receives an MCP task and can poll it', a
   const ordinary = await (await serveLife(request('tools/call',args),p)).json();
   assert.equal(ordinary.result.resultType,'complete');
   assert.equal(ordinary.result.structuredContent.handle,session);
+  const missing = await serveLife(request('tasks/get',{taskId:session}),p);
+  assert.equal(missing.status,400);
+  const {error} = await missing.json();
+  assert.equal(error.code,-32021);
+  assert.deepEqual(error.data,{requiredCapabilities:{extensions:{'io.modelcontextprotocol/tasks':{}}}});
   const _meta = {'io.modelcontextprotocol/protocolVersion': modern, 'io.modelcontextprotocol/clientCapabilities': {
     extensions:{'io.modelcontextprotocol/tasks':{}},
   }};
   const offered = await (await serveLife(request('tools/call',{...args,_meta}),p)).json();
-  assert.equal(offered.result.resultType,'task');
-  assert.deepEqual(offered.result.task,task);
+  const {resultType,_meta:serverMeta,...offeredTask} = offered.result;
+  assert.equal(resultType,'task');
+  assert.equal(serverMeta['io.modelcontextprotocol/serverInfo'].name,'lemma-life');
+  assert.deepEqual(offeredTask,task);
   const completed = await (await serveLife(request('tasks/get',{taskId:session,_meta}),p)).json();
   assert.equal(completed.result.status,'completed');
   assert.equal(completed.result.result.structuredContent.untrusted,true);

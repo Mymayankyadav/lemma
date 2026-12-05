@@ -60,8 +60,8 @@ export async function lookup(db: LifeDatabase, caller: OAuthCaller, key: string,
       return response;
     }
     const handle = start.taskId;
-    const observed = await waitForPhone(async () => {
-      const state = await pollLookup(db,caller,handle,signal);
+    const observed = await waitForPhone(async observation => {
+      const state = await pollLookup(db,caller,handle,observation);
       return state.state === 'pending' ? undefined : state;
     },2_000,signal,clock);
     return await releaseLookup(db,caller,key,handle,observed ?? {state:'pending'},signal);

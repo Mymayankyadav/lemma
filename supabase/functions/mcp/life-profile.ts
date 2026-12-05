@@ -183,7 +183,10 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     const tools = Object.keys(lifeTools).sort().map(name => ({name, ...lifeTools[name as LifeTool]}));
     return result({tools, ...(modern ? cache : {})});
   }
-  if (taskMethod && profile.task && tasks) {
+  if (modern && taskMethod && profile.task) {
+    if (!tasks) return fail(-32021,'The Tasks capability is required',400,{
+      requiredCapabilities:{extensions:{[tasksId]:{}}},
+    });
     if (typeof params.taskId !== 'string' || !uuid.test(params.taskId) ||
         (method === 'tasks/update' && !isObject(params.inputResponses))) return fail(-32602,'Invalid task parameters');
     try {
@@ -212,7 +215,7 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   try {
     const outcome = await profile.call(caller, crypto.randomUUID(), name, args, req.signal);
     if (name === 'lookup' && tasks && profile.task && 'value' in outcome && outcome.value.status === 'pending' &&
-        isObject(outcome.value.task)) return result({task:outcome.value.task},'task');
+        isObject(outcome.value.task)) return result(outcome.value.task,'task');
     return result(toolOutput(outcome));
   } catch {
     return fail(-32603, 'Life call could not be completed');
