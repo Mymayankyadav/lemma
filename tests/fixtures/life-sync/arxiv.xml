@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>arXiv Query</title>
+  <entry>
+    <id>http://arxiv.org/abs/2612.01234v1</id>
+    <title>Compact spaces
+      &amp; their limits</title>
+    <summary>A fictional study note.</summary>
+  </entry>
+  <entry>
+    <id>https://example.invalid/unrelated</id>
+    <title>Unexpected origin</title>
+  </entry>
+</feed>

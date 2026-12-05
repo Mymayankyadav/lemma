@@ -1,0 +1,98 @@
+{
+  "table": "life_browser_steps",
+  "version": 1,
+  "description": "Redacted browser step journal with durable outcome, rule source and network guard counts. The daily purge removes records at least 180 days old.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "session_id": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "id": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "command_id": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "position": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "step_kind": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. The trusted worker records the sent v1 step kind.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "step": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. The redacted description keeps the kind and safe scroll parameters.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "action_class": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. The phone classifier result is unset when it is unreported.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "decision": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "rule_source": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. The trusted worker records the rule that governed the decision.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "requests_held": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Records the network guard's held request count.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "requests_blocked": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Records the network guard's blocked request count.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    }
+  }
+}

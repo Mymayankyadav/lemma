@@ -1,0 +1,239 @@
+import {describe, expect, it, vi} from 'vitest';
+import xml from '../fixtures/life-sync/arxiv.xml?raw';
+import gmailFixture from '../fixtures/life-sync/gmail.json';
+import githubFixture from '../fixtures/life-sync/github.json';
+import youtubeFixture from '../fixtures/life-sync/youtube.json';
+import {arxiv, calendarFinding, github, gmail, gmailScope, indexGmail, normalizeConfig, redactMail, youtube, type Fetch} from '../../supabase/functions/life-sync/providers';
+import {handleLifeSync, type Job, type Result, type SyncDependencies} from '../../supabase/functions/life-sync/handler';
+
+const fixedNow = new Date('2026-12-05T12:00:00Z');
+function fetchMock(implementation: (url: URL, init?: RequestInit) => Response): Fetch {
+  return vi.fn(async (input, init) => implementation(new URL(String(input)), init));
+}
+
+describe('Life source fixtures', () => {
+  it('redacts snippets and sender, indexes dated seminars and deadlines, and suppresses security messages', async () => {
+    const client = fetchMock((url, init) => {
+      expect(init?.headers).toEqual({Authorization: 'Bearer recorded-access'});
+      const id = url.pathname.split('/').at(-1)!;
+      if (id === 'messages') {
+        expect(url.searchParams.get('q')).toBe('in:inbox newer_than:7d');
+        return Response.json(gmailFixture.list);
+      }
+      const fields = url.searchParams.get('fields')!;
+      expect(fields).toBe('id,internalDate,labelIds,snippet,payload(headers(name,value))');
+      return Response.json(gmailFixture.messages[id as keyof typeof gmailFixture.messages]);
+    });
+    const {items, next} = await gmail(client, 'recorded-access', fixedNow);
+    expect(next).toBe('second-page');
+    expect(items.map(item => item.kind)).toEqual(['seminar', 'deadline', 'mail']);
+    expect(items[0].event).toEqual({date: '2026-12-08', time: '16:00'});
+    expect(items[1].at).toBe('2026-12-09T18:29:00.000Z');
+    expect(items[0].mail).toMatchObject({sender: 'Example Seminar Office', important: true});
+    expect(items[0].summary).toMatch(/RSVP \[address\] or \[phone or account number\]/);
+    expect(items[0].summary).not.toMatch(/555|example\.test|Example Street/);
+    expect(items[2]).toMatchObject({title: 'Account security message', summary: '', mail: {important: false}});
+    expect(JSON.stringify(items)).not.toContain('123456');
+    expect(calendarFinding('Seminar 2026-02-30', '', fixedNow)).toEqual({kind: 'seminar'});
+    expect(calendarFinding('Seminar', 'December 8, 2026 at 4 pm', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}});
+    expect(calendarFinding('Deadline', 'Submit by 9 Dec 2026 at 11:59 p.m.', fixedNow))
+      .toEqual({kind: 'deadline', event: {date: '2026-12-09', time: '23:59'}});
+    expect(calendarFinding('Call for applications', 'Registration opens 2026-12-01 at 09:00. Deadline 2026-12-09 at 17:00.', fixedNow))
+      .toEqual({kind: 'deadline', event: {date: '2026-12-09', time: '17:00'}});
+    expect(calendarFinding('Application deadline', 'Registration opens 2026-12-01 at 09:00.', fixedNow)).toEqual({kind: 'deadline'});
+    expect(calendarFinding('Deadline', 'Deadline 2026-12-08 or 2026-12-09.', fixedNow)).toEqual({kind: 'deadline'});
+    expect(redactMail('Seminar 2026-12-08 16:30; call 555-0101 or 6123-4567'))
+      .toBe('Seminar 2026-12-08 16:30; call [phone or account number] or [phone or account number]');
+    expect(Array.from(redactMail('😀'.repeat(220))).length).toBe(200);
+    expect(redactMail('Call (202) 555-0109 or +91 98765 43210 ext 12')).toBe('Call [phone or account number] or [phone or account number]');
+  });
+
+  it('redacts international phone punctuation and digits while preserving recognized dates', () => {
+    expect(redactMail('Call +1‑202‑555‑0109 or +٩١ ٩٨٧٦٥ ٤٣٢١٠'))
+      .toBe('Call [phone or account number] or [phone or account number]');
+    expect(redactMail('Date 2026-12-08; call +49 (0) 30/123456 or ＋１–２０２–５５５–０１０９.'))
+      .toBe('Date 2026-12-08; call [phone or account number] or [phone or account number].');
+  });
+
+  it('redacts labelled street addresses without requiring a street suffix', () => {
+    expect(redactMail('Shipping address: Flat 12, Example Residency, Sector 8, Bengaluru 560100. Seminar on 2026-12-08.'))
+      .toBe('[address]. Seminar on 2026-12-08.');
+    expect(redactMail('Ship to: 2 Esplanade, Example City, State 99999\nDeadline 2026-12-09.'))
+      .toBe('[address] Deadline 2026-12-09.');
+  });
+
+  it.each([
+    ['Sign-in challenge', 'Your PIN is 654321.', '654321'],
+    ['Access alert', 'Your security code is 748205.', '748205'],
+    ['Account notification', 'Your 2FA code is 917846.', '917846'],
+  ])('keeps credentials out of indexed %s mail', (subject, snippet, credential) => {
+    const item = indexGmail({id: 'fixture-sign-in', internalDate: String(fixedNow.getTime()),
+      labelIds: ['INBOX', 'IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '', mail: {important: false}});
+    expect(JSON.stringify(item)).not.toContain(credential);
+    expect(redactMail(snippet)).not.toContain(credential);
+  });
+
+  it('associates dates in the same clause and preserves explicit calendar offsets', () => {
+    expect(calendarFinding('Registration deadline',
+      'The materials are dated 2026-12-04 at 08:00. The deadline will be announced later.', fixedNow))
+      .toEqual({kind: 'deadline'});
+    expect(calendarFinding('Deadline', '2026-12-04 at 08:00 is when registration opens.', fixedNow))
+      .toEqual({kind: 'deadline'});
+    expect(calendarFinding('Announcement', 'The seminar is December 8, 2026 at 4 pm GMT+05:30.', fixedNow))
+      .toEqual({kind: 'seminar', at: '2026-12-08T10:30:00.000Z'});
+    expect(calendarFinding('Seminar', 'December 8, 2026 at 4 pm EST.', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: null}});
+    expect(calendarFinding('Seminar', 'December 8, 2026 at 4 pm est.', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: null}});
+    expect(calendarFinding('Seminar', 'December 8, 2026 at 4 pm America/New_York.', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: null}});
+    expect(calendarFinding('Seminar 2026-12-09 at 05:00 PM', '', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-09', time: '17:00'}});
+    expect(calendarFinding('Application due date: 2026-12-09 at 17:00', '', fixedNow))
+      .toEqual({kind: 'deadline', event: {date: '2026-12-09', time: '17:00'}});
+  });
+
+  it('uses a project reservation before each YouTube request and leaves the cache untouched on quota failure', async () => {
+    const client = fetchMock(url => {
+      expect(url.origin).toBe('https://www.googleapis.com');
+      expect(url.searchParams.get('q')).toBe('topology');
+      expect(url.searchParams.get('type')).toBe('video');
+      return Response.json(youtubeFixture);
+    });
+    const reserve = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await expect(youtube(client, 'topology', 'test-key', reserve)).rejects.toMatchObject({kind: 'quota'});
+    expect(client).not.toHaveBeenCalled();
+    expect(await youtube(client, 'topology', 'test-key', reserve)).toEqual([{
+      key: 'aaaaaaaaaaa', kind: 'web', title: 'Compactness & limits', summary: 'An example lecture.',
+      url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa',
+    }]);
+    expect(reserve).toHaveBeenCalledTimes(2);
+    await expect(youtube(fetchMock(() => Response.json({error: {errors: [{reason: 'quotaExceeded'}]}}, {status: 403})),
+      'topology', 'test-key', async () => true)).rejects.toMatchObject({kind: 'quota'});
+  });
+
+  it('loads arXiv Atom and public GitHub events from fixed origins', async () => {
+    const papers = await arxiv(fetchMock(url => {
+      expect(url.href).toContain('https://export.arxiv.org/api/query?');
+      expect(url.searchParams.get('search_query')).toBe('cat:math.GN');
+      return new Response(xml);
+    }), 'cat:math.GN');
+    expect(papers).toEqual([{key: '2612.01234v1', kind: 'web', title: 'Compact spaces & their limits',
+      summary: 'A fictional study note.', url: 'https://arxiv.org/abs/2612.01234v1'}]);
+    const publicEvents = await github(fetchMock(url => {
+      expect(url.href).toBe('https://api.github.com/users/example/events/public?per_page=30');
+      return Response.json(githubFixture);
+    }), 'example', 'test-token');
+    expect(publicEvents).toEqual([{key: '10001', title: 'Pull request · example/logic', kind: 'web',
+      summary: '', at: '2026-12-04T10:00:00Z', url: 'https://github.com/example/logic'}]);
+    expect(() => normalizeConfig('github', {login: 'other.invalid/path'})).toThrow();
+    expect(normalizeConfig('arxiv', {queries: [' cat:math.GN ', 'cat:math.GN', 'cat:math.AT']}))
+      .toEqual({queries: ['cat:math.GN', 'cat:math.AT']});
+  });
+});
+
+const endpoint = 'https://lemma.example.test/functions/v1/life-sync';
+const cronSecret = 'fixture-only-cron-secret-long-enough';
+const post = (body: unknown, headers: Record<string, string> = {}) =>
+  new Request(endpoint, {method: 'POST', headers, body: JSON.stringify(body)});
+
+function deps(overrides: Partial<SyncDependencies> = {}): SyncDependencies {
+  return {
+    fetch: fetchMock(() => {throw new Error('Unexpected provider request');}), cronSecret, callbackUrl: endpoint,
+    appUrl: 'https://lemma.example.test/workspace/', now: () => fixedNow, sleep: async () => undefined,
+    owner: async authorization => authorization === 'Bearer first-party' ? 'verified-owner' : null,
+    key: async name => 'fixture-' + name, control: async () => ({applied: true}),
+    stageOAuth: async () => null, takeOAuth: async () => null, claim: async () => [], finish: async () => true, reserveYouTube: async () => true,
+    ...overrides,
+  };
+}
+
+it('binds one-use Gmail state to the verified owner, uses PKCE and keeps refresh tokens out of responses', async () => {
+  let state: {stateHash: string; verifier: string; proofHash: string; native: boolean; code?: string} | undefined;
+  const control = vi.fn<SyncDependencies['control']>(async (_owner, _provider, action, payload) => {
+    if (action === 'start') state = payload as typeof state;
+    if (action === 'disconnect') return {revoke: 'stored-refresh'};
+    return {applied: true};
+  });
+  const stageOAuth: SyncDependencies['stageOAuth'] = async (hash, code) => {
+    if (!state || hash !== state.stateHash || state.code) return null;
+    state.code = code;
+    return {native: state.native};
+  };
+  const takeOAuth: SyncDependencies['takeOAuth'] = async (owner, proofHash) => {
+    if (owner !== 'verified-owner' || !state?.code || proofHash !== state.proofHash) return null;
+    const {stateHash, verifier, code} = state;
+    state = undefined;
+    return {stateHash, verifier, code};
+  };
+  let verifier: string | undefined;
+  const de = deps({control, stageOAuth, takeOAuth,
+    owner: async auth => auth === 'Bearer first-party' ? 'verified-owner' : auth === 'Bearer other' ? 'other' : null,
+    fetch: fetchMock((url, init) => {
+    if (url.pathname === '/revoke') {
+      expect(String(init?.body)).toBe('token=stored-refresh');
+      return new Response();
+    }
+    expect(url.href).toBe('https://oauth2.googleapis.com/token');
+    const body = new URLSearchParams(String(init?.body));
+    expect(body.get('code_verifier')).toBe(verifier);
+    expect(body.get('redirect_uri')).toBe(endpoint);
+    return Response.json({access_token: 'stored-access', refresh_token: 'stored-refresh', scope: gmailScope});
+  })});
+  expect((await handleLifeSync(post({action: 'connect', provider: 'gmail'}), de)).status).toBe(401);
+  const response = await handleLifeSync(post({action: 'connect', provider: 'gmail', owner: 'untrusted-owner'},
+    {Authorization: 'Bearer first-party'}), de);
+  const consent = await response.json();
+  const authorization = new URL(consent.authorize);
+  expect(authorization.origin).toBe('https://accounts.google.com');
+  expect(authorization.searchParams.get('scope')).toBe(gmailScope);
+  expect(authorization.searchParams.get('code_challenge_method')).toBe('S256');
+  const rawState = authorization.searchParams.get('state')!;
+  verifier = state?.verifier;
+  expect(state?.stateHash).toMatch(/^[a-f0-9]{64}$/);
+  expect(rawState).not.toBe(state?.stateHash);
+  const callback = () => new Request(endpoint + '?' + new URLSearchParams({code: 'fixture', state: rawState}));
+  const redirect = await handleLifeSync(callback(), de);
+  expect(redirect.status).toBe(303);
+  expect(redirect.headers.get('location')).toBe('https://lemma.example.test/workspace/#/settings?section=integrations&gmail=confirm');
+  expect(control).toHaveBeenCalledTimes(1);
+  const confirm = (proof: string, bearer = 'first-party') => handleLifeSync(
+    post({action: 'confirm', provider: 'gmail', proof}, {Authorization: 'Bearer ' + bearer}), de);
+  expect((await confirm(consent.confirmation, 'other')).status).toBe(409);
+  expect((await confirm(rawState)).status).toBe(409);
+  expect(await (await confirm(consent.confirmation)).json()).toEqual({status: 'ready'});
+  expect((await confirm(consent.confirmation)).status).toBe(409);
+  expect(control.mock.calls[1]).toEqual(['verified-owner', 'gmail', 'complete',
+    expect.objectContaining({refresh: 'stored-refresh'})]);
+  expect((await handleLifeSync(callback(), de)).status).toBe(400);
+  const disconnected = await handleLifeSync(post({action: 'disconnect', provider: 'gmail'}, {Authorization: 'Bearer first-party'}), de);
+  expect(await disconnected.json()).toEqual({status: 'disconnected'});
+});
+
+it('processes a cron batch with per-job provider results and quota failures', async () => {
+  const job = (provider: Job['provider'], config: Job['config']): Job => ({
+    owner: 'verified-owner', provider, config, job: provider, refresh: null, continuation: null,
+  });
+  const seen = new Map<string, Result>();
+  const de = deps({
+    claim: async () => [job('youtube', {queries: ['topology']}), job('arxiv', {queries: ['one', 'two']}), job('gmail', {})],
+    finish: async (source, result) => {seen.set(source.provider, result); return true;},
+    fetch: fetchMock(url => {
+      expect(url.origin).toBe('https://export.arxiv.org');
+      return new Response(xml);
+    }),
+    reserveYouTube: async () => false,
+    sleep: vi.fn(async () => undefined),
+  });
+  const action = {action: 'sync'};
+  expect((await handleLifeSync(post(action, {'X-Lemma-Life-Sync': 'invalid'}), de)).status).toBe(401);
+  expect(seen.size).toBe(0);
+  const result = await handleLifeSync(post(action, {'X-Lemma-Life-Sync': cronSecret}), de);
+  expect(await result.json()).toEqual({processed: 3});
+  expect(seen.get('gmail')).toEqual({status: 'needs_auth'});
+  expect(seen.get('youtube')).toMatchObject({status: 'quota'});
+  expect(seen.get('arxiv')?.items).toHaveLength(1);
+  expect(de.sleep).toHaveBeenCalledWith(3100);
+});

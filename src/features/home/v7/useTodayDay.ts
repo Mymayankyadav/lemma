@@ -25,25 +25,35 @@ export function useTodayDay(day:string,zone:string,canLoad:boolean){
   retry:false,
   queryFn:async()=>{
    if(!currentScope())throw new LemmaError('auth','Reopen Today for this account.');
-   const study=getStudyApi(),range=dayBounds(day,zone);
-   const [blocks,entries,plan,dues,tasks,answered]=await Promise.all([
-    study.listCalendarBlocks(range),
-    study.listStudyEntries(range),
-    readDayPlan(day).catch(()=>null),
-    import('../../calendar/deadlines/load').then(module=>module.loadCalendarDues()).catch(()=>null),
-    readTasks().catch(()=>[]),
-    // The live Insights read returns study-day aggregates with no raw reviews to count here.
-    mode==='demo'?getApi().getInsightData(7).then(insight=>insight.reviews.filter(review=>
-     Date.parse(review.reviewedAt)>=Date.parse(range.start)&&Date.parse(review.reviewedAt)<Date.parse(range.end)).length).catch(()=>0):0,
-   ]);
+   const range=dayBounds(day,zone);
+   const schedule=await readStudyDay(day,zone,range);
    if(!currentScope())throw new LemmaError('auth','Reopen Today for this account.');
+   const {blocks,entries,closed,overdue,tasks,topics,answered}=schedule;
    const saved=entries.filter(item=>item.status==='saved').map(item=>({id:item.id,status:'saved' as const,subjectId:item.subjectId,
-    intervals:item.intervals.filter(interval=>interval.end!==null).map(interval=>({start:interval.start,end:interval.end!,kind:interval.kind}))}));
+     intervals:item.intervals.filter(interval=>interval.end!==null).map(interval=>({start:interval.start,end:interval.end!,kind:interval.kind}))}));
    return {
     blocks:blocks.filter(block=>block.status!=='cancelled'),entries,
-    logged:Math.max(0,loggedMinutes(saved,range,zone,new Date().toISOString()).minutes),closed:plan?.status==='closed',
-    overdue:dues?overdueSummary({tasks,dues},zone).total:0,tasks,topics:dues?.topics??[],answered,
+    logged:Math.max(0,loggedMinutes(saved,range,zone,new Date().toISOString()).minutes),
+    closed,overdue,tasks,topics,answered,
    };
   },
  });
+}
+
+async function readStudyDay(day:string,zone:string,range:ReturnType<typeof dayBounds>){
+ const mode=getMode(),study=getStudyApi();
+ const [blocks,entries,plan,dues,tasks,answered]=await Promise.all([
+  study.listCalendarBlocks(range),
+  study.listStudyEntries(range),
+  readDayPlan(day).catch(()=>null),
+  import('../../calendar/deadlines/load').then(module=>module.loadCalendarDues()).catch(()=>null),
+  readTasks().catch(()=>[]),
+  // The live Insights read returns study-day aggregates with no raw reviews to count here.
+  mode==='demo'?getApi().getInsightData(7).then(insight=>insight.reviews.filter(review=>
+   Date.parse(review.reviewedAt)>=Date.parse(range.start)&&Date.parse(review.reviewedAt)<Date.parse(range.end)).length).catch(()=>0):0,
+ ]);
+ return {
+  blocks,entries,closed:plan?.status==='closed',overdue:dues?overdueSummary({tasks,dues},zone).total:0,
+  tasks,topics:dues?.topics??[],answered,
+ };
 }

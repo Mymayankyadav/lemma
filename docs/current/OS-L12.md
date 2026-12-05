@@ -1,0 +1,27 @@
+## OS-L12 Life integrations and sync
+
+Settings › Integrations connects Gmail, a public YouTube query, up to five arXiv queries and a GitHub username. Disconnect stops future reads. Gmail disconnect clears the Vault token and asks Google to revoke it. Previously indexed rows expire on their existing schedule. Gmail keeps redacted sender display names, subjects and snippets of at most 200 characters. The index removes e-mail addresses, labelled and recognized street addresses and phone numbers with international digits and separators. Account security mail gets a generic title and an empty snippet. The request excludes body and attachment fields. The worker extracts seminars and deadlines, and Life can open a calendar draft for the owner to confirm. Public video, paper and repository links appear in Life › Web.
+
+The database schedules `lemma-life-sync` every five minutes. The Edge worker takes leases for due sources, and a reconnect or disconnect invalidates the previous lease. Gmail and GitHub refresh hourly, with earlier Gmail runs to continue a page. YouTube and arXiv refresh every six hours. A database reservation caps the project at 100 YouTube search calls per Pacific day. [YouTube quota reference](https://developers.google.com/youtube/data/determine_quota_cost)
+
+### Owner configuration
+
+Set these entries in Supabase project `yemqnhnztlbyxmjxidis` under **Vault**. [Supabase Vault](https://supabase.com/docs/guides/database/vault)
+
+| Vault name | Value |
+| --- | --- |
+| `life_sync_google_client_id` | Google Cloud OAuth **Web application** client ID. Enable the Gmail API and add the redirect URI below. |
+| `life_sync_google_client_secret` | The matching Google OAuth client secret. |
+| `life_sync_youtube_key` | A Google Cloud API key restricted to **YouTube Data API v3**, on a dedicated project or quota allocation for this worker. |
+| `life_sync_github_token` | A GitHub token for the public events endpoint. Use a fine-grained token with public repository access and no write permissions. |
+| `life_sync_cron_secret` | A random string of at least 32 characters shared only with the Edge function. |
+
+In **Edge Functions › Secrets**, set `LIFE_SYNC_CRON_SECRET` to the same value as the last Vault entry. Set `LIFE_SYNC_APP_URL` to `https://mymayankyadav.github.io/lemma/`, the web workspace URL. Supabase supplies its three built-in URL and key settings to the function. Per-account Gmail refresh tokens are written into Vault automatically after OAuth consent.
+
+Set the authorized redirect URI to `https://yemqnhnztlbyxmjxidis.supabase.co/functions/v1/life-sync`. Use `https://www.googleapis.com/auth/gmail.readonly`. Keep the Google consent screen in Testing mode until verification. Add the beta accounts as test users and reconnect each account after its seven-day refresh token expires. [Google OAuth refresh token expiry](https://developers.google.com/identity/protocols/oauth2#expiration)
+
+The Supabase workflow deploys `life-sync` with the gateway JWT check disabled after its source reaches `main`. The function verifies signed-in workspace sessions for Settings and checks the shared secret for cron. [Deployment registration in #1992](https://github.com/Mymayankyadav/lemma/pull/1992)
+
+The Google callback stages a one-time code. The originating Lemma tab confirms it under the same signed-in owner with a separate proof before the worker redeems the code using PKCE. The parser uses dates associated with the deadline or seminar. The calendar draft asks the owner to confirm any missing or ambiguous date or time.
+
+`life-sync.test.ts` exercises all four recorded API fixtures, redaction, Google OAuth and quota handling. `life-today.mjs` verifies the deployed schema against a disposable database and a Vault-shaped fixture, including token rotation, owner visibility, the 100-call limit and stale leases. `life-integrations.spec.ts` verifies connect, persistence and disconnect for each source in the example workspace.

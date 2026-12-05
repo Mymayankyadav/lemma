@@ -1,3 +1,5 @@
+import {StudyTabs} from '../../../app/v7/StudyTabs';
+import {useOsNavigation} from '../../../app/v7/osNavPreference';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import {reviewHref} from '../../../data/review-target';
@@ -35,6 +37,7 @@ const PAGE=20;
 
 /** The Paths · Cards · Atlas hub tabs (OD4): the library and the Atlas are one tap from Paths. */
 export function PathsTabs({current}:{current:'paths'|'cards'|'atlas'}){
+ if(useOsNavigation())return <StudyTabs current={current}/>;
  return <nav className="v7-hub-tabs" aria-label="Paths sections">
   <Link to="/projects" aria-current={current==='paths'?'page':undefined}>Paths</Link>
   <Link to="/cards" aria-current={current==='cards'?'page':undefined}>Cards</Link>

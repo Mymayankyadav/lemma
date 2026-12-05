@@ -1,0 +1,63 @@
+{
+  "table": "life_collection_rows",
+  "version": 1,
+  "description": "Saved Life collection rows with native values for their declared columns.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "collection_id": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "position": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "title": {
+      "classification": "command-managed",
+      "appPath": "Optional legacy title for a saved row. First-party owner read through Life RLS.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "url": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "note": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "data": {
+      "classification": "command-managed",
+      "appPath": "Collection approval validates and stores declared native cell values. First-party owner read through Life RLS.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "Included in the owner CSV export in the collection's declared column order.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "number_text": {
+      "classification": "derived",
+      "appPath": "The database supplies exact decimal strings for numeric cells in owner displays and CSV.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "Used to render the original numeric values in owner CSV exports.",
+      "deletionPolicy": "Removed by owning account deletion."
+    }
+  }
+}

@@ -1,0 +1,96 @@
+import {useInfiniteQuery, useQuery} from '@tanstack/react-query';
+import {Activity, ArrowUpRight, CalendarClock, Package, Sparkles} from 'lucide-react';
+import {Link, Navigate, useLocation} from 'react-router';
+import type {ReactNode} from 'react';
+import {useSurfaceBeta} from '../../app/surfaceBeta';
+import {integrationQueryKey, integrations, readIntegrations} from '../../data/life/integrations';
+import {getMode} from '../../data/mode';
+import {isFlagOn} from '../../flags';
+import {LIFE_PAGE_SIZE, listActivity, listNeedsReview, type ActivityItem} from '../../data/life/feed';
+import {Button} from '../../ui/v7/components';
+import {LifeGate, LifePanel} from './Layout';
+import {listLifeInbox} from './web/collections';
+import {listMemoryProposals} from './memory/memories';
+
+function Group({title, children, empty}: {title: string; children: ReactNode; empty?: boolean}) {
+  return <section className="life-feed-group">
+    <h2>{title}</h2>
+    {empty ? <p>Nothing here yet.</p> : <ul className="life-data-list">{children}</ul>}
+  </section>;
+}
+
+function ActivityRow({row}: {row: ActivityItem}) {
+  const Icon = row.kind === 'order' || row.kind === 'delivery' ? Package :
+    row.kind === 'deadline' || row.kind === 'seminar' ? CalendarClock : Activity;
+  return <li className="life-feed-row">
+    <span className="life-feed-icon"><Icon size={18} aria-hidden="true"/></span>
+    <div><h3>{row.title}</h3><p>{[row.source?.label, row.summary].filter(Boolean).join(' · ')}</p></div>
+  </li>;
+}
+
+function LifeActivity() {
+  const demo = getMode() === 'demo';
+  const feed = useInfiniteQuery({queryKey: ['life-activity', demo], initialPageParam: 0,
+    queryFn: ({pageParam}) => listActivity(demo, pageParam),
+    getNextPageParam: (last, _pages, offset) => last.length > LIFE_PAGE_SIZE ? offset + LIFE_PAGE_SIZE : undefined});
+  const proposals = useQuery({queryKey: ['life-needs-review', demo], queryFn: async () => demo ? (await Promise.all([
+    listLifeInbox(true, ['collection'], 0), listMemoryProposals(true),
+  ])).flatMap((items, index) => items.map(item => ({id: item.id, title: item.title, kind: index === 0 ? 'collection' : 'memory'})))
+    : listNeedsReview(false)});
+  const sources = useQuery({queryKey: integrationQueryKey(demo), queryFn: () => readIntegrations(demo)});
+  const needsConnection = (sources.data ?? []).filter(source => source.status === 'needs_auth' || source.status === 'error');
+  const rows = feed.data?.pages.flatMap(page => page.slice(0, LIFE_PAGE_SIZE)) ?? [];
+  const deliveries = rows.filter(row => row.kind === 'order' || row.kind === 'delivery');
+  const week = rows.filter(row => row.kind !== 'order' && row.kind !== 'delivery');
+  const pending = proposals.data ?? [];
+  const needsReview = pending.filter(row => row.kind !== 'collection');
+  const collections = pending.filter(row => row.kind === 'collection');
+
+  return <LifePanel page="activity" label="Activity">
+    {(feed.isPending || proposals.isPending || sources.isPending) && <p role="status">Loading Life activity…</p>}
+    {(feed.isError || proposals.isError || sources.isError) && <p role="alert">Some activity could not be loaded.{' '}
+      <Button onClick={() => {
+        if (feed.isFetchNextPageError) void feed.fetchNextPage();
+        else if (feed.isError) void feed.refetch();
+        if (proposals.isError) void proposals.refetch();
+        if (sources.isError) void sources.refetch();
+      }}>Retry</Button></p>}
+    <Group title="Needs you" empty={sources.isSuccess && proposals.isSuccess && needsReview.length === 0 && needsConnection.length === 0}>
+      {needsConnection.map(source => <li key={source.provider} className="life-feed-row">
+        <span className="life-feed-icon"><ArrowUpRight size={18} aria-hidden="true"/></span>
+        <div><h3>{source.status === 'needs_auth' ? 'Reconnect ' + integrations[source.provider].label :
+          integrations[source.provider].label + ' sync failed'}</h3><Link to="/settings?section=integrations">Open Integrations</Link></div>
+      </li>)}
+      {needsReview.map(row => <li className="life-feed-row" key={row.id}>
+        <span className="life-feed-icon"><Activity size={18} aria-hidden="true"/></span>
+        <div><h3>{row.title}</h3><Link to={row.kind === 'memory' ? '/life/memory' : '/proposals'}>Review</Link></div>
+      </li>)}
+    </Group>
+    <Group title="On the way" empty={feed.isSuccess && !deliveries.length}>
+      {deliveries.map(row => <ActivityRow key={row.id} row={row}/>)}
+    </Group>
+    <Group title="From Claude" empty={proposals.isSuccess && !collections.length}>
+      {collections.map(row => <li className="life-feed-row" key={row.id}>
+        <span className="life-feed-icon"><Sparkles size={18} aria-hidden="true"/></span>
+        <div><h3>{row.title}</h3><Link to="/proposals">Review in Inbox</Link></div>
+      </li>)}
+    </Group>
+    <Group title="This week" empty={feed.isSuccess && !week.length}>
+      {week.map(row => <ActivityRow key={row.id} row={row}/>)}
+    </Group>
+    {feed.hasNextPage && <Button variant="secondary" loading={feed.isFetchingNextPage}
+      onClick={() => void feed.fetchNextPage()}>Load more activity</Button>}
+  </LifePanel>;
+}
+
+function LifeHub() {
+  const {pathname} = useLocation();
+  useSurfaceBeta();
+  if (pathname !== '/life/money') return <LifeActivity/>;
+  return isFlagOn('money') ? <Navigate replace to="/money"/> :
+    <LifePanel page="money" label="Money"><p>Money is available on Beta testing devices.</p></LifePanel>;
+}
+
+export default function Page() {
+  return <LifeGate><LifeHub/></LifeGate>;
+}

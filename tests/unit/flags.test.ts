@@ -3,18 +3,22 @@ import {FLAG_DEFAULTS,resolveFlags,isFlagOn,resolveEffectiveShell,currentEffecti
 import {setShellRoot} from '../../src/app/shellRoot'
 
 describe('feature flags',()=>{
- it('enables Money, the capture menu and OAuth consent for Beta devices and preserves explicit test overrides',()=>{
+ it('enables Money, the capture menu, OAuth consent and Life features for Beta devices and preserves explicit test overrides',()=>{
   const money={money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true}
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
-   .toEqual({...FLAG_DEFAULTS,...money,captureMenu:true,oauthConsent:true})
+   .toEqual({...FLAG_DEFAULTS,...money,captureMenu:true,oauthConsent:true,life:true,lifeCapture:true,osNav:true,lifeBriefing:true})
   for(const name of Object.keys(money))expect(FLAG_DEFAULTS[name as keyof typeof money],name).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyExecute'}).moneyExecute).toBe(false)
   expect(FLAG_DEFAULTS.captureMenu).toBe(false)
+  expect(FLAG_DEFAULTS.osNav).toBe(false)
+  expect(FLAG_DEFAULTS.lifeBriefing).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-captureMenu'}).captureMenu).toBe(false)
   expect(FLAG_DEFAULTS.oauthConsent).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-oauthConsent'}).oauthConsent).toBe(false)
   expect(resolveFlags({allowOverrides:false,search:'?flags=money'}).money).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-money'}).money).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-life,-lifeCapture,-osNav,-lifeBriefing'}))
+   .toMatchObject({life:false,lifeCapture:false,osNav:false,lifeBriefing:false})
  })
  it('the shells and reviewed feature defaults are on; unreleased flags are off',()=>{
   const {v6Shell,v7Shell,v7Ruler,v7Qed,v7Spread,v7Scratch,v7Paper,v7DeskClock,v7Week,atlasV3,

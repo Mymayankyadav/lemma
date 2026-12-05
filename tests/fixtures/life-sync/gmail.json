@@ -1,0 +1,29 @@
+{
+  "list": {
+    "messages": [{"id": "example-seminar"}, {"id": "example-deadline"}, {"id": "example-private"}],
+    "nextPageToken": "second-page"
+  },
+  "messages": {
+    "example-seminar": {
+      "id": "example-seminar",
+      "internalDate": "1796392800000",
+      "labelIds": ["INBOX", "IMPORTANT"],
+      "snippet": "Algebraic topology seminar on 2026-12-08 at 16:00. RSVP admin&#64;example.test or +1 (202) 555-0101. Visit 14 Example Street.",
+      "payload": {"headers": [{"name": "From", "value": "Example Seminar Office <seminar@example.test>"}, {"name": "Subject", "value": "Algebraic topology seminar"}]}
+    },
+    "example-deadline": {
+      "id": "example-deadline",
+      "internalDate": "1796392800000",
+      "labelIds": ["INBOX"],
+      "snippet": "Please submit by 2026-12-09T23:59:00+05:30.",
+      "payload": {"headers": [{"name": "Subject", "value": "Deadline for problem set 6"}]}
+    },
+    "example-private": {
+      "id": "example-private",
+      "internalDate": "1796392800000",
+      "labelIds": ["INBOX", "IMPORTANT"],
+      "snippet": "Your one-time code is 123456.",
+      "payload": {"headers": [{"name": "Subject", "value": "Verification code 123456"}]}
+    }
+  }
+}
