@@ -8,7 +8,7 @@ import { compileExpression, isReservedName } from './expression'
 import type { CompiledExpression } from './expression'
 import {
   atFraction, clamp, closestDefinedParameter, curvePoint, insideRegion, interpolate, nearestCurveParameter, sampleCurve,
-  segmentFraction, snapToBounds, stepAlongCurve, width, winding,
+  segmentFraction, snapToBounds, stepAlongCurve, stepPointAxis, width, winding,
 } from './geometry'
 import type { Bounds, Coordinate, Range, SampledCurve } from './geometry'
 import { decodeFigureSpec, FigureSpecError } from './schema'
@@ -487,16 +487,23 @@ export function movePoint(
       : segmentFraction(control.from, control.to, pointer))
   }
 
-  const limits = control.kind === 'free' ? control.bounds : bounds
-  const snap = control.kind === 'free' ? control.snap : undefined
-  const next = arrows ? {
-    x: point.position.x + arrows.dx * (snap ?? width(limits.x) / 50),
-    y: point.position.y + arrows.dy * (snap ?? width(limits.y) / 50),
-  } : pointer
-  if (control.kind === 'region') return move(insideRegion(control.vertices, next))
-  const x = snapToBounds(next.x, limits.x, snap)
-  const y = snapToBounds(next.y, limits.y, snap)
-  return control.bind ? changeValues(state, new Map([[control.bind.x.id, x], [control.bind.y.id, y]])) : move({ x, y })
+  if (control.kind === 'region') {
+    const next = arrows ? {
+      x: point.position.x + arrows.dx * (width(bounds.x) / 50),
+      y: point.position.y + arrows.dy * (width(bounds.y) / 50),
+    } : pointer
+    return move(insideRegion(control.vertices, next))
+  }
+
+  const { bounds: limits, snap, bind } = control
+  const x = arrows ? stepPointAxis(point.position.x, arrows.dx, limits.x, snap) : snapToBounds(pointer.x, limits.x, snap)
+  const y = arrows ? stepPointAxis(point.position.y, arrows.dy, limits.y, snap) : snapToBounds(pointer.y, limits.y, snap)
+  if (!bind) return arrows && x === point.position.x && y === point.position.y ? state : move({ x, y })
+
+  const updates = new Map<string, number>()
+  if (!arrows || x !== point.position.x) updates.set(bind.x.id, x)
+  if (!arrows || y !== point.position.y) updates.set(bind.y.id, y)
+  return changeValues(state, updates)
 }
 
 export function formatReadout(value: MathValue | null, spec: ReaderFigureReadout): string {

@@ -160,10 +160,29 @@ export function curvePath(curve: SampledCurve, until = curve.max): string {
 
 export const svgPoint = ({ x, y }: Coordinate) => x + ' ' + -y
 
+function roundedBoundaryIndex(index: number) {
+  // A decimal edge such as 0.3 / 0.1 can fall just short of a grid point.
+  const nearest = Math.round(index)
+  const tolerance = Math.min(0.25, Math.abs(index) * Number.EPSILON)
+  return Math.abs(index - nearest) <= tolerance ? nearest : index
+}
+
 export function snapToBounds(value: number, range: Range, step?: number) {
-  if (!step) return clamp(value, range)
-  const min = Math.ceil(range.min / step)
-  const max = Math.floor(range.max / step)
-  if (min > max || !Number.isFinite(value / step)) return clamp(value, range)
-  return clamp(clamp(Math.round(value / step), { min, max }) * step, range)
+  const bounded = clamp(value, range)
+  if (!step) return bounded
+  const index = bounded / step
+  const min = Math.ceil(roundedBoundaryIndex(range.min / step))
+  const max = Math.floor(roundedBoundaryIndex(range.max / step))
+  if (min > max || !Number.isFinite(index)) return bounded
+  return clamp(clamp(Math.round(index), { min, max }) * step, range)
+}
+
+export function stepPointAxis(value: number, direction: number, range: Range, snap?: number) {
+  if (direction === 0) return value
+  if (snap === undefined) return clamp(value + direction * (width(range) / 50), range)
+  const index = roundedBoundaryIndex(value / snap)
+  const next = direction > 0 ? Math.floor(index) + 1 : Math.ceil(index) - 1
+  const snapped = snapToBounds(Number.isFinite(next) ? next * snap : value, range, snap)
+  // At an edge between grid lines, the nearest snap point may be behind the current point.
+  return direction > 0 ? Math.max(value, snapped) : Math.min(value, snapped)
 }

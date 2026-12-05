@@ -142,6 +142,77 @@ describe('reader figure contract and renderer', () => {
     }
   })
 
+  it('reaches decimal snap points at the edge of the view box with the keyboard', () => {
+    const base = fixtures.valid[2]
+    const figure = prepare({
+      ...base,
+      view_box: { x_min: '0.2', x_max: '0.3', y_min: '-0.3', y_max: '-0.2' },
+      elements: [{
+        ...base.elements[0],
+        position: { kind: 'xy', x: '0.2', y: '-0.2' },
+        drag: { kind: 'free', snap: '0.1' },
+      }],
+    })
+    const start = initialState(figure)
+    const point = drawFigure(figure, start).elements[0].shape
+    if (point?.kind !== 'point') throw new Error('Expected a visible point')
+
+    const right = movePoint(start, 'origin', point, { dx: 1, dy: 0 }, figure.bounds)
+    expect(drawFigure(figure, right).elements[0].shape).toMatchObject({ position: { x: 0.3, y: -0.2 } })
+
+    const down = movePoint(start, 'origin', point, { dx: 0, dy: -1 }, figure.bounds)
+    expect(drawFigure(figure, down).elements[0].shape).toMatchObject({ position: { x: 0.2, y: -0.3 } })
+  })
+
+  it('moves an off-grid free point one snap position along the selected axis', () => {
+    const base = fixtures.valid[2]
+    const figure = prepare({
+      ...base,
+      view_box: { ...base.view_box, x_max: '0.9' },
+      elements: [{
+        ...base.elements[0],
+        position: { kind: 'xy', x: '0.8', y: '0.2' },
+        drag: { kind: 'free', snap: '0.5' },
+      }],
+    })
+    const start = initialState(figure)
+    const point = drawFigure(figure, start).elements[0].shape
+    if (point?.kind !== 'point') throw new Error('Expected a visible point')
+
+    const right = movePoint(start, 'origin', point, { dx: 1, dy: 0 }, figure.bounds)
+    expect(drawFigure(figure, right).elements[0].shape).toMatchObject({ position: { x: 0.8, y: 0.2 } })
+
+    const left = movePoint(start, 'origin', point, { dx: -1, dy: 0 }, figure.bounds)
+    expect(drawFigure(figure, left).elements[0].shape).toMatchObject({ position: { x: 0.5, y: 0.2 } })
+
+    const up = movePoint(start, 'origin', point, { dx: 0, dy: 1 }, figure.bounds)
+    expect(drawFigure(figure, up).elements[0].shape).toMatchObject({ position: { x: 0.8, y: 0.5 } })
+  })
+
+  it('preserves the other bound parameter when moving a point clipped by the view box', () => {
+    const base = fixtures.valid[2]
+    const figure = prepare({
+      ...base,
+      parameters: [
+        { id: 'px', label: 'X', min: '-2', max: '2', initial: '0', step: '0.5' },
+        { id: 'py', label: 'Y', min: '-2', max: '2', initial: '1.5', step: '0.5' },
+      ],
+      elements: [{
+        ...base.elements[0],
+        position: { kind: 'xy', x: 'px', y: 'py' },
+        drag: { kind: 'free', snap: '0.5', bind: { x: 'px', y: 'py' } },
+      }],
+    })
+    const start = initialState(figure)
+    const point = drawFigure(figure, start).elements[0].shape
+    if (point?.kind !== 'point') throw new Error('Expected a visible point')
+    expect(point.position).toEqual({ x: 0, y: 1 })
+
+    const right = movePoint(start, 'origin', point, { dx: 1, dy: 0 }, figure.bounds)
+    expect([...right.values]).toEqual([['px', 0.5], ['py', 1.5]])
+    expect(movePoint(start, 'origin', point, { dx: 0, dy: 1 }, figure.bounds)).toBe(start)
+  })
+
   it('keeps a keyboard-driven curve point on defined samples at a gap', () => {
     const curve = sampleCurve({ min: 0, max: 3 }, 4, t => t === 1 ? null : { x: t, y: 0 })
     expect(stepAlongCurve(curve, 0.01, 1, curve)).toBe(2)
