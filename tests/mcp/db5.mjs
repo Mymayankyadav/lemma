@@ -3,6 +3,26 @@
 import assert from 'node:assert/strict';
 import {oauthProviderSchemaSql} from '../fixtures/oauth-consent/provider-schema.mjs';
 import {readFile,readdir} from 'node:fs/promises';
+import {registerHooks} from 'node:module';
+import {tsImport} from 'tsx/esm/api';
+
+// The Edge Function imports Deno npm: modules. Stub only the unused client
+// factory so Node can run the production handler with the fixture DB below.
+const depsPath=new URL('../../supabase/functions/mcp/deps.ts',import.meta.url).pathname;
+const hook=registerHooks({load(url,context,nextLoad){
+ if(url.startsWith('file:')&&new URL(url).pathname===depsPath)
+  return {format:'module',shortCircuit:true,source:'export function createClient(){ throw Error("Unexpected client creation"); }'};
+ return nextLoad(url,context);
+}});
+const [{savePages},{commitBatch}]=await (async()=>{
+ try{
+  return await Promise.all([
+   tsImport('../../supabase/functions/mcp/tools/transcribe.ts',import.meta.url),
+   tsImport('../../supabase/functions/mcp/db.ts',import.meta.url),
+  ]);
+ }finally{hook.deregister()}
+})();
+
 const {PGlite}=await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const db=new PGlite();
 const owner='11111111-1111-1111-1111-111111111111';
@@ -12,6 +32,66 @@ const project='33333333-3333-3333-3333-333333333333';
 const q=async(sql,params=[])=>(await db.query(sql,params)).rows;
 const last=async()=>Number((await q('select max(no) n from public.actions'))[0].n);
 const undo=async(no)=>(await q('select public.undo_action($1,$2,false) result',[owner,no]))[0].result;
+
+async function checkTranscriptionCorrections(){
+ await q('insert into public.settings(user_id) values($1) on conflict do nothing',[owner]);
+ const [scan]=await q(`insert into public.sources(user_id,project_id,title,short,filename,status,page_count)
+  values($1,$2,'Printed labels','labels','labels.pdf','ready',5) returning *`,[owner,project]);
+ const readPage=async(page)=>(await q('select body,label,confidence from public.source_pages where source_id=$1 and page=$2',
+  [scan.id,page]))[0];
+ const save=async(pages,replace=false)=>{
+  const reads={
+   projects:await q('select * from public.projects where id=$1',[project]),
+   sources:[scan],
+   settings:await q('select user_id,connector_last_client from public.settings where user_id=$1',[owner]),
+   source_pages:await q('select * from public.source_pages where source_id=$1',[scan.id]),
+  };
+  const ctx={userId:owner,batch:[],db:{
+   from(table){
+    let rows=reads[table];
+    assert.ok(rows,'Unexpected fixture read: '+table);
+    const query={
+     select:()=>query,order:()=>query,
+     eq(column,value){rows=rows.filter(row=>row[column]===value);return query},
+     neq(column,value){rows=rows.filter(row=>row[column]!==value);return query},
+     in(column,values){rows=rows.filter(row=>values.includes(row[column]));return query},
+     range:(from,to)=>({data:rows.slice(from,to+1),error:null}),
+     limit:count=>({data:rows.slice(0,count),error:null}),
+     maybeSingle:()=>({data:rows[0]??null,error:null}),
+    };
+    return query;
+   },
+   async rpc(name,args){
+    assert.equal(name,'mcp_commit');
+    await db.exec('set role service_role');
+    try{
+     const [{result}]=await q('select public.mcp_commit($1,$2,$3,$4,$5) result',
+      [args.p_user,args.p_tool,args.p_source,args.p_summary,JSON.stringify(args.p_commands)]);
+     return {data:result,error:null};
+    }finally{await db.exec('reset role')}
+   },
+  }};
+  const args={project:'analysis',source:scan.short,client:'chatgpt',pages,replace};
+  const summary=await savePages(ctx,args);
+  await commitBatch(ctx,'save_pages',args,summary);
+ };
+
+ await save([{page:3,text:'Original text',label:'xiv',confidence:'check'}]);
+ await save([{page:3,text:'Corrected text'}],true);
+ assert.deepEqual(await readPage(3),{body:'Corrected text',label:'xiv',confidence:'check'});
+ await save([{page:3,text:'Label corrected',label:'xv'}],true);
+ assert.deepEqual(await readPage(3),{body:'Label corrected',label:'xv',confidence:'check'});
+ await save([{page:3,text:'Checked text',confidence:'high'}],true);
+ assert.deepEqual(await readPage(3),{body:'Checked text',label:'xv',confidence:'high'});
+ await save([{page:3,text:'Ignored text',label:'1',confidence:'check'}, {page:4,text:'New page'}]);
+ assert.deepEqual(await readPage(3),{body:'Checked text',label:'xv',confidence:'high'});
+ assert.deepEqual(await readPage(4),{body:'New page',label:'4',confidence:'high'});
+ await q('insert into public.source_pages(user_id,source_id,page,body) values($1,$2,5,$3)',
+  [owner,scan.id,'Extracted text']);
+ await save([{page:5,text:'Corrected extraction'}],true);
+ assert.deepEqual(await readPage(5),{body:'Corrected extraction',label:null,confidence:null});
+}
+
 try{
  await db.exec(`create role anon;create role authenticated;create role service_role;
  create schema auth;create schema extensions;create table auth.users(id uuid primary key);
@@ -111,4 +191,8 @@ try{
  assert.equal((await q('update public.source_pages set body=\'foreign\' where source_id=$1 returning page',[scan.id])).length,0);
  await db.exec('reset role');
  console.log('PASS DB-5 owner RLS preserved');
+
+ await q("select set_config('test.uid',$1,false)",[owner]);
+ await checkTranscriptionCorrections();
+ console.log('PASS BUG1813 transcription corrections preserve omitted page metadata');
 }finally{await db.close();}

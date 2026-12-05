@@ -1,5 +1,6 @@
 import {decideNotifications,type ReminderCandidate,type ReminderContext,type RuleResult} from './rules.ts';
 import {notifyTitle,notifyBody} from '../_shared/notify-text.ts';
+import {verifyAppSession,type VerifyUserToken} from '../_shared/app-session.ts';
 
 /**
  * NOTIF-4b4: read-only /preview core. The Edge adapter verifies the JWT via
@@ -14,7 +15,7 @@ export interface PreviewCandidate extends ReminderCandidate {
 export interface PreviewDeps {
  configured:boolean;
  /** Must verify the bearer JWT through supabase.auth.getUser. */
- verifyJwt:(jwt:string)=>Promise<{id:string}|null>;
+ verifyJwt:VerifyUserToken;
  /** One read, filtered by the verified owner ID. No mutations allowed. */
  load:(ownerId:string)=>Promise<{ownerId:string;context:ReminderContext;candidates:PreviewCandidate[]}>;
 }
@@ -23,13 +24,13 @@ export interface PreviewRow {
 }
 export type PreviewResponse=
  | {status:200;body:{send:PreviewRow[];held:PreviewRow[];omitted:number}}
- | {status:401|503;body:{message:string}};
+ | {status:401|403|503;body:{message:string}};
 const reasonText:Record<NonNullable<RuleResult['reason']>,string>={
  resolved:'resolved',disabled:'disabled',mode:'reminders off',
  quiet:'quiet hours',cap:'daily cap',spacing:'spacing',active:'studying now',
  frequency:'frequency limit',settling:'waiting for tutor proposals',
 };
-const error=(status:401|503,message:string):PreviewResponse=>({status,body:{message}});
+const error=(status:401|403|503,message:string):PreviewResponse=>({status,body:{message}});
 export async function handlePreviewRequest(
  authorization:string|null,
  deps:PreviewDeps,
@@ -38,14 +39,15 @@ export async function handlePreviewRequest(
  const token=typeof authorization==='string'
   ?/^Bearer ([^\s]+)$/i.exec(authorization)?.[1]:undefined;
  if(!token)return error(401,'Sign in to preview reminders');
- let owner:{id:string}|null;
- try{owner=await deps.verifyJwt(token)}
+ let session:Awaited<ReturnType<typeof verifyAppSession>>;
+ try{session=await verifyAppSession(token,deps.verifyJwt)}
  catch{return error(401,'Sign in to preview reminders')}
- if(!owner||typeof owner.id!=='string'||!UUID.test(owner.id))
+ if(session.status===403)return error(403,'Open Lemma to preview reminders');
+ if(session.status!==200||!UUID.test(session.userId))
   return error(401,'Sign in to preview reminders');
  try{
-  const {ownerId,context,candidates}=await deps.load(owner.id);
-  if(ownerId!==owner.id)throw Error('Owner mismatch');
+  const {ownerId,context,candidates}=await deps.load(session.userId);
+  if(ownerId!==session.userId)throw Error('Owner mismatch');
   const decisions=decideNotifications(candidates,context);
   const formatter=new Intl.DateTimeFormat('en-GB',{
    timeZone:context.timeZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23',

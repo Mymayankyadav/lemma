@@ -1,7 +1,10 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {handlePreviewRequest,type PreviewDeps,type PreviewCandidate} from '../../../supabase/functions/notify/preview-handler';
+import {edgeUserToken} from '../fixtures/edge-user-token';
 
 const owner='123e4567-e89b-42d3-a456-426614174000';
+const browserToken=edgeUserToken(owner);
+const browserAuth=`Bearer ${browserToken}`;
 const now=Date.UTC(2026,10,1,12,0);
 const context={
  now,timeZone:'Asia/Kolkata',quietStart:'22:30',quietEnd:'07:30',
@@ -25,15 +28,23 @@ describe('NOTIF-4b4 owner-authenticated read-only preview',()=>{
    expect((await handlePreviewRequest(authorization,deps)).status).toBe(401);
   }
   verifyJwt.mockResolvedValueOnce(null);
-  expect((await handlePreviewRequest('Bearer signed',deps)).status).toBe(401);
+  expect((await handlePreviewRequest(browserAuth,deps)).status).toBe(401);
   verifyJwt.mockRejectedValueOnce(Error('sensitive JWT'));
-  expect((await handlePreviewRequest('Bearer signed',deps)).status).toBe(401);
+  expect((await handlePreviewRequest(browserAuth,deps)).status).toBe(401);
+  expect(load).not.toHaveBeenCalled();
+ });
+ it('refuses verified OAuth-client tokens before reading owner data',async()=>{
+  for(const client_id of ['fixture-client',null]){
+   const token=edgeUserToken(owner,{client_id});
+   expect((await handlePreviewRequest(`Bearer ${token}`,deps)).status).toBe(403);
+   expect(verifyJwt).toHaveBeenCalledWith(token);
+  }
   expect(load).not.toHaveBeenCalled();
  });
  it('uses exactly one owner-bound read, real rules, local time and sanitized copy',async()=>{
-  const result=await handlePreviewRequest('Bearer signed.jwt',deps);
+  const result=await handlePreviewRequest(browserAuth,deps);
   expect(result.status).toBe(200);
-  expect(verifyJwt).toHaveBeenCalledWith('signed.jwt');
+  expect(verifyJwt).toHaveBeenCalledWith(browserToken);
   expect(load).toHaveBeenCalledTimes(1);
   expect(load).toHaveBeenCalledWith(owner);
   const body=result.body as Record<string,unknown>;
@@ -47,11 +58,11 @@ describe('NOTIF-4b4 owner-authenticated read-only preview',()=>{
  });
  it('does not fabricate sends during quiet hours or while reminders are off',async()=>{
   load.mockResolvedValueOnce({ownerId:owner,context:{...context,now:Date.UTC(2026,10,1,18,0)},candidates});
-  const quiet=await handlePreviewRequest('Bearer signed',deps);
+  const quiet=await handlePreviewRequest(browserAuth,deps);
   expect((quiet.body as Record<string,unknown>).send).toEqual([]);
   expect(((quiet.body as Record<string,unknown>).held as Array<{why:string}>).every(r=>r.why==='quiet hours')).toBe(true);
   load.mockResolvedValueOnce({ownerId:owner,context:{...context,mode:'off'},candidates});
-  const off=await handlePreviewRequest('Bearer signed',deps);
+  const off=await handlePreviewRequest(browserAuth,deps);
   expect((off.body as Record<string,unknown>).send).toEqual([]);
  });
  it('caps preview rows to twenty, disclosing omitted count',async()=>{
@@ -60,41 +71,41 @@ describe('NOTIF-4b4 owner-authenticated read-only preview',()=>{
    title:'Due '+i,body:'Start?',why:'threshold 10',
   }));
   load.mockResolvedValueOnce({ownerId:owner,context,candidates:many});
-  const result=await handlePreviewRequest('Bearer signed',deps);
+  const result=await handlePreviewRequest(browserAuth,deps);
   const body=result.body as {send:unknown[];held:unknown[];omitted:number};
   expect(body.send.length+body.held.length).toBe(20);
   expect(body.omitted).toBe(80);
  });
  it('fails closed on absent configuration or owner read errors without leaking details',async()=>{
-  expect(await handlePreviewRequest('Bearer signed',{...deps,configured:false}))
+  expect(await handlePreviewRequest(browserAuth,{...deps,configured:false}))
    .toEqual({status:503,body:{message:'Reminders are not set up yet'}});
   expect(verifyJwt).not.toHaveBeenCalled();
   load.mockRejectedValueOnce(Error('private owner SQL data'));
-  const result=await handlePreviewRequest('Bearer signed',deps);
+  const result=await handlePreviewRequest(browserAuth,deps);
   expect(result).toEqual({status:503,body:{message:'Could not preview reminders'}});
   expect(JSON.stringify(result)).not.toMatch(/private|SQL data/i);
  });
  it('returns an empty preview when there are no candidates',async()=>{
   load.mockResolvedValueOnce({ownerId:owner,context,candidates:[]});
-  expect(await handlePreviewRequest('Bearer signed',deps)).toEqual({
+  expect(await handlePreviewRequest(browserAuth,deps)).toEqual({
    status:200,body:{send:[],held:[],omitted:0},
   });
  });
  it('does not expose malformed owner time-zone configuration',async()=>{
   load.mockResolvedValueOnce({ownerId:owner,context:{...context,timeZone:'Not/AZone'},candidates});
-  expect(await handlePreviewRequest('Bearer signed',deps))
+  expect(await handlePreviewRequest(browserAuth,deps))
    .toEqual({status:503,body:{message:'Could not preview reminders'}});
  });
  it('rejects a cross-owner snapshot even if an adapter accidentally returns it',async()=>{
   load.mockResolvedValueOnce({ownerId:'123e4567-e89b-42d3-a456-426614174009',context,candidates});
-  expect(await handlePreviewRequest('Bearer signed',deps))
+  expect(await handlePreviewRequest(browserAuth,deps))
    .toEqual({status:503,body:{message:'Could not preview reminders'}});
  });
  it('omits resolved conditions instead of presenting them as held reminders',async()=>{
   const resolved:PreviewCandidate={kind:'due',key:'due:resolved',cardsDue:0,threshold:10,
    title:'0 cards due',body:'No cards due',why:'threshold 10'};
   load.mockResolvedValueOnce({ownerId:owner,context,candidates:[resolved,...candidates]});
-  const result=await handlePreviewRequest('Bearer signed',deps);
+  const result=await handlePreviewRequest(browserAuth,deps);
   expect(result.status).toBe(200);
   const body=result.body as {send:Array<{title:string}>;held:Array<{title:string}>;omitted:number};
   expect([...body.send,...body.held].map(row=>row.title)).not.toContain('0 cards due');
@@ -105,7 +116,7 @@ describe('NOTIF-4b4 owner-authenticated read-only preview',()=>{
   const future:PreviewCandidate={kind:'due',key:'due:future',dueAt:now+30*60*1000,
    cardsDue:23,threshold:10,title:'23 cards due',body:'Review later',why:'threshold 10'};
   load.mockResolvedValueOnce({ownerId:owner,context,candidates:[future]});
-  const result=await handlePreviewRequest('Bearer signed',deps);
+  const result=await handlePreviewRequest(browserAuth,deps);
   expect(result.status).toBe(200);
   expect((result.body as {held:Array<{time:string;why:string}>}).held)
    .toEqual([{time:'18:00',kind:'due',title:'23 cards due',body:'Review later',why:'not yet due'}]);

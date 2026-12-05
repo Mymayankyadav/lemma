@@ -30,6 +30,7 @@ const coreMethods = {
   voiceRecognise: true,
   shortcutsSet: true,
   shareFile: true,
+  shareFileChunk: true,
   moneyIntakeStatus: true,
   moneyIntakeSet: true,
   openMoneyNotificationSettings: true,
