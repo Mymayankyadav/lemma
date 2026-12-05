@@ -1,7 +1,7 @@
 // True simultaneous writers use the PR gate's disposable PostgreSQL service.
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
-import {openReaderDb, planBlocks, readerCommand, section} from './fixtures/reader.mjs';
+import {openReaderDb, planBlocks, readerCommand, readerVersion, section} from './fixtures/reader.mjs';
 
 const url = process.env.NOTIF_TEST_DATABASE_URL;
 if (!url) {
@@ -60,24 +60,26 @@ if (!url) {
     const b = bookCommand('reader_progress','set',0,target,{status:'done',seconds_read:60});
     const [winner,late] = await contend(client=>call(client,a),client=>call(client,b));
     assert.equal(winner.status,'ok');
-    assert.deepEqual(late.conflict,{expectedVersion:0,currentVersion:1});
+    assert.deepEqual(late.conflict,{expectedVersion:0,currentVersion:readerVersion(winner)});
     assert.deepEqual(await f.q('select status,seconds_read,version from public.reader_progress where user_id=$1',[owner]),
-      [{status:'reading',seconds_read:30,version:1}]);
+      [{status:'reading',seconds_read:30,version:readerVersion(winner)}]);
 
     const plan = await f.call(owner,bookCommand('reader_plans','create',0,{}, {
       goal:'exam',ends_at:'2026-12-31T12:00:00Z',minutes:15,blocks:planBlocks(s.id),exam_id:exam,
     }));
     const id = plan.changed[0].id;
-    const staleEdit = bookCommand('reader_plans','update',1,{id},{minutes:20});
+    const staleEdit = bookCommand('reader_plans','update',readerVersion(plan),{id},{minutes:20});
     const [,conflict] = await contend(
       client=>client.query('delete from public.exam_sittings where id=$1',[exam]),
       client=>call(client,staleEdit),
       run=>f.db.transaction(run),
     );
     assert.equal(conflict.status,'conflict');
-    assert.deepEqual(conflict.conflict,{expectedVersion:1,currentVersion:2});
+    const {currentVersion} = conflict.conflict;
+    assert.equal(conflict.conflict.expectedVersion,readerVersion(plan));
+    assert.ok(currentVersion > readerVersion(plan));
     assert.deepEqual(await f.q('select exam_id,minutes,version from public.reader_plans where id=$1',[id]),
-      [{exam_id:null,minutes:15,version:2}]);
+      [{exam_id:null,minutes:15,version:currentVersion}]);
     console.log('PASS native reader operation replay, natural-key contention and exam-link version conflict');
   } finally {await f.db.close();}
 }

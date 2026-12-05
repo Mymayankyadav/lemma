@@ -134,6 +134,13 @@ begin
 end
 $$;
 
+-- Fresh revisions never reuse a token from a discarded undo branch. Undo
+-- can restore a previous token because it also restores that row's contents.
+create schema lemma_reader_private;
+create sequence lemma_reader_private.revision as integer no cycle;
+grant usage on schema lemma_reader_private to service_role;
+grant usage on sequence lemma_reader_private.revision to service_role;
+
 create table public.reader_sections (
   user_id uuid not null references auth.users(id) on delete cascade,
   id uuid not null,
@@ -176,7 +183,7 @@ create table public.reader_layers (
   handoff_id uuid,
   stale boolean not null default false,
   cleared boolean not null default false,
-  version integer not null default 1 check (version > 0),
+  version integer not null default nextval('lemma_reader_private.revision') check (version > 0),
   tsv tsvector generated always as (to_tsvector('english'::regconfig, body)) stored,
   primary key (user_id,id),
   unique (user_id,source_id,section_id,layer),
@@ -195,7 +202,7 @@ create table public.reader_marks (
   colour text check (colour in ('yellow','pink','green','blue')),
   anchor jsonb not null check (public.reader_quote_valid(anchor)),
   note text check (length(note) <= 4000),
-  version integer not null default 1 check (version > 0),
+  version integer not null default nextval('lemma_reader_private.revision') check (version > 0),
   primary key (user_id,id),
   foreign key (user_id,source_id,section_id) references public.reader_sections(user_id,source_id,id) on delete cascade deferrable
 );
@@ -208,10 +215,11 @@ create table public.reader_positions (
   section_id uuid not null,
   layer text not null check (layer in ('original','explained','crash')),
   anchor jsonb check (anchor is null or public.reader_quote_valid(anchor)),
-  version integer not null default 1 check (version > 0),
+  version integer not null default nextval('lemma_reader_private.revision') check (version > 0),
   primary key (user_id,id),
   unique (user_id,source_id),
-  foreign key (user_id,source_id,section_id) references public.reader_sections(user_id,source_id,id) on delete cascade deferrable
+  foreign key (user_id,source_id) references public.sources(user_id,id) on delete cascade deferrable,
+  foreign key (user_id,source_id,section_id) references public.reader_sections(user_id,source_id,id) deferrable
 );
 
 create table public.reader_progress (
@@ -222,10 +230,11 @@ create table public.reader_progress (
   layer text not null check (layer in ('original','explained','crash')),
   status text not null check (status in ('unread','reading','skimmed','done','skipped')),
   seconds_read integer not null default 0 check (seconds_read >= 0),
-  version integer not null default 1 check (version > 0),
+  version integer not null default nextval('lemma_reader_private.revision') check (version > 0),
   primary key (user_id,id),
   unique (user_id,source_id,section_id,layer),
-  foreign key (user_id,source_id,section_id) references public.reader_sections(user_id,source_id,id) on delete cascade deferrable
+  foreign key (user_id,source_id) references public.sources(user_id,id) on delete cascade deferrable,
+  foreign key (user_id,source_id,section_id) references public.reader_sections(user_id,source_id,id) deferrable
 );
 
 create table public.reader_figures (
@@ -237,7 +246,7 @@ create table public.reader_figures (
   spec jsonb not null check (jsonb_typeof(spec) = 'object' and octet_length(spec::text) <= 65536),
   caption text not null default '',
   author text not null check (author in ('claude','owner')),
-  version integer not null default 1 check (version > 0),
+  version integer not null default nextval('lemma_reader_private.revision') check (version > 0),
   primary key (user_id,id),
   unique (user_id,source_id,id),
   foreign key (user_id,source_id,section_id) references public.reader_sections(user_id,source_id,id) on delete cascade deferrable
@@ -254,7 +263,7 @@ create table public.reader_plans (
   blocks jsonb not null check (public.reader_blocks_valid(blocks)),
   exam_id uuid,
   exam_project_id uuid,
-  version integer not null default 1 check (version > 0),
+  version integer not null default nextval('lemma_reader_private.revision') check (version > 0),
   primary key (user_id,id),
   unique (user_id,source_id,id),
   foreign key (user_id,source_id) references public.sources(user_id,id) on delete cascade deferrable,
@@ -272,7 +281,7 @@ create table public.reader_checks (
   plan_id uuid,
   block_id text,
   questions jsonb not null check (public.reader_questions_valid(questions)),
-  version integer not null default 1 check (version > 0),
+  version integer not null default nextval('lemma_reader_private.revision') check (version > 0),
   primary key (user_id,id),
   unique (user_id,source_id,id),
   unique (user_id,source_id,plan_id,block_id),
@@ -290,7 +299,7 @@ create table public.reader_check_answers (
   check_id uuid not null,
   question_id text not null check (length(question_id) > 0),
   answer jsonb not null check (jsonb_typeof(answer) in ('string','array')),
-  version integer not null default 1 check (version > 0),
+  version integer not null default nextval('lemma_reader_private.revision') check (version > 0),
   primary key (user_id,id),
   unique (user_id,source_id,check_id,question_id),
   foreign key (user_id,source_id,check_id) references public.reader_checks(user_id,source_id,id) on delete cascade deferrable
@@ -309,7 +318,7 @@ create table public.reader_turns (
   answer_refs jsonb not null default '[]' check (public.reader_refs_valid(answer_refs, 0)),
   figure_id uuid,
   check_id uuid,
-  version integer not null default 1 check (version > 0),
+  version integer not null default nextval('lemma_reader_private.revision') check (version > 0),
   tsv tsvector generated always as (to_tsvector('english'::regconfig, coalesce(answer,''))) stored,
   primary key (user_id,id),
   foreign key (user_id,source_id,section_id) references public.reader_sections(user_id,source_id,id) on delete cascade deferrable,
@@ -342,8 +351,9 @@ create function public.reader_touch_version() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   if current_setting('lemma.tool', true) = 'undo'
+    and new.version is distinct from old.version
     and current_user not in ('anon','authenticated','service_role') then return new; end if;
-  new.version := old.version + 1;
+  new.version := nextval('lemma_reader_private.revision');
   return new;
 end
 $$;
@@ -363,16 +373,11 @@ begin
       execute format('create trigger reader_touch_version before update on public.%I
         for each row execute function public.reader_touch_version()', resource);
     end if;
-    -- Reading telemetry is audited on write. FK cleanup of telemetry is transient
-    -- and belongs neither to the enclosing undo nor to a separate action.
-    if resource in ('reader_positions','reader_progress') then
-      execute format('create trigger lemma_log_change after insert or update on public.%I
-        for each row execute function public.log_change()', resource);
-    else
-      execute format('create trigger lemma_log_change after insert or update or delete on public.%I
-        for each row execute function public.log_change()', resource);
-      insert into public.lemma_undo_tables(table_name) values (resource);
-    end if;
+    -- Source deletion journals its dependent rows, including reading data.
+    -- The history guard prevents undo of a standalone position or progress edit.
+    execute format('create trigger lemma_log_change after insert or update or delete on public.%I
+      for each row execute function public.log_change()', resource);
+    insert into public.lemma_undo_tables(table_name) values (resource);
   end loop;
 end
 $reader_acl$;
@@ -387,8 +392,6 @@ revoke insert, update, delete, truncate, references, trigger on public.reader_ch
 revoke insert, update, delete, truncate, references, trigger on public.reader_check_answers from public, anon, authenticated;
 revoke insert, update, delete, truncate, references, trigger on public.reader_plans from public, anon, authenticated;
 revoke insert, update, delete, truncate, references, trigger on public.reader_turns from public, anon, authenticated;
-
-insert into lemma_export_private.additional_tables(table_name) values ('reader_positions'), ('reader_progress');
 
 -- App/worker command contracts. The existing generic MCP surface stays disabled
 -- for reader resources until reader-specific connector authorization lands.
@@ -479,6 +482,82 @@ end
 $$;
 create constraint trigger reader_section_delete_refs after delete on public.reader_sections
   deferrable initially deferred for each row execute function public.reader_section_delete_refs();
+
+-- Undo links the inverse here after applying changes in its transaction.
+-- Check dependencies across rows in both directions, using the net state of
+-- the intervening journal changes so undo and redo participate in order.
+create function public.reader_history_undo_guard() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare ignored_section_fields constant text[] := array['structure_version','tsv'];
+begin
+  if exists (
+    select 1 from public.action_changes where action_no = new.undoes
+      and table_name in ('reader_positions','reader_progress')
+  ) and not exists (
+    select 1 from public.action_changes where action_no = new.undoes
+      and table_name not in ('reader_positions','reader_progress')
+  ) then
+    raise exception 'Reader position and progress edits are audit-only' using errcode = '0A000';
+  end if;
+
+  if exists (
+    select 1 from public.action_changes where action_no = new.undoes and table_name = 'reader_sections'
+  ) then
+    if exists (
+      with affected as (
+        select c.row_pk->>'id' as id, coalesce(c.new,c.old)->>'source_id' as source_id
+        from public.action_changes c
+        where c.action_no = new.undoes and c.table_name = 'reader_sections'
+          and c.old - ignored_section_fields is distinct from c.new - ignored_section_fields
+      ), latest_annotations as (
+        select distinct on (c.table_name,c.row_pk) c.new as snapshot,
+          first_value(c.old) over (partition by c.table_name,c.row_pk order by a.no,c.seq) as previous_snapshot
+        from public.actions a join public.action_changes c on c.action_no = a.no
+        where a.user_id = new.user_id and a.no > new.undoes and a.no < new.no
+          and c.table_name in ('reader_layers','reader_marks')
+        order by c.table_name,c.row_pk,a.no desc,c.seq desc
+      )
+      select 1 from latest_annotations
+      join affected s on s.source_id = snapshot->>'source_id'
+        and (s.id = snapshot->>'section_id' or exists (
+          select 1 from jsonb_array_elements(snapshot->'refs') as r(ref)
+          where ref->>'kind' = 'section' and lower(ref->>'section_id') = s.id
+        ))
+      where snapshot is distinct from previous_snapshot
+    ) then
+      raise exception 'Undo newer reader layers or marks before restoring this outline' using errcode = '40001';
+    end if;
+  elsif exists (
+    with dependencies as (
+      select distinct (c.new->>'source_id')::uuid as source_id, d.section_id
+      from public.action_changes c
+      cross join lateral (
+        select (c.new->>'section_id')::uuid as section_id
+        union all
+        select (ref->>'section_id')::uuid from jsonb_array_elements(c.new->'refs') as r(ref)
+        where ref->>'kind' = 'section'
+      ) d
+      where c.action_no = new.no and c.table_name in ('reader_layers','reader_marks') and c.new is not null
+    )
+    select 1 from dependencies d
+    join lateral (
+      select c.old from public.action_changes c
+      where c.table_name = 'reader_sections' and c.row_pk = jsonb_build_object('user_id',new.user_id,'id',d.section_id)
+        and c.action_no > new.undoes and c.action_no < new.no
+        and c.old - ignored_section_fields is distinct from c.new - ignored_section_fields
+      order by c.action_no,c.seq limit 1
+    ) earlier on true
+    left join public.reader_sections s on (s.user_id,s.source_id,s.id) = (new.user_id,d.source_id,d.section_id)
+    where earlier.old - ignored_section_fields is distinct from to_jsonb(s) - ignored_section_fields
+  ) then
+    raise exception 'Restore the previous reader outline before restoring this layer or mark' using errcode = '40001';
+  end if;
+  return new;
+end
+$$;
+create trigger reader_history_undo_guard after update of undoes on public.actions
+  for each row when (new.undoes is not null and old.undoes is distinct from new.undoes)
+  execute function public.reader_history_undo_guard();
 
 -- Check the final row after deferred FK restoration by generic undo/redo.
 create function public.reader_journalled_refs() returns trigger
@@ -573,7 +652,10 @@ begin
     ), distinct_matches as (
       select id, start_at from ranked where rank = 1 group by id, start_at
     )
-    select id, start_at, count(*) over () as ties into best from distinct_matches limit 1;
+    select m.id, m.start_at, s.page_from, s.page_to, count(*) over () as ties into best
+    from distinct_matches m join public.reader_sections s
+      on (s.user_id,s.source_id,s.id) = (p_owner,p_source,m.id)
+    limit 1;
 
     if not found or best.ties <> 1 or (best.start_at is null and mark.anchor->>'exact' <> '') then continue; end if;
     next_anchor := mark.anchor;
@@ -582,6 +664,15 @@ begin
         'start', best.start_at, 'end', best.start_at + length(mark.anchor->>'exact'));
     elsif best.id <> mark.section_id then
       next_anchor := next_anchor - array['start','end'];
+    end if;
+    -- A stale hint can draw a mark to a duplicate on a later rebuild.
+    -- Only the original layer is confined to the section's page range.
+    if mark.layer = 'original' and best.page_from is not null
+      and (next_anchor->>'page')::int not between best.page_from and best.page_to then
+      next_anchor := next_anchor - 'page';
+      if best.page_from = best.page_to then
+        next_anchor := next_anchor || jsonb_build_object('page',best.page_from);
+      end if;
     end if;
     if (best.id, next_anchor) is distinct from (mark.section_id, mark.anchor) then
       update public.reader_marks set section_id = best.id, anchor = next_anchor
@@ -598,7 +689,9 @@ begin
   if jsonb_typeof(sections) is distinct from 'array' then
     raise exception 'Reader sections must be an array' using errcode = '22023';
   end if;
-  if next_version = 1 and jsonb_array_length(sections) = 0 then
+  if jsonb_array_length(sections) = 0 and not exists (
+    select 1 from public.reader_sections where (user_id,source_id) = (p_owner,p_source)
+  ) then
     raise exception 'A new book needs at least one section' using errcode = '22023';
   end if;
   if exists (
@@ -733,6 +826,7 @@ declare
   exam_project uuid;
   expected integer;
   current_version integer;
+  next_version integer;
   section_version integer;
   row_data jsonb;
   receipt jsonb;
@@ -797,7 +891,8 @@ begin
   -- The source row serializes command transactions for one book, including
   -- first writes to a natural key that has no row to lock yet.
   lock table public.reader_check_answers, public.reader_checks, public.reader_figures, public.reader_layers,
-    public.reader_marks, public.reader_plans, public.reader_sections, public.reader_turns in row exclusive mode;
+    public.reader_marks, public.reader_plans, public.reader_positions, public.reader_progress, public.reader_sections,
+    public.reader_turns in row exclusive mode;
   perform 1 from public.sources s where (s.user_id,s.id) = (owner_id, v_source_id) for no key update;
   if not found then raise exception 'Reader source not found' using errcode = 'P0002'; end if;
 
@@ -860,8 +955,9 @@ begin
   end if;
 
   if v_resource = 'reader_sections' then
-    perform public.reader_replace_structure(owner_id,v_source_id,current_version + 1,patch->'sections');
-    changed := jsonb_build_array(jsonb_build_object('id',v_source_id,'version',current_version + 1));
+    next_version := nextval('lemma_reader_private.revision');
+    perform public.reader_replace_structure(owner_id,v_source_id,next_version,patch->'sections');
+    changed := jsonb_build_array(jsonb_build_object('id',v_source_id,'version',next_version));
   else
     row_id := coalesce((row_data->>'id')::uuid,row_id,gen_random_uuid());
     if v_operation = 'set' and v_resource in ('reader_layers','reader_progress') then
@@ -975,7 +1071,8 @@ revoke all on function public.reader_object(jsonb,text[],text[]), public.reader_
   public.reader_text(jsonb,integer,integer), public.reader_quote_valid(jsonb), public.reader_minutes_valid(jsonb),
   public.reader_refs_valid(jsonb,integer), public.reader_response_valid(jsonb,jsonb), public.reader_questions_valid(jsonb),
   public.reader_blocks_valid(jsonb), public.reader_touch_version(), public.reader_check_refs(uuid,uuid,jsonb),
-  public.reader_plan_blocks(uuid,uuid,uuid,jsonb), public.reader_section_delete_refs(), public.reader_journalled_refs(),
+  public.reader_plan_blocks(uuid,uuid,uuid,jsonb), public.reader_section_delete_refs(), public.reader_history_undo_guard(),
+  public.reader_journalled_refs(),
   public.reader_quote_hit(text,jsonb), public.reader_reanchor_marks(uuid,uuid,uuid[]),
   public.reader_replace_structure(uuid,uuid,integer,jsonb), public.reader_write_row(text,uuid,uuid,uuid,jsonb,text)
   from public, anon, authenticated, service_role;

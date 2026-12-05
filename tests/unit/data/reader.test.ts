@@ -1,5 +1,5 @@
 import {createClient, type Session, type SupabaseClient} from '@supabase/supabase-js';
-import {beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {reader, type ReaderCommand, type ReaderReceipt} from '../../../src/data/reader';
 import {resolveFlags} from '../../../src/flags';
@@ -12,23 +12,33 @@ const transport = vi.fn<(request: Request) => Promise<Response>>();
 let client: SupabaseClient;
 
 vi.mock('../../../src/data/live/client', () => ({liveClient: () => client}));
+vi.mock('../../../src/data/env', () => ({
+  supabaseUrl: 'https://reader.test',
+  supabasePublishableKey: 'test-public-key',
+}));
+
+const sessionFor = (id: string, token: string) => ({
+  data: {session: {user: {id}, access_token: token} as Session},
+  error: null,
+});
 
 beforeAll(() => {
   client = createClient('https://reader.test', 'test-public-key', {
     auth: {autoRefreshToken: false, persistSession: false, detectSessionInUrl: false},
     global: {fetch: (input, init) => transport(new Request(input, init))},
   });
-  vi.spyOn(client.auth, 'getSession').mockResolvedValue({
-    data: {session: {user: {id: owner}, access_token: 'test-session'} as Session},
-    error: null,
-  });
+  vi.spyOn(client.auth, 'getSession');
 });
 
 beforeEach(() => {
   transport.mockReset();
   transport.mockImplementation(async () => Response.json([]));
+  vi.mocked(client.auth.getSession).mockReset().mockResolvedValue(sessionFor(owner, 'test-session'));
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => transport(new Request(input, init)));
   publishAuth({id: owner});
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('reader reads', () => {
   it('scopes every reader relation to the signed-in owner and supplies its book or passage filters', async () => {
@@ -89,6 +99,23 @@ describe('reader reads', () => {
     await expect(reader.listMarks(book)).rejects.toMatchObject({code: 'auth'});
     expect(transport).toHaveBeenCalledTimes(1);
   });
+
+  it('rejects a read if the account changes while the session lookup is pending', async () => {
+    const started = Promise.withResolvers<void>();
+    const session = Promise.withResolvers<ReturnType<typeof sessionFor>>();
+    vi.mocked(client.auth.getSession).mockImplementationOnce(() => {
+      started.resolve();
+      return session.promise;
+    });
+    const pending = reader.listBooks();
+    const checked = expect(pending).rejects.toMatchObject({code: 'auth'});
+    await started.promise;
+    publishAuth({id: 'different-owner'});
+    session.resolve(sessionFor('different-owner', 'different-token'));
+
+    await checked;
+    expect(transport).not.toHaveBeenCalled();
+  });
 });
 
 describe('reader commands', () => {
@@ -123,6 +150,16 @@ describe('reader commands', () => {
       expect(new URL(request.url).pathname).toBe('/rest/v1/rpc/undo_action');
       expect(await request.json()).toEqual({p_user: owner, p_no: 10 + index});
     }
+  });
+
+  it('uses the verified session for dispatch even if the shared SDK has obtained another token', async () => {
+    vi.mocked(client.auth.getSession).mockResolvedValue(sessionFor('different-owner', 'different-token'))
+      .mockResolvedValueOnce(sessionFor(owner, 'test-session'));
+    transport.mockResolvedValueOnce(Response.json({status: 'ok', operationId, actionNo: 7, changed: []}));
+
+    await expect(reader.command(ask)).resolves.toMatchObject({status: 'ok'});
+    expect(client.auth.getSession).toHaveBeenCalledTimes(1);
+    expect(transport.mock.calls[0][0].headers.get('Authorization')).toBe('Bearer test-session');
   });
 
   it('reports database validation errors through the Lemma error contract', async () => {
