@@ -120,7 +120,7 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
           const content = inlines(link.tokens)
           const href = safeLink(link.href)
           if (href?.startsWith('#') && href.length > 1)
-            result.push(builder.reference('link', href, plainText(content)))
+            result.push(builder.reference('link', href, plainText(content), content))
           else if (href) result.push({ type: 'link', href, content })
           else result.push(...content)
           break

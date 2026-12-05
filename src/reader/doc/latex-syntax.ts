@@ -4,6 +4,7 @@ export class TexCursor {
   index = 0
   #lastBrace?: number
   #lastBracket?: number
+  readonly #lastMath = new Map<string, number>()
 
   constructor(readonly source: string) {}
 
@@ -46,10 +47,19 @@ export class TexCursor {
     }
   }
 
-  math(delimiter: string, lineOnly = false): string | undefined {
+  math(delimiter: string, inline = false): string | undefined {
     const start = this.index
-    for (let i = start; i < this.source.length; i++) {
-      if (lineOnly && this.source[i] === '\n') return
+    let last = this.#lastMath.get(delimiter)
+    if (last === undefined) {
+      last = this.source.lastIndexOf(delimiter)
+      this.#lastMath.set(delimiter, last)
+    }
+    for (let i = start; i <= last; i++) {
+      if (inline && this.source[i] === '\n') {
+        let next = i + 1
+        while (this.source[next] === ' ' || this.source[next] === '\t') next++
+        if (this.source[next] === '\n') return
+      }
       if (this.source.startsWith(delimiter, i)) {
         this.index = i + delimiter.length
         return this.source.slice(start, i)

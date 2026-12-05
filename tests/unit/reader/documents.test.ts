@@ -25,7 +25,7 @@ function* sections(document: ReaderDocument | ReaderSection[]): Generator<Reader
 function* blocks(contents: ReaderBlock[]): Generator<ReaderBlock> {
   for (const block of contents) {
     yield block
-    if ('blocks' in block) yield* blocks(block.blocks)
+    if ('blocks' in block && block.blocks) yield* blocks(block.blocks)
     if (block.type === 'list') for (const item of block.items) yield* blocks(item)
   }
 }
@@ -35,7 +35,9 @@ const allBlocks = (document: ReaderDocument) =>
 
 function allInlines(document: ReaderDocument): ReaderInline[] {
   function flatten(content: ReaderInline[]): ReaderInline[] {
-    return content.flatMap((inline) => ('content' in inline ? [inline, ...flatten(inline.content)] : [inline]))
+    return content.flatMap((inline) =>
+      'content' in inline && inline.content ? [inline, ...flatten(inline.content)] : [inline],
+    )
   }
   return allBlocks(document).flatMap((block) =>
     'content' in block ? flatten(block.content) : block.type === 'figure' ? flatten(block.caption) : [],
@@ -103,6 +105,7 @@ describe('Reader documents', () => {
         [[{ type: 'math', tex: 'x' }], [{ type: 'math', tex: '0' }]],
       ],
     })
+    expect(doc.references['tab:caption']).toEqual(doc.references['tab:distances'])
     expect(assertTarget(doc, 'cite:sample', 'paragraph')).toBeDefined()
     for (const type of ['footnote', 'list', 'quote', 'code'])
       expect(allBlocks(doc).some((block) => block.type === type)).toBe(true)
@@ -133,6 +136,12 @@ describe('Reader documents', () => {
           text: '1',
           target: doc.references['sec:spaces'],
         }),
+        expect.objectContaining({
+          type: 'reference',
+          key: 'tab:caption',
+          text: 'Table 1',
+          target: doc.references['tab:caption'],
+        }),
         expect.objectContaining({ type: 'reference', key: 'sample', text: '[Sample]' }),
         expect.objectContaining({ type: 'link', href: 'https://example.org/a%20b' }),
         expect.objectContaining({ type: 'emphasis' }),
@@ -162,6 +171,59 @@ Text $\field,\field[C],\unknownmath{x}$.
     expect(doc.warnings).toEqual(['Unknown LaTeX command \\unknownmath.'])
   })
 
+  it('preserves wrapped inline TeX, caption labels, and unknown figure content', async () => {
+    const source = String.raw`
+\documentclass{article}
+\begin{document}
+A number $a +
+b$ from another \(c
+ + d\). See \autoref{fig:inside}.
+\begin{figure}
+\centering
+\unknowndiagram{Preserved diagram}
+\caption{A diagram\label{fig:inside}}
+\end{figure}
+\end{document}`
+    const doc = await parseReaderDocument(file('float.tex', source))
+    expect(allInlines(doc)).toContainEqual({ type: 'math', tex: 'a +\nb' })
+    expect(allInlines(doc)).toContainEqual({ type: 'math', tex: 'c\n + d' })
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({ type: 'reference', key: 'fig:inside', text: 'Figure 1' }),
+    )
+    expect(assertTarget(doc, 'fig:inside', 'figure')).toMatchObject({
+      number: '1',
+      caption: [{ type: 'text', text: 'A diagram' }],
+      body: [{ type: 'text', text: '\\unknowndiagram{Preserved diagram}' }],
+    })
+    expect(doc.warnings).toEqual(['Unknown LaTeX command \\unknowndiagram.'])
+  })
+
+  it('materializes section, proof, and theorem titles after resolving forward references', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'titles.tex',
+        String.raw`
+\documentclass{article}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\begin{document}
+\section{Around \autoref{thm:a}}
+\begin{proof}[Proof of \autoref{thm:a}] First prove it. \end{proof}
+\begin{lemma}[Supports \autoref{thm:a}] A technical fact. \end{lemma}
+\begin{theorem}\label{thm:a} A result. \end{theorem}
+\end{document}`,
+      ),
+    )
+    expect(doc.sections[0].title).toBe('Around Theorem 1')
+    expect(allBlocks(doc)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'proof', title: 'Proof of Theorem 1' }),
+        expect.objectContaining({ type: 'theorem', title: 'Supports Theorem 1' }),
+      ]),
+    )
+    expect(doc.warnings).toEqual([])
+  })
+
   it('selects the LaTeX main file and expands relative ZIP includes up to a missing file', async () => {
     const doc = await parseReaderDocument(file('two-files.zip'))
     expect(doc.sections[0], doc.warnings.join(' ')).toMatchObject({
@@ -186,6 +248,11 @@ Text $\field,\field[C],\unknownmath{x}$.
       children: [{ title: 'Partial results' }],
     })
     expect(assertTarget(doc, 'fig:dot', 'figure')).toMatchObject({ image: 'book/figures/dot.png' })
+    expect(assertTarget(doc, 'principle:end', 'theorem')).toMatchObject({
+      kind: 'theorem',
+      name: 'Principle',
+      number: '1',
+    })
     expect(doc.assets['book/figures/dot.png']).toMatchObject({ mediaType: 'image/png' })
     expect(doc.assets['book/figures/dot.png'].bytes.slice(0, 4)).toEqual(new Uint8Array([137, 80, 78, 71]))
     expect(assertTarget(doc, 'cite:outer', 'paragraph')).toBeDefined()
@@ -195,10 +262,32 @@ Text $\field,\field[C],\unknownmath{x}$.
   it('follows EPUB spine and nav, keeps MathML and links, and sanitizes XHTML', async () => {
     const doc = await parseReaderDocument(file('book.epub'))
     expect(doc.title, doc.warnings.join(' ')).toBe('Mathematics from EPUB')
-    expect(doc.sections.map((section) => section.title)).toEqual(['First chapter', 'Last chapter'])
-    expect(doc.sections[0].children[0].title).toBe('A smaller section')
+    expect(doc.sections).toHaveLength(1)
+    expect(doc.sections[0]).toMatchObject({ kind: 'part', title: 'Algebra', number: 'I' })
+    const [chapter, last] = doc.sections[0].children
+    expect(chapter).toMatchObject({ kind: 'chapter', title: 'First chapter' })
+    expect(last).toMatchObject({ kind: 'chapter', title: 'Last chapter' })
+    expect(chapter.children[0].title).toBe('A smaller section')
+    expect(chapter.children[0].children[0]).toMatchObject({
+      title: 'A small detail',
+      blocks: expect.arrayContaining([
+        expect.objectContaining({
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Text inside a navigation anchor.' }],
+        }),
+      ]),
+    })
     const child = assertTarget(doc, 'EPUB/text/first.xhtml#small', 'heading')
-    expect(child.id).toBe(doc.sections[0].children[0].blocks[0].id)
+    expect(child.id).toBe(chapter.children[0].blocks[0].id)
+    const heading = assertTarget(doc, 'EPUB/text/first.xhtml#whole', 'heading')
+    expect(heading.id).toBe(chapter.blocks[0].id)
+    expect(heading).toMatchObject({
+      content: expect.arrayContaining([
+        expect.objectContaining({ type: 'mathml', mathml: expect.stringContaining('<mi>V</mi>') }),
+        { type: 'text', text: ' and its applications' },
+      ]),
+    })
+    expect(doc.sections[0].children).toHaveLength(2)
     expect(allInlines(doc)).toContainEqual(
       expect.objectContaining({ type: 'mathml', mathml: expect.stringContaining('<mi>x</mi>') }),
     )
@@ -213,7 +302,33 @@ Text $\field,\field[C],\unknownmath{x}$.
         target: doc.references['EPUB/text/second.xhtml#finish'],
       }),
     )
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: 'EPUB/text/first.xhtml#begin',
+        text: 'a',
+        target: doc.references['EPUB/text/first.xhtml#begin'],
+        content: [expect.objectContaining({ type: 'mathml', mathml: expect.stringContaining('<mi>a</mi>') })],
+      }),
+    )
     expect(assertTarget(doc, 'EPUB/text/first.xhtml#fn', 'footnote')).toBeDefined()
+    const listNote = assertTarget(doc, 'EPUB/text/first.xhtml#list-fn', 'footnote')
+    expect(listNote).toMatchObject({
+      blocks: [
+        expect.objectContaining({ type: 'paragraph', content: [{ type: 'text', text: 'Another footnote.' }] }),
+      ],
+    })
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: 'EPUB/text/first.xhtml#list-fn',
+        target: doc.references['EPUB/text/first.xhtml#list-fn'],
+      }),
+    )
+    expect(assertTarget(doc, 'EPUB/text/first.xhtml#formula-figure', 'figure')).toMatchObject({
+      caption: [{ type: 'text', text: 'A formula diagram.' }],
+      blocks: [expect.objectContaining({ type: 'equation', mathml: expect.stringContaining('<mi>z</mi>') })],
+    })
     expect(assertTarget(doc, 'Fig. 1.1', 'figure')).toMatchObject({ image: 'EPUB/images/dot.png', alt: 'Dot' })
     const json = JSON.stringify(doc)
     expect(json).not.toMatch(/UNWANTED|javascript:|onload/)
@@ -287,6 +402,7 @@ Text $\field,\field[C],\unknownmath{x}$.
     expect(root.words).toBe(3)
     expect(root.minutes.original).toBe(3 / 200 + 0.5)
     expect(root.minutes.explained).toBe(root.minutes.original * EXPLAINED_TIME_FACTOR)
+    expect(CRASH_TIME_FACTOR).toBe(0.1)
     expect(root.minutes.crash).toBe(root.minutes.original * CRASH_TIME_FACTOR)
     expect(root.children[0].minutes.original).toBe(3 / 200)
   })
