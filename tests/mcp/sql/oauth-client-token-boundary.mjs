@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 import {authJwt} from './fixtures/auth-jwt.mjs';
 
 const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
@@ -68,6 +69,7 @@ try {
       select (string_to_array(value,'/'))[1:cardinality(string_to_array(value,'/'))-1] $$;
     create function storage.filename(value text) returns text language sql immutable as $$
       select (string_to_array(value,'/'))[cardinality(string_to_array(value,'/'))] $$;`);
+  await db.exec(oauthProviderSchemaSql);
 
   const dir = new URL('../../../supabase/migrations/', import.meta.url);
   for (const migration of (await readdir(dir)).filter(name => name.endsWith('.sql')).sort()) {

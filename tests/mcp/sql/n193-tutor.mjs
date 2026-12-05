@@ -7,6 +7,7 @@ import {openN191Postgres} from './fixtures/n191-pg-fixture.mjs';
 import {checkTutorInk} from './fixtures/n208-tutor-ink-contract.mjs';
 import {checkRegularTutorConnector} from './fixtures/n201-connector-contract.mjs';
 import {checkFollowups,checkQuestionnaireConnector,checkQuestionnaireOwner} from './fixtures/n228-questionnaire-contract.mjs';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 const db=process.env.NOTIF_TEST_DATABASE_URL ? await openN191Postgres(process.env.NOTIF_TEST_DATABASE_URL) :
  new (await import(process.env.PGLITE_MODULE || '@electric-sql/pglite')).PGlite();
@@ -43,6 +44,7 @@ try {
     nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,
     nullif(current_setting('test.uid',true),'')::uuid) $a$;
   grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;`);
+ await db.exec(oauthProviderSchemaSql);
  await db.exec(`create schema storage;
   create table storage.buckets(id text primary key,name text,public boolean,file_size_limit integer,allowed_mime_types text[]);
   create table storage.objects(bucket_id text,name text,owner_id text,created_at timestamptz default clock_timestamp(),metadata jsonb,

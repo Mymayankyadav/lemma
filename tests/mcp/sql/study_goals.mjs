@@ -1,6 +1,7 @@
 // N45.1: full-migration PGlite acceptance of study goals schema and secure create.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const q=async(sql,params=[])=>(await db.query(sql,params)).rows;
@@ -36,6 +37,7 @@ try{
      as $bytes$select decode(repeat('00',n),'hex')$bytes$;
     grant usage on schema auth to authenticated;
     grant execute on function auth.uid() to authenticated;`);
+  await db.exec(oauthProviderSchemaSql);
   // Emulate Supabase's automatic browser table grants. The brand-new study
   // goals table must explicitly revoke all unaudited write privileges.
   await db.exec('alter default privileges in schema public grant insert,update,delete,truncate on tables to anon,authenticated');

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
 import {tsImport} from 'tsx/esm/api';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {registeredResources}=await tsImport('../../../supabase/functions/mcp/tools/registry.ts',import.meta.url);
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
@@ -17,6 +18,7 @@ try{
      $bytes$select decode(repeat('00',n),'hex')$bytes$;
    grant usage on schema auth to authenticated;
    grant execute on function auth.uid() to authenticated;`);
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  const migrations=(await readdir(dir)).filter(x=>x.endsWith('.sql')&&!x.includes('_storage')).sort();
  for(const migration of migrations)await db.exec(await readFile(new URL(migration,dir),'utf8'));

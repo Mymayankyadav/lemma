@@ -1,5 +1,6 @@
 // Full connector selftest against isolated PostgreSQL. External PGlite module only.
 import {selftest} from '../../supabase/functions/mcp/selftest.ts';
+import {oauthProviderSchemaSql} from '../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(Deno.env.get('PGLITE_MODULE')!);
 const db=new PGlite();const userId='11111111-1111-1111-1111-111111111111';
 class Query {
@@ -21,6 +22,7 @@ class Query {
 const client={from:(t:string)=>new Query(t),rpc:async(fn:string,args:any={})=>{try{const keys=Object.keys(args);const values=keys.map(k=>typeof args[k]==='object'&&args[k]!==null?JSON.stringify(args[k]):args[k]);const r=await db.query('select public."'+fn+'"('+keys.map((k,i)=>'"'+k+'" => $'+(i+1)).join(',')+') result',values);return {data:r.rows[0].result,error:null};}catch(e){return {data:null,error:{message:(e as Error).message}};}}};
 try{
  await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema extensions;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub','${userId}')::uuid$$;create function extensions.gen_random_bytes(n int) returns bytea language sql as $$select decode(repeat('00',n),'hex')$$;insert into auth.users values('${userId}');`);
+ await db.exec(oauthProviderSchemaSql);
  for(const f of [...Deno.readDirSync('supabase/migrations')].map(x=>x.name).filter(x=>x.endsWith('.sql')&&!x.includes('_storage')).sort())await db.exec(await Deno.readTextFile('supabase/migrations/'+f));
  await db.exec('select public.bootstrap()');
  // The owner's real concept must neither collide with nor be changed by selftest.

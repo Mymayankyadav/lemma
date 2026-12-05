@@ -4,6 +4,7 @@ process.on('uncaughtException',error=>{console.error(error.message);if(error.whe
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite(),q=async(sql,args=[])=>(await db.query(sql,args)).rows;
 const owner='11111111-1111-1111-1111-111111111111';
@@ -24,6 +25,7 @@ const template=(id,over={})=>({id,title:'Unit '+id,objective:'Understand '+id,cr
  kcs:[{id:'kc-old',kind:'definition',home:'kc-old'}],steps:['Read','Practise','Close'],prereqs:[],stage:1,teach:['Definitions','Examples'],practice:[1,2,3].map(i=>({text:'Practice '+i,concept_id:'kc-old',facet:'use'})),close:{questions:['a','b','c'],minutes:8},card_plan:[],...over});
 try{
  await db.exec('create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create schema extensions;create table auth.users(id uuid primary key)');
+ await db.exec(oauthProviderSchemaSql);
  await db.exec("create function auth.uid() returns uuid language sql as $$select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,nullif(current_setting('test.uid',true),'')::uuid)$$");
  await db.exec("create function extensions.gen_random_bytes(n int) returns bytea language sql as $$select decode(repeat('00',n),'hex')$$;grant usage on schema auth to authenticated,service_role;grant execute on function auth.uid() to authenticated");
  const dir=new URL('../../../supabase/migrations/',import.meta.url),names=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();

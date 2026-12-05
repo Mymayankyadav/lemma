@@ -1,6 +1,7 @@
 // N53 full-migration regression: owner ACL, command idempotence, due executor and undo.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const A='11111111-1111-1111-1111-111111111111';
@@ -34,6 +35,7 @@ try{
   "create function extensions.gen_random_bytes(n int) returns bytea language sql as $b$ select decode(repeat('00',n),'hex') $b$;"+
   "grant usage on schema auth to authenticated;"+
   "grant execute on function auth.uid() to authenticated;");
+ await db.exec(oauthProviderSchemaSql);
  // Exercise the real Supabase-style browser DML defaults before any migration.
  await db.exec('alter default privileges in schema public grant insert,update,delete,truncate on tables to anon,authenticated');
  const dir=new URL('../../../supabase/migrations/',import.meta.url);

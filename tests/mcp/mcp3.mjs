@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {goalEta} from '../../supabase/functions/mcp/derive.ts';
 import {planningFields} from '../../supabase/functions/mcp/planning.ts';
+import {oauthProviderSchemaSql} from '../fixtures/oauth-consent/provider-schema.mjs';
 const now=Date.parse('2026-10-30T12:00:00Z');
 const cp=(at,status='demonstrated')=>({status,demonstrated_at:at});
 assert.equal(goalEta({},[cp(null,'not_started')],now),' | finish ≈ 27 Nov');
@@ -19,6 +20,7 @@ const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();const owner='11111111-1111-1111-1111-111111111111';
 try{
  await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema extensions;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql as $$select '${owner}'::uuid$$;create function extensions.gen_random_bytes(n int) returns bytea language sql as $$select decode(repeat('00',n),'hex')$$;insert into auth.users values('${owner}');`);
+ await db.exec(oauthProviderSchemaSql);
  const folder=new URL('../../supabase/migrations/',import.meta.url);
  for(const f of (await readdir(folder)).filter(x=>x.endsWith('.sql')&&!x.includes('_storage')).sort())await db.exec(await readFile(new URL(f,folder),'utf8'));
  const q=async(sql,args=[])=>(await db.query(sql,args)).rows;

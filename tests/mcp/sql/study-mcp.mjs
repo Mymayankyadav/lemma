@@ -1,6 +1,7 @@
 // N12 / #912 owner-bound study MCP SQL acceptance. PGlite only; never production.
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const { PGlite } = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const db = new PGlite();
 const owner = '11111111-1111-1111-1111-111111111111';
@@ -31,6 +32,7 @@ try {
       $bytes$select decode(repeat('00',n),'hex')$bytes$;
     grant usage on schema auth to authenticated;
     grant execute on function auth.uid() to authenticated;`);
+  await db.exec(oauthProviderSchemaSql);
   const dir = new URL('../../../supabase/migrations/', import.meta.url);
   const files = (await readdir(dir)).filter(name => name.endsWith('.sql') && !name.includes('_storage')).sort();
   assert.ok(files.includes('20261106170000_mcp_study_command.sql'), 'D6 migration must exist');

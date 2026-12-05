@@ -2,6 +2,7 @@ process.on('uncaughtException',error=>{console.error(error.message);if(error.whe
 // N175: activation needs an approved dry-run diff, a v3 fit, a complete release report and an approved conversion for every active project.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite(),q=async(sql,args=[])=>(await db.query(sql,args)).rows;
 const owner='11111111-1111-1111-1111-111111111111';
@@ -11,6 +12,7 @@ const good=()=>({gates:{kf_kl_w1:.031,kf_kl_w2:.044,kf_reduction_vs_v2:.52,attem
  parity_ok:true,no_beta_imports:true,diagnostics:[{stream:'attempt',n:140,status:'ok'},{stream:'card',n:12,status:'insufficient data'},{stream:'duration',n:7,status:'insufficient data'},{stream:'attendance',n:60,status:'ok'}]});
 try{
  await db.exec('create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create schema extensions;create table auth.users(id uuid primary key)');
+ await db.exec(oauthProviderSchemaSql);
  await db.exec("create function auth.uid() returns uuid language sql as $$select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,nullif(current_setting('test.uid',true),'')::uuid)$$");
  await db.exec("create function extensions.gen_random_bytes(n int) returns bytea language sql as $$select decode(repeat('00',n),'hex')$$;grant usage on schema auth to authenticated,service_role;grant execute on function auth.uid() to authenticated");
  const dir=new URL('../../../supabase/migrations/',import.meta.url),names=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();

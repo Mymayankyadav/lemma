@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const owner='11111111-1111-1111-1111-111111111111';
@@ -38,6 +39,7 @@ try {
     "create function extensions.gen_random_bytes(n int) returns bytea language sql as $b$ select decode(repeat('00',n),'hex') $b$;",
     'grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;'
   ].join('\n'));
+  await db.exec(oauthProviderSchemaSql);
   const dir=new URL('../../../supabase/migrations/',import.meta.url);
   const files=(await readdir(dir)).filter(x=>x.endsWith('.sql')&&!x.includes('_storage')).sort();
   assert.ok(files.includes('20261209100000_review_runs_undo_last.sql'));

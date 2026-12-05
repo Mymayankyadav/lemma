@@ -4,6 +4,7 @@ import {readFile, readdir} from 'node:fs/promises';
 import {createLiveStudyApi} from '../../../src/data/study/live';
 import {liveClient} from '../../../src/data/live/client';
 import {effortSummary, periodFor} from '../../../src/features/progress-v6/model';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 vi.mock('../../../src/data/live/client', () => ({liveClient: vi.fn()}));
 
@@ -24,6 +25,7 @@ beforeAll(async () => {
     create function extensions.gen_random_bytes(n int) returns bytea language sql as
       $bytes$ select decode(repeat('00',n),'hex') $bytes$;
     grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;`);
+  await db.exec(oauthProviderSchemaSql);
   const dir = new URL('../../../supabase/migrations/', import.meta.url);
   for (const file of (await readdir(dir)).filter(n => n.endsWith('.sql') && !n.includes('_storage')).sort()) {
     await db.exec(await readFile(new URL(file, dir), 'utf8'));

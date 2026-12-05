@@ -92,9 +92,11 @@ export const FLAG_DEFAULTS = {
   atlasV3: true,
   /** N198: one account preference for future agenda and learning decisions. */
   atlasAgendaV1: true,
+  /** OS-L15: review a Life connection on Beta testing devices. */
+  oauthConsent: false,
 } as const satisfies Record<string, boolean>;
-/** N301/N302/N304 (Owner): Beta testing devices get every Money capability and the + menu. */
-const betaDefaults = {...FLAG_DEFAULTS, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true};
+/** Beta testing devices get features in Build. */
+const betaDefaults = {...FLAG_DEFAULTS, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 
