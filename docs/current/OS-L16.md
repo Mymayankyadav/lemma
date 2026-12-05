@@ -4,12 +4,14 @@ The Life endpoint uses OAuth and is disabled unless `LIFE_MCP_ENABLED=true`. It 
 
 The gateway accepts a verified Supabase Auth token with a matching issuer, authenticated audience, owner, OAuth client and session. It sends the validated identity and arguments to one database transaction per tool. The transaction evaluates owner access and records the use before returning a result. Proposals remain pending in the Inbox. Memory reads respect the category’s chat-access setting.
 
+Phone reachability uses the existing app-device heartbeat. An Android phone counts as reachable for 30 seconds after its last activity while its Life device key is active. The `access(status)` response shows this signal to clients with an active grant.
+
 | Check | Evidence |
 | --- | --- |
 | Protocol versions, sorted tools and 8,000-character list | `node --test tests/mcp/life/profile.test.mjs` |
 | Closed input schemas, OAuth claims and every documented tool error | `node --test tests/mcp/life/profile.test.mjs` |
 | RLS, transactional checks, grant audit and Stop | `tests/mcp/life/profile.sql` passed in the disposable PostgreSQL 17 Life harness with the local profile migration |
-| Context response includes phone reachability | `tests/mcp/life/profile.sql` checks the shared `phone` shape and reports `reachable: false` in the fixture |
+| Context and access status include phone reachability | `tests/mcp/life/profile.sql` covers a fresh owner phone, stale and revoked devices, another account and clients without approved grants |
 | Memory-only search uses OS-L23 ranking | `tests/mcp/life/profile.sql` checks category and date filters, full-text fallback and cursor paging. `node tests/mcp/sql/life-embedding.mjs` checks a vector-only match, its audit receipt and paging through inference loss and recovery on PostgreSQL 17 with pgvector. |
 | OAuth issuance, issuer check, table isolation and audit before response | `node --import tsx --test tests/mcp/life/oauth.integration.mjs` passed with the OS-L15 GoTrue and PostgREST configuration and the local profile migration |
 

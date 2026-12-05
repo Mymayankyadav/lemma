@@ -31,9 +31,14 @@ revoke all on table connection_revocations,mcp_reconnected_sessions from public,
 reset search_path;
 
 create function lemma_life.mcp_actor(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint)
-returns public.life_clients language sql security definer set search_path = '' as $$
+returns public.life_clients language plpgsql security definer set search_path = '' as $$
+declare
+  actor public.life_clients;
+begin
+  -- Resolve managed Auth sessions only when the MCP gateway checks a caller.
   select c.user_id,c.id,c.oauth_client_id,c.label,
     case when v.revoked_at is not null and allowed.auth_session_id is null then 'disabled' else c.status end
+  into actor
   from public.life_clients c
   join auth.sessions s on (s.user_id,s.oauth_client_id,s.id) = (c.user_id,c.oauth_client_id,p_auth_session)
   join auth.oauth_clients a on a.id = c.oauth_client_id and a.deleted_at is null
@@ -43,7 +48,10 @@ returns public.life_clients language sql security definer set search_path = '' a
   where (c.user_id,c.oauth_client_id) = (p_owner,p_oauth_client)
     and p_expires_at > extract(epoch from pg_catalog.clock_timestamp())
     and (s.not_after is null or s.not_after > pg_catalog.clock_timestamp())
-  for share of c,s,a
+  for share of c,s,a;
+  if not found then return null; end if;
+  return actor;
+end
 $$;
 revoke all on function lemma_life.mcp_actor(uuid,uuid,uuid,bigint) from public, anon, authenticated, service_role;
 
@@ -283,6 +291,17 @@ end
 $$;
 revoke all on function lemma_life.mcp_get(uuid,jsonb,timestamptz) from public, anon, authenticated, service_role;
 
+-- The foreground app polls for device commands every five seconds. Use a
+-- short freshness window so transient delays do not flicker phone status.
+create function lemma_life.reachable_life_phones(p_owner uuid,p_at timestamptz)
+returns table(device_id uuid) language sql stable strict set search_path = '' as $$
+  select d.id from public.app_devices d join public.life_device_keys k
+    on (k.user_id,k.app_device_id) = (d.user_id,d.id)
+  where d.user_id = p_owner and d.platform = 'android' and k.purpose = 'device' and k.revoked_at is null
+    and d.last_seen_at between p_at - interval '30 seconds' and p_at
+$$;
+revoke all on function lemma_life.reachable_life_phones(uuid,timestamptz) from public, anon, authenticated, service_role;
+
 create function lemma_life.mcp_life_context_value(p_owner uuid,p_args jsonb,p_at timestamptz)
 returns jsonb language plpgsql stable set search_path = '' as $$
 declare
@@ -315,7 +334,8 @@ begin
     sections := sections || pg_catalog.jsonb_build_object(section,items);
   end loop;
   return pg_catalog.jsonb_build_object('value',pg_catalog.jsonb_build_object('asOf',p_at,'timeZone','UTC',
-    'sections',sections,'phone',pg_catalog.jsonb_build_object('reachable',false),'untrusted',true));
+    'sections',sections,'phone',pg_catalog.jsonb_build_object('reachable',
+      exists (select 1 from lemma_life.reachable_life_phones(p_owner,p_at))),'untrusted',true));
 end
 $$;
 revoke all on function lemma_life.mcp_life_context_value(uuid,jsonb,timestamptz) from public, anon, authenticated, service_role;
@@ -333,6 +353,7 @@ declare
   proposal_id uuid;
   proposal_kind text;
   decision_time timestamptz;
+  available_grants jsonb;
 begin
   if p_request_key is null or jsonb_typeof(p_args) is distinct from 'object'
     or p_tool not in ('access','life_context','life_get','life_search','propose')
@@ -367,19 +388,21 @@ begin
         outcome := '{"value":{"stopped":true}}'::jsonb;
       end if;
     else
+      select coalesce(jsonb_agg(pg_catalog.jsonb_build_object('scope',g.scope,'expiresAt',g.expires_at) order by g.scope,g.expires_at),
+        '[]'::jsonb) into available_grants from public.life_grants g
+      where (g.user_id,g.client_id,g.generation) = (p_owner,actor.id,policy.generation)
+        and policy.enabled and g.revoked_at is null and g.issued_at <= decision_time and g.expires_at > decision_time
+        and lemma_life.grant_allows(p_owner,actor.id,g.id,g.scope,p_oauth_client,p_auth_session);
       outcome := pg_catalog.jsonb_build_object('value',pg_catalog.jsonb_build_object(
         'state',case when policy.enabled then 'active' when policy.stopped_at is not null then 'stopped' else 'unavailable' end,
-        'grants',coalesce((
-          select jsonb_agg(pg_catalog.jsonb_build_object('scope',g.scope,'expiresAt',g.expires_at) order by g.scope,g.expires_at)
-          from public.life_grants g where (g.user_id,g.client_id,g.generation) = (p_owner,actor.id,policy.generation)
-            and policy.enabled and g.revoked_at is null and g.issued_at <= decision_time and g.expires_at > decision_time
-        ),'[]'::jsonb),
+        'grants',available_grants,
         'pending',coalesce((
           select jsonb_agg(pg_catalog.jsonb_build_object('requestId',r.id,'scope',r.scope) order by r.created_at)
           from public.life_access_requests r where (r.user_id,r.client_id,r.generation) = (p_owner,actor.id,policy.generation)
             and policy.enabled and r.decision = 'pending' and r.deadline_at > decision_time
         ),'[]'::jsonb),
-        'phone',pg_catalog.jsonb_build_object('reachable',false),'sources','[]'::jsonb));
+        'phone',pg_catalog.jsonb_build_object('reachable',available_grants <> '[]'::jsonb
+          and exists (select 1 from lemma_life.reachable_life_phones(p_owner,decision_time))),'sources','[]'::jsonb));
     end if;
   else
     grant_id := lemma_life.mcp_grant(actor,scope_name,p_auth_session);
