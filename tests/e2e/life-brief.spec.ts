@@ -23,6 +23,7 @@ test('Today opens the rule-based Morning brief and the weekly review', async ({p
   await expect(page.getByRole('heading', {name: 'Weekly review', level: 1})).toBeVisible();
   await expect(page.getByRole('list', {name: 'Study by day'}).getByRole('listitem')).toHaveCount(7);
   await expect(page.getByText(/average sleep across 7 tracked days/)).toBeVisible();
+  await expect(page.getByText(/average study on those days/)).toBeVisible();
 });
 
 test('the Life briefing flag gates the Today action and weekly deep link', async ({page}) => {

@@ -38,8 +38,9 @@ export function briefRules(facts: Facts) {
     return {day, study: Math.round(minutes), sleep: metrics.get(day)?.sleep ?? null, screen: metrics.get(day)?.screen ?? null};
   });
   const daily = measured.filter(day => day.day >= first);
-  const sleep = daily.flatMap(day => day.sleep === null ? [] : [day.sleep]);
-  const averageSleep = sleep.length ? Math.round(sleep.reduce((total, value) => total + value, 0) / sleep.length) : null;
+  const sleep = daily.filter(day => day.sleep !== null);
+  const averageSleep = sleep.length ? Math.round(sleep.reduce((total, day) => total + (day.sleep ?? 0), 0) / sleep.length) : null;
+  const averageStudyOnSleepDays = sleep.length ? Math.round(sleep.reduce((total, day) => total + day.study, 0) / sleep.length) : null;
   const tracked = measured.filter(day => day.screen !== null);
   const paired = facts.period === 'morning' ? tracked.slice(-1) : tracked;
   const comparison = paired.length ? {
@@ -60,7 +61,7 @@ export function briefRules(facts: Facts) {
   return {
     period: facts.period, first, today, daily, logged: daily.reduce((sum, day) => sum + day.study, 0),
     due: Math.max(0, facts.due),
-    averageSleep, sleepDays: sleep.length, comparison, calendar, deliveries,
+    averageSleep, averageStudyOnSleepDays, sleepDays: sleep.length, comparison, calendar, deliveries,
     events: facts.period === 'morning' ? events.filter(row => row.schedule_precision === 'unknown' || Date.parse(row.occurred_at) >= current) : events,
   };
 }
@@ -79,8 +80,8 @@ export function lifeContext(brief: Brief) {
     {section: 'goals', summary: `${formatDuration(brief.logged)} logged study. ${brief.due} cards currently due.`},
     {section: 'notes', summary: [
       `${brief.deliveries.length} delivery updates`,
-      brief.averageSleep === null ? 'Sleep unavailable' :
-        `${formatDuration(brief.averageSleep)} average sleep across ${brief.sleepDays} tracked days`,
+      brief.averageSleep === null || brief.averageStudyOnSleepDays === null ? 'Sleep unavailable' :
+        `${formatDuration(brief.averageSleep)} average sleep and ${formatDuration(brief.averageStudyOnSleepDays)} average study across ${brief.sleepDays} tracked days`,
       comparisons,
     ].join('. ') + '.'},
   ]};

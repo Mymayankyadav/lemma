@@ -31,6 +31,7 @@ it('compares screen time and study only on matching days and accounts for DST an
   expect(brief.daily).toHaveLength(7);
   expect(brief.logged).toBe(115);
   expect(brief.averageSleep).toBe(435);
+  expect(brief.averageStudyOnSleepDays).toBe(58);
   expect(brief.sleepDays).toBe(2);
   expect(brief.comparison).toEqual({days: 1, through: '2026-11-02', screen: 0, study: 55});
 });
@@ -50,6 +51,7 @@ it('shows upcoming calendar and Life items and keeps source text out of the cont
   expect(report.events.map(row => row.id)).toEqual(['deadline', 'seminar']);
   expect(report.deliveries.map(row => row.id)).toEqual(['parcel']);
   expect(report.averageSleep).toBeNull();
+  expect(report.averageStudyOnSleepDays).toBeNull();
   expect(report.comparison).toBeNull();
   const context = lifeContext(report);
   const sectionSchema = contract.$defs.Result.properties.sections;
@@ -71,5 +73,6 @@ it('Morning uses the last completed device day when today has no screen aggregat
   ], daily: [{day: '2026-11-01', screen: 120, sleep: 435}, {day: '2026-11-02', screen: null, sleep: 460}]});
   expect(brief.logged).toBe(30);
   expect(brief.averageSleep).toBe(460);
+  expect(brief.averageStudyOnSleepDays).toBe(30);
   expect(brief.comparison).toEqual({days: 1, through: '2026-11-01', screen: 120, study: 60});
 });
