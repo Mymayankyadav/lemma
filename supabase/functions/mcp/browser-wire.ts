@@ -27,6 +27,7 @@ function inline(schema: InputSchema, uri: string): InputSchema {
 
 const commandSchema = inline(command as unknown as Contract,command.$id);
 const resultSchema = inline(result as unknown as Contract,result.$id);
+const stepSchema = inline(steps as unknown as Contract,steps.$id);
 export function phonePayload(schema: unknown, document: string) {
   const projection = inline(schema as InputSchema,document);
   return (wire: unknown) => matchesInput(projection,wire);
@@ -67,17 +68,22 @@ export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | nul
     case 'history': return {limit:20};
     case 'act': {
       if (!Array.isArray(args.steps) || args.snapshotAfter === true) return null;
-      const steps = [];
+      const translatedSteps = [];
       for (const step of args.steps) {
         if (!isObject(step)) return null;
-        if ('click' in step) steps.push({kind:'click',target_ref:step.click});
-        else if ('type' in step && typeof step.text === 'string' && Array.from(step.text).length <= 300 && step.submit !== true) {
-          steps.push({kind:'fill_text',target_ref:step.type,text:step.text});
+        let translated;
+        if ('click' in step) translated = {kind:'click',target_ref:step.click};
+        else if ('type' in step && step.submit !== true) {
+          translated = {kind:'fill_text',target_ref:step.type,text:step.text};
+        } else if ('select' in step) {
+          translated = {kind:'select',target_ref:step.select,option_ref:step.value};
         } else if ('scroll' in step && (step.scroll === 'up' || step.scroll === 'down')) {
-          steps.push({kind:'scroll',direction:step.scroll,viewport_steps:1});
+          translated = {kind:'scroll',direction:step.scroll,viewport_steps:1};
         } else return null;
+        if (!matchesInput(stepSchema,translated)) return null;
+        translatedSteps.push(translated);
       }
-      return {steps};
+      return {steps:translatedSteps};
     }
     default: return null;
   }

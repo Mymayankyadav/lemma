@@ -50,10 +50,21 @@ test('the signed-phone projections use the committed v1 device fixtures', () => 
   for (const wire of cmd.invalid) assert.equal(validDeviceCommand(wire),false);
   for (const wire of results.valid) assert.ok(validDeviceResult(wire),JSON.stringify(wire));
   for (const wire of results.invalid) assert.equal(validDeviceResult(wire),false);
-  assert.deepEqual(phoneBrowserArgs('act',{steps:[{click:'e1'},{type:'e2',text:'hello'},{scroll:'down'}]}),
-    {steps:[{kind:'click',target_ref:'e1'},{kind:'fill_text',target_ref:'e2',text:'hello'},{kind:'scroll',direction:'down',viewport_steps:1}]});
+  assert.deepEqual(phoneBrowserArgs('act',{steps:[{click:'e1'},{type:'e2',text:'hello'},{select:'e3',value:'option-2'},{scroll:'down'}]}),
+    {steps:[{kind:'click',target_ref:'e1'},{kind:'fill_text',target_ref:'e2',text:'hello'},
+      {kind:'select',target_ref:'e3',option_ref:'option-2'},{kind:'scroll',direction:'down',viewport_steps:1}]});
   assert.equal(phoneBrowserArgs('act',{steps:[{navigate:'https://example.invalid'}]}),null);
   assert.equal(phoneBrowserArgs('act',{steps:[{type:'e1',text:'hello',submit:true}]}),null);
+  assert.equal(phoneBrowserArgs('act',{steps:[{type:'e1',text:''}]}),null);
+  assert.equal(phoneBrowserArgs('act',{steps:[{select:'e3',value:'Choice label'}]}),null);
+});
+
+test('select forwards an opaque option reference through the supervised phone relay', async () => {
+  const {db,seen,tick}=dbFixture({outcome:'stale_ref'});
+  const result=await relayBrowser(db,caller,key,'browser_act',{session,steps:[{select:'e3',value:'option-2'}]},signal,tick);
+  assert.deepEqual(seen[0][1].p_args,{steps:[{kind:'select',target_ref:'e3',option_ref:'option-2'}]});
+  assert.equal(seen.at(-1)[1].p_valid,true);
+  assert.deepEqual(result,{code:'stale_ref'});
 });
 
 test('phone outcomes are collected and released through the transaction', async () => {
