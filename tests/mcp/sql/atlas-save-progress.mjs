@@ -4,6 +4,8 @@ process.on('uncaughtException',error=>{console.error(error.message);if(error.whe
 // receive the same legacy payloads under every flag combination; each result, error text and written row is compared.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {tsImport} from 'tsx/esm/api';
+const {fingerprint,legacyFingerprint}=await tsImport('../../../supabase/functions/_shared/adaptive/items.ts',import.meta.url);
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const owner='11111111-1111-1111-1111-111111111111',U=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [subject,project,cp,sess,cA,cB,otherSubject,cOther]=[1,2,3,4,5,6,7,8].map(U);
@@ -61,3 +63,68 @@ assert.equal(Object.keys((await call(A,structured)).ok??{}).length>0,true,'the p
 // `concepts[]` on an explanation is ignored before cutover in both
 for(const c of [A,B])assert.ok((await call(c,{events:[{kind:'explanation',text:'Compactness explained',concepts:['compactness']}]})).ok);
 console.log('PASS save_progress before cutover equals the previous function on '+compared+' legacy payloads (only a structured attempt is refused)');
+
+// BUG1812: the stored evidence follows the production fingerprint across separate saves.
+await setFlags({recheck_v2:true,items:true});
+const saveItemEvents=async events=>B.q('select public.save_progress($1,$2,$3,$4::jsonb)',[
+ owner,project,sess,JSON.stringify({events}),
+]);
+const saveItems=items=>saveItemEvents(items.map(item=>ev({item,fp:fingerprint(item)})));
+const forms=['[0,1]','(0,1)','[0,1)','(0,1]'];
+const scaled=forms.map(interval=>'Is zero in 2'+interval+'?');
+const grouped=forms.map(interval=>'Is zero in ${2}'+interval+'$?');
+const tex=forms.map(interval=>String.raw`Is $0\text{ in the interval }${interval}$?`);
+const distance='Evaluate distance(x,y).';
+const matrix='Find the value in $A[0,1]$.';
+const greek='Evaluate ΟΣ(x,y).';
+const mixedWriters='Evaluate slope(a,b).';
+const heading='Exercise 5: Evaluate $f(2)$.';
+const multipartHeading='Exercise 5, part B: Evaluate $f(2)$.';
+const optionalHeading='Exercise 5, part B (optional): Evaluate $f(2)$.';
+const instruction='Calculate x. Show your work, please.';
+await saveItemEvents([
+ ev({item:scaled[0],fp:'g-p1sus9'}),
+ ev({item:distance,fp:'l-1mfpnn6'}),
+ ev({item:matrix,fp:'n-15k56hn'}),
+ ev({item:greek,fp:legacyFingerprint(greek)}),
+ ev({item:heading,fp:'n-eobo63'}),
+ ev({item:multipartHeading,fp:'u-z88jqy'}),
+ ev({item:optionalHeading,fp:'13-3twqrw'}),
+ ev({item:instruction,fp:'x-g3awf2'}),
+]);
+const seeded=new Map((await B.q('select id,text from public.items where user_id=$1',[owner])).map(row=>[row.text,row.id]));
+
+await saveItems(scaled);
+await saveItems(grouped);
+await saveItems(tex);
+await saveItems([String.raw`Is zero in $2\left[0, 1 \right]$?`,distance,matrix]);
+await saveItems(['Evaluate distance (x,y).','Find the value in ${A}[0,1]$.','Find the value in $A\u202f[0,1]$.','Evaluate ος (x,y).']);
+await saveItems([mixedWriters]);
+await saveItems([
+ '[Exercise 5] Evaluate $f(2)$.','[Exercise 5, part B] Evaluate $f(2)$.',
+ '[Exercise 5, part B (optional)] Evaluate $f(2)$.','Calculate x. (Show your work, please.)',
+]);
+await saveItemEvents([
+ ev({item:'Evaluate slope (a,b).',fp:legacyFingerprint(mixedWriters)}),
+ ev({item:grouped[1],fp:'g-p1sus9'}),
+]);
+const registered=await B.q(`
+ select i.id,i.text,i.fingerprint,count(e.id)::int attempts,bool_and(e.ctx->>'fp'=i.fingerprint) aligned
+ from public.items i join public.evidence e on e.item_id=i.id
+ group by i.id
+`);
+assert.equal(registered.length,16);
+const byText=new Map(registered.map(row=>[row.text,row]));
+assert.deepEqual(scaled.map(text=>byText.get(text)?.attempts),[4,3,2,2]);
+assert.deepEqual(tex.map(text=>byText.get(text)?.attempts),[1,1,1,1]);
+assert.ok(registered.every(row=>row.aligned));
+const expectedReuse=[
+ [scaled[0],'g-p1sus9',4],[distance,'l-1mfpnn6',3],[matrix,'n-15k56hn',4],
+ [greek,legacyFingerprint(greek),2],[heading,'n-eobo63',2],[multipartHeading,'u-z88jqy',2],
+ [optionalHeading,'13-3twqrw',2],[instruction,'x-g3awf2',2],
+];
+for(const [text,fp,attempts] of expectedReuse){
+ assert.deepEqual(byText.get(text),{id:seeded.get(text),text,fingerprint:fp,attempts,aligned:true});
+}
+assert.equal(byText.get(mixedWriters)?.attempts,2,'the old writer reuses an item created by the new writer');
+console.log('PASS BUG1812 links the four interval forms independently and reuses seeded interval, function and matrix items');
