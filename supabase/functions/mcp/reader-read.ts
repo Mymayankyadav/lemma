@@ -11,14 +11,14 @@ export function isReaderRead(what: string): what is ReaderRead {
 
 export async function readReader(c: Context, args: {
   what: ReaderRead; id?: string; layer?: string; limit?: number; cursor?: string
-}): Promise<string> {
+}, connectorHash: string): Promise<string> {
   const { what, cursor } = args
   const id = args.id?.toLowerCase() ?? null
   if (what === 'reader_books' ? id !== null : !isReaderId(id)) {
     throw Error(what === 'reader_books' ? 'Omit id for reader_books.' : 'id must be a reader UUID.')
   }
   const layer = what === 'reader_section' ? args.layer ?? 'original' : null
-  if (args.layer !== undefined && layer === null || layer && !['original', 'explained', 'crash'].includes(layer)) {
+  if ((args.layer !== undefined && layer === null) || (layer && !['original', 'explained', 'crash'].includes(layer))) {
     throw Error('layer must be original, explained or crash and is used with reader_section.')
   }
   const max = what === 'reader_marks' ? 3 : 50
@@ -34,7 +34,8 @@ export async function readReader(c: Context, args: {
     Number(suffix) > MAX_OFFSET || what === 'reader_position')) throw Error('Invalid reader cursor or filters.')
 
   const { data, error } = await c.db.rpc('reader_connector_read', {
-    p_owner: c.userId, p_what: what, p_id: id, p_layer: layer, p_offset: Number(suffix ?? 0), p_limit: limit,
+    p_owner: c.userId, p_connector_hash: connectorHash, p_what: what, p_id: id, p_layer: layer,
+    p_offset: Number(suffix ?? 0), p_limit: limit,
   })
   if (error) throw Error(error.code === '42501' ? 'Reader is unavailable.' : error.message)
   const { nextOffset, ...result } = data

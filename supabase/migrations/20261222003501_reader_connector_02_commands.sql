@@ -1,19 +1,64 @@
--- The app keeps the action name in the question it displays (e.g. "Explain:").
--- Typed requests and ordinary questions use the same journalled ask command.
+-- OS-L36's typed ask persists its intent separately from the learner's text.
+-- The untyped OS-L29 path continues to write ordinary questions in this table.
 create function public.reader_handoff_ask(p jsonb,p_intent text) returns jsonb
 language plpgsql security definer set search_path='' as $ask$
-declare prefix text;
+declare
+  owner_id uuid:=auth.uid();
+  op_id uuid;
+  book_id uuid;
+  turn_id uuid;
+  current_version integer;
+  patch jsonb:=p->'patch';
+  fingerprint jsonb;
+  response jsonb;
+  action_no bigint;
 begin
-  if current_setting('role',true) is distinct from 'authenticated' or not public.reader_connector_enabled(auth.uid()) then
+  if current_setting('role',true) is distinct from 'authenticated' or not public.reader_connector_enabled(owner_id) then
     raise exception 'Reader unavailable' using errcode='42501';
   end if;
-  if p->>'resource' is distinct from 'reader_turns' or p->>'operation' is distinct from 'ask'
+  if not public.reader_object(p,array['schemaVersion','resource','operation','operationId','expectedVersion','target','patch'],
+      array['schemaVersion','resource','operation','operationId','expectedVersion','target','patch'])
+    or p->'schemaVersion' is distinct from '1'::jsonb or p->'expectedVersion' is distinct from '0'::jsonb
+    or p->>'resource' is distinct from 'reader_turns' or p->>'operation' is distinct from 'ask'
+    or not public.reader_object(p->'target',array['source_id','id'],array['source_id'])
+    or not public.reader_object(patch,array['section_id','layer','anchor','question'],array['section_id','layer','anchor','question'])
     or coalesce(p_intent,'') not in ('question','explain','example','visualise','quiz')
-    or not public.reader_text(p#>'{patch,question}',1,4000) then
+    or not public.reader_text(patch->'question',1,4000) then
     raise exception 'Invalid reader ask command or intent' using errcode='22023';
   end if;
-  prefix:=case when p_intent='question' then '' when p_intent='quiz' then 'Quiz me: ' else initcap(p_intent)||': ' end;
-  return public.reader_command(jsonb_set(p,'{patch,question}',to_jsonb(prefix||(p#>>'{patch,question}'))));
+  op_id:=(p->>'operationId')::uuid;
+  book_id:=(p#>>'{target,source_id}')::uuid;
+  turn_id:=coalesce((p#>>'{target,id}')::uuid,gen_random_uuid());
+  if not exists(select 1 from public.sources s where (s.user_id,s.id)=(owner_id,book_id)) then
+    raise exception 'Reader book unavailable' using errcode='42501';
+  end if;
+  fingerprint:=p||jsonb_build_object('request_kind',p_intent);
+  response:=public.lemma_trusted_receipt_begin(owner_id,op_id,'reader_turns',fingerprint);
+  if response is not null then return response; end if;
+
+  lock table public.reader_check_answers,public.reader_checks,public.reader_figures,public.reader_layers,
+    public.reader_marks,public.reader_plans,public.reader_sections,public.reader_turns in row exclusive mode;
+  perform 1 from public.sources s where (s.user_id,s.id)=(owner_id,book_id) for no key update;
+  if not exists(select 1 from public.reader_sections s where (s.user_id,s.source_id,s.id)=(owner_id,book_id,(patch->>'section_id')::uuid)
+    and s.active) then raise exception 'Active reader section not found' using errcode='P0002'; end if;
+  select t.version into current_version from public.reader_turns t where (t.user_id,t.source_id,t.id)=(owner_id,book_id,turn_id);
+  if found then
+    response:=jsonb_build_object('operationId',op_id,'status','conflict','changed','[]'::jsonb,'actionNo',null,
+      'conflict',jsonb_build_object('expectedVersion',0,'currentVersion',current_version));
+    return public.lemma_trusted_receipt_finish(owner_id,op_id,'reader_turns',fingerprint,response);
+  end if;
+  if exists(select 1 from public.actions where txid=txid_current()) then
+    raise exception 'Reader commands require a new journal transaction' using errcode='22023';
+  end if;
+  perform set_config('lemma.source','app',true);
+  perform set_config('lemma.tool','reader_command',true);
+  perform set_config('lemma.summary','reader_turns ask',true);
+  perform public.reader_write_row('reader_turns',owner_id,book_id,turn_id,patch||jsonb_build_object('request_kind',p_intent),'insert');
+  select a.no into action_no from public.actions a where a.user_id=owner_id and a.txid=txid_current();
+  if action_no is null then raise exception 'Reader mutation has no journal action'; end if;
+  response:=jsonb_build_object('operationId',op_id,'status','ok','actionNo',action_no,
+    'changed',jsonb_build_array(jsonb_build_object('id',turn_id,'version',1)));
+  return public.lemma_trusted_receipt_finish(owner_id,op_id,'reader_turns',fingerprint,response);
 end
 $ask$;
 
@@ -66,9 +111,7 @@ begin
         (t.state='waiting' or (t.state='claimed' and (c.turn_id is null or c.handoff_id<>handoff.id or c.expires_at<=stamp)))
       order by t.requested_at,t.id limit 1;
     if found then
-      event:=jsonb_build_object('kind',case split_part(turn.question,': ',1)
-        when 'Explain' then 'explain' when 'Example' then 'example' when 'Visualise' then 'visualise'
-        when 'Quiz me' then 'quiz' else 'question' end,'id',turn.id,'sectionId',turn.section_id,'layer',turn.layer,
+      event:=jsonb_build_object('kind',turn.request_kind,'id',turn.id,'sectionId',turn.section_id,'layer',turn.layer,
         'anchor',turn.anchor,'question',turn.question,'version',turn.version);
     else
       select * into move from public.reader_connector_moves m where m.user_id=p_owner and m.handoff_id=handoff.id
@@ -108,7 +151,8 @@ begin
   select t.* into turn from public.reader_turns t where (t.user_id,t.source_id,t.id)=(p_owner,handoff.source_id,target_turn) for update;
   if not found then raise exception 'Reader turn unavailable' using errcode='42501'; end if;
   if turn.version<>wanted_version then
-    return jsonb_build_object('status','conflict','id',turn.id,'version',turn.version);
+    response:=jsonb_build_object('operationId',op_id,'status','conflict','id',turn.id,'version',turn.version);
+    return public.lemma_trusted_receipt_finish(p_owner,op_id,'reader_turn_connector',request,response);
   end if;
   if exists (select 1 from public.actions where txid=txid_current()) then
     raise exception 'Reader commands require a new journal transaction' using errcode='22023';
@@ -144,8 +188,7 @@ begin
         raise exception 'answer must contain 1..20000 characters of Markdown' using errcode='22023';
       end if;
       perform public.reader_connector_refs(p_owner,handoff.source_id,patch->'refs');
-      if coalesce(jsonb_typeof(patch->'figure'),'null') not in ('object','null')
-        or octet_length(patch->>'figure')>65536 then
+      if coalesce(jsonb_typeof(patch->'figure'),'null') not in ('object','null') then
         raise exception 'figure must be a figure v1 object up to 64 KB' using errcode='22023';
       end if;
       if patch ? 'check' and patch->'check'<>'null'::jsonb and

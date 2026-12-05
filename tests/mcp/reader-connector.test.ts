@@ -118,7 +118,11 @@ Deno.test('read_pages sends the selected visual PDF page and bounds image reques
   const project = randomUUID()
   const path = `${owner}/${book}.pdf`
   const db: Context['db'] = {
-    rpc() { throw Error('Image reads use the verified source and Storage') },
+    async rpc(name, params) {
+      assert.equal(name,'reader_connector_access')
+      assert.equal(params?.p_owner, owner)
+      return { data: true, error: null }
+    },
     from(table) {
       const query = { select: () => query, eq: () => query, neq: () => query, order: () => query,
         range: () => ({ data: [{ id: project, slug: 'algebra', title: 'Algebra', status: 'active' }], error: null }),
@@ -148,7 +152,7 @@ Deno.test('read_pages sends the selected visual PDF page and bounds image reques
     assert.notEqual(page.isError,true,JSON.stringify(page))
     assert.equal(signed,1)
     assert.equal(page.content[0].text,'Matrices · PDF page 2')
-    const visual = page.content[1]
+    const visual = page.content.at(-1)
     if (Deno.env.get('READER_TEST_PNG') === '1') assert.equal(visual.type, 'image')
     if (visual.type === 'image') {
       assert.equal(visual.mimeType,'image/png')

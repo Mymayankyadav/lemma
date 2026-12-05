@@ -16,8 +16,8 @@ const rpc={
   reader_connector_command:[connectSql,['p_owner','p_connector_hash','p_code','p_command']],
   reader_connector_write:['select public.reader_connector_write($1,$2,$3,$4,$5::jsonb) as value',
     ['p_owner','p_source','p_connector_hash','p_code','p_command']],
-  reader_connector_read:['select public.reader_connector_read($1,$2,$3,$4,$5,$6) as value',
-    ['p_owner','p_what','p_id','p_layer','p_offset','p_limit']],
+  reader_connector_read:['select public.reader_connector_read($1,$2,$3,$4,$5,$6,$7) as value',
+    ['p_owner','p_connector_hash','p_what','p_id','p_layer','p_offset','p_limit']],
 };
 
 try {
@@ -55,7 +55,7 @@ try {
       return {data,error:null};
     } catch (error) {return {data:null,error:{message:error.message,code:error.code}};}
   }}};
-  const read=async args=>JSON.parse(await readReader(ctx,args));
+  const read=async args=>JSON.parse(await readReader(ctx,args,aliceHash));
   await assert.rejects(appHandoff(start),{code:'42501'});
   await assert.rejects(read({what:'reader_books'}),/unavailable/i);
   await enable(alice.owner);
@@ -145,8 +145,21 @@ try {
   await assert.rejects(content('reader_plans','update',2,{blocks:planBlocks(strangersSection.id)},planId),/sections must belong/i);
 
   // All app actions appear as a typed request with the same stored passage.
-  const ask=(intent)=>f.as(alice.owner,()=>f.value('select public.reader_handoff_ask($1::jsonb,$2) as value',[
-    JSON.stringify(aliceBook('reader_turns','ask',0,{}, {...passage,question:'Why this vector?'})),intent]));
+  const askCommand=(text='Why this vector?')=>aliceBook('reader_turns','ask',0,{}, {...passage,question:text});
+  const ask=(intent,command=askCommand())=>f.as(alice.owner,()=>f.value('select public.reader_handoff_ask($1::jsonb,$2) as value',[
+    JSON.stringify(command),intent]));
+  const exact=askCommand('Explain: why this vector?');
+  const askedAsQuestion=await ask('question',exact);
+  const ordinary=(await next()).event;
+  assert.deepEqual([ordinary.id,ordinary.kind,ordinary.question],[askedAsQuestion.changed[0].id,'question',exact.patch.question]);
+  assert.deepEqual(await ask('question',exact),askedAsQuestion);
+  assert.equal((await ask('explain',exact)).status,'conflict');
+  await app('reader_turns','cancel',ordinary.version,{id:ordinary.id});
+  const longQuestion='q'.repeat(4000);
+  await ask('explain',askCommand(longQuestion));
+  const explicit=(await next()).event;
+  assert.deepEqual([explicit.kind,explicit.question],['explain',longQuestion]);
+  await app('reader_turns','cancel',explicit.version,{id:explicit.id});
   for(const kind of ['question','explain','example','visualise','quiz']) {
     const asked=await ask(kind);
     const event=(await next()).event;
@@ -212,8 +225,13 @@ try {
   assert.equal((await sqlConnector(handoff.code,{...claimCommand,expectedVersion:2})).status,'conflict');
   const lease=claim=>({claimId:claim.claimId,generation:claim.generation});
   const toolWrite=command=>connector.write({command:{...command,patch:{...command.patch,handoff:handoff.code}}});
+  const future=turnCommand('renew',claimed.version+1,lease(claimed));
+  const recordedConflict=await toolWrite(future);
+  assert.equal(recordedConflict.status,'conflict');
+  assert.equal((await toolWrite({...future,expectedVersion:claimed.version})).status,'conflict');
   const renewed=await toolWrite(turnCommand('renew',claimed.version,lease(claimed)));
   assert.equal(renewed.version,3);
+  assert.deepEqual(await toolWrite(future),recordedConflict);
   await f.q("update public.reader_connector_claims set expires_at=clock_timestamp()-interval '1 second' where turn_id=$1",[turnId]);
   await assert.rejects(toolWrite(turnCommand('renew',renewed.version,lease(renewed))),/expired or unavailable/);
   assert.equal((await next(moved.cursor)).event.version,renewed.version);
@@ -253,6 +271,8 @@ try {
   const rotating=await appHandoff({...start,operationId:randomUUID()});
   await f.q('update public.settings set connector_secret=$2 where user_id=$1',[alice.owner,randomUUID().replaceAll('-','')+'1'.repeat(16)]);
   assert.equal((await appHandoff({operation:'status',id:rotating.id})).state,'stopped');
+  await assert.rejects(read({what:'reader_books'}),/unavailable/i);
+  await assert.rejects(service(()=>f.value('select public.reader_connector_access($1,$2) as value',[alice.owner,aliceHash])),{code:'42501'});
   await assert.rejects(sqlConnector(rotating.code,{operation:'next'}),{code:'42501'});
   await assert.rejects(sqlConnector(rotating.code,{operation:'next'},alice.owner,hash(await secret(alice.owner))),{code:'42501'});
   console.log('PASS reader grants, owner checks, limits, all reads and edits, expiry and scripted ask/next/claim/reply/undo');

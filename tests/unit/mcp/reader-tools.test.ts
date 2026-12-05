@@ -13,6 +13,8 @@ const book = randomUUID()
 const section = randomUUID()
 const record = randomUUID()
 const owner = randomUUID()
+const hash = '5'.repeat(64)
+const read = (context: Context, args: Parameters<typeof readReader>[1]) => readReader(context, args, hash)
 const cites = [{ kind: 'section', section_id: section }]
 
 function setup() {
@@ -30,10 +32,10 @@ describe('reader MCP selectors', () => {
   it.each(READER_READS)('routes %s with the connector owner, ID and bounded query', async what => {
     const { context, rpc } = setup()
     const id = what === 'reader_books' ? undefined : what === 'reader_section' ? section : book
-    const page = JSON.parse(await readReader(context, { what, id }))
+    const page = JSON.parse(await read(context, { what, id }))
     expect(page.what).toBe(what)
     expect(rpc).toHaveBeenCalledExactlyOnceWith('reader_connector_read', {
-      p_owner: owner, p_what: what, p_id: id ?? null, p_layer: what === 'reader_section' ? 'original' : null,
+      p_owner: owner, p_connector_hash: hash, p_what: what, p_id: id ?? null, p_layer: what === 'reader_section' ? 'original' : null,
       p_offset: 0, p_limit: what === 'reader_marks' ? 3 : 20,
     })
     if (what !== 'reader_position') expect(page.nextCursor).toBeNull()
@@ -41,14 +43,14 @@ describe('reader MCP selectors', () => {
 
   it('validates selector IDs, layers, limits and cursor ownership before SQL', async () => {
     const { context, rpc } = setup()
-    await expect(readReader(context, { what: 'reader_books', id: book })).rejects.toThrow('Omit id')
-    for (const what of READER_READS.slice(1)) await expect(readReader(context, { what, id: 'wrong' })).rejects.toThrow('reader UUID')
-    await expect(readReader(context, { what: 'reader_section', id: section, layer: 'summary' })).rejects.toThrow('layer')
-    await expect(readReader(context, { what: 'reader_book', id: book, layer: 'crash' })).rejects.toThrow('layer')
-    await expect(readReader(context, { what: 'reader_book', id: book, limit: 51 })).rejects.toThrow('limit')
-    await expect(readReader(context, { what: 'reader_marks', id: book, limit: 4 })).rejects.toThrow('limit')
-    await expect(readReader(context, { what: 'reader_position', id: book, limit: 1 })).rejects.toThrow('Omit limit')
-    await expect(readReader(context, { what: 'reader_section', id: section, cursor: `reader1:reader_section:${book}:original:1` })).rejects.toThrow('cursor')
+    await expect(read(context, { what: 'reader_books', id: book })).rejects.toThrow('Omit id')
+    for (const what of READER_READS.slice(1)) await expect(read(context, { what, id: 'wrong' })).rejects.toThrow('reader UUID')
+    await expect(read(context, { what: 'reader_section', id: section, layer: 'summary' })).rejects.toThrow('layer')
+    await expect(read(context, { what: 'reader_book', id: book, layer: 'crash' })).rejects.toThrow('layer')
+    await expect(read(context, { what: 'reader_book', id: book, limit: 51 })).rejects.toThrow('limit')
+    await expect(read(context, { what: 'reader_marks', id: book, limit: 4 })).rejects.toThrow('limit')
+    await expect(read(context, { what: 'reader_position', id: book, limit: 1 })).rejects.toThrow('Omit limit')
+    await expect(read(context, { what: 'reader_section', id: section, cursor: `reader1:reader_section:${book}:original:1` })).rejects.toThrow('cursor')
     expect(rpc).not.toHaveBeenCalled()
   })
 
@@ -56,9 +58,9 @@ describe('reader MCP selectors', () => {
     const { context, rpc } = setup()
     rpc.mockResolvedValueOnce({ data: { nextOffset: 9 }, error: null })
     const args = { what: 'reader_section', id: section, layer: 'explained' } as const
-    const first = JSON.parse(await readReader(context, args))
-    await expect(readReader(context, { ...args, layer: 'crash', cursor: first.nextCursor })).rejects.toThrow('cursor')
-    await readReader(context, { ...args, cursor: first.nextCursor })
+    const first = JSON.parse(await read(context, args))
+    await expect(read(context, { ...args, layer: 'crash', cursor: first.nextCursor })).rejects.toThrow('cursor')
+    await read(context, { ...args, cursor: first.nextCursor })
     expect(rpc).toHaveBeenLastCalledWith('reader_connector_read', expect.objectContaining({ p_offset: 9, p_layer: 'explained' }))
   })
 

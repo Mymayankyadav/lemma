@@ -32,7 +32,7 @@ export async function readerPageImages(c: Context, input: {
     const { getDocument, AnnotationMode } = await import('npm:pdfjs-dist@6.4.299/legacy/build/pdf.mjs')
     task = getDocument({ url: signed.data.signedUrl, disableStream: true, disableAutoFetch: true,
       disableFontFace: true, isOffscreenCanvasSupported: false, isImageDecoderSupported: false,
-      maxImageSize: 4_000_000, canvasMaxAreaInBytes: 16_000_000, enableXfa: false, stopAtErrors: true })
+      maxImageSize: 4_000_000, canvasMaxAreaInBytes: 16_000_000, enableXfa: false, stopAtErrors: true, verbosity: 0 })
     const pdf = await task.promise
     if (last > pdf.numPages) throw Error('PDF page indexes exceed the stored document.')
     const blocks: PdfBlock[] = []
@@ -66,6 +66,7 @@ export async function readerPageImages(c: Context, input: {
         const bytes = await pdf.extractPages([{ document: null, includePages: [number - 1] }])
         if (!bytes || bytes.byteLength > remaining) throw Error('Page exceeds media budget.')
         remaining -= bytes.byteLength
+        blocks.push({ type: 'text', text: `PDF page ${number} is attached as a PDF resource. If you cannot inspect it, ask the reader to attach a page image before citing it.` })
         blocks.push({ type: 'resource', resource: { uri: `lemma:reader/${book.id}/pdf/${number}`,
           mimeType: 'application/pdf', blob: Buffer.from(bytes).toString('base64') } })
       }

@@ -3,7 +3,7 @@ import { Context, scoped, commitBatch } from './db.ts';
 import {setPrompt,history,undo,edit,add,remove,review,grade} from './tools/control.ts';
 import {cut} from './text.ts';
 import {isMachineRead} from './machine-reads.ts';
-import { INSTRUCTIONS } from './rules.ts';
+import { INSTRUCTIONS, READER_RULES } from './rules.ts';
 import { prune } from './schema-prune.ts';
 import { packet } from './packet.ts';
 import { get, readPages, search } from './tools/read.ts';
@@ -11,10 +11,9 @@ import { study } from './tools/study.ts';
 import { quickCaptureFile } from './tools/quick-captures.ts';
 import type {TutorConnector} from './tutor-connector.ts';
 import type {ReaderConnector} from './reader-connector.ts';
-import {isReaderRead,readReader} from './reader-read.ts';
+import {isReaderRead} from './reader-read.ts';
 import {readerPageImages} from './reader-pdf.ts';
 import {registeredResources} from './tools/registry.ts';
-import {READER_RULES} from './rules.ts';
 import { savePages } from './tools/transcribe.ts';
 import { startSession, saveProgress, endSession, proposeCards, proposeCardEdits, proposePlan, proposePlanChange, createProject, proposals, decide } from './tools/write.ts';
 const S=z.string;
@@ -45,13 +44,14 @@ export function buildServer(c:Context,tutor?:TutorConnector,reader?:ReaderConnec
         if(n==='get'&&(isReaderRead(a.what)||a.what==='reader_next')){
           if(!reader)throw Error('Reader is unavailable.');
           const result=a.what==='reader_next'
-            ? await reader.next(a.id,a.cursor,toolContext.mcpReq.signal) : await readReader(c,a);
+            ? await reader.next(a.id,a.cursor,toolContext.mcpReq.signal) : await reader.read(a);
           return {content:[{type:'text' as const,text:result}]};
         }
         if(n==='get'&&a.what==='resources'&&reader)
           return {content:[{type:'text' as const,text:await registeredResources(c,true)}]};
         if(n==='read_pages'&&a.images){
           if(!reader)throw Error('Reader is unavailable.');
+          await reader.authorize();
           return {content:await readerPageImages(c,a)};
         }
         if(n==='get'&&(a.what==='tutor_turn'||a.what==='tutor_next'||a.what==='tutor_attachment'||a.what==='tutor_questionnaires'||a.what==='tutor_followups'||a.what==='tutor_answer_aids')){

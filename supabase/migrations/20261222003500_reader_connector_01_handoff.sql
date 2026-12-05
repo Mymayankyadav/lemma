@@ -41,7 +41,9 @@ create table public.reader_connector_moves (
 );
 create index reader_connector_moves_handoff on public.reader_connector_moves(user_id,handoff_id,no);
 
-alter table public.reader_turns add column requested_at timestamptz not null default statement_timestamp();
+alter table public.reader_turns
+  add column requested_at timestamptz not null default statement_timestamp(),
+  add column request_kind text not null default 'question' check (request_kind in ('question','explain','example','visualise','quiz'));
 create index reader_turns_pending_order on public.reader_turns(user_id,source_id,requested_at,id)
   where state in ('waiting','claimed');
 

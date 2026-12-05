@@ -1,7 +1,23 @@
+-- A reader request verifies the current connector even if the HTTP owner
+-- lookup hit its brief cache. This also gates the private PDF Storage read.
+create function public.reader_connector_access(p_owner uuid,p_connector_hash text) returns boolean
+language plpgsql stable security definer set search_path='' as $access$
+begin
+  if current_setting('role',true) is distinct from 'service_role' or not public.reader_connector_enabled(p_owner)
+    or not exists(select 1 from public.settings s where s.user_id=p_owner
+      and encode(sha256(convert_to(s.connector_secret,'UTF8')),'hex')=p_connector_hash) then
+    raise exception 'Reader unavailable' using errcode='42501';
+  end if;
+  return true;
+end
+$access$;
+revoke all on function public.reader_connector_access(uuid,text) from public,anon,authenticated;
+grant execute on function public.reader_connector_access(uuid,text) to service_role;
+
 -- OS-L35's bounded study-profile reads. All joins include the same owner even
 -- though the connector reads with the service role. Books are structured sources.
 create function public.reader_connector_read(
-  p_owner uuid,p_what text,p_id uuid,p_layer text,p_offset integer,p_limit integer
+  p_owner uuid,p_connector_hash text,p_what text,p_id uuid,p_layer text,p_offset integer,p_limit integer
 ) returns jsonb language plpgsql stable security definer set search_path='' as $reader$
 declare
   book public.sources%rowtype;
@@ -23,9 +39,7 @@ declare
   excerpt text;
   split_at integer;
 begin
-  if current_setting('role',true) is distinct from 'service_role' or not public.reader_connector_enabled(p_owner) then
-    raise exception 'Reader unavailable' using errcode='42501';
-  end if;
+  perform public.reader_connector_access(p_owner,p_connector_hash);
   if coalesce(p_what,'') not in ('reader_books','reader_book','reader_section','reader_marks','reader_position')
     or p_offset is null or p_offset not between 0 and 1000000 or p_limit is null or p_limit not between 1 and 50
     or (p_what='reader_marks' and p_limit>3)
@@ -155,5 +169,5 @@ begin
     'nextOffset',case when next_offset<body_length+figure_count then next_offset end);
 end
 $reader$;
-revoke all on function public.reader_connector_read(uuid,text,uuid,text,integer,integer) from public,anon,authenticated;
-grant execute on function public.reader_connector_read(uuid,text,uuid,text,integer,integer) to service_role;
+revoke all on function public.reader_connector_read(uuid,text,text,uuid,text,integer,integer) from public,anon,authenticated;
+grant execute on function public.reader_connector_read(uuid,text,text,uuid,text,integer,integer) to service_role;

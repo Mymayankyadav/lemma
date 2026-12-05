@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { READER_WAIT_MS, readerCode, readerConnectorHash } from '../_shared/reader-connector.ts'
 import type { Context } from './db.ts'
 import { validateReaderFigure } from './reader-figure.ts'
+import { readReader } from './reader-read.ts'
 import { readerRefs, readerVersionedCommand, writeReaderData } from './reader-study.ts'
 import type { StudyInput } from './tools/study.ts'
 
@@ -19,11 +20,23 @@ export function readerConnector(c: Context, secret: string, requestSignal?: Abor
       p_owner: c.userId, p_connector_hash: hash, p_code: code, p_command: command,
     })
     const { data, error } = await (signal && call.abortSignal ? call.abortSignal(signal) : call)
+    if (error?.code === '23514' && error.message.includes('reader_figures_spec_check')) {
+      throw Error('figure $: The figure exceeds the reader storage limit.')
+    }
     if (error) throw Error(error.code === '42501' ? 'Reader handoff is unavailable. Check Read with Claude in Lemma.' : error.message)
     return data
   }
 
   return {
+    async authorize() {
+      const { data, error } = await c.db.rpc('reader_connector_access', { p_owner: c.userId, p_connector_hash: await connectorHash() })
+      if (error || data !== true) throw Error('Reader is unavailable.')
+    },
+
+    async read(args: Parameters<typeof readReader>[1]) {
+      return readReader(c, args, await connectorHash())
+    },
+
     async next(id: unknown, cursor: string | undefined, toolSignal: AbortSignal) {
       const code = readerCode(id)
       if (cursor !== undefined && !/^(0|[1-9][0-9]{0,17})$/.test(cursor)) throw Error('Invalid reader_next cursor.')
