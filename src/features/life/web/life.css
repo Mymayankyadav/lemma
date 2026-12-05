@@ -55,3 +55,19 @@
 .life-data-copy {
   white-space: pre-wrap;
 }
+.life-collection-values {
+  display: grid;
+  gap: var(--v7-space-2, 8px);
+  margin: 0 0 var(--v7-space-2, 8px);
+}
+.life-collection-values div {
+  display: grid;
+  grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
+  gap: var(--v7-space-2, 8px);
+}
+.life-collection-values dt {
+  font-weight: 600;
+}
+.life-collection-values dd {
+  margin: 0;
+}

@@ -1,7 +1,7 @@
 {
   "table": "life_collection_rows",
   "version": 1,
-  "description": "Life collection rows in the Life data layer.",
+  "description": "Saved Life collection rows with native values for their declared columns.",
   "columns": {
     "user_id": {
       "classification": "derived",
@@ -26,7 +26,7 @@
     },
     "title": {
       "classification": "command-managed",
-      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "appPath": "Optional legacy title for a saved row. First-party owner read through Life RLS.",
       "mcpPath": "No direct MCP table access.",
       "exportPolicy": "No portable account export surface in this bundle.",
       "deletionPolicy": "Removed by owning account deletion."
@@ -43,6 +43,13 @@
       "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
       "mcpPath": "No direct MCP table access.",
       "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "data": {
+      "classification": "command-managed",
+      "appPath": "Collection approval validates and stores declared native cell values. First-party owner read through Life RLS.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "Included in the owner CSV export in the collection's declared column order.",
       "deletionPolicy": "Removed by owning account deletion."
     }
   }
