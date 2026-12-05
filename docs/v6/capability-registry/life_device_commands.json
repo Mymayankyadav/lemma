@@ -19,7 +19,14 @@
     },
     "device_id": {
       "classification": "command-managed",
-      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "appPath": "The app device UUID in the A5 wire contract. First-party owner read through Life RLS.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "device_key_id": {
+      "classification": "derived",
+      "appPath": "The database binds the command to the app device's active result-signing key at issue time.",
       "mcpPath": "No direct MCP table access.",
       "exportPolicy": "No portable account export surface in this bundle.",
       "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."

@@ -51,8 +51,10 @@ async function runFixtures(container, extraFixtures, verify) {
     ...extraFixtures,
   ];
   const includes = [
+    'supabase/migrations/20261106200000_lemma_command_registries.sql',
     'supabase/migrations/20261120044716_n191_evidence_receipts.sql',
     'supabase/migrations/20261203083839_life_01_access.sql',
+    'supabase/migrations/20261213130000_n160_device_commands.sql',
   ];
   const legacy = readFileSync(root + 'supabase/migrations/20261218005700_money_08_chat_and_execution.sql','utf8');
   const original = /^create view public\.inbox_items_v\b[\s\S]*?^grant select on public\.inbox_items_v to authenticated;/m.exec(legacy);
