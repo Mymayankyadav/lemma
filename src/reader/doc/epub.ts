@@ -1,4 +1,5 @@
-import { decode } from './archive'
+import { decodeSource } from './archive'
+import { readEpubEntry } from './epub-slices'
 import { DocumentBuilder, plainText, textInline } from './document'
 import type { EpubChild, EpubNode, ReadEpubMarkup } from './epub-markup'
 import { headingKind, headingNumber } from './headings'
@@ -105,6 +106,43 @@ const blockTags = new Set([
   'ul',
   ...containers,
 ])
+
+const isDisplayMath = (node: EpubChild) =>
+  typeof node !== 'string' && Boolean(node.mathml) && node.attrs.display === 'block'
+
+/** Keep the inline wrappers on each side of a display, then let sequence emit the display as a block. */
+function splitInlineDisplays(node: EpubChild): EpubChild[] {
+  if (typeof node === 'string' || node.mathml || blockTags.has(node.tag) || /^h[1-6]$/.test(node.tag))
+    return [node]
+  const children = node.children.flatMap(splitInlineDisplays)
+  if (!children.some(isDisplayMath)) return [node]
+  const result: EpubChild[] = []
+  let inline: EpubChild[] = []
+  const attrs = { ...node.attrs }
+  const clearId = () => {
+    delete attrs.id
+    delete attrs['xml:id']
+    delete attrs.name
+  }
+  const flush = () => {
+    if (!inline.length) return
+    result.push({ ...node, attrs: { ...attrs }, children: inline })
+    clearId()
+    inline = []
+  }
+  for (const child of children) {
+    if (typeof child !== 'string' && isDisplayMath(child)) {
+      flush()
+      const id = elementId(node)
+      if (id && !result.length) {
+        result.push({ ...child, anchorAliases: [...(child.anchorAliases ?? []), id] })
+        clearId()
+      } else result.push(child)
+    } else inline.push(child)
+  }
+  flush()
+  return result
+}
 
 function figureContent(children: EpubChild[], image?: EpubNode, caption?: EpubNode): EpubChild[] {
   return children.flatMap((child): EpubChild[] => {
@@ -276,7 +314,7 @@ class EpubChapter {
       remember(block)
       pending = []
     }
-    for (const child of children) {
+    for (const child of children.flatMap(splitInlineDisplays)) {
       if (this.builder.full) break
       if (typeof child === 'string') {
         pending.push(child)
@@ -284,8 +322,11 @@ class EpubChapter {
       }
       const heading = /^h([1-6])$/.exec(child.tag)
       const childId = elementId(child)
-      const entry = childId ? this.#navById.get(childId) : undefined
-      const display = child.mathml && child.attrs.display === 'block'
+      const display = isDisplayMath(child)
+      const aliases = child.anchorAliases ?? []
+      const entry =
+        (childId ? this.#navById.get(childId) : undefined) ??
+        aliases.map((id) => this.#navById.get(id)).find((item) => item !== undefined)
       if (!heading && !entry && !display && !blockTags.has(child.tag)) {
         pending.push(child)
         continue
@@ -310,6 +351,7 @@ class EpubChapter {
         if (!parent) this.fallback()
         const block = this.builder.add({ type: 'equation', mathml: child.mathml }, parent)
         this.anchor(block, childId)
+        for (const alias of aliases) this.anchor(block, alias)
         remember(block)
       } else if (containers.has(child.tag) && !this.isFootnote(child)) {
         remember(this.sequence(child.children, parent, childId))
@@ -424,12 +466,6 @@ class EpubChapter {
   }
 }
 
-function decodeMarkup(bytes: Uint8Array) {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes)
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes)
-  return decode(bytes)
-}
-
 export async function buildEpub(
   files: ReadonlyMap<string, Uint8Array>,
   builder: DocumentBuilder,
@@ -441,7 +477,8 @@ export async function buildEpub(
       builder.warn('Missing EPUB member: ' + path.slice(0, 120))
       return
     }
-    const result = await dom(kind, decodeMarkup(content))
+    const warn = (message: string) => builder.warn(message)
+    const result = await readEpubEntry(kind, decodeSource(content, warn, path, true), dom, warn)
     if (result.truncated) builder.warn('EPUB markup complexity limit reached: ' + path.slice(0, 120))
     if (!result.root) builder.warn('Invalid EPUB markup: ' + path.slice(0, 120))
     return result.root

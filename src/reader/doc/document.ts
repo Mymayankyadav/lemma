@@ -95,7 +95,7 @@ export class DocumentBuilder {
       format,
       sections: [],
       references: Object.create(null),
-      macros: Object.create(null),
+      macros: {},
       assets: Object.create(null),
       warnings: [],
     }

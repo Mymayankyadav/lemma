@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import katex from 'katex'
 import { describe, expect, it } from 'vitest'
 import {
   CRASH_TIME_FACTOR,
@@ -241,6 +242,40 @@ b$ from another \(c
     expect(doc.warnings).toEqual(['Missing or invalid LaTeX include: missing'])
   })
 
+  it('expands archive includes before splitting equation and align environments', async () => {
+    const doc = await parseReaderDocument(file('environment-input.zip'))
+    expect(assertTarget(doc, 'eq:sample', 'equation')).toMatchObject({ tex: 'x=1', number: '1' })
+    expect(allBlocks(doc).filter((block) => block.type === 'equation')).toEqual([
+      expect.objectContaining({ tex: 'x=1', label: 'eq:sample' }),
+      expect.objectContaining({
+        tex: expect.stringMatching(/\\begin\{aligned\}[\s\S]*x=1[\s\S]*y&=2[\s\S]*\\end\{aligned\}/),
+      }),
+    ])
+    expect(allInlines(doc)).toContainEqual(expect.objectContaining({ key: 'eq:sample', text: '(1)' }))
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('passes a plain macro map to KaTeX and consumes unused arguments', async () => {
+    const source = String.raw`
+\documentclass{article}
+\newcommand{\firstofpair}[2]{#1}
+\newcommand{\third}[3]{#3}
+\newcommand{\oneword}[1]{q}
+\begin{document}
+$\firstofpair{x}{y}+\third{a}{b}{z}+\oneword{t}$
+\end{document}`
+    const doc = await parseReaderDocument(file('arity.tex', source))
+    const math = allInlines(doc).find((item) => item.type === 'math')
+    if (!math) throw new Error('Expected a math expression')
+    expect(Object.getPrototypeOf(doc.macros)).toBe(Object.prototype)
+    for (const macros of [doc.macros, structuredClone(doc.macros)]) {
+      const rendered = katex.renderToString(math.tex, { macros, output: 'html' })
+      const node = new DOMParser().parseFromString(rendered, 'text/html')
+      expect(node.body.textContent).toBe('x+z+q')
+    }
+    expect(doc.warnings).toEqual([])
+  })
+
   it('expands gzip and ustar, resolves a .bbl and image, and warns on recursive includes', async () => {
     const doc = await parseReaderDocument(file('book.tar.gz'))
     expect(doc.sections[0], doc.warnings.join(' ')).toMatchObject({
@@ -291,9 +326,18 @@ b$ from another \(c
     expect(allInlines(doc)).toContainEqual(
       expect.objectContaining({ type: 'mathml', mathml: expect.stringContaining('<mi>x</mi>') }),
     )
-    expect(allBlocks(doc)).toContainEqual(
-      expect.objectContaining({ type: 'equation', mathml: expect.stringContaining('<mn>2</mn>') }),
-    )
+    const display = assertTarget(doc, 'EPUB/text/first.xhtml#wrap', 'equation')
+    expect(display).toMatchObject({ type: 'equation', mathml: expect.stringContaining('<mn>2</mn>') })
+    const at = chapter.blocks.findIndex((block) => block.id === display.id)
+    expect(chapter.blocks[at - 1]).toMatchObject({
+      type: 'paragraph',
+      content: [{ type: 'text', text: 'Before ' }],
+    })
+    expect(chapter.blocks[at + 1]).toMatchObject({
+      type: 'paragraph',
+      content: [{ type: 'text', text: ' after.' }],
+    })
+    expect(chapter.minutes.original).toBe(chapter.words / 200 + 0.5)
     expect(allInlines(doc)).toContainEqual(
       expect.objectContaining({
         type: 'reference',
@@ -394,6 +438,22 @@ b$ from another \(c
     expect(doc.sections[1]).toMatchObject({ title: 'Limits', pageFrom: 3, pageTo: 3 })
   })
 
+  it('keeps a numbered PDF heading ending in a parenthesized year', async () => {
+    const doc = await parseReaderPdf({
+      pageCount: 1,
+      hasText: true,
+      outline: [],
+      pages: [{ page: 1, label: '1', body: '1. Overview\n1.1 The survey (2024)\nText under the heading.' }],
+    })
+    expect(doc.sections[0].children[0]).toMatchObject({
+      kind: 'subsection',
+      title: 'The survey (2024)',
+      number: '1.1',
+    })
+    expect(assertTarget(doc, '§1.1', 'heading')).toMatchObject({ page: 1 })
+    expect(allBlocks(doc).some((block) => block.type === 'equation')).toBe(false)
+  })
+
   it('estimates original minutes by words and displayed equations, with independent section estimates', async () => {
     const doc = await parseReaderDocument(
       file('time.md', '# Title\n\nTwo words.\n\n$$x=1$$\n\n## Child\n\nAnother paragraph.'),
@@ -435,21 +495,33 @@ b$ from another \(c
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
       return seed % n
     }
-    let warnings = 0
     const names = ['article.tex', 'two-files.zip', 'book.tar.gz', 'book.epub', 'book.md']
     for (const name of names) {
       const original = fixture(name)
       for (let trial = 0; trial < 10; trial++) {
         const truncated = new Uint8Array(original.subarray(0, random(original.length)))
-        const junk = Uint8Array.from({ length: 1 + random(80) }, () => random(256))
-        for (const bytes of [truncated, junk]) {
-          const result = await parseReaderDocument(file(name, bytes as Uint8Array<ArrayBuffer>))
-          expect(Array.isArray(result.sections)).toBe(true)
-          expect(result.warnings.every((warning) => typeof warning === 'string')).toBe(true)
-          warnings += Number(result.warnings.length > 0)
+        const isText = /\.(?:md|tex)$/.test(name)
+        const junk = Uint8Array.from([0xff, 0x00, 0x8e, ...Array.from({ length: random(80) }, () => random(256))])
+        const junkDoc = await parseReaderDocument(file(name, junk))
+        expect(junkDoc.warnings, name + ' junk ' + trial).not.toHaveLength(0)
+        if (isText) expect(junkDoc.warnings[0]).toContain('Invalid UTF-8')
+        const truncatedDoc = await parseReaderDocument(file(name, truncated))
+        expect(Array.isArray(truncatedDoc.sections)).toBe(true)
+        if (!isText) expect(truncatedDoc.warnings, name + ' truncation ' + trial).not.toHaveLength(0)
+        else {
+          // Cutting in the middle of a UTF-8 code point must warn. A cut
+          // between tokens can still leave a valid LaTeX or Markdown fragment.
+          const invalid = () => new TextDecoder('utf-8', { fatal: true }).decode(truncated)
+          try {
+            invalid()
+          } catch {
+            expect(truncatedDoc.warnings[0], name + ' truncation ' + trial).toContain('Invalid UTF-8')
+          }
         }
       }
     }
-    expect(warnings).toBeGreaterThan(60)
+    const validMarkdown = await parseReaderDocument(file('valid.md', '# A complete heading'))
+    expect(validMarkdown.sections[0].title).toBe('A complete heading')
+    expect(validMarkdown.warnings).toEqual([])
   }, 20_000)
 })

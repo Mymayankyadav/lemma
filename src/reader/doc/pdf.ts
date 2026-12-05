@@ -10,9 +10,17 @@ const equationNumber = /^(.*?)\s*\((\d+(?:\.\d+)*[a-z]?)\)\s*$/i
 const looksMathematical = (line: string) => /[=<>±×÷∫∑∏√∈≈≤≥^_+]|\\[a-zA-Z]/.test(line)
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
 
-function heading(builder: DocumentBuilder, title: string, level: number, page: number, fromOutline: boolean) {
+function heading(
+  builder: DocumentBuilder,
+  title: string,
+  level: number,
+  page: number,
+  fromOutline: boolean,
+  chapter?: string,
+) {
   const number = headingNumber(title)
   const depth = Math.max(0, level)
+  const parts = number.number?.split('.') ?? []
   const kind =
     number.prefix === 'part'
       ? 'part'
@@ -20,10 +28,10 @@ function heading(builder: DocumentBuilder, title: string, level: number, page: n
         ? 'chapter'
         : number.prefix === 'section' || number.prefix === '§'
           ? 'section'
-          : number.number?.includes('.')
-            ? number.number.split('.').length > 2
-              ? 'subsection'
-              : 'section'
+          : parts.length > 1
+            ? parts.length === 2 && (fromOutline || parts[0] === chapter)
+              ? 'section'
+              : 'subsection'
             : fromOutline
               ? headingKind(depth)
               : depth > 1
@@ -95,7 +103,7 @@ function detectedHeading(line: string) {
   if (!number.prefix && !number.number.includes('.') && /^\d+[.:]/.test(line) && !/^\p{Lu}/u.test(number.title))
     return
   const level = number.prefix === 'part' ? -1 : number.prefix === 'chapter' ? 0 : number.number.split('.').length
-  return { level }
+  return { level, number: number.number }
 }
 
 export function buildPdf(extracted: IngestResult, builder: DocumentBuilder) {
@@ -109,6 +117,7 @@ export function buildPdf(extracted: IngestResult, builder: DocumentBuilder) {
   }
   if (!extracted.pages.some((page) => page.body.trim())) builder.warn('No selectable PDF text was available.')
 
+  let chapter: string | undefined
   for (const page of extracted.pages) {
     if (builder.full) break
     const lines = page.body.split(/\r?\n/).map((line) => line.trim())
@@ -138,13 +147,18 @@ export function buildPdf(extracted: IngestResult, builder: DocumentBuilder) {
       }
       const box = numberedBox.exec(line)
       const figure = figureCaption.exec(line)
-      const equation = equationNumber.exec(line)
+      const possibleEquation = equationNumber.exec(line)
+      const equation =
+        possibleEquation && (!possibleEquation[1] || looksMathematical(possibleEquation[1]))
+          ? possibleEquation
+          : null
       const proof = /^(proof)(?:\s*\(([^()]+)\))?(?:[.:]\s*|\s*$)(.*)$/i.exec(line)
       const found = outline.size || box || figure || equation || proof ? undefined : detectedHeading(line)
       if (found) {
         flush()
         caption = container = undefined
-        heading(builder, line, found.level, page.page, false)
+        if (found.level <= 0) chapter = found.level === 0 ? found.number : undefined
+        heading(builder, line, found.level, page.page, false, chapter)
       } else if (box) {
         flush()
         const kind = theoremKind(box[1])!
@@ -171,7 +185,7 @@ export function buildPdf(extracted: IngestResult, builder: DocumentBuilder) {
         container = undefined
         caption = builder.add({ type: 'figure', caption: textInline(body), number }, undefined, page.page)
         if (caption) builder.target(caption, [`Fig. ${number}`, `Figure ${number}`], { name: 'Figure', number })
-      } else if (equation && (!equation[1] || looksMathematical(equation[1]))) {
+      } else if (equation) {
         const [, inline, number] = equation
         const previous = paragraph.at(-1)
         const text = inline || (previous && looksMathematical(previous) ? paragraph.pop() : undefined)

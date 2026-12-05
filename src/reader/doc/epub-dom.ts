@@ -1,9 +1,9 @@
 import DOMPurify from 'dompurify'
+import { EPUB_MARKUP_CHARS, MATHML_NAMESPACE as MATHML } from './epub-markup'
 import type { EpubMarkup, EpubNode, ReadEpubMarkup } from './epub-markup'
 
 const MAX_DOM_DEPTH = 90
-const MAX_DOM_NODES = 800_000
-const MATHML = 'http://www.w3.org/1998/Math/MathML'
+const MAX_DOM_NODES = 4_096
 const XHTML = 'http://www.w3.org/1999/xhtml'
 const XMLNS = 'http://www.w3.org/2000/xmlns/'
 
@@ -35,7 +35,8 @@ function normalizeXhtml(source: string) {
 }
 
 /** Browser workers have no DOM. Only inert parsing and sanitization run here. */
-export const readEpubMarkup: ReadEpubMarkup = async (kind, source) => {
+export const readEpubMarkup: ReadEpubMarkup = async (kind, source, marker) => {
+  if (source.length > EPUB_MARKUP_CHARS) return { truncated: true }
   let element: Element | null
   if (kind === 'xml') {
     if (/<!DOCTYPE|<!ENTITY/i.test(source)) return { truncated: false }
@@ -75,12 +76,11 @@ export const readEpubMarkup: ReadEpubMarkup = async (kind, source) => {
     const tag = node.localName.toLowerCase()
     const attrs: Record<string, string> = Object.create(null)
     for (const attr of node.attributes) attrs[attr.name] = attr.value
+    const sliceId = attrs[marker]
+    delete attrs[marker]
     const entry: EpubNode = { tag, attrs, children: [] }
-    if (kind === 'html' && tag === 'math' && node.namespaceURI === MATHML) {
-      entry.mathml = new XMLSerializer().serializeToString(node)
-      entry.mathText = node.textContent?.replace(/\s+/g, ' ').trim()
-      return entry
-    }
+    if (sliceId) entry.sliceId = sliceId
+    if (kind === 'html' && node.namespaceURI === MATHML) entry.mathNamespace = true
     if (depth >= MAX_DOM_DEPTH || nodes >= MAX_DOM_NODES) {
       if (node.childNodes.length) result.truncated = true
       return entry

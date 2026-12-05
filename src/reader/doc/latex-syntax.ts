@@ -6,7 +6,14 @@ export class TexCursor {
   #lastBracket?: number
   readonly #lastMath = new Map<string, number>()
 
-  constructor(readonly source: string) {}
+  constructor(
+    readonly source: string,
+    readonly origin?: (index: number) => string | undefined,
+  ) {}
+
+  slice(start: number, end?: number) {
+    return new TexCursor(this.source.slice(start, end), this.origin && ((index) => this.origin!(start + index)))
+  }
 
   command(): string | undefined {
     commandPattern.lastIndex = this.index
@@ -79,7 +86,7 @@ export class TexCursor {
     return text
   }
 
-  environment(name: string, verbatim = false): { text: string; closed: boolean } {
+  environment(name: string, verbatim = false): { body: TexCursor; closed: boolean } {
     const start = this.index
     let depth = 1
     const pattern = verbatim
@@ -91,11 +98,32 @@ export class TexCursor {
       depth += match[1] === 'begin' ? 1 : -1
       if (depth) continue
       this.index = pattern.lastIndex
-      return { text: this.source.slice(start, match.index), closed: true }
+      return { body: this.slice(start, match.index), closed: true }
     }
     this.index = this.source.length
-    return { text: this.source.slice(start), closed: false }
+    return { body: this.slice(start), closed: false }
   }
+}
+
+export function joinTex(parts: TexCursor[]) {
+  const spans: { start: number; part: TexCursor }[] = []
+  let size = 0
+  for (const part of parts) {
+    if (!part.source) continue
+    spans.push({ start: size, part })
+    size += part.source.length
+  }
+  return new TexCursor(spans.map(({ part }) => part.source).join(''), (index) => {
+    let lo = 0,
+      hi = spans.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (spans[mid].start <= index) lo = mid + 1
+      else hi = mid
+    }
+    const span = spans[lo - 1]
+    return span?.part.origin?.(index - span.start)
+  })
 }
 
 export const verbatimEnvs = new Set(['verbatim', 'verbatim*', 'lstlisting', 'minted'])
@@ -130,9 +158,12 @@ export function cleanTex(source: string): string {
 type Separator = 'row' | 'cell' | 'item' | 'bibitem'
 
 /** Split at commands or delimiters at the outer brace and environment depth. */
-export function splitTex(source: string, separator: Separator): { text: string; separator?: string }[] {
+export function splitTex(
+  source: string,
+  separator: Separator,
+): { text: string; start: number; separator?: string }[] {
   const tokens = /\\(begin|end)\s*\{([^{}\n]+)\}|\\([A-Za-z@]+\*?|[^\n])|[{}&]/g
-  const parts: { text: string; separator?: string }[] = []
+  const parts: { text: string; start: number; separator?: string }[] = []
   let braces = 0,
     environments = 0,
     start = 0
@@ -151,10 +182,14 @@ export function splitTex(source: string, separator: Separator): { text: string; 
       const cursor = new TexCursor(source)
       cursor.index = tokens.lastIndex
       if (separator === 'row') cursor.argument('[')
-      parts.push({ text: source.slice(start, match.index), separator: source.slice(match.index, cursor.index) })
+      parts.push({
+        text: source.slice(start, match.index),
+        start,
+        separator: source.slice(match.index, cursor.index),
+      })
       start = tokens.lastIndex = cursor.index
     }
   }
-  parts.push({ text: source.slice(start) })
+  parts.push({ text: source.slice(start), start })
   return parts
 }
