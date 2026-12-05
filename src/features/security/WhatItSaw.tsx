@@ -44,6 +44,13 @@ export function WhatItSaw({connections, generation, demo}: {connections: Connect
   });
   const update = (name: keyof AuditFilters, value: string) => setFilters(current => ({...current, [name]: value}));
   const labels = new Map(connections.map(client => [client.id, client.label]));
+  const groups = new Map<string, AuditLine[]>();
+  for (const line of history.data ?? []) {
+    const session = line.session ?? '';
+    const group = groups.get(session);
+    if (group) group.push(line);
+    else groups.set(session, [line]);
+  }
   return <section className="life-security-panel" aria-labelledby="life-audit-heading">
     <h2 id="life-audit-heading">What it saw</h2>
     <div className="life-security-filters">
@@ -59,15 +66,17 @@ export function WhatItSaw({connections, generation, demo}: {connections: Connect
     </div>
     {history.isPending && <Skeleton/>}
     {history.isError && <div role="alert"><p>Could not load AI activity.</p><Button onClick={() => void history.refetch()}>Retry</Button></div>}
-    {history.data && (history.data.length ? <ol className="life-security-audit">
-      {history.data.map(line => {
+    {history.data && !groups.size && <p>No AI activity for these filters.</p>}
+    {[...groups].map(([session, lines]) => <div key={session} className="life-security-audit-group">
+      {session && <h3>Browser session <time dateTime={lines[0].at}>{timeLabel.format(Date.parse(lines[0].at))}</time></h3>}
+      <ol className="life-security-audit">{lines.map(line => {
         const {title, outcome} = auditText(line);
         return <li key={line.id}>
           <div><strong>{title}</strong><small><time dateTime={line.at}>{timeLabel.format(Date.parse(line.at))}</time>
             {line.client && labels.get(line.client) ? ' · ' + labels.get(line.client) : ''}</small></div>
           <span className="life-security-state">{outcome}</span>
         </li>;
-      })}
-    </ol> : <p>No AI activity for these filters.</p>)}
+      })}</ol>
+    </div>)}
   </section>;
 }

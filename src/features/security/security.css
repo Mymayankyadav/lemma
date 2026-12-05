@@ -71,6 +71,12 @@
   font-size: 0.8rem;
   text-transform: capitalize;
 }
+.life-security-audit-group h3 {
+  margin: 0;
+  padding-block: 8px;
+  border-bottom: var(--v7-hairline) solid var(--v7-role-border-subtle);
+  font-size: 0.9rem;
+}
 .life-security-link {
   display: flex;
   align-items: center;
