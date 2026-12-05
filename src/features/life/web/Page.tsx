@@ -1,20 +1,10 @@
 import {useInfiniteQuery} from '@tanstack/react-query';
 import {Link} from 'react-router';
-import {useSurfaceBeta} from '../../../app/surfaceBeta';
-import {HubHeader} from '../../../app/v7/PageHeaders';
-import NotFoundV7 from '../../../app/v7/NotFoundV7';
 import {getMode} from '../../../data/mode';
-import {isFlagOn} from '../../../flags';
+import {LifeGate, LifePanel} from '../Layout';
 import {Button} from '../../../ui/v7/components';
 import {COLLECTION_PAGE_SIZE, collectionCsv, downloadLifeFile, httpUrl, listCollections} from './collections';
 import './life.css';
-
-export function LifeTabs({page}: {page: 'web' | 'memory'}) {
-  return <nav className="life-data-links" aria-label="Life pages">
-    <Link to="/life/web" aria-current={page === 'web' ? 'page' : undefined}>Web</Link>
-    <Link to="/life/memory" aria-current={page === 'memory' ? 'page' : undefined}>Memory</Link>
-  </nav>;
-}
 
 function LifeWeb() {
   const demo = getMode() === 'demo';
@@ -23,10 +13,7 @@ function LifeWeb() {
     getNextPageParam: (last, _pages, offset) => last.length > COLLECTION_PAGE_SIZE ? offset + COLLECTION_PAGE_SIZE : undefined,
   });
   const visibleCollections = collections.data?.pages.flatMap(page => page.slice(0, COLLECTION_PAGE_SIZE));
-  return <main id="main-content" className="v7-page">
-    <HubHeader title="Life · Web"/>
-    <section className="life-data-panel" aria-label="Collections">
-      <LifeTabs page="web"/>
+  return <LifePanel page="web" label="Collections">
       <h2>Collections</h2>
       {collections.isPending && <p role="status">Loading collections…</p>}
       {collections.isError && !collections.isFetchNextPageError && <p role="alert">Collections could not be loaded. <Button onClick={() => void collections.refetch()}>Retry</Button></p>}
@@ -44,11 +31,9 @@ function LifeWeb() {
       {collections.isFetchNextPageError && <p role="alert">More collections could not be loaded.</p>}
       {collections.hasNextPage && <Button variant="secondary" loading={collections.isFetchingNextPage}
         onClick={() => void collections.fetchNextPage()}>Load more collections</Button>}
-    </section>
-  </main>;
+  </LifePanel>;
 }
 
 export default function Page() {
-  useSurfaceBeta();
-  return isFlagOn('life') ? <LifeWeb/> : <NotFoundV7/>;
+  return <LifeGate><LifeWeb/></LifeGate>;
 }

@@ -3,7 +3,7 @@ import { isFlagOn } from "../flags";
  * Screens rebuilt for v7 so far. Every other route keeps the v6/legacy shell until it is
  * migrated, so v7 can be turned off (or a screen rolled back) by one flag.
  */
-export type V7Screen = "not-found" | "kit" | "atlas" | "today" | "focus" | "review" | "review-run" | "review-done" | "practice" | "tasks" | "close-day" | "calendar" | "path" | "paths" | "checkpoint" | "tutor" | "pad" | "session" | "cards" | "card" | "inbox" | "plan-proposal" | "progress" | "log" | "settings" | "sign-in" | "welcome" | "week" | "money";
+export type V7Screen = "not-found" | "kit" | "atlas" | "today" | "focus" | "review" | "review-run" | "review-done" | "practice" | "tasks" | "close-day" | "calendar" | "path" | "paths" | "checkpoint" | "tutor" | "pad" | "session" | "cards" | "card" | "inbox" | "plan-proposal" | "progress" | "log" | "settings" | "sign-in" | "welcome" | "week" | "money" | "life";
 export const V7_DETAIL_SCREENS: ReadonlySet<V7Screen> = new Set([
   "path", "checkpoint", "card", "session", "plan-proposal", "tutor", "focus", "close-day", "review-run", "review-done", "pad",
 ]);
@@ -14,6 +14,7 @@ const hashLocation = () => {
 };
 /** Which v7 screen owns a route, regardless of the flag. */
 export function v7ScreenFor(path: string, _search = ""): V7Screen | null {
+  if (/^\/life(?:\/(?:activity|mail|money|web|memory))?$/.test(path)) return "life";
   if (path === "/money" || path.startsWith("/money/")) return "money";
   if (path === "/kit") return "kit";
   if (path === "/atlas") return "atlas";

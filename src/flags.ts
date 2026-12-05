@@ -26,7 +26,7 @@ export const FLAG_DEFAULTS = {
   captureMenu: false,
   /** OS-L9: device tokens for Shortcut capture. */
   lifeCapture: false,
-  /** OS-L20: Life Web, Memory and collection review. */
+  /** OS-L10/OS-L20: Life hub, memory and collection review. */
   life: false,
   /** Placeholder used by tests to prove the mechanism; remove when the first real flag lands. */
   ciSelfTest: false,

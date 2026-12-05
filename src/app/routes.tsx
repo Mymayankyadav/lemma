@@ -36,6 +36,10 @@ export const screenRoutes=[
  lazyRoute('/sign-in',v7?v7Modules.signIn:createLazyModule(()=>import('../features/sign-in/Page'))),
  lazyRoute('/kit',v7?v7Modules.kit:createLazyModule(()=>import('../features/kit/Page'))),
  ...moneyRoutes(),
+ lazyRoute('/life',createLazyModule(()=>import('../features/life/Page'))),
+ lazyRoute('/life/activity',createLazyModule(()=>import('../features/life/Page'))),
+ lazyRoute('/life/mail',createLazyModule(()=>import('../features/life/Mail'))),
+ lazyRoute('/life/money',createLazyModule(()=>import('../features/life/Page'))),
  lazyRoute('/life/web',createLazyModule(()=>import('../features/life/web/Page'))),
  lazyRoute('/life/memory',createLazyModule(()=>import('../features/life/memory/Page'))),
 ];

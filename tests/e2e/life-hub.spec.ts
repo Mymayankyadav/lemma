@@ -1,0 +1,66 @@
+import {createRequire} from 'node:module';
+import {expect, test} from '@playwright/test';
+import type {AxeResults} from 'axe-core';
+
+const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
+const route = (path: string, flags = 'life,money') => '/lemma/?demo=1&flags=' + flags + '#' + path;
+
+test('Life hub opens its five demo tabs and the original Money screen', async ({page}) => {
+  await page.goto(route('/life'));
+  const tabs = page.getByRole('navigation', {name: 'Life pages'});
+  await expect(tabs.getByRole('link')).toHaveText(['Activity', 'Mail', 'Money', 'Web', 'Memory']);
+  for (const name of ['Needs you', 'On the way', 'From Claude', 'This week']) {
+    await expect(page.getByRole('heading', {name})).toBeVisible();
+  }
+  await expect(page.getByText('Notebook delivery')).toBeVisible();
+  await tabs.getByRole('link', {name: 'Mail'}).click();
+  const mail = page.getByRole('region', {name: 'Mail index'});
+  await expect(mail.getByRole('heading', {name: 'Algebraic topology seminar'})).toBeVisible();
+  await mail.getByRole('button', {name: 'Add Algebraic topology seminar to calendar'}).click();
+  const editor = page.getByRole('dialog');
+  await expect(editor.getByLabel('Title')).toHaveValue('Algebraic topology seminar');
+  await editor.getByRole('button', {name: 'Close', exact: true}).click();
+  await tabs.getByRole('link', {name: 'Web'}).click();
+  await expect(page.getByRole('region', {name: 'Collections'})).toContainText('Save a collection');
+  await tabs.getByRole('link', {name: 'Memory'}).click();
+  await expect(page.getByText('A note on limits')).toBeVisible();
+  await page.getByRole('button', {name: 'Edit', exact: true}).click();
+  await page.getByLabel('Title', {exact: true}).fill('Prefers recorded lectures');
+  await page.getByRole('button', {name: 'Keep edited memory'}).click();
+  await expect(page.getByRole('list', {name: 'Memory proposals'})).toHaveCount(0);
+  await expect(page.getByText('Prefers recorded lectures')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Prefers recorded lectures')).toBeVisible();
+  await tabs.getByRole('link', {name: 'Money'}).click();
+  await expect(page).toHaveURL(/#\/money$/);
+  await expect(page.locator('main h1')).toContainText('Money');
+});
+
+for (const theme of ['graph', 'graph-night']) {
+  test(`Life release audit at 320 px and 200% text in ${theme}`, async ({page}) => {
+    await page.setViewportSize({width: 320, height: 800});
+    for (const path of ['/life', '/life/mail', '/life/money', '/life/web', '/life/memory']) {
+      await page.goto(route(path, 'life,-money'));
+      await expect(page.getByRole('navigation', {name: 'Life pages'})).toBeVisible();
+      await page.evaluate(theme => {
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.fontSize = '200%';
+      }, theme);
+      await expect(page.locator('main').getByRole('status').filter({hasText: /^Loading/})).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+      await page.addScriptTag({path: axePath});
+      const violations = await page.evaluate(async () => {
+        const axe = (window as unknown as {axe: {run: (scope: string, options: unknown) => Promise<AxeResults>}}).axe;
+        const result = await axe.run('.life-data-panel', {runOnly: ['color-contrast']});
+        return result.violations.map(violation => violation.nodes.map(node => node.target.join(' ')));
+      });
+      expect(violations, path).toEqual([]);
+    }
+  });
+}
+
+test('Life deep links are gated even if Money is on', async ({page}) => {
+  await page.goto(route('/life/mail', '-life,money'));
+  await expect(page.getByRole('heading', {name: /page not found/i})).toBeVisible();
+  await expect(page.getByRole('region', {name: 'Mail index'})).toHaveCount(0);
+});

@@ -35,6 +35,7 @@ export function LifeInbox({collections, captures}: {collections: boolean; captur
     onSuccess: async (_, {kind}) => {
       if (kind === 'download') return;
       await cache.invalidateQueries({queryKey: ['life-inbox']});
+      await cache.invalidateQueries({queryKey: ['life-needs-review']});
       if (kind === 'save') await cache.invalidateQueries({queryKey: ['life-collections']});
     },
   });
