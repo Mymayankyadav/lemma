@@ -113,6 +113,33 @@ public class NativeDataReprosTest {
   fireScheduled(context, block);
   assertTrue(context.notifications.posted.containsKey(Reminders.notificationId("block:later")));
  }
+
+ @Test public void mutingReviewBeforeACoincidentStudyBlockStillLetsTheCalendarAlarmPost() throws Exception {
+  Ctx context = new Ctx();
+  long at = System.currentTimeMillis() - 900_000;
+  JSONObject due = reminder("due", at);
+  JSONObject ended = reminder("block:ended", at).put("endsAt", at + 600_000);
+  JSONObject block = reminder("block:coincident", at).put("endsAt", at + 1_800_000);
+  JSONObject tomorrow = reminder("due", at + 86_400_000);
+  SharedPreferences prefs = context.getSharedPreferences("lemma.reminders", 0);
+  // Model the persisted schedule as Android delivers the due alarm late.
+  JSONObject policy = onePerDay(at, due, ended, block, tomorrow);
+  JSONArray candidates = policy.getJSONArray("candidates");
+  policy.remove("candidates");
+  policy.put("ownerId", "");
+  prefs.edit().putString("items", new JSONArray().put(due).toString())
+      .putString("dailyPolicy", policy.toString()).putString("candidates", candidates.toString()).apply();
+
+  context.notifications.blockedChannels.add("review");
+  new Reminders().onReceive(context, new Intent(Reminders.ACTION_FIRE).putExtra("item", due.toString()));
+
+  assertEquals(Collections.singleton(Reminders.notificationId("block:coincident")),
+      context.notifications.posted.keySet());
+  assertEquals(tomorrow.getLong("at"), armedDueTime(context));
+  context.notifications.cancel(Reminders.notificationId("block:coincident"));
+  new Reminders().onReceive(context, new Intent(Reminders.ACTION_FIRE).putExtra("item", block.toString()));
+  assertTrue(context.notifications.posted.isEmpty());
+ }
  @Test public void reEnablingAnEarlierCalendarAlarmCannotExceedTheDeliveryLimit() throws Exception {
   Ctx context = new Ctx();
   context.notifications.blockedChannels.add("calendar");

@@ -178,7 +178,7 @@ describe('N123 · N1 reminders the phone computes', () => {
       blocks: [block({startsAt: '2026-06-01T08:59:45Z', endsAt: '2026-06-01T09:30:00Z'})],
     })
     expect(schedule.candidates).toMatchObject([
-      {id: 'block:b1', at: Date.parse('2026-06-01T08:59:45Z')},
+      {id: 'block:b1', at: Date.parse('2026-06-01T08:59:45Z'), endsAt: Date.parse('2026-06-01T09:30:00Z')},
       {id: 'due', at: Date.parse('2026-06-01T09:00:00Z')},
       {id: 'due', at: Date.parse('2026-06-02T09:00:00Z')},
     ])

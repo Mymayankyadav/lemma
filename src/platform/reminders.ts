@@ -77,7 +77,7 @@ export function planReminderSchedule({prefs, due, blocks, now, zone, clock24h, s
       if (!(at > now) || at > now + HORIZON_MS || inQuietHours(at, zone, quiet)) continue;
       const minutes = Math.max(1, Math.round((end - at) / 60_000));
       candidates.push({
-        id: 'block:' + block.id, channel: 'calendar', at, route: '/?startBlock=' + encodeURIComponent(block.id),
+        id: 'block:' + block.id, channel: 'calendar', at, endsAt: end, route: '/?startBlock=' + encodeURIComponent(block.id),
         title: block.title || 'Study block',
         body: 'Starts ' + clockLabel(at, zone, clock24h) + ' · ' + minutes + ' min',
         publicTitle: 'A study block is starting',

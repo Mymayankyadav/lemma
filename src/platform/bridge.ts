@@ -47,6 +47,7 @@ export interface NativeReminder {
   id: string;
   channel: 'review' | 'calendar' | 'plan' | 'resume' | 'digest' | 'tutor';
   at: number;
+  endsAt?: number;
   title: string;
   body: string;
   /** Route opened by a tap, e.g. `/review`. */
