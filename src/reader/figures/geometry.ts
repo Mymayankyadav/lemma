@@ -176,3 +176,13 @@ export function snapToBounds(value: number, range: Range, step?: number) {
   if (min > max || !Number.isFinite(index)) return bounded
   return clamp(clamp(Math.round(index), { min, max }) * step, range)
 }
+
+export function stepPointAxis(value: number, direction: number, range: Range, snap?: number) {
+  if (direction === 0) return value
+  if (snap === undefined) return clamp(value + direction * (width(range) / 50), range)
+  const index = roundedBoundaryIndex(value / snap)
+  const next = direction > 0 ? Math.floor(index) + 1 : Math.ceil(index) - 1
+  const snapped = snapToBounds(Number.isFinite(next) ? next * snap : value, range, snap)
+  // At an edge between grid lines, the nearest snap point may be behind the current point.
+  return direction > 0 ? Math.max(value, snapped) : Math.min(value, snapped)
+}
