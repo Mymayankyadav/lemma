@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import katex from 'katex'
 import { describe, expect, it } from 'vitest'
 import {
   CRASH_TIME_FACTOR,
@@ -241,13 +242,230 @@ b$ from another \(c
     expect(doc.warnings).toEqual(['Missing or invalid LaTeX include: missing'])
   })
 
+  it('expands archive includes before splitting equation and align environments', async () => {
+    const doc = await parseReaderDocument(file('environment-input.zip'))
+    expect(assertTarget(doc, 'eq:sample', 'equation')).toMatchObject({ tex: 'x=1', number: '1' })
+    expect(allBlocks(doc).filter((block) => block.type === 'equation')).toEqual([
+      expect.objectContaining({ tex: 'x=1', label: 'eq:sample' }),
+      expect.objectContaining({
+        tex: expect.stringMatching(/\\begin\{aligned\}[\s\S]*x=1[\s\S]*y&=2[\s\S]*\\end\{aligned\}/),
+      }),
+    ])
+    expect(allInlines(doc)).toContainEqual(expect.objectContaining({ key: 'eq:sample', text: '(1)' }))
+    expect(
+      allBlocks(doc).filter(
+        (block) =>
+          block.type === 'paragraph' &&
+          block.content.some((item) => item.type === 'text' && item.text === 'Before x=1 after.'),
+      ),
+    ).toHaveLength(2)
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('passes a plain macro map to KaTeX and consumes unused arguments', async () => {
+    const source = String.raw`
+\documentclass{article}
+\newcommand{\firstofpair}[2]{#1}
+\newcommand{\third}[3]{#3}
+\newcommand{\oneword}[1]{q}
+\newcommand{\choosefirst}[2]{\frac{#1}}
+\begin{document}
+$\firstofpair{x}{y}+\third{a}{b}{z}+\oneword{t}$
+\end{document}`
+    const doc = await parseReaderDocument(file('arity.tex', source))
+    const math = allInlines(doc).find((item) => item.type === 'math')
+    if (!math) throw new Error('Expected a math expression')
+    expect(Object.getPrototypeOf(doc.macros)).toBe(Object.prototype)
+    for (const macros of [doc.macros, structuredClone(doc.macros)]) {
+      const rendered = katex.renderToString(math.tex, { macros, output: 'html' })
+      const node = new DOMParser().parseFromString(rendered, 'text/html')
+      expect(node.body.textContent).toBe('x+z+q')
+      const renderedFraction = katex.renderToString('\\choosefirst{a}{b}{c}', { macros, output: 'mathml' })
+      const fraction = new DOMParser().parseFromString(renderedFraction, 'text/html').querySelector('mfrac')
+      expect(Array.from(fraction!.children, (child) => child.textContent)).toEqual(['a', 'c'])
+    }
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('renders each formula with the macro bindings in effect at its use', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'redefinitions.tex',
+        String.raw`
+\documentclass{article}
+\newcommand{\quantity}{x}
+\newcommand{\indirect}{\quantity}
+\newcommand{\chosen}[1][\indirect]{#1}
+\begin{document}
+$\quantity$ $\indirect$ $\chosen$
+\begin{equation}\indirect\end{equation}
+\renewcommand{\quantity}{y}
+$\quantity$ $\indirect$ $\chosen$
+\begin{equation}\indirect\end{equation}
+\begin{quote}
+\renewcommand{\quantity}{z}
+$\quantity$ $\indirect$ $\chosen[7]$
+\end{quote}
+$\quantity$ $\indirect$ $\chosen$
+\end{document}`,
+      ),
+    )
+    const visible = (tex: string) =>
+      new DOMParser().parseFromString(
+        katex.renderToString(tex, { macros: doc.macros, output: 'html' }),
+        'text/html',
+      ).body.textContent
+    const inlines = allInlines(doc).flatMap((item) => (item.type === 'math' ? [visible(item.tex)] : []))
+    const displays = allBlocks(doc).flatMap((item) =>
+      item.type === 'equation' && item.tex ? [visible(item.tex)] : [],
+    )
+    expect(inlines).toEqual(['x', 'x', 'x', 'y', 'y', 'y', 'z', 'z', '7', 'y', 'y', 'y'])
+    expect(displays).toEqual(['x', 'y'])
+    expect(doc.macros['\\quantity']).toBe('y')
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('restores a built-in between its local and global redefinitions', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'builtin.tex',
+        String.raw`
+\documentclass{article}
+\newcommand{\radical}{\sqrt{x}}
+\begin{document}
+\begin{quote}
+\renewcommand{\sqrt}[1]{#1+1}
+$\sqrt{x}$
+\end{quote}
+$\radical$
+\renewcommand{\sqrt}[1]{#1+2}
+$\sqrt{x}$
+\newcommand{\late}{z}
+\end{document}`,
+      ),
+    )
+    const markup = allInlines(doc)
+      .filter((item) => item.type === 'math')
+      .map((item) =>
+        katex.renderToString(item.tex, {
+          macros: doc.macros,
+          output: 'mathml',
+        }),
+      )
+    expect(markup[0]).toContain('<mi>x</mi><mo>+</mo><mn>1</mn>')
+    expect(markup[1]).toContain('<msqrt>')
+    expect(markup[2]).toContain('<mi>x</mi><mo>+</mo><mn>2</mn>')
+    expect(doc.macros['\\late']).toBe('z')
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('applies local macro declarations in figure source order', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'figure-bindings.tex',
+        String.raw`
+\documentclass{article}
+\newcommand{\quantity}{x}
+\begin{document}
+Before $\quantity$.
+\begin{figure}
+$\quantity$
+\renewcommand{\quantity}{y}
+\includegraphics{diagram.png}
+\caption{Figure $\quantity$}\label{fig:local}
+$\quantity$
+\end{figure}
+After $\quantity$.
+\end{document}`,
+      ),
+    )
+    const values = (inlines: ReaderInline[]) =>
+      inlines.flatMap((item) => {
+        if (item.type !== 'math') return []
+        const html = katex.renderToString(item.tex, { macros: doc.macros, output: 'html' })
+        return [new DOMParser().parseFromString(html, 'text/html').body.textContent]
+      })
+    const figure = assertTarget(doc, 'fig:local', 'figure')
+    if (figure.type !== 'figure') throw new Error('Expected a figure')
+    expect(figure.image).toBe('diagram.png')
+    expect(values(figure.caption)).toEqual(['y'])
+    expect(values(figure.body ?? [])).toEqual(['x', 'y'])
+    expect(values(allBlocks(doc).flatMap((block) => (block.type === 'paragraph' ? block.content : [])))).toEqual([
+      'x', 'x',
+    ])
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('binds math inside brace groups, formatting arguments, and deferred footnotes', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'brace-bindings.tex',
+        String.raw`
+\documentclass{article}
+\newcommand{\quantity}{x}
+\begin{document}
+$\quantity$
+{\renewcommand{\quantity}{y}$\quantity$ \emph{\renewcommand{\quantity}{z}$\quantity$}
+$\quantity$\footnote{$\quantity$}}
+$\quantity$
+\renewcommand{\quantity}{w}
+$\quantity$
+\end{document}`,
+      ),
+    )
+    const math = allInlines(doc)
+      .filter((item) => item.type === 'math')
+      .map((item) =>
+        katex.renderToString(item.tex, {
+          macros: doc.macros,
+          output: 'mathml',
+        }),
+      )
+    expect(math.map((markup) => /<mi>([a-z])<\/mi>/.exec(markup)?.[1])).toEqual([
+      'x',
+      'y',
+      'z',
+      'y',
+      'x',
+      'w',
+      'y',
+    ])
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('consumes starred alignment breaks and preserves the row spacing', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'starred-break.tex',
+        String.raw`
+\begin{align}
+x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
+\end{align}`,
+      ),
+    )
+    const equation = assertTarget(doc, 'eq:two', 'equation')
+    expect(equation).toMatchObject({
+      tex: expect.stringContaining('\\\\[3pt]'),
+      rows: [{ number: '1' }, { number: '2' }, { number: '3' }],
+    })
+    if (equation.type !== 'equation' || !equation.tex) throw new Error('Missing equation TeX')
+    const markup = katex.renderToString(equation.tex, { macros: doc.macros, output: 'mathml' })
+    expect(markup).toContain('rowspacing=')
+    expect(markup.match(/>∗</g)).toHaveLength(1)
+    expect(markup).not.toMatch(/<mi>p<|<mi>t</)
+    expect(doc.references['eq:two'].row).toBe(1)
+  })
+
   it('expands gzip and ustar, resolves a .bbl and image, and warns on recursive includes', async () => {
     const doc = await parseReaderDocument(file('book.tar.gz'))
     expect(doc.sections[0], doc.warnings.join(' ')).toMatchObject({
       title: 'Collected papers',
       children: [{ title: 'Partial results' }],
     })
-    expect(assertTarget(doc, 'fig:dot', 'figure')).toMatchObject({ image: 'book/figures/dot.png' })
+    expect(assertTarget(doc, 'fig:dot', 'figure')).toMatchObject({
+      image: 'book/figures/dot.png',
+      images: ['book/figures/dot.png', 'book/chapters/local.png'],
+    })
     expect(assertTarget(doc, 'principle:end', 'theorem')).toMatchObject({
       kind: 'theorem',
       name: 'Principle',
@@ -256,6 +474,17 @@ b$ from another \(c
     expect(doc.assets['book/figures/dot.png']).toMatchObject({ mediaType: 'image/png' })
     expect(doc.assets['book/figures/dot.png'].bytes.slice(0, 4)).toEqual(new Uint8Array([137, 80, 78, 71]))
     expect(assertTarget(doc, 'cite:outer', 'paragraph')).toBeDefined()
+    expect(assertTarget(doc, 'footnote:1', 'footnote')).toMatchObject({
+      blocks: [
+        expect.objectContaining({
+          type: 'figure',
+          image: 'book/chapters/local.png',
+        }),
+      ],
+    })
+    expect(doc.assets['book/chapters/local.png']).toMatchObject({
+      mediaType: 'image/png',
+    })
     expect(doc.warnings).toEqual(['Cyclic LaTeX include: book/paper.tex'])
   })
 
@@ -265,8 +494,20 @@ b$ from another \(c
     expect(doc.sections).toHaveLength(1)
     expect(doc.sections[0]).toMatchObject({ kind: 'part', title: 'Algebra', number: 'I' })
     const [chapter, last] = doc.sections[0].children
-    expect(chapter).toMatchObject({ kind: 'chapter', title: 'First chapter' })
-    expect(last).toMatchObject({ kind: 'chapter', title: 'Last chapter' })
+    expect(chapter).toMatchObject({ kind: 'chapter', title: 'First chapter', label: 'start' })
+    expect(assertTarget(doc, 'EPUB/text/first.xhtml#start', 'heading').id).toBe(chapter.blocks[0].id)
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: 'EPUB/text/first.xhtml#start',
+        target: doc.references['EPUB/text/first.xhtml#start'],
+      }),
+    )
+    expect(last).toMatchObject({ kind: 'chapter', title: 'Last chapter', label: 'finish' })
+    expect(assertTarget(doc, 'EPUB/text/second.xhtml#finish', 'heading')).toMatchObject({
+      id: last.blocks[0].id,
+      content: [{ type: 'text', text: 'Final work' }],
+    })
     expect(chapter.children[0].title).toBe('A smaller section')
     expect(chapter.children[0].children[0]).toMatchObject({
       title: 'A small detail',
@@ -291,8 +532,27 @@ b$ from another \(c
     expect(allInlines(doc)).toContainEqual(
       expect.objectContaining({ type: 'mathml', mathml: expect.stringContaining('<mi>x</mi>') }),
     )
-    expect(allBlocks(doc)).toContainEqual(
-      expect.objectContaining({ type: 'equation', mathml: expect.stringContaining('<mn>2</mn>') }),
+    const display = assertTarget(doc, 'EPUB/text/first.xhtml#wrap', 'equation')
+    expect(display).toMatchObject({ type: 'equation', mathml: expect.stringContaining('<mn>2</mn>') })
+    const at = chapter.blocks.findIndex((block) => block.id === display.id)
+    expect(chapter.blocks[at - 1]).toMatchObject({
+      type: 'paragraph',
+      content: [{ type: 'text', text: 'Before ' }],
+    })
+    expect(chapter.blocks[at + 1]).toMatchObject({
+      type: 'paragraph',
+      content: [{ type: 'text', text: ' after.' }],
+    })
+    expect(chapter.minutes.original).toBe(chapter.words / 200 + 0.5)
+    const smallSection = chapter.children[0]
+    expect(smallSection.minutes.original).toBe(smallSection.words / 200 + 1)
+    const table = smallSection.blocks.find((block) => block.type === 'table')
+    expect(table?.rows[1][0]).toContainEqual(
+      expect.objectContaining({
+        type: 'mathml',
+        display: true,
+        mathml: expect.stringContaining('<mi>w</mi>'),
+      }),
     )
     expect(allInlines(doc)).toContainEqual(
       expect.objectContaining({
@@ -327,13 +587,33 @@ b$ from another \(c
     )
     expect(assertTarget(doc, 'EPUB/text/first.xhtml#formula-figure', 'figure')).toMatchObject({
       caption: [{ type: 'text', text: 'A formula diagram.' }],
-      blocks: [expect.objectContaining({ type: 'equation', mathml: expect.stringContaining('<mi>z</mi>') })],
+      blocks: [
+        expect.objectContaining({
+          type: 'equation',
+          mathml: expect.stringContaining('<mi>z</mi>'),
+        }),
+      ],
     })
-    expect(assertTarget(doc, 'Fig. 1.1', 'figure')).toMatchObject({ image: 'EPUB/images/dot.png', alt: 'Dot' })
+    expect(assertTarget(doc, 'Fig. 1.1', 'figure')).toMatchObject({
+      image: 'EPUB/images/dot.png',
+      alt: 'Dot',
+    })
+    expect(assertTarget(doc, 'EPUB/text/first.xhtml#wrapped-img', 'figure')).toMatchObject({
+      image: 'EPUB/images/wrapped.png',
+      alt: 'A wrapped diagram',
+    })
+    expect(assertTarget(doc, 'EPUB/text/first.xhtml#named-cell', 'table')).toBe(table)
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: 'EPUB/text/first.xhtml#named-cell',
+        target: doc.references['EPUB/text/first.xhtml#named-cell'],
+      }),
+    )
     const json = JSON.stringify(doc)
     expect(json).not.toMatch(/UNWANTED|javascript:|onload/)
     expect(json).toContain('Unsafe address')
-    expect(Object.keys(doc.assets)).toEqual(['EPUB/images/dot.png'])
+    expect(Object.keys(doc.assets)).toEqual(['EPUB/images/wrapped.png', 'EPUB/images/dot.png'])
     expect(doc.warnings).toEqual([])
   })
 
@@ -364,6 +644,15 @@ b$ from another \(c
     expect(doc.warnings).toEqual([])
   })
 
+  it('keeps display TeX in formatted Markdown and charges its reading time', async () => {
+    const doc = await parseReaderDocument(file('wrapped.md', '# Math\n\n**Before $$x=1$$ after.**'))
+    const [section] = doc.sections
+    expect(section.blocks.map((block) => block.type)).toEqual(['heading', 'paragraph', 'equation', 'paragraph'])
+    expect(section.blocks[2]).toMatchObject({ tex: 'x=1' })
+    expect(section.words).toBe(3)
+    expect(section.minutes.original).toBe(3 / 200 + 0.5)
+  })
+
   it('uses PDF outline order and physical ranges and indexes printed theorem, equation and figure numbers', async () => {
     const doc = await parseReaderPdf(pdf())
     expect(doc.sections.map((section) => [section.title, section.pageFrom, section.pageTo])).toEqual([
@@ -392,6 +681,59 @@ b$ from another \(c
       children: [{ kind: 'section', title: 'Compactness' }, { title: 'Sequences' }],
     })
     expect(doc.sections[1]).toMatchObject({ title: 'Limits', pageFrom: 3, pageTo: 3 })
+  })
+
+  it('keeps a numbered PDF heading ending in a parenthesized year', async () => {
+    const doc = await parseReaderPdf({
+      pageCount: 1,
+      hasText: true,
+      outline: [],
+      pages: [
+        {
+          page: 1,
+          label: '1',
+          body: [
+            '1. Overview',
+            '1.1 Development of C++ (2024)',
+            '1.2 Testing x+y = z (2025)',
+            '1.3 The survey (2024)',
+            '1.4 iOS + Android (2024)',
+            '1.5 A Study of x+y = z (2025)',
+            '1.6 A New Algorithm for x+y (2026)',
+            '1.7 x + y = z (4.12)',
+            '1.8 Re(f(z)) = 0 (4.13)',
+          ].join('\n'),
+        },
+      ],
+    })
+    expect(doc.sections[0].children[0]).toMatchObject({
+      kind: 'subsection',
+      title: 'Development of C++ (2024)',
+      number: '1.1',
+    })
+    expect(assertTarget(doc, '§1.1', 'heading')).toMatchObject({ page: 1 })
+    expect(doc.sections[0].children[1]).toMatchObject({
+      kind: 'subsection',
+      title: 'Testing x+y = z (2025)',
+      number: '1.2',
+    })
+    expect(doc.sections[0].children[2]).toMatchObject({
+      kind: 'subsection',
+      title: 'The survey (2024)',
+      number: '1.3',
+    })
+    expect(doc.sections[0].children[3]).toMatchObject({
+      title: 'iOS + Android (2024)',
+      number: '1.4',
+    })
+    expect(assertTarget(doc, '§1.5', 'heading')).toMatchObject({ page: 1 })
+    expect(assertTarget(doc, '§1.6', 'heading')).toMatchObject({ page: 1 })
+    expect(assertTarget(doc, '(4.12)', 'equation')).toMatchObject({
+      number: '4.12',
+    })
+    expect(assertTarget(doc, '(4.13)', 'equation')).toMatchObject({
+      number: '4.13',
+    })
   })
 
   it('estimates original minutes by words and displayed equations, with independent section estimates', async () => {
@@ -435,21 +777,33 @@ b$ from another \(c
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
       return seed % n
     }
-    let warnings = 0
     const names = ['article.tex', 'two-files.zip', 'book.tar.gz', 'book.epub', 'book.md']
     for (const name of names) {
       const original = fixture(name)
       for (let trial = 0; trial < 10; trial++) {
         const truncated = new Uint8Array(original.subarray(0, random(original.length)))
-        const junk = Uint8Array.from({ length: 1 + random(80) }, () => random(256))
-        for (const bytes of [truncated, junk]) {
-          const result = await parseReaderDocument(file(name, bytes as Uint8Array<ArrayBuffer>))
-          expect(Array.isArray(result.sections)).toBe(true)
-          expect(result.warnings.every((warning) => typeof warning === 'string')).toBe(true)
-          warnings += Number(result.warnings.length > 0)
+        const isText = /\.(?:md|tex)$/.test(name)
+        const junk = Uint8Array.from([0xff, 0x00, 0x8e, ...Array.from({ length: random(80) }, () => random(256))])
+        const junkDoc = await parseReaderDocument(file(name, junk))
+        expect(junkDoc.warnings, name + ' junk ' + trial).not.toHaveLength(0)
+        if (isText) expect(junkDoc.warnings[0]).toContain('Invalid UTF-8')
+        const truncatedDoc = await parseReaderDocument(file(name, truncated))
+        expect(Array.isArray(truncatedDoc.sections)).toBe(true)
+        if (!isText) expect(truncatedDoc.warnings, name + ' truncation ' + trial).not.toHaveLength(0)
+        else {
+          // Cutting in the middle of a UTF-8 code point must warn. A cut
+          // between tokens can still leave a valid LaTeX or Markdown fragment.
+          const invalid = () => new TextDecoder('utf-8', { fatal: true }).decode(truncated)
+          try {
+            invalid()
+          } catch {
+            expect(truncatedDoc.warnings[0], name + ' truncation ' + trial).toContain('Invalid UTF-8')
+          }
         }
       }
     }
-    expect(warnings).toBeGreaterThan(60)
+    const validMarkdown = await parseReaderDocument(file('valid.md', '# A complete heading'))
+    expect(validMarkdown.sections[0].title).toBe('A complete heading')
+    expect(validMarkdown.warnings).toEqual([])
   }, 20_000)
 })

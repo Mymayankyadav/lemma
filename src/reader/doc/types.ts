@@ -17,8 +17,8 @@ export type ReferenceStyle = 'ref' | 'eqref' | 'cref' | 'autoref' | 'cite' | 'fo
 
 export type ReaderInline =
   | { type: 'text' | 'code'; text: string }
-  | { type: 'math'; tex: string }
-  | { type: 'mathml'; mathml: string; text?: string }
+  | { type: 'math'; tex: string; display?: true }
+  | { type: 'mathml'; mathml: string; text?: string; display?: true }
   | { type: 'emphasis' | 'strong'; content: ReaderInline[] }
   | { type: 'link'; href: string; content: ReaderInline[] }
   | {
@@ -55,6 +55,7 @@ export type BlockContent =
   | {
       type: 'figure'
       image?: string
+      images?: string[]
       caption: ReaderInline[]
       body?: ReaderInline[]
       blocks?: ReaderBlock[]

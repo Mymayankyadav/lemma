@@ -84,6 +84,27 @@ const mathExtensions: TokenizerAndRendererExtension[] = [
 const markdown = new Marked({ gfm: true })
 markdown.use(...mathExtensions.map((extension) => ({ extensions: [extension] })))
 
+type DisplayTex = Extract<ReaderInline, { type: 'math' }> & { display: true }
+const isDisplayTex = (item: ReaderInline): item is DisplayTex => item.type === 'math' && item.display === true
+
+function* separateDisplays(content: ReaderInline[]): Generator<ReaderInline> {
+  for (const item of content) {
+    if (item.type !== 'emphasis' && item.type !== 'strong') {
+      yield item
+      continue
+    }
+    let run: ReaderInline[] = []
+    for (const child of separateDisplays(item.content)) {
+      if (isDisplayTex(child)) {
+        if (run.length) yield { ...item, content: run }
+        yield child
+        run = []
+      } else run.push(child)
+    }
+    if (run.length) yield { ...item, content: run }
+  }
+}
+
 export function buildMarkdown(source: string, builder: DocumentBuilder) {
   const slugs = new Set<string>()
   const nextSuffix = new Map<string, number>()
@@ -99,7 +120,11 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
       switch (token.type) {
         case 'readerMath':
         case 'readerDisplay':
-          result.push({ type: 'math', tex: (token as MathToken).tex })
+          result.push({
+            type: 'math',
+            tex: (token as MathToken).tex,
+            ...(token.type === 'readerDisplay' ? { display: true } : {}),
+          })
           break
         case 'readerNoteRef': {
           const { key } = token as NoteToken
@@ -178,15 +203,24 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
           const item = token as Tokens.Paragraph | Tokens.Text
           let inline: Token[] = []
           const flush = () => {
-            if (inline.some((part) => part.raw.trim()))
-              builder.add({ type: 'paragraph', content: inlines(inline) }, parent)
+            let run: ReaderInline[] = []
+            const prose = () => {
+              if (run.some((part) => part.type !== 'text' || part.text.trim())) {
+                builder.add({ type: 'paragraph', content: run }, parent)
+              }
+              run = []
+            }
+            for (const part of separateDisplays(inlines(inline))) {
+              if (isDisplayTex(part)) {
+                prose()
+                builder.add({ type: 'equation', tex: part.tex }, parent)
+              } else run.push(part)
+            }
+            prose()
             inline = []
           }
           for (const part of item.tokens ?? [item]) {
-            if (part.type === 'readerDisplay') {
-              flush()
-              builder.add({ type: 'equation', tex: (part as MathToken).tex }, parent)
-            } else if (part.type === 'image') {
+            if (part.type === 'image') {
               flush()
               const image = part as Tokens.Image
               builder.add(

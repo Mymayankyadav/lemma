@@ -1,4 +1,4 @@
-import { untarGzip, unzip, decode } from './archive'
+import { untarGzip, unzip, decodeSource } from './archive'
 import { DocumentBuilder } from './document'
 import { buildEpub } from './epub'
 import type { ReadEpubMarkup } from './epub-markup'
@@ -37,8 +37,8 @@ export async function parseReaderSource(source: ReaderSource, dom: ReadEpubMarku
     else {
       const data = new Uint8Array(await bytes(source))
       const warn = (message: string) => builder.warn(message)
-      if (kind === 'markdown') buildMarkdown(decode(data), builder)
-      else if (kind === 'latex') buildLatex(builder, decode(data), source.name)
+      if (kind === 'markdown') buildMarkdown(decodeSource(data, warn, source.name), builder)
+      else if (kind === 'latex') buildLatex(builder, decodeSource(data, warn, source.name), source.name)
       else if (kind === 'tar.gz') buildLatex(builder, await untarGzip(data, warn))
       else {
         const members = await unzip(data, warn)

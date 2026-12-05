@@ -1,4 +1,5 @@
-import { decode } from './archive'
+import { decodeSource } from './archive'
+import { readEpubEntry } from './epub-slices'
 import { DocumentBuilder, plainText, textInline } from './document'
 import type { EpubChild, EpubNode, ReadEpubMarkup } from './epub-markup'
 import { headingKind, headingNumber } from './headings'
@@ -106,6 +107,45 @@ const blockTags = new Set([
   ...containers,
 ])
 
+const isDisplayMath = (node: EpubChild) =>
+  typeof node !== 'string' && Boolean(node.mathml) && node.attrs.display === 'block'
+
+const isWrappedBlock = (node: EpubChild) => typeof node !== 'string' && (node.tag === 'img' || isDisplayMath(node))
+
+/** Keep inline formatting on each side of images and displays promoted to blocks. */
+function splitInlineBlocks(node: EpubChild): EpubChild[] {
+  if (typeof node === 'string' || node.mathml || blockTags.has(node.tag) || /^h[1-6]$/.test(node.tag))
+    return [node]
+  const children = node.children.flatMap(splitInlineBlocks)
+  if (!children.some(isWrappedBlock)) return [node]
+  const result: EpubChild[] = []
+  let inline: EpubChild[] = []
+  const attrs = { ...node.attrs }
+  const clearId = () => {
+    delete attrs.id
+    delete attrs['xml:id']
+    delete attrs.name
+  }
+  const flush = () => {
+    if (!inline.length) return
+    result.push({ ...node, attrs: { ...attrs }, children: inline })
+    clearId()
+    inline = []
+  }
+  for (const child of children) {
+    if (typeof child !== 'string' && isWrappedBlock(child)) {
+      flush()
+      const id = elementId(node)
+      if (id && !result.length) {
+        result.push({ ...child, anchorAliases: [...(child.anchorAliases ?? []), id] })
+        clearId()
+      } else result.push(child)
+    } else inline.push(child)
+  }
+  flush()
+  return result
+}
+
 function figureContent(children: EpubChild[], image?: EpubNode, caption?: EpubNode): EpubChild[] {
   return children.flatMap((child): EpubChild[] => {
     if (typeof child === 'string') return [child]
@@ -134,10 +174,13 @@ class EpubChapter {
   }
 
   read(root: EpubNode) {
-    const entry = this.toc.find((item) => !item.fragment)
+    const bodyId = elementId(root)
+    const bodyEntry = bodyId ? this.#navById.get(bodyId) : undefined
+    const entry = bodyEntry ?? this.toc.find((item) => !item.fragment)
     if (entry) this.openNav(entry)
     this.sequence(root.children)
     if (!this.#chapterStart && !this.builder.full) this.fallback()
+    this.anchor(this.#chapterStart, bodyId)
     for (const entry of this.#navById.values()) {
       if (this.builder.full) break
       this.builder.warn(
@@ -206,7 +249,12 @@ class EpubChapter {
         continue
       }
       if (child.mathml) {
-        out.push({ type: 'mathml', mathml: child.mathml, text: child.mathText })
+        out.push({
+          type: 'mathml',
+          mathml: child.mathml,
+          text: child.mathText,
+          ...(isDisplayMath(child) ? { display: true } : {}),
+        })
         continue
       }
       switch (child.tag) {
@@ -276,7 +324,7 @@ class EpubChapter {
       remember(block)
       pending = []
     }
-    for (const child of children) {
+    for (const child of children.flatMap(splitInlineBlocks)) {
       if (this.builder.full) break
       if (typeof child === 'string') {
         pending.push(child)
@@ -284,8 +332,17 @@ class EpubChapter {
       }
       const heading = /^h([1-6])$/.exec(child.tag)
       const childId = elementId(child)
-      const entry = childId ? this.#navById.get(childId) : undefined
-      const display = child.mathml && child.attrs.display === 'block'
+      const display = isDisplayMath(child)
+      const aliases = [...(child.anchorAliases ?? [])]
+      if (heading) {
+        for (const element of descendants(child)) {
+          const id = elementId(element)
+          if (id && id !== childId) aliases.push(id)
+        }
+      }
+      const entry =
+        (childId ? this.#navById.get(childId) : undefined) ??
+        aliases.map((id) => this.#navById.get(id)).find((item) => item !== undefined)
       if (!heading && !entry && !display && !blockTags.has(child.tag)) {
         pending.push(child)
         continue
@@ -298,23 +355,28 @@ class EpubChapter {
         const depth = Number(heading[1]) - 1
         const preceding = this.#pendingHeading
         this.#pendingHeading = undefined
-        if (preceding && (entry || preceding.fragment || depth === 0 || title === preceding.title)) {
-          if (content.length) preceding.block.content = content
-          this.anchor(preceding.block, childId)
-          remember(preceding.block)
-        } else {
-          const at = this.#chapterStart ? this.#rootDepth + Math.max(this.toc.length ? 1 : 0, depth) : 0
-          remember(this.heading(at, title, content, childId, parent))
+        const matchesNav = preceding && (entry || preceding.fragment || depth === 0 || title === preceding.title)
+        const at = this.#chapterStart ? this.#rootDepth + Math.max(this.toc.length ? 1 : 0, depth) : 0
+        const block = matchesNav ? preceding.block : this.heading(at, title, content, childId, parent)
+        if (matchesNav && content.length) preceding.block.content = content
+        this.anchor(block, childId)
+        for (const alias of aliases) {
+          this.anchor(block, alias)
+          if (block && !parent) this.#navById.delete(alias)
         }
+        remember(block)
       } else if (display && child.mathml) {
         if (!parent) this.fallback()
         const block = this.builder.add({ type: 'equation', mathml: child.mathml }, parent)
         this.anchor(block, childId)
+        for (const alias of aliases) this.anchor(block, alias)
         remember(block)
       } else if (containers.has(child.tag) && !this.isFootnote(child)) {
         remember(this.sequence(child.children, parent, childId))
       } else if (blockTags.has(child.tag)) {
-        remember(this.block(child, parent))
+        const block = this.block(child, parent)
+        for (const alias of aliases) this.anchor(block, alias)
+        remember(block)
       } else {
         pending.push(child)
       }
@@ -415,6 +477,7 @@ class EpubChapter {
           const head = elements(node).find((item) => item.tag === 'thead')
           const headerRows = head ? elements(head).filter((item) => item.tag === 'tr').length : undefined
           block = this.builder.add({ type: 'table', rows, headerRows }, parent)
+          for (const cell of descendants(node)) this.anchor(block, elementId(cell))
           break
         }
       }
@@ -422,12 +485,6 @@ class EpubChapter {
     this.anchor(block, id)
     return block
   }
-}
-
-function decodeMarkup(bytes: Uint8Array) {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes)
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes)
-  return decode(bytes)
 }
 
 export async function buildEpub(
@@ -441,7 +498,8 @@ export async function buildEpub(
       builder.warn('Missing EPUB member: ' + path.slice(0, 120))
       return
     }
-    const result = await dom(kind, decodeMarkup(content))
+    const warn = (message: string) => builder.warn(message)
+    const result = await readEpubEntry(kind, decodeSource(content, warn, path, true), dom, warn)
     if (result.truncated) builder.warn('EPUB markup complexity limit reached: ' + path.slice(0, 120))
     if (!result.root) builder.warn('Invalid EPUB markup: ' + path.slice(0, 120))
     return result.root
