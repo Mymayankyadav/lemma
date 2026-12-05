@@ -91,5 +91,17 @@ try {
   assert.equal(restored.book[0].structure_version,5);
   assert.equal(restored.marks.find(row=>row.id===move).section_id,original.id);
   assert.ok(restored.sections.find(row=>row.id===original.id).active);
+
+  const empty = await replace(1,[],otherBook);
+  const reopenedSection = section({title:'New outline'});
+  const reopened = await replace(2,[reopenedSection],otherBook);
+  const activeOutline = () => f.q('select id,structure_version from public.reader_sections where source_id=$1 and active',[otherBook]);
+  await assert.rejects(f.undo(owner,empty.actionNo),/Undo A[0-9]+ first/);
+  assert.deepEqual(await activeOutline(),[{id:reopenedSection.id,structure_version:3}]);
+  const undoReopened = await f.undo(owner,reopened.actionNo);
+  assert.deepEqual(await activeOutline(),[]);
+  assert.equal(await f.value('select structure_version as value from public.reader_books where source_id=$1',[otherBook]),2);
+  await f.undo(owner,undoReopened.as);
+  assert.deepEqual(await activeOutline(),[{id:reopenedSection.id,structure_version:3}]);
   console.log('PASS atomic reader structure replacement, stale layers, quote remapping and undo/redo');
 } finally {await f.db.close();}
