@@ -32,7 +32,7 @@ import {ImmersiveHeader} from '../../../app/v7/PageHeaders';
 import {Margin} from '../../../app/v7/Margin';
 import {ScratchPad} from './ScratchPad';
 import {kitSubject} from '../../atlas/v7/model';
-import {advanceGrade,advanceSkip,cardVersion,getRun,lastGraded,pauseRun,readAdmittedCard,resumeRun,undoLast,unpauseRun,type DurableRun} from '../v6/adapter';
+import {advanceGrade,advanceSkip,cardVersion,getRun,lastGraded,matchesRunItem,pauseRun,readAdmittedCard,resumeRun,undoLast,unpauseRun,type DurableRun} from '../v6/adapter';
 import {clearPendingGrade,pendingGrade,writePendingGrade,type PendingGrade} from '../v6/pending';
 import './review.css';
 import {Loader} from '../../../ui/v7/Loader';
@@ -136,14 +136,12 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
  const [frozen,setFrozen]=useState<GradeIntent|null>(null),[changedItem,setChangedItem]=useState<string|null>(null);
  const item=run?.items[run.position],targetCardId=run?.targetCardId??(run?.target?item?.cardId:undefined);
  const cards=useReviewItems(run&&item&&!targetCardId?run.queueFilter??filter:null,run?.id);
- function matchesItem(card:ReviewItem){
-  if(!item||card.cardId!==item.cardId)return false;
-  const version=card.version??(getMode()==='demo'?1:undefined);
-  return version===undefined||version===item.expectedCardVersion;
- }
- const queuedCard=cards.data?.find(matchesItem);
- // The queue may spend its quota elsewhere or cache the version from before an Undo.
- const exactId=targetCardId??(cards.isSuccess&&!queuedCard?item?.cardId:undefined);
+ const queuedCard=item?cards.data?.find(card=>matchesRunItem(item,card)):undefined;
+ // A revision-one demo card's later date can be a recorded grade or a moving seed date.
+ // The exact read distinguishes them. Other cards in the queue can transition immediately.
+ const checkGradeDate=run&&getMode()==='demo'&&item?.expectedCardVersion===1&&queuedCard?.state.lastReview&&
+  Date.parse(queuedCard.state.lastReview)>Date.parse(run.startedAt);
+ const exactId=targetCardId??(cards.isSuccess&&(!queuedCard||checkGradeDate)?item?.cardId:undefined);
  const answer=useMemo<AnswerIdentity>(()=>({link,repair,atomic,generation,runId:run?.id,version:run?.version,itemId:item?.id}),
   [link,repair,atomic,generation,run?.id,run?.version,item?.id]);
  const currentAnswer=useRef<AnswerIdentity|null>(null);
@@ -164,7 +162,7 @@ function ActiveReviewRound({signature,openingCard}:{signature?:string;openingCar
    }
    return readAdmittedCard(run!,exactId!);
   }});
- const lookedUp=exactId?(exact.data&&matchesItem(exact.data)?exact.data:null):queuedCard;
+ const lookedUp=exactId?exact.data:queuedCard;
  const card=pendingCard.current?.itemId===item?.id?pendingCard.current?.card??lookedUp:lookedUp;
  const lookup=exactId?exact:cards;
  const faces=card?.type==='reverse'&&card.ord===2?{front:card.back,back:card.front}:{front:card?.front??'',back:card?.back??''};

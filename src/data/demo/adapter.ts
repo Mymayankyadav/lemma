@@ -260,6 +260,7 @@ export class DemoAdapter implements LemmaApi {
   private readonly versionStorage?:DemoOptions['scheduleVersionStorage'];
   private readonly versionKey:string;
   private readonly savedVersions=new Map<string,number>();
+  private readonly initialSchedules=new Map<string,CardState>();
   private readonly examProposalStorage?:Pick<Storage,'getItem'|'setItem'>;
   private examProposalKey(){return 'lemma.demo-exam-proposals:'+(this.firstUse?'first-use':'default');}
   private saveExamProposals(){
@@ -643,15 +644,21 @@ export class DemoAdapter implements LemmaApi {
   private schedulingVersion(card:DemoNote['cards'][number]){
     return card.version??this.savedVersions.get(card.id)??1;
   }
-  private advanceSchedule(card:DemoNote['cards'][number],reviewId:number|null){
-    card.version=this.schedulingVersion(card)+1;
-    card.undoableReviewId=reviewId;
+  private setSchedule(card:DemoNote['cards'][number],next:CardState,reviewId:number|null){
+    const version=this.schedulingVersion(card)+1;
     if(this.versionStorage){
-      // Seed schedules reset on reload. Keep their revision so a later edit cannot reuse it.
-      this.savedVersions.set(card.id,card.version);
+      // A seed regains its original schedule on reload. Give that change its own revision.
+      // Undo can restore the original schedule before reload. Authored cards persist their own version.
+      const initial=this.initialSchedules.get(card.id)??card.state;
+      this.initialSchedules.set(card.id,initial);
+      const changed=(Object.keys(initial) as (keyof CardState)[]).some(key=>initial[key]!==next[key]);
+      this.savedVersions.set(card.id,changed?version+1:version);
       try{this.versionStorage.setItem(this.versionKey,JSON.stringify(Object.fromEntries(this.savedVersions)));}
       catch{/* Keep the in-memory revision when storage is full. */}
     }
+    card.state=next;
+    card.version=version;
+    card.undoableReviewId=reviewId;
   }
   private item(
     note: DemoNote,
@@ -2497,9 +2504,8 @@ export class DemoAdapter implements LemmaApi {
         prev: clone(card.state),
         undoneAt: null,
       });
-      card.state = clone(input.next);
       this.projectById(note.projectId).lastActivityAt = this.iso();
-      this.advanceSchedule(card,id);
+      this.setSchedule(card,clone(input.next),id);
       return { reviewId: id };
     });
   }
@@ -2521,8 +2527,7 @@ export class DemoAdapter implements LemmaApi {
       const resetSeed=card.version===undefined&&this.savedVersions.has(card.id);
       if((card.undoableReviewId!==undefined||resetSeed)&&card.undoableReviewId!==reviewId)
         conflict("Card changed after this answer");
-      card.state = clone(r.prev);
-      this.advanceSchedule(card,null);
+      this.setSchedule(card,clone(r.prev),null);
       r.undoneAt = this.iso();
       return clone(card.state);
     });
@@ -2537,8 +2542,7 @@ export class DemoAdapter implements LemmaApi {
    this.transaction(()=>{
     const note=found(this.store.notes.find(n=>n.note.noteNo===noteNo),'Note');
     const card=found(note.cards.find(c=>c.ord===ordinal),'Card');
-    card.state.due=new Date(due).toISOString();
-    this.advanceSchedule(card,null);
+    this.setSchedule(card,{...card.state,due:new Date(due).toISOString()},null);
    });
   }
   async resetCard(noteNo:number,ordinal:number):Promise<void>{
@@ -2547,9 +2551,8 @@ export class DemoAdapter implements LemmaApi {
    this.transaction(()=>{
     const note=found(this.store.notes.find(n=>n.note.noteNo===noteNo),'Note');
     const card=found(note.cards.find(c=>c.ord===ordinal),'Card');
-    card.state={state:0,due:this.iso(),stability:0,difficulty:0,
-     lastReview:null,step:0,reps:0,lapses:0};
-    this.advanceSchedule(card,null);
+    this.setSchedule(card,{state:0,due:this.iso(),stability:0,difficulty:0,
+     lastReview:null,step:0,reps:0,lapses:0},null);
    });
   }
   async searchSources(...args:Parameters<LemmaApi['searchSources']>):ReturnType<LemmaApi['searchSources']>{

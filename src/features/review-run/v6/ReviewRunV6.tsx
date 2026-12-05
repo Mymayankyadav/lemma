@@ -3,6 +3,7 @@
 import {useEffect,useMemo,useState} from 'react';
 import {useNavigate,useSearchParams} from 'react-router';
 import {useRecordReview,useReviewItems,useSettings} from '../../../data/hooks';
+import {getMode} from '../../../data/mode';
 import type {Confidence,QueueFilter,Rating} from '../../../data/types';
 import {preview,scheduleConfig} from '../../../lib/fsrs';
 import {formatInterval} from '../../../lib/format';
@@ -20,7 +21,7 @@ const button='min-h-11 rounded-ctl border border-edge bg-fill-1 px-3 py-2 text-l
 const grades=['Again','Hard','Good','Easy'] as const;
 export default function ReviewRunV6(){
  const navigate=useNavigate(),[search]=useSearchParams();
- const settings=useSettings(),cards=useReviewItems(filter),record=useRecordReview(),queries=useQueryClient();
+ const settings=useSettings(),record=useRecordReview(),queries=useQueryClient();
  const [run,setRun]=useState<DurableRun|null>(null);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [message,setMessage]=useState<string|null>(null);
@@ -28,8 +29,9 @@ export default function ReviewRunV6(){
  const [startTime,setStartTime]=useState(Date.now());
  const [pending,setPending]=useState<PendingGrade|null>(null);
  const runId=search.get('run');
- const item=run?.items[run.position],exactId=run?.targetCardId;
- const exact=useQuery({queryKey:['review-exact-card',run?.id,exactId],enabled:!!exactId&&!!item,
+ const item=run?.items[run.position],exactId=getMode()==='demo'?item?.cardId:run?.targetCardId;
+ const cards=useReviewItems(run&&item&&!exactId?filter:null);
+ const exact=useQuery({queryKey:['review-exact-card',run?.id,exactId,item?.expectedCardVersion],enabled:!!exactId&&!!item,
   queryFn:()=>readAdmittedCard(run!,exactId!)});
  const card=exactId?(exact.data?.cardId===item?.cardId?exact.data:null):cards.data?.find(x=>x.cardId===item?.cardId);
  const lookup=exactId?exact:cards;

@@ -29,10 +29,15 @@ export async function cardVersion(id:string):Promise<number|null>{
 export function startRun(input:StartRunInput,selected:ReviewItem[]):Promise<DurableRun>{
  return getMode()==='demo'?Promise.resolve(demoStart(input,selected)):startDurableRun(input);
 }
-/** Seed schedules can reset on reload. Older ordinary runs also use their start time to detect a later grade. */
+export function matchesRunItem(item:DurableRun['items'][number],card:ReviewItem):boolean{
+ const version=card.version??(getMode()==='demo'?1:undefined);
+ return item.cardId===card.cardId&&(version===undefined||version===item.expectedCardVersion);
+}
+/** Demo cards saved before scheduling revisions use the round's start time to detect a later grade. */
 export async function readAdmittedCard(run:DurableRun,cardId:string):Promise<ReviewItem|null>{
- const admittedAt=run.target||run.targetCardId?undefined:run.startedAt;
- return await getApi().getExactReviewCard?.(cardId,getMode()==='demo'?{admittedAt}:false)??null;
+ const card=await getApi().getExactReviewCard?.(cardId,getMode()==='demo'?{admittedAt:run.startedAt}:false);
+ const item=run.items[run.position];
+ return card&&item&&matchesRunItem(item,card)?card:null;
 }
 /** Start from a concrete saved card, never a path or the current queue's first card. */
 export async function startExactCard(cardId:string):Promise<DurableRun>{
