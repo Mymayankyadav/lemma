@@ -106,6 +106,14 @@ const blockTags = new Set([
   ...containers,
 ])
 
+function figureContent(children: EpubChild[], image?: EpubNode, caption?: EpubNode): EpubChild[] {
+  return children.flatMap((child): EpubChild[] => {
+    if (typeof child === 'string') return [child]
+    if (child === image || child === caption) return []
+    return [{ ...child, children: figureContent(child.children, image, caption) }]
+  })
+}
+
 class EpubChapter {
   readonly #navById = new Map<string, NavEntry>()
   #chapterStart?: ReaderBlock
@@ -354,7 +362,8 @@ class EpubChapter {
             if (this.builder.full) break
             const blocks: ReaderBlock[] = []
             items.push(blocks)
-            this.sequence(item.children, blocks, elementId(item))
+            if (this.isFootnote(item)) this.block(item, blocks)
+            else this.sequence(item.children, blocks, elementId(item))
           }
           break
         }
@@ -377,9 +386,11 @@ class EpubChapter {
             this.builder.warn('EPUB image is unavailable: ' + image.attrs.src.slice(0, 120))
           const content = caption ? this.inlines(caption.children) : []
           const number = /^(?:fig(?:ure)?\.?)\s+(\d+(?:\.\d+)*)/i.exec(plainText(content).trim())?.[1]
+          const blocks: ReaderBlock[] | undefined = node.tag === 'figure' ? [] : undefined
           block = this.builder.add(
             {
               type: 'figure',
+              blocks,
               image: bytes && path ? path : undefined,
               alt: image?.attrs.alt,
               caption: content,
@@ -390,6 +401,8 @@ class EpubChapter {
           if (block && number)
             this.builder.target(block, ['Fig. ' + number, 'Figure ' + number], { number, name: 'Figure' })
           if (image) this.anchor(block, elementId(image))
+          if (block && blocks) this.sequence(figureContent(node.children, image, caption), blocks)
+          if (caption) this.anchor(block, elementId(caption))
           break
         }
         case 'table': {
