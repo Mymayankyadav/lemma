@@ -1,0 +1,119 @@
+import type {ReaderBlock, ReaderDocument, ReaderInline, ReaderLocation} from '../../../reader/doc';
+import type {ReaderFigure, ReaderQuoteAnchor} from '../../../data/reader';
+import type {ReadingTarget} from './readingModel';
+
+export type Citation = ReadingTarget & {label: string};
+export type ReadingBlocksContent = {
+  blocks: ReaderBlock[];
+  macros: ReaderDocument['macros'];
+  assets: ReaderDocument['assets'];
+  figures: ReadonlyMap<string, ReaderFigure[]>;
+  unplacedFigures: ReaderFigure[];
+  localReferences?: ReadingReferences;
+};
+
+export type WrittenLayer = ReadingBlocksContent & {
+  claude: boolean;
+  writtenAt: string | null;
+  stale: boolean;
+  citations: Citation[];
+};
+
+export type ReadingReferences = {
+  names: ReadonlyMap<string, ReadingTarget>;
+  sections: ReadonlyMap<string, string>;
+};
+
+export type SectionContent = {
+  original: ReadingBlocksContent;
+  references: ReadingReferences;
+  explained?: WrittenLayer;
+  crash?: WrittenLayer;
+};
+
+export function locationTarget(sections: ReadonlyMap<string, string>, location: ReaderLocation): ReadingTarget | undefined {
+  const sectionId = sections.get(location.sectionId);
+  return sectionId ? {
+    sectionId,
+    anchor: location.row === undefined ? location.blockId : location.blockId + '-row-' + location.row,
+  } : undefined;
+}
+
+export function resolveTarget(references: ReadonlyMap<string, ReadingTarget>, value: string) {
+  const key = value.replace(/^#/, '');
+  try { return references.get(decodeURIComponent(key)) ?? references.get(key); }
+  catch { return references.get(key); }
+}
+
+function inlineText(inlines: ReaderInline[]): string {
+  return inlines.map(inline => {
+    if ('content' in inline && inline.content) return inlineText(inline.content);
+    if ('text' in inline && inline.text !== undefined) return inline.text;
+    return inline.type === 'math' ? inline.tex : '';
+  }).join('');
+}
+
+export function flattenBlocks(blocks: ReaderBlock[]): ReaderBlock[] {
+  const ordered: ReaderBlock[] = [];
+  const stack = blocks.slice().reverse();
+  while (stack.length) {
+    const block = stack.pop()!;
+    ordered.push(block);
+    const children = block.type === 'list' ? block.items.flat() : 'blocks' in block ? block.blocks : [];
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+  }
+  return ordered;
+}
+
+function blockQuote(block: ReaderBlock) {
+  if ('content' in block) return inlineText(block.content);
+  if (block.type === 'figure') return inlineText(block.caption);
+  if (block.type === 'table') return block.rows.map(row => row.map(inlineText).join(' ')).join(' ');
+  if (block.type === 'equation') return block.text ?? block.tex ?? '';
+  if (block.type === 'code') return block.text;
+  return 'title' in block ? block.title ?? '' : '';
+}
+
+const normalized = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
+
+export function quoteMatch(text: string, quote: ReaderQuoteAnchor) {
+  const value = normalized(text), exact = normalized(quote.exact);
+  if (!exact) return -1;
+  const prefix = normalized(quote.prefix), suffix = normalized(quote.suffix);
+  let offset = value.indexOf(exact);
+  while (offset >= 0) {
+    if ((!prefix || value.slice(0, offset).trimEnd().endsWith(prefix)) &&
+      (!suffix || value.slice(offset + exact.length).trimStart().startsWith(suffix))) return offset;
+    offset = value.indexOf(exact, offset + 1);
+  }
+  return -1;
+}
+
+export function placeFigures(
+  blocks: ReaderBlock[], figures: ReaderFigure[], references: ReadonlyMap<string, ReadingTarget>,
+  sectionId: string, includeUnplaced: boolean,
+) {
+  const ordered = flattenBlocks(blocks);
+  const byId = new Set(ordered.map(block => block.id));
+  const text = ordered.map(blockQuote);
+  const anchored = new Map<string, ReaderFigure[]>();
+  const unplacedFigures: ReaderFigure[] = [];
+  for (const figure of figures) {
+    const hint = figure.anchor.exact;
+    const target = resolveTarget(references, hint);
+    const labeled = target?.sectionId === sectionId ? target.anchor : undefined;
+    const byLabel = labeled && byId.has(labeled) ? labeled : byId.has(hint) ? hint : undefined;
+    const exact = ordered.findIndex((block, i) =>
+      (!figure.anchor.page || !block.page || figure.anchor.page === block.page) && quoteMatch(text[i], figure.anchor) >= 0);
+    const loose = !byLabel && exact < 0 && hint ? text.findIndex(value => normalized(value).includes(normalized(hint))) : -1;
+    const byPage = includeUnplaced && figure.anchor.page
+      ? ordered.find(block => block.page === figure.anchor.page)?.id : undefined;
+    const key = byLabel ?? ordered[exact]?.id ?? ordered[loose]?.id ?? byPage;
+    if (key) {
+      const list = anchored.get(key) ?? [];
+      list.push(figure);
+      anchored.set(key, list);
+    } else if (includeUnplaced) unplacedFigures.push(figure);
+  }
+  return {figures: anchored, unplacedFigures};
+}
