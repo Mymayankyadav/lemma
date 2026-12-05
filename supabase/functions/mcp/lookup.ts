@@ -45,25 +45,31 @@ async function releaseLookup(db: LifeDatabase, caller: OAuthCaller, key: string,
 
 export async function lookup(db: LifeDatabase, caller: OAuthCaller, key: string, args: JsonObject, signal: AbortSignal,
   clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
-  const start = await lifeRpc(db,'life_lookup_begin',{
-    ...lifeCallerArgs(caller),p_request_key:key,p_source:args.source,p_action:args.action,p_inputs:lookupInputs(args),
-  },signal);
-  if (typeof start.taskId !== 'string' || !uuid.test(start.taskId)) {
-    const response = lifeOutcome(start);
-    if ('code' in response && response.code === 'waiting_for_owner' && response.details?.notify === true) {
-      const {notify: _, ...details} = response.details;
-      const id = details.requestId;
-      if (notify && typeof id === 'string' && uuid.test(id)) await notify(caller.owner,id,signal).catch(() => {});
-      return {code:response.code,details};
+  try {
+    const start = await lifeRpc(db,'life_lookup_begin',{
+      ...lifeCallerArgs(caller),p_request_key:key,p_source:args.source,p_action:args.action,p_inputs:lookupInputs(args),
+    },signal);
+    if (typeof start.taskId !== 'string' || !uuid.test(start.taskId)) {
+      const response = lifeOutcome(start);
+      if ('code' in response && response.code === 'waiting_for_owner' && response.details?.notify === true) {
+        const {notify: _, ...details} = response.details;
+        const id = details.requestId;
+        if (notify && typeof id === 'string' && uuid.test(id)) await notify(caller.owner,id,signal).catch(() => {});
+        return {code:response.code,details};
+      }
+      return response;
     }
-    return response;
+    const handle = start.taskId;
+    const observed = await waitForPhone(async () => {
+      const state = await pollLookup(db,caller,handle,signal);
+      return state.state === 'pending' ? undefined : state;
+    },2_000,signal,clock);
+    return releaseLookup(db,caller,key,handle,observed ?? {state:'pending'},signal);
+  } catch (error) {
+    // The same key names the queued lookup if its enqueue response was lost.
+    await lookupCancel(db,caller,key,key,AbortSignal.timeout(3_000)).catch(() => {});
+    throw error;
   }
-  const handle = start.taskId;
-  const observed = await waitForPhone(async () => {
-    const state = await pollLookup(db,caller,handle,signal);
-    return state.state === 'pending' ? undefined : state;
-  },2_000,signal,clock);
-  return releaseLookup(db,caller,key,handle,observed ?? {state:'pending'},signal);
 }
 
 export async function lookupStatus(db: LifeDatabase, caller: OAuthCaller, key: string, handle: string, signal: AbortSignal) {

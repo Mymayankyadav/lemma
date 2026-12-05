@@ -189,7 +189,13 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     try {
       const op = method === 'tasks/get' ? 'get' : method === 'tasks/cancel' ? 'cancel' : 'update';
       const task = await profile.task(caller,crypto.randomUUID(),op,params.taskId,req.signal);
-      if ('code' in task) return fail(-32602,'Task is unavailable');
+      if ('code' in task) {
+        if (op === 'get' && isObject(task.details?.task)) {
+          const {task:taskInfo,...details} = task.details;
+          return result({...taskInfo,result:{resultType:'complete',...toolOutput({code:task.code,details})}});
+        }
+        return fail(-32602,'Task is unavailable');
+      }
       if (op !== 'get') return result({});
       const taskInfo = task.value.task;
       if (!isObject(taskInfo)) return fail(-32602,'Task is unavailable');

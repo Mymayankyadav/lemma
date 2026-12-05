@@ -55,7 +55,41 @@ select life_test.ok(public.life_lookup_claim(owner,phone,task)->>'recipe_id' = '
 select life_test.ok(public.life_lookup_complete(owner,phone,task,'{"outcome":"done","summary":"Example shop content"}'),
   'the phone posts its projection') from lookup_test;
 select life_test.ok(pg_temp.lookup_read()#>>'{value,wire,summary}' = 'Example shop content','transaction releases the verified result');
-select life_test.ok(pg_temp.lookup_begin('sample-shop') ? 'taskId','the window accepts another reserved call') from generate_series(1,11);
+update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
+select life_test.ok(public.life_lookup_claim(owner,phone,task) is not null,'the fake phone claims a second lookup') from lookup_test;
+select life_test.ok(public.life_lookup_complete(owner,phone,task,'{"outcome":"refused","code":"denied"}'),
+  'the phone can refuse a lookup') from lookup_test;
+select life_test.ok(pg_temp.lookup_read()#>>'{details,task,status}' = 'completed','a refused Lookup retains terminal task metadata');
+select life_test.ok(pg_temp.lookup_begin('sample-shop') ? 'taskId','the window accepts another reserved call') from generate_series(1,10);
 select life_test.ok(pg_temp.lookup_begin('sample-shop')->>'code' = 'budget_exceeded','the window budget is enforced atomically');
+reset role;
+create temp table watch_fixture as select *,null::uuid as watch_request,gen_random_uuid() as browser,gen_random_uuid() as call_key from lookup_test;
+grant select,update on watch_fixture to service_role,authenticated;
+insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,expires_at)
+  select owner,browser,phone,0,'watch',clock_timestamp()+interval '5 minutes' from watch_fixture;
+with consent as (
+  insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
+    select owner,(chat->>'client')::uuid,'life.watch',900,0,now(),now()+interval '10 minutes','approved',clock_timestamp() from watch_fixture
+  returning user_id,id,client_id,scope
+)
+insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
+  select user_id,id,client_id,scope,0,now(),now()+interval '15 minutes' from consent;
+set local role service_role;
+update watch_fixture set watch_request = (public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
+  '{"op":"request","kind":"watch","task":"Read the open page"}')#>>'{value,requestId}')::uuid;
+select life_test.ok(public.life_phone_decide_access(owner,phone,watch_request,true,browser),'phone approves a Watch-only session')
+  from watch_fixture;
+select life_test.ok(public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,call_key,'browser_read','next',browser,'{}',20000) ? 'command',
+  'approved Watch authorization does not require browser Drive consent') from watch_fixture;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_security_connection(owner,(chat->>'client')::uuid,'suspend'),'owner suspends the connection') from watch_fixture;
+reset role;
+select life_test.ok((select c.cancelled_at is not null from public.life_device_commands c
+  join lemma_life.browser_calls b on (b.user_id,b.command_id) = (c.user_id,c.id)
+  where (b.user_id,b.request_key,b.scope) = (f.owner,f.call_key,'life.watch')),
+  'suspension cancels pending work issued under the Watch grant') from watch_fixture f;
 rollback;
 \echo OS-L21 recipe list, approval timeout, durable tasks and budgets passed
