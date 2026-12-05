@@ -51,6 +51,16 @@ export function stepAlongCurve(curve: SampledCurve, t: number, direction: number
   return null
 }
 
+export function closestDefinedParameter(curve: SampledCurve, t: number, range: Range): number | null {
+  const target = clamp(t, range)
+  if (curvePoint(curve, target)) return target
+  const before = stepAlongCurve(curve, target, -1, range)
+  const after = stepAlongCurve(curve, target, 1, range)
+  if (before === null) return after
+  if (after === null) return before
+  return target - before <= after - target ? before : after
+}
+
 const distance = (a: Coordinate, b: Coordinate) => Math.hypot(a.x - b.x, a.y - b.y)
 
 export function segmentFraction(a: Coordinate, b: Coordinate, target: Coordinate): number {
@@ -62,18 +72,22 @@ export function segmentFraction(a: Coordinate, b: Coordinate, target: Coordinate
   return Number.isNaN(projection) ? 0 : Math.min(1, Math.max(0, projection))
 }
 
-export function nearestCurveParameter(curve: SampledCurve, target: Coordinate, previous?: number): number | null {
+export function nearestCurveParameter(curve: SampledCurve, target: Coordinate, range: Range, previous?: number): number | null {
+  const start = sampleIndex(curve, range.min)
+  const end = sampleIndex(curve, range.max)
   let bestT: number | null = null
   let bestDistance = Infinity
-  const step = width(curve) / (curve.points.length - 1)
-  for (let index = 0; index < curve.points.length; index++) {
+  for (let index = Math.floor(start); index <= Math.floor(end); index++) {
     const a = curve.points[index]
     if (!a) continue
     const b = curve.points[index + 1]
-    const u = b ? segmentFraction(a, b, target) : 0
+    if (!b && index < start) continue
+    const u = b ? clamp(segmentFraction(a, b, target), {
+      min: Math.max(0, start - index), max: Math.min(1, end - index),
+    }) : 0
     const candidate = b ? interpolate(a, b, u) : a
     const candidateDistance = distance(candidate, target)
-    const t = index === curve.points.length - 1 ? curve.max : curve.min + (index + u) * step
+    const t = clamp(atFraction(curve, (index + u) / (curve.points.length - 1)), range)
     if (candidateDistance < bestDistance ||
         (candidateDistance === bestDistance && previous !== undefined && bestT !== null &&
           Math.abs(previous - t) < Math.abs(previous - bestT))) {

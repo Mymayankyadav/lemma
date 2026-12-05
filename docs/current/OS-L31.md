@@ -11,6 +11,6 @@ The renderer uses an SVG with the spec's title and description. Coordinates incr
 - `npm run contracts:gen` generated the TypeScript. `tests/unit/contracts/osl1-contracts.test.ts` validates the manifest and schema fixtures and checks repeatable generation.
 - `tests/unit/reader/figures/figure.test.tsx` renders every valid fixture and checks the failing field of every refusal. It covers the SVG shapes and descriptions, trusted-markup restrictions in labels, 50-element, 2,000-sample and 64 KB bounds, drag constraints, signed partial turns, and the reference's final 0, 1 and 2 turns.
 - `tests/unit/reader/figures/expression.test.ts` covers precedence, real and complex maths, winding calls, domain errors, size limits, and refusal of prototype and global access.
-- `tests/e2e/reader-figure.spec.ts` verifies the light and dark reference captures, keyboard and pointer controls, Play and reduced motion in Chromium. Its 2,000-sample case measures a production renderer mount through layout and SVG geometry against a 16 ms budget.
+- `tests/e2e/reader-figure.spec.ts` verifies the light and dark reference captures, keyboard and pointer controls, uninterrupted Play through a parent refresh, and reduced motion in Chromium. Its 2,000-sample case measures a production renderer mount through layout and SVG geometry against a 16 ms budget.
 
 Nothing left.

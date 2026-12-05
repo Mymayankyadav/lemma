@@ -19,6 +19,10 @@ function showReaderFigure(spec: unknown) {
   return { milliseconds, samples, length }
 }
 
-Object.assign(window, { showReaderFigure })
+function updateReaderFigure(spec: unknown) {
+  flushSync(() => root.render(<ReaderFigure key={count} spec={spec} />))
+}
+
+Object.assign(window, { showReaderFigure, updateReaderFigure })
 document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') === 'dark' ? 'graph-night' : 'graph'
 showReaderFigure(fixtures.valid[0])

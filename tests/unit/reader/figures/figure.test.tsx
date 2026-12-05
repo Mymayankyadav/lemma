@@ -100,6 +100,12 @@ describe('reader figure contract and renderer', () => {
     expect(getter).not.toHaveBeenCalled()
   })
 
+  it('allows axes alone and requires a readable description', () => {
+    const spec = { ...fixtures.valid[2], axes: true, elements: [] }
+    expect(render(spec).querySelector('.reader-figure__axes')).toBeTruthy()
+    expect(prepareReaderFigure({ ...spec, description: '   ' })).toMatchObject({ ok: false, field: '$.description' })
+  })
+
   it('reads 0, 1 and 2 turns for the limaçon presets after a full traversal', () => {
     const figure = prepare(fixtures.valid[0])
     const start = initialState(figure)
@@ -141,6 +147,35 @@ describe('reader figure contract and renderer', () => {
     expect(stepAlongCurve(curve, 0.01, 1, curve)).toBe(2)
     expect(stepAlongCurve(curve, 1.99, -1, curve)).toBe(0)
     expect(stepAlongCurve(curve, 0.01, 1, { min: 0, max: 1.5 })).toBeNull()
+  })
+
+  it('constrains bound drags to the shared curve and slider range even at a discontinuity', () => {
+    const base = fixtures.valid[2]
+    const parameter = { id: 'phase', label: 'Phase', min: '0.6', max: '3.5', step: '0.5', initial: '2.5' }
+    const spec = {
+      ...base, parameters: [parameter], elements: [
+        { kind: 'function', id: 'line', domain: { min: '0', max: '3' }, samples: 4, y: '1/(t-1)' },
+        { kind: 'point', id: 'walker', label: 'Walker', position: { kind: 'on_curve', curve: 'line', at: 'phase' },
+          drag: { kind: 'curve', target: 'line', parameter: 'phase' } },
+      ],
+    }
+    const result = prepareReaderFigure({ ...spec, parameters: [{ ...parameter, min: '4', max: '5', initial: '4' }] })
+    expect(result).toMatchObject({ ok: false, field: '$.elements[1].drag.parameter' })
+
+    const figure = prepare(spec)
+    function walker(state: ReturnType<typeof initialState>) {
+      const point = drawFigure(figure, state).elements[1].shape
+      if (point?.kind !== 'point') throw new Error('Expected a visible walker')
+      return point
+    }
+    const start = initialState(figure)
+    const closeToGap = movePoint(start, 'walker', walker(start), { x: 0, y: -1 }, figure.bounds)
+    expect(closeToGap.values.get('phase')).toBe(2)
+    expect(walker(closeToGap).position).toEqual({ x: 2, y: 1 })
+    expect(movePoint(closeToGap, 'walker', walker(closeToGap), { dx: -1, dy: 0 }, figure.bounds)).toBe(closeToGap)
+    const pastCurve = movePoint(start, 'walker', walker(start), { x: 9, y: 0 }, figure.bounds)
+    expect(pastCurve.values.get('phase')).toBe(3)
+    expect(walker(pastCurve).position).toEqual({ x: 3, y: 0.5 })
   })
 
   it('keeps the slider endpoint reachable when its last step is shorter than the others', () => {

@@ -55,14 +55,15 @@ function decode(rule: Rule, value: unknown, field: string): unknown {
     }
 
     const properties = rule.properties!
-    const result: Record<string, unknown> = {}
     for (const key of Reflect.ownKeys(value)) {
       const member = field + '.' + String(key)
       if (typeof key !== 'string' || !Object.hasOwn(properties, key)) fail(member, 'Unknown field')
-      result[key] = decode(properties[key]!, ownData(value, key, member), member)
     }
-    for (const key of rule.required ?? []) {
-      if (!Object.hasOwn(result, key)) fail(field + '.' + key, 'Required field')
+    const result: Record<string, unknown> = {}
+    for (const [key, property] of Object.entries(properties)) {
+      const member = field + '.' + key
+      if (Object.hasOwn(value, key)) result[key] = decode(property!, ownData(value, key, member), member)
+      else if (rule.required?.includes(key)) fail(member, 'Required field')
     }
     return result
   }
@@ -86,7 +87,7 @@ function decode(rule: Rule, value: unknown, field: string): unknown {
     const length = rule.maxLength === undefined && rule.minLength === undefined ? 0 : [...value].length
     if (length < (rule.minLength ?? 0) || length > (rule.maxLength ?? Infinity)) fail(field, 'Invalid text length')
     if (rule.enum && !rule.enum.includes(value)) fail(field, 'Expected one of ' + rule.enum.join(', '))
-    if (rule.pattern && !new RegExp(rule.pattern).test(value)) fail(field, 'Invalid name')
+    if (rule.pattern && !new RegExp(rule.pattern).test(value)) fail(field, 'Invalid text for this field')
   } else if (rule.type === 'integer') {
     if (typeof value !== 'number' || !Number.isInteger(value) || value < rule.minimum! || value > rule.maximum!) {
       fail(field, 'Expected an integer from ' + rule.minimum + ' to ' + rule.maximum)
