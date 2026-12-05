@@ -11,6 +11,7 @@ declare
   patch jsonb:=p->'patch';
   fingerprint jsonb;
   response jsonb;
+  written jsonb;
   action_no bigint;
 begin
   if current_setting('role',true) is distinct from 'authenticated' or not public.reader_connector_enabled(owner_id) then
@@ -37,7 +38,8 @@ begin
   if response is not null then return response; end if;
 
   lock table public.reader_check_answers,public.reader_checks,public.reader_figures,public.reader_layers,
-    public.reader_marks,public.reader_plans,public.reader_sections,public.reader_turns in row exclusive mode;
+    public.reader_marks,public.reader_plans,public.reader_positions,public.reader_progress,public.reader_sections,
+    public.reader_turns in row exclusive mode;
   perform 1 from public.sources s where (s.user_id,s.id)=(owner_id,book_id) for no key update;
   if not exists(select 1 from public.reader_sections s where (s.user_id,s.source_id,s.id)=(owner_id,book_id,(patch->>'section_id')::uuid)
     and s.active) then raise exception 'Active reader section not found' using errcode='P0002'; end if;
@@ -53,11 +55,11 @@ begin
   perform set_config('lemma.source','app',true);
   perform set_config('lemma.tool','reader_command',true);
   perform set_config('lemma.summary','reader_turns ask',true);
-  perform public.reader_write_row('reader_turns',owner_id,book_id,turn_id,patch||jsonb_build_object('request_kind',p_intent),'insert');
+  written:=public.reader_write_row('reader_turns',owner_id,book_id,turn_id,patch||jsonb_build_object('request_kind',p_intent),'insert');
   select a.no into action_no from public.actions a where a.user_id=owner_id and a.txid=txid_current();
   if action_no is null then raise exception 'Reader mutation has no journal action'; end if;
   response:=jsonb_build_object('operationId',op_id,'status','ok','actionNo',action_no,
-    'changed',jsonb_build_array(jsonb_build_object('id',turn_id,'version',1)));
+    'changed',jsonb_build_array(jsonb_build_object('id',turn_id,'version',written->'version')));
   return public.lemma_trusted_receipt_finish(owner_id,op_id,'reader_turns',fingerprint,response);
 end
 $ask$;
@@ -151,7 +153,8 @@ begin
   end if;
   -- Match the ordinary reader command and undo lock order before taking row locks.
   lock table public.reader_check_answers,public.reader_checks,public.reader_figures,public.reader_layers,
-    public.reader_marks,public.reader_plans,public.reader_sections,public.reader_turns in row exclusive mode;
+    public.reader_marks,public.reader_plans,public.reader_positions,public.reader_progress,public.reader_sections,
+    public.reader_turns in row exclusive mode;
   perform 1 from public.sources s where (s.user_id,s.id)=(p_owner,handoff.source_id) for no key update;
   select t.* into turn from public.reader_turns t where (t.user_id,t.source_id,t.id)=(p_owner,handoff.source_id,target_turn) for update;
   if not found then raise exception 'Reader turn unavailable' using errcode='42501'; end if;

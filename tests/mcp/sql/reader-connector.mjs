@@ -33,7 +33,7 @@ try {
   const otherBook=await f.source(alice.owner,alice.project,'topology');
   await f.call(alice.owner,readerCommand('reader_sections','replace',otherBook,0,{}, {sections:[section()]}));
   const passage={section_id:first.id,layer:'original',anchor:quote};
-  await app('reader_positions','set',0,{},passage);
+  const initialPosition=await app('reader_positions','set',0,{},passage);
   await app('reader_progress','set',0,{section_id:first.id,layer:'original'},{status:'done',seconds_read:60});
   for(const kind of ['highlight','bookmark','note']) await app('reader_marks','create',0,{}, {...passage,kind});
 
@@ -104,7 +104,7 @@ try {
     await assert.rejects(read(args),/unavailable/i);
   }
 
-  const layerPatch={layer:'crash',body:'Keep $Av=\\lambda v$.',structure_version:1,handoff:handoff.code,
+  const layerPatch={layer:'crash',body:'Keep $Av=\\lambda v$.',structure_version:tree.sections[0].structureVersion,handoff:handoff.code,
     refs:[{kind:'section',section_id:first.id},{kind:'page',page:2}]};
   await assert.rejects(content('reader_layers','set',0,{...layerPatch,refs:[{kind:'page',page:11}]},first.id),/page reference/i);
   await assert.rejects(content('reader_layers','set',0,{...layerPatch,refs:[{kind:'section',section_id:strangersSection.id}]},first.id),/section reference/i);
@@ -118,15 +118,16 @@ try {
   const clear=await content('reader_layers','clear',reset.changed[0].version,{layer:'crash'},first.id);
   assert.equal(clear.status,'ok');
   const cleared=(await read({what:'reader_book',id:book})).sections[0].layers.crash;
-  assert.deepEqual([cleared.present,cleared.version],[false,2]);
+  assert.deepEqual([cleared.present,cleared.version],[false,clear.changed[0].version]);
+  assert.ok(cleared.version>reset.changed[0].version);
 
   const figure=await content('reader_figures','create',0,{section_id:first.id,anchor:quote,spec:figures.valid[0]});
   const figureId=figure.changed[0].id;
-  const revised=await content('reader_figures','update',1,{spec:figures.valid[1],caption:'Unit vectors'},figureId);
-  assert.equal(revised.changed[0].version,2);
+  const revised=await content('reader_figures','update',figure.changed[0].version,{spec:figures.valid[1],caption:'Unit vectors'},figureId);
+  assert.ok(revised.changed[0].version>figure.changed[0].version);
   const pendingFigure=(await read({what:'reader_section',id:first.id,cursor:sectionPage.nextCursor})).figures[0];
   assert.deepEqual(pendingFigure.spec,figures.valid[1]);
-  const removeFigure={schemaVersion:1,operationId:randomUUID(),resource:'reader_figures',operation:'delete',expectedVersion:2,
+  const removeFigure={schemaVersion:1,operationId:randomUUID(),resource:'reader_figures',operation:'delete',expectedVersion:revised.changed[0].version,
     target:{id:figureId},patch:{source_id:book}};
   const removed=await connector.write({command:removeFigure});
   assert.equal(removed.status,'ok');
@@ -138,11 +139,11 @@ try {
   const plan=await content('reader_plans','create',0,{goal:'exam',ends_at:'2026-12-31T12:00:00Z',minutes:15,
     blocks:planBlocks(first.id),exam_id:alice.exam});
   const planId=plan.changed[0].id;
-  const updatedPlan=await content('reader_plans','update',1,{goal:'skim',minutes:16},planId);
-  assert.equal(updatedPlan.changed[0].version,2);
+  const updatedPlan=await content('reader_plans','update',plan.changed[0].version,{goal:'skim',minutes:16},planId);
+  assert.ok(updatedPlan.changed[0].version>plan.changed[0].version);
   assert.deepEqual((await read({what:'reader_book',id:book})).plans.map(({id,version,minutes})=>({id,version,minutes})),
-    [{id:planId,version:2,minutes:16}]);
-  await assert.rejects(content('reader_plans','update',2,{blocks:planBlocks(strangersSection.id)},planId),/sections must belong/i);
+    [{id:planId,version:updatedPlan.changed[0].version,minutes:16}]);
+  await assert.rejects(content('reader_plans','update',updatedPlan.changed[0].version,{blocks:planBlocks(strangersSection.id)},planId),/sections must belong/i);
 
   // All app actions appear as a typed request with the same stored passage.
   const askCommand=(text='Why this vector?')=>aliceBook('reader_turns','ask',0,{}, {...passage,question:text});
@@ -151,7 +152,8 @@ try {
   const exact=askCommand('Explain: why this vector?');
   const askedAsQuestion=await ask('question',exact);
   const ordinary=(await next()).event;
-  assert.deepEqual([ordinary.id,ordinary.kind,ordinary.question],[askedAsQuestion.changed[0].id,'question',exact.patch.question]);
+  assert.deepEqual([ordinary.id,ordinary.kind,ordinary.question,ordinary.version],
+    [askedAsQuestion.changed[0].id,'question',exact.patch.question,askedAsQuestion.changed[0].version]);
   assert.deepEqual(await ask('question',exact),askedAsQuestion);
   assert.equal((await ask('explain',exact)).status,'conflict');
   await app('reader_turns','cancel',ordinary.version,{id:ordinary.id});
@@ -168,7 +170,7 @@ try {
     assert.deepEqual(event.anchor,quote);
     await app('reader_turns','cancel',event.version,{id:event.id});
   }
-  await app('reader_positions','set',1,{}, {...passage,section_id:second.id});
+  await app('reader_positions','set',initialPosition.changed[0].version,{}, {...passage,section_id:second.id});
   const moved=await next();
   assert.deepEqual(moved.event,{kind:'move',sectionId:second.id,layer:'original'});
   assert.equal((await sqlConnector(handoff.code,{operation:'next',cursor:moved.cursor})).event,null);
@@ -181,7 +183,7 @@ try {
   const asked=await ask('visualise');
   const turnId=asked.changed[0].id;
   const pending=(await next(moved.cursor)).event;
-  assert.deepEqual([pending.id,pending.version],[turnId,1]);
+  assert.deepEqual([pending.id,pending.version],[turnId,asked.changed[0].version]);
   const turnCommand=(operation,expectedVersion,patch={},id=turnId)=>({schemaVersion:1,
     resource:'reader_turns',operation,operationId:randomUUID(),expectedVersion,target:{id},patch});
   const claimCommand=turnCommand('claim',pending.version);
@@ -218,11 +220,11 @@ try {
     await firstClaim;
   } else {
     claimed=await sqlConnector(handoff.code,claimCommand);
-    assert.equal((await sqlConnector(handoff.code,turnCommand('claim',1))).status,'conflict');
+    assert.equal((await sqlConnector(handoff.code,turnCommand('claim',pending.version))).status,'conflict');
   }
   assert.equal(claimed.status,'claimed');
   assert.deepEqual(await sqlConnector(handoff.code,claimCommand),claimed);
-  assert.equal((await sqlConnector(handoff.code,{...claimCommand,expectedVersion:2})).status,'conflict');
+  assert.equal((await sqlConnector(handoff.code,{...claimCommand,expectedVersion:claimed.version})).status,'conflict');
   const lease=claim=>({claimId:claim.claimId,generation:claim.generation});
   const toolWrite=command=>connector.write({command:{...command,patch:{...command.patch,handoff:handoff.code}}});
   const future=turnCommand('renew',claimed.version+1,lease(claimed));
@@ -230,7 +232,7 @@ try {
   assert.equal(recordedConflict.status,'conflict');
   assert.equal((await toolWrite({...future,expectedVersion:claimed.version})).status,'conflict');
   const renewed=await toolWrite(turnCommand('renew',claimed.version,lease(claimed)));
-  assert.equal(renewed.version,3);
+  assert.equal(renewed.version,future.expectedVersion);
   assert.deepEqual(await toolWrite(future),recordedConflict);
   await f.q("update public.reader_connector_claims set expires_at=clock_timestamp()-interval '1 second' where turn_id=$1",[turnId]);
   await assert.rejects(toolWrite(turnCommand('renew',renewed.version,lease(renewed))),/expired or unavailable/);
@@ -287,7 +289,7 @@ try {
       const pending=f.db.transaction(async client=>{
         await client.query('set local role service_role');
         claimant.resolve(client.processID);
-        return client.query(connectSql,[alice.owner,aliceHash,code,turnCommand('claim',1,{},turn)]);
+        return client.query(connectSql,[alice.owner,aliceHash,code,turnCommand('claim',turn.version,{},turn.id)]);
       }).then(()=>null,error=>{claimant.reject(error);return error.code;});
       try {
         const pid=await claimant.promise;
@@ -309,11 +311,11 @@ try {
     await raceSource(otherBook,async client=>{
       await client.query('delete from public.sources where user_id=$1 and id=$2',[alice.owner,otherBook]);
       await client.query('update public.settings set connector_last_seen_at=now() where user_id=$1',[alice.owner]);
-    },otherGrant.code,otherTurn.changed[0].id);
-    const rotationTurn=(await ask('question')).changed[0].id;
+    },otherGrant.code,otherTurn.changed[0]);
+    const rotationTurn=(await ask('question')).changed[0];
     await raceSource(book,client=>client.query(rotateSql,[alice.owner,newSecret]),rotating.code,rotationTurn);
-    assert.equal(await f.value('select state as value from public.reader_turns where id=$1',[rotationTurn]),'waiting');
-    assert.equal(await f.value('select count(*)::int as value from public.reader_connector_claims where turn_id=$1',[rotationTurn]),0);
+    assert.equal(await f.value('select state as value from public.reader_turns where id=$1',[rotationTurn.id]),'waiting');
+    assert.equal(await f.value('select count(*)::int as value from public.reader_connector_claims where turn_id=$1',[rotationTurn.id]),0);
   } else {
     await f.q(rotateSql,[alice.owner,newSecret]);
   }
