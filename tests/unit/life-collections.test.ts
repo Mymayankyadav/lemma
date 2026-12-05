@@ -8,7 +8,7 @@ it('quotes CSV text and makes formula-like website data inert in spreadsheets', 
   expect(httpUrl('https://user:password@example.test')).toBeUndefined();
 });
 
-it('exports declared columns in order with native numbers, booleans and empty cells', () => {
+it('exports declared columns in order and distinguishes null from empty text', () => {
   const columns = [
     {name: 'Width (cm)', key: 'width_cm', type: 'number'},
     {name: 'Reviewed', key: 'reviewed', type: 'boolean'},
@@ -18,9 +18,9 @@ it('exports declared columns in order with native numbers, booleans and empty ce
   expect(collectionCsv([
     {position: 1, title: 'Undeclared title', url: null, note: 'Legacy note',
       data: {source: '@field', width_cm: -12.5, reviewed: false, note: null}},
-    {position: 2, title: null, url: null, note: 'Legacy note', data: {width_cm: 0, reviewed: true}},
+    {position: 2, title: null, url: null, note: 'Legacy note', data: {width_cm: 0, reviewed: true, note: ''}},
   ], columns))
-    .toBe('Width (cm),Reviewed,"\'=Source, label",Note\r\n-12.5,false,"\'@field",""\r\n0,true,"",""\r\n');
+    .toBe('Width (cm),Reviewed,"\'=Source, label",Note\r\n-12.5,false,"\'@field",\r\n0,true,,""\r\n');
 });
 
 it('exports exact database numbers beyond JavaScript precision', () => {
