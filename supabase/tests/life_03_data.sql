@@ -1,0 +1,84 @@
+begin;
+set local role authenticated;
+select life_test.claim('owner');
+create temp table activity_test(notification jsonb, mail jsonb, operation_id uuid);
+insert into activity_test values (jsonb_build_object(
+  'operationId',gen_random_uuid(),'resource','life_activity_items','operation','save',
+  'patch',jsonb_build_object('kind','order','dedupe_key','shop.example:order-42','title','Order on its way')
+),jsonb_build_object(
+  'operationId',gen_random_uuid(),'resource','life_mail_messages','operation','save',
+  'patch',jsonb_build_object('message_key','mail-1','dedupe_key','shop.example:order-42','subject','Order confirmed')
+),gen_random_uuid());
+select life_test.ok((public.life_command(notification)->>'status') = 'applied','notification command') from activity_test;
+select life_test.ok((public.life_command(mail)->>'status') = 'applied','mail command') from activity_test;
+select life_test.ok((select count(*) from public.life_activity_items) = 1
+  and (select count(*) from public.life_activity_items a join public.life_mail_messages m using (user_id,dedupe_key)) = 1
+  and exists(select 1 from public.life_activity_items where title = 'Order on its way'),'notification and mail merge on owner/key');
+select life_test.ok(public.life_command(notification) = public.life_command(notification),'same command replays receipt') from activity_test;
+select life_test.ok((public.life_command(notification ||
+  jsonb_build_object('patch',(notification->'patch') || '{"title":"Different"}')) ->> 'status') = 'conflict',
+  'operation id reused with different payload is refused') from activity_test;
+select life_test.ok((select count(*) from public.command_receipts
+  where trusted_writer_version = 1 and user_id = life_test.id('owner') and resource in ('life_activity_items','life_mail_messages')) = 2,
+  'trusted receipts recorded once');
+
+do $$
+declare
+  observed_at timestamptz := transaction_timestamp();
+  item_key text;
+  notification jsonb;
+  mail jsonb;
+begin
+  foreach item_key in array array['notification-first','mail-first'] loop
+    notification := jsonb_build_object('operationId',gen_random_uuid(),'resource','life_activity_items','operation','save',
+      'patch',jsonb_build_object('kind','order','dedupe_key',item_key,'title','Order on its way',
+        'occurred_at',observed_at - interval '1 hour','expires_at',observed_at + interval '3 days'));
+    mail := jsonb_build_object('operationId',gen_random_uuid(),'resource','life_mail_messages','operation','save',
+      'patch',jsonb_build_object('message_key',item_key,'dedupe_key',item_key,'subject','Order confirmed',
+        'received_at',observed_at,'expires_at',observed_at + interval '2 days'));
+    if item_key = 'notification-first' then perform public.life_command(notification); end if;
+    perform public.life_command(mail);
+    if item_key = 'mail-first' then perform public.life_command(notification); end if;
+  end loop;
+  perform life_test.ok((select count(*) from public.life_activity_items
+    where dedupe_key in ('notification-first','mail-first') and kind = 'order' and title = 'Order on its way'
+      and occurred_at = observed_at and expires_at = observed_at + interval '3 days') = 2,
+    'either arrival order keeps the notification title, latest observation, and longest expiry');
+end
+$$;
+
+select life_test.ok((public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_sources','operation','save','patch','{"kind":"manual","label":"My sources"}'::jsonb))->>'status') = 'applied'
+  and (public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_sites','operation','save','patch','{"origin":"https://shop.example","label":"Shop"}'::jsonb))->>'status') = 'applied',
+  'owner saves source and site with receipts');
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_sites','operation','save','patch',jsonb_build_object('label','Longest origin',
+    'origin','https://' || repeat(repeat('a',63) || '.',3) || repeat('b',61) || ':65535')))->>'status' = 'applied',
+  'accept the maximum canonical hostname and port');
+select life_test.denies(format($sql$ select public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_sites','operation','save','patch',jsonb_build_object('origin',%L,'label','Invalid origin'))) $sql$, origin),
+  '23514') from unnest(array['https://shop.example:443','https://shop.example:65536','https://127.0.0.1']) entries(origin);
+select life_test.denies('update public.life_sources set enabled=true');
+select life_test.denies('delete from public.life_mail_messages');
+
+select life_test.claim('other');
+select life_test.ok((select count(*) from public.life_activity_items) = 0
+  and (select count(*) from public.life_mail_messages) = 0
+  and (select count(*) from public.life_sources) = 0
+  and (select count(*) from public.life_sites) = 0,'other owner cannot see any of the four tables');
+select life_test.claim('owner',true);
+select life_test.ok((select count(*) from public.life_activity_items) = 0,'OAuth cannot read owner activity');
+select life_test.denies('select public.life_command(notification) from activity_test');
+
+reset role;
+insert into public.life_activity_items(user_id,dedupe_key,kind,title,occurred_at,expires_at)
+  values (life_test.id('owner'),'expired','note','Expired',statement_timestamp()-interval '2 days',statement_timestamp()-interval '1 day');
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(not exists(select 1 from public.life_activity_items where dedupe_key = 'expired'),'expired activity is hidden');
+reset role;
+select lemma_life.purge_expired_data();
+select life_test.ok(not exists(select 1 from public.life_activity_items where dedupe_key = 'expired'),'expired activity is purged');
+rollback;
+\echo OS-L7 activity, mail, expiry, receipts and RLS passed
