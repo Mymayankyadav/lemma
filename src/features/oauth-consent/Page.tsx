@@ -1,8 +1,8 @@
 import {useEffect, useRef, useState} from 'react'
 import {ConsentForm} from './ConsentForm'
-import {authorizationId, clearPriorApproval, decideConsent, displayClientName, lifeScopes, loadConsent, signInForConsent, writeLifeConsent} from './consent'
+import {authorizationId, decideConsent, lifeScopes, loadConsent, signInForConsent, writeLifeConsent} from './consent'
 
-type Content = Awaited<ReturnType<typeof loadConsent>> | {kind: 'loading' | 'unavailable' | 'reset'}
+type Content = Awaited<ReturnType<typeof loadConsent>> | {kind: 'loading' | 'unavailable'}
 
 export default function ConsentPage() {
   const [id] = useState(() => authorizationId(window.location.search))
@@ -25,11 +25,11 @@ export default function ConsentPage() {
     return () => { current = false }
   }, [id])
 
-  async function act(action: () => Promise<void>) {
+  async function signIn(id: string) {
     setPending(true)
     setFailed(false)
     try {
-      await action()
+      await signInForConsent(id)
     } catch {
       setPending(false)
       setFailed(true)
@@ -40,7 +40,7 @@ export default function ConsentPage() {
     <p className="oauth-brand">Lemma</p>
     {content.kind === 'request' ? <ConsentForm request={content.request} scopes={lifeScopes} decide={async scopes => {
       if (scopes === null) {
-        const redirect = await decideConsent(content.request, false)
+        const redirect = await decideConsent(content.request, false, content.preapprovedRedirect)
         window.location.replace(redirect.href)
         return
       }
@@ -50,7 +50,7 @@ export default function ConsentPage() {
         await writeLifeConsent(content.request, scopes, false)
         prepared.current = true
       }
-      approvedRedirect.current ??= await decideConsent(content.request, true)
+      approvedRedirect.current ??= await decideConsent(content.request, true, content.preapprovedRedirect)
       await writeLifeConsent(content.request, scopes, true)
       window.location.replace(approvedRedirect.current.href)
     }} /> : <>
@@ -59,18 +59,9 @@ export default function ConsentPage() {
       {content.kind === 'unavailable' && <p role="alert">This authorization request is unavailable. Return to the app and start again.</p>}
       {content.kind === 'sign-in' && id && <>
         <p>Sign in to review the app and choose its permissions.</p>
-        <button type="button" className="oauth-primary" disabled={pending} onClick={() => void act(() => signInForConsent(id))}>Continue with Google</button>
+        <button type="button" className="oauth-primary" disabled={pending} onClick={() => void signIn(id)}>Continue with Google</button>
         {failed && <p role="alert">Couldn't start sign-in. Try again.</p>}
       </>}
-      {content.kind === 'restart' && <>
-        <p>Supabase has an earlier approval for <bdi>{displayClientName(content.prior.clientName)}</bdi>. Clearing it removes this app’s standing permissions and ends its current sessions. Start a new request to choose permissions again.</p>
-        <button type="button" className="oauth-primary" disabled={pending || failed} onClick={() => void act(async () => {
-          await clearPriorApproval(content.prior)
-          setContent({kind: 'reset'})
-        })}>Clear earlier approval</button>
-        {failed && <p role="alert">Couldn't clear this approval. Start a new request from the app.</p>}
-      </>}
-      {content.kind === 'reset' && <p role="status">Approval cleared. Return to the app to start a new request.</p>}
     </>}
   </main>
 }

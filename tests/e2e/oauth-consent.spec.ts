@@ -91,18 +91,18 @@ test('Life OAuth consent issues a PKCE code only after grants are saved, or deni
     const code = result.searchParams.get('code')
     expect(code).toBeTruthy()
 
-    const exchange = (verifier: string) => request.post(`${authUrl}/oauth/token`, {form: {
+    const exchange = (authCode: string, verifier: string) => request.post(`${authUrl}/oauth/token`, {form: {
       client_id: approvedClient, grant_type: 'authorization_code', redirect_uri: callback,
-      code: code!, code_verifier: verifier,
+      code: authCode, code_verifier: verifier,
     }})
-    expect((await exchange(randomBytes(48).toString('base64url'))).ok()).toBeFalsy()
-    const tokens = await exchange(first.verifier)
+    expect((await exchange(code!, randomBytes(48).toString('base64url'))).ok()).toBeFalsy()
+    const tokens = await exchange(code!, first.verifier)
     expect(tokens.ok()).toBeTruthy()
     const {access_token: clientToken} = await tokens.json()
     const claims = JSON.parse(Buffer.from(clientToken.split('.')[1], 'base64url').toString('utf8'))
     expect(claims.client_id).toBe(approvedClient)
     expect(claims.sub).toBe(session.user.id)
-    expect((await exchange(first.verifier)).ok()).toBeFalsy()
+    expect((await exchange(code!, first.verifier)).ok()).toBeFalsy()
 
     const grants = await request.get(`${stack.origin}/rest/v1/life_grants?select=scope&order=scope`, {
       headers: {Authorization: `Bearer ${session.access_token}`},
@@ -115,37 +115,24 @@ test('Life OAuth consent issues a PKCE code only after grants are saved, or deni
     expect(stack.query('select label from public.life_clients')).toBe('Life PKCE client')
 
     // Reused provider consent must return to explicit review before sending a code.
+    const providerApproval = stack.query('select granted_at::text from auth.oauth_consents where revoked_at is null')
     const returning = authorize(approvedClient)
     await page.goto(returning.url)
-    await expect(page.getByRole('button', {name: 'Clear earlier approval'})).toBeVisible()
+    await expect(page.getByRole('heading', {name: 'Connect Life PKCE client to Lemma'})).toBeVisible()
+    await expect(page.getByText(callback, {exact: true})).toBeVisible()
+    await expect(page.getByText('email, profile', {exact: true})).toBeVisible()
     await expect(page).toHaveURL(url => url.href.startsWith(`${consent}?authorization_id=`))
-    expect(stack.query('select count(*) from public.life_grants')).toBe('2')
-    await page.getByRole('button', {name: 'Clear earlier approval'}).click()
-    await expect(page.getByRole('status')).toContainText('Approval cleared')
-    const reduced = authorize(approvedClient)
-    await page.goto(reduced.url)
+    expect(stack.query('select count(*) from public.life_grants where revoked_at is null')).toBe('2')
     await page.getByRole('checkbox', {name: /Connect to Lemma Browser/}).uncheck()
     await page.getByRole('button', {name: 'Allow access'}).click()
     await expect(page).toHaveURL(url => url.pathname === '/oauth-test-client/callback')
-    expect(new URL(page.url()).searchParams.get('state')).toBe(reduced.state)
+    const repeated = new URL(page.url())
+    expect(repeated.searchParams.get('state')).toBe(returning.state)
+    const repeatedCode = repeated.searchParams.get('code')
+    expect(repeatedCode).toBeTruthy()
+    expect((await exchange(repeatedCode!, returning.verifier)).ok()).toBeTruthy()
     expect(stack.query('select count(*) from public.life_grants where revoked_at is null')).toBe('0')
-
-    // This time the ledger fails before it writes. If the owner reloads or starts
-    // a fresh OAuth request, the provider's remembered consent cannot yield a code.
-    const interrupted = authorize(deniedClient)
-    await page.goto(interrupted.url)
-    await expect(page.getByRole('heading', {name: 'Connect Denied PKCE client to Lemma'})).toBeVisible()
-    await page.route('**/rest/v1/rpc/life_record_oauth_consent', route =>
-      route.fulfill({status: 503, json: {message: 'Fixture blocked the write'}}), {times: 1})
-    await page.getByRole('button', {name: 'Allow access'}).click()
-    await expect(page.getByRole('alert')).toContainText("Couldn't finish this decision")
-    await page.reload()
-    await expect(page.getByRole('button', {name: 'Clear earlier approval'})).toBeVisible()
-    await page.goto(authorize(deniedClient).url)
-    await expect(page.getByRole('button', {name: 'Clear earlier approval'})).toBeVisible()
-    await expect(page).toHaveURL(url => url.href.startsWith(`${consent}?authorization_id=`))
-    await page.getByRole('button', {name: 'Clear earlier approval'}).click()
-    await expect(page.getByRole('status')).toContainText('Approval cleared')
+    expect(stack.query('select granted_at::text from auth.oauth_consents where revoked_at is null')).toBe(providerApproval)
 
     const denied = authorize(deniedClient)
     await page.goto(denied.url)
@@ -156,6 +143,30 @@ test('Life OAuth consent issues a PKCE code only after grants are saved, or deni
     expect(refusal.searchParams.get('error')).toBe('access_denied')
     expect(refusal.searchParams.get('state')).toBe(denied.state)
     expect(refusal.searchParams.get('code')).toBeNull()
+    expect(stack.query("select count(*) from auth.oauth_authorizations where status = 'denied'")).toBe('1')
+
+    // After an interrupted write, the old request cannot return a code. A fresh
+    // request starts a new scope review using the provider's previous identity consent.
+    const interrupted = authorize(deniedClient)
+    await page.goto(interrupted.url)
+    await expect(page.getByRole('heading', {name: 'Connect Denied PKCE client to Lemma'})).toBeVisible()
+    await page.route('**/rest/v1/rpc/life_record_oauth_consent', route =>
+      route.fulfill({status: 503, json: {message: 'Fixture blocked the write'}}), {times: 1})
+    await page.getByRole('button', {name: 'Allow access'}).click()
+    await expect(page.getByRole('alert')).toContainText("Couldn't finish this decision")
+    await page.reload()
+    await expect(page.getByRole('alert')).toContainText('Return to the app and start again')
+    const resumed = authorize(deniedClient)
+    await page.goto(resumed.url)
+    await expect(page.getByRole('heading', {name: 'Connect Denied PKCE client to Lemma'})).toBeVisible()
+    await expect(page).toHaveURL(url => url.href.startsWith(`${consent}?authorization_id=`))
+    await page.getByRole('button', {name: 'Deny', exact: true}).click()
+    await expect(page).toHaveURL(url => url.pathname === '/oauth-test-client/callback')
+    const resumedRefusal = new URL(page.url())
+    expect(resumedRefusal.searchParams.get('error')).toBe('access_denied')
+    expect(resumedRefusal.searchParams.get('state')).toBe(resumed.state)
+    expect(resumedRefusal.searchParams.get('code')).toBeNull()
+    expect(stack.query('select count(*) from auth.oauth_consents where revoked_at is null')).toBe('2')
     expect(stack.query('select count(*) from public.life_clients')).toBe('1')
     expect(stack.query('select count(*) from public.life_grants')).toBe('2')
   } finally {
