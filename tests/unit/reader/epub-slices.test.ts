@@ -20,7 +20,7 @@ it('sanitizes bounded slices and restores nesting, entities, and MathML across s
     paragraphs +
     '<p data-lemma-epub-slice="123" id="formula"><m:math xmlns:m="http://www.w3.org/1998/Math/MathML"><m:mrow>' +
     formula.replace(/<(\/?)mn>/g, '<$1m:mn>') +
-    '</m:mrow></m:math></p>' +
+    '</m:mrow><m:mtext><b xmlns="http://www.w3.org/1999/xhtml">Bold</b></m:mtext></m:math></p>' +
     '<p id="safe" onclick="ignored()">Content<script>UNWANTED</script> after a script.</p>' +
     '</section></body></html>'
 
@@ -46,6 +46,8 @@ it('sanitizes bounded slices and restores nesting, entities, and MathML across s
   expect(tree.find((node) => node.attrs.id === 'code')!.children.join('')).toBe(lines.replace('&amp;', '&'))
   const math = tree.find((node) => node.tag === 'math')!
   expect(math.mathml).toContain('<mrow>' + formula + '</mrow>')
+  const restored = new DOMParser().parseFromString(math.mathml!, 'application/xml')
+  expect(restored.getElementsByTagName('b')[0]?.namespaceURI).toBe('http://www.w3.org/1999/xhtml')
   expect(tree.find((node) => node.attrs.id === 'safe')).toMatchObject({ children: ['Content after a script.'] })
   expect(JSON.stringify(result)).not.toMatch(/onclick|UNWANTED|"sliceId"/)
 })
@@ -70,5 +72,30 @@ it('bounds package XML parsing while preserving the ordered manifest', async () 
       .filter((node) => node.tag === 'item')
       .map((node) => node.attrs.id),
   ).toEqual(items.map((_, i) => 'ref-' + i))
+  expect(warnings).toEqual([])
+})
+
+it('preserves one newline when a CRLF pair crosses a slice boundary', async () => {
+  const before = 'Z'.repeat(16231)
+  const after = 'Y'.repeat(500)
+  const source =
+    '<html xmlns="http://www.w3.org/1999/xhtml"><body><pre>' + before + '\r\n' + after + '</pre></body></html>'
+  const sizes: number[] = []
+  const warnings: string[] = []
+  const result = await readEpubEntry(
+    'html',
+    source,
+    (kind, slice, marker) => {
+      sizes.push(slice.length)
+      return readEpubMarkup(kind, slice, marker)
+    },
+    (warning) => warnings.push(warning),
+  )
+  expect(sizes).toHaveLength(2)
+  expect(
+    elements(result.root!)
+      .find((node) => node.tag === 'pre')
+      ?.children.join(''),
+  ).toBe(before + '\n' + after)
   expect(warnings).toEqual([])
 })

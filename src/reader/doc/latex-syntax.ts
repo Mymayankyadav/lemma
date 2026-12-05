@@ -24,6 +24,16 @@ export class TexCursor {
   }
 
   argument(open: '{' | '[' = '{'): string | undefined {
+    const range = this.argumentRange(open)
+    return range && this.source.slice(...range)
+  }
+
+  argumentCursor(open: '{' | '[' = '{'): TexCursor | undefined {
+    const range = this.argumentRange(open)
+    return range && this.slice(...range)
+  }
+
+  private argumentRange(open: '{' | '['): [number, number] | undefined {
     let start = this.index
     while (/\s/.test(this.source[start] ?? '')) start++
     if (this.source[start] !== open) return
@@ -49,7 +59,7 @@ export class TexCursor {
       if (character === open && ++depth > 100) return
       if (character === close && --depth === 0) {
         this.index = end + 1
-        return this.source.slice(start + 1, end)
+        return [start + 1, end]
       }
     }
   }

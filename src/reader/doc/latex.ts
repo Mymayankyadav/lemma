@@ -63,7 +63,7 @@ interface Theorem {
 }
 
 type LabelBlock = { block: ReaderBlock; number?: string; name?: string; title?: string }
-type PendingFootnote = { key: string; number: string; source: string }
+type PendingFootnote = { key: string; number: string; source: TexCursor }
 
 const ignoredCommands = new Set([
   'documentclass',
@@ -286,7 +286,7 @@ class LatexReader {
 
     let content: ReaderInline[] = []
     let footnotes: PendingFootnote[] = []
-    const footnote = (source: string) => {
+    const footnote = (source: TexCursor) => {
       const number = String(++this.#footnotes)
       const key = 'footnote:' + number
       footnotes.push({ key, number, source })
@@ -308,7 +308,7 @@ class LatexReader {
         builder.target(block, [note.key], { number: note.number })
         const previous = this.#lastLabel
         this.#lastLabel = { block, number: note.number, name: 'Footnote' }
-        this.parse(new TexCursor(note.source), file, { visible, depth: depth + 1, parent: blocks })
+        this.parse(note.source, file, { visible, depth: depth + 1, parent: blocks })
         this.#lastLabel = previous
       }
     }
@@ -337,7 +337,7 @@ class LatexReader {
       }
       if (token[0] === '{') {
         cursor.index--
-        const argument = cursor.argument()
+        const argument = cursor.argumentCursor()
         if (argument === undefined) {
           builder.warn('Unclosed LaTeX group.')
           cursor.index++
@@ -576,18 +576,18 @@ class LatexReader {
     if (command === 'DeclareMathOperator') {
       this.builder.document.macros[name] = '\\operatorname' + (starred ? '*' : '') + '{' + body + '}'
     } else {
-      // KaTeX infers the arity of a string macro from its placeholders.
-      // Mention any unused arguments in a discarded expansion.
-      const arity = count?.trim()
-      if (arity !== undefined && !/^[0-9]$/.test(arity))
-        this.builder.warn('Invalid LaTeX macro arity for ' + name + '.')
+      // KaTeX infers the arity of string macros from their placeholders.
+      // Consume unused arguments before the body so its last command can still take following input.
+      const declared = count?.trim()
+      const validArity = declared !== undefined && /^[0-9]$/.test(declared)
+      if (declared !== undefined && !validArity) this.builder.warn('Invalid LaTeX macro arity for ' + name + '.')
+      const arity = validArity ? Number(declared) : 0
       const argumentsUsed = body.replace(/##/g, '')
-      let expansion = body
-      const arityValue = arity !== undefined && /^[0-9]$/.test(arity) ? Number(arity) : 0
-      for (let i = 1; i <= arityValue; i++) {
-        if (!argumentsUsed.includes('#' + i)) expansion += '\\@firstoftwo{}{#' + i + '}'
+      let unused = ''
+      for (let i = 1; i <= arity; i++) {
+        if (!argumentsUsed.includes('#' + i)) unused += '#' + i
       }
-      this.builder.document.macros[name] = expansion
+      this.builder.document.macros[name] = unused ? '\\@firstoftwo{}{' + unused + '}' + body : body
     }
   }
 

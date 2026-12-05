@@ -1,4 +1,4 @@
-import { EPUB_MARKUP_CHARS, MATHML_NAMESPACE, escapeXml } from './epub-markup'
+import { EPUB_MARKUP_CHARS, MATHML_NAMESPACE, XHTML_NAMESPACE, escapeXml } from './epub-markup'
 import type { EpubChild, EpubMarkup, EpubNode, ReadEpubMarkup } from './epub-markup'
 
 const MAX_TOKENS = 240
@@ -218,15 +218,29 @@ function xmlText(node: EpubChild): string {
   return typeof node === 'string' ? node : node.children.map(xmlText).join('')
 }
 
-function serializeMath(node: EpubChild): string {
+function serializeMath(node: EpubChild, parentNamespace?: string): string {
   if (typeof node === 'string') return escapeXml(node)
-  const attrs = Object.entries(node.attrs).map(([key, value]) => ' ' + key + '="' + escapeXml(value) + '"')
-  return '<' + node.tag + attrs.join('') + '>' + node.children.map(serializeMath).join('') + '</' + node.tag + '>'
+  const namespace = node.mathNamespace ? MATHML_NAMESPACE : XHTML_NAMESPACE
+  const { xmlns: _originalNamespace, ...attributes } = node.attrs
+  if (namespace !== parentNamespace) attributes.xmlns = namespace
+  if (Object.keys(attributes).some((key) => key.startsWith('xlink:'))) {
+    attributes['xmlns:xlink'] = 'http://www.w3.org/1999/xlink'
+  }
+  const attrs = Object.entries(attributes).map(([key, value]) => ' ' + key + '="' + escapeXml(value) + '"')
+  return (
+    '<' +
+    node.tag +
+    attrs.join('') +
+    '>' +
+    node.children.map((child) => serializeMath(child, namespace)).join('') +
+    '</' +
+    node.tag +
+    '>'
+  )
 }
 
 function keepMath(node: EpubNode) {
   if (node.tag === 'math' && node.mathNamespace) {
-    node.attrs.xmlns = MATHML_NAMESPACE
     node.mathml = serializeMath(node)
     node.mathText = xmlText(node).replace(/\s+/g, ' ').trim()
     node.children = []
@@ -241,6 +255,8 @@ export async function readEpubEntry(
   dom: ReadEpubMarkup,
   warn: Warn,
 ): Promise<EpubMarkup> {
+  // Normalize literal line endings before a boundary can split a CRLF pair.
+  source = source.replace(/\r\n?/g, '\n')
   // Never accept a stitching key that originated in the imported book.
   let marker = 'data-lemma-epub-slice'
   const seen = new Set<string>()

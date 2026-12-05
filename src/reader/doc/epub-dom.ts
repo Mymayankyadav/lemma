@@ -1,10 +1,9 @@
 import DOMPurify from 'dompurify'
-import { EPUB_MARKUP_CHARS, MATHML_NAMESPACE as MATHML } from './epub-markup'
+import { EPUB_MARKUP_CHARS, MATHML_NAMESPACE as MATHML, XHTML_NAMESPACE as XHTML } from './epub-markup'
 import type { EpubMarkup, EpubNode, ReadEpubMarkup } from './epub-markup'
 
 const MAX_DOM_DEPTH = 90
 const MAX_DOM_NODES = 4_096
-const XHTML = 'http://www.w3.org/1999/xhtml'
 const XMLNS = 'http://www.w3.org/2000/xmlns/'
 
 /** The HTML parser only assigns the MathML namespace to unprefixed math tags. */

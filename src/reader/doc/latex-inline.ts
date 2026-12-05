@@ -4,7 +4,7 @@ import { safeLink } from './paths'
 import type { ReaderInline, ReferenceStyle } from './types'
 
 export const MAX_TEX_DEPTH = 40
-type Footnote = (source: string) => ReaderInline
+type Footnote = (source: TexCursor) => ReaderInline
 
 const symbols: Readonly<Record<string, string>> = {
   '%': '%',
@@ -62,19 +62,20 @@ export const texReferenceCommands: Readonly<Record<string, ReferenceStyle>> = {
 }
 
 export function inlineTex(
-  source: string,
+  input: string | TexCursor,
   builder: DocumentBuilder,
   depth = 0,
   footnote?: Footnote,
 ): ReaderInline[] {
+  const cursor = typeof input === 'string' ? new TexCursor(input) : input
+  const { source } = cursor
   if (depth >= MAX_TEX_DEPTH) {
     builder.warn('LaTeX nesting limit reached.')
-    return textInline(source)
+    return textInline(source.slice(cursor.index))
   }
-  const cursor = new TexCursor(source)
   const result: ReaderInline[] = []
   const next = /[\\$~{}]/g
-  for (let start = 0; start < source.length; start = cursor.index) {
+  for (let start = cursor.index; start < source.length; start = cursor.index) {
     next.lastIndex = start
     const token = next.exec(source)
     result.push(...textInline(source.slice(start, token?.index ?? source.length)))
@@ -97,7 +98,7 @@ export function inlineTex(
     } else if (token[0] === '~') result.push(...textInline(' '))
     else if (token[0] === '{') {
       cursor.index--
-      const group = cursor.argument()
+      const group = cursor.argumentCursor()
       if (group !== undefined) result.push(...inlineTex(group, builder, depth + 1, footnote))
       else {
         cursor.index++
@@ -129,7 +130,7 @@ export function texInlineCommand(
     return textInline('\\' + command)
   }
   if (emphasis.has(command)) {
-    const argument = cursor.argument()
+    const argument = cursor.argumentCursor()
     if (argument === undefined) return textInline('\\' + command)
     const content = inlineTex(argument, builder, depth + 1, footnote)
     if (command === 'texttt') return [{ type: 'code', text: plainText(content) }]
@@ -164,14 +165,14 @@ export function texInlineCommand(
   if (command === 'href' || command === 'url') {
     const argument = cursor.argument()
     if (argument === undefined) return textInline('\\' + command)
-    const label = command === 'href' ? cursor.argument() : undefined
+    const label = command === 'href' ? cursor.argumentCursor() : undefined
     const content = label === undefined ? textInline(argument) : inlineTex(label, builder, depth + 1, footnote)
     const href = safeLink(argument)
     return href ? [{ type: 'link', href, content }] : content
   }
   if (command === 'footnote' && footnote) {
     cursor.argument('[')
-    const source = cursor.argument()
+    const source = cursor.argumentCursor()
     if (source !== undefined) return [footnote(source)]
   }
 

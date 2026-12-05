@@ -261,6 +261,7 @@ b$ from another \(c
 \newcommand{\firstofpair}[2]{#1}
 \newcommand{\third}[3]{#3}
 \newcommand{\oneword}[1]{q}
+\newcommand{\choosefirst}[2]{\frac{#1}}
 \begin{document}
 $\firstofpair{x}{y}+\third{a}{b}{z}+\oneword{t}$
 \end{document}`
@@ -272,6 +273,9 @@ $\firstofpair{x}{y}+\third{a}{b}{z}+\oneword{t}$
       const rendered = katex.renderToString(math.tex, { macros, output: 'html' })
       const node = new DOMParser().parseFromString(rendered, 'text/html')
       expect(node.body.textContent).toBe('x+z+q')
+      const renderedFraction = katex.renderToString('\\choosefirst{a}{b}{c}', { macros, output: 'mathml' })
+      const fraction = new DOMParser().parseFromString(renderedFraction, 'text/html').querySelector('mfrac')
+      expect(Array.from(fraction!.children, (child) => child.textContent)).toEqual(['a', 'c'])
     }
     expect(doc.warnings).toEqual([])
   })
@@ -291,6 +295,10 @@ $\firstofpair{x}{y}+\third{a}{b}{z}+\oneword{t}$
     expect(doc.assets['book/figures/dot.png']).toMatchObject({ mediaType: 'image/png' })
     expect(doc.assets['book/figures/dot.png'].bytes.slice(0, 4)).toEqual(new Uint8Array([137, 80, 78, 71]))
     expect(assertTarget(doc, 'cite:outer', 'paragraph')).toBeDefined()
+    expect(assertTarget(doc, 'footnote:1', 'footnote')).toMatchObject({
+      blocks: [expect.objectContaining({ type: 'figure', image: 'book/chapters/local.png' })],
+    })
+    expect(doc.assets['book/chapters/local.png']).toMatchObject({ mediaType: 'image/png' })
     expect(doc.warnings).toEqual(['Cyclic LaTeX include: book/paper.tex'])
   })
 
