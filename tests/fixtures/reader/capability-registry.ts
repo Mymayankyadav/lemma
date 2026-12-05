@@ -62,8 +62,8 @@ export const readerCapabilities = Object.entries(columns).map(([table, groups]) 
         classification: classification as ReaderColumnKind,
         appPath: 'src/data/reader.ts owner reads and reader_command',
         mcpPath: 'Reader connector access is scheduled in OS-L35',
-        exportPolicy: telemetry ? 'Owner export through additional_tables' : 'Owner export through lemma_undo_tables',
-        deletionPolicy: telemetry ? 'Owner purge or section cascade' : 'Owner purge, source cascade, and journal undo',
+        exportPolicy: 'Owner export through lemma_undo_tables',
+        deletionPolicy: telemetry ? 'Owner purge or reversible source cascade' : 'Owner purge, source cascade, and journal undo',
       }])
     )),
   };

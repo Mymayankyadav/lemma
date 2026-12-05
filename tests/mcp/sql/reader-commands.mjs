@@ -57,7 +57,7 @@ try {
     } else {
       assert.deepEqual(await f.q('select table_name,op from public.action_changes where action_no=$1',
         [receipt.actionNo]),[{table_name:resource,op:'insert'}],name);
-      await assert.rejects(f.undo(owner,receipt.actionNo),/unrecognized journal table/i);
+      await assert.rejects(f.undo(owner,receipt.actionNo),{code:'0A000', message:/audit-only/});
       assert.deepEqual(await snapshot(),after,name + ' has no undo');
     }
     return receipt;

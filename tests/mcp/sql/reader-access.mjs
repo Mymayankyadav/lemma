@@ -15,8 +15,7 @@ try {
     assert.deepEqual(registry, [{command_fn: 'reader_command', mcp_ok: false, schema: readerResources[table]}], table);
     assert.equal(await f.value('select relrowsecurity as value from pg_class where oid=$1::regclass', [table]), true, table);
     assert.equal(await f.value('select count(*)::int as value from lemma_export_private.resources where table_name=$1',[table]), 1, table);
-    assert.equal(await f.value('select count(*)::int as value from public.lemma_undo_tables where table_name=$1',[table]),
-      ['reader_positions','reader_progress'].includes(table) ? 0 : 1, table);
+    assert.equal(await f.value('select count(*)::int as value from public.lemma_undo_tables where table_name=$1',[table]),1,table);
     assert.equal(await f.value('select count(*)::int as value from pg_trigger where tgrelid=$1::regclass and tgname=$2',
       [table, 'lemma_account_delete_write_guard']), 1, table);
     for (const student of [alice,bob]) {
@@ -98,14 +97,18 @@ try {
   assert.equal(await f.value("select result->>'_request_sha256' is not null and result->>'_request' is null as value from public.command_receipts where operation_id=$1",
     [setCrash.operationId]),true);
 
+  const reading = () => Promise.all(['reader_positions','reader_progress'].map(table =>
+    f.q('select * from public.' + table + ' where user_id=$1',[bob.owner])));
+  const savedReading = await reading();
+  assert.deepEqual(savedReading.map(rows => rows.length),[1,1]);
   const sourceDelete = await f.as(bob.owner, async () => {
     await f.q('delete from public.sources where id=$1',[bob.book]);
     return f.value('select max(no)::int as value from public.actions where user_id=$1',[bob.owner]);
   });
   for (const table of tables) assert.equal(await f.value('select count(*)::int as value from public.' + table + ' where user_id=$1',[bob.owner]),0);
   const undoDelete = await f.undo(bob.owner,sourceDelete);
-  for (const table of tables) assert.equal(await f.value('select count(*)::int as value from public.' + table + ' where user_id=$1',[bob.owner]),
-    ['reader_positions','reader_progress'].includes(table) ? 0 : 1, table);
+  for (const table of tables) assert.equal(await f.value('select count(*)::int as value from public.' + table + ' where user_id=$1',[bob.owner]),1,table);
+  assert.deepEqual(await reading(),savedReading);
   await f.undo(bob.owner,undoDelete.as);
   for (const table of tables) assert.equal(await f.value('select count(*)::int as value from public.' + table + ' where user_id=$1',[bob.owner]),0);
   console.log('PASS reader ACLs, book ownership, trusted provenance and source cascade undo/redo');

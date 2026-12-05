@@ -373,16 +373,11 @@ begin
       execute format('create trigger reader_touch_version before update on public.%I
         for each row execute function public.reader_touch_version()', resource);
     end if;
-    -- Audit telemetry without making it independently reversible. Its
-    -- section FK prevents an outline undo from silently deleting it.
-    if resource in ('reader_positions','reader_progress') then
-      execute format('create trigger lemma_log_change after insert or update on public.%I
-        for each row execute function public.log_change()', resource);
-    else
-      execute format('create trigger lemma_log_change after insert or update or delete on public.%I
-        for each row execute function public.log_change()', resource);
-      insert into public.lemma_undo_tables(table_name) values (resource);
-    end if;
+    -- Source deletion journals its dependent rows, including reading data.
+    -- The history guard prevents undo of a standalone position or progress edit.
+    execute format('create trigger lemma_log_change after insert or update or delete on public.%I
+      for each row execute function public.log_change()', resource);
+    insert into public.lemma_undo_tables(table_name) values (resource);
   end loop;
 end
 $reader_acl$;
@@ -397,8 +392,6 @@ revoke insert, update, delete, truncate, references, trigger on public.reader_ch
 revoke insert, update, delete, truncate, references, trigger on public.reader_check_answers from public, anon, authenticated;
 revoke insert, update, delete, truncate, references, trigger on public.reader_plans from public, anon, authenticated;
 revoke insert, update, delete, truncate, references, trigger on public.reader_turns from public, anon, authenticated;
-
-insert into lemma_export_private.additional_tables(table_name) values ('reader_positions'), ('reader_progress');
 
 -- App/worker command contracts. The existing generic MCP surface stays disabled
 -- for reader resources until reader-specific connector authorization lands.
@@ -497,6 +490,16 @@ create function public.reader_history_undo_guard() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare ignored_section_fields constant text[] := array['structure_version','tsv'];
 begin
+  if exists (
+    select 1 from public.action_changes where action_no = new.undoes
+      and table_name in ('reader_positions','reader_progress')
+  ) and not exists (
+    select 1 from public.action_changes where action_no = new.undoes
+      and table_name not in ('reader_positions','reader_progress')
+  ) then
+    raise exception 'Reader position and progress edits are audit-only' using errcode = '0A000';
+  end if;
+
   if exists (
     select 1 from public.action_changes where action_no = new.undoes and table_name = 'reader_sections'
   ) then
@@ -888,7 +891,8 @@ begin
   -- The source row serializes command transactions for one book, including
   -- first writes to a natural key that has no row to lock yet.
   lock table public.reader_check_answers, public.reader_checks, public.reader_figures, public.reader_layers,
-    public.reader_marks, public.reader_plans, public.reader_sections, public.reader_turns in row exclusive mode;
+    public.reader_marks, public.reader_plans, public.reader_positions, public.reader_progress, public.reader_sections,
+    public.reader_turns in row exclusive mode;
   perform 1 from public.sources s where (s.user_id,s.id) = (owner_id, v_source_id) for no key update;
   if not found then raise exception 'Reader source not found' using errcode = 'P0002'; end if;
 

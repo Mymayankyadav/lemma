@@ -1,6 +1,7 @@
 import {createClient} from '@supabase/supabase-js';
 import {LemmaError} from './api';
 import {authGeneration, authOwner, authSignedOut} from './authBoundary';
+import {readDeviceSession} from './deviceSession';
 import {supabasePublishableKey, supabaseUrl} from './env';
 import type {
   ReaderBook, ReaderCheck, ReaderCheckAnswer, ReaderCommand, ReaderFigure, ReaderLayerRecord,
@@ -41,8 +42,13 @@ const fields: Record<Relation, string> = {
   reader_turns: sectionFields + ',layer,anchor,question,state,answer,answer_refs,figure_id,check_id',
 };
 
-function assertAccount(owner: string, generation: number) {
-  if (authSignedOut() || authGeneration() !== generation || (authOwner() !== null && authOwner() !== owner)) {
+function assertAccount(owner: string, generation: number, storedOwner: string | null) {
+  const currentGeneration = authGeneration();
+  const currentOwner = authOwner();
+  // The SDK can publish the saved account for the first time during getSession().
+  const restored = generation === 0 && currentGeneration === 1 && currentOwner === owner && storedOwner === owner;
+  if (authSignedOut() || (storedOwner !== null && storedOwner !== owner) ||
+      (currentGeneration !== generation && !restored) || (currentOwner !== null && currentOwner !== owner)) {
     throw new LemmaError('auth', 'The signed-in account changed.');
   }
 }
@@ -50,11 +56,12 @@ function assertAccount(owner: string, generation: number) {
 async function ownerClient() {
   const generation = authGeneration();
   if (authSignedOut()) throw new LemmaError('auth', 'Sign in to access the reader.');
+  const storedOwner = generation === 0 ? readDeviceSession()?.ownerId ?? null : null;
   const shared = (await import('./live/client')).liveClient();
   const {data: {session}, error} = await shared.auth.getSession();
   if (error || !session) throw new LemmaError('auth', 'Sign in to access the reader.');
   const owner = session.user.id;
-  const verify = () => assertAccount(owner, generation);
+  const verify = () => assertAccount(owner, generation, storedOwner);
   verify();
   if (!supabaseUrl || !supabasePublishableKey) {
     throw new LemmaError('server', 'Lemma Supabase configuration is missing');
