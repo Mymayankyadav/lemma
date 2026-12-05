@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <title>Connect to Lemma</title>
+  </head>
+  <body>
+    <div id="root">
+      <main class="oauth-card">
+        <h1>Connect to Lemma</h1>
+        <p role="status">Loading the authorization request…</p>
+        <noscript>Enable JavaScript to review the authorization request.</noscript>
+      </main>
+    </div>
+    <script type="module">
+      import {isFlagOn} from '/src/flags.ts'
+      import {launchConsent} from '/src/features/oauth-consent/entry.ts'
+
+      launchConsent(document.getElementById('root'), isFlagOn('oauthConsent'))
+    </script>
+  </body>
+</html>
