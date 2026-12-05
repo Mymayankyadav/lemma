@@ -52,7 +52,8 @@ create table public.life_mail_messages (
   user_id uuid not null references auth.users(id) on delete cascade,
   id uuid not null default gen_random_uuid(),
   message_key text not null check (char_length(btrim(message_key)) between 1 and 240),
-  dedupe_key text not null,
+  -- Mail keeps its dedupe key and expiry even when the activity is removed.
+  dedupe_key text not null check (char_length(btrim(dedupe_key)) between 1 and 240),
   source_id uuid,
   subject text not null check (char_length(btrim(subject)) between 1 and 240),
   snippet text not null default '' check (char_length(snippet) <= 200),
@@ -61,7 +62,6 @@ create table public.life_mail_messages (
   primary key (user_id, id),
   unique (user_id, message_key),
   foreign key (user_id, source_id) references public.life_sources(user_id, id) on delete set null (source_id),
-  foreign key (user_id, dedupe_key) references public.life_activity_items(user_id, dedupe_key) on delete cascade,
   check (isfinite(expires_at) and expires_at > received_at and expires_at - received_at <= interval '366 days')
 );
 create index life_mail_messages_expiry on public.life_mail_messages(expires_at);
