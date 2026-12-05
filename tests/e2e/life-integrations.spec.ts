@@ -9,7 +9,7 @@ test('Settings manages all four demo integrations without provider requests', as
   await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,life#/settings');
   await page.getByRole('link', {name: 'Integrations Mail and public web sources'}).click();
   const section = page.getByRole('region', {name: 'Life integrations'});
-  const area = (label: string) => section.getByRole('listitem').filter({has: section.getByRole('heading', {name: label, exact: true})});
+  const area = (label: string) => section.getByRole('listitem').filter({has: page.getByRole('heading', {name: label, exact: true})});
   await area('Gmail').getByRole('button', {name: 'Reconnect Gmail'}).click();
   await expect(area('Gmail').getByRole('status')).toHaveText('Connected');
   await area('YouTube').getByRole('textbox', {name: 'Search query'}).fill('Topology lectures');

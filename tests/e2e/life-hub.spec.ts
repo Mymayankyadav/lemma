@@ -1,5 +1,6 @@
 import {createRequire} from 'node:module';
 import {expect, test} from '@playwright/test';
+import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
 import type {AxeResults} from 'axe-core';
 
 const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
@@ -64,4 +65,33 @@ test('Life deep links are gated even if Money is on', async ({page}) => {
   await page.goto(route('/life/mail', '-life,money'));
   await expect(page.getByRole('heading', {name: /page not found/i})).toBeVisible();
   await expect(page.getByRole('region', {name: 'Mail index'})).toHaveCount(0);
+});
+
+
+test('an indexed seminar without a time asks the owner to choose one before creating a block', async ({page}) => {
+  const {payload} = await prepareLiveTutor(page);
+  const writes: string[] = [];
+  payload.life_mail_index_v = [{
+    id: 'seminar-mail', subject: 'Topology seminar announcement', snippet: 'Date to be confirmed.',
+    source_label: 'Gmail', source_kind: 'gmail', received_at: '2026-12-05T10:00:00Z', important: true,
+    activity_id: 'seminar', activity_title: 'Topology seminar', activity_kind: 'seminar',
+    activity_at: '2026-12-05T10:00:00Z', activity_summary: '', schedule_precision: 'unknown',
+  }];
+  await page.route('**/rest/v1/**', intercepted => {
+    const request = intercepted.request();
+    const resource = new URL(request.url()).pathname.split('/rest/v1/')[1];
+    if (resource === 'rpc/study_command') writes.push(request.method());
+    return intercepted.fulfill({json: liveTutorFixtureResponse(payload, resource, request.headers().accept)});
+  });
+  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,life#/life/mail');
+  await page.getByRole('button', {name: 'Add Topology seminar to calendar'}).click();
+  const picker = page.getByRole('dialog', {name: 'Choose date and time'});
+  await expect(picker.getByLabel('Date and time')).toHaveValue('');
+  await picker.getByRole('button', {name: 'Review calendar block'}).click();
+  await expect(picker).toBeVisible();
+  await picker.getByLabel('Date and time').fill('2026-12-08T15:30');
+  await picker.getByRole('button', {name: 'Review calendar block'}).click();
+  await expect(picker).toBeHidden();
+  await expect(page.getByRole('dialog').getByLabel('Calendar block title')).toHaveValue('Topology seminar');
+  expect(writes).toEqual([]);
 });
