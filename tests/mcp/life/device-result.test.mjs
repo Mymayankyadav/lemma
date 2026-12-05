@@ -34,6 +34,8 @@ test('the v2 lookup result signature binds the exact JSON, owner, device, comman
   const signature = signResult(exact);
   const valid = await verifyPhoneResult(owner,authority,exact,signature);
   assert.deepEqual(valid?.payload,reply.result);
+  assert.equal(valid.resultDigest,'\\x'+createHash('sha256').update(exact).digest('hex'));
+  assert.equal(valid.signature,'\\x'+Buffer.from(signature,'base64').toString('hex'));
   for (const name of ['command_id','\\u0063ommand_id']) {
     const duplicate = `{"${name}":"${command.command_id}",${exact.slice(1)}`;
     assert.deepEqual(JSON.parse(duplicate),reply);

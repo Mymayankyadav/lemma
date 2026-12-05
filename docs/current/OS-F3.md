@@ -10,4 +10,6 @@
 
 The branch includes the routes, PlatformPort adapters, five migrations and the additive v2 Lookup contract authorized by Control. PRs #1988 and #1987 are the stacked bases. OS-F1’s v2 command constraint needs to accept the new `lookup` kind before Lookup can enqueue through the shared device queue. Control also needs to specify how Core authenticates signed phone approval, session setup and attach registration. The signed result upload and first-party approval read have their own verified paths.
 
+The relay uses OS-F1’s exact command grant, versioned claim and stored signature evidence. Site Rules respects OS-F1 group membership and session-scoped decisions. The hosted OAuth boundary is covered by the GoTrue and PostgREST integration test.
+
 Run `node tests/mcp/sql/life-mcp.mjs` for the gateway tests, the local GoTrue OAuth integration and the PostgreSQL fixtures. The PR gate discovers this entry point alongside the existing SQL tests.

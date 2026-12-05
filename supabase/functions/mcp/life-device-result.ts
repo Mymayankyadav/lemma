@@ -14,8 +14,7 @@ const uuidBytes = (id: string) => {
   return Uint8Array.from({length:16},(_,index) => Number.parseInt(hex.slice(index*2,index*2+2),16));
 };
 
-async function resultFrame(owner: string, device: string, command: string, session: string | null, exact: Uint8Array<ArrayBuffer>) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',exact));
+function resultFrame(owner: string, device: string, command: string, session: string | null, digest: Uint8Array<ArrayBuffer>) {
   const parts = [
     resultDomain,uuidBytes(owner),uuidBytes(device),uuidBytes(command),Uint8Array.of(session ? 1 : 0),
     ...(session ? [uuidBytes(session)] : []),digest,
@@ -31,6 +30,10 @@ async function resultFrame(owner: string, device: string, command: string, sessi
     offset += part.length;
   }
   return frame;
+}
+
+function postgresBytes(bytes: Uint8Array): string {
+  return '\\x' + Array.from(bytes,byte => byte.toString(16).padStart(2,'0')).join('');
 }
 
 // The JSON is already valid. Scan its strings to catch duplicate root member
@@ -86,7 +89,10 @@ export async function verifyPhoneResult(owner: string, authority: unknown, exact
   }
   if (typeof outcome !== 'string' || !isObject(payload)) return null;
   const session = typeof command.session_id === 'string' ? command.session_id : null;
-  const frame = await resultFrame(owner,command.device_id,command.command_id,session,exact);
-  return await verifyEnrolledP256(authority.publicKey,authority.keyId,signature,frame) ?
-    {outcome,payload,completedAt:body.completed_at,key:authority.keyId} : null;
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',exact));
+  const frame = resultFrame(owner,command.device_id,command.command_id,session,digest);
+  if (!await verifyEnrolledP256(authority.publicKey,authority.keyId,signature,frame)) return null;
+  const der = Uint8Array.from(atob(signature),byte => byte.charCodeAt(0));
+  return {outcome,payload,completedAt:body.completed_at,key:authority.keyId,
+    resultDigest:postgresBytes(digest),signature:postgresBytes(der)};
 }

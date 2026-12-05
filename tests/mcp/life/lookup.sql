@@ -37,12 +37,13 @@ returns jsonb language sql as $$
   select public.life_phone_result_authority(f.owner,o.session_id,f.task)->'command'
     from lookup_test f join life_test.owners o on o.id = f.owner
 $$;
-create function pg_temp.lookup_result(result jsonb)
+create function pg_temp.lookup_result(result jsonb,p_signature bytea default decode('3006020101020102','hex'))
 returns boolean language sql as $$
-  select public.life_record_phone_result(f.owner,o.session_id,f.task,k.key_id,date_trunc('second',clock_timestamp()),
-    result->>'outcome',result)
+  select public.life_record_phone_result(f.owner,o.session_id,f.task,k.key_id,date_trunc('second',c.claimed_at),
+    result->>'outcome',result,c.version,sha256(convert_to(result::text,'UTF8')),p_signature)
     from lookup_test f join life_test.owners o on o.id = f.owner
     join public.life_device_keys k on (k.user_id,k.app_device_id,k.purpose) = (f.owner,f.phone,'device')
+    join public.life_device_commands c on (c.user_id,c.id) = (f.owner,f.task)
 $$;
 
 set local role service_role;
@@ -81,16 +82,23 @@ select life_test.ok(lemma_life.scope_max('life.lookup') = interval '60 minutes' 
 set local role service_role;
 update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
 select life_test.ok(pg_temp.lookup_read()#>>'{value,handle}' = task::text,'task handle is available while the phone works') from lookup_test;
+select life_test.ok(pg_temp.lookup_command() is null,'an unclaimed command cannot upload a result');
 set local role authenticated;
 select life_test.claim('security-fixture');
-select life_test.ok(public.life_phone_command(phone,task) @> jsonb_build_object(
+select life_test.ok(public.life_phone_command(gen_random_uuid(),task,1) is null and public.life_phone_command(phone,task,2) is null,
+  'the claim requires the original queued version and addressed device') from lookup_test;
+select life_test.ok(public.life_phone_command(phone,task,1) @> jsonb_build_object(
     'kind','lookup','protocol_version',2,'device_id',phone,'session_id',task,'command_id',task,
-    'args',jsonb_build_object('recipe_id','sample-search','inputs','[]'::jsonb))
-  and public.life_phone_command(gen_random_uuid(),task) is null,
+    'args',jsonb_build_object('recipe_id','sample-search','inputs','[]'::jsonb)),
   'the enrolled device claims the v2 command with its session and scalar recipe inputs') from lookup_test;
+select life_test.ok(public.life_phone_command(phone,task,1) is null,'a command cannot be claimed twice') from lookup_test;
 set local role service_role;
+select life_test.ok(pg_temp.lookup_command() is not null,'claim opens the signed result submission');
 select life_test.ok(pg_temp.lookup_result('{"outcome":"done","summary":"Example shop content"}'),
   'the verified phone result goes through the shared device result transaction');
+select life_test.ok(pg_temp.lookup_result('{"outcome":"done","summary":"Example shop content"}')
+  and not pg_temp.lookup_result('{"outcome":"done","summary":"Example shop content"}',decode('3006020102020102','hex')),
+  'only a retry with identical signed evidence succeeds');
 select life_test.ok(pg_temp.lookup_read()#>>'{value,wire,summary}' = 'Example shop content','transaction releases the verified result');
 reset role;
 insert into auth.sessions(id,user_id,oauth_client_id,created_at)
@@ -105,7 +113,10 @@ select life_test.ok(public.life_lookup_poll(owner,(chat->>'oauth')::uuid,revoked
   extract(epoch from now()+interval '2 minutes')::bigint,task)->>'state' = 'closed',
   'a revoked OAuth session cannot poll a result from the renewed client grant') from lookup_test;
 update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
-select life_test.ok(pg_temp.lookup_command() is not null,'the fake phone claims a second lookup');
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_phone_command(phone,task,1) is not null,'the fake phone claims a second lookup') from lookup_test;
+set local role service_role;
 select life_test.ok(pg_temp.lookup_result('{"outcome":"refused","code":"denied"}'),'the phone can refuse a lookup');
 select life_test.ok(pg_temp.lookup_read()#>>'{details,task,status}' = 'completed','a refused Lookup retains terminal task metadata');
 update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
@@ -134,8 +145,8 @@ select life_test.ok(:'renewed_request'::jsonb @> '{"code":"waiting_for_owner","d
 reset role;
 create temp table watch_fixture as select *,null::uuid as watch_request,gen_random_uuid() as browser,gen_random_uuid() as call_key from lookup_test;
 grant select,update on watch_fixture to service_role,authenticated;
-insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,expires_at)
-  select owner,browser,phone,0,'watch',clock_timestamp()+interval '5 minutes' from watch_fixture;
+insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,state,expires_at)
+  select owner,browser,phone,0,'watch','Watch the sample','active',clock_timestamp()+interval '5 minutes' from watch_fixture;
 with consent as (
   insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
     select owner,(chat->>'client')::uuid,'life.watch',900,0,now(),now()+interval '10 minutes','approved',clock_timestamp() from watch_fixture
@@ -168,7 +179,7 @@ select life_test.ok((select c.expires_at <= g.expires_at from public.life_device
 select life_test.ok((select count(*) > 0 from lemma_life.mcp_call_details a
   where a.user_id=f.owner and a.tool='lookup' and a.outcome='expired'),
   'the expiring OAuth caller has an audit receipt') from watch_fixture f;
-select life_test.ok((select c.cancelled_at is not null from public.life_device_commands c
+select life_test.ok((select c.status = 'cancelled' and c.cancelled_at is not null from public.life_device_commands c
   join lemma_life.browser_calls b on (b.user_id,b.command_id) = (c.user_id,c.id)
   where (b.user_id,b.request_key,b.scope) = (f.owner,f.call_key,'life.watch')),
   'suspension cancels pending work issued under the Watch grant') from watch_fixture f;

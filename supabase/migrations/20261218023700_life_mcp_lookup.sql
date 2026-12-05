@@ -167,7 +167,7 @@ begin
       'requestId',request.id,'retryAfterSec',case when outcome = 'waiting_for_owner' then 20 end)));
   end if;
   now_at := clock_timestamp();
-  command_expires := least(now_at+interval '2 minutes',window_grant.expires_at);
+  command_expires := least(now_at+interval '90 seconds',window_grant.expires_at,to_timestamp(p_expires_at));
   if command_expires <= now_at then
     perform lemma_life.mcp_receipt(actor,p_request_key,'life.lookup',window_grant.id,'lookup',null,'expired');
     return '{"code":"expired"}'::jsonb;
@@ -175,10 +175,11 @@ begin
 
   -- Each read uses a short phone session. The owner-approved grant bounds
   -- the longer window and retains the call budget between reads.
-  insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,started_at,expires_at)
-    values (p_owner,task_id,recipe.device_id,window_grant.generation,'lookup',now_at,command_expires);
-  insert into public.life_device_commands(user_id,id,device_id,generation,session_id,correlation_id,protocol_version,kind,args,issued_at,expires_at)
-    values (p_owner,task_id,recipe.device_id,window_grant.generation,task_id,task_id::text,2,'lookup',
+  insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,client_id,task,state,started_at,expires_at)
+    values (p_owner,task_id,recipe.device_id,window_grant.generation,'lookup',actor.id,'Read a connected source','active',now_at,command_expires);
+  insert into public.life_device_commands(user_id,id,device_id,generation,session_id,grant_id,correlation_id,
+    protocol_version,kind,args,issued_at,expires_at)
+    values (p_owner,task_id,recipe.device_id,window_grant.generation,task_id,window_grant.id,task_id::text,2,'lookup',
       jsonb_build_object('recipe_id',recipe.recipe_ref,'inputs',p_inputs,'task_ref',task_id),now_at,command_expires);
   insert into lemma_life.lookup_tasks(user_id,id,client_id,calling_session,device_id,grant_id,generation,source,created_at,expires_at)
     values (p_owner,task_id,actor.id,p_auth_session,recipe.device_id,window_grant.id,window_grant.generation,p_source,now_at,command_expires);
@@ -199,7 +200,10 @@ begin
       else '{"state":"pending"}'::jsonb end into state
     from lemma_life.lookup_tasks t
     join lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at) c on (c.user_id,c.id) = (t.user_id,t.client_id)
+    join public.life_device_commands command on (command.user_id,command.id,command.grant_id) = (t.user_id,t.id,t.grant_id)
+      and command.status in ('queued','claimed','done')
     left join public.life_device_results r on (r.user_id,r.command_id) = (t.user_id,t.id)
+      and command.status = 'done' and r.result_sha256 is not null
     where (t.user_id,t.id) = (p_owner,p_task) and c.status = 'active'
       and lemma_life.grant_allows(p_owner,c.id,t.grant_id,'life.lookup',p_oauth_client,p_auth_session);
   return coalesce(state,'{"state":"closed"}'::jsonb);
@@ -224,7 +228,7 @@ returns void language sql set search_path = '' as $$
     returning user_id,id,cancelled_at
   )
   update public.life_device_commands c set cancelled_at = t.cancelled_at from cancelled t
-    where (c.user_id,c.id) = (t.user_id,t.id) and c.cancelled_at is null
+    where (c.user_id,c.id) = (t.user_id,t.id) and c.status in ('queued','claimed')
 $$;
 revoke all on function lemma_life.cancel_lookup_task(uuid,uuid) from public,anon,authenticated,service_role;
 
@@ -262,7 +266,9 @@ begin
     where (c.user_id,c.id) = (p_owner,job.id) and d.revoked_at is null)
     and lemma_life.grant_allows(p_owner,actor.id,job.grant_id,'life.lookup',p_oauth_client,p_auth_session);
   if allowed then
-    select payload into wire from public.life_device_results where (user_id,command_id) = (p_owner,p_task);
+    select r.payload into wire from public.life_device_results r join public.life_device_commands c
+      on (c.user_id,c.id,c.grant_id) = (r.user_id,r.command_id,job.grant_id)
+    where (r.user_id,r.command_id) = (p_owner,p_task) and c.status = 'done' and r.result_sha256 is not null;
   end if;
   outcome := case when not allowed then 'denied' when job.expires_at <= clock_timestamp() then 'expired'
     when job.cancelled_at is not null then 'cancelled' when wire is null or wire is distinct from p_observed then 'pending'
@@ -383,7 +389,8 @@ begin
   else
     select s.expires_at into expiry from public.life_browser_sessions s
       where (s.user_id,s.id,s.device_id,s.generation,s.mode) = (p_owner,p_session,p_device,policy.generation,metadata.kind)
-        and s.device_key_id = enrolled_key and s.ended_at is null and s.expires_at > decided for share;
+        and s.device_key_id = enrolled_key and s.ended_at is null and s.expires_at > decided
+        and (s.client_id is null or s.client_id = request.client_id) for update;
     if not found then return false; end if;
     expiry := least(expiry,decided+request.requested_seconds*interval '1 second');
   end if;
@@ -391,6 +398,8 @@ begin
   insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
     values (p_owner,p_request,request.client_id,request.scope,policy.generation,decided,expiry) returning id into new_grant;
   if metadata.kind <> 'lookup' then
+    update public.life_browser_sessions set client_id = request.client_id
+      where (user_id,id) = (p_owner,p_session) and client_id is null;
     insert into lemma_life.browser_trusted_clients(user_id,device_key_id,client_id)
       values (p_owner,enrolled_key,request.client_id) on conflict do nothing;
     attachment_version := lemma_life.advance_browser_attachment(p_owner,p_session);
@@ -448,11 +457,16 @@ begin
   perform 1 from public.life_policy where user_id = p_owner and enabled for share;
   if not found then return null; end if;
   select c.* into command from public.life_device_commands c
-    join public.life_device_keys d on (d.user_id,d.app_device_id,d.id) = (c.user_id,c.device_id,c.device_key_id)
     join public.life_policy p on (p.user_id,p.generation) = (c.user_id,c.generation)
-    where (c.user_id,c.id) = (p_owner,p_command) and c.cancelled_at is null and c.expires_at > clock_timestamp()
-      and d.purpose = 'device' and d.revoked_at is null
-    for share of c,d;
+    where (c.user_id,c.id) = (p_owner,p_command) and c.status in ('queued','claimed','done') and c.expires_at > clock_timestamp();
+  if not found then return null; end if;
+  -- Revoking a device locks its key before cancelling its commands.
+  perform 1 from public.life_device_keys d where (d.user_id,d.app_device_id,d.id) =
+    (p_owner,command.device_id,command.device_key_id) and d.purpose = 'device' and d.revoked_at is null for share;
+  if not found then return null; end if;
+  select * into command from public.life_device_commands c
+    where (c.user_id,c.id) = (p_owner,p_command) and c.status in ('queued','claimed','done') and c.expires_at > clock_timestamp()
+    for no key update;
   if not found then return null; end if;
 
   if command.kind = 'lookup' then
@@ -467,11 +481,13 @@ begin
           (b.user_id,b.session_id,b.attachment_version)
       where (b.user_id,b.command_id) = (p_owner,p_command) and b.released_at is null;
   end if;
-  if not found or not exists (select 1 from public.life_browser_sessions s
+  if not found or command.grant_id is distinct from binding.grant_id or not exists (select 1 from public.life_browser_sessions s
     where (s.user_id,s.id,s.device_id,s.device_key_id,s.generation) =
       (p_owner,binding.session_id,command.device_id,command.device_key_id,command.generation)
+      and (s.client_id = binding.client_id or (command.kind = 'attach' and s.client_id is null))
       and s.ended_at is null and s.expires_at > clock_timestamp()) then return null; end if;
   if not exists (select 1 from public.life_clients c where (c.user_id,c.id) = (p_owner,binding.client_id)
+    and (lemma_life.mcp_actor(p_owner,c.oauth_client_id,binding.calling_session,ceil(extract(epoch from command.expires_at))::bigint)).status = 'active'
     and lemma_life.grant_allows(p_owner,c.id,binding.grant_id,binding.scope,c.oauth_client_id,binding.calling_session)) then
     return null;
   end if;
@@ -489,7 +505,7 @@ returns jsonb language sql stable strict set search_path = '' as $$
 $$;
 revoke all on function lemma_life.phone_command_json(public.life_device_commands) from public,anon,authenticated,service_role;
 
-create function public.life_phone_command(p_device uuid,p_command uuid)
+create function public.life_phone_command(p_device uuid,p_command uuid,p_expected_version bigint)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   owner_id uuid := lemma_life.first_party_owner();
@@ -497,14 +513,16 @@ declare
 begin
   if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
   command := lemma_life.live_phone_command(owner_id,p_command);
-  if command.device_id is distinct from p_device or command.id is null or exists (
-    select 1 from public.life_device_results where (user_id,command_id) = (owner_id,p_command)
-  ) then return null; end if;
+  if command.id is null or command.device_id is distinct from p_device then return null; end if;
+  update public.life_device_commands set status = 'claimed'
+    where (user_id,id,status,version) = (owner_id,p_command,'queued',p_expected_version)
+    returning * into command;
+  if not found then return null; end if;
   return lemma_life.phone_command_json(command);
 end
 $$;
-revoke all on function public.life_phone_command(uuid,uuid) from public,anon,authenticated,service_role;
-grant execute on function public.life_phone_command(uuid,uuid) to authenticated;
+revoke all on function public.life_phone_command(uuid,uuid,bigint) from public,anon,authenticated,service_role;
+grant execute on function public.life_phone_command(uuid,uuid,bigint) to authenticated;
 
 create function public.life_phone_result_authority(p_owner uuid,p_auth_session uuid,p_command uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -514,9 +532,9 @@ declare
 begin
   if not lemma_life.rule_session(p_owner,p_auth_session) then return null; end if;
   command := lemma_life.live_phone_command(p_owner,p_command);
-  if command.id is null then return null; end if;
+  if command.id is null or command.status not in ('claimed','done') then return null; end if;
   select * into enrolled from public.life_device_keys where (user_id,id) = (p_owner,command.device_key_id);
-  return jsonb_build_object('command',lemma_life.phone_command_json(command),'keyId',enrolled.key_id,
+  return jsonb_build_object('command',lemma_life.phone_command_json(command),'keyId',enrolled.key_id,'version',command.version,
     'publicKey',encode(enrolled.public_key,'hex'));
 end
 $$;
@@ -524,7 +542,7 @@ revoke all on function public.life_phone_result_authority(uuid,uuid,uuid) from p
 grant execute on function public.life_phone_result_authority(uuid,uuid,uuid) to service_role;
 
 create function public.life_record_phone_result(p_owner uuid,p_auth_session uuid,p_command uuid,p_key text,
-  p_completed_at timestamptz,p_outcome text,p_payload jsonb)
+  p_completed_at timestamptz,p_outcome text,p_payload jsonb,p_version bigint,p_result_sha256 bytea,p_signature bytea)
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare
   command public.life_device_commands;
@@ -537,26 +555,33 @@ begin
     and s.oauth_client_id is null and (s.not_after is null or s.not_after > clock_timestamp()) for share;
   if not found then return false; end if;
   command := lemma_life.live_phone_command(p_owner,p_command);
-  if command.id is null or p_completed_at is null or
-    p_completed_at not between date_trunc('second',command.issued_at) and date_trunc('second',clock_timestamp())
+  if command.id is null or command.status not in ('claimed','done') or p_completed_at is null or
+    octet_length(p_result_sha256) is distinct from 32 or p_signature is null or
+    not lemma_life.is_a5_result_signature(p_signature) or
+    p_completed_at not between date_trunc('second',command.claimed_at) and date_trunc('second',clock_timestamp())
     or not exists (select 1 from public.life_device_keys d
       where (d.user_id,d.id,d.key_id) = (p_owner,command.device_key_id,p_key) and d.revoked_at is null)
   then return false; end if;
   if command.kind = 'lookup' and (p_outcome not in ('done','refused') or p_payload->>'outcome' is distinct from p_outcome) then
     return false;
   end if;
-  completed := greatest(command.issued_at,p_completed_at);
-  insert into public.life_device_results(user_id,command_id,outcome,payload,completed_at)
-    values (p_owner,p_command,p_outcome,p_payload,completed) on conflict do nothing;
-  if not found then
+  completed := greatest(command.claimed_at,p_completed_at);
+  if command.status = 'done' then
     return exists (select 1 from public.life_device_results r where (r.user_id,r.command_id) = (p_owner,p_command)
-      and (r.outcome,r.payload,r.completed_at) = (p_outcome,p_payload,completed));
+      and (r.outcome,r.payload,r.completed_at,r.result_sha256,r.signature) =
+        (p_outcome,p_payload,completed,p_result_sha256,p_signature));
   end if;
+  if command.version is distinct from p_version then return false; end if;
+  insert into public.life_device_results(user_id,command_id,outcome,payload,completed_at,result_sha256,signature)
+    values (p_owner,p_command,p_outcome,p_payload,completed,p_result_sha256,p_signature) on conflict do nothing;
+  if not found then return false; end if;
+  update public.life_device_commands set status = 'done' where (user_id,id) = (p_owner,p_command);
   if command.kind = 'lookup' then
     update lemma_life.lookup_tasks set completed_at = completed where (user_id,id) = (p_owner,p_command);
   end if;
   return true;
 end
 $$;
-revoke all on function public.life_record_phone_result(uuid,uuid,uuid,text,timestamptz,text,jsonb) from public,anon,authenticated,service_role;
-grant execute on function public.life_record_phone_result(uuid,uuid,uuid,text,timestamptz,text,jsonb) to service_role;
+revoke all on function public.life_record_phone_result(uuid,uuid,uuid,text,timestamptz,text,jsonb,bigint,bytea,bytea)
+  from public,anon,authenticated,service_role;
+grant execute on function public.life_record_phone_result(uuid,uuid,uuid,text,timestamptz,text,jsonb,bigint,bytea,bytea) to service_role;

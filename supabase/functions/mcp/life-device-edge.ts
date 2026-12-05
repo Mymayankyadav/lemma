@@ -24,11 +24,13 @@ export async function serveLifeDeviceResult(req: Request) {
   const args = {...caller,p_command:body.command_id};
   const authority = await db.rpc('life_phone_result_authority',args).abortSignal(req.signal);
   if (authority.error) return reply(503);
-  if (!authority.data) return reply(409);
+  if (!isObject(authority.data) || typeof authority.data.version !== 'number' ||
+      !Number.isSafeInteger(authority.data.version)) return reply(409);
   const verified = await verifyPhoneResult(caller.p_owner,authority.data,envelope.result_json,envelope.signature_der_base64);
   if (!verified) return reply(400);
   const saved = await db.rpc('life_record_phone_result',{
     ...args,p_key:verified.key,p_completed_at:verified.completedAt,p_outcome:verified.outcome,p_payload:verified.payload,
+    p_version:authority.data.version,p_result_sha256:verified.resultDigest,p_signature:verified.signature,
   }).abortSignal(req.signal);
   return reply(saved.error ? 503 : saved.data === true ? 204 : 409);
 }
