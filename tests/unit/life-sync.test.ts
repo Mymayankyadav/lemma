@@ -49,6 +49,40 @@ describe('Life source fixtures', () => {
     expect(redactMail('Call (202) 555-0109 or +91 98765 43210 ext 12')).toBe('Call [phone or account number] or [phone or account number]');
   });
 
+  it('redacts international phone punctuation and digits while preserving recognized dates', () => {
+    expect(redactMail('Call +1‑202‑555‑0109 or +٩١ ٩٨٧٦٥ ٤٣٢١٠'))
+      .toBe('Call [phone or account number] or [phone or account number]');
+    expect(redactMail('Date 2026-12-08; call +49 (0) 30/123456 or ＋１–２０２–５５５–０１０９.'))
+      .toBe('Date 2026-12-08; call [phone or account number] or [phone or account number].');
+  });
+
+  it('redacts labelled street addresses without requiring a street suffix', () => {
+    expect(redactMail('Shipping address: Flat 12, Example Residency, Sector 8, Bengaluru 560100. Seminar on 2026-12-08.'))
+      .toBe('[address]. Seminar on 2026-12-08.');
+    expect(redactMail('Ship to: 2 Esplanade, Example City, State 99999\nDeadline 2026-12-09.'))
+      .toBe('[address] Deadline 2026-12-09.');
+  });
+
+  it('associates dates in the same clause and preserves explicit calendar offsets', () => {
+    expect(calendarFinding('Registration deadline',
+      'The materials are dated 2026-12-04 at 08:00. The deadline will be announced later.', fixedNow))
+      .toEqual({kind: 'deadline'});
+    expect(calendarFinding('Deadline', '2026-12-04 at 08:00 is when registration opens.', fixedNow))
+      .toEqual({kind: 'deadline'});
+    expect(calendarFinding('Announcement', 'The seminar is December 8, 2026 at 4 pm GMT+05:30.', fixedNow))
+      .toEqual({kind: 'seminar', at: '2026-12-08T10:30:00.000Z'});
+    expect(calendarFinding('Seminar', 'December 8, 2026 at 4 pm EST.', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: null}});
+    expect(calendarFinding('Seminar', 'December 8, 2026 at 4 pm est.', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: null}});
+    expect(calendarFinding('Seminar', 'December 8, 2026 at 4 pm America/New_York.', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: null}});
+    expect(calendarFinding('Seminar 2026-12-09 at 05:00 PM', '', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-09', time: '17:00'}});
+    expect(calendarFinding('Application due date: 2026-12-09 at 17:00', '', fixedNow))
+      .toEqual({kind: 'deadline', event: {date: '2026-12-09', time: '17:00'}});
+  });
+
   it('uses a project reservation before each YouTube request and leaves the cache untouched on quota failure', async () => {
     const client = fetchMock(url => {
       expect(url.origin).toBe('https://www.googleapis.com');

@@ -50,28 +50,32 @@ export function decodeEntities(text: string): string {
   });
 }
 
-function safeText(text: string): string {
+function safeText(text: string, keepLines = false): string {
   return decodeEntities(decodeEntities(text.slice(0, 8000)))
-    .replace(/<[^>]*>/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim();
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[\p{Cc}\p{Cf}]/gu, char => keepLines && char === '\n' ? '\n' : ' ')
+    .replace(keepLines ? /[^\S\n]+/g : /\s+/g, ' ').trim();
 }
 
 const months = ['january','february','march','april','may','june','july','august','september','october','november','december'];
 const monthPattern = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?';
-const isoPattern = String.raw`\b(20\d{2}-\d\d-\d\d)(?:(?:T|\s+(?:at\s+)?)([0-2]\d:[0-5]\d)(?::[0-5]\d)?(Z|[+-]\d\d:\d\d)?)?`;
+const isoPattern = String.raw`\b(20\d{2}-\d\d-\d\d)(?:(?:T|\s+(?:at\s+)?)([0-2]?\d:[0-5]\d)(?::[0-5]\d)?(?:\s*(am|pm|a\.m\.|p\.m\.)(?![A-Za-z]))?(Z|[+-]\d\d:\d\d)?)?`;
 const writtenPattern = String.raw`\b(?:(${monthPattern})\.?\s+(\d{1,2})|(\d{1,2})\s+(${monthPattern})\.?)(?:,)?\s+(20\d{2})\b(?:\s+(?:at\s+)?(?:(\d{1,2}):([0-5]\d)(?:\s*(am|pm|a\.m\.|p\.m\.))?|(\d{1,2})\s*(am|pm|a\.m\.|p\.m\.)))?`;
 
 function redactPhones(text: string) {
-  return text.replace(/(?:\(\d{2,4}\)[ .-]*\d[\d .-]{4,}\d|\+?\d[\d ().-]{5,}\d)(?:\s*(?:ext\.?|x)\s*\d{1,6})?/gi, match => {
-    const digits = match.replace(/\D/g, '');
-    return digits.length >= 7 ? '[phone or account number]' : match;
+  return text.replace(/(?:\(\p{Nd}{2,4}\)[ .\p{Pd}−]*\p{Nd}[\p{Nd} .\/\p{Pd}−]{4,}\p{Nd}|[+＋]?\p{Nd}[\p{Nd} ().\/\p{Pd}−]{5,}\p{Nd})(?:\s*(?:ext\.?|x)\s*\p{Nd}{1,6})?/giu, match => {
+    const digits = match.match(/\p{Nd}/gu);
+    return digits && digits.length >= 7 ? '[phone or account number]' : match;
   });
 }
 
 export function redactMail(value: string, maximum = 200): string {
-  const text = safeText(value)
+  const text = safeText(value, true)
+    .replace(/\b(?:(?:(?:shipping|delivery|billing|mailing|postal|street) )?address|ship(?:ping)? to|deliver(?:y)? to) *: *[^;\n]+?(?=$|[;\n]|[.!?] *(?:deadline|(?:the )?seminar|event|when|calendar|date|meeting|workshop|submit by)\b)/gi, '[address]')
+    .replace(/\s+/g, ' ')
     .replace(/(?:mailto:)?[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu, '[address]')
-    .replace(/\b\d{1,6}\s+(?:[\p{L}\d][\p{L}\d.'’-]*\s+){1,6}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl)\b\.?/giu, '[address]')
-    .replace(/(?:\b(?:OTP|PIN|verification code|security code|passcode)\b[\s:=#-]{0,8})\d{4,10}\b/gi, '[security code]');
+    .replace(/(?<![\p{L}\p{Nd}])\p{Nd}{1,6}\s+(?:[\p{L}\p{Nd}][\p{L}\p{Nd}.'’-]*\s+){1,6}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl)\b\.?/giu, '[address]')
+    .replace(/(?:\b(?:OTP|PIN|verification code|security code|passcode)\b[\s:=#-]{0,8})\p{Nd}{4,10}(?!\p{Nd})/giu, '[security code]');
   // Recognized calendar text is kept intact when it sits beside a phone number.
   let result = '', offset = 0;
   for (const match of text.matchAll(new RegExp(isoPattern + '|' + writtenPattern, 'gi'))) {
@@ -83,33 +87,41 @@ export function redactMail(value: string, maximum = 200): string {
 
 function writtenDate(match: RegExpExecArray): Item['event'] {
   const [, firstMonth, firstDay, secondDay, secondMonth, year, hh, minutes, suffix, h12, suffix12] = match;
-  const hours = hh ?? h12, meridiem = suffix ?? suffix12;
   const month = months.findIndex(value => value.startsWith((firstMonth || secondMonth).slice(0, 3).toLowerCase())) + 1;
   const date = year + '-' + String(month).padStart(2, '0') + '-' + (firstDay || secondDay).padStart(2, '0');
-  const h = Number(hours);
-  const time = hours && (minutes || meridiem) && (meridiem ? h >= 1 && h <= 12 : h < 24) ?
-    String(meridiem ? h % 12 + (meridiem[0].toLowerCase() === 'p' ? 12 : 0) : h).padStart(2, '0') + ':' + (minutes ?? '00') : null;
-  return {date, time};
+  return {date, time: calendarTime(hh ?? h12, minutes, suffix ?? suffix12)};
 }
 
-const deadlinePattern = String.raw`\b(?:deadlines?|due(?:\s+(?:on|by|before|at|\d))|submit by)\b`;
-const seminarPattern = String.raw`\b(?:seminar|colloquium|guest lecture)\b`;
-const otherDate = /\b(?:opens?|starts? taking|posted|published|announced)\b/i;
+function calendarTime(hours?: string, minutes?: string, meridiem?: string): string | null {
+  const h = Number(hours);
+  return hours && (minutes || meridiem) && (meridiem ? h >= 1 && h <= 12 : h < 24) ?
+    String(meridiem ? h % 12 + (meridiem[0].toLowerCase() === 'p' ? 12 : 0) : h).padStart(2, '0') + ':' + (minutes ?? '00') : null;
+}
 
-export function calendarFinding(subject: string, snippet: string, now: Date): {
-  kind: 'mail' | 'seminar' | 'deadline';
-  event?: Item['event'];
-  at?: string;
-} {
-  const text = safeText(subject + ' ' + snippet);
-  const deadlines = [...text.matchAll(new RegExp(deadlinePattern, 'gi'))];
-  const seminars = [...text.matchAll(new RegExp(seminarPattern, 'gi'))];
-  const kind = deadlines.length ? 'deadline' : seminars.length ? 'seminar' : 'mail';
-  if (kind === 'mail') return {kind};
-  const candidates = [
-    ...[...text.matchAll(new RegExp(isoPattern, 'gi'))].map(match => ({
-      match, value: {date: match[1], time: match[2] ?? null}, offset: match[3],
-    })),
+const deadlinePattern = String.raw`\b(?:deadlines?|due(?= *:|\s+(?:date\b|on\b|by\b|before\b|at\b|\d))|submit\s+by)\b`;
+const seminarPattern = String.raw`\b(?:seminar|colloquium|guest lecture)\b`;
+const otherDate = /\b(?:opens?|starts? (?:taking|accepting)|dated|posted|published|issued|announced|sent|updated)\b/i;
+const clauseBoundary = /[.!?;\n]/;
+
+function zoneAfterTime(tail: string): string | null | undefined {
+  const suffix = tail.trimStart().replace(/^\(\s*/, '');
+  const numeric = /^(?:(?:UTC|GMT)\s*)?([+-])(\d{1,2})(?::?([0-5]\d))?(?=[\s),.!?;]|$)/i.exec(suffix);
+  if (numeric) return Number(numeric[2]) < 24 ? numeric[1] + numeric[2].padStart(2, '0') + ':' + (numeric[3] ?? '00') : null;
+  if (/^(?:(?:UTC|GMT)\s*[+-]|[+-]\d)/i.test(suffix)) return null;
+  if (/^(?:Z|UTC|GMT)\b/i.test(suffix)) return 'Z';
+  // A named zone needs confirmation before we can treat this as an exact local time.
+  if (/^(?:[A-Z]{2,5}T\b|[A-Za-z_]+\/[A-Za-z_])/.test(suffix) ||
+      /^(?:[ECMP][SD]?T|AK[SD]T|HST|AE[SD]T|AC[SD]T|AWST|[CEW]E?S?T|IST|JST|KST|HKT|SGT|NZ[SD]T|BST|MSK|WIB|WITA|WIT)\b/i.test(suffix) ||
+      /^(?:[a-z-]+\s+){1,3}time\b/i.test(suffix)) return null;
+  return undefined;
+}
+
+function calendarDates(text: string, now: Date) {
+  return [
+    ...[...text.matchAll(new RegExp(isoPattern, 'gi'))].map(match => {
+      const [hour, minute] = match[2]?.split(':') ?? [];
+      return {match, value: {date: match[1], time: calendarTime(hour, minute, match[3])}, offset: match[4]};
+    }),
     ...[...text.matchAll(new RegExp(writtenPattern, 'gi'))].map(match => ({
       match, value: writtenDate(match), offset: undefined,
     })),
@@ -118,23 +130,50 @@ export function calendarFinding(subject: string, snippet: string, now: Date): {
     const {date, time} = value;
     const dateStamp = Date.parse(date + 'T00:00:00Z');
     if (!Number.isFinite(dateStamp) || new Date(dateStamp).toISOString().slice(0, 10) !== date ||
-        dateStamp < now.getTime() - 90 * dayMs || dateStamp > now.getTime() + 90 * dayMs ||
-        (time && Number(time.slice(0, 2)) > 23)) return [];
-    const stamp = time && offset ? Date.parse(date + 'T' + time + ':00' + offset.toUpperCase()) : null;
+        dateStamp < now.getTime() - 90 * dayMs || dateStamp > now.getTime() + 90 * dayMs) return [];
+    const end = match.index + match[0].length;
+    const zone = time ? offset?.toUpperCase() ?? zoneAfterTime(text.slice(end)) : undefined;
+    const stamp = time && zone ? Date.parse(date + 'T' + time + ':00' + zone) : null;
     if (stamp !== null && !Number.isFinite(stamp)) return [];
     return [{
-      start: match.index, end: match.index + match[0].length,
-      date, time, at: stamp === null ? undefined : new Date(stamp).toISOString(),
+      start: match.index, end, date, time: zone === null ? null : time,
+      at: stamp === null ? undefined : new Date(stamp).toISOString(),
     }];
   });
-  const markers = kind === 'deadline' ? deadlines : seminars;
-  const related = candidates.filter(candidate => markers.some(marker => {
-    const markerEnd = marker.index + marker[0].length;
-    const gap = candidate.start >= markerEnd ? text.slice(markerEnd, candidate.start) :
-      candidate.end <= marker.index ? text.slice(candidate.end, marker.index) : '';
-    return gap.length <= 64 && !/[.!?;]/.test(gap) && !otherDate.test(gap);
-  }));
-  const possible = related.length ? related : candidates.length === 1 && !otherDate.test(text) ? candidates : [];
+}
+
+function associatedDate(text: string, markers: RegExpMatchArray[], date: ReturnType<typeof calendarDates>[number]) {
+  return markers.some(marker => {
+    const markerStart = marker.index ?? 0;
+    const markerEnd = markerStart + marker[0].length;
+    const dateBeforeMarker = date.end <= markerStart;
+    const gap = dateBeforeMarker ? text.slice(date.end, markerStart) : text.slice(markerEnd, date.start);
+    const beforeDate = text.slice(0, date.start).split(clauseBoundary).at(-1) ?? '';
+    return gap.length <= 64 && !clauseBoundary.test(gap) && !otherDate.test(gap) &&
+      (!dateBeforeMarker || !otherDate.test(beforeDate));
+  });
+}
+
+export function calendarFinding(subject: string, snippet: string, now: Date): {
+  kind: 'mail' | 'seminar' | 'deadline';
+  event?: Item['event'];
+  at?: string;
+} {
+  const segments = [safeText(subject, true), safeText(snippet, true)];
+  const markers = (text: string, pattern: string) => [...text.matchAll(new RegExp(pattern, 'gi'))];
+  const deadlines = segments.map(text => markers(text, deadlinePattern));
+  const seminars = segments.map(text => markers(text, seminarPattern));
+  const kind = deadlines.some(matches => matches.length) ? 'deadline' : seminars.some(matches => matches.length) ? 'seminar' : 'mail';
+  if (kind === 'mail') return {kind};
+  const eventMarkers = kind === 'deadline' ? deadlines : seminars;
+  const dates = segments.map(text => calendarDates(text, now));
+  const related = dates.flatMap((candidates, index) => candidates.filter(date => associatedDate(segments[index], eventMarkers[index], date)));
+  // A labelled subject can introduce a bare date in the snippet.
+  const bareDate = dates[0].length === 0 && dates[1].length === 1 && eventMarkers[0].length ? dates[1][0] : undefined;
+  const barePrefix = bareDate ? segments[1].slice(0, bareDate.start).trim() : '';
+  const bareSuffix = bareDate ? segments[1].slice(bareDate.end).split(clauseBoundary)[0] : '';
+  const possible = related.length ? related :
+    bareDate && /^(?:on|by|(?:date|when)\s*:)?$/i.test(barePrefix) && !otherDate.test(bareSuffix) ? [bareDate] : [];
   const distinct = new Map(possible.map(item => [item.at ?? item.date + 'T' + item.time, item]));
   if (distinct.size !== 1) return {kind};
   const event = distinct.values().next().value!;
