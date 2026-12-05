@@ -70,6 +70,7 @@ function Centre({view, generation, port}: {view: string | null; generation: numb
 
   const action = useMutation({
     mutationFn: async (target: NonNullable<typeof confirm>) => {
+      if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
       if (target === 'stop') return securityRpc('life_security_stop', {});
       return securityRpc('life_security_connection', {p_client: target.client.id, p_action: target.action});
     },
