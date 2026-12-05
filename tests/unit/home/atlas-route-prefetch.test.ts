@@ -13,7 +13,7 @@ describe('FIX-507c Atlas route-aware prefetch',()=>{
    expect(routes).not.toContain(`from '../features/${feature}/Page'`)
   }
   const split=routes.match(/createLazyModule\(\(\)=>import\('\.\.\/features\/.+?\/Page'\)\)/g)??[]
-  expect(split).toHaveLength(20)
+  expect(split).toHaveLength(24)
   const browser=readFileSync('tests/e2e/fix-632-direct-routes.spec.ts','utf8')
   expect(browser).toContain('QA3_ROUTES')
   expect(browser).toContain('demo=extreme')
