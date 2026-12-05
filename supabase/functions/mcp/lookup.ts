@@ -64,7 +64,7 @@ export async function lookup(db: LifeDatabase, caller: OAuthCaller, key: string,
       const state = await pollLookup(db,caller,handle,signal);
       return state.state === 'pending' ? undefined : state;
     },2_000,signal,clock);
-    return releaseLookup(db,caller,key,handle,observed ?? {state:'pending'},signal);
+    return await releaseLookup(db,caller,key,handle,observed ?? {state:'pending'},signal);
   } catch (error) {
     // The same key names the queued lookup if its enqueue response was lost.
     await lookupCancel(db,caller,key,key,AbortSignal.timeout(3_000)).catch(() => {});

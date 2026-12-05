@@ -63,3 +63,26 @@ test('slow lookups keep a task handle and completed website content is enveloped
   assert.equal(result.value.untrusted,true);
   assert.equal(result.value.wire,undefined);
 });
+
+test('a disconnect during lookup release cancels the durable task with the original audit key', async () => {
+  const controller = new AbortController();
+  let cancelled = false;
+  const db = {rpc(name,input) {
+    if (name === 'life_lookup_begin') return Promise.resolve({data:{taskId:key},error:null});
+    if (name === 'life_lookup_poll') return Promise.resolve({data:{state:'result',result:wire},error:null});
+    if (name === 'life_lookup_release') {
+      controller.abort();
+      return Promise.reject(controller.signal.reason);
+    }
+    assert.equal(name,'life_lookup_cancel');
+    assert.equal(input.p_request_key,key);
+    assert.equal(input.p_task,key);
+    return {abortSignal(signal) {
+      assert.equal(signal.aborted,false);
+      cancelled = true;
+      return Promise.resolve({data:{value:{}},error:null});
+    }};
+  }};
+  await assert.rejects(lookup(db,caller,key,args,controller.signal),{name:'AbortError'});
+  assert.equal(cancelled,true);
+});

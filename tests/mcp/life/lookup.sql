@@ -65,7 +65,15 @@ select life_test.ok(public.life_lookup_release(owner,(chat->>'oauth')::uuid,(cha
   extract(epoch from now()-interval '1 second')::bigint,gen_random_uuid(),task,null,true)->>'code' = 'expired',
   'an expiring caller cannot retrieve the queued lookup') from lookup_test;
 select life_test.ok(public.life_lookup_claim(owner,phone,task) is null,'authorization expiry cancels the queued lookup') from lookup_test;
-select life_test.ok(pg_temp.lookup_begin('sample-shop') ? 'taskId','the window accepts another reserved call') from generate_series(1,9);
+update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
+select life_test.ok(public.life_lookup_release(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,task,task,null,true)#>>'{value,status}' = 'pending',
+  'a pending release commits the audit before returning the handle') from lookup_test;
+select life_test.ok(public.life_lookup_cancel(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,task,task) ? 'value',
+  'cleanup with the same key remains successful after a lost release response') from lookup_test;
+select life_test.ok(public.life_lookup_claim(owner,phone,task) is null,'the lost-response task is cancelled') from lookup_test;
+select life_test.ok(pg_temp.lookup_begin('sample-shop') ? 'taskId','the window accepts another reserved call') from generate_series(1,8);
 select life_test.ok(pg_temp.lookup_begin('sample-shop')->>'code' = 'budget_exceeded','the window budget is enforced atomically');
 reset role;
 create temp table watch_fixture as select *,null::uuid as watch_request,gen_random_uuid() as browser,gen_random_uuid() as call_key from lookup_test;
