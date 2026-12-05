@@ -76,6 +76,11 @@ test('an indexed seminar without a time asks the owner to choose one before crea
     source_label: 'Gmail', source_kind: 'gmail', received_at: '2026-12-05T10:00:00Z', important: true,
     activity_id: 'seminar', activity_title: 'Topology seminar', activity_kind: 'seminar',
     activity_at: '2026-12-05T10:00:00Z', activity_summary: '', schedule_precision: 'unknown',
+  }, {
+    id: 'retained-mail', subject: 'Retained event announcement', snippet: 'Original announcement from Gmail.',
+    source_label: 'Gmail', source_kind: 'gmail', received_at: '2026-12-05T09:00:00Z', important: true,
+    activity_id: null, activity_title: null, activity_kind: null,
+    activity_at: null, activity_summary: null, schedule_precision: null,
   }];
   await page.route('**/rest/v1/**', intercepted => {
     const request = intercepted.request();
@@ -84,6 +89,9 @@ test('an indexed seminar without a time asks the owner to choose one before crea
     return intercepted.fulfill({json: liveTutorFixtureResponse(payload, resource, request.headers().accept)});
   });
   await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,life#/life/mail');
+  const retained = page.getByRole('listitem').filter({has: page.getByRole('heading', {name: 'Retained event announcement'})});
+  await expect(retained).toContainText('Original announcement from Gmail.');
+  await expect(retained.getByRole('button')).toHaveCount(0);
   await page.getByRole('button', {name: 'Add Topology seminar to calendar'}).click();
   const picker = page.getByRole('dialog', {name: 'Choose date and time'});
   await expect(picker.getByLabel('Date and time')).toHaveValue('');

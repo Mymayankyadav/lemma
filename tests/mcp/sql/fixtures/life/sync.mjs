@@ -47,6 +47,13 @@ export async function verifyLifeSync(db, owner, other, authenticate) {
   assert.equal(JSON.stringify(settings).includes('fixture-rotated'), false);
   const {rows: [stored]} = await db.query('select sender,snippet,activity_kind,important from public.life_mail_index_v');
   assert.deepEqual(stored, {sender: 'Example Office', snippet: 'a'.repeat(200), activity_kind: 'seminar', important: true});
+  const activity = await one('select activity_id as value from public.life_mail_index_v');
+  const receipt = await one(`select public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+    'resource','life_activity_items','operation','delete','id',$1::uuid)) as value`, [activity]);
+  assert.equal(receipt.status, 'applied');
+  assert.deepEqual((await db.query('select sender,snippet,activity_id,important from public.life_mail_index_v')).rows,
+    [{sender: 'Example Office', snippet: 'a'.repeat(200), activity_id: null, important: true}],
+    'the index retains visible mail after its separate activity is deleted');
   await assert.rejects(db.query('select public.life_sync_claim()'), /permission denied/i);
   await assert.rejects(db.query('select * from vault.decrypted_secrets'), /permission denied/i);
   await assert.rejects(db.query('select * from lemma_life.sync_oauth'), /permission denied/i);

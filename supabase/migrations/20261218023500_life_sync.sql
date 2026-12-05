@@ -15,7 +15,7 @@ create view public.life_mail_index_v with (security_invoker=true) as
     a.id as activity_id,a.kind as activity_kind,a.title as activity_title,a.summary as activity_summary,a.occurred_at as activity_at,
     am.schedule_precision
   from public.life_mail_messages m
-  join public.life_activity_items a on (a.user_id,a.dedupe_key) = (m.user_id,m.dedupe_key)
+  left join public.life_activity_items a on (a.user_id,a.dedupe_key) = (m.user_id,m.dedupe_key)
   left join public.life_sources s on (s.user_id,s.id) = (m.user_id,m.source_id)
   left join lemma_life.sync_mail_metadata mm on (mm.user_id,mm.message_id) = (m.user_id,m.id)
   left join lemma_life.sync_activity_metadata am on (am.user_id,am.activity_id) = (a.user_id,a.id);

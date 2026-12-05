@@ -55,6 +55,7 @@
 .life-data-copy {
   white-space: pre-wrap;
 }
+
 .life-data-links a {
   padding-inline: var(--v7-space-2);
   border-bottom: 2px solid transparent;

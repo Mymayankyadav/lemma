@@ -10,7 +10,7 @@ const {from, query} = vi.hoisted(() => {
 });
 vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from})}));
 
-import {LIFE_PAGE_SIZE, daysFrom, isCalendarItem, listActivity, listMail} from '../../src/data/life/feed';
+import {LIFE_PAGE_SIZE, acceptMailFilter, daysFrom, isCalendarItem, listActivity, listMail} from '../../src/data/life/feed';
 
 describe('Life feed adapters', () => {
   it('serves example sources and calendar actions without reading Supabase', async () => {
@@ -18,7 +18,7 @@ describe('Life feed adapters', () => {
     expect(all.map(row => row.id)).toEqual(['seminar', 'deadline', 'delivery']);
     expect((await listMail(true, 'IMSc', 0)).map(row => row.id)).toEqual(['seminar']);
     expect((await listMail(true, 'Gmail', 0)).map(row => row.id)).toEqual(['deadline']);
-    expect(all.filter(row => isCalendarItem(row.activity)).map(row => row.id)).toEqual(['seminar', 'deadline']);
+    expect(all.filter(row => row.activity && isCalendarItem(row.activity)).map(row => row.id)).toEqual(['seminar', 'deadline']);
     expect(await listActivity(true, LIFE_PAGE_SIZE)).toEqual([]);
     expect(from).not.toHaveBeenCalled();
   });
@@ -50,5 +50,16 @@ describe('Life feed adapters', () => {
     }
     query.range.mockResolvedValue({data: null, error: {message: 'provider details'}});
     await expect(listMail(false, 'All', 0)).rejects.toThrow('Mail could not be loaded.');
+  });
+
+  it('keeps mail without linked activity visible while respecting importance and source filters', async () => {
+    query.range.mockResolvedValue({data: [{id: 'retained', subject: 'Retained mail', snippet: 'Original snippet',
+      source_label: 'Gmail', source_kind: 'gmail', important: false, activity_id: null}], error: null});
+    const [row] = await listMail(false, 'All', 0);
+    expect(row).toMatchObject({id: 'retained', snippet: 'Original snippet', activity: null});
+    expect(acceptMailFilter(row, 'All')).toBe(true);
+    expect(acceptMailFilter(row, 'Gmail')).toBe(true);
+    expect(acceptMailFilter(row, 'Important')).toBe(false);
+    expect(acceptMailFilter({...row, important: true}, 'Important')).toBe(true);
   });
 });

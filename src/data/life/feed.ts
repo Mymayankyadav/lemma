@@ -21,7 +21,7 @@ export type MailMessage = {
   important?: boolean;
   received_at: string;
   source: Source | null;
-  activity: Pick<ActivityItem, 'id' | 'title' | 'kind' | 'occurred_at' | 'summary' | 'schedule_precision'>;
+  activity: Pick<ActivityItem, 'id' | 'title' | 'kind' | 'occurred_at' | 'summary' | 'schedule_precision'> | null;
 };
 export type MailFilter = 'Important' | 'All' | 'IMSc' | 'Gmail';
 
@@ -44,7 +44,7 @@ export function exampleActivity(now = new Date()): ActivityItem[] {
 }
 
 export function acceptMailFilter(row: MailMessage, filter: MailFilter) {
-  if (filter === 'Important') return !!row.important || row.activity.kind !== 'mail';
+  if (filter === 'Important') return !!row.important || (row.activity !== null && row.activity.kind !== 'mail');
   if (filter === 'Gmail') return row.source?.kind === 'gmail';
   if (filter === 'IMSc') return row.source?.label.toLowerCase() === 'imsc';
   return true;
@@ -84,8 +84,8 @@ export async function listMail(demo: boolean, filter: MailFilter, offset: number
     id: row.id, subject: row.subject, snippet: row.snippet, sender: row.sender, important: row.important,
     received_at: row.received_at,
     source: row.source_label ? {label: row.source_label, kind: row.source_kind} : null,
-    activity: {id: row.activity_id, title: row.activity_title, kind: row.activity_kind,
-      occurred_at: row.activity_at, summary: row.activity_summary, schedule_precision: row.schedule_precision},
+    activity: row.activity_id ? {id: row.activity_id, title: row.activity_title, kind: row.activity_kind,
+      occurred_at: row.activity_at, summary: row.activity_summary, schedule_precision: row.schedule_precision} : null,
   }));
 }
 

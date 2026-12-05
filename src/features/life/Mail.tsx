@@ -23,12 +23,12 @@ function IndexedMail() {
       ? messages.fetchNextPage() : messages.refetch())}>Retry</Button></p>}
     {rows?.length === 0 && <p>No {filter === 'All' ? 'indexed' : filter === 'Important' ? 'important' : filter} mail yet.</p>}
     <ul className="life-data-list">{rows?.map(row => {
-      const calendar = isCalendarItem(row.activity);
+      const calendar = row.activity && isCalendarItem(row.activity) ? row.activity : null;
       const Icon = calendar ? CalendarClock : MailIcon;
       return <li key={row.id} className="life-feed-row">
         <span className="life-feed-icon"><Icon size={18} aria-hidden="true"/></span>
         <div><h2>{row.subject}</h2><p>{[row.source?.label, row.sender !== row.source?.label ? row.sender : null, row.snippet].filter(Boolean).join(' · ')}</p></div>
-        {calendar && <AddLifeCalendarItem item={row.activity}/>}
+        {calendar && <AddLifeCalendarItem item={calendar}/>}
       </li>;
     })}</ul>
     {messages.hasNextPage && <Button variant="secondary" loading={messages.isFetchingNextPage}
