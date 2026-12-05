@@ -37,10 +37,11 @@ returns jsonb language sql as $$
   select public.life_phone_result_authority(f.owner,o.session_id,f.task)->'command'
     from lookup_test f join life_test.owners o on o.id = f.owner
 $$;
-create function pg_temp.lookup_result(result jsonb,p_signature bytea default decode('3006020101020102','hex'))
+create function pg_temp.lookup_result(result jsonb,p_signature bytea default decode('3006020101020102','hex'),
+  version_delta bigint default 0)
 returns boolean language sql as $$
   select public.life_record_phone_result(f.owner,o.session_id,f.task,k.key_id,date_trunc('second',c.claimed_at),
-    result->>'outcome',result,c.version,sha256(convert_to(result::text,'UTF8')),p_signature)
+    result->>'outcome',result,c.version+version_delta,sha256(convert_to(result::text,'UTF8')),p_signature)
     from lookup_test f join life_test.owners o on o.id = f.owner
     join public.life_device_keys k on (k.user_id,k.app_device_id,k.purpose) = (f.owner,f.phone,'device')
     join public.life_device_commands c on (c.user_id,c.id) = (f.owner,f.task)
@@ -83,6 +84,8 @@ set local role service_role;
 update lookup_test set task = (pg_temp.lookup_begin('sample-shop')->>'taskId')::uuid;
 select life_test.ok(pg_temp.lookup_read()#>>'{value,handle}' = task::text,'task handle is available while the phone works') from lookup_test;
 select life_test.ok(pg_temp.lookup_command() is null,'an unclaimed command cannot upload a result');
+select life_test.ok(not pg_temp.lookup_result('{"outcome":"pending","task_ref":"phone-task"}'),
+  'pending updates require a claimed command');
 set local role authenticated;
 select life_test.claim('security-fixture');
 select life_test.ok(public.life_phone_command(gen_random_uuid(),task,1) is null and public.life_phone_command(phone,task,2) is null,
@@ -94,11 +97,21 @@ select life_test.ok(public.life_phone_command(phone,task,1) @> jsonb_build_objec
 select life_test.ok(public.life_phone_command(phone,task,1) is null,'a command cannot be claimed twice') from lookup_test;
 set local role service_role;
 select life_test.ok(pg_temp.lookup_command() is not null,'claim opens the signed result submission');
+select life_test.ok(not pg_temp.lookup_result('{"outcome":"pending","task_ref":"phone-task"}',version_delta => -1),
+  'pending updates require the live claim version');
+select life_test.ok(pg_temp.lookup_result('{"outcome":"pending","task_ref":"phone-task"}'),
+  'the phone can acknowledge progress with a signed pending result');
+select life_test.ok(pg_temp.lookup_read() @> jsonb_build_object('value',jsonb_build_object('handle',task,
+    'status','pending','task',jsonb_build_object('status','working'))) and not exists (
+  select 1 from public.life_device_results r where (r.user_id,r.command_id) = (owner,task)),
+  'a pending update keeps the same working task and does not release a result') from lookup_test;
 select life_test.ok(pg_temp.lookup_result('{"outcome":"done","summary":"Example shop content"}'),
   'the verified phone result goes through the shared device result transaction');
 select life_test.ok(pg_temp.lookup_result('{"outcome":"done","summary":"Example shop content"}')
   and not pg_temp.lookup_result('{"outcome":"done","summary":"Example shop content"}',decode('3006020102020102','hex')),
   'only a retry with identical signed evidence succeeds');
+select life_test.ok(not pg_temp.lookup_result('{"outcome":"pending","task_ref":"phone-task"}'),
+  'a pending update cannot reopen a completed command');
 select life_test.ok(pg_temp.lookup_read()#>>'{value,wire,summary}' = 'Example shop content','transaction releases the verified result');
 reset role;
 insert into auth.sessions(id,user_id,oauth_client_id,created_at)

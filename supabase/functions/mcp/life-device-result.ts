@@ -80,7 +80,6 @@ export async function verifyPhoneResult(owner: string, authority: unknown, exact
   if (command.protocol_version === 2) {
     if (!validLookupCommand(command) || !validLookupDeviceResult(body) || !isObject(body.result)) return null;
     outcome = body.result.outcome;
-    if (outcome !== 'done' && outcome !== 'refused') return null;
     payload = body.result;
   } else {
     if (!validDeviceCommand(command) || !resultForBrowserCommand(command,body)) return null;

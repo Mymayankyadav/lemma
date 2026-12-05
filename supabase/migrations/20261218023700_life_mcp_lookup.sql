@@ -565,7 +565,8 @@ begin
     or not exists (select 1 from public.life_device_keys d
       where (d.user_id,d.id,d.key_id) = (p_owner,command.device_key_id,p_key) and d.revoked_at is null)
   then return false; end if;
-  if command.kind = 'lookup' and (p_outcome not in ('done','refused') or p_payload->>'outcome' is distinct from p_outcome) then
+  if command.kind = 'lookup' and (p_outcome is null or p_outcome not in ('pending','done','refused')
+    or p_payload->>'outcome' is distinct from p_outcome) then
     return false;
   end if;
   completed := greatest(command.claimed_at,p_completed_at);
@@ -575,6 +576,9 @@ begin
         (p_outcome,p_payload,completed,p_result_sha256,p_signature));
   end if;
   if command.version is distinct from p_version then return false; end if;
+  -- A pending Lookup acknowledges progress on the claim. Only a terminal
+  -- result completes the command and is released through the gateway.
+  if command.kind = 'lookup' and p_outcome = 'pending' then return true; end if;
   insert into public.life_device_results(user_id,command_id,outcome,payload,completed_at,result_sha256,signature)
     values (p_owner,p_command,p_outcome,p_payload,completed,p_result_sha256,p_signature) on conflict do nothing;
   if not found then return false; end if;
