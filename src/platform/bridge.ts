@@ -1,3 +1,12 @@
+import type {RuleAction, RuleDecision} from '../features/security/rules/model';
+
+export type NativeRuleChange = {target: string; actionClass: RuleAction; decision: RuleDecision; scope: 'all' | 'session'};
+export type NativeRulesSetResult = {
+  ok: true;
+  applied: number;
+  changes: (NativeRuleChange & {policyEdit?: {statement: string; signatureBase64: string}})[];
+} | {ok: false; error: string};
+
 /**
  * N123 · the TypeScript face of the app's own Kotlin-free native plugin (`LemmaNativePlugin.java`).
  * Core callers use `platformPort` for runtime capability checks.
@@ -122,6 +131,9 @@ export interface LemmaNativePlugin {
   moneyIntakeReconcile(options: {ownerId: string; reconciliationId: string}): Promise<void>;
   moneyIntakeForgetDeletedOwner(options: {ownerId: string}): Promise<void>;
   moneyUnlock(options: {ownerId: string}): Promise<{authenticated: boolean}>;
+  setSecureWindow(options: {enabled: boolean}): Promise<{ok: boolean}>;
+  confirmAppLock(): Promise<{authenticated: boolean}>;
+  rulesSet(options: {changes: NativeRuleChange[]}): Promise<NativeRulesSetResult>;
   moneyOpenUpi(options: {url: string; ownerId: string; expiresAt?: number}): Promise<{opened: boolean}>;
 
   /** N163: this phone's Firebase Cloud Messaging token. `configured` is false when the app has no Firebase values; `token` is null until Firebase issues one (a `pushToken` event follows). */

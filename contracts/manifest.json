@@ -79,6 +79,11 @@
           "schema": "v2/device-tab-command.schema.json",
           "fixtures": "v2/device-tab-command.fixtures.json",
           "result": "#/$defs/Result"
+        },
+        {
+          "schema": "v2/device-lookup-command.schema.json",
+          "fixtures": "v2/device-lookup-command.fixtures.json",
+          "result": "#/$defs/Result"
         }
       ]
     }

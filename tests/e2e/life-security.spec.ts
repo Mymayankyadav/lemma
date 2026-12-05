@@ -1,0 +1,109 @@
+import {expect, test, type Page} from '@playwright/test';
+import {securityMigrations} from '../fixtures/security/migrations.mjs';
+import {prepareLiveTutor, liveTutorFixtureResponse} from './helpers/live-tutor';
+import {runLifeSql} from '../mcp/sql/fixtures/life/runner.mjs';
+
+const owner = '11111111-1111-4111-8111-111111111111';
+const settings = '/lemma/?demo=0&flags=v7Shell,v6Shell,life#/settings';
+
+async function securityApi(page: Page, psql: (statement: string) => string) {
+  const {payload} = await prepareLiveTutor(page);
+  function ownerCall(sql: string): unknown {
+    return JSON.parse(psql("set role authenticated; select life_test.claim('security-fixture'); " + sql).split('\n').at(-1)!);
+  }
+  await page.route('**/rest/v1/**', async route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.split('/rest/v1/')[1];
+    if (!path.startsWith('rpc/life_security_')) return route.fulfill({json: liveTutorFixtureResponse(payload, path, req.headers().accept)});
+    expect(req.postDataJSON().p_expected_owner).toBe(owner);
+    if (path === 'rpc/life_security_stop') {
+      return route.fulfill({json: ownerCall(`select public.life_security_stop('${owner}')`)});
+    }
+    if (path === 'rpc/life_security_overview') {
+      return route.fulfill({json: ownerCall(`select public.life_security_overview('${owner}')`)});
+    }
+    if (path === 'rpc/life_security_audit') {
+      expect(req.postDataJSON()).toMatchObject({p_client: null, p_day: null, p_kind: null});
+      return route.fulfill({json: ownerCall(`select public.life_security_audit('${owner}',null,null,null)`)});
+    }
+    return route.fulfill({status: 404, json: {}});
+  });
+}
+
+test('the iPad security centre lists AI activity and Stop revokes grants and ends the session', async ({page}) => {
+  test.setTimeout(90_000);
+  await runLifeSql('postgres:17', [
+    ...securityMigrations,
+    'tests/fixtures/security/settings.sql',
+  ], async (psql: (statement: string) => string) => {
+    await page.setViewportSize({width: 1024, height: 1366});
+    await securityApi(page, psql);
+    await page.goto(settings);
+    await page.getByRole('link', {name: /Connections and security/}).click();
+    await expect(page.getByRole('region', {name: 'Live session'})).toContainText('Drive');
+    await expect(page.getByRole('region', {name: 'This phone'})).toContainText('Example Android');
+    await page.getByRole('link', {name: 'What it saw'}).click();
+    const activity = page.getByRole('region', {name: 'What it saw'}).getByRole('list');
+    for (const line of ['Read Life context', 'Searched Life items', 'Read a Life item', 'Left an Inbox proposal',
+      'Checked Life access', 'Requested Drive', 'Read a page', 'Ran a browser step', 'Looked up a connected source']) {
+      await expect(activity.getByText(line, {exact: true})).toBeVisible();
+    }
+    await activity.getByText('Paused', {exact: true}).waitFor();
+    await page.getByRole('link', {name: 'Connections and security', exact: true}).click();
+    await page.getByRole('button', {name: 'Stop all AI access', exact: true}).click();
+    expect(psql(`select count(*) from public.life_grants where user_id='${owner}' and revoked_at is null`)).toBe('1');
+    await page.getByRole('dialog').getByRole('button', {name: 'Confirm Stop'}).click();
+    await expect(page.getByText('AI access stopped.', {exact: true})).toBeVisible();
+    await expect(page.getByRole('region', {name: 'Live session'})).toContainText('AI access is stopped.');
+    expect(psql(`select count(*) from public.life_grants where user_id='${owner}' and revoked_at is null`)).toBe('0');
+    expect(psql(`select end_reason from public.life_browser_sessions where user_id='${owner}'`)).toBe('stopped');
+  });
+});
+
+test('the Life flag gates the Settings entry and bookmarked section', async ({page}) => {
+  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,-life#/settings?section=security');
+  await expect(page.getByRole('heading', {name: 'Settings', exact: true})).toBeVisible();
+  await expect(page.getByRole('link', {name: /Connections and security/})).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'Stop all AI access'})).toHaveCount(0);
+});
+
+test('the web rule editor tightens, marks unsigned edits, and locks fixed and looser choices', async ({page}) => {
+  test.setTimeout(90_000);
+  await runLifeSql('postgres:17', [
+    ...securityMigrations,
+    'supabase/migrations/20261218023500_life_mcp_rules.sql',
+    'tests/fixtures/security/settings.sql', 'tests/fixtures/security/rules.sql',
+  ], async (psql: (statement: string) => string) => {
+    await securityApi(page, psql);
+    const query = (sql: string) => JSON.parse(psql("set role authenticated; select life_test.claim('security-fixture'); " + sql).split('\n').at(-1)!);
+    await page.route('**/rest/v1/rpc/life_site_rule*', async route => {
+      const request = route.request();
+      const args = request.postDataJSON();
+      expect(args.p_expected_owner).toBe(owner);
+      if (request.url().endsWith('life_site_rules_snapshot')) {
+        return route.fulfill({json: query(`select public.life_site_rules_snapshot('${owner}')`)});
+      }
+      expect(args.p_change).toMatchObject({targetKind:'site',target:'https://catalogue.invalid',action:'navigate',decision:'ask-every-time'});
+      expect(args.p_change.revision).toMatch(/^[0-9a-f]{64}$/);
+      const change = JSON.stringify(args.p_change).replaceAll("'", "''");
+      return route.fulfill({json: query(`select public.life_site_rule_tighten('${owner}','${change}'::jsonb)`)});
+    });
+    await page.goto(settings);
+    await page.getByRole('link', {name: /Connections and security/}).click();
+    await page.getByRole('link', {name: 'Site rules', exact: true}).click();
+    await page.getByLabel('Group or site').selectOption('site:https://catalogue.invalid');
+    const navigate = page.getByRole('group', {name: /^Navigate/});
+    const allow = navigate.getByRole('radio', {name:'Allow',exact:true});
+    const ask = navigate.getByRole('radio', {name:'Ask each time'});
+    await expect(allow).toBeChecked();
+    await ask.click();
+    await expect(ask).toBeChecked();
+    await expect(allow).toBeDisabled();
+    await expect(navigate.getByRole('radio', {name:'Allow this session'})).toBeDisabled();
+    await expect(navigate.getByText('Unsigned on this device')).toBeVisible();
+    await expect(page.getByRole('group', {name:'Pay',exact:true})).toHaveCount(0);
+    expect(psql("select unsigned and applied from lemma_life.policy_edits where action_class='navigate'")).toBe('t');
+    await page.getByRole('button', {name: 'Rules for this session'}).click();
+    await expect(ask).toBeChecked();
+  });
+});
