@@ -1,6 +1,7 @@
 import type { AgendaResponse, PracticeDelivery } from './agenda.ts';
+import { verifyAppSession, type VerifyUserToken } from '../_shared/app-session.ts';
 import {PracticeScoreRejectedError,validPracticeScore,validPracticeScoreRejection,type PracticeScoreRequest,type PracticeScoreReceipt} from '../_shared/practice/delivery.ts';
-type AgendaAuth={verify:(bearer:string)=>Promise<string|null>;read:(owner:string)=>Promise<AgendaResponse|PracticeDelivery>};
+type AgendaAuth={verifyUser:VerifyUserToken;read:(owner:string)=>Promise<AgendaResponse|PracticeDelivery>};
 /** The browser does not send a connector credential, a user ID, a clock or proposed learning evidence. */
 export async function browserAgenda(req:Request,auth:AgendaAuth,cors:Record<string,string>):Promise<Response>{
   const headers={...cors,'Cache-Control':'private, no-store'};
@@ -17,14 +18,14 @@ export async function browserAgenda(req:Request,auth:AgendaAuth,cors:Record<stri
           if(first.value.byteLength){await reader.cancel();return new Response(null,{status:400,headers});}}
       }finally{reader.releaseLock();}
     }
-    const id=await auth.verify(bearer.slice(7));
-    if(!id)return new Response(null,{status:401,headers});
-    return Response.json(await auth.read(id),{headers});
+    const session=await verifyAppSession(bearer.slice(7),auth.verifyUser);
+    if(session.status!==200)return new Response(null,{status:session.status,headers});
+    return Response.json(await auth.read(session.userId),{headers});
   }catch{return Response.json({error:'Agenda temporarily unavailable'},{status:503,headers});}
 }
 
 /** Explicit scores are a separate authenticated write, never accepted on the read-only agenda route. */
-export async function browserPracticeResult(req:Request,auth:{verify:AgendaAuth['verify'];
+export async function browserPracticeResult(req:Request,auth:{verifyUser:VerifyUserToken;
   record:(owner:string,request:PracticeScoreRequest)=>Promise<PracticeScoreReceipt>},cors:Record<string,string>):Promise<Response>{
   const headers={...cors,'Cache-Control':'private, no-store'};
   if(req.method!=='POST')return new Response(null,{status:405,headers});
@@ -45,9 +46,9 @@ export async function browserPracticeResult(req:Request,auth:{verify:AgendaAuth[
   if(!validPracticeScore(value)||req.headers.get('Idempotency-Key')!==value.operationId)
     return new Response(null,{status:400,headers});
   try{
-    const owner=await auth.verify(bearer.slice(7));
-    if(!owner)return new Response(null,{status:401,headers});
-    return Response.json(await auth.record(owner,value),{headers});
+    const session=await verifyAppSession(bearer.slice(7),auth.verifyUser);
+    if(session.status!==200)return new Response(null,{status:session.status,headers});
+    return Response.json(await auth.record(session.userId,value),{headers});
   }catch(error){
     if(error instanceof PracticeScoreRejectedError&&validPracticeScoreRejection(error.rejection)&&value.outcome.sessionId&&
       error.rejection.operationId===value.operationId&&error.rejection.requestId===value.requestId)

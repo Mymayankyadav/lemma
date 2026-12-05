@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
+import {authJwt} from './fixtures/auth-jwt.mjs';
 import {openN191Postgres} from './fixtures/n191-pg-fixture.mjs';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 const {pgcrypto} = await import('@electric-sql/pglite/contrib/pgcrypto');
 const db = process.env.NOTIF_TEST_DATABASE_URL ? await openN191Postgres(process.env.NOTIF_TEST_DATABASE_URL)
@@ -27,12 +29,14 @@ try {
  for(const name of ['anon','authenticated','service_role'])
   if(!(await q('select 1 from pg_roles where rolname=$1',[name])).length)await db.exec('create role '+name);
  await db.exec(`create schema auth;
+  ${authJwt}
   create schema extensions;
   create table auth.users(id uuid primary key);
   create function auth.uid() returns uuid language sql as $$
     select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,
       nullif(current_setting('test.uid',true),'')::uuid) $$;
   grant usage on schema auth to authenticated,service_role; grant execute on function auth.uid() to authenticated,service_role;`);
+ await db.exec(oauthProviderSchemaSql);
  await db.exec(`create extension pgcrypto with schema extensions;
   create schema storage;
   create table storage.buckets(id text primary key,name text,public boolean,file_size_limit integer,allowed_mime_types text[]);

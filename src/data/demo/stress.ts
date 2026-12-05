@@ -1,4 +1,5 @@
 import type { DemoStore, DemoCheckpoint, DemoNote, DemoSession, DemoSource } from "./model";
+import { unassignedProjectSubject } from "./model";
 
 import type {InsightAggregate,Subject} from "../types";
 import {DAY} from "../../lib/calendar";
@@ -58,8 +59,11 @@ export function makeStressInsightAggregate(
  const bySubject=new Map<string,{subject:Subject;minutes:number}>();
  const projectById=new Map(data.projects.map(p=>[p.id,p]));
  const subjectById=new Map(data.subjects.map(s=>[s.id,s]));
+ const unassigned=unassignedProjectSubject();
+ subjectById.set(unassigned.id,unassigned);
  for(const session of sessions){
-  const subject=subjectById.get(projectById.get(session.projectId)?.subjectId??'');
+  const project=projectById.get(session.projectId);
+  const subject=project&&subjectById.get(project.subjectId);
   if(!subject)continue;
   const entry=bySubject.get(subject.id)??{subject,minutes:0};
   entry.minutes+=session.minutes;bySubject.set(subject.id,entry);

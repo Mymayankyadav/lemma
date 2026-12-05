@@ -31,7 +31,7 @@ describe("ST-7 scale-safe formatting", () => {
 describe("ST-7 subject grouping", () => {
   it("preserves every minute while limiting the default view to six subjects", () => {
     const data = Array.from({ length: 40 }, (_, i) => ({
-      subject: { name: `Subject ${i + 1}`, glyph: "∑" },
+      subject: { id: `subject-${i + 1}`, name: `Subject ${i + 1}`, glyph: "∑" },
       minutes: i + 1,
     }));
     const original = [...data];

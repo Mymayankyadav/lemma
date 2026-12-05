@@ -5,6 +5,7 @@ import {createLiveStudyApi} from '../../../src/data/study/live';
 import {LiveAdapter} from '../../../src/data/live/adapter';
 import {liveClient} from '../../../src/data/live/client';
 import {planReviewNodes} from '../../../src/features/plan-proposal/nodes';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 vi.mock('../../../src/data/live/client',()=>({liveClient:vi.fn()}));
 vi.mock('../../../src/pdf/ingest',()=>({ingest:vi.fn()}));
@@ -28,6 +29,7 @@ beforeAll(async()=>{
  nullif(current_setting('test.uid',true),'')::uuid) $auth$;
  create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$;
  grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;`);
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  for(const file of (await readdir(dir)).filter(f=>f.endsWith('.sql')&&!f.includes('_storage')).sort())
   await db.exec(await readFile(new URL(file,dir),'utf8'));

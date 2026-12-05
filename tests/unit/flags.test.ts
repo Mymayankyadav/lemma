@@ -3,14 +3,16 @@ import {FLAG_DEFAULTS,resolveFlags,isFlagOn,resolveEffectiveShell,currentEffecti
 import {setShellRoot} from '../../src/app/shellRoot'
 
 describe('feature flags',()=>{
- it('enables Money, the + menu and Life features for Beta devices and preserves explicit test overrides',()=>{
+ it('enables Money, the capture menu, OAuth consent and Life features for Beta devices and preserves explicit test overrides',()=>{
   const money={money:true,moneySupplies:true,moneyInvest:true,moneyChat:true,moneyAdvanced:true,moneyExecute:true}
   expect(resolveFlags({allowOverrides:false,betaTesting:true,search:'?flags=-moneyExecute'}))
-   .toEqual({...FLAG_DEFAULTS,...money,captureMenu:true,life:true,lifeCapture:true})
+   .toEqual({...FLAG_DEFAULTS,...money,captureMenu:true,oauthConsent:true,life:true,lifeCapture:true})
   for(const name of Object.keys(money))expect(FLAG_DEFAULTS[name as keyof typeof money],name).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-moneyExecute'}).moneyExecute).toBe(false)
   expect(FLAG_DEFAULTS.captureMenu).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-captureMenu'}).captureMenu).toBe(false)
+  expect(FLAG_DEFAULTS.oauthConsent).toBe(false)
+  expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-oauthConsent'}).oauthConsent).toBe(false)
   expect(resolveFlags({allowOverrides:false,search:'?flags=money'}).money).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-money'}).money).toBe(false)
   expect(resolveFlags({allowOverrides:true,betaTesting:true,search:'?flags=-life,-lifeCapture'}))

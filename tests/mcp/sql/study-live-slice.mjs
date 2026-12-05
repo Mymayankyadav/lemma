@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {tsImport} from 'tsx/esm/api';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {dayCapacity,calendarRange}=await tsImport('../../../src/features/calendar/model.ts',import.meta.url);
 const {periodFor,effortSummary}=await tsImport('../../../src/features/progress-v6/model.ts',import.meta.url);
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
@@ -57,6 +58,7 @@ try {
   "create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$;",
   'grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;'
  ].join('\n'));
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  for(const file of (await readdir(dir)).filter(f=>f.endsWith('.sql')&&!f.includes('_storage')).sort())
   await db.exec(await readFile(new URL(file,dir),'utf8'));

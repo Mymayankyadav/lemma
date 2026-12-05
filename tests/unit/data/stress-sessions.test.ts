@@ -5,6 +5,27 @@ import type {DemoStore} from '../../../src/data/demo/model';
 
 const seed = JSON.parse(readFileSync('src/data/demo/fixture.json', 'utf8')) as DemoStore;
 
+it.each(['stored', 'virtual'] as const)('counts unassigned %s sessions in the stress Insights breakdown', async mode => {
+ const now = Date.UTC(2026, 9, 31, 12);
+ const projects = seed.projects.slice(0, 3);
+ const fixture: DemoStore = {
+  ...seed, projects, reviews: [], stressReviewCount: 50000,
+  sessions: projects.map(project => ({
+   ...seed.sessions[0], projectId: project.id, id: 'session-' + project.id,
+   state: 'ended', startedAt: new Date(now - 30 * 60000).toISOString(), minutes: 30,
+  })),
+  ...(mode === 'virtual' && {stressSessionCount: 1, stressSessionMinutes: 30}),
+ };
+ const {DemoAdapter} = await import('../../../src/data/demo/adapter');
+ const api = new DemoAdapter({fixture, now: () => now, timeZone: 'UTC'});
+ for (const project of projects.slice(0, 2)) await api.updateProject(project.id, {subjectId: ''});
+ const unassigned = (await api.listProjects()).find(project => project.id === projects[0].id)!.subject;
+ const report = (await api.getInsightData(7)).aggregate!;
+ expect(report.minutes).toBe(90);
+ expect(report.subjectMinutes.reduce((total, row) => total + row.minutes, 0)).toBe(report.minutes);
+ expect(report.subjectMinutes.filter(row => row.subject.id === unassigned.id)).toEqual([{subject: unassigned, minutes: 60}]);
+});
+
 function expectChronologicalEvents(session: {startedAt:string; lastActivityAt:string; events:{createdAt:string}[]}) {
  const start=Date.parse(session.startedAt), end=Date.parse(session.lastActivityAt);
  expect(Number.isFinite(start)).toBe(true);

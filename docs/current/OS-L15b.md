@@ -1,0 +1,7 @@
+## OS-L15b OAuth-client token boundary 🔒
+
+- **Data API.** The additive migration adds a private PostgREST pre-request function. Once registered, it returns 403 for any authenticated JWT bearing a top-level `client_id`, before reads, writes or RPC dispatch. This covers views and security-definer RPCs. The SQL fixture derives effective relation and routine grants from the catalog, including column-only and `PUBLIC` grants. It checks 306 relation permissions and 328 RPC signature and method pairs, including objects added after the migration. A local PostgreSQL 17 and PostgREST 14.12 run verified the role setting and HTTP 403 responses on table reads and writes, a view and RPCs. Browser and service-role requests passed.
+- **Storage.** A restrictive `FOR ALL` policy on `storage.objects` applies alongside the existing owner policies. The SQL fixture verifies that OAuth tokens cannot read, insert, update or delete objects and that browser and service-role Storage operations still work.
+- **Edge Functions.** The shared app-session check verifies the bearer with Supabase Auth and checks the verified token for `client_id`. The account-delete and money-sync entry-point tests and both notify handler suites verify 403 for an OAuth token and success for a browser session. Denied requests reach no deletion, notification read or push delivery. The MCP gateway remains the path for scoped OAuth access.
+
+Owner activation remains. Apply the PostgREST hook setting from the PR's Notes for Control through an Owner `rules:` PR before enabling OAuth.

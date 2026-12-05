@@ -1,6 +1,7 @@
 // N50.2.1 full-migration PGlite envelope validation (no live DB).
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const q=async(s,a=[])=>(await db.query(s,a)).rows;
@@ -16,6 +17,7 @@ const call=async p=>(await q('select public.study_events_validate_envelope($1::j
 const bad=(p,re)=>assert.rejects(call(p),re);
 try{
  await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create schema extensions;create table auth.users(id uuid primary key);");
+ await db.exec(oauthProviderSchemaSql);
  await db.exec("create function auth.uid() returns uuid language sql as $auth$ select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,nullif(current_setting('test.uid',true),'')::uuid) $auth$;");
  await db.exec("create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$;grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;");
  const dir=new URL('../../../supabase/migrations/',import.meta.url);

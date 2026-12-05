@@ -2,6 +2,7 @@
 // The N41.2 test covers operation receipts, undo and MCP once command exists.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
@@ -20,6 +21,7 @@ try {
    $bytes$ select decode(repeat('00',n),'hex') $bytes$;
   grant usage on schema auth to authenticated;
   grant execute on function auth.uid() to authenticated;`);
+ await db.exec(oauthProviderSchemaSql);
  const names=(await readdir(migrations)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
  assert.ok(names.includes('20261106230000_activity_presets.sql'));
  for(const name of names)await db.exec(await readFile(new URL(name,migrations),'utf8'));

@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as wait} from 'node:timers/promises';
 import {firstStudyMigrationStack} from './fixtures/n195-foundation/load.mjs';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {default:pg}=await import(process.env.PG_MODULE||'pg');
 const {Client}=pg;
 const host=process.env.N195_PG_SOCKET;
@@ -36,6 +37,7 @@ try{
   create function extensions.gen_random_bytes(n int) returns bytea language sql as $$ select decode(repeat('00',n),'hex') $$;
   grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;
  `);
+ await schema.query(oauthProviderSchemaSql);
  const dir=process.env.N195_TEST_MIGRATIONS||fileURLToPath(new URL('../../../supabase/migrations/',import.meta.url));
  for(const {sql} of await firstStudyMigrationStack(dir))await schema.query(sql);
  await schema.query("create or replace function public.lemma_plan_released() returns boolean language sql stable security invoker set search_path='' as 'select true'");

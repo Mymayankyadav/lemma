@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const q=async(s,p=[])=>(await db.query(s,p)).rows;
@@ -24,6 +25,7 @@ const as=async who=>{
 };
 try{
  await db.exec("create role anon; create role authenticated; create role service_role; create schema auth; create schema extensions; create table auth.users(id uuid primary key)");
+ await db.exec(oauthProviderSchemaSql);
  await db.exec("create function auth.uid() returns uuid language sql as $auth$ select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,nullif(current_setting('test.uid',true),'')::uuid) $auth$");
  await db.exec("create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$");
  await db.exec("grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated");
@@ -157,6 +159,70 @@ try{
  const act=(await q('select user_id,source from public.actions where no=$1',[mcp.actionNo]))[0];
  assert.equal(act.user_id,owner);
  assert.equal(act.source,'chatgpt');
- await db.exec('reset role');
+
+ // BUG1820: a correction or void prepared after the first grade must not
+ // overwrite the schedule committed by a second grade.
+ const raceCard='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+ await q('insert into public.cards(id,user_id,note_id,ord) values($1,$2,$3,2)',[raceCard,owner,noteId]);
+ const readCard=async()=>(await q('select * from public.cards where id=$1',[raceCard]))[0];
+ const readReviews=()=>q('select * from public.reviews where card_id=$1 order by id',[raceCard]);
+ const grade=async(rating,next)=>(await q(
+  'select public.record_review($1,$2,null,1000,$3::jsonb) id',
+  [raceCard,rating,JSON.stringify(next)]))[0].id;
+ await as(owner);
+ const initial=await readCard();
+ const firstState={state:2,due:'2026-12-02T09:00:00Z',stability:3,difficulty:5,
+  last_review:'2026-12-01T09:00:00Z',step:0,reps:1,lapses:0};
+ const firstReview=await grade(3,{...firstState,expected_version:initial.version});
+ const firstCard=await readCard();
+ const prepared=command('review_corrections','correct',firstReview,{
+  reason:'Misgraded first answer',rating:4,replacementState:{...firstState,stability:4}});
+ const preparedVoid={...command('review_corrections','void',firstReview,{
+  reason:'First answer recorded in error',replacementState:{...firstState,state:0,
+   due:initial.due,stability:0,difficulty:0,last_review:null,reps:0}}),
+  expectedVersion:firstCard.version};
+ const secondState={...firstState,due:'2026-12-06T09:00:00Z',stability:5,
+  last_review:'2026-12-02T09:00:00Z',reps:2};
+ const secondReview=await grade(3,{...secondState,expected_version:firstCard.version});
+ const gradedCard=await readCard();
+ const gradedReviews=await readReviews();
+ assert.equal(gradedCard.reps,2);
+ assert.deepEqual(gradedReviews.map(row=>row.id),[firstReview,secondReview]);
+ assert(gradedReviews.every(row=>row.undone_at===null));
+
+ const legacyConflict=await invoke('correct_review',prepared);
+ assert.equal(legacyConflict.status,'conflict','a legacy correction must preserve the newer grade');
+ assert.match(legacyConflict.reason,/refresh/i);
+ assert.equal(legacyConflict.currentVersion,gradedCard.version);
+ assert.equal((await invoke('void_review',preparedVoid)).status,'conflict',
+  'a stale void must preserve both active reviews');
+ await db.exec('reset role; set role service_role');
+ const mcpCorrect=async request=>(await q('select public.mcp_command($1,$2,$3::jsonb) result',
+  [owner,'chatgpt',JSON.stringify(request)]))[0].result;
+ const versionedConflict=await mcpCorrect({...prepared,operationId:randomUUID(),expectedVersion:firstCard.version});
+ assert.equal(versionedConflict.status,'conflict','MCP must reject a stale card version');
+ assert.equal(versionedConflict.currentVersion,gradedCard.version);
+ assert.deepEqual(versionedConflict.changed,[]);
+ await as(owner);
+ assert.deepEqual(await readCard(),gradedCard,'conflicts must leave the complete schedule unchanged');
+ assert.deepEqual(await readReviews(),gradedReviews,'conflicts must leave both review rows unchanged');
+
+ // Refresh the schedule and version before correcting the historical grade.
+ const refreshed={...prepared,operationId:randomUUID(),expectedVersion:gradedCard.version,
+  patch:{...prepared.patch,replacementState:{...secondState,stability:6}}};
+ const corrected=await invoke('correct_review',refreshed);
+ assert.equal(corrected.status,'ok');
+ const correctedCard=await readCard();
+ assert.equal(correctedCard.reps,2);
+ assert.equal(correctedCard.stability,6);
+ assert.equal((await readReviews())[0].rating,4);
+ assert.deepEqual((await readReviews())[1],gradedReviews[1]);
+
+ await grade(3,{...secondState,due:'2026-12-10T09:00:00Z',stability:7,
+  last_review:'2026-12-06T09:00:00Z',reps:3,expected_version:correctedCard.version});
+ const latestCard=await readCard();
+ assert.deepEqual(await invoke('correct_review',refreshed),corrected,'exact retries replay the receipt');
+ assert.deepEqual(await readCard(),latestCard,'receipt replay must preserve the third grade');
  console.log('PASS N91 owner correction receipts, checkpoint re-derivation, explicit reviewed schedule, undo, MCP and isolation');
+ console.log('PASS BUG1820 stale correct and void, refreshed historical correction and exact replay after a newer grade');
 }finally{await db.close()}
