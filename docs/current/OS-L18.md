@@ -10,6 +10,7 @@ The first-party phone reads request details with `life_phone_pending_access`. `l
 | --- | --- |
 | Phone outcomes, polling deadlines and notification payload | `node --test tests/mcp/life/browser.test.mjs` |
 | Phone approval, attach expiry and reuse, snapshot binding, step receipts and Stop before release | `tests/mcp/life/browser.sql` in the PostgreSQL 17 Life harness |
+| Realtime queue publication and token isolation | `tests/mcp/sql/oauth-client-realtime.mjs` checks owner, OAuth and service visibility for the Life queue |
 
 Snapshots publish MCP target references. The action that consumes a snapshot resolves those references to the phone’s opaque targets. For select, use the snapshot’s `option_ref` as `value`. Navigation uses a snapshot target.
 

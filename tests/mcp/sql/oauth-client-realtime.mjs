@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createECDH, randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { authJwt } from './fixtures/auth-jwt.mjs';
 
@@ -8,7 +8,10 @@ const db = new PGlite();
 const query = async (sql, params = []) => (await db.query(sql, params)).rows;
 const owner = randomUUID();
 const other = randomUUID();
-const browser = { role: 'authenticated', sub: owner };
+const browser = {
+  role: 'authenticated', aud: 'authenticated', sub: owner, session_id: randomUUID(), is_anonymous: false,
+  iss: 'https://yemqnhnztlbyxmjxidis.supabase.co/auth/v1',
+};
 const oauth = { ...browser, client_id: randomUUID() };
 
 async function asSubscriber(claims, run) {
@@ -53,6 +56,13 @@ try {
     create publication supabase_realtime;
   `);
 
+  // Life's published queue also checks the first-party Auth session.
+  await db.exec(`
+    create table if not exists auth.sessions (
+      id uuid primary key, user_id uuid not null references auth.users(id), oauth_client_id uuid, not_after timestamptz,
+      created_at timestamptz not null default clock_timestamp()
+    );
+  `);
   const dir = new URL('../../../supabase/migrations/', import.meta.url);
   const migrations = (await readdir(dir)).filter(name => name.endsWith('.sql') && !name.includes('_storage')).sort();
   for (const migration of migrations) {
@@ -71,14 +81,27 @@ try {
   }
 
   await query('insert into auth.users(id) values ($1), ($2)', [owner, other]);
+  await query('insert into auth.sessions(id,user_id) values ($1,$2)', [browser.session_id, owner]);
   await query(`
     with devices as (
       insert into public.app_devices(user_id, device_key, label, platform)
-      values ($1, 'owner-device', 'Owner device', 'web'), ($2, 'other-device', 'Other device', 'web')
+      values ($1, 'owner-device', 'Owner device', 'android'), ($2, 'other-device', 'Other device', 'android')
       returning user_id, id
     )
     insert into public.device_commands(user_id, device_id, kind, payload, expires_at)
     select user_id, id, 'open', '{"screen":"review"}', now() + interval '5 minutes' from devices
+  `, [owner, other]);
+  await query('insert into public.life_policy(user_id,enabled) values ($1,true), ($2,true)', [owner, other]);
+  const phoneKey = createECDH('prime256v1').generateKeys('hex','compressed');
+  await query(`
+    insert into public.life_device_keys(user_id,app_device_id,label,purpose,public_key,key_id)
+    select user_id,id,label,'device',decode($3,'hex'),lemma_life.compressed_p256_key_id(decode($3,'hex'))
+    from public.app_devices where user_id in ($1,$2)
+  `, [owner, other, phoneKey]);
+  await query(`
+    insert into public.life_device_commands(user_id,device_id,generation,correlation_id,protocol_version,kind,args,expires_at)
+    select user_id,id,0,'realtime-check',1,'attach','{"attach_ref":"fixture-attach"}',now()+interval '2 minutes'
+    from public.app_devices where user_id in ($1,$2)
   `, [owner, other]);
 
   const published = await query(`
@@ -86,7 +109,10 @@ try {
     from pg_catalog.pg_publication_tables where pubname = 'supabase_realtime'
     order by schemaname, tablename
   `);
-  assert(published.some(({ relation }) => relation === 'public.device_commands'), 'Device commands must be published');
+  const commandTables = ['public.device_commands', 'public.life_device_commands'];
+  for (const table of commandTables) {
+    assert(published.some(({ relation }) => relation === table), `${table} must be published`);
+  }
   for (const { relation } of published) {
     const read = () => query(`select * from ${relation}`);
     const browserRows = await asSubscriber(browser, read);
@@ -96,7 +122,7 @@ try {
     }
     const serviceRows = await asSubscriber({ ...oauth, role: 'service_role' }, read);
     assert(serviceRows.length >= browserRows.length, `Service access must continue to work for ${relation}`);
-    if (relation === 'public.device_commands') {
+    if (commandTables.includes(relation)) {
       assert.deepEqual(browserRows.map(row => row.user_id), [owner], 'Browser owner isolation must be preserved');
       assert.deepEqual(serviceRows.map(row => row.user_id).sort(), [owner, other].sort(), 'Service role sees both commands');
     }
