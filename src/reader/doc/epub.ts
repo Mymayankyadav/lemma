@@ -3,18 +3,24 @@ import { DocumentBuilder, plainText, textInline } from './document'
 import type { EpubChild, EpubNode, ReadEpubMarkup } from './epub-markup'
 import { headingKind, headingNumber } from './headings'
 import { archivePath, imageType, safeLink } from './paths'
-import type { ReaderBlock, ReaderInline } from './types'
+import type { ReaderBlock, ReaderInline, ReaderSection } from './types'
 
 interface EpubItem {
   path: string
   mediaType?: string
   properties: string[]
 }
+interface NavGroup {
+  title: string
+  depth: number
+}
+
 interface NavEntry {
   path: string
   fragment?: string
   title: string
   depth: number
+  groups: NavGroup[]
 }
 
 const elements = (node: EpubNode) => node.children.filter((child): child is EpubNode => typeof child !== 'string')
@@ -62,7 +68,7 @@ function navigation(nav: EpubNode, navPath: string) {
   const entries = new Map<string, NavEntry[]>()
   const list = first(nav, (node) => node.tag === 'ol')
   if (!list) return entries
-  function collect(list: EpubNode, depth: number) {
+  function collect(list: EpubNode, depth: number, groups: NavGroup[]) {
     for (const li of elements(list).filter((node) => node.tag === 'li')) {
       const children = elements(li)
       const nestedList = children.find((node) => node.tag === 'ol')
@@ -72,14 +78,16 @@ function navigation(nav: EpubNode, navPath: string) {
       const located = href && localHref(href, navPath)
       if (located && title) {
         const list = entries.get(located.path) ?? []
-        list.push({ ...located, title, depth })
+        list.push({ ...located, title, depth, groups })
         entries.set(located.path, list)
       }
-      // Span-only labels are groups without a target. Promote their children.
-      if (nestedList) collect(nestedList, located && title ? depth + 1 : depth)
+      if (nestedList) {
+        const ancestry = title && !located ? [...groups, { title, depth }] : groups
+        collect(nestedList, title ? depth + 1 : depth, ancestry)
+      }
     }
   }
-  collect(list, 0)
+  collect(list, 0, [])
   return entries
 }
 
@@ -101,7 +109,7 @@ const blockTags = new Set([
 class EpubChapter {
   readonly #navById = new Map<string, NavEntry>()
   #chapterStart?: ReaderBlock
-  #pendingHeading?: { block: ReaderBlock; title: string }
+  #pendingHeading?: { block: Extract<ReaderBlock, { type: 'heading' }>; title: string; fragment?: string }
   #rootDepth = 0
   #footnotes = 0
 
@@ -111,6 +119,7 @@ class EpubChapter {
     readonly files: ReadonlyMap<string, Uint8Array>,
     readonly manifest: ReadonlyMap<string, EpubItem>,
     readonly toc: NavEntry[],
+    readonly groups: Map<NavGroup, ReaderSection>,
   ) {
     for (const entry of toc)
       if (entry.fragment && !this.#navById.has(entry.fragment)) this.#navById.set(entry.fragment, entry)
@@ -134,9 +143,16 @@ class EpubChapter {
     this.heading(0, fileTitle(this.path), textInline(fileTitle(this.path)))
   }
 
-  heading(depth: number, text: string, content: ReaderInline[], fragment?: string, parent?: ReaderBlock[]) {
+  heading(
+    depth: number,
+    text: string,
+    content: ReaderInline[],
+    fragment?: string,
+    parent?: ReaderBlock[],
+    kind = headingKind(depth),
+  ) {
     const { title, number } = headingNumber(text)
-    if (!parent) this.builder.section(depth, headingKind(depth), title, { number, label: fragment })
+    if (!parent) this.builder.section(depth, kind, title, { number, label: fragment })
     const block = this.builder.add({ type: 'heading', level: depth + 1, content }, parent)
     if (!block) return
     if (!this.#chapterStart) {
@@ -152,9 +168,21 @@ class EpubChapter {
   }
 
   openNav(entry: NavEntry) {
+    for (const group of entry.groups) {
+      const previous = this.groups.get(group)
+      if (previous) this.builder.resume(previous)
+      else {
+        const { title, number } = headingNumber(group.title)
+        const section = this.builder.section(group.depth, group.depth === 0 ? 'part' : 'other', title, { number })
+        if (!section) return
+        this.groups.set(group, section)
+        this.builder.add({ type: 'heading', level: group.depth + 1, content: textInline(group.title) })
+      }
+    }
     if (!this.#chapterStart) this.#rootDepth = entry.depth
-    const block = this.heading(entry.depth, entry.title, textInline(entry.title), entry.fragment)
-    if (block) this.#pendingHeading = { block, title: entry.title }
+    const kind = headingKind(entry.depth - entry.groups.length)
+    const block = this.heading(entry.depth, entry.title, textInline(entry.title), entry.fragment, undefined, kind)
+    if (block) this.#pendingHeading = { block, title: entry.title, fragment: entry.fragment }
     if (entry.fragment) this.#navById.delete(entry.fragment)
   }
 
@@ -170,7 +198,7 @@ class EpubChapter {
         continue
       }
       if (child.mathml) {
-        out.push({ type: 'mathml', mathml: child.mathml })
+        out.push({ type: 'mathml', mathml: child.mathml, text: child.mathText })
         continue
       }
       switch (child.tag) {
@@ -191,7 +219,9 @@ class EpubChapter {
           const href = safeLink(child.attrs.href ?? '')
           const target = href && localHref(href, this.path)
           if (target && this.files.has(target.path)) {
-            out.push(this.builder.reference('link', targetKey(target.path, target.fragment), plainText(content)))
+            out.push(
+              this.builder.reference('link', targetKey(target.path, target.fragment), plainText(content), content),
+            )
           } else if (href) out.push({ type: 'link', href, content })
           else out.push(...content)
           break
@@ -260,7 +290,8 @@ class EpubChapter {
         const depth = Number(heading[1]) - 1
         const preceding = this.#pendingHeading
         this.#pendingHeading = undefined
-        if (preceding && (entry || depth === 0 || title === preceding.title)) {
+        if (preceding && (entry || preceding.fragment || depth === 0 || title === preceding.title)) {
+          if (content.length) preceding.block.content = content
           this.anchor(preceding.block, childId)
           remember(preceding.block)
         } else {
@@ -274,8 +305,10 @@ class EpubChapter {
         remember(block)
       } else if (containers.has(child.tag) && !this.isFootnote(child)) {
         remember(this.sequence(child.children, parent, childId))
-      } else {
+      } else if (blockTags.has(child.tag)) {
         remember(this.block(child, parent))
+      } else {
+        pending.push(child)
       }
     }
     flush()
@@ -378,6 +411,12 @@ class EpubChapter {
   }
 }
 
+function decodeMarkup(bytes: Uint8Array) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes)
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes)
+  return decode(bytes)
+}
+
 export async function buildEpub(
   files: ReadonlyMap<string, Uint8Array>,
   builder: DocumentBuilder,
@@ -389,7 +428,7 @@ export async function buildEpub(
       builder.warn('Missing EPUB member: ' + path.slice(0, 120))
       return
     }
-    const result = await dom(kind, decode(content))
+    const result = await dom(kind, decodeMarkup(content))
     if (result.truncated) builder.warn('EPUB markup complexity limit reached: ' + path.slice(0, 120))
     if (!result.root) builder.warn('Invalid EPUB markup: ' + path.slice(0, 120))
     return result.root
@@ -400,7 +439,7 @@ export async function buildEpub(
   const rootfiles = [...descendants(container)].filter((node) => node.tag === 'rootfile')
   const rootfile =
     rootfiles.find((node) => node.attrs['media-type'] === 'application/oebps-package+xml') ?? rootfiles[0]
-  const opfPath = rootfile && archivePath(rootfile.attrs['full-path'] ?? '')
+  const opfPath = rootfile && archivePath(decodeUri(rootfile.attrs['full-path'] ?? ''))
   if (!opfPath) {
     builder.warn('The EPUB package path is missing or invalid.')
     return
@@ -437,6 +476,7 @@ export async function buildEpub(
     builder.warn('The EPUB spine is missing.')
     return
   }
+  const groups = new Map<NavGroup, ReaderSection>()
   for (const ref of elements(spine)) {
     if (builder.full) break
     if (ref.tag !== 'itemref') continue
@@ -450,6 +490,7 @@ export async function buildEpub(
       continue
     }
     const chapter = await read(item.path, 'html')
-    if (chapter) new EpubChapter(builder, item.path, files, assets, entries.get(item.path) ?? []).read(chapter)
+    if (chapter)
+      new EpubChapter(builder, item.path, files, assets, entries.get(item.path) ?? [], groups).read(chapter)
   }
 }

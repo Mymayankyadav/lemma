@@ -13,7 +13,7 @@ import type {
 export const MAX_READER_SECTIONS = 5_000
 export const MAX_READER_BLOCKS = 200_000
 export const EXPLAINED_TIME_FACTOR = 1.5
-export const CRASH_TIME_FACTOR = 0.4
+export const CRASH_TIME_FACTOR = 0.1
 
 const MAX_WARNINGS = 100
 const words = (text: string) => {
@@ -35,7 +35,9 @@ function inlineText(inlines: ReaderInline[], includeMath: boolean): string {
         case 'math':
           return includeMath ? inline.tex : ' '
         case 'mathml':
-          return ' '
+          return includeMath ? inline.text || ' ' : ' '
+        case 'reference':
+          return inline.content ? inlineText(inline.content, includeMath) : inline.text
         default:
           return inline.text
       }
@@ -51,7 +53,7 @@ function blockWords(block: ReaderBlock): number {
     case 'paragraph':
       return words(inlineText(block.content, false))
     case 'figure':
-      return words(inlineText(block.caption, false))
+      return words(inlineText(block.caption, false)) + words(inlineText(block.body ?? [], false))
     case 'table':
       return block.rows.reduce(
         (sum, row) => sum + row.reduce((total, cell) => total + words(inlineText(cell, false)), 0),
@@ -78,6 +80,7 @@ type BlockReference = Extract<ReaderInline, { type: 'reference' }>
 export class DocumentBuilder {
   readonly document: ReaderDocument
   readonly #stack: { section: ReaderSection; level: number }[] = []
+  readonly #parents = new WeakMap<ReaderSection, { parent?: ReaderSection; level: number }>()
   readonly #blocks: { block: ReaderBlock; section: ReaderSection }[] = []
   readonly #owners = new WeakMap<ReaderBlock, ReaderSection>()
   readonly #sections: ReaderSection[] = []
@@ -137,10 +140,26 @@ export class DocumentBuilder {
       words: 0,
       minutes: { original: 0, explained: 0, crash: 0 },
     }
-    ;(this.current?.children ?? this.document.sections).push(section)
+    const parent = this.current
+    const siblings = parent?.children ?? this.document.sections
+    siblings.push(section)
+    this.#parents.set(section, { parent, level })
     this.#sections.push(section)
     this.#stack.push({ section, level })
     return section
+  }
+
+  resume(section: ReaderSection) {
+    if (this.#stack.some((entry) => entry.section === section)) return
+    const path: { section: ReaderSection; level: number }[] = []
+    let current: ReaderSection | undefined = section
+    while (current) {
+      const entry = this.#parents.get(current)
+      if (!entry) return
+      path.push({ section: current, level: entry.level })
+      current = entry.parent
+    }
+    this.#stack.splice(0, this.#stack.length, ...path.reverse())
   }
 
   page(page: number) {
@@ -184,8 +203,8 @@ export class DocumentBuilder {
     }
   }
 
-  reference(style: ReferenceStyle, key: string, text = key): BlockReference {
-    const reference: BlockReference = { type: 'reference', style, key, text }
+  reference(style: ReferenceStyle, key: string, text = key, content?: ReaderInline[]): BlockReference {
+    const reference: BlockReference = { type: 'reference', style, key, text, ...(content ? { content } : {}) }
     this.#references.push(reference)
     return reference
   }

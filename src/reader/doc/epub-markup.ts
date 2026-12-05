@@ -3,6 +3,7 @@ export interface EpubNode {
   attrs: Record<string, string>
   children: EpubChild[]
   mathml?: string
+  mathText?: string
 }
 
 export type EpubChild = EpubNode | string
