@@ -105,4 +105,27 @@ describe('N239 note snapshots and uncertain creation',()=>{
   expect(h.counts().created).toBe(0);
   expect(h.calls[0].args.p_owner).toBe(owner);
  });
+ it('keeps both cards intact if the owner changes during Capture Undo',async()=>{
+  const h=fixture(),other='33333333-3333-4333-8333-333333333333';
+  const cards=[{user_id:owner,no:12,status:'active'},{user_id:other,no:12,status:'active'}];
+  let release!:()=>void;
+  const lookup=new Promise<void>(resolve=>{release=resolve;});
+  h.getUser.mockImplementationOnce(async()=>{await lookup;return {data:{user:{id:other}},error:null};});
+  const query={update:vi.fn(()=>query),eq:vi.fn((_field:string,_value:unknown)=>query),select:()=>query,single:async()=>{
+   const selected=cards.find(card=>query.eq.mock.calls.every(([field,value])=>card[field as keyof typeof card]===value));
+   if(!selected)throw Error('No card matched the write');
+   selected.status='deleted';
+   return {data:{id:'note-id'},error:null};
+  }};
+  h.from.mockReturnValueOnce(query as never);
+
+  const undo=new LiveAdapter().setNoteStatus(12,'deleted');
+  expect(h.getUser).toHaveBeenCalledOnce();
+  publishAuth({id:other});
+  release();
+
+  await expect(undo).rejects.toMatchObject({code:'auth'});
+  expect(cards.map(card=>card.status)).toEqual(['active','active']);
+  expect(query.update).not.toHaveBeenCalled();
+ });
 });

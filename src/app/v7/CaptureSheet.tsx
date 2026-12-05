@@ -124,6 +124,12 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false,mone
  function checkCardSession(){
   if(!cardSessionCurrent())throw Error(cardSessionChanged);
  }
+ function undoCard(api:ReturnType<typeof getApi>,noteNo:number){
+  if(!cardSessionCurrent())return;
+  void api.setNoteStatus(noteNo,'deleted').catch(()=>{
+   if(cardSessionCurrent())notify('Could not undo the card.',{tone:'danger'});
+  });
+ }
  async function emptyLibrary(api:ReturnType<typeof getApi>){
   const page=await api.searchCardsPage({query:'',offset:0});
   return page.rows.length===0&&page.nextOffset===null;
@@ -135,7 +141,7 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false,mone
    checkCardSession();
    const api=getApi(),made=await api.createNote(value);
    if(!cardSessionCurrent())return;
-   notify('Card added',{tone:'success',action:{label:'Undo',onClick:()=>{if(cardSessionCurrent())void api.setNoteStatus(made.noteNo,'deleted');}}});
+   notify('Card added',{tone:'success',action:{label:'Undo',onClick:()=>undoCard(api,made.noteNo)}});
    close();
   }catch(failure){setError(failure instanceof Error?failure.message:'Could not save the card.');}
   finally{saving.current=false;setBusy(false);}
@@ -169,7 +175,7 @@ export default function CaptureSheet({onClose,initialKind=null,picker=false,mone
     if(!target)throw Error('Add a path before adding cards.');
     const made=await api.createNote({projectSlug:target.slug,front,back:cardBack,type:'basic',kind:'other'});
     if(!cardSessionCurrent())return;
-    notify('Card added to '+target.title,{tone:'success',action:{label:'Undo',onClick:()=>{if(cardSessionCurrent())void api.setNoteStatus(made.noteNo,'deleted');}}});
+    notify('Card added to '+target.title,{tone:'success',action:{label:'Undo',onClick:()=>undoCard(api,made.noteNo)}});
    }else{
     await parkThought(parse.title||text.trim());
    }

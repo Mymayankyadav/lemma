@@ -1086,9 +1086,10 @@ export class LiveAdapter implements LemmaApi {
 
  }
  async setNoteStatus(...args: Parameters<LemmaApi['setNoteStatus']>): ReturnType<LemmaApi['setNoteStatus']> {
-  const [no,status,guard]=args,db=liveClient()
-  const checkAccount=(uid=authOwner())=>{
-   if(guard&&(uid!==guard.ownerId||authOwner()!==guard.ownerId||authGeneration()!==guard.generation))
+  const [no,status,guard]=args,db=liveClient(),generation=authGeneration(),initialOwner=authOwner()
+  const checkAccount=(uid=initialOwner)=>{
+   if(authGeneration()!==generation||authSignedOut()||(initialOwner!==null&&uid!==initialOwner)||
+     (guard&&(uid!==guard.ownerId||initialOwner!==guard.ownerId||generation!==guard.generation)))
     throw new LemmaError('auth','The card account changed.')
   }
   checkAccount()
