@@ -3,6 +3,7 @@ begin;
 create temp table relay_test as select *,gen_random_uuid() as call_key,gen_random_uuid() as stopped_key,
   gen_random_uuid() as older_key,gen_random_uuid() as newer_key,
   gen_random_uuid() as snapshot_key,gen_random_uuid() as fresh_key,gen_random_uuid() as action_key,
+  gen_random_uuid() as pause_snapshot_key,gen_random_uuid() as pause_action_key,
   gen_random_uuid() as approval_key,gen_random_uuid() as revoked_session,gen_random_uuid() as revoked_key,
   '99000000-0000-4000-8000-000000000001'::uuid as phone,'99000000-0000-4000-8000-000000000002'::uuid as browser
   from life_test.security_chat;
@@ -151,6 +152,19 @@ select life_test.ok(pg_temp.browser_release(fresh_key)#>'{value,payload,document
   'a fresh snapshot assigns a new handle and preserves the phone option reference') from relay_test;
 select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'act','{"steps":[{"kind":"click","target_ref":"e1"}]}')->>'code' = 'stale_ref',
   'an action for an earlier snapshot cannot target the current page');
+reset role;
+update public.life_browser_sessions s set state='paused' from relay_test f where (s.user_id,s.id) = (f.owner,f.browser);
+set local role service_role;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'act','{"steps":[{"kind":"click","target_ref":"e2"}]}')->>'code' = 'paused',
+  'Drive with a paused session refuses new actions');
+reset role;
+update public.life_browser_sessions s set state='handed_over' from relay_test f where (s.user_id,s.id) = (f.owner,f.browser);
+set local role service_role;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'act','{"steps":[{"kind":"click","target_ref":"e2"}]}')->>'code' = 'handed_over',
+  'Drive with a handed-over session refuses new actions');
+reset role;
+update public.life_browser_sessions s set state='active' from relay_test f where (s.user_id,s.id) = (f.owner,f.browser);
+set local role service_role;
 select life_test.ok(pg_temp.browser_begin(action_key,'act',
   '{"steps":[{"kind":"select","target_ref":"e2","option_ref":"option-fixture"}]}')#>'{command,args}' =
   '{"snapshot_ref":"new-snapshot","steps":[{"kind":"select","target_ref":"field-fixture","option_ref":"option-fixture"}]}',
@@ -161,12 +175,38 @@ reset role;
 select life_test.ok(not exists (select 1 from lemma_life.mcp_browser_step_receipts),'step receipt waits for release');
 select life_test.ok(pg_temp.complete_browser(action_key,'{"kind":"steps","results":[{"step_index":0,"outcome":"applied"}]}'),
   'the phone posts the action result') from relay_test;
+update public.life_device_commands c set expires_at = r.completed_at
+  from relay_test f join lemma_life.browser_calls b on (b.user_id,b.request_key) = (f.owner,f.action_key)
+  join public.life_device_results r on (r.user_id,r.command_id) = (b.user_id,b.command_id)
+  where (c.user_id,c.id) = (r.user_id,r.command_id);
+select lemma_life.purge_device_commands();
+select life_test.ok((select c.args = '{}' from public.life_device_commands c join lemma_life.browser_calls b
+  on (b.user_id,b.command_id) = (c.user_id,c.id) where (b.user_id,b.request_key) = (f.owner,f.action_key)),
+  'device cleanup removes action arguments before the audit is released') from relay_test f;
 set local role service_role;
 select life_test.ok(pg_temp.browser_release(action_key)#>>'{value,status}' = 'done','phone result releases the action') from relay_test;
 reset role;
 select life_test.ok((select step_kind = 'select' and outcome = 'applied' and action_class is null
   from lemma_life.mcp_browser_step_receipts a where (a.user_id,a.request_key) = (f.owner,f.action_key)),
   'the release transaction records the step kind and outcome with no classifier claim') from relay_test f;
+set local role service_role;
+select life_test.ok(pg_temp.browser_begin(pause_snapshot_key,'snapshot','{}') ? 'command','queue a snapshot before pausing') from relay_test;
+reset role;
+select life_test.ok(pg_temp.complete_browser(pause_snapshot_key,jsonb_build_object('kind','snapshot','document',
+    jsonb_build_object('session_id',browser,'snapshot_ref','before-pause','summary','Fixture snapshot','targets','[]'::jsonb))),
+  'the phone posts the snapshot before pausing') from relay_test;
+set local role service_role;
+select life_test.ok(pg_temp.browser_release(pause_snapshot_key) ? 'value','release the snapshot before pausing') from relay_test;
+select life_test.ok(pg_temp.browser_begin(pause_action_key,'act','{"steps":[{"kind":"scroll","direction":"down","viewport_steps":1}]}') ? 'command',
+  'an active session queues an action') from relay_test;
+reset role;
+update public.life_browser_sessions s set state='paused' from relay_test f where (s.user_id,s.id) = (f.owner,f.browser);
+select life_test.ok(not pg_temp.complete_browser(pause_action_key,'{"kind":"steps","results":[]}'),
+  'pausing before claim prevents execution') from relay_test;
+select life_test.ok((select c.status = 'cancelled' from public.life_device_commands c join lemma_life.browser_calls b
+  on (b.user_id,b.command_id) = (c.user_id,c.id) where (b.user_id,b.request_key) = (f.owner,f.pause_action_key)),
+  'the queued action cannot execute after the owner gives back control') from relay_test f;
+update public.life_browser_sessions s set state='active' from relay_test f where (s.user_id,s.id) = (f.owner,f.browser);
 set local role service_role;
 select life_test.ok(pg_temp.browser_begin(stopped_key,'tabs','{}')#>>'{command,kind}' = 'tabs','attached caller queues read') from relay_test;
 reset role;

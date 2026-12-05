@@ -124,7 +124,7 @@ begin
   else
     select r.* into recipe from lemma_life.lookup_recipes r join public.life_device_keys d
       on (d.user_id,d.app_device_id,d.purpose) = (r.user_id,r.device_id,'device')
-    where (r.user_id,r.source,r.action) = (p_owner,p_source,p_action) and d.revoked_at is null;
+    where (r.user_id,r.source,r.action) = (p_owner,p_source,p_action) and d.revoked_at is null for share of d;
     if not found then outcome := 'refused'; reason := 'unknown_recipe'; end if;
   end if;
   if outcome is null then
@@ -263,7 +263,7 @@ begin
   end if;
   allowed := actor.status = 'active' and job.id is not null and exists (select 1 from public.life_device_commands c join public.life_device_keys d
     on (d.user_id,d.app_device_id,d.id) = (c.user_id,c.device_id,c.device_key_id)
-    where (c.user_id,c.id) = (p_owner,job.id) and d.revoked_at is null)
+    where (c.user_id,c.id) = (p_owner,job.id) and d.revoked_at is null for share of d)
     and lemma_life.grant_allows(p_owner,actor.id,job.grant_id,'life.lookup',p_oauth_client,p_auth_session);
   if allowed then
     select r.payload into wire from public.life_device_results r join public.life_device_commands c
@@ -510,14 +510,17 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   owner_id uuid := lemma_life.first_party_owner();
   command public.life_device_commands;
+  next_status text := 'claimed';
 begin
   if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
   command := lemma_life.live_phone_command(owner_id,p_command);
   if command.id is null or command.device_id is distinct from p_device then return null; end if;
-  update public.life_device_commands set status = 'claimed'
+  if command.kind = 'act' and not exists (select 1 from public.life_browser_sessions s
+    where (s.user_id,s.id,s.state) = (owner_id,command.session_id,'active') for share) then next_status := 'cancelled'; end if;
+  update public.life_device_commands set status = next_status
     where (user_id,id,status,version) = (owner_id,p_command,'queued',p_expected_version)
     returning * into command;
-  if not found then return null; end if;
+  if not found or command.status <> 'claimed' then return null; end if;
   return lemma_life.phone_command_json(command);
 end
 $$;

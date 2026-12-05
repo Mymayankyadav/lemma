@@ -58,6 +58,8 @@ create table browser_calls (
   attachment_version bigint not null,
   tool text not null,
   operation text not null,
+  step_kinds text[] not null default '{}' check (cardinality(step_kinds) <= 5
+    and step_kinds <@ array['navigate','click','fill_text','select','scroll']),
   allow_history boolean not null default false,
   released_at timestamptz,
   primary key (user_id,request_key),
@@ -102,20 +104,23 @@ create function public.life_register_browser_attach(p_owner uuid,p_device uuid,p
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare
   session public.life_browser_sessions;
-  t timestamptz := pg_catalog.clock_timestamp();
+  t timestamptz;
+  epoch bigint;
+  enrolled_key uuid;
   attachment_version bigint;
   code_digest bytea;
 begin
   if p_code !~ '^[A-Z0-9]{3}-[A-Z0-9]{3}$' or p_ref !~ '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' then
     raise exception 'Invalid attach reference' using errcode = '22023';
   end if;
-  perform 1 from public.life_policy where user_id = p_owner and enabled for update;
+  select generation into epoch from public.life_policy where user_id = p_owner and enabled for update;
   if not found then return false; end if;
+  enrolled_key := lemma_life.require_active_device(p_owner,p_device,epoch);
+  t := pg_catalog.clock_timestamp();
   select * into session from public.life_browser_sessions s
-    where (s.user_id,s.id,s.device_id) = (p_owner,p_session,p_device)
+    where (s.user_id,s.id,s.device_id,s.generation,s.device_key_id) = (p_owner,p_session,p_device,epoch,enrolled_key)
       and s.mode in ('drive','watch') and s.ended_at is null and s.expires_at > t for share;
   if not found then return false; end if;
-  if lemma_life.require_active_device(p_owner,p_device,session.generation) <> session.device_key_id then return false; end if;
   code_digest := pg_catalog.sha256(pg_catalog.convert_to(p_code,'UTF8'));
   if exists (select 1 from lemma_life.browser_attach_codes c where (c.user_id,c.digest) = (p_owner,code_digest)) then
     return false;
@@ -266,7 +271,8 @@ begin
     select s.* into session from public.life_browser_sessions s
       join public.life_device_keys d on (d.user_id,d.app_device_id,d.id) = (s.user_id,s.device_id,s.device_key_id)
     where (s.user_id,s.id,s.generation) = (p_owner,chosen_session,policy.generation)
-      and d.revoked_at is null and s.ended_at is null and s.expires_at > launched_at and s.mode in ('drive','watch');
+      and d.revoked_at is null and s.ended_at is null and s.expires_at > launched_at and s.mode in ('drive','watch')
+    for share of d;
     if not found then outcome := 'expired';
     elsif session.client_id is not null and session.client_id <> actor.id then outcome := 'denied';
     elsif p_op = 'attach' then
@@ -287,6 +293,7 @@ begin
       elsif p_op = 'act' then
         steps := jsonb_array_length(args->'steps');
         if session.mode <> 'drive' then outcome := 'denied';
+        elsif session.state in ('paused','handed_over') then outcome := session.state;
         elsif binding.snapshot_ref is null then outcome := 'stale_ref';
         elsif steps is null or steps not between 1 and 5 then outcome := 'refused';
         elsif session.steps_used + steps > least(60,session.step_budget) then outcome := 'budget_exceeded';
@@ -325,9 +332,12 @@ begin
     protocol_version,kind,args,issued_at,expires_at)
     values (p_owner,session.device_id,policy.generation,case when p_op <> 'attach' then chosen_session end,
       checked_grant,p_request_key::text,1,p_op,args,launched_at,command_expires) returning * into command;
-  insert into lemma_life.browser_calls(user_id,request_key,command_id,session_id,client_id,calling_session,scope,grant_id,attachment_version,tool,operation,allow_history)
+  insert into lemma_life.browser_calls(user_id,request_key,command_id,session_id,client_id,calling_session,scope,grant_id,
+    attachment_version,tool,operation,allow_history,step_kinds)
     values (p_owner,p_request_key,command.id,chosen_session,actor.id,p_auth_session,scope_name,checked_grant,attachment_version,
-      p_tool,p_op,coalesce(code.allow_history,false));
+      p_tool,p_op,coalesce(code.allow_history,false),case when p_op = 'act' then array(
+        select wire->>'kind' from jsonb_array_elements(args->'steps') with ordinality as step(wire,position) order by position
+      ) else '{}'::text[] end);
   return jsonb_build_object('command',jsonb_strip_nulls(jsonb_build_object('kind',p_op,'command_id',command.id,
     'device_id',command.device_id,'correlation_id',command.correlation_id,'session_id',command.session_id,
     'issued_at',to_char(command.issued_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
@@ -349,6 +359,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     join public.life_browser_sessions s on (s.user_id,s.id) = (b.user_id,b.session_id)
     join public.life_policy p on (p.user_id,p.generation) = (c.user_id,c.generation)
     left join public.life_device_results r on (r.user_id,r.command_id) = (c.user_id,c.id)
+      and c.status = 'done' and r.result_sha256 is not null
     where (b.user_id,b.request_key) = (p_owner,p_request_key) and p.enabled
       and b.released_at is null and c.status in ('queued','claimed','done') and s.ended_at is null
       and (r.command_id is not null or c.expires_at > statement_timestamp())
@@ -390,7 +401,7 @@ begin
   elsif not exists (select 1 from public.life_browser_sessions s join public.life_device_keys d
     on (d.user_id,d.app_device_id,d.id) = (s.user_id,s.device_id,s.device_key_id)
     where (s.user_id,s.id,s.generation) = (p_owner,call.session_id,policy.generation)
-      and s.ended_at is null and s.expires_at > t and d.revoked_at is null) then outcome := 'expired';
+      and s.ended_at is null and s.expires_at > t and d.revoked_at is null for share of d) then outcome := 'expired';
   elsif not exists (select 1 from lemma_life.browser_attachment_versions v
     where (v.user_id,v.session_id,v.version) = (p_owner,call.session_id,call.attachment_version)) then outcome := 'expired';
   elsif call.operation <> 'attach' and not exists (select 1 from lemma_life.browser_bindings b
@@ -455,11 +466,9 @@ begin
   update lemma_life.mcp_call_details set session_id = call.session_id where (user_id,request_key) = (p_owner,p_request_key);
   if call.operation = 'act' then
     insert into lemma_life.mcp_browser_step_receipts(user_id,request_key,session_id,position,step_kind,outcome)
-      select p_owner,p_request_key,call.session_id,step.position,step.wire->>'kind',
+      select p_owner,p_request_key,call.session_id,step.position,step.kind,
         coalesce(device_result.payload->'results'->((step.position-1)::integer)->>'outcome','unreported')
-      from public.life_device_commands c cross join lateral jsonb_array_elements(c.args->'steps')
-        with ordinality as step(wire,position)
-      where (c.user_id,c.id) = (p_owner,call.command_id);
+      from unnest(call.step_kinds) with ordinality as step(kind,position);
   end if;
   if outcome <> 'done' then
     return jsonb_build_object('code',outcome) || case when device_result.outcome = outcome then
