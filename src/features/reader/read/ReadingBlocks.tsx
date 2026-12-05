@@ -35,11 +35,12 @@ function MathText({tex, display, macros}: {
     dangerouslySetInnerHTML={{__html: html}}/>;
 }
 
-function MathML({source}: {source: string}) {
+function MathML({source, display}: {source: string; display?: boolean}) {
   const html = useMemo(() => DOMPurify.sanitize(source, {
     USE_PROFILES: {mathMl: true}, FORBID_TAGS: ['annotation-xml'], FORBID_ATTR: ['href', 'id', 'style'],
   }), [source]);
-  return <span className="reader-mathml" dangerouslySetInnerHTML={{__html: html}}/>;
+  return <span className="reader-mathml" data-display-math={display || undefined} tabIndex={display ? 0 : undefined}
+    data-math-scroll={display ? '' : undefined} dangerouslySetInnerHTML={{__html: html}}/>;
 }
 
 function Inline({values, context}: {values: ReaderInline[]; context: Context}) {
@@ -48,8 +49,8 @@ function Inline({values, context}: {values: ReaderInline[]; context: Context}) {
     switch (value.type) {
       case 'text': node = value.text; break;
       case 'code': node = <code>{value.text}</code>; break;
-      case 'math': node = <MathText tex={value.tex} macros={context.content.macros}/>; break;
-      case 'mathml': node = <MathML source={value.mathml}/>; break;
+      case 'math': node = <MathText tex={value.tex} macros={context.content.macros} display={value.display}/>; break;
+      case 'mathml': node = <MathML source={value.mathml} display={value.display}/>; break;
       case 'emphasis': node = <em><Inline values={value.content} context={context}/></em>; break;
       case 'strong': node = <strong><Inline values={value.content} context={context}/></strong>; break;
       case 'link': {
@@ -150,9 +151,12 @@ function showBlock(block: ReaderBlock, context: Context): ReactNode {
     case 'code':
       return <pre className="reader-code" tabIndex={0}><code>{block.text}</code></pre>;
     case 'figure': {
-      const image = block.image ? context.content.assets[block.image] : undefined;
+      const images = block.images ?? (block.image ? [block.image] : []);
       return <figure className="reader-illustration">
-        {image && block.image && <ArchiveImage asset={image} path={block.image} alt={block.alt ?? ''}/>}
+        {images.map((path, index) => {
+          const asset = context.content.assets[path];
+          return asset && <ArchiveImage key={index} asset={asset} path={path} alt={path === block.image ? block.alt ?? '' : ''}/>;
+        })}
         {block.body && <p className="reader-paragraph"><Inline values={block.body} context={context}/></p>}
         {block.blocks && <BlockList blocks={block.blocks} context={context} nested/>}
         <figcaption>{block.number ? 'Figure ' + block.number + ' · ' : ''}<Inline values={block.caption} context={context}/></figcaption>

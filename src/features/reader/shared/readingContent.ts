@@ -103,11 +103,14 @@ export function placeFigures(
     const target = resolveTarget(references, hint);
     const labeled = target?.sectionId === sectionId ? target.anchor : undefined;
     const byLabel = labeled && byId.has(labeled) ? labeled : byId.has(hint) ? hint : undefined;
+    const page = figure.anchor.page;
+    const onPage = (block: ReaderBlock) => !page || !block.page || block.page === page;
     const exact = ordered.findIndex((block, i) =>
-      (!figure.anchor.page || !block.page || figure.anchor.page === block.page) && quoteMatch(text[i], figure.anchor) >= 0);
-    const loose = !byLabel && exact < 0 && hint ? text.findIndex(value => normalized(value).includes(normalized(hint))) : -1;
-    const byPage = includeUnplaced && figure.anchor.page
-      ? ordered.find(block => block.page === figure.anchor.page)?.id : undefined;
+      onPage(block) && quoteMatch(text[i], figure.anchor) >= 0);
+    const quote = normalized(hint);
+    const loose = !byLabel && exact < 0 && quote
+      ? ordered.findIndex((block, i) => onPage(block) && normalized(text[i]).includes(quote)) : -1;
+    const byPage = includeUnplaced && page ? ordered.find(block => block.page === page)?.id : undefined;
     const key = byLabel ?? ordered[exact]?.id ?? ordered[loose]?.id ?? byPage;
     if (key) {
       const list = anchored.get(key) ?? [];

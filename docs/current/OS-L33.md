@@ -9,6 +9,7 @@ Reading position uses a text quote and optional page to resume on a different vi
 ### Verification
 
 - `tests/unit/reader/reading-view.test.ts` checks the 900 px layout boundary, the section tree and navigation, position resolution, visible and active time, ordered writes, and figure placement by quote.
+- `tests/unit/reader/reading-blocks.test.tsx` checks that display TeX and MathML keep their layout inside tables and every image in an archived figure renders in source order.
 - `tests/e2e/reader/read.spec.ts` opens the LaTeX fixture and PDF fixture in 390 × 844 phone, 1180 × 820 iPad touch and desktop viewports. It exercises layer switching, references and footnotes, proofs, figure controls, original PDF selection and paging, keyboard shortcuts, and progress and position restoration after reload and in a fresh browser context. The PDF fixture has a rotated page to verify that the text layer follows the canvas. The test also verifies the Claude date after a rewrite is undone. It runs axe and captures both themes in `tests/fixtures/reader/screens/`.
 
 The browser runs used Chromium, including a touch-enabled iPad viewport. The physical iPad Safari and Android beta app checks are the owner checks after merge.

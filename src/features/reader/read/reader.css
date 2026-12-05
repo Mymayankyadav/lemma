@@ -607,6 +607,11 @@ ul.reader-list {
   max-width: 100%;
   overflow: auto;
 }
+.reader-mathml[data-display-math] {
+  display: block;
+  margin-block: var(--v7-space-2);
+  text-align: center;
+}
 .reader-block :is(th, td) {
   padding: 6px 10px;
   border: 1px solid var(--reader-rule);

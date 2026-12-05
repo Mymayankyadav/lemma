@@ -12,7 +12,7 @@ import type {OutlineItem, IngestedPage} from '../../../pdf/parse';
 import {MAX_SOURCE_FILE_BYTES} from '../../../pdf/validate';
 import {bookReferences, documentBlocks, indexOriginal, localDocumentReferences} from './documentModel';
 import {acknowledgePosition, cachePendingPosition, pendingReadingPosition, readingWriteQueue} from './positionCache';
-import {locationTarget, placeFigures, type ReadingBlocksContent, type SectionContent, type WrittenLayer} from './readingContent';
+import {placeFigures, type ReadingBlocksContent, type SectionContent, type WrittenLayer} from './readingContent';
 import {
   applyProgress, type ReaderBook, type ReadingProgress, type ReadingPosition, type ReadingSection, type ProgressChange,
 } from './readingModel';
@@ -46,7 +46,11 @@ function account() {
   return {
     owner,
     verify() {
-      if (authGeneration() !== generation || authSignedOut() || (authOwner() && authOwner() !== owner)) {
+      const current = authGeneration();
+      const currentOwner = authOwner();
+      // The saved account can be published when its SDK session first comes online.
+      const restored = generation === 0 && current === 1 && currentOwner === owner;
+      if ((current !== generation && !restored) || authSignedOut() || (currentOwner && currentOwner !== owner)) {
         throw new LemmaError('auth', 'The signed-in account changed.');
       }
     },

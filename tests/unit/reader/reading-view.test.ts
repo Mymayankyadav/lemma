@@ -85,6 +85,23 @@ describe('reading progress and position writes', () => {
     expect(placeFigures([block], [figure], new Map(), 'first', true).figures.get('p')).toEqual([figure]);
     expect(placeFigures([], [figure], new Map(), 'first', false).unplacedFigures).toEqual([]);
   });
+
+  it('keeps a repeated quote on its PDF page when its context spans separate blocks', () => {
+    const paragraph = (id: string, page: number, text: string) => ({
+      id, page, type: 'paragraph' as const, content: [{type: 'text' as const, text}],
+    });
+    const blocks = [
+      paragraph('earlier', 2, 'The count is constant.'),
+      paragraph('context', 3, 'Move within the loop.'),
+      paragraph('target', 3, 'The count is constant.'),
+    ];
+    const figure = {
+      id: 'plot', source_id: 'book', section_id: 'first', version: 1, author: 'claude' as const,
+      spec: {}, caption: '', anchor: {exact: 'The count is constant.', prefix: 'Move within the loop.', suffix: '', page: 3},
+    };
+    const {figures} = placeFigures(blocks, [figure], new Map(), 'first', true);
+    expect([...figures]).toEqual([['target', [figure]]]);
+  });
 });
 
 it('removes active and externally referenced content from an archived SVG', () => {
