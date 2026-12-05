@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {FileText} from 'lucide-react';
-import {useSearchParams} from 'react-router';
+import {Link,useSearchParams} from 'react-router';
 import {createLazyModule} from '../../../app/lazyModule';
 import LazyOverlay from '../../../app/v7/LazyOverlay';
 import {useSourceTranscriptionStats} from '../../../data/hooks';
@@ -9,6 +9,7 @@ import {Button,Sheet} from '../../../ui/v7/components';
 import {EmptyMoment} from '../../../ui/v7/EmptyMoment';
 import {handoffLayer} from '../../../ui/v7/layers';
 import {SourceTranscriptionView} from '../SourceTranscriptionView';
+import {libraryBookHref,readerEnabled} from '../../reader/library/entry';
 
 const managerModule=createLazyModule(()=>import('../SourcesPanel'));
 const sourcesManager={read:()=>managerModule.read().then(module=>({default:module.V7SourcesManager}))};
@@ -39,12 +40,15 @@ export default function SourcesV7({projectId,sources,focusSourceId}: {projectId:
             :summary&&summary.transcribed>0?`${summary.transcribed} pages transcribed`
             :item.pageCount!=null?`${item.pageCount} pages`:null;
           const needsCheck=summary?.needsCheck??0;
+          const status=needsCheck>0?<span className="v7-meta-chip">{needsCheck} to check</span>
+            :item.planCheckedAt===null?<span className="v7-meta-chip">To check</span>:null;
           return <li key={item.id}>
             <FileText aria-hidden="true" size={18}/>
             <button type="button" onClick={()=>setSelected(item.id)}><strong>{item.short||item.title}</strong>
               {progress&&<small>{progress}</small>}</button>
-            {needsCheck>0?<span className="v7-meta-chip">{needsCheck} to check</span>
-              :item.planCheckedAt===null&&<span className="v7-meta-chip">To check</span>}
+            {readerEnabled()?<div className="flex flex-wrap items-center justify-end gap-2">
+              {status}<Link className="v7-button v7-ghost v7-small min-h-11" to={libraryBookHref(item.id)} aria-label={'Read '+item.title}>Read</Link>
+            </div>:status}
           </li>;
         })}</ul>
         <Button small onClick={()=>setManageSource(null)}>Manage sources</Button>

@@ -1,0 +1,190 @@
+import type { IngestResult, OutlineItem } from '../../pdf/parse'
+import { DocumentBuilder, textInline } from './document'
+import { headingKind, headingNumber, theoremKind, theoremNames } from './headings'
+import type { ReaderBlock } from './types'
+
+const numberedBox =
+  /^(theorem|definition|lemma|proposition|corollary|example|exercise|remark)\s+(\d+(?:\.\d+)*)(?:\s*\(([^()\n]+)\))?\s*[:.]?\s*(.*)$/i
+const figureCaption = /^(?:fig\.?|figure)\s+(\d+(?:\.\d+)*)(?:\s*[:.]\s*|\s+|$)(.*)$/i
+const equationNumber = /^(.*?)\s*\((\d+(?:\.\d+)*[a-z]?)\)\s*$/i
+const looksMathematical = (line: string) => /[=<>±×÷∫∑∏√∈≈≤≥^_+]|\\[a-zA-Z]/.test(line)
+const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
+
+function heading(builder: DocumentBuilder, title: string, level: number, page: number, fromOutline: boolean) {
+  const number = headingNumber(title)
+  const depth = Math.max(0, level)
+  const kind =
+    number.prefix === 'part'
+      ? 'part'
+      : number.prefix === 'chapter'
+        ? 'chapter'
+        : number.prefix === 'section' || number.prefix === '§'
+          ? 'section'
+          : number.number?.includes('.')
+            ? number.number.split('.').length > 2
+              ? 'subsection'
+              : 'section'
+            : fromOutline
+              ? headingKind(depth)
+              : depth > 1
+                ? 'subsection'
+                : 'section'
+  const section = builder.section(level, kind, number.title, { page, number: number.number })
+  if (!section) return
+  const block = builder.add({ type: 'heading', level: depth + 1, content: textInline(title) }, undefined, page)
+  if (block && number.number) {
+    builder.target(
+      block,
+      [`§${number.number}`, `${kind === 'chapter' ? 'Chapter' : 'Section'} ${number.number}`],
+      {
+        number: number.number,
+        name: kind === 'chapter' ? 'Chapter' : 'Section',
+        title: number.title,
+      },
+    )
+  }
+}
+
+function placeOutline(items: OutlineItem[], lines: string[]) {
+  const markers = new Map<number, OutlineItem[]>()
+  const normalized = lines.map(normalize)
+  const positions = new Map<string, number[]>()
+  normalized.forEach((line, i) => {
+    const matches = positions.get(line) ?? []
+    matches.push(i)
+    positions.set(line, matches)
+  })
+  let offset = 0
+  for (const item of items) {
+    const title = headingNumber(item.title)
+    const possible = [
+      normalize(item.title),
+      normalize(title.title),
+      ...(title.number ? [normalize(`${title.number} ${title.title}`)] : []),
+    ]
+    let match = Infinity
+    for (const key of possible) {
+      const position = positions.get(key)?.find((i) => i >= offset)
+      if (position !== undefined) match = Math.min(match, position)
+    }
+    const at = Number.isFinite(match) ? match : offset
+    const existing = markers.get(at) ?? []
+    existing.push(item)
+    markers.set(at, existing)
+    // For bookmarks whose visible heading is absent, keep outline order without consuming a text line.
+    offset = Number.isFinite(match) ? at + 1 : at
+  }
+  return { markers, normalized }
+}
+
+function matchesBookmark(line: string | undefined, item: OutlineItem) {
+  const printed = headingNumber(item.title)
+  return (
+    line !== undefined &&
+    [item.title, printed.title, `${printed.number ?? ''} ${printed.title}`].some(
+      (title) => line === normalize(title),
+    )
+  )
+}
+
+function detectedHeading(line: string) {
+  const number = headingNumber(line)
+  if (!number.number || line.length > 160 || /[.!?]$/.test(number.title)) return
+  // A bare single number can also start a list. Require title casing when
+  // it is followed by list punctuation and has no explicit section prefix.
+  if (!number.prefix && !number.number.includes('.') && /^\d+[.:]/.test(line) && !/^\p{Lu}/u.test(number.title))
+    return
+  const level = number.prefix === 'part' ? -1 : number.prefix === 'chapter' ? 0 : number.number.split('.').length
+  return { level }
+}
+
+export function buildPdf(extracted: IngestResult, builder: DocumentBuilder) {
+  const outline = new Map<number, OutlineItem[]>()
+  for (const item of extracted.outline) {
+    if (!Number.isInteger(item.page) || item.page < 1 || item.page > extracted.pageCount || !item.title.trim())
+      continue
+    const items = outline.get(item.page) ?? []
+    items.push(item)
+    outline.set(item.page, items)
+  }
+  if (!extracted.pages.some((page) => page.body.trim())) builder.warn('No selectable PDF text was available.')
+
+  for (const page of extracted.pages) {
+    if (builder.full) break
+    const lines = page.body.split(/\r?\n/).map((line) => line.trim())
+    const { markers, normalized } = placeOutline(outline.get(page.page) ?? [], lines)
+    let paragraph: string[] = []
+    let container: ReaderBlock[] | undefined
+    let caption: Extract<ReaderBlock, { type: 'figure' }> | undefined
+    const flush = () => {
+      if (paragraph.length && caption) caption.caption.push(...textInline(` ${paragraph.join(' ')}`))
+      else if (paragraph.length)
+        builder.add({ type: 'paragraph', content: textInline(paragraph.join(' ')) }, container, page.page)
+      paragraph = []
+    }
+    for (let i = 0; i <= lines.length && !builder.full; i++) {
+      const bookmarks = markers.get(i)
+      if (bookmarks) {
+        flush()
+        caption = container = undefined
+        for (const bookmark of bookmarks) heading(builder, bookmark.title, bookmark.level, page.page, true)
+        if (bookmarks.some((bookmark) => matchesBookmark(normalized[i], bookmark))) continue
+      }
+      const line = lines[i]
+      if (!line) {
+        flush()
+        caption = container = undefined
+        continue
+      }
+      const box = numberedBox.exec(line)
+      const figure = figureCaption.exec(line)
+      const equation = equationNumber.exec(line)
+      const proof = /^(proof)(?:\s*\(([^()]+)\))?(?:[.:]\s*|\s*$)(.*)$/i.exec(line)
+      const found = outline.size || box || figure || equation || proof ? undefined : detectedHeading(line)
+      if (found) {
+        flush()
+        caption = container = undefined
+        heading(builder, line, found.level, page.page, false)
+      } else if (box) {
+        flush()
+        const kind = theoremKind(box[1])!
+        const [, , number, title, body] = box
+        container = []
+        caption = undefined
+        const block = builder.add(
+          { type: 'theorem', kind, number, title, blocks: container },
+          undefined,
+          page.page,
+        )
+        if (block)
+          builder.target(block, [`${theoremNames[kind]} ${number}`], { name: theoremNames[kind], number, title })
+        if (body) paragraph.push(body)
+      } else if (proof) {
+        flush()
+        caption = undefined
+        container = []
+        builder.add({ type: 'proof', title: proof[2], blocks: container }, undefined, page.page)
+        if (proof[3]) paragraph.push(proof[3])
+      } else if (figure) {
+        flush()
+        const [, number, body] = figure
+        container = undefined
+        caption = builder.add({ type: 'figure', caption: textInline(body), number }, undefined, page.page)
+        if (caption) builder.target(caption, [`Fig. ${number}`, `Figure ${number}`], { name: 'Figure', number })
+      } else if (equation && (!equation[1] || looksMathematical(equation[1]))) {
+        const [, inline, number] = equation
+        const previous = paragraph.at(-1)
+        const text = inline || (previous && looksMathematical(previous) ? paragraph.pop() : undefined)
+        flush()
+        const tex = text && /\\[A-Za-z]+/.test(text) ? text : undefined
+        const block = builder.add({ type: 'equation', text, tex, number }, container, page.page)
+        if (block) builder.target(block, [`(${number})`], { name: 'Equation', number })
+        caption = undefined
+      } else {
+        paragraph.push(line)
+      }
+    }
+    // Pages before a first bookmark stay unassigned if they contain no selectable text.
+    builder.page(page.page)
+  }
+}

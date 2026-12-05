@@ -1,0 +1,165 @@
+import type { ReaderSectionInput } from '../../../data/reader';
+import { MAX_SOURCE_FILE_BYTES } from '../../../pdf/validate';
+import type { ReaderBlock, ReaderDocument, ReaderInline, ReaderSection } from '../../../reader/doc';
+
+const CONTENT_LIMIT = 60_000;
+const theoremKinds = new Set(['theorem', 'definition', 'lemma', 'proposition', 'corollary']);
+
+function codeFence(code: string, minimum: number) {
+  let width = minimum;
+  for (const run of code.matchAll(/`+/g)) width = Math.max(width, run[0].length + 1);
+  return '`'.repeat(width);
+}
+
+function inlines(items: ReaderInline[]): string {
+  return items.map(item => {
+    switch (item.type) {
+      case 'emphasis': return `*${inlines(item.content)}*`;
+      case 'strong': return `**${inlines(item.content)}**`;
+      case 'link': return `[${inlines(item.content)}](<${item.href.replace(/[<>\r\n]/g, encodeURIComponent)}>)`;
+      case 'math': return `$${item.tex}$`;
+      case 'mathml': return item.mathml;
+      case 'code': { const fence = codeFence(item.text, 1); return `${fence} ${item.text} ${fence}`; }
+      case 'reference': return item.content ? inlines(item.content) : item.text;
+      default: return item.text;
+    }
+  }).join('');
+}
+
+function heading(block: Extract<ReaderBlock, { type: 'theorem' }>) {
+  const label = block.name ?? block.kind[0].toUpperCase() + block.kind.slice(1);
+  return [label, block.number, block.title].filter(Boolean).join(' ');
+}
+
+function blockText(block: ReaderBlock): string {
+  switch (block.type) {
+    case 'heading': return `${'#'.repeat(Math.min(6, Math.max(1, block.level)))} ${inlines(block.content)}`;
+    case 'paragraph': return inlines(block.content);
+    case 'theorem': return `**${heading(block)}**\n\n${blocksText(block.blocks)}`;
+    case 'proof': return `**${block.title ?? 'Proof'}**\n\n${blocksText(block.blocks)}`;
+    case 'equation': return block.tex ? `$$\n${block.tex}\n$$${block.number ? `\n\n(${block.number})` : ''}` : block.mathml ?? block.text ?? '';
+    case 'list': return block.items.map((item, index) => {
+      const marker = block.ordered ? `${(block.start ?? 1) + index}. ` : '- ';
+      const [first, ...rest] = blocksText(item).split('\n');
+      return marker + first + rest.map(line => '\n' + ' '.repeat(marker.length) + line).join('');
+    }).join('\n');
+    case 'quote': return blocksText(block.blocks).split('\n').map(line => `> ${line}`).join('\n');
+    case 'code': { const fence = codeFence(block.text, 3); return `${fence}${block.language ?? ''}\n${block.text}\n${fence}`; }
+    case 'figure': {
+      const caption = [block.number ? `Figure ${block.number}` : '', inlines(block.caption) || block.alt].filter(Boolean).join(' · ');
+      return [caption, inlines(block.body ?? []), blocksText(block.blocks ?? [])].filter(Boolean).join('\n\n');
+    }
+    case 'table': {
+      const rows = block.rows.map(row => '| ' + row.map(cell => inlines(cell).replaceAll('|', '\\|')).join(' | ') + ' |');
+      if (rows.length) rows.splice(1, 0, '| ' + block.rows[0].map(() => '---').join(' | ') + ' |');
+      return rows.join('\n');
+    }
+    case 'footnote': return `[^${block.number}]: ${blocksText(block.blocks).replaceAll('\n', '\n    ')}`;
+  }
+}
+
+const blocksText = (blocks: ReaderBlock[]): string => blocks.map(blockText).filter(Boolean).join('\n\n').replaceAll('\0', '');
+
+/** OS-L30 IDs are document-local. Keep a stable UUID within the source for first-open races and links. */
+export async function readerSectionId(sourceId: string, documentId: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${sourceId}:${documentId}`));
+  const bytes = new Uint8Array(digest, 0, 16);
+  bytes[6] = 0x80 | (bytes[6] & 0x0f);
+  bytes[8] = 0x80 | (bytes[8] & 0x3f);
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function splitBody(body: string, max = CONTENT_LIMIT): string[] {
+  const parts: string[] = [];
+  let offset = 0;
+  while (body.length - offset > max) {
+    let end = body.lastIndexOf('\n\n', offset + max - 2);
+    end = end > offset + max / 2 ? end + 2 : offset + max;
+    if ((body.codePointAt(end - 1) ?? 0) > 0xffff) end--;
+    parts.push(body.slice(offset, end));
+    offset = end;
+  }
+  return [...parts, body.slice(offset)];
+}
+
+function nestedBlocks(block: ReaderBlock): ReaderBlock[] {
+  if ('blocks' in block) return block.blocks ?? [];
+  return block.type === 'list' ? block.items.flat() : [];
+}
+
+function theoremBlocks(blocks: ReaderBlock[]): Extract<ReaderBlock, { type: 'theorem' }>[] {
+  return blocks.flatMap(block => [
+    ...(block.type === 'theorem' && theoremKinds.has(block.kind) ? [block] : []),
+    ...theoremBlocks(nestedBlocks(block)),
+  ]);
+}
+
+export async function structureRows(document: ReaderDocument, sourceId: string): Promise<ReaderSectionInput[]> {
+  const drafts: (Omit<ReaderSectionInput, 'id' | 'parent_id'> & { key: string; parent: string | null })[] = [];
+
+  function visit(sections: ReaderSection[], parent: string | null) {
+    for (const [ord, section] of sections.entries()) {
+      const title = section.title.trim() || document.title?.trim() || 'Text';
+      const [body, ...continued] = splitBody(blocksText(section.blocks));
+      drafts.push({
+        key: section.id, parent, ord, kind: section.kind, title, body,
+        label: section.number ?? section.label ?? null,
+        anchor: section.label ?? section.id,
+        page_from: section.pageFrom ?? null,
+        page_to: section.pageFrom === undefined ? null : section.pageTo ?? section.pageFrom,
+        words: section.words, minutes: section.minutes,
+      });
+      visit(section.children, section.id);
+      for (const [i, part] of continued.entries()) drafts.push({
+        key: `${section.id}-continued-${i}`, parent: section.id, ord: section.children.length + i,
+        kind: 'other', title: `${title} (continued)`, body: part,
+      });
+      for (const [i, block] of theoremBlocks(section.blocks).entries()) drafts.push({
+        key: block.id, parent: section.id, ord: section.children.length + continued.length + i,
+        kind: block.kind, title: heading(block), label: block.number ?? null, anchor: block.id,
+        body: splitBody(blocksText(block.blocks))[0], page_from: block.page ?? null, page_to: block.page ?? null,
+      });
+    }
+  }
+
+  visit(document.sections, null);
+  const ids = new Map(await Promise.all(drafts.map(async ({ key }) => [key, await readerSectionId(sourceId, key)] as const)));
+  return drafts.map(({ key, parent, ...row }) => ({ ...row, id: ids.get(key)!, parent_id: parent ? ids.get(parent)! : null }));
+}
+
+/** Searchable text for legacy source pages when the native file is EPUB or a LaTeX archive. */
+export function documentPages(document: ReaderDocument) {
+  const pages: { page: number; label: string; body: string }[] = [];
+  const outline: { title: string; page: number; level: number }[] = [];
+  function visit(sections: ReaderSection[], level: number) {
+    for (const section of sections) {
+      if (section.title) outline.push({ title: section.title.slice(0, 200), page: pages.length + 1, level });
+      for (const body of splitBody(blocksText(section.blocks), 8_000)) {
+        const page = pages.length + 1;
+        pages.push({ page, label: String(page), body });
+      }
+      visit(section.children, level + 1);
+    }
+  }
+  visit(document.sections, 0);
+  return { pages, outline, pageCount: pages.length, hasText: pages.some(page => !!page.body.trim()) };
+}
+
+/** arXiv sometimes supplies a gzip-compressed standalone TeX document. */
+export async function readerInput(file: File): Promise<File> {
+  if (!/\.tex\.gz$/i.test(file.name)) return file;
+  const reader = file.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_SOURCE_FILE_BYTES) throw new Error('The uncompressed document is larger than 50 MB.');
+      chunks.push(new Uint8Array(value));
+    }
+  } finally { await reader.cancel().catch(() => undefined); }
+  return new File(chunks, file.name.slice(0, -3), { type: 'text/x-tex' });
+}
