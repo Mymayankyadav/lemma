@@ -1,14 +1,12 @@
 // @vitest-environment node
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {createClient,type User} from '@supabase/supabase-js';
 vi.mock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url',()=>({default:'unused-worker'}));
 const mock=vi.hoisted(()=>({from:vi.fn(),rpc:vi.fn()}));
-vi.mock('../../../src/data/live/client',()=>({liveClient:()=>({
- auth:{getUser:async()=>({data:{user:{id:'owner-1'}},error:null})},
- from:mock.from,
- rpc:mock.rpc,
-})}));
+vi.mock('../../../src/data/live/client',()=>({liveClient:vi.fn()}));
 import {publishAuth} from '../../../src/data/authBoundary';
 import {LiveAdapter} from '../../../src/data/live/adapter';
+import {liveClient} from '../../../src/data/live/client';
 
 const input={projectSlug:'proofs',front:'Question',back:'Proof',type:'basic' as const,kind:'proof' as const};
 const offline={message:'Failed to fetch'};
@@ -52,7 +50,12 @@ function fixture({committed=true,replayError=false,throws=false,partial=false,er
  return {state,requests,writes};
 }
 describe('bug #1816 uncertain card creation is never compensated by deleting its note',()=>{
- beforeEach(()=>{publishAuth({id:'owner-1'});mock.from.mockReset();mock.rpc.mockReset();vi.stubGlobal('navigator',{onLine:true});});
+ beforeEach(()=>{
+  publishAuth({id:'owner-1'});mock.from.mockReset();mock.rpc.mockReset();vi.stubGlobal('navigator',{onLine:true});
+  vi.mocked(liveClient).mockReturnValue({
+   auth:{getUser:async()=>({data:{user:{id:'owner-1'}},error:null})},from:mock.from,rpc:mock.rpc,
+  } as never);
+ });
  afterEach(()=>vi.unstubAllGlobals());
  it('recovers a committed basic card after a lost acknowledgement and preserves a later grade',async()=>{
   const f=fixture();
@@ -62,6 +65,28 @@ describe('bug #1816 uncertain card creation is never compensated by deleting its
   expect(f.requests).toEqual([expect.objectContaining({p_owner:'owner-1',p_input:input}),f.requests[0]]);
   expect(f.writes).toEqual(['atomic note and cards']);
   expect(mock.from).not.toHaveBeenCalled();
+ });
+ it('replays a committed creation on HTTP 520 through the real PostgREST client',async()=>{
+  const f=fixture();
+  const fetch=vi.fn<typeof globalThis.fetch>(async(url,options)=>{
+   expect(String(url)).toBe('https://lemma.invalid/rest/v1/rpc/create_note_atomic');
+   expect(options?.method).toBe('POST');
+   const {data,error}=await mock.rpc('create_note_atomic',JSON.parse(String(options?.body)));
+   return error?new Response('Web server returned an unknown error',{status:520}):Response.json(data);
+  });
+  const client=createClient('https://lemma.invalid','test-publishable-key',{
+   auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
+   global:{fetch},
+  });
+  vi.spyOn(client.auth,'getUser').mockResolvedValue({data:{user:{id:'owner-1'} as User},error:null});
+  vi.mocked(liveClient).mockReturnValue(client);
+
+  const result=await Promise.allSettled([new LiveAdapter().createNote(input)]);
+  expect(f.state).toEqual({note:true,cards:[1],reviews:1,deletes:0});
+  expect(result).toEqual([{status:'fulfilled',value:{noteNo:42}}]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(f.requests).toEqual([expect.objectContaining({p_owner:'owner-1',p_input:input}),f.requests[0]]);
+  expect(f.writes).toEqual(['atomic note and cards']);
  });
  it('also reconciles a thrown transport failure after commit',async()=>{
   const f=fixture({throws:true});
@@ -90,6 +115,11 @@ describe('bug #1816 uncertain card creation is never compensated by deleting its
   await expect(new LiveAdapter().createNote(input)).rejects.toMatchObject({code:'auth'});
   expect(f.state).toEqual({note:false,cards:[],reviews:0,deletes:0});
   expect(f.requests).toHaveLength(1);
+ });
+ it('reports a structured database failure without treating it as an uncertain gateway response',async()=>{
+  mock.rpc.mockResolvedValue({data:null,error:{code:'P0001',message:'Creation refused'},status:500});
+  await expect(new LiveAdapter().createNote(input)).rejects.toMatchObject({code:'server',message:'Creation refused'});
+  expect(mock.rpc).toHaveBeenCalledOnce();
  });
  it('does not claim success when the ambiguous insert has no visible cards',async()=>{
   const f=fixture({committed:false});

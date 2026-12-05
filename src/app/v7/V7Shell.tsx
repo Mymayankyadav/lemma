@@ -86,12 +86,19 @@ function SessionRow({entry}:{entry:StudyEntryRecord}){
 }
 
 type SearchVisit={key:string;scope:string;opener:HTMLElement|null;moneyOnly?:boolean;initial?:SearchSnapshot};
+type CaptureMode='closed'|'sheet'|'picker'|'menu'|'focused'|'quick';
 /** F. Capture: a tap follows the current destination, and a 350 ms press opens the picker. N302 (Owner): with captureMenu a
  *  tap opens a small menu instead, and the drawer then opens for the one thing chosen. */
 function Capture(){
  const uiBeta=useSurfaceBeta();
- const [mode,setMode]=useState<'closed'|'sheet'|'picker'|'menu'|'focused'|'quick'>(()=>peekCaptureText()?'sheet':'closed');
- const [visit,setVisit]=useState(0),location=useLocation();
+ const [{mode,visit},setCapture]=useState<{mode:CaptureMode;visit:number}>(()=>({mode:peekCaptureText()?'sheet':'closed',visit:0}));
+ const setMode=useCallback((select:CaptureMode|((mode:CaptureMode)=>CaptureMode))=>{
+  setCapture(current=>{
+   const next=typeof select==='function'?select(current.mode):select;
+   return next===current.mode?current:{mode:next,visit:current.visit+1};
+  });
+ },[]);
+ const location=useLocation();
  const [focusedKind,setFocusedKind]=useState<CaptureKind>('task');
  const navigate=useNavigate();
  const onMoney=isFlagOn('money')&&/^\/money(?:\/|$)/.test(location.pathname);
@@ -106,10 +113,11 @@ function Capture(){
   };
   window.addEventListener('v7:capture',open);
   return()=>window.removeEventListener('v7:capture',open);
- },[onMoney,navigate]);
+ },[onMoney,navigate,setMode]);
  const close=()=>{
-  if(peekCaptureText()){setVisit(value=>value+1);setMode('sheet');}
-  else setMode('closed');
+  const nextMode=peekCaptureText()?'sheet':'closed';
+  // A dismissed sheet can finish saving after the next share has opened.
+  setCapture(current=>current.visit===visit?{mode:nextMode,visit:visit+1}:current);
  };
  useEffect(()=>()=>{if(timer.current!==null)window.clearTimeout(timer.current);},[]);
  const up=()=>{if(timer.current!==null)window.clearTimeout(timer.current);timer.current=null;};
@@ -147,7 +155,7 @@ function Capture(){
    <span className="v7-capture-label" aria-hidden="true">{onMoney?'Log money':'Capture'}</span>{screens&&!onCards&&<ShortcutHint keys="N"/>}</button>
   {mode==='menu'&&<CaptureMenu anchor={()=>opener.current} items={captureMenuItems({money:isFlagOn('money'),supplies:isFlagOn('moneySupplies'),quick:true})}
    onPick={pick} onClose={()=>setMode(current=>current==='menu'?'closed':current)}/>}
-  {mode==='quick'&&<LazyOverlay key="quick" title="Quick capture" onClose={close} source={quickCaptureModule} returnTarget={()=>opener.current}
+  {mode==='quick'&&<LazyOverlay key={'quick:'+visit} title="Quick capture" onClose={close} source={quickCaptureModule} returnTarget={()=>opener.current}
    bodyProps={{onClose:close}}/>}
   {mode!=='closed'&&mode!=='menu'&&mode!=='quick'&&<LazyOverlay key={mode+':'+visit} title={mode==='focused'?captureMenuTitle[focusedKind]:'Capture'} onClose={close} source={captureModule} returnTarget={()=>opener.current}
    bodyProps={{onClose:close,picker:mode==='picker',moneyFirst:onMoney,focused:mode==='focused',

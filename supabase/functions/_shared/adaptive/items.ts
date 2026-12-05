@@ -7,12 +7,11 @@ export type Tag={concept_id:string;level:Level;role:'primary'|'secondary'|'used'
 export type Item={id:string;origin:ItemOrigin;text:string;tags:Tag[];b:number;b_n:number;teaches:boolean;holdout:boolean;
   status:'active'|'needs_transcription'|'retired';has_reference_solution?:boolean};
 /** Conservative identity: mathematical case, punctuation and grouping are significant. */
-export function fingerprint(text:string):string{
+export async function fingerprint(text:string):Promise<string>{
   const t=text.normalize('NFC').replace(/\s+/g,' ').trim();
-  let h=0x811c9dc5;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}
-  // Legacy fingerprints discarded meaningful notation. A new namespace keeps
-  // new observations from silently inheriting an already conflated item.
-  return 'v2-'+t.length.toString(36)+'-'+h.toString(36);
+  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)));
+  // 144 digest bits in hex plus the version prefix fit the item's 40-character write limit.
+  return 'v3-'+Array.from(digest.subarray(0,18),byte=>byte.toString(16).padStart(2,'0')).join('');
 }
 const EST=[-2,-1,0,1,2];
 /** Prior difficulty: an owner/tutor estimate of 1–5 maps to −2…+2; otherwise a default by origin and level (§10.3). */

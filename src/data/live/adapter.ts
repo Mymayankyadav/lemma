@@ -1039,8 +1039,12 @@ export class LiveAdapter implements LemmaApi {
     fail(error);
    }
    checkAccount();
-   if(result.error&&[0,502,503,504].includes(result.status))
-    throw new LemmaError('offline','Could not confirm the card creation.');
+   if(result.error){
+    const {error,status}=result;
+    // A gateway can return an unstructured 5xx after Postgres has committed.
+    if(status===0||[502,503,504].includes(status)||(status>=500&&status<600&&!error.code))
+     throw new LemmaError('offline','Could not confirm the card creation.');
+   }
    return checked(result) as {status:string;operationId:string;noteNo:number};
   };
   // Replay the same command once when the response is uncertain. The note,

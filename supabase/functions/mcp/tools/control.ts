@@ -12,7 +12,7 @@ import {slug,cut} from '../text.ts';
 import {flagOn,lintNotices} from '../adaptive.ts';
 import {cardMovePatch} from './card-move.ts';
 import {confirmedSourceUpload,pageCount} from './source-upload.ts';
-import {studyClock,studyDayBounds} from '../../_shared/calendar.ts';
+import {DAY,studyClock} from '../../_shared/calendar.ts';
 import FSRS from '../../_shared/fsrs.js';
 const allowed:Record<string,string[]|string>={
  projects:projectEditFields.join(' '),checkpoints:'stage code title objective criterion steps pages book prereqs ideas status current_step recheck_prompt recheck_due due_on needs_revisit after kind tier estimate_minutes pinned plan_state deferred_reason step_meta',
@@ -274,19 +274,30 @@ export async function remove(c:Context,a:any){
  const retained=unlinked?` Unlinks ${unlinked} and keeps those records.`:'';
  return `${a.target}: ${deletions}.${retained} Confirm before deleting. previewToken: ${data.token}`;
 }
-export async function review(c:Context,a:any){const p=a.project?await project(c,a.project):null,s=await settings(c),today=new Date();
+export async function review(c:Context,a:any){const p=a.project?await project(c,a.project):null,s=await settings(c),now=Date.now();
+ const clock=studyClock(s.rollover_hour,s.time_zone),studyIndex=clock.dayIndex(now),dayEnd=clock.dayStart(studyIndex+1);
  const ps=reviewableProjects(await paged(c,'projects'),c.selftestProjectIds);
  const notes=(await paged(c,'notes','*',q=>q.eq('status','active'))).filter(x=>x.status==='active'&&ps.some(project=>project.id===x.project_id)&&(!p||x.project_id===p.id));const nm=new Map(notes.map(x=>[x.id,x]));
  const ownerCards=await paged(c,'cards');
- const cards=ownerCards.filter(x=>nm.has(x.note_id)&&(x.state!==0?Date.parse(x.due)<studyDayBounds(+today,s.time_zone,s.rollover_hour).end:a.new!==false));
- const {day}=await import('../derive.ts');const logs=(await paged(c,'reviews','id,card_id,reviewed_at,state_before,undone_at',q=>q.is('undone_at',null).gte('reviewed_at',new Date(studyDayBounds(+today,s.time_zone,s.rollover_hour).start).toISOString()))).filter(x=>!x.undone_at&&Date.parse(x.reviewed_at)<=+today&&day(s,x.reviewed_at)===day(s));const newLeft=Math.max(0,s.new_per_day-logs.filter(x=>x.state_before===0).length),left=Math.max(0,s.reviews_per_day-logs.length);
+ const cards=ownerCards.filter(x=>nm.has(x.note_id)&&(x.state!==0?Date.parse(x.due)<dayEnd:a.new!==false));
+ // Treat the wall-clock cutoff as UTC and back up a day to cover every IANA
+ // offset. Exact civil-day membership handles both gaps and folds.
+ const lowerBound=new Date((studyIndex-1)*DAY+clock.rolloverHour*3_600_000).toISOString(),upperBound=new Date(now).toISOString();
+ // The decimal cursor for a bigint review ID must survive JSON parsing exactly.
+ const logs=(await paged(c,'reviews','id::text,reviewed_at,state_before,undone_at',q=>
+  q.is('undone_at',null).gte('reviewed_at',lowerBound).lte('reviewed_at',upperBound)
+ )).filter(x=>{
+  const reviewed=Date.parse(x.reviewed_at);
+  return !x.undone_at&&reviewed<=now&&clock.dayIndex(reviewed)===studyIndex;
+ });
+ const newLeft=Math.max(0,s.new_per_day-logs.filter(x=>x.state_before===0).length),left=Math.max(0,s.reviews_per_day-logs.length);
  const seenNotes=new Set<string>();const priority=(x:any)=>[1,3].includes(x.state)?0:x.state===2?1:2;
  const eligible=cards.sort((a,b)=>priority(a)-priority(b)||Date.parse(a.due)-Date.parse(b.due)||nm.get(a.note_id).no-nm.get(b.note_id).no||a.ord-b.ord).filter(x=>seenNotes.has(x.note_id)?false:(seenNotes.add(x.note_id),true));
  const learning=eligible.filter(x=>[1,3].includes(x.state)),due=eligible.filter(x=>x.state===2),fresh=eligible.filter(x=>x.state===0).slice(0,newLeft);const queue:any[]=[];let since=0,last='',ratio=Math.max(1,Math.ceil(due.length/(fresh.length+1)));
  const key=(x:any)=>{const n=nm.get(x.note_id);return n.project_id+':'+(n.checkpoint_id||'');};
  const take=(list:any[])=>{let i=s.mix_decks?list.findIndex(x=>key(x)!==last):0;if(i<0)i=0;const [x]=list.splice(i,1);if(x){last=key(x);queue.push(x);}return x;};
  while(queue.length<left&&(learning.length||due.length||fresh.length)){
-  if(learning.some(x=>Date.parse(x.due)<=+today)){const ready=learning.findIndex(x=>Date.parse(x.due)<=+today);const [x]=learning.splice(ready,1);queue.push(x);last=key(x);continue;}if(!due.length&&!fresh.length){const i=learning.findIndex(x=>Date.parse(x.due)<=+today+s.learn_ahead_minutes*60000);if(i<0)break;queue.push(learning.splice(i,1)[0]);continue;}let pickNew=!!fresh.length&&(!due.length||since>=ratio);
+  if(learning.some(x=>Date.parse(x.due)<=now)){const ready=learning.findIndex(x=>Date.parse(x.due)<=now);const [x]=learning.splice(ready,1);queue.push(x);last=key(x);continue;}if(!due.length&&!fresh.length){const i=learning.findIndex(x=>Date.parse(x.due)<=now+s.learn_ahead_minutes*60000);if(i<0)break;queue.push(learning.splice(i,1)[0]);continue;}let pickNew=!!fresh.length&&(!due.length||since>=ratio);
   if(s.mix_decks&&last){const pref=pickNew?fresh:due,alt=pickNew?due:fresh;if(!pref.some(x=>key(x)!==last)&&alt.some(x=>key(x)!==last))pickNew=!pickNew;}
   take(pickNew?fresh:due);since=pickNew?0:since+1;
  }

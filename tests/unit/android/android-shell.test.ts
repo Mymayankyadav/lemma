@@ -78,4 +78,12 @@ describe('N7/N123 Android shell', () => {
     const result = verify(files => { files[manifest] = files[manifest].replace('android:host="auth"', 'android:host="other"') })
     expect(result.stderr).toContain('missing sign-in callback')
   })
+  it('intakes a cold share once through Capacitor’s initial onNewIntent', () => {
+    const activity = readFileSync('android/app/src/main/java/io/github/mymayankyadav/lemma/MainActivity.java', 'utf8')
+    const capacitor = readFileSync('node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/BridgeActivity.java', 'utf8')
+    // Capacitor dispatches getIntent() during its load, which is called by super.onCreate.
+    expect(capacitor).toMatch(/protected void load\(\)\s*\{[^}]*this\.onNewIntent\(getIntent\(\)\)/)
+    expect(activity.match(/\bShareIntake\.capture\(/g)).toHaveLength(1)
+    expect(activity).toMatch(/void onNewIntent\(Intent intent\)\s*\{[^}]*ShareIntake\.capture\(this, intent\)/)
+  })
 })

@@ -1,11 +1,11 @@
 -- N239: owner-bound proposal snapshots, immutable deletion scope and replay-safe MCP progress.
--- Only mcp_commit(uuid,text,text,text,jsonb) replaces an existing signature.
+-- mcp_commit and undo_action retain their existing signatures and grants.
 
 -- Keep old clients safe too: capture the target at proposal insertion and never
 -- approve a pre-upgrade card-edit proposal whose original target is unknown.
 create function public.n239_mcp_proposal_version_guard() returns trigger
 language plpgsql security invoker set search_path='' as $$
-declare n public.notes;
+declare n public.notes; proposal_snapshot public.proposals:=new;
 begin
  if tg_op='UPDATE' then
   if (old.kind='card_edit' or new.kind='card_edit') and (
@@ -19,6 +19,16 @@ begin
  elsif new.status<>'pending' then return new;
  end if;
  if new.kind<>'card_edit' then return new; end if;
+ -- Only the protected action journal can attest to a restore. A session's
+ -- caller-settable tool label cannot give a fresh proposal a historical snapshot.
+ if tg_op='INSERT' and exists(
+  select 1 from public.actions inverse
+  join public.actions original on original.no=inverse.undoes and original.user_id=inverse.user_id
+  join public.action_changes c on c.action_no=original.no and c.table_name='proposals' and c.op='delete'
+  where inverse.txid=txid_current() and inverse.user_id=new.user_id and original.undone_by is null
+   and c.row_pk=jsonb_build_object('id',new.id)
+   and jsonb_populate_record(null::public.proposals,c.old) is not distinct from proposal_snapshot
+ ) then return new; end if;
  select * into n from public.notes where user_id=new.user_id
   and project_id=new.project_id and no=(new.payload->>'note_no')::bigint for share;
  if not found then raise exception 'Proposal note not found'; end if;
@@ -39,6 +49,75 @@ end $$;
 create trigger zz_n239_mcp_proposal_version_guard before insert or update on public.proposals
  for each row execute function public.n239_mcp_proposal_version_guard();
 revoke all on function public.n239_mcp_proposal_version_guard() from public,anon;
+
+-- Preserve the registry-backed inverse algorithm. Its action is created before
+-- restoring rows so a proposal trigger can verify the exact journal entry.
+-- The protected action link remains active only until the original is marked undone.
+create or replace function public.undo_action(p_user uuid, p_no bigint, p_force boolean default false)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare
+ original public.actions%rowtype; c record; later text; inverse_no bigint;
+ cols text; assignments text; extra text; changed integer; t text;
+begin
+ if p_user is null or (coalesce(current_setting('role',true),'') <> 'service_role'
+     and auth.uid() is distinct from p_user) then
+  raise exception 'Not authorized';
+ end if;
+ if exists(select 1 from public.actions where txid=txid_current()) then raise exception 'Undo must run in its own transaction'; end if;
+ -- Block concurrent writers before checking conflicts and applying inverses.
+ for t in select u.table_name from public.lemma_undo_tables u order by u.table_name loop
+  execute format('lock table public.%I in share row exclusive mode',t);
+ end loop;
+ select * into original from public.actions where no=p_no and user_id=p_user for update;
+ if not found then raise exception 'A% is not yours',p_no; end if;
+ if original.undone_by is not null then raise exception 'A% is already undone (by A%)',p_no,original.undone_by; end if;
+ select string_agg('A'||a.no, ', ' order by a.no desc) into later
+ from public.actions a where a.user_id=p_user and a.no>p_no and a.undone_by is null
+  and exists (select 1 from public.action_changes x join public.action_changes y
+   on x.table_name=y.table_name and x.row_pk=y.row_pk
+   where x.action_no=p_no and y.action_no=a.no);
+ if later is not null then raise exception 'Undo % first',later; end if;
+ perform set_config('lemma.source',case when current_setting('role',true)='service_role'
+  then coalesce(nullif(current_setting('lemma.source',true),''),'app') else 'app' end,true);
+ perform set_config('lemma.tool','undo',true);
+ perform set_config('lemma.summary',left('undo A'||p_no||': '||coalesce(original.summary,''),200),true);
+ insert into public.actions(user_id,txid,source,tool,summary,undoes)
+ values(p_user,txid_current(),current_setting('lemma.source'),'undo',current_setting('lemma.summary'),p_no)
+ returning no into inverse_no;
+ set constraints all deferred;
+ for c in select * from public.action_changes where action_no=p_no order by seq desc loop
+  if not exists (select 1 from public.lemma_undo_tables u where u.table_name=c.table_name) then
+   raise exception 'Unrecognized journal table';
+  end if;
+  if c.op='insert' then
+   execute format('delete from public.%I t where to_jsonb(t) @> $1 and t.user_id=$2',c.table_name) using c.row_pk,p_user;
+  elsif c.op='delete' then
+   select string_agg(format('%I',a.attname),',' order by a.attnum) into cols
+   from pg_catalog.pg_attribute a where a.attrelid=format('public.%I',c.table_name)::regclass
+    and a.attnum>0 and not a.attisdropped and a.attgenerated='';
+   execute format('insert into public.%I (%s) overriding system value select %s from jsonb_populate_record(null::public.%I,$1)',c.table_name,cols,cols,c.table_name) using c.old;
+  else
+   select string_agg(format('%1$I = r.%1$I',a.attname),',' order by a.attnum) into assignments
+   from pg_catalog.pg_attribute a where a.attrelid=format('public.%I',c.table_name)::regclass
+    and a.attnum>0 and not a.attisdropped and a.attgenerated='' and a.attidentity=''
+    and c.old -> a.attname is distinct from c.new -> a.attname;
+   if assignments is not null then
+    execute format('update public.%I t set %s from jsonb_populate_record(null::public.%I,$1) r where to_jsonb(t) @> $2 and t.user_id=$3',c.table_name,assignments,c.table_name) using c.old,c.row_pk,p_user;
+   end if;
+  end if;
+ end loop;
+ select count(*) into changed from public.action_changes where action_no=inverse_no;
+ if changed=0 then raise exception 'Undo must run in its own transaction'; end if;
+ select string_agg(table_name||' '||n, ', ') into extra from (
+  select x.table_name,count(*) n from public.action_changes x
+  where x.action_no=inverse_no and x.op='delete' and not exists (
+   select 1 from public.action_changes y where y.action_no=p_no and y.table_name=x.table_name and y.row_pk=x.row_pk
+  ) group by x.table_name) counts;
+ if extra is not null and not p_force then raise exception 'Undo would also remove: %; undo those actions first or confirm',extra; end if;
+ update public.actions set undone_by=inverse_no where no=p_no;
+ if original.undoes is not null then update public.actions set undone_by=null where no=original.undoes and undone_by=p_no; end if;
+ return jsonb_build_object('undone',p_no,'as',inverse_no,'changes',changed);
+end $$;
 
 -- The scope binds deleted rows to their current content and surviving rows to
 -- the links that will be cleared or reset. Only CASCADE continues the traversal.
@@ -119,6 +198,13 @@ begin
   end loop;
   exit when not changed;
  end loop;
+
+ -- Only checkpoints that actually cascade are subject to the Tutor guard.
+ -- The confirmation path already locked the thread and turn tables above.
+ if exists(select 1 from jsonb_array_elements(coalesce(deleted->'checkpoints','[]'::jsonb)) gone(value)
+  where public.n239_checkpoint_has_saved_tutor(p_user,(gone.value->'key'->>'id')::uuid)) then
+  raise exception 'Checkpoint has a saved tutor conversation; preserve or archive it instead of removing it';
+ end if;
 
  -- Only the surviving recipients of these actions are updates or blockers.
  -- Store their identities per FK so later edits to unrelated fields, or grades

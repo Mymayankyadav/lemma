@@ -51,7 +51,8 @@ export async function saveProgress(c:Context,a:any):Promise<string>{
   }
   if(a.attempt)payload.events=[...((payload.events as any[])??[]),{kind:'attempt',text:'Stage-structured attempt',attempt:a.attempt}];
   // N170: the posed item is fingerprinted here so the same question, asked again in any subject, is one item.
-  if(Array.isArray(payload.events))payload.events=(payload.events as any[]).map(e=>typeof e?.item==='string'&&e.item?{...e,fp:fingerprint(e.item)}:e);
+  if(Array.isArray(payload.events))payload.events=await Promise.all(payload.events.map(async event=>
+    typeof event?.item==='string'&&event.item?{...event,fp:await fingerprint(event.item)}:event));
   const result=await rpc(c,'save_progress',{
     p_user_id:c.userId,p_project_id:p.id,p_session_id:s.id,p_payload:payload,
     ...(a.operationId?{operation_id:a.operationId}:{})

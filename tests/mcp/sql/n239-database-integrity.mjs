@@ -195,6 +195,46 @@ async function atlasMerge(){
  const foreign=await seed('foreign-atlas');await as(foreign.owner);
  await assert.rejects(invoke('concepts_command',command('concepts','preview_merge',source,{keep_id:keep})),/not found for owner/);
 }
+async function atlasLinkCollision(direction,late=false){
+ const {owner,subject}=await seed('atlas-link-collision');
+ const make=name=>one('insert into public.concepts(user_id,subject_id,slug,name) values($1,$2,$3,$3) returning id result',[owner,subject,name]);
+ const source=await make('source'),keep=await make('keep'),third=await make('third');
+ const sourceEdge=direction==='outgoing'?[source,third]:[third,source];
+ const keptEdge=direction==='outgoing'?[keep,third]:[third,keep];
+ const link=(edge,kind)=>q('insert into public.concept_links(user_id,from_id,to_id,kind) values($1,$2,$3,$4)',[owner,...edge,kind]);
+ const links=()=>q('select from_id,to_id,kind,created_at from public.concept_links where user_id=$1 order by from_id,to_id',[owner]);
+ const preview=()=>invoke('concepts_command',command('concepts','preview_merge',source,{keep_id:keep}));
+ const merge=({sourceVersion,keepVersion})=>invoke('concepts_command',command('concepts','merge',source,
+  {keep_id:keep,keep_version:keepVersion},sourceVersion));
+ await link(sourceEdge,'prereq');
+ if(!late)await link(keptEdge,'related');
+ await as(owner);
+ const first=await preview();
+ assert.equal(first.impact[direction+'Prerequisites'],1);
+ if(late){
+  assert.equal(first.mergeAllowed,true);
+  // A concurrent legacy graph writer can add a conflicting edge without bumping either concept version.
+  await as();await link(keptEdge,'related');await as(owner);
+ }
+ const before=await links();
+ await assert.rejects(merge(first),/conflicting relationship types/i,
+  'confirmation must refuse before discarding a prerequisite, including after a passing preview');
+ assert.deepEqual(await links(),before,'a refused merge preserves both directed edges and their types');
+ const blocked=late?await preview():first;
+ assert.equal(blocked.mergeAllowed,false,'an existing type conflict blocks the preview');
+ assert.equal(blocked.protectedDependencies.conflictingLinks,1);
+
+ await as();
+ await q("update public.concept_links set kind='prereq' where user_id=$1 and from_id=$2 and to_id=$3",[owner,...keptEdge]);
+ await as(owner);
+ const equivalent=await links(),compatible=await preview();
+ assert.equal(compatible.mergeAllowed,true,'two identical relationship types may coalesce');
+ const merged=await merge(compatible);
+ assert.equal(merged.status,'ok');
+ assert.deepEqual(await links(),equivalent.filter(row=>row.from_id===keptEdge[0]&&row.to_id===keptEdge[1]));
+ assert.equal((await one('select public.undo_action($1,$2,false) result',[owner,merged.actionNo])).undone,merged.actionNo);
+ assert.deepEqual(await links(),equivalent,'Undo restores each equivalent edge and its recorded timestamp');
+}
 try{
  await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create schema extensions;create table auth.users(id uuid primary key)");
  await db.exec("create function auth.uid() returns uuid language sql as $auth$ select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,nullif(current_setting('test.uid',true),'')::uuid) $auth$");
@@ -215,7 +255,10 @@ try{
  assert.deepEqual(await q("select has_function_privilege('anon',$1,'EXECUTE') anon,has_function_privilege('authenticated',$1,'EXECUTE') authenticated,has_function_privilege('service_role',$1,'EXECUTE') service",['public.n239_mcp_review_correction_snapshot(uuid,bigint)']),
   [{anon:false,authenticated:false,service:true}],'the new read grants execution only to service_role');
  const failed=[];
- for(const [name,test] of [['#1820 schedule correction',reviewCorrection],['#1815 tutor preservation',tutorRemoval],['#1757 Atlas merge safety',atlasMerge]]){
+ for(const [name,test] of [['#1820 schedule correction',reviewCorrection],['#1815 tutor preservation',tutorRemoval],
+  ['#1757 Atlas merge safety',atlasMerge],['#1757 outgoing relationship conflict',()=>atlasLinkCollision('outgoing')],
+  ['#1757 incoming relationship conflict',()=>atlasLinkCollision('incoming')],
+  ['#1757 relationship conflict added after preview',()=>atlasLinkCollision('incoming',true)]]){
   try{await test();console.log('PASS '+name)}catch(error){failed.push(name);console.error('FAIL '+name+': '+error.message)}
  }
  assert.deepEqual(failed,[],'critical database regressions');

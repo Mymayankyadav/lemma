@@ -53,6 +53,47 @@ describe('N239 MCP integrity',()=>{
   expect(await grade(c,{answers:[{card:'N1010.1',rating:'good'}]})).toMatch(/^graded 1/);
   expect(c.batch[0]).toMatchObject({fn:'record_review',args:{p_card:'c1009',p_next:{expected_version:3}}});
  });
+ it.each([0,499])('keeps a surviving due note when note %i from the first page is deleted',async(deleted)=>{
+  vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-25T12:00:00Z'));
+  const notes=Array.from({length:501},(_,i)=>({id:'n'+String(i).padStart(4,'0'),no:i+1,project_id:'p',status:'active',type:'basic',front:'Proof '+i,back:'Answer'}));
+  const c=ctx({notes,cards:[{id:'c',note_id:notes[500].id,ord:1,version:3,state:2,due:'2026-11-24T12:00:00Z'}]});
+  const from=c.db.from;
+  let noteReads=0;
+  c.db.from=table=>{
+   if(table==='notes'&&++noteReads===2)notes.splice(deleted,1);
+   return from(table);
+  };
+  const response=await review(c,{project:'proofs',new:false});
+  expect(noteReads).toBe(2);expect(notes).toHaveLength(500);
+  expect(response).toBe('1 due.\nN501.1 v3 Front: Proof 500 / Back: Answer');
+ });
+ it.each([
+  ['first minutes after a skipped rollover','2026-09-26T15:30:00Z','2026-09-26T14:05:00Z','2026-09-26T13:55:00Z'],
+  ['first occurrence of a repeated rollover','2026-04-04T14:20:00Z','2026-04-04T13:30:00Z','2026-04-04T14:05:00Z'],
+  ['preceding study day during a fold','2026-04-04T14:05:00Z','2026-04-03T13:30:00Z','2026-04-04T13:30:00Z'],
+ ])('counts only the actual study day around the %s',async(_label,now,sameDay,otherDay)=>{
+  vi.useFakeTimers();vi.setSystemTime(new Date(now));
+  const reviews=[{id:1,card_id:'c',state_before:2,reviewed_at:otherDay,undone_at:null},
+   {id:2,card_id:'c',state_before:2,reviewed_at:new Date(Date.parse(now)+60_000).toISOString(),undone_at:null},
+   {id:3,card_id:'c',state_before:2,reviewed_at:sameDay,undone_at:now},
+  ];
+  const c=ctx({settings:[{...prefs,time_zone:'Pacific/Chatham',rollover_hour:3,reviews_per_day:1}],
+   notes:[{id:'n',no:1,project_id:'p',status:'active',type:'basic',front:'A',back:'B'}],
+   cards:[{id:'c',note_id:'n',ord:1,version:3,state:2,due:'2026-04-01T12:00:00Z'}],reviews});
+  expect(await review(c,{project:'proofs',new:false})).toMatch(/^1 due\./);
+  reviews.push({id:4,card_id:'c',state_before:2,reviewed_at:sameDay,undone_at:null});
+  expect(await review(c,{project:'proofs',new:false})).toBe('0 due.\n');
+ });
+ it('counts a full review page with bigint IDs without rounding the continuation cursor',async()=>{
+  vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-25T12:00:00Z'));
+  const reviews=Array.from({length:501},(_,i)=>({
+   id:9_007_199_254_740_992n+BigInt(i),state_before:2,reviewed_at:'2026-11-25T10:00:00Z',undone_at:null,
+  }));
+  const c=ctx({settings:[{...prefs,reviews_per_day:501}],reviews,
+   notes:[{id:'n',no:1,project_id:'p',status:'active',type:'basic',front:'A',back:'B'}],
+   cards:[{id:'c',note_id:'n',ord:1,version:3,state:2,due:'2026-11-24T12:00:00Z'}]});
+  expect(await review(c,{new:false})).toBe('0 due.\n');
+ });
  it('counts daily quota owner-wide and shows the reverse sibling prompt (#1778/#1777)',async()=>{
   vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-25T12:00:00Z'));
   const c=ctx({settings:[{...prefs,reviews_per_day:2}],notes:[{id:'n',no:1,project_id:'p',status:'active',type:'reverse',front:'A',back:'B'}],

@@ -7,8 +7,117 @@ const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite(),q=async(sql,args=[])=>(await db.query(sql,args)).rows;
 const owner=randomUUID(),other=randomUUID(),project=randomUUID(),cp=randomUUID(),session=randomUUID(),source=randomUUID();
 const service=async fn=>{await db.exec('set role service_role');try{return await fn();}finally{await db.exec('reset role')}};
+const authenticated=async fn=>{
+ await q("select set_config('test.uid',$1,false)",[owner]);
+ await db.exec('set role authenticated');
+ try{return await fn();}finally{await db.exec('reset role')}
+};
 const commit=(tool,commands)=>service(async()=>(await q('select public.mcp_commit($1,$2,$3,$4,$5::jsonb) r',[owner,tool,'chatgpt','N239 test',JSON.stringify(commands)]))[0].r);
 const preview=(table,key,user=owner)=>service(async()=>(await q('select public.n239_mcp_delete_scope($1,$2,$3::jsonb,false) r',[user,table,JSON.stringify(key)]))[0].r);
+const deleteRow=(table,id,token)=>commit('delete',[{op:'delete',table,where:{id},expectedScope:token}]);
+
+async function restoreCardEdit(legacy){
+ const [note]=await q("insert into public.notes(user_id,project_id,front,back) values($1,$2,'Original recall','Initial proof') returning id,no,version",[owner,project]);
+ const payload={note_no:note.no,type:'basic',front:'Earlier proposed wording'};
+ const [proposal]=await q("insert into public.proposals(user_id,project_id,kind,origin,payload) values($1,$2,'card_edit','chatgpt',$3::jsonb) returning id,base_target_versions",
+  [owner,project,JSON.stringify(payload)]);
+ assert.deepEqual(proposal.base_target_versions,{notes:{[note.id]:note.version}});
+ // Seed the format of a pending card edit created before snapshots existed.
+ if(legacy)await q("update public.proposals set base_target_versions='{}' where id=$1",[proposal.id]);
+ await q("update public.notes set type='cloze',front='{{c1::New}} and {{c2::Proof}}' where id=$1",[note.id]);
+ await q('select public.lemma_reconcile_cards($1,$2)',[owner,note.id]);
+ const [sibling]=await q('select id,reps,due from public.cards where note_id=$1 and ord=2',[note.id]);
+ const grade=await commit('grade',[{op:'rpc',fn:'record_review',args:{p_card:sibling.id,p_rating:3,
+  expected:{reps:sibling.reps,due:sibling.due},p_next:{state:2,due:'2030-01-01T00:00:00Z',stability:2,difficulty:5,
+   last_review:'2026-12-05T00:00:00Z',step:0,reps:sibling.reps+1,lapses:0}}}]);
+ const gradedProof=()=>q('select to_jsonb(n) note,to_jsonb(c) card,to_jsonb(r) grade from public.notes n join public.cards c on c.note_id=n.id join public.reviews r on r.card_id=c.id where n.id=$1 and c.id=$2 and r.id=$3',
+  [note.id,sibling.id,grade.result]);
+ const before=await gradedProof();
+ assert.equal(before.length,1);
+ const savedProposal=()=>q('select to_jsonb(p) snapshot from public.proposals p where id=$1',[proposal.id]);
+ const [original]=await savedProposal();
+ const deleted=await deleteRow('proposals',proposal.id,(await preview('proposals',{id:proposal.id})).token);
+ assert.deepEqual(await savedProposal(),[]);
+
+ const undone=legacy
+  ? await authenticated(async()=>{
+   await q("select set_config('lemma.source','claude',false)");
+   try{return (await q('select public.undo_action($1,$2) result',[owner,deleted.action]))[0].result;}
+   finally{await q("select set_config('lemma.source','',false)");}
+  })
+  : (await commit('undo',[{op:'rpc',fn:'undo_action',args:{p_no:deleted.action}}])).result;
+ assert.equal(undone.undone,deleted.action);
+ const restored=await savedProposal();
+ // Check approval first on legacy rows to expose an incorrectly re-snapshotted
+ // proposal, which would become executable and consume the newer review card.
+ await assert.rejects(commit('decide',[{op:'rpc',fn:'approve_proposal',args:{p_id:proposal.id}}]),
+  legacy?/old card edit has no target version/:/target changed/);
+ assert.deepEqual(restored,[original],'Undo restores the exact pending proposal, including its historical version snapshot');
+ assert.deepEqual(await savedProposal(),[original]);
+ assert.deepEqual(await gradedProof(),before,'failed approval preserves the newer cloze card, its grade and its schedule');
+ assert.deepEqual(await q('select undoes,source from public.actions where user_id=$1 and no=$2',[owner,undone.as]),
+  [{undoes:deleted.action,source:legacy?'app':'chatgpt'}],'only the service-role Undo retains configured provenance');
+}
+
+async function rejectsSpoofedProposalUndo(){
+ const [note]=await q("insert into public.notes(user_id,project_id,front,back) values($1,$2,'Current statement','Current proof') returning id,no,version",[owner,project]);
+ const payload={note_no:note.no,back:'An ordinary edit'};
+ const [ordinary]=await authenticated(async()=>{
+  await q("select set_config('lemma.tool','undo',false)");
+  try{return await q("insert into public.proposals(user_id,project_id,kind,origin,payload) values($1,$2,'card_edit','chatgpt',$3::jsonb) returning base_target_versions",
+   [owner,project,JSON.stringify(payload)]);}
+  finally{await q("select set_config('lemma.tool','',false)");}
+ });
+ assert.deepEqual(ordinary.base_target_versions,{notes:{[note.id]:note.version}},'setting an Undo label cannot bypass the ordinary insert guard');
+ await assert.rejects(commit('undo',[{op:'insert',table:'proposals',values:{project_id:project,kind:'card_edit',origin:'chatgpt',
+  payload,base_target_versions:{notes:{[note.id]:note.version+1}}}}]),/target changed/,
+  'even an owner-bound dispatcher batch labeled Undo needs a real inverse action');
+}
+
+async function tutorDeleteRestriction(){
+ const path=randomUUID(),checkpoint=randomUUID(),empty=randomUUID();
+ await q("insert into public.projects(id,user_id,slug,title,goal,status) values($1,$2,'n239-tutor-delete','Tutor and deletion','Proof','active')",[path,owner]);
+ await q("insert into public.checkpoints(id,user_id,project_id,code,position,title,objective,criterion,steps) values($1,$2,$3,'CP1',1,'Tutor question','Learn','Proof','[\"Read\"]'),($4,$2,$3,'CP2',2,'Empty thread','Read','Proof','[\"Read\"]')",
+  [checkpoint,owner,path,empty]);
+ await q('insert into public.tutor_threads(user_id,project_id,checkpoint_id) values($1,$2,$3)',[owner,path,empty]);
+ const emptyPreview=await preview('checkpoints',{id:empty});
+ assert.equal(emptyPreview.counts.tutor_threads,1);
+ await deleteRow('checkpoints',empty,emptyPreview.token);
+ const beforeCheckpoint=await preview('checkpoints',{id:checkpoint});
+ const beforePath=await preview('projects',{id:path});
+ await db.exec("insert into public.tutor_release_controls(capability,enabled) values('manual',true) on conflict(capability) do update set enabled=true");
+ // Release the public tutor commands inside the disposable database.
+ await db.exec("create or replace function public.lemma_plan_released() returns boolean language sql stable security invoker set search_path='' as 'select true'");
+ await authenticated(async()=>{
+  const tutor=async p=>(await q('select public.tutor_owner_command($1,$2,$3,$4::jsonb) result',[owner,'n239-tutor-delete',checkpoint,JSON.stringify(p)]))[0].result;
+  const started=await tutor({operation:'start',operationId:randomUUID(),expectedVersion:0,question:'Why does the conclusion hold?'});
+  assert.equal(started.status,'submitted');
+  assert.equal((await tutor({operation:'manual',operationId:randomUUID(),turnId:started.turnId,
+   expectedVersion:1,messageId:randomUUID(),body:'A saved tutor explanation.'})).status,'completed');
+ });
+ const [untouched]=await q('select status from public.checkpoints where id=$1',[checkpoint]);
+ const [saved]=await q('select turn_id,body from public.tutor_replies where user_id=$1',[owner]);
+ assert.equal(untouched.status,'not_started','the transcript is the only reason ordinary deletion must refuse');
+ assert.equal(saved.body,'A saved tutor explanation.');
+ const protectedTutor=/saved tutor conversation/;
+ await assert.rejects(preview('checkpoints',{id:checkpoint}),protectedTutor,'the checkpoint preview must not issue a token');
+ await assert.rejects(preview('projects',{id:path}),protectedTutor,'the containing Path preview must not issue a token');
+ await assert.rejects(deleteRow('checkpoints',checkpoint,beforeCheckpoint.token),protectedTutor,'existing consent cannot remove a newly saved conversation');
+ await assert.rejects(deleteRow('projects',path,beforePath.token),protectedTutor);
+ await authenticated(async()=>{
+  await assert.rejects(q('delete from public.checkpoints where id=$1',[checkpoint]),protectedTutor);
+  await assert.rejects(q('delete from public.projects where id=$1',[path]),protectedTutor);
+ });
+ assert.deepEqual(await q('select turn_id,body from public.tutor_replies where turn_id=$1',[saved.turn_id]),[saved]);
+ await authenticated(async()=>{
+  await q("select public.lemma_trash_project($1,'Tutor and deletion')",[path]);
+  await q('select public.lemma_purge_project($1)',[path]);
+ });
+ assert.deepEqual(await q('select id from public.projects where id=$1',[path]),[]);
+ assert.deepEqual(await q('select turn_id from public.tutor_replies where turn_id=$1',[saved.turn_id]),[],
+  'the explicitly confirmed permanent Path purge removes the conversation');
+}
+
 try{
  await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
  create schema auth;create schema extensions;create table auth.users(id uuid primary key);
@@ -16,12 +125,19 @@ try{
  create function extensions.gen_random_bytes(n int) returns bytea language sql as $b$select decode(repeat('00',n),'hex')$b$;
  grant usage on schema auth to authenticated,service_role;grant execute on function auth.uid() to authenticated,service_role;`);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
- for(const file of (await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort()){
+ const sorted=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
+ const isN239=name=>name.includes('_n239_');
+ const mainFirst=process.env.N239_MAIN_FIRST==='1';
+ const files=mainFirst?[...sorted.filter(name=>!isN239(name)),...sorted.filter(isN239)]:sorted;
+ console.log(`Testing ${files.length} migrations in ${mainFirst?'main-first upgrade':'fresh timestamp'} order`);
+ for(const file of files){
   if(process.env.N239_WITHOUT_MCP_FIX==='1'&&file.includes('_n239_mcp_integrity'))continue;
   try{await db.exec(await readFile(new URL(file,dir),'utf8'));}catch(e){throw Error(file+': '+e.message)}
  }
- const commitAcl=(await q("select has_function_privilege('anon','public.mcp_commit(uuid,text,text,text,jsonb)','EXECUTE') anon,has_function_privilege('authenticated','public.mcp_commit(uuid,text,text,text,jsonb)','EXECUTE') authenticated,has_function_privilege('service_role','public.mcp_commit(uuid,text,text,text,jsonb)','EXECUTE') service"))[0];
- assert.deepEqual(commitAcl,{anon:false,authenticated:false,service:true},'replacement preserves service-role-only commit authority');
+ const canExecute=async fn=>(await q("select has_function_privilege('anon',$1,'EXECUTE') anon,has_function_privilege('authenticated',$1,'EXECUTE') authenticated,has_function_privilege('service_role',$1,'EXECUTE') service",[fn]))[0];
+ assert.deepEqual(await canExecute('public.mcp_commit(uuid,text,text,text,jsonb)'),{anon:false,authenticated:false,service:true},'replacement preserves service-role-only commit authority');
+ assert.deepEqual(await canExecute('public.undo_action(uuid,bigint,boolean)'),{anon:false,authenticated:true,service:true},'replacement preserves Undo authority');
+ assert.deepEqual(await canExecute('public.n239_checkpoint_has_saved_tutor(uuid,uuid)'),{anon:false,authenticated:false,service:false},'the shared preview/trigger predicate remains private');
  await q('insert into auth.users(id) values($1),($2)',[owner,other]);
  for(const [id,secret] of [[owner,'a'.repeat(48)],[other,'b'.repeat(48)]])await q("insert into public.settings(user_id,connector_secret) values($1,$2)",[id,secret]);
  await q("insert into public.projects(id,user_id,slug,title,goal,status,prompt) values($1,$2,'n239-mcp','MCP','Proof','active','Base')",[project,owner]);
@@ -242,4 +358,15 @@ try{
  assert.equal((await q('select count(*)::int n from public.reviews where id=$1',[grade.result]))[0].n,1);
  console.log('PASS #1514 migrated full dependency counts, both link endpoints, owner isolation and compact body-free preview');
  console.log('PASS #1817 book preview matches deletion and unlink effects; retained grades preserve consent and survive Undo');
+
+ const blocked=[];
+ for(const [name,check] of [
+  ['Undo restores stale versioned card edits',()=>restoreCardEdit(false)],
+  ['Undo preserves unversioned legacy card edits',()=>restoreCardEdit(true)],
+  ['ordinary proposal inserts cannot impersonate Undo',rejectsSpoofedProposalUndo],
+  ['checkpoint and Path previews report saved Tutor conversations',tutorDeleteRestriction],
+ ]){
+  try{await check();console.log('PASS '+name)}catch(error){blocked.push(name);console.error('FAIL '+name+': '+error.message)}
+ }
+ assert.deepEqual(blocked,[],'N239 rework regressions');
 }finally{await db.close()}

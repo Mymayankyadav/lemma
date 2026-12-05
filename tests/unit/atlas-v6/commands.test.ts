@@ -51,6 +51,22 @@ describe('N105.2 owner Atlas graph demo commands',()=>{
   await expect(api.previewConceptMerge(a,a)).rejects.toMatchObject({code:'invalid'});
   expect(await api.getAtlas()).toEqual(snapshot);
  });
+ it('previews conflicting relationship types in both directions and keeps both ideas',async()=>{
+  const api=new DemoAdapter(),subjectId=(await api.getAtlas()).subjects[0].id;
+  const source=(await api.createConcept({subjectId,name:'Conflicting source'})).concept.id;
+  const keep=(await api.createConcept({subjectId,name:'Conflicting kept idea'})).concept.id;
+  const third=(await api.createConcept({subjectId,name:'Conflicting endpoint'})).concept.id;
+  await api.linkConcept(source,1,third,'prereq');
+  await api.linkConcept(keep,1,third,'related');
+  await api.linkConcept(third,1,source,'related');
+  await api.linkConcept(third,2,keep,'prereq');
+  const before=await api.getAtlas();
+  const preview=await api.previewConceptMerge(source,keep);
+  expect(preview).toMatchObject({mergeAllowed:false,protectedDependencies:{conflictingLinks:2}});
+  await expect(api.mergeConcept(source,preview.sourceVersion,keep,preview.keepVersion))
+   .rejects.toMatchObject({code:'conflict',message:expect.stringMatching(/conflicting relationship types/i)});
+  expect(await api.getAtlas()).toEqual(before);
+ });
 });
 
 describe('N105.2 live owner-RLS command envelopes and retry',()=>{
@@ -67,10 +83,13 @@ describe('N105.2 live owner-RLS command envelopes and retry',()=>{
   errorMessage='Atlas prerequisite would create a dependency cycle';
   await expect(api.linkConcept(id,1,other,'prereq'))
    .rejects.toMatchObject({code:'conflict'});
+  errorMessage='Atlas merge has conflicting relationship types. Keep both ideas and connect them with an approved alias.';
+  await expect(api.mergeConcept(id,1,other,1))
+   .rejects.toMatchObject({code:'conflict',message:errorMessage});
   errorMessage='Invalid Atlas command envelope';
   await expect(api.updateConcept(id,1,{name:'Bad'}))
    .rejects.toMatchObject({code:'invalid'});
-  expect(rpc).toHaveBeenCalledTimes(3);
+  expect(rpc).toHaveBeenCalledTimes(4);
  });
 
  it('uses exact v1 owner-free envelopes for every write and one preview',async()=>{

@@ -21,13 +21,13 @@ public class MainActivity extends BridgeActivity {
         applyTextZoom(getResources().getConfiguration());
         keepRunningOnBack();
         Channels.create(this);
-        ShareIntake.capture(this, getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         configureLabDebugging(intent);
+        // BridgeActivity.load forwards the launch intent here before onCreate returns.
         ShareIntake.capture(this, intent);
     }
 

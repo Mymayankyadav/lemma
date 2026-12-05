@@ -22,6 +22,7 @@ const check=(c:DemoConcept,expected:number)=>{
  if(demoConceptVersion(c)!==expected)
   fail('conflict','Atlas concept version changed');
 };
+const linkKey=(fromId:string,toId:string)=>fromId+':'+toId;
 const text=(value:unknown,max:number,field:string)=>{
  if(typeof value!=='string'||value.length<1||value.length>max||
   (field==='name'&&!value.trim()))
@@ -149,21 +150,32 @@ export function previewDemoConceptMerge(data:DemoStore,sourceId:string,
  const source=find(data,id(sourceId)),keep=find(data,id(keepId));
  if(source.id===keep.id)fail('invalid','Merge requires a different kept concept');
  if(source.subjectId!==keep.subjectId)fail('invalid','Cannot merge concepts from different subjects');
+ const linksByPair=new Map(data.links.map(link=>[linkKey(link.fromId,link.toId),link.kind]));
+ const conflictingLinks=data.links.filter(link=>{
+  if(link.fromId!==sourceId&&link.toId!==sourceId)return false;
+  const fromId=link.fromId===sourceId?keepId:link.fromId;
+  const toId=link.toId===sourceId?keepId:link.toId;
+  const keptKind=linksByPair.get(linkKey(fromId,toId));
+  return keptKind!==undefined&&keptKind!==link.kind;
+ }).length;
  return {status:'ok',actionNo:null,changed:[],sourceVersion:demoConceptVersion(source),
-  keepVersion:demoConceptVersion(keep),impact:impact(data,sourceId)};
+  keepVersion:demoConceptVersion(keep),impact:impact(data,sourceId),
+  mergeAllowed:conflictingLinks===0,protectedDependencies:{conflictingLinks}};
 }
 export function mergeDemoConcept(data:DemoStore,sourceId:string,expected:number,
  keepId:string,keepVersion:number):AtlasMutationResult{
  const preview=previewDemoConceptMerge(data,sourceId,keepId);
  const source=find(data,sourceId),keep=find(data,keepId);
  check(source,expected);check(keep,keepVersion);
+ if(preview.mergeAllowed===false)
+  fail('conflict','Atlas merge has conflicting relationship types. Keep both ideas and connect them with an approved alias.');
  const links=data.links.map(x=>({
   fromId:x.fromId===sourceId?keepId:x.fromId,
   toId:x.toId===sourceId?keepId:x.toId,kind:x.kind,
  })).filter(x=>x.fromId!==x.toId);
  const dedup=new Map<string,DemoStore['links'][number]>();
  for(const link of links){
-  const key=link.fromId+':'+link.toId;
+  const key=linkKey(link.fromId,link.toId);
   if(!dedup.has(key))dedup.set(key,link);
  }
  const rewritten=[...dedup.values()];

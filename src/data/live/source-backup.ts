@@ -22,8 +22,8 @@ export async function backupSourceOriginals(db:ReturnType<typeof liveClient>,uid
   checkAccount();
   const path=source.storage_path;
   if(path==null||path===''){
-   // Registered books and text-only sources can have no PDF to preserve.
-   if(source.status==='ready'&&(Number(source.bytes)>0||source.sha256)&&/\.pdf$/i.test(String(source.filename??'')))
+   // Text imports require extractable text, even if their display name ends in .pdf.
+   if(source.status==='ready'&&source.has_text===false&&(Number(source.bytes)>0||source.sha256))
     throw incomplete();
    continue;
   }

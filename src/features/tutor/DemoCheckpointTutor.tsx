@@ -20,7 +20,7 @@ import {tutorMessageKey,withTutorMessageDeletions,type ManualTutor,type SavedTut
 import {getDemoProfile,getMode} from '../../data/mode'
 import {addLocalTutorExcerpt,LOCAL_TUTOR_EXCERPT_LIMIT,previewLocalTutorExcerpt} from '../../data/tutor/local-excerpt'
 import {openDemoManualTutor} from '../../data/tutor/demo-manual'
-import {subscribeTutorLocalCleanup,tutorLocalScopeActive,tutorOwnerDeleted,tutorStorageOwner,writeTutorLocal} from '../../data/tutor/local-storage'
+import {readTutorPendingImageIds,subscribeTutorLocalCleanup,tutorLocalScopeActive,tutorOwnerDeleted,tutorPendingImagesPrefix,tutorStorageOwner,writeTutorLocal} from '../../data/tutor/local-storage'
 import {isFlagOn} from '../../flags'
 import {Button,IconButton,Sheet} from '../../ui/v7/components'
 import {SquarePlus} from 'lucide-react'
@@ -46,6 +46,8 @@ const subscribe=(refresh:()=>void)=>{
   return ()=>{account();cleanup()}
 }
 const authKey=()=>JSON.stringify([authOwner(),authGeneration(),Boolean(authOwner()&&tutorOwnerDeleted(authOwner()!))])
+// A tab can crash without retiring its marker. Old markers must not pin submitted copies indefinitely.
+const pendingImageLifetime=24*60*60_000
 
 function useDraft(key:string,live=false,authorship=false) {
   const storage=()=>live?localStorage:sessionStorage
@@ -57,6 +59,30 @@ function useDraft(key:string,live=false,authorship=false) {
   })
   const lastSaved=useRef(initialSaved)
   const [draft,setDraft] = useState(()=>({...unpack(initialSaved??''),unsaved:false}))
+  const imageHold=useRef<{key:string;ids:string;expiresAt:number;text:string;spans:readonly TutorAcceptedSpan[]}|null>(null)
+  function releasePendingImages() {
+    const hold=imageHold.current
+    if(!hold)return
+    imageHold.current=null
+    try {localStorage.removeItem(hold.key)} catch {/* Stale markers expire. */}
+  }
+  function protectPendingImages(text:string,spans:readonly TutorAcceptedSpan[]):boolean {
+    if(!live||!authorship)return true
+    const ids=referencedImageIds(text)
+    if(!ids.length){releasePendingImages();return true}
+    const previous=imageHold.current,signature=ids.join(','),now=Date.now()
+    if(previous?.ids===signature&&previous.expiresAt>now){
+      imageHold.current={...previous,text,spans}
+      return true
+    }
+    try {
+      const holdKey=previous?.key??tutorPendingImagesPrefix(key)+crypto.randomUUID()
+      const expiresAt=now+pendingImageLifetime
+      writeTutorLocal({ownerId:captured.ownerId!,generation:captured.generation},holdKey,JSON.stringify({expiresAt,ids}))
+      imageHold.current={key:holdKey,ids:signature,expiresAt,text,spans}
+      return true
+    }catch{return false}
+  }
   function persist(text: string, spans: readonly TutorAcceptedSpan[], baseline?:string|null) {
     const value=authorship?encodeAuthoredDraft(text,spans):text
     try {
@@ -69,6 +95,7 @@ function useDraft(key:string,live=false,authorship=false) {
       else if (value) storage().setItem(key,value)
       else storage().removeItem(key)
       lastSaved.current=value||null
+      releasePendingImages()
       return true
     } catch {return false}
   }
@@ -88,22 +115,28 @@ function useDraft(key:string,live=false,authorship=false) {
   const flushRef=useRef(flush);flushRef.current=flush
   useEffect(()=>{
     const hide=()=>{if(document.visibilityState==='hidden')flushRef.current()}
-    const leave=()=>flushRef.current()
+    const leave=(event:PageTransitionEvent)=>{flushRef.current();if(!event.persisted)releasePendingImages()}
     document.addEventListener('visibilitychange',hide)
     window.addEventListener('pagehide',leave)
-    return ()=>{document.removeEventListener('visibilitychange',hide);window.removeEventListener('pagehide',leave);flushRef.current()}
+    return ()=>{document.removeEventListener('visibilitychange',hide);window.removeEventListener('pagehide',leave);flushRef.current();releasePendingImages()}
   },[])
   /** `change` saves at once (the result says whether it was saved); `typed` is for keystrokes and saves after a short pause. */
   function change(value: string, typed=false, spans:readonly TutorAcceptedSpan[]=[]) {
     if(!active())return false
     if(typed){
-      setDraft({text:value,spans:[...spans],unsaved:false})
       const previous=cancelPending()
       let baseline=previous?previous.baseline:lastSaved.current
       if(live&&!previous){
         try {baseline=storage().getItem(key)} catch {/* Keep the value this composer last read or saved. */}
       }
+      // Publish the small image reference set before deferring the full text write.
+      if(!protectPendingImages(value,spans)){
+        const saved=persist(value,spans,baseline)
+        setDraft({text:value,spans:[...spans],unsaved:!saved})
+        return saved
+      }
       waiting.current={text:value,spans,baseline,timer:window.setTimeout(()=>flushRef.current(),600)}
+      setDraft({text:value,spans:[...spans],unsaved:false})
       return true
     }
     cancelPending()
@@ -131,6 +164,7 @@ function useDraft(key:string,live=false,authorship=false) {
         lastSaved.current=null
       }
     } catch {failed=true}
+    if(imageHold.current&&matchesExpected(imageHold.current))releasePendingImages()
     setDraft(current=>{
       if(!matchesExpected(current))return current
       return {text:'',spans:[],unsaved:failed}
@@ -188,8 +222,9 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   const question=useDraft(draftKey+':question',live,true), context=useDraft(draftKey+':context',live)
   function cleanupSubmittedInk(snapshots:readonly TutorComposerDraft[]) {
     return ink.update(current=>{
-      // An unsent answer can reference the same images, either in shared storage or in this tab's debounce.
-      const retainedImages=[...referencedImageIds(question.readSaved()?.text??''),...referencedImageIds(question.readPending()??'')];
+      // Read markers before saved text. A peer writes its text before releasing its marker.
+      const pendingImages=live?readTutorPendingImageIds(draftKey+':question'):[];
+      const retainedImages=[...pendingImages,...referencedImageIds(question.readSaved()?.text??''),...referencedImageIds(question.readPending()??'')];
       return snapshots.reduce((draft,snapshot)=>snapshot.attachments?.length
         ?removeSubmittedInk(draft,new Set(snapshot.attachments.map(image=>image.id)),snapshot,retainedImages):draft,current);
     },{latestStored:true});

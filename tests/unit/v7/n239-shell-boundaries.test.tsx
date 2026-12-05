@@ -69,6 +69,24 @@ it('opens the next share after saving without overwriting the currently visible 
  expect(f.createTask.mock.calls.map(call=>call[0].title)).toEqual(['First task','Second task']);
  expect(captureText()).toBeUndefined();
 });
+it('keeps the next native share open when a dismissed Capture finishes saving',async()=>{
+ let finishSave!:()=>void;
+ f.createTask.mockImplementationOnce(()=>new Promise(resolve=>{
+  finishSave=()=>resolve({record:{id:'first-task',version:1}});
+ }));
+ await render();holdCaptureText('First shared task');holdCaptureText('Second shared task');await openCapture();
+ await click('Add task');
+ expect(f.createTask).toHaveBeenCalledWith(expect.objectContaining({title:'First shared task'}));
+ await discardCapture();
+ expect(captureText()).toBe('Second shared task');
+ expect(takeCaptureText()).toBeNull();
+
+ await act(async()=>finishSave());
+ expect(captureText()).toBe('Second shared task');
+ await click('Add task');
+ expect(f.createTask.mock.calls.map(([task])=>task.title)).toEqual(['First shared task','Second shared task']);
+ expect(captureText()).toBeUndefined();
+});
 it('never records the old route DOM title under a newly signed-in owner',async()=>{
  f.room=true;await render(<main><h1>PRIVATE OWNER A TITLE</h1></main>,'original',false);
  expect(readRoomRecent().map(row=>row.title)).toEqual(['PRIVATE OWNER A TITLE']);

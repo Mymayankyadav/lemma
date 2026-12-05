@@ -17,15 +17,15 @@ describe('mathematical identities (#1771, #1812)',()=>{
   ['Define A','Define a'],['Is zero in [0,1]?','Is zero in (0,1)?'],
   ['What is 0.1?','What is 01?'],['Compute n!','Compute n'],
   ['Is {0,1} finite?','Is (0,1) finite?'],['Evaluate \\sin x','Evaluate sin x'],
- ])('retains the distinction between %s and %s',(left,right)=>{
+ ])('retains the distinction between %s and %s',async(left,right)=>{
   expect(normalizedFront(left)).not.toBe(normalizedFront(right));
-  expect(fingerprint(left)).not.toBe(fingerprint(right));
+  expect(await fingerprint(left)).not.toBe(await fingerprint(right));
  });
- it('still recognizes the same prompt after safe whitespace or canonical Unicode normalization',()=>{
+ it('still recognizes the same prompt after safe whitespace or canonical Unicode normalization',async()=>{
   expect(normalizedFront('  Define\n A  ')).toBe(normalizedFront('Define A'));
-  expect(fingerprint('Define\n A')).toBe(fingerprint('Define A'));
+  expect(await fingerprint('Define\n A')).toBe(await fingerprint('Define A'));
   expect(normalizedFront('Définir A')).toBe(normalizedFront('Définir A'));
-  expect(fingerprint('Définir A')).toBe(fingerprint('Définir A'));
+  expect(await fingerprint('Définir A')).toBe(await fingerprint('Définir A'));
  });
  it('proposes a scalar card beside its existing matrix card, while skipping an exact repeated prompt',async()=>{
   const c=context();

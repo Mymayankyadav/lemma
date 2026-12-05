@@ -1,5 +1,5 @@
 import {deviceToken} from '../data/study/live';
-import {authGeneration,authOwner,onAccountChange,publishAuth} from '../data/authBoundary';
+import {authGeneration,authOwner,authSignedOut,onAccountChange,publishAuth} from '../data/authBoundary';
 import {readDeviceSession} from '../data/deviceSession';
 /**
  * N123 · the Android app's start-up: loaded with a dynamic import from main.tsx only when `isNative()`, so none of
@@ -147,28 +147,94 @@ export async function syncCalendar(): Promise<void> {
 }
 
 const SHARED_FILE_LIMIT = 20 * 1024 * 1024;
+const SHARE_RETRY_KEY = 'lemma.android.pending-shared-files';
+const cachedSharePath = /\/cache\/shared\/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}-[^/\\\u0000-\u001f]+$/i;
+type ShareFileSession = ReturnType<typeof readDeviceSession>;
 let shareReads = Promise.resolve();
-let failedShares: {item: SharedItem; isCurrent: () => boolean}[] = [];
-onAccountChange(() => { failedShares = failedShares.filter(share => share.isCurrent()); });
+let pendingFileShares: {item: SharedItem; isCurrent: () => boolean}[] = [];
+
+function shareFileSession(): ShareFileSession {
+  if (getMode() !== 'live' || authSignedOut()) return null;
+  const saved = readDeviceSession(), owner = authOwner();
+  return saved && (!owner || saved.ownerId === owner) ? saved : null;
+}
+
+function sameShareFileSession(a: ShareFileSession, b: ShareFileSession): boolean {
+  return !!a && !!b && a.ownerId === b.ownerId && a.sessionId === b.sessionId;
+}
+
+function isCachedFileShare(item: SharedItem): boolean {
+  return item?.kind === 'file' && Array.isArray(item.files) && item.files.length > 0 && item.files.length <= 10
+    && item.files.every(file => file && typeof file.path === 'string' && file.path.startsWith('/')
+      && !file.path.split('/').includes('..') && cachedSharePath.test(file.path)
+      && typeof file.name === 'string' && typeof file.mime === 'string'
+      && Number.isSafeInteger(file.size) && file.size > 0);
+}
+
+function readShareRetries(binding: ShareFileSession): SharedItem[] {
+  try {
+    const entry = JSON.parse(localStorage.getItem(SHARE_RETRY_KEY) ?? 'null');
+    if (!entry) return [];
+    const owner = authOwner();
+    if (authSignedOut() || (owner && owner !== entry.session?.ownerId) || (binding && !sameShareFileSession(binding, entry.session))) {
+      localStorage.removeItem(SHARE_RETRY_KEY);
+      return [];
+    }
+    return binding && Array.isArray(entry.items) ? entry.items.filter(isCachedFileShare) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveShareRetries(binding: ShareFileSession): void {
+  if (!binding) return;
+  try {
+    const items = pendingFileShares.filter(share => share.isCurrent()).map(share => share.item).filter(isCachedFileShare);
+    if (items.length) localStorage.setItem(SHARE_RETRY_KEY, JSON.stringify({session: binding, items}));
+    else localStorage.removeItem(SHARE_RETRY_KEY);
+  } catch {/* Pending descriptors can still be retried in this WebView. */}
+}
+
+onAccountChange(() => {
+  pendingFileShares = pendingFileShares.filter(share => share.isCurrent());
+  readShareRetries(shareFileSession());
+});
 
 function takeShares(): Promise<void> {
-  const isCurrent = bindShareSession();
+  const isCurrent = bindShareSession(), binding = shareFileSession();
   // An incoming share and an app resume can arrive together. Only one may hand off a retained file.
-  shareReads = shareReads.then(() => handoffShares(isCurrent)).catch(() => undefined);
+  shareReads = shareReads.then(() => handoffShares(binding, isCurrent)).catch(() => undefined);
   return shareReads;
 }
 
-async function handoffShares(isCurrent: () => boolean): Promise<void> {
+async function handoffShares(binding: ShareFileSession, isCurrent: () => boolean): Promise<void> {
   // N126: this runs on every return to the app; with nothing shared (or the list unreadable) it stays silent.
   // Only a share that was actually received and could not be opened is reported.
   if (!isCurrent()) return;
-  const items = await sharedItems(native, isCurrent);
+  const received = await sharedItems(native, isCurrent);
   if (!isCurrent()) return;
-  // The native bridge drains descriptors before the web layer reads their cached files.
-  const retries = failedShares.filter(share => share.isCurrent()).map(share => share.item);
-  failedShares = [];
-  for (const item of [...retries, ...items]) {
+  // The bridge drains descriptors. Keep them before fetching bytes so a recreated WebView can retry.
+  const fileSessionCurrent = () => isCurrent() && (!binding || sameShareFileSession(binding, shareFileSession()));
+  const retries = pendingFileShares.filter(share => share.isCurrent()).map(share => share.item);
+  const paths = new Set<string>();
+  const restored = fileSessionCurrent() ? readShareRetries(binding) : [];
+  const items = [...retries, ...restored, ...received].filter(item => {
+    if (item?.kind !== 'file' || !Array.isArray(item.files) || !item.files.length) return true;
+    const key = JSON.stringify(item.files.map(file => file?.path));
+    if (paths.has(key)) return false;
+    paths.add(key);
+    return true;
+  });
+  pendingFileShares = items.filter(item => item?.kind === 'file' && item.files?.length).map(item => ({item, isCurrent: fileSessionCurrent}));
+  if (fileSessionCurrent()) saveShareRetries(binding);
+  const finishFileShare = (item: SharedItem) => {
+    if (item?.kind !== 'file') return;
+    pendingFileShares = pendingFileShares.filter(share => share.item !== item);
+    saveShareRetries(binding);
+  };
+  for (const item of items) {
     if (!isCurrent()) return;
+    if (item?.kind === 'file' && !fileSessionCurrent()) continue;
     let retryFile = false;
     try {
       const target = routeShare(item, {money: isFlagOn('money')});
@@ -187,7 +253,7 @@ async function handoffShares(isCurrent: () => boolean): Promise<void> {
         }
         retryFile = true;
         const {Capacitor} = await import('@capacitor/core');
-        if (!isCurrent()) return;
+        if (!fileSessionCurrent()) continue;
         const files = await Promise.all(target.files.map(async file => {
           const response = await fetch(Capacitor.convertFileSrc(file.path), {cache: 'no-store'});
           if (!response.ok || response.status === 206) throw new Error('Could not read the complete shared file.');
@@ -195,11 +261,11 @@ async function handoffShares(isCurrent: () => boolean): Promise<void> {
           if (blob.size !== file.size) throw new Error('Shared file size did not match.');
           return new File([blob], file.name, {type: file.mime || blob.type});
         }));
-        if (!isCurrent()) return;
+        if (!fileSessionCurrent()) continue;
         let destination = '/projects/new';
         if (target.kind === 'money-import') {
           const {setMoneyImportFile} = await import('../features/money/importFile');
-          if (!isCurrent()) return;
+          if (!fileSessionCurrent()) continue;
           setMoneyImportFile(files[0]);
           destination = '/money/import';
         } else if (target.kind === 'money-share') {
@@ -209,15 +275,20 @@ async function handoffShares(isCurrent: () => boolean): Promise<void> {
           holdSharedSources(files);
         }
         retryFile = false;
-        if (!isCurrent()) return;
+        if (!fileSessionCurrent()) continue;
+        finishFileShare(item);
         await native.shareAck({paths:target.files.map(file=>file.path)}).catch(()=>undefined);
-        if (!isCurrent()) return;
+        if (!fileSessionCurrent()) continue;
         go(destination);
         if (target.kind === 'money-share') window.dispatchEvent(new Event(MONEY_SHARE_RECEIVED));
-      } else if (target.kind === 'unsupported') toast(target.reason, {tone: 'danger'});
+      } else if (target.kind === 'unsupported') {
+        finishFileShare(item);
+        toast(target.reason, {tone: 'danger'});
+      }
     } catch {
       if (!isCurrent()) return;
-      if (retryFile) failedShares.push({item, isCurrent});
+      if (item?.kind === 'file' && !fileSessionCurrent()) continue;
+      if (!retryFile) finishFileShare(item);
       toast('Lemma could not open what was shared. Try again.', {tone: 'danger'});
     }
   }

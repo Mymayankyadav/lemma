@@ -52,6 +52,31 @@ describe('N105.2 Atlas explicit command controls',()=>{
    expect(onClose).not.toHaveBeenCalled();
   }finally{await close()}
  });
+ it('explains a relationship type collision before refusing confirmation',async()=>{
+  const previewConceptMerge=vi.fn(async()=>({
+   status:'ok',actionNo:null,changed:[],sourceVersion:3,keepVersion:4,impact,
+   mergeAllowed:false,protectedDependencies:{conflictingLinks:1},
+  }));
+  const mergeConcept=vi.fn();
+  vi.mocked(getApi).mockReturnValue({previewConceptMerge,mergeConcept} as never);
+  const {host,close}=await render(<AtlasCommands graph={graph}
+   sourceId="source" onClose={vi.fn()} onSaved={vi.fn()}/>);
+  try{
+   const selector=host.querySelector('[aria-label="Atlas edit operation"]') as HTMLSelectElement;
+   await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(selector,'merge');
+    selector.dispatchEvent(new Event('change',{bubbles:true}));
+   });
+   await act(async()=>[...host.querySelectorAll('button')].find(b=>
+    b.textContent==='Preview merge impact')!.click());
+   expect(host.querySelector('[aria-label="Protected learning history"]')?.textContent)
+    .toContain('Conflicting relationship types1');
+   expect(host.textContent).toContain('This merge would lose a relationship');
+   expect((host.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+   await act(async()=>host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+   expect(mergeConcept).not.toHaveBeenCalled();
+  }finally{await close()}
+ });
  it('previews the exact merge under both owner versions before enabling confirmation',async()=>{
   const previewConceptMerge=vi.fn(async()=>({
    status:'ok',actionNo:null,changed:[],sourceVersion:3,keepVersion:4,impact

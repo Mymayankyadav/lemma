@@ -7,6 +7,7 @@ import {startNative} from '../../../src/platform/start';
 import {acknowledgeCaptureText,holdCaptureText,peekCaptureText,takeCaptureText,takeSharedSources} from '../../../src/platform/share';
 
 const f=vi.hoisted(()=>({native:null as any,items:[] as SharedItem[],launchUrl:null as string|null,restoringOwner:false,
+ savedSession:null as {ownerId:string;sessionId:string}|null,
  onAppState:null as ((event:{isActive:boolean})=>void)|null,ack:vi.fn(),toast:vi.fn(),roots:[] as Array<{root:Root;host:Node}>}));
 vi.mock('react-dom/client',async importOriginal=>{
  const actual=await importOriginal<typeof import('react-dom/client')>();
@@ -21,7 +22,7 @@ vi.mock('../../../src/data/authBoundary',async importOriginal=>{
 });
 vi.mock('../../../src/data/deviceSession',async importOriginal=>({
  ...await importOriginal<typeof import('../../../src/data/deviceSession')>(),
- readDeviceSession:()=>f.restoringOwner?{ownerId:'owner-a',sessionId:'saved-session'}:null,
+ readDeviceSession:()=>f.savedSession??(f.restoringOwner?{ownerId:'owner-a',sessionId:'saved-session'}:null),
 }));
 vi.mock('../../../src/data/env',()=>({supabaseUrl:'https://example.invalid',supabasePublishableKey:'fake'}));
 vi.mock('../../../src/data/mode',()=>({getMode:()=> 'live'}));
@@ -43,7 +44,8 @@ vi.mock('@capacitor/app',()=>({App:{getInfo:async()=>({version:'1'}),
 vi.mock('@capacitor/core',()=>({Capacitor:{convertFileSrc:(path:string)=>path}}));
 beforeEach(()=>{
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
- f.items=[];f.launchUrl=null;f.restoringOwner=false;f.onAppState=null;
+ f.items=[];f.launchUrl=null;f.restoringOwner=false;f.savedSession=null;f.onAppState=null;
+ localStorage.clear();
  publishAuth(null);publishAuth({id:'owner-a'});
  f.ack.mockReset().mockResolvedValue(undefined);f.toast.mockReset();
  while(takeCaptureText()!==null){/* drain the previous test */}takeSharedSources();
@@ -51,10 +53,10 @@ beforeEach(()=>{
   {get(target:any,key){if(key==='then')return undefined;return key in target?target[key]:async()=>({});}});
  vi.spyOn(window,'setInterval').mockReturnValue(1);vi.spyOn(window,'setTimeout').mockReturnValue(1);
 });
-async function start(){
+async function start(launch=startNative){
  // Startup intentionally launches Welcome without awaiting it. Drain that
  // import and its real React render while this test still owns its DOM.
- await act(async()=>{await startNative();await vi.dynamicImportSettled();});
+ await act(async()=>{await launch();await vi.dynamicImportSettled();});
 }
 async function resume(){
  await act(async()=>{f.onAppState!({isActive:true});await vi.dynamicImportSettled();});
@@ -95,6 +97,11 @@ describe('native shares retain accepted input (#1795, #1796)',()=>{
   f.items=[{kind:'text',text:'Lemma one'},{kind:'text',text:'Lemma two'}];
   await start();
   expect(takeCaptureText()).toBe('Lemma one');expect(takeCaptureText()).toBe('Lemma two');expect(takeCaptureText()).toBeNull();
+ });
+ it('preserves separate share deliveries with the same text',async()=>{
+  f.items=[{kind:'text',text:'Identical proof'},{kind:'text',text:'Identical proof'}];
+  await start();
+  expect(takeCaptureText()).toBe('Identical proof');expect(takeCaptureText()).toBe('Identical proof');expect(takeCaptureText()).toBeNull();
  });
  it('does not overwrite a text already waiting for capture',()=>{
   holdCaptureText('Original proof');holdCaptureText('New proof');
@@ -152,5 +159,43 @@ describe('native shares retain accepted input (#1795, #1796)',()=>{
   f.ack.mockImplementation(async()=>{staged=takeSharedSources();});
   await start();expect(f.ack).toHaveBeenCalledOnce();expect(f.ack).toHaveBeenCalledWith({paths:['local-notes']});
   expect(staged?.map(file=>[file.name,file.size])).toEqual([['proof.md',bytes.size]]);
+ });
+
+ it.each([
+  {ownerId:'owner-a',sessionId:'session-a',restored:true},
+  {ownerId:'owner-b',sessionId:'session-b',restored:false},
+  {ownerId:'owner-a',sessionId:'session-b',restored:false},
+ ])('only retries a drained file after WebView recreation into the same saved session ($ownerId/$sessionId)',async ({ownerId,sessionId,restored})=>{
+  const bytes=new Blob(['Original PDF bytes']);
+  const path='/data/user/0/io.github.mymayankyadav.lemma/cache/shared/446f7944-b07c-4737-8158-8b478afeedce-proof.pdf';
+  f.savedSession={ownerId:'owner-a',sessionId:'session-a'};
+  f.items=[{kind:'file',files:[{path,name:'proof.pdf',mime:'application/pdf',size:bytes.size}]}];
+  const fetch=vi.fn().mockResolvedValueOnce({ok:false,status:404})
+   .mockResolvedValue({ok:true,status:200,blob:async()=>bytes});
+  vi.stubGlobal('fetch',fetch);
+  await start();
+  expect(f.items).toEqual([]);expect(fetch).toHaveBeenCalledOnce();expect(f.ack).not.toHaveBeenCalled();
+  expect(takeSharedSources()).toEqual([]);
+
+  f.savedSession={ownerId,sessionId};
+  vi.resetModules();
+  const freshStart=await import('../../../src/platform/start');
+  const freshShares=await import('../../../src/platform/share');
+  const freshAuth=await import('../../../src/data/authBoundary');
+  f.restoringOwner=restored;
+  freshAuth.publishAuth(restored?null:{id:ownerId});
+  let staged:File[]|undefined;
+  f.ack.mockImplementation(async()=>{staged=freshShares.takeSharedSources();});
+  await start(freshStart.startNative);
+  if(restored){
+   expect(fetch).toHaveBeenCalledTimes(2);
+   expect(staged?.map(file=>[file.name,file.size])).toEqual([['proof.pdf',bytes.size]]);
+   expect(f.ack).toHaveBeenCalledExactlyOnceWith({paths:[path]});
+   f.restoringOwner=false;freshAuth.publishAuth({id:ownerId});
+  }else{
+   expect(fetch).toHaveBeenCalledOnce();expect(f.ack).not.toHaveBeenCalled();expect(freshShares.takeSharedSources()).toEqual([]);
+  }
+  await resume();
+  expect(fetch).toHaveBeenCalledTimes(restored?2:1);
  });
 });

@@ -11,11 +11,18 @@ let n=0;
 const ev=(p:Partial<EvidenceFact>={}):EvidenceFact=>({id:'e'+(++n),at:1e12+n*1000,day:'2026-11-16',concept_id:'c',level:'use',role:'primary',outcome:'pass',hint_level:0,novelty:'novel',...p});
 
 describe('items (§10)',()=>{
-  it('fingerprint ignores whitespace while preserving mathematical case and notation',()=>{
-    expect(fingerprint('Prove that  $f$ is continuous.')).toBe(fingerprint('Prove that $f$ is continuous.'));
-    expect(fingerprint('Prove that $F$ is continuous.')).not.toBe(fingerprint('Prove that $f$ is continuous.'));
-    expect(fingerprint('Is zero in [0,1]?')).not.toBe(fingerprint('Is zero in (0,1)?'));
-    expect(fingerprint('Prove f is continuous')).not.toBe(fingerprint('Prove f is open'));
+  it('fingerprint ignores whitespace while preserving mathematical case and notation',async()=>{
+    const continuous=await fingerprint('Prove that $f$ is continuous.');
+    expect(await fingerprint('Prove that  $f$ is continuous.')).toBe(continuous);
+    expect(await fingerprint('Prove that $F$ is continuous.')).not.toBe(continuous);
+    expect(await fingerprint('Is zero in [0,1]?')).not.toBe(await fingerprint('Is zero in (0,1)?'));
+    expect(await fingerprint('Prove f is continuous')).not.toBe(await fingerprint('Prove f is open'));
+  });
+  it('distinguishes two determinant prompts that collided under the previous hash',async()=>{
+    const first=await fingerprint('Find the determinant of [[62804,2],[17,26180]]');
+    const second=await fingerprint('Find the determinant of [[24180,2],[17,50724]]');
+    expect(first).not.toBe(second);
+    expect(first).toMatch(/^v3-[0-9a-f]{36}$/);
   });
   it('prior difficulty: 1–5 maps to −2…+2; defaults by origin',()=>{
     expect([1,2,3,4,5].map(e=>priorB('source_exercise','use',e))).toEqual([-2,-1,0,1,2]);

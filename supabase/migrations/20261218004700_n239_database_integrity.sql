@@ -66,7 +66,7 @@ declare
  v_concept public.concepts%rowtype;v_other public.concepts%rowtype;
  v_after public.concepts%rowtype;v_edge record;
  v_bad text;v_previous jsonb;v_result jsonb;v_impact jsonb;v_protected jsonb;v_allowed boolean;
- v_slug text;v_action bigint;v_from uuid;v_to uuid;v_kind text;
+ v_slug text;v_action bigint;v_from uuid;v_to uuid;v_kind text;v_conflicting_links bigint;
 begin
  if v_owner is null or v_role not in ('authenticated','service_role') then
   raise exception 'Authenticated owner required';end if;
@@ -155,6 +155,13 @@ begin
  if v_op in ('merge','preview_merge') then
   if v_concept.subject_id<>v_other.subject_id then
    raise exception 'Cannot merge concepts from different subjects';end if;
+  if v_op='merge' then
+   -- The locked concepts prevent new FK links. Lock existing links as well
+   -- so a change to just the kind cannot race the collision check and move.
+   perform 1 from public.concept_links where user_id=v_owner
+    and (from_id in (v_concept.id,v_other.id) or to_id in (v_concept.id,v_other.id))
+    order by from_id,to_id for update;
+  end if;
   v_impact:=pg_catalog.jsonb_build_object(
     'childConcepts',(select count(*) from public.concepts where user_id=v_owner and parent_id=v_concept.id),
     'incomingPrerequisites',(select count(*) from public.concept_links
@@ -167,13 +174,26 @@ begin
     'checkpointRefs',(select count(*) from public.checkpoint_concepts where user_id=v_owner and concept_id=v_concept.id),
     'misconceptions',(select count(*) from public.misconceptions where user_id=v_owner and concept_id=v_concept.id),
     'practiceTopics',(select count(*) from public.practice_topics where user_id=v_owner and concept_id=v_concept.id));
-  v_protected:=public.lemma_n239_concept_dependencies(v_owner,v_concept.id);
+  -- A directed pair holds one type. Duplicate edges of the same type can
+  -- coalesce. A different type on the same pair would lose one relationship.
+  select count(*) into v_conflicting_links
+   from public.concept_links source_edge join public.concept_links kept_edge
+    on kept_edge.user_id=source_edge.user_id and kept_edge.kind<>source_edge.kind
+    and ((source_edge.from_id=v_concept.id and kept_edge.from_id=v_other.id and kept_edge.to_id=source_edge.to_id)
+      or (source_edge.to_id=v_concept.id and kept_edge.to_id=v_other.id and kept_edge.from_id=source_edge.from_id))
+   where source_edge.user_id=v_owner;
+  v_protected:=public.lemma_n239_concept_dependencies(v_owner,v_concept.id)||
+   pg_catalog.jsonb_build_object('conflictingLinks',v_conflicting_links);
   v_allowed:=not exists(select 1 from pg_catalog.jsonb_each_text(v_protected) e where e.value::bigint>0);
   if v_op='preview_merge' then
    return pg_catalog.jsonb_build_object('status','ok','operationId',v_op_id,
      'actionNo',null,'changed','[]'::jsonb,'impact',v_impact,
      'sourceVersion',v_concept.version,'keepVersion',v_other.version,
      'mergeAllowed',v_allowed,'protectedDependencies',v_protected);
+  end if;
+  if v_conflicting_links>0 then
+   raise exception 'Atlas merge has conflicting relationship types. Keep both ideas and connect them with an approved alias.'
+    using detail=v_protected::text;
   end if;
   if not v_allowed then
    raise exception 'Atlas concept has learning evidence or semantic links; preserve the source and create an alias instead of merging'
