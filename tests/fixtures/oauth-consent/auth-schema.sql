@@ -3,7 +3,8 @@ create table auth.users (id uuid primary key);
 create table auth.sessions (id uuid primary key, user_id uuid references auth.users(id), oauth_client_id uuid, not_after timestamptz);
 create table auth.oauth_clients (id uuid primary key, client_name text, deleted_at timestamptz);
 create table auth.oauth_consents (
-  user_id uuid references auth.users(id), client_id uuid references auth.oauth_clients(id), revoked_at timestamptz,
+  user_id uuid references auth.users(id), client_id uuid references auth.oauth_clients(id),
+  granted_at timestamptz not null default clock_timestamp(), revoked_at timestamptz,
   primary key (user_id, client_id)
 );
 create table auth.oauth_authorizations (

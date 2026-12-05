@@ -63,12 +63,12 @@ export default function ConsentPage() {
         {failed && <p role="alert">Couldn't start sign-in. Try again.</p>}
       </>}
       {content.kind === 'restart' && <>
-        <p>Supabase has an earlier approval for <bdi>{displayClientName(content.prior.clientName)}</bdi>. Clearing it removes this app’s standing permissions and signs it out of Lemma. Start a new request to choose permissions again.</p>
-        <button type="button" className="oauth-primary" disabled={pending} onClick={() => void act(async () => {
+        <p>Supabase has an earlier approval for <bdi>{displayClientName(content.prior.clientName)}</bdi>. Clearing it removes this app’s standing permissions and ends its current sessions. Start a new request to choose permissions again.</p>
+        <button type="button" className="oauth-primary" disabled={pending || failed} onClick={() => void act(async () => {
           await clearPriorApproval(content.prior)
           setContent({kind: 'reset'})
         })}>Clear earlier approval</button>
-        {failed && <p role="alert">Couldn't clear the approval. Try again.</p>}
+        {failed && <p role="alert">Couldn't clear this approval. Start a new request from the app.</p>}
       </>}
       {content.kind === 'reset' && <p role="status">Approval cleared. Return to the app to start a new request.</p>}
     </>}

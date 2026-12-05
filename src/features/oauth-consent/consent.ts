@@ -20,7 +20,14 @@ export const lifeScopes = [
 
 export type LifeScope = (typeof lifeScopes)[number]['id']
 export type ConsentRequest = OAuthAuthorizationDetails
-type PriorApproval = {authorizationId: string; clientId: string; clientName: string | null; ownerId: string}
+type PriorApproval = {
+  authorizationId: string
+  clientId: string
+  clientName: string | null
+  ownerId: string
+  revision: string
+  grantedAt: string
+}
 export class ConsentPreparationError extends Error {}
 
 export function authorizationId(search: string): string | null {
@@ -59,7 +66,8 @@ export async function loadConsent(id: string): Promise<LoadedConsent> {
   // Auth can reuse earlier consent, including an approval whose Life write failed.
   // Discard the redirect and let the owner start fresh consent.
   const recovery = await client.rpc('life_oauth_consent_recovery', {p_authorization_id: id})
-  if (!recovery.error && recovery.data?.ownerId === user.data.user.id && typeof recovery.data.clientId === 'string') {
+  if (!recovery.error && recovery.data?.ownerId === user.data.user.id && typeof recovery.data.clientId === 'string' &&
+      typeof recovery.data.revision === 'string' && typeof recovery.data.grantedAt === 'string') {
     return {kind: 'restart', prior: {...recovery.data, authorizationId: id}}
   }
   throw new Error('Authorization request is unavailable')
@@ -95,9 +103,10 @@ export async function clearPriorApproval(prior: PriorApproval): Promise<void> {
   const headers = {apikey: supabasePublishableKey, Authorization: `Bearer ${token}`}
   const cleared = await fetch(`${base}/rest/v1/rpc/life_clear_oauth_consent`, {
     method: 'POST', headers: {...headers, 'Content-Type': 'application/json'}, redirect: 'error',
-    body: JSON.stringify({p_authorization_id: prior.authorizationId, p_oauth_client_id: prior.clientId}),
+    body: JSON.stringify({p_authorization_id: prior.authorizationId, p_oauth_client_id: prior.clientId,
+      p_revision: prior.revision, p_granted_at: prior.grantedAt}),
   })
-  if (!cleared.ok) throw new Error('Lemma could not clear the standing permissions')
+  if (!cleared.ok || (await cleared.json()) !== true) throw new Error('Lemma could not clear this approval')
 
   const url = new URL(`${base}/auth/v1/user/oauth/grants`)
   url.searchParams.set('client_id', prior.clientId)

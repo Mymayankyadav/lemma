@@ -6,7 +6,8 @@ vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({auth})}))
 vi.mock('../../../src/data/env', () => ({supabaseUrl: 'https://oauth.example.test', supabasePublishableKey: 'fixture-key'}))
 
 describe('clear earlier OAuth approval', () => {
-  const prior = {ownerId: 'first-owner', clientId: 'test-client', clientName: 'Test client', authorizationId: 'test-authorization'}
+  const prior = {ownerId: 'first-owner', clientId: 'test-client', clientName: 'Test client',
+    authorizationId: 'test-authorization', revision: '42', grantedAt: '2026-12-05T00:00:00+00:00'}
 
   beforeEach(() => {vi.resetAllMocks()})
   afterEach(() => {vi.unstubAllGlobals()})
@@ -18,7 +19,7 @@ describe('clear earlier OAuth approval', () => {
       accessToken = 'second-session'
       return {data: {user: {id: token === 'first-session' ? 'first-owner' : 'second-owner'}}, error: null}
     })
-    const fetch = vi.fn(async () => new Response(null, {status: 204}))
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(true)).mockResolvedValueOnce(new Response(null, {status: 204}))
     vi.stubGlobal('fetch', fetch)
 
     await clearPriorApproval(prior)
@@ -26,7 +27,8 @@ describe('clear earlier OAuth approval', () => {
     expect(auth.getUser).toHaveBeenCalledExactlyOnceWith('first-session')
     expect(fetch).toHaveBeenCalledTimes(2)
     expect(fetch).toHaveBeenNthCalledWith(1, 'https://oauth.example.test/rest/v1/rpc/life_clear_oauth_consent', {
-      method: 'POST', redirect: 'error', body: JSON.stringify({p_authorization_id: 'test-authorization', p_oauth_client_id: 'test-client'}),
+      method: 'POST', redirect: 'error', body: JSON.stringify({p_authorization_id: 'test-authorization', p_oauth_client_id: 'test-client',
+        p_revision: '42', p_granted_at: '2026-12-05T00:00:00+00:00'}),
       headers: {Authorization: 'Bearer first-session', apikey: 'fixture-key', 'Content-Type': 'application/json'},
     })
     expect(fetch).toHaveBeenNthCalledWith(2, new URL('https://oauth.example.test/auth/v1/user/oauth/grants?client_id=test-client'), {
@@ -42,5 +44,15 @@ describe('clear earlier OAuth approval', () => {
 
     await expect(clearPriorApproval(prior)).rejects.toThrow('The signed-in account changed')
     expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('does not issue an Auth revocation when the server refuses to clear an earlier approval', async () => {
+    auth.getSession.mockResolvedValue({data: {session: {access_token: 'first-session'}}, error: null})
+    auth.getUser.mockResolvedValue({data: {user: {id: 'first-owner'}}, error: null})
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(false))
+    vi.stubGlobal('fetch', fetch)
+
+    await expect(clearPriorApproval(prior)).rejects.toThrow('Lemma could not clear this approval')
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })
