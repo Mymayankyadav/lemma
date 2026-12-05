@@ -35,7 +35,9 @@ const allBlocks = (document: ReaderDocument) =>
 
 function allInlines(document: ReaderDocument): ReaderInline[] {
   function flatten(content: ReaderInline[]): ReaderInline[] {
-    return content.flatMap((inline) => ('content' in inline ? [inline, ...flatten(inline.content)] : [inline]))
+    return content.flatMap((inline) =>
+      'content' in inline && inline.content ? [inline, ...flatten(inline.content)] : [inline],
+    )
   }
   return allBlocks(document).flatMap((block) =>
     'content' in block ? flatten(block.content) : block.type === 'figure' ? flatten(block.caption) : [],
@@ -103,6 +105,7 @@ describe('Reader documents', () => {
         [[{ type: 'math', tex: 'x' }], [{ type: 'math', tex: '0' }]],
       ],
     })
+    expect(doc.references['tab:caption']).toEqual(doc.references['tab:distances'])
     expect(assertTarget(doc, 'cite:sample', 'paragraph')).toBeDefined()
     for (const type of ['footnote', 'list', 'quote', 'code'])
       expect(allBlocks(doc).some((block) => block.type === type)).toBe(true)
@@ -132,6 +135,12 @@ describe('Reader documents', () => {
           key: 'sec:spaces',
           text: '1',
           target: doc.references['sec:spaces'],
+        }),
+        expect.objectContaining({
+          type: 'reference',
+          key: 'tab:caption',
+          text: 'Table 1',
+          target: doc.references['tab:caption'],
         }),
         expect.objectContaining({ type: 'reference', key: 'sample', text: '[Sample]' }),
         expect.objectContaining({ type: 'link', href: 'https://example.org/a%20b' }),
@@ -189,6 +198,32 @@ b$ from another \(c
     expect(doc.warnings).toEqual(['Unknown LaTeX command \\unknowndiagram.'])
   })
 
+  it('materializes section, proof, and theorem titles after resolving forward references', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'titles.tex',
+        String.raw`
+\documentclass{article}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\begin{document}
+\section{Around \autoref{thm:a}}
+\begin{proof}[Proof of \autoref{thm:a}] First prove it. \end{proof}
+\begin{lemma}[Supports \autoref{thm:a}] A technical fact. \end{lemma}
+\begin{theorem}\label{thm:a} A result. \end{theorem}
+\end{document}`,
+      ),
+    )
+    expect(doc.sections[0].title).toBe('Around Theorem 1')
+    expect(allBlocks(doc)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'proof', title: 'Proof of Theorem 1' }),
+        expect.objectContaining({ type: 'theorem', title: 'Supports Theorem 1' }),
+      ]),
+    )
+    expect(doc.warnings).toEqual([])
+  })
+
   it('selects the LaTeX main file and expands relative ZIP includes up to a missing file', async () => {
     const doc = await parseReaderDocument(file('two-files.zip'))
     expect(doc.sections[0], doc.warnings.join(' ')).toMatchObject({
@@ -233,6 +268,15 @@ b$ from another \(c
     expect(chapter).toMatchObject({ kind: 'chapter', title: 'First chapter' })
     expect(last).toMatchObject({ kind: 'chapter', title: 'Last chapter' })
     expect(chapter.children[0].title).toBe('A smaller section')
+    expect(chapter.children[0].children[0]).toMatchObject({
+      title: 'A small detail',
+      blocks: expect.arrayContaining([
+        expect.objectContaining({
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Text inside a navigation anchor.' }],
+        }),
+      ]),
+    })
     const child = assertTarget(doc, 'EPUB/text/first.xhtml#small', 'heading')
     expect(child.id).toBe(chapter.children[0].blocks[0].id)
     const heading = assertTarget(doc, 'EPUB/text/first.xhtml#whole', 'heading')
@@ -256,6 +300,15 @@ b$ from another \(c
         key: 'EPUB/text/second.xhtml#finish',
         text: 'the end',
         target: doc.references['EPUB/text/second.xhtml#finish'],
+      }),
+    )
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: 'EPUB/text/first.xhtml#begin',
+        text: 'a',
+        target: doc.references['EPUB/text/first.xhtml#begin'],
+        content: [expect.objectContaining({ type: 'mathml', mathml: expect.stringContaining('<mi>a</mi>') })],
       }),
     )
     expect(assertTarget(doc, 'EPUB/text/first.xhtml#fn', 'footnote')).toBeDefined()
@@ -332,6 +385,7 @@ b$ from another \(c
     expect(root.words).toBe(3)
     expect(root.minutes.original).toBe(3 / 200 + 0.5)
     expect(root.minutes.explained).toBe(root.minutes.original * EXPLAINED_TIME_FACTOR)
+    expect(CRASH_TIME_FACTOR).toBe(0.1)
     expect(root.minutes.crash).toBe(root.minutes.original * CRASH_TIME_FACTOR)
     expect(root.children[0].minutes.original).toBe(3 / 200)
   })

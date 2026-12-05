@@ -78,6 +78,7 @@ export const readEpubMarkup: ReadEpubMarkup = async (kind, source) => {
     const entry: EpubNode = { tag, attrs, children: [] }
     if (kind === 'html' && tag === 'math' && node.namespaceURI === MATHML) {
       entry.mathml = new XMLSerializer().serializeToString(node)
+      entry.mathText = node.textContent?.replace(/\s+/g, ' ').trim()
       return entry
     }
     if (depth >= MAX_DOM_DEPTH || nodes >= MAX_DOM_NODES) {

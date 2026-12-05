@@ -178,6 +178,7 @@ class LatexReader {
   readonly #activeFiles = new Set<string>()
   readonly #loadedBibliographies = new Set<string>()
   readonly #graphicPaths: string[] = []
+  readonly #updateTitles: (() => void)[] = []
   #mainPath = ''
   #expanded = 0
   #bibliographyItems = 0
@@ -196,6 +197,7 @@ class LatexReader {
     this.file(source, file, true, 0)
     if (!this.#bibliographyItems && !this.builder.full) this.bibliographyFile(file, [], 0)
     prepareMath(this.builder, this.#optionalMacros)
+    for (const update of this.#updateTitles) this.builder.afterReferences(update)
   }
 
   file(source: string, file: string, visible: boolean, depth: number) {
@@ -385,7 +387,17 @@ class LatexReader {
           )
       } else if (command === 'title') {
         const title = cursor.argument()
-        if (title) builder.document.title = plainText(inlineTex(title, builder, depth + 1))
+        if (title) {
+          const content = inlineTex(title, builder, depth + 1)
+          const initial = plainText(content)
+          builder.document.title = initial
+          this.#updateTitles.push(() => {
+            const resolved = plainText(content)
+            builder.document.title = resolved
+            const lead = builder.document.sections[0]
+            if (lead?.kind === 'other' && lead.title === initial) lead.title = resolved
+          })
+        }
       } else if (bare === 'includegraphics') {
         cursor.argument('[')
         const path = cursor.argument()?.trim()
@@ -441,7 +453,11 @@ class LatexReader {
         number = this.sectionNumber(level, start)
       }
       const sectionKind: ReaderSectionKind = level === 4 ? 'subsection' : (sectioning[level] as ReaderSectionKind)
-      builder.section(level, sectionKind, title || 'Untitled section', { number })
+      const section = builder.section(level, sectionKind, title || 'Untitled section', { number })
+      if (section)
+        this.#updateTitles.push(() => {
+          section.title = plainText(content).trim() || 'Untitled section'
+        })
     }
     const block = builder.add({ type: 'heading', level: Math.max(1, level), content }, parent)
     if (!block) return
@@ -533,7 +549,8 @@ class LatexReader {
     const kind = theoremKind(bare)
     if (bare === 'proof' || declared || kind) {
       const title = cursor.argument('[')
-      const display = title === undefined ? undefined : plainText(inlineTex(title, builder, depth + 1))
+      const titleContent = title === undefined ? undefined : inlineTex(title, builder, depth + 1)
+      const display = titleContent && plainText(titleContent)
       const blocks: ReaderBlock[] = []
       const theorem = declared ?? {
         kind: kind ?? 'theorem',
@@ -554,6 +571,10 @@ class LatexReader {
               parent,
             )
       if (!block) return
+      if (titleContent)
+        this.#updateTitles.push(() => {
+          block.title = plainText(titleContent)
+        })
       const name = bare === 'proof' ? 'Proof' : theorem.title
       this.#lastLabel = { block, number: bare === 'proof' ? undefined : number, name, title: display ?? name }
       const label = this.#lastLabel
@@ -776,12 +797,19 @@ class LatexReader {
       if (argument === undefined) continue
       pieces.push(raw.slice(start, token.index))
       if (token[1] === 'label') labels.push(argument.trim())
-      else pieces.push('\n\n' + argument + '\n\n')
+      else {
+        const caption = takeLabels(argument)
+        labels.push(...caption.labels)
+        pieces.push('\n\n' + caption.text + '\n\n')
+      }
       start = tokens.lastIndex = cursor.index
     }
     pieces.push(raw.slice(start))
+    const before = this.#lastLabel
     this.parse(new TexCursor(pieces.join('')), file, { visible: true, depth: depth + 1, parent })
-    if (this.#lastLabel?.block.type === 'table') labels.forEach((label) => this.label(label))
+    if (this.#lastLabel !== before && this.#lastLabel?.block.type === 'table') {
+      labels.forEach((label) => this.label(label))
+    }
   }
 
   table(raw: string, depth: number, parent?: ReaderBlock[]) {

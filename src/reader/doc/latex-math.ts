@@ -96,7 +96,7 @@ export function prepareMath(builder: DocumentBuilder, defaults: ReadonlyMap<stri
         builder.afterReferences(() => {
           item.tex = resolve()
         })
-      } else if ('content' in item) inline(item.content)
+      } else if ('content' in item && item.content) inline(item.content)
     }
   }
   function blocks(content: ReaderBlock[]) {

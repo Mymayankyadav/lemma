@@ -18,10 +18,17 @@ export type ReferenceStyle = 'ref' | 'eqref' | 'cref' | 'autoref' | 'cite' | 'fo
 export type ReaderInline =
   | { type: 'text' | 'code'; text: string }
   | { type: 'math'; tex: string }
-  | { type: 'mathml'; mathml: string }
+  | { type: 'mathml'; mathml: string; text?: string }
   | { type: 'emphasis' | 'strong'; content: ReaderInline[] }
   | { type: 'link'; href: string; content: ReaderInline[] }
-  | { type: 'reference'; style: ReferenceStyle; key: string; text: string; target?: ReaderLocation }
+  | {
+      type: 'reference'
+      style: ReferenceStyle
+      key: string
+      text: string
+      target?: ReaderLocation
+      content?: ReaderInline[]
+    }
 
 export interface EquationRow {
   number?: string

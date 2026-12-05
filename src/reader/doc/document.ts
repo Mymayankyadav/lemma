@@ -13,7 +13,7 @@ import type {
 export const MAX_READER_SECTIONS = 5_000
 export const MAX_READER_BLOCKS = 200_000
 export const EXPLAINED_TIME_FACTOR = 1.5
-export const CRASH_TIME_FACTOR = 0.4
+export const CRASH_TIME_FACTOR = 0.1
 
 const MAX_WARNINGS = 100
 const words = (text: string) => {
@@ -35,7 +35,9 @@ function inlineText(inlines: ReaderInline[], includeMath: boolean): string {
         case 'math':
           return includeMath ? inline.tex : ' '
         case 'mathml':
-          return ' '
+          return includeMath ? inline.text || ' ' : ' '
+        case 'reference':
+          return inline.content ? inlineText(inline.content, includeMath) : inline.text
         default:
           return inline.text
       }
@@ -201,8 +203,8 @@ export class DocumentBuilder {
     }
   }
 
-  reference(style: ReferenceStyle, key: string, text = key): BlockReference {
-    const reference: BlockReference = { type: 'reference', style, key, text }
+  reference(style: ReferenceStyle, key: string, text = key, content?: ReaderInline[]): BlockReference {
+    const reference: BlockReference = { type: 'reference', style, key, text, ...(content ? { content } : {}) }
     this.#references.push(reference)
     return reference
   }

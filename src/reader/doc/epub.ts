@@ -198,7 +198,7 @@ class EpubChapter {
         continue
       }
       if (child.mathml) {
-        out.push({ type: 'mathml', mathml: child.mathml })
+        out.push({ type: 'mathml', mathml: child.mathml, text: child.mathText })
         continue
       }
       switch (child.tag) {
@@ -219,7 +219,9 @@ class EpubChapter {
           const href = safeLink(child.attrs.href ?? '')
           const target = href && localHref(href, this.path)
           if (target && this.files.has(target.path)) {
-            out.push(this.builder.reference('link', targetKey(target.path, target.fragment), plainText(content)))
+            out.push(
+              this.builder.reference('link', targetKey(target.path, target.fragment), plainText(content), content),
+            )
           } else if (href) out.push({ type: 'link', href, content })
           else out.push(...content)
           break
@@ -303,8 +305,10 @@ class EpubChapter {
         remember(block)
       } else if (containers.has(child.tag) && !this.isFootnote(child)) {
         remember(this.sequence(child.children, parent, childId))
-      } else {
+      } else if (blockTags.has(child.tag)) {
         remember(this.block(child, parent))
+      } else {
+        pending.push(child)
       }
     }
     flush()
