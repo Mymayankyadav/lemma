@@ -9,21 +9,24 @@ import {publishAuth} from '../../../src/data/authBoundary';
 vi.mock('../../../src/data/live/client',()=>({liveClient:vi.fn()}));
 vi.mock('../../../src/features/pad/padDraftStore',()=>({exportSavedPadDrafts:async()=>[]}));
 const owner='11111111-1111-4111-8111-111111111111';
+const scanId='22222222-2222-4222-8222-222222222222';
+const otherId='33333333-3333-4333-8333-333333333333';
+const dataPrefix='data:application/pdf;base64,';
 const scan=Buffer.from('%PDF-1.7\nScanned mathematical proof: \u0000\u00ff\n%%EOF','utf8');
-function fixture(options:{missing?:boolean;wrongSize?:boolean;wrongHash?:boolean;foreignPath?:boolean;noPath?:boolean;switchOwner?:boolean;placeholder?:boolean;emptySources?:boolean;additionalScans?:Buffer[]}={}){
- const source={id:'scan-id',user_id:owner,filename:'proof.pdf',status:'ready',has_text:false,bytes:options.placeholder?null:scan.length,
-  storage_path:options.noPath||options.placeholder?null:(options.foreignPath?'other-owner':owner)+'/scan.pdf',
-  sha256:options.placeholder?null:options.wrongHash?'a'.repeat(64):createHash('sha256').update(scan).digest('hex')};
- const originals=[scan,...(options.additionalScans??[])];
- const sources=[source,...originals.slice(1).map((original,index)=>({...source,
-  id:`scan-${index}`,filename:`Proof "${index}" ‒ Δ.pdf`,bytes:original.length,storage_path:owner+`/scan-${index}.pdf`,
-  sha256:createHash('sha256').update(original).digest('hex'),
- }))];
+function fixture(options:{missing?:boolean;wrongSize?:boolean;emptyLegacyFile?:boolean;markdown?:boolean;foreignPath?:boolean;noPath?:boolean;switchOwner?:boolean;placeholder?:boolean;emptySources?:boolean;additionalScan?:Buffer}={}){
+ const legacy=options.placeholder||options.emptyLegacyFile;
+ const source={id:scanId,user_id:owner,filename:options.markdown?'proof.md':'proof.pdf',status:'ready',has_text:Boolean(options.markdown),bytes:legacy?null:scan.length,
+  storage_path:options.noPath||options.placeholder?null:(options.foreignPath?'other-owner':owner)+`/${scanId}.pdf`,
+  sha256:legacy?null:createHash('sha256').update(options.markdown?'# Earlier Markdown import':scan).digest('hex')};
+ const originals=options.additionalScan?[scan,options.additionalScan]:[scan];
+ const sources=options.additionalScan?[source,{...source,id:otherId,filename:'Proof "2" ‒ Δ.pdf',bytes:options.additionalScan.length,
+  storage_path:owner+`/${otherId}.pdf`,sha256:createHash('sha256').update(options.additionalScan).digest('hex')}]:[source];
  const download=vi.fn(async(path:string)=>{
   if(options.switchOwner)publishAuth(null);
   const original=originals[sources.findIndex(row=>row.storage_path===path)];
+  const body=options.emptyLegacyFile?[]:[options.wrongSize?original.subarray(0,3):original];
   return options.missing?{data:null,error:{message:'Object missing'}}:
-   {data:new Blob([options.wrongSize?original.subarray(0,3):original],{type:'application/pdf'}),error:null};
+   {data:new Blob(body,{type:'application/pdf'}),error:null};
  });
  const rpc=vi.fn(async(name:string,args?:Record<string,unknown>)=>{
   if(name==='begin_owner_export')return {data:'snapshot',error:null};
@@ -41,17 +44,15 @@ beforeEach(()=>{vi.clearAllMocks();vi.stubGlobal('crypto',webcrypto);publishAuth
 afterEach(()=>vi.unstubAllGlobals());
 it('backs up exact original PDF bytes even when extracted text is empty',async()=>{
  const h=fixture();const result=JSON.parse(await (await new LiveAdapter().exportAll()).text());
- expect(h.download).toHaveBeenCalledWith(owner+'/scan.pdf');
- expect(result.sourceFiles).toHaveLength(1);
- const file=result.sourceFiles[0];
- expect(file).toMatchObject({sourceId:'scan-id',filename:'proof.pdf',bytes:scan.length,encoding:'base64',sha256:h.source.sha256});
- expect(Buffer.from(file.data,'base64')).toEqual(scan);
+ expect(h.download).toHaveBeenCalledWith(owner+`/${scanId}.pdf`);
+ expect(result.sourceOriginals).toEqual([{id:scanId,sha256:h.source.sha256,data:dataPrefix+scan.toString('base64')}]);
+ expect(result.tables.sources[0]).toMatchObject({id:scanId,filename:'proof.pdf',bytes:scan.length});
  expect(result.manifest.originals).toEqual({complete:true,count:1,bytes:scan.length});
  expect(h.rpc).toHaveBeenLastCalledWith('end_owner_export',{p_snapshot:'snapshot'});
 });
 it('writes one complete JSON backup without combining the originals into a single string',async()=>{
  const other=Buffer.from('%PDF-1.7\nA second diagram.\n%%EOF');
- const {sources}=fixture({additionalScans:[other]});
+ const {sources}=fixture({additionalScan:other});
  const originals=[scan,other];
  const encodings=originals.map(file=>file.toString('base64'));
  // Simulate a string ceiling at the combined payload without allocating hundreds of MiB in CI.
@@ -75,13 +76,17 @@ it('writes one complete JSON backup without combining the originals into a singl
  expect(result).toMatchObject({format:'lemma-backup-v2',schemaVersion:2});
  expect(result.tables.sources).toEqual(sources);
  expect(result.manifest.originals).toEqual({complete:true,count:2,bytes:scan.length+other.length});
- expect(result.sourceFiles).toHaveLength(originals.length);
+ expect(result.sourceOriginals).toHaveLength(originals.length);
  for(const [index,file] of originals.entries()){
-  const stored=result.sourceFiles[index],source=sources[index];
-  expect(stored).toMatchObject({sourceId:source.id,filename:source.filename,storagePath:source.storage_path,
-   bytes:file.length,sha256:source.sha256,encoding:'base64'});
-  expect(Buffer.from(stored.data,'base64')).toEqual(file);
+  const stored=result.sourceOriginals[index],source=sources[index];
+  expect(stored).toEqual({id:source.id,sha256:source.sha256,data:dataPrefix+file.toString('base64')});
  }
+});
+it('records the attached PDF checksum while keeping the earlier Markdown import checksum',async()=>{
+ const h=fixture({markdown:true});
+ const result=JSON.parse(await (await new LiveAdapter().exportAll()).text());
+ expect(result.tables.sources[0].sha256).toBe(h.source.sha256);
+ expect(result.sourceOriginals).toEqual([{id:scanId,sha256:createHash('sha256').update(scan).digest('hex'),data:dataPrefix+scan.toString('base64')}]);
 });
 it('avoids downloading originals that already exceed a requested export size limit',async()=>{
  const h=fixture();
@@ -89,9 +94,9 @@ it('avoids downloading originals that already exceed a requested export size lim
  expect(h.download).not.toHaveBeenCalled();
  expect(h.rpc).toHaveBeenLastCalledWith('end_owner_export',{p_snapshot:'snapshot'});
 });
-it.each([{missing:true},{wrongSize:true},{wrongHash:true},{foreignPath:true},{noPath:true}])('refuses an incomplete or unowned original: %j',async options=>{
+it.each([{missing:true},{wrongSize:true},{emptyLegacyFile:true},{foreignPath:true},{noPath:true}])('refuses an incomplete or unowned original: %j',async options=>{
  const h=fixture(options);
- await expect(new LiveAdapter().exportAll()).rejects.toThrow();
+ await expect(new LiveAdapter().exportAll()).rejects.toThrow('Source PDF backup is incomplete');
  if(options.foreignPath||options.noPath)expect(h.download).not.toHaveBeenCalled();
  expect(h.rpc).toHaveBeenLastCalledWith('end_owner_export',{p_snapshot:'snapshot'});
 });
@@ -108,14 +113,15 @@ it('rejects a stale owner lookup that completes after sign-out, even without sou
 it('keeps a registered book without an uploaded file exportable',async()=>{
  const h=fixture({placeholder:true});
  const result=JSON.parse(await (await new LiveAdapter().exportAll()).text());
- expect(result.tables.sources).toHaveLength(1);expect(result.sourceFiles).toEqual([]);
+ expect(result.tables.sources).toHaveLength(1);expect(result.manifest.originals).toEqual({complete:true,count:0,bytes:0});
+ expect(result.sourceOriginals).toBeUndefined();
  expect(h.download).not.toHaveBeenCalled();
 });
 it('preserves every byte across base64 chunk boundaries',async()=>{
- const {backupSourceFiles}=await import('../../../src/data/live/source-backup');
+ const {backupSourceOriginals}=await import('../../../src/data/live/source-backup');
  const bytes=Uint8Array.from({length:50003},(_,i)=>i%256);
  const db={storage:{from:()=>({download:async()=>({data:new Blob([bytes]),error:null})})}};
- const {json}=await backupSourceFiles(db as never,owner,[{id:'large',storage_path:owner+'/large.pdf',bytes:bytes.length}],()=>{});
+ const {json}=await backupSourceOriginals(db as never,owner,[{id:scanId,storage_path:owner+`/${scanId}.pdf`,bytes:bytes.length}],()=>{});
  const [file]=JSON.parse(await json.text());
- expect(new Uint8Array(Buffer.from(file.data,'base64'))).toEqual(bytes);
+ expect(new Uint8Array(Buffer.from(file.data.slice(dataPrefix.length),'base64'))).toEqual(bytes);
 });

@@ -1,0 +1,35 @@
+{
+  "table": "life_policy",
+  "version": 1,
+  "description": "Disabled-by-default owner policy and monotonic Stop generation.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Only life_stop_all changes state on this surface.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "enabled": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Only life_stop_all changes state on this surface.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "generation": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Only life_stop_all changes state on this surface.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "stopped_at": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Only life_stop_all changes state on this surface.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    }
+  }
+}

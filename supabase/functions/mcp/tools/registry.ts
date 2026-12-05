@@ -15,9 +15,24 @@ const HIDDEN=/(?:secret|token|password|credential|api_?key|private_?key)|^(?:use
 const TEXT_FIELDS=['title','label','name','text','intent','description','body',
  'summary','note','front','back','response','status'];
 const MAX_OFFSET=1_000_000;
+type ReadMode='command-only'|'get-only';
+// These registry names identify commands without a same-named relation.
+// The get-only entries have dedicated readers rather than a generic table read.
+const NON_TABLE_READ_MODES=new Map<string,ReadMode>([
+ ['account_controls','command-only'],
+ ['atlas_concepts','get-only'],
+ ['atlas_graph_edits','command-only'],
+ ['atlas_link_proposals','command-only'],
+ ['atlas_settings','get-only'],
+ ['card_schedule','command-only'],
+ ['plan_conversions','command-only'],
+ ['review_corrections','get-only'],
+ ['session_event_corrections','command-only'],
+ ['session_progress','command-only'],
+]);
 type RecordMap=Record<string,unknown>;
-type Meta={resource:string;fields:string[];operations:string[];
- expectedVersion?:{required:true;resource:'cards';field:'version'}};
+type Meta={resource:string;fields:string[];operations:string[];readMode?:ReadMode;
+ expectedVersion?:{required:false;resource:'cards';field:'version'}};
 type Cursor={v:1;mode:'get'|'search';resource:string;query:string|null;
  status:string|null;id:string|null;offset:number};
 export type GenericMode='get'|'search';
@@ -53,9 +68,10 @@ function readSchema(row:RecordMap):Meta{
   schema.fields.some(x=>typeof x!=='string'||!FIELD.test(x))||
   schema.operations.some(x=>typeof x!=='string'||!RESOURCE.test(x)))
   throw Error('Malformed registered resource field or operation');
+ const readMode=NON_TABLE_READ_MODES.get(resource);
  return {resource,fields:safeStrings(schema.fields,FIELD),
-  operations:safeStrings(schema.operations),
-  ...(resource==='review_corrections'?{expectedVersion:{required:true as const,resource:'cards' as const,field:'version' as const}}:{})};
+  operations:safeStrings(schema.operations),...(readMode?{readMode}:{}),
+  ...(resource==='review_corrections'?{expectedVersion:{required:false,resource:'cards',field:'version'}}:{})};
 }
 async function metadata(c:Context,resource:string):Promise<Meta>{
  if(!c.userId)throw Error('Authenticated owner required');
@@ -173,6 +189,10 @@ export async function readRegisteredResource(c:Context,args:GenericReadArgs,mode
  // review_corrections names a command, not a table. Its exact read has a
  // dedicated owner-bound snapshot so schedule and version cannot drift apart.
  if(info.resource==='review_corrections')return reviewCorrectionSnapshot(c,args,mode);
+ if(info.readMode==='command-only')
+  throw Error(`${resource} is command-only. Use study with a registered operation.`);
+ if(info.readMode==='get-only')
+  throw Error(`Read ${resource} using get(what=${resource}).`);
  if(args.project!==undefined||args.start!==undefined||args.end!==undefined||
     args.source!==undefined)
   throw Error('This registered resource does not expose project/time/source filters');
@@ -194,8 +214,8 @@ export async function readRegisteredResource(c:Context,args:GenericReadArgs,mode
  const base={v:1 as const,mode,resource,query,status,id};
  const offset=cursorDecode(args.cursor,base);
  if(offset+limit>MAX_OFFSET+50)throw Error('Registered page offset exceeded');
- // Only mcp_ok registry entries may authorize this table name. Owner filter
- // is part of the database query, not post-fetch filtering of an unscoped page.
+ // Only table-backed mcp_ok entries reach this query. Apply the owner filter
+ // in the query before pagination.
  const select=info.resource==='card_ideas'?'*,proposal:proposals(no,status)':'*';
  let q=c.db.from(info.resource).select(select,{count:'exact'}).eq('user_id',c.userId);
  if(id!==null)q=q.eq('id',id);

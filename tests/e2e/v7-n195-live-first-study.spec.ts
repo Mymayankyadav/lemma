@@ -99,22 +99,33 @@ type FixtureRun={id:string;user_id:string;position:number;status:'running'|'paus
 /** Stateful PostgREST boundary: exercises the production adapter and persisted UI recovery.
  * Actual RLS, concurrent transactions and membership are independently tested by first-study*.mjs. */
 async function reviewFixture(page:Page,options:{count:number;paused?:boolean;future?:boolean;loseGradeAck?:boolean;otherPath?:boolean;released?:boolean;
+ dailyNewCardLimit?:number;
  legacyGradeError?:(cardId:string,rating:number)=>string|undefined|Promise<string|undefined>}){
  const ownerId=id(1),otherOwner=id(2),pathId=id(10),checkpointId=id(20),conceptId=id(30);
  const future=new Date(NOW.getTime()+90*86400000).toISOString();
+ const {dailyNewCardLimit}=options;
+ const settings=dailyNewCardLimit===undefined?studySettings:{...studySettings,new_per_day:dailyNewCardLimit,reviews_per_day:dailyNewCardLimit};
  let session=authSession(ownerId),runNumber=100,reviewNumber=0;
  const runs:FixtureRun[]=[],gradeRequests:Record<string,unknown>[]=[],startRequests:Record<string,unknown>[]=[],exactReads:string[]=[];
+ const availabilityRequests:Record<string,unknown>[]=[];
  const receipts=new Map<string,Record<string,unknown>>();
  const previousCards=new Map<number,WireCard>();
  const records:FixtureCard[]=Array.from({length:options.count+(options.otherPath?1:0)},(_,index)=>{
   const other=index>=options.count;
-  return {card:{id:id(1000+index),note_id:id(2000+index),user_id:ownerId,ord:1,version:1,state:2,
-    due:options.future?future:NOW.toISOString(),stability:10,difficulty:5,last_review:new Date(NOW.getTime()-86400000).toISOString(),step:0,reps:3,lapses:0},
+  return {card:{id:id(1000+index),note_id:id(2000+index),user_id:ownerId,ord:1,version:1,state:dailyNewCardLimit===undefined?2:0,
+    due:options.future?future:NOW.toISOString(),step:0,lapses:0,
+    ...(dailyNewCardLimit===undefined?{stability:10,difficulty:5,last_review:new Date(NOW.getTime()-86400000).toISOString(),reps:3}:
+     {stability:0,difficulty:0,last_review:null,reps:0})},
    no:100+index,front:(other?'Other path':'Topology')+' question '+(index+1),back:'Answer '+(index+1),
    projectId:other?id(11):pathId,slug:other?'algebra':'topology',checkpointId:other?id(22):index<4?checkpointId:id(21),
    conceptId:index<9?conceptId:id(31)};
  });
  const dueCards=()=>records.filter(row=>row.card.user_id===session.user.id&&row.card.due<=NOW.toISOString());
+ const dayEnd=new Date(NOW);dayEnd.setUTCHours(24+settings.rollover_hour,0,0,0);
+ const reviewQueue=()=>dailyNewCardLimit===undefined?dueCards():records
+  .filter(({card})=>card.user_id===session.user.id&&(card.state===0||card.due<dayEnd.toISOString()))
+  .sort((a,b)=>Number(a.card.state===0)-Number(b.card.state===0))
+  .slice(0,Math.max(0,dailyNewCardLimit-reviewNumber));
  function materialize(selected:FixtureCard[],filters:FixtureRun['filters']={}):FixtureRun{
   const run:FixtureRun={id:id(runNumber++),user_id:session.user.id,position:0,status:'running',version:1,filters,
    started_at:NOW.toISOString(),ended_at:null,items:selected.map((row,position)=>({id:id(3000+runNumber*100+position),position,
@@ -138,12 +149,12 @@ async function reviewFixture(page:Page,options:{count:number;paused?:boolean;fut
    [...url.searchParams].every(([key,value])=>!value.startsWith('eq.')||String(row[key])===value.slice(3)));
   const visibleRuns=()=>runs.filter(run=>run.user_id===session.user.id);
   if(table==='rpc/lemma_plan_released')return reply(options.released??true);
-  if(table==='rpc/bootstrap'||table==='settings')return reply(studySettings);
+  if(table==='rpc/bootstrap'||table==='settings')return reply(settings);
   if(table==='rpc/home_summary'||table==='rpc/exam_home_summary')return reply({projects:[],current:null,proposals:0,activeSession:null,...(table==='rpc/exam_home_summary'?{exam:{sittings:[]}}:{})});
   if(table==='rpc/home_review_outlook')return reply({decks:['topology','algebra'].map(slug=>({key:'project:'+slug,
    label:slug==='topology'?'Topology':'Algebra',due:dueCards().filter(row=>row.slug===slug).length,children:[]})),forecast:[]});
   if(table==='rpc/insights')return reply({});
-  if(table==='rpc/review_items')return reply(dueCards().map(row=>({cardId:row.card.id,noteId:row.card.note_id,noteNo:row.no,ord:1,
+  if(table==='rpc/review_items')return reply(reviewQueue().map(row=>({cardId:row.card.id,noteId:row.card.note_id,noteNo:row.no,ord:1,
    type:'basic',kind:'other',front:row.front,back:row.back,projectSlug:row.slug,glyph:'',checkpointCode:null,checkpointTitle:null,
    sessionNumber:null,sourceShort:null,pageLabel:null,state:{...row.card,lastReview:row.card.last_review}})));
   if(table==='rpc/search_cards_filtered_page')return reply(records.filter(row=>row.card.user_id===session.user.id).map(row=>({noteNo:row.no,
@@ -168,7 +179,7 @@ async function reviewFixture(page:Page,options:{count:number;paused?:boolean;fut
    if(command.operation==='start'){
     startRequests.push(command);
     const selectedDecks=command.patch.selected_deck_ids as string[];
-    run=materialize(dueCards().filter(row=>selectedDecks.includes('project:'+row.slug)).slice(0,command.patch.card_budget));
+    run=materialize(reviewQueue().filter(row=>selectedDecks.includes('project:'+row.slug)).slice(0,command.patch.card_budget));
    }else{
     run=visibleRuns().find(row=>row.id===command.target.id);
     expect(run).toBeDefined();expect(command.expectedVersion).toBe(run!.version);
@@ -193,6 +204,7 @@ async function reviewFixture(page:Page,options:{count:number;paused?:boolean;fut
    return reply({status:'ok',actionNo:1,run,changed:[{resource:'review_runs',id:run!.id,version:run!.version}]});
   }
   if(table==='rpc/study_run_item_available'){
+   availabilityRequests.push(body);
    const run=visibleRuns().find(row=>row.id===body.p_run),item=run?.items[run.position];
    return reply(!!item&&item.id===body.p_item&&item.card_id===body.p_card);
   }
@@ -238,13 +250,14 @@ async function reviewFixture(page:Page,options:{count:number;paused?:boolean;fut
   if(table==='notes')return rows(selected(records.filter(row=>row.card.user_id===session.user.id).map(row=>({id:row.card.note_id,
    no:row.no,user_id:row.card.user_id,project_id:row.projectId,checkpoint_id:row.checkpointId,session_id:null,source_id:null,
    front:row.front,back:row.back,type:'basic',kind:'other',tags:[],status:'active',origin:'user',page_label:null}))));
-  if(table==='projects')return rows(selected([{id:pathId,user_id:ownerId,slug:'topology',title:'Topology',status:'active'},
-   {id:id(11),user_id:ownerId,slug:'algebra',title:'Algebra',status:'active'}].filter(row=>row.user_id===session.user.id)));
+  if(table==='projects')return rows(selected([{id:pathId,user_id:ownerId,slug:'topology',title:'Topology',status:'active',system:false},
+   {id:id(11),user_id:ownerId,slug:'algebra',title:'Algebra',status:'active',system:false}].filter(row=>row.user_id===session.user.id)));
   if(table==='checkpoints')return rows(selected([{id:checkpointId,user_id:ownerId,code:'CP1'},{id:id(21),user_id:ownerId,code:'CP2'}]));
   if(request.method()!=='GET'&&request.method()!=='HEAD'&&!table.startsWith('rpc/'))throw Error('Unexpected fixture mutation '+table);
   return reply([]);
  });
- return {ownerId,otherOwner,pathId,checkpointId,conceptId,records,runs,gradeRequests,startRequests,exactReads,
+ return {ownerId,otherOwner,pathId,checkpointId,conceptId,records,runs,gradeRequests,startRequests,exactReads,availabilityRequests,
+  reviewQueue,
   createRun:(start=0)=>materialize(records.slice(start)),
   reviewCount:()=>reviewNumber,
   async switchOwner(nextOwner:string){
@@ -328,6 +341,37 @@ test('one signed-in due card starts from Review, grades once and stays complete 
  await page.reload();await expect(page.getByRole('heading',{name:'Round complete'})).toBeVisible();
  expect(fixture.startRequests).toHaveLength(1);expect(fixture.gradeRequests).toHaveLength(1);expect(fixture.reviewCount()).toBe(1);
  expect(fixture.runs[0]).toMatchObject({position:1,status:'exhausted'});expect(fixture.records[0].card.reps).toBe(4);
+});
+
+test('an ordinary saved round grades its next new card after the daily queue changes',async({page})=>{
+ const fixture=await reviewFixture(page,{count:2,dailyNewCardLimit:2});
+ const [first,second]=fixture.records;
+ await page.clock.setFixedTime(NOW);await page.goto(live('/review'));
+ await page.getByRole('button',{name:'Start review, 2 cards',exact:true}).click();
+ const question=page.getByRole('group',{name:'Question',exact:true});
+ const reveal=page.getByRole('button',{name:/Show answer/});
+ const good=page.getByRole('button',{name:/^Good/});
+ const skip=page.getByRole('button',{name:'Skip stale card',exact:true});
+ await expect(question).toHaveText(first.front);
+ const run=fixture.runs[0];
+ expect(run.filters.target).toBeUndefined();
+ expect(run.items.map(item=>item.card_id)).toEqual([first.card.id,second.card.id]);
+
+ await reveal.click();await good.click();
+ await expect(page.getByRole('progressbar',{name:'Review progress'})).toHaveText('2 of 2');
+ expect(first.card).toMatchObject({state:1,due:new Date(NOW.getTime()+600_000).toISOString()});
+ expect(fixture.reviewQueue().map(({card})=>card.id)).toEqual([first.card.id]);
+ await expect(question).toHaveText(second.front);
+ await expect(skip).toHaveCount(0);
+
+ await page.reload();
+ await expect(question).toHaveText(second.front);
+ await expect(skip).toHaveCount(0);
+ expect(fixture.availabilityRequests).toContainEqual({p_run:run.id,p_item:run.items[1].id,p_card:second.card.id});
+ await reveal.click();await good.click();
+ await expect(page.getByRole('heading',{name:'Round complete'})).toBeVisible();
+ expect(fixture.gradeRequests.map(request=>request.p_card)).toEqual([first.card.id,second.card.id]);
+ expect(run.items.map(item=>item.state)).toEqual(['graded','graded']);
 });
 
 test('reloading before the first grade request reaches the server saves the selected grade once',async({page})=>{

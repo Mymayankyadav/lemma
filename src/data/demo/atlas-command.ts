@@ -141,6 +141,7 @@ function impact(data:DemoStore,sourceId:string):AtlasMergeImpact{
    (x.fromId===sourceId||x.toId===sourceId)).length,
   notesAndCards:data.notes.filter(n=>n.conceptId===sourceId).length,
   checkpointRefs:data.checkpoints.filter(cp=>cp.conceptIds.includes(sourceId)).length,
+  misconceptions:data.misconceptions.filter(m=>m.conceptId===sourceId).length,
  };
 }
 export function previewDemoConceptMerge(data:DemoStore,sourceId:string,

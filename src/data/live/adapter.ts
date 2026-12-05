@@ -1,7 +1,7 @@
 import {currentEffectiveShell,isFlagOn} from '../../flags'
 import type { LemmaApi } from '../api'
 import {isAuthSessionMissingError} from '@supabase/supabase-js'
-import { textKind } from '../../pdf/text-source'
+import { MAX_SOURCE_FILE_BYTES, textKind } from '../../pdf/validate'
 import { liveClient } from './client'
 import {authGeneration, authOwner, authSignedOut} from '../authBoundary'
 import { checked, fail, owner, rows, toDb, settingsRow, styleRow, subjectRow, projectRow, sourceRow, sessionRow, checkpointRow, cardState, cardStateDb, commentRow, slugify, type Row } from './helpers'
@@ -14,6 +14,7 @@ import { BackupTooLargeError, LemmaError, notImplemented } from '../api'
 import { decodeCardPageCursor, encodeCardPageCursor, uuidCardPageId } from '../card-cursor'
 import {pathForecast} from '../path-review-forecast'
 import {SOURCE_SEARCH_LIMIT,sourceSearchFilter,sourceSearchTerm} from '../source-search'
+import {backupSourceOriginals,sha256Hex} from './source-backup'
 
 type HomeReviewOutlook={
  decks:import('../types').DeckNode[]
@@ -72,6 +73,7 @@ async function evidenceEvents(db:ReturnType<typeof liveClient>,uid:string,events
 }
 
 type LiveDb=ReturnType<typeof liveClient>
+
 // Share overlapping Route and Tutor reads. Discard both successes and failures
 // on settlement so a later refresh always reads the current owner data.
 const pendingPathReads=new WeakMap<LiveDb,Map<string,Promise<unknown>>>()
@@ -620,9 +622,10 @@ export class LiveAdapter implements LemmaApi {
  async addSource(...args: Parameters<LemmaApi['addSource']>): ReturnType<LemmaApi['addSource']> {
   const [projectId,file,onProgress]=args,db=liveClient(),uid=await owner(db)
   checked(await db.from('projects').select('id').eq('user_id',uid).eq('id',projectId).single())
+  if(file.size>MAX_SOURCE_FILE_BYTES)
+   throw new LemmaError('invalid','Choose a file no larger than 50 MB')
   // Detect same-content PDFs before extraction or a second storage upload.
-  const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
-  const sha256=Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,'0')).join('')
+  const sha256=await sha256Hex(await file.arrayBuffer())
   const same=checked(await db.from('sources').select('id').eq('user_id',uid).eq('project_id',projectId)
    .eq('sha256',sha256).limit(1)) as Row[]
   if(same.length)throw new LemmaError('conflict','Already added')
@@ -951,18 +954,30 @@ export class LiveAdapter implements LemmaApi {
  async getExactReviewCard(cardId:string,demoAdmission=false):Promise<ReviewItem|null> {
   if(demoAdmission)throw new LemmaError('invalid','Start live review through the run command')
   const db=liveClient(),uid=await owner(db)
-  const card=await db.from('cards').select('note_id').eq('user_id',uid).eq('id',cardId).maybeSingle()
-  if(card.error)fail(card.error)
-  if(!card.data)return null
-  const note=await db.from('notes').select('no').eq('user_id',uid).eq('id',card.data.note_id).eq('status','active').maybeSingle()
-  if(note.error)fail(note.error)
-  if(!note.data)return null
-  const detail=await this.getCard(Number(note.data.no)),matched=detail.cards.find(c=>c.cardId===cardId)
-  if(!matched||detail.note.status!=='active'||!detail.note.projectSlug)return null
-  const n=detail.note
-  return {cardId,noteId:n.noteId,noteNo:n.noteNo,ord:matched.ord,type:n.type,kind:n.kind,
-   front:n.front,back:n.back,projectSlug:n.projectSlug,glyph:'',checkpointCode:n.checkpointCode,
-   checkpointTitle:null,sessionNumber:n.sessionNumber,sourceShort:n.sourceShort,pageLabel:n.pageLabel,state:matched.state}
+  const {data:card,error:cardError}=await db.from('cards')
+   .select('id,note_id,version,ord,state,due,stability,difficulty,last_review,step,reps,lapses')
+   .eq('user_id',uid).eq('id',cardId).maybeSingle()
+  if(cardError)fail(cardError)
+  if(!card)return null
+  const {data:note,error:noteError}=await db.from('notes')
+   .select('id,no,front,back,type,kind,project_id,checkpoint_id,session_id,source_id,page_label')
+   .eq('user_id',uid).eq('id',card.note_id).eq('status','active').maybeSingle()
+  if(noteError)fail(noteError)
+  if(!note)return null
+  const missing={data:null,error:null}
+  const [project,checkpoint,session,source]=await Promise.all([
+   db.from('projects').select('slug').eq('user_id',uid).eq('id',note.project_id).neq('status','archived').eq('system',false).maybeSingle(),
+   note.checkpoint_id?db.from('checkpoints').select('code,title').eq('user_id',uid).eq('id',note.checkpoint_id).maybeSingle():missing,
+   note.session_id?db.from('sessions').select('number').eq('user_id',uid).eq('id',note.session_id).maybeSingle():missing,
+   note.source_id?db.from('sources').select('short').eq('user_id',uid).eq('id',note.source_id).maybeSingle():missing,
+  ])
+  const relatedError=project.error??checkpoint.error??session.error??source.error
+  if(relatedError)fail(relatedError)
+  if(!project.data)return null
+  return {cardId:card.id,version:card.version,noteId:note.id,noteNo:Number(note.no),ord:card.ord,type:note.type,kind:note.kind,
+   front:note.front,back:note.back,projectSlug:project.data.slug,glyph:'',checkpointCode:checkpoint.data?.code??null,
+   checkpointTitle:checkpoint.data?.title??null,sessionNumber:session.data?.number??null,
+   sourceShort:source.data?.short??null,pageLabel:note.page_label,state:cardState(card)}
  }
  async getCard(...args: Parameters<LemmaApi['getCard']>): ReturnType<LemmaApi['getCard']> {
   const [no]=args,db=liveClient(),uid=await owner(db)
@@ -1014,16 +1029,37 @@ export class LiveAdapter implements LemmaApi {
   const explicitOperationId=input.operationId;
   const operationId=explicitOperationId??this.noteCreates.get(key)??crypto.randomUUID();
   if(explicitOperationId===undefined)this.noteCreates.set(key,operationId);
-  // Note, every card ordinal and the receipt commit together. An uncertain
-  // response can be replayed; it must never trigger compensating deletion.
-  const result=await db.rpc('create_note_atomic',{p_operation:operationId,p_input:payload,p_owner:uid});
+  const request={p_operation:operationId,p_input:payload,p_owner:uid};
+  const send=async()=>{
+   let result;
+   try{result=await db.rpc('create_note_atomic',request);}
+   catch(error){
+    checkAccount();
+    if(error instanceof TypeError)throw new LemmaError('offline','Could not confirm the card creation.');
+    fail(error);
+   }
+   checkAccount();
+   if(result.error&&[0,502,503,504].includes(result.status))
+    throw new LemmaError('offline','Could not confirm the card creation.');
+   return checked(result) as {status:string;operationId:string;noteNo:number};
+  };
+  // Replay the same command once when the response is uncertain. The note,
+  // every variant and the trusted receipt are committed in one transaction.
+  let receipt;
+  try{receipt=await send();}
+  catch(error){
+   checkAccount();
+   if(!(error instanceof LemmaError)||error.code!=='offline')throw error;
+   try{receipt=await send();}
+   catch{checkAccount();throw error;}
+  }
   checkAccount();
-  const receipt=checked(result) as {status:string;operationId:string;noteNo:number};
   if(receipt.status==='conflict')throw new LemmaError('conflict','This card creation changed. Reopen the editor.');
-  if(receipt.status!=='ok'||receipt.operationId!==operationId||!Number.isSafeInteger(Number(receipt.noteNo)))
+  const noteNo=Number(receipt.noteNo);
+  if(receipt.status!=='ok'||receipt.operationId!==operationId||!Number.isSafeInteger(noteNo)||noteNo<1)
    throw new LemmaError('server','Invalid card creation receipt');
   if(explicitOperationId===undefined&&this.noteCreates.get(key)===operationId)this.noteCreates.delete(key);
-  return {noteNo:Number(receipt.noteNo)}
+  return {noteNo}
  }
  async updateNote(...args: Parameters<LemmaApi['updateNote']>): ReturnType<LemmaApi['updateNote']> {
   const [no,patch,expectedVersion,expectedNoteId]=args,db=liveClient(),generation=authGeneration(),uid=await owner(db)
@@ -1212,7 +1248,8 @@ export class LiveAdapter implements LemmaApi {
   const [options]=args
   const db=liveClient(),generation=authGeneration(),uid=await owner(db)
   const checkAccount=()=>{
-   if(authGeneration()!==generation||authSignedOut()||(authOwner()!==null&&authOwner()!==uid))
+   const currentOwner=authOwner()
+   if(authGeneration()!==generation||authSignedOut()||(currentOwner!==null&&currentOwner!==uid))
     throw new LemmaError('auth','The export account changed')
   }
   checkAccount()
@@ -1269,8 +1306,7 @@ export class LiveAdapter implements LemmaApi {
   }
   checkAccount()
   const savedPads=authOwner()===uid?await (await import('../../features/pad/padDraftStore')).exportSavedPadDrafts(uid,checkAccount):[]
-  const {backupSourceFiles}=await import('./source-backup');
-  const originals=await backupSourceFiles(db,uid,tables.sources??[],checkAccount,options?.maxBytes);
+  const originals=await backupSourceOriginals(db,uid,tables.sources??[],checkAccount,options?.maxBytes);
   const tutorImages=[];
   for(const attachment of tables.tutor_turn_attachments??[]){
    checkAccount();
@@ -1281,14 +1317,17 @@ export class LiveAdapter implements LemmaApi {
    tutorImages.push({id:attachment.id,data:await imageData(file)});
   }
   checkAccount()
-  const records=JSON.stringify({
+  const metadata=JSON.stringify({
    format:'lemma-backup-v2',schemaVersion:2,exportedAt:new Date().toISOString(),
    manifest:{registry:'lemma_undo_tables',tables:manifest,
     originals:{complete:true,count:originals.count,bytes:originals.bytes}},tables,
    ...(tutorImages.length?{tutorImages}:{}),
    ...(savedPads.length?{devicePad:{version:1,checkpoints:savedPads}}:{})
-  },null,2);
-  result=new Blob([records.slice(0,-2),',\n  "sourceFiles": ',originals.json,'\n}'],{type:'application/json'});
+  },null,2)
+  // Keep PDF data in Blob parts so large backups do not become one JavaScript string.
+  result=new Blob(originals.count
+   ?[metadata.slice(0,-2),',\n  "sourceOriginals": ',originals.json,'\n}']
+   :[metadata],{type:'application/json'})
   if(options&&result.size>options.maxBytes)throw new BackupTooLargeError();
   }finally{try{await db.rpc('end_owner_export',{p_snapshot:snapshot})}catch{/* snapshot expires; cleanup retries later */}}
   checkAccount()

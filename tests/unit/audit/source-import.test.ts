@@ -35,6 +35,26 @@ beforeEach(()=>{
  f.db={auth:{getUser:async()=>({data:{user:{id:'owner'}},error:null})},from:(table:string)=>new Query(table)};
 });
 
+it.each([
+ ['notes.pdf', 'application/pdf'],
+ ['notes.md', 'text/markdown'],
+ ['notes.tex', 'application/x-tex'],
+])('rejects oversized %s before reading it', async (name, type) => {
+ const file = new File([], name, {type});
+ const read = vi.fn(async () => { throw new Error('Source contents were read'); });
+ Object.defineProperties(file, {
+  size: {value: 50 * 1024 * 1024 + 1},
+  arrayBuffer: {value: read},
+ });
+ const onProgress = vi.fn();
+
+ await expect(new LiveAdapter().addSource('p', file, onProgress))
+  .rejects.toMatchObject({code: 'invalid', message: 'Choose a file no larger than 50 MB'});
+ expect(read).not.toHaveBeenCalled();
+ expect(onProgress).not.toHaveBeenCalled();
+ expect(f.rows.sources).toHaveLength(0);
+});
+
 it('preserves a successfully committed source when its final readback acknowledgement is lost',async()=>{
  f.lostReady=true;const file=new File(['# Proof\nThe text'],'proof.md',{type:'text/markdown'});
  Object.defineProperty(file,'arrayBuffer',{value:async()=>new TextEncoder().encode('# Proof\nThe text').buffer});
@@ -50,5 +70,17 @@ it('control: an ordinary acknowledged source import persists its pages',async()=
  Object.defineProperty(file,'arrayBuffer',{value:async()=>new TextEncoder().encode('# Proof').buffer});
  const source=await new LiveAdapter().addSource('p',file,()=>{});
  expect(source.status).toBe('ready');expect(f.rows.source_pages).toHaveLength(1);
+});
+
+it('imports a source at the 50 MB limit', async () => {
+ const file = new File(['# Proof'], 'proof.md', {type: 'text/markdown'});
+ const size = 50 * 1024 * 1024;
+ Object.defineProperties(file, {
+  size: {value: size},
+  arrayBuffer: {value: async () => new TextEncoder().encode('# Proof').buffer},
+ });
+
+ const source = await new LiveAdapter().addSource('p', file, () => {});
+ expect(source).toMatchObject({status: 'ready', bytes: size});
 });
 

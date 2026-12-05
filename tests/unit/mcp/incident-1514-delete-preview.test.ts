@@ -47,4 +47,17 @@ describe('incident #1514: delete preview counts the cascade without loading whol
   expect(done).toBe('deleted topology-1');expect(c.batch).toHaveLength(1);
   expect(c.batch[0]).toEqual({op:'delete',table:'projects',where:{id:'p1'},expectedScope:token});
  });
+ it('lists surviving unlinked records apart from the deletion count',async()=>{
+  const {c}=ctx(tables()),token='a'.repeat(64);
+  c.db.rpc=vi.fn(async()=>({data:{token,counts:{projects:1},unlinked:{calendar_blocks:2}},error:null}));
+  await expect(remove(c,{target:'topology-1',confirm:false})).resolves.toBe(
+   'topology-1: 1 projects. Unlinks 2 calendar_blocks and keeps those records. Confirm before deleting. previewToken: '+token);
+  expect(c.batch).toEqual([]);
+ });
+ it('reports a restricted deletion without inviting confirmation',async()=>{
+  const {c}=ctx(tables());
+  c.db.rpc=vi.fn(async()=>({data:null,error:{message:'Deletion restricted by projects'}}));
+  await expect(remove(c,{target:'topology-1',confirm:false})).rejects.toThrow('Deletion restricted by projects');
+  expect(c.batch).toEqual([]);
+ });
 });

@@ -378,7 +378,7 @@
       "command_fn": "correct_review",
       "mcp_ok": true,
       "expectedVersion": {
-        "required": true,
+        "required": false,
         "resource": "cards",
         "field": "version"
       },

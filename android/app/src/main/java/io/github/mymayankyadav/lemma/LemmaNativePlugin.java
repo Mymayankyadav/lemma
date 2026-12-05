@@ -57,6 +57,7 @@ import org.json.JSONObject;
 )
 public class LemmaNativePlugin extends Plugin {
     private static WeakReference<LemmaNativePlugin> instance = new WeakReference<>(null);
+    private Exports.Draft pendingExport;
 
     @Override
     public void load() {
@@ -123,7 +124,8 @@ public class LemmaNativePlugin extends Plugin {
         return exportsCleared;
     }
 
-    private boolean clearExportCache() {
+    private synchronized boolean clearExportCache() {
+        pendingExport = null;
         return Exports.clearCache(new File(getContext().getCacheDir(), Exports.DIR), file -> {
             Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
             getContext().revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -711,7 +713,7 @@ public class LemmaNativePlugin extends Plugin {
      * Files, Drive or email. No storage permission is needed.
      */
     @PluginMethod
-    public void shareFile(PluginCall call) {
+    public synchronized void shareFile(PluginCall call) {
         String text = call.getString("text");
         if (text == null) {
             call.reject("Nothing to share");
@@ -726,18 +728,63 @@ public class LemmaNativePlugin extends Plugin {
             try (FileOutputStream out = new FileOutputStream(file)) {
                 out.write(text.getBytes(StandardCharsets.UTF_8));
             }
-            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
-            Intent send = new Intent(Intent.ACTION_SEND)
-                .setType(mime)
-                .putExtra(Intent.EXTRA_STREAM, uri)
-                .putExtra(Intent.EXTRA_TITLE, name)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            send.setClipData(ClipData.newRawUri(name, uri));
-            getActivity().startActivity(Intent.createChooser(send, call.getString("title", "Save your Lemma backup")));
+            openExport(file, mime, call.getString("title", "Save your Lemma backup"));
             call.resolve(new JSObject().put("shared", true));
         } catch (Exception e) {
             call.reject("Could not prepare the file");
         }
+    }
+
+    @PluginMethod
+    public synchronized void shareFileChunk(PluginCall call) {
+        String id = call.getString("id");
+        try {
+            switch (call.getString("operation", "")) {
+                case "start":
+                    if (!clearExportCache()) throw new IOException("Could not clear the previous export");
+                    File directory = new File(getContext().getCacheDir(), Exports.DIR);
+                    pendingExport = new Exports.Draft(directory, id, call.getString("name"), call.getString("mime"),
+                        call.getData().optLong("bytes", -1L));
+                    call.resolve();
+                    break;
+                case "append":
+                    requireExport(id).append(call.getString("text"));
+                    call.resolve();
+                    break;
+                case "finish":
+                    Exports.Draft draft = requireExport(id);
+                    openExport(draft.complete(), draft.mime, call.getString("title", "Save your Lemma backup"));
+                    pendingExport = null;
+                    call.resolve(new JSObject().put("shared", true));
+                    break;
+                case "cancel":
+                    if (pendingExport != null && pendingExport.id.equals(id) && !clearExportCache())
+                        throw new IOException("Could not remove the incomplete export");
+                    call.resolve();
+                    break;
+                default:
+                    call.reject("Unknown export operation");
+            }
+        } catch (IOException | RuntimeException failure) {
+            if (pendingExport != null && pendingExport.id.equals(id)) clearExportCache();
+            call.reject("Could not prepare the file");
+        }
+    }
+
+    private Exports.Draft requireExport(String id) throws IOException {
+        if (pendingExport == null || !pendingExport.id.equals(id)) throw new IOException("Export is no longer active");
+        return pendingExport;
+    }
+
+    private void openExport(File file, String mime, String title) {
+        Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
+        Intent send = new Intent(Intent.ACTION_SEND)
+            .setType(mime)
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .putExtra(Intent.EXTRA_TITLE, file.getName())
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(ClipData.newRawUri(file.getName(), uri));
+        getActivity().startActivity(Intent.createChooser(send, title));
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------------

@@ -1,0 +1,70 @@
+{
+  "table": "life_grants",
+  "version": 1,
+  "description": "One bounded grant per approved request. It confers access only after a locked check.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Private owner consent issues a grant and Stop revokes it.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "id": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Private owner consent issues a grant and Stop revokes it.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "client_id": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Private owner consent issues a grant and Stop revokes it.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "request_id": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Private owner consent issues a grant and Stop revokes it.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "scope": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Private owner consent issues a grant and Stop revokes it.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "generation": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Private owner consent issues a grant and Stop revokes it.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "issued_at": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Private owner consent issues a grant and Stop revokes it.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "expires_at": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Private owner consent issues a grant and Stop revokes it.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "revoked_at": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Private owner consent issues a grant and Stop revokes it.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    }
+  }
+}

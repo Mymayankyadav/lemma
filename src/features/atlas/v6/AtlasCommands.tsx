@@ -4,7 +4,7 @@ import {Button,Field,Sheet} from '../../../ui/v7/components';
 import {AtlasChoice} from '../v7/AtlasChoice';
 import {getApi} from '../../../data';
 import type {AtlasGraph} from '../../../data/types';
-import type {AtlasLinkKind,AtlasMergePreview} from '../../../data/api';
+import type {AtlasLinkKind,AtlasMergeImpact,AtlasMergePreview} from '../../../data/api';
 
 type Mode='create'|'update'|'reparent'|'link'|'unlink'|'merge';
 const control='min-h-11 rounded-ctl border border-edge bg-[var(--paper)] px-3 py-2 text-label text-ink';
@@ -17,6 +17,18 @@ const dependencyLabels:Record<string,string>={
 };
 const protectsHistory=(preview:AtlasMergePreview|null)=>preview?.mergeAllowed===false||
  Object.values(preview?.protectedDependencies??{}).some(count=>count>0);
+function MergeImpact({impact,className}:{impact:AtlasMergeImpact;className:string}){
+ return <dl className={className}>
+  <div><dt>Children</dt><dd>{impact.childConcepts}</dd></div>
+  <div><dt>Prerequisites in</dt><dd>{impact.incomingPrerequisites}</dd></div>
+  <div><dt>Prerequisites out</dt><dd>{impact.outgoingPrerequisites}</dd></div>
+  <div><dt>Related links</dt><dd>{impact.relatedConcepts}</dd></div>
+  <div><dt>Notes/cards</dt><dd>{impact.notesAndCards}</dd></div>
+  <div><dt>Checkpoints</dt><dd>{impact.checkpointRefs}</dd></div>
+  {impact.misconceptions!==undefined&&<div><dt>Misconceptions</dt><dd>{impact.misconceptions}</dd></div>}
+  {impact.practiceTopics!==undefined&&<div><dt>Practice topics</dt><dd>{impact.practiceTopics}</dd></div>}
+ </dl>;
+}
 function MergeProtection({preview}:{preview:AtlasMergePreview}){
  if(!protectsHistory(preview))return null;
  return <div role="status">
@@ -126,16 +138,9 @@ export default function AtlasCommands({graph,sourceId,onClose,onSaved,kit=false}
     <Button disabled={busy||!targetId} onClick={()=>void inspect()}>Preview merge impact</Button>
     {preview&&preview.keepId===targetId&&<section aria-label="Server merge impact" className="v7-form-stack">
      <p className="v7-supporting">Verified preview · source v{preview.sourceVersion}, kept v{preview.keepVersion}</p>
-     <dl className="v7-atlas-impact">
-      <div><dt>Children</dt><dd>{preview.impact.childConcepts}</dd></div>
-      <div><dt>Prerequisites in</dt><dd>{preview.impact.incomingPrerequisites}</dd></div>
-      <div><dt>Prerequisites out</dt><dd>{preview.impact.outgoingPrerequisites}</dd></div>
-      <div><dt>Related links</dt><dd>{preview.impact.relatedConcepts}</dd></div>
-      <div><dt>Notes/cards</dt><dd>{preview.impact.notesAndCards}</dd></div>
-      <div><dt>Checkpoints</dt><dd>{preview.impact.checkpointRefs}</dd></div>
-     </dl>
+     <MergeImpact className="v7-atlas-impact" impact={preview.impact}/>
      <MergeProtection preview={preview}/>
-     {!protectsHistory(preview)&&<p className="v7-supporting">Merge moves the listed graph links and notes, then removes the source idea. You can undo it in History.</p>}
+     {!protectsHistory(preview)&&<p className="v7-supporting">Merge reassigns the listed references and removes the source idea. You can undo it in History.</p>}
     </section>}
    </>}
    {message&&<p role="alert" className="v7-error">{message}</p>}
@@ -195,16 +200,9 @@ export default function AtlasCommands({graph,sourceId,onClose,onSaved,kit=false}
     {preview&&preview.keepId===targetId&&<section aria-label="Server merge impact"
      className="mt-2 rounded-ctl border border-edge p-3 text-label">
      <p>Owner-verified preview · source v{preview.sourceVersion}, kept v{preview.keepVersion}</p>
-     <dl className="mt-2 grid grid-cols-2 gap-2 text-caption">
-      <div><dt>Children</dt><dd>{preview.impact.childConcepts}</dd></div>
-      <div><dt>Prerequisites in</dt><dd>{preview.impact.incomingPrerequisites}</dd></div>
-      <div><dt>Prerequisites out</dt><dd>{preview.impact.outgoingPrerequisites}</dd></div>
-      <div><dt>Related links</dt><dd>{preview.impact.relatedConcepts}</dd></div>
-      <div><dt>Notes/cards</dt><dd>{preview.impact.notesAndCards}</dd></div>
-      <div><dt>Checkpoints</dt><dd>{preview.impact.checkpointRefs}</dd></div>
-     </dl>
+     <MergeImpact className="mt-2 grid grid-cols-2 gap-2 text-caption" impact={preview.impact}/>
      <MergeProtection preview={preview}/>
-     {!protectsHistory(preview)&&<p className="mt-2">Merge moves the listed graph links and notes, then removes the source idea. You can undo it in History.</p>}
+     {!protectsHistory(preview)&&<p className="mt-2">Merge reassigns the listed references and removes the source idea. You can undo it in History.</p>}
     </section>}
    </div>}
    {message&&<p role="alert" className="mt-3 text-label text-red-600">{message}</p>}

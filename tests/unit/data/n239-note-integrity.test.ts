@@ -9,7 +9,7 @@ const input={projectSlug:'proofs',front:'Prove the claim',back:'A proof',type:'b
 function fixture(){
  const note={id:'note-id',no:12,user_id:owner,project_id:'project-id',version:1,front:input.front,back:'Draft',type:'basic',kind:'proof',tags:[] as string[]};
  const receipts=new Map<string,unknown>(),calls:Array<{name:string;args:Record<string,any>}>=[];
- let lost=false,created=0,grades=0,fetchOwner:string|undefined;
+ let lost=false,replayUnavailable=false,created=0,grades=0,fetchOwner:string|undefined;
  const deletes=vi.fn();
  const rpc=vi.fn(async(name:string,args:Record<string,any>)=>{
   calls.push({name,args:structuredClone(args)});
@@ -19,7 +19,10 @@ function fixture(){
   }
   if(name==='create_note_atomic'&&args.p_owner!==undefined&&args.p_owner!==authOwner())
    return {data:null,error:{code:'42501',message:'The card account changed.'}};
-  if(receipts.has(args.p_operation))return {data:receipts.get(args.p_operation),error:null};
+  if(receipts.has(args.p_operation)){
+   if(replayUnavailable){replayUnavailable=false;return {data:null,error:{message:'Network request failed during recovery'}};}
+   return {data:receipts.get(args.p_operation),error:null};
+  }
   if(name==='create_note_atomic'){
    created++;const data={status:'ok',noteNo:12,noteId:note.id,operationId:args.p_operation};
    receipts.set(args.p_operation,data);
@@ -41,7 +44,7 @@ function fixture(){
  });
  const getUser=vi.fn(async()=>({data:{user:{id:owner}},error:null}));
  vi.mocked(liveClient).mockReturnValue({auth:{getUser},from,rpc} as never);
- return {note,rpc,calls,from,getUser,deletes,lose:()=>{lost=true;},counts:()=>({created,grades}),
+ return {note,rpc,calls,from,getUser,deletes,lose:(alsoReplay=false)=>{lost=true;replayUnavailable=alsoReplay;},counts:()=>({created,grades}),
   switchBeforeFetch:(uid:string)=>{fetchOwner=uid;}};
 }
 beforeEach(()=>{vi.clearAllMocks();publishAuth({id:owner});});
@@ -70,12 +73,13 @@ describe('N239 note snapshots and uncertain creation',()=>{
   expect(h.note.version).toBe(2);expect(h.note.back).toBe('Saved proof');
   expect(h.calls[1].args).toEqual(h.calls[0].args);
  });
- it('replays lost creation acknowledgement without deleting the note or its committed grade',async()=>{
-  const h=fixture(),api=new LiveAdapter();h.lose();
+ it('reuses the operation on a later resubmission after same-call recovery is unavailable',async()=>{
+  const h=fixture(),api=new LiveAdapter();h.lose(true);
   await expect(api.createNote(input)).rejects.toMatchObject({code:'offline'});
   await expect(api.createNote(input)).resolves.toEqual({noteNo:12});
   expect(h.counts()).toEqual({created:1,grades:1});expect(h.deletes).not.toHaveBeenCalled();
   expect(h.calls[1].args).toEqual(h.calls[0].args);
+  expect(h.calls[2].args).toEqual(h.calls[0].args);
  });
  it('keeps an explicit create operation identity across adapter instances',async()=>{
   const h=fixture(),command={...input,operationId:'22222222-2222-4222-8222-222222222222'};
@@ -83,12 +87,12 @@ describe('N239 note snapshots and uncertain creation',()=>{
   expect(h.counts().created).toBe(1);expect(h.from).not.toHaveBeenCalled();
  });
  it('preserves an uncertain implicit request when an explicit request has the same content',async()=>{
-  const h=fixture(),api=new LiveAdapter();h.lose();
+  const h=fixture(),api=new LiveAdapter();h.lose(true);
   await expect(api.createNote(input)).rejects.toMatchObject({code:'offline'});
   await api.createNote({...input,operationId:'22222222-2222-4222-8222-222222222222'});
   await api.createNote(input);
   expect(h.counts()).toEqual({created:2,grades:1});
-  expect(h.calls[2].args).toEqual(h.calls[0].args);
+  expect(h.calls[3].args).toEqual(h.calls[0].args);
  });
  it('refuses an account change during note creation auth lookup',async()=>{
   const h=fixture();h.getUser.mockImplementationOnce(async()=>{publishAuth(null);return {data:{user:{id:owner}},error:null};});

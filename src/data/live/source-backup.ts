@@ -1,58 +1,59 @@
 import {BackupTooLargeError,LemmaError} from '../api';
-import {checked,type Row} from './helpers';
+import {uuidCardPageId} from '../card-cursor';
+import type {Row} from './helpers';
 import type {liveClient} from './client';
 
-/** Original scans are the only readable copy when OCR/transcription is empty. */
-export async function backupSourceFiles(db:ReturnType<typeof liveClient>,uid:string,sources:Row[],checkAccount:()=>void,maxBytes=Infinity){
+export async function sha256Hex(bytes:ArrayBuffer):Promise<string> {
+ const digest=await crypto.subtle.digest('SHA-256',bytes);
+ return Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,'0')).join('');
+}
+
+/** Encode the shipped v2 originals as separate Blob parts to bound string allocation. */
+export async function backupSourceOriginals(db:ReturnType<typeof liveClient>,uid:string,sources:Row[],checkAccount:()=>void,maxBytes=Infinity){
  checkAccount();
  const parts:BlobPart[]=['['];
+ const chunkSize=24*1024; // A multiple of three keeps intermediate Base64 chunks unpadded.
  let count=0,bytes=0,serializedBytes=2;
+ const incomplete=()=>new LemmaError('server','Source PDF backup is incomplete');
  const checkEncodedSize=(fileSize:number)=>{
   if(serializedBytes+4*Math.ceil(fileSize/3)>maxBytes)throw new BackupTooLargeError();
  };
  for(const source of sources){
   checkAccount();
   const path=source.storage_path;
-  if(path===null||path===undefined){
-   // MCP can register a book before any original file is supplied. Its
-   // placeholder filename alone does not establish that PDF bytes existed.
+  if(path==null||path===''){
+   // Registered books and text-only sources can have no PDF to preserve.
    if(source.status==='ready'&&(Number(source.bytes)>0||source.sha256)&&/\.pdf$/i.test(String(source.filename??'')))
-    throw new LemmaError('server','Original PDF is missing; the backup is incomplete.');
+    throw incomplete();
    continue;
   }
-  if(typeof path!=='string'||!path.startsWith(uid+'/')||path.split('/').some(part=>!part||part==='.'||part==='..'))
-   throw new LemmaError('server','Source backup contains an invalid owner path.');
+  const id=source.id;
+  if(typeof id!=='string'||!uuidCardPageId.test(id)||path!==`${uid}/${id}.pdf`)throw incomplete();
   const expectedBytes=source.bytes==null?null:Number(source.bytes);
   if(expectedBytes!==null){
-   if(!Number.isSafeInteger(expectedBytes)||expectedBytes<0)
-    throw new LemmaError('server','Original PDF size is invalid; the backup is incomplete.');
+   if(!Number.isSafeInteger(expectedBytes)||expectedBytes<1)throw incomplete();
    checkEncodedSize(expectedBytes);
   }
-  const blob=checked(await db.storage.from('sources').download(path));
+  const {data:file,error}=await db.storage.from('sources').download(path);
   checkAccount();
-  if(expectedBytes!==null&&blob.size!==expectedBytes)
-   throw new LemmaError('server','Original PDF size does not match; the backup is incomplete.');
-  checkEncodedSize(blob.size);
-  const buffer=await blob.arrayBuffer();
-  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),value=>value.toString(16).padStart(2,'0')).join('');
-  if(source.sha256!==null&&source.sha256!==undefined&&String(source.sha256).toLowerCase()!==hash)
-   throw new LemmaError('server','Original PDF checksum does not match; the backup is incomplete.');
+  if(error||!file||file.size===0||(expectedBytes!==null&&file.size!==expectedBytes))throw incomplete();
+  checkEncodedSize(file.size);
+  const buffer=await file.arrayBuffer();
+  // The row can retain the checksum of an earlier Markdown or LaTeX import.
+  const sha256=await sha256Hex(buffer);
   checkAccount();
-  const metadata=JSON.stringify({sourceId:String(source.id),storagePath:path,filename:String(source.filename??source.id+'.pdf'),
-   mimeType:blob.type||'application/pdf',bytes:blob.size,sha256:hash,encoding:'base64'});
-  const content=new Uint8Array(buffer),fileParts:BlobPart[]=[metadata.slice(0,-1),',"data":"'];
-  // A multiple of three preserves base64 boundaries without a huge argument list.
-  for(let offset=0;offset<content.length;offset+=24576)
-   fileParts.push(btoa(String.fromCharCode(...content.subarray(offset,offset+24576))));
+  const content=new Uint8Array(buffer);
+  const fileParts:BlobPart[]=[`{"id":${JSON.stringify(id)},"sha256":"${sha256}","data":"data:application/pdf;base64,`];
+  for(let offset=0;offset<content.length;offset+=chunkSize)
+   fileParts.push(btoa(String.fromCharCode(...content.subarray(offset,offset+chunkSize))));
   fileParts.push('"}');
-  // Retain a Blob per source so the full export never needs one JavaScript string.
-  const file=new Blob(fileParts);
-  serializedBytes+=file.size+Number(count>0);
+  const original=new Blob(fileParts);
+  serializedBytes+=original.size+Number(count>0);
   if(serializedBytes>maxBytes)throw new BackupTooLargeError();
   if(count>0)parts.push(',');
-  parts.push(file);
+  parts.push(original);
   count++;
-  bytes+=blob.size;
+  bytes+=file.size;
  }
  parts.push(']');
  return {json:new Blob(parts),count,bytes};

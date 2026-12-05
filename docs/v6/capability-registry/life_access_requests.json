@@ -1,0 +1,77 @@
+{
+  "table": "life_access_requests",
+  "version": 1,
+  "description": "One exact scope and bounded lifetime per owner and client request.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Private owner consent and Stop control decisions.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "id": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Private owner consent and Stop control decisions.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "client_id": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Private owner consent and Stop control decisions.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "scope": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Private owner consent and Stop control decisions.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "requested_seconds": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Private owner consent and Stop control decisions.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "generation": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Private owner consent and Stop control decisions.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "created_at": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Private owner consent and Stop control decisions.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "deadline_at": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Private owner consent and Stop control decisions.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "decision": {
+      "classification": "command-managed",
+      "appPath": "First-party owner SELECT. Private owner consent and Stop control decisions.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "decided_at": {
+      "classification": "derived",
+      "appPath": "First-party owner SELECT. Private owner consent and Stop control decisions.",
+      "mcpPath": "No direct MCP table access. A future verified gateway is a separate integration.",
+      "exportPolicy": "No new portable export surface in this migration.",
+      "deletionPolicy": "Removed by owning account deletion."
+    }
+  }
+}

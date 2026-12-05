@@ -267,9 +267,12 @@ export async function remove(c:Context,a:any){
  });
  if(error)throw Error(error.message);
  if(!data?.token)throw Error('Deletion preview unavailable');
- const counts=Object.entries(data.counts as Record<string,number>).filter(([,n])=>n>0)
-  .map(([t,n])=>n+' '+t).join(', ');
- return a.target+': '+counts+'. Confirm before deleting. previewToken: '+data.token;
+ const describe=(counts:Record<string,number>)=>Object.entries(counts).filter(([,n])=>n>0)
+  .map(([table,count])=>`${count} ${table}`).join(', ');
+ const deletions=describe(data.counts);
+ const unlinked=describe(data.unlinked??{});
+ const retained=unlinked?` Unlinks ${unlinked} and keeps those records.`:'';
+ return `${a.target}: ${deletions}.${retained} Confirm before deleting. previewToken: ${data.token}`;
 }
 export async function review(c:Context,a:any){const p=a.project?await project(c,a.project):null,s=await settings(c),today=new Date();
  const ps=reviewableProjects(await paged(c,'projects'),c.selftestProjectIds);

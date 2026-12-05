@@ -66,13 +66,15 @@ async function reviewCorrection(){
   '#1820: a correction prepared before another grade must conflict');
  assert.deepEqual(await state(),committed,'#1820: preserve the complete newer schedule');
  assert.equal(await one('select count(*)::int result from public.reviews where user_id=$1 and card_id=$2 and undone_at is null',[owner,card]),2);
- await assert.rejects(invoke('correct_review',command('review_corrections','correct',original,
-  stale.patch)),/expectedVersion/i,'unversioned replacements fail closed');
+ const legacyConflict=await invoke('correct_review',command('review_corrections','correct',original,stale.patch));
+ assert.equal(legacyConflict.status,'conflict','a legacy correction cannot overwrite a later active grade');
+ assert.equal(legacyConflict.currentVersion,committed.version);
+ assert.deepEqual(await state(),committed,'the stale legacy correction preserves the current schedule');
  const fresh=command('review_corrections','correct',original,
   {...stale.patch,replacementState:schedule(2)},committed.version);
  const corrected=await invoke('correct_review',fresh);
  assert.equal(corrected.status,'ok');
- await grade(3);
+ const latest=await grade(3);
  const afterThird=await state();
  assert.deepEqual(await invoke('correct_review',fresh),corrected,
   'a lost acknowledgement replays the committed receipt before testing current version');
@@ -94,6 +96,12 @@ async function reviewCorrection(){
  assert.equal((await one('select public.undo_action($1,$2,false) result',[owner,voided.actionNo])).undone,voided.actionNo);
  assert.equal((await state()).reps,3,'undo restores the current schedule');
  assert.equal(await one('select undone_at result from public.reviews where id=$1',[original]),null);
+ const legacyLatest=command('review_corrections','correct',latest,
+  {reason:'Correct the latest grade',rating:4,replacementState:schedule(3)});
+ assert.equal((await invoke('correct_review',legacyLatest)).status,'ok',
+  'legacy correction of the latest active grade still works');
+ assert.equal(await one('select rating result from public.reviews where id=$1',[latest]),4);
+ assert.equal((await state()).reps,3);
 }
 async function tutorRemoval(){
  const {owner,project,checkpoint,slug}=await seed('tutor-removal');
@@ -138,7 +146,7 @@ async function tutorRemoval(){
  assert.equal(await one('select count(*)::int result from public.tutor_replies where user_id=$1',[owner]),0);
 }
 async function atlasMerge(){
- const {owner,subject}=await seed('atlas-merge');
+ const {owner,subject,project}=await seed('atlas-merge');
  const make=name=>one('insert into public.concepts(user_id,subject_id,slug,name) values($1,$2,$3,$3) returning id result',[owner,subject,name]);
  const source=await make('source'),keep=await make('keep'),third=await make('third');
  const attempt=await one('insert into public.attempts(user_id) values($1) returning id result',[owner]);
@@ -159,6 +167,31 @@ async function atlasMerge(){
  assert.equal(preview.mergeAllowed,false);
  await as();
  assert.equal(await one("select count(*)::int result from public.command_receipts where user_id=$1 and resource='concepts'",[owner]),0);
+
+ const movable=await make('movable');
+ const misconception=await one("insert into public.misconceptions(user_id,project_id,concept_id,label) values($1,$2,$3,'Check the converse') returning id result",
+  [owner,project,movable]);
+ const topic=await one("insert into public.practice_topics(user_id,subject_id,concept_id,title) values($1,$2,$3,'Practice the converse') returning id result",
+  [owner,subject,movable]);
+ const references=()=>q(`select
+  (select concept_id from public.misconceptions where id=$1) misconception,
+  (select concept_id from public.practice_topics where id=$2) topic`,[misconception,topic]);
+ await as(owner);
+ const movingPreview=await invoke('concepts_command',command('concepts','preview_merge',movable,{keep_id:keep}));
+ assert.deepEqual(movingPreview.impact,{
+  childConcepts:0,incomingPrerequisites:0,outgoingPrerequisites:0,relatedConcepts:0,
+  notesAndCards:0,checkpointRefs:0,misconceptions:1,practiceTopics:1,
+ },'a preview counts both types of references before confirming what will move');
+ assert.equal(movingPreview.mergeAllowed,true,'reassigning these references preserves the rows');
+ assert.deepEqual(await references(),[{misconception:movable,topic:movable}]);
+ const merged=await invoke('concepts_command',command('concepts','merge',movable,
+  {keep_id:keep,keep_version:movingPreview.keepVersion},movingPreview.sourceVersion));
+ assert.equal(merged.status,'ok');
+ assert.deepEqual(merged.impact,movingPreview.impact);
+ assert.deepEqual(await references(),[{misconception:keep,topic:keep}],'the merge moves exactly the previewed references');
+ assert.equal((await one('select public.undo_action($1,$2,false) result',[owner,merged.actionNo])).undone,merged.actionNo);
+ assert.deepEqual(await references(),[{misconception:movable,topic:movable}],'Undo restores the original concept references');
+
  const foreign=await seed('foreign-atlas');await as(foreign.owner);
  await assert.rejects(invoke('concepts_command',command('concepts','preview_merge',source,{keep_id:keep})),/not found for owner/);
 }
@@ -168,7 +201,12 @@ try{
  await db.exec("create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$");
  await db.exec('grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated');
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
- for(const name of (await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort())
+ const sorted=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
+ const isN239=name=>name.includes('_n239_');
+ const mainFirst=process.env.N239_MAIN_FIRST==='1';
+ const names=mainFirst?[...sorted.filter(name=>!isN239(name)),...sorted.filter(isN239)]:sorted;
+ console.log(`Testing ${names.length} migrations in ${mainFirst?'main-first upgrade':'fresh timestamp'} order`);
+ for(const name of names)
   await db.exec(await readFile(new URL(name,dir),'utf8'));
  for(const name of ['correct_review(jsonb)','concepts_command(jsonb)']){
   const privileges=await q("select has_function_privilege('anon',$1,'EXECUTE') anon,has_function_privilege('authenticated',$1,'EXECUTE') authenticated,has_function_privilege('service_role',$1,'EXECUTE') service",['public.'+name]);

@@ -5,9 +5,15 @@
  */
 import {platformPort} from './port';
 
-// The Android WebView serializes the complete Capacitor call into one string.
-// Use V8's 32-bit String::kMaxLength so the guard also works on 32-bit devices.
+const SHARE_CHUNK_BYTES = 256 * 1024;
+
+// Older Android bridges serialize the complete Capacitor call into one string.
+// Use V8's 32-bit limit to guard that fallback on all Android devices.
 export const ANDROID_BRIDGE_STRING_LIMIT=2**28-16;
+
+export function supportsChunkedFileShare():boolean {
+  return platformPort.discover().methods.includes('shareFileChunk');
+}
 
 function fitsAndroidShare(text:string,name:string,mime:string,title:string) {
   const envelope=JSON.stringify({callbackId:String(Number.MAX_SAFE_INTEGER),pluginId:'LemmaNative',methodName:'shareFile',
@@ -27,13 +33,34 @@ export function backupFileName(now: Date = new Date()): string {
 }
 
 /** Hand `blob` to the share sheet as `name`. Resolves true when the sheet opened; rejects when it could not. */
-export async function shareFile(blob: Blob, name: string, title = 'Save your Lemma backup', isCurrent?: () => boolean): Promise<boolean> {
+export async function shareFile(blob: Blob, name: string, title = 'Save your Lemma backup', isCurrent = () => true): Promise<boolean> {
+  const native = await platformPort.native();
+  const mime = blob.type || 'application/json';
+  if (blob.size > SHARE_CHUNK_BYTES && supportsChunkedFileShare()) {
+    if (!isCurrent()) return false;
+    const id = crypto.randomUUID();
+    let shared = false;
+    try {
+      await native.shareFileChunk({operation: 'start', id, name, mime, bytes: blob.size});
+      const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
+      for (let offset = 0; offset < blob.size; offset += SHARE_CHUNK_BYTES) {
+        const end = Math.min(offset + SHARE_CHUNK_BYTES, blob.size);
+        const bytes = await blob.slice(offset, end).arrayBuffer();
+        if (!isCurrent()) return false;
+        const text = decoder.decode(bytes, {stream: end < blob.size});
+        await native.shareFileChunk({operation: 'append', id, text});
+      }
+      if (!isCurrent()) return false;
+      shared = (await native.shareFileChunk({operation: 'finish', id, title}))?.shared === true;
+      return shared;
+    } finally {
+      if (!shared) await native.shareFileChunk({operation: 'cancel', id}).catch(() => undefined);
+    }
+  }
   if(blob.size>ANDROID_BRIDGE_STRING_LIMIT)throw new RangeError('The file exceeds the Android share limit');
   const text = await blob.text();
-  const mime=blob.type||'application/json';
+  if (!isCurrent()) return false;
   if(!fitsAndroidShare(text,name,mime,title))throw new RangeError('The file exceeds the Android share limit');
-  const native = await platformPort.native();
-  if (isCurrent && !isCurrent()) return false;
   const {shared} = await native.shareFile({name, mime, text, title});
   return shared === true;
 }

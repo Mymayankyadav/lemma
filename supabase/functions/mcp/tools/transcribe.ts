@@ -46,17 +46,18 @@ export async function savePages(c:Context,a:{
   const old:any=byPage.get(page.page);
   if(old?.body&&!a.replace){skipped++;continue}
   const transcription={body:page.text,transcribed_by:client,transcribed_at:now};
+  const label=page.label||String(page.page);
   if(old){
-   // Omitted metadata stays with the saved row, even if another client updated it after the read.
+   // Leave omitted fields out of the update so the database keeps their current values.
    const values={...transcription,
-    ...(page.label!==undefined?{label:page.label}:{}),
+    ...(page.label!==undefined?{label}:{}),
     ...(page.confidence!==undefined?{confidence:page.confidence}:{})};
    c.batch.push({op:'update',table:'source_pages',
     where:{source_id:src.id,page:page.page},expected:{body:old.body},values});
   }else{
    c.batch.push({op:'insert',table:'source_pages',
     values:{user_id:c.userId,source_id:src.id,page:page.page,...transcription,
-     label:page.label??String(page.page),confidence:page.confidence??'high'}});
+     label,confidence:page.confidence??'high'}});
   }
   saved++;
  }

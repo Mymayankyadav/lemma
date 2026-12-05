@@ -69,7 +69,7 @@ import type {
   DemoSource,
   DemoStore,
 } from "./model";
-import {demoConceptVersion} from './model';
+import {demoConceptVersion, unassignedProjectSubject} from './model';
 import fixtureText from "./fixture.json?raw";
 import {SOURCE_SEARCH_LIMIT,sourceSearchTerm} from '../source-search';
 import { hydrateFixture } from "./hydrate";
@@ -945,7 +945,7 @@ export class DemoAdapter implements LemmaApi {
     };
   }
   private displaySubject(id: string): Subject {
-    return id ? this.subject(id) : { id: "", name: "Unassigned", glyph: "·", hue: "slate", position: 999 };
+    return id ? this.subject(id) : unassignedProjectSubject();
   }
   private summary(p: DemoProject, index?: SummaryIndex): ProjectSummary {
     const cps = index ? index.checkpoints.get(p.id) ?? [] :

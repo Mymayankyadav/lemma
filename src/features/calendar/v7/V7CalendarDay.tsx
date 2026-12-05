@@ -278,8 +278,8 @@ export default function V7CalendarDay(){
    moving.current=false;setPendingMove(null);setSaving(false);
   }
  }
- const dropDay=(block:CalendarBlockRecord,day:string,delta:number)=>{
-  try{adjust(block,moveToDay(block,date,day,delta,zone),day);}
+ const dropDay=(block:CalendarBlockRecord,day:string)=>{
+  try{adjust(block,moveToDay(block,date,day,0,zone),day);}
   catch{notify('That local time does not exist on the selected day.',{tone:'danger'});}
  };
  const monthWord=monthLabel(date);

@@ -23,7 +23,8 @@ export function useBackup(){
   try{
    const generation=authGeneration();
    const files=await import('../../../platform/files');
-   const blob=await getApi().exportAll({maxBytes:files.ANDROID_BRIDGE_STRING_LIMIT});
+   if(generation!==authGeneration())throw Error('The export account changed');
+   const blob=await getApi().exportAll(files.supportsChunkedFileShare()?undefined:{maxBytes:files.ANDROID_BRIDGE_STRING_LIMIT});
    if(generation!==authGeneration())throw Error('The export account changed');
    if(!await files.shareFile(blob,files.backupFileName(),undefined,()=>generation===authGeneration()))throw Error('Share sheet unavailable');
    setShared(true);

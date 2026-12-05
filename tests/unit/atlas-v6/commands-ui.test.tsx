@@ -15,7 +15,7 @@ const graph={
  ],links:[]
 } as unknown as AtlasGraph;
 const impact={childConcepts:2,incomingPrerequisites:1,outgoingPrerequisites:0,
- relatedConcepts:3,notesAndCards:5,checkpointRefs:1};
+ relatedConcepts:3,notesAndCards:5,checkpointRefs:1,misconceptions:2,practiceTopics:3};
 const render=async(node:React.ReactNode)=>{
  const host=document.createElement('div');document.body.append(host);
  const root=createRoot(host);
@@ -77,6 +77,9 @@ describe('N105.2 Atlas explicit command controls',()=>{
    expect(previewConceptMerge).toHaveBeenCalledWith('source','keep');
    expect(host.textContent).toContain('source v3, kept v4');
    expect(host.textContent).toContain('5');
+   const counts=host.querySelector('[aria-label="Server merge impact"] dl')!.textContent;
+   expect(counts).toContain('Misconceptions2');
+   expect(counts).toContain('Practice topics3');
    expect(confirm().disabled).toBe(false);
    await act(async()=>confirm().click());
    expect(mergeConcept).toHaveBeenCalledWith('source',3,'keep',4);
