@@ -4,7 +4,8 @@ import {getApi} from '../../../data';
 import {authGeneration,authSignedOut} from '../../../data/authBoundary';
 import {useSettings} from '../../../data/hooks';
 import {getMode} from '../../../data/mode';
-import type {QueueFilter} from '../../../data/types';
+import {estimatedReviewMinutes} from '../../../lib/insights';
+import type {QueueFilter, Settings} from '../../../data/types';
 import {useReviewEstimate} from '../../review/v6/estimate';
 import {defaultSelection,manageableReviewBatch,reviewBatch} from '../../review/v6/selection';
 
@@ -30,4 +31,15 @@ export function useTodayReviewRound(enabled:boolean,afterExam:boolean){
  const cards=enabled&&active.isSuccess&&(!afterExam||estimate!==null)?useManageable?manageable:batch:undefined;
  return {resuming:enabled&&!!active.data,cards,
   minutes:cards?.length?(useManageable?Math.max(1,Math.ceil(cards.length*secondsPerCard/60)):estimate):null};
+}
+
+
+// Live Insights supplies aggregates and leaves raw review durations empty.
+// Apply the same fallback pace and after-exam cap as the Review hub.
+export function compactLiveReviewRound(projects: readonly string[], afterExam: boolean, budget: Settings['reviewBudget']) {
+ const estimate=projects.length?Math.max(1,estimatedReviewMinutes(projects.length)):0;
+ const {batch,secondsPerCard}=manageableReviewBatch(projects,estimate,budget?.cards??20,budget?.minutes??10);
+ return afterExam&&batch.length
+  ?{projects:batch,minutes:Math.max(1,Math.ceil(batch.length*secondsPerCard/60))}
+  :{projects,minutes:estimate||undefined};
 }

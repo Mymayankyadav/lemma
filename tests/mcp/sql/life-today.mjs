@@ -42,9 +42,22 @@ try {
   }
   await db.query('insert into auth.users(id) values ($1),($2)', [owner, other]);
   await db.query('insert into auth.sessions(id,user_id) values ($1,$2)', [session, owner]);
-  await db.query("insert into public.settings(user_id,connector_secret,time_zone) values ($1,repeat('a',48),'UTC')", [owner]);
+  await db.query(`insert into public.settings(user_id,connector_secret,time_zone,reviews_per_day)
+    values ($1,repeat('a',48),'UTC',30)`, [owner]);
+  await db.query(`with subject as (
+      insert into public.subjects(user_id,name,glyph,hue) values ($1,'Logic','∫','amber') returning id
+    ), path as (
+      insert into public.projects(user_id,subject_id,slug,title,goal,status)
+      select $1,id,'logic','Logic','Study proofs','active' from subject returning id
+    ), notes as (
+      insert into public.notes(user_id,project_id,front,back)
+      select $1,path.id,'Question '||item,'Answer' from path cross join generate_series(1,23) item returning id
+    )
+    insert into public.cards(user_id,note_id,ord,state,due)
+      select $1,notes.id,1,2,statement_timestamp()-interval '1 day' from notes`, [owner]);
   await authenticate();
   const before = await summary();
+  assert.equal(before.home.due, 23);
   await db.exec('reset role');
 
   await db.exec(await readFile(new URL('20261218023400_life_today.sql', migrations), 'utf8'));
@@ -71,8 +84,10 @@ try {
 
   const {rows: [snapshot]} = await db.query("select public.life_today_day($1,'UTC') as day", [day]);
   assert.deepEqual(snapshot.day, {blocks: [], entries: [], active: null, tasks: [], topics: [], closed: false,
-    lateDeadlines: 0, subjects: [], reviewOpen: false, weekdaysConfigured: false, planReleased: false,
+    lateDeadlines: 0, subjects: snapshot.day.subjects, reviewOpen: false, reviewProjects: Array(23).fill('logic'),
+    weekdaysConfigured: false, planReleased: false,
     checkpointSources: {checkpoints: [], cpConcepts: [], prereqs: []}});
+  assert.deepEqual(snapshot.day.subjects.map(subject => subject.name), ['Logic']);
   const {rows: [workspace]} = await db.query('select public.life_workspace_home(true,true) as data');
   assert.equal(workspace.data.todayWorkspace.day, day);
   assert.equal(workspace.data.todayWorkspace.zone, 'UTC');
@@ -82,8 +97,9 @@ try {
   const proposal = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   await db.query(keep, [proposal, 'Edited title', 'Edited text']);
   await db.query(keep, [proposal, 'Retry title', 'Retry text']);
-  assert.deepEqual((await db.query('select title, body, source_label from public.memories')).rows,
+  assert.deepEqual((await db.query('select title, body, source_label from public.life_memory_index_v')).rows,
     [{title: 'Edited title', body: 'Edited text', source_label: 'From browsing'}]);
+  await assert.rejects(db.query("update lemma_life.memory_origins set label = 'Saved from a proposal'"), /permission denied/i);
   assert.equal((await db.query('select status from public.life_proposals')).rows[0].status, 'approved');
   await authenticate(true);
   assert.equal((await db.query('select public.home_summary() as home')).rows[0].home.life, null);

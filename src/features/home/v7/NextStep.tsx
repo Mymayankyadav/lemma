@@ -14,19 +14,19 @@ import {RulerSlider} from '../../../ui/v7/RulerSlider';
 import {useAgenda} from '../../../data/adaptive/agenda-api';
 import {setDayCapacity} from '../../../data/adaptive/capacity-override';
 import {authGeneration,authSignedOut} from '../../../data/authBoundary';
-import {projectQuery} from '../../../data/hooks';
+import {projectQuery,useSettings} from '../../../data/hooks';
 import {getMode} from '../../../data/mode';
 import {useStudyUi} from '../../../data/StudyUiRelease';
 import type {CalendarBlockRecord,StudyLinks} from '../../../data/study/contract';
 import type {TaskRecord} from '../../../data/tasks/contract';
-import type {ProjectSummary,ReviewItem} from '../../../data/types';
+import type {ProjectSummary} from '../../../data/types';
 import {formatClock,formatDuration} from '../../../lib/format';
 import {kitSubject} from '../../atlas/v7/model';
 import {courseAction,fallbackTutor,freeMinutes,nextStep} from './nextStepModel';
 import type {LifeTodayWorkspace} from './readLifeTodayDay';
 import {readScheduledCheckpoint, snapshotCheckpoint} from './scheduledCheckpoint';
 import {startsIn} from './todayModel';
-import {useTodayReviewRound} from './useTodayReviewRound';
+import {compactLiveReviewRound,useTodayReviewRound} from './useTodayReviewRound';
 
 const parts = ['Checks','Learn','Practice','Close'] as const;
 type Part = typeof parts[number];
@@ -56,11 +56,11 @@ function LoopRibbon({part,closed,due,reviewed}:{part:Part;closed:boolean;due:num
   })}</ol>;
 }
 
-function ReviewBreakdown({projects,cards}:{projects:readonly ProjectSummary[];cards:readonly ReviewItem[]}) {
+function ReviewBreakdown({projects,slugs}:{projects:readonly ProjectSummary[];slugs:readonly string[]}) {
   const subjects=new Map(projects.map(project=>[project.slug,project.subject.name]));
   const counts = new Map<string,number>();
-  for (const card of cards) {
-    const name=subjects.get(card.projectSlug)??'Other';
+  for (const slug of slugs) {
+    const name=subjects.get(slug)??'Other';
     counts.set(name,(counts.get(name)??0)+1);
   }
   return <>{[...counts].sort((a,b)=>b[1]-a[1]).map(([name,count])=><span className="v7-today-review-count" key={name}>
@@ -90,6 +90,7 @@ function NextTutorRow({project,href,workspace}:{project:ProjectSummary & {curren
 
 export function NextStep(props: Props) {
   const {enabled,query} = useAgenda();
+  const settings = useSettings();
   const sharedNavigation = useSignatureNavigation();
   const scopedReview = useStudyUi();
   const [why,setWhy] = useState(false), [chosen,setChosen] = useState<number | null>(null);
@@ -110,14 +111,17 @@ export function NextStep(props: Props) {
     loadingCheckpoint:checkpoint.isFetching&&!checkpoint.data,waitingForAgenda});
   const automaticReview = recommendation.href==='/review?start=1';
   const review = useTodayReviewRound(automaticReview&&!props.workspace,props.afterExam);
-  const reviewCount = props.workspace ? props.due : review.cards?.length;
+  const compact = automaticReview&&props.workspace&&settings.data
+    ?compactLiveReviewRound(props.workspace.reviewProjects,props.afterExam,settings.data.reviewBudget):undefined;
+  const slugs = compact?.projects ?? review.cards?.map(card=>card.projectSlug);
+  const reviewCount = slugs?.length;
   const resuming = props.workspace?.reviewOpen ?? review.resuming;
   const step = automaticReview ? {...recommendation,
     title:resuming?'Review in progress':reviewCount?`Review ${reviewCount} ${reviewCount===1?'card':'cards'}`:
       reviewCount===0?`${props.due} ${props.due===1?'card':'cards'} due`:'Review cards',
     action:resuming?'Resume review':reviewCount===0?'Open review':'Start review',
     href:!resuming&&reviewCount===0?'/review':recommendation.href,
-    minutes:resuming?undefined:props.workspace?recommendation.minutes:review.minutes??undefined,
+    minutes:resuming?undefined:compact?.minutes??review.minutes??undefined,
   } : recommendation;
   const tutor = fallbackTutor(read,props.projects,waitingForAgenda);
   const tutorPath = props.projects.find(project=>project.current);
@@ -160,7 +164,7 @@ export function NextStep(props: Props) {
   // The lead subject: the one with most cards in this review round, else the path the tutor continues. Its emblem
   // bleeds off the card's corner, as on the earlier hero.
   const leadCounts=new Map<string,number>();
-  for(const card of review.cards??[]){const name=props.projects.find(project=>project.slug===card.projectSlug)?.subject.name;if(name)leadCounts.set(name,(leadCounts.get(name)??0)+1);}
+  for(const slug of slugs??[]){const name=props.projects.find(project=>project.slug===slug)?.subject.name;if(name)leadCounts.set(name,(leadCounts.get(name)??0)+1);}
   const lead=[...leadCounts].sort((a,b)=>b[1]-a[1])[0]?.[0]??tutorPath?.subject.name;
   return <>
     <section className={'v7-today-next v7-card'+(lead?' '+subjectClass(kitSubject(lead)):'')} aria-label="Your next step"
@@ -175,7 +179,7 @@ export function NextStep(props: Props) {
         <h2>{step.title}</h2>
         {(step.minutes!==undefined||automaticReview&&!resuming&&reviewCount!==0)&&<p className="v7-today-next-meta">
           {step.minutes!==undefined?<span>About {formatDuration(step.minutes)}</span>:<span>{props.due} due</span>}
-          {!resuming&&review.cards&&<ReviewBreakdown projects={props.projects} cards={review.cards}/>}
+          {!resuming&&slugs&&<ReviewBreakdown projects={props.projects} slugs={slugs}/>}
         </p>}
       </div>
       <div className="v7-today-next-actions">

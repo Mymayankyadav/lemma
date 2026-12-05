@@ -2,7 +2,7 @@ import {expect, test} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
 
-test('live Beta Today uses three feature API requests and renders at most four Life rows', async ({page}) => {
+for (const boot of ['direct', 'navigate'] as const) test(`live Beta Today reuses its compact response (${boot})`, async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await setBetaTesting(page);
   const {payload, projectId, cpId} = await prepareLiveTutor(page);
@@ -21,7 +21,7 @@ test('live Beta Today uses three feature API requests and renders at most four L
   const checkpoint = {id: cpId, code: 'CP1', title: 'Implications', project_id: projectId, position: 1,
     status: 'in_progress', plan_state: 'active', current_step_text: 'Prove the converse'};
   const workspace = {day, zone: 'UTC', blocks: [], entries: [], active: null, topics: [], tasks: [], closed: false,
-    lateDeadlines: 0, planReleased: true, weekdaysConfigured: true, reviewOpen: false, subjects: [],
+    lateDeadlines: 0, planReleased: true, weekdaysConfigured: true, reviewOpen: false, reviewProjects: Array(4).fill('logic'), subjects: [],
     checkpointSources: {checkpoints: [checkpoint], cpConcepts: [], prereqs: []}};
   payload['rpc/life_workspace_home'] = {projects: [project], resume: null, due: 4, pendingProposals: 0,
     life, money: {hidden: false, blurAmounts: true, asOf: new Date().toISOString()}, exam: {sittings: []},
@@ -31,16 +31,17 @@ test('live Beta Today uses three feature API requests and renders at most four L
   // Count all feature and settings API calls, including accidental new table reads.
   const shell = new Set(['rpc/register_app_device', 'rpc/device_commands_recoverable', 'rpc/changes_since']);
   const requests: string[] = [];
+  let measuring = boot === 'direct';
   await page.route('**/rest/v1/**', intercepted => {
     const request = intercepted.request();
     const resource = new URL(request.url()).pathname.split('/rest/v1/')[1];
-    if (!shell.has(resource)) requests.push(resource);
+    if (measuring && (boot === 'navigate' || !shell.has(resource))) requests.push(resource);
     if (resource === 'rpc/register_app_device') return intercepted.fulfill({json: null});
     return intercepted.fulfill({json: liveTutorFixtureResponse(payload, resource, request.headers().accept)});
   });
   await page.route('**/functions/v1/**', intercepted => {
     const endpoint = new URL(intercepted.request().url()).pathname;
-    requests.push(endpoint);
+    if (measuring) requests.push(endpoint);
     return intercepted.fulfill({json: endpoint.endsWith('/mcp/agenda') ? {
       released: true,
       agenda: {label: 'Prove the converse', decision: {
@@ -49,7 +50,13 @@ test('live Beta Today uses three feature API requests and renders at most four L
       }},
     } : {}});
   });
-  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,life,money#/');
+  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,life,money#' + (boot === 'direct' ? '/' : '/life'));
+  if (boot === 'navigate') {
+    await expect(page.getByRole('heading', {name: 'Life · Activity', level: 1})).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    measuring = true;
+    await page.getByRole('navigation', {name: 'Main navigation'}).getByRole('link', {name: 'Today', exact: true}).click();
+  }
   const card = page.getByRole('region', {name: 'Life', exact: true});
   await expect(card).toBeVisible();
   await expect(card.getByText('Notebook delivery')).toBeVisible();
@@ -59,7 +66,8 @@ test('live Beta Today uses three feature API requests and renders at most four L
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('region', {name: 'Your next step'}).getByText('Prove the converse')).toBeVisible();
   expect(requests).toEqual(expect.arrayContaining(['rpc/life_workspace_home', '/functions/v1/mcp/agenda']));
-  expect(requests, 'Today and shared workspace data requests').toHaveLength(3);
+  if (boot === 'direct') expect(requests, 'Today and shared workspace feature requests').toHaveLength(3);
+  else expect(requests.length, 'All REST and Edge requests while entering Today').toBeLessThanOrEqual(3);
   expect(await page.locator('*').count()).toBeLessThanOrEqual(1500);
 });
 

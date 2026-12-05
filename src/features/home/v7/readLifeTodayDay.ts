@@ -17,11 +17,11 @@ type Row = Record<string, unknown>;
 type WireSnapshot = {
   day: string; zone: string; blocks: Row[]; entries: Row[]; tasks: Row[]; topics: Row[];
   active: Row | null; closed: boolean; lateDeadlines: number; subjects: {id: string; name: string}[];
-  planReleased: boolean; reviewOpen: boolean; weekdaysConfigured: boolean; checkpointSources: CheckpointSources;
+  planReleased: boolean; reviewOpen: boolean; reviewProjects: string[]; weekdaysConfigured: boolean; checkpointSources: CheckpointSources;
 };
 
 function adaptDay(data: WireSnapshot, now: Date) {
-  const {day, zone, subjects, planReleased, reviewOpen, weekdaysConfigured, checkpointSources} = data;
+  const {day, zone, subjects, planReleased, reviewOpen, reviewProjects, weekdaysConfigured, checkpointSources} = data;
   const tasks = data.tasks.map(mapTask), topics = data.topics.map(mapTopic), entries = data.entries.map(mapStudy);
   const range = dayBounds(day, ownerZone({timeZone:zone}));
   const saved = entries.filter(item => item.status === 'saved').map(item => ({
@@ -30,7 +30,7 @@ function adaptDay(data: WireSnapshot, now: Date) {
       [{start: interval.start, end: interval.end, kind: interval.kind}]),
   }));
   return {
-    day, zone, subjects, planReleased, reviewOpen, weekdaysConfigured, checkpointSources,
+    day, zone, subjects, planReleased, reviewOpen, reviewProjects, weekdaysConfigured, checkpointSources,
     blocks: data.blocks.map(mapBlock), entries, active: data.active ? mapStudy(data.active) : null,
     tasks, topics, closed: data.closed === true, answered: 0,
     logged: Math.max(0,loggedMinutes(saved,range,zone,now.toISOString()).minutes),

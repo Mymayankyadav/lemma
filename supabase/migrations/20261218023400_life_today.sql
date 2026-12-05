@@ -1,3 +1,28 @@
+-- Life's provider-specific projections are separate from owner-editable rows.
+create table lemma_life.sync_activity_metadata (
+  user_id uuid not null,
+  activity_id uuid not null,
+  external_url text check (char_length(external_url) <= 500),
+  schedule_precision text check (schedule_precision in ('exact','date','unknown')),
+  primary key (user_id,activity_id),
+  foreign key (user_id,activity_id) references public.life_activity_items(user_id,id) on delete cascade
+);
+create table lemma_life.sync_mail_metadata (
+  user_id uuid not null,
+  message_id uuid not null,
+  sender text check (char_length(sender) <= 120),
+  important boolean not null default false,
+  primary key (user_id,message_id),
+  foreign key (user_id,message_id) references public.life_mail_messages(user_id,id) on delete cascade
+);
+alter table lemma_life.sync_activity_metadata enable row level security;
+alter table lemma_life.sync_mail_metadata enable row level security;
+create policy life_sync_activity_owner on lemma_life.sync_activity_metadata for select to authenticated
+  using (user_id = (select lemma_life.first_party_owner()));
+create policy life_sync_mail_owner on lemma_life.sync_mail_metadata for select to authenticated
+  using (user_id = (select lemma_life.first_party_owner()));
+grant select on lemma_life.sync_activity_metadata,lemma_life.sync_mail_metadata to authenticated;
+
 -- Keep the original home_summary() signature, visibility and study fields.
 create function lemma_life.home_card()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -16,9 +41,11 @@ begin
         and a.occurred_at between statement_timestamp() - interval '7 days' and statement_timestamp() + interval '7 days'
       order by a.occurred_at desc,a.id limit 1)
     union all
-    (select 2,a.kind,a.id,a.title,a.summary,a.occurred_at,null::integer,to_jsonb(a)->>'schedule_precision'
-      from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
-        and a.kind in ('seminar','deadline') and (to_jsonb(a)->>'schedule_precision') is distinct from 'unknown'
+    (select 2,a.kind,a.id,a.title,a.summary,a.occurred_at,null::integer,meta.schedule_precision
+      from public.life_activity_items a left join lemma_life.sync_activity_metadata meta
+        on (meta.user_id,meta.activity_id)=(a.user_id,a.id)
+      where a.user_id = owner_id and not a.dismissed
+        and a.kind in ('seminar','deadline') and meta.schedule_precision is distinct from 'unknown'
         and a.expires_at > statement_timestamp()
         and a.occurred_at between statement_timestamp() and statement_timestamp() + interval '7 days'
       order by a.occurred_at,a.id limit 1)
@@ -26,9 +53,9 @@ begin
     (select 3,'mail',a.id,a.title,''::text,a.occurred_at,null::integer,null::text
       from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
         and a.kind = 'mail' and a.expires_at > statement_timestamp()
-        and not exists (select from public.life_mail_messages m join public.life_sources s
-          on (s.user_id,s.id)=(m.user_id,m.source_id) where (m.user_id,m.dedupe_key)=(a.user_id,a.dedupe_key)
-            and s.kind='gmail' and not coalesce((to_jsonb(m)->>'important')::boolean,true))
+        and not exists (select from public.life_mail_messages m join lemma_life.sync_mail_metadata meta
+          on (meta.user_id,meta.message_id)=(m.user_id,m.id)
+          where (m.user_id,m.dedupe_key)=(a.user_id,a.dedupe_key) and not meta.important)
         and a.occurred_at between statement_timestamp() - interval '7 days' and statement_timestamp()
       order by a.occurred_at desc,a.id limit 1)
     union all
@@ -167,10 +194,43 @@ as $$
   )
   from project_json p cross join resume_json r;
 $$;
+-- Compact default-round preview. Use the existing owner deck tree and ranked
+-- queue so the order and eligibility match Review without transferring card bodies.
+create function lemma_life.today_review_projects()
+returns jsonb language sql stable security invoker set search_path = '' as $$
+  with decks as materialized (
+    select d.item as deck from public.deck_tree() d(item)
+  ), eligible as (
+    select q.item->>'projectSlug' as slug,q.sequence
+    from public.review_items('{}',null,null,true,false) with ordinality q(item,sequence)
+    join decks d on d.deck->>'key' = 'project:' || (q.item->>'projectSlug')
+    where case when q.item->>'checkpointCode' is not null and exists (
+        select from jsonb_array_elements(d.deck->'children') c where (c->>'due')::integer > 0
+      ) then exists (
+        select from jsonb_array_elements(d.deck->'children') c
+        where (c->>'due')::integer > 0
+          and c->>'key' = 'cp:' || (q.item->>'projectSlug') || ':' || (q.item->>'checkpointCode')
+      ) else coalesce((d.deck->>'due')::integer,0) > 0 end
+    order by q.sequence
+    limit coalesce((select reviews_per_day from public.settings where user_id = auth.uid()),0)
+  )
+  select coalesce(jsonb_agg(slug order by sequence),'[]'::jsonb) from eligible
+$$;
+revoke all on function lemma_life.today_review_projects() from public,anon,authenticated,service_role;
+grant execute on function lemma_life.today_review_projects() to authenticated;
+
 -- With Life enabled Today reads its existing schedule and active focus as one snapshot.
 -- The function has the same owner RLS as the individual study reads.
 create function public.life_today_day(p_day date,p_zone text)
-returns jsonb language sql stable security invoker set search_path = '' as $$
+returns jsonb language plpgsql stable security invoker set search_path = '' as $$
+declare
+  plan_released boolean := false;
+begin
+  -- The planning rollout can be absent on an independently upgraded study stack.
+  if pg_catalog.to_regprocedure('public.lemma_plan_released()') is not null then
+    execute 'select public.lemma_plan_released()' into plan_released;
+  end if;
+  return (
   with owner_scope as (select lemma_life.first_party_owner() as id),
   bounds as (
     select p_day::timestamp at time zone p_zone as starts_at,
@@ -217,9 +277,10 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
     'subjects',coalesce((select jsonb_agg(jsonb_build_object('id',s.id,'name',s.name) order by s.position,s.id)
         from public.subjects s where s.user_id = o.id),'[]'::jsonb),
     'reviewOpen',exists(select 1 from public.review_runs r where r.user_id = o.id and r.status in ('running','paused')),
+    'reviewProjects',lemma_life.today_review_projects(),
     'weekdaysConfigured',coalesce((select (s.capacity->'weekday_minutes') <> 'null'::jsonb
       from public.settings s where s.user_id = o.id),false),
-    'planReleased',public.lemma_plan_released(),
+    'planReleased',plan_released,
     'checkpointSources',jsonb_build_object(
       'checkpoints',coalesce((select jsonb_agg(to_jsonb(c) order by c.position,c.id) from path_checkpoints c),'[]'::jsonb),
       'cpConcepts',coalesce((select jsonb_agg(jsonb_build_object('checkpoint_id',l.checkpoint_id,'concept_id',l.concept_id))
@@ -235,6 +296,8 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
       (select count(*) from public.checkpoints c join public.projects p on (p.user_id,p.id) = (c.user_id,c.project_id)
         where c.user_id = o.id and c.status <> 'demonstrated' and c.due_on < p_day)
     ) end from owner_scope o
+  );
+end
 $$;
 revoke all on function public.life_today_day(date,text) from public,anon,authenticated,service_role;
 grant execute on function public.life_today_day(date,text) to authenticated;

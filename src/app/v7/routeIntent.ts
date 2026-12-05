@@ -42,7 +42,9 @@ export function useRouteIntent(enabled:boolean){
   const settings=()=>cache.fetchQuery({queryKey:['settings'],queryFn:()=>api.getSettings()});
   const speculative=(read:Promise<unknown>)=>{void read.catch(()=>undefined);};
   switch(path){
-   case '/':void cache.prefetchQuery({queryKey:['home'],queryFn:()=>api.getHome()});break;
+   case '/':
+    if(mode!=='live'||!isFlagOn('life'))void cache.prefetchQuery({queryKey:['home'],queryFn:()=>api.getHome()});
+    break;
    case '/projects':
     void cache.prefetchQuery({queryKey:['projects'],queryFn:()=>api.listProjects()});
     void cache.prefetchQuery({queryKey:['decks'],queryFn:()=>api.getDeckTree()});
