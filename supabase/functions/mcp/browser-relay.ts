@@ -19,14 +19,25 @@ const timing: RelayTiming = {
   },
 };
 
-export async function waitForPhone<T>(poll: () => Promise<T | undefined>, milliseconds: number, signal: AbortSignal,
+export async function waitForPhone<T>(poll: (signal: AbortSignal) => Promise<T | undefined>, milliseconds: number, signal: AbortSignal,
   clock: RelayTiming = timing): Promise<T | undefined> {
   const deadline = clock.now() + milliseconds;
-  while (!signal.aborted && clock.now() < deadline) {
-    const result = await poll();
-    if (result !== undefined) return result;
-    const delay = Math.min(500,deadline-clock.now());
-    if (delay > 0) await clock.wait(delay,signal);
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(),milliseconds);
+  const observation = AbortSignal.any([signal,timeout.signal]);
+  try {
+    while (!observation.aborted && clock.now() < deadline) {
+      const result = await poll(observation);
+      const remaining = deadline - clock.now();
+      if (observation.aborted || remaining <= 0) break;
+      if (result !== undefined) return result;
+      await clock.wait(Math.min(500,remaining),observation);
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!timeout.signal.aborted) throw error;
+  } finally {
+    clearTimeout(timer);
   }
   signal.throwIfAborted();
   return undefined;
@@ -75,8 +86,8 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
     if (!validDeviceCommand(command)) {
       return lifeOutcome(await lifeRpc(db,'life_browser_release',{...rpc,p_completed_at:null,p_valid:false},signal));
     }
-    const result = await waitForPhone(async () => {
-      const next = await lifeRpc(db,'life_browser_poll',{p_owner:caller.owner,p_request_key:key},signal);
+    const result = await waitForPhone(async observation => {
+      const next = await lifeRpc(db,'life_browser_poll',{p_owner:caller.owner,p_request_key:key},observation);
       return next.state === 'pending' ? undefined : next;
     },wait,signal,clock);
     const observed = result?.result;

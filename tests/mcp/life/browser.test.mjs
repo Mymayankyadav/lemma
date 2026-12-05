@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import cmd from '../../../contracts/v1/device-command.fixtures.json' with {type:'json'};
 import results from '../../../contracts/v1/device-result.fixtures.json' with {type:'json'};
 import {validDeviceCommand, validDeviceResult, phoneBrowserArgs} from '../../../supabase/functions/mcp/browser-wire.ts';
-import {relayBrowser, requestLifeAccess} from '../../../supabase/functions/mcp/browser-relay.ts';
+import {relayBrowser, requestLifeAccess, waitForPhone} from '../../../supabase/functions/mcp/browser-relay.ts';
 import {sendLifeAccessNotice} from '../../../supabase/functions/push/life-access.ts';
 
 const caller = {owner:'90000000-0000-4000-8000-000000000001', client:'90000000-0000-4000-8000-000000000002',
@@ -92,6 +92,25 @@ test('waits are bounded for actions and next, and Stop closes the release', asyn
     const {db,tick}=dbFixture(fixture);
     assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps:[{click:'e1'}]},signal,tick),{code});
   }
+});
+
+test('phone polling aborts an in-flight request at the deadline and discards late replies', async () => {
+  const callerSignal = new AbortController().signal;
+  let observing;
+  const timedOut = await waitForPhone(signal => {
+    observing = signal;
+    return new Promise((_,reject) => signal.addEventListener('abort',() => reject(signal.reason),{once:true}));
+  },25,callerSignal);
+  assert.equal(timedOut,undefined);
+  assert.equal(observing.aborted,true);
+  assert.equal(callerSignal.aborted,false);
+
+  let clock = 0;
+  const late = await waitForPhone(async () => {
+    clock = 30_000;
+    return 'late result';
+  },20_000,callerSignal,{now:()=>clock,wait:()=>assert.fail('poll used up the wait')});
+  assert.equal(late,undefined);
 });
 
 test('a browser disconnect releases an audit without the aborted caller signal', async () => {

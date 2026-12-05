@@ -2,6 +2,7 @@
 begin;
 create temp table relay_test as select *,gen_random_uuid() as call_key,gen_random_uuid() as stopped_key,
   gen_random_uuid() as older_key,gen_random_uuid() as newer_key,
+  gen_random_uuid() as snapshot_key,gen_random_uuid() as fresh_key,
   '99000000-0000-4000-8000-000000000001'::uuid as phone,'99000000-0000-4000-8000-000000000002'::uuid as browser
   from life_test.security_chat;
 grant select on relay_test to service_role,authenticated;
@@ -16,7 +17,8 @@ insert into public.life_grants(user_id,request_id,client_id,scope,generation,iss
 create function pg_temp.browser_begin(key uuid,op text,args jsonb)
 returns jsonb language sql as $$
   select public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
-    extract(epoch from now()+interval '2 minutes')::bigint,key,'browser_read',op,case when op <> 'attach' then browser end,args,20000)
+    extract(epoch from now()+interval '2 minutes')::bigint,key,
+    case when op = 'act' then 'browser_act' else 'browser_read' end,op,case when op <> 'attach' then browser end,args,20000)
   from relay_test
 $$;
 create function pg_temp.browser_release(key uuid)
@@ -71,6 +73,36 @@ insert into public.life_device_results(user_id,command_id,outcome,payload)
 set local role service_role;
 select life_test.ok(pg_temp.browser_release(newer_key)#>>'{value,session}' = browser::text,'the newest attachment is bound') from relay_test;
 select life_test.ok(pg_temp.browser_release(older_key)->>'code' = 'expired','a late attach cannot overwrite a newer binding') from relay_test;
+select life_test.ok(pg_temp.browser_begin(snapshot_key,'snapshot','{}') ? 'command','queue the first snapshot') from relay_test;
+reset role;
+insert into public.life_device_results(user_id,command_id,outcome,payload)
+  select b.user_id,b.command_id,'done',jsonb_build_object('kind','snapshot','document',
+    jsonb_build_object('session_id',b.session_id,'snapshot_ref','old-snapshot','summary','Fixture snapshot',
+      'targets','[{"target_ref":"target-fixture","kind":"button","label":"Fixture button"}]'::jsonb))
+  from lemma_life.browser_calls b join relay_test f on (f.owner,f.snapshot_key) = (b.user_id,b.request_key);
+set local role service_role;
+select life_test.ok(pg_temp.browser_release(snapshot_key)#>>'{value,payload,document,targets,0,target_ref}' = 'e1',
+  'the released snapshot gives an action-compatible reference for an opaque phone target') from relay_test;
+select life_test.ok(pg_temp.browser_begin(fresh_key,'next','{}') ? 'command','queue the next snapshot') from relay_test;
+reset role;
+insert into public.life_device_results(user_id,command_id,outcome,payload)
+  select b.user_id,b.command_id,'done',jsonb_build_object('kind','snapshot','document',
+    jsonb_build_object('session_id',b.session_id,'snapshot_ref','new-snapshot','summary','Fixture snapshot',
+      'targets','[{"target_ref":"field-fixture","kind":"field","label":"Sample theme",
+        "choices":[{"option_ref":"option-fixture","label":"Paper"}]}]'::jsonb))
+  from lemma_life.browser_calls b join relay_test f on (f.owner,f.fresh_key) = (b.user_id,b.request_key);
+set local role service_role;
+select life_test.ok(pg_temp.browser_release(fresh_key)#>'{value,payload,document,targets,0}' =
+  '{"target_ref":"e2","kind":"field","label":"Sample theme","choices":[{"option_ref":"option-fixture","label":"Paper"}]}',
+  'a fresh snapshot assigns a new handle and preserves the phone option reference') from relay_test;
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'act','{"steps":[{"kind":"click","target_ref":"e1"}]}')->>'code' = 'stale_ref',
+  'an action for an earlier snapshot cannot target the current page');
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'act',
+  '{"steps":[{"kind":"select","target_ref":"e2","option_ref":"option-fixture"}]}')#>'{command,args}' =
+  '{"snapshot_ref":"new-snapshot","steps":[{"kind":"select","target_ref":"field-fixture","option_ref":"option-fixture"}]}',
+  'the selected option and original target go to the phone with the verified snapshot');
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'act','{"steps":[{"kind":"click","target_ref":"e2"}]}')->>'code' = 'stale_ref',
+  'one action batch consumes the snapshot binding');
 select life_test.ok(pg_temp.browser_begin(stopped_key,'tabs','{}')#>>'{command,kind}' = 'tabs','attached caller queues read') from relay_test;
 reset role;
 insert into public.life_device_results(user_id,command_id,outcome,payload)
@@ -85,4 +117,4 @@ select life_test.ok(pg_temp.browser_release(stopped_key)->>'code' = 'expired','S
 select life_test.ok((select count(*) from public.life_grant_uses a where a.request_key = f.stopped_key and a.decision = 'denied')=1,
   'Stop denial still has a transaction receipt') from relay_test f;
 rollback;
-\echo OS-L18 browser attach, expiry, release audit and Stop passed
+\echo OS-L18 browser attach, snapshot references, expiry, release audit and Stop passed
