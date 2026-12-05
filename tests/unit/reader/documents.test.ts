@@ -1,0 +1,455 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import {
+  CRASH_TIME_FACTOR,
+  EXPLAINED_TIME_FACTOR,
+  MAX_READER_BLOCKS,
+  MAX_READER_SECTIONS,
+  MAX_SOURCE_FILE_BYTES,
+  parseReaderDocument,
+  parseReaderPdf,
+} from '../../../src/reader/doc'
+import type { ReaderBlock, ReaderDocument, ReaderInline, ReaderSection } from '../../../src/reader/doc'
+
+const fixture = (name: string) => readFileSync('tests/fixtures/reader/' + name)
+const file = (name: string, data: BlobPart = new Uint8Array(fixture(name))) => new File([data], name)
+const pdf = () => JSON.parse(fixture('pdf-text-outline.json').toString())
+
+function* sections(document: ReaderDocument | ReaderSection[]): Generator<ReaderSection> {
+  for (const section of Array.isArray(document) ? document : document.sections) {
+    yield section
+    yield* sections(section.children)
+  }
+}
+
+function* blocks(contents: ReaderBlock[]): Generator<ReaderBlock> {
+  for (const block of contents) {
+    yield block
+    if ('blocks' in block && block.blocks) yield* blocks(block.blocks)
+    if (block.type === 'list') for (const item of block.items) yield* blocks(item)
+  }
+}
+
+const allBlocks = (document: ReaderDocument) =>
+  [...sections(document)].flatMap((section) => [...blocks(section.blocks)])
+
+function allInlines(document: ReaderDocument): ReaderInline[] {
+  function flatten(content: ReaderInline[]): ReaderInline[] {
+    return content.flatMap((inline) =>
+      'content' in inline && inline.content ? [inline, ...flatten(inline.content)] : [inline],
+    )
+  }
+  return allBlocks(document).flatMap((block) =>
+    'content' in block ? flatten(block.content) : block.type === 'figure' ? flatten(block.caption) : [],
+  )
+}
+
+function assertTarget(document: ReaderDocument, key: string, type: ReaderBlock['type']) {
+  const target = document.references[key]
+  expect(target, key).toBeDefined()
+  const section = [...sections(document)].find((section) => section.id === target.sectionId)
+  expect(section, key).toBeDefined()
+  const block = [...blocks(section!.blocks)].find((block) => block.id === target.blockId)
+  expect(block?.type, key).toBe(type)
+  return block!
+}
+
+describe('Reader documents', () => {
+  it('builds a LaTeX tree with numbered theorems, displays, forward references, macros, and real content blocks', async () => {
+    const doc = await parseReaderDocument(file('article.tex'))
+    expect(doc.format).toBe('latex')
+    expect(doc.title).toBe('A Small Book of Spaces')
+    expect(doc.sections.map((section) => [section.kind, section.title])).toEqual([
+      ['part', 'Spaces'],
+      ['other', 'Bibliography'],
+    ])
+    const metric = doc.sections[0].children[0]
+    expect(metric).toMatchObject({ kind: 'section', number: '1', label: 'sec:spaces' })
+    expect(metric.children[0].children[0].title).toBe('Examples')
+    expect(assertTarget(doc, 'thm:triangle', 'theorem')).toMatchObject({
+      kind: 'theorem',
+      number: '1.1',
+      title: 'Triangle inequality',
+      blocks: expect.arrayContaining([expect.objectContaining({ type: 'proof', title: 'Direct proof' })]),
+    })
+    expect(assertTarget(doc, 'lem:point', 'theorem')).toMatchObject({ kind: 'lemma', number: '1.2' })
+    expect(assertTarget(doc, 'lem:new', 'theorem')).toMatchObject({ number: '2.1' })
+    expect(assertTarget(doc, 'def:distance', 'theorem')).toMatchObject({ kind: 'definition', number: '1' })
+    expect(allBlocks(doc).find((block) => block.type === 'theorem' && block.kind === 'remark')).toMatchObject({
+      number: undefined,
+    })
+    expect(assertTarget(doc, 'eq:triangle', 'equation')).toMatchObject({
+      tex: String.raw`\dist(x,z)\leq \dist(x,y)+\dist(y,z)`,
+      number: '1',
+      label: 'eq:triangle',
+    })
+    const align = assertTarget(doc, 'eq:last', 'equation')
+    expect(align).toMatchObject({
+      rows: [{ number: '2', label: 'eq:first' }, { number: undefined }, { number: '3', label: 'eq:last' }],
+    })
+    expect(doc.references['eq:last']).toMatchObject({ row: 2 })
+    expect(doc.references['(3)']).toEqual(doc.references['eq:last'])
+    expect(assertTarget(doc, 'eq:multi', 'equation')).toMatchObject({ number: '4' })
+    expect(allBlocks(doc).filter((block) => block.type === 'equation' && !block.number)).toHaveLength(3)
+    expect(doc.macros).toEqual({
+      '\\RR': '\\mathbf{R}',
+      '\\norm': '\\lVert #1\\rVert',
+      '\\dist': '\\operatorname{dist}',
+      '\\argmin': '\\operatorname*{arg\\,min}',
+      '\\zero': '0',
+    })
+    expect(assertTarget(doc, 'Fig. 1', 'figure')).toMatchObject({ image: 'figures/path.png' })
+    expect(assertTarget(doc, 'tab:distances', 'table')).toMatchObject({
+      rows: [
+        [[{ type: 'text', text: 'Point' }], [{ type: 'text', text: 'Distance' }]],
+        [[{ type: 'math', tex: 'x' }], [{ type: 'math', tex: '0' }]],
+      ],
+    })
+    expect(doc.references['tab:caption']).toEqual(doc.references['tab:distances'])
+    expect(assertTarget(doc, 'cite:sample', 'paragraph')).toBeDefined()
+    for (const type of ['footnote', 'list', 'quote', 'code'])
+      expect(allBlocks(doc).some((block) => block.type === type)).toBe(true)
+    const inlines = allInlines(doc)
+    expect(inlines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'reference',
+          key: 'thm:triangle',
+          text: 'Theorem 1.1',
+          target: doc.references['thm:triangle'],
+        }),
+        expect.objectContaining({
+          type: 'reference',
+          key: 'eq:triangle',
+          text: '(1)',
+          target: doc.references['eq:triangle'],
+        }),
+        expect.objectContaining({
+          type: 'reference',
+          key: 'fig:path',
+          text: 'Figure 1',
+          target: doc.references['fig:path'],
+        }),
+        expect.objectContaining({
+          type: 'reference',
+          key: 'sec:spaces',
+          text: '1',
+          target: doc.references['sec:spaces'],
+        }),
+        expect.objectContaining({
+          type: 'reference',
+          key: 'tab:caption',
+          text: 'Table 1',
+          target: doc.references['tab:caption'],
+        }),
+        expect.objectContaining({ type: 'reference', key: 'sample', text: '[Sample]' }),
+        expect.objectContaining({ type: 'link', href: 'https://example.org/a%20b' }),
+        expect.objectContaining({ type: 'emphasis' }),
+        expect.objectContaining({ type: 'strong' }),
+        { type: 'text', text: '\\unknowncommand{visible {nested} text}' },
+      ]),
+    )
+    expect(doc.warnings).toEqual(['Unknown LaTeX command \\unknowncommand.'])
+  })
+
+  it('resolves references inside TeX and preserves optional macro arguments and unknown math commands', async () => {
+    const source = String.raw`
+\documentclass{article}
+\newcommand{\field}[1][R]{\mathbb{#1}}
+\begin{document}
+\section{A section}\label{sec:a}
+Text $\field,\field[C],\unknownmath{x}$.
+\begin{equation*} z=\ref{sec:a}+\eqref{eq:later}\end{equation*}
+\begin{equation}\label{eq:later}z=2\end{equation}
+\end{document}`
+    const doc = await parseReaderDocument(file('math.tex', source))
+    expect(doc.macros['\\field']).toBe('\\mathbb{#1}')
+    expect(allInlines(doc)).toContainEqual({ type: 'math', tex: '\\field{R},\\field{C},\\unknownmath{x}' })
+    expect(allBlocks(doc)).toContainEqual(
+      expect.objectContaining({ type: 'equation', tex: 'z=\\text{1}+\\text{(1)}' }),
+    )
+    expect(doc.warnings).toEqual(['Unknown LaTeX command \\unknownmath.'])
+  })
+
+  it('preserves wrapped inline TeX, caption labels, and unknown figure content', async () => {
+    const source = String.raw`
+\documentclass{article}
+\begin{document}
+A number $a +
+b$ from another \(c
+ + d\). See \autoref{fig:inside}.
+\begin{figure}
+\centering
+\unknowndiagram{Preserved diagram}
+\caption{A diagram\label{fig:inside}}
+\end{figure}
+\end{document}`
+    const doc = await parseReaderDocument(file('float.tex', source))
+    expect(allInlines(doc)).toContainEqual({ type: 'math', tex: 'a +\nb' })
+    expect(allInlines(doc)).toContainEqual({ type: 'math', tex: 'c\n + d' })
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({ type: 'reference', key: 'fig:inside', text: 'Figure 1' }),
+    )
+    expect(assertTarget(doc, 'fig:inside', 'figure')).toMatchObject({
+      number: '1',
+      caption: [{ type: 'text', text: 'A diagram' }],
+      body: [{ type: 'text', text: '\\unknowndiagram{Preserved diagram}' }],
+    })
+    expect(doc.warnings).toEqual(['Unknown LaTeX command \\unknowndiagram.'])
+  })
+
+  it('materializes section, proof, and theorem titles after resolving forward references', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'titles.tex',
+        String.raw`
+\documentclass{article}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\begin{document}
+\section{Around \autoref{thm:a}}
+\begin{proof}[Proof of \autoref{thm:a}] First prove it. \end{proof}
+\begin{lemma}[Supports \autoref{thm:a}] A technical fact. \end{lemma}
+\begin{theorem}\label{thm:a} A result. \end{theorem}
+\end{document}`,
+      ),
+    )
+    expect(doc.sections[0].title).toBe('Around Theorem 1')
+    expect(allBlocks(doc)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'proof', title: 'Proof of Theorem 1' }),
+        expect.objectContaining({ type: 'theorem', title: 'Supports Theorem 1' }),
+      ]),
+    )
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('selects the LaTeX main file and expands relative ZIP includes up to a missing file', async () => {
+    const doc = await parseReaderDocument(file('two-files.zip'))
+    expect(doc.sections[0], doc.warnings.join(' ')).toMatchObject({
+      title: 'Archive',
+      children: [{ title: 'Sets', label: 'sec:sets' }],
+    })
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: 'sec:sets',
+        text: '1.1',
+        target: doc.references['sec:sets'],
+      }),
+    )
+    expect(doc.warnings).toEqual(['Missing or invalid LaTeX include: missing'])
+  })
+
+  it('expands gzip and ustar, resolves a .bbl and image, and warns on recursive includes', async () => {
+    const doc = await parseReaderDocument(file('book.tar.gz'))
+    expect(doc.sections[0], doc.warnings.join(' ')).toMatchObject({
+      title: 'Collected papers',
+      children: [{ title: 'Partial results' }],
+    })
+    expect(assertTarget(doc, 'fig:dot', 'figure')).toMatchObject({ image: 'book/figures/dot.png' })
+    expect(assertTarget(doc, 'principle:end', 'theorem')).toMatchObject({
+      kind: 'theorem',
+      name: 'Principle',
+      number: '1',
+    })
+    expect(doc.assets['book/figures/dot.png']).toMatchObject({ mediaType: 'image/png' })
+    expect(doc.assets['book/figures/dot.png'].bytes.slice(0, 4)).toEqual(new Uint8Array([137, 80, 78, 71]))
+    expect(assertTarget(doc, 'cite:outer', 'paragraph')).toBeDefined()
+    expect(doc.warnings).toEqual(['Cyclic LaTeX include: book/paper.tex'])
+  })
+
+  it('follows EPUB spine and nav, keeps MathML and links, and sanitizes XHTML', async () => {
+    const doc = await parseReaderDocument(file('book.epub'))
+    expect(doc.title, doc.warnings.join(' ')).toBe('Mathematics from EPUB')
+    expect(doc.sections).toHaveLength(1)
+    expect(doc.sections[0]).toMatchObject({ kind: 'part', title: 'Algebra', number: 'I' })
+    const [chapter, last] = doc.sections[0].children
+    expect(chapter).toMatchObject({ kind: 'chapter', title: 'First chapter' })
+    expect(last).toMatchObject({ kind: 'chapter', title: 'Last chapter' })
+    expect(chapter.children[0].title).toBe('A smaller section')
+    expect(chapter.children[0].children[0]).toMatchObject({
+      title: 'A small detail',
+      blocks: expect.arrayContaining([
+        expect.objectContaining({
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Text inside a navigation anchor.' }],
+        }),
+      ]),
+    })
+    const child = assertTarget(doc, 'EPUB/text/first.xhtml#small', 'heading')
+    expect(child.id).toBe(chapter.children[0].blocks[0].id)
+    const heading = assertTarget(doc, 'EPUB/text/first.xhtml#whole', 'heading')
+    expect(heading.id).toBe(chapter.blocks[0].id)
+    expect(heading).toMatchObject({
+      content: expect.arrayContaining([
+        expect.objectContaining({ type: 'mathml', mathml: expect.stringContaining('<mi>V</mi>') }),
+        { type: 'text', text: ' and its applications' },
+      ]),
+    })
+    expect(doc.sections[0].children).toHaveLength(2)
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({ type: 'mathml', mathml: expect.stringContaining('<mi>x</mi>') }),
+    )
+    expect(allBlocks(doc)).toContainEqual(
+      expect.objectContaining({ type: 'equation', mathml: expect.stringContaining('<mn>2</mn>') }),
+    )
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: 'EPUB/text/second.xhtml#finish',
+        text: 'the end',
+        target: doc.references['EPUB/text/second.xhtml#finish'],
+      }),
+    )
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: 'EPUB/text/first.xhtml#begin',
+        text: 'a',
+        target: doc.references['EPUB/text/first.xhtml#begin'],
+        content: [expect.objectContaining({ type: 'mathml', mathml: expect.stringContaining('<mi>a</mi>') })],
+      }),
+    )
+    expect(assertTarget(doc, 'EPUB/text/first.xhtml#fn', 'footnote')).toBeDefined()
+    const listNote = assertTarget(doc, 'EPUB/text/first.xhtml#list-fn', 'footnote')
+    expect(listNote).toMatchObject({
+      blocks: [
+        expect.objectContaining({ type: 'paragraph', content: [{ type: 'text', text: 'Another footnote.' }] }),
+      ],
+    })
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: 'EPUB/text/first.xhtml#list-fn',
+        target: doc.references['EPUB/text/first.xhtml#list-fn'],
+      }),
+    )
+    expect(assertTarget(doc, 'EPUB/text/first.xhtml#formula-figure', 'figure')).toMatchObject({
+      caption: [{ type: 'text', text: 'A formula diagram.' }],
+      blocks: [expect.objectContaining({ type: 'equation', mathml: expect.stringContaining('<mi>z</mi>') })],
+    })
+    expect(assertTarget(doc, 'Fig. 1.1', 'figure')).toMatchObject({ image: 'EPUB/images/dot.png', alt: 'Dot' })
+    const json = JSON.stringify(doc)
+    expect(json).not.toMatch(/UNWANTED|javascript:|onload/)
+    expect(json).toContain('Unsafe address')
+    expect(Object.keys(doc.assets)).toEqual(['EPUB/images/dot.png'])
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('parses Markdown headings, figures, notes, tables and math outside code fences', async () => {
+    const doc = await parseReaderDocument(file('book.md'))
+    expect(doc.sections[0]).toMatchObject({
+      title: 'Foundations',
+      number: '1',
+      children: [{ title: 'Notes', number: '1.1' }],
+    })
+    expect(allBlocks(doc)).toContainEqual(
+      expect.objectContaining({ type: 'equation', tex: '\\int_0^1 x\\,dx = \\frac{1}{2}' }),
+    )
+    expect(allInlines(doc)).toContainEqual({ type: 'math', tex: 'e^{i\\pi}+1=0' })
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: '#11-notes',
+        target: doc.references['§1.1'],
+      }),
+    )
+    expect(allBlocks(doc)).toContainEqual(
+      expect.objectContaining({ type: 'code', language: 'text', text: '# Not a heading\n$$not math$$' }),
+    )
+    expect(allBlocks(doc).map((block) => block.type)).toEqual(
+      expect.arrayContaining(['heading', 'paragraph', 'equation', 'quote', 'list', 'table', 'figure', 'footnote']),
+    )
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('uses PDF outline order and physical ranges and indexes printed theorem, equation and figure numbers', async () => {
+    const doc = await parseReaderPdf(pdf())
+    expect(doc.sections.map((section) => [section.title, section.pageFrom, section.pageTo])).toEqual([
+      ['Foundations', 1, 2],
+      ['Limits', 3, 3],
+    ])
+    expect(doc.sections[0].children.map((section) => [section.title, section.pageFrom, section.pageTo])).toEqual([
+      ['Compactness', 1, 2],
+      ['Sequences', 2, 2],
+    ])
+    expect(assertTarget(doc, '§1.1', 'heading')).toMatchObject({ page: 1 })
+    expect(assertTarget(doc, 'Theorem 1.1', 'theorem')).toMatchObject({ title: 'Finite subcover', number: '1.1' })
+    expect(assertTarget(doc, 'Definition 1.4', 'theorem')).toMatchObject({ kind: 'definition', page: 2 })
+    expect(assertTarget(doc, 'Lemma 1.5', 'theorem')).toMatchObject({ kind: 'lemma' })
+    expect(assertTarget(doc, '(1.2)', 'equation')).toMatchObject({ text: 'x + y = z', number: '1.2' })
+    expect(assertTarget(doc, 'Fig. 1.3', 'figure')).toMatchObject({
+      caption: [{ type: 'text', text: 'A cover of the unit interval.' }],
+    })
+  })
+
+  it('finds numbered PDF sections without an outline', async () => {
+    const doc = await parseReaderPdf({ ...pdf(), outline: [] })
+    expect(doc.sections[0]).toMatchObject({
+      kind: 'chapter',
+      title: 'Foundations',
+      children: [{ kind: 'section', title: 'Compactness' }, { title: 'Sequences' }],
+    })
+    expect(doc.sections[1]).toMatchObject({ title: 'Limits', pageFrom: 3, pageTo: 3 })
+  })
+
+  it('estimates original minutes by words and displayed equations, with independent section estimates', async () => {
+    const doc = await parseReaderDocument(
+      file('time.md', '# Title\n\nTwo words.\n\n$$x=1$$\n\n## Child\n\nAnother paragraph.'),
+    )
+    const [root] = doc.sections
+    expect(root.words).toBe(3)
+    expect(root.minutes.original).toBe(3 / 200 + 0.5)
+    expect(root.minutes.explained).toBe(root.minutes.original * EXPLAINED_TIME_FACTOR)
+    expect(CRASH_TIME_FACTOR).toBe(0.1)
+    expect(root.minutes.crash).toBe(root.minutes.original * CRASH_TIME_FACTOR)
+    expect(root.children[0].minutes.original).toBe(3 / 200)
+  })
+
+  it('limits input bytes, sections and blocks and returns structures with warnings', async () => {
+    const oversized = file('oversized.md', 'not read')
+    Object.defineProperty(oversized, 'size', { value: MAX_SOURCE_FILE_BYTES + 1 })
+    await expect(parseReaderDocument(oversized)).resolves.toMatchObject({
+      sections: [],
+      warnings: ['Reader input exceeds 50 MB.'],
+    })
+    const cappedSections = await parseReaderDocument(
+      file('many.md', '# Heading\n'.repeat(MAX_READER_SECTIONS + 2)),
+    )
+    expect(cappedSections.sections).toHaveLength(MAX_READER_SECTIONS)
+    expect(cappedSections.warnings).toContain('Reader section limit reached (5,000).')
+    const cappedBlocks = await parseReaderPdf({
+      hasText: true,
+      pageCount: 1,
+      outline: [],
+      pages: [{ page: 1, label: '1', body: 'x = y (1)\n'.repeat(MAX_READER_BLOCKS + 2) }],
+    })
+    expect(cappedBlocks.sections[0].blocks).toHaveLength(MAX_READER_BLOCKS)
+    expect(cappedBlocks.warnings).toContain('Reader block limit reached (200,000).')
+  }, 20_000)
+
+  it('warns without throwing for seeded truncations and junk across the file formats', async () => {
+    let seed = 0xe310
+    const random = (n: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+      return seed % n
+    }
+    let warnings = 0
+    const names = ['article.tex', 'two-files.zip', 'book.tar.gz', 'book.epub', 'book.md']
+    for (const name of names) {
+      const original = fixture(name)
+      for (let trial = 0; trial < 10; trial++) {
+        const truncated = new Uint8Array(original.subarray(0, random(original.length)))
+        const junk = Uint8Array.from({ length: 1 + random(80) }, () => random(256))
+        for (const bytes of [truncated, junk]) {
+          const result = await parseReaderDocument(file(name, bytes as Uint8Array<ArrayBuffer>))
+          expect(Array.isArray(result.sections)).toBe(true)
+          expect(result.warnings.every((warning) => typeof warning === 'string')).toBe(true)
+          warnings += Number(result.warnings.length > 0)
+        }
+      }
+    }
+    expect(warnings).toBeGreaterThan(60)
+  }, 20_000)
+})

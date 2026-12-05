@@ -1,0 +1,160 @@
+const commandPattern = /\\([A-Za-z@]+\*?|[^\n])/y
+
+export class TexCursor {
+  index = 0
+  #lastBrace?: number
+  #lastBracket?: number
+  readonly #lastMath = new Map<string, number>()
+
+  constructor(readonly source: string) {}
+
+  command(): string | undefined {
+    commandPattern.lastIndex = this.index
+    const match = commandPattern.exec(this.source)
+    if (!match) return
+    this.index += match[0].length
+    return match[1]
+  }
+
+  argument(open: '{' | '[' = '{'): string | undefined {
+    let start = this.index
+    while (/\s/.test(this.source[start] ?? '')) start++
+    if (this.source[start] !== open) return
+    const close = open === '{' ? '}' : ']'
+    const last =
+      open === '{'
+        ? (this.#lastBrace ??= this.source.lastIndexOf(close))
+        : (this.#lastBracket ??= this.source.lastIndexOf(close))
+    if (last <= start) return
+    let depth = 1
+    let braces = 0
+    for (let end = start + 1; end <= last; end++) {
+      const character = this.source[end]
+      if (character === '\\') {
+        end++
+        continue
+      }
+      if (open === '[') {
+        if (character === '{') braces++
+        if (character === '}') braces = Math.max(0, braces - 1)
+        if (braces) continue
+      }
+      if (character === open && ++depth > 100) return
+      if (character === close && --depth === 0) {
+        this.index = end + 1
+        return this.source.slice(start + 1, end)
+      }
+    }
+  }
+
+  math(delimiter: string, inline = false): string | undefined {
+    const start = this.index
+    let last = this.#lastMath.get(delimiter)
+    if (last === undefined) {
+      last = this.source.lastIndexOf(delimiter)
+      this.#lastMath.set(delimiter, last)
+    }
+    for (let i = start; i <= last; i++) {
+      if (inline && this.source[i] === '\n') {
+        let next = i + 1
+        while (this.source[next] === ' ' || this.source[next] === '\t') next++
+        if (this.source[next] === '\n') return
+      }
+      if (this.source.startsWith(delimiter, i)) {
+        this.index = i + delimiter.length
+        return this.source.slice(start, i)
+      }
+      if (this.source[i] === '\\') i++
+    }
+  }
+
+  verbatim(): string | undefined {
+    const delimiter = this.source[this.index]
+    if (!delimiter || /\s/.test(delimiter)) return
+    const close = this.source.indexOf(delimiter, this.index + 1)
+    const end = this.source.indexOf('\n', this.index + 1)
+    if (close < 0 || (end >= 0 && end < close)) return
+    const text = this.source.slice(this.index + 1, close)
+    this.index = close + 1
+    return text
+  }
+
+  environment(name: string, verbatim = false): { text: string; closed: boolean } {
+    const start = this.index
+    let depth = 1
+    const pattern = verbatim
+      ? /\\(end)\s*\{([^{}\n]+)\}/g
+      : /\\(begin|end)\s*\{([^{}\n]+)\}|\\(?:[A-Za-z@]+\*?|[^\n])/g
+    pattern.lastIndex = start
+    for (let match = pattern.exec(this.source); match; match = pattern.exec(this.source)) {
+      if (match[2] !== name) continue
+      depth += match[1] === 'begin' ? 1 : -1
+      if (depth) continue
+      this.index = pattern.lastIndex
+      return { text: this.source.slice(start, match.index), closed: true }
+    }
+    this.index = this.source.length
+    return { text: this.source.slice(start), closed: false }
+  }
+}
+
+export const verbatimEnvs = new Set(['verbatim', 'verbatim*', 'lstlisting', 'minted'])
+
+/** Strip comments while leaving literal code and URL arguments intact. */
+export function cleanTex(source: string): string {
+  const files = source.replace(/\r\n?/g, '\n').replace(/\u0000/g, '')
+  const cursor = new TexCursor(files)
+  const pattern = /%[^\n]*(?:\n[ \t]*)?|\\([A-Za-z@]+\*?|[^\n])/g
+  const pieces: string[] = []
+  let start = 0
+  for (let match = pattern.exec(files); match; match = pattern.exec(files)) {
+    cursor.index = pattern.lastIndex
+    if (match[0][0] === '%') {
+      pieces.push(files.slice(start, match.index))
+      start = cursor.index
+    } else if (match[1] === 'begin') {
+      const name = cursor.argument()
+      if (name && verbatimEnvs.has(name)) cursor.environment(name, true)
+    } else if (match[1] === 'verb' || match[1] === 'verb*') {
+      cursor.verbatim()
+    } else if (match[1] === 'url' || match[1] === 'href') {
+      cursor.argument()
+    }
+    pattern.lastIndex = cursor.index
+  }
+  if (!start) return files
+  pieces.push(files.slice(start))
+  return pieces.join('')
+}
+
+type Separator = 'row' | 'cell' | 'item' | 'bibitem'
+
+/** Split at commands or delimiters at the outer brace and environment depth. */
+export function splitTex(source: string, separator: Separator): { text: string; separator?: string }[] {
+  const tokens = /\\(begin|end)\s*\{([^{}\n]+)\}|\\([A-Za-z@]+\*?|[^\n])|[{}&]/g
+  const parts: { text: string; separator?: string }[] = []
+  let braces = 0,
+    environments = 0,
+    start = 0
+  for (let match = tokens.exec(source); match; match = tokens.exec(source)) {
+    if (match[0] === '{') braces++
+    else if (match[0] === '}') braces = Math.max(0, braces - 1)
+    else if (match[1] === 'begin') environments++
+    else if (match[1] === 'end') environments = Math.max(0, environments - 1)
+    else if (
+      !braces &&
+      !environments &&
+      ((separator === 'row' && match[3] === '\\') ||
+        (separator === 'cell' && match[0] === '&') ||
+        match[3] === separator)
+    ) {
+      const cursor = new TexCursor(source)
+      cursor.index = tokens.lastIndex
+      if (separator === 'row') cursor.argument('[')
+      parts.push({ text: source.slice(start, match.index), separator: source.slice(match.index, cursor.index) })
+      start = tokens.lastIndex = cursor.index
+    }
+  }
+  parts.push({ text: source.slice(start) })
+  return parts
+}
