@@ -11,9 +11,13 @@ import android.content.SharedPreferences;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -32,6 +36,7 @@ public class Reminders extends BroadcastReceiver {
     static final String ACTION_DO = "io.github.mymayankyadav.lemma.REMINDER_ACTION";
     private static final String PREFS = "lemma.reminders";
     private static final String DAILY_POLICY = "dailyPolicy";
+    private static final String CANDIDATES = "candidates";
     private static final String DELIVERIES = "deliveries";
     private static final long DELIVERY_HISTORY_MS = 48 * 3600_000L;
 
@@ -61,7 +66,7 @@ public class Reminders extends BroadcastReceiver {
 
     static synchronized int set(Context context, JSONArray items, JSONObject schedule) {
         SharedPreferences prefs = prefs(context);
-        JSONArray candidates = schedule == null ? null : schedule.optJSONArray("candidates");
+        JSONArray candidates = schedule == null ? null : schedule.optJSONArray(CANDIDATES);
         if (candidates != null) items = candidates;
         SessionStore.Session owner = items.length() == 0 ? null : SessionStore.load(context);
         String ownerId = owner == null ? "" : owner.ownerId;
@@ -72,6 +77,24 @@ public class Reminders extends BroadcastReceiver {
         }
         long now = System.currentTimeMillis();
         DeliveryBudget budget = new DeliveryBudget(prefs, candidates == null ? null : schedule, ownerId, now);
+        List<String> blocked = candidates == null || items.length() == 0 ? Collections.emptyList() : Channels.blocked(context);
+        JSONArray kept = select(items, ownerId, now, budget, blocked);
+        SharedPreferences.Editor update = prefs.edit().putString("items", kept.toString());
+        if (candidates == null) update.remove(DAILY_POLICY).remove(CANDIDATES);
+        else try {
+            update.putString(DAILY_POLICY, new JSONObject(schedule, new String[] {"maxPerDay", "zone"})
+                .put("ownerId", ownerId).toString());
+            if (items.length() > kept.length()) update.putString(CANDIDATES, items.toString());
+            else update.remove(CANDIDATES);
+        } catch (JSONException invalid) {
+            update.remove(DAILY_POLICY).remove(CANDIDATES);
+        }
+        update.apply();
+        rearm(context, now);
+        return kept.length();
+    }
+
+    private static JSONArray select(JSONArray items, String ownerId, long now, DeliveryBudget budget, List<String> blocked) {
         JSONArray kept = new JSONArray();
         Set<String> scheduled = new HashSet<>();
         for (int i = 0; i < items.length(); i++) {
@@ -80,21 +103,66 @@ public class Reminders extends BroadcastReceiver {
             String id = item.optString("id");
             long at = item.optLong("at", 0);
             if (id.isEmpty() || at <= now || scheduled.contains(id)) continue;
-            if(owner!=null)try{item.put("ownerId",owner.ownerId);}catch(JSONException invalid){continue;}
-            if (!budget.reserve(id, at, at)) continue;
+            if (!ownerId.isEmpty()) {
+                try {
+                    item.put("ownerId", ownerId);
+                } catch (JSONException invalid) {
+                    continue;
+                }
+            }
+            boolean muted = blocked.contains(Channels.forReminder(item.optString("channel")));
+            if (!budget.reserve(id, at, at, muted)) continue;
             scheduled.add(id);
             kept.put(item);
         }
-        SharedPreferences.Editor update = prefs.edit().putString("items", kept.toString());
-        if (candidates == null) update.remove(DAILY_POLICY);
-        else try {
-            update.putString(DAILY_POLICY, new JSONObject(schedule, new String[] {"maxPerDay", "zone"}).toString());
-        } catch (JSONException invalid) {
-            update.remove(DAILY_POLICY);
+        return kept;
+    }
+
+    /** If Android couldn't show an installed alarm, give its slot to the next candidate from the latest refresh. */
+    private static void replaceMissedAlarm(Context context, String owner, String id, long at) {
+        SharedPreferences prefs = prefs(context);
+        String raw = prefs.getString(CANDIDATES, null);
+        if (raw == null) return;
+        JSONObject policy = object(prefs.getString(DAILY_POLICY, "{}"));
+        if (!owner.equals(policy.optString("ownerId"))) return;
+        JSONArray installed = array(prefs.getString("items", "[]"));
+        JSONArray candidates = array(raw);
+        int current = indexOf(installed, id, at), missed = indexOf(candidates, id, at);
+        if (current < 0 || missed < 0) return;
+        // An inexact broadcast can arrive while its target is still in the future.
+        candidates.remove(missed);
+        installed.remove(current);
+        long now = System.currentTimeMillis();
+        DeliveryBudget budget = new DeliveryBudget(prefs, policy, owner, now);
+        Map<String, JSONObject> pending = new LinkedHashMap<>();
+        for (int i = 0; i < installed.length(); i++) {
+            JSONObject item = installed.optJSONObject(i);
+            if (item == null) continue;
+            String key = item.optString("id");
+            if (!budget.wasDelivered(key, item.optLong("at"))) pending.put(key, item);
         }
-        update.apply();
-        rearm(context, now);
-        return kept.length();
+        JSONArray selected = select(candidates, owner, now, budget, Channels.blocked(context));
+        List<JSONObject> additions = new ArrayList<>();
+        for (int i = 0; i < selected.length(); i++) {
+            JSONObject item = selected.optJSONObject(i);
+            String key = item.optString("id");
+            JSONObject active = pending.get(key);
+            // Leave other alarms alone, including a late broadcast Android may already have queued.
+            if (active != null && (active.optLong("at") <= now || active.optLong("at") == item.optLong("at"))) continue;
+            pending.put(key, item);
+            additions.add(item);
+        }
+        prefs.edit().putString("items", new JSONArray(pending.values()).toString())
+            .putString(CANDIDATES, candidates.toString()).apply();
+        for (JSONObject item : additions) arm(context, item);
+    }
+
+    private static int indexOf(JSONArray items, String id, long at) {
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item != null && id.equals(item.optString("id")) && at == item.optLong("at")) return i;
+        }
+        return -1;
     }
 
     /** Successful local deliveries share the same daily allowance as the pending alarms. */
@@ -102,6 +170,7 @@ public class Reminders extends BroadcastReceiver {
         private final int limit;
         private final SimpleDateFormat localDay;
         private final Map<String, Integer> usedByDay = new HashMap<>();
+        private final Map<String, Integer> mutedByDay = new HashMap<>();
         private final Set<String> delivered = new HashSet<>();
         private final JSONArray receipts = new JSONArray();
 
@@ -122,13 +191,20 @@ public class Reminders extends BroadcastReceiver {
             }
         }
 
-        boolean reserve(String id, long at, long deliveredAt) {
-            if (delivered.contains(occurrence(id, at))) return false;
+        boolean reserve(String id, long at, long deliveredAt, boolean muted) {
+            if (wasDelivered(id, at)) return false;
             String day = localDay.format(new Date(deliveredAt));
             int used = usedByDay.getOrDefault(day, 0);
-            if (used >= limit) return false;
-            usedByDay.put(day, used + 1);
+            // A muted alarm may be enabled before it fires. Keep it without crowding out another channel.
+            int pendingMuted = muted ? mutedByDay.getOrDefault(day, 0) : 0;
+            if (used + pendingMuted >= limit) return false;
+            if (muted) mutedByDay.put(day, pendingMuted + 1);
+            else usedByDay.put(day, used + 1);
             return true;
+        }
+
+        boolean wasDelivered(String id, long at) {
+            return delivered.contains(occurrence(id, at));
         }
 
         void record(SharedPreferences prefs, String ownerId, String id, long at, long deliveredAt) {
@@ -241,15 +317,22 @@ public class Reminders extends BroadcastReceiver {
         long at = item.optLong("at", 0), now = System.currentTimeMillis();
         DeliveryBudget budget = local && at > 0 && !item.optBoolean("snoozed", false)
             ? new DeliveryBudget(prefs, object(prefs.getString(DAILY_POLICY, "{}")), owner, now) : null;
-        if (budget != null && !budget.reserve(id, at, now)) return;
         String channel = Channels.forReminder(item.optString("channel"));
         NotificationManager notices = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (budget != null && (!notices.areNotificationsEnabled() || Channels.blocked(context).contains(channel))) return;
+        if (budget != null && budget.wasDelivered(id, at)) return;
+        if (budget != null && (!budget.reserve(id, at, now, false) || !notices.areNotificationsEnabled()
+                || Channels.blocked(context).contains(channel))) {
+            replaceMissedAlarm(context, owner, id, at);
+            return;
+        }
         synchronized(Reminders.class){
             JSONArray posted=array(prefs(context).getString("posted","[]"));posted.put(item);
             prefs(context).edit().putString("posted",posted.toString()).apply();
         }
-        if (suppressed(object(prefs(context).getString("notToday", "{}")), id, today())) return;
+        if (suppressed(object(prefs(context).getString("notToday", "{}")), id, today())) {
+            if (budget != null) replaceMissedAlarm(context, owner, id, at);
+            return;
+        }
         Notification.Builder b = builder(context, channel)
             .setContentTitle(item.optString("title"))
             .setContentText(item.optString("body"))
@@ -278,7 +361,7 @@ public class Reminders extends BroadcastReceiver {
             notices.notify(notificationId(id), b.build());
             if (budget != null) budget.record(prefs, owner, id, at, now);
         } catch (SecurityException noPermission) {
-            // Off in system settings; Today shows the same.
+            if (budget != null) replaceMissedAlarm(context, owner, id, at);
         }
     }
 

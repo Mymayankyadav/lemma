@@ -65,6 +65,68 @@ public class NativeDataReprosTest {
   new Reminders().onReceive(context, alarm.intent);
   assertTrue(context.notifications.posted.containsKey(Reminders.notificationId(expectedId)));
  }
+ private static void fireScheduled(Ctx context, JSONObject expected) throws JSONException {
+  for (PendingIntent alarm : new ArrayList<>(context.alarms.armed.values())) {
+   JSONObject item = new JSONObject(alarm.intent.getStringExtra("item"));
+   if (item.getString("id").equals(expected.getString("id")) && item.getLong("at") == expected.getLong("at")) {
+    context.alarms.cancel(alarm);
+    new Reminders().onReceive(context, alarm.intent);
+    return;
+   }
+  }
+  fail("Missing scheduled alarm for " + expected);
+ }
+ @Test public void aMutedReviewChannelLeavesTheCalendarAlarmAvailableWithoutARefresh() throws Exception {
+  Ctx context = new Ctx();
+  context.notifications.blockedChannels.add("review");
+  long now = System.currentTimeMillis();
+  JSONObject due = reminder("due", now + 30_000), block = reminder("block:later", now + 7_200_000);
+  JSONObject tomorrow = reminder("due", due.getLong("at") + 86_400_000);
+  Reminders.set(context, new JSONArray().put(due), onePerDay(now, due, block, tomorrow));
+
+  fireScheduled(context, block);
+  assertTrue(context.notifications.posted.containsKey(Reminders.notificationId("block:later")));
+ }
+ @Test public void aLateMutedAlarmCannotRestoreAReplacedSchedule() throws Exception {
+  Ctx context = new Ctx();
+  long now = System.currentTimeMillis();
+  JSONObject due = reminder("due", now + 30_000), block = reminder("block:later", now + 7_200_000);
+  Reminders.set(context, new JSONArray().put(due), onePerDay(now, due, block));
+  Intent inFlight = context.alarms.armed.values().iterator().next().intent;
+  Reminders.set(context, new JSONArray(), onePerDay(now));
+  context.notifications.blockedChannels.add("review");
+  new Reminders().onReceive(context, inFlight);
+
+  assertTrue(context.notifications.posted.isEmpty());
+  assertTrue(context.alarms.armed.isEmpty());
+ }
+ @Test public void mutingReviewAfterSchedulingStillLetsTheCalendarAlarmPost() throws Exception {
+  Ctx context = new Ctx();
+  long now = System.currentTimeMillis();
+  JSONObject due = reminder("due", now + 30_000), block = reminder("block:later", now + 7_200_000);
+  JSONObject tomorrow = reminder("due", due.getLong("at") + 86_400_000);
+  Reminders.set(context, new JSONArray().put(due), onePerDay(now, due, block, tomorrow));
+  context.notifications.blockedChannels.add("review");
+  fireScheduled(context, due);
+  assertTrue(context.notifications.posted.isEmpty());
+
+  fireScheduled(context, block);
+  assertTrue(context.notifications.posted.containsKey(Reminders.notificationId("block:later")));
+ }
+ @Test public void reEnablingAnEarlierCalendarAlarmCannotExceedTheDeliveryLimit() throws Exception {
+  Ctx context = new Ctx();
+  context.notifications.blockedChannels.add("calendar");
+  long now = System.currentTimeMillis();
+  JSONObject block = reminder("block:early", now + 15_000), due = reminder("due", now + 30_000);
+  JSONObject tomorrow = reminder("due", due.getLong("at") + 86_400_000);
+  Reminders.set(context, new JSONArray().put(block).put(tomorrow), onePerDay(now, block, due, tomorrow));
+  context.notifications.blockedChannels.clear();
+  fireScheduled(context, block);
+  fireScheduled(context, due);
+
+  assertEquals(Collections.singleton(Reminders.notificationId("block:early")), context.notifications.posted.keySet());
+  assertEquals(tomorrow.getLong("at"), armedDueTime(context));
+ }
  @Test public void aDeliveredDueReminderKeepsTheDailySlotAcrossRefresh() throws Exception {
   Ctx context = new Ctx();
   long now = System.currentTimeMillis(), studyTime = now + 15_000;
