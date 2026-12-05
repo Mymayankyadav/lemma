@@ -98,7 +98,8 @@ Deno.test('reader tools use the study profile, preserve the tool list budget and
 function pdfFixture() {
   const shapes = [
     '/Unsupported gs 0 0 1 rg 5 5 30 40 re f',
-    '1 0 0 rg 5 5 50 60 re f 0 0 0 rg BT /Math 20 Tf 65 100 Td (A) Tj ET 60 29.8 40 .4 re f',
+    '1 0 0 rg 5 5 50 60 re f 0 0 0 rg BT /Math 20 Tf 65 100 Td (A) Tj ET 60 29.8 40 .4 re f ' +
+    '0 G 1 J 2 w [0 5] 0 d 60 60 m 100 60 l S',
   ]
   const glyph = '600 0 0 0 600 700 d1 0 0 600 700 re f'
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
@@ -192,6 +193,8 @@ Deno.test('read_pages returns a real page PNG, including glyphs, without native 
       const [red, green, blue, alpha] = png.pixel(140, row)
       assert.ok(red < 220 && red === green && red === blue && alpha === 255, 'The thin fraction rule is visible.')
     }
+    assert.deepEqual(png.pixel(130, 160), [0, 0, 0, 255]) // Round cap of a zero-length on-dash.
+    assert.deepEqual(png.pixel(135, 160), [255, 255, 255, 255]) // Gap between dots.
     assert.ok(!JSON.stringify(page).includes('/private'))
 
     const fallback = await on.tool('read_pages', { ...args, from: '1' })

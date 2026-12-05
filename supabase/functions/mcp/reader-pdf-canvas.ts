@@ -570,6 +570,11 @@ class PdfContext {
           this.budget.spend(1)
           const remaining = dash[index] - phase
           if (remaining <= 0) {
+            if (dash[index] === 0 && phase === 0 && index % 2 === 0) {
+              const point: Point = [a[0] + ux * used, a[1] + uy * used]
+              if (this.state.lineCap === 'round') disk(point)
+              else if (this.state.lineCap === 'square') segment(point, point, ux, uy, true, true)
+            }
             phase -= dash[index]
             index = (index + 1) % dash.length
             continue
