@@ -2,6 +2,8 @@ create table public.life_site_groups (
   user_id uuid not null references auth.users(id) on delete cascade,
   id uuid not null default gen_random_uuid(),
   label text not null check (char_length(btrim(label)) between 1 and 120),
+  -- Membership follows canonical origins, including sites with no override or lookup connection.
+  sites text[] not null default '{}' check (cardinality(sites) <= 500),
   created_at timestamptz not null default statement_timestamp(),
   primary key (user_id,id),
   unique (user_id,label)
@@ -122,15 +124,29 @@ create table public.life_browser_steps (
   id uuid not null default gen_random_uuid(),
   command_id uuid not null,
   position smallint not null check (position between 1 and 5),
-  action_class text not null check (action_class in ('sensitive.input','send','account.create','order',
+  step_kind text not null check (step_kind in ('click','fill_text','select','navigate','scroll')),
+  step jsonb not null,
+  action_class text check (action_class in ('sensitive.input','send','account.create','order',
     'payment','navigate','read','download','field.edit','form.submit','upload','account.sign_in')),
-  decision text not null check (decision in ('allowed','blocked','handed_over','waiting_for_owner')),
+  decision text not null check (decision in ('allowed','blocked','handed_over','waiting_for_owner','applied','refused','paused','stale_ref')),
+  rule_source text not null check (rule_source in ('session','site','group','default','fixed')),
+  requests_held integer not null default 0 check (requests_held >= 0),
+  requests_blocked integer not null default 0 check (requests_blocked >= 0),
   created_at timestamptz not null default statement_timestamp(),
   primary key (user_id,session_id,id),
   unique (user_id,session_id,command_id,position),
   foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade,
+  -- The journal keeps the operation after the command expires. Its description
+  -- accepts a kind and safe scroll parameters, with no field text or page data.
+  constraint life_browser_steps_redacted check ((
+    step = jsonb_build_object('kind',step_kind) or (step_kind = 'scroll'
+      and step->'direction' in ('"up"'::jsonb,'"down"'::jsonb)
+      and step->'viewport_steps' in ('1'::jsonb,'2'::jsonb,'3'::jsonb)
+      and (step - array['direction','viewport_steps']) = jsonb_build_object('kind',step_kind))
+  ) is true),
   constraint life_browser_steps_fixed_blocked check (
-    action_class not in ('sensitive.input','send','account.create','order','payment') or decision <> 'allowed')
+    action_class is null or action_class not in ('sensitive.input','send','account.create','order','payment')
+    or decision not in ('allowed','applied'))
 );
 create index life_browser_steps_created_at on public.life_browser_steps(created_at);
 
@@ -143,7 +159,7 @@ revoke all on table public.life_site_groups, public.life_site_rules, public.life
   public.life_browser_events, public.life_browser_steps from public, anon, authenticated, service_role;
 grant select on table public.life_site_groups, public.life_site_rules, public.life_browser_sessions,
   public.life_browser_events, public.life_browser_steps to authenticated;
-grant insert (user_id,label), update (label) on public.life_site_groups to authenticated;
+grant insert (user_id,label,sites), update (label,sites) on public.life_site_groups to authenticated;
 grant select, insert on table public.life_browser_sessions, public.life_browser_events, public.life_browser_steps to service_role;
 grant update (client_id,attach_code_hash,attach_expires_at,state,pause_reason,steps_used,ended_at,end_reason)
   on public.life_browser_sessions to service_role;
@@ -164,6 +180,48 @@ create policy life_browser_events_owner_read on public.life_browser_events for s
 create policy life_browser_steps_owner_read on public.life_browser_steps for select to authenticated
   using (user_id = (select lemma_life.first_party_owner()));
 
+create function lemma_life.check_site_group_membership()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  adds_sites boolean;
+  removes_sites boolean;
+begin
+  if coalesce(pg_catalog.array_ndims(new.sites),1) <> 1 or pg_catalog.cardinality(new.sites) > 500 then
+    raise exception 'A Life site group can hold up to 500 origins' using errcode = '23514';
+  end if;
+  -- Match the ExactOrigin check used by life_sites, even for an origin without a lookup.
+  if exists (select 1 from pg_catalog.unnest(new.sites) member(origin)
+    where member.origin is null or member.origin !~
+    '^https://(?=[a-z0-9.-]{1,253}(?::|$))(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$'
+    or member.origin ~ ':443$') or pg_catalog.cardinality(new.sites) <> (
+      select count(distinct member.origin) from pg_catalog.unnest(new.sites) member(origin)
+    ) then
+    raise exception 'Life group membership requires distinct canonical HTTPS origins' using errcode = '23514';
+  end if;
+
+  if tg_op = 'UPDATE' and pg_catalog.current_setting('role',true) = 'authenticated' then
+    adds_sites := not (old.sites @> new.sites);
+    removes_sites := not (new.sites @> old.sites);
+    -- A web edit can add a block or remove an allowance, while preserving stricter inherited rules.
+    if (adds_sites or removes_sites) and exists (
+      select 1 from public.life_site_rules r
+      where (r.user_id,r.group_id) = (old.user_id,old.id) and r.origin is null
+        and ((removes_sites and r.decision <> 'allow') or (adds_sites and r.decision <> 'blocked'))
+        and (r.session_id is null or exists (
+          select 1 from public.life_browser_sessions s where (s.user_id,s.id) = (r.user_id,r.session_id)
+            and s.ended_at is null and s.expires_at > pg_catalog.clock_timestamp()
+        ))
+    ) then
+      raise exception 'Loosening Life group membership requires phone approval' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end
+$$;
+revoke all on function lemma_life.check_site_group_membership() from public, anon, authenticated, service_role;
+create trigger life_site_groups_check_membership before insert or update of sites on public.life_site_groups
+  for each row execute function lemma_life.check_site_group_membership();
+
 -- Only the first-party owner can tighten a rule. A phone-signed loosening path
 -- requires a separate verifier. A public-key row alone carries no rule authority.
 create function lemma_life.block_site_rule(p_group uuid,p_site uuid,p_action text,p_session uuid)
@@ -173,9 +231,9 @@ declare
   site_origin text;
 begin
   if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
-  if not exists (select 1 from public.life_site_groups where (user_id,id) = (owner_id,p_group)) then
-    raise exception 'Unknown rule group' using errcode = '22023';
-  end if;
+  -- Group rules and owner membership edits serialize on the group row.
+  perform 1 from public.life_site_groups where (user_id,id) = (owner_id,p_group) for share;
+  if not found then raise exception 'Unknown rule group' using errcode = '22023'; end if;
   if p_site is not null then
     select origin into site_origin from public.life_sites where (user_id,id) = (owner_id,p_site) for share;
     if not found then raise exception 'Unknown site' using errcode = '22023'; end if;
@@ -207,6 +265,10 @@ returns trigger language plpgsql security definer set search_path = '' as $$
 declare
   signing_device uuid;
 begin
+  if new.origin is null then
+    perform 1 from public.life_site_groups where (user_id,id) = (new.user_id,new.group_id) for share;
+    if not found then raise exception 'Unknown rule group' using errcode = '23503'; end if;
+  end if;
   select app_device_id into signing_device from public.life_device_keys
     where (user_id,id) = (new.user_id,new.signed_by_key_id) and purpose = 'rules' and revoked_at is null for share;
   if not found or (new.session_id is not null and not exists (
@@ -286,11 +348,14 @@ returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if new.session_id is not null then
     -- check_active has already pinned the command to the current device key.
-    perform 1 from public.life_browser_sessions
-      where (user_id,device_id,device_key_id,generation,id) =
+    perform 1 from public.life_browser_sessions s
+      where (s.user_id,s.device_id,s.device_key_id,s.generation,s.id) =
         (new.user_id,new.device_id,new.device_key_id,new.generation,new.session_id)
-      and ended_at is null and expires_at > pg_catalog.clock_timestamp()
-      and expires_at >= new.expires_at for share;
+      and s.ended_at is null and s.expires_at > pg_catalog.clock_timestamp()
+      and s.expires_at >= new.expires_at
+      and (new.grant_id is null or exists (
+        select 1 from public.life_grants g where (g.user_id,g.id,g.client_id) = (s.user_id,new.grant_id,s.client_id)
+      )) for share;
     if not found then raise exception 'Life session is unavailable' using errcode = '42501'; end if;
   end if;
   return new;
@@ -327,6 +392,7 @@ begin
 
   update public.life_device_commands as c set cancelled_at = revoked_at_time
     where (c.user_id, c.device_id) = (owner_id, p_device_id) and c.cancelled_at is null
+      and c.status in ('queued','claimed')
       and c.expires_at > revoked_at_time
       and not exists (select 1 from public.life_device_results r where (r.user_id, r.command_id) = (c.user_id, c.id));
 end
@@ -373,7 +439,7 @@ begin
     end loop;
 
     update public.life_device_commands set cancelled_at = v_stop
-      where user_id = v_owner and cancelled_at is null and expires_at > v_stop
+      where user_id = v_owner and cancelled_at is null and status in ('queued','claimed') and expires_at > v_stop
         and not exists (select 1 from public.life_device_results r
           where (r.user_id,r.command_id) = (life_device_commands.user_id,life_device_commands.id));
   end if;

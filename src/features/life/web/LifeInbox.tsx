@@ -52,7 +52,7 @@ export function LifeInbox({collections, captures}: {collections: boolean; captur
     <ul className="life-data-list">{visibleItems?.map(item => <li key={item.id}>
       <h3>{item.title}</h3>
       {item.kind === 'collection' ? <>
-        <p>Collection · {Array.isArray(item.payload.rows) ? item.payload.rows.length : 0} links and notes</p>
+        <p>Collection · {Array.isArray(item.payload.rows) ? item.payload.rows.length : 0} rows</p>
         <Button onClick={() => action.mutate({kind: 'save', item})} disabled={action.isPending}>Save collection</Button>
       </> : <>
         {item.payload.type === 'text' && <p className="life-data-copy">{item.payload.text}</p>}

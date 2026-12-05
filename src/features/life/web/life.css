@@ -55,7 +55,6 @@
 .life-data-copy {
   white-space: pre-wrap;
 }
-
 .life-data-links a {
   padding-inline: var(--v7-space-2);
   border-bottom: 2px solid transparent;
@@ -129,4 +128,21 @@
 .life-controls [aria-pressed="true"] {
   text-decoration: underline;
   text-underline-offset: .2em;
+}
+
+.life-collection-values {
+  display: grid;
+  gap: var(--v7-space-2, 8px);
+  margin: 0 0 var(--v7-space-2, 8px);
+}
+.life-collection-values div {
+  display: grid;
+  grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
+  gap: var(--v7-space-2, 8px);
+}
+.life-collection-values dt {
+  font-weight: 600;
+}
+.life-collection-values dd {
+  margin: 0;
 }

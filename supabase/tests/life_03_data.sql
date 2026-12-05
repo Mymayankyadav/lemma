@@ -24,6 +24,37 @@ select life_test.ok((select count(*) from public.command_receipts
 
 do $$
 declare
+  activity_id uuid;
+  indexed_mail public.life_mail_messages%rowtype;
+  delete_activity jsonb;
+  delete_mail jsonb;
+  receipt jsonb;
+begin
+  select id into strict activity_id from public.life_activity_items where dedupe_key = 'shop.example:order-42';
+  select * into strict indexed_mail from public.life_mail_messages where message_key = 'mail-1';
+
+  delete_activity := jsonb_build_object('operationId',gen_random_uuid(),'resource','life_activity_items',
+    'operation','delete','id',activity_id);
+  receipt := public.life_command(delete_activity);
+  perform life_test.ok(receipt->>'status' = 'applied' and receipt->>'id' = activity_id::text
+    and not exists(select 1 from public.life_activity_items where id = activity_id),
+    'activity deletion applies to the requested activity');
+  perform life_test.ok(exists(select 1 from public.life_mail_messages where id = indexed_mail.id
+    and dedupe_key = indexed_mail.dedupe_key and expires_at = indexed_mail.expires_at),
+    'activity deletion preserves linked mail and its expiry');
+  perform life_test.ok(public.life_command(delete_activity) = receipt,'activity deletion replays its receipt');
+
+  delete_mail := jsonb_build_object('operationId',gen_random_uuid(),'resource','life_mail_messages',
+    'operation','delete','id',indexed_mail.id);
+  receipt := public.life_command(delete_mail);
+  perform life_test.ok(receipt->>'status' = 'applied' and receipt->>'id' = indexed_mail.id::text
+    and not exists(select 1 from public.life_mail_messages where id = indexed_mail.id),
+    'the owner can explicitly delete the retained mail entry');
+end
+$$;
+
+do $$
+declare
   observed_at timestamptz := transaction_timestamp();
   item_key text;
   notification jsonb;
@@ -148,11 +179,20 @@ select life_test.denies('select public.life_command(notification) from activity_
 reset role;
 insert into public.life_activity_items(user_id,dedupe_key,kind,title,occurred_at,expires_at)
   values (life_test.id('owner'),'expired','note','Expired',statement_timestamp()-interval '2 days',statement_timestamp()-interval '1 day');
+insert into public.life_mail_messages(user_id,message_key,dedupe_key,subject,received_at,expires_at) values
+  (life_test.id('owner'),'expired-mail','expired','Expired mail',statement_timestamp()-interval '2 days',statement_timestamp()-interval '1 day'),
+  (life_test.id('owner'),'retained-mail','expired','Retained mail',statement_timestamp()-interval '2 days',statement_timestamp()+interval '1 day');
 set local role authenticated;
 select life_test.claim('owner');
 select life_test.ok(not exists(select 1 from public.life_activity_items where dedupe_key = 'expired'),'expired activity is hidden');
+select life_test.ok(not exists(select 1 from public.life_mail_messages where message_key = 'expired-mail')
+  and exists(select 1 from public.life_mail_messages where message_key = 'retained-mail'),
+  'mail visibility follows each entry expiry');
 reset role;
 select lemma_life.purge_expired_data();
 select life_test.ok(not exists(select 1 from public.life_activity_items where dedupe_key = 'expired'),'expired activity is purged');
+select life_test.ok(not exists(select 1 from public.life_mail_messages where message_key = 'expired-mail')
+  and exists(select 1 from public.life_mail_messages where message_key = 'retained-mail' and dedupe_key = 'expired'),
+  'purge removes mail at its own expiry and preserves unexpired mail when its activity expires');
 rollback;
 \echo OS-L7 activity, mail, expiry, receipts and RLS passed

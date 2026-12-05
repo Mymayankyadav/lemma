@@ -31,11 +31,14 @@ test('save a collection proposal, then export it from Life Web', async ({page}) 
   await inbox.getByRole('link', {name: 'Web', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Life · Web'})).toBeVisible();
   await expect(page.getByRole('heading', {name: 'Analysis reading list'})).toBeVisible();
+  await expect(page.getByText('Course staff', {exact: true})).toBeVisible();
+  await expect(page.getByText('12', {exact: true})).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('button', {name: 'Export CSV'}).click();
   const csv = await download;
   expect(csv.suggestedFilename()).toBe('Analysis reading list.csv');
-  expect(await readFile(await csv.path(), 'utf8')).toBe('Title,URL,Note\r\n"Sequences and limits","https://example.com/limits","Revisit examples"\r\n');
+  expect(await readFile(await csv.path(), 'utf8')).toBe('Title,Author,URL,Pages,Note\r\n' +
+    '"Sequences and limits","Course staff","https://example.com/limits",12,"Revisit examples"\r\n');
 });
 
 test('turn chat access off for a category and retain its memories for the owner', async ({page}) => {
@@ -54,8 +57,14 @@ test('turn chat access off for a category and retain its memories for the owner'
 test('live Web and Memory can reach saved rows beyond the first page', async ({page}) => {
   const {payload} = await prepareLiveTutor(page);
   const collectionRows = [{position: 1, title: 'Older link', url: null, note: ''}];
+  const exactReference = '9007199254740993';
   const collections = Array.from({length: 52}, (_, index) => ({id: `collection-${index + 1}`,
-    title: `Collection ${index + 1}`, rows: collectionRows}));
+    title: `Collection ${index + 1}`, ...(index === 51 ? {
+      columns: [{name: 'Width (cm)', key: 'width_cm', type: 'number'}, {name: 'Reviewed', key: 'reviewed', type: 'boolean'},
+        {name: 'Reference', key: 'reference', type: 'number'}],
+      rows: [{position: 1, title: null, url: null, note: '', data: {width_cm: 3.5, reviewed: false, reference: Number(exactReference)},
+        number_text: {width_cm: '3.5', reference: exactReference}}],
+    } : {rows: collectionRows})}));
   const memories = Array.from({length: 51}, (_, index) => ({id: `memory-${index + 1}`,
     category_id: index < 50 ? 'current' : 'older', title: `Memory ${index + 1}`, body: 'A learning note'}));
   const categories = [{id: 'current', label: 'Current', chat_readable: false}, {id: 'older', label: 'Older', chat_readable: false}];
@@ -66,6 +75,7 @@ test('live Web and Memory can reach saved rows beyond the first page', async ({p
     const offset = Number(url.searchParams.get('offset'));
     const limit = Number(url.searchParams.get('limit'));
     if (resource === 'life_collections') {
+      expect(url.searchParams.get('select')).toBe('id,title,columns,rows:life_collection_rows(position,title,url,note,data,number_text)');
       expect(url.searchParams.get('order')).toBe('created_at.desc,id.asc');
       expect(url.searchParams.get('rows.order')).toBe('position.asc');
       return requestRoute.fulfill({json: collections.slice(offset, offset + limit)});
@@ -85,9 +95,13 @@ test('live Web and Memory can reach saved rows beyond the first page', async ({p
   await expect(page.getByRole('heading', {name: 'Collection 40', exact: true})).toBeVisible();
   await moreCollections.click();
   await expect(oldCollection).toBeVisible();
+  await expect(oldCollection.getByText('3.5', {exact: true})).toBeVisible();
+  await expect(oldCollection.getByText(exactReference, {exact: true})).toBeVisible();
   const download = page.waitForEvent('download');
   await oldCollection.getByRole('button', {name: 'Export CSV'}).click();
-  expect((await download).suggestedFilename()).toBe('Collection 52.csv');
+  const csv = await download;
+  expect(csv.suggestedFilename()).toBe('Collection 52.csv');
+  expect(await readFile(await csv.path(), 'utf8')).toBe('Width (cm),Reviewed,Reference\r\n3.5,false,' + exactReference + '\r\n');
 
   await page.getByRole('link', {name: 'Memory', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Older', exact: true})).toBeVisible();
