@@ -96,7 +96,10 @@ Deno.test('reader tools use the study profile, preserve the tool list budget and
 })
 
 function pdfFixture() {
-  const shapes = ['/Unsupported gs 0 0 1 rg 5 5 30 40 re f', '1 0 0 rg 5 5 50 60 re f 0 0 0 rg BT /Math 20 Tf 65 100 Td (A) Tj ET']
+  const shapes = [
+    '/Unsupported gs 0 0 1 rg 5 5 30 40 re f',
+    '1 0 0 rg 5 5 50 60 re f 0 0 0 rg BT /Math 20 Tf 65 100 Td (A) Tj ET 60 29.8 40 .4 re f',
+  ]
   const glyph = '600 0 0 0 600 700 d1 0 0 600 700 re f'
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /ExtGState << /Unsupported 9 0 R >> >> /Contents 5 0 R >>',
@@ -185,6 +188,10 @@ Deno.test('read_pages returns a real page PNG, including glyphs, without native 
     assert.deepEqual(png.pixel(20, 240), [255, 0, 0, 255]) // Red box on page 2.
     assert.deepEqual(png.pixel(140, 65), [0, 0, 0, 255]) // Embedded Type 3 glyph.
     assert.deepEqual(png.pixel(200, 100), [255, 255, 255, 255])
+    for (const row of [219, 220]) {
+      const [red, green, blue, alpha] = png.pixel(140, row)
+      assert.ok(red < 220 && red === green && red === blue && alpha === 255, 'The thin fraction rule is visible.')
+    }
     assert.ok(!JSON.stringify(page).includes('/private'))
 
     const fallback = await on.tool('read_pages', { ...args, from: '1' })

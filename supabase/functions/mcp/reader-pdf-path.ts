@@ -202,18 +202,21 @@ export class PdfPath {
 }
 
 type Edge = { x: number; slope: number; end: number; winding: number }
+export type PaintSpan = (row: number, left: number, right: number, coverage: number) => void
 
-/** Rasterize nonzero or even-odd subpaths into rows of covered pixel centers. */
+/** Rasterize nonzero or even-odd subpaths into spans of equal pixel coverage. */
 export function scanPath(
   contours: readonly (readonly Point[])[],
   width: number,
   height: number,
   evenOdd: boolean,
-  span: (row: number, left: number, right: number) => void,
+  span: PaintSpan,
   step: (cost: number) => void,
+  antialias: boolean,
 ) {
+  const samples = antialias ? 4 : 1
   const rows = new Map<number, Edge[]>()
-  let first = height,
+  let first = height * samples,
     last = 0
   for (const points of contours) {
     step(points.length)
@@ -224,11 +227,16 @@ export function scanPath(
         const down = previous[1] < next[1],
           a = down ? previous : next,
           b = down ? next : previous
-        const start = Math.max(0, Math.ceil(a[1] - 0.5)),
-          end = Math.min(height, Math.ceil(b[1] - 0.5))
+        const start = Math.max(0, Math.ceil(a[1] * samples - 0.5)),
+          end = Math.min(height * samples, Math.ceil(b[1] * samples - 0.5))
         if (start < end) {
           const slope = (b[0] - a[0]) / (b[1] - a[1])
-          const edge = { x: a[0] + (start + 0.5 - a[1]) * slope, slope, end, winding: down ? 1 : -1 }
+          const edge = {
+            x: a[0] + ((start + 0.5) / samples - a[1]) * slope,
+            slope: slope / samples,
+            end,
+            winding: down ? 1 : -1,
+          }
           const bucket = rows.get(start)
           if (bucket) bucket.push(edge)
           else rows.set(start, [edge])
@@ -239,23 +247,66 @@ export function scanPath(
       previous = next
     }
   }
+  if (first >= last) return
+
+  // Add horizontal overlap at each subrow, then composite each pixel once.
+  // A difference array records a span with just two updates, regardless of width.
+  const changes = antialias ? new Float32Array(width + 1) : null
+  let changedFrom = width
+  let changedTo = 0
+  const addCoverage = (left: number, right: number, amount: number) => {
+    if (!changes || left >= right) return
+    changes[left] += amount / samples
+    changes[right] -= amount / samples
+  }
+
   let active: Edge[] = []
-  for (let row = first; row < last; row++) {
-    active = active.filter((edge) => edge.end > row)
-    const entering = rows.get(row)
+  for (let subrow = first; subrow < last; subrow++) {
+    const row = Math.floor(subrow / samples)
+    active = active.filter((edge) => edge.end > subrow)
+    const entering = rows.get(subrow)
     if (entering) for (const edge of entering) active.push(edge)
     step(active.length)
     active.sort((a, b) => a.x - b.x)
     let balance = 0,
       left = 0
     for (const edge of active) {
-      const x = Math.max(0, Math.min(width, Math.ceil(edge.x - 0.5)))
-      if (evenOdd ? balance % 2 !== 0 : balance !== 0) {
-        if (left < x) span(row, left, x)
+      const x = Math.max(0, Math.min(width, changes ? edge.x : Math.ceil(edge.x - 0.5)))
+      if ((evenOdd ? balance % 2 !== 0 : balance !== 0) && left < x) {
+        if (changes) {
+          const firstCol = Math.floor(left)
+          const lastCol = Math.ceil(x) - 1
+          changedFrom = Math.min(changedFrom, firstCol)
+          changedTo = Math.max(changedTo, lastCol + 1)
+          if (firstCol === lastCol) addCoverage(firstCol, firstCol + 1, x - left)
+          else {
+            addCoverage(firstCol, firstCol + 1, firstCol + 1 - left)
+            addCoverage(firstCol + 1, lastCol, 1)
+            addCoverage(lastCol, lastCol + 1, x - lastCol)
+          }
+        } else span(row, left, x, 1)
       }
       balance += edge.winding
       left = x
       edge.x += edge.slope
+    }
+    if (changes && changedFrom < changedTo && ((subrow + 1) % samples === 0 || subrow + 1 === last)) {
+      step(changedTo - changedFrom)
+      let start = changedFrom
+      let amount = 0
+      let coverage = 0
+      for (let col = changedFrom; col <= changedTo; col++) {
+        amount += changes[col]
+        changes[col] = 0
+        const next = col === changedTo ? 0 : Math.round(Math.min(1, Math.max(0, amount)) * 255)
+        if (next !== coverage) {
+          if (coverage) span(row, start, col, coverage / 255)
+          start = col
+          coverage = next
+        }
+      }
+      changedFrom = width
+      changedTo = 0
     }
   }
 }

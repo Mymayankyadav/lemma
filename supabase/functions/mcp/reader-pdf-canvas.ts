@@ -1,5 +1,5 @@
 import { PdfMatrix, PdfPath, pdfRectangle, pointBounds, scanPath, transformPoint } from './reader-pdf-path.ts'
-import type { Point, Transform } from './reader-pdf-path.ts'
+import type { PaintSpan, Point, Transform } from './reader-pdf-path.ts'
 
 // PDF.js interprets the PDF and supplies paths, glyphs and decoded images.
 // The renderer below is its bounded 2-D drawing target on Supabase Edge.
@@ -407,6 +407,7 @@ class PdfContext {
   }
 
   private spans(row: number, left: number, right: number, run: (first: number, last: number) => void) {
+    if (left >= right) return
     if (!this.clipping) {
       run(left, right)
       return
@@ -426,17 +427,25 @@ class PdfContext {
     const pattern = style instanceof PdfPattern ? style.painter(this.matrix) : null
     const paint = (x: number, y: number) =>
       solid ?? (pattern ? pattern(x, y) : (style as PdfGradient).sample(x, y))
-    return (row: number, left: number, right: number) =>
+    return (row: number, left: number, right: number, coverage: number) =>
       this.spans(row, left, right, (first, last) => {
         this.budget.spend(last - first)
         let offset = (row * width + first) * 4
         for (let x = first; x < last; x++, offset += 4)
-          composite(data, offset, paint(x + 0.5, row + 0.5), opacity, operation)
+          composite(data, offset, paint(x + 0.5, row + 0.5), opacity * coverage, operation)
       })
   }
 
-  private scan(contours: Point[][], evenOdd: boolean, visit: (y: number, left: number, right: number) => void) {
-    scanPath(contours, this.canvas.width, this.canvas.height, evenOdd, visit, (count) => this.budget.spend(count))
+  private scan(contours: Point[][], evenOdd: boolean, visit: PaintSpan, antialias = true) {
+    scanPath(
+      contours,
+      this.canvas.width,
+      this.canvas.height,
+      evenOdd,
+      visit,
+      (count) => this.budget.spend(count),
+      antialias,
+    )
   }
 
   fill(path?: PdfPath | string, rule?: string) {
@@ -450,7 +459,7 @@ class PdfContext {
     this.scan([pdfRectangle(this.matrix, x, y, w, h)], false, this.painter(this.fillStyle))
   }
   clearRect(x: number, y: number, w: number, h: number) {
-    this.scan([pdfRectangle(this.matrix, x, y, w, h)], false, this.painter('transparent', true))
+    this.scan([pdfRectangle(this.matrix, x, y, w, h)], false, this.painter('transparent', true), false)
   }
   clip(path?: PdfPath | string, rule?: string) {
     const clip: Clip = new Map()
@@ -463,6 +472,7 @@ class PdfContext {
         if (spans) spans.push([left, right])
         else clip.set(y, [[left, right]])
       },
+      false,
     )
     if (this.clipping) {
       for (const [row, spans] of clip) {
