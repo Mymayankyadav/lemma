@@ -112,7 +112,8 @@ export function prepareMath(builder: DocumentBuilder, defaults: ReadonlyMap<stri
       else if (block.type === 'figure') {
         inline(block.caption)
         if (block.body) inline(block.body)
-      } else if ('blocks' in block) blocks(block.blocks)
+        if (block.blocks) blocks(block.blocks)
+      } else if ('blocks' in block && block.blocks) blocks(block.blocks)
       else if (block.type === 'list') for (const item of block.items) blocks(item)
     }
   }

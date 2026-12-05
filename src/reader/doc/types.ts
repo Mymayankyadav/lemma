@@ -57,6 +57,7 @@ export type BlockContent =
       image?: string
       caption: ReaderInline[]
       body?: ReaderInline[]
+      blocks?: ReaderBlock[]
       number?: string
       alt?: string
     }

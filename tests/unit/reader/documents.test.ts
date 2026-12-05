@@ -25,7 +25,7 @@ function* sections(document: ReaderDocument | ReaderSection[]): Generator<Reader
 function* blocks(contents: ReaderBlock[]): Generator<ReaderBlock> {
   for (const block of contents) {
     yield block
-    if ('blocks' in block) yield* blocks(block.blocks)
+    if ('blocks' in block && block.blocks) yield* blocks(block.blocks)
     if (block.type === 'list') for (const item of block.items) yield* blocks(item)
   }
 }
@@ -312,6 +312,23 @@ b$ from another \(c
       }),
     )
     expect(assertTarget(doc, 'EPUB/text/first.xhtml#fn', 'footnote')).toBeDefined()
+    const listNote = assertTarget(doc, 'EPUB/text/first.xhtml#list-fn', 'footnote')
+    expect(listNote).toMatchObject({
+      blocks: [
+        expect.objectContaining({ type: 'paragraph', content: [{ type: 'text', text: 'Another footnote.' }] }),
+      ],
+    })
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: 'EPUB/text/first.xhtml#list-fn',
+        target: doc.references['EPUB/text/first.xhtml#list-fn'],
+      }),
+    )
+    expect(assertTarget(doc, 'EPUB/text/first.xhtml#formula-figure', 'figure')).toMatchObject({
+      caption: [{ type: 'text', text: 'A formula diagram.' }],
+      blocks: [expect.objectContaining({ type: 'equation', mathml: expect.stringContaining('<mi>z</mi>') })],
+    })
     expect(assertTarget(doc, 'Fig. 1.1', 'figure')).toMatchObject({ image: 'EPUB/images/dot.png', alt: 'Dot' })
     const json = JSON.stringify(doc)
     expect(json).not.toMatch(/UNWANTED|javascript:|onload/)
