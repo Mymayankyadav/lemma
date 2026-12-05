@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
+import {authJwt} from './fixtures/auth-jwt.mjs';
 import {openN191Postgres} from './fixtures/n191-pg-fixture.mjs';
 
 const {pgcrypto} = await import('@electric-sql/pglite/contrib/pgcrypto');
@@ -27,6 +28,7 @@ try {
  for(const name of ['anon','authenticated','service_role'])
   if(!(await q('select 1 from pg_roles where rolname=$1',[name])).length)await db.exec('create role '+name);
  await db.exec(`create schema auth;
+  ${authJwt}
   create schema extensions;
   create table auth.users(id uuid primary key);
   create function auth.uid() returns uuid language sql as $$

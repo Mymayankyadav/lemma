@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
+import { authJwt } from './fixtures/auth-jwt.mjs';
 import { checkN197Acceptance } from './fixtures/n197-acceptance.mjs';
 
 const cutoverFile = '20261218001300_owner_command_receipt_cutover.sql';
@@ -48,6 +49,7 @@ async function rehearse(db) {
     if (!(await one('select 1 from pg_roles where rolname=$1', [name]))) await db.exec('create role ' + name);
   }
   await db.exec(`create schema auth; create schema extensions; create table auth.users(id uuid primary key);
+    ${authJwt}
     create function auth.uid() returns uuid language sql as $uid$
       select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,
         nullif(current_setting('test.uid',true),'')::uuid) $uid$;

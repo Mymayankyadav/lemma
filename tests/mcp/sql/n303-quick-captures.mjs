@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
+import {authJwt} from './fixtures/auth-jwt.mjs';
 
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
@@ -18,6 +19,7 @@ const owner=randomUUID(),other=randomUUID();
 try{
  for(const role of ['anon','authenticated','service_role'])await db.exec('create role '+role);
  await db.exec(`create schema auth; create schema extensions; create table auth.users(id uuid primary key);
+  ${authJwt}
   create function auth.uid() returns uuid language sql as $a$ select nullif(current_setting('test.uid',true),'')::uuid $a$;
   grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;
   create function extensions.gen_random_bytes(n int) returns bytea language sql as $b$ select decode(repeat('00',n),'hex') $b$;`);
