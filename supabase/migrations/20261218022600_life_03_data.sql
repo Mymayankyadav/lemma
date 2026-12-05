@@ -52,7 +52,8 @@ create table public.life_mail_messages (
   user_id uuid not null references auth.users(id) on delete cascade,
   id uuid not null default gen_random_uuid(),
   message_key text not null check (char_length(btrim(message_key)) between 1 and 240),
-  dedupe_key text not null,
+  -- Mail keeps its dedupe key and expiry even when the activity is removed.
+  dedupe_key text not null check (char_length(btrim(dedupe_key)) between 1 and 240),
   source_id uuid,
   subject text not null check (char_length(btrim(subject)) between 1 and 240),
   snippet text not null default '' check (char_length(snippet) <= 200),
@@ -61,7 +62,6 @@ create table public.life_mail_messages (
   primary key (user_id, id),
   unique (user_id, message_key),
   foreign key (user_id, source_id) references public.life_sources(user_id, id) on delete set null (source_id),
-  foreign key (user_id, dedupe_key) references public.life_activity_items(user_id, dedupe_key) on delete cascade,
   check (isfinite(expires_at) and expires_at > received_at and expires_at - received_at <= interval '366 days')
 );
 create index life_mail_messages_expiry on public.life_mail_messages(expires_at);
@@ -152,10 +152,21 @@ begin
         on conflict (user_id,id) do update set kind = excluded.kind, label = excluded.label, enabled = excluded.enabled
         returning id into target_id;
     elsif resource = 'life_sites' then
-      insert into public.life_sites(user_id,id,origin,label)
-        values (owner_id,coalesce(target_id,gen_random_uuid()),patch->>'origin',patch->>'label')
-        on conflict (user_id,origin) do update set label = excluded.label
-        returning id into target_id;
+      if target_id is null then
+        insert into public.life_sites(user_id,origin,label)
+          values (owner_id,patch->>'origin',patch->>'label')
+          on conflict (user_id,origin) do update set label = excluded.label
+          returning id into target_id;
+      else
+        insert into public.life_sites as site (user_id,id,origin,label)
+          values (owner_id,target_id,patch->>'origin',patch->>'label')
+          on conflict (user_id,id) do update set label = excluded.label
+          where site.origin = excluded.origin
+          returning id into target_id;
+        if not found then
+          raise exception 'Site id is already registered to a different origin' using errcode = '23505';
+        end if;
+      end if;
     else
       if target_id is not null then
         raise exception 'Save activity and mail by dedupe key' using errcode = '22023';

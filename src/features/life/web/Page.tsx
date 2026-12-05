@@ -6,7 +6,7 @@ import NotFoundV7 from '../../../app/v7/NotFoundV7';
 import {getMode} from '../../../data/mode';
 import {isFlagOn} from '../../../flags';
 import {Button} from '../../../ui/v7/components';
-import {COLLECTION_PAGE_SIZE, collectionCsv, downloadLifeFile, httpUrl, listCollections} from './collections';
+import {COLLECTION_PAGE_SIZE, collectionCell, collectionCsv, downloadLifeFile, httpUrl, listCollections} from './collections';
 import './life.css';
 
 export function LifeTabs({page}: {page: 'web' | 'memory'}) {
@@ -34,12 +34,21 @@ function LifeWeb() {
       <ul className="life-data-list">{visibleCollections?.map(collection => <li key={collection.id}>
         <h3>{collection.title}</h3>
         <ul>{collection.rows.map(row => {
+          if (collection.columns) return <li key={row.position}><dl className="life-collection-values">
+            {collection.columns.map(column => {
+              const {value, text} = collectionCell(row, column);
+              if (value === null || value === '') return null;
+              const href = column.type === 'url' && typeof value === 'string' ? httpUrl(value) : undefined;
+              return <div key={column.key ?? column.name}><dt>{column.name}</dt>
+                <dd>{href ? <a href={href} target="_blank" rel="noreferrer">{text}</a> : text}</dd></div>;
+            })}
+          </dl></li>;
           const url = httpUrl(row.url);
           return <li key={row.position}>{url ? <a href={url} target="_blank" rel="noreferrer">{row.title}</a> : row.title}
             {row.note && <p>{row.note}</p>}</li>;
         })}</ul>
         <Button variant="secondary" onClick={() => downloadLifeFile(collection.title.replace(/[\\/:]/g, '-') + '.csv',
-          new Blob([collectionCsv(collection.rows)], {type: 'text/csv;charset=utf-8'}))}>Export CSV</Button>
+          new Blob([collectionCsv(collection.rows, collection.columns)], {type: 'text/csv;charset=utf-8'}))}>Export CSV</Button>
       </li>)}</ul>
       {collections.isFetchNextPageError && <p role="alert">More collections could not be loaded.</p>}
       {collections.hasNextPage && <Button variant="secondary" loading={collections.isFetchingNextPage}

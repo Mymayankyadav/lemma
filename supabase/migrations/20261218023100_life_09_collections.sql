@@ -1,8 +1,19 @@
+-- Preserve PostgreSQL's exact decimal spelling for browser exports, where a
+-- JSON number is otherwise decoded as a JavaScript double.
+create function lemma_life.collection_number_text(p_data jsonb)
+returns jsonb language sql immutable strict set search_path = '' as $$
+  select coalesce(pg_catalog.jsonb_object_agg(cell.key, cell.value::text), '{}'::jsonb)
+  from pg_catalog.jsonb_each(p_data) as cell(key,value)
+  where pg_catalog.jsonb_typeof(cell.value) = 'number';
+$$;
+revoke all on function lemma_life.collection_number_text(jsonb) from public, anon, authenticated, service_role;
+
 create table public.life_collections (
   user_id uuid not null references auth.users(id) on delete cascade,
   id uuid not null default gen_random_uuid(),
   proposal_id uuid not null,
   title text not null check (char_length(btrim(title)) between 1 and 240),
+  columns jsonb not null check (jsonb_typeof(columns) = 'array'),
   created_at timestamptz not null default statement_timestamp(),
   primary key (user_id,id),
   unique (user_id,proposal_id),
@@ -13,10 +24,13 @@ create table public.life_collection_rows (
   user_id uuid not null references auth.users(id) on delete cascade,
   collection_id uuid not null,
   position integer not null check (position between 1 and 200),
-  title text not null check (char_length(btrim(title)) between 1 and 240),
+  title text check (char_length(btrim(title)) between 1 and 240),
   url text check (url is null or (char_length(url) <= 2048
     and url ~ '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$')),
   note text not null default '' check (char_length(note) <= 1000),
+  data jsonb not null check (jsonb_typeof(data) = 'object' and pg_column_size(data) <= 4096
+    and octet_length(data::text) <= 4096),
+  number_text jsonb generated always as (lemma_life.collection_number_text(data)) stored not null,
   primary key (user_id,collection_id,position),
   foreign key (user_id,collection_id) references public.life_collections(user_id,id) on delete cascade
 );
@@ -56,6 +70,10 @@ declare
   proposal public.life_proposals;
   collection_id uuid;
   rows jsonb;
+  columns jsonb;
+  column_types jsonb;
+  legacy_columns boolean;
+  url_pattern constant text := '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$';
 begin
   if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
   select * into proposal from public.life_proposals
@@ -71,17 +89,77 @@ begin
   if pg_catalog.jsonb_array_length(rows) not between 1 and 200 or exists (
     select 1 from pg_catalog.jsonb_array_elements(rows) as r(value)
     where pg_catalog.jsonb_typeof(r.value) is distinct from 'object'
-      or pg_catalog.jsonb_typeof(r.value->'title') is distinct from 'string'
-      or (r.value ? 'url' and pg_catalog.jsonb_typeof(r.value->'url') not in ('null','string'))
-      or (r.value ? 'note' and pg_catalog.jsonb_typeof(r.value->'note') <> 'string')
   ) then
     raise exception 'Invalid collection rows' using errcode = '22023';
   end if;
-  insert into public.life_collections(user_id,proposal_id,title)
-    values (owner_id,p_proposal,proposal.title) returning id into collection_id;
-  insert into public.life_collection_rows(user_id,collection_id,position,title,url,note)
-    select owner_id,collection_id,r.position,r.value->>'title',r.value->>'url',coalesce(r.value->>'note','')
-    from pg_catalog.jsonb_array_elements(rows) with ordinality r(value,position);
+
+  columns := proposal.payload->'columns';
+  legacy_columns := columns is null;
+  if legacy_columns then
+    columns := '[{"name":"Title","key":"title","type":"text"},
+      {"name":"URL","key":"url","type":"url"},{"name":"Note","key":"note","type":"text"}]';
+    if exists (
+      select 1 from pg_catalog.jsonb_array_elements(rows) as r(value)
+      where pg_catalog.jsonb_typeof(r.value->'title') is distinct from 'string'
+        or (r.value ? 'url' and pg_catalog.jsonb_typeof(r.value->'url') not in ('null','string'))
+        or (r.value ? 'note' and pg_catalog.jsonb_typeof(r.value->'note') <> 'string')
+    ) then
+      raise exception 'Invalid collection rows' using errcode = '22023';
+    end if;
+  end if;
+  if pg_catalog.jsonb_typeof(columns) is distinct from 'array' then
+    raise exception 'Invalid collection columns' using errcode = '22023';
+  end if;
+  if pg_catalog.jsonb_array_length(columns) = 0 or exists (
+    select 1 from pg_catalog.jsonb_array_elements(columns) as c(value)
+    where pg_catalog.jsonb_typeof(c.value) is distinct from 'object'
+      or pg_catalog.jsonb_typeof(c.value->'name') is distinct from 'string'
+      or pg_catalog.btrim(c.value->>'name') = ''
+      or (c.value ? 'key' and (pg_catalog.jsonb_typeof(c.value->'key') is distinct from 'string'
+        or pg_catalog.btrim(c.value->>'key') = ''))
+      or pg_catalog.jsonb_typeof(c.value->'type') is distinct from 'string'
+      or c.value->>'type' not in ('text','string','number','boolean','url')
+  ) then
+    raise exception 'Invalid collection columns' using errcode = '22023';
+  end if;
+  select pg_catalog.jsonb_object_agg(coalesce(c.value->>'key', c.value->>'name'), c.value->>'type')
+    into column_types from pg_catalog.jsonb_array_elements(columns) as c(value);
+  if (select count(*) from pg_catalog.jsonb_object_keys(column_types)) <> pg_catalog.jsonb_array_length(columns) then
+    raise exception 'Duplicate collection column key' using errcode = '22023';
+  end if;
+
+  if not legacy_columns and exists (
+    select 1 from pg_catalog.jsonb_array_elements(rows) as r(value)
+    cross join lateral pg_catalog.jsonb_each(r.value) as cell(key,value)
+    where case
+      when not (column_types ? cell.key) then cell.key not in ('title','url','note','position')
+      when cell.value = 'null'::jsonb then false
+      when column_types->>cell.key = 'url' then pg_catalog.jsonb_typeof(cell.value) <> 'string'
+        or pg_catalog.char_length(r.value->>cell.key) > 2048 or r.value->>cell.key !~ url_pattern
+      when column_types->>cell.key in ('text','string') then pg_catalog.jsonb_typeof(cell.value) <> 'string'
+      else pg_catalog.jsonb_typeof(cell.value) <> column_types->>cell.key
+    end
+  ) then
+    raise exception 'Invalid collection cell' using errcode = '22023';
+  end if;
+
+  insert into public.life_collections(user_id,proposal_id,title,columns)
+    values (owner_id,p_proposal,proposal.title,columns) returning id into collection_id;
+  -- Keep the legacy preview fields and store declared cells without text conversion.
+  insert into public.life_collection_rows(user_id,collection_id,position,title,url,note,data)
+    select owner_id,collection_id,r.position,
+      case when legacy_columns or (pg_catalog.jsonb_typeof(r.value->'title') = 'string'
+        and pg_catalog.char_length(pg_catalog.btrim(r.value->>'title')) between 1 and 240) then r.value->>'title' end,
+      case when legacy_columns or (pg_catalog.jsonb_typeof(r.value->'url') = 'string'
+        and pg_catalog.char_length(r.value->>'url') <= 2048 and r.value->>'url' ~ url_pattern) then r.value->>'url' end,
+      case when legacy_columns or (pg_catalog.jsonb_typeof(r.value->'note') = 'string'
+        and pg_catalog.char_length(r.value->>'note') <= 1000) then coalesce(r.value->>'note','') else '' end,
+      cells.data
+    from pg_catalog.jsonb_array_elements(rows) with ordinality r(value,position)
+    cross join lateral (
+      select coalesce(pg_catalog.jsonb_object_agg(cell.key, cell.value),'{}'::jsonb) as data
+      from pg_catalog.jsonb_each(r.value) as cell(key,value) where column_types ? cell.key
+    ) as cells;
   update public.life_proposals set status = 'approved', decided_at = pg_catalog.statement_timestamp()
     where (user_id,id) = (owner_id,p_proposal);
   return collection_id;
