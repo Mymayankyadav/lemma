@@ -1,0 +1,153 @@
+create table lemma_life.connection_revocations (
+  user_id uuid not null,
+  client_id uuid not null,
+  revoked_at timestamptz not null,
+  primary key (user_id,client_id),
+  foreign key (user_id,client_id) references public.life_clients(user_id,id) on delete cascade
+);
+revoke all on table lemma_life.connection_revocations from public, anon, authenticated, service_role;
+
+create table lemma_life.mcp_browser_step_receipts (
+  user_id uuid not null,
+  request_key uuid not null,
+  id uuid not null default gen_random_uuid(),
+  session_id uuid not null,
+  position smallint not null check (position between 1 and 5),
+  step_kind text not null check (step_kind in ('navigate','click','fill_text','select','scroll')),
+  outcome text not null check (outcome in ('applied','refused','paused','stale_ref','unreported')),
+  action_class text check (action_class is null),
+  primary key (user_id,request_key,position),
+  foreign key (user_id,request_key) references public.life_grant_uses(user_id,request_key) on delete cascade,
+  foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade
+);
+revoke all on table lemma_life.mcp_browser_step_receipts from public, anon, authenticated, service_role;
+
+create function lemma_life.require_owner(p_expected_owner uuid)
+returns uuid language plpgsql stable security definer set search_path = '' as $$
+declare
+  current_owner uuid := lemma_life.first_party_owner();
+begin
+  if current_owner is null or current_owner is distinct from p_expected_owner then
+    raise exception 'First-party Life owner required' using errcode = '42501';
+  end if;
+  return current_owner;
+end
+$$;
+revoke all on function lemma_life.require_owner(uuid) from public, anon, authenticated, service_role;
+
+create function public.life_security_stop(p_expected_owner uuid)
+returns jsonb language sql security definer set search_path = '' as $$
+  select lemma_life.stop_for_owner(lemma_life.require_owner(p_expected_owner))
+$$;
+revoke all on function public.life_security_stop(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.life_security_stop(uuid) to authenticated;
+
+create function public.life_security_connection(p_expected_owner uuid,p_client uuid,p_action text)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.require_owner(p_expected_owner);
+  client public.life_clients;
+  changed_at timestamptz;
+begin
+  if p_action is null or p_action not in ('suspend','resume','revoke') then
+    raise exception 'Unknown Life connection action' using errcode = '22023';
+  end if;
+  perform 1 from public.life_policy where user_id = owner_id for update;
+  select * into client from public.life_clients where (user_id,id) = (owner_id,p_client) for update;
+  if not found then raise exception 'Life connection is unavailable' using errcode = '22023'; end if;
+  changed_at := pg_catalog.clock_timestamp();
+  if p_action = 'resume' and exists (
+    select 1 from lemma_life.connection_revocations v where (v.user_id,v.client_id) = (owner_id,p_client)
+      and not exists (select 1 from public.life_grants g
+        where (g.user_id,g.client_id) = (owner_id,p_client) and g.issued_at > v.revoked_at)
+  ) then raise exception 'Reconnect before resuming this Life connection' using errcode = '42501'; end if;
+
+  update public.life_clients set status = case when p_action = 'resume' then 'active' else 'disabled' end
+    where (user_id,id) = (owner_id,p_client);
+  if p_action in ('suspend','revoke') then
+    update public.life_access_requests set decision = 'cancelled',decided_at = changed_at
+      where (user_id,client_id) = (owner_id,p_client) and decision = 'pending';
+    update public.life_device_commands c set cancelled_at = changed_at
+      where c.user_id = owner_id and c.cancelled_at is null and c.expires_at > changed_at
+        and exists (select 1 from lemma_life.browser_calls b where (b.user_id,b.command_id,b.client_id) = (owner_id,c.id,p_client)
+          and b.released_at is null);
+    update lemma_life.lookup_tasks t set cancelled_at = changed_at
+      where (t.user_id,t.client_id) = (owner_id,p_client) and t.cancelled_at is null and t.completed_at is null;
+  end if;
+  if p_action = 'revoke' then
+    insert into lemma_life.connection_revocations(user_id,client_id,revoked_at) values (owner_id,p_client,changed_at)
+      on conflict (user_id,client_id) do update set revoked_at = excluded.revoked_at;
+    delete from lemma_life.browser_trusted_clients where (user_id,client_id) = (owner_id,p_client);
+    update public.life_grants set revoked_at = changed_at
+      where (user_id,client_id) = (owner_id,p_client) and revoked_at is null and expires_at > changed_at;
+  end if;
+  return true;
+end
+$$;
+revoke all on function public.life_security_connection(uuid,uuid,text) from public, anon, authenticated, service_role;
+grant execute on function public.life_security_connection(uuid,uuid,text) to authenticated;
+
+create function public.life_security_overview(p_expected_owner uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.require_owner(p_expected_owner);
+begin
+  return pg_catalog.jsonb_build_object(
+    'stopped',coalesce((select not p.enabled and p.stopped_at is not null from public.life_policy p where p.user_id = owner_id),false),
+    'sessions', coalesce((select jsonb_agg(jsonb_build_object('id',s.id,'mode',s.mode,'expiresAt',s.expires_at,
+      'deviceId',d.id,'device',d.label) order by s.started_at desc)
+      from public.life_browser_sessions s join public.life_device_keys d on (d.user_id,d.id) = (s.user_id,s.device_id)
+      where s.user_id = owner_id and s.ended_at is null and s.expires_at > statement_timestamp()
+        and d.revoked_at is null),'[]'::jsonb),
+    'connections',coalesce((
+      select jsonb_agg(jsonb_build_object('id',c.id,'label',c.label,'state',
+        case when c.status = 'active' then 'active' when v.revoked_at is not null and not exists (
+          select 1 from public.life_grants new_grant where (new_grant.user_id,new_grant.client_id) = (c.user_id,c.id)
+            and new_grant.issued_at > v.revoked_at
+        ) then 'revoked' else 'suspended' end,
+        'lastUse',(select max(a.created_at) from public.life_grant_uses a where (a.user_id,a.client_id) = (c.user_id,c.id)),
+        'scopes',coalesce((select jsonb_agg(distinct g.scope order by g.scope)
+          from public.life_grants g join public.life_policy p on p.user_id = g.user_id and p.generation = g.generation
+          where (g.user_id,g.client_id) = (c.user_id,c.id) and c.status = 'active' and p.enabled
+            and g.issued_at <= statement_timestamp() and g.expires_at > statement_timestamp() and g.revoked_at is null),'[]'::jsonb))
+        order by c.label,c.id)
+      from public.life_clients c left join lemma_life.connection_revocations v on (v.user_id,v.client_id) = (c.user_id,c.id)
+      where c.user_id = owner_id),'[]'::jsonb),
+    'phones',coalesce((select jsonb_agg(jsonb_build_object('id',d.id,'label',d.label,'createdAt',d.created_at,
+      'revokedAt',d.revoked_at) order by d.revoked_at nulls first,d.created_at desc,d.id)
+      from public.life_device_keys d where d.user_id = owner_id),'[]'::jsonb));
+end
+$$;
+revoke all on function public.life_security_overview(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.life_security_overview(uuid) to authenticated;
+
+create function public.life_security_audit(p_expected_owner uuid,p_day date,p_client uuid,p_kind text)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.require_owner(p_expected_owner);
+  lines jsonb;
+begin
+  with activity as (
+    select g.request_key as id,g.created_at as at,g.client_id as client,
+      coalesce(d.tool,g.scope) as tool,d.operation,coalesce(d.outcome,g.decision) as outcome,d.session_id as session
+    from public.life_grant_uses g left join lemma_life.mcp_call_details d
+      on (d.user_id,d.request_key) = (g.user_id,g.request_key) where g.user_id = owner_id
+    union all
+    select b.id,b.created_at,null::uuid,'browser_act',b.action_class,b.decision,b.session_id
+    from public.life_browser_steps b where b.user_id = owner_id
+    union all
+    select b.id,g.created_at,g.client_id,'browser_act',b.step_kind,b.outcome,b.session_id
+    from lemma_life.mcp_browser_step_receipts b join public.life_grant_uses g
+      on (g.user_id,g.request_key) = (b.user_id,b.request_key) where b.user_id = owner_id
+  ), filtered as (
+    select a.* from activity a
+    where (p_day is null or (a.at at time zone 'UTC')::date = p_day)
+      and (p_client is null or p_client = a.client) and (p_kind is null or p_kind = a.tool)
+    order by a.at desc,a.id limit 100
+  )
+  select coalesce(jsonb_agg(to_jsonb(f) order by f.at desc,f.id),'[]'::jsonb) into lines from filtered f;
+  return lines;
+end
+$$;
+revoke all on function public.life_security_audit(uuid,date,uuid,text) from public, anon, authenticated, service_role;
+grant execute on function public.life_security_audit(uuid,date,uuid,text) to authenticated;

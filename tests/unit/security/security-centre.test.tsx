@@ -6,6 +6,7 @@ import {expect, test, vi} from 'vitest';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {emptySnapshot} from '../../../src/features/security/data';
 import {SecurityCentre} from '../../../src/features/security/SecurityCentre';
+import {platformPort} from '../../../src/platform/port';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({rpc})}));
@@ -52,5 +53,31 @@ test('a paused Stop from the previous account cannot run for the new owner', asy
     onlineManager.setOnline(wasOnline);
     publishAuth(null);
     Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', previousActEnvironment);
+  }
+});
+
+test('an Android host needs screen protection before security data is displayed', async () => {
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const cache = new QueryClient();
+  const discover = vi.spyOn(platformPort,'discover').mockReturnValue({kind:'unsupported',methods:[]});
+  const native = vi.spyOn(platformPort,'native');
+  const previousActEnvironment = Reflect.get(globalThis,'IS_REACT_ACT_ENVIRONMENT');
+  Reflect.set(globalThis,'IS_REACT_ACT_ENVIRONMENT',true);
+  vi.stubGlobal('Capacitor',{isNativePlatform:() => true,getPlatform:() => 'android'});
+  try {
+    rpc.mockClear();
+    await act(async () => root.render(<QueryClientProvider client={cache}><MemoryRouter><SecurityCentre/></MemoryRouter></QueryClientProvider>));
+    expect(host.querySelector('[role=alert]')?.textContent).toBe('Update the app to protect this screen.');
+    expect(host.querySelector('button')).toBeNull();
+    expect(native).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    cache.clear();
+    native.mockRestore();
+    discover.mockRestore();
+    vi.unstubAllGlobals();
+    Reflect.set(globalThis,'IS_REACT_ACT_ENVIRONMENT',previousActEnvironment);
   }
 });

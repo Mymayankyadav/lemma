@@ -18,17 +18,22 @@ const reads: Record<string, string> = {
   attach: 'Joined a browser session', next: 'Checked browser events', snapshot: 'Read a page',
   tabs: 'Listed browser tabs', history: 'Read browser history',
 };
+const steps: Record<string, string> = {
+  navigate: 'Opened a page', click: 'Clicked a target', fill_text: 'Entered text', select: 'Selected an option', scroll: 'Scrolled the page',
+};
 const outcomes: Record<string, string> = {
-  served: 'Allowed', done: 'Allowed', allowed: 'Allowed', denied: 'Blocked', refused: 'Blocked',
+  served: 'Allowed', done: 'Allowed', allowed: 'Allowed', applied: 'Allowed', denied: 'Blocked', refused: 'Blocked',
   blocked: 'Blocked', waiting_for_owner: 'Waiting for you', handed_over: 'Your turn', paused: 'Paused',
   stale_ref: 'Page changed', needs_phone: 'Phone unavailable', needs_you: 'Needs your help',
   expired: 'Expired', budget_exceeded: 'Limit reached', pending: 'Waiting for the phone',
-  complete: 'Allowed', cancelled: 'Cancelled',
+  complete: 'Allowed', cancelled: 'Cancelled', unreported: 'Awaited a result',
 };
 
 export function auditText(row: AuditLine) {
   const operation = row.operation ?? '';
-  const title = row.tool === 'lookup' && operation === 'request' ? 'Requested a lookup window' : row.tool === 'access' ? access[operation] : row.tool === 'browser_read' ? reads[operation] : undefined;
+  const title = row.tool === 'lookup' && operation === 'request' ? 'Requested a lookup window' :
+    row.tool === 'access' ? access[operation] : row.tool === 'browser_read' ? reads[operation] :
+    row.tool === 'browser_act' ? steps[operation] : undefined;
   return {title: title ?? calls[row.tool] ?? 'Checked an AI permission', outcome: outcomes[row.outcome] ?? 'Recorded'};
 }
 

@@ -47,7 +47,7 @@ export function SecurityCentre() {
   const [params] = useSearchParams();
   const {state, port} = useScreenProtection();
   if (state === 'checking') return <Skeleton/>;
-  if (state === 'unavailable') return <p role="alert">This Android version cannot protect the security screen. Open Settings on the web.</p>;
+  if (state === 'unavailable') return <p role="alert">Update the app to protect this screen.</p>;
   return <Centre key={generation} generation={generation} view={params.get('view')} port={port}/>;
 }
 
@@ -102,7 +102,7 @@ function Centre({view, generation, port}: {view: string | null; generation: numb
       setPin('');
       if (generation !== authGeneration()) return;
       if (!allowed) {
-        setLockError('Unlock the app to stop access.');
+        setLockError(port.canConfirm ? 'Unlock the app to stop access.' : 'Update the app to stop access.');
         return;
       }
       await action.mutateAsync(confirm).catch(() => {});
@@ -178,7 +178,8 @@ function Centre({view, generation, port}: {view: string | null; generation: numb
           snapshot.sessions.some(session => session.deviceId === phone.id) ? 'In session' : 'Registered'}</span>
       </li>)}</ul> : <p>No Android phone is registered.</p>)}
     </section>
-    <Button variant="danger" className="life-security-stop" disabled={demo} onClick={() => openConfirm('stop')}>Stop all AI access</Button>
+    <Button variant="danger" className="life-security-stop" disabled={demo || !port.canConfirm} onClick={() => openConfirm('stop')}>Stop all AI access</Button>
+    {!port.canConfirm && <p>Update the app to stop access.</p>}
     {message && <p role="status">{message}</p>}
     {confirm && <Sheet open title={title} onClose={() => openConfirm(null)}>
       <form className="life-security-confirm" onSubmit={event => void perform(event)}>
