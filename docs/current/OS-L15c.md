@@ -1,0 +1,7 @@
+## OS-L15c OAuth-client boundary for Realtime and MCP browser routes
+
+- **Realtime reads.** A restrictive SELECT policy on `public.device_commands` requires a browser session alongside the existing owner policy. `tests/mcp/sql/oauth-client-realtime.mjs` enumerates the publication catalog and verifies that each table refuses SELECT for an OAuth client, including a JSON null `client_id`. Owner browser sessions and `service_role` can still read.
+- **Realtime subscriptions.** An additive trigger removes registrations that carry `client_id` in the transaction that writes them. Supabase can only deliver changes to persisted registrations, and its delete events bypass table RLS. The SQL test checks every event selector, a browser registration refreshed with OAuth claims, and successful browser and service-role registrations. [Supabase Postgres Changes documentation](https://supabase.com/docs/guides/realtime/postgres-changes#receive-old-records) and [Supabase trigger permission test](https://github.com/supabase/realtime/blob/d9a1eccd22b720fd008bb969f46fa353942ca55a/test/realtime/tenants/schema_test.exs#L193-L206)
+- **MCP browser routes.** Agenda, practice-question and practice-result use the shared app-session check on the bearer verified by Supabase Auth. `tests/unit/supabase/oauth-client-mcp-browser.test.ts` exercises the Edge entry point and verifies a 403 before any RPC and a successful browser response for each route.
+
+Nothing left.
