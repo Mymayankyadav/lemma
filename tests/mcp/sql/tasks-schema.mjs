@@ -1,6 +1,7 @@
 // N21: run on isolated PGlite, never the deployed Supabase database.
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const { PGlite } = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const db = new PGlite();
 const owner = '11111111-1111-1111-1111-111111111111';
@@ -19,6 +20,7 @@ try {
     create function auth.uid() returns uuid language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
     create function extensions.gen_random_bytes(n int) returns bytea language sql as $$select decode(repeat('00',n),'hex')$$;
     grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;`);
+  await db.exec(oauthProviderSchemaSql);
   const dir=new URL('../../../supabase/migrations/',import.meta.url);
   for(const name of (await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort())
     await db.exec(await readFile(new URL(name,dir),'utf8'));

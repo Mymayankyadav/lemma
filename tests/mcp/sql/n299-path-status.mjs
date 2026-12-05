@@ -1,6 +1,7 @@
 // N299: archiving a path from the app, listing archived paths and restoring them, under the visible_project policy.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const q=async(s,p=[])=>(await db.query(s,p)).rows;
@@ -16,6 +17,7 @@ const as=async who=>{
 };
 try{
  await db.exec("create role anon; create role authenticated; create role service_role; create schema auth; create schema extensions; create table auth.users(id uuid primary key)");
+ await db.exec(oauthProviderSchemaSql);
  await db.exec("create function auth.uid() returns uuid language sql as $auth$ select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,nullif(current_setting('test.uid',true),'')::uuid) $auth$");
  await db.exec("create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$");
  await db.exec("grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated");

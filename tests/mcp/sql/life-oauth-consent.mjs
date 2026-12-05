@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {consentMigrations, docker, sql} from '../../fixtures/oauth-consent/database.mjs'
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs'
 
 const service = new URL(process.env.NOTIF_TEST_DATABASE_URL ?? 'postgres://invalid')
 if (!['postgres:', 'postgresql:'].includes(service.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(service.hostname) ||
@@ -20,7 +21,8 @@ const database = `lemma_os_l15_test_${randomUUID().replaceAll('-', '')}`
 const fixture = name => readFileSync(new URL(`../../fixtures/oauth-consent/${name}`, import.meta.url), 'utf8')
 sql(container, 'lemma_test', `create database ${database} template template0;`)
 try {
-  const result = sql(container, database, [fixture('auth-schema.sql'), consentMigrations(), fixture('fixed-scopes.sql')].join('\n'))
+  const fixtureSql = [fixture('auth-schema.sql'), oauthProviderSchemaSql, consentMigrations(), fixture('fixed-scopes.sql')]
+  const result = sql(container, database, fixtureSql.join('\n'))
   console.log(result.split('\n').find(line => line.startsWith('OS-L15 ')))
 } finally {
   sql(container, 'lemma_test', `drop database ${database} with (force);`)

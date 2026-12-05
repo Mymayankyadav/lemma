@@ -4,6 +4,7 @@ process.on('uncaughtException',error=>{console.error(error.message);if(error.whe
 // receive the same legacy payloads under every flag combination; each result, error text and written row is compared.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const owner='11111111-1111-1111-1111-111111111111',U=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [subject,project,cp,sess,cA,cB,otherSubject,cOther]=[1,2,3,4,5,6,7,8].map(U);
@@ -11,6 +12,7 @@ const dir=new URL('../../../supabase/migrations/',import.meta.url),all=(await re
 async function build(names){
  const db=new PGlite(),q=async(s,a=[])=>(await db.query(s,a)).rows;
  await db.exec("create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create schema extensions; create table auth.users(id uuid primary key)");
+ await db.exec(oauthProviderSchemaSql);
  await db.exec("create function auth.uid() returns uuid language sql as $a$ select nullif(current_setting('test.uid',true),'')::uuid $a$");
  await db.exec("create function extensions.gen_random_bytes(n int) returns bytea language sql as $b$select decode(repeat('00',n),'hex')$b$;grant usage on schema auth to authenticated,service_role;grant execute on function auth.uid() to authenticated");
  for(const n of names)try{await db.exec(await readFile(new URL(n,dir),'utf8'));}catch(e){throw Error(n+': '+e.message);}

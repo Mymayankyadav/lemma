@@ -1,6 +1,7 @@
 // N107: full-migration PGlite proof of single-action planner placement commits.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite(),q=async(s,p=[])=>(await db.query(s,p)).rows;
 const a='11111111-1111-4111-8111-111111111111';
@@ -25,6 +26,7 @@ try{
   "create function extensions.gen_random_bytes(n int) returns bytea language sql as "+
   "$bytes$select decode(repeat('00',n),'hex')$bytes$;"+
   "grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;");
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  const names=(await readdir(dir)).filter(f=>f.endsWith('.sql')&&!f.includes('_storage')).sort();
  assert(names.includes('20261123120000_day_plans_atomic_placements.sql'));

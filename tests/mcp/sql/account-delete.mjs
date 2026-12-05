@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite(),q=async(sql,params=[])=>(await db.query(sql,params)).rows;
 // Give the SQL gate a stable assertion ID: its summary otherwise reports only
@@ -84,6 +85,7 @@ try{
  await db.exec('create role anon;create role authenticated;create role service_role;'+
   'create schema auth;create schema extensions;'+
   'create table auth.users(id uuid primary key)');
+ await db.exec(oauthProviderSchemaSql);
  await db.exec("create function auth.uid() returns uuid language sql as $auth$"+
   "select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,"+
   "nullif(current_setting('test.uid',true),'')::uuid) $auth$");

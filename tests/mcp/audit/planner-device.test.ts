@@ -4,6 +4,7 @@ import {readFile,readdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {drainDeviceCommands,runDeviceCommand,type RunDeps} from '../../../src/platform/deviceCommands';
 import type {DeviceCommand,DeviceCommandApi} from '../../../src/data/device-commands/contract';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 let db:any,owner:string,subject:string,project:string;
 const q=async(sql:string,args:unknown[]=[]) => (await db.query(sql,args)).rows;
@@ -28,6 +29,7 @@ beforeAll(async()=>{
  nullif(current_setting('test.uid',true),'')::uuid) $auth$;
  create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$;
  grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;`);
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')&&!f.includes('_storage')).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
 },60000);

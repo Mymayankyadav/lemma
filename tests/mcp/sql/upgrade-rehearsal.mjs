@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {openN191Postgres} from './fixtures/n191-pg-fixture.mjs';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 const db=process.env.NOTIF_TEST_DATABASE_URL?await openN191Postgres(process.env.NOTIF_TEST_DATABASE_URL):
  new (await import(process.env.PGLITE_MODULE||'@electric-sql/pglite')).PGlite();
@@ -68,6 +69,7 @@ try{
   "create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$"+
   "select decode(repeat('00',n),'hex') $bytes$;"+
   "grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;");
+ await db.exec(oauthProviderSchemaSql);
  const migrations=(await readdir(dir)).filter(name=>name.endsWith('.sql')&&!name.includes('_storage')).sort();
  const boundary=migrations.indexOf(cut);
  assert.ok(boundary>0,'N10 pre-v6 migration boundary is present');

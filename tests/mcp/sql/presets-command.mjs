@@ -2,6 +2,7 @@
 // N41.2.2.2.2.2 (end of file): archive/restore/delete, registry, undo and MCP parity.
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const owner='11111111-1111-1111-1111-111111111111';
@@ -35,6 +36,7 @@ try {
       as $bytes$select decode(repeat('00',n),'hex')$bytes$;
     grant usage on schema auth to authenticated;
     grant execute on function auth.uid() to authenticated;`);
+  await db.exec(oauthProviderSchemaSql);
   const dir=new URL('../../../supabase/migrations/',import.meta.url);
   const migrations=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
   assert.ok(migrations.includes('20261107060000_presets_command_core.sql'));

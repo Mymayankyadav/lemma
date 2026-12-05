@@ -1,6 +1,7 @@
 // N163: the phone's FCM token and the push outbox. PGlite only (no pg_net, vault or pg_cron: the kick is skipped).
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite();
 const owner='11111111-1111-1111-1111-111111111111';
@@ -43,6 +44,7 @@ try{
   grant usage on schema auth to authenticated;
   grant execute on function auth.uid() to authenticated;
   alter default privileges in schema public grant insert,update,delete,truncate on tables to anon,authenticated;`);
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  const files=(await readdir(dir)).filter(x=>x.endsWith('.sql')&&!x.includes('_storage')).sort();
  assert.ok(files.some(x=>x.endsWith('_n163_fcm_timer.sql')));

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {tsImport} from 'tsx/esm/api';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 // Use tsx's supported, scoped ESM import API when CI invokes this with `node`.
 // Do not register tsx as a legacy --loader (rejected by current Node/tsx).
@@ -115,6 +116,7 @@ try {
     create function auth.uid() returns uuid language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
     create function extensions.gen_random_bytes(n int) returns bytea language sql as $$select decode(repeat('00',n),'hex')$$;
     grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;`);
+  await db.exec(oauthProviderSchemaSql);
   const dir=new URL('../../../supabase/migrations/',import.meta.url);
   for (const file of (await readdir(dir)).filter(x=>x.endsWith('.sql')&&!x.includes('_storage')).sort())
     await db.exec(await readFile(new URL(file,dir),'utf8'));

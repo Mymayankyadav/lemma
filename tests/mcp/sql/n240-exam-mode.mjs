@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readFile, readdir} from 'node:fs/promises';
 import {openN191Postgres} from './fixtures/n191-pg-fixture.mjs';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 const db = process.env.NOTIF_TEST_DATABASE_URL ? await openN191Postgres(process.env.NOTIF_TEST_DATABASE_URL) :
   new (await import(process.env.PGLITE_MODULE || '@electric-sql/pglite')).PGlite();
@@ -31,6 +32,7 @@ try {
       nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,
       nullif(current_setting('test.uid',true),'')::uuid) $$;
     grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;`);
+  await db.exec(oauthProviderSchemaSql);
   if (db.native) await db.exec('create extension pgcrypto with schema extensions');
   else await db.exec("create function extensions.gen_random_bytes(n int) returns bytea language sql as $$ select decode(repeat('00',n),'hex') $$");
   const dir = new URL('../../../supabase/migrations/',import.meta.url);
