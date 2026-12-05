@@ -9,6 +9,8 @@ import {markNativeApp} from '../../../src/platform/native';
 import {RELEASES_URL, releaseLinks} from '../../../src/platform/device';
 import {PHONE_REMINDER_KINDS, planReminders} from '../../../src/platform/reminders';
 import {ANDROID_BRIDGE_STRING_LIMIT, backupFileName, shareFile} from '../../../src/platform/files';
+import {platformPort} from '../../../src/platform/port';
+import {BackupTooLargeError} from '../../../src/data/api';
 import {REMINDER_KINDS, reminderKindRows} from '../../../src/features/settings/v7/reminderKinds';
 
 // N130 · the Owner's decisions of 12 Nov 2026 on the v7 UX audit r3 (E6, E8, E14, E15, E16, E18, E20).
@@ -110,6 +112,26 @@ describe('E14 · AW2 · the backup goes to the share sheet in the app', () => {
       expect(read).not.toHaveBeenCalled();
       expect(native.shareFile).not.toHaveBeenCalled();
       expect(host.querySelector('[role="status"]')).toBeNull();
+    }finally{await done();}
+  });
+  it('allows the account export to use the chunked Android bridge without a single-string limit',async()=>{
+    app();
+    vi.spyOn(platformPort,'discover').mockReturnValue({kind:'legacy-android',methods:['shareFile','shareFileChunk']});
+    const native=fakeNative({shareFile:vi.fn(),shareFileChunk:vi.fn(async request=>request.operation==='finish'?{shared:true}:undefined)});
+    setLemmaNativeForTests(native);
+    const blob=new Blob(['{"original":"'+'x'.repeat(256*1024)+'"}'],{type:'application/json'});
+    const read=vi.spyOn(blob,'text').mockRejectedValue(new Error('The backup cannot fit in one string'));
+    exportAll.mockImplementation(async options=>{
+      if(options?.maxBytes!==undefined)throw new BackupTooLargeError();
+      return blob;
+    });
+    const {host,done}=await mountExport();
+    try{
+      await act(async()=>host.querySelector('button')!.click());
+      await vi.waitFor(()=>expect(host.querySelector('[role="status"]')?.textContent).toContain('share sheet'));
+      expect(vi.mocked(native.shareFileChunk).mock.calls.map(([request])=>request.operation)).toEqual(['start','append','append','finish']);
+      expect(native.shareFile).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
     }finally{await done();}
   });
   it('shows an unsuccessful native share inside the account deletion dialog',async()=>{

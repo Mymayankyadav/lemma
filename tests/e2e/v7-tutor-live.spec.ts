@@ -1,6 +1,7 @@
 import {expect,test,type Page} from '@playwright/test'
 import {openScratch} from './helpers/scratch';
 import type {TutorThreadView} from '../../src/data/tutor/manual-api'
+import {encodeAuthoredDraft} from '../../src/features/tutor/writingAid/authorship'
 import {liveTutorFixtureResponse,prepareLiveTutor} from './helpers/live-tutor'
 
 for(const queued of [false,true]){
@@ -134,14 +135,24 @@ test('Account deletion removes only that owner’s tutor ink and fences a delaye
  expect(retained).not.toContain(currentKey)
 })
 
-test('a confirmed attachment stays available when a newer draft in another tab still uses it',async({page,context})=>{
+const receiptScenarios=[
+ ['saved','a confirmed attachment stays available when a newer draft in another tab still uses it'],
+ ['pending','Send preserves a newer tab draft and its image while the final keystroke autosave is pending'],
+ ['elapsed','Send preserves a newer tab draft and its image when the autosave runs before acknowledgement'],
+ ['unchanged','Send retires its own earlier saved draft and images while the final keystroke autosave is pending'],
+ ['rejected','Send rejection leaves the pending draft and its images available after autosave'],
+] as const
+for(const [scenario,title] of receiptScenarios)test(title,async({page,context})=>{
  const {owner,cpId,threadId,payload}=await prepareLiveTutor(page)
  const reused='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',submittedOnly='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
  const question=`Original proof [[lemma-image:${reused}]] [[lemma-image:${submittedOnly}]]`
+ const submittedQuestion=scenario==='saved'?question:'Final '+question
+ const competingDraft=scenario==='saved'||scenario==='pending'||scenario==='elapsed'
  const newerQuestion=`Revised proof [[lemma-image:${reused}]]`
+ const newerDraft=encodeAuthoredDraft(newerQuestion,[{start:0,end:7,text:'Revised',source:'tutor'}])
  const key='lemma.tutor.draft:'+JSON.stringify([owner,'logic',cpId])
  let thread:TutorThreadView={head:{threadId:null,pendingTurnId:null,lastSequence:0},turns:[],recoveredDrafts:[],canSubmit:true,canConnect:false}
- let sending=false,release!:()=>void
+ let sentQuestion:string|undefined,release!:()=>void
  const receipt=new Promise<void>(resolve=>{release=resolve})
  await page.route('**/storage/v1/**',route=>route.fulfill({json:{}}))
  await page.route('**/rest/v1/**',async route=>{
@@ -149,8 +160,9 @@ test('a confirmed attachment stays available when a newer draft in another tab s
   if(path==='rpc/tutor_thread_state')return route.fulfill({json:thread})
   if(path==='rpc/tutor_owner_ink_command'){
    const {p_command:command,p_attachments:attachments}=request.postDataJSON()
-   sending=true
+   sentQuestion=command.question
    await receipt
+   if(scenario==='rejected')return route.fulfill({json:{status:'turn-pending',operationId:command.operationId}})
    thread={...thread,head:{threadId,pendingTurnId:command.operationId,lastSequence:1},turns:[{
     id:command.operationId,threadId,sequence:1,version:1,status:'awaiting-tutor',
     snapshot:{question:command.question,selectedContext:[],attachments},
@@ -180,11 +192,31 @@ test('a confirmed attachment stays available when a newer draft in another tab s
  try {
   await newerTab.route('**/tutor-draft-fixture',route=>route.fulfill({contentType:'text/html',body:'<html></html>'}))
   await newerTab.goto('/tutor-draft-fixture')
-  await page.getByRole('button',{name:'Send',exact:true}).click()
-  await expect.poll(()=>sending).toBe(true)
-  await newerTab.evaluate(({key,newerQuestion})=>localStorage.setItem(key+':question',newerQuestion),{key,newerQuestion})
+  await page.bringToFront()
+  const send=page.getByRole('button',{name:'Send',exact:true})
+  const storedQuestion=()=>newerTab.evaluate(key=>localStorage.getItem(key+':question'),key)
+  await expect(send).toBeEnabled()
+  if(scenario==='saved')await send.click()
+  else {
+   const answer=page.getByRole('textbox',{name:'Your answer',exact:true})
+   const now=Date.now()
+   await page.clock.install({time:now})
+   await page.clock.pauseAt(now+1000)
+   await answer.press('Control+Home')
+   await page.keyboard.insertText('Final ')
+   await expect(answer).toContainText('Final Original proof')
+   await answer.press('Control+Enter')
+  }
+  await expect.poll(()=>sentQuestion).toBe(submittedQuestion)
+  expect(await storedQuestion()).toBe(question)
+  if(competingDraft)await newerTab.evaluate(({key,newerDraft})=>localStorage.setItem(key+':question',newerDraft),{key,newerDraft})
+  if(scenario==='elapsed')await page.clock.runFor(600)
   release()
-  await expect.poll(()=>newerTab.evaluate(key=>new Promise<string[]>((resolve,reject)=>{
+  if(scenario==='rejected'){
+   await expect(page.getByText('The question was not saved. Your draft was kept.',{exact:true})).toBeVisible()
+   await page.clock.runFor(600)
+  }
+  const storedPhotos=()=>newerTab.evaluate(key=>new Promise<string[]>((resolve,reject)=>{
    const request=indexedDB.open('lemma-tutor-ink')
    request.onerror=()=>reject(request.error)
    request.onsuccess=()=>{
@@ -192,8 +224,15 @@ test('a confirmed attachment stays available when a newer draft in another tab s
     tx.oncomplete=()=>{db.close();resolve(stored.result.photos.map(({id}:{id:string})=>id))}
     tx.onabort=()=>{db.close();reject(tx.error)}
    }
-  }),key)).toEqual([reused])
-  expect(await newerTab.evaluate(key=>localStorage.getItem(key+':question'),key)).toBe(newerQuestion)
+  }),key)
+  const expectedQuestion=competingDraft?newerDraft:scenario==='rejected'?submittedQuestion:null
+  const expectedPhotos=competingDraft?[reused]:scenario==='rejected'?[reused,submittedOnly]:[]
+  await expect.poll(async()=>({question:await storedQuestion(),photos:await storedPhotos()}))
+   .toEqual({question:expectedQuestion,photos:expectedPhotos})
+  if(scenario==='pending'||scenario==='unchanged'){
+   await page.clock.runFor(600)
+   expect(await storedQuestion()).toBe(expectedQuestion)
+  }
  } finally {release();await newerTab.close()}
 })
 

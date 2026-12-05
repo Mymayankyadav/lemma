@@ -52,28 +52,35 @@ function useDraft(key:string,live=false,authorship=false) {
   const captured=useRef({key,ownerId:live?tutorStorageOwner(key):null,generation:authGeneration()}).current
   const active=()=>!live||(captured.key===key&&captured.ownerId!==null&&tutorLocalScopeActive({ownerId:captured.ownerId,generation:captured.generation}))
   const unpack=(raw:string)=>authorship?decodeAuthoredDraft(raw):{text:raw,spans:[] as TutorAcceptedSpan[]}
-  const [draft,setDraft] = useState(() => {
-    let text=''
-    try { if(active())text=storage().getItem(key) ?? '' } catch {/* No stored draft is available. */}
-    return {...unpack(text),unsaved:false}
+  const [initialSaved] = useState(() => {
+    try {return active()?storage().getItem(key):null} catch {return null}
   })
-  function persist(text: string, spans?: readonly TutorAcceptedSpan[]) {
+  const lastSaved=useRef(initialSaved)
+  const [draft,setDraft] = useState(()=>({...unpack(initialSaved??''),unsaved:false}))
+  function persist(text: string, spans: readonly TutorAcceptedSpan[], delayed=false) {
     const value=authorship?encodeAuthoredDraft(text,spans):text
     try {
+      // A delayed edit still belongs to the last draft this composer loaded or saved.
+      if (live&&delayed&&storage().getItem(key)!==lastSaved.current)return false
       if (value&&live)writeTutorLocal({ownerId:captured.ownerId!,generation:captured.generation},key,value)
       else if (value) storage().setItem(key,value)
       else storage().removeItem(key)
+      lastSaved.current=value||null
       return true
     } catch {return false}
   }
   /** N232: a keystroke's draft is saved when typing pauses (and when the page is hidden or the tutor closes), not on every tap. */
-  const waiting=useRef<{value:string;spans:readonly TutorAcceptedSpan[];timer:number}|null>(null)
-  function flush() {
+  const waiting=useRef<{text:string;spans:readonly TutorAcceptedSpan[];timer:number}|null>(null)
+  function cancelPending() {
     const held=waiting.current
     if(!held)return
     window.clearTimeout(held.timer)
     waiting.current=null
-    if(active()&&!persist(held.value,held.spans))setDraft(current=>current.text===held.value?{...current,unsaved:true}:current)
+    return held
+  }
+  function flush() {
+    const held=cancelPending()
+    if(held&&active()&&!persist(held.text,held.spans,true))setDraft(current=>current.text===held.text?{...current,unsaved:true}:current)
   }
   const flushRef=useRef(flush);flushRef.current=flush
   useEffect(()=>{
@@ -88,11 +95,11 @@ function useDraft(key:string,live=false,authorship=false) {
     if(!active())return false
     if(typed){
       setDraft({text:value,spans:[...spans],unsaved:false})
-      if(waiting.current)window.clearTimeout(waiting.current.timer)
-      waiting.current={value,spans,timer:window.setTimeout(()=>flushRef.current(),600)}
+      cancelPending()
+      waiting.current={text:value,spans,timer:window.setTimeout(()=>flushRef.current(),600)}
       return true
     }
-    if(waiting.current){window.clearTimeout(waiting.current.timer);waiting.current=null}
+    cancelPending()
     const saved=persist(value,spans)
     setDraft({text:value,spans:[...spans],unsaved:!saved})
     return saved
@@ -102,24 +109,29 @@ function useDraft(key:string,live=false,authorship=false) {
     const raw=storage().getItem(key)
     return raw===null?null:unpack(raw)
   }
+  const readPending=()=>active()?waiting.current?.text:undefined
   function clearIfUnchanged(expected: string,expectedSpans?:readonly TutorAcceptedSpan[]) {
     if(!active())return
-    flush()
     const matchesExpected=(saved:{text:string;spans:readonly TutorAcceptedSpan[]})=>saved.text===expected&&
       (expectedSpans===undefined||encodeAuthoredDraft(saved.text,saved.spans)===encodeAuthoredDraft(expected,expectedSpans))
-    let cleared=false,failed=false
+    const submittedPending=waiting.current!==null&&matchesExpected(waiting.current)
+    if(submittedPending)cancelPending()
+    let failed=false
     try {
-      const saved=readSaved()
-      const matches=saved!==null&&matchesExpected(saved)
-      if(matches)storage().removeItem(key)
-      cleared=saved===null||matches
+      const raw=storage().getItem(key)
+      // A confirmed pending save supersedes this composer's previous stored value.
+      // A different value from another tab stays available for its draft and attachments.
+      if(raw!==null&&(matchesExpected(unpack(raw))||(submittedPending&&raw===lastSaved.current))){
+        storage().removeItem(key)
+        lastSaved.current=null
+      }
     } catch {failed=true}
     setDraft(current=>{
       if(!matchesExpected(current))return current
-      return {text:'',spans:[],unsaved:failed||(!cleared&&current.unsaved)}
+      return {text:'',spans:[],unsaved:failed}
     })
   }
-  return {...draft,change,clearIfUnchanged,flush,readSaved}
+  return {...draft,change,clearIfUnchanged,flush,readSaved,readPending}
 }
 
 /** N234: the demo tutor's sample answer aids (a real tutor sets its own over MCP; see docs/current/N234.md). */
@@ -171,9 +183,8 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
   const question=useDraft(draftKey+':question',live,true), context=useDraft(draftKey+':context',live)
   function cleanupSubmittedInk(snapshots:readonly TutorComposerDraft[]) {
     return ink.update(current=>{
-      // Read the current editable draft during the ink transaction. Another
-      // tab can still reference an older image in a new, unsent answer.
-      const retainedImages=referencedImageIds(question.readSaved()?.text??'');
+      // An unsent answer can reference the same images, either in shared storage or in this tab's debounce.
+      const retainedImages=[...referencedImageIds(question.readSaved()?.text??''),...referencedImageIds(question.readPending()??'')];
       return snapshots.reduce((draft,snapshot)=>snapshot.attachments?.length
         ?removeSubmittedInk(draft,new Set(snapshot.attachments.map(image=>image.id)),snapshot,retainedImages):draft,current);
     },{latestStored:true});
@@ -387,6 +398,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       return;
     }
     const body=text.trim()
+    const acceptedSpans=options.acceptedSpans??(text===question.text?question.spans:[])
     let retry:FollowupDraft|undefined
     try {
       const stored:FollowupDraft|null=JSON.parse(followupDraft.text||'null')
@@ -408,7 +420,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
         const saved=await followupApi.add(attempt.turnId,attempt.id,attempt.body)
         ++followupRead.current
         setFollowups(list=>list.some(item=>item.id===saved.id)?list:[...list,saved])
-        question.clearIfUnchanged(text)
+        question.clearIfUnchanged(text,acceptedSpans)
         followupDraft.clearIfUnchanged(stored)
       } catch (err) {
         if(err instanceof Error&&'code' in err&&err.code==='40001')followupDraft.clearIfUnchanged(stored)
@@ -438,8 +450,7 @@ function TutorBody({initialQuestion,page,connectorUrl,connectorLoading,scope,liv
       assertCurrent();
       const draft:TutorComposerDraft={
         question:text.trim()?text:IMAGE_ONLY_ANSWER,
-        ...((options.acceptedSpans ?? (text===question.text?question.spans:undefined))?.length &&
-          {acceptedSpans:options.acceptedSpans ?? question.spans}),
+        ...(acceptedSpans.length&&{acceptedSpans}),
         ...(!options.keepDraft&&timer?{answerMeta:timer.answer()}:{}),
         ...(attachments.length&&{attachments}),
         ...(local?.kind==='preview' ? {localExcerpt:addLocalTutorExcerpt(local)} : {}),

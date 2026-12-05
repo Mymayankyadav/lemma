@@ -172,20 +172,28 @@ try{
  // contributes the edge, without pulling the outside checkpoint into deletion.
  await q('insert into public.checkpoint_prereqs(user_id,checkpoint_id,prereq_id) values($1,$2,$3)',[owner,unrelatedGraph.first,targetGraph.first]);
  await q("insert into public.concept_links(user_id,from_id,to_id,kind) values($1,$2,$3,'related')",[owner,unrelatedGraph.concept,targetGraph.concept]);
- const graphScope=await preview('projects',{id:targetGraph.project});
  const nonempty=counts=>Object.fromEntries(Object.entries(counts).filter(([,count])=>count>0));
+ const bookScope=await preview('sources',{id:targetGraph.source});
+ assert.deepEqual(nonempty(bookScope.counts),{sources:1,source_pages:2,checkpoint_sources:2},
+  'a book preview must not count unlinked notes, checkpoints or the cards and grades that survive unchanged as deletions');
+ assert.deepEqual(bookScope.unlinked,{checkpoints:2,notes:1},'only actual SET NULL recipients are counted as unlinked');
+ await assert.rejects(preview('subjects',{id:targetGraph.subject}),/Cannot delete.*projects/,
+  'a project using the subject prevents a usable preview token');
+
+ const graphScope=await preview('projects',{id:targetGraph.project});
  assert.deepEqual(nonempty(graphScope.counts),{
   projects:1,sources:1,source_pages:2,checkpoints:2,checkpoint_prereqs:2,
   checkpoint_concepts:2,checkpoint_sources:2,sessions:1,session_events:2,misconceptions:1,
   notes:1,cards:2,card_comments:1,reviews:2
  },'project scope follows every dependency once and excludes unrelated/foreign rows');
+ assert.deepEqual(graphScope.unlinked,{},'rows reached by both CASCADE and SET NULL are counted only as deleted');
  const conceptScope=await preview('concepts',{id:targetGraph.concept});
  assert.deepEqual(nonempty(conceptScope.counts),{
-  concepts:1,concept_links:2,checkpoint_concepts:1,misconceptions:1,
-  notes:1,cards:2,card_comments:1,reviews:2
+  concepts:1,concept_links:2,checkpoint_concepts:1
  },'concept scope includes incoming and outgoing links without following links back to unrelated parents');
- for(const result of [graphScope,conceptScope]){
-  assert.deepEqual(Object.keys(result).sort(),['counts','token']);
+ assert.deepEqual(conceptScope.unlinked,{misconceptions:1,notes:1});
+ for(const result of [bookScope,graphScope,conceptScope]){
+  assert.deepEqual(Object.keys(result).sort(),['counts','token','unlinked']);
   assert.match(result.token,/^[0-9a-f]{64}$/);
   const serialized=JSON.stringify(result);
   assert.ok(serialized.length<4096,'the database returns compact counts and a hash');
@@ -199,5 +207,39 @@ try{
  assert.deepEqual(await preview('projects',{id:targetGraph.project}),graphScope,'unrelated and foreign data changes cannot alter the consent scope');
  assert.equal((await q('select count(*)::int n from public.source_pages where source_id=$1 and body=$2',[targetGraph.source,pageBody]))[0].n,2,'read-only preview retains both full source pages');
  assert.equal((await q('select count(*)::int n from public.session_events where session_id=$1 and body=$2',[targetGraph.session,transcript]))[0].n,2,'read-only preview retains both full transcript rows');
+
+ const [linkedLater]=await q("insert into public.notes(user_id,project_id,source_id,front,back) values($1,$2,$3,'New citation','Keep this link') returning id",
+  [owner,targetGraph.project,targetGraph.source]);
+ const deleteBook=(id,token)=>commit('delete',[{op:'delete',table:'sources',where:{id},expectedScope:token}]);
+ await assert.rejects(deleteBook(targetGraph.source,bookScope.token),/scope changed/,
+  'a new link from a surviving note requires fresh consent');
+ assert.equal((await q('select source_id from public.notes where id=$1',[linkedLater.id]))[0].source_id,targetGraph.source);
+ await q('update public.notes set source_id=null where id=$1',[linkedLater.id]);
+
+ const [card]=await q('select id,reps,due from public.cards where note_id=$1 and ord=1',[targetGraph.note]);
+ const grade=await commit('grade',[{op:'rpc',fn:'record_review',args:{p_card:card.id,p_rating:3,
+  expected:{reps:card.reps,due:card.due},p_next:{state:2,due:'2030-01-01T00:00:00Z',stability:2,difficulty:5,
+   last_review:'2026-12-05T00:00:00Z',step:0,reps:card.reps+1,lapses:0}}}]);
+ assert.deepEqual(await preview('sources',{id:targetGraph.source}),bookScope,'a grade on a retained card does not expand the book deletion scope');
+ const bookDeletion=await deleteBook(targetGraph.source,bookScope.token);
+ const effects=await q('select op,table_name,count(distinct row_pk)::int n from public.action_changes where action_no=$1 group by op,table_name',
+  [bookDeletion.action]);
+ const countsFor=op=>Object.fromEntries(effects.filter(effect=>effect.op===op).map(effect=>[effect.table_name,effect.n]));
+ assert.deepEqual(countsFor('delete'),nonempty(bookScope.counts),'book preview deletion counts match the committed journal');
+ assert.deepEqual(countsFor('update'),bookScope.unlinked,'book preview unlink counts match the committed journal');
+ assert.equal((await q('select source_id from public.notes where id=$1',[targetGraph.note]))[0].source_id,null);
+ assert.deepEqual((await q('select id,card_id from public.reviews where id=$1',[grade.result]))[0],{id:grade.result,card_id:card.id});
+
+ const [noteSource]=await q("insert into public.sources(user_id,project_id,title,short,filename,status) values($1,$2,'Note source','note-source','notes.pdf','ready') returning id",
+  [owner,targetGraph.project]);
+ await q('update public.notes set source_id=$2 where id=$1',[targetGraph.note,noteSource.id]);
+ const noteScope=await preview('sources',{id:noteSource.id});
+ assert.deepEqual(noteScope.unlinked,{notes:1});
+ const deletionToUndo=await deleteBook(noteSource.id,noteScope.token);
+ await service(()=>q('select public.undo_action($1,$2,false)',[owner,deletionToUndo.action]));
+ assert.equal((await q('select source_id from public.notes where id=$1',[targetGraph.note]))[0].source_id,noteSource.id,
+  'Undo restores the book link without reverting the retained grade');
+ assert.equal((await q('select count(*)::int n from public.reviews where id=$1',[grade.result]))[0].n,1);
  console.log('PASS #1514 migrated full dependency counts, both link endpoints, owner isolation and compact body-free preview');
+ console.log('PASS #1817 book preview matches deletion and unlink effects; retained grades preserve consent and survive Undo');
 }finally{await db.close()}

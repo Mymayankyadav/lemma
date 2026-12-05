@@ -40,79 +40,115 @@ create trigger zz_n239_mcp_proposal_version_guard before insert or update on pub
  for each row execute function public.n239_mcp_proposal_version_guard();
 revoke all on function public.n239_mcp_proposal_version_guard() from public,anon;
 
--- The scope contains compact primary/referenced keys and server-side row hashes,
--- never page bodies or transcripts. Follow catalog FKs so newly added dependent
--- tables cannot silently escape consent. SET NULL/RESTRICT rows are conservatively
--- included as affected rows. Lock the reachable tables before confirmation to
--- prevent an insert/update between scope comparison and the cascading delete.
+-- The scope binds deleted rows to their current content and surviving rows to
+-- the links that will be cleared or reset. Only CASCADE continues the traversal.
+-- Lock every table that can contribute one of these effects or block the delete
+-- before comparing the preview token, and hold those locks through the delete.
 create function public.n239_mcp_delete_scope(p_user uuid,p_table text,p_key jsonb,p_lock boolean default false)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare
- tables text[]; t text; projection text; predicate text; rowset jsonb; merged jsonb;
- scope jsonb:='{}'; counts jsonb:='{}'; e record; changed boolean; rounds int:=0;
+ cascade_tables oid[]; tables text[]; t text; edges jsonb; projections jsonb; e record;
+ rowset jsonb; merged jsonb; changed boolean; rounds int:=0;
+ deleted jsonb:='{}'; unlinks jsonb:='[]'; counts jsonb; unlinked_counts jsonb;
 begin
- if current_setting('role',true)<>'service_role' then raise exception 'Service role required'; end if;
+ if current_setting('role',true) is distinct from 'service_role' then raise exception 'Service role required'; end if;
  if p_user is null or not exists(select 1 from public.settings where user_id=p_user) then raise exception 'Owner not found'; end if;
- if p_table<>all(array['subjects','projects','sources','concepts','checkpoints','styles','sessions','notes','card_comments','proposals'])
+ if p_table is null or p_table<>all(array['subjects','projects','sources','concepts','checkpoints','styles','sessions','notes','card_comments','proposals'])
    or jsonb_typeof(p_key) is distinct from 'object' or p_key='{}'::jsonb then raise exception 'Invalid deletion target'; end if;
- with recursive reach(oid) as (
-  select ('public.'||quote_ident(p_table))::regclass::oid
+ with recursive cascade_relations(oid) as (
+  select format('public.%I',p_table)::regclass::oid
   union
-  select f.conrelid from reach r join pg_catalog.pg_constraint f on f.confrelid=r.oid and f.contype='f'
-   join pg_catalog.pg_class c on c.oid=f.conrelid join pg_catalog.pg_namespace ns on ns.oid=c.relnamespace
-   where ns.nspname='public' and exists(select 1 from pg_catalog.pg_attribute a where a.attrelid=c.oid and a.attname='user_id' and not a.attisdropped)
- ) select array_agg(c.relname order by c.relname) into tables from reach r join pg_catalog.pg_class c on c.oid=r.oid;
+  select f.conrelid from cascade_relations r
+   join pg_catalog.pg_constraint f on f.confrelid=r.oid and f.contype='f' and f.confdeltype='c'
+   join pg_catalog.pg_class child on child.oid=f.conrelid
+   where child.relnamespace='public'::regnamespace
+    and exists(select 1 from pg_catalog.pg_attribute a where a.attrelid=child.oid and a.attname='user_id' and not a.attisdropped)
+ ) select array_agg(oid) into cascade_tables from cascade_relations;
+ select coalesce(jsonb_agg(jsonb_build_object('parent',parent.relname,'child',child.relname,
+   'constraint_name',f.conname,'delete_action',f.confdeltype::text,'predicate',link.predicate)
+   order by child.relname,parent.relname,f.conname),'[]'::jsonb) into edges
+ from pg_catalog.pg_constraint f
+ join pg_catalog.pg_class parent on parent.oid=f.confrelid
+ join pg_catalog.pg_class child on child.oid=f.conrelid
+ cross join lateral (
+  select string_agg(format('t.%I is not null and to_jsonb(t)->%L=p.value->''key''->%L',
+    ca.attname,ca.attname,pa.attname),' and ' order by x.ord) as predicate
+  from unnest(f.conkey,f.confkey) with ordinality x(childkey,parentkey,ord)
+  join pg_catalog.pg_attribute ca on ca.attrelid=f.conrelid and ca.attnum=x.childkey
+  join pg_catalog.pg_attribute pa on pa.attrelid=f.confrelid and pa.attnum=x.parentkey
+ ) link
+ where f.contype='f' and f.confrelid=any(cascade_tables) and child.relnamespace='public'::regnamespace
+   and exists(select 1 from pg_catalog.pg_attribute a where a.attrelid=child.oid and a.attname='user_id' and not a.attisdropped);
  -- projects.style is a legacy logical reference without a foreign key. It
  -- must be locked and checked explicitly on both preview and confirmation.
- if p_table='styles' then
-  select array_agg(distinct value order by value) into tables from unnest(tables||array['projects']) x(value);
- end if;
+ select array_agg(distinct name order by name) into tables from (
+  select p_table name union all
+  select edge->>'child' from jsonb_array_elements(edges) edge union all
+  select 'projects' where p_table='styles'
+ ) affected;
  if p_lock then
   foreach t in array tables loop execute format('lock table public.%I in share row exclusive mode',t); end loop;
  end if;
  if p_table='styles' and exists(select 1 from public.projects where user_id=p_user and style=p_key->>'key') then
   raise exception 'Style is used by a project; choose another style before deleting it';
  end if;
- foreach t in array tables loop scope:=scope||jsonb_build_object(t,'[]'::jsonb); end loop;
  -- All keys referenced by a foreign key are retained along with the primary key.
- for t in select unnest(tables) loop
-  select string_agg(format('%L,to_jsonb(t)->%L',a.attname,a.attname),',' order by a.attname) into projection
-   from pg_catalog.pg_attribute a where a.attrelid=('public.'||quote_ident(t))::regclass and a.attnum>0 and not a.attisdropped
+ select jsonb_object_agg(relation.relname,key_fields.projection) into projections
+ from pg_catalog.pg_class relation cross join lateral (
+  select string_agg(format('%L,to_jsonb(t)->%L',a.attname,a.attname),',' order by a.attname) as projection
+   from pg_catalog.pg_attribute a where a.attrelid=relation.oid and a.attnum>0 and not a.attisdropped
     and (a.attname='user_id' or exists(select 1 from pg_catalog.pg_index i where i.indrelid=a.attrelid and i.indisprimary and a.attnum=any(i.indkey))
-      or exists(select 1 from pg_catalog.pg_constraint f where f.confrelid=a.attrelid and f.contype='f' and a.attnum=any(f.confkey)));
-  if t=p_table then
-   execute format('select coalesce(jsonb_agg(jsonb_build_object(''key'',jsonb_build_object(%s),''hash'',encode(sha256(convert_to(to_jsonb(t)::text,''UTF8'')),''hex''))),''[]''::jsonb) from public.%I t where t.user_id=$1 and to_jsonb(t) @> $2',projection,t)
-    into rowset using p_user,p_key;
-   if jsonb_array_length(rowset)<>1 then raise exception 'Deletion target changed or not found'; end if;
-   scope:=jsonb_set(scope,array[t],rowset);
-  end if;
- end loop;
+      or exists(select 1 from pg_catalog.pg_constraint f where f.confrelid=a.attrelid and f.contype='f' and a.attnum=any(f.confkey)))
+ ) key_fields where relation.relnamespace='public'::regnamespace and relation.relname=any(tables);
+ execute format('select coalesce(jsonb_agg(jsonb_build_object(''key'',jsonb_build_object(%s),''hash'',encode(sha256(convert_to(to_jsonb(t)::text,''UTF8'')),''hex''))),''[]''::jsonb) from public.%I t where t.user_id=$1 and to_jsonb(t) @> $2',projections->>p_table,p_table)
+  into rowset using p_user,p_key;
+ if jsonb_array_length(rowset)<>1 then raise exception 'Deletion target changed or not found'; end if;
+ deleted:=jsonb_build_object(p_table,rowset);
+
  loop
   changed:=false; rounds:=rounds+1;
   if rounds>100 then raise exception 'Deletion graph is too deep to verify safely'; end if;
-  for e in select f.*,pc.relname parent,cc.relname child from pg_catalog.pg_constraint f
-   join pg_catalog.pg_class pc on pc.oid=f.confrelid join pg_catalog.pg_class cc on cc.oid=f.conrelid
-   join pg_catalog.pg_namespace ns on ns.oid=cc.relnamespace
-   where f.contype='f' and ns.nspname='public' and pc.relname=any(tables) and cc.relname=any(tables)
-   order by cc.relname,f.oid loop
-   if jsonb_array_length(scope->e.parent)=0 then continue; end if;
-   select string_agg(format('t.%I is not null and to_jsonb(t)->%L=p.value->''key''->%L',ca.attname,ca.attname,pa.attname),' and ' order by x.ord) into predicate
-    from unnest(e.conkey,e.confkey) with ordinality x(childkey,parentkey,ord)
-    join pg_catalog.pg_attribute ca on ca.attrelid=e.conrelid and ca.attnum=x.childkey
-    join pg_catalog.pg_attribute pa on pa.attrelid=e.confrelid and pa.attnum=x.parentkey;
-   select string_agg(format('%L,to_jsonb(t)->%L',a.attname,a.attname),',' order by a.attname) into projection
-    from pg_catalog.pg_attribute a where a.attrelid=e.conrelid and a.attnum>0 and not a.attisdropped
-     and (a.attname='user_id' or exists(select 1 from pg_catalog.pg_index i where i.indrelid=a.attrelid and i.indisprimary and a.attnum=any(i.indkey))
-       or exists(select 1 from pg_catalog.pg_constraint f where f.confrelid=a.attrelid and f.contype='f' and a.attnum=any(f.confkey)));
-   execute format('select coalesce(jsonb_agg(jsonb_build_object(''key'',jsonb_build_object(%s),''hash'',encode(sha256(convert_to(to_jsonb(t)::text,''UTF8'')),''hex''))),''[]''::jsonb) from public.%I t where t.user_id=$1 and exists(select 1 from jsonb_array_elements($2) p(value) where %s)',projection,e.child,predicate)
-    into rowset using p_user,scope->e.parent;
-   select coalesce(jsonb_agg(distinct value order by value),'[]'::jsonb) into merged from jsonb_array_elements((scope->e.child)||rowset);
-   if merged is distinct from scope->e.child then scope:=jsonb_set(scope,array[e.child],merged); changed:=true; end if;
+  for e in select * from jsonb_to_recordset(edges) f(parent text,child text,delete_action text,predicate text)
+    where f.delete_action='c' and deleted ? f.parent loop
+   execute format('select coalesce(jsonb_agg(jsonb_build_object(''key'',jsonb_build_object(%s),''hash'',encode(sha256(convert_to(to_jsonb(t)::text,''UTF8'')),''hex''))),''[]''::jsonb) from public.%I t where t.user_id=$1 and exists(select 1 from jsonb_array_elements($2) p(value) where %s)',
+    projections->>e.child,e.child,e.predicate) into rowset using p_user,deleted->e.parent;
+   if rowset='[]'::jsonb then continue; end if;
+   select jsonb_agg(distinct value order by value) into merged
+    from jsonb_array_elements(coalesce(deleted->e.child,'[]'::jsonb)||rowset);
+   if merged is distinct from deleted->e.child then deleted:=jsonb_set(deleted,array[e.child],merged); changed:=true; end if;
   end loop;
   exit when not changed;
  end loop;
- foreach t in array tables loop counts:=counts||jsonb_build_object(t,jsonb_array_length(scope->t)); end loop;
- return jsonb_build_object('token',encode(sha256(convert_to(jsonb_build_object('owner',p_user,'table',p_table,'key',p_key,'scope',scope)::text,'UTF8')),'hex'),'counts',counts);
+
+ -- Only the surviving recipients of these actions are updates or blockers.
+ -- Store their identities per FK so later edits to unrelated fields, or grades
+ -- of cards belonging to an unlinked note, cannot invalidate book consent.
+ for e in select * from jsonb_to_recordset(edges) f(parent text,child text,constraint_name text,delete_action text,predicate text)
+   where f.delete_action in ('a','r','n','d') and deleted ? f.parent
+   order by f.child,f.parent,f.constraint_name loop
+  execute format($sql$
+   select coalesce(jsonb_agg(distinct linked.key order by linked.key),'[]'::jsonb)
+    from public.%I t cross join lateral (select jsonb_build_object(%s) as key) linked
+    where t.user_id=$1 and exists(select 1 from jsonb_array_elements($2) p(value) where %s)
+      and not exists(select 1 from jsonb_array_elements($3) gone(value) where gone.value->'key'=linked.key)
+   $sql$,e.child,projections->>e.child,e.predicate)
+   into rowset using p_user,deleted->e.parent,coalesce(deleted->e.child,'[]'::jsonb);
+  if rowset='[]'::jsonb then continue; end if;
+  if e.delete_action in ('a','r') then
+   raise exception 'Cannot delete %: still referenced by %',p_table,e.child using errcode='23503';
+  end if;
+  unlinks:=unlinks||jsonb_build_object('table',e.child,'constraint',e.constraint_name,'action',e.delete_action,'keys',rowset);
+ end loop;
+
+ select jsonb_object_agg(name,coalesce(jsonb_array_length(deleted->name),0)) into counts from unnest(tables) t(name);
+ select coalesce(jsonb_object_agg(name,n),'{}'::jsonb) into unlinked_counts from (
+  select effect->>'table' name,count(distinct key) n
+  from jsonb_array_elements(unlinks) effect cross join lateral jsonb_array_elements(effect->'keys') link(key)
+  group by effect->>'table'
+ ) updates;
+ return jsonb_build_object('token',encode(sha256(convert_to(jsonb_build_object(
+  'owner',p_user,'table',p_table,'key',p_key,'deleted',deleted,'unlinks',unlinks)::text,'UTF8')),'hex'),
+  'counts',counts,'unlinked',unlinked_counts);
 end $$;
 revoke all on function public.n239_mcp_delete_scope(uuid,text,jsonb,boolean) from public,anon,authenticated;
 grant execute on function public.n239_mcp_delete_scope(uuid,text,jsonb,boolean) to service_role;
