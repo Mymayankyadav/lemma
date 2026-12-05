@@ -28,7 +28,8 @@
 .reader-library p { margin: 0; }
 .reader-library-layout, .reader-library-books, .reader-library-books > section { display: grid; gap: 1rem; min-width: 0; align-content: start; }
 .reader-library-layout { gap: 1.5rem; }
-.reader-library-books > section > h2 { font-size: .9rem; color: var(--reader-muted); }
+.reader-library-upper:empty { display: none; }
+.reader-library-all > h2, .reader-library-books > section > h2 { font-size: .9rem; color: var(--reader-muted); }
 .reader-library-search { margin-bottom: 1rem; }
 
 .reader-book-list { display: grid; padding: 0; margin: 0; list-style: none; }
@@ -122,7 +123,11 @@
 .reader-picked-files { color: var(--reader-muted); overflow-wrap: anywhere; }
 
 @media (min-width: 900px) {
-  .reader-library-layout { grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem); }
+  .reader-library-layout { grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem); grid-template-areas: 'status add' 'books add'; }
+  .reader-library-upper { grid-area: status; }
+  .reader-library-all { grid-area: books; }
+  .reader-add { grid-area: add; }
+  .reader-library-layout:has(.reader-library-upper:empty) { grid-template-areas: 'books add'; }
   .reader-book-list:not(.reader-recent) .reader-book-row { grid-template-columns: auto minmax(0, 1fr) auto; }
   .reader-book-metadata { grid-column: auto; text-align: end; }
 }

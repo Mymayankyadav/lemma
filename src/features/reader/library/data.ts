@@ -5,16 +5,16 @@ import { reader, type ReaderSectionInput } from '../../../data/reader';
 import { chatLink } from '../../../lib/chat';
 import { ingest, type IngestResult } from '../../../pdf/ingest';
 import { textKind } from '../../../pdf/validate';
-import { parseReaderDocument, parseReaderPdf, type ReaderDocument } from '../../../reader/doc';
-import { saveSourceText, storeOriginal, type ReaderOriginalExtension } from '../../../../supabase/functions/reader-import/source';
-import { documentPages, readerInput, structureRows } from './structure';
-import { bookKind, importTitle, uploadKind, uploadProblem, type LibraryData, type LibrarySource } from './model';
+import { parseReaderDocument, type ReaderDocument } from '../../../reader/doc';
+import { saveSourceText, sourceHash, storeOriginal, type ReaderOriginalExtension } from '../../../../supabase/functions/reader-import/source';
+import { documentPages, pdfStructure, readerInput, readerSectionId, structureRows } from './structure';
+import { bookKind, importTitle, scannedPageCount, SCANNED_STRUCTURE_ANCHOR, sourceUploadKind, uploadKind, uploadProblem, type LibraryData, type LibrarySource } from './model';
 import type { AddRequest } from './AddBook';
-import { existingPages, invokeArxiv, libraryOwner, liveLibrary, liveSource, originalFile } from './live';
+import { existingPages, invokeArxiv, libraryOwner, liveLibrary, liveSource, originalFile, type IndexedPages } from './live';
 
 type Stage = 'fetching' | 'reading' | 'saving';
 type Update = (stage: Stage, title?: string) => void;
-type Result = { sourceId: string; transcription?: boolean } | { photoChat: string };
+type Result = { sourceId: string; transcription?: boolean; photoChat?: string };
 const demoSections = new Map<string, ReaderSectionInput[]>();
 
 function online() {
@@ -43,36 +43,46 @@ export async function loadLibrary(): Promise<LibraryData> {
   return {
     sources,
     sections: sources.flatMap(source => (demoSections.get(source.id) ?? []).map(section => ({
-      id: section.id, sourceId: source.id, parentId: section.parent_id ?? null, ord: section.ord, kind: section.kind, title: section.title,
+      id: section.id, sourceId: source.id, parentId: section.parent_id ?? null, ord: section.ord, kind: section.kind, title: section.title, anchor: section.anchor,
     }))),
     layers: [], progress: [], positions: [],
   };
 }
 
-async function saveStructure(sourceId: string, document: ReaderDocument) {
+async function saveStructure(sourceId: string, document: ReaderDocument, scanPages?: number) {
   const sections = await structureRows(document, sourceId);
   if (!sections.length) throw unreadable();
+  if (scanPages !== undefined) for (const section of sections) section.anchor = `${SCANNED_STRUCTURE_ANCHOR}:${scanPages}`;
   if (getMode() === 'demo') { demoSections.set(sourceId, sections); return; }
   const current = await reader.readBook(sourceId);
-  if (current && (await reader.listSections(sourceId, { limit: 1 })).rows.length) return;
+  const prepared = async () => {
+    const [first] = (await reader.listSections(sourceId, { limit: 1 })).rows;
+    if (!first) return false;
+    const previous = scannedPageCount(first.anchor);
+    return previous === null || (scanPages !== undefined && previous >= scanPages);
+  };
+  if (current && await prepared()) return;
   const receipt = await reader.command({
     operationId: crypto.randomUUID(), expectedVersion: current?.structure_version ?? 0,
     resource: 'reader_sections', operation: 'replace', target: { source_id: sourceId }, patch: { sections },
   });
-  if (receipt.status === 'conflict' && !(await reader.listSections(sourceId, { limit: 1 })).rows.length)
+  if (receipt.status === 'conflict' && !await prepared())
     throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
 }
 
 const unreadable = () => new LemmaError('invalid', 'This file could not be read. Check the file and try again.');
 
-interface ParsedFile { document: ReaderDocument | null; extracted: IngestResult }
+interface PreparedFile { document: ReaderDocument | null; scanPages?: number; transcription?: boolean }
+interface ParsedFile extends PreparedFile { extracted: IngestResult }
 async function parseFile(file: File): Promise<ParsedFile> {
   const problem = uploadProblem(file);
   if (problem) throw new LemmaError('invalid', problem);
   try {
     if (uploadKind(file) === 'pdf') {
       const extracted = await ingest(file);
-      return { extracted, document: extracted.hasText ? await parseReaderPdf(extracted) : null };
+      const hasText = extracted.pages.some(page => !!page.body.trim());
+      return { extracted, document: await pdfStructure({ ...extracted, hasText }), transcription: !hasText,
+        scanPages: hasText ? undefined : 0 };
     }
     const document = await parseReaderDocument(await readerInput(file));
     if (!document.sections.length) throw unreadable();
@@ -93,11 +103,16 @@ function extension(file: File): ReaderOriginalExtension | null {
 }
 
 async function addLocal(request: Extract<AddRequest, { kind: 'file' }>, update: Update): Promise<Result> {
-  const { path, file } = request, api = getApi();
-  const generation = authGeneration(), title = importTitle(file.name);
+  const { path, file: original } = request, api = getApi();
+  const generation = authGeneration(), title = importTitle(original.name);
   update('reading', title);
-  const problem = uploadProblem(file);
+  const problem = uploadProblem(original);
   if (problem) throw new LemmaError('invalid', problem);
+  const native = extension(original);
+  const suffix = native ?? 'md';
+  // Providers may give a correct MIME type and an extensionless filename. Future reads keep the identified format.
+  const file = uploadKind({ name: original.name, type: '' }) === uploadKind(original) ? original
+    : new File([original], `${original.name}.${suffix}`, { type: original.type });
   if (uploadKind(file) === 'pdf') {
     const source = await api.addSource(path.id, file, progress => {
       if (progress.phase === 'uploading' || progress.phase === 'saving') update('saving', title);
@@ -111,7 +126,6 @@ async function addLocal(request: Extract<AddRequest, { kind: 'file' }>, update: 
   online();
   update('saving', title);
   let sourceId: string;
-  const native = extension(file);
   if (api.mode === 'live' && native) {
     const { db, userId, verify } = await libraryOwner();
     sourceId = await storeOriginal(db, userId, path.id, { file, filename: file.name, title, extension: native }, extracted);
@@ -129,14 +143,16 @@ async function addLocal(request: Extract<AddRequest, { kind: 'file' }>, update: 
   return { sourceId, transcription: document === null };
 }
 
-async function sourcePages(source: LibrarySource): Promise<IngestResult> {
+async function sourcePages(source: LibrarySource): Promise<IndexedPages> {
   if (getMode() === 'live') return existingPages(source);
   const api = getApi(), pages: IngestResult['pages'] = [];
+  let transcribedCount = 0;
   for (let page = 1; page <= (source.pageCount ?? 0); page++) {
     const result = await api.getSourcePage(source.id, page);
     if (result) pages.push({ page, label: result.label ?? String(page), body: result.body });
+    if (result?.transcribedBy) transcribedCount++;
   }
-  return { pages, outline: source.outline, pageCount: source.pageCount ?? 0, hasText: pages.some(page => !!page.body.trim()) };
+  return { pages, transcribedCount, outline: source.outline, pageCount: source.pageCount ?? 0, hasText: pages.some(page => !!page.body.trim()) };
 }
 
 export async function prepareExisting(source: LibrarySource, update: Update): Promise<Result> {
@@ -145,52 +161,78 @@ export async function prepareExisting(source: LibrarySource, update: Update): Pr
   const generation = authGeneration();
   update('reading', source.title);
   const kind = bookKind(source);
-  let document: ReaderDocument | null;
-  if (getMode() === 'live' && (kind === 'arxiv' || kind === 'epub' || kind === 'latex')) {
+  const storedPdfPages = source.pageCount !== null && sourceUploadKind(source) === 'pdf';
+  let prepared: PreparedFile;
+  if (getMode() === 'live' && !storedPdfPages && (kind === 'arxiv' || kind === 'epub' || kind === 'latex')) {
     const file = await originalFile(source);
     if (file) {
       const parsed = await parseFile(file);
-      document = parsed.document;
-      if (document && !document.sections.length) throw unreadable();
+      prepared = parsed;
+      if (parsed.document && !parsed.document.sections.length) throw unreadable();
       if (source.pageCount === null) {
         if (generation !== authGeneration()) throw new LemmaError('auth', 'The signed-in account changed.');
         const { db, userId, verify } = await libraryOwner();
         await saveSourceText(db, userId, source.id, parsed.extracted);
         verify();
       }
-    } else document = await fromSourcePages(source);
-  } else document = await fromSourcePages(source);
+    } else prepared = await fromSourcePages(source);
+  } else prepared = await fromSourcePages(source);
+  const { document, transcription, scanPages } = prepared;
   if (!document) return { sourceId: source.id, transcription: true };
   if (generation !== authGeneration()) throw new LemmaError('auth', 'The signed-in account changed.');
   update('saving', source.title);
-  await saveStructure(source.id, document);
-  return { sourceId: source.id };
+  await saveStructure(source.id, document, scanPages);
+  return { sourceId: source.id, transcription };
 }
 
-async function fromSourcePages(source: LibrarySource) {
+async function fromSourcePages(source: LibrarySource): Promise<PreparedFile> {
   const extracted = await sourcePages(source);
-  if (!extracted.hasText) return null;
+  const pdf = sourceUploadKind(source) === 'pdf';
+  if (!extracted.hasText) return {
+    document: pdf ? await pdfStructure(extracted) : null, transcription: true, scanPages: pdf ? 0 : undefined,
+  };
   if (textKind({ name: source.filename, type: '' })) {
     const file = new File([extracted.pages.map(page => page.body).join('\n\n')], source.filename);
-    return parseReaderDocument(file);
+    return { document: await parseReaderDocument(file) };
   }
-  return parseReaderPdf(extracted);
+  return { document: await pdfStructure(extracted), scanPages: pdf && extracted.transcribedCount > 0 ? extracted.transcribedCount : undefined };
 }
 
 async function addPhotos(request: Extract<AddRequest, { kind: 'photos' }>, update: Update): Promise<Result> {
-  const [{ getQuickCaptureApi }, { quickCaptureId, quickCaptureName }] = await Promise.all([
-    import('../../../data/quick-captures'), import('../../../data/quick-captures/model'),
+  const generation = authGeneration(), { path, files } = request;
+  const [{ getQuickCaptureApi }, { quickCaptureProblem, quickCaptureName }, { photoPdf }] = await Promise.all([
+    import('../../../data/quick-captures'), import('../../../data/quick-captures/model'), import('./photoPdf'),
   ]);
-  if (request.files.some(file => !file.type.startsWith('image/')))
+  if (!files.length || files.some(file => !file.type.startsWith('image/')))
     throw new LemmaError('invalid', 'Choose photos of the pages you want to transcribe.');
+  const reason = quickCaptureProblem('', files.map(file => ({ file, name: file.name })));
+  if (reason) throw new LemmaError('invalid', reason);
+  update('reading', 'Photos of pages');
+  const { file, pages } = await photoPdf(files);
+  if (generation !== authGeneration()) throw new LemmaError('auth', 'The signed-in account changed.');
+  online();
   update('saving', 'Photos of pages');
-  const capture = await getQuickCaptureApi().save({
-    id: quickCaptureId(), body: `Photos for transcription into the Path ${request.path.title}.`,
-    files: request.files.map(file => ({ id: quickCaptureId(), file, name: quickCaptureName(file.name, file.type) })),
-  });
+  const api = getApi();
+  let source;
+  try { source = await api.addSource(path.id, file, () => {}); }
+  catch (error) {
+    if (!(error instanceof LemmaError) || error.code !== 'conflict') throw error;
+    const hash = await sourceHash(file);
+    source = (await api.getProject(path.slug)).sources.find(row => row.sha256 === hash && row.status === 'ready');
+    if (!source) throw error;
+  }
+  if (generation !== authGeneration()) throw new LemmaError('auth', 'The signed-in account changed.');
+  const prepared = await prepareExisting({ ...source, path }, update);
+  const captureId = await readerSectionId(source.id, 'transcription-photos');
+  const body = `Transcribe these photos into source ${source.short} on the Path ${path.slug}.`;
+  const attachmentsToSave = await Promise.all(pages.map(async ({ image, name }, index) => ({
+    id: await readerSectionId(source.id, `transcription-photo-${index}`), file: image, name: quickCaptureName(name, image.type),
+  })));
+  if (generation !== authGeneration()) throw new LemmaError('auth', 'The signed-in account changed.');
+  const capture = await getQuickCaptureApi().save({ id: captureId, body, files: attachmentsToSave });
   const attachments = capture.attachments.map(file => `${capture.id}.${file.id}`).join(', ');
-  const prompt = `With the Lemma connector, open these quick-capture photos in order using get(what=quick_capture_file): ${attachments}. Transcribe the pages as written, then use save_pages to create a book source on the Path ${request.path.slug}.`;
-  return { photoChat: chatLink('claude', prompt) };
+  const prompt = `With the Lemma connector, open these quick-capture photos in page order using get(what=quick_capture_file): ${attachments}. Transcribe the pages as written, then use save_pages for source ${source.short} on the Path ${path.slug}. Set client to claude and use the photo order as the one-based PDF page numbers.`;
+  return { ...prepared, photoChat: chatLink('claude', prompt) };
 }
 
 export async function addToLibrary(request: AddRequest, update: Update): Promise<Result> {

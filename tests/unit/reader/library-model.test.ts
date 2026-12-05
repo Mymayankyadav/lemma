@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { attachedChatUrl, defaultPath, libraryBooks, uploadKind, uploadProblem, type LibrarySource } from '../../../src/features/reader/library/model';
-import { readerSectionId, structureRows } from '../../../src/features/reader/library/structure';
+import { attachedChatUrl, bookKind, defaultPath, libraryBooks, uploadKind, uploadProblem, type LibrarySource } from '../../../src/features/reader/library/model';
+import { pdfStructure, readerSectionId, structureRows } from '../../../src/features/reader/library/structure';
 import { parseReaderDocument } from '../../../src/reader/doc';
 
 const path = { id: 'p', slug: 'analysis', title: 'Analysis' };
@@ -23,7 +23,7 @@ describe('Library model', () => {
     expect(model.books.map(book => book.kind)).toEqual(['pdf', 'arxiv', 'markdown', 'epub', 'transcription']);
     expect(model.recent.map(book => book.source.id)).toEqual(['D', 'A', 'B']);
     expect(model.books[0].pageCount).toBe(20);
-    expect(model.books[1].pageCount).toBeNull();
+    expect(model.books[1].pageCount).toBe(20);
     expect(model.books[2].lastRead).toBeNull();
   });
 
@@ -56,6 +56,7 @@ describe('Library model', () => {
     expect(defaultPath([], 'q')).toBe('');
     expect(uploadKind({ name: 'archive.TAR.GZ', type: '' })).toBe('latex');
     expect(uploadKind({ name: 'book.pdf', type: 'application/octet-stream' })).toBe('pdf');
+    expect(bookKind({ ...source('scan', 'scan'), storedName: 'source-id.pdf' })).toBe('pdf');
     expect(uploadKind({ name: 'notes.markdown', type: 'text/plain' })).toBe('markdown');
     expect(uploadProblem({ name: 'book.epub', type: '', size: 50 * 1024 * 1024 })).toBeNull();
     expect(uploadProblem({ name: 'book.epub', type: '', size: 50 * 1024 * 1024 + 1 })).toContain('50 MB');
@@ -83,5 +84,15 @@ describe('Reader document to a structure replace', () => {
     expect(theorem.body).toContain(String.raw`$S\cup S=S$`);
     expect(chapter.id).toBe(await readerSectionId('source-A', document.sections[0].id));
     expect((await structureRows(document, 'source-B'))[0].id).not.toBe(chapter.id);
+  });
+
+  it('keeps original pages of a PDF with no selectable text available on first open', async () => {
+    const scan = { pageCount: 2, outline: [], hasText: false, pages: [
+      { page: 1, label: '1', body: '' }, { page: 2, label: '2', body: '' },
+    ] };
+    const document = await pdfStructure(scan);
+    const [section] = await structureRows(document!, 'scan');
+    expect(section).toMatchObject({ title: 'Original pages', page_from: 1, page_to: 2, body: '' });
+    expect(await pdfStructure({ ...scan, pages: [], pageCount: 0 })).toBeNull();
   });
 });

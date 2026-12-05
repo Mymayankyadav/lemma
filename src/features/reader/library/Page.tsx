@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { Link, matchRoutes, Navigate, UNSAFE_DataRouterContext, useSearchParams } from 'react-router';
 import { useSurfaceBeta } from '../../../app/surfaceBeta';
+import { getApi } from '../../../data';
 import { authGeneration, authOwner, onAccountChange } from '../../../data/authBoundary';
 import { useProjects } from '../../../data/hooks';
 import { getMode } from '../../../data/mode';
@@ -38,6 +39,12 @@ function ReaderLibrary() {
   });
   const { books, recent } = useMemo(() => library.data ? libraryBooks(library.data) : { books: [], recent: [] }, [library.data]);
   const active = books.find(book => book.source.id === requested);
+  const scanPathId = active && active.scanPageCount !== null && active.scanPageCount < (active.pageCount ?? 0) ? active.source.path.id : null;
+  const scanStats = useQuery({
+    queryKey: ['source-transcript-stats', scanPathId], enabled: !!scanPathId,
+    queryFn: () => getApi().getSourceTranscriptionStats(scanPathId!), refetchInterval: 8_000,
+  });
+  const transcribed = scanStats.data?.find(row => row.sourceId === requested)?.transcribed ?? 0;
   const preparation = active ?? books.find(book => book.preparation.next !== null && book.preparation.explained + book.preparation.crash > 0);
   const [job, setJob] = useState<Job | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -71,15 +78,13 @@ function ReaderLibrary() {
       if (request) rememberPath(request.path.id);
       await Promise.all([libraryKey, ['project'], ['projects'], ['home']].map(queryKey => client.invalidateQueries({ queryKey })));
       if (!current()) return;
-      if (request) setAttempt(value => value + 1);
-      if ('photoChat' in result) setJob({ title: jobTitle, kind: 'done', text: 'Photos saved. Open Claude to transcribe the pages into your Path.', photoChat: result.photoChat });
-      else {
-        if (request) setParams(new URLSearchParams({ book: result.sourceId }));
-        if (result.transcription) {
-          attemptedBook.current = result.sourceId;
-          setJob({ title: jobTitle, kind: 'done', text: 'This source needs a transcription before its structure can be found.', source });
-        } else setJob(null);
+      if (request) {
+        setAttempt(value => value + 1);
+        setParams(new URLSearchParams({ book: result.sourceId }));
       }
+      if (result.photoChat) setJob({ title: jobTitle, kind: 'done', text: 'Photos saved. Open Claude to transcribe the pages into your Path.', photoChat: result.photoChat });
+      else if (result.transcription) setJob({ title: jobTitle, kind: 'done', text: 'A transcription makes the text on the scanned pages readable.', source });
+      else setJob(null);
     } catch (error) {
       if (current()) {
         setJob({ title, kind: 'error', text: error instanceof Error ? error.message : 'Could not prepare this book. Try again.', source });
@@ -90,10 +95,14 @@ function ReaderLibrary() {
 
   useEffect(() => {
     if (!requested) { attemptedBook.current = null; return; }
-    if (!active || active.sections.length || requested === attemptedBook.current || inFlight.current) return;
-    attemptedBook.current = requested;
+    if (!active || inFlight.current) return;
+    const scanChanged = active.scanPageCount !== null && transcribed > active.scanPageCount;
+    if (active.sections.length && !scanChanged) return;
+    const key = `${requested}/${transcribed}`;
+    if (key === attemptedBook.current) return;
+    attemptedBook.current = key;
     void run(update => prepareExisting(active.source, update), active.source.title, undefined, active.source);
-  }, [active, requested, run, job?.kind]);
+  }, [active, requested, run, job?.kind, transcribed]);
 
   function add(request: AddRequest) {
     const title = request.kind === 'file' ? request.file.name : request.kind === 'arxiv' ? request.id : 'Photos of pages';
@@ -118,7 +127,7 @@ function ReaderLibrary() {
     </header>
     {showSearch && <div className="reader-library-search"><Field label="Find a book" type="search" autoFocus value={search} onChange={event => setSearch(event.target.value)}/></div>}
     <div className="reader-library-layout">
-      <div className="reader-library-books">
+      <div className="reader-library-books reader-library-upper">
         {job && <article className="reader-job" aria-label="Import status">
           <h2>{job.title}</h2>
           <p role={job.kind === 'error' ? 'alert' : 'status'}>{job.text}</p>
@@ -134,11 +143,11 @@ function ReaderLibrary() {
         {library.isPending && <p role="status">{library.isPaused ? 'Connect to load the Library.' : 'Loading the Library…'}</p>}
         {requested && library.isSuccess && !active && <p role="status">This source is unavailable in your Library.</p>}
         {!term && recent.length > 0 && <section aria-labelledby="reader-continue"><h2 id="reader-continue">Continue</h2><BookRows books={recent} recent/></section>}
-        {library.isSuccess && <section aria-labelledby="reader-all"><h2 id="reader-all">All books</h2>
-          {filtered.length ? <BookRows books={filtered}/> : <p>{term ? 'No books match your search.' : 'No books yet.'}</p>}
-        </section>}
       </div>
       <AddBook key={attempt} paths={pathOptions} preferredPath={lastPath()} loading={paths.isPending} busy={job?.kind === 'busy'} onAdd={add}/>
+      {library.isSuccess && <section className="reader-library-books reader-library-all" aria-labelledby="reader-all"><h2 id="reader-all">All books</h2>
+        {filtered.length ? <BookRows books={filtered}/> : <p>{term ? 'No books match your search.' : 'No books yet.'}</p>}
+      </section>}
     </div>
   </main>;
 }

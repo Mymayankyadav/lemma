@@ -1,7 +1,7 @@
 import { BookOpen, Check } from 'lucide-react';
 import { Link } from 'react-router';
 import { libraryBookHref } from './entry';
-import { attachedChatUrl, bookKindNames, type LibraryBook, type Layer } from './model';
+import { attachedChatUrl, bookKindNames, sourceUploadKind, type LibraryBook, type Layer } from './model';
 
 const labels: Record<Layer, string> = { original: 'Original', explained: 'Explained', crash: 'Crash' };
 const prettyDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
@@ -13,7 +13,8 @@ function cover(book: LibraryBook) {
 
 function fileDetails(book: LibraryBook) {
   const details = [bookKindNames[book.kind]];
-  if (book.pageCount !== null) details.push(quantity(book.pageCount, 'page'));
+  const hasPhysicalPages = book.kind === 'transcription' || sourceUploadKind(book.source) === 'pdf';
+  if (book.pageCount !== null && (hasPhysicalPages || !book.chapters.length)) details.push(quantity(book.pageCount, 'page'));
   if (book.chapters.length) {
     const chapter = book.chapters.some(section => section.kind === 'chapter');
     details.push(quantity(book.chapters.length, chapter ? 'chapter' : 'section'));
@@ -52,26 +53,30 @@ export function BookPreparation({ book, chatUrl, selected = false, readHref }: {
   const { source, preparation, chapters, sections, theoremCount } = book;
   const totals = preparation.total;
   const unit = chapters.some(chapter => chapter.kind === 'chapter') ? 'chapter' : 'section';
+  const units = totals === 1 ? unit : unit + 's';
   const progress = totals ? Math.round((preparation.explained + preparation.crash) * 50 / totals) : 0;
+  const scanPath = selected && book.scanPageCount !== null && book.scanPageCount < (book.pageCount ?? 0)
+    ? `/p/${encodeURIComponent(source.path.slug)}?${new URLSearchParams({ tab: 'sources', source: source.id })}` : null;
   return <article className="reader-preparation" aria-label={`${source.title} preparation`}>
     <header>{cover(book)}<div>
-      <p className="reader-preparation-state">{sections.length ? 'Structure found' : 'Preparing this book'}</p>
+      <p className="reader-preparation-state">{book.awaitingTranscription ? 'Original pages ready' : sections.length ? 'Structure found' : 'Preparing this book'}</p>
       <h2>{source.title}</h2>
       <p>{fileDetails(book)}</p>
     </div></header>
-    {sections.length > 0 && <p className="reader-preparation-found"><Check size={17} aria-hidden="true"/>{quantity(chapters.length, unit)} and {quantity(theoremCount, 'theorem or definition', 'theorems and definitions')} found</p>}
+    {sections.length > 0 && !book.awaitingTranscription && <p className="reader-preparation-found"><Check size={17} aria-hidden="true"/>{quantity(chapters.length, unit)} and {quantity(theoremCount, 'theorem or definition', 'theorems and definitions')} found</p>}
     {totals > 0 && <div className="reader-layer-status">
       <progress max={100} value={progress} aria-label="Claude writing progress"/>
       <p>{progress > 0 ? 'Written by Claude' : 'Claude writing progress'}</p>
-      <ul><li>Explained · {preparation.explained} of {totals} {unit}s</li><li>Crash · {preparation.crash} of {totals} {unit}s</li></ul>
+      <ul><li>Explained · {preparation.explained} of {totals} {units}</li><li>Crash · {preparation.crash} of {totals} {units}</li></ul>
       {preparation.next !== null && (chat || progress > 0) && <p>{unit === 'chapter' ? 'Chapter' : 'Section'} {preparation.next} of {totals} is next</p>}
     </div>}
     {selected && chapters.length > 0 && <details open className="reader-contents">
       <summary>Contents</summary>
       <ol>{chapters.map(chapter => <li key={chapter.id}>{chapter.title || 'Untitled section'}</li>)}</ol>
     </details>}
-    {(readHref || chat) && <footer>
+    {(readHref || chat || scanPath) && <footer>
       {readHref && <Link className="v7-button v7-primary" to={readHref}>Open book</Link>}
+      {scanPath && <Link className="v7-button v7-secondary" to={scanPath}>Transcribe pages</Link>}
       {chat && <a className="v7-button v7-secondary" href={chat} target="_blank" rel="noreferrer">Open the chat</a>}
     </footer>}
   </article>;

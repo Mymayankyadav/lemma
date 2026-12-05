@@ -5,6 +5,13 @@ export type UploadKind = 'pdf' | 'epub' | 'latex' | 'markdown';
 export type BookKind = UploadKind | 'arxiv' | 'transcription' | 'source';
 export type Layer = 'original' | 'explained' | 'crash';
 export type WrittenLayer = Exclude<Layer, 'original'>;
+export const SCANNED_STRUCTURE_ANCHOR = 'lemma:scanned-pdf';
+
+export function scannedPageCount(anchor?: string | null): number | null {
+  if (anchor === SCANNED_STRUCTURE_ANCHOR) return 0;
+  const match = /^lemma:scanned-pdf:(\d+)$/.exec(anchor ?? '');
+  return match ? Number(match[1]) : null;
+}
 
 export const bookKindNames: Record<BookKind, string> = {
   pdf: 'PDF', epub: 'EPUB', latex: 'LaTeX', markdown: 'Markdown',
@@ -12,7 +19,7 @@ export const bookKindNames: Record<BookKind, string> = {
 };
 
 export interface PathChoice { id: string; slug: string; title: string }
-export interface LibrarySource extends Source { path: PathChoice }
+export interface LibrarySource extends Source { path: PathChoice; storedName?: string }
 export interface SectionSummary {
   id: string;
   sourceId: string;
@@ -20,6 +27,7 @@ export interface SectionSummary {
   ord: number;
   kind: string;
   title: string;
+  anchor?: string | null;
 }
 export interface LayerSummary { sectionId: string; layer: WrittenLayer; author: string; stale: boolean }
 export interface ProgressSummary { sectionId: string; layer: Layer; state: string; readAt?: string | null }
@@ -50,6 +58,8 @@ export interface LibraryBook {
   chapters: readonly SectionSummary[];
   theoremCount: number;
   pageCount: number | null;
+  awaitingTranscription: boolean;
+  scanPageCount: number | null;
   lastRead: string | null;
   progress: number;
   written: ReadonlySet<Layer>;
@@ -76,7 +86,11 @@ export function uploadProblem(file: Pick<File, 'name' | 'type' | 'size'>): strin
 
 export function bookKind(source: LibrarySource): BookKind {
   if (/^arxiv [\w.-]+\.(?:pdf|tex|tex\.gz|tar\.gz|zip)$/i.test(source.filename)) return 'arxiv';
-  return uploadKind({ name: source.filename, type: '' }) ?? (source.filename ? 'source' : 'transcription');
+  return sourceUploadKind(source) ?? (source.filename ? 'source' : 'transcription');
+}
+
+export function sourceUploadKind(source: LibrarySource): UploadKind | null {
+  return uploadKind({ name: source.filename, type: '' }) ?? uploadKind({ name: source.storedName ?? '', type: '' });
 }
 
 export function importTitle(name: string): string {
@@ -159,10 +173,13 @@ function savedBooks(data: LibraryData): LibraryBook[] {
       return hasClaudeLayer(chapter, layer) || (items.length > 1 && items.slice(1).every(item => hasClaudeLayer(item, layer)));
     };
     const incomplete = chapters.findIndex(chapter => !complete(chapter, 'explained') || !complete(chapter, 'crash'));
+    const scanPageCount = sections.map(section => scannedPageCount(section.anchor)).find(count => count !== null) ?? null;
     return {
       source, kind, sections, chapters, lastRead, written,
       theoremCount: sections.filter(section => theoremKinds.has(section.kind)).length,
-      pageCount: kind === 'pdf' || kind === 'arxiv' && /\.pdf$/i.test(source.filename) || kind === 'transcription' ? source.pageCount : null,
+      pageCount: source.pageCount,
+      awaitingTranscription: scanPageCount === 0,
+      scanPageCount,
       progress: units.length ? Math.round(100 * units.filter(section => read.has(section.id)).length / units.length) : 0,
       preparation: {
         total: chapters.length,

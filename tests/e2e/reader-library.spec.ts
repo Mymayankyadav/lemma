@@ -80,7 +80,8 @@ for (const viewport of viewports) {
           outline: [], created_at: '2026-12-05T00:00:00Z', projects: path }];
         await route.fulfill({ status: 201, json: { sourceId } });
       });
-      await page.route(`**/storage/v1/object/*/sources/${object}**`, async route => {
+      await page.route('**/storage/v1/**', async route => {
+        expect(new URL(route.request().url()).pathname).toBe(`/storage/v1/object/sources/${object}`);
         ++downloaded;
         await route.fulfill({ contentType: 'application/zip', body: zip });
       });
@@ -134,14 +135,24 @@ test('hands page photos to the existing transcription flow with the chosen Path'
   await page.goto(`./?demo=1&flags=${flags}#/read`);
   const select = page.getByLabel('Add to Path');
   await select.selectOption('project-topology');
+  const pixels = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 4;
+    canvas.height = 6;
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
   await page.getByLabel('Photos of pages file', { exact: true }).setInputFiles({
     name: 'page.png', mimeType: 'image/png',
-    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRngAAAAASUVORK5CYII=', 'base64'),
+    buffer: Buffer.from(pixels, 'base64'),
   });
   await page.getByRole('button', { name: 'Save photos' }).click();
   const chat = page.getByRole('link', { name: 'Open Claude to transcribe' });
   await expect(chat).toBeVisible();
+  const book = page.getByRole('article', { name: 'Photos of pages preparation' });
+  await expect(book.getByText('Original pages ready')).toBeVisible();
+  await expect(book.getByText('PDF · 1 page · 1 section')).toBeVisible();
   const url = new URL((await chat.getAttribute('href'))!);
   expect(url.origin).toBe('https://claude.ai');
-  expect(url.searchParams.get('q')).toMatch(/quick_capture_file.*save_pages.*Path topology/);
+  expect(url.searchParams.get('q')).toMatch(/quick_capture_file.*save_pages for source photos on the Path topology/);
+  expect(url.searchParams.get('q')).toContain('Set client to claude');
 });

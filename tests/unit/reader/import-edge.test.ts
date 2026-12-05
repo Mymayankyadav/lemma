@@ -1,9 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { readFile } from 'node:fs/promises';
+import { createClient } from '@supabase/supabase-js';
 import { arxivId, downloadArxiv, MAX_ARXIV_BYTES } from '../../../supabase/functions/reader-import/arxiv';
 import { readerImport } from '../../../supabase/functions/reader-import/handler';
 import { reserveImport, type ImportReceipts } from '../../../supabase/functions/reader-import/rate';
+import { saveSourceText, storeOriginal } from '../../../supabase/functions/reader-import/source';
 
 const userId = '11111111-1111-4111-8111-111111111111';
 const pathId = '22222222-2222-4222-8222-222222222222';
@@ -38,6 +41,7 @@ describe('reader-import', () => {
   it('accepts modern, legacy and versioned IDs and uses the authenticated owner when saving', async () => {
     expect(arxivId('arXiv:math/0306450v2')).toBe('math/0306450v2');
     expect(arxivId('https://arxiv.org/pdf/2411.04120v2.pdf?x=1#p')).toBe('2411.04120v2');
+    expect(arxivId('https://arxiv.org/src/math/0306450v2')).toBe('math/0306450v2');
     const f = fixture();
     const response = await f.request({ arxiv: 'https://arxiv.org/abs/2411.04120', pathId, userId: 'alien' });
     expect(response.status).toBe(201);
@@ -68,11 +72,36 @@ describe('reader-import', () => {
   });
 
   it('retains a compressed single-file TeX download', async () => {
-    const bytes = new Uint8Array(gzipSync(paper));
+    const bytes = new Uint8Array(gzipSync('% Long comment\n'.repeat(1800) + paper));
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes));
     const file = await downloadArxiv('2411.04120', fetch);
     expect(file.extension).toBe('tex.gz');
     expect(file.bytes).toEqual(bytes);
+  });
+
+  it('recognizes a gzip-compressed tar source without changing its bytes', async () => {
+    const bytes = new Uint8Array(await readFile('tests/fixtures/reader/book.tar.gz'));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes));
+    const file = await downloadArxiv('2411.04120', fetch);
+    expect(file.extension).toBe('tar.gz');
+    expect(file.bytes).toEqual(bytes);
+  });
+
+  it('preserves an arXiv tar source decompressed by HTTP and a plain TeX source with a long preamble', async () => {
+    const tar = gunzipSync(await readFile('tests/fixtures/reader/book.tar.gz'));
+    const tex = '% arXiv comments\n'.repeat(1_200) + paper;
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(new Uint8Array(tar), { headers: { 'Content-Type': 'application/x-eprint-tar' } }))
+      .mockResolvedValueOnce(new Response(tex, { headers: { 'Content-Type': 'application/x-eprint' } }))
+      .mockResolvedValueOnce(new Response(tex, { headers: { 'Content-Type': 'application/octet-stream' } }));
+    const packed = await downloadArxiv('2411.04120', fetch);
+    expect(packed.extension).toBe('tar.gz');
+    expect(gunzipSync(packed.bytes)).toEqual(tar);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const file = await downloadArxiv('2411.04120', fetch);
+      expect(file.extension).toBe('tex');
+      expect(new TextDecoder().decode(file.bytes)).toBe(tex);
+    }
   });
 
   it('enforces the announced and streamed size, including bodies without Content-Length', async () => {
@@ -122,4 +151,51 @@ it('allows 20 rolling-hour slots per owner even for simultaneous imports across 
   now++;
   expect(await reserveImport(store, userId, now)).toBe(true);
   expect(new Set(receipts.filter(row => row.userId === userId).map(row => row.operationId)).size).toBe(21);
+});
+
+it('indexes a dense PDF page within the existing source-page character limit', async () => {
+  let pages: unknown;
+  const fetch: typeof globalThis.fetch = async (request, init) => {
+    const path = new URL(String(request)).pathname;
+    if (path.endsWith('/source_pages')) {
+      pages = JSON.parse(String(init?.body));
+      return new Response(null, { status: 201 });
+    }
+    return Response.json({ id: sourceId });
+  };
+  const db = createClient('https://fixture.test', 'fixture-key', { global: { fetch } });
+  const prefix = 'a'.repeat(19_999);
+  const page = { page: 1, label: '1', body: `${prefix}🙂more text` };
+  await saveSourceText(db, userId, sourceId, { pages: [page], pageCount: 1, outline: [], hasText: true });
+  expect(pages).toEqual([{ ...page, body: prefix, source_id: sourceId, user_id: userId }]);
+  expect(page.body.endsWith('🙂more text')).toBe(true);
+});
+
+it('recovers a committed source reservation when its response is lost', async () => {
+  let row: { id: string; status: string; sha256: string } | null = null;
+  let storedPath = '';
+  const fetch: typeof globalThis.fetch = async (request, init) => {
+    const url = new URL(String(request));
+    const method = init?.method ?? 'GET';
+    if (url.pathname.startsWith('/storage/')) {
+      storedPath = url.pathname;
+      return Response.json({ Key: storedPath });
+    }
+    if (method === 'POST') {
+      row = JSON.parse(String(init?.body));
+      return Response.json({ message: 'The response was lost.' }, { status: 503 });
+    }
+    if (method === 'PATCH' && row) {
+      Object.assign(row, JSON.parse(String(init?.body)));
+      return Response.json({ id: row.id });
+    }
+    const sameSource = row && url.searchParams.get('id') === `eq.${row.id}`;
+    return Response.json(sameSource ? [row] : []);
+  };
+  const db = createClient('https://fixture.test', 'fixture-key', { global: { fetch } });
+  const id = await storeOriginal(db, userId, pathId, {
+    file: new Blob([paper]), filename: 'paper.tex', extension: 'tex', title: 'Paper',
+  });
+  expect(row).toMatchObject({ id, status: 'ready', user_id: userId, project_id: pathId });
+  expect(storedPath).toBe(`/storage/v1/object/sources/${userId}/${id}.tex`);
 });

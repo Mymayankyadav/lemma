@@ -14,7 +14,7 @@ export function arxivId(input: unknown): string | null {
     try {
       const url = new URL(value);
       if (url.origin !== origin || url.username || url.password) return null;
-      const path = /^\/(?:abs|pdf|e-print|format|html)\/(.+?)\/?$/.exec(url.pathname);
+      const path = /^\/(?:abs|pdf|e-print|src|format|html)\/(.+?)\/?$/.exec(url.pathname);
       if (!path) return null;
       value = path[1].replace(/\.pdf$/i, '');
     } catch { return null; }
@@ -79,34 +79,55 @@ function isTex(text: string): boolean {
   return !text.includes('\0') && /\\(?:document(?:class|style)|begin\s*\{|input\b|def\s*\\|section\s*\{|bye\b)/.test(text);
 }
 
+function isTar(bytes: Uint8Array) {
+  if (bytes.length < 512 || new TextDecoder().decode(bytes.subarray(257, 262)) !== 'ustar') return false;
+  const expected = new TextDecoder().decode(bytes.subarray(148, 156)).split('\0', 1)[0].trim();
+  if (!/^[0-7]+$/.test(expected)) return false;
+  const checksum = bytes.subarray(0, 512).reduce((sum, byte, index) => sum + (index >= 148 && index < 156 ? 32 : byte), 0);
+  return checksum === Number.parseInt(expected, 8);
+}
+const tooLarge = new ImportProblem(413, 'Choose a file no larger than 50 MB.');
+
 async function gzipExtension(bytes: Uint8Array<ArrayBuffer>): Promise<'tex.gz' | 'tar.gz'> {
   const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
-  const decoder = new TextDecoder();
-  let prefix = '';
+  const prefix = new Uint8Array(512);
+  let size = 0;
   try {
-    while (prefix.length < 16_384) {
+    while (size < prefix.length) {
       const { done, value } = await reader.read();
       if (done) break;
-      prefix += decoder.decode(value.subarray(0, 16_384 - prefix.length), { stream: true });
-      if (prefix.includes('\0')) return 'tar.gz';
-      if (isTex(prefix)) return 'tex.gz';
+      const take = Math.min(value.byteLength, prefix.length - size);
+      prefix.set(value.subarray(0, take), size);
+      size += take;
     }
-    return 'tar.gz';
+    if (size === prefix.length && isTar(prefix)) return 'tar.gz';
+    if (!size || prefix.subarray(0, size).includes(0)) throw new Error('Unrecognized source archive.');
+    return 'tex.gz';
   } catch { throw new ImportProblem(422, 'The arXiv source archive could not be read.'); }
   finally { await reader.cancel().catch(() => undefined); }
 }
 
 async function readFile(response: Response, id: string, pdfOnly: boolean, limit: number): Promise<ArxivFile | null> {
-  const bytes = await boundedBody(response, limit, new ImportProblem(413, 'Choose a file no larger than 50 MB.'));
+  const bytes = await boundedBody(response, limit, tooLarge);
   if (!pdfOnly && bytes[0] === 0x1f && bytes[1] === 0x8b) {
     const extension = await gzipExtension(bytes);
     return { id, bytes, extension, mime: 'application/gzip' };
   }
   if (!pdfOnly && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04)
     return { id, bytes, extension: 'zip', mime: 'application/zip' };
-  const prefix = new TextDecoder().decode(bytes.subarray(0, 16_384));
+  // Fetch may decode arXiv's Content-Encoding before the archive reaches us.
+  if (!pdfOnly && isTar(bytes)) {
+    const compressed = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+    return { id, bytes: await boundedBody(new Response(compressed), limit, tooLarge), extension: 'tar.gz', mime: 'application/gzip' };
+  }
+  const decoder = new TextDecoder();
+  const prefix = decoder.decode(bytes.subarray(0, 1024));
   if (/^\s*%PDF-[12]\.\d/.test(prefix)) return { id, bytes, extension: 'pdf', mime: 'application/pdf' };
-  if (!pdfOnly && isTex(prefix)) return { id, bytes, extension: 'tex', mime: 'text/x-tex' };
+  const mime = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase();
+  if (!pdfOnly && bytes.length && !bytes.includes(0) &&
+      (mime === 'application/x-eprint' || (mime !== 'text/html' && isTex(decoder.decode(bytes))))) {
+    return { id, bytes, extension: 'tex', mime: 'text/x-tex' };
+  }
   return null;
 }
 

@@ -1,6 +1,7 @@
 import type { ReaderSectionInput } from '../../../data/reader';
 import { MAX_SOURCE_FILE_BYTES } from '../../../pdf/validate';
-import type { ReaderBlock, ReaderDocument, ReaderInline, ReaderSection } from '../../../reader/doc';
+import { parseReaderPdf, type ReaderBlock, type ReaderDocument, type ReaderInline, type ReaderSection } from '../../../reader/doc';
+import type { IngestResult } from '../../../pdf/ingest';
 
 const CONTENT_LIMIT = 60_000;
 const theoremKinds = new Set(['theorem', 'definition', 'lemma', 'proposition', 'corollary']);
@@ -68,6 +69,17 @@ export async function readerSectionId(sourceId: string, documentId: string): Pro
   bytes[8] = 0x80 | (bytes[8] & 0x3f);
   const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** A scan still has original pages before it has transcribed text. Keep its outline when available. */
+export async function pdfStructure(extracted: IngestResult): Promise<ReaderDocument | null> {
+  if (!extracted.pageCount) return null;
+  const document = await parseReaderPdf(extracted);
+  if (document.sections.length || extracted.hasText) return document;
+  return { ...document, sections: [{
+    id: 'pdf-original-pages', title: 'Original pages', kind: 'section', pageFrom: 1, pageTo: extracted.pageCount,
+    children: [], blocks: [], words: 0, minutes: { original: 0, explained: 0, crash: 0 },
+  }] };
 }
 
 function splitBody(body: string, max = CONTENT_LIMIT): string[] {

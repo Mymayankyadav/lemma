@@ -32,11 +32,15 @@ async function allRows<T>(load: (first: number, last: number) => PromiseLike<{ d
 type SourceRow = Parameters<typeof sourceRow>[0] & { projects: { id: string; slug: string; title: string } };
 const librarySourceFields = '*,projects!inner(id,slug,title)';
 
+function librarySource(row: SourceRow): LibrarySource {
+  return { ...sourceRow(row), path: row.projects, storedName: (row.storage_path as string | null)?.split('/').at(-1) };
+}
+
 export async function liveSource(id: string): Promise<LibrarySource> {
   const { db, userId, verify } = await libraryOwner();
   const row = checked(await db.from('sources').select(librarySourceFields).eq('user_id', userId).eq('id', id).single()) as unknown as SourceRow;
   verify();
-  return { ...sourceRow(row), path: row.projects };
+  return librarySource(row);
 }
 
 async function lastRead(context: LibraryOwner, position: Pick<ReaderPosition, 'id' | 'source_id' | 'layer'>): Promise<PositionSummary | null> {
@@ -56,8 +60,8 @@ export async function liveLibrary(): Promise<LibraryData> {
   const [sources, sections, layers, positions, progress] = await Promise.all([
     allRows<SourceRow>((first, last) => db.from('sources').select(librarySourceFields).eq('user_id', userId)
       .neq('projects.status', 'archived').eq('projects.system', false).order('id').range(first, last)),
-    allRows<Pick<ReaderSection, 'id' | 'source_id' | 'parent_id' | 'ord' | 'title' | 'kind'>>((first, last) =>
-      db.from('reader_sections').select('id,source_id,parent_id,ord,title,kind').eq('user_id', userId)
+    allRows<Pick<ReaderSection, 'id' | 'source_id' | 'parent_id' | 'ord' | 'title' | 'kind' | 'anchor'>>((first, last) =>
+      db.from('reader_sections').select('id,source_id,parent_id,ord,title,kind,anchor').eq('user_id', userId)
         .eq('active', true).order('id').range(first, last)),
     allRows<{ section_id: string; layer: ReaderGeneratedLayer; author: string; stale: boolean }>((first, last) =>
       db.from('reader_layers').select('section_id,layer,author,stale').eq('user_id', userId)
@@ -77,22 +81,25 @@ export async function liveLibrary(): Promise<LibraryData> {
   }
   verify();
   return {
-    sources: sources.map(row => ({ ...sourceRow(row), path: row.projects })),
-    sections: sections.map(row => ({ id: row.id, sourceId: row.source_id, parentId: row.parent_id, kind: row.kind, ord: row.ord, title: row.title })),
+    sources: sources.map(librarySource),
+    sections: sections.map(row => ({ id: row.id, sourceId: row.source_id, parentId: row.parent_id, kind: row.kind, ord: row.ord, title: row.title, anchor: row.anchor })),
     layers: layers.map(row => ({ sectionId: row.section_id, layer: row.layer, author: row.author, stale: row.stale })),
     positions: readPositions,
     progress: progress.map(row => ({ sectionId: row.section_id, layer: row.layer, state: row.status })),
   };
 }
 
-export async function existingPages(source: LibrarySource): Promise<IngestResult> {
+export type IndexedPages = IngestResult & { transcribedCount: number };
+
+export async function existingPages(source: LibrarySource): Promise<IndexedPages> {
   const { db, userId, verify } = await libraryOwner();
-  const pages = await allRows<{ page: number; label: string | null; body: string }>((first, last) => db.from('source_pages')
-    .select('page,label,body').eq('user_id', userId).eq('source_id', source.id).order('page').range(first, last));
+  const pages = await allRows<{ page: number; label: string | null; body: string; transcribed_at: string | null }>((first, last) => db.from('source_pages')
+    .select('page,label,body,transcribed_at').eq('user_id', userId).eq('source_id', source.id).order('page').range(first, last));
   verify();
   const pageCount = Math.max(source.pageCount ?? 0, pages.at(-1)?.page ?? 0);
   return { pageCount, outline: source.outline, hasText: pages.some(page => !!page.body.trim()),
-    pages: pages.map(page => ({ ...page, label: page.label ?? String(page.page) })) };
+    transcribedCount: pages.filter(page => !!page.transcribed_at).length,
+    pages: pages.map(({ page, label, body }) => ({ page, label: label ?? String(page), body })) };
 }
 
 export async function originalFile(source: LibrarySource): Promise<File | null> {
