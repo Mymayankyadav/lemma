@@ -9,6 +9,21 @@ type Warn = (message: string) => void
 
 export const decode = (bytes: Uint8Array) => decoder.decode(bytes)
 
+export function decodeSource(bytes: Uint8Array, warn: Warn, name: string, utf16 = false) {
+  const encoding =
+    utf16 && bytes[0] === 0xff && bytes[1] === 0xfe
+      ? 'utf-16le'
+      : utf16 && bytes[0] === 0xfe && bytes[1] === 0xff
+        ? 'utf-16be'
+        : 'utf-8'
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes)
+  } catch {
+    warn('Invalid ' + encoding.toUpperCase() + ' in reader input: ' + name.slice(0, 120))
+    return new TextDecoder(encoding).decode(bytes)
+  }
+}
+
 async function decompress(bytes: Uint8Array<ArrayBuffer>, format: 'deflate-raw' | 'gzip', limit: number) {
   let inputOffset = 0
   const input = new ReadableStream<Uint8Array<ArrayBuffer>>({

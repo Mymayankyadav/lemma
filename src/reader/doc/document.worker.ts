@@ -5,9 +5,9 @@ import type { FromReaderWorker, ToReaderWorker } from './worker-messages'
 const worker = self as unknown as Worker
 
 let completeMarkup: ((result: EpubMarkup) => void) | undefined
-const readMarkup: ReadEpubMarkup = (kind, source) =>
+const readMarkup: ReadEpubMarkup = (kind, source, marker) =>
   new Promise((resolve) => {
-    const message: FromReaderWorker = { type: 'markup', kind, source }
+    const message: FromReaderWorker = { type: 'markup', kind, source, marker }
     completeMarkup = resolve
     worker.postMessage(message)
   })
@@ -21,6 +21,7 @@ worker.onmessage = (event: MessageEvent<ToReaderWorker>) => {
     return
   }
 
+  if (message.type !== 'parse') return
   void parseReaderSource(message.source, readMarkup)
     .then((document) => {
       const result: FromReaderWorker = { type: 'document', document }

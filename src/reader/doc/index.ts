@@ -28,9 +28,9 @@ function failed(source: ReaderSource, reason: string) {
   return builder.finish()
 }
 
-async function markup(kind: 'xml' | 'html', source: string) {
+async function markup(kind: 'xml' | 'html', source: string, marker: string) {
   const { readEpubMarkup } = await import('./epub-dom')
-  return readEpubMarkup(kind, source)
+  return readEpubMarkup(kind, source, marker)
 }
 
 function inWorker(source: ReaderSource): Promise<ReaderDocument> {
@@ -52,8 +52,8 @@ function inWorker(source: ReaderSource): Promise<ReaderDocument> {
         const message = event.data
         if (message.type === 'document') finish(message.document)
         else if (message.type === 'error') error()
-        else {
-          void markup(message.kind, message.source)
+        else if (message.type === 'markup') {
+          void markup(message.kind, message.source, message.marker)
             .then((result) => {
               if (!finished) worker?.postMessage({ type: 'markup', result } satisfies ToReaderWorker)
             })

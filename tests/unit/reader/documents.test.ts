@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import katex from 'katex'
 import { describe, expect, it } from 'vitest'
 import {
   CRASH_TIME_FACTOR,
@@ -241,13 +242,61 @@ b$ from another \(c
     expect(doc.warnings).toEqual(['Missing or invalid LaTeX include: missing'])
   })
 
+  it('expands archive includes before splitting equation and align environments', async () => {
+    const doc = await parseReaderDocument(file('environment-input.zip'))
+    expect(assertTarget(doc, 'eq:sample', 'equation')).toMatchObject({ tex: 'x=1', number: '1' })
+    expect(allBlocks(doc).filter((block) => block.type === 'equation')).toEqual([
+      expect.objectContaining({ tex: 'x=1', label: 'eq:sample' }),
+      expect.objectContaining({
+        tex: expect.stringMatching(/\\begin\{aligned\}[\s\S]*x=1[\s\S]*y&=2[\s\S]*\\end\{aligned\}/),
+      }),
+    ])
+    expect(allInlines(doc)).toContainEqual(expect.objectContaining({ key: 'eq:sample', text: '(1)' }))
+    expect(
+      allBlocks(doc).filter(
+        (block) =>
+          block.type === 'paragraph' &&
+          block.content.some((item) => item.type === 'text' && item.text === 'Before x=1 after.'),
+      ),
+    ).toHaveLength(2)
+    expect(doc.warnings).toEqual([])
+  })
+
+  it('passes a plain macro map to KaTeX and consumes unused arguments', async () => {
+    const source = String.raw`
+\documentclass{article}
+\newcommand{\firstofpair}[2]{#1}
+\newcommand{\third}[3]{#3}
+\newcommand{\oneword}[1]{q}
+\newcommand{\choosefirst}[2]{\frac{#1}}
+\begin{document}
+$\firstofpair{x}{y}+\third{a}{b}{z}+\oneword{t}$
+\end{document}`
+    const doc = await parseReaderDocument(file('arity.tex', source))
+    const math = allInlines(doc).find((item) => item.type === 'math')
+    if (!math) throw new Error('Expected a math expression')
+    expect(Object.getPrototypeOf(doc.macros)).toBe(Object.prototype)
+    for (const macros of [doc.macros, structuredClone(doc.macros)]) {
+      const rendered = katex.renderToString(math.tex, { macros, output: 'html' })
+      const node = new DOMParser().parseFromString(rendered, 'text/html')
+      expect(node.body.textContent).toBe('x+z+q')
+      const renderedFraction = katex.renderToString('\\choosefirst{a}{b}{c}', { macros, output: 'mathml' })
+      const fraction = new DOMParser().parseFromString(renderedFraction, 'text/html').querySelector('mfrac')
+      expect(Array.from(fraction!.children, (child) => child.textContent)).toEqual(['a', 'c'])
+    }
+    expect(doc.warnings).toEqual([])
+  })
+
   it('expands gzip and ustar, resolves a .bbl and image, and warns on recursive includes', async () => {
     const doc = await parseReaderDocument(file('book.tar.gz'))
     expect(doc.sections[0], doc.warnings.join(' ')).toMatchObject({
       title: 'Collected papers',
       children: [{ title: 'Partial results' }],
     })
-    expect(assertTarget(doc, 'fig:dot', 'figure')).toMatchObject({ image: 'book/figures/dot.png' })
+    expect(assertTarget(doc, 'fig:dot', 'figure')).toMatchObject({
+      image: 'book/figures/dot.png',
+      images: ['book/figures/dot.png', 'book/chapters/local.png'],
+    })
     expect(assertTarget(doc, 'principle:end', 'theorem')).toMatchObject({
       kind: 'theorem',
       name: 'Principle',
@@ -256,6 +305,10 @@ b$ from another \(c
     expect(doc.assets['book/figures/dot.png']).toMatchObject({ mediaType: 'image/png' })
     expect(doc.assets['book/figures/dot.png'].bytes.slice(0, 4)).toEqual(new Uint8Array([137, 80, 78, 71]))
     expect(assertTarget(doc, 'cite:outer', 'paragraph')).toBeDefined()
+    expect(assertTarget(doc, 'footnote:1', 'footnote')).toMatchObject({
+      blocks: [expect.objectContaining({ type: 'figure', image: 'book/chapters/local.png' })],
+    })
+    expect(doc.assets['book/chapters/local.png']).toMatchObject({ mediaType: 'image/png' })
     expect(doc.warnings).toEqual(['Cyclic LaTeX include: book/paper.tex'])
   })
 
@@ -291,8 +344,27 @@ b$ from another \(c
     expect(allInlines(doc)).toContainEqual(
       expect.objectContaining({ type: 'mathml', mathml: expect.stringContaining('<mi>x</mi>') }),
     )
-    expect(allBlocks(doc)).toContainEqual(
-      expect.objectContaining({ type: 'equation', mathml: expect.stringContaining('<mn>2</mn>') }),
+    const display = assertTarget(doc, 'EPUB/text/first.xhtml#wrap', 'equation')
+    expect(display).toMatchObject({ type: 'equation', mathml: expect.stringContaining('<mn>2</mn>') })
+    const at = chapter.blocks.findIndex((block) => block.id === display.id)
+    expect(chapter.blocks[at - 1]).toMatchObject({
+      type: 'paragraph',
+      content: [{ type: 'text', text: 'Before ' }],
+    })
+    expect(chapter.blocks[at + 1]).toMatchObject({
+      type: 'paragraph',
+      content: [{ type: 'text', text: ' after.' }],
+    })
+    expect(chapter.minutes.original).toBe(chapter.words / 200 + 0.5)
+    const smallSection = chapter.children[0]
+    expect(smallSection.minutes.original).toBe(smallSection.words / 200 + 1)
+    const table = smallSection.blocks.find((block) => block.type === 'table')
+    expect(table?.rows[1][0]).toContainEqual(
+      expect.objectContaining({
+        type: 'mathml',
+        display: true,
+        mathml: expect.stringContaining('<mi>w</mi>'),
+      }),
     )
     expect(allInlines(doc)).toContainEqual(
       expect.objectContaining({
@@ -330,10 +402,22 @@ b$ from another \(c
       blocks: [expect.objectContaining({ type: 'equation', mathml: expect.stringContaining('<mi>z</mi>') })],
     })
     expect(assertTarget(doc, 'Fig. 1.1', 'figure')).toMatchObject({ image: 'EPUB/images/dot.png', alt: 'Dot' })
+    expect(assertTarget(doc, 'EPUB/text/first.xhtml#wrapped-img', 'figure')).toMatchObject({
+      image: 'EPUB/images/wrapped.png',
+      alt: 'A wrapped diagram',
+    })
+    expect(assertTarget(doc, 'EPUB/text/first.xhtml#named-cell', 'table')).toBe(table)
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({
+        type: 'reference',
+        key: 'EPUB/text/first.xhtml#named-cell',
+        target: doc.references['EPUB/text/first.xhtml#named-cell'],
+      }),
+    )
     const json = JSON.stringify(doc)
     expect(json).not.toMatch(/UNWANTED|javascript:|onload/)
     expect(json).toContain('Unsafe address')
-    expect(Object.keys(doc.assets)).toEqual(['EPUB/images/dot.png'])
+    expect(Object.keys(doc.assets)).toEqual(['EPUB/images/wrapped.png', 'EPUB/images/dot.png'])
     expect(doc.warnings).toEqual([])
   })
 
@@ -364,6 +448,15 @@ b$ from another \(c
     expect(doc.warnings).toEqual([])
   })
 
+  it('keeps display TeX in formatted Markdown and charges its reading time', async () => {
+    const doc = await parseReaderDocument(file('wrapped.md', '# Math\n\n**Before $$x=1$$ after.**'))
+    const [section] = doc.sections
+    expect(section.blocks.map((block) => block.type)).toEqual(['heading', 'paragraph', 'equation', 'paragraph'])
+    expect(section.blocks[2]).toMatchObject({ tex: 'x=1' })
+    expect(section.words).toBe(3)
+    expect(section.minutes.original).toBe(3 / 200 + 0.5)
+  })
+
   it('uses PDF outline order and physical ranges and indexes printed theorem, equation and figure numbers', async () => {
     const doc = await parseReaderPdf(pdf())
     expect(doc.sections.map((section) => [section.title, section.pageFrom, section.pageTo])).toEqual([
@@ -392,6 +485,22 @@ b$ from another \(c
       children: [{ kind: 'section', title: 'Compactness' }, { title: 'Sequences' }],
     })
     expect(doc.sections[1]).toMatchObject({ title: 'Limits', pageFrom: 3, pageTo: 3 })
+  })
+
+  it('keeps a numbered PDF heading ending in a parenthesized year', async () => {
+    const doc = await parseReaderPdf({
+      pageCount: 1,
+      hasText: true,
+      outline: [],
+      pages: [{ page: 1, label: '1', body: '1. Overview\n1.1 The survey (2024)\nText under the heading.' }],
+    })
+    expect(doc.sections[0].children[0]).toMatchObject({
+      kind: 'subsection',
+      title: 'The survey (2024)',
+      number: '1.1',
+    })
+    expect(assertTarget(doc, '§1.1', 'heading')).toMatchObject({ page: 1 })
+    expect(allBlocks(doc).some((block) => block.type === 'equation')).toBe(false)
   })
 
   it('estimates original minutes by words and displayed equations, with independent section estimates', async () => {
@@ -435,21 +544,33 @@ b$ from another \(c
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
       return seed % n
     }
-    let warnings = 0
     const names = ['article.tex', 'two-files.zip', 'book.tar.gz', 'book.epub', 'book.md']
     for (const name of names) {
       const original = fixture(name)
       for (let trial = 0; trial < 10; trial++) {
         const truncated = new Uint8Array(original.subarray(0, random(original.length)))
-        const junk = Uint8Array.from({ length: 1 + random(80) }, () => random(256))
-        for (const bytes of [truncated, junk]) {
-          const result = await parseReaderDocument(file(name, bytes as Uint8Array<ArrayBuffer>))
-          expect(Array.isArray(result.sections)).toBe(true)
-          expect(result.warnings.every((warning) => typeof warning === 'string')).toBe(true)
-          warnings += Number(result.warnings.length > 0)
+        const isText = /\.(?:md|tex)$/.test(name)
+        const junk = Uint8Array.from([0xff, 0x00, 0x8e, ...Array.from({ length: random(80) }, () => random(256))])
+        const junkDoc = await parseReaderDocument(file(name, junk))
+        expect(junkDoc.warnings, name + ' junk ' + trial).not.toHaveLength(0)
+        if (isText) expect(junkDoc.warnings[0]).toContain('Invalid UTF-8')
+        const truncatedDoc = await parseReaderDocument(file(name, truncated))
+        expect(Array.isArray(truncatedDoc.sections)).toBe(true)
+        if (!isText) expect(truncatedDoc.warnings, name + ' truncation ' + trial).not.toHaveLength(0)
+        else {
+          // Cutting in the middle of a UTF-8 code point must warn. A cut
+          // between tokens can still leave a valid LaTeX or Markdown fragment.
+          const invalid = () => new TextDecoder('utf-8', { fatal: true }).decode(truncated)
+          try {
+            invalid()
+          } catch {
+            expect(truncatedDoc.warnings[0], name + ' truncation ' + trial).toContain('Invalid UTF-8')
+          }
         }
       }
     }
-    expect(warnings).toBeGreaterThan(60)
+    const validMarkdown = await parseReaderDocument(file('valid.md', '# A complete heading'))
+    expect(validMarkdown.sections[0].title).toBe('A complete heading')
+    expect(validMarkdown.warnings).toEqual([])
   }, 20_000)
 })
