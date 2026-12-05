@@ -33,6 +33,63 @@ select life_test.ok((select count(*) from public.life_site_rules) = 1
 set constraints all deferred;
 select life_test.denies('update public.life_site_rules set decision = ''allow''');
 select life_test.denies('insert into public.life_site_groups(user_id,label) values (life_test.id(''other''),''Wrong owner'')');
+
+savepoint site_group_membership;
+insert into public.life_site_groups(user_id,label,sites)
+  values (life_test.id('owner'),'Catalogs',array['https://initial.example']) returning id as catalog_group_id \gset
+update public.life_site_groups set sites = array['https://catalog.example'] where id = :'catalog_group_id';
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_sites',
+  'operation','save','patch','{"origin":"https://catalog.example","label":"Catalog"}'::jsonb))->>'status' = 'applied',
+  'the owner can save a site that is already in a group');
+select public.life_block_site_rule(:'catalog_group_id',null,'read');
+select life_test.ok(exists(select 1 from public.life_site_groups g
+    join public.life_sites s on s.user_id = g.user_id and s.origin = any(g.sites)
+    join public.life_site_rules r on (r.user_id,r.group_id) = (g.user_id,g.id)
+    where g.id = :'catalog_group_id' and s.origin = 'https://catalog.example'
+      and r.origin is null and r.action_class = 'read' and r.decision = 'blocked')
+  and not exists(select 1 from public.life_site_rules where origin = 'https://catalog.example'),
+  'a site with no site override inherits its group restriction by origin');
+update public.life_site_groups set sites = sites || 'https://second.example'::text where id = :'catalog_group_id';
+select life_test.denies(format('update public.life_site_groups set sites = %L where id = %L',
+  '{https://second.example}',:'catalog_group_id'));
+select life_test.denies(format('update public.life_site_groups set sites = %L where id = %L',
+  '{https://catalog.example,https://second.example/path}',:'catalog_group_id'),'23514');
+select life_test.denies(format('update public.life_site_groups set sites = %L where id = %L',
+  '{https://catalog.example,https://catalog.example}',:'catalog_group_id'),'23514');
+insert into public.life_site_groups(user_id,label,sites)
+  values (life_test.id('owner'),'Read-only candidates',array['https://first.example','https://second.example'])
+  returning id as allow_group_id \gset
+
+reset role;
+insert into public.life_site_rules(user_id,group_id,action_class,decision,made_on,signed_by_key_id,
+  signed_statement,device_signature)
+  select life_test.id('owner'),group_id,'navigate','allow','phone',:'owner_rules_key_id',
+    'fixture group policy edit',decode('3006020101020101','hex')
+  from unnest(array[:'catalog_group_id'::uuid,:'allow_group_id'::uuid]) as groups(group_id);
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.denies(format('update public.life_site_groups set sites = %L where id = %L',
+  '{https://catalog.example,https://second.example,https://third.example}',:'catalog_group_id'));
+update public.life_site_groups set sites = array['https://second.example'] where id = :'allow_group_id';
+select life_test.ok((select sites = array['https://second.example'] from public.life_site_groups where id = :'allow_group_id'),
+  'a web membership edit can remove a site from a group that only grants allowances');
+select life_test.claim('other');
+with changed as (
+  update public.life_site_groups set sites = '{}' where id = :'catalog_group_id' returning id
+)
+select life_test.ok(not exists (select 1 from changed)
+  and not exists (select 1 from public.life_site_groups where id = :'catalog_group_id'),
+  'another owner cannot read or edit a site group membership');
+select life_test.claim('owner',true);
+with changed as (
+  update public.life_site_groups set sites = '{}' where id = :'catalog_group_id' returning id
+)
+select life_test.ok(not exists (select 1 from changed)
+  and not exists (select 1 from public.life_site_groups where id = :'catalog_group_id'),
+  'OAuth cannot read or edit a site group membership');
+rollback to savepoint site_group_membership;
+release savepoint site_group_membership;
+
 select life_test.claim('other');
 select life_test.ok((select count(*) from public.life_site_groups) = 0
   and (select count(*) from public.life_site_rules) = 0,'other owner cannot see rules or group');
@@ -70,6 +127,19 @@ select id as owner_scope_session_id from public.life_browser_sessions where user
 select id as other_scope_session_id from public.life_browser_sessions where user_id = life_test.id('other') \gset
 select g.id as owner_group_id,s.id as owner_site_id from public.life_site_groups g join public.life_sites s using (user_id)
   where g.user_id = life_test.id('owner') \gset
+with requests as (
+  insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,
+    created_at,deadline_at,decision,decided_at)
+  select life_test.id('owner'),client_id,'life.browser',600,0,statement_timestamp(),
+    statement_timestamp()+interval '5 minutes','approved',statement_timestamp()
+  from unnest(array[:'owner_client_id'::uuid,:'replacement_client_id'::uuid]) clients(client_id)
+  returning user_id,client_id,id,scope,generation
+)
+insert into public.life_grants(user_id,client_id,request_id,scope,generation,issued_at,expires_at)
+  select user_id,client_id,id,scope,generation,statement_timestamp(),statement_timestamp()+interval '10 minutes'
+  from requests;
+select id as matching_grant_id from public.life_grants where client_id = :'owner_client_id' and scope = 'life.browser' \gset
+select id as mismatched_grant_id from public.life_grants where client_id = :'replacement_client_id' and scope = 'life.browser' \gset
 
 set local role service_role;
 insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,client_id,attach_code_hash,attach_expires_at,
@@ -105,6 +175,17 @@ select life_test.ok(exists(select 1 from public.life_browser_sessions where id =
   'activating the browser session clears the attach reference and keeps the client');
 select life_test.denies(format('update public.life_browser_sessions set state = %L where id = %L',
   'waiting_for_chat',:'attached_scope_session_id'));
+select life_test.denies(format($sql$
+  insert into public.life_device_commands(user_id,device_id,generation,session_id,grant_id,correlation_id,
+    protocol_version,kind,args,expires_at)
+  values (life_test.id('owner'),%L,0,%L,%L,'wrong-client-grant',1,'snapshot','{}',statement_timestamp()+interval '1 minute')
+$sql$,:'owner_device_id',:'attached_scope_session_id',:'mismatched_grant_id'));
+insert into public.life_device_commands(user_id,device_id,generation,session_id,grant_id,correlation_id,
+  protocol_version,kind,args,expires_at)
+  values (life_test.id('owner'),:'owner_device_id',0,:'attached_scope_session_id',:'matching_grant_id',
+    'session-client-grant',1,'snapshot','{}',statement_timestamp()+interval '1 minute');
+select life_test.ok(exists(select 1 from public.life_device_commands where session_id = :'attached_scope_session_id'
+  and grant_id = :'matching_grant_id'),'a browser command can bind to the attached session client''s grant');
 
 insert into public.life_browser_events(user_id,session_id,kind,payload,created_at)
   values (life_test.id('owner'),:'attached_scope_session_id','page','{"page":"listing"}',
@@ -225,14 +306,64 @@ insert into public.life_device_results(user_id,command_id,outcome,payload)
 select life_test.ok((select octet_length(payload::text) > 260000 from public.life_device_results),
   'store the largest UTF-8 snapshot accepted by the v1 projection contract');
 
+savepoint redacted_step_journal;
+insert into public.life_device_commands(user_id,device_id,generation,session_id,correlation_id,
+  protocol_version,kind,args,expires_at)
+  select user_id,device_id,generation,id,'journal-command',1,'act',
+    '{"snapshot_ref":"fixture-screen","steps":[{"kind":"scroll","direction":"down","viewport_steps":2},
+      {"kind":"fill_text","target_ref":"fixture-field","text":"transient fill fixture"}]}',
+    statement_timestamp()+interval '1 minute'
+  from public.life_browser_sessions where user_id = life_test.id('owner')
+  returning id as journal_command_id,session_id as journal_session_id \gset
+insert into public.life_browser_steps(user_id,session_id,command_id,position,step_kind,step,
+  action_class,decision,rule_source,requests_held,requests_blocked)
+  values (life_test.id('owner'),:'journal_session_id',:'journal_command_id',1,'scroll',
+    '{"kind":"scroll","direction":"down","viewport_steps":2}',null,'applied','group',3,1),
+    (life_test.id('owner'),:'journal_session_id',:'journal_command_id',2,'fill_text',
+    '{"kind":"fill_text"}',null,'refused','fixed',0,2);
 select life_test.denies(format($sql$
-  insert into public.life_browser_steps(user_id,session_id,command_id,position,action_class,decision)
-    select user_id,session_id,id,1,%L,%L from public.life_device_commands
+  insert into public.life_browser_steps(user_id,session_id,command_id,position,step_kind,step,decision,rule_source)
+    values (life_test.id('owner'),%L,%L,3,%L,%L,'blocked','fixed')
+$sql$,:'journal_session_id',:'journal_command_id',step_kind,description),'23514')
+from (values ('fill_text','{"kind":"fill_text","text":"transient fill fixture"}'),
+  ('scroll','{"kind":"scroll","direction":"down","page_text":"private fixture"}'),
+  ('scroll','{"kind":"scroll","direction":"unknown"}'),
+  ('click','{"kind":"select"}')) as unredacted(step_kind,description);
+insert into public.life_device_results(user_id,command_id,outcome,payload)
+  values (life_test.id('owner'),:'journal_command_id','done','{}');
+reset role;
+update public.life_device_commands set issued_at = now()-interval '2 minutes', expires_at = now()-interval '1 minute'
+  where id = :'journal_command_id';
+select lemma_life.purge_device_commands();
+select life_test.ok((select args = '{}'::jsonb from public.life_device_commands where id = :'journal_command_id'),
+  'the command janitor clears retained arguments before the journal is read');
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok((select count(*) from public.life_browser_steps where command_id = :'journal_command_id') = 2
+  and exists(select 1 from public.life_browser_steps where command_id = :'journal_command_id' and position = 1
+    and action_class is null and step_kind = 'scroll' and step = '{"kind":"scroll","direction":"down","viewport_steps":2}'
+    and decision = 'applied' and rule_source = 'group' and requests_held = 3 and requests_blocked = 1)
+  and exists(select 1 from public.life_browser_steps where command_id = :'journal_command_id' and position = 2
+    and action_class is null and step_kind = 'fill_text' and step = '{"kind":"fill_text"}'
+    and decision = 'refused' and rule_source = 'fixed' and requests_held = 0 and requests_blocked = 2),
+  'the redacted step, outcome and network provenance survive command argument cleanup');
+rollback to savepoint redacted_step_journal;
+release savepoint redacted_step_journal;
+
+select life_test.denies(format($sql$
+  insert into public.life_browser_steps(user_id,session_id,command_id,position,step_kind,step,action_class,decision,rule_source)
+    select user_id,session_id,id,1,'fill_text','{"kind":"fill_text"}',%L,%L,'fixed' from public.life_device_commands
 $sql$,fixed_class,execution_decision),'23514')
-from (values ('order','allowed'),('payment','allowed'),('order','approved'),('payment','approved'))
+from (values ('order','allowed'),('payment','allowed'),('order','approved'),('payment','approved'),
+  ('order','applied'),('payment','applied'))
   as forbidden(fixed_class,execution_decision);
-insert into public.life_browser_steps(user_id,session_id,command_id,position,action_class,decision)
-  select user_id,session_id,id,1,'order','handed_over' from public.life_device_commands where kind = 'act';
+insert into public.life_browser_steps(user_id,session_id,command_id,position,step_kind,step,action_class,decision,rule_source)
+  select user_id,session_id,id,1,'fill_text','{"kind":"fill_text"}','order','handed_over','fixed'
+  from public.life_device_commands where kind = 'act';
+insert into public.life_device_commands(user_id,device_id,generation,correlation_id,protocol_version,kind,args,expires_at)
+  values (life_test.id('owner'),:'owner_device_id',0,'failed-before-stop',1,'attach','{}',
+    statement_timestamp()+interval '1 minute');
+update public.life_device_commands set status = 'failed' where correlation_id = 'failed-before-stop';
 set local role authenticated;
 select life_test.claim('owner');
 select life_test.ok((select count(*) from public.life_browser_sessions) = 1
@@ -258,10 +389,15 @@ begin
     and exists(select 1 from public.life_access_requests where scope = 'life.browser' and decision = 'cancelled'
       and decided_at = (receipt->>'stopped_at')::timestamptz)
     and exists(select 1 from public.life_browser_events where kind = 'stopped')
-    and (select count(*) from public.life_device_commands where cancelled_at = (receipt->>'stopped_at')::timestamptz) = 2,
+    and (select count(*) from public.life_device_commands where cancelled_at = (receipt->>'stopped_at')::timestamptz
+      and status = 'cancelled' and version = 2) = 2,
     'Stop ends sessions, records audit and cancels pending device work in one transaction');
   perform life_test.ok(public.life_stop_all() = receipt
     and (select count(*) from public.life_browser_events where kind = 'stopped') = 1,'Stop replay is idempotent');
+  perform life_test.ok(exists(select 1 from public.life_device_commands c where c.correlation_id = 'failed-before-stop'
+    and c.status = 'failed' and c.version = 2 and c.cancelled_at is null
+    and not exists(select 1 from public.life_device_results r where (r.user_id,r.command_id) = (c.user_id,c.id))),
+    'Stop preserves a failed command without a result while cancelling pending work');
 end
 $$;
 select life_test.claim('other');
@@ -298,8 +434,9 @@ insert into public.life_browser_sessions(user_id,id,device_id,device_key_id,gene
   from retention_sessions r cross join public.life_device_keys d where d.user_id = life_test.id('other') and d.purpose = 'device';
 insert into public.life_browser_events(user_id,session_id,kind,created_at)
   select life_test.id('other'),id,'ended',now()-session_age from retention_sessions;
-insert into public.life_browser_steps(user_id,session_id,command_id,position,action_class,decision,created_at)
-  select life_test.id('other'),id,gen_random_uuid(),1,'read','allowed',now()-audit_age from retention_sessions;
+insert into public.life_browser_steps(user_id,session_id,command_id,position,step_kind,step,action_class,decision,rule_source,created_at)
+  select life_test.id('other'),id,gen_random_uuid(),1,'click','{"kind":"click"}','read','allowed','default',now()-audit_age
+  from retention_sessions;
 
 select lemma_life.purge_browser_history();
 select life_test.ok((select count(*) from public.life_browser_sessions where end_reason = 'expired') = 1,
@@ -350,7 +487,10 @@ insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,
   returning id as revoke_session_id \gset
 insert into public.life_device_commands(user_id,device_id,generation,session_id,correlation_id,protocol_version,kind,args,expires_at)
   values (life_test.id('other'),:'other_device_id',0,:'revoke_session_id','revoke-fixture',1,'snapshot','{}',
+    statement_timestamp()+interval '1 minute'),
+    (life_test.id('other'),:'other_device_id',0,:'revoke_session_id','failed-before-revoke',1,'snapshot','{}',
     statement_timestamp()+interval '1 minute');
+update public.life_device_commands set status = 'failed' where correlation_id = 'failed-before-revoke';
 
 set local role authenticated;
 select life_test.claim('owner');
@@ -361,8 +501,13 @@ select life_test.claim('other');
 select public.life_revoke_device_keys(:'other_device_id');
 select life_test.ok((select count(*) from public.life_device_keys where app_device_id = :'other_device_id' and revoked_at is not null) = 2
   and exists(select 1 from public.life_browser_sessions where id = :'revoke_session_id' and ended_at is not null)
-  and exists(select 1 from public.life_device_commands where correlation_id = 'revoke-fixture' and cancelled_at is not null),
+  and exists(select 1 from public.life_device_commands where correlation_id = 'revoke-fixture' and cancelled_at is not null
+    and status = 'cancelled' and version = 2),
   'the owner revokes both phone key purposes, ends its browser session and cancels its queued command');
+select life_test.ok(exists(select 1 from public.life_device_commands c where c.correlation_id = 'failed-before-revoke'
+  and c.status = 'failed' and c.version = 2 and c.cancelled_at is null
+  and not exists(select 1 from public.life_device_results r where (r.user_id,r.command_id) = (c.user_id,c.id))),
+  'device revocation preserves a failed command without a result');
 select life_test.claim('owner');
 select life_test.ok((select count(*) from public.life_device_keys where app_device_id = :'owner_device_id' and revoked_at is null) = 2,
   'device revocation leaves the other owner''s keys active');
