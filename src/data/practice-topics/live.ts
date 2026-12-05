@@ -119,7 +119,7 @@ function unwrap<T>(r:{data:T|null;error:SqlError|null}):T{
  if(r.error)throw mapError(r.error);
  return r.data as T;
 }
-function mapTopic(r:Row):PracticeTopicRecord{
+export function mapTopic(r:Row):PracticeTopicRecord{
  return {id:String(r.id),title:String(r.title),
   subjectId:r.subject_id==null?null:String(r.subject_id),
   conceptId:r.concept_id==null?null:String(r.concept_id),

@@ -58,24 +58,27 @@ export const FOCUS_CHANGED='lemma:focus-changed';
 export function announceFocusChange(){if(typeof window!=='undefined')window.dispatchEvent(new Event(FOCUS_CHANGED));}
 
 /** One event subscription for the dock, the current screen and any open sheets. */
-export function useFocusChangeListener(){
+export function useFocusChangeListener(compactToday=false){
  const client=useQueryClient();
  useEffect(()=>{
-  const changed=()=>{void client.invalidateQueries({queryKey:['active-focus']});};
+  const changed=()=>{
+   void client.invalidateQueries({queryKey:['active-focus']});
+   if(compactToday)void client.invalidateQueries({queryKey:['home','today-day']});
+  };
   window.addEventListener(FOCUS_CHANGED,changed);
   return ()=>window.removeEventListener(FOCUS_CHANGED,changed);
- },[client]);
+ },[client,compactToday]);
 }
 
-export function useActiveFocus():{entry:StudyEntryRecord|null;loading:boolean;refresh:()=>void;remember:(entry:StudyEntryRecord)=>void}{
+export function useActiveFocus(compactToday=false):{entry:StudyEntryRecord|null;loading:boolean;refresh:()=>void;remember:(entry:StudyEntryRecord)=>void}{
  const generation=useSyncExternalStore(onAccountChange,authGeneration),online=useOnline(),demo=getMode()==='demo';
  const client=useQueryClient();
  const owner=demo?getDemoProfile():authOwner(),enabled=demo||Boolean(online&&owner);
- const queryKey=['active-focus',demo?'demo':'live',owner,generation];
+ const queryKey=activeFocusKey(demo,owner,generation);
  const query=useQuery({queryKey,
-  queryFn:()=>getStudyApi().activeStudyEntry(),enabled,staleTime:30_000,refetchInterval:30_000,
+  queryFn:()=>getStudyApi().activeStudyEntry(),enabled:enabled&&!compactToday,staleTime:30_000,refetchInterval:30_000,
   networkMode:demo?'always':'online',retry:false});
- return {entry:query.data??null,loading:enabled&&query.isPending,refresh:()=>{if(enabled)void query.refetch();},
+ return {entry:query.data??null,loading:enabled&&query.isPending,refresh:()=>{if(compactToday)void client.invalidateQueries({queryKey:['home','today-day']});else if(enabled)void query.refetch();},
   remember:entry=>{if(enabled&&authGeneration()===generation)client.setQueryData(queryKey,entry);}};
 }
 /** A one-second clock for live timers. */
@@ -89,3 +92,5 @@ export function useNow(intervalMs:number|null=1000):number{
  },[intervalMs]);
  return intervalMs===null?Date.now():now;
 }
+
+export const activeFocusKey=(demo:boolean,owner:string|null,generation:number)=>['active-focus',demo?'demo':'live',owner,generation] as const;

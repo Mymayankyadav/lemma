@@ -1,3 +1,4 @@
+import {setHideLifeOnToday,useHideLifeOnToday} from '../../life/todayPreference';
 import {setOsNavigation,useOsNavigation} from '../../../app/v7/osNavPreference';
 import {retryNamed} from '../../../app/lazyModule';
 import {setTutorAutomatic,setTutorRecognition,useTutorInputPreferences} from '../../tutor/input/inputPreferences';
@@ -238,6 +239,11 @@ function BetaTesting(){
  </Group>;
 }
 
+function LifeTodaySetting(){
+ const hidden=useHideLifeOnToday();
+ return <Group title="Today"><SwitchRow label="Hide Life on Today" checked={hidden} onChange={setHideLifeOnToday}/></Group>;
+}
+
 function BetaNavigation(){
  const option=useOsNavigation();
  return <Group title="Main navigation" note="Choose the five destinations shown on this device.">
@@ -288,7 +294,8 @@ export default function SettingsV7(){
  const content=(section:Section)=>section==='advanced'
   ?<div className="v7-settings-body"><BetaTesting/>{uiBeta&&osNavigation&&<BetaNavigation/>}<h2 className="v7-subhead">Diagnostics</h2><Diagnostics/></div>
   :!data?<Skeleton/>:<>
-  {section==='appearance'&&<Appearance settings={data}/>}
+  {section==='appearance'&&<><Appearance settings={data}/>
+   {isFlagOn('life')&&<div className="v7-settings-body"><LifeTodaySetting/></div>}</>}
   {section==='subjects'&&<Subjects settings={data}/>}
   {section==='tutor'&&<Tutor settings={data} released={tutorReleased}/>}
   {section==='study'&&(params.get('advanced')==='1'

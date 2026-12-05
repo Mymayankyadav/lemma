@@ -246,7 +246,9 @@ function OfflineSetupNotice(){
 export default function V7Shell({children,immersive=false,capture=true}:{children:ReactNode;immersive?:boolean;capture?:boolean}){
  const uiBeta=useSurfaceBeta(),osNavigation=useOsNavigation();
  const tabs=osNavigation==='B'?optionB:osNavigation==='A'?optionA:classicTabs;
- const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome(),{entry}=useActiveFocus();
+ const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome();
+ const compactToday=location.pathname==='/'&&isFlagOn('life')&&getMode()!=='demo';
+ const {entry}=useActiveFocus(compactToday);
  const dataRouter=useContext(UNSAFE_DataRouterContext);
  useRouteGround(location.pathname,location.search);
  const beta=uiBeta,foundations=uiBeta,screens=uiBeta,baseMotion=uiBeta;
@@ -263,7 +265,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   next();
   return()=>cancel();
  },[baseMotion,beta,tabs]);
- useFocusChangeListener();
+ useFocusChangeListener(compactToday);
  const shell=useRef<HTMLDivElement>(null),routeTrigger=useRef<HTMLAnchorElement|null>(null);
  const routePending=useRef<RoutePendingHandle>(null);
  const signature=!!useActiveRouteSignature();

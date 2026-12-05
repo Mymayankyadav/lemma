@@ -1,0 +1,216 @@
+-- Keep the original home_summary() signature, visibility and study fields.
+create function lemma_life.home_card()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.first_party_owner();
+  today date;
+  rows jsonb;
+begin
+  if owner_id is null then return null; end if;
+  today := (statement_timestamp() at time zone coalesce(
+    (select time_zone from public.settings where user_id = owner_id), 'UTC'))::date;
+  with candidates as (
+    (select 1 as priority,'delivery' as kind,a.id,a.title,a.summary,a.occurred_at,null::integer as minutes
+      from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
+        and a.kind in ('delivery','order') and a.expires_at > statement_timestamp()
+        and a.occurred_at between statement_timestamp() - interval '7 days' and statement_timestamp() + interval '7 days'
+      order by a.occurred_at desc,a.id limit 1)
+    union all
+    (select 2,a.kind,a.id,a.title,a.summary,a.occurred_at,null::integer
+      from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
+        and a.kind in ('seminar','deadline') and a.expires_at > statement_timestamp()
+        and a.occurred_at between statement_timestamp() and statement_timestamp() + interval '7 days'
+      order by a.occurred_at,a.id limit 1)
+    union all
+    (select 3,'mail',a.id,a.title,''::text,a.occurred_at,null::integer
+      from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
+        and a.kind = 'mail' and a.expires_at > statement_timestamp()
+        and a.occurred_at between statement_timestamp() - interval '7 days' and statement_timestamp()
+      order by a.occurred_at desc,a.id limit 1)
+    union all
+    (select 4,'sleep',null::uuid,'Last night’s sleep','',null::timestamptz,h.sleep_minutes
+      from public.life_health_daily h where (h.user_id,h.day) = (owner_id,today)
+        and h.sleep_minutes is not null)
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('id',coalesce(id::text,'sleep'),'kind',kind,'title',title,
+    'detail',summary,'at',occurred_at,'minutes',minutes) order by priority),'[]'::jsonb)
+    into rows from candidates;
+  return jsonb_build_object('rows',rows);
+end
+$$;
+revoke all on function lemma_life.home_card() from public,anon,authenticated,service_role;
+grant execute on function lemma_life.home_card() to authenticated,service_role;
+
+create or replace function public.home_summary()
+returns jsonb
+language sql stable security invoker set search_path = ''
+as $$
+  with prefs as (
+    select s.user_id, s.reviews_per_day, s.new_per_day,
+      ((date_trunc('day', now() at time zone s.time_zone
+          - make_interval(hours => s.rollover_hour))
+        + make_interval(hours => s.rollover_hour))
+        at time zone s.time_zone) as day_start,
+      ((date_trunc('day', now() at time zone s.time_zone
+          - make_interval(hours => s.rollover_hour))
+        + interval '1 day' + make_interval(hours => s.rollover_hour))
+        at time zone s.time_zone) as day_end
+    from public.settings s where s.user_id = (select auth.uid())
+  ),
+  library as (
+    select value as item from public.project_summaries() as value
+  ),
+  project_json as (
+    select coalesce(jsonb_agg(item - 'sourceTitles' order by item->>'lastActivityAt' desc nulls last, item->>'id'), '[]'::jsonb) as items
+    from library where item->>'status' <> 'archived'
+  ),
+  visible as (
+    select item from library where item->>'status' <> 'archived'
+  ),
+  active as (
+    select sess.project_id, sess.checkpoint_id, sess.number,
+      sess.resume_step, sess.resume_question, sess.last_activity_at
+    from public.sessions sess
+    join public.projects p on p.id = sess.project_id and p.user_id = sess.user_id
+    where sess.user_id = (select auth.uid()) and sess.state <> 'ended'
+      and p.system = false and p.status <> 'archived'
+    order by sess.last_activity_at desc, sess.id
+    limit 1
+  ),
+  target as (
+    select v.item, a.number, a.resume_step, a.resume_question,
+      a.last_activity_at as session_activity, a.checkpoint_id
+    from visible v
+    left join active a on (v.item->>'id')::uuid = a.project_id
+    order by case when a.project_id is null then 1 else 0 end,
+      v.item->>'lastActivityAt' desc nulls last, v.item->>'id'
+    limit 1
+  ),
+  resume_json as (
+    select case when t.item is null then null::jsonb else jsonb_build_object(
+      'projectSlug', t.item->>'slug',
+      'projectTitle', t.item->>'title',
+      'glyph', t.item->'subject'->>'glyph',
+      'checkpointCode', cp.code,
+      'checkpointTitle', cp.title,
+      'step', coalesce(t.resume_step, cp.current_step, 0),
+      'stepsTotal', coalesce(jsonb_array_length(cp.steps), 0),
+      'question', t.resume_question,
+      'objective', cp.objective,
+      'pausedAt', coalesce(t.session_activity, (t.item->>'lastActivityAt')::timestamptz),
+      'sessionNumber', t.number
+    ) end as resume
+    from (select 1) one
+    left join target t on true
+    left join lateral (
+      select c.code, c.title, c.current_step, c.steps, c.objective
+      from public.checkpoints c
+      where c.user_id = (select auth.uid())
+        and c.project_id = (t.item->>'id')::uuid
+        and (c.id = t.checkpoint_id
+             or c.code = t.item->'current'->>'code')
+      order by case when c.id = t.checkpoint_id then 0 else 1 end
+      limit 1
+    ) cp on true
+  ),
+  answered as (
+    select count(*)::integer as total,
+      count(*) filter (where r.state_before = 0)::integer as fresh
+    from public.reviews r
+    cross join prefs s
+    where r.user_id = s.user_id and r.undone_at is null
+      and r.reviewed_at >= s.day_start
+  ),
+  eligible as (
+    select c.note_id, c.id, c.state, c.due
+    from public.cards c
+    join public.notes n on n.id = c.note_id and n.user_id = c.user_id
+    join public.projects p on p.id = n.project_id and p.user_id = n.user_id
+    cross join prefs s
+    where c.user_id = s.user_id and n.status = 'active'
+      and p.status <> 'archived' and p.system = false
+      and (c.state = 0 or c.due < s.day_end)
+  ),
+  due_notes as (
+    select distinct on (e.note_id) e.note_id
+    from eligible e
+    where e.state <> 0
+    order by e.note_id, case when e.state in (1,3) and e.due <= now() then 0 else 1 end,
+      e.due, e.id
+  ),
+  fresh_notes as (
+    select count(distinct e.note_id)::integer as total
+    from eligible e where e.state = 0
+      and not exists (select 1 from due_notes d where d.note_id = e.note_id)
+  ),
+  due_count as (
+    select least(
+      greatest(s.reviews_per_day - a.total, 0),
+      (select count(*) from due_notes)
+        + least(greatest(s.new_per_day - a.fresh, 0), f.total)
+    )::integer as total
+    from prefs s cross join answered a cross join fresh_notes f
+  )
+  select jsonb_build_object(
+    'projects', p.items,
+    'resume', r.resume,
+    'due', coalesce((select total from due_count), 0),
+    'life', lemma_life.home_card(),
+    'pendingProposals', (
+      select count(*)::integer from public.proposals x
+      where x.user_id = (select auth.uid()) and x.status = 'pending'
+    )
+  )
+  from project_json p cross join resume_json r;
+$$;
+-- With Life enabled Today reads its existing schedule and active focus as one snapshot.
+-- The function has the same owner RLS as the individual study reads.
+create function public.life_today_day(p_day date,p_zone text)
+returns jsonb language sql stable security invoker set search_path = '' as $$
+  with owner_scope as (select lemma_life.first_party_owner() as id),
+  bounds as (
+    select p_day::timestamp at time zone p_zone as starts_at,
+      (p_day + 1)::timestamp at time zone p_zone as ends_at
+    where isfinite(p_day)
+  ), entries as materialized (
+    select e.id,e.status,e.created_at,to_jsonb(e)-'user_id' || jsonb_build_object(
+      'study_intervals',coalesce((
+        select jsonb_agg(to_jsonb(i)-'user_id' order by i.started_at,i.id) from public.study_intervals i
+        where i.user_id = e.user_id and i.entry_id = e.id
+      ),'[]'::jsonb)
+    ) as row
+    from public.study_entries e cross join owner_scope o cross join bounds b
+    where e.user_id = o.id and (e.status in ('running','paused') or exists (
+      select 1 from public.study_intervals i where i.user_id = e.user_id and i.entry_id = e.id
+        and i.started_at < b.ends_at and (i.ended_at is null or i.ended_at > b.starts_at)
+    ))
+  ), blocks as (
+    select c.* from public.calendar_blocks c cross join owner_scope o cross join bounds b
+    where c.user_id = o.id and c.starts_at < b.ends_at and c.ends_at > b.starts_at and c.status <> 'cancelled'
+    order by c.starts_at,c.id limit 500
+  ), topics as (
+    select t.* from public.practice_topics t cross join owner_scope o
+    where t.user_id = o.id and t.archived_at is null
+      and (t.next_due_date <= p_day or (t.last_practiced_at at time zone p_zone)::date = p_day)
+  ), tasks as (
+    select t.* from public.tasks t cross join owner_scope o
+     where t.user_id = o.id and t.status in ('backlog','in_progress')
+    order by t.status,t.position,t.created_at,t.id limit 500
+  )
+  select case when o.id is null then null else jsonb_build_object(
+    'blocks',coalesce((select jsonb_agg(to_jsonb(blocks)-'user_id' order by starts_at,id) from blocks),'[]'::jsonb),
+    'entries',coalesce((select jsonb_agg(row order by created_at,id) from entries),'[]'::jsonb),
+    'active',(select row from entries where status in ('running','paused') order by created_at desc,id limit 1),
+    'topics',coalesce((select jsonb_agg(to_jsonb(topics)-'user_id' order by next_due_date,id) from topics),'[]'::jsonb),
+    'tasks',coalesce((select jsonb_agg(to_jsonb(tasks)-'user_id' order by status,position,created_at,id) from tasks),'[]'::jsonb),
+    'closed',exists(select 1 from public.day_plans p where p.user_id = o.id and p.plan_date = p_day and p.status = 'closed'),
+    'lateDeadlines',
+      (select count(*) from public.deadlines d where d.user_id = o.id and d.status = 'open'
+        and coalesce(d.due_date,(d.due_at at time zone p_zone)::date) < p_day) +
+      (select count(*) from public.projects p where p.user_id = o.id and p.status <> 'done' and p.target_date < p_day) +
+      (select count(*) from public.checkpoints c join public.projects p on (p.user_id,p.id) = (c.user_id,c.project_id)
+        where c.user_id = o.id and c.status <> 'demonstrated' and c.due_on < p_day)
+    ) end from owner_scope o
+$$;
+revoke all on function public.life_today_day(date,text) from public,anon,authenticated,service_role;
+grant execute on function public.life_today_day(date,text) to authenticated;

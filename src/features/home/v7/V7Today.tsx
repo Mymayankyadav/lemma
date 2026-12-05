@@ -1,3 +1,5 @@
+import {LifeTodayCard} from './LifeTodayCard';
+import {useHideLifeOnToday} from '../../life/todayPreference';
 import MoneyTodayCard from '../../money/MoneyTodayCard';
 import {RadioGroup} from '../../../ui/v7/RadioGroup';
 import {Disclosure} from '../../../ui/v7/Disclosure';
@@ -57,7 +59,10 @@ export default function V7Today(){
  const readingIntent=useReadingIntent();
  const online=useOnline(),canLoad=online||getMode()==='demo';
  const desktop=useMinWidth(1100),beta=useSurfaceBeta();
- const {entry,remember}=useActiveFocus();
+ const lifeEnabled=isFlagOn('life'),hideLife=useHideLifeOnToday();
+ const compactToday=lifeEnabled&&getMode()!=='demo';
+ const money=isFlagOn('money')?home.data?.money:undefined;
+ const {entry,remember}=useActiveFocus(compactToday);
  const signature=useSignatureElement('focus'),sharedNavigation=useSignatureNavigation();
  const openFocus=()=>navigate('/focus',{viewTransition:sharedNavigation});
  const now=useNow(30_000),date=new Date(now);
@@ -71,7 +76,7 @@ export default function V7Today(){
  const [params,setParams]=useSearchParams();
  useEffect(()=>{if(params.get('quick')!=='1')return;setQuick(true);const next=new URLSearchParams(params);next.delete('quick');setParams(next,{replace:true});},[params,setParams]);
  useEffect(()=>{if(!quick)return;let live=true;void import('../../focus/PresetPicker').then(module=>module.loadActiveFocusPresets()).then(rows=>{if(live)setPresets(rows);}).catch(()=>{});return()=>{live=false;};},[quick]);
- const dayQuery=useTodayDay(day,zone,canLoad);
+ const dayQuery=useTodayDay(day,zone,canLoad&&(!compactToday||settings.isSuccess),compactToday);
  const {data,isError:error,refetch:reload}=dayQuery;
  const projects=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system&&project.status!=='archived'),[home.data]);
  const projectOf=(id:string|null|undefined)=>projects.find(project=>project.id===id);
@@ -85,7 +90,7 @@ export default function V7Today(){
  // N151 · AN3: "as of HH:MM" beside the briefing when any of its numbers come from the saved copy, not the server.
  const asOf=useSavedCopyAt([home,settings,dayQuery]);
  // V03: the same estimate the Review hub prints ("About n min at your pace"); asked for after first paint.
- const reviewMinutes=useReviewEstimate(due,ready&&!beta);
+ const reviewMinutes=useReviewEstimate(due,ready&&!beta&&!compactToday);
  const state:HeroState=heroState({session:!!entry,next,now,closed:!!data?.closed,hasPaths:projects.length>0});
  const word=entry?focusWord(entry):null;
  // TD5: the owner's daily focus minimum, or the deployed default (20 min) until it is changed in Settings.
@@ -197,8 +202,8 @@ export default function V7Today(){
     {continuePaths}
    </>}
    {!canLoad?<p className="v7-subhead">{home.data?'Connect to load today’s schedule.':'Connect once to save Today on this device.'}</p>
-    :error||home.error?<div className="v7-alert" role="alert">Couldn't load Today. Your study data is safe.
-     <Button small onClick={()=>{void home.refetch();void reload();}}>Retry</Button></div>
+    :error||home.error||(compactToday&&settings.isError)?<div className="v7-alert" role="alert">Couldn't load Today. Your study data is safe.
+     <Button small onClick={()=>{void home.refetch();if(compactToday&&settings.isError)void settings.refetch();else void reload();}}>Retry</Button></div>
     :<div className="v7-today-skeleton" role="status" aria-label="Today loading"><span/><span/><span/></div>}
   </>:<>
    {beta?firstRun?<TodayFirstRun configured={weekday.data!=null} tutor={Boolean(settings.data?.connectorLastSeenAt)} onFocus={()=>setQuick(true)} signature={signature}/>
@@ -264,7 +269,8 @@ export default function V7Today(){
     <span className="v7-today-hours" aria-hidden="true">{stripTicks(windowMinutes).map(tick=><span key={tick.label} style={{left:tick.left+'%'}}>{tick.label}</span>)}</span>
    </Link>}
    {!beta&&dailyTargets}
-   {!beta&&isFlagOn('money')&&home.data?.money&&<MoneyTodayCard card={home.data.money}/>}
+   {lifeEnabled&&!hideLife&&<LifeTodayCard life={home.data?.life} money={money} zone={zone}/>}
+   {!lifeEnabled&&!beta&&money&&<MoneyTodayCard card={money}/>}
    {!beta&&(needs.total>0||pending>0)&&<section className="v7-card v7-today-needs" aria-label="Needs you">
     <h2>Needs you</h2>
     {needs.rows.map(row=>row.kind==='overdue'?<div key="overdue" className="v7-today-need"><StatusBadge tone="warning">{row.count} overdue</StatusBadge><span/>
@@ -281,7 +287,7 @@ export default function V7Today(){
    {continuePaths}
    {examRows&&<TodayUpNext>{examRows}</TodayUpNext>}
    {beta&&dailyTargets}
-   {beta&&isFlagOn('money')&&home.data?.money&&<MoneyTodayCard card={home.data.money}/>}
+   {!lifeEnabled&&beta&&money&&<MoneyTodayCard card={money}/>}
    <Disclosure label="Study details" mountWhenOpen>
     <Suspense fallback={<p role="status">Loading study details…</p>}><StudyDetails/></Suspense>
    </Disclosure>
