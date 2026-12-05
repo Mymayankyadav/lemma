@@ -60,5 +60,18 @@ select life_test.ok(public.life_site_rules_snapshot(owner)->>'revision' <> :'bef
 reset role;
 select life_test.ok(lemma_life.rule_choice(owner,'site','https://catalogue.invalid','read',null)->>'decision' = 'blocked',
   'the newer legacy block supersedes an older signed allow') from rule_session_fixture;
+select revision as retained_revision from lemma_life.rule_policy_revisions r
+  join rule_session_fixture f on f.owner = r.user_id \gset
+delete from public.life_sites where origin = 'https://catalogue.invalid' and user_id in (select owner from rule_session_fixture);
+select life_test.ok(r.site_id is null and r.decision = 'blocked' and policy.revision = :'retained_revision',
+  'disconnecting a Lookup source preserves the browser policy and revision')
+  from public.life_site_rules r join lemma_life.rule_policy_revisions policy on policy.user_id = r.user_id
+  join rule_session_fixture f on f.owner = r.user_id where r.origin = 'https://catalogue.invalid' and r.action_class = 'read';
+insert into public.life_sites(user_id,id,origin,label)
+  select owner,'99000000-0000-4000-8000-000000000014','https://catalogue.invalid','Catalogue' from rule_session_fixture;
+select life_test.ok(r.site_id = '99000000-0000-4000-8000-000000000014' and policy.revision = :'retained_revision',
+  'reconnecting a Lookup source restores the association without writing a new policy')
+  from public.life_site_rules r join lemma_life.rule_policy_revisions policy on policy.user_id = r.user_id
+  join rule_session_fixture f on f.owner = r.user_id where r.origin = 'https://catalogue.invalid' and r.action_class = 'read';
 rollback;
 \echo OS-L19 session rule revision and phone binding passed

@@ -38,7 +38,8 @@ $$;
 revoke all on function lemma_life.rule_decision_rank(text) from public, anon, authenticated, service_role;
 
 -- Older first-party clients still write blocks through life_block_site_rule.
--- Order those writes with policy edits and invalidate outstanding proofs.
+-- Order decision edits with policy proofs without moving an existing decision
+-- forward when OS-F1 links or unlinks the same origin as a Lookup source.
 create function lemma_life.track_legacy_rule_edit()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -50,7 +51,8 @@ begin
 end
 $$;
 revoke all on function lemma_life.track_legacy_rule_edit() from public, anon, authenticated, service_role;
-create trigger life_policy_tracks_legacy_rule_edit before insert or update on public.life_site_rules
+create trigger life_policy_tracks_legacy_rule_edit before insert or update of decision,signed_by_key_id,updated_at,origin,action_class,group_id
+  on public.life_site_rules
   for each row execute function lemma_life.track_legacy_rule_edit();
 
 create function lemma_life.rule_choice(p_owner uuid,p_kind text,p_target text,p_action text,p_session uuid)
@@ -79,7 +81,7 @@ returns jsonb language sql stable set search_path = '' as $$
   )
   select coalesce((
     select s.choice from session_edit s left join saved p on true
-    where p.id is null or s.changed_at > p.changed_at or
+    where p.changed_at is null or s.changed_at > p.changed_at or
       lemma_life.rule_decision_rank(s.decision) <= lemma_life.rule_decision_rank(p.decision)
   ),(select choice from saved),jsonb_build_object('action',p_action,'decision','blocked','unsigned',false))
 $$;
