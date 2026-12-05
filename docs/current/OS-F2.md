@@ -1,3 +1,13 @@
 ## OS-F2 Life hub, navigation, Today's Life card, life-sync and the morning brief
 
-Implementation starts from the Life data layer in #1987.
+This bundle builds on the Life data layer in #1987. Each release flag defaults off. Beta testing enables `life`, `osNav` and `lifeBriefing` on that device.
+
+| Member | Shipped | Verification |
+| --- | --- | --- |
+| OS-L10 | Activity and Needs You, Mail and calendar drafts, the existing Money screen, Web collections and Memory review in the Life hub. | `life-feed.test.ts` and `life-hub.spec.ts`, including contrast and 320 px at 200% text size in both themes. |
+| OS-L13 | Five-destination navigation, Study, the Progress Life section, Library links and a persistent Beta choice of Option A or B. | `os-navigation.spec.ts` checks navigation and geometry at 320, 700 and 1100 px. |
+| OS-L11 | A compatible `home_summary()` replacement and an optional Life card with a single Money row. | `life-today.mjs` checks Home, exam and Money compatibility and owner access. `life-today.spec.ts` checks requests, the DOM budget, four rows and the hide setting. |
+| OS-L12 | Gmail read-only index, YouTube search, arXiv queries and GitHub public activity through the `life-sync` worker. | `life-sync.test.ts`, `life-today.mjs` and `life-integrations.spec.ts` cover the recorded providers, OAuth, Vault, quota, redaction and Settings. |
+| OS-L24 | Morning brief, weekly review and a copyable `life_context` for a chat narrative. | `life-brief.test.ts` and `life-brief.spec.ts` exercise the report rules, demo data and chat context. |
+
+Nothing left in the bundle implementation. The deployment workflow still needs Control to register `life-sync`, and the Owner sets the credentials in [OS-L12](./OS-L12.md).
