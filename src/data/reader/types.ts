@@ -105,7 +105,7 @@ interface ReaderPrompt {
 export type ReaderQuestion = ReaderPrompt & (
   | {kind: 'mcq'; options: string[]; answer: string}
   | {kind: 'msq'; options: string[]; answer: string[]}
-  | {kind: 'short'; options?: string[]; answer: string}
+  | {kind: 'short'; options: string[]; answer: string}
 );
 type CheckScope =
   | {section_id: string; plan_id?: null; block_id?: null}

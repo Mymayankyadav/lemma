@@ -149,6 +149,7 @@ Deno.test('read_pages sends the selected visual PDF page and bounds image reques
     assert.equal(signed,1)
     assert.equal(page.content[0].text,'Matrices · PDF page 2')
     const visual = page.content[1]
+    if (Deno.env.get('READER_TEST_PNG') === '1') assert.equal(visual.type, 'image')
     if (visual.type === 'image') {
       assert.equal(visual.mimeType,'image/png')
       const bytes = Buffer.from(visual.data,'base64')

@@ -10,7 +10,7 @@ import {openReaderDb,planBlocks,question,quote,readerCommand,section} from './fi
 const {readerConnector}=await tsImport('../../../supabase/functions/mcp/reader-connector.ts',import.meta.url);
 const {readReader}=await tsImport('../../../supabase/functions/mcp/reader-read.ts',import.meta.url);
 const figures=JSON.parse(await readFile(new URL('../../../contracts/v2/reader-figure.fixtures.json',import.meta.url),'utf8'));
-const f=await openReaderDb({connector:true,postgres:process.env.NOTIF_TEST_DATABASE_URL});
+const f=await openReaderDb(process.env.NOTIF_TEST_DATABASE_URL,{connector:true});
 const connectSql='select public.reader_connector_command($1,$2,$3,$4::jsonb) as value';
 const rpc={
   reader_connector_command:[connectSql,['p_owner','p_connector_hash','p_code','p_command']],
@@ -252,6 +252,7 @@ try {
   await assert.rejects(sqlConnector(fresh.code,{operation:'next'}),{code:'42501'});
   const rotating=await appHandoff({...start,operationId:randomUUID()});
   await f.q('update public.settings set connector_secret=$2 where user_id=$1',[alice.owner,randomUUID().replaceAll('-','')+'1'.repeat(16)]);
+  assert.equal((await appHandoff({operation:'status',id:rotating.id})).state,'stopped');
   await assert.rejects(sqlConnector(rotating.code,{operation:'next'}),{code:'42501'});
   await assert.rejects(sqlConnector(rotating.code,{operation:'next'},alice.owner,hash(await secret(alice.owner))),{code:'42501'});
   console.log('PASS reader grants, owner checks, limits, all reads and edits, expiry and scripted ask/next/claim/reply/undo');
