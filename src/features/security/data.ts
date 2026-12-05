@@ -8,7 +8,7 @@ export type Connection = {
   scopes: string[];
   lastUse: string | null;
 };
-export type Phone = {id: string; label: string; createdAt: string; revokedAt: string | null};
+export type Phone = {id: string; label: string; createdAt: string; revokedAt: string | null; reachable: boolean};
 export type LiveSession = {id: string; mode: 'drive' | 'watch' | 'lookup'; expiresAt: string; deviceId: string; device: string};
 export type AuditLine = {
   id: string;

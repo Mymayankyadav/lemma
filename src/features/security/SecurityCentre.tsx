@@ -175,7 +175,9 @@ function Centre({view, generation, port}: {view: string | null; generation: numb
         {port.android ? ' Rules approvals use your Android screen lock.' : ' Open the Android app to approve a looser rule.'}</p>
       {snapshot && (snapshot.phones.length ? <ul>{snapshot.phones.map(phone => <li key={phone.id}>
         {phone.label} <span className="life-security-state">{phone.revokedAt ? 'Revoked' :
-          snapshot.sessions.some(session => session.deviceId === phone.id) ? 'In session' : 'Registered'}</span>
+          phone.reachable ? 'Reachable' : 'No recent activity'}</span>
+        {!phone.revokedAt && snapshot.sessions.some(session => session.deviceId === phone.id) &&
+          <span className="life-security-state">In session</span>}
       </li>)}</ul> : <p>No Android phone is registered.</p>)}
     </section>
     <Button variant="danger" className="life-security-stop" disabled={demo || !port.canConfirm} onClick={() => openConfirm('stop')}>Stop all AI access</Button>

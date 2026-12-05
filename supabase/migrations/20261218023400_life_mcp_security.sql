@@ -179,10 +179,11 @@ begin
       from public.life_clients c left join lemma_life.connection_revocations v on (v.user_id,v.client_id) = (c.user_id,c.id)
       where c.user_id = owner_id),'[]'::jsonb),
     'phones',coalesce((select jsonb_agg(jsonb_build_object('id',d.app_device_id,'label',d.label,'createdAt',d.created_at,
-      'revokedAt',d.revoked_at) order by d.revoked_at nulls first,d.created_at desc,d.id)
+      'revokedAt',d.revoked_at,'reachable',r.device_id is not null) order by d.revoked_at nulls first,d.created_at desc,d.id)
       from (select distinct on (k.app_device_id) k.* from public.life_device_keys k
         where k.user_id = owner_id and k.purpose = 'device'
-        order by k.app_device_id,k.revoked_at nulls first,k.created_at desc,k.id) d),'[]'::jsonb));
+        order by k.app_device_id,k.revoked_at nulls first,k.created_at desc,k.id) d
+      left join lemma_life.reachable_life_phones(owner_id,statement_timestamp()) r on r.device_id = d.app_device_id),'[]'::jsonb));
 end
 $$;
 revoke all on function public.life_security_overview(uuid) from public, anon, authenticated, service_role;

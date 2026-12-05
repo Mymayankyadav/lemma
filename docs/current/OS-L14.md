@@ -4,4 +4,6 @@ The Settings panel uses the existing default-off `life` flag, which Beta testing
 
 What it saw projects Life grant uses and browser step receipts. The day, connection and kind filters work against the owner’s receipts. The Stop confirmation respects the configured web app PIN. On Android the panel waits for `PlatformPort.setSecureWindow` before rendering private data and uses `confirmAppLock` for Stop. An older host shows “Update the app” and blocks the affected screen or action.
 
-`tests/e2e/life-security.spec.ts` checks an iPad viewport, every audit call kind, Stop, and the PostgreSQL grant and session rows. `tests/unit/security/security-centre.test.tsx` covers the older host and queued Stop after an account change. The Android methods are in A16. Device tests not runnable here (no KVM).
+This phone shows recent activity alongside session and revocation state. It uses the same Android heartbeat signal as the Life MCP profile.
+
+`tests/e2e/life-security.spec.ts` checks an iPad viewport, phone reachability, every audit call kind, Stop, and the PostgreSQL grant and session rows. `tests/unit/security/security-centre.test.tsx` covers the older host and queued Stop after an account change. The Android methods are in A16. Device tests not runnable here (no KVM).

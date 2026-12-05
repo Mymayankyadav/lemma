@@ -41,7 +41,10 @@ test('the iPad security centre lists AI activity and Stop revokes grants and end
     await page.goto(settings);
     await page.getByRole('link', {name: /Connections and security/}).click();
     await expect(page.getByRole('region', {name: 'Live session'})).toContainText('Drive');
-    await expect(page.getByRole('region', {name: 'This phone'})).toContainText('Example Android');
+    const phone = page.getByRole('region', {name: 'This phone'});
+    await expect(phone).toContainText('Example Android');
+    await expect(phone.getByText('Reachable', {exact: true})).toBeVisible();
+    await expect(phone.getByText('In session', {exact: true})).toBeVisible();
     await page.getByRole('link', {name: 'What it saw'}).click();
     const activity = page.getByRole('region', {name: 'What it saw'}).getByRole('list');
     for (const line of ['Read Life context', 'Searched Life items', 'Read a Life item', 'Left an Inbox proposal',
