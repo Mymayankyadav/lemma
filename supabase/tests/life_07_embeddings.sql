@@ -92,4 +92,39 @@ reset role;
 select life_test.ok(exists(select 1 from pg_indexes where schemaname = 'public' and indexname = 'memories_vector_search'
   and indexdef like '%USING hnsw%'),'cosine index is installed');
 rollback;
+
+-- A repeat that starts before the first save commits must leave that vector intact.
+create extension if not exists dblink;
+insert into public.memories(user_id,title,body)
+  values (life_test.id('owner'),'Concurrent delivery','One queued revision');
+create temp table replay_target as
+  select m.user_id,m.id,q.revision from public.memories m
+    join lemma_life.memory_embedding_queue q on (q.user_id,q.memory_id) = (m.user_id,m.id)
+  where m.title = 'Concurrent delivery';
+select dblink_connect('embedding_replay','dbname=' || current_database() || ' application_name=lemma_embedding_replay');
+select dblink_exec('embedding_replay','set role service_role');
+begin;
+select life_test.ok(public.life_store_embedding(user_id,id,revision,array[1,0]::real[] || array_fill(0::real,array[382])),
+  'first delivery stores a vector') from replay_target;
+select life_test.ok(dblink_send_query('embedding_replay',format(
+  'select public.life_store_embedding(%L,%L,%L,array[0,1]::real[] || array_fill(0::real,array[382]))',
+  user_id,id,revision)) = 1,'repeat delivery starts before the first commit') from replay_target;
+do $$
+begin
+  for attempt in 1..100 loop
+    perform pg_stat_clear_snapshot();
+    if exists (select 1 from pg_stat_activity where application_name = 'lemma_embedding_replay' and wait_event_type = 'Lock') then
+      return;
+    end if;
+    perform pg_sleep(0.02);
+  end loop;
+  raise exception 'repeat delivery did not wait on the memory row lock';
+end
+$$;
+commit;
+select life_test.ok(not stored,'overlapping repeat delivery is skipped')
+  from dblink_get_result('embedding_replay') as replay(stored boolean);
+select dblink_disconnect('embedding_replay');
+select life_test.ok((select m.embedding::real[] from public.memories m join replay_target r using (user_id,id))
+  = array[1,0]::real[] || array_fill(0::real,array[382]),'first vector survives overlapping delivery');
 \echo OS-L23 embedding webhook, versioning, vector ranking and privacy passed

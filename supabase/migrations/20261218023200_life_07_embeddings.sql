@@ -1,7 +1,4 @@
 create schema if not exists extensions;
-create extension if not exists vector with schema extensions;
-alter table public.memories add column embedding extensions.vector(384);
-create index memories_vector_search on public.memories using hnsw (embedding extensions.vector_cosine_ops);
 
 create table lemma_life.memory_embedding_queue (
   user_id uuid not null,
@@ -64,8 +61,6 @@ begin
 end
 $$;
 revoke all on function lemma_life.invalidate_memory_embedding() from public, anon, authenticated, service_role;
-create trigger memories_invalidate_embedding before update of title,body on public.memories
-  for each row execute function lemma_life.invalidate_memory_embedding();
 
 create function lemma_life.queue_memory_embedding()
 returns trigger language plpgsql set search_path = '' as $$
@@ -87,20 +82,6 @@ begin
 end
 $$;
 revoke all on function lemma_life.queue_memory_embedding() from public, anon, authenticated, service_role;
-create trigger memories_embed_webhook after insert or update of title,body on public.memories
-  for each row execute function lemma_life.queue_memory_embedding();
-
-do $jobs$
-begin
-  if exists (select 1 from pg_catalog.pg_available_extensions where name = 'pg_net') then
-    create extension if not exists pg_net;
-  end if;
-  if exists (select 1 from pg_catalog.pg_available_extensions where name = 'pg_cron') then
-    create extension if not exists pg_cron;
-    perform cron.schedule('lemma-life-embedding-queue','* * * * *','select lemma_life.send_embedding_webhooks(25)');
-  end if;
-end
-$jobs$;
 
 create function lemma_life.embedding_source(p_owner uuid,p_id uuid,p_revision text)
 returns text language sql stable security definer set search_path = '' as $$
@@ -118,69 +99,94 @@ $$;
 revoke all on function public.life_embedding_source(uuid,uuid,text) from public, anon, authenticated, service_role;
 grant execute on function public.life_embedding_source(uuid,uuid,text) to service_role;
 
-create function lemma_life.store_embedding(p_owner uuid,p_id uuid,p_revision text,p_values real[])
-returns boolean language plpgsql security definer set search_path = '' as $$
-declare v extensions.vector(384);
+-- Supabase provides pgvector. Plain PostgreSQL and PGlite can use the lexical ranker from L9.
+do $install_vectors$
 begin
-  if pg_catalog.cardinality(p_values) is distinct from 384 then
-    raise exception 'Invalid memory embedding' using errcode = '22023';
-  end if;
-  v := p_values::extensions.vector(384);
-  if extensions.vector_norm(v) = 0 then
-    raise exception 'Invalid memory embedding' using errcode = '22023';
-  end if;
-  update public.memories set embedding = v
-    where (user_id,id) = (p_owner,p_id) and lemma_life.memory_revision(title,body) = p_revision
-    and exists (select 1 from lemma_life.memory_embedding_queue
-      where (user_id,memory_id,revision) = (p_owner,p_id,p_revision));
-  if not found then return false; end if;
-  delete from lemma_life.memory_embedding_queue where (user_id,memory_id,revision) = (p_owner,p_id,p_revision);
-  return true;
-end
-$$;
-revoke all on function lemma_life.store_embedding(uuid,uuid,text,real[]) from public, anon, authenticated, service_role;
-grant execute on function lemma_life.store_embedding(uuid,uuid,text,real[]) to service_role;
-create function public.life_store_embedding(p_owner uuid,p_id uuid,p_revision text,p_values real[])
-returns boolean language sql set search_path = '' as $$
-  select lemma_life.store_embedding(p_owner,p_id,p_revision,p_values)
-$$;
-revoke all on function public.life_store_embedding(uuid,uuid,text,real[]) from public, anon, authenticated, service_role;
-grant execute on function public.life_store_embedding(uuid,uuid,text,real[]) to service_role;
+  if exists (select 1 from pg_catalog.pg_available_extensions where name = 'vector') then
+    create extension if not exists vector with schema extensions;
+    alter table public.memories add column embedding extensions.vector(384);
+    create index memories_vector_search on public.memories using hnsw (embedding extensions.vector_cosine_ops);
 
--- Preserve the filtering and result contract and add a cosine candidate list.
--- Reciprocal rank fusion makes lexical and semantic positions comparable.
-create or replace function lemma_life.rank_memories(p_owner uuid,p_query text,p_category uuid,p_limit integer,p_embedding real[])
-returns jsonb language sql stable set search_path = '' set hnsw.iterative_scan = 'strict_order' as $$
-  with terms as (
-    select pg_catalog.websearch_to_tsquery('simple',p_query) query,
-      case when cardinality(p_embedding) = 384 then p_embedding::extensions.vector(384) end query_vector
-  ),
-  text_matches as (
-    select m.id,pg_catalog.ts_rank_cd(lemma_life.memory_document(m.title,m.body),terms.query) score
-    from public.memories m join public.memory_categories c on (m.user_id,m.category_id) = (c.user_id,c.id)
-    cross join terms
-    where m.user_id = p_owner and c.chat_readable and (p_category is null or c.id = p_category)
-      and lemma_life.memory_document(m.title,m.body) @@ terms.query
-    order by score desc,m.id limit 60
-  ),
-  nearest as (
-    select m.id,m.embedding operator(extensions.<=>) terms.query_vector distance
-    from public.memories m join public.memory_categories c on (m.user_id,m.category_id) = (c.user_id,c.id)
-    cross join terms
-    where m.user_id = p_owner and c.chat_readable and (p_category is null or c.id = p_category)
-      and m.embedding is not null and terms.query_vector is not null and extensions.vector_norm(terms.query_vector) > 0
-    order by m.embedding operator(extensions.<=>) terms.query_vector limit 60
-  ),
-  scores as (
-    select id, 1.05 / (40 + row_number() over (order by score desc,id)) score from text_matches
-    union all
-    select id, 1.0 / (40 + row_number() over (order by distance,id)) from nearest where distance <= 0.65
-  ),
-  selected as (
-    select id,sum(score) score from scores group by id order by score desc,id limit p_limit
-  )
-  select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-    'id',m.id,'kind','memory','title',m.title,'snippet',pg_catalog.left(m.body,240),'category',m.category_id)
-    order by selected.score desc,m.id),'[]'::jsonb)
-  from selected join public.memories m on m.user_id = p_owner and m.id = selected.id
-$$;
+    create trigger memories_invalidate_embedding before update of title,body on public.memories
+      for each row execute function lemma_life.invalidate_memory_embedding();
+    create trigger memories_embed_webhook after insert or update of title,body on public.memories
+      for each row execute function lemma_life.queue_memory_embedding();
+
+    create function lemma_life.store_embedding(p_owner uuid,p_id uuid,p_revision text,p_values real[])
+    returns boolean language plpgsql security definer set search_path = '' as $$
+    declare v extensions.vector(384);
+    begin
+      if pg_catalog.cardinality(p_values) is distinct from 384 then
+        raise exception 'Invalid memory embedding' using errcode = '22023';
+      end if;
+      v := p_values::extensions.vector(384);
+      if extensions.vector_norm(v) = 0 then
+        raise exception 'Invalid memory embedding' using errcode = '22023';
+      end if;
+      update public.memories set embedding = v
+        where (user_id,id) = (p_owner,p_id) and embedding is null
+        and lemma_life.memory_revision(title,body) = p_revision
+        and exists (select 1 from lemma_life.memory_embedding_queue
+          where (user_id,memory_id,revision) = (p_owner,p_id,p_revision));
+      if not found then return false; end if;
+      delete from lemma_life.memory_embedding_queue where (user_id,memory_id,revision) = (p_owner,p_id,p_revision);
+      return true;
+    end
+    $$;
+    revoke all on function lemma_life.store_embedding(uuid,uuid,text,real[]) from public, anon, authenticated, service_role;
+    grant execute on function lemma_life.store_embedding(uuid,uuid,text,real[]) to service_role;
+    create function public.life_store_embedding(p_owner uuid,p_id uuid,p_revision text,p_values real[])
+    returns boolean language sql set search_path = '' as $$
+      select lemma_life.store_embedding(p_owner,p_id,p_revision,p_values)
+    $$;
+    revoke all on function public.life_store_embedding(uuid,uuid,text,real[]) from public, anon, authenticated, service_role;
+    grant execute on function public.life_store_embedding(uuid,uuid,text,real[]) to service_role;
+
+    -- Preserve the filtering and result contract and add a cosine candidate list.
+    -- Reciprocal rank fusion makes lexical and semantic positions comparable.
+    create or replace function lemma_life.rank_memories(p_owner uuid,p_query text,p_category uuid,p_limit integer,p_embedding real[])
+    returns jsonb language sql stable set search_path = '' set hnsw.iterative_scan = 'strict_order' as $$
+      with terms as (
+        select pg_catalog.websearch_to_tsquery('simple',p_query) query,
+          case when cardinality(p_embedding) = 384 then p_embedding::extensions.vector(384) end query_vector
+      ),
+      text_matches as (
+        select m.id,pg_catalog.ts_rank_cd(lemma_life.memory_document(m.title,m.body),terms.query) score
+        from public.memories m join public.memory_categories c on (m.user_id,m.category_id) = (c.user_id,c.id)
+        cross join terms
+        where m.user_id = p_owner and c.chat_readable and (p_category is null or c.id = p_category)
+          and lemma_life.memory_document(m.title,m.body) @@ terms.query
+        order by score desc,m.id limit 60
+      ),
+      nearest as (
+        select m.id,m.embedding operator(extensions.<=>) terms.query_vector distance
+        from public.memories m join public.memory_categories c on (m.user_id,m.category_id) = (c.user_id,c.id)
+        cross join terms
+        where m.user_id = p_owner and c.chat_readable and (p_category is null or c.id = p_category)
+          and m.embedding is not null and terms.query_vector is not null and extensions.vector_norm(terms.query_vector) > 0
+        order by m.embedding operator(extensions.<=>) terms.query_vector limit 60
+      ),
+      scores as (
+        select id, 1.05 / (40 + row_number() over (order by score desc,id)) score from text_matches
+        union all
+        select id, 1.0 / (40 + row_number() over (order by distance,id)) from nearest where distance <= 0.65
+      ),
+      selected as (
+        select id,sum(score) score from scores group by id order by score desc,id limit p_limit
+      )
+      select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+        'id',m.id,'kind','memory','title',m.title,'snippet',pg_catalog.left(m.body,240),'category',m.category_id)
+        order by selected.score desc,m.id),'[]'::jsonb)
+      from selected join public.memories m on m.user_id = p_owner and m.id = selected.id
+    $$;
+
+    if exists (select 1 from pg_catalog.pg_available_extensions where name = 'pg_net') then
+      create extension if not exists pg_net;
+    end if;
+    if exists (select 1 from pg_catalog.pg_available_extensions where name = 'pg_cron') then
+      create extension if not exists pg_cron;
+      perform cron.schedule('lemma-life-embedding-queue','* * * * *','select lemma_life.send_embedding_webhooks(25)');
+    end if;
+  end if;
+end
+$install_vectors$;
