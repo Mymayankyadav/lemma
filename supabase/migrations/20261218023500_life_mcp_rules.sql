@@ -278,9 +278,11 @@ revoke all on function public.life_site_rule_tighten(uuid,jsonb) from public, an
 grant execute on function public.life_site_rule_tighten(uuid,jsonb) to authenticated;
 
 create function lemma_life.rule_session(owner_id uuid,p_auth_session uuid)
-returns boolean language sql stable set search_path = '' as $$
-  select exists (select 1 from auth.sessions s where (s.user_id,s.id) = (owner_id,p_auth_session)
-    and s.oauth_client_id is null and (s.not_after is null or s.not_after > statement_timestamp()))
+returns boolean language plpgsql stable set search_path = '' as $$
+begin
+  return exists (select 1 from auth.sessions s where (s.user_id,s.id) = (owner_id,p_auth_session)
+    and s.oauth_client_id is null and (s.not_after is null or s.not_after > statement_timestamp()));
+end
 $$;
 revoke all on function lemma_life.rule_session(uuid,uuid) from public, anon, authenticated, service_role;
 
