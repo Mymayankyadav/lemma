@@ -593,7 +593,7 @@ $$;
 
 create function public.reader_replace_structure(p_owner uuid, p_source uuid, next_version integer, sections jsonb)
 returns void language plpgsql set search_path = '' as $$
-declare affected uuid[]; written integer;
+declare affected uuid[]; written integer; previous_empty_head uuid;
 begin
   if jsonb_typeof(sections) is distinct from 'array' then
     raise exception 'Reader sections must be an array' using errcode = '22023';
@@ -625,6 +625,14 @@ begin
     select i.id from incoming i join tree t on i.parent_id = t.id
   ) select count(*) from tree) <> jsonb_array_length(sections) then
     raise exception 'Reader section parents must form a tree within this book' using errcode = '22023';
+  end if;
+
+  if not exists (
+    select 1 from public.reader_sections where (user_id,source_id) = (p_owner,p_source) and active
+  ) then
+    select id into previous_empty_head from public.reader_sections
+    where (user_id,source_id) = (p_owner,p_source)
+    order by structure_version desc, id limit 1;
   end if;
 
   select array_agg(s.id) into affected
@@ -661,16 +669,10 @@ begin
   if written <> jsonb_array_length(sections) then
     raise exception 'A reader section ID is already used in another book' using errcode = '23505';
   end if;
-  if jsonb_array_length(sections) = 0 and not exists (
-    select 1 from public.reader_sections where (user_id,source_id,structure_version) = (p_owner,p_source,next_version)
-  ) then
-    -- An already empty outline still advances its book version.
-    update public.reader_sections set structure_version = next_version
-    where (user_id,id) = (p_owner, (
-      select id from public.reader_sections where (user_id,source_id) = (p_owner,p_source)
-      order by structure_version desc, id limit 1
-    ));
-  end if;
+  -- When the previous outline is empty, keep its version row in this
+  -- journal action. Undo must see the overlap even if new IDs reopen it.
+  update public.reader_sections set structure_version = next_version
+  where (user_id,id) = (p_owner,previous_empty_head) and structure_version <> next_version;
 
   update public.reader_layers set stale = true
   where (user_id,source_id) = (p_owner,p_source) and section_id = any(affected);
