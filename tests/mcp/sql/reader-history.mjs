@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {openReaderDb, quote, readerCommand, section} from './fixtures/reader.mjs';
+import {openReaderDb, quote, readerCommand, readerVersion as revision, section} from './fixtures/reader.mjs';
 
 const f = await openReaderDb(process.env.READER_TEST_DATABASE_URL);
 try {
@@ -8,7 +8,6 @@ try {
   const write = (book,resource,operation,version,target,patch) =>
     f.call(owner,readerCommand(resource,operation,book,version,target,patch));
   const replace = (book,version,sections) => write(book,'reader_sections','replace',version,{}, {sections});
-  const revision = receipt => receipt.changed[0].version;
   const passage = s => ({section_id:s.id,layer:'original',anchor:quote});
 
   const markBook = await f.source(owner,project,'mark-branches');
@@ -42,6 +41,16 @@ try {
   assert.equal(delayedLayer.status,'conflict');
   assert.equal(delayedLayer.conflict.structureVersion,revision(current));
   assert.equal(await f.value('select count(*)::int as value from public.reader_layers where source_id=$1',[outlineBook]),0);
+  const explanation = await write(outlineBook,'reader_layers','set',0,{section_id:first.id,layer:'explained'},
+    {body:'Explains current text',refs:[{kind:'page',page:1}],structure_version:revision(current)});
+  const undoExplanation = await f.undo(owner,explanation.actionNo);
+  const changedOutline = await replace(outlineBook,revision(current),[{...first,body:'A different passage'}]);
+  await assert.rejects(f.undo(owner,undoExplanation.as),{code:'40001'},'a layer redo requires its previous passage');
+  assert.equal(await f.value('select count(*)::int as value from public.reader_layers where source_id=$1',[outlineBook]),0);
+  await f.undo(owner,changedOutline.actionNo);
+  await f.undo(owner,undoExplanation.as);
+  assert.deepEqual(await f.q('select body,stale from public.reader_layers where source_id=$1',[outlineBook]),
+    [{body:'Explains current text',stale:false}]);
 
   for (const dependency of ['layer','mark','citation']) {
     const book = await f.source(owner,project,'later-' + dependency);
@@ -58,11 +67,17 @@ try {
     await assert.rejects(f.undo(owner,replacement.actionNo),{code:'40001'},dependency);
     assert.equal(await f.value('select body as value from public.reader_sections where id=$1',[b.id]),a.body);
     assert.equal(await f.value('select undone_by as value from public.actions where no=$1',[replacement.actionNo]),null);
-    await f.undo(owner,edit.actionNo);
+    const editInverse = await f.undo(owner,edit.actionNo);
     const inverse = await f.undo(owner,replacement.actionNo);
     assert.equal(await f.value('select body as value from public.reader_sections where id=$1',[a.id]),a.body);
-    await f.undo(owner,inverse.as);
+    await assert.rejects(f.undo(owner,editInverse.as),{code:'40001'},dependency + ' against the restored outline');
+    const redoneOutline = await f.undo(owner,inverse.as);
+    const redoneEdit = await f.undo(owner,editInverse.as);
     assert.equal(await f.value('select body as value from public.reader_sections where id=$1',[b.id]),a.body);
+    await assert.rejects(f.undo(owner,redoneOutline.as),{code:'40001'},'a redone ' + dependency);
+    await f.undo(owner,redoneEdit.as);
+    await f.undo(owner,redoneOutline.as);
+    assert.equal(await f.value('select body as value from public.reader_sections where id=$1',[a.id]),a.body);
   }
 
   const independentBook = await f.source(owner,project,'unrelated-mark');
@@ -75,6 +90,10 @@ try {
   const independentMark = await write(independentBook,'reader_marks','create',0,{},
     {...passage(independentSection),kind:'note',note:'Keep me'});
   await f.undo(owner,replacement.actionNo);
+  assert.equal(await f.value('select note as value from public.reader_marks where id=$1',[independentMark.changed[0].id]),'Keep me');
+  const undoIndependentMark = await f.undo(owner,independentMark.actionNo);
+  await replace(independentBook,revision(before),[{...changedSection,body:'Another edit'},independentSection]);
+  await f.undo(owner,undoIndependentMark.as);
   assert.equal(await f.value('select note as value from public.reader_marks where id=$1',[independentMark.changed[0].id]),'Keep me');
 
   for (const [resource,table] of [['positions','reader_positions'],['progress','reader_progress']]) {

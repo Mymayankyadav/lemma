@@ -490,45 +490,71 @@ $$;
 create constraint trigger reader_section_delete_refs after delete on public.reader_sections
   deferrable initially deferred for each row execute function public.reader_section_delete_refs();
 
--- Existing undo checks later edits to the same journal row. An outline
--- inverse must also respect newer annotations and citations on its sections.
--- Undo links the inverse action here after applying changes in its transaction.
-create function public.reader_outline_undo_guard() returns trigger
+-- Undo links the inverse here after applying changes in its transaction.
+-- Check dependencies across rows in both directions, using the net state of
+-- the intervening journal changes so undo and redo participate in order.
+create function public.reader_history_undo_guard() returns trigger
 language plpgsql security definer set search_path = '' as $$
+declare ignored_section_fields constant text[] := array['structure_version','tsv'];
 begin
-  if not exists (
-    select 1 from public.action_changes where action_no = new.undoes and table_name = 'reader_sections'
-  ) then return new; end if;
   if exists (
-    with affected as (
-      select c.row_pk->>'id' as id, coalesce(c.new,c.old)->>'source_id' as source_id
-      from public.action_changes c
-      where c.action_no = new.undoes and c.table_name = 'reader_sections'
-        and c.old - array['structure_version','tsv'] is distinct from c.new - array['structure_version','tsv']
-    )
-    select 1
-    from public.actions a
-    join public.action_changes c on c.action_no = a.no
-    cross join lateral (values (c.old),(c.new)) as snapshots(snapshot)
-    join affected s on s.source_id = snapshot->>'source_id'
-      and (s.id = snapshot->>'section_id' or exists (
-        select 1 from jsonb_array_elements(
-          case when c.table_name = 'reader_layers' then snapshot->'refs' else '[]'::jsonb end
-        ) as r(ref)
-        where ref->>'kind' = 'section' and lower(ref->>'section_id') = s.id
-      ))
-    where a.user_id = new.user_id and a.no > new.undoes
-      and a.undone_by is null and a.undoes is null
-      and c.table_name in ('reader_layers','reader_marks')
+    select 1 from public.action_changes where action_no = new.undoes and table_name = 'reader_sections'
   ) then
-    raise exception 'Undo newer reader layers or marks before restoring this outline' using errcode = '40001';
+    if exists (
+      with affected as (
+        select c.row_pk->>'id' as id, coalesce(c.new,c.old)->>'source_id' as source_id
+        from public.action_changes c
+        where c.action_no = new.undoes and c.table_name = 'reader_sections'
+          and c.old - ignored_section_fields is distinct from c.new - ignored_section_fields
+      ), latest_annotations as (
+        select distinct on (c.table_name,c.row_pk) c.new as snapshot,
+          first_value(c.old) over (partition by c.table_name,c.row_pk order by a.no,c.seq) as previous_snapshot
+        from public.actions a join public.action_changes c on c.action_no = a.no
+        where a.user_id = new.user_id and a.no > new.undoes and a.no < new.no
+          and c.table_name in ('reader_layers','reader_marks')
+        order by c.table_name,c.row_pk,a.no desc,c.seq desc
+      )
+      select 1 from latest_annotations
+      join affected s on s.source_id = snapshot->>'source_id'
+        and (s.id = snapshot->>'section_id' or exists (
+          select 1 from jsonb_array_elements(snapshot->'refs') as r(ref)
+          where ref->>'kind' = 'section' and lower(ref->>'section_id') = s.id
+        ))
+      where snapshot is distinct from previous_snapshot
+    ) then
+      raise exception 'Undo newer reader layers or marks before restoring this outline' using errcode = '40001';
+    end if;
+  elsif exists (
+    with dependencies as (
+      select distinct (c.new->>'source_id')::uuid as source_id, d.section_id
+      from public.action_changes c
+      cross join lateral (
+        select (c.new->>'section_id')::uuid as section_id
+        union all
+        select (ref->>'section_id')::uuid from jsonb_array_elements(c.new->'refs') as r(ref)
+        where ref->>'kind' = 'section'
+      ) d
+      where c.action_no = new.no and c.table_name in ('reader_layers','reader_marks') and c.new is not null
+    )
+    select 1 from dependencies d
+    join lateral (
+      select c.old from public.action_changes c
+      where c.table_name = 'reader_sections' and c.row_pk = jsonb_build_object('user_id',new.user_id,'id',d.section_id)
+        and c.action_no > new.undoes and c.action_no < new.no
+        and c.old - ignored_section_fields is distinct from c.new - ignored_section_fields
+      order by c.action_no,c.seq limit 1
+    ) earlier on true
+    left join public.reader_sections s on (s.user_id,s.source_id,s.id) = (new.user_id,d.source_id,d.section_id)
+    where earlier.old - ignored_section_fields is distinct from to_jsonb(s) - ignored_section_fields
+  ) then
+    raise exception 'Restore the previous reader outline before restoring this layer or mark' using errcode = '40001';
   end if;
   return new;
 end
 $$;
-create trigger reader_outline_undo_guard after update of undoes on public.actions
+create trigger reader_history_undo_guard after update of undoes on public.actions
   for each row when (new.undoes is not null and old.undoes is distinct from new.undoes)
-  execute function public.reader_outline_undo_guard();
+  execute function public.reader_history_undo_guard();
 
 -- Check the final row after deferred FK restoration by generic undo/redo.
 create function public.reader_journalled_refs() returns trigger
@@ -1041,7 +1067,7 @@ revoke all on function public.reader_object(jsonb,text[],text[]), public.reader_
   public.reader_text(jsonb,integer,integer), public.reader_quote_valid(jsonb), public.reader_minutes_valid(jsonb),
   public.reader_refs_valid(jsonb,integer), public.reader_response_valid(jsonb,jsonb), public.reader_questions_valid(jsonb),
   public.reader_blocks_valid(jsonb), public.reader_touch_version(), public.reader_check_refs(uuid,uuid,jsonb),
-  public.reader_plan_blocks(uuid,uuid,uuid,jsonb), public.reader_section_delete_refs(), public.reader_outline_undo_guard(),
+  public.reader_plan_blocks(uuid,uuid,uuid,jsonb), public.reader_section_delete_refs(), public.reader_history_undo_guard(),
   public.reader_journalled_refs(),
   public.reader_quote_hit(text,jsonb), public.reader_reanchor_marks(uuid,uuid,uuid[]),
   public.reader_replace_structure(uuid,uuid,integer,jsonb), public.reader_write_row(text,uuid,uuid,uuid,jsonb,text)
