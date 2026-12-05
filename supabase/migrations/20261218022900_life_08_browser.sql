@@ -10,22 +10,37 @@ create table public.life_site_groups (
 create table public.life_site_rules (
   user_id uuid not null references auth.users(id) on delete cascade,
   group_id uuid not null,
-  site_id uuid not null,
+  site_id uuid,
   origin text not null,
   action_class text not null check (action_class in ('sensitive.input','send','account.create','order',
     'payment','navigate','read','download','field.edit','form.submit','upload','account.sign_in')),
   decision text not null default 'blocked' check (decision in ('blocked','ask-every-time','session-only','allow')),
   signed_by_key_id uuid,
   updated_at timestamptz not null default statement_timestamp(),
-  primary key (user_id,group_id,site_id,action_class),
+  primary key (user_id,group_id,origin,action_class),
   foreign key (user_id,group_id) references public.life_site_groups(user_id,id) deferrable initially deferred,
-  foreign key (user_id,site_id,origin) references public.life_sites(user_id,id,origin) deferrable initially deferred,
+  foreign key (user_id,site_id,origin) references public.life_sites(user_id,id,origin)
+    on delete set null (site_id) deferrable initially deferred,
   foreign key (user_id,signed_by_key_id) references public.life_device_keys(user_id,id) deferrable initially deferred,
   check (decision = 'blocked' or (signed_by_key_id is not null
     and action_class not in ('sensitive.input','send','account.create','order','payment')))
 );
-create index life_site_rules_site on public.life_site_rules(user_id,site_id,origin);
+create index life_site_rules_site on public.life_site_rules(user_id,origin,site_id);
 create index life_site_rules_device on public.life_site_rules(user_id,signed_by_key_id);
+
+-- A lookup connection can be forgotten independently of the browser policy.
+-- Reconnecting restores the association without changing the retained decision.
+create function lemma_life.link_site_rules()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.life_site_rules set site_id = new.id
+    where (user_id,origin) = (new.user_id,new.origin) and site_id is null;
+  return null;
+end
+$$;
+revoke all on function lemma_life.link_site_rules() from public, anon, authenticated, service_role;
+create trigger life_sites_link_rules after insert on public.life_sites
+  for each row execute function lemma_life.link_site_rules();
 
 create table public.life_browser_sessions (
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -118,14 +133,15 @@ declare
   site_origin text;
 begin
   if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
-  select origin into site_origin from public.life_sites where (user_id,id) = (owner_id,p_site);
+  select origin into site_origin from public.life_sites where (user_id,id) = (owner_id,p_site) for share;
   if not found or not exists (select 1 from public.life_site_groups where (user_id,id) = (owner_id,p_group)) then
     raise exception 'Unknown site or rule group' using errcode = '22023';
   end if;
   insert into public.life_site_rules(user_id,group_id,site_id,origin,action_class)
     values (owner_id,p_group,p_site,site_origin,p_action)
-    on conflict (user_id,group_id,site_id,action_class) do update
-    set decision = 'blocked', signed_by_key_id = null, updated_at = pg_catalog.statement_timestamp();
+    on conflict (user_id,group_id,origin,action_class) do update
+    set site_id = excluded.site_id, decision = 'blocked', signed_by_key_id = null,
+      updated_at = pg_catalog.statement_timestamp();
 end
 $$;
 revoke all on function lemma_life.block_site_rule(uuid,uuid,text) from public, anon, authenticated, service_role;

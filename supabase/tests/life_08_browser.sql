@@ -16,6 +16,21 @@ select public.life_register_device_key(:'owner_device_id','rules',:'rules_public
 insert into public.life_site_groups(user_id,label) values (life_test.id('owner'),'Shopping');
 select public.life_block_site_rule(g.id,s.id,'read') from public.life_site_groups g join public.life_sites s using(user_id);
 select life_test.ok((select decision from public.life_site_rules) = 'blocked','first-party owner tightens a site rule');
+select id as forgotten_site_id from public.life_sites where origin = 'https://shop.example' \gset
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_sites',
+  'operation','delete','id',:'forgotten_site_id'))->>'status' = 'applied','owner can forget a site with a browser rule');
+set constraints all immediate;
+select life_test.ok((select count(*) from public.life_sites) = 0
+  and exists(select 1 from public.life_site_rules where origin = 'https://shop.example'
+    and site_id is null and decision = 'blocked'),'forgetting a lookup connection preserves the browser restriction');
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_sites',
+  'operation','save','patch','{"origin":"https://shop.example","label":"Shop again"}'::jsonb))->>'status' = 'applied',
+  'owner can reconnect the site');
+select life_test.ok((select count(*) from public.life_site_rules) = 1
+  and exists(select 1 from public.life_sites s join public.life_site_rules r on (s.user_id,s.id) = (r.user_id,r.site_id)
+    where s.id <> :'forgotten_site_id' and s.origin = r.origin and r.decision = 'blocked'),
+  'reconnecting links the same restriction to the replacement lookup connection');
+set constraints all deferred;
 select life_test.denies('update public.life_site_rules set decision = ''allow''');
 select life_test.denies('insert into public.life_site_groups(user_id,label) values (life_test.id(''other''),''Wrong owner'')');
 select life_test.claim('other');

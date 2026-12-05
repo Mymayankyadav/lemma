@@ -47,6 +47,38 @@ begin
 end
 $$;
 
+do $$
+declare
+  observed_at timestamptz := transaction_timestamp();
+  item_key text;
+  observations jsonb[];
+  arrival integer[];
+  observation_index integer;
+begin
+  foreach arrival slice 1 in array array[[1,2,3,4],[2,4,3,1]] loop
+    item_key := 'observations-' || arrival[1];
+    select array_agg(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_activity_items',
+      'operation','save','patch',jsonb_build_object('dedupe_key',item_key,'kind','notification','title',o.title,
+        'occurred_at',observed_at - o.age,'expires_at',observed_at + o.retention)) order by o.position)
+      into observations
+      from (values (1,'Old notification',interval '3 hours',interval '10 days'),
+                   (2,'First notification',interval '2 hours',interval '2 days'),
+                   (3,'Latest notification',interval '1 hour',interval '3 days'))
+        as o(position,title,age,retention);
+    observations[4] := jsonb_build_object('operationId',gen_random_uuid(),'resource','life_mail_messages','operation','save',
+      'patch',jsonb_build_object('message_key',item_key,'dedupe_key',item_key,'subject','Order confirmed',
+        'received_at',observed_at,'expires_at',observed_at + interval '2 days'));
+    foreach observation_index in array arrival loop
+      perform life_test.ok(public.life_command(observations[observation_index])->>'status' = 'applied',
+        'each out-of-order observation receives an applied receipt');
+    end loop;
+    perform life_test.ok(exists(select 1 from public.life_activity_items where dedupe_key = item_key
+      and title = 'Latest notification' and occurred_at = observed_at and expires_at = observed_at + interval '10 days'),
+      'late observations extend expiry without replacing newer notification details');
+  end loop;
+end
+$$;
+
 select life_test.ok((public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
   'resource','life_sources','operation','save','patch','{"kind":"manual","label":"My sources"}'::jsonb))->>'status') = 'applied'
   and (public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
