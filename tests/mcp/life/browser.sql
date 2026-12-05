@@ -2,7 +2,8 @@
 begin;
 create temp table relay_test as select *,gen_random_uuid() as call_key,gen_random_uuid() as stopped_key,
   gen_random_uuid() as older_key,gen_random_uuid() as newer_key,
-  gen_random_uuid() as snapshot_key,gen_random_uuid() as fresh_key,
+  gen_random_uuid() as snapshot_key,gen_random_uuid() as fresh_key,gen_random_uuid() as action_key,
+  gen_random_uuid() as approval_key,
   '99000000-0000-4000-8000-000000000001'::uuid as phone,'99000000-0000-4000-8000-000000000002'::uuid as browser
   from life_test.security_chat;
 grant select on relay_test to service_role,authenticated;
@@ -39,17 +40,27 @@ select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA
   'phone registers an attach code') from relay_test;
 select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-123"}')->>'code' = 'waiting_for_owner',
   'an unfamiliar client cannot use an unbound attach code');
+select public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,approval_key,
+  '{"op":"request","kind":"drive","task":"Read the sample"}')#>>'{value,requestId}' as drive_request
+  from relay_test \gset
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'drive_request',true,browser),
+  'the owner approves the unfamiliar client on the phone') from relay_test;
+select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-127','attach-fixture',false),
+  'issue a fresh code for the approved attachment') from relay_test;
 reset role;
-insert into lemma_life.browser_trusted_clients(user_id,device_id,client_id)
-  select owner,phone,(chat->>'client')::uuid from relay_test;
 select life_test.ok((select expires_at from lemma_life.browser_attach_codes where consumed_at is null) <= clock_timestamp()+interval '5 minutes',
   'attach expires within five minutes');
 set local role service_role;
-select life_test.ok(pg_temp.browser_begin(call_key,'attach','{"attach_ref":"LMA-123"}')#>>'{command,args,attach_ref}' = 'attach-fixture',
+select life_test.ok(pg_temp.browser_begin(call_key,'attach','{"attach_ref":"LMA-127"}')#>>'{command,args,attach_ref}' = 'attach-fixture',
   'attach queues only the phone reference') from relay_test;
-select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-123"}')->>'code' = 'refused',
+select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-127"}')->>'code' = 'refused',
   'attach code is single-use before the phone responds');
 reset role;
+select life_test.ok((select c.client_id = (f.chat->>'client')::uuid and g.request_id = :'drive_request'::uuid
+  from lemma_life.browser_attach_codes c join public.life_grants g on (g.user_id,g.id) = (c.user_id,c.grant_id)
+  where (c.user_id,c.attach_ref) = (f.owner,'attach-fixture') and c.client_id is not null),
+  'the server consumes the code for the exact approved client and grant') from relay_test f;
 insert into public.life_device_results(user_id,command_id,outcome,payload)
   select b.user_id,b.command_id,'done',jsonb_build_object('kind','session','session_id',b.session_id)
   from lemma_life.browser_calls b join relay_test f on (f.owner,f.call_key) = (b.user_id,b.request_key);
@@ -97,12 +108,24 @@ select life_test.ok(pg_temp.browser_release(fresh_key)#>'{value,payload,document
   'a fresh snapshot assigns a new handle and preserves the phone option reference') from relay_test;
 select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'act','{"steps":[{"kind":"click","target_ref":"e1"}]}')->>'code' = 'stale_ref',
   'an action for an earlier snapshot cannot target the current page');
-select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'act',
+select life_test.ok(pg_temp.browser_begin(action_key,'act',
   '{"steps":[{"kind":"select","target_ref":"e2","option_ref":"option-fixture"}]}')#>'{command,args}' =
   '{"snapshot_ref":"new-snapshot","steps":[{"kind":"select","target_ref":"field-fixture","option_ref":"option-fixture"}]}',
-  'the selected option and original target go to the phone with the verified snapshot');
+  'the selected option and original target go to the phone with the verified snapshot') from relay_test;
 select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'act','{"steps":[{"kind":"click","target_ref":"e2"}]}')->>'code' = 'stale_ref',
   'one action batch consumes the snapshot binding');
+reset role;
+select life_test.ok(not exists (select 1 from lemma_life.mcp_browser_step_receipts),'step receipt waits for release');
+insert into public.life_device_results(user_id,command_id,outcome,payload)
+  select b.user_id,b.command_id,'done','{"kind":"steps","results":[{"step_index":0,"outcome":"applied"}]}'::jsonb
+  from lemma_life.browser_calls b join relay_test f on (f.owner,f.action_key) = (b.user_id,b.request_key);
+set local role service_role;
+select life_test.ok(pg_temp.browser_release(action_key)#>>'{value,status}' = 'done','phone result releases the action') from relay_test;
+reset role;
+select life_test.ok((select step_kind = 'select' and outcome = 'applied' and action_class is null
+  from lemma_life.mcp_browser_step_receipts a where (a.user_id,a.request_key) = (f.owner,f.action_key)),
+  'the release transaction records the step kind and outcome with no classifier claim') from relay_test f;
+set local role service_role;
 select life_test.ok(pg_temp.browser_begin(stopped_key,'tabs','{}')#>>'{command,kind}' = 'tabs','attached caller queues read') from relay_test;
 reset role;
 insert into public.life_device_results(user_id,command_id,outcome,payload)

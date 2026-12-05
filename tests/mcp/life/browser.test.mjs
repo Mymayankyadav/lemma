@@ -54,6 +54,7 @@ test('the signed-phone projections use the committed v1 device fixtures', () => 
     {steps:[{kind:'click',target_ref:'e1'},{kind:'fill_text',target_ref:'e2',text:'hello'},
       {kind:'select',target_ref:'e3',option_ref:'option-2'},{kind:'scroll',direction:'down',viewport_steps:1}]});
   assert.equal(phoneBrowserArgs('act',{steps:[{navigate:'https://example.invalid'}]}),null);
+  assert.deepEqual(phoneBrowserArgs('act',{steps:[{navigate:'e4'}]}),{steps:[{kind:'navigate',target_ref:'e4'}]});
   assert.equal(phoneBrowserArgs('act',{steps:[{type:'e1',text:'hello',submit:true}]}),null);
   assert.equal(phoneBrowserArgs('act',{steps:[{type:'e1',text:''}]}),null);
   assert.equal(phoneBrowserArgs('act',{steps:[{select:'e3',value:'Choice label'}]}),null);

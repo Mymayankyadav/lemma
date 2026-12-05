@@ -1,8 +1,5 @@
-import inputs from './life-tool-inputs.json' with {type: 'json'};
-import browserRequest from './browser-access-input.json' with {type: 'json'};
-import {browserTools} from './browser-tools.ts';
-import lookupInput from './lookup-tool-input.json' with {type:'json'};
-import lookupRequest from './lookup-access-input.json' with {type:'json'};
+import {inputs,lookupInput,lookupRequest} from './life-inputs.ts';
+import {browserRequest, browserTools} from './browser-tools.ts';
 import {isObject, matchesInput, uuid, type InputSchema, type JsonObject} from './life-schema.ts';
 
 const current = '2026-07-28';
@@ -71,7 +68,7 @@ export const resourceMetadataPath = (resource: string) => {
   return url.origin + '/.well-known/oauth-protected-resource' + url.pathname;
 };
 
-export async function readLifeRequest(body: ReadableStream<Uint8Array> | null): Promise<unknown> {
+export async function readLifeRequest(body: ReadableStream<Uint8Array> | null, limit = bodyLimit): Promise<unknown> {
   if (!body) return null;
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8', {fatal: true});
@@ -82,7 +79,7 @@ export async function readLifeRequest(body: ReadableStream<Uint8Array> | null): 
       const {done, value} = await reader.read();
       if (done) return JSON.parse(text + decoder.decode());
       size += value.byteLength;
-      if (size > bodyLimit) throw new RangeError('Request size exceeded');
+      if (size > limit) throw new RangeError('Request size exceeded');
       text += decoder.decode(value, {stream: true});
     }
   } finally {

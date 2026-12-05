@@ -59,19 +59,6 @@ export async function requestLifeAccess(db: LifeDatabase, notify: NotifyLifeAcce
   return response;
 }
 
-function readProjection(op: string, args: JsonObject, result: LifeCallResult): LifeCallResult {
-  if (!('value' in result)) return result;
-  const payload = result.value.payload;
-  if (!isObject(payload)) return result;
-  if (op === 'history' && Array.isArray(payload.items) && typeof args.query === 'string') {
-    const query = args.query.toLowerCase();
-    const items = payload.items.filter(item => isObject(item) && typeof item.title === 'string' &&
-      item.title.toLowerCase().includes(query));
-    return {value: {...result.value, payload: {...payload, items}, untrusted:true}};
-  }
-  return {value:{...result.value,untrusted:true}};
-}
-
 export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: string, tool: 'browser_read' | 'browser_act',
   args: JsonObject, signal: AbortSignal, clock?: RelayTiming): Promise<LifeCallResult> {
   const op = tool === 'browser_act' ? 'act' : String(args.op);
@@ -96,7 +83,8 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
       p_completed_at:verified ? observed.completed_at : null,
       p_valid:result === undefined || result.state === 'closed' || verified,
     },signal);
-    return readProjection(op,args,lifeOutcome(final));
+    const outcome = lifeOutcome(final);
+    return 'value' in outcome ? {value:{...outcome.value,untrusted:true}} : outcome;
   } catch (error) {
     // A disconnect or RPC transport error can happen after the enqueue commits.
     // Resolve that receipt with its original key and with no releasable result.

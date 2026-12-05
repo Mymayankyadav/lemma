@@ -2,10 +2,11 @@ import command from '../../../contracts/v1/device-command.schema.json' with {typ
 import result from '../../../contracts/v1/device-result.schema.json' with {type: 'json'};
 import steps from '../../../contracts/v1/browser-step.schema.json' with {type: 'json'};
 import common from '../../../contracts/v1/common.schema.json' with {type: 'json'};
+import lookup from '../../../contracts/v1/lookup.schema.json' with {type:'json'};
 import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
 
 type Contract = InputSchema & {$id: string};
-const documents = new Map<string, Contract>([command, result, steps, common].map(doc => [doc.$id, doc as unknown as Contract]));
+const documents = new Map<string, Contract>([command,result,steps,common,lookup].map(doc => [doc.$id,doc as unknown as Contract]));
 
 function inline(schema: InputSchema, uri: string): InputSchema {
   if (schema.$ref) {
@@ -58,22 +59,19 @@ export function resultForBrowserCommand(command: JsonObject, wire: unknown): wir
 export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | null {
   switch (op) {
     case 'attach': return {attach_ref: args.code};
-    case 'next': return args.after === undefined || args.after === 0 ? {} : null;
+    case 'next':
     case 'snapshot':
-      return args.tab === undefined && args.ref === undefined && !args.screenshot && !args.sinceLast &&
-        (args.scope === undefined || args.scope === 'viewport') ? {} : null;
     case 'tabs': return {};
-    // The fixed history request can bound how many rows the phone returns. Its
-    // response is filtered by the query before it is displayed to the chat.
-    case 'history': return {limit:20};
+    case 'history': return {limit:args.limit ?? 20};
     case 'act': {
-      if (!Array.isArray(args.steps) || args.snapshotAfter === true) return null;
+      if (!Array.isArray(args.steps)) return null;
       const translatedSteps = [];
       for (const step of args.steps) {
         if (!isObject(step)) return null;
         let translated;
-        if ('click' in step) translated = {kind:'click',target_ref:step.click};
-        else if ('type' in step && step.submit !== true) {
+        if ('navigate' in step) translated = {kind:'navigate',target_ref:step.navigate};
+        else if ('click' in step) translated = {kind:'click',target_ref:step.click};
+        else if ('type' in step && !('submit' in step)) {
           translated = {kind:'fill_text',target_ref:step.type,text:step.text};
         } else if ('select' in step) {
           translated = {kind:'select',target_ref:step.select,option_ref:step.value};

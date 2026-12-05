@@ -1,4 +1,4 @@
-{
+export const inputs = {
   "lifeContext": {
     "type": "object",
     "additionalProperties": false,
@@ -159,4 +159,74 @@
       }
     }
   }
-}
+} as const;
+
+export const lookupRequest = {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "op",
+    "kind",
+    "sources",
+    "purpose"
+  ],
+  "properties": {
+    "op": {
+      "const": "request"
+    },
+    "kind": {
+      "const": "lookup"
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+      }
+    },
+    "minutes": {
+      "enum": [
+        15,
+        30,
+        60
+      ],
+      "default": 30
+    },
+    "purpose": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  }
+} as const;
+
+export const lookupInput = {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "source",
+    "action"
+  ],
+  "properties": {
+    "source": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+    },
+    "action": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,31}$"
+    },
+    "args": {
+      "type": "object",
+      "maxProperties": 8
+    },
+    "page": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    }
+  }
+} as const;

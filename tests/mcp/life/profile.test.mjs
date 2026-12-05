@@ -88,6 +88,29 @@ test('only a task-capable modern client receives an MCP task and can poll it', a
   assert.equal(declined.result.result.structuredContent.code,'refused');
 });
 
+test('browser tools accept only the operations carried by v1',async () => {
+  const seen = [];
+  const p = profile({call:async (_caller,_key,tool,args) => {
+    seen.push({tool,args});
+    return {value:{status:'done'}};
+  }});
+  await serveLife(call('browser_act',{session,steps:[{navigate:'e1'},{select:'e2',value:'choice-ref'}]}),p);
+  await serveLife(call('browser_read',{op:'history',session,limit:10}),p);
+  assert.equal(seen.length,2);
+  for (const [tool,args] of [
+    ['browser_act',{session,steps:[{navigate:'https://test.invalid'}]}],
+    ['browser_act',{session,steps:[{openTab:true}]}],
+    ['browser_act',{session,steps:[{type:'e1',text:'text',submit:true}]}],
+    ['browser_act',{session,steps:[{click:'e1'}],snapshotAfter:true}],
+    ['browser_read',{op:'snapshot',session,screenshot:true}],
+    ['browser_read',{op:'next',session,after:1}],
+  ]) {
+    const response = await serveLife(call(tool,args),p);
+    assert.equal((await response.json()).error.code,-32602);
+  }
+  assert.equal(seen.length,2);
+});
+
 test('negotiates legacy initialization, acknowledges its notification, and accepts a later tool call', async () => {
   const initialize = request('initialize', {protocolVersion: legacy, capabilities: {}, clientInfo: {name: 'fixture', version: '1'}},
     {version: null});
