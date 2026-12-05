@@ -28,7 +28,7 @@ begin
      body_start:=positions[depth]+pg_catalog.char_length(openers[depth]);
      body:=pg_catalog.regexp_replace(pg_catalog.substr(source,body_start,offset_at-body_start),
       $presentation$\\(?:left|right|,|;|!|quad)|\$$presentation$,' ','gi');
-     if not (body~$plain$^[[:alnum:]\s,;."'?!:]+$$plain$ and
+     if not (body~$plain$^[[:alnum:]\s\[\](),;."'?!:]+$$plain$ and
              body~$phrase$(?:[[:alpha:]]{2,}\s+[[:alnum:]]+|[[:alnum:]]+\s+[[:alpha:]]{2,})$phrase$) then
       if openers[depth]='[' then kept:=pg_catalog.array_append(kept,positions[depth]); end if;
       if token=']' then kept:=pg_catalog.array_append(kept,offset_at); end if;

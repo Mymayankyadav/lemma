@@ -80,6 +80,7 @@ const greek='Evaluate ΟΣ(x,y).';
 const mixedWriters='Evaluate slope(a,b).';
 const heading='Exercise 5: Evaluate $f(2)$.';
 const multipartHeading='Exercise 5, part B: Evaluate $f(2)$.';
+const optionalHeading='Exercise 5, part B (optional): Evaluate $f(2)$.';
 const instruction='Calculate x. Show your work, please.';
 await saveItemEvents([
  ev({item:scaled[0],fp:'g-p1sus9'}),
@@ -88,6 +89,7 @@ await saveItemEvents([
  ev({item:greek,fp:legacyFingerprint(greek)}),
  ev({item:heading,fp:'n-eobo63'}),
  ev({item:multipartHeading,fp:'u-z88jqy'}),
+ ev({item:optionalHeading,fp:'13-3twqrw'}),
  ev({item:instruction,fp:'x-g3awf2'}),
 ]);
 const seeded=new Map((await B.q('select id,text from public.items where user_id=$1',[owner])).map(row=>[row.text,row.id]));
@@ -98,7 +100,10 @@ await saveItems(tex);
 await saveItems([String.raw`Is zero in $2\left[0, 1 \right]$?`,distance,matrix]);
 await saveItems(['Evaluate distance (x,y).','Find the value in ${A}[0,1]$.','Find the value in $A\u202f[0,1]$.','Evaluate ος (x,y).']);
 await saveItems([mixedWriters]);
-await saveItems(['[Exercise 5] Evaluate $f(2)$.','[Exercise 5, part B] Evaluate $f(2)$.','Calculate x. (Show your work, please.)']);
+await saveItems([
+ '[Exercise 5] Evaluate $f(2)$.','[Exercise 5, part B] Evaluate $f(2)$.',
+ '[Exercise 5, part B (optional)] Evaluate $f(2)$.','Calculate x. (Show your work, please.)',
+]);
 await saveItemEvents([
  ev({item:'Evaluate slope (a,b).',fp:legacyFingerprint(mixedWriters)}),
  ev({item:grouped[1],fp:'g-p1sus9'}),
@@ -108,14 +113,15 @@ const registered=await B.q(`
  from public.items i join public.evidence e on e.item_id=i.id
  group by i.id
 `);
-assert.equal(registered.length,15);
+assert.equal(registered.length,16);
 const byText=new Map(registered.map(row=>[row.text,row]));
 assert.deepEqual(scaled.map(text=>byText.get(text)?.attempts),[4,3,2,2]);
 assert.deepEqual(tex.map(text=>byText.get(text)?.attempts),[1,1,1,1]);
 assert.ok(registered.every(row=>row.aligned));
 const expectedReuse=[
  [scaled[0],'g-p1sus9',4],[distance,'l-1mfpnn6',3],[matrix,'n-15k56hn',4],
- [greek,legacyFingerprint(greek),2],[heading,'n-eobo63',2],[multipartHeading,'u-z88jqy',2],[instruction,'x-g3awf2',2],
+ [greek,legacyFingerprint(greek),2],[heading,'n-eobo63',2],[multipartHeading,'u-z88jqy',2],
+ [optionalHeading,'13-3twqrw',2],[instruction,'x-g3awf2',2],
 ];
 for(const [text,fp,attempts] of expectedReuse){
  assert.deepEqual(byText.get(text),{id:seeded.get(text),text,fingerprint:fp,attempts,aligned:true});

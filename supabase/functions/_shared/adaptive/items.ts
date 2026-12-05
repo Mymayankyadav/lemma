@@ -12,7 +12,7 @@ const PAIR_CLOSE = new Set([')', ']', '\\rparen', '\\rbrack']);
 
 function isProsePair(body: string): boolean {
   const plain = body.replace(/\\(?:left|right|,|;|!|quad)|\$/g, ' ');
-  return /^[\p{L}\p{N}\s,;."'?!:]+$/u.test(plain) &&
+  return /^[\p{L}\p{N}\s\[\](),;."'?!:]+$/u.test(plain) &&
     /(?:\p{L}{2,}\s+[\p{L}\p{N}]+|[\p{L}\p{N}]+\s+\p{L}{2,})/u.test(plain);
 }
 

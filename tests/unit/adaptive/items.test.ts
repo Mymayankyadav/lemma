@@ -55,6 +55,7 @@ describe('items (§10)',()=>{
     expect(fingerprint('[Exercise 5] Evaluate $f(2)$.')).toBe(fingerprint('Exercise 5: Evaluate $f(2)$.'));
     expect(fingerprint('Calculate x. (Show your work.)')).toBe(fingerprint('Calculate x. Show your work.'));
     expect(fingerprint('[Exercise 5, part B] Evaluate $f(2)$.')).toBe(fingerprint('Exercise 5, part B: Evaluate $f(2)$.'));
+    expect(fingerprint('[Exercise 5, part B (optional)] Evaluate $f(2)$.')).toBe(fingerprint('Exercise 5, part B (optional): Evaluate $f(2)$.'));
     expect(fingerprint('Calculate x. (Show your work, please.)')).toBe(fingerprint('Calculate x. Show your work, please.'));
   });
   it('uses the semicolon between endpoints written with decimal commas',()=>{
