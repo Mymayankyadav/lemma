@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import cmd from '../../../contracts/v1/device-command.fixtures.json' with {type:'json'};
+import results from '../../../contracts/v1/device-result.fixtures.json' with {type:'json'};
+import {validDeviceCommand, validDeviceResult, phoneBrowserArgs} from '../../../supabase/functions/mcp/browser-wire.ts';
+import {relayBrowser, requestLifeAccess} from '../../../supabase/functions/mcp/browser-relay.ts';
+import {sendLifeAccessNotice} from '../../../supabase/functions/push/life-access.ts';
+
+const caller = {owner:'90000000-0000-4000-8000-000000000001', client:'90000000-0000-4000-8000-000000000002',
+  session:'90000000-0000-4000-8000-000000000003', expiresAt:2_000_000_000};
+const session = '90000000-0000-4000-8000-000000000004';
+const key = '90000000-0000-4000-8000-000000000005';
+const signal = AbortSignal.timeout(1_000);
+const attach = cmd.valid.find(command => command.kind === 'attach');
+
+function dbFixture({outcome = 'done', pending = false, closed = false, wrongId = false, budget = false} = {}) {
+  const seen = [];
+  let clock = 0;
+  const tick = {now:()=>clock,wait:async ms=>{clock+=ms;}};
+  const db = {async rpc(name, args) {
+    seen.push([name,args]);
+    const record = results.valid.find(row => row.outcome === outcome) ?? {
+      ...results.valid[0], outcome:'stale_ref', payload:{target_ref:'e1'},
+    };
+    if (name === 'life_browser_begin') {
+      if (budget) return {data:{code:'budget_exceeded'},error:null};
+      const act = args.p_op === 'act';
+      const command = cmd.valid.find(command => command.kind === args.p_op) ??
+        {...attach,kind:args.p_op,session_id:session,args:{}};
+      return {data:{command:{...command,args:act ? {...args.p_args,snapshot_ref:'snapshot-fixture'} : command.args}},error:null};
+    }
+    if (name === 'life_browser_poll') {
+      if (pending || closed) return {data:{state:closed ? 'closed' : 'pending'},error:null};
+      return {data:{state:'result',result:{...record,command_id:wrongId ? caller.client : attach.command_id}},error:null};
+    }
+    assert.equal(name,'life_browser_release');
+    assert.equal(args.p_owner,caller.owner);
+    if (closed) return {data:{code:'expired'},error:null};
+    if (pending) return {data:{code:'needs_phone'},error:null};
+    if (!args.p_valid) return {data:{code:'refused'},error:null};
+    assert.equal(args.p_completed_at,record.completed_at);
+    return {data:outcome === 'done' ? {value:{status:outcome,payload:record.payload}} : {code:outcome},error:null};
+  }};
+  return {db, seen,tick};
+}
+
+test('the signed-phone projections use the committed v1 device fixtures', () => {
+  for (const wire of cmd.valid) assert.ok(validDeviceCommand(wire),JSON.stringify(wire));
+  for (const wire of cmd.invalid) assert.equal(validDeviceCommand(wire),false);
+  for (const wire of results.valid) assert.ok(validDeviceResult(wire),JSON.stringify(wire));
+  for (const wire of results.invalid) assert.equal(validDeviceResult(wire),false);
+  assert.deepEqual(phoneBrowserArgs('act',{steps:[{click:'e1'},{type:'e2',text:'hello'},{scroll:'down'}]}),
+    {steps:[{kind:'click',target_ref:'e1'},{kind:'fill_text',target_ref:'e2',text:'hello'},{kind:'scroll',direction:'down',viewport_steps:1}]});
+  assert.equal(phoneBrowserArgs('act',{steps:[{navigate:'https://example.invalid'}]}),null);
+  assert.equal(phoneBrowserArgs('act',{steps:[{type:'e1',text:'hello',submit:true}]}),null);
+});
+
+test('phone outcomes are collected and released through the transaction', async () => {
+  for (const outcome of ['done','refused','waiting_for_owner','handed_over','paused','stale_ref']) {
+    const {db,seen,tick}=dbFixture({outcome});
+    const result=await relayBrowser(db,caller,key,'browser_act',{session,steps:[{click:'e1'}]},signal,tick);
+    assert.deepEqual(seen.map(x=>x[0]),['life_browser_begin','life_browser_poll','life_browser_release']);
+    if (outcome === 'done') {
+      assert.equal(result.value.status,'done');
+      assert.equal(result.value.untrusted,true);
+    } else assert.equal(result.code,outcome);
+  }
+});
+
+test('waits are bounded for actions and next, and Stop closes the release', async () => {
+  for (const [tool,args,limit] of [['browser_act',{session,steps:[{click:'e1'}]},20_000],
+    ['browser_read',{op:'next',session},25_000],['browser_read',{op:'next',session,waitSec:3},3_000]]) {
+    const {db,seen,tick}=dbFixture({pending:true});
+    assert.deepEqual(await relayBrowser(db,caller,key,tool,args,signal,tick),{code:'needs_phone'});
+    assert.equal(tick.now(),limit);
+    assert.equal(seen[0][1].p_wait_ms,limit);
+    assert.equal(seen.at(-1)[0],'life_browser_release');
+  }
+  for (const [fixture,code] of [[{closed:true},'expired'],[{wrongId:true},'refused'],[{budget:true},'budget_exceeded']]) {
+    const {db,tick}=dbFixture(fixture);
+    assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps:[{click:'e1'}]},signal,tick),{code});
+  }
+});
+
+test('Drive requests send only a committed approval reference to the push sender', async () => {
+  const events = [];
+  const db = {async rpc(name,args) {
+    events.push(name);
+    assert.equal(name,'life_mcp_request_access');
+    assert.equal(args.p_args.task,'A private task');
+    return {data:{value:{status:'pending',requestId:key}},error:null};
+  }};
+  const notify = async (owner,reference) => {
+    events.push(reference);
+    assert.equal(owner,caller.owner);
+    const sender = {async send(token, data, options) {
+      assert.equal(token,'fixture-only');
+      assert.deepEqual(data,{kind:'drive_request',request_id:key,client_label:'Chat'});
+      assert.equal(options.collapseKey,key);
+      return 'sent';
+    }};
+    assert.equal(await sendLifeAccessNotice(sender,[{id:key,token:'fixture-only'}],
+      {kind:'drive_request',requestId:reference,clientLabel:'Chat'}),1);
+  };
+  await requestLifeAccess(db,notify,caller,key,{op:'request',kind:'drive',task:'A private task'},signal);
+  assert.deepEqual(events,['life_mcp_request_access',key]);
+});

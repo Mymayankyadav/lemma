@@ -12,6 +12,7 @@ export interface InputSchema {
   minItems?: number;
   maxItems?: number;
   maxProperties?: number;
+  minProperties?: number;
   minimum?: number;
   maximum?: number;
   uniqueItems?: boolean;
@@ -19,6 +20,7 @@ export interface InputSchema {
   format?: 'date' | 'date-time' | 'uri' | 'uuid';
   $ref?: string;
   $defs?: Readonly<Record<string, InputSchema>>;
+  not?: InputSchema;
 }
 
 export type JsonObject = Record<string, unknown>;
@@ -51,13 +53,16 @@ export function matchesInput(schema: InputSchema, value: unknown, defs = schema.
   }
   if (Object.hasOwn(schema, 'const') && !Object.is(schema.const, value)) return false;
   if (schema.enum && !schema.enum.includes(value)) return false;
+  if (schema.not && matchesInput(schema.not, value, defs)) return false;
+  if (typeof value === 'string' && ((schema.pattern && !new RegExp(schema.pattern, 'u').test(value)) ||
+    !hasFormat(value, schema.format))) return false;
   if (schema.oneOf && schema.oneOf.filter(arm => matchesInput(arm, value, defs)).length !== 1) return false;
   switch (schema.type) {
     case 'object': {
       if (!isObject(value)) return false;
       const properties = schema.properties ?? {};
       const keys = Object.keys(value);
-      return keys.length <= (schema.maxProperties ?? Infinity) &&
+      return keys.length >= (schema.minProperties ?? 0) && keys.length <= (schema.maxProperties ?? Infinity) &&
         (schema.required ?? []).every(key => Object.hasOwn(value, key)) &&
         keys.every(key => Object.hasOwn(properties, key) ? matchesInput(properties[key], value[key], defs) :
           schema.additionalProperties !== false);
@@ -70,8 +75,7 @@ export function matchesInput(schema: InputSchema, value: unknown, defs = schema.
     case 'string': {
       if (typeof value !== 'string' || value.includes('\0') || !value.isWellFormed()) return false;
       const length = Array.from(value).length;
-      return length >= (schema.minLength ?? 0) && length <= (schema.maxLength ?? Infinity) &&
-        (!schema.pattern || new RegExp(schema.pattern, 'u').test(value)) && hasFormat(value, schema.format);
+      return length >= (schema.minLength ?? 0) && length <= (schema.maxLength ?? Infinity);
     }
     case 'integer':
       return typeof value === 'number' && Number.isSafeInteger(value) &&

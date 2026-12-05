@@ -1,6 +1,7 @@
 import {adminClient} from './db.ts';
 import {callLife} from './life-gateway.ts';
 import {serveLife} from './life-profile.ts';
+import {relayBrowser, requestLifeAccess} from './browser-relay.ts';
 
 export function serveLifeEdge(req: Request): Response | Promise<Response> {
   if (Deno.env.get('LIFE_MCP_ENABLED') !== 'true') return new Response(null, {status: 404, headers: {'Cache-Control': 'no-store'}});
@@ -16,6 +17,17 @@ export function serveLifeEdge(req: Request): Response | Promise<Response> {
       const {data, error} = await db.auth.getClaims(token);
       return error ? null : data?.claims;
     },
-    call: (...args) => callLife(db, ...args),
+    async call(caller,key,tool,args,signal) {
+      if (tool === 'browser_read' || tool === 'browser_act') return relayBrowser(db,caller,key,tool,args,signal);
+      if (tool === 'access' && args.op === 'request') return requestLifeAccess(db,async (owner,requestId,signal) => {
+        const secret = Deno.env.get('PUSH_SHARED_SECRET');
+        if (!secret) return;
+        await fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/push',{
+          method:'POST',headers:{'Content-Type':'application/json','X-Push-Secret':secret},
+          body:JSON.stringify({lifeAccess:{owner,requestId}}),signal:AbortSignal.any([signal,AbortSignal.timeout(4_000)]),
+        });
+      },caller,key,args,signal);
+      return callLife(db,caller,key,tool,args,signal);
+    },
   });
 }

@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "op",
+    "kind",
+    "task"
+  ],
+  "properties": {
+    "op": {
+      "const": "request"
+    },
+    "kind": {
+      "enum": [
+        "watch",
+        "drive"
+      ]
+    },
+    "task": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "minutes": {
+      "enum": [
+        15,
+        30,
+        60
+      ]
+    }
+  }
+}

@@ -1,0 +1,88 @@
+import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-gateway.ts';
+import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
+import {isObject, uuid, type JsonObject} from './life-schema.ts';
+import {phoneBrowserArgs, validDeviceCommand, validDeviceResult} from './browser-wire.ts';
+
+export type RelayTiming = {now(): number; wait(ms: number, signal: AbortSignal): Promise<void>};
+const timing: RelayTiming = {
+  now: () => performance.now(),
+  wait(ms, signal) {
+    return new Promise((resolve,reject) => {
+      if (signal.aborted) {reject(signal.reason);return;}
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort',abort);
+        resolve();
+      },ms);
+      function abort() {clearTimeout(timer);reject(signal.reason);}
+      signal.addEventListener('abort',abort,{once:true});
+    });
+  },
+};
+
+export async function waitForPhone<T>(poll: () => Promise<T | undefined>, milliseconds: number, signal: AbortSignal,
+  clock: RelayTiming = timing): Promise<T | undefined> {
+  const deadline = clock.now() + milliseconds;
+  while (!signal.aborted && clock.now() < deadline) {
+    const result = await poll();
+    if (result !== undefined) return result;
+    const delay = Math.min(500,deadline-clock.now());
+    if (delay > 0) await clock.wait(delay,signal);
+  }
+  signal.throwIfAborted();
+  return undefined;
+}
+
+export type NotifyLifeAccess = (owner: string, request: string, signal: AbortSignal) => Promise<void>;
+
+export async function requestLifeAccess(db: LifeDatabase, notify: NotifyLifeAccess, caller: OAuthCaller, key: string,
+  args: JsonObject, signal: AbortSignal): Promise<LifeCallResult> {
+  const response = lifeOutcome(await lifeRpc(db,'life_mcp_request_access',{
+    ...lifeCallerArgs(caller),p_request_key:key,p_args:args,
+  },signal));
+  if ('value' in response && typeof response.value.requestId === 'string' && uuid.test(response.value.requestId) &&
+      response.value.status === 'pending') {
+    // The request has committed. Re-requesting can retry push delivery without
+    // creating a second approval or claiming that a phone has approved it.
+    await notify(caller.owner,response.value.requestId,signal).catch(() => {});
+  }
+  return response;
+}
+
+function readProjection(op: string, args: JsonObject, result: LifeCallResult): LifeCallResult {
+  if (!('value' in result)) return result;
+  const payload = result.value.payload;
+  if (!isObject(payload)) return result;
+  if (op === 'history' && Array.isArray(payload.items) && typeof args.query === 'string') {
+    const query = args.query.toLowerCase();
+    const items = payload.items.filter(item => isObject(item) && typeof item.title === 'string' &&
+      item.title.toLowerCase().includes(query));
+    return {value: {...result.value, payload: {...payload, items}, untrusted:true}};
+  }
+  return {value:{...result.value,untrusted:true}};
+}
+
+export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: string, tool: 'browser_read' | 'browser_act',
+  args: JsonObject, signal: AbortSignal, clock?: RelayTiming): Promise<LifeCallResult> {
+  const op = tool === 'browser_act' ? 'act' : String(args.op);
+  const phoneArgs = phoneBrowserArgs(op,args);
+  const wait = op === 'next' && typeof args.waitSec === 'number' ? args.waitSec * 1000 : op === 'next' ? 25_000 : 20_000;
+  const rpc = {...lifeCallerArgs(caller),p_request_key:key};
+  const begin = await lifeRpc(db,'life_browser_begin',{...rpc,p_tool:tool,p_op:op,
+    p_session:args.session ?? null,p_args:phoneArgs,p_wait_ms:wait},signal);
+  if (!isObject(begin.command)) return lifeOutcome(begin);
+  const command = begin.command;
+  if (typeof command.command_id !== 'string' || !validDeviceCommand(command)) {
+    return lifeOutcome(await lifeRpc(db,'life_browser_release',{...rpc,p_completed_at:null,p_valid:false},signal));
+  }
+  const result = await waitForPhone(async () => {
+    const next = await lifeRpc(db,'life_browser_poll',{p_owner:caller.owner,p_request_key:key},signal);
+    return next.state === 'pending' ? undefined : next;
+  },wait,signal,clock);
+  const observed = result?.result;
+  const verified = isObject(observed) && observed.command_id === command.command_id && validDeviceResult(observed);
+  const final = await lifeRpc(db,'life_browser_release',{...rpc,
+    p_completed_at:verified ? observed.completed_at : null,
+    p_valid:result === undefined || result.state === 'closed' || verified,
+  },signal);
+  return readProjection(op,args,lifeOutcome(final));
+}

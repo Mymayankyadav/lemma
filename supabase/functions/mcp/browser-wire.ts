@@ -1,0 +1,61 @@
+import command from '../../../contracts/v1/device-command.schema.json' with {type: 'json'};
+import result from '../../../contracts/v1/device-result.schema.json' with {type: 'json'};
+import steps from '../../../contracts/v1/browser-step.schema.json' with {type: 'json'};
+import common from '../../../contracts/v1/common.schema.json' with {type: 'json'};
+import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
+
+type Contract = InputSchema & {$id: string};
+const documents = new Map<string, Contract>([command, result, steps, common].map(doc => [doc.$id, doc as unknown as Contract]));
+
+function inline(schema: InputSchema, uri: string): InputSchema {
+  if (schema.$ref) {
+    const link = new URL(schema.$ref, uri);
+    const pointer = link.hash.replace('#/$defs/','');
+    link.hash = '';
+    const document = documents.get(link.href);
+    const target = pointer ? document?.$defs?.[pointer] : document;
+    if (!target) throw new Error('Unknown Life wire schema');
+    return inline(target, link.href);
+  }
+  const {properties, items, oneOf, not, $defs: _defs, ...rest} = schema;
+  return {...rest,
+    ...(properties && {properties: Object.fromEntries(Object.entries(properties).map(([key, value]) => [key,inline(value,uri)]))}),
+    ...(items && {items:inline(items,uri)}), ...(oneOf && {oneOf:oneOf.map(item => inline(item,uri))}),
+    ...(not && {not:inline(not,uri)}),
+  };
+}
+
+const commandSchema = inline(command as unknown as Contract,command.$id);
+const resultSchema = inline(result as unknown as Contract,result.$id);
+export const validDeviceCommand = (wire: unknown) => matchesInput(commandSchema,wire);
+export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire);
+
+/** Map only the browser operations the fixed phone contract can represent. */
+export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | null {
+  switch (op) {
+    case 'attach': return {attach_ref: args.code};
+    case 'next': return args.after === undefined || args.after === 0 ? {} : null;
+    case 'snapshot':
+      return args.tab === undefined && args.ref === undefined && !args.screenshot && !args.sinceLast &&
+        (args.scope === undefined || args.scope === 'viewport') ? {} : null;
+    case 'tabs': return {};
+    // The fixed history request can bound how many rows the phone returns. Its
+    // response is filtered by the query before it is displayed to the chat.
+    case 'history': return {limit:20};
+    case 'act': {
+      if (!Array.isArray(args.steps) || args.snapshotAfter === true) return null;
+      const steps = [];
+      for (const step of args.steps) {
+        if (!isObject(step)) return null;
+        if ('click' in step) steps.push({kind:'click',target_ref:step.click});
+        else if ('type' in step && typeof step.text === 'string' && Array.from(step.text).length <= 300 && step.submit !== true) {
+          steps.push({kind:'fill_text',target_ref:step.type,text:step.text});
+        } else if ('scroll' in step && (step.scroll === 'up' || step.scroll === 'down')) {
+          steps.push({kind:'scroll',direction:step.scroll,viewport_steps:1});
+        } else return null;
+      }
+      return {steps};
+    }
+    default: return null;
+  }
+}
