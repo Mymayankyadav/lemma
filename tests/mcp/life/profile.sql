@@ -28,6 +28,10 @@ insert into public.memory_categories(user_id,id,label,chat_readable)
 insert into public.memories(user_id,title,body,category_id)
   select owner,'Ledger memory','Example memory',memory from mcp_profile_fixture union all
   select owner,'Ledger hidden','Private memory',hidden from mcp_profile_fixture;
+insert into public.memories(user_id,title,body,category_id,updated_at)
+  select owner,'Handbook',repeat('notes ',40)||'meridian and thermos',memory,'2026-01-16'::timestamptz from mcp_profile_fixture union all
+  select owner,'Field notes','meridian guide for a thermos',memory,'2026-01-17'::timestamptz from mcp_profile_fixture union all
+  select owner,'Hidden guide','meridian and thermos',hidden,'2026-01-17'::timestamptz from mcp_profile_fixture;
 
 with approved as (
   insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
@@ -59,13 +63,27 @@ select life_test.ok((select count(*) from public.life_grant_uses where request_k
   'search result has exactly one transaction receipt') from mcp_profile_fixture;
 select life_test.ok(jsonb_array_length(pg_temp.mcp('life_search','{"query":"ledger"}')#>'{value,items}') = 2,
   'search filters cross-owner and disabled memory categories');
+with first_page as (
+  select pg_temp.mcp('life_search','{"query":"meridian thermos","kinds":["memory"],"category":"shared","limit":1}') -> 'value' as result
+), second_page as (
+  select result as first_result,pg_temp.mcp('life_search',jsonb_build_object('query','meridian thermos',
+    'kinds',jsonb_build_array('memory'),'category','shared','limit',1,'cursor',result->>'nextCursor'))->'value' as result
+  from first_page
+)
+select life_test.ok(first_result#>>'{items,0,title}' in ('Handbook','Field notes')
+  and result#>>'{items,0,title}' in ('Handbook','Field notes')
+  and result#>>'{items,0,title}' <> first_result#>>'{items,0,title}' and not result ? 'nextCursor',
+  'the memory ranker finds full-body matches, honors chat access, and pages in rank order') from second_page;
+select life_test.ok(pg_temp.mcp('life_search','{"query":"meridian thermos","kinds":["memory"],"since":"2026-01-17T00:00:00Z"}')
+  #>>'{value,items,0,title}' = 'Field notes','ranked memory search retains date filtering');
 select life_test.ok(pg_temp.mcp('life_get','{"handle":"activity:missing"}')->>'code' = 'refused',
   'get fails closed on a bad handle');
 select life_test.ok(pg_temp.mcp('life_get',jsonb_build_object('handle',
   pg_temp.mcp('life_search','{"query":"ledger","kinds":["activity"]}')#>>'{value,items,0,handle}'))
   #>>'{value,item,title}' = 'Ledger item','get retrieves the scoped item by its search handle');
-select life_test.ok(pg_temp.mcp('life_context','{"sections":["activity","calendar"]}')#>'{value,sections}' ? 'calendar',
-  'context includes the requested sections');
+select life_test.ok(result#>'{value,sections}' ? 'calendar' and result#>'{value,phone}' = '{"reachable":false}'::jsonb,
+  'context includes the requested sections and the phone reachability field')
+  from (select pg_temp.mcp('life_context','{"sections":["activity","calendar"]}') as result) context;
 select life_test.ok(pg_temp.mcp('propose','{"kind":"note","payload":{"title":"Draft note"},"reason":"Review"}')
   #>>'{value,status}' = 'pending', 'proposals are pending');
 select life_test.ok(pg_temp.mcp('access','{"op":"status"}')#>>'{value,state}' = 'active',

@@ -27,6 +27,28 @@ function request(method, params, {version = modern, headerOverrides, path = reso
 }
 const call = (tool, args) => request('tools/call', {name: tool, arguments: args});
 
+test('memory search passes a server-generated vector to the same audited transaction and falls back to text', async () => {
+  const calls = [];
+  const db = {rpc(name, args) {
+    calls.push({name,args});
+    return Promise.resolve({data:{value:{items:[]}},error:null});
+  }};
+  const caller = {owner,client,session,expiresAt:claims().exp};
+  const args = {query:'meridian thermos',kinds:['memory'],category:'Shared'};
+  const vector = [1,...Array(383).fill(0)];
+  const signal = new AbortController().signal;
+  const value = await callLife(db,caller,session,'life_search',args,signal,async query => {
+    assert.equal(query,args.query);
+    return vector;
+  });
+  assert.deepEqual(value,{value:{items:[]}});
+  await callLife(db,caller,session,'life_search',args,signal,async () => {throw new Error('Model unavailable');});
+  assert.deepEqual(calls.map(({name}) => name),['life_mcp_call','life_mcp_call']);
+  assert.deepEqual(calls[0].args.p_args,args);
+  assert.equal(calls[0].args.p_embedding,vector);
+  assert.equal(Object.hasOwn(calls[1].args,'p_embedding'),false);
+});
+
 test('discovers stateless MCP and returns a private, sorted tool list within 8,000 characters', async () => {
   const response = await serveLife(request('server/discover'), profile());
   const {result} = await response.json();

@@ -177,7 +177,7 @@ language sql stable set search_path = '' as $$
 $$;
 revoke all on function lemma_life.mcp_items(uuid,timestamptz) from public, anon, authenticated, service_role;
 
-create function lemma_life.mcp_search(p_owner uuid,p_args jsonb,p_at timestamptz)
+create function lemma_life.mcp_search(p_owner uuid,p_args jsonb,p_at timestamptz,p_embedding real[])
 returns jsonb language plpgsql stable set search_path = '' as $$
 declare
   cursor_time timestamptz;
@@ -186,6 +186,8 @@ declare
   search_until timestamptz;
   row_limit integer := coalesce((p_args->>'limit')::integer,20);
   query_text text := pg_catalog.lower(pg_catalog.btrim(p_args->>'query'));
+  memory_only boolean := p_args->'kinds' = '["memory"]'::jsonb;
+  candidate_limit constant integer := 120;
   result jsonb;
 begin
   if p_args ? 'since' then search_from := (p_args->>'since')::timestamptz; end if;
@@ -199,21 +201,36 @@ begin
     cursor_time := pg_catalog.split_part(p_args->>'cursor','|',1)::timestamptz;
   end if;
   if query_text = '' or row_limit not between 1 and 20 then return '{"code":"refused"}'::jsonb; end if;
-  with items as (
-    select i.*,i.kind || ':' || i.id as handle from lemma_life.mcp_items(p_owner,p_at) i
+  -- L23 returns up to sixty candidates from each index. Keep their blended
+  -- ordering, then include the literal matches the general search already returns.
+  with categories as (
+    select c.id from public.memory_categories c where memory_only and p_args ? 'category'
+      and c.user_id = p_owner and c.chat_readable and lower(c.label) = lower(p_args->>'category')
+    union all select null::uuid where memory_only and not p_args ? 'category'
+  ), memory_ranks as materialized (
+    select (m.value->>'id')::uuid as id,m.position
+    from categories c cross join lateral jsonb_array_elements(
+      lemma_life.rank_memories(p_owner,p_args->>'query',c.id,candidate_limit,p_embedding)
+    ) with ordinality as m(value,position)
+  ), cursor_rank as (
+    select coalesce((select r.position from memory_ranks r where 'memory:' || r.id = cursor_handle),candidate_limit+1) as position
+  ), items as (
+    select i.*,i.kind || ':' || i.id as handle,coalesce(r.position,candidate_limit+1) as memory_rank
+    from lemma_life.mcp_items(p_owner,p_at) i left join memory_ranks r on i.kind = 'memory' and i.id = r.id
     where (not p_args ? 'kinds' or (p_args->'kinds') ? i.kind)
       and (not p_args ? 'category' or lower(i.category) = lower(p_args->>'category'))
       and (search_from is null or i.at >= search_from) and (search_until is null or i.at <= search_until)
-      and (strpos(lower(i.title),query_text) > 0 or strpos(lower(i.snippet),query_text) > 0)
+      and (r.id is not null or strpos(lower(i.title),query_text) > 0 or strpos(lower(i.snippet),query_text) > 0)
   ), page as (
-    select * from items i where cursor_time is null or i.at < cursor_time or
-      (i.at = cursor_time and i.handle collate "C" > cursor_handle collate "C")
-    order by i.at desc,i.handle collate "C" limit row_limit + 1
+    select i.* from items i cross join cursor_rank r
+    where cursor_time is null or i.memory_rank > r.position or (i.memory_rank = r.position
+      and (i.at < cursor_time or (i.at = cursor_time and i.handle collate "C" > cursor_handle collate "C")))
+    order by i.memory_rank,i.at desc,i.handle collate "C" limit row_limit + 1
   ), numbered as (
-    select p.*,row_number() over (order by p.at desc,p.handle collate "C") as pos from page p
+    select p.*,row_number() over (order by p.memory_rank,p.at desc,p.handle collate "C") as pos from page p
   )
   select pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object('items',coalesce(
-    jsonb_agg(to_jsonb(n) - 'pos' - 'id' order by n.pos) filter (where n.pos <= row_limit),'[]'::jsonb),
+    jsonb_agg(to_jsonb(n) - 'pos' - 'id' - 'memory_rank' order by n.pos) filter (where n.pos <= row_limit),'[]'::jsonb),
     'untrusted',true,'nextCursor',case when count(*) > row_limit then
       max(to_char(n.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || n.handle)
         filter (where n.pos = row_limit) end))
@@ -221,7 +238,7 @@ begin
   return pg_catalog.jsonb_build_object('value',result);
 end
 $$;
-revoke all on function lemma_life.mcp_search(uuid,jsonb,timestamptz) from public, anon, authenticated, service_role;
+revoke all on function lemma_life.mcp_search(uuid,jsonb,timestamptz,real[]) from public, anon, authenticated, service_role;
 
 create function lemma_life.mcp_get(p_owner uuid,p_args jsonb,p_at timestamptz)
 returns jsonb language plpgsql stable set search_path = '' as $$
@@ -287,13 +304,13 @@ begin
     sections := sections || pg_catalog.jsonb_build_object(section,items);
   end loop;
   return pg_catalog.jsonb_build_object('value',pg_catalog.jsonb_build_object('asOf',p_at,'timeZone','UTC',
-    'sections',sections,'untrusted',true));
+    'sections',sections,'phone',pg_catalog.jsonb_build_object('reachable',false),'untrusted',true));
 end
 $$;
 revoke all on function lemma_life.mcp_life_context_value(uuid,jsonb,timestamptz) from public, anon, authenticated, service_role;
 
 create function public.life_mcp_call(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
-  p_request_key uuid,p_tool text,p_args jsonb)
+  p_request_key uuid,p_tool text,p_args jsonb,p_embedding real[] default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   actor public.life_clients;
@@ -360,7 +377,7 @@ begin
     else
       case p_tool
         when 'life_context' then outcome := lemma_life.mcp_life_context_value(p_owner,p_args,decision_time);
-        when 'life_search' then outcome := lemma_life.mcp_search(p_owner,p_args,decision_time);
+        when 'life_search' then outcome := lemma_life.mcp_search(p_owner,p_args,decision_time,p_embedding);
         when 'life_get' then outcome := lemma_life.mcp_get(p_owner,p_args,decision_time);
         when 'propose' then
           proposal_kind := case p_args->>'kind' when 'calendar_block' then 'event' when 'deadline' then 'task'
@@ -378,6 +395,6 @@ begin
   return outcome;
 end
 $$;
-revoke all on function public.life_mcp_call(uuid,uuid,uuid,bigint,uuid,text,jsonb)
+revoke all on function public.life_mcp_call(uuid,uuid,uuid,bigint,uuid,text,jsonb,real[])
   from public, anon, authenticated, service_role;
-grant execute on function public.life_mcp_call(uuid,uuid,uuid,bigint,uuid,text,jsonb) to service_role;
+grant execute on function public.life_mcp_call(uuid,uuid,uuid,bigint,uuid,text,jsonb,real[]) to service_role;

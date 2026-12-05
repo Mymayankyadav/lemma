@@ -1,3 +1,4 @@
+import {embedText} from '../embed/model.ts';
 import {lifeErrors, type LifeCallResult, type LifeErrorCode, type LifeTool, type OAuthCaller} from './life-profile.ts';
 import {isObject, type JsonObject} from './life-schema.ts';
 
@@ -28,8 +29,12 @@ export function lifeOutcome(data: JsonObject): LifeCallResult {
 
 /** Keep authorization, the operation and its receipt in one database call. */
 export async function callLife(db: LifeDatabase, caller: OAuthCaller, key: string, tool: LifeTool, args: JsonObject,
-  signal: AbortSignal): Promise<LifeCallResult> {
+  signal: AbortSignal, vectorize = embedText): Promise<LifeCallResult> {
+  const query = args.query;
+  const memorySearch = tool === 'life_search' && Array.isArray(args.kinds) && args.kinds.length === 1 && args.kinds[0] === 'memory';
+  const embedding = memorySearch && typeof query === 'string' && !signal.aborted ? await vectorize(query.trim()).catch(() => null) : null;
   return lifeOutcome(await lifeRpc(db, 'life_mcp_call', {
     ...lifeCallerArgs(caller), p_request_key: key, p_tool: tool, p_args: args,
+    ...(embedding ? {p_embedding: embedding} : {}),
   }, signal));
 }
