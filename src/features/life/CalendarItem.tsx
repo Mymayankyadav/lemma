@@ -11,7 +11,7 @@ import {instantInZone} from '../calendar/block-sheet/blockTime';
 import {calendarBlockDraft} from '../calendar/block-sheet/blockDraft';
 
 const BlockSheet = lazy(() => import('../calendar/block-sheet/BlockSheet'));
-type EventItem = Pick<ActivityItem, 'title' | 'kind' | 'occurred_at' | 'schedule_precision'>;
+type EventItem = Pick<ActivityItem, 'title' | 'kind' | 'occurred_at' | 'schedule_precision' | 'schedule_date'>;
 
 function CalendarEditor({item, onClose}: {item: EventItem; onClose: () => void}) {
   const settings = useSettings();
@@ -29,7 +29,7 @@ function CalendarEditor({item, onClose}: {item: EventItem; onClose: () => void})
       <div className="life-data-panel">
         <p>{item.title}</p>
         {item.schedule_precision === 'date' && validDate &&
-          <p>Date found · {dayKey(new Date(item.occurred_at), zone)}</p>}
+          <p>Date found · {item.schedule_date ?? dayKey(new Date(item.occurred_at), zone)}</p>}
         <form onSubmit={event => {
           event.preventDefault();
           const instant = instantInZone(wallTime, zone);

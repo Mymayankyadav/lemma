@@ -41,10 +41,11 @@ describe('Life feed adapters', () => {
     vi.useFakeTimers({now});
     try {
       await listActivity(false, 0);
-      expect(from).toHaveBeenLastCalledWith('life_activity_items');
+      expect(from).toHaveBeenLastCalledWith('life_activity_index_v');
       expect(query.eq).toHaveBeenLastCalledWith('dismissed', false);
-      expect(query.gte).toHaveBeenLastCalledWith('occurred_at', daysFrom(now, -7));
-      expect(query.lte).toHaveBeenLastCalledWith('occurred_at', daysFrom(now, 7));
+      expect(query.or).toHaveBeenLastCalledWith(
+        `and(schedule_date.is.null,occurred_at.gte.${daysFrom(now, -7)},occurred_at.lte.${daysFrom(now, 7)}),` +
+        'and(schedule_date.gte.2026-11-28,schedule_date.lte.2026-12-12)');
     } finally {
       vi.useRealTimers();
     }
@@ -61,6 +62,21 @@ describe('Life feed adapters', () => {
     expect(acceptMailFilter(row, 'Gmail')).toBe(true);
     expect(acceptMailFilter(row, 'Important')).toBe(false);
     expect(acceptMailFilter({...row, important: true}, 'Important')).toBe(true);
+  });
+
+  it('keeps the announced civil date and owner-zone window when a placeholder falls on the prior day', async () => {
+    vi.useFakeTimers({now: new Date('2026-12-06T05:00:00Z')});
+    const record = {id: 'travel', title: 'Date-only seminar', kind: 'seminar', occurred_at: '2026-12-06T09:00:00Z',
+      source_label: 'Gmail', source_kind: 'gmail', schedule_precision: 'date', schedule_date: '2026-12-06'};
+    try {
+      query.range.mockResolvedValue({data: [record], error: null});
+      const [activity] = await listActivity(false, 0, 'Pacific/Honolulu');
+      expect(activity).toMatchObject({schedule_date: '2026-12-06', schedule_precision: 'date', source: {label: 'Gmail', kind: 'gmail'}});
+      expect(query.or).toHaveBeenLastCalledWith(expect.stringContaining('and(schedule_date.gte.2026-11-28,schedule_date.lte.2026-12-12)'));
+      query.range.mockResolvedValue({data: [{...record, activity_id: record.id, activity_title: record.title,
+        activity_kind: record.kind, activity_at: record.occurred_at}], error: null});
+      expect((await listMail(false, 'All', 0))[0].activity).toMatchObject({schedule_date: '2026-12-06', schedule_precision: 'date'});
+    } finally {vi.useRealTimers();}
   });
 
   it.each(['memory', 'collection'])('keeps both Activity review groups visible behind ten newer %s proposals', async dominant => {

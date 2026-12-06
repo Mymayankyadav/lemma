@@ -1,4 +1,5 @@
 import {liveClient} from '../live/client';
+import {dayKey, shiftDay} from '../../features/calendar/model';
 
 export const LIFE_PAGE_SIZE = 30;
 
@@ -12,6 +13,7 @@ export type ActivityItem = {
   occurred_at: string;
   source: Source | null;
   schedule_precision?: 'exact' | 'date' | 'unknown' | null;
+  schedule_date?: string | null;
 };
 export type MailMessage = {
   id: string;
@@ -21,7 +23,7 @@ export type MailMessage = {
   important?: boolean;
   received_at: string;
   source: Source | null;
-  activity: Pick<ActivityItem, 'id' | 'title' | 'kind' | 'occurred_at' | 'summary' | 'schedule_precision'> | null;
+  activity: Pick<ActivityItem, 'id' | 'title' | 'kind' | 'occurred_at' | 'summary' | 'schedule_precision' | 'schedule_date'> | null;
 };
 export type MailFilter = 'Important' | 'All' | 'IMSc' | 'Gmail';
 
@@ -50,17 +52,27 @@ export function acceptMailFilter(row: MailMessage, filter: MailFilter) {
   return true;
 }
 
-const activityColumns = 'id,kind,title,summary,occurred_at,source:life_sources(label,kind)';
+export function activityWindow(start: string, end: string, firstDay: string, endDay: string, inclusiveEnd = false) {
+  const upper = inclusiveEnd ? 'lte' : 'lt';
+  return `and(schedule_date.is.null,occurred_at.gte.${start},occurred_at.${upper}.${end}),` +
+    `and(schedule_date.gte.${firstDay},schedule_date.${upper}.${endDay})`;
+}
+const activityColumns = 'id,kind,title,summary,occurred_at,source_label,source_kind,schedule_precision,schedule_date';
 
-export async function listActivity(demo: boolean, offset: number): Promise<ActivityItem[]> {
+export async function listActivity(demo: boolean, offset: number, zone = 'UTC'): Promise<ActivityItem[]> {
   const now = new Date();
   if (demo) return exampleActivity(now).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
     .slice(offset, offset + LIFE_PAGE_SIZE + 1);
-  const {data, error} = await liveClient().from('life_activity_items').select(activityColumns)
-    .eq('dismissed', false).gte('occurred_at', daysFrom(now, -7)).lte('occurred_at', daysFrom(now, 7))
+  const today = dayKey(now, zone);
+  const {data, error} = await liveClient().from('life_activity_index_v').select(activityColumns)
+    .eq('dismissed', false).or(activityWindow(daysFrom(now, -7), daysFrom(now, 7), shiftDay(today, -7), shiftDay(today, 7), true))
     .order('occurred_at', {ascending: false}).order('id').range(offset, offset + LIFE_PAGE_SIZE);
   if (error) throw new Error('Life activity could not be loaded.');
-  return (data ?? []) as unknown as ActivityItem[];
+  return (data ?? []).map(row => ({
+    id: row.id, kind: row.kind, title: row.title, summary: row.summary, occurred_at: row.occurred_at,
+    schedule_precision: row.schedule_precision, schedule_date: row.schedule_date,
+    source: row.source_label ? {label: row.source_label, kind: row.source_kind} : null,
+  }));
 }
 
 export async function listMail(demo: boolean, filter: MailFilter, offset: number): Promise<MailMessage[]> {
@@ -73,7 +85,7 @@ export async function listMail(demo: boolean, filter: MailFilter, offset: number
     return rows.filter(row => acceptMailFilter(row, filter)).slice(offset, offset + LIFE_PAGE_SIZE + 1);
   }
   let query = liveClient().from('life_mail_index_v').select(
-    'id,subject,snippet,sender,important,received_at,source_label,source_kind,activity_id,activity_title,activity_kind,activity_at,activity_summary,schedule_precision',
+    'id,subject,snippet,sender,important,received_at,source_label,source_kind,activity_id,activity_title,activity_kind,activity_at,activity_summary,schedule_precision,schedule_date',
   );
   if (filter === 'Important') query = query.or('important.eq.true,activity_kind.neq.mail');
   if (filter === 'Gmail') query = query.eq('source_kind', 'gmail');
@@ -85,7 +97,7 @@ export async function listMail(demo: boolean, filter: MailFilter, offset: number
     received_at: row.received_at,
     source: row.source_label ? {label: row.source_label, kind: row.source_kind} : null,
     activity: row.activity_id ? {id: row.activity_id, title: row.activity_title, kind: row.activity_kind,
-      occurred_at: row.activity_at, summary: row.activity_summary, schedule_precision: row.schedule_precision} : null,
+      occurred_at: row.activity_at, summary: row.activity_summary, schedule_precision: row.schedule_precision, schedule_date: row.schedule_date} : null,
   }));
 }
 

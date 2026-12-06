@@ -5,6 +5,8 @@ import type {ReactNode} from 'react';
 import {useSurfaceBeta} from '../../app/surfaceBeta';
 import {integrationQueryKey, integrations, readIntegrations} from '../../data/life/integrations';
 import {getMode} from '../../data/mode';
+import {useSettings} from '../../data/hooks';
+import {ownerZone} from '../../lib/format';
 import {isFlagOn} from '../../flags';
 import {LIFE_PAGE_SIZE, listActivity, listNeedsReview, type ActivityItem} from '../../data/life/feed';
 import {Button} from '../../ui/v7/components';
@@ -30,8 +32,10 @@ function ActivityRow({row}: {row: ActivityItem}) {
 
 function LifeActivity() {
   const demo = getMode() === 'demo';
-  const feed = useInfiniteQuery({queryKey: ['life-activity', demo], initialPageParam: 0,
-    queryFn: ({pageParam}) => listActivity(demo, pageParam),
+  const settings = useSettings(), zone = ownerZone(settings.data);
+  const feed = useInfiniteQuery({queryKey: ['life-activity', demo, zone], initialPageParam: 0,
+    enabled: demo || settings.isSuccess,
+    queryFn: ({pageParam}) => listActivity(demo, pageParam, zone),
     getNextPageParam: (last, _pages, offset) => last.length > LIFE_PAGE_SIZE ? offset + LIFE_PAGE_SIZE : undefined});
   const proposals = useQuery({queryKey: ['life-needs-review', demo], queryFn: async () => demo ? (await Promise.all([
     listLifeInbox(true, ['collection'], 0), listMemoryProposals(true),
@@ -47,13 +51,14 @@ function LifeActivity() {
   const collections = pending.filter(row => row.kind === 'collection');
 
   return <LifePanel page="activity" label="Activity">
-    {(feed.isPending || proposals.isPending || sources.isPending) && <p role="status">Loading Life activity…</p>}
-    {(feed.isError || proposals.isError || sources.isError) && <p role="alert">Some activity could not be loaded.{' '}
+    {(feed.isPending || proposals.isPending || sources.isPending) && !settings.isError && <p role="status">Loading Life activity…</p>}
+    {(feed.isError || proposals.isError || sources.isError || settings.isError) && <p role="alert">Some activity could not be loaded.{' '}
       <Button onClick={() => {
         if (feed.isFetchNextPageError) void feed.fetchNextPage();
         else if (feed.isError) void feed.refetch();
         if (proposals.isError) void proposals.refetch();
         if (sources.isError) void sources.refetch();
+        if (settings.isError) void settings.refetch();
       }}>Retry</Button></p>}
     <Group title="Needs you" empty={sources.isSuccess && proposals.isSuccess && needsReview.length === 0 && needsConnection.length === 0}>
       {needsConnection.map(source => <li key={source.provider} className="life-feed-row">
