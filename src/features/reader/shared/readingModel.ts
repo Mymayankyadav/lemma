@@ -68,9 +68,19 @@ export function readerLayout(width: number) {
   return width >= READER_WIDE_WIDTH ? 'wide' : 'phone';
 }
 
+export function indexAnchors<T>(entries: readonly T[], anchorFor: (entry: T) => string | null | undefined) {
+  const anchors = new Map<string, T | null>();
+  for (const entry of entries) {
+    const anchor = anchorFor(entry);
+    // A bare name shared by multiple sections has no single target.
+    if (anchor) anchors.set(anchor, anchors.has(anchor) ? null : entry);
+  }
+  return anchors;
+}
+
 export function indexSections(sections: readonly ReadingSection[]) {
   const byId = new Map(sections.map(section => [section.id, section]));
-  const byAnchor = new Map(sections.filter(section => section.anchor).map(section => [section.anchor!, section]));
+  const byAnchor = indexAnchors(sections, section => section.anchor);
   const children = new Map<string | null, ReadingSection[]>();
   const byOrder = [...sections].sort((a, b) => a.ord - b.ord);
   for (const section of byOrder) {
@@ -117,7 +127,7 @@ export function resolveReadingVisit(
 ) {
   const savedSection = position && index.byId.get(position.sectionId);
   const section = sectionParam
-    ? index.byId.get(sectionParam) ?? index.byAnchor.get(sectionParam)
+    ? index.byId.get(sectionParam) ?? index.byAnchor.get(sectionParam) ?? undefined
     : savedSection || index.contents[0]?.section;
   const saved = section && position?.sectionId === section.id ? position : null;
   const anchor = query.get('anchor') || undefined;
