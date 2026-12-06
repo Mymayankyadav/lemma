@@ -6,37 +6,46 @@ const nav = (page: Page) => page.getByRole('navigation', {name: 'Main navigation
 const standard = ['Today', 'Study', 'Calendar', 'Life', 'Progress'];
 const alternate = ['Today', 'Study', 'Browser', 'Calendar', 'More'];
 
-for (const width of [320, 700, 1100]) {
-  test(`OS navigation release audit at ${width} px`, async ({page}) => {
-    await page.setViewportSize({width, height: 850});
-    await page.goto(route('/life', 'osNav,life'));
-    await expect(nav(page).getByRole('link')).toHaveCount(5);
-    for (const label of standard) await expect(nav(page).getByRole('link', {name: label, exact: true})).toBeVisible();
-    await expect(nav(page).getByRole('link', {name: 'Life'})).toHaveAttribute('aria-current', 'page');
-    const boxes = await nav(page).getByRole('link').evaluateAll(links => links.map(link => {
-      const {left, right, top, bottom} = link.getBoundingClientRect();
-      return {left, right, top, bottom};
-    }));
-    for (const [index, box] of boxes.entries()) {
-      expect(box.left).toBeGreaterThanOrEqual(0);
-      expect(box.right).toBeLessThanOrEqual(width);
-      expect(box.right - box.left).toBeGreaterThanOrEqual(44);
-      expect(box.bottom - box.top).toBeGreaterThanOrEqual(44);
-      if (index > 0) {
-        const previous = boxes[index - 1];
-        if (width === 320) expect(box.left).toBeGreaterThanOrEqual(previous.right - 1);
-        else expect(box.top).toBeGreaterThanOrEqual(previous.bottom - 1);
+for (const layout of [
+  {option: 'A', labels: standard, path: '/life', active: 'Life'},
+  {option: 'B', labels: alternate, path: '/life/browser', active: 'Browser'},
+]) {
+  for (const width of [320, 700, 1100]) {
+    test(`OS navigation release audit at ${width} px in Option ${layout.option}`, async ({page}) => {
+      await page.setViewportSize({width, height: 850});
+      if (layout.option === 'B') {
+        await setBetaTesting(page);
+        await page.addInitScript(() => localStorage.setItem('lemma.os-navigation', 'B'));
       }
-    }
-    if (width === 1100) {
-      const library = page.getByRole('navigation', {name: 'Library'});
-      for (const name of ['Activity', 'Mail', 'Memory', 'Web', 'Security']) {
-        await expect(library.getByRole('link', {name, exact: true})).toBeVisible();
+      await page.goto(route(layout.path, 'osNav,life'));
+      await expect(nav(page).getByRole('link')).toHaveCount(5);
+      for (const label of layout.labels) await expect(nav(page).getByRole('link', {name: label, exact: true})).toBeVisible();
+      await expect(nav(page).getByRole('link', {name: layout.active})).toHaveAttribute('aria-current', 'page');
+      const boxes = await nav(page).getByRole('link').evaluateAll(links => links.map(link => {
+        const {left, right, top, bottom} = link.getBoundingClientRect();
+        return {left, right, top, bottom};
+      }));
+      for (const [index, box] of boxes.entries()) {
+        expect(box.left).toBeGreaterThanOrEqual(0);
+        expect(box.right).toBeLessThanOrEqual(width);
+        expect(box.right - box.left).toBeGreaterThanOrEqual(44);
+        expect(box.bottom - box.top).toBeGreaterThanOrEqual(44);
+        if (index > 0) {
+          const previous = boxes[index - 1];
+          if (width === 320) expect(box.left).toBeGreaterThanOrEqual(previous.right - 1);
+          else expect(box.top).toBeGreaterThanOrEqual(previous.bottom - 1);
+        }
       }
-      await library.getByRole('link', {name: 'Security', exact: true}).click();
-      await expect(page.getByRole('region', {name: 'Life security'})).toBeVisible();
-    }
-  });
+      if (width === 1100) {
+        const library = page.getByRole('navigation', {name: 'Library'});
+        for (const name of ['Activity', 'Mail', 'Memory', 'Web', 'Security']) {
+          await expect(library.getByRole('link', {name, exact: true})).toBeVisible();
+        }
+        await library.getByRole('link', {name: 'Security', exact: true}).click();
+        await expect(page.getByRole('region', {name: 'Life security'})).toBeVisible();
+      }
+    });
+  }
 }
 
 test('Study combines existing routes and Progress opens the Life segment', async ({page}) => {

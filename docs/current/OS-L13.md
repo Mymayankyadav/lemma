@@ -5,3 +5,5 @@ With `osNav` on, the dock and rail use Today, Study, Calendar, Life and Progress
 Settings › Beta keeps the device’s choice between Option A and Option B. Option B shows Browser and More, and the Browser page shows collections, recent activity and the Android launcher instructions. `osNav` defaults off and Beta testing enables it with Option A until the device chooses Option B.
 
 `os-navigation.spec.ts` checks the five destinations, hit areas and geometry at 320, 700 and 1100 px, links to the original Study screens, the Progress Life segment and the persisted Beta selection.
+
+The 6 December continuation applies the same exactly-five, 44 px hit-area, bounds, non-overlap, active-link and Library checks to both Option A and Option B at all three widths. The Settings interaction still proves that the owner can choose and persist Option B. The main merge retains the newer workspace-browser link handling and Reader/browser Beta flags.
