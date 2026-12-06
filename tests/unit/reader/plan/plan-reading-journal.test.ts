@@ -95,6 +95,103 @@ describe('crash plan reading journal', () => {
     expect(reopened.list(account, first.bookId)).toEqual([]);
   });
 
+  it('keeps finishes in memory when storage access is blocked and persists them when access returns', () => {
+    const backing = memoryStorage();
+    let blocked = true;
+    function assertAccess() {
+      if (blocked) throw new DOMException('Storage is blocked', 'SecurityError');
+    }
+    const storage = {
+      getItem(key: string) {assertAccess(); return backing.getItem(key);},
+      setItem(key: string, value: string) {assertAccess(); backing.setItem(key, value);},
+      removeItem(key: string) {assertAccess(); backing.removeItem(key);},
+    };
+    const journal = createPlanReadingJournal(storage, () => 'finish-one');
+    const pending = journal.remember(account, first);
+    expect(journal.list(account, first.bookId)).toEqual([pending]);
+    expect(backing.entries.size).toBe(0);
+    journal.acknowledge(account, pending);
+    expect(journal.list(account, first.bookId)).toEqual([]);
+    expect(journal.completed(account, first.bookId)).toEqual([pending]);
+
+    blocked = false;
+    expect(journal.completed(account, first.bookId)).toEqual([pending]);
+    const reopened = createPlanReadingJournal(storage);
+    expect(reopened.completed(account, first.bookId)).toEqual([pending]);
+    blocked = true;
+    expect(reopened.completed(account, first.bookId)).toEqual([pending]);
+  });
+
+  it('preserves a newer in-memory finish across failed writes and readable stale storage', () => {
+    const backing = memoryStorage();
+    let quotaFull = false;
+    const storage = {...backing, setItem(key: string, value: string) {
+      if (quotaFull) throw new DOMException('Storage is full', 'QuotaExceededError');
+      backing.setItem(key, value);
+    }};
+    let nextToken = 0;
+    const journal = createPlanReadingJournal(storage, () => String(++nextToken));
+    journal.remember(account, first);
+    const [[storageKey, previous]] = backing.entries;
+    quotaFull = true;
+    const latest = journal.remember(account, first);
+    expect(backing.getItem(storageKey)).toBe(previous);
+    expect(journal.list(account, first.bookId)).toEqual([latest]);
+    journal.acknowledge(account, latest, 'resolved block');
+    const finished = {...latest, resolvedBlockId: 'resolved block'};
+    expect(journal.list(account, first.bookId)).toEqual([]);
+    expect(journal.completed(account, first.bookId)).toEqual([finished]);
+    expect(backing.getItem(storageKey)).toBe(previous);
+
+    backing.setItem(storageKey, '{');
+    expect(() => journal.completed(account, first.bookId)).toThrow(/saved crash plan reading journal is invalid/);
+    expect(backing.getItem(storageKey)).toBe('{');
+    backing.setItem(storageKey, previous);
+    quotaFull = false;
+    expect(journal.completed(account, first.bookId)).toEqual([finished]);
+    expect(createPlanReadingJournal(storage).completed(account, first.bookId)).toEqual([finished]);
+  });
+
+  it('persists the resolved block under the original reading tuple and ignores older tokens', () => {
+    const storage = memoryStorage();
+    let nextToken = 0;
+    const journal = createPlanReadingJournal(storage, () => String(++nextToken));
+    const old = journal.remember(account, first);
+    const latest = journal.remember(account, first);
+    journal.acknowledge(account, old, 'unrelated block');
+    expect(journal.list(account, first.bookId)).toEqual([latest]);
+    expect(journal.completed(account, first.bookId)).toEqual([]);
+    journal.acknowledge(account, latest, 'resolved block');
+
+    const reopened = createPlanReadingJournal(storage);
+    expect(reopened.list(account, first.bookId)).toEqual([]);
+    expect(reopened.completed(account, first.bookId)).toEqual([{...latest, resolvedBlockId: 'resolved block'}]);
+    const separate = journal.remember(account, {...first, blockId: 'resolved block'});
+    journal.acknowledge(account, separate);
+    const repeated = journal.remember(account, first);
+    journal.acknowledge(account, repeated, 'resolved block');
+    expect(reopened.completed(account, first.bookId)).toEqual([separate, {...repeated, resolvedBlockId: 'resolved block'}]);
+  });
+
+  it('discards only the matching pending token and keeps any existing completion', () => {
+    const storage = memoryStorage();
+    let nextToken = 0;
+    const journal = createPlanReadingJournal(storage, () => String(++nextToken));
+    const finished = journal.remember(account, first);
+    journal.acknowledge(account, finished, 'resolved block');
+    const older = journal.remember(account, first);
+    const pending = journal.remember(account, first);
+    const differentBlock = journal.remember(account, {...first, blockId: 'independent block'});
+
+    journal.discard(account, older);
+    journal.discard(account, {...pending, blockId: 'independent block'});
+    expect(journal.list(account, first.bookId)).toEqual([pending, differentBlock]);
+    journal.discard(account, pending);
+    const reopened = createPlanReadingJournal(storage);
+    expect(reopened.list(account, first.bookId)).toEqual([differentBlock]);
+    expect(reopened.completed(account, first.bookId)).toEqual([{...finished, resolvedBlockId: 'resolved block'}]);
+  });
+
   it('reports invalid storage data and preserves it for recovery', () => {
     const storage = memoryStorage();
     const journal = createPlanReadingJournal(storage, () => 'finish-one');
@@ -103,7 +200,9 @@ describe('crash plan reading journal', () => {
     const invalid = ['{', JSON.stringify({pending: [null], completed: []}),
       JSON.stringify({pending: [{...pending, layer: 'fiction'}], completed: []}),
       JSON.stringify({pending: [], completed: [{...pending, bookId: 'another book'}]}),
-      JSON.stringify({pending: [], completed: [{...pending, blockId: ''}]})];
+      JSON.stringify({pending: [], completed: [{...pending, blockId: ''}]}),
+      JSON.stringify({pending: [], completed: [{...pending, resolvedBlockId: ''}]}),
+      JSON.stringify({pending: [], completed: [{...pending, unexpected: 'another key'}]})];
     for (const raw of invalid) {
       storage.setItem(key, raw);
       expect(() => journal.list(account, first.bookId)).toThrow(/saved crash plan reading journal is invalid/);

@@ -654,3 +654,27 @@ test('confirmed reading stays with its original plan block after remount and can
   }));
   assert.deepEqual(applyPlanProgress(blocks, scoped).map(block => block.state), ['doing', 'todo']);
 });
+
+test('replan fresh alternatives do not repeat a completed section from a displaced group', () => {
+  const sections = [section(1, {minutes: {original: 6}, theoremCount: 2}),
+    section(2, {minutes: {original: 12}}), section(3, {minutes: {original: 5}})];
+  const group = {id: 'group', title: 'Combined reading', section_ids: [id(1), id(2)], minutes: 18, state: 'doing'};
+  const revised = replanBlocks({sections, plan: plan([group]), nowMs: now + 113 * 60_000,
+    progress: [{...progress(1, 'original', 'done'), blockId: group.id}]});
+  assert.deepEqual(revised.map(block => block.section_ids), [[id(3)]]);
+  assert.equal(revised[0].minutes, 5);
+});
+
+test('reading Next targets the current matching block while explicit completed review IDs remain authoritative', () => {
+  const blocks = [
+    {id: 'first', title: 'First', section_ids: [id(1)], minutes: 10, state: 'doing'},
+    {id: 'second', title: 'Second', section_ids: [id(2)], minutes: 10, state: 'todo'},
+    {id: 'review', title: 'Later review', section_ids: [id(2)], minutes: 10, state: 'todo'},
+  ];
+  const first = finishPlanReading(blocks, id(1), 'first');
+  const next = finishPlanReading(first, id(2), 'first');
+  assert.deepEqual(next.map(block => block.state), ['done', 'done', 'doing']);
+  assert.deepEqual(finishPlanReading(next, id(2), 'second'), next);
+  const ambiguous = [{...blocks[0], section_ids: [id(3)]}, blocks[1], blocks[2]];
+  assert.deepEqual(finishPlanReading(ambiguous, id(2), 'first'), ambiguous);
+});

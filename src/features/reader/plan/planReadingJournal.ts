@@ -1,9 +1,10 @@
 import {READER_LAYERS, type ReadingLayer} from '../shared/readingModel';
 
 type ReadingFinish = {bookId: string; planId: string; blockId: string; sectionId: string; layer: ReadingLayer};
-export type Intent = ReadingFinish & {token: string};
+export type Intent = ReadingFinish & {token: string; resolvedBlockId?: string};
 type JournalStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 type BookJournal = {pending: Intent[]; completed: Intent[]};
+type Backup = {raw: string | null; dirty: boolean};
 
 const key = (account: string, bookId: string) => 'lemma.reader.plan-reading.v2.' + JSON.stringify([account, bookId]);
 const invalidJournal = () => new Error('The saved crash plan reading journal is invalid.');
@@ -13,9 +14,11 @@ function isIdentifier(value: unknown): value is string {
 }
 
 function isIntent(value: unknown, bookId: string): value is Intent {
-  if (!value || typeof value !== 'object' || Object.keys(value).length !== 6) return false;
+  if (!value || typeof value !== 'object') return false;
   const intent = value as Record<string, unknown>;
-  return intent.bookId === bookId && isIdentifier(intent.bookId) && isIdentifier(intent.planId) && isIdentifier(intent.blockId) &&
+  const resolved = Object.hasOwn(intent, 'resolvedBlockId');
+  return Object.keys(intent).length === (resolved ? 7 : 6) && (!resolved || isIdentifier(intent.resolvedBlockId)) &&
+    intent.bookId === bookId && isIdentifier(intent.bookId) && isIdentifier(intent.planId) && isIdentifier(intent.blockId) &&
     isIdentifier(intent.sectionId) && READER_LAYERS.some(layer => layer === intent.layer) && isIdentifier(intent.token);
 }
 
@@ -28,21 +31,57 @@ function sameReading(first: ReadingFinish, second: ReadingFinish) {
     first.sectionId === second.sectionId && first.layer === second.layer;
 }
 
+function sameIntent(first: Intent, second: Intent) {
+  return first.token === second.token && sameReading(first, second);
+}
+
+function decode(raw: string | null, bookId: string): BookJournal {
+  if (raw === null) return {pending: [], completed: []};
+  let value: unknown;
+  try {value = JSON.parse(raw);}
+  catch {throw invalidJournal();}
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== 2) throw invalidJournal();
+  const {pending, completed} = value as Record<string, unknown>;
+  if (!isIntentList(pending, bookId) || !isIntentList(completed, bookId)) throw invalidJournal();
+  return {pending, completed};
+}
+
 export function createPlanReadingJournal(storage: JournalStorage, newToken: () => string = () => crypto.randomUUID()) {
+  const backup = new Map<string, Backup>();
+
+  function persist(storageKey: string, raw: string | null) {
+    const entry = {raw, dirty: true};
+    backup.set(storageKey, entry);
+    try {
+      if (raw === null) storage.removeItem(storageKey);
+      else storage.setItem(storageKey, raw);
+    } catch {
+      return;
+    }
+    if (raw === null) backup.delete(storageKey);
+    else entry.dirty = false;
+  }
+
   function read(accountKey: string, bookId: string): BookJournal {
-    const raw = storage.getItem(key(accountKey, bookId));
-    if (raw === null) return {pending: [], completed: []};
-    let value: unknown;
-    try {value = JSON.parse(raw);}
-    catch {throw invalidJournal();}
-    if (!value || typeof value !== 'object' || Object.keys(value).length !== 2) throw invalidJournal();
-    const {pending, completed} = value as Record<string, unknown>;
-    if (!isIntentList(pending, bookId) || !isIntentList(completed, bookId)) throw invalidJournal();
-    return {pending, completed};
+    const storageKey = key(accountKey, bookId);
+    const saved = backup.get(storageKey);
+    let raw: string | null;
+    try {raw = storage.getItem(storageKey);}
+    catch {return decode(saved?.raw ?? null, bookId);}
+    const stored = decode(raw, bookId);
+    if (saved?.dirty) {
+      // A readable backing value can lag behind a write that could only be kept in memory.
+      persist(storageKey, saved.raw);
+      return decode(saved.raw, bookId);
+    }
+    if (raw === null) backup.delete(storageKey);
+    else backup.set(storageKey, {raw, dirty: false});
+    return stored;
   }
 
   function save(accountKey: string, bookId: string, journal: BookJournal) {
-    storage.setItem(key(accountKey, bookId), JSON.stringify(journal));
+    const raw = journal.pending.length || journal.completed.length ? JSON.stringify(journal) : null;
+    persist(key(accountKey, bookId), raw);
   }
 
   return {
@@ -56,13 +95,20 @@ export function createPlanReadingJournal(storage: JournalStorage, newToken: () =
       save(accountKey, bookId, {...journal, pending: [...pending, intent]});
       return intent;
     },
-    acknowledge(accountKey: string, intent: Intent) {
+    acknowledge(accountKey: string, intent: Intent, resolvedBlockId?: string) {
       const journal = read(accountKey, intent.bookId);
-      const confirmed = journal.pending.find(entry => sameReading(entry, intent) && entry.token === intent.token);
+      const confirmed = journal.pending.find(entry => sameIntent(entry, intent));
       if (!confirmed) return;
-      const pending = journal.pending.filter(entry => entry !== confirmed);
+      const finished = resolvedBlockId === undefined ? confirmed : {...confirmed, resolvedBlockId};
+      if (!isIntent(finished, intent.bookId)) throw new Error('The crash plan reading finish is invalid.');
+      const pending = journal.pending.filter(entry => !sameIntent(entry, intent));
       const completed = journal.completed.filter(entry => !sameReading(entry, confirmed));
-      save(accountKey, intent.bookId, {pending, completed: [...completed, confirmed]});
+      save(accountKey, intent.bookId, {pending, completed: [...completed, finished]});
+    },
+    discard(accountKey: string, intent: Intent) {
+      const journal = read(accountKey, intent.bookId);
+      const pending = journal.pending.filter(entry => !sameIntent(entry, intent));
+      if (pending.length !== journal.pending.length) save(accountKey, intent.bookId, {...journal, pending});
     },
   };
 }

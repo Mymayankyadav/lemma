@@ -182,7 +182,14 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
   const dataKey = useMemo(() => ['reader-crash-plan', owner, book.id, book.structureVersion], [book.id, book.structureVersion, owner]);
   const bookKey = useMemo(() => ['reader-book', owner, book.id], [book.id, owner]);
   // Reading updates a separate cache. Always load its latest progress on return to the plan.
-  const dataQuery = useQuery({queryKey: dataKey, queryFn: () => loadCrashPlanData(book), staleTime: 0, refetchOnMount: 'always'});
+  const dataQuery = useQuery({queryKey: dataKey, queryFn: async () => {
+    const loaded = await loadCrashPlanData(book);
+    if (loaded.book.structureVersion !== book.structureVersion) {
+      queryClient.setQueryData<LiveReadingBook>(bookKey, previous =>
+        !previous || previous.structureVersion < loaded.book.structureVersion ? loaded.book : previous);
+    }
+    return loaded;
+  }, staleTime: 0, refetchOnMount: 'always'});
   const data = dataQuery.data;
   const observedBookProgress = useRef(book.progress);
   useEffect(() => {

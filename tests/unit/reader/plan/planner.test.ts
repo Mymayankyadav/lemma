@@ -2,8 +2,8 @@ import {describe, expect, it} from 'vitest';
 import type {ReaderPlanBlock} from '../../../../src/data/reader';
 import type {ReadingProgress} from '../../../../src/features/reader/shared/readingModel';
 import {
-  applyPlanProgress, buildPlanBlocks, countSectionTheorems, currentPlanBlock, finishPlanReading, planBudget, planReadingLayer,
-  remainingPlanMinutes, replanBlocks, type PlanReadingProgress, type PlanSection,
+  applyPlanProgress, buildPlanBlocks, countSectionTheorems, currentPlanBlock, finishPlanReading, planBudget, planReadingBlock,
+  planReadingLayer, remainingPlanMinutes, replanBlocks, type PlanReadingProgress, type PlanSection,
 } from '../../../../src/features/reader/plan/planner';
 
 const start = Date.parse('2026-12-06T08:00:00Z');
@@ -149,6 +149,22 @@ describe('replan crash blocks', () => {
     expect(replanBlocks({...options, progress: [first, second]})).toEqual([{...grouped, minutes: 1, state: 'doing'}]);
   });
 
+  it('omits finished reading from fresh alternatives when the rest of an unchecked group no longer fits', () => {
+    const sections = [
+      section('first', 0, {original: 6}, {theoremCount: 2}),
+      section('second', 1, {original: 12}),
+      section('replacement', 2, {original: 5}),
+    ];
+    const grouped = block('review group', 18, {section_ids: ['first', 'second']});
+    const plan = {blocks: [grouped], minutes: 120, ends_at: deadline};
+    const progress: PlanReadingProgress[] = [{sectionId: 'first', blockId: grouped.id, layer: 'original', state: 'done', seconds: 0}];
+    const options = {sections, plan, nowMs: start + 113 * minute, progress};
+    expect(replanBlocks(options)).toEqual([block('replacement', 5)]);
+
+    const separateReview = block('separate review', 6, {section_ids: ['first']});
+    expect(replanBlocks({...options, plan: {...plan, blocks: [grouped, separateReview]}})).toEqual([separateReview]);
+  });
+
   it('preserves repeated saved reading blocks without adding another copy from the contents', () => {
     const sections = [section('shared section', 0, {original: 8}), section('other section', 1, {original: 2})];
     const earlier = block('first purpose', 8, {section_ids: ['shared section']});
@@ -262,7 +278,48 @@ describe('crash plan reading progress', () => {
     expect(applyPlanProgress(blocks, [scoped])).toEqual(finishedLater);
     expect(finishPlanReading(finishedLater, 'shared section', later.id)).toEqual(finishedLater);
     expect(finishPlanReading(blocks, 'shared section')).toEqual([{...current, state: 'done'}, {...later, state: 'doing'}, next]);
-    expect(finishPlanReading(blocks, 'next section')).toEqual(blocks);
+    expect(finishPlanReading(blocks, 'missing section')).toEqual(blocks);
+    expect(finishPlanReading(blocks, 'next section', 'missing block')).toEqual([current, later, {...next, state: 'done'}]);
+  });
+
+  it('resolves consecutive reading links carrying the original block ID to the matching current block', () => {
+    const first = block('first section', 5, {state: 'doing'});
+    const second = block('second section', 6);
+    const third = block('third section', 7);
+    const review = block('review second section', 6, {section_ids: ['second section']});
+    const before = [first, second, third, review];
+
+    const afterFirst = finishPlanReading(before, first.id, first.id);
+    expect(planReadingBlock(afterFirst, second.id, first.id)).toEqual({...second, state: 'doing'});
+    const afterSecond = finishPlanReading(afterFirst, second.id, first.id);
+    expect(afterSecond).toEqual([{...first, state: 'done'}, {...second, state: 'done'}, {...third, state: 'doing'}, review]);
+    expect(planReadingBlock(afterSecond, third.id, first.id)).toEqual({...third, state: 'doing'});
+    expect(finishPlanReading(afterSecond, third.id, first.id)).toEqual([
+      {...first, state: 'done'}, {...second, state: 'done'}, {...third, state: 'done'}, {...review, state: 'doing'},
+    ]);
+  });
+
+  it('honors an explicitly targeted terminal block and leaves its pending duplicate alone', () => {
+    const duplicate = block('repeat reading', 5, {section_ids: ['shared section'], state: 'doing'});
+    const done = block('completed reading', 5, {section_ids: ['shared section'], state: 'done'});
+    const skipped = block('skipped reading', 5, {section_ids: ['shared section'], state: 'skipped'});
+    const blocks = [done, skipped, duplicate];
+    expect(planReadingBlock(blocks, 'shared section', done.id)).toBe(done);
+    expect(planReadingBlock(blocks, 'shared section', skipped.id)).toBe(skipped);
+    expect(finishPlanReading(blocks, 'shared section', done.id)).toEqual(blocks);
+    expect(finishPlanReading(blocks, 'shared section', skipped.id)).toEqual(blocks);
+  });
+
+  it('leaves ambiguous noncurrent matches alone until a reading block is named', () => {
+    const current = block('current section', 4, {state: 'doing'});
+    const first = block('first shared reading', 5, {section_ids: ['shared section']});
+    const later = block('later shared reading', 5, {section_ids: ['shared section']});
+    const blocks = [current, first, later];
+    expect(planReadingBlock(blocks, 'shared section', current.id)).toBe(undefined);
+    expect(planReadingBlock(blocks, 'shared section')).toBe(undefined);
+    expect(finishPlanReading(blocks, 'shared section', current.id)).toEqual(blocks);
+    expect(planReadingBlock(blocks, 'shared section', later.id)).toBe(later);
+    expect(finishPlanReading(blocks, 'shared section', later.id)).toEqual([current, first, {...later, state: 'done'}]);
   });
 
   it('completes a single-section block, preserves terminal blocks, and activates the next block', () => {

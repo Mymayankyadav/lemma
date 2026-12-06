@@ -287,6 +287,8 @@ for (const previouslyRead of [false, true]) {
       await expect(current).toContainText('30 min');
     }
     await current.getByRole('link', {name: `${fixture.cauchy.title} · Original`, exact: true}).click();
+    await expect(page.getByRole('region', {name: fixture.cauchy.title, exact: true})
+      .getByText(/If a function is holomorphic on a disk/)).toBeVisible();
     await page.getByRole('link', {name: `Next section, ${fixture.winding.title}`}).click();
     await expect.poll(() => fixture.progress.get(progressKey)?.version ?? 0).toBeGreaterThan(previouslyRead ? 1 : 0);
     await expect.poll(() => fixture.progress.get(progressKey)?.status).toBe('done');
@@ -337,6 +339,149 @@ test('finishing a shared section completes only the plan block opened for readin
   await expect(current).toContainText(secondTitle);
   await expect(current.getByRole('link', {name: 'Read Original'})).toHaveAttribute('href', new RegExp(`blockId=${secondId}(?:&|$)`));
 });
+
+test('consecutive reader links finish consecutive blocks and old links keep their original block', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const started = testTime();
+  const planId = '77777777-7777-4777-8777-000000000910';
+  const firstId = 'read-cauchy';
+  const secondId = 'read-winding';
+  const reviewId = 'review-winding';
+  const reviewTitle = 'Review the winding number';
+  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'skim', exam_id: null, version: 3,
+    minutes: 120, ends_at: new Date(started + 120 * 60_000).toISOString(), blocks: [
+      {id: firstId, title: fixture.cauchy.title, section_ids: [fixture.cauchy.id], minutes: 35, state: 'doing'},
+      {id: secondId, title: fixture.winding.title, section_ids: [fixture.winding.id], minutes: 45, state: 'todo'},
+      {id: reviewId, title: reviewTitle, section_ids: [fixture.winding.id], minutes: 30, state: 'todo'},
+    ]});
+  const page = await newReaderPage(context, fixture);
+  await page.clock.setFixedTime(started);
+  await page.goto(readerUrl(fixture.ids.latex, fixture.cauchy.id, `?plan=1&planId=${planId}`));
+  const current = page.locator('[aria-current="step"]');
+  const boundBlock = () => new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('blockId');
+  const states = () => fixture.plans.get(planId)?.blocks.map(block => block.state);
+  const windingText = page.getByRole('region', {name: fixture.winding.title, exact: true})
+    .getByText(/The integral measures the accumulated change of angle/);
+  const exampleLink = page.getByRole('link', {name: `Next section, ${fixture.example.title}`});
+
+  await current.getByRole('link', {name: 'Read Original'}).click();
+  await expect.poll(boundBlock).toBe(firstId);
+  await expect(page.getByRole('region', {name: fixture.cauchy.title, exact: true})
+    .getByText(/If a function is holomorphic on a disk/)).toBeVisible();
+  await page.getByRole('link', {name: `Next section, ${fixture.winding.title}`}).click();
+  await expect(windingText).toBeVisible();
+  // The URL retains the earlier context; the saved finish must bind this section to its own block.
+  await expect.poll(boundBlock).toBe(firstId);
+  const firstWindingVisit = page.url();
+  await exampleLink.click();
+  await expect.poll(states).toEqual(['done', 'done', 'doing']);
+
+  const windingKey = `${fixture.winding.id}:original`;
+  await page.goto(firstWindingVisit);
+  await page.reload();
+  await expect(windingText).toBeVisible();
+  await expect.poll(boundBlock).toBe(firstId);
+  const priorVersion = fixture.progress.get(windingKey)?.version ?? 0;
+  await exampleLink.click();
+  await expect.poll(() => fixture.progress.get(windingKey)?.version ?? 0).toBeGreaterThan(priorVersion);
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  await expect(page.getByRole('button', {name: 'Replan'})).toBeEnabled();
+  await expect(current).toContainText(reviewTitle);
+  expect(states()).toEqual(['done', 'done', 'doing']);
+});
+
+test('a mounted reader builds and opens a plan from the latest book structure', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const page = await newReaderPage(context, fixture);
+  const started = testTime();
+  await page.clock.setFixedTime(started);
+  const firstMetadata = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return response.request().method() === 'GET' && url.pathname.endsWith('/reader_books') &&
+      url.searchParams.get('source_id') === `eq.${fixture.ids.latex}`;
+  });
+  await page.goto(readerUrl(fixture.ids.latex, fixture.cauchy.id));
+  await expect(page.getByRole('heading', {level: 1, name: fixture.cauchy.title, exact: true})).toBeVisible();
+  const metadata = await (await firstMetadata).json();
+  expect(Array.isArray(metadata) ? metadata[0] : metadata).toMatchObject({source_id: fixture.ids.latex, structure_version: 1});
+  const revisedMetadata = Array.isArray(metadata) ? metadata.map(book => ({...book, structure_version: 2})) :
+    {...metadata, structure_version: 2};
+  const newSection = {...fixture.cauchy, id: '77777777-7777-4777-8777-000000000611', parent_id: null, ord: 1,
+    anchor: 'new-residue-identity', label: '1', structure_version: 2, kind: 'section',
+    title: 'The new residue identity', minutes: {original: 5}, body: 'The new residue identity follows from the contour integral.'};
+  await page.route('**/rest/v1/**', route => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('source_id') !== `eq.${fixture.ids.latex}`) return route.fallback();
+    if (url.pathname.endsWith('/reader_books')) return route.fulfill({json: revisedMetadata});
+    if (!url.pathname.endsWith('/reader_sections')) return route.fallback();
+    const id = url.searchParams.get('id');
+    const sections = !id || id === `eq.${newSection.id}` ? [newSection] : [];
+    const single = route.request().headers().accept?.includes('vnd.pgrst.object');
+    return route.fulfill({json: single ? sections[0] ?? null : sections});
+  });
+
+  // Read the updated API snapshot while the old book is still cached in this mounted reader.
+  await page.clock.setFixedTime(started + 10_000);
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  await page.getByLabel('Hours available').fill('0.1');
+  await page.getByRole('button', {name: 'Build plan'}).click();
+  const current = page.locator('[aria-current="step"]');
+  await expect(current).toContainText(newSection.title);
+  expect([...fixture.plans.values()][0].blocks).toEqual([expect.objectContaining({section_ids: [newSection.id], minutes: 5})]);
+  await current.getByRole('link', {name: 'Read Original'}).click();
+  await expect(page.getByRole('heading', {level: 1, name: newSection.title, exact: true})).toBeVisible();
+  await expect(page.getByText(newSection.body, {exact: true})).toBeVisible();
+});
+
+for (const denied of ['read', 'write'] as const) {
+  test(`building and finishing a plan works when browser storage rejects a journal ${denied}`, async ({context}) => {
+    const fixture = await crashPlanFixture();
+    for (const section of fixture.sections) if (section.id !== fixture.formula.id) section.minutes = {};
+    const page = await newReaderPage(context, fixture);
+    await page.addInitScript(denied => {
+      const journal = (storage: Storage, key: string) => storage === window.sessionStorage && key.startsWith('lemma.reader.plan-reading.');
+      if (denied === 'read') {
+        const getItem = Storage.prototype.getItem;
+        Storage.prototype.getItem = function(this: Storage, key: string) {
+          if (journal(this, key)) throw new DOMException('The test denied reading the plan journal.', 'SecurityError');
+          return getItem.call(this, key);
+        };
+      } else {
+        const setItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(this: Storage, key: string, value: string) {
+          if (journal(this, key)) throw new DOMException('The test denied writing the plan journal.', 'QuotaExceededError');
+          return setItem.call(this, key, value);
+        };
+      }
+    }, denied);
+    await page.clock.setFixedTime(testTime());
+    await page.goto(readerUrl(fixture.ids.latex, fixture.formula.id, '?plan=1'));
+    const errorName = await page.evaluate(denied => {
+      const key = 'lemma.reader.plan-reading.fixture';
+      try {
+        if (denied === 'read') sessionStorage.getItem(key);
+        else sessionStorage.setItem(key, 'fixture');
+      } catch (error) {
+        if (error instanceof DOMException) return error.name;
+        throw error;
+      }
+      return null;
+    }, denied);
+    expect(errorName).toBe(denied === 'read' ? 'SecurityError' : 'QuotaExceededError');
+
+    await page.getByRole('button', {name: 'Build plan'}).click();
+    const current = page.locator('[aria-current="step"]');
+    await expect(current).toContainText(fixture.formula.title);
+    const plan = [...fixture.plans.values()][0];
+    await current.getByRole('link', {name: 'Read Original'}).click();
+    await page.getByRole('button', {name: 'Finish section'}).click();
+    await expect.poll(() => fixture.progress.get(`${fixture.formula.id}:original`)?.status).toBe('done');
+    await expect(page.getByText(/25% read/)).toBeVisible();
+    await expect.poll(() => fixture.plans.get(plan.id)?.blocks[0].state).toBe('done');
+    await page.getByRole('link', {name: 'Crash plan'}).click();
+    await expect(page.getByRole('region', {name: 'Study blocks'}).getByRole('listitem')).toContainText('Done');
+  });
+}
 
 for (const refresh of ['immediate', 'remount'] as const) {
 test(`replaying an old answer receipt preserves the newer answer after ${refresh} retry`, async ({context}) => {

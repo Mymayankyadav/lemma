@@ -78,14 +78,24 @@ export function currentPlanBlock(blocks: readonly ReaderPlanBlock[]) {
   return blocks.find(block => !terminal(block));
 }
 
-export function finishPlanReading(blocks: readonly ReaderPlanBlock[], sectionId: string, blockId?: string | null) {
+export function planReadingBlock(blocks: readonly ReaderPlanBlock[], sectionId: string, blockId?: string | null) {
+  if (blockId != null) {
+    const requested = blocks.find(block => block.id === blockId && block.section_ids.includes(sectionId));
+    if (requested) return requested;
+  }
   const current = currentPlanBlock(blocks);
-  const target = blockId == null ? current : blocks.find(block => block.id === blockId);
-  if (!target || terminal(target) || !target.section_ids.includes(sectionId)) return [...blocks];
+  if (current?.section_ids.includes(sectionId)) return current;
+  const matching = blocks.filter(block => !terminal(block) && block.section_ids.includes(sectionId));
+  return matching.length === 1 ? matching[0] : undefined;
+}
+
+export function finishPlanReading(blocks: readonly ReaderPlanBlock[], sectionId: string, blockId?: string | null) {
+  const target = planReadingBlock(blocks, sectionId, blockId);
+  if (!target || terminal(target)) return [...blocks];
   // An individual finish contributes to a group's reading. Its remaining sections and check still govern completion.
   const state: ReaderPlanBlock['state'] = !target.check_id && target.section_ids.length === 1 ? 'done' : 'doing';
   const updated = blocks.map<ReaderPlanBlock>(block => block === target && block.state !== state ? {...block, state} : block);
-  if (target !== current || state !== 'done') return updated;
+  if (state !== 'done' || target !== currentPlanBlock(blocks)) return updated;
   const next = currentPlanBlock(updated);
   return updated.map(block => block === next && block.state === 'todo' ? {...block, state: 'doing' as const} : block);
 }
@@ -223,9 +233,10 @@ export function replanBlocks({sections, plan, nowMs, examSectionIds = [], progre
   // Checked groups keep their identity and members so saved checks are never detached.
   const retained = [...history, ...checked];
   const ids = new Set(retained.map(block => block.id));
-  const sectionsInPlan = new Set(retained.flatMap(block => block.section_ids));
+  const unavailable = new Set(retained.flatMap(block => block.section_ids));
+  for (const row of progress) if (row.blockId !== undefined && row.state === 'done') unavailable.add(row.sectionId);
   const fresh = newCandidates(rated, indexProgress(progress)).filter(({block}) =>
-    !ids.has(block.id) && !sectionsInPlan.has(block.section_ids[0]));
+    !ids.has(block.id) && !unavailable.has(block.section_ids[0]));
   // Completed work is already removed from the workload. The deadline is the clock budget.
   const minutes = Math.min(plan.minutes, remainingPlanMinutes(plan.ends_at, nowMs));
   const active = schedule([...existing, ...fresh], minutes, MAX_PLAN_BLOCKS - history.length - checked.length);

@@ -7,7 +7,7 @@ import {
 } from '../../../data/reader';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import {type ProgressChange, type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
-import {countSectionTheorems, finishPlanReading, planLayerSections, type PlanSection} from './planner';
+import {countSectionTheorems, finishPlanReading, planLayerSections, planReadingBlock, type PlanSection} from './planner';
 import {createPlanCommands, PlanSaveConflictError, type PlanIdentity} from './planCommands';
 import {examSectionIds} from './examSections';
 import {planChecksMissing} from './quickCheckModel';
@@ -56,21 +56,27 @@ export async function loadCrashPlanData(book: LiveReadingBook) {
   const metadata = await reader.readBook(book.id);
   identity.verify();
   if (!metadata) throw new Error('This book is no longer available.');
+  const openedBook = metadata.structure_version === book.structureVersion ? book : await liveReader.book(book.id);
+  identity.verify();
+  if (!openedBook) throw new Error('This book is no longer available.');
   const [rows, plans, initialChecks, progress, exams] = await Promise.all([
     all(identity, request => reader.listSections(book.id, request)),
     all(identity, request => reader.listPlans(book.id, request)),
     all(identity, request => reader.listChecks(book.id, request)),
     all(identity, request => reader.listProgress(book.id, request)),
-    getExamApi().read(metadata.project_id, book.source.projects?.slug ?? ''),
+    getExamApi().read(metadata.project_id, openedBook.source.projects?.slug ?? ''),
   ]);
   identity.verify();
   // A check can be attached between the independent plan and check reads.
   const checks = planChecksMissing(plans, initialChecks)
     ? await all(identity, request => reader.listChecks(book.id, request)) : initialChecks;
-  const byId = new Map(rows.map(row => [row.id, row]));
-  const sections: PlanSection[] = book.sections.filter(section => byId.has(section.id)).map(section => ({
-    ...section, minutes: byId.get(section.id)!.minutes,
-    theoremCount: countSectionTheorems(byId.get(section.id)!.body),
+  if (rows.some(row => row.structure_version !== metadata.structure_version)) {
+    throw new Error('The book contents changed while opening the plan. Try again.');
+  }
+  const sections: PlanSection[] = rows.map(row => ({
+    id: row.id, parentId: row.parent_id, ord: row.ord, kind: row.kind, title: row.title, label: row.label,
+    anchor: row.anchor, pageFrom: row.page_from, pageTo: row.page_to, minutes: row.minutes,
+    theoremCount: countSectionTheorems(row.body),
   }));
   const readable = planLayerSections(sections, plans);
   // Bound parallel reads even for a large textbook. Layer estimates remain the imported contents' estimates.
@@ -84,9 +90,12 @@ export async function loadCrashPlanData(book: LiveReadingBook) {
   identity.verify();
   return {
     sections, plans, checks,
+    book: {...openedBook, title: metadata.title, pageCount: metadata.page_count,
+      structureVersion: metadata.structure_version, sections} satisfies LiveReadingBook,
     progress: progress.map(row => ({sectionId: row.section_id, layer: row.layer, state: row.status, seconds: row.seconds_read})) as ReadingProgress[],
     planProgress: readingJournal.completed(identity.key, book.id).filter(entry => progress.some(row =>
-      row.section_id === entry.sectionId && row.layer === entry.layer && row.status === 'done')),
+      row.section_id === entry.sectionId && row.layer === entry.layer && row.status === 'done'))
+      .map(entry => ({...entry, blockId: entry.resolvedBlockId ?? entry.blockId})),
     exams: exams.sittings.filter(exam => ['planned', 'active', 'paused'].includes(exam.status)).map(exam => ({
       id: exam.id, title: exam.title, startsAt: exam.starts_at,
       sectionIds: examSectionIds(sections, exam.blueprint, book.id),
@@ -138,19 +147,29 @@ export async function saveCrashPlanReading(bookId: string, planId: string | null
     throw new Error('The reading finish belongs to a different plan block.');
   }
   const identity = account();
-  function acknowledged() {
+  function acknowledged(blockId?: string) {
     identity.verify();
-    if (intent) readingJournal.acknowledge(identity.key, intent);
+    if (intent) {
+      if (blockId) readingJournal.acknowledge(identity.key, intent, blockId);
+      else readingJournal.discard(identity.key, intent);
+    }
   }
   for (let attempt = 0; attempt < 2; attempt++) {
     const plans = await all(identity, request => reader.listPlans(bookId, request));
     const plan = plans.find(row => row.id === planId);
     if (!plan) return acknowledged();
-    const blocks = finishPlanReading(plan.blocks, change.sectionId, intent.blockId);
-    if (blocks.every((block, index) => block === plan.blocks[index])) return acknowledged();
+    // Next may carry the previous block's URL context into a new section. Once resolved,
+    // retain that binding so leaving the same section again cannot finish a later review.
+    const binding = readingJournal.completed(identity.key, bookId).find(entry =>
+      entry.planId === planId && entry.blockId === intent.blockId && entry.sectionId === change.sectionId && entry.layer === change.layer);
+    const target = binding ? plan.blocks.find(block => block.id === (binding.resolvedBlockId ?? binding.blockId)) :
+      planReadingBlock(plan.blocks, change.sectionId, intent.blockId);
+    if (!target || !target.section_ids.includes(change.sectionId)) return acknowledged();
+    const blocks = finishPlanReading(plan.blocks, change.sectionId, target.id);
+    if (blocks.every((block, index) => block === plan.blocks[index])) return acknowledged(target.id);
     try {
       await commands.update(plan, {blocks});
-      return acknowledged();
+      return acknowledged(target.id);
     } catch (error) {
       // A newly attached check or a skipped block must be respected before repeating the state change.
       if (!(error instanceof PlanSaveConflictError) || attempt === 1) throw error;
