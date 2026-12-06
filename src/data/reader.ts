@@ -1,7 +1,7 @@
 import {createClient} from '@supabase/supabase-js';
 import {LemmaError} from './api';
 import {authGeneration, authOwner, authSignedOut} from './authBoundary';
-import {readDeviceSession} from './deviceSession';
+import {deviceSessionId, readDeviceSession} from './deviceSession';
 import {supabasePublishableKey, supabaseUrl} from './env';
 import type {
   ReaderBook, ReaderCheck, ReaderCheckAnswer, ReaderCommand, ReaderFigure, ReaderLayerRecord,
@@ -42,33 +42,41 @@ const fields: Record<Relation, string> = {
   reader_turns: sectionFields + ',layer,anchor,question,state,answer,answer_refs,figure_id,check_id',
 };
 
-function assertAccount(owner: string, generation: number, storedOwner: string | null) {
-  const currentGeneration = authGeneration();
-  const currentOwner = authOwner();
-  // The SDK can publish the saved account for the first time during getSession().
-  const restored = generation === 0 && currentGeneration === 1 && currentOwner === owner && storedOwner === owner;
-  if (authSignedOut() || (storedOwner !== null && storedOwner !== owner) ||
-      (currentGeneration !== generation && !restored) || (currentOwner !== null && currentOwner !== owner)) {
-    throw new LemmaError('auth', 'The signed-in account changed.');
-  }
-}
-
 async function ownerClient() {
   const generation = authGeneration();
   if (authSignedOut()) throw new LemmaError('auth', 'Sign in to access the reader.');
-  const storedOwner = generation === 0 ? readDeviceSession()?.ownerId ?? null : null;
+  const startedSession = readDeviceSession();
   const shared = (await import('./live/client')).liveClient();
   const {data: {session}, error} = await shared.auth.getSession();
   if (error || !session) throw new LemmaError('auth', 'Sign in to access the reader.');
   const owner = session.user.id;
-  const verify = () => assertAccount(owner, generation, storedOwner);
+  const token = session.access_token;
+  const sessionId = deviceSessionId(token, owner);
+  const matchesSession = (saved: ReturnType<typeof readDeviceSession>) =>
+    saved?.ownerId === owner && saved.sessionId === sessionId;
+  if (startedSession && !matchesSession(startedSession)) {
+    throw new LemmaError('auth', 'The signed-in account changed.');
+  }
+  const usesSavedSession = startedSession !== null || readDeviceSession() !== null;
+  const verify = () => {
+    const currentGeneration = authGeneration();
+    const currentOwner = authOwner();
+    // The SDK can publish the saved account for the first time during getSession().
+    const restored = generation === 0 && currentGeneration === 1 && currentOwner === owner && startedSession !== null;
+    // Another tab can change storage before the SDK publishes the account change.
+    const saved = readDeviceSession();
+    if (authSignedOut() || (currentOwner !== null && currentOwner !== owner) ||
+        (currentGeneration !== generation && !restored) ||
+        ((usesSavedSession || saved !== null) && !matchesSession(saved))) {
+      throw new LemmaError('auth', 'The signed-in account changed.');
+    }
+  };
   verify();
   if (!supabaseUrl || !supabasePublishableKey) {
     throw new LemmaError('server', 'Lemma Supabase configuration is missing');
   }
   // Pin this request to its verified bearer. The shared client's auth store
   // can change before PostgREST sends the request or retries it.
-  const token = session.access_token;
   const db = createClient(supabaseUrl, supabasePublishableKey, {
     accessToken: async () => token,
     global: {fetch: (input, init) => {

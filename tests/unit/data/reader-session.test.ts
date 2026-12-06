@@ -12,10 +12,10 @@ function mockProject(host: string) {
   return 'sb-' + host + '-auth-token';
 }
 
-function saveSession(storageKey: string, id: string) {
+function saveSession(storageKey: string, id: string, signature = 'synthetic-test') {
   const sessionId = '08f9c95d-a0e8-4851-9962-f456dcef05b1';
   const payload = btoa(JSON.stringify({sub: id, session_id: sessionId}));
-  const token = 'e30.' + payload + '.synthetic-test';
+  const token = 'e30.' + payload + '.' + signature;
   localStorage.setItem(storageKey, JSON.stringify({
     access_token: token,
     refresh_token: 'synthetic-refresh',
@@ -61,4 +61,38 @@ it('rejects the first request if the saved account switches before SDK initializ
 
   await expect(pending).rejects.toMatchObject({code: 'auth'});
   expect(transport).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['switches accounts', otherOwner, 'reader-tab-switch'],
+  ['signs out', null, 'reader-tab-sign-out'],
+])('discards an in-flight response after another tab %s before the SDK notification', async (_event, newOwner, host) => {
+  const storageKey = mockProject(host);
+  saveSession(storageKey, owner);
+  const {reader} = await import('../../../src/data/reader');
+  const {authOwner} = await import('../../../src/data/authBoundary');
+  await reader.listBooks();
+
+  transport.mockImplementationOnce(async () => {
+    if (newOwner) saveSession(storageKey, newOwner);
+    else localStorage.removeItem(storageKey);
+    expect(authOwner()).toBe(owner);
+    return Response.json([{source_id: 'previous-owner-book'}]);
+  });
+
+  await expect(reader.listBooks()).rejects.toMatchObject({code: 'auth'});
+});
+
+it('accepts an in-flight response after refreshing the token for the same saved session', async () => {
+  const storageKey = mockProject('reader-refresh');
+  saveSession(storageKey, owner);
+  const {reader} = await import('../../../src/data/reader');
+  await reader.listBooks();
+
+  transport.mockImplementationOnce(async () => {
+    saveSession(storageKey, owner, 'synthetic-refreshed');
+    return Response.json([{source_id: 'current-owner-book'}]);
+  });
+
+  await expect(reader.listBooks()).resolves.toEqual({rows: [{source_id: 'current-owner-book'}], nextOffset: null});
 });

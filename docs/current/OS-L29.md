@@ -20,6 +20,6 @@ Reversible commands use the existing journal undo. Redo undoes the inverse actio
 - `node tests/mcp/sql/parity.mjs` verified the exact app-only reader registration and exercised existing MCP-enabled command lifecycles.
 - `tests/unit/contract/capability-registry.test.ts` verified reader capability metadata covers every new public table column.
 - `npm test -- tests/unit/data/reader.test.ts` verified typed access through the authenticated Supabase client, account changes during session lookup and dispatch, request scoping and pagination, command envelopes and receipts, undo and redo, and Reader's default-off and Beta-on settings.
-- `npm test -- tests/unit/data/reader-session.test.ts` verified the first request can use the SDK's saved session and rejects an account switch during that restore.
+- `npm test -- tests/unit/data/reader-session.test.ts` verified startup with a saved session, rejection of account switches during restore, invalidation of in-flight responses after another tab switches accounts or signs out, and continued access during a token refresh for the same session.
 
 Nothing left.
