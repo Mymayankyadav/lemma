@@ -4,6 +4,8 @@ import type {ReaderMark} from '../../../src/data/reader';
 import {parseReaderDocument, type ReaderSection} from '../../../src/reader/doc';
 import {splitTextSource} from '../../../src/pdf/text-source';
 
+export type ReaderFixtureSurface = Pick<Page, 'addInitScript' | 'route'>;
+
 const latex = readFileSync(new URL('../../fixtures/reader/reading-view.tex', import.meta.url), 'utf8');
 const pdf = readFileSync(new URL('../../fixtures/reader/rotated-source.pdf', import.meta.url));
 const tallPdf = readFileSync(new URL('../../fixtures/reader/tall-scan.pdf', import.meta.url));
@@ -217,7 +219,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
     anchor: {exact: 'eq:winding', prefix: '', suffix: ''},
   };
 
-  async function install(page: Page) {
+  async function install(page: ReaderFixtureSurface) {
     const owner = uuid(80), projectId = uuid(81), sessionId = uuid(82);
     const user = {id: owner, email: 'reader@example.invalid', app_metadata: {}, user_metadata: {}};
     const expires = Math.floor(Date.now() / 1000) + 3600;
@@ -393,7 +395,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
     const version = Math.max(1, ...sections.map(row => row.structure_version)) + 1;
     for (const row of sections) if (!ids || ids.includes(row.id)) {row.active = false; row.structure_version = version;}
   }
-  return {ids: sourceId, winding, cauchy, example, storedTheorem, pdfSection, originalEquationBlock, virtualPage,
+  return {ids: sourceId, sections, winding, cauchy, example, storedTheorem, pdfSection, originalEquationBlock, virtualPage,
     theorem, textCitationPage, positionOperations, positions, progress, marks, searches, proposals, retireSections, install};
 }
 

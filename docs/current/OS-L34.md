@@ -2,6 +2,8 @@
 
 The complete textbook-tools feature is available behind the existing default-off `reader` flag, which is enabled in the inherited beta defaults. The task started from OS-L33 at `c9bd1a1e9dcadd3f42ec45786609e07ef374d349`. After #2005 merged, this branch merged `origin/main` at `767e2b0a189b1f9ce51c8a82bc6b501eb1903e7f` without rebasing or force-pushing.
 
+The continuation merged `91e0ee8f` after OS-L37 landed. The Reader entry keeps Crash Plan routes and progress wiring alongside textbook tool placement. A paragraph verified by a quick check is available when switching layers so the Reader can reuse the current text from its source-version cache.
+
 ### What changed
 
 - Book and library search covers section text, Explained and Crash layers, original page text, saved answers, and parsed original files, including native sources extracted from PDF attachments. Results are ranked and grouped by book and section. Numbered theorem, equation and figure declarations rank ahead of prose references. Saved-layer Markdown headings are recognized before pagination; code and HTML examples remain ordinary text.
@@ -12,7 +14,7 @@ The complete textbook-tools feature is available behind the existing default-off
 - The book's Marks list filters by kind and colour. It retains inspect/remove/export access for marks in retired sections and all-retired books. Markdown export includes every mark, note and citation. Make a card submits a pending proposal through the existing Inbox review flow; a relocated PDF highlight cites its resolved current page.
 - Contents shows active independently readable sections, each layer's reading estimate, selected-layer progress and done/skimmed/reading/skipped states. Theorem, equation and figure references open a phone popover or wide side card. Page citations navigate directly to the physical PDF page or imported text block, including image-only and image-led text pages; section references retain peeks and a source link.
 - Tool work, cached section reads and PDF mounts are bound to the opening account and source revision. Stale scans and callbacks are discarded. A consumed mark/search entry resumes its saved reading position after reload.
-- The additive `reader_search` migration uses invoker rights, authenticated-owner filtering and restricted execution grants. Its argument-only helper identifies numbered Markdown headings. Version `20261218040034` is unique among the 276 merged migrations; all 275 existing main migration paths, modes and blobs are unchanged. No dependency or protected configuration changed.
+- The additive `reader_search` migration uses invoker rights, authenticated-owner filtering and restricted execution grants. Its argument-only helper identifies numbered Markdown headings. Version `20261218040034` is unique among the branch's 277 migrations, and all earlier migrations match their counterparts on main.
 
 ### Done and regression evidence
 
@@ -33,13 +35,14 @@ All unit filenames above are in `tests/unit/reader/`. Every blocking self-review
 - The design audit on `b036b5b` reported 120 raw z-index values against a limit of 118 and 44 unguarded hover rules against a limit of 43. The selection toolbar and reference peek header now use the shared v7 stacking tokens at their original elevations. Search results apply hover styling only on hover-capable devices and retain keyboard focus styling on every device. The existing static audit reproduced both failures and passed after the fix at 118 and 43.
 - The phone and wide bookmark regression now checks the entire selected passage, including the visible definition label between the Original heading and the first paragraph.
 - Show original in a wide PDF reader now closes the reference peek and focuses the Original heading as the pane remounts. The browser regression reproduced the inert button on the previous head.
+- The existing Crash Plan regression `a new check follows the revised Crash paragraph while version one is still cached` reproduced the stale text after switching layers on the initial combined code. It passed after the Reader carried the verified snapshot into the matching source-version cache, preserving newer or in-flight cache entries.
 
 ### Local execution
 
-- `npm test -- --maxWorkers=2 tests/unit/reader tests/unit/repo/migration-versions.test.ts` passed **339 tests across 37 suites**, including the tool-session suite that could not collect in the prior checkout.
-- `node tests/mcp/sql/reader-search.mjs` passed with `PGLITE_MODULE` pointing to an isolated install of the CI-pinned **PGlite 0.5.13**. The committed fixture applied 274 migrations and checked all text sources, heading inputs, labels, TeX, raw quotes, ranking, pagination, section and page routing, and owner and anonymous isolation.
+- `npm test -- --maxWorkers=2 --reporter=dot tests/unit/reader tests/unit/repo/migration-versions.test.ts` passed **783 tests across 53 suites**, including both textbook tools and Crash Plans.
+- `node tests/mcp/sql/reader-search.mjs` and `node tests/mcp/sql/reader-plan-reading.mjs` passed with `PGLITE_MODULE` pointing to an isolated install of the CI-pinned **PGlite 0.5.13**. The search fixture applied 275 migrations and checked all text sources, heading inputs, labels, TeX, raw quotes, ranking, pagination, section and page routing, and owner and anonymous isolation.
 - `npm run audit:ui:gates -- --project=chromium ui-design-lint.spec.ts --grep 'static style rules' --workers=1 --reporter=list` built the app and passed the failed gate test with its existing limits.
-- `npm run e2e -- --config /workspace/.lemma-playwright.config.mts --workers=3 --reporter=list tests/e2e/reader-read.spec.ts tests/e2e/reader/tools.spec.ts` covers both Reader browser specs. The local config points Playwright at system Chromium. The focused wide-PDF recovery case passed after the fix. The full results are recorded in the PR.
+- `npm run e2e -- --config /workspace/.lemma-playwright.config.mts --workers=3 --reporter=list tests/e2e/reader-read.spec.ts tests/e2e/reader/tools.spec.ts tests/e2e/reader-crash-plan.spec.ts` covers the merged Reader and Crash Plan browser flows. The local config points Playwright at system Chromium. The full results are recorded in the PR.
 - `npm run typecheck`, `node scripts/ci/lint.mjs`, `node scripts/v7/check-kit.mjs`, `npm run contracts:gen -- --check` and the task diff whitespace check passed. All 56 changed paths are in Scope. The workflow diff is empty.
 
 Nothing left.

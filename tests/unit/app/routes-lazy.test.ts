@@ -26,8 +26,10 @@ describe('FIX #632: Today entry does not eagerly import unrelated routes',()=>{
   }
  });
  it('preserves all canonical paths',()=>{
-  const paths=new Set([...routes.matchAll(/(?:lazyRoute|eagerRoute)\('([^']+)'/g)].map(match=>match[1]));
-  expect([...paths]).toEqual(screens.map(([path])=>path));
+  const declared=[...routes.matchAll(/(?:lazyRoute|eagerRoute)\('([^']+)'/g)].map(match=>match[1]);
+  const paths=new Set(declared);
+  expect(declared).toHaveLength(paths.size);
+  expect([...paths]).toEqual([...screens.map(([path])=>path),'/read']);
   expect(routes).not.toContain('<Suspense');
  });
 });
