@@ -15,10 +15,11 @@ type RuleSave = {
   change: RuleChange;
   authorize(change: RuleChange): Promise<RuleProof | null>;
   upload(proof: RuleProof): Promise<boolean>;
+  confirm(proof: RuleProof): Promise<boolean>;
   refresh(): Promise<RuleSnapshot>;
 };
 
-export async function saveSignedRule({owner, generation, change, authorize, upload, refresh}: RuleSave) {
+export async function saveSignedRule({owner, generation, change, authorize, upload, confirm, refresh}: RuleSave) {
   const assertAccount = () => {
     if (generation !== authGeneration() || owner !== authOwner()) throw new Error('The signed-in account changed.');
   };
@@ -43,24 +44,20 @@ export async function saveSignedRule({owner, generation, change, authorize, uplo
   }
 
   const {proof} = retained;
-  const saved = await upload(proof).catch(() => false);
+  let saved = await upload(proof).catch(() => false);
   assertAccount();
-  if (saved) {
+  if (!saved) {
+    // A stricter group can mask the exact site edit in the effective snapshot.
+    saved = await confirm(proof).catch(() => false);
+    assertAccount();
+  }
+  if (saved === true) {
     if (pending.get(key) === retained) pending.delete(key);
     return;
   }
 
-  // A lost response may have followed a committed write. Look for the exact
-  // proof before letting the owner retry the native mutation.
   const snapshot = await refresh().catch(() => null);
   assertAccount();
-  if (snapshot) {
-    const row = snapshot.targets.find(item => item.kind === targetKind && item.target === target);
-    const accepted = (scope === 'permanent' || snapshot.sessionId === sessionId) &&
-      row?.[scope].some(choice => choice.action === action && choice.decision === decision && !choice.unsigned &&
-        choice.policyEdit?.statement === proof.statement && choice.policyEdit.signatureBase64 === proof.signature);
-    if ((accepted || ruleRevisionFor(snapshot, change) !== revision) && pending.get(key) === retained) pending.delete(key);
-    if (accepted) return;
-  }
+  if (snapshot && ruleRevisionFor(snapshot, change) !== revision && pending.get(key) === retained) pending.delete(key);
   throw new Error('The rule change could not be verified.');
 }

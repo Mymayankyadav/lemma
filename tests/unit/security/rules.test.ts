@@ -13,6 +13,7 @@ const owner = '10000000-0000-4000-8000-000000000001';
 const phone = '20000000-0000-4000-8000-000000000002';
 const revision = 'a'.repeat(64);
 const now = 1_800_000_000;
+const noReceipt = async () => false;
 const change: RuleChange = {targetKind: 'site', target: 'https://catalogue.invalid', action: 'navigate',
   scope: 'permanent', revision, sessionId: null, decision: 'allow'};
 const pair = generateKeyPairSync('ec', {namedCurve: 'prime256v1'});
@@ -269,13 +270,15 @@ describe('Android rule submission', () => {
       {target: 'example.invalid', actionClass: 'read', decision: 'session-only', source: 'session', signedHere: false},
     ]});
     const upload = vi.fn(async () => true);
+    const confirm = vi.fn(noReceipt);
     const refresh = vi.fn<() => Promise<RuleSnapshot>>();
     await expect(saveSignedRule({owner, generation: authGeneration(), change: edit,
-      authorize: phoneRules(native.port, true).authorize, upload, refresh})).resolves.toBe('phone');
+      authorize: phoneRules(native.port, true).authorize, upload, confirm, refresh})).resolves.toBe('phone');
     expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
       {target: 'example.invalid', actionClass: 'read', scope: 'session', decision: 'ask-every-time'},
     ]});
     expect(upload).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -304,14 +307,16 @@ describe('Android rule submission', () => {
     const edit: RuleChange = {...change, decision: 'ask-every-time'};
     const native = mockPhone(['catalogue.invalid'], edit.action, null, 'ask-every-time');
     const upload = vi.fn(async () => true);
+    const confirm = vi.fn(noReceipt);
     const refresh = vi.fn<() => Promise<RuleSnapshot>>();
     await expect(saveSignedRule({owner, generation: authGeneration(), change: edit,
-      authorize: phoneRules(native.port, true).authorize, upload, refresh})).resolves.toBe('phone');
+      authorize: phoneRules(native.port, true).authorize, upload, confirm, refresh})).resolves.toBe('phone');
     expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
       {target: 'catalogue.invalid', actionClass: edit.action, scope: 'all', decision: 'ask-every-time'},
     ]});
     await expect(native.rulesSet.mock.results[0].value).resolves.toEqual({ok: true, applied: 0, changes: []});
     expect(upload).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -359,7 +364,8 @@ describe('Android rule submission', () => {
     const refresh = async (): Promise<RuleSnapshot> => ({
       revision, defaultsRevision: authority.defaultsRevision, sessionId: null, sessionRevision: null, targets: [],
     });
-    const attempt = {owner, generation: authGeneration(), change, authorize: phoneRules(native.port, true).authorize, upload, refresh};
+    const attempt = {owner, generation: authGeneration(), change, authorize: phoneRules(native.port, true).authorize,
+      upload, confirm: noReceipt, refresh};
     await expect(saveSignedRule(attempt)).rejects.toThrow('The rule change could not be verified.');
     await expect(saveSignedRule(attempt)).resolves.toBeUndefined();
     expect(native.rulesSet).toHaveBeenCalledOnce();
@@ -391,7 +397,8 @@ describe('Android rule submission', () => {
     const refresh = async (): Promise<RuleSnapshot> => ({
       revision, defaultsRevision: authority.defaultsRevision, sessionId: null, sessionRevision: null, targets: [],
     });
-    const attempt = {owner, generation: authGeneration(), change, authorize: phoneRules(native.port, true).authorize, upload, refresh};
+    const attempt = {owner, generation: authGeneration(), change, authorize: phoneRules(native.port, true).authorize,
+      upload, confirm: noReceipt, refresh};
     await expect(saveSignedRule(attempt)).rejects.toThrow('The rule change could not be verified.');
     await expect(saveSignedRule({...attempt, change: {...change, decision: 'ask-every-time'}})).resolves.toBe('phone');
     expect(upload).toHaveBeenCalledExactlyOnceWith(first);
@@ -400,23 +407,45 @@ describe('Android rule submission', () => {
     expect(upload.mock.calls).toEqual([[first], [fresh]]);
   });
 
-  it('reconciles a lost success only with the exact proof in the refreshed rule', async () => {
+  it('reconciles a lost success for a committed site Allow masked by a stricter group', async () => {
     publishAuth({id: owner});
     const issued = Math.floor(Date.now() / 1000);
-    const signed = proof(change, issued, issued + 300);
-    const native = mockPhone(['catalogue.invalid'], change.action, signed);
-    const upload = vi.fn().mockRejectedValue(new Error('Success reply was lost'));
-    const refresh = async (): Promise<RuleSnapshot> => ({
-      revision: 'c'.repeat(64), defaultsRevision: authority.defaultsRevision, sessionId: null, sessionRevision: null,
-      targets: [{kind: 'site', target: change.target, label: 'Catalogue', session: [], permanent: [{
-        action: change.action, decision: change.decision, unsigned: false,
-        policyEdit: {statement: signed.statement, signatureBase64: signed.signature},
-      }]}],
+    const signed = proof(change, issued, issued + 300, 'ask-every-time');
+    const native = mockPhone(['catalogue.invalid'], change.action, signed, 'ask-every-time');
+    let committed: RuleProof | undefined;
+    const upload = vi.fn(async (candidate: RuleProof) => {
+      committed = candidate;
+      throw new Error('Success reply was lost');
     });
+    const confirm = vi.fn(async (candidate: RuleProof) =>
+      candidate.statement === committed?.statement && candidate.signature === committed?.signature);
+    const refresh = vi.fn(async (): Promise<RuleSnapshot> => ({
+      revision: 'c'.repeat(64), defaultsRevision: authority.defaultsRevision, sessionId: null, sessionRevision: null,
+      targets: [{kind: 'site', target: change.target, label: 'Catalogue', inheritedGroup: 'Shops', session: [],
+        permanent: [{action: change.action, decision: 'ask-every-time', unsigned: true}]}],
+    }));
     await expect(saveSignedRule({owner, generation: authGeneration(), change,
-      authorize: phoneRules(native.port, true).authorize, upload, refresh})).resolves.toBeUndefined();
+      authorize: phoneRules(native.port, true).authorize, upload, confirm, refresh})).resolves.toBeUndefined();
     expect(native.rulesSet).toHaveBeenCalledOnce();
     expect(upload).toHaveBeenCalledExactlyOnceWith(signed);
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(signed);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('rejects a positive commit receipt that returns after an account change', async () => {
+    publishAuth({id: owner});
+    const issued = Math.floor(Date.now() / 1000);
+    const native = mockPhone(['catalogue.invalid'], change.action, proof(change, issued, issued + 300));
+    const refresh = vi.fn<() => Promise<RuleSnapshot>>();
+    await expect(saveSignedRule({owner, generation: authGeneration(), change,
+      authorize: phoneRules(native.port, true).authorize, upload: noReceipt, refresh,
+      async confirm() {
+        publishAuth({id: 'different-owner'});
+        return true;
+      },
+    })).rejects.toThrow('The signed-in account changed.');
+    expect(native.rulesSet).toHaveBeenCalledOnce();
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it('drops a retained proof after an account change even when the phone confirms the existing choice', async () => {
@@ -428,7 +457,8 @@ describe('Android rule submission', () => {
     const refresh = async (): Promise<RuleSnapshot> => ({
       revision, defaultsRevision: authority.defaultsRevision, sessionId: null, sessionRevision: null, targets: [],
     });
-    const attempt = {owner, generation: authGeneration(), change, authorize: phoneRules(native.port, true).authorize, upload, refresh};
+    const attempt = {owner, generation: authGeneration(), change, authorize: phoneRules(native.port, true).authorize,
+      upload, confirm: noReceipt, refresh};
     await expect(saveSignedRule(attempt)).rejects.toThrow('The rule change could not be verified.');
     publishAuth({id: 'different-owner'});
     await expect(saveSignedRule(attempt)).rejects.toThrow('The signed-in account changed.');

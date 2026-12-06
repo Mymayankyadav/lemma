@@ -85,6 +85,7 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
           });
           return !error && receipt?.applied === true;
         },
+        confirm: proof => securityRpc<boolean>('life_site_rule_accepted', {p_change: change, p_proof: proof}),
         refresh: () => cache.fetchQuery({queryKey, queryFn, staleTime: 0}),
       });
       return result === 'phone';

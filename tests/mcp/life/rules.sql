@@ -39,7 +39,7 @@ create temporary table shared_active_rule_edits as
       'signature','fixture already verified by the edge') as proof
   from rule_session_fixture f join life_test.owners o on o.id = f.owner
   cross join (values ('permanent'),('session')) edit(scope);
-grant select on shared_active_rule_edits to service_role;
+grant select on shared_active_rule_edits to service_role,authenticated;
 
 set local role service_role;
 select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'original_rules_key',jsonb_build_object(
@@ -94,6 +94,17 @@ select life_test.ok(public.life_rule_record(owner,auth_session,:'other_rules_key
   'the phone can save a signed session edit from the shared revision') from shared_active_rule_edits where scope = 'session';
 select life_test.ok(public.life_rule_record(owner,auth_session,:'other_rules_key',change,proof) @> '{"applied":false,"stale":true}',
   'the session edit advances the revision for saved edits too') from shared_active_rule_edits where scope = 'permanent';
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_site_rule_accepted(owner,change,proof),
+  'the exact signed edit is confirmed while its session remains current') from shared_active_rule_edits where scope = 'session';
+reset role;
+update public.life_browser_sessions set ended_at = clock_timestamp(),end_reason = 'owner'
+  where id in (select other_session from rule_session_fixture);
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(not public.life_site_rule_accepted(owner,change,proof),
+  'a receipt from an ended session cannot confirm the pending edit') from shared_active_rule_edits where scope = 'session';
 rollback to shared_rule_context;
 select life_test.ok(public.life_rule_record(owner,auth_session,:'other_rules_key',change,proof) @> '{"applied":true,"unsigned":false}',
   'the same loaded phone revision can instead save a signed permanent edit') from shared_active_rule_edits where scope = 'permanent';
@@ -275,5 +286,41 @@ select life_test.ok(pg_temp.projected_read_rule(owner,'group','_99000000-0000-40
   and pg_temp.projected_read_rule(owner,'site','https://overlap.invalid','session')->>'decision' = 'blocked',
   'proof stays on its group row, equal site decisions keep their own provenance, and overlapping Blocks persist')
   from rule_session_fixture;
+
+select life_test.ok(public.life_site_rule_tighten(owner,jsonb_build_object(
+  'targetKind','group','target','_99000000-0000-4000-8000-000000000016','action','read','scope','permanent','sessionId',null::uuid,
+  'revision',public.life_site_rules_snapshot(owner)->>'revision','decision','ask-every-time')) @> '{"applied":true,"unsigned":true}',
+  'the owner sets a saved group Ask that can mask a saved site Allow') from rule_session_fixture;
+select public.life_site_rules_snapshot(owner)->>'revision' as masked_site_revision from rule_session_fixture \gset
+reset role;
+create temporary table masked_site_receipt as
+  select f.owner,o.session_id as auth_session,f.other_session,
+    jsonb_build_object('targetKind','site','target','https://strict-member.invalid','action','read','scope','permanent',
+      'sessionId',null::uuid,'revision',:'masked_site_revision','decision','allow') as change,
+    jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',:'other_rules_key',f.owner,
+      f.other_phone,:'masked_site_revision',repeat('e',64),'site','https://strict-member.invalid','read',
+      'permanent','ask-every-time','allow',floor(extract(epoch from clock_timestamp())),
+      ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),'signature','fixture verified masked proof') as proof
+  from rule_session_fixture f join life_test.owners o on o.id = f.owner;
+grant select on masked_site_receipt to authenticated,service_role;
+set local role service_role;
+select life_test.ok(public.life_rule_record(owner,auth_session,:'other_rules_key',change,proof) @> '{"applied":true,"unsigned":false}',
+  'Core commits the verified site Allow') from masked_site_receipt;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(pg_temp.projected_read_rule(owner,'site','https://strict-member.invalid','permanent') @>
+    '{"decision":"ask-every-time","unsigned":true}'
+  and public.life_site_rules_snapshot(owner)->>'revision' <> :'masked_site_revision'
+  and public.life_site_rule_accepted(owner,change,proof),
+  'the receipt confirms the committed site Allow while the stricter group Ask remains effective') from masked_site_receipt;
+select life_test.ok(not public.life_site_rule_accepted(owner,change || jsonb_build_object('scope','session','sessionId',other_session),proof)
+  and not public.life_site_rule_accepted(owner,change || jsonb_build_object('revision',public.life_site_rules_snapshot(owner)->>'revision'),proof)
+  and not public.life_site_rule_accepted(owner,change,proof || '{"signature":"different"}'::jsonb),
+  'changing scope, prior revision or signature cannot confirm a different edit') from masked_site_receipt;
+select life_test.denies($sql$select public.life_site_rule_accepted(gen_random_uuid(),change,proof)
+  from masked_site_receipt$sql$);
+select life_test.claim('security-fixture',true);
+select life_test.denies($sql$select public.life_site_rule_accepted(owner,change,proof)
+  from masked_site_receipt$sql$);
 rollback;
 \echo OS-L19 shared active rule revision, phone binding, unset defaults and scope precedence passed

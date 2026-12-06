@@ -228,6 +228,26 @@ $$;
 revoke all on function public.life_site_rules_snapshot(uuid) from public, anon, authenticated, service_role;
 grant execute on function public.life_site_rules_snapshot(uuid) to authenticated;
 
+-- Confirm the exact signed write independently of the effective group/site choice.
+create function public.life_site_rule_accepted(p_expected_owner uuid,p_change jsonb,p_proof jsonb)
+returns boolean language plpgsql stable security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.require_owner(p_expected_owner);
+  session_ref uuid := (p_change->>'sessionId')::uuid;
+begin
+  return exists (select 1 from lemma_life.policy_edits e
+    where (e.user_id,e.target_kind,e.target,e.action_class,e.decision) =
+      (owner_id,p_change->>'targetKind',p_change->>'target',p_change->>'action',p_change->>'decision')
+      and e.applied and not e.unsigned and e.session_id is not distinct from session_ref
+      and ((p_change->>'scope' = 'permanent' and session_ref is null) or
+        (p_change->>'scope' = 'session' and session_ref = (select s.id from lemma_life.active_rule_session(owner_id) s)))
+      and e.statement = p_proof->>'statement' and e.signature = p_proof->>'signature'
+      and split_part(e.statement,chr(10),5) = p_change->>'revision');
+end
+$$;
+revoke all on function public.life_site_rule_accepted(uuid,jsonb,jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.life_site_rule_accepted(uuid,jsonb,jsonb) to authenticated;
+
 create function lemma_life.save_rule_edit(owner_id uuid,p_change jsonb,p_proof jsonb,p_key text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare

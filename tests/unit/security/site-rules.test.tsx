@@ -5,7 +5,7 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {expect, test, vi} from 'vitest';
 import {authGeneration, onAccountChange, publishAuth} from '../../../src/data/authBoundary';
 import {SiteRules} from '../../../src/features/security/rules/SiteRules';
-import {loosens, type RuleDecision, type RuleSnapshot} from '../../../src/features/security/rules/model';
+import {loosens, type RuleChange, type RuleDecision, type RuleProof, type RuleSnapshot} from '../../../src/features/security/rules/model';
 import {platformPort} from '../../../src/platform/port';
 
 const {rpc, invoke} = vi.hoisted(() => ({rpc: vi.fn(), invoke: vi.fn()}));
@@ -329,6 +329,61 @@ test('the Android editor keeps separate phone-only choices within the matching r
   }
 });
 
+test('the Android editor confirms a stored site Allow after losing the response and keeps the stricter group choice', async () => {
+  const issued = Math.floor(Date.now() / 1000);
+  const defaultsRevision = 'd'.repeat(64);
+  const statement = ['org.lemma.browser.rules/policy-edit/v1', 'b'.repeat(64), owner, 'fixture-phone', revision,
+    defaultsRevision, 'site', origin, 'read', 'permanent', 'ask-every-time', 'allow', issued, issued + 300, ''].join('\n');
+  const signature = 'MAYCAQECAQE=';
+  let stored: {change: RuleChange; proof: RuleProof} | undefined;
+  rpc.mockImplementation(async (name: string, args: {p_change: RuleChange; p_proof: RuleProof}): Promise<RuleSnapshot | boolean> => {
+    if (name === 'life_site_rule_accepted') {
+      return !!stored && JSON.stringify(args.p_change) === JSON.stringify(stored.change) &&
+        args.p_proof.statement === stored.proof.statement && args.p_proof.signature === stored.proof.signature;
+    }
+    if (name !== 'life_site_rules_snapshot') throw new Error('Unexpected Life RPC');
+    return {revision: stored ? 'c'.repeat(64) : revision, defaultsRevision, sessionId: null, sessionRevision: null,
+      targets: [{kind: 'site', target: origin, label: 'New site', inheritedGroup: 'Shops', session: [],
+        permanent: [{action: 'read', decision: 'ask-every-time', unsigned: true}]}]};
+  });
+  invoke.mockImplementationOnce(async (_route, {body}) => {
+    stored = {change: body.change, proof: body.proof};
+    throw new Error('Success reply was lost');
+  });
+  vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
+  const supports = vi.spyOn(platformPort.life, 'supports').mockReturnValue(true);
+  const rulesGet = vi.spyOn(platformPort.life, 'rulesGet').mockResolvedValue({ok: true, rules: [
+    {target: 'new-site.invalid', actionClass: 'read', decision: 'ask-every-time', source: 'site', signedHere: false},
+  ]});
+  const rulesSet = vi.spyOn(platformPort.life, 'rulesSet').mockImplementation(async ({changes: [edit]}) => ({
+    ok: true, applied: 1, changes: [{...edit, policyEdit: {statement, signatureBase64: signature}}],
+  }));
+  try {
+    await withEditor(async (host, cache) => {
+      const options = readRow(host)!.querySelectorAll('input');
+      expect(options[1].checked).toBe(true);
+      await act(async () => {
+        options[3].click();
+        await vi.waitFor(() => expect(cache.getMutationCache().getAll()[0]?.state.status).toBe('success'));
+      });
+      expect(rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
+        {target: 'new-site.invalid', actionClass: 'read', decision: 'allow', scope: 'all'},
+      ]});
+      expect(invoke).toHaveBeenCalledOnce();
+      expect(rpc.mock.calls.filter(([name]) => name === 'life_site_rule_accepted')).toEqual([[
+        'life_site_rule_accepted', {p_change: stored?.change, p_proof: {statement, signature}},
+      ]]);
+      expect(readRow(host)?.querySelector('input:checked')).toBe(options[1]);
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+    });
+  } finally {
+    rulesSet.mockRestore();
+    rulesGet.mockRestore();
+    supports.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 test('the Android editor restores a saved rule and retries its proof after a transport failure', async () => {
   const issued = Math.floor(Date.now() / 1000);
   const defaultsRevision = 'd'.repeat(64);
@@ -337,7 +392,8 @@ test('the Android editor restores a saved rule and retries its proof after a tra
   const signature = 'MAYCAQECAQE=';
   let nativeDecision: RuleDecision = 'blocked';
   let saved = false;
-  rpc.mockImplementation(async (name: string): Promise<RuleSnapshot> => {
+  rpc.mockImplementation(async (name: string): Promise<RuleSnapshot | boolean> => {
+    if (name === 'life_site_rule_accepted') return false;
     if (name !== 'life_site_rules_snapshot') throw new Error('Unexpected Life RPC');
     return {revision: saved ? 'c'.repeat(64) : revision, defaultsRevision,
       sessionId: '99000000-0000-4000-8000-000000000001', sessionRevision: 'e'.repeat(64),
