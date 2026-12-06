@@ -28,12 +28,13 @@ create function lemma_life.home_card()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
   owner_id uuid := lemma_life.first_party_owner();
+  owner_zone text;
   today date;
   rows jsonb;
 begin
   if owner_id is null then return null; end if;
-  today := (statement_timestamp() at time zone coalesce(
-    (select time_zone from public.settings where user_id = owner_id), 'UTC'))::date;
+  owner_zone := coalesce((select time_zone from public.settings where user_id = owner_id), 'UTC');
+  today := (statement_timestamp() at time zone owner_zone)::date;
   with candidates as (
     (select 1 as priority,'delivery' as kind,a.id,a.title,a.summary,a.occurred_at,null::integer as minutes,null::text as precision
       from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
@@ -47,7 +48,9 @@ begin
       where a.user_id = owner_id and not a.dismissed
         and a.kind in ('seminar','deadline') and meta.schedule_precision is distinct from 'unknown'
         and a.expires_at > statement_timestamp()
-        and a.occurred_at between statement_timestamp() and statement_timestamp() + interval '7 days'
+        and a.occurred_at >= case when meta.schedule_precision = 'date'
+          then today::timestamp at time zone owner_zone else statement_timestamp() end
+        and a.occurred_at <= statement_timestamp() + interval '7 days'
       order by a.occurred_at,a.id limit 1)
     union all
     (select 3,'mail',a.id,a.title,''::text,a.occurred_at,null::integer,null::text

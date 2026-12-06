@@ -2,21 +2,19 @@ import {expect, test} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
 
-for (const boot of ['direct', 'returning', 'navigate'] as const) test(`live Beta Today reuses its compact response (${boot})`, async ({page}) => {
+for (const boot of ['direct', 'returning', 'timezone-change', 'navigate'] as const) {
+test.describe(`Life Today ${boot}`, () => {
+test.use({timezoneId: boot === 'timezone-change' ? 'Asia/Kolkata' : 'UTC'});
+test('live Beta Today stays within the complete request budget', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await setBetaTesting(page);
-  const {payload, projectId, cpId, owner} = await prepareLiveTutor(page);
-  if (boot === 'returning') await page.addInitScript(owner => {
-    const key = 'sb-yemqnhnztlbyxmjxidis-auth-token', session = JSON.parse(localStorage.getItem(key)!);
-    const parts = session.access_token.split('.');
-    const sessionId = '99999999-9999-4999-8999-999999999999';
-    const claims = {...JSON.parse(atob(parts[1].replaceAll('-', '+').replaceAll('_', '/'))), session_id: sessionId};
-    parts[1] = btoa(JSON.stringify(claims)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-    localStorage.setItem(key, JSON.stringify({...session, access_token: parts.join('.')}));
-    localStorage.setItem('lemma:device-setup', JSON.stringify([owner, sessionId, Intl.DateTimeFormat().resolvedOptions().timeZone]));
-  }, owner);
+  const {payload, projectId, cpId} = await prepareLiveTutor(page, true,
+    boot === 'returning' || boot === 'timezone-change' ? {id: '99999999-9999-4999-8999-999999999999',
+      setupZone: boot === 'timezone-change' ? 'UTC' : undefined} : undefined);
+  const browserZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const savedSettings = payload['rpc/bootstrap'] as Record<string, unknown>;
   const reading = new Date(Date.now() - 86_400_000);
-  reading.setUTCHours(11, 0, 0, 0);
+  reading.setUTCHours(boot === 'timezone-change' ? 5 : 11, boot === 'timezone-change' ? 30 : 0, 0, 0);
   const day = reading.toISOString().slice(0, 10);
   await page.clock.install({time: reading});
   const row = (kind: string, title: string, minutes: number | null = null) => ({id: kind, kind, title, detail: '', at: null, minutes});
@@ -29,7 +27,7 @@ for (const boot of ['direct', 'returning', 'navigate'] as const) test(`live Beta
     current: {code: 'CP1', title: 'Implications', step: 0, stepsTotal: 1}};
   const checkpoint = {id: cpId, code: 'CP1', title: 'Implications', project_id: projectId, position: 1,
     status: 'in_progress', plan_state: 'active', current_step_text: 'Prove the converse'};
-  const workspace = {day, zone: 'UTC', blocks: [] as Record<string, unknown>[], entries: [], active: null, topics: [], tasks: [], closed: false,
+  const workspace = {day, zone: browserZone, blocks: [] as Record<string, unknown>[], entries: [], active: null, topics: [], tasks: [], closed: false,
     lateDeadlines: 0, planReleased: true, weekdaysConfigured: true, reviewOpen: false, reviewProjects: Array(4).fill('logic'), subjects: [],
     checkpointSources: {checkpoints: [checkpoint], cpConcepts: [], prereqs: []}};
   payload['rpc/life_workspace_home'] = {projects: [project], resume: null, due: 4, pendingProposals: 0,
@@ -50,6 +48,14 @@ for (const boot of ['direct', 'returning', 'navigate'] as const) test(`live Beta
     const request = intercepted.request();
     const resource = new URL(request.url()).pathname.split('/rest/v1/')[1];
     if (measuring) requests.push(resource);
+    if (resource === 'rpc/life_workspace_setup') {
+      savedSettings.time_zone = request.postDataJSON().p_zone;
+      return intercepted.fulfill({json: savedSettings});
+    }
+    if (resource === 'rpc/life_workspace_boot' && boot === 'timezone-change') {
+      expect(savedSettings.time_zone, 'The boot snapshot waits for account time-zone setup').toBe(browserZone);
+    }
+    if (resource === 'settings' && request.method() === 'PATCH') Object.assign(savedSettings, request.postDataJSON());
     if (resource === 'rpc/device_command_report') {
       payload['rpc/device_commands_recoverable'] = [];
       return intercepted.fulfill({json: {accepted: true, status: 'applied'}});
@@ -94,6 +100,8 @@ for (const boot of ['direct', 'returning', 'navigate'] as const) test(`live Beta
     boot === 'navigate' ? 'rpc/life_workspace_home' : 'rpc/life_workspace_boot', '/functions/v1/mcp/agenda',
   ]));
   expect(requests.length, 'All REST and Edge requests while entering Today').toBeLessThanOrEqual(3);
+  if (boot === 'direct' || boot === 'timezone-change') expect(requests).toContain('rpc/life_workspace_setup');
+  if (boot === 'timezone-change') expect(savedSettings.time_zone).toBe(browserZone);
   expect(await page.locator('*').count()).toBeLessThanOrEqual(1500);
   measuring = false;
   if (boot === 'direct') await test.step('Capture save and undo refresh the Today calendar', async () => {
@@ -122,6 +130,8 @@ for (const boot of ['direct', 'returning', 'navigate'] as const) test(`live Beta
     expect((await changes).postDataJSON()).toMatchObject({p_cursor: 120});
   });
 });
+});
+}
 
 test('Today shows four Life highlights without Money and can hide the card', async ({page}) => {
   await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,life,-money#/');

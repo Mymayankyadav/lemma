@@ -33,3 +33,25 @@ end
 $$;
 revoke all on function public.life_workspace_boot(text,text,text,boolean,boolean) from public,anon,service_role;
 grant execute on function public.life_workspace_boot(text,text,text,boolean,boolean) to authenticated;
+
+-- Account setup can also require a time-zone update after travel. Keep those
+-- existing operations in one request for a cold Today, before its snapshot.
+create function public.life_workspace_setup(p_zone text)
+returns public.settings language plpgsql volatile security invoker set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.first_party_owner();
+  result public.settings;
+begin
+  if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
+  if p_zone is not null and not exists(select 1 from pg_catalog.pg_timezone_names where name = p_zone) then
+    raise exception 'Unknown time zone' using errcode = '22023';
+  end if;
+  result := public.bootstrap();
+  if p_zone is not null and p_zone is distinct from result.time_zone then
+    update public.settings set time_zone = p_zone where user_id = owner_id returning * into strict result;
+  end if;
+  return result;
+end
+$$;
+revoke all on function public.life_workspace_setup(text) from public,anon,service_role;
+grant execute on function public.life_workspace_setup(text) to authenticated;

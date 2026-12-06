@@ -7,6 +7,14 @@ export async function verifyLifeWorkspaceBoot(db, owner, other, authenticate) {
   const boot = async (key = 'life-boot-fixture') => (await db.query(
     "select public.life_workspace_boot($1,'Web browser','web',true,true) as data", [key])).rows[0].data;
   await authenticate();
+  const setup = async zone => (await db.query('select to_jsonb(public.life_workspace_setup($1)) as data', [zone])).rows[0].data;
+  const preferences = await setup('Asia/Kolkata');
+  assert.equal(preferences.user_id, owner);
+  assert.equal(preferences.time_zone, 'Asia/Kolkata');
+  assert.deepEqual(await setup('Asia/Kolkata'), preferences, 'same-zone setup is idempotent');
+  assert.equal((await db.query('select count(*)::int as n from public.styles where user_id=$1', [owner])).rows[0].n, 6);
+  await setup('UTC');
+  await assert.rejects(setup('Fixture/Unknown'), /Unknown time zone/);
   const first = await boot();
   assert.ok(first.home.life && first.home.money && first.home.todayWorkspace);
   assert.equal(first.settings.user_id, owner);
@@ -56,9 +64,11 @@ export async function verifyLifeWorkspaceBoot(db, owner, other, authenticate) {
   assert.ok(delta.nextCursor > pruned.checkpoint, 'later committed changes remain visible');
 
   await authenticate(true);
+  await assert.rejects(setup('Asia/Kolkata'), /First-party Life owner required/);
   await assert.rejects(boot('life-boot-forbidden'), /First-party Life owner required/);
   await db.exec('reset role');
   assert.equal((await db.query("select count(*)::int as n from public.app_devices where device_key='life-boot-forbidden'")).rows[0].n, 0);
   await authenticate();
-  console.log('PASS Life cold boot: compatible Home/Settings, idempotent devices, recoverable commands, expiry, owner checkpoint and OAuth rejection before writes.');
+  assert.equal((await db.query('select time_zone from public.settings where user_id=$1', [owner])).rows[0].time_zone, 'UTC');
+  console.log('PASS Life cold boot: atomic time-zone setup, compatible Home/Settings, idempotent devices, recoverable commands, expiry, owner checkpoint and OAuth rejection before writes.');
 }

@@ -4,6 +4,7 @@ import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-sche
 import {authJwt} from './fixtures/auth-jwt.mjs';
 import {verifyLifeSync} from './fixtures/life/sync.mjs';
 import {verifyLifeWorkspaceBoot} from './fixtures/life/workspace-boot.mjs';
+import {verifyLifeTodayCalendar} from './fixtures/life/today-calendar.mjs';
 
 const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const db = new PGlite();
@@ -99,6 +100,7 @@ try {
   assert.equal(workspace.data.todayWorkspace.zone, 'UTC');
   assert.deepEqual(workspace.data.life, after.home.life);
   assert.ok(workspace.data.money && workspace.data.exam);
+  await verifyLifeTodayCalendar(db, owner, authenticate);
   await verifyLifeWorkspaceBoot(db, owner, other, authenticate);
   const keep = 'select public.life_decide_memory_proposal($1,true,$2,$3)';
   const proposal = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
