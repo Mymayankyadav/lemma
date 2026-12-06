@@ -100,7 +100,7 @@ export const FLAG_DEFAULTS = {
   oauthConsent: false,
 } as const satisfies Record<string, boolean>;
 /** Beta testing devices get features in Build. */
-const betaDefaults = {...FLAG_DEFAULTS, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, lifeCapture:true, life:true, oauthConsent:true};
+const betaDefaults = {...FLAG_DEFAULTS, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true, lifeCapture:true, life:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 
