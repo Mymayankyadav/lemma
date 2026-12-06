@@ -66,20 +66,32 @@ const credentialLabel = String.raw`\b(?:passwords?|otps?|pins?|passcodes?|cvv|cv
 const credentialReference = new RegExp(credentialLabel, 'i');
 const labelledCredential = new RegExp(credentialLabel +
   String.raw`(?:[\s:=#-]+(?:code|is|number)\b){0,2}[\s:=#-]*\p{Nd}{3,10}(?!\p{Nd})`, 'giu');
+const signInReference = /\b(?:sign(?:ing)?[- ]?in|log(?:ging)?[- ]?in|authenticate|verify (?:your )?(?:account|identity)|account (?:verification|activation|recovery))\b/i;
+// A date elsewhere in an RSVP reminder is not a credential. Unlabelled
+// challenges need an instruction immediately followed by a token with digits.
+const credentialValue = /\b(?:enter|use|type|provide)\s+(?=[\p{L}\p{Nd}._+-]*\p{Nd})[\p{L}\p{Nd}._+-]{3,128}(?![\p{L}\p{Nd}])/iu;
+const securityMessage = (text: string) => credentialReference.test(text) ||
+  signInReference.test(text) && credentialValue.test(text);
+const addressEnd = String.raw`(?=$|[;\n]|[.!?] *(?:deadline|(?:the )?seminar|event|when|calendar|date|meeting|workshop|submit by)\b)`;
+const addressLabel = String.raw`\b(?:(?:(?:shipping|delivery|billing|mailing|postal|street) )?address|ship(?:ping)? to|deliver(?:y)? to)\s*(?::|=|\bis\b)\s*`;
+const streetAddress = String.raw`(?<![\p{L}\p{Nd}])\p{Nd}{1,6}(?:[/-]\p{Nd}{1,6})?[\s,]+(?:[\p{L}\p{Nd}][\p{L}\p{Nd}.'’-]*\s+){1,6}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl|Square|Sq|Close|Crescent|Cres|Parkway|Pkwy|Terrace|Ter)\b\.?`;
+const postBox = String.raw`\b(?:P\.?\s*O\.?|Post\s+Office)\s+Box\s+[\p{L}\p{Nd}-]+\b`;
 
 function redactPhones(text: string) {
-  return text.replace(/(?:\(\p{Nd}{2,4}\)[ .\p{Pd}−]*\p{Nd}[\p{Nd} .\/\p{Pd}−]{4,}\p{Nd}|[+＋]?\p{Nd}[\p{Nd} ().\/\p{Pd}−]{5,}\p{Nd})(?:\s*(?:ext\.?|x)\s*\p{Nd}{1,6})?/giu, match => {
+  return text.replace(/(?:\(\p{Nd}{2,4}\)[ ,.\p{Pd}−]*\p{Nd}[\p{Nd} ,.\/\p{Pd}−]{4,}\p{Nd}|[+＋]?\p{Nd}[\p{Nd} (),.\/\p{Pd}−]{5,}\p{Nd})(?:\s*(?:ext\.?|x)\s*\p{Nd}{1,6})?/giu, match => {
     const digits = match.match(/\p{Nd}/gu);
     return digits && digits.length >= 7 ? '[phone or account number]' : match;
   });
 }
 
 export function redactMail(value: string, maximum = 200): string {
-  const text = safeText(value, true)
-    .replace(/\b(?:(?:(?:shipping|delivery|billing|mailing|postal|street) )?address|ship(?:ping)? to|deliver(?:y)? to) *: *[^;\n]+?(?=$|[;\n]|[.!?] *(?:deadline|(?:the )?seminar|event|when|calendar|date|meeting|workshop|submit by)\b)/gi, '[address]')
+  const safe = safeText(value, true);
+  if (securityMessage(safe)) return bounded('[security code]', maximum);
+  const text = safe
+    .replace(new RegExp(addressLabel + '[^;\\n]+?' + addressEnd, 'gi'), '[address]')
+    .replace(new RegExp('(?:' + streetAddress + '|' + postBox + ')[^;\\n]*?' + addressEnd, 'giu'), '[address]')
     .replace(/\s+/g, ' ')
     .replace(/(?:mailto:)?[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu, '[address]')
-    .replace(/(?<![\p{L}\p{Nd}])\p{Nd}{1,6}\s+(?:[\p{L}\p{Nd}][\p{L}\p{Nd}.'’-]*\s+){1,6}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct|Way|Place|Pl)\b\.?/giu, '[address]')
     .replace(labelledCredential, '[security code]');
   // Recognized calendar text is kept intact when it sits beside a phone number.
   let result = '', offset = 0;
@@ -196,7 +208,7 @@ export function indexGmail(response: unknown, now: Date): Item | null {
   const subject = header('subject');
   const snippet = string(message.snippet);
   const {kind, event, at} = calendarFinding(subject, snippet, now);
-  const sensitive = credentialReference.test(safeText(subject + ' ' + snippet));
+  const sensitive = securityMessage(safeText(subject + ' ' + snippet + ' ' + header('from')));
   const sender = redactMail(header('from').split('<', 1)[0], 120);
   const title = sensitive ? 'Account security message' : redactMail(subject, 240) || 'No subject';
   return {
@@ -205,7 +217,7 @@ export function indexGmail(response: unknown, now: Date): Item | null {
     title,
     summary: sensitive ? '' : redactMail(snippet),
     ...(sensitive ? {} : {event, at}),
-    mail: {sender: sender && sender !== '[address]' ? sender : 'Gmail', received: new Date(received).toISOString(),
+    mail: {sender: !sensitive && sender && sender !== '[address]' ? sender : 'Gmail', received: new Date(received).toISOString(),
       important: !sensitive && (array(message.labelIds).includes('IMPORTANT') || array(message.labelIds).includes('STARRED'))},
   };
 }
