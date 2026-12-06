@@ -26,7 +26,7 @@ type SourceFile = {
   projects: {slug: string} | null;
 };
 
-export type LiveReadingBook = ReaderBook & {source: SourceFile};
+export type LiveReadingBook = ReaderBook & {ownerId: string; source: SourceFile};
 const indexedBooks = new Map<string, Promise<ReturnType<typeof indexOriginal> | null>>();
 const enqueue = readingWriteQueue();
 const batchSize = 250;
@@ -44,18 +44,20 @@ onAccountChange(() => {
   for (const retry of progressRetryWaiters) retry();
 });
 
-function account() {
-  const owner = authOwner() ?? readDeviceSession()?.ownerId;
+function account(visitOwner?: string) {
+  const owner = visitOwner ?? authOwner() ?? readDeviceSession()?.ownerId;
   const generation = authGeneration();
-  if (!owner || authSignedOut()) throw new LemmaError('auth', 'Sign in to open a book.');
+  // An outgoing visit may flush after logout/account publication. Its intent
+  // still belongs in the original owner's local queue; verify blocks dispatch.
+  if (!owner || (visitOwner === undefined && authSignedOut())) throw new LemmaError('auth', 'Sign in to open a book.');
   return {
     owner,
     verify() {
       const current = authGeneration();
-      const currentOwner = authOwner();
+      const currentOwner = authOwner() ?? readDeviceSession()?.ownerId;
       // The saved account can be published when its SDK session first comes online.
       const restored = generation === 0 && current === 1 && currentOwner === owner;
-      if ((current !== generation && !restored) || authSignedOut() || (currentOwner && currentOwner !== owner)) {
+      if ((current !== generation && !restored) || authSignedOut() || currentOwner !== owner) {
         throw new LemmaError('auth', 'The signed-in account changed.');
       }
     },
@@ -413,7 +415,7 @@ export const liveReader = {
     const file = checked(source) as unknown as SourceFile | null;
     if (!file) return null;
     return {
-      source: file, id: book.source_id, title: book.title, pageCount: book.page_count, structureVersion: book.structure_version,
+      ownerId: identity.owner, source: file, id: book.source_id, title: book.title, pageCount: book.page_count, structureVersion: book.structure_version,
       pdf: /\.pdf$/i.test(file.filename) || /\.pdf$/i.test(file.storage_path ?? '') ||
         (!file.filename && (book.page_count ?? 0) > 0),
       returnTo: file.projects?.slug ? '/p/' + encodeURIComponent(file.projects.slug) : '/projects',
@@ -422,7 +424,8 @@ export const liveReader = {
     };
   },
   async section(book: LiveReadingBook, section: ReadingSection): Promise<SectionContent> {
-    const identity = account();
+    const identity = account(book.ownerId);
+    identity.verify();
     const [indexed, row, layers, figures] = await Promise.all([
       originalIndex(book, identity.owner).catch(() => null),
       reader.readSection(book.id, section.id),
@@ -442,17 +445,21 @@ export const liveReader = {
     identity.verify();
     return {original, references, ...Object.fromEntries(written)};
   },
-  pdfUrl(book: string) {
-    return getApi().getSourcePdfUrl(book);
+  async pdfUrl(book: string, owner?: string) {
+    const identity = account(owner);
+    identity.verify();
+    const url = await getApi().getSourcePdfUrl(book);
+    identity.verify();
+    return url;
   },
-  async savePosition(book: string, position: ReadingPosition) {
-    const identity = account();
+  async savePosition(book: string, position: ReadingPosition, owner?: string) {
+    const identity = account(owner);
     cachePendingPosition(identity.owner, book, position);
     const key = JSON.stringify([identity.owner, book, 'position']);
     return enqueue(key, () => writePosition(identity, book, position));
   },
-  async resumePosition(book: string) {
-    const identity = account();
+  async resumePosition(book: string, owner?: string) {
+    const identity = account(owner);
     const key = JSON.stringify([identity.owner, book, 'position']);
     return enqueue(key, async () => {
       identity.verify();
@@ -460,8 +467,8 @@ export const liveReader = {
       return pending ? writePosition(identity, book, pending) : null;
     });
   },
-  async saveProgress(book: string, change: ProgressChange): Promise<ReadingProgress> {
-    const identity = account();
+  async saveProgress(book: string, change: ProgressChange, owner?: string): Promise<ReadingProgress> {
+    const identity = account(owner);
     const queues = progressQueues(identity.owner, book);
     const key = readingProgressKey(change.sectionId, change.layer);
     const queue: ProgressQueue = queues.get(key) ?? {jobs: []};
@@ -473,14 +480,16 @@ export const liveReader = {
       stageProgress(identity.owner, book, queues);
     }
     if (!queue.jobs.length) {
+      identity.verify();
       const current = await readProgress(identity.owner, book, change);
       identity.verify();
       return current ? progressModel(current) : {...change, state: 'unread'};
     }
     return flushProgress(identity, book, queues, key, queue);
   },
-  async resumeProgress(book: string, onSaved: (progress: ReadingProgress) => void) {
-    const identity = account();
+  async resumeProgress(book: string, onSaved: (progress: ReadingProgress) => void, owner?: string) {
+    const identity = account(owner);
+    identity.verify();
     const queues = progressQueues(identity.owner, book);
     await Promise.allSettled([...queues].map(([key, queue]) => flushProgress(identity, book, queues, key, queue).then(onSaved)));
   },
