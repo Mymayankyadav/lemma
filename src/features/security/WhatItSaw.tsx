@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
+import {canonicalZone} from '../../lib/format';
 import {Button, Skeleton} from '../../ui/v7/components';
 import {securityRpc, type AuditFilters, type AuditLine, type Connection} from './data';
 
@@ -54,7 +55,7 @@ export function auditText(row: AuditLine) {
 }
 
 const timeLabel = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'});
-const timeZone = timeLabel.resolvedOptions().timeZone;
+const timeZone = canonicalZone(timeLabel.resolvedOptions().timeZone);
 
 export function WhatItSaw({connections, generation, demo}: {connections: Connection[]; generation: number; demo: boolean}) {
   const [filters, setFilters] = useState<AuditFilters>({day: '', client: '', kind: ''});

@@ -2,11 +2,17 @@ import {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {expect, test, vi} from 'vitest';
+import {canonicalZone} from '../../../src/lib/format';
 import {WhatItSaw} from '../../../src/features/security/WhatItSaw';
 import type {AuditLine} from '../../../src/features/security/data';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/features/security/data', () => ({securityRpc: rpc}));
+
+const waitForRender = (check: () => void) => vi.waitFor(async () => {
+  await act(async () => {});
+  check();
+});
 
 async function withAudit(check: (host: HTMLElement, cache: QueryClient) => Promise<void>) {
   const host = document.createElement('div');
@@ -19,7 +25,11 @@ async function withAudit(check: (host: HTMLElement, cache: QueryClient) => Promi
     await act(async () => root.render(<QueryClientProvider client={cache}>
       <WhatItSaw connections={[]} generation={1} demo={false}/>
     </QueryClientProvider>));
-    await act(async () => {await vi.waitFor(() => expect(cache.getQueryCache().getAll()[0]?.state.status).toBe('success'));});
+    await waitForRender(() => {
+      expect(cache.getQueryCache().getAll()[0]?.state.status).toBe('success');
+      expect(host.querySelector('.life-security-audit') !== null ||
+        host.textContent?.includes('No AI activity for these filters.')).toBe(true);
+    });
     await check(host, cache);
   } finally {
     await act(async () => root.unmount());
@@ -32,7 +42,7 @@ async function withAudit(check: (host: HTMLElement, cache: QueryClient) => Promi
 test('What it saw keeps its local day and kind filters when fetching earlier receipts', async () => {
   const day = '2026-12-06';
   const filters = {p_day: day, p_client: null, p_kind: 'life_items',
-    p_time_zone: new Intl.DateTimeFormat().resolvedOptions().timeZone};
+    p_time_zone: canonicalZone(new Intl.DateTimeFormat().resolvedOptions().timeZone)};
   const lines: AuditLine[] = Array.from({length: 101}, (_, i) => ({
     id: `10000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
     at: `${day}T12:00:00Z`, client: null, tool: i === 100 ? 'life.items.read' : 'life_get',
@@ -57,7 +67,7 @@ test('What it saw keeps its local day and kind filters when fetching earlier rec
         expect(cache.isFetching()).toBe(0);
       });
     });
-    expect(host.querySelectorAll('li')).toHaveLength(100);
+    await waitForRender(() => expect(host.querySelectorAll('li')).toHaveLength(100));
     const earlier = Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Show earlier activity');
     expect(earlier).toBeDefined();
     const callsBeforePaging = rpc.mock.calls.length;
@@ -66,7 +76,7 @@ test('What it saw keeps its local day and kind filters when fetching earlier rec
       await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(callsBeforePaging + 1));
     });
     await act(async () => {await vi.waitFor(() => expect(cache.isFetching()).toBe(0));});
-    expect(host.querySelectorAll('li')).toHaveLength(101);
+    await waitForRender(() => expect(host.querySelectorAll('li')).toHaveLength(101));
     expect(host.querySelector('li:last-child strong')?.textContent).toBe('Read Life items');
     expect(rpc.mock.lastCall?.[1]).toEqual({...filters,
       p_before_at: lines[99].at, p_before_id: lines[99].id});
@@ -105,8 +115,8 @@ test('What it saw distinguishes Lookup task receipts and lists legacy handle pol
       });
     });
     await filter('access');
-    expect(titles()).toEqual(['Checked Life access']);
+    await waitForRender(() => expect(titles()).toEqual(['Checked Life access']));
     await filter('lookup');
-    expect(titles()).toEqual(events.filter(event => event.tool !== 'access').map(event => event.title));
+    await waitForRender(() => expect(titles()).toEqual(events.filter(event => event.tool !== 'access').map(event => event.title)));
   });
 });

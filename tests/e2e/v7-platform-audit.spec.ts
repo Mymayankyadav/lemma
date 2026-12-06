@@ -28,7 +28,8 @@ for(const width of [820,960,1180]){
   await prepare(page,width,width===960?600:788);
   await page.goto(url('/settings?section=planning'));
   const index=page.getByRole('navigation',{name:'Settings sections'});
-  await expect(index.getByRole('link')).toHaveCount(8);
+  await expect(index.getByRole('link')).toHaveCount(9);
+  await expect(index.getByRole('link',{name:/Connections and security/})).toHaveCount(1);
   await expect(page.getByRole('region',{name:'Planning'})).toBeVisible();
   const list=await bounds(index),pane=await bounds(page.getByRole('region',{name:'Planning'}));
   expect(pane.x-list.x-list.width).toBeCloseTo(24,0);
