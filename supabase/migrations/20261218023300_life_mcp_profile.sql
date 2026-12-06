@@ -192,18 +192,18 @@ returns boolean language sql immutable strict set search_path = '' as $$
     $cue$codes?[[:space:]-]+(?:to|for)[[:space:]-]+(?:verifying|verify|log[[:space:]-]*in|sign[[:space:]-]*in|$cue$ ||
     $cue$(?:(?:complete|completing|finish|finishing)[[:space:]-]+)?(?:(?:the|your)[[:space:]-]+)?$cue$ ||
     $cue$(?:(?:two|2|multi)[[:space:]-]*factor[[:space:]-]+auth(?:entication)?|2fa|mfa))|$cue$ ||
-    $cue$card[[:space:]-]*(?:number|details|expiry|expiration)|card[[:space:]-]*holder[[:space:]-]*name)\M$cue$
+    $cue$card[[:space:]-]*(?:number|details|expiry|expiration)|card[[:space:]-]*holder[[:space:]-]*name)(?:\M|(?=[0-9]))$cue$
   )
-    -- Require a code prompt close to authentication wording, in either order.
+    -- Short values can be credentials when presented as a code, whatever the stated purpose.
     or content ~* (
-      $prompt$\m(?=.{0,64}\m(?:authenticat(?:e[ds]?|ion|ing)|(?:log(?:ging)?|sign(?:ing)?)[[:space:]-]*in|2fa|mfa|$prompt$ ||
-      $prompt$(?:verif(?:y|ying)|confirm(?:ing)?)[[:space:]-]+(?:your[[:space:]-]+)?(?:identity|account|e-?mail|phone))\M)$prompt$ ||
-      $prompt$(?=.{0,64}(?:\m(?:enter|type|input|submit|use|using)[[:space:]:=-]+(?:codes?[[:space:]:=-]+)?$prompt$ || code_value ||
+      $prompt$\m(?:enter|type|input|submit|use|using)[[:space:]:=-]+(?:(?:the|your|this|following)[[:space:]-]+){0,2}$prompt$ ||
+      $prompt$(?:(?:codes?|number)[[:space:]:=-]+)?$prompt$ || code_value ||
+      $prompt$|\mcodes?\M[[:space:]:=-]+(?:is[[:space:]:=-]+)?$prompt$ || code_value ||
       $prompt$|\m(?:your|this|following)[[:space:]-]+codes?\M[^.!?]{0,48}$prompt$ || code_value ||
-      $prompt$|$prompt$ || code_value || $prompt$[[:space:]:=-]+(?:is[[:space:]]+)?(?:your|the|this)[[:space:]-]+codes?\M))$prompt$
+      '|' || code_value || $prompt$[[:space:]:=-]+(?:is[[:space:]]+)?(?:your|the|this)[[:space:]-]+codes?\M$prompt$
     )
-    or p_text ~ $card$(^|[^[:alnum:]])(?:[0-9][ -]?){12,18}[0-9]($|[^[:alnum:]])$card$
-  from (select pg_catalog.translate(p_text,'_',' ') as content,
+    or content ~ $card$(^|[^[:alnum:]])(?:[0-9][ -]?){12,18}[0-9]($|[^[:alnum:]])$card$
+  from (select pg_catalog.translate(p_text,U&'_\00A0\202F\2010\2011\2012\2013\2014\2212','   ------') as content,
     $value$\m(?:[0-9]{4,8}|[0-9]{3}[ -][0-9]{3}|(?=[a-z0-9]{0,9}[0-9])(?=[a-z0-9]{0,9}[a-z])[a-z0-9]{6,10})\M$value$ as code_value
   ) cues
 $$;

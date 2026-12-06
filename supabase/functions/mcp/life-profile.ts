@@ -147,16 +147,18 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
       impreciseNumbers = true;
     } else return error instanceof RangeError ? fail(-32600, 'Request is too large', 413) : fail(-32700, 'Invalid JSON', 400);
   }
-  if (!isObject(body) || body.jsonrpc !== '2.0' || typeof body.method !== 'string') return fail(-32600, 'Invalid request', 400);
-  const {method, params = {}} = body;
-  if (!isObject(params)) return fail(-32602, 'Invalid parameters', 400);
+  if (!isObject(body)) return fail(-32600, 'Invalid request', 400);
+  const {jsonrpc, method, params = {}, id: requestId} = body;
+  if (typeof requestId === 'string' || (typeof requestId === 'number' && Number.isSafeInteger(requestId))) id = requestId;
+  if (jsonrpc !== '2.0' || typeof method !== 'string') return fail(-32600, 'Invalid request', 400);
   const versionHeader = req.headers.get('MCP-Protocol-Version');
+  const paramsAreObject = isObject(params);
   if (!Object.hasOwn(body, 'id')) {
-    return method === 'notifications/initialized' && (versionHeader === legacy || versionHeader === null)
-      ? new Response(null, {status: 202, headers}) : new Response(null, {status: 400, headers});
+    const initialized = method === 'notifications/initialized' && (versionHeader === legacy || versionHeader === null);
+    return new Response(null, {status: initialized && paramsAreObject ? 202 : 400, headers});
   }
-  if (typeof body.id !== 'string' && !Number.isSafeInteger(body.id)) return fail(-32600, 'Invalid request ID', 400);
-  id = body.id as string | number;
+  if (!paramsAreObject) return fail(-32602, 'Invalid parameters', 400);
+  if (id === null) return fail(-32600, 'Invalid request ID', 400);
   if (impreciseNumbers) return fail(-32602, 'Use strings for numeric values that cannot be transported exactly.');
   const meta = isObject(params._meta) ? params._meta : {};
   const inBody = meta[versionKey];

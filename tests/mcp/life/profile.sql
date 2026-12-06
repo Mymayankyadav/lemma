@@ -144,6 +144,10 @@ create temp table mcp_privacy_mail as
     ('privacy-enter','Privacy fixture message B','To verify your sign-in, enter 123456.',true),
     ('privacy-subject','Use 123456 to sign in','Your message is ready.',true),
     ('privacy-reverse','Privacy fixture message C','Enter 123456 to verify your sign-in.',true),
+    ('privacy-access','Account access','Use 123456 to access your account.',true),
+    ('privacy-hyphen','Your one‑time code is 123456','This code expires in 10 minutes.',true),
+    ('privacy-label','Privacy fixture message D','Code: 123‑456.',true),
+    ('privacy-compact','Privacy fixture message E','OTP123456',true),
     ('privacy-parcel','Privacy fixture parcel',
       'Dispatch is on schedule. Tracking now supports two-factor authentication. Tracking ID 789012.',false)
   ) m(key,subject,snippet,withheld);
@@ -197,7 +201,8 @@ insert into public.life_collection_rows(user_id,collection_id,position,title,dat
   select user_id,id,position,title,data from collection cross join (values
     (1,'Regular row','{"value":"Catalogue sample"}'::jsonb),
     (2,'Private row','{"value":"CVV: 735"}'::jsonb),
-    (3,'Number row','{"value":"4111 1111 1111 1111"}'::jsonb)) r(position,title,data);
+    (3,'Number row','{"value":"4111 1111 1111 1111"}'::jsonb),
+    (4,'Spaced number row','{"value":"4111 1111 1111 1111"}'::jsonb)) r(position,title,data);
 
 create temp table mcp_privacy_releases (
   name text primary key, tool text not null, args jsonb not null,
@@ -207,6 +212,7 @@ insert into mcp_privacy_releases(name,tool,args) values
   ('mail search','life_search','{"query":"Privacy fixture","kinds":["mail"]}'),
   ('activity search','life_search','{"query":"Privacy fixture","kinds":["activity"]}'),
   ('secret search','life_search','{"query":"123456","kinds":["activity","mail"]}'),
+  ('account search','life_search','{"query":"Account access","kinds":["activity","mail"]}'),
   ('context','life_context',jsonb_build_object('date',(now() at time zone 'UTC')::date,
     'sections','["mail","activity","calendar","memory"]'::jsonb));
 insert into mcp_privacy_releases(name,tool,args)
@@ -235,15 +241,15 @@ select life_test.ok(jsonb_array_length(result#>'{value,items}') = 1
   'Activity search omits mail copies even when their subjects have no credential cue')
   from mcp_privacy_releases where name = 'activity search';
 select life_test.ok(result#>'{value,items}' = '[]'::jsonb,
-  'search omits codes in mail snippets and sensitive subjects copied into Activity')
-  from mcp_privacy_releases where name = 'secret search';
+  'search omits credentials and their linked Activity items for ' || name)
+  from mcp_privacy_releases where name in ('secret search','account search');
 select life_test.ok(result#>'{value,sections,mail}' @> '[{"title":"Privacy fixture parcel"}]'
   and result#>'{value,sections,activity}' @> '[{"title":"Privacy fixture parcel"}]'
   and result#>'{value,sections,calendar}' @> '[{"title":"Privacy fixture calendar"}]'
   and result::text !~ '(Privacy fixture meeting PIN|Privacy fixture memory)'
   and not exists (select 1 from jsonb_array_elements(
     (result#>'{value,sections,mail}') || (result#>'{value,sections,activity}')) i(item)
-    where concat_ws(' ',i.item->>'title',i.item->>'snippet') ~ '\m123456\M'
+    where concat_ws(' ',i.item->>'title',i.item->>'snippet') ~ '\m(?:123456|123‑456)\M'
       or exists (select 1 from mcp_privacy_mail p where p.withheld and i.item->>'title' = p.subject)),
   'context keeps ordinary items and withholds mail, Activity, calendar and memory credentials')
   from mcp_privacy_releases where name = 'context';
@@ -258,7 +264,7 @@ select life_test.ok(result->>'code' = 'refused', 'a known handle cannot release 
 select life_test.ok(jsonb_array_length(result#>'{value,item,rows}') = 1
   and result#>'{value,item,rows,0}' @> '{"title":"Regular row","data":{"value":"Catalogue sample"}}',
   'collection body keeps ordinary rows and omits sensitive cells') from mcp_privacy_releases where name = 'collection body';
-select life_test.ok((select count(*) from mcp_privacy_releases) = 20 and not exists (
+select life_test.ok((select count(*) from mcp_privacy_releases) = 29 and not exists (
   select 1 from mcp_privacy_releases p where (
     select count(*) from public.life_grant_uses r join lemma_life.mcp_call_details d using(user_id,request_key)
     where (r.user_id,r.request_key,d.tool,d.outcome) = (f.owner,p.request_key,p.tool,coalesce(p.result->>'code','served'))

@@ -140,7 +140,9 @@ test('negotiates legacy initialization, acknowledges its notification, and accep
   assert.equal(result.protocolVersion, legacy);
   assert.equal(result.resultType, undefined);
   const initialized = request('notifications/initialized', {}, {version: legacy, notification: true});
-  assert.equal((await serveLife(initialized, profile())).status, 202);
+  const acknowledged = await serveLife(initialized, profile());
+  assert.equal(acknowledged.status, 202);
+  assert.equal(await acknowledged.text(), '');
   const oldCall = request('tools/call', {name: 'access', arguments: {op: 'stop'}}, {version: legacy});
   assert.deepEqual((await (await serveLife(oldCall, profile())).json()).result.structuredContent, {stopped: true});
 });
@@ -158,6 +160,60 @@ test('returns version negotiation, method, and header errors without invoking a 
     const res = await serveLife(req, p);
     assert.equal(res.status, status);
     assert.equal((await res.json()).error.code, code);
+  }
+});
+
+test('malformed parameters retain the request ID on both MCP versions', async () => {
+  let calls = 0;
+  const p = profile({call: async () => {
+    calls++;
+    return {value: {}};
+  }});
+  for (const version of [modern, legacy]) {
+    for (const [method, id] of [['tools/list', 71], ['tools/call', 0], ['tools/call', 'request-71']]) {
+      const params = method === 'tools/call' ? {name: 'access', arguments: {op: 'status'}} : {};
+      const template = request(method, params, {version});
+      const req = new Request(template.url, {method: 'POST', headers: template.headers,
+        body: JSON.stringify({jsonrpc: '2.0', id, method, params: []})});
+      const response = await serveLife(req, p);
+      assert.equal(response.status, 400);
+      const {id: responseId, error} = await response.json();
+      assert.equal(error?.code, -32602);
+      assert.equal(responseId, id, `${version} ${method}`);
+    }
+  }
+  assert.equal(calls, 0);
+});
+
+test('invalid request envelopes retain a readable ID on both MCP versions', async () => {
+  const p = profile({call: async () => assert.fail('invalid request must not dispatch')});
+  for (const version of [modern, legacy]) {
+    const template = request('tools/list', {}, {version});
+    const valid = await template.json();
+    for (const [body, expectedCode, expectedId] of [
+      [JSON.stringify({...valid, method: false}), -32600, 71],
+      [JSON.stringify({...valid, id: true}), -32600, null],
+      ['{', -32700, null],
+    ]) {
+      const req = new Request(template.url, {method: 'POST', headers: template.headers, body});
+      const response = await serveLife(req, p);
+      assert.equal(response.status, 400);
+      const {id, error} = await response.json();
+      assert.equal(error?.code, expectedCode);
+      assert.equal(id, expectedId, version);
+    }
+  }
+});
+
+test('malformed notifications receive an empty HTTP 400 on both MCP versions', async () => {
+  const p = profile({call: async () => assert.fail('notification must not dispatch')});
+  for (const version of [modern, legacy]) {
+    const template = request('notifications/initialized', {}, {version, notification: true});
+    const body = JSON.stringify({...await template.json(), params: []});
+    const req = new Request(template.url, {method: 'POST', headers: template.headers, body});
+    const response = await serveLife(req, p);
+    assert.equal(response.status, 400);
+    assert.equal(await response.text(), '', version);
   }
 });
 
