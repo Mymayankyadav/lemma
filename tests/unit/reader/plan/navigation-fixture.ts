@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {canRefreshBookStructure, resolvePlanNavigation} from '../../../../src/features/reader/plan/planNavigation';
+import {canRefreshBookStructure, planParagraphFromQuery, planParagraphPath, resolvePlanNavigation} from '../../../../src/features/reader/plan/planNavigation';
 
 export function registerPlanNavigationCases(test: (name: string, run: () => void) => unknown) {
   const context = {bookId: 'book-a', planId: 'plan-a', blockId: 'block-a'};
@@ -48,5 +48,21 @@ export function registerPlanNavigationCases(test: (name: string, run: () => void
     assert.equal(canRefreshBookStructure(1, 2, 3), false);
     assert.equal(canRefreshBookStructure(undefined, 2, 1), false);
     assert.equal(canRefreshBookStructure(2, 2, 2), false);
+  });
+
+  test('a paragraph link carries durable check identity without a stale positional anchor', () => {
+    const target = {planId: 'plan-a', blockId: 'group / 1', checkId: 'check-a', questionId: 'Q & proof #2'};
+    const url = new URL(planParagraphPath('book-a', target), 'https://lemma.invalid');
+    assert.equal(url.pathname, '/read/book-a');
+    assert.equal(url.searchParams.has('anchor'), false);
+    assert.deepEqual(planParagraphFromQuery(url.searchParams), target);
+    for (const field of ['planId', 'blockId', 'checkId', 'questionId']) {
+      const incomplete = new URLSearchParams(url.searchParams);
+      incomplete.delete(field);
+      assert.equal(planParagraphFromQuery(incomplete), null);
+    }
+    const reopened = resolvePlanNavigation(null, 'book-a', url.search, 'POP');
+    assert.deepEqual(reopened.context, {bookId: 'book-a', planId: target.planId, blockId: target.blockId});
+    assert.equal(reopened.redirectSearch, null);
   });
 }

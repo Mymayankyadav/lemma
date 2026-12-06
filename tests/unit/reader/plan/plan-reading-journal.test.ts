@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {createPlanReadingJournal} from '../../../../src/features/reader/plan/planReadingJournal';
+import {createPlanReadingJournal, createSharedPlanReading} from '../../../../src/features/reader/plan/planReadingJournal';
 
 function memoryStorage() {
   const entries = new Map<string, string>();
@@ -8,6 +8,8 @@ function memoryStorage() {
     getItem: (key: string) => entries.get(key) ?? null,
     setItem: (key: string, value: string) => {entries.set(key, value);},
     removeItem: (key: string) => {entries.delete(key);},
+    key: (index: number) => [...entries.keys()][index] ?? null,
+    get length() {return entries.size;},
   };
 }
 
@@ -265,5 +267,44 @@ describe('crash plan reading journal', () => {
       expect(() => journal.acknowledge(account, pending)).toThrow(/saved crash plan reading journal is invalid/);
       expect(storage.getItem(key)).toBe(raw);
     }
+  });
+});
+
+describe('shared crash plan reading records', () => {
+  it('combines independent tab clocks and section finishes without sharing them with another owner', () => {
+    const storage = memoryStorage();
+    const tabA = createSharedPlanReading(storage, () => 'tab-a');
+    const tabB = createSharedPlanReading(storage, () => 'tab-b');
+    const second = {...first, sectionId: 'second section'};
+
+    tabA.observe(account, first, 20);
+    tabB.observe(account, first, 30);
+    tabA.observe(account, first, 40);
+    tabA.finish(account, first.bookId, first);
+    tabB.finish(account, second.bookId, second);
+
+    const reopened = createSharedPlanReading(storage);
+    expect(reopened.elapsed(account, first.bookId).map(row => row.seconds).sort((a, b) => a - b)).toEqual([30, 60]);
+    expect(reopened.completed(account, first.bookId).map(row => row.sectionId)).toEqual([first.sectionId, second.sectionId]);
+    expect(reopened.completed('another owner', first.bookId)).toEqual([]);
+    expect(reopened.elapsed('another owner', first.bookId)).toEqual([]);
+  });
+
+  it('preserves a confirmed replacement after replay and clears a rejected staged replacement', () => {
+    const storage = memoryStorage();
+    const journal = createSharedPlanReading(storage);
+    const replacement = {planId: first.planId, previousBlockId: first.blockId, sectionId: first.sectionId,
+      blockId: 'new singleton', previousVersion: 7, expected: 'saved schedule'};
+    journal.stage(account, first.bookId, replacement);
+    expect(journal.replacements(account, first.bookId)).toEqual([replacement]);
+    journal.discard(account, first.bookId, replacement);
+    expect(createSharedPlanReading(storage).replacements(account, first.bookId)).toEqual([]);
+
+    journal.stage(account, first.bookId, replacement);
+    journal.confirm(account, first.bookId, replacement);
+    const reopened = createSharedPlanReading(storage);
+    reopened.stage(account, first.bookId, replacement);
+    reopened.discard(account, first.bookId, replacement);
+    expect(reopened.replacements(account, first.bookId)).toEqual([{...replacement, confirmed: true}]);
   });
 });

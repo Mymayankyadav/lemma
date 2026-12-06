@@ -71,6 +71,40 @@ it('uses the reader parser for a connector quote with a parenthesized URL or pad
     .toBe('/read/book/section?layer=original&anchor=run');
 });
 
+it.each([
+  ['Read [the proof][proof].', '[proof]: https://example.invalid/proof'],
+  ['Read [the proof][].', '[the proof]: https://example.invalid/proof'],
+  ['Read [the proof].', '[the proof]: https://example.invalid/proof'],
+])('resolves a quoted reference link using definitions from its source section (%s)', (exact, definition) => {
+  const source = exact + '\n\n' + definition;
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown(source, builder);
+  const blocks = builder.finish().sections.flatMap(section => section.blocks);
+  const otherSource = 'Read the proof.';
+  const link = makeCheckParagraphLinks('book', [
+    {sectionId: 'other', source: otherSource, blocks: [p('other-proof', otherSource)]},
+    {sectionId: 'section', source, blocks},
+  ]);
+  expect(link({...one, anchor: {exact, prefix: '', suffix: ''}})).toBe('/read/book/section?layer=original&anchor=block-1');
+});
+
+it('uses source definitions in the prefix and suffix of a duplicated quote', () => {
+  const source = [
+    'Use [Case A][case]. A useful fact. See [Example A][example].',
+    'Use [Case B][case]. A useful fact. See [Example B][example].',
+    '[case]: https://example.invalid/case\n[example]: https://example.invalid/example',
+  ].join('\n\n');
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown(source, builder);
+  const blocks = builder.finish().sections.flatMap(section => section.blocks);
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+  const quote = {exact: 'A useful fact.', prefix: '', suffix: ''};
+  const second = '/read/book/section?layer=original&anchor=block-2';
+  expect(link({...one, anchor: quote})).toBeNull();
+  expect(link({...one, anchor: {...quote, prefix: 'Use [Case B][case].'}})).toBe(second);
+  expect(link({...one, anchor: {...quote, suffix: 'See [Example B][example].'}})).toBe(second);
+});
+
 it('does not replace a newer wrong answer with a correct answer from an older operation receipt', () => {
   const newer: ReaderCheckAnswer = {id: 'answer', source_id: 'book', check_id: 'check', question_id: one.id, version: 9, answer: 'B'};
   const previous = [newer];
@@ -134,6 +168,22 @@ it.each([
   expect(link({...one, anchor: {...quote, start, end: start + [...exact].length}}))
     .toBe('/read/book/section?layer=original&anchor=' + target);
   expect(link({...one, anchor: quote})).toBeNull();
+});
+
+it.each([
+  ['- First fact.\n', '- Second fact.', 'block-3'],
+  ['> > First fact.\n>\n', '> > Second fact.', 'block-5'],
+])('resolves an empty exact quote from its range at a Markdown delimiter (%s)', (before, selected, target) => {
+  const source = before + selected;
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown(source, builder);
+  const blocks = builder.finish().sections.flatMap(section => section.blocks);
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+  const start = [...before].length;
+  for (const end of [start, [...source].length]) {
+    expect(link({...one, anchor: {exact: '', prefix: '', suffix: '', start, end}}))
+      .toBe('/read/book/section?layer=original&anchor=' + target);
+  }
 });
 
 it('uses context to repair a list item quote after its old raw offset moves to a different case', () => {

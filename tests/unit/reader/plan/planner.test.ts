@@ -3,7 +3,7 @@ import type {ReaderPlanBlock} from '../../../../src/data/reader';
 import type {ReadingProgress} from '../../../../src/features/reader/shared/readingModel';
 import {
   applyPlanProgress, buildPlanBlocks, countSectionTheorems, currentPlanBlock, finishPlanReading, planBudget, planReadingBlock,
-  planReadingLayer, remainingPlanMinutes, replanBlocks, type PlanReadingProgress, type PlanSection,
+  planReadingLayer, remainingPlanMinutes, replanBlockReplacements, replanBlocks, type PlanReadingProgress, type PlanSection,
 } from '../../../../src/features/reader/plan/planner';
 
 const start = Date.parse('2026-12-06T08:00:00Z');
@@ -240,9 +240,29 @@ describe('crash plan reading progress', () => {
     const sections = [section('exam', 0, {original: 8}), section('other', 1, {original: 8})];
     const grouped = block('exam', 16, {section_ids: ['exam', 'other']});
     const plan = {blocks: [grouped], minutes: 120, ends_at: deadline};
-    const result = replanBlocks({sections, plan, nowMs: start + 110 * minute, examSectionIds: ['exam']});
-    expect(result).toEqual([block('exam', 8)]);
+    const nowMs = start + 110 * minute;
+    const result = replanBlocks({sections, plan, nowMs, examSectionIds: ['exam']});
+    const newId = 'replan:' + JSON.stringify(['exam', 'exam', nowMs]);
+    expect(result).toEqual([block(newId, 8, {title: 'exam', section_ids: ['exam']})]);
+    expect(replanBlockReplacements(plan.blocks, result)).toEqual([{previousBlockId: 'exam', sectionId: 'exam', blockId: newId}]);
     expect(replanBlocks({sections, plan, nowMs: start, examSectionIds: ['exam']})).toEqual([grouped]);
+  });
+
+  it('carries elapsed group reading into a new singleton without discounting an existing review', () => {
+    const sections = [section('first', 0, {original: 8}), section('second', 1, {original: 8})];
+    const group = block('combined', 16, {section_ids: ['first', 'second'], state: 'doing'});
+    const review = block('separate review', 8, {section_ids: ['first']});
+    const previous = [group, review];
+    const progress: PlanReadingProgress[] = [{blockId: group.id, sectionId: 'first', layer: 'original', state: 'reading', seconds: 300}];
+    const plan = {blocks: previous, ends_at: deadline, minutes: 120};
+    const nowMs = start + 117 * minute;
+    const result = replanBlocks({sections, plan, nowMs, progress});
+    const newId = 'replan:' + JSON.stringify(['first', 'combined', nowMs]);
+    expect(result).toEqual([block(newId, 3, {title: 'first', section_ids: ['first'], state: 'doing'})]);
+    expect(replanBlockReplacements(previous, result)).toEqual([{previousBlockId: group.id, sectionId: 'first', blockId: newId}]);
+    expect(replanBlockReplacements(previous, [review])).toEqual([]);
+    expect(replanBlocks({sections, plan: {...plan, blocks: result}, nowMs,
+      progress: progress.map(reading => ({...reading, blockId: newId}))})).toEqual(result);
   });
 
   it('reflects partial and complete progress across sections and preserves skips', () => {
@@ -279,7 +299,8 @@ describe('crash plan reading progress', () => {
     expect(finishPlanReading(finishedLater, 'shared section', later.id)).toEqual(finishedLater);
     expect(finishPlanReading(blocks, 'shared section')).toEqual([{...current, state: 'done'}, {...later, state: 'doing'}, next]);
     expect(finishPlanReading(blocks, 'missing section')).toEqual(blocks);
-    expect(finishPlanReading(blocks, 'next section', 'missing block')).toEqual([current, later, {...next, state: 'done'}]);
+    expect(finishPlanReading(blocks, 'next section', 'missing block')).toEqual(blocks);
+    expect(finishPlanReading(blocks, 'next section')).toEqual([current, later, {...next, state: 'done'}]);
   });
 
   it('resolves consecutive reading links carrying the original block ID to the matching current block', () => {

@@ -13,6 +13,7 @@ export type PlanSection = ReadingSection & {
 };
 export type PlanBudgetInput = {hours: number} | {endsAt: string};
 export type PlanReadingProgress = ReadingProgress & {blockId?: string};
+export type PlanBlockReplacement = {previousBlockId: string; sectionId: string; blockId: string};
 
 export function planLayerSections(sections: readonly PlanSection[], plans: readonly Pick<ReaderPlan, 'blocks'>[]) {
   const ids = new Set(indexSections(sections).contents.map(({section}) => section.id));
@@ -81,11 +82,10 @@ export function currentPlanBlock(blocks: readonly ReaderPlanBlock[]) {
 export function planReadingBlock(blocks: readonly ReaderPlanBlock[], sectionId: string, blockId?: string | null) {
   if (blockId != null) {
     const origin = blocks.findIndex(block => block.id === blockId);
-    if (origin >= 0) {
-      // Next carries its origin while the preceding reading save may still be in flight.
-      const scheduled = blocks.slice(origin).find(block => block.section_ids.includes(sectionId));
-      if (scheduled) return scheduled;
-    }
+    if (origin < 0) return undefined;
+    // Next carries its origin while the preceding reading save may still be in flight.
+    const scheduled = blocks.slice(origin).find(block => block.section_ids.includes(sectionId));
+    if (scheduled) return scheduled;
   }
   const current = currentPlanBlock(blocks);
   if (current?.section_ids.includes(sectionId)) return current;
@@ -154,20 +154,24 @@ function readingMinutes(sectionId: string, {reading}: SectionRating, progress: P
 }
 
 type Candidate = {block: ReaderPlanBlock; exam: boolean; theorems: number; order: number; existing?: boolean};
+type FreshSection = {id: string; progress: PlanProgress};
 
-function newCandidates({contents, ratings}: ReturnType<typeof rateSections>, progress: PlanProgress): Candidate[] {
+function newCandidates({contents, ratings}: ReturnType<typeof rateSections>, progress: PlanProgress,
+  alternatives = new Map<string, FreshSection>()): Candidate[] {
   return contents.flatMap(({section}) => {
     const rating = ratings.get(section.id);
     if (!rating) return [];
-    const minutes = readingMinutes(section.id, rating, progress);
+    const alternative = alternatives.get(section.id);
+    const reading = alternative?.progress ?? progress;
+    const minutes = readingMinutes(section.id, rating, reading);
     if (!minutes) return [];
     const {exam, theorems, order} = rating;
     const block: ReaderPlanBlock = {
-      id: section.id,
+      id: alternative?.id ?? section.id,
       title: section.title.trim() || section.label?.trim() || 'Untitled section',
       section_ids: [section.id],
       minutes,
-      state: progress.started.has(section.id) ? 'doing' : 'todo',
+      state: reading.started.has(section.id) ? 'doing' : 'todo',
     };
     return [{block, exam, theorems, order}];
   });
@@ -218,6 +222,28 @@ function rateExistingBlock(block: ReaderPlanBlock, ratings: ReadonlyMap<string, 
   return minutes > 0 ? {block: {...block, minutes}, exam, theorems, order, existing: true} : null;
 }
 
+function splitOrigins(blocks: readonly ReaderPlanBlock[]) {
+  const origins = new Map<string, string | null>();
+  for (const block of blocks) {
+    if (terminal(block) || block.check_id || block.section_ids.length < 2) continue;
+    for (const id of new Set(block.section_ids)) origins.set(id, origins.has(id) ? null : block.id);
+  }
+  return origins;
+}
+
+/** Only a genuinely added singleton can replace part of a dropped, unambiguous group. */
+export function replanBlockReplacements(before: readonly ReaderPlanBlock[], after: readonly ReaderPlanBlock[]): PlanBlockReplacement[] {
+  const previous = new Set(before.map(block => block.id));
+  const current = new Set(after.map(block => block.id));
+  const origins = splitOrigins(before.filter(block => !current.has(block.id)));
+  return after.flatMap(block => {
+    const [sectionId] = block.section_ids;
+    const previousBlockId = origins.get(sectionId);
+    return block.section_ids.length === 1 && !previous.has(block.id) && previousBlockId && !current.has(previousBlockId)
+      ? [{previousBlockId, sectionId, blockId: block.id}] : [];
+  });
+}
+
 export function replanBlocks({sections, plan, nowMs, examSectionIds = [], progress = []}: PlanSources & {
   plan: Pick<ReaderPlan, 'ends_at' | 'minutes' | 'blocks'>;
   nowMs: number;
@@ -241,7 +267,21 @@ export function replanBlocks({sections, plan, nowMs, examSectionIds = [], progre
   const ids = new Set(retained.map(block => block.id));
   const unavailable = new Set(retained.flatMap(block => block.section_ids));
   for (const row of progress) if (row.blockId !== undefined && row.state === 'done') unavailable.add(row.sectionId);
-  const fresh = newCandidates(rated, indexProgress(progress)).filter(({block}) =>
+  const common = indexProgress(progress);
+  const originals = new Map(indexed.map(({block, reading}) => [block.id, reading]));
+  const origins = splitOrigins(blocks);
+  const occupied = new Set(plan.blocks.map(block => block.id));
+  const alternatives = new Map<string, FreshSection>();
+  for (const {section} of rated.contents) {
+    const origin = origins.get(section.id);
+    if (unavailable.has(section.id) || (!origin && !occupied.has(section.id))) continue;
+    const base = 'replan:' + JSON.stringify([section.id, origin ?? null, nowMs]);
+    let id = base;
+    for (let copy = 1; occupied.has(id); copy++) id = `${base}:${copy}`;
+    occupied.add(id);
+    alternatives.set(section.id, {id, progress: origin ? originals.get(origin) ?? common : common});
+  }
+  const fresh = newCandidates(rated, common, alternatives).filter(({block}) =>
     !ids.has(block.id) && !unavailable.has(block.section_ids[0]));
   // Completed work is already removed from the workload. The deadline is the clock budget.
   const minutes = Math.min(plan.minutes, remainingPlanMinutes(plan.ends_at, nowMs));

@@ -1,4 +1,15 @@
 export type PlanReadingContext = {bookId: string; planId: string | null; blockId: string | null};
+export type CheckParagraph = {planId: string; blockId: string; checkId: string; questionId: string};
+
+export function planParagraphPath(bookId: string, target: CheckParagraph) {
+  return `/read/${encodeURIComponent(bookId)}?${new URLSearchParams(target)}`;
+}
+
+export function planParagraphFromQuery(query: URLSearchParams): CheckParagraph | null {
+  const planId = query.get('planId'), blockId = query.get('blockId');
+  const checkId = query.get('checkId'), questionId = query.get('questionId');
+  return planId && blockId && checkId && questionId ? {planId, blockId, checkId, questionId} : null;
+}
 
 /** A history entry owns its context. Ordinary in-reader links may inherit it. */
 export function resolvePlanNavigation(

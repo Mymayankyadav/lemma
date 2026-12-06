@@ -2,6 +2,8 @@ import {readFileSync} from 'node:fs';
 import type {BrowserContext, Page, Route} from '@playwright/test';
 import {parseReaderDocument, type ReaderSection} from '../../../src/reader/doc';
 
+export type ReaderFixtureSurface = Pick<Page, 'addInitScript' | 'route'>;
+
 const latex = readFileSync(new URL('../../fixtures/reader/reading-view.tex', import.meta.url), 'utf8');
 const pdf = readFileSync(new URL('../../fixtures/reader/rotated-source.pdf', import.meta.url));
 const plot = JSON.parse(readFileSync(new URL('../../../contracts/v2/reader-figure.fixtures.json', import.meta.url), 'utf8')).valid[0];
@@ -94,7 +96,7 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
     anchor: {exact: 'eq:winding', prefix: '', suffix: ''},
   };
 
-  async function install(page: Page) {
+  async function install(page: ReaderFixtureSurface) {
     const owner = uuid(80), projectId = uuid(81), sessionId = uuid(82);
     const user = {id: owner, email: 'reader@example.invalid', app_metadata: {}, user_metadata: {}};
     const expires = Math.floor(Date.now() / 1000) + 3600;

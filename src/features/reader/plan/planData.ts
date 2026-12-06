@@ -7,21 +7,24 @@ import {
 } from '../../../data/reader';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import {readingProgressKey, type ProgressChange, type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
-import {countSectionTheorems, finishPlanReading, planLayerSections, planReadingBlock, type PlanSection} from './planner';
-import {createPlanCommands, PlanSaveConflictError, type CrashPlanPatch, type PlanIdentity} from './planCommands';
+import {countSectionTheorems, finishPlanReading, planLayerSections, planReadingBlock, replanBlockReplacements, type PlanBlockReplacement, type PlanSection} from './planner';
+import {createPlanCommands, isUncertainPlanSave, PlanSaveConflictError, type CrashPlanPatch, type PlanIdentity} from './planCommands';
 import {examSectionIds} from './examSections';
 import {planChecksMissing} from './quickCheckModel';
-import {createPlanReadingJournal, type Intent} from './planReadingJournal';
+import {createPlanReadingJournal, createSharedPlanReading, type Intent, type ReplacementRecord} from './planReadingJournal';
 
 export type CrashPlanExam = {id: string; title: string; startsAt: string | null; sectionIds: string[]};
 export type CrashPlanProgress = ReadingProgress & {planId: string; blockId: string; state: 'reading' | 'done'};
+export type CrashPlanReplacement = PlanBlockReplacement & {planId: string};
+type ReadingIdentity = PlanIdentity & {owner: string};
 
-function account(): PlanIdentity {
+function account(): ReadingIdentity {
   const session = readDeviceSession();
   const owner = authOwner() ?? session?.ownerId;
   const generation = authGeneration();
   if (!owner || authSignedOut()) throw new Error('Sign in to open a crash plan.');
   return {
+    owner,
     key: JSON.stringify([owner, session?.sessionId ?? null]),
     verify() {
       const currentOwner = authOwner();
@@ -89,12 +92,13 @@ export async function loadCrashPlanData(book: LiveReadingBook) {
     }));
   }
   identity.verify();
+  const replacements = plans.flatMap(plan => savedReplacements(identity, plan));
   return {
-    sections, plans, checks,
+    sections, plans, checks, replacements,
     book: {...openedBook, title: metadata.title, pageCount: metadata.page_count,
       structureVersion: metadata.structure_version, sections} satisfies LiveReadingBook,
     progress: progress.map(row => ({sectionId: row.section_id, layer: row.layer, state: row.status, seconds: row.seconds_read})) as ReadingProgress[],
-    planProgress: scopedPlanProgress(identity, book.id, plans, progress),
+    planProgress: scopedPlanProgress(identity, book.id, plans, replacements, progress),
     exams: exams.sittings.filter(exam => ['planned', 'active', 'paused'].includes(exam.status)).map(exam => ({
       id: exam.id, title: exam.title, startsAt: exam.starts_at,
       sectionIds: examSectionIds(sections, exam.blueprint, book.id),
@@ -132,6 +136,13 @@ const readingJournal = createPlanReadingJournal({
   setItem: (key, value) => sessionStorage.setItem(key, value),
   removeItem: key => sessionStorage.removeItem(key),
 });
+const sharedReading = createSharedPlanReading({
+  getItem: key => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+  removeItem: key => localStorage.removeItem(key),
+  key: index => localStorage.key(index),
+  get length() {return localStorage.length;},
+});
 const readingRestores = new Map<string, Promise<void>>();
 
 type ReadingRecovery = NonNullable<ReturnType<typeof commands.pendingReading>>;
@@ -152,16 +163,74 @@ export async function updateCrashPlan(plan: ReaderPlan, patch: CrashPlanPatch) {
   for (;;) {
     identity.verify();
     const pending = commands.pendingReading(plan.source_id, plan.id);
-    if (!pending) return commands.update(plan, patch);
-    await recoverReadingUpdate(identity, pending);
+    if (pending) {await recoverReadingUpdate(identity, pending); continue;}
+    break;
+  }
+  const replacements: ReplacementRecord[] = patch.blocks ? replanBlockReplacements(plan.blocks, patch.blocks).map(replacement => ({
+    ...replacement, planId: plan.id, previousVersion: plan.version, expected: planSchedule(patch.blocks!),
+  })) : [];
+  for (const replacement of replacements) sharedReading.stage(identity.owner, plan.source_id, replacement);
+  try {
+    const saved = await commands.update(plan, patch);
+    identity.verify();
+    for (const replacement of replacements) sharedReading.confirm(identity.owner, plan.source_id, replacement);
+    return saved;
+  } catch (error) {
+    if (!isUncertainPlanSave(error)) {
+      identity.verify();
+      for (const replacement of replacements) sharedReading.discard(identity.owner, plan.source_id, replacement);
+    }
+    throw error;
   }
 }
 
-function targetForReading(identity: PlanIdentity, plan: ReaderPlan, visit: Parameters<typeof readingJournal.boundBlock>[1]) {
-  const binding = readingJournal.boundBlock(identity.key, visit);
-  const block = binding ? plan.blocks.find(row => row.id === binding && row.section_ids.includes(visit.sectionId)) :
-    planReadingBlock(plan.blocks, visit.sectionId, visit.blockId);
-  return {binding, block};
+function planSchedule(blocks: readonly ReaderPlanBlock[]) {
+  return JSON.stringify(blocks.map(block => [block.id, block.section_ids, block.minutes, block.state, block.check_id ?? null]));
+}
+
+function savedReplacements(identity: ReadingIdentity, plan: ReaderPlan): CrashPlanReplacement[] {
+  const expected = planSchedule(plan.blocks);
+  return sharedReading.replacements(identity.owner, plan.source_id).flatMap(record => {
+    const {planId, previousBlockId, blockId, sectionId} = record;
+    if (planId !== plan.id || plan.blocks.some(block => block.id === previousBlockId) ||
+      !plan.blocks.some(block => block.id === blockId && block.section_ids.length === 1 && block.section_ids[0] === sectionId)) return [];
+    if (!record.confirmed) {
+      // The precise new schedule can also prove a committed update after its reply was lost.
+      if (plan.version === record.previousVersion || expected !== record.expected) return [];
+      sharedReading.confirm(identity.owner, plan.source_id, record);
+    }
+    return [{planId, previousBlockId, blockId, sectionId}];
+  });
+}
+
+export function crashPlanReplacements(plan: ReaderPlan) {
+  const identity = account();
+  identity.verify();
+  return savedReplacements(identity, plan);
+}
+
+function replacementId(replacements: readonly CrashPlanReplacement[], planId: string, blockId: string, sectionId: string) {
+  const matches = new Set(replacements.filter(row => row.planId === planId && row.previousBlockId === blockId && row.sectionId === sectionId)
+    .map(row => row.blockId));
+  return matches.size === 1 ? matches.values().next().value : undefined;
+}
+
+type ReadingVisit = Parameters<typeof readingJournal.boundBlock>[1];
+
+function targetForReading(identity: ReadingIdentity, plan: ReaderPlan, visit: ReadingVisit, replacements = savedReplacements(identity, plan)) {
+  const binding = readingJournal.boundBlock(identity.key, visit) ?? sharedReading.boundBlock(identity.owner, visit);
+  if (binding === null) return {};
+  const original = binding ?? visit.blockId;
+  const replacement = original && replacementId(replacements, plan.id, original, visit.sectionId);
+  const block = replacement ? plan.blocks.find(row => row.id === replacement) : binding
+    ? plan.blocks.find(row => row.id === binding && row.section_ids.includes(visit.sectionId))
+    : planReadingBlock(plan.blocks, visit.sectionId, visit.blockId);
+  return {binding, block, original: replacement ? original! : block?.id};
+}
+
+function bindReading(identity: ReadingIdentity, visit: ReadingVisit, blockId: string) {
+  readingJournal.bind(identity.key, visit, blockId);
+  sharedReading.bind(identity.owner, visit, blockId);
 }
 
 function pendingBlock(block: ReaderPlanBlock) {
@@ -172,12 +241,21 @@ function finishedRows(progress: readonly ReaderProgress[]) {
   return new Set(progress.filter(row => row.status === 'done').map(row => readingProgressKey(row.section_id, row.layer)));
 }
 
-function confirmedForBlock(identity: PlanIdentity, plan: ReaderPlan, block: ReaderPlanBlock) {
-  return readingJournal.completed(identity.key, plan.source_id).filter(entry => entry.planId === plan.id &&
-    (entry.resolvedBlockId ?? entry.blockId) === block.id && block.section_ids.includes(entry.sectionId));
+function completionEvidence(identity: ReadingIdentity, bookId: string) {
+  const local = readingJournal.completed(identity.key, bookId).flatMap(entry => {
+    const blockId = entry.resolvedBlockId ?? entry.blockId;
+    return blockId ? [{...entry, blockId}] : [];
+  });
+  return [...local, ...sharedReading.completed(identity.owner, bookId)];
 }
 
-function scopedPlanProgress(identity: PlanIdentity, bookId: string, plans: ReaderPlan[], progress: ReaderProgress[]) {
+function confirmedForBlock(identity: ReadingIdentity, plan: ReaderPlan, block: ReaderPlanBlock, replacements: readonly CrashPlanReplacement[]) {
+  return completionEvidence(identity, plan.source_id).filter(entry => entry.planId === plan.id &&
+    (replacementId(replacements, plan.id, entry.blockId, entry.sectionId) ?? entry.blockId) === block.id &&
+    block.section_ids.includes(entry.sectionId));
+}
+
+function scopedPlanProgress(identity: ReadingIdentity, bookId: string, plans: ReaderPlan[], replacements: CrashPlanReplacement[], progress: ReaderProgress[]) {
   const plansById = new Map(plans.map(plan => [plan.id, plan]));
   const done = finishedRows(progress);
   const scoped = new Map<string, CrashPlanProgress>();
@@ -189,19 +267,18 @@ function scopedPlanProgress(identity: PlanIdentity, bookId: string, plans: Reade
     scoped.set(key, {planId, blockId, sectionId, layer, state, seconds: Math.min(Number.MAX_SAFE_INTEGER, (previous?.seconds ?? 0) + seconds)});
   }
 
-  for (const entry of readingJournal.elapsed(identity.key, bookId)) {
+  for (const entry of [...readingJournal.elapsed(identity.key, bookId), ...sharedReading.elapsed(identity.owner, bookId)]) {
     const plan = plansById.get(entry.planId);
     if (!plan) continue;
-    // An unbound visit whose origin was removed has no evidence linking its time to a later block.
-    if (entry.blockId !== null && !entry.resolvedBlockId && !plan.blocks.some(block => block.id === entry.blockId)) continue;
-    const target = targetForReading(identity, plan, entry).block;
-    if (!target) continue;
-    if (!entry.resolvedBlockId) readingJournal.bind(identity.key, entry, target.id);
-    put(entry, target.id, entry.seconds, 'reading');
+    const resolved = targetForReading(identity, plan, entry, replacements);
+    if (!resolved.block || !resolved.original) continue;
+    if (!resolved.binding) bindReading(identity, entry, resolved.original);
+    put(entry, resolved.block.id, entry.seconds, 'reading');
   }
-  for (const entry of readingJournal.completed(identity.key, bookId)) {
-    const blockId = entry.resolvedBlockId ?? entry.blockId;
-    if (blockId && plansById.has(entry.planId) && done.has(readingProgressKey(entry.sectionId, entry.layer))) put(entry, blockId, 0, 'done');
+  for (const entry of completionEvidence(identity, bookId)) {
+    if (plansById.has(entry.planId) && done.has(readingProgressKey(entry.sectionId, entry.layer))) {
+      put(entry, replacementId(replacements, entry.planId, entry.blockId, entry.sectionId) ?? entry.blockId, 0, 'done');
+    }
   }
   return [...scoped.values()];
 }
@@ -211,9 +288,10 @@ export async function canFinishCrashPlanSection(bookId: string, planId: string, 
   const plans = await all(identity, request => reader.listPlans(bookId, request));
   identity.verify();
   const plan = plans.find(row => row.id === planId);
-  const target = plan && targetForReading(identity, plan, {bookId, planId, blockId: blockId || null, sectionId}).block;
+  const replacements = plan ? savedReplacements(identity, plan) : [];
+  const target = plan && targetForReading(identity, plan, {bookId, planId, blockId: blockId || null, sectionId}, replacements).block;
   if (!plan || !target || !pendingBlock(target)) return false;
-  const readLayers = new Set(confirmedForBlock(identity, plan, target).filter(entry => entry.sectionId === sectionId).map(entry => entry.layer));
+  const readLayers = new Set(confirmedForBlock(identity, plan, target, replacements).filter(entry => entry.sectionId === sectionId).map(entry => entry.layer));
   if (!readLayers.size) return true;
   const progress = await all(identity, request => reader.listProgress(bookId, request));
   return !progress.some(row => row.section_id === sectionId && readLayers.has(row.layer) && row.status === 'done');
@@ -223,8 +301,9 @@ export function rememberCrashPlanReading(bookId: string, planId: string | null, 
   if (!planId || (!change.finished && !change.seconds)) return undefined;
   const identity = account();
   const reading = {bookId, planId, blockId: blockId || null, sectionId: change.sectionId, layer: change.layer};
-  if (change.finished) return readingJournal.remember(identity.key, reading, change.seconds);
-  readingJournal.observe(identity.key, reading, change.seconds);
+  const localSeconds = change.seconds && !sharedReading.observe(identity.owner, reading, change.seconds) ? change.seconds : 0;
+  if (change.finished) return readingJournal.remember(identity.key, reading, localSeconds);
+  if (localSeconds) readingJournal.observe(identity.key, reading, localSeconds);
   return undefined;
 }
 
@@ -247,16 +326,24 @@ export async function saveCrashPlanReading(bookId: string, planId: string | null
     const plans = await all(identity, request => reader.listPlans(bookId, request));
     identity.verify();
     const plan = plans.find(row => row.id === planId);
-    const resolution = plan && targetForReading(identity, plan, reading);
+    const replacements = plan ? savedReplacements(identity, plan) : [];
+    const resolution = plan && targetForReading(identity, plan, reading, replacements);
     const target = resolution?.block;
+    const original = resolution?.original;
+    if (target && original && readingJournal.hasPending(identity.key, reading)) {
+      // Book reading already finished. Publish it before testing group completion so the
+      // last of two concurrent tab finishes can see both sections without opening the plan.
+      bindReading(identity, reading, original);
+      sharedReading.finish(identity.owner, bookId, {planId, blockId: original, sectionId: reading.sectionId, layer: reading.layer});
+    }
     let completed: Set<string> | undefined;
     let refreshEvidence = false;
     if (plan && target && pendingBlock(target) && !target.check_id && target.section_ids.length > 1) {
-      const before = confirmedForBlock(identity, plan, target);
+      const before = confirmedForBlock(identity, plan, target, replacements);
       if (target.section_ids.every(id => id === reading.sectionId || before.some(entry => entry.sectionId === id))) {
         const done = finishedRows(await all(identity, request => reader.listProgress(bookId, request)));
         identity.verify();
-        const confirmed = confirmedForBlock(identity, plan, target);
+        const confirmed = confirmedForBlock(identity, plan, target, replacements);
         const earlier = new Set(before.map(entry => readingProgressKey(entry.sectionId, entry.layer)));
         // A sibling can confirm while this progress request is returning an older snapshot.
         refreshEvidence = confirmed.some(entry => {
@@ -276,17 +363,16 @@ export async function saveCrashPlanReading(bookId: string, planId: string | null
     }
     if (refreshEvidence) continue;
     if (!plan) return acknowledged();
-    if (!target) {
-      if (!resolution?.binding && plan.blocks.some(block => pendingBlock(block) && block.section_ids.includes(reading.sectionId))) return;
+    if (!target || !original) {
+      const originExists = reading.blockId === null || plan.blocks.some(block => block.id === reading.blockId);
+      if (originExists && !resolution?.binding && plan.blocks.some(block => pendingBlock(block) && block.section_ids.includes(reading.sectionId))) return;
       return acknowledged();
     }
-    // Keep the navigation target across a lost reply, reload, or layer change.
-    readingJournal.bind(identity.key, reading, target.id);
     const blocks = finishPlanReading(plan.blocks, change.sectionId, target.id, completed);
-    if (blocks.every((block, index) => block === plan.blocks[index])) return acknowledged(target.id);
+    if (blocks.every((block, index) => block === plan.blocks[index])) return acknowledged(original);
     try {
-      await commands.update(plan, {blocks}, {intent: reading, blockId: target.id});
-      return acknowledged(target.id);
+      await commands.update(plan, {blocks}, {intent: reading, blockId: original});
+      return acknowledged(original);
     } catch (error) {
       // A newly attached check or a skipped block must be respected before repeating the state change.
       if (!(error instanceof PlanSaveConflictError) || ++conflicts === 2) throw error;
@@ -322,7 +408,23 @@ export function pendingCrashPlanSave(bookId: string) {
   const pending = commands.pendingPlan(bookId);
   if (!pending) return null;
   return async () => {
-    const saved = await pending.retry();
+    identity.verify();
+    const update = pending.update;
+    const expected = update && planSchedule(update.blocks);
+    const replacements = update ? sharedReading.replacements(identity.owner, bookId).filter(record =>
+      record.planId === update.planId && record.previousVersion === update.expectedVersion && record.expected === expected) : [];
+    const saved = await pending.retry().catch(error => {
+      if (!isUncertainPlanSave(error)) {
+        identity.verify();
+        for (const replacement of replacements) sharedReading.discard(identity.owner, bookId, replacement);
+      }
+      throw error;
+    });
+    identity.verify();
+    if (saved.id === update?.planId) {
+      // The exact replay receipt confirms the replacement even if other blocks have since changed.
+      for (const replacement of replacements) sharedReading.confirm(identity.owner, bookId, replacement);
+    }
     const plans = await all(identity, request => reader.listPlans(bookId, request));
     const plan = plans.find(row => row.id === saved.id);
     if (!plan) throw new LemmaError('not_found', 'This plan is no longer available. Build a new plan.');

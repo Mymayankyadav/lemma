@@ -25,7 +25,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-registerPlanDataCases(it, planData, (fixture, storage) => {
+registerPlanDataCases(it, planData, (fixture, storage, shared = storage) => {
   holder.current = fixture;
   vi.stubGlobal('sessionStorage', storage);
+  vi.stubGlobal('localStorage', shared);
 });

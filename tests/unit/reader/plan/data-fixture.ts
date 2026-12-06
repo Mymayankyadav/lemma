@@ -5,8 +5,13 @@ import type {
   ReaderPlan, ReaderPlanBlock, ReaderProgress, ReaderReceipt, ReaderSection,
 } from '../../../../src/data/reader';
 import type {LiveReadingBook} from '../../../../src/features/reader/shared/liveReader';
+import type {ReadingBlocksContent, SectionContent} from '../../../../src/features/reader/shared/readingContent';
+import {DocumentBuilder} from '../../../../src/reader/doc/document';
+import {buildMarkdown} from '../../../../src/reader/doc/markdown';
 import {applyProgress, type ProgressChange, type ReadingLayer, type ReadingProgress} from '../../../../src/features/reader/shared/readingModel';
 import {buildPlanBlocks, currentPlanBlock, replanBlocks} from '../../../../src/features/reader/plan/planner';
+import {resolvePlanParagraph} from '../../../../src/features/reader/plan/paragraphVisit';
+import {planParagraphFromQuery, planParagraphPath} from '../../../../src/features/reader/plan/planNavigation';
 
 const id = (number: number) => '88888888-8888-4888-8888-' + String(number).padStart(12, '0');
 const bookId = id(90);
@@ -49,6 +54,8 @@ function fixture() {
     refreshed: cached,
     sections: [section(sectionA, 'First')],
     layers: [] as ReaderLayerRecord[],
+    checks: [] as ReaderCheck[],
+    afterSectionRead: null as (() => void) | null,
     plans: [{id: planId, source_id: bookId, goal: 'skim', minutes: 120, ends_at: '2026-12-31T12:00:00Z',
       blocks: [block(blockA, sectionA, 'doing')], exam_id: null, version: 7}] as ReaderPlan[],
     progress: [] as ReaderProgress[],
@@ -68,8 +75,9 @@ function fixture() {
     reader: {
       async readBook(book: string) {checkBook(book); return structuredClone(state.metadata);},
       async listSections(book: string, request?: ReaderPageRequest) {checkBook(book); return page(state.sections, request);},
+      async readSection(book: string, sectionId: string) {checkBook(book); return structuredClone(state.sections.find(row => row.id === sectionId) ?? null);},
       async listPlans(book: string, request?: ReaderPageRequest) {checkBook(book); return page(state.plans, request);},
-      async listChecks(book: string, request?: ReaderPageRequest) {checkBook(book); return page<ReaderCheck>([], request);},
+      async listChecks(book: string, request?: ReaderPageRequest) {checkBook(book); return page(state.checks, request);},
       async listProgress(book: string, request?: ReaderPageRequest) {checkBook(book); return page(state.progress, request);},
       async listLayers(book: string, sectionId: string, request?: ReaderPageRequest) {
         checkBook(book);
@@ -110,6 +118,23 @@ function fixture() {
     },
     liveReader: {
       async book(book: string) {checkBook(book); state.refreshes.push(book); return structuredClone(state.refreshed);},
+      async section(book: LiveReadingBook, selected: {id: string}): Promise<SectionContent> {
+        checkBook(book.id);
+        const parse = (body: string): ReadingBlocksContent => {
+          const builder = new DocumentBuilder('markdown');
+          buildMarkdown(body, builder);
+          const document = builder.finish();
+          return {blocks: document.sections.flatMap(row => row.blocks), macros: document.macros, assets: document.assets,
+            figures: new Map(), unplacedFigures: []};
+        };
+        const content: SectionContent = {original: parse(state.sections.find(row => row.id === selected.id)?.body ?? ''),
+          references: {names: new Map(), sections: new Map()}};
+        for (const layer of state.layers.filter(row => row.section_id === selected.id && !row.cleared)) {
+          content[layer.layer] = {...parse(layer.body), claude: true, writtenAt: null, stale: layer.stale, citations: []};
+        }
+        state.afterSectionRead?.();
+        return content;
+      },
       async saveProgress(book: string, change: ProgressChange): Promise<ReadingProgress> {
         checkBook(book);
         assert.ok(state.sections.some(section => section.id === change.sectionId));
@@ -138,6 +163,8 @@ function storage(fault?: 'get' | 'set') {
   const failures: string[] = [];
   return {
     entries, failures,
+    get length() {return entries.size;},
+    key(index: number) {return [...entries.keys()][index] ?? null;},
     getItem(key: string) {
       if (fault === 'get') {
         failures.push('SecurityError');
@@ -161,12 +188,13 @@ export type PlanDataTestStorage = ReturnType<typeof storage>;
 type PlanData = typeof import('../../../../src/features/reader/plan/planData');
 
 export function registerPlanDataCases(test: (name: string, run: () => Promise<void>) => unknown, data: PlanData,
-  install: (fixture: PlanDataFixture, storage: PlanDataTestStorage) => void) {
+  install: (fixture: PlanDataFixture, storage: PlanDataTestStorage, shared?: PlanDataTestStorage) => void) {
   function setup(fault?: 'get' | 'set') {
     const model = fixture();
     const session = storage(fault);
-    install(model, session);
-    return {model, session};
+    const shared = storage(fault);
+    install(model, session, shared);
+    return {model, session, shared};
   }
 
   async function finish(model: PlanDataFixture, sectionId: string, blockId: string | null, layer: ReadingLayer = 'original') {
@@ -530,10 +558,185 @@ export function registerPlanDataCases(test: (name: string, run: () => Promise<vo
     assert.equal(other.model.state.commands.length, 0);
     assert.equal(other.model.state.plans[0].blocks[0].state, 'doing');
 
-    install(original.model, original.session);
+    install(original.model, original.session, original.shared);
     await data.saveCrashPlanReading(bookId, planId, change, intent);
     assert.equal(original.model.state.plans[0].blocks[0].state, 'done');
     assert.equal(original.model.state.commands.length, 1);
     assert.equal(other.model.state.plans[0].blocks[0].state, 'doing');
+  });
+
+  test('finishing group members in independent reader tabs persists the whole group Done', async () => {
+    const {model, session: firstTab} = setup();
+    const shared = storage();
+    install(model, firstTab, shared);
+    const {state} = model;
+    state.sections.push(section(sectionB, 'Second', {ord: 2}));
+    state.plans[0].blocks = [{...block(blockA, sectionA, 'doing'), section_ids: [sectionA, sectionB], minutes: 40}];
+    await finish(model, sectionA, blockA);
+    assert.equal(state.plans[0].blocks[0].state, 'doing');
+
+    const secondTab = storage();
+    install(model, secondTab, shared);
+    await finish(model, sectionB, blockA);
+    assert.equal(state.progress.filter(row => row.status === 'done').length, 2);
+    assert.equal(state.plans[0].blocks[0].state, 'done');
+    assert.equal(state.committed.length, 1);
+    assert.equal(state.progress.reduce((seconds, row) => seconds + row.seconds_read, 0), 30);
+
+    install(model, storage(), shared);
+    const reopened = await data.loadCrashPlanData(model.cached);
+    assert.equal(reopened.plans[0].blocks[0].state, 'done');
+  });
+
+  test('Replan transfers grouped elapsed reading to its new replacement and accepts an already-open reading finish', async () => {
+    const {model} = setup();
+    const {state} = model;
+    state.sections[0].minutes = {original: 8};
+    state.sections.push(section(sectionB, 'Second', {ord: 2, minutes: {original: 8}}));
+    state.plans[0].blocks = [{...block(blockA, sectionA, 'doing'), section_ids: [sectionA, sectionB], minutes: 16}];
+    const change: ProgressChange = {sectionId: sectionA, layer: 'original', seconds: 300, finished: false};
+    data.rememberCrashPlanReading(bookId, planId, blockA, change);
+    await model.liveReader.saveProgress(bookId, change);
+    const loaded = await data.loadCrashPlanData(model.cached);
+    const nowMs = Date.parse('2026-12-31T11:57:00Z');
+    const blocks = replanBlocks({plan: loaded.plans[0], sections: loaded.sections,
+      progress: loaded.planProgress, nowMs});
+    assert.deepEqual(blocks.map(row => [row.section_ids, row.minutes, row.state]), [[[sectionA], 3, 'doing']]);
+    assert.notEqual(blocks[0].id, blockA);
+    await data.updateCrashPlan(loaded.plans[0], {blocks});
+
+    const reopened = await data.loadCrashPlanData(model.cached);
+    assert.deepEqual(reopened.planProgress.map(row => [row.blockId, row.sectionId, row.seconds]), [[blocks[0].id, sectionA, 300]]);
+    assert.deepEqual(replanBlocks({plan: reopened.plans[0], sections: reopened.sections,
+      progress: reopened.planProgress, nowMs}), blocks);
+    await finish(model, sectionA, blockA);
+    assert.equal(state.plans[0].blocks[0].state, 'done');
+    assert.equal(state.progress[0].seconds_read, 315);
+  });
+
+  test('an obsolete group link cannot complete a separately scheduled review retained by Replan', async () => {
+    const {model} = setup();
+    const {state} = model;
+    state.sections[0].minutes = {original: 10};
+    state.sections.push(section(sectionB, 'Second', {ord: 2, minutes: {original: 10}}));
+    state.plans[0].blocks = [
+      {...block(blockA, sectionA, 'doing'), section_ids: [sectionA, sectionB], minutes: 20},
+      {...block(reviewB, sectionB), minutes: 10},
+    ];
+    const loaded = await data.loadCrashPlanData(model.cached);
+    const blocks = replanBlocks({plan: loaded.plans[0], sections: loaded.sections,
+      progress: loaded.planProgress, examSectionIds: [sectionB], nowMs: Date.parse('2026-12-31T11:50:00Z')});
+    assert.deepEqual(blocks.map(row => row.id), [reviewB]);
+    await data.updateCrashPlan(loaded.plans[0], {blocks});
+    await finish(model, sectionB, blockA);
+    assert.notEqual(state.plans[0].blocks[0].state, 'done');
+    assert.equal(state.committed.length, 1);
+    await finish(model, sectionB, reviewB);
+    assert.equal(state.plans[0].blocks[0].state, 'done');
+    assert.equal(state.committed.length, 2);
+  });
+
+  test('a committed replacement with a lost reply transfers elapsed credit when its exact save is recovered', async () => {
+    const {model} = setup();
+    const {state} = model;
+    state.sections[0].minutes = {original: 8};
+    state.sections.push(section(sectionB, 'Second', {ord: 2, minutes: {original: 8}}));
+    state.plans[0].blocks = [{...block(blockA, sectionA, 'doing'), section_ids: [sectionA, sectionB], minutes: 16}];
+    const change: ProgressChange = {sectionId: sectionA, layer: 'original', seconds: 300, finished: false};
+    data.rememberCrashPlanReading(bookId, planId, blockA, change);
+    await model.liveReader.saveProgress(bookId, change);
+    const loaded = await data.loadCrashPlanData(model.cached);
+    const blocks = [{...block(sectionA, sectionA, 'doing'), minutes: 3}];
+    state.loseNextPlanReply = true;
+    await assert.rejects(data.updateCrashPlan(loaded.plans[0], {blocks}), /HTTP 503 after committing/);
+    assert.equal(state.plans[0].blocks[0].id, sectionA);
+    // A separate refinement arrives before the exact retry: the receipt still proves the original replacement.
+    state.plans[0] = {...state.plans[0], blocks: [...state.plans[0].blocks, block(reviewB, sectionB)],
+      version: state.plans[0].version + 1};
+    const recovery = data.pendingCrashPlanSave(bookId);
+    assert.ok(recovery);
+    const recovered = await recovery();
+    assert.deepEqual(recovered.blocks.map(row => row.id), [sectionA, reviewB]);
+    assert.deepEqual(state.commands[0], state.commands[1]);
+    assert.equal(state.committed.length, 1);
+    const reopened = await data.loadCrashPlanData(model.cached);
+    assert.deepEqual(reopened.planProgress.map(row => [row.blockId, row.seconds]), [[sectionA, 300]]);
+    await finish(model, sectionA, blockA);
+    assert.equal(state.plans[0].blocks[0].state, 'done');
+  });
+
+  test('a rejected replacement never redirects recorded reading or a stale visit to another saved block', async () => {
+    const {model} = setup();
+    const {state} = model;
+    state.sections.push(section(sectionB, 'Second', {ord: 2}));
+    state.plans[0].blocks = [{...block(blockA, sectionA, 'doing'), section_ids: [sectionA, sectionB], minutes: 40}];
+    const change: ProgressChange = {sectionId: sectionA, layer: 'original', seconds: 300, finished: false};
+    data.rememberCrashPlanReading(bookId, planId, blockA, change);
+    await model.liveReader.saveProgress(bookId, change);
+    const loaded = await data.loadCrashPlanData(model.cached);
+    const blocks = [{...block(sectionA, sectionA, 'doing'), minutes: 15}];
+    state.plans[0].version++;
+    await assert.rejects(data.updateCrashPlan(loaded.plans[0], {blocks}), /changed on another device/);
+    const unchanged = await data.loadCrashPlanData(model.cached);
+    assert.deepEqual(unchanged.planProgress.map(row => [row.blockId, row.seconds]), [[blockA, 300]]);
+    assert.equal(state.committed.length, 0);
+
+    // A later independent edit reuses the section's usual singleton ID; the failed command cannot authorize a transfer.
+    state.plans[0] = {...state.plans[0], blocks, version: state.plans[0].version + 1};
+    const independent = await data.loadCrashPlanData(model.cached);
+    assert.ok(independent.planProgress.every(row => row.blockId !== sectionA));
+    await finish(model, sectionA, blockA);
+    assert.equal(state.plans[0].blocks[0].state, 'doing');
+    assert.equal(state.committed.length, 0);
+  });
+
+  test('reopening a stable wrong-answer link resolves the rewritten paragraph and pins that fresh document', async () => {
+    const {model} = setup();
+    const {state} = model;
+    const checkId = id(41);
+    state.plans[0].blocks[0].check_id = checkId;
+    state.checks = [{id: checkId, source_id: bookId, plan_id: planId, block_id: blockA, section_id: null, version: 1,
+      questions: [{id: 'proof', kind: 'mcq', prompt: 'Which fact?', options: ['A', 'B'], answer: 'A',
+        explanation: 'Use this paragraph.', anchor: {exact: 'A useful fact.', prefix: '', suffix: ''}}]}];
+    const layer: ReaderLayerRecord = {id: id(42), source_id: bookId, section_id: sectionA, layer: 'crash', author: 'claude',
+      body: 'An earlier paragraph.\n\nA useful fact.', cleared: false, stale: false, handoff_id: null, refs: [], version: 1};
+    state.layers = [layer];
+    const href = planParagraphPath(bookId, {planId, blockId: blockA, checkId, questionId: 'proof'});
+    const reference = planParagraphFromQuery(new URL(href, 'https://lemma.invalid').searchParams);
+    assert.ok(reference);
+    const original = await resolvePlanParagraph(model.cached, reference);
+    assert.equal(original?.query.get('anchor'), 'block-2');
+
+    // The href in the original tab stays unchanged while a different session rewrites the source.
+    layer.body = 'Inserted paragraph.\n\n' + layer.body;
+    layer.version++;
+    const reopened = await resolvePlanParagraph(model.cached, reference);
+    assert.ok(reopened);
+    assert.equal(reopened.sectionId, sectionA);
+    assert.equal(reopened.query.get('layer'), 'crash');
+    assert.equal(reopened.query.get('anchor'), 'block-3');
+    assert.equal(reopened.query.get('planId'), planId);
+    assert.equal(reopened.query.get('blockId'), blockA);
+    assert.equal(reopened.query.has('checkId'), false);
+    const target = reopened.content.crash?.blocks.find(row => row.id === reopened.query.get('anchor'));
+    assert.ok(target && target.type === 'paragraph' && target.content.some(part => part.type === 'text' && part.text === 'A useful fact.'));
+
+    layer.body = 'The tested paragraph was removed.';
+    assert.equal(await resolvePlanParagraph(model.cached, reference), null);
+    state.checks = [];
+    assert.equal(await resolvePlanParagraph(model.cached, reference), null);
+  });
+
+  test('a paragraph rewrite during destination loading is retried instead of pairing mismatched source and blocks', async () => {
+    const {model} = setup();
+    const {state} = model;
+    const checkId = id(41);
+    state.checks = [{id: checkId, source_id: bookId, plan_id: planId, block_id: blockA, section_id: null, version: 1,
+      questions: [{id: 'proof', kind: 'short', prompt: 'Which fact?', options: [], answer: 'A',
+        explanation: 'Use this paragraph.', anchor: {exact: 'A useful fact.', prefix: '', suffix: ''}}]}];
+    state.sections[0].body = 'A useful fact.';
+    state.afterSectionRead = () => {state.sections[0].body = 'The source changed.';};
+    await assert.rejects(resolvePlanParagraph(model.cached, {planId, blockId: blockA, checkId, questionId: 'proof'}),
+      /text changed while opening the paragraph/);
   });
 }

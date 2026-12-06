@@ -82,7 +82,11 @@ export function createPlanCommands({command, identity, newId}: Dependencies) {
         const [owner, key] = JSON.parse(scopedKey) as [string, string];
         if (owner !== account.key || work.reading || work.command.resource !== 'reader_plans' ||
           work.command.target.source_id !== bookId) continue;
-        return {retry: () => retry(account, key, work)};
+        const command = work.command;
+        const update = command.operation === 'update' && command.patch.blocks ? {
+          planId: command.target.id, expectedVersion: command.expectedVersion, blocks: structuredClone(command.patch.blocks),
+        } : undefined;
+        return {update, retry: () => retry(account, key, work)};
       }
       return null;
     },

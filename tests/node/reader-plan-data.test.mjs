@@ -7,10 +7,13 @@ const holderKey = 'lemma.reader.plan-data-test';
 const holder = {current: null};
 globalThis[Symbol.for(holderKey)] = holder;
 const storage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+const sharedStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 afterEach(() => {
   holder.current = null;
   if (storage) Object.defineProperty(globalThis, 'sessionStorage', storage);
   else Reflect.deleteProperty(globalThis, 'sessionStorage');
+  if (sharedStorage) Object.defineProperty(globalThis, 'localStorage', sharedStorage);
+  else Reflect.deleteProperty(globalThis, 'localStorage');
 });
 
 function boundary(path, body) {
@@ -52,7 +55,8 @@ registerHooks({resolve(specifier, context, nextResolve) {
 
 const planData = await import('../../src/features/reader/plan/planData.ts');
 const {registerPlanDataCases} = await import('../unit/reader/plan/data-fixture.ts');
-registerPlanDataCases(test, planData, (fixture, fakeStorage) => {
+registerPlanDataCases(test, planData, (fixture, fakeStorage, shared = fakeStorage) => {
   holder.current = fixture;
   Object.defineProperty(globalThis, 'sessionStorage', {value: fakeStorage, configurable: true});
+  Object.defineProperty(globalThis, 'localStorage', {value: shared, configurable: true});
 });

@@ -57,12 +57,12 @@ for (const layout of ['phone', 'wide'] as const) {
       await page.reload();
       await expect(oneAnswer.getByRole('radio', {name: 'One', exact: true})).toBeChecked();
       const paragraph = page.getByRole('link', {name: 'Read the paragraph'});
-      await expect(paragraph).toHaveAttribute('href', /layer=crash&anchor=.+/);
-      const anchor = new URLSearchParams((await paragraph.getAttribute('href'))!.split('?')[1]).get('anchor');
-      expect(anchor).toBeTruthy();
+      await expect(paragraph).toHaveAttribute('href', /checkId=.+&questionId=loop/);
+      const locator = new URLSearchParams((await paragraph.getAttribute('href'))!.split('?')[1]);
+      expect(locator.has('anchor')).toBe(false);
       await paragraph.click();
       await expect(page.getByRole('button', {name: 'Crash', exact: true})).toHaveAttribute('aria-pressed', 'true');
-      const target = page.locator(`[data-reader-anchor="${anchor}"]`).filter({hasText: crashParagraph});
+      const target = page.locator('[data-reader-anchor]').filter({hasText: crashParagraph});
       await expect(target).toBeInViewport();
       await expect(target).toBeFocused();
       await page.getByRole('link', {name: 'Crash plan'}).click();
@@ -624,7 +624,7 @@ test('finishing the next section uses its first matching block while the previou
   await expect.poll(states).toEqual(['done', 'done', 'doing']);
 });
 
-test('finishing all sections of an unchecked group saves Done before a new tab opens the plan', async ({context}) => {
+test('two independent tabs finish the sections of one unchecked group and save Done', async ({context}) => {
   const fixture = await crashPlanFixture();
   const started = testTime();
   const planId = '77777777-7777-4777-8777-000000000916';
@@ -642,18 +642,16 @@ test('finishing all sections of an unchecked group saves Done before a new tab o
   await page.getByRole('link', {name: `Next section, ${fixture.winding.title}`}).click();
   await expect.poll(() => fixture.progress.get(`${fixture.cauchy.id}:original`)?.status).toBe('done');
   expect(fixture.plans.get(planId)?.blocks[0].state).toBe('doing');
-  await expect(page.getByRole('region', {name: fixture.winding.title, exact: true})
-    .getByText(/The integral measures the accumulated change of angle/)).toBeVisible();
-  await page.getByRole('link', {name: `Next section, ${fixture.example.title}`}).click();
-  await expect.poll(() => fixture.progress.get(`${fixture.winding.id}:original`)?.status).toBe('done');
-  await expect.poll(() => fixture.plans.get(planId)?.blocks[0].state).toBe('done');
-
   const separatePage = await newReaderPage(context, fixture);
   await separatePage.clock.setFixedTime(started);
   await separatePage.goto(planUrl);
   const copiedJournal = await separatePage.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('lemma.reader.plan-reading.')));
   expect(copiedJournal).toBe(false);
-  await expect(separatePage.getByRole('region', {name: 'Study blocks'}).getByRole('listitem')).toContainText('Done');
+  await separatePage.getByRole('link', {name: `${fixture.winding.title} · Crash`, exact: true}).click();
+  await expect(separatePage.getByText(crashParagraph, {exact: true})).toBeVisible();
+  await separatePage.getByRole('link', {name: `Next section, ${fixture.example.title}`}).click();
+  await expect.poll(() => fixture.progress.get(`${fixture.winding.id}:crash`)?.status).toBe('done');
+  await expect.poll(() => fixture.plans.get(planId)?.blocks[0].state).toBe('done');
 });
 
 test('replanning uses elapsed reading only for the opened block of two reviews of the same section', async ({context}) => {
@@ -713,6 +711,49 @@ test('elapsed rereading of an already read section reduces its own plan estimate
   await expect(page.getByText('20 min left in this plan')).toBeVisible();
   await page.getByRole('button', {name: 'Replan'}).click();
   await expect.poll(() => fixture.plans.get(planId)?.blocks[0]).toMatchObject({id: 'reread-formula', minutes: 20, state: 'doing'});
+});
+
+test('replacing a partly read group retains the section credit and returns to its new block', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const started = testTime();
+  const planId = '77777777-7777-4777-8777-000000000920';
+  const oldBlockId = 'integral-reading-group';
+  for (const section of fixture.sections) {
+    section.minutes = section.id === fixture.cauchy.id ? {original: 35}
+      : section.id === fixture.formula.id ? {original: 15} : {};
+  }
+  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'skim', exam_id: null, version: 3,
+    minutes: 50, ends_at: new Date(started + 20 * 60_000).toISOString(), blocks: [{
+      id: oldBlockId, title: 'Integral reading group', section_ids: [fixture.cauchy.id, fixture.formula.id], minutes: 50, state: 'doing',
+    }]});
+  const page = await newReaderPage(context, fixture);
+  await page.clock.install({time: started});
+  await page.goto(readerUrl(fixture.ids.latex, fixture.formula.id, `?plan=1&planId=${planId}`));
+  await page.getByRole('link', {name: `${fixture.formula.title} · Original`, exact: true}).click();
+  await expect(page.getByText(/The value inside the contour can be written as an integral/)).toBeVisible();
+  await readWithClock(page, 6);
+  const progressKey = `${fixture.formula.id}:original`;
+  await expect.poll(() => fixture.progress.get(progressKey)?.seconds_read ?? 0).toBeGreaterThanOrEqual(300);
+  await page.clock.setFixedTime(started + 5 * 60_000);
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  const replan = page.getByRole('button', {name: 'Replan'});
+  await expect(page.getByText('15 min left in this plan')).toBeVisible();
+  await replan.click();
+  const blocks = () => fixture.plans.get(planId)?.blocks;
+  await expect.poll(blocks).toEqual([expect.objectContaining({section_ids: [fixture.formula.id], minutes: 10, state: 'doing'})]);
+  const replacementId = fixture.plans.get(planId)!.blocks[0].id;
+  expect(replacementId).not.toBe(oldBlockId);
+  const version = fixture.plans.get(planId)!.version;
+  await page.clock.setFixedTime(started + 10 * 60_000);
+  await replan.click();
+  await expect.poll(() => fixture.plans.get(planId)!.version).toBeGreaterThan(version);
+  expect(blocks()).toEqual([expect.objectContaining({id: replacementId, minutes: 10, state: 'doing'})]);
+
+  const back = page.getByRole('link', {name: 'Back to reading'});
+  await expect.poll(async () => new URLSearchParams((await back.getAttribute('href'))?.split('?')[1]).get('blockId')).toBe(replacementId);
+  await back.click();
+  await page.getByRole('button', {name: 'Finish section', exact: true}).click();
+  await expect.poll(blocks).toEqual([expect.objectContaining({id: replacementId, state: 'done'})]);
 });
 
 test('a mounted reader builds and opens a plan from the latest book structure', async ({context}) => {
@@ -1028,11 +1069,68 @@ test('a new check follows the revised Crash paragraph while version one is still
   await question.getByRole('button', {name: 'Check answer'}).click();
   await expect(page.getByText('Incorrect.', {exact: true})).toBeVisible();
   const paragraph = page.getByRole('link', {name: 'Read the paragraph'});
-  await expect(paragraph).toHaveAttribute('href', /layer=crash&anchor=.+/);
+  await expect(paragraph).toHaveAttribute('href', /checkId=.+&questionId=loop/);
   await paragraph.click();
   await expect(page.getByText(inserted, {exact: true})).toBeVisible();
   await expect(target).toBeFocused();
+  const revisedAnchor = await target.getAttribute('data-reader-anchor');
+  expect(revisedAnchor).toBeTruthy();
+  expect(revisedAnchor).not.toBe(oldAnchor);
+
+  const layers = page.getByRole('group', {name: 'Reading layer'});
+  await layers.getByRole('button', {name: 'Original', exact: true}).click();
+  await expect(layers.getByRole('button', {name: 'Original', exact: true})).toHaveAttribute('aria-pressed', 'true');
+  await layers.getByRole('button', {name: 'Crash', exact: true}).click();
+  await expect(page.getByText(inserted, {exact: true})).toBeVisible();
+  await expect(target).toHaveAttribute('data-reader-anchor', revisedAnchor!);
+});
+
+test('a quick-check link opened in a new tab resolves a moved paragraph and refuses removed text', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const started = testTime();
+  const planId = '77777777-7777-4777-8777-000000000919';
+  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'exam', exam_id: fixture.exam.id, version: 3,
+    minutes: 120, ends_at: new Date(started + 120 * 60_000).toISOString(), blocks: [{
+      id: fixture.winding.id, title: fixture.winding.title, section_ids: [fixture.winding.id], minutes: 45, state: 'doing',
+    }]});
+  fixture.attachCheck(planId);
+  // Install the fixture at context scope so the actual modified click has authentication and API routes from its first request.
+  await fixture.install(context);
+  const page = await context.newPage();
+  await page.clock.setFixedTime(started);
+  await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id, `?layer=crash&planId=${planId}`));
+  const original = page.locator('[data-reader-anchor]').filter({hasText: crashParagraph});
+  await expect(original).toBeVisible();
+  const oldAnchor = await original.getAttribute('data-reader-anchor');
+  expect(oldAnchor).toBeTruthy();
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  const question = page.getByRole('group', {name: checkPrompts.one});
+  await question.getByRole('radio', {name: 'One', exact: true}).check();
+  await question.getByRole('button', {name: 'Check answer'}).click();
+  const paragraph = page.getByRole('link', {name: 'Read the paragraph'});
+  await expect(paragraph).toHaveAttribute('href', /checkId=.+&questionId=loop/);
+  const revisedIntro = 'Begin by checking the contour orientation.';
+  fixture.prependCrashParagraph(revisedIntro);
+
+  const tabReady = context.waitForEvent('page');
+  await paragraph.click({modifiers: ['ControlOrMeta']});
+  const tab = await tabReady;
+  await tab.bringToFront();
+  const target = tab.locator('[data-reader-anchor]').filter({hasText: crashParagraph});
+  await expect(tab.getByText(revisedIntro, {exact: true})).toBeVisible();
+  await expect(target).toBeFocused();
   expect(await target.getAttribute('data-reader-anchor')).not.toBe(oldAnchor);
+  const stableUrl = tab.url();
+  await tab.getByRole('group', {name: 'Reading layer'}).getByRole('button', {name: 'Original', exact: true}).click();
+  await expect(tab.getByRole('button', {name: 'Original', exact: true})).toHaveAttribute('aria-pressed', 'true');
+  expect(new URLSearchParams(new URL(tab.url()).hash.split('?')[1]).has('checkId')).toBe(false);
+
+  fixture.replaceCrashBody('The earlier quick-check passage was removed.');
+  await tab.goto(stableUrl);
+  await expect(tab.getByRole('alert')).toContainText('This paragraph is no longer available');
+  await expect(tab.getByRole('button', {name: 'Try again'})).toBeVisible();
+  await expect(tab.getByRole('link', {name: 'Back to crash plan'})).toBeVisible();
+  await expect(tab.locator('.reader-view')).toHaveCount(0);
 });
 
 test('a check attached between snapshot reads cannot be bypassed as an unchecked block', async ({context}) => {

@@ -4,19 +4,19 @@ import {Link, useLocation, useNavigate, useNavigationType} from 'react-router';
 import {ChevronLeft, Clock3} from 'lucide-react';
 import {LemmaError} from '../../../data/api';
 import type {ReaderCheckAnswer, ReaderPlan, ReaderPlanBlock} from '../../../data/reader';
-import {liveReader, type LiveReadingBook} from '../shared/liveReader';
+import type {LiveReadingBook} from '../shared/liveReader';
 import {LAYER_TITLE, readingProgressKey, sectionPath, type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
 import {
   applyPlanProgress, buildPlanBlocks, currentPlanBlock, planBudget, planReadingBlock, planReadingLayer, replanBlocks, type PlanSection,
 } from './planner';
 import {
-  completeCrashPlanBlock, createCrashPlan, loadCrashPlanAnswers, loadCrashPlanData, loadCrashPlanQuoteSources, pendingCrashPlanAnswer,
+  completeCrashPlanBlock, crashPlanReplacements, createCrashPlan, loadCrashPlanAnswers, loadCrashPlanData, pendingCrashPlanAnswer,
   pendingCrashPlanSave, saveCrashPlanAnswer, updateCrashPlan,
 } from './planData';
 import {isUncertainPlanSave, PlanSaveConflictError} from './planCommands';
-import {canRefreshBookStructure, resolvePlanNavigation, type PlanReadingContext} from './planNavigation';
+import {canRefreshBookStructure, planParagraphPath, resolvePlanNavigation, type PlanReadingContext} from './planNavigation';
 import {QuickCheck} from './QuickCheck';
-import {blockHasQuickCheck, cacheCheckAnswer, checkForPlanBlock, isQuickCheckComplete, makeCheckParagraphLinks} from './quickCheckModel';
+import {blockHasQuickCheck, cacheCheckAnswer, checkForPlanBlock, isQuickCheckComplete} from './quickCheckModel';
 import './plan.css';
 
 type CrashPlanData = Awaited<ReturnType<typeof loadCrashPlanData>>;
@@ -266,7 +266,8 @@ export function PlanPage({book, owner, returnTo, returnSectionId}: {
       queryClient.setQueryData<CrashPlanData>(dataKey, current => {
         const observed = current?.plans.find(row => row.id === saved.id);
         if (!current || (observed && observed.version > saved.version)) return current;
-        return {...current, plans: [...current.plans.filter(row => row.id !== saved.id), saved]};
+        return {...current, plans: [...current.plans.filter(row => row.id !== saved.id), saved],
+          replacements: [...current.replacements.filter(row => row.planId !== saved.id), ...crashPlanReplacements(saved)]};
       });
       if (mounted.current) {
         setFailedWrite(null);
@@ -318,27 +319,6 @@ export function PlanPage({book, owner, returnTo, returnSectionId}: {
   const answers = useQuery({queryKey: answerKey, enabled: !!check && !creating,
     staleTime: 0, refetchOnMount: 'always',
     queryFn: () => loadCrashPlanAnswers(book.id, check!.id)});
-  const paragraphs = useQuery({
-    queryKey: [...dataKey, 'check-paragraphs', check?.id, check?.version, selected?.section_ids], enabled: !!check && !creating,
-    staleTime: 0, refetchOnMount: 'always',
-    queryFn: async () => {
-      const sources = book.sections.filter(section => selected?.section_ids.includes(section.id));
-      const content = await Promise.all(sources.map(async section => {
-        const [layers, source] = await Promise.all([
-          queryClient.fetchQuery({queryKey: [...bookKey, 'section', section.id, book.structureVersion],
-            queryFn: () => liveReader.section(book, section), staleTime: 0}),
-          loadCrashPlanQuoteSources(book.id, section.id),
-        ]);
-        return (['original', 'crash', 'explained'] as const).flatMap(layer => {
-          const blocks = layers[layer]?.blocks;
-          return blocks ? [{sectionId: section.id, layer, blocks, source: source[layer]}] : [];
-        });
-      }));
-      const first = selected?.section_ids[0];
-      const section = first ? sections.get(first) : undefined;
-      return makeCheckParagraphLinks(book.id, content.flat(), section ? planReadingLayer(section)?.layer : undefined);
-    },
-  });
 
   const isAnswered = isQuickCheckComplete(check, answers.data, answerWrites > 0 || answers.isFetching || answers.isError);
 
@@ -423,7 +403,11 @@ export function PlanPage({book, owner, returnTo, returnSectionId}: {
   if (showingPlan) {
     const query = new URLSearchParams(search);
     const boundBlock = requested === plan.id ? query.get('blockId') : null;
-    const returnBlock = boundBlock ?? (returnSectionId ? planReadingBlock(blocks, returnSectionId)?.id : undefined);
+    const replacement = boundBlock && !blocks.some(block => block.id === boundBlock) && data?.replacements.find(row =>
+      row.planId === plan.id && row.previousBlockId === boundBlock && row.sectionId === returnSectionId &&
+      blocks.some(block => block.id === row.blockId && block.section_ids.length === 1 && block.section_ids[0] === row.sectionId));
+    const returnBlock = (replacement ? replacement.blockId : boundBlock) ??
+      (returnSectionId ? planReadingBlock(blocks, returnSectionId)?.id : undefined);
     query.delete('plan');
     query.set('planId', plan.id);
     if (returnBlock) query.set('blockId', returnBlock);
@@ -498,14 +482,9 @@ export function PlanPage({book, owner, returnTo, returnSectionId}: {
                   const pending = pendingCrashPlanAnswer(book.id, check.id, questionId);
                   return pending && {answer: pending.answer, retry: () => saveAnswer(questionId, pending.answer, pending.retry)};
                 }}
-                paragraphLink={question => {
-                  const link = paragraphs.data?.(question);
-                  return link ? withPlan(link, plan.id, selected.id) : null;
-                }} onFollowParagraph={async question => {
-                  const fresh = await paragraphs.refetch();
-                  const link = !fresh.isError && fresh.data?.(question);
-                  return link ? withPlan(link, plan.id, selected.id) : null;
-                }}/>
+                paragraphLink={question => planParagraphPath(book.id, {
+                  planId: plan.id, blockId: selected.id, checkId: check.id, questionId: question.id,
+                })}/>
                 : !answers.isError && <p role="status">Opening quick check…</p>}</>
                 : selected.check_id ? <p role="status">This block’s quick check is still loading.{' '}
                     <button type="button" className="reader-control" disabled={dataQuery.isFetching}

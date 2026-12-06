@@ -26,3 +26,29 @@ it('matches plural numbered section references and keeps each dotted label whole
   expect(examReading('Review section 2.1.3', [{...sections[1], title: 'Section 2.1'}])).toEqual([]);
   expect(examReading('Version 2.1 and dissection 2.2')).toEqual([]);
 });
+
+it('recognizes Roman chapters and labels saved with a section sign', () => {
+  const book = [
+    {...sections[0], title: 'Chapter III', label: 'III'},
+    {...sections[1], title: 'Chapter IV', label: 'IV'},
+    {...sections[2], title: 'Section 1.2', label: '§1.2'},
+  ];
+  expect(examReading('Study Chapter IV.', book)).toEqual(['energy']);
+  expect(examReading('Study Chapter III and IV.', book)).toEqual(['dense', 'energy']);
+  expect(examReading('Use Section1.2.', book)).toEqual(['power']);
+  expect(examReading('Study Chapter IV.a.', book)).toEqual([]);
+});
+
+it('follows an explicit section reference and prefers longer matching titles at the same occurrence', () => {
+  const book = [
+    {...sections[0], title: 'Groups'},
+    {...sections[1], title: 'Symmetry groups', anchor: 'sec:symmetry'},
+    {...sections[2], title: 'Matrices'},
+  ];
+  const explicit = [{key: 'groups', title: 'Symmetry groups', section: 'sec:symmetry', marks: 10}];
+  expect(examSectionIds(book, explicit, 'book')).toEqual(['energy']);
+  expect(examReading('Review Symmetry groups and Matrices.', book)).toEqual(['energy', 'power']);
+  expect(examReading('Review Groups, then Symmetry groups.', book)).toEqual(['dense', 'energy']);
+  expect(buildPlanBlocks({sections: book, minutes: 10, examSectionIds: examReading('Review Symmetry groups', book)})
+    .map(row => row.id)).toEqual(['energy']);
+});

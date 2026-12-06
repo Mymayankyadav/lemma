@@ -1,3 +1,4 @@
+import {lexer, walkTokens} from 'marked';
 import type {ReaderCheck, ReaderCheckAnswer, ReaderPlan, ReaderPlanBlock, ReaderQuestion, ReaderQuoteAnchor} from '../../../data/reader';
 import type {ReaderBlock} from '../../../reader/doc';
 import {DocumentBuilder, plainText} from '../../../reader/doc/document';
@@ -90,6 +91,7 @@ function indexSection({sectionId, blocks, layer = 'original', source}: CheckSect
 }
 
 type IndexedSection = ReturnType<typeof indexSection>;
+type SourceSection = IndexedSection & {definitions: ReadonlyMap<string, string>};
 type Hit = {sectionId: string; layer: ReadingLayer; block: ReaderBlock; atOffset: boolean};
 
 function utf16Index(text: string, offset: number | undefined) {
@@ -176,8 +178,26 @@ function sourceQuoteBlocks(source: string) {
   return blocks;
 }
 
-function sourceQuoteText(source: string) {
-  return source ? indexSection({sectionId: 'quote', blocks: sourceQuoteBlocks(source)}).body : '';
+function referenceDefinitions(source?: string) {
+  const definitions = new Map<string, string>();
+  if (source?.includes(']:')) {
+    walkTokens(lexer(source, {gfm: true}), token => {
+      if (token.type === 'def' && !token.tag.startsWith('^')) definitions.set(token.tag, token.raw.trim());
+    });
+  }
+  return definitions;
+}
+
+function sourceQuoteText(source: string, definitions: ReadonlyMap<string, string>) {
+  if (!source) return '';
+  let inherited: string[] = [];
+  if (definitions.size && source.includes('[')) {
+    const local = referenceDefinitions(source);
+    inherited = [...definitions].filter(([tag]) => !local.has(tag)).map(([, text]) => text);
+  }
+  // Supply the document's definitions to the parser and exclude the added definition blocks from the quote.
+  const blocks = sourceQuoteBlocks([...inherited, source].join('\n\n')).slice(inherited.length);
+  return indexSection({sectionId: 'quote', blocks}).body;
 }
 
 function contextMatches(before: string, after: string, prefix: string, suffix: string) {
@@ -185,19 +205,19 @@ function contextMatches(before: string, after: string, prefix: string, suffix: s
 }
 
 /** Map Unicode positions in the connector's raw body to a rendered paragraph. */
-function* sourceOffsetHits(sections: readonly IndexedSection[], quote: ReaderQuoteAnchor): Generator<Hit> {
+function* sourceOffsetHits(sections: readonly SourceSection[], quote: ReaderQuoteAnchor): Generator<Hit> {
   if (quote.start === undefined) return;
   const exact = normalized(quote.exact);
   const prefix = normalized(quote.prefix);
   const suffix = normalized(quote.suffix);
-  const renderedExact = sourceQuoteText(quote.exact);
   for (const section of sections) {
-    const {source, sectionId, layer} = section;
+    const {source, sectionId, layer, definitions} = section;
     if (source === undefined) continue;
     const start = utf16Index(source, quote.start);
     const end = utf16Index(source, quote.end);
     if (start === undefined || end === undefined || end < start) continue;
-    if (exact && sourceQuoteText(source.slice(start, end)) !== renderedExact) continue;
+    const renderedRange = sourceQuoteText(source.slice(start, end), definitions);
+    if (exact && renderedRange !== sourceQuoteText(quote.exact, definitions)) continue;
     let marker = '\uFDD0position\uFDEF';
     while (source.includes(marker)) marker += '\uFDEF';
     const original = indexSection({sectionId, blocks: sourceQuoteBlocks(source)});
@@ -208,9 +228,10 @@ function* sourceOffsetHits(sections: readonly IndexedSection[], quote: ReaderQuo
     if (offset < 0 || normalized(marked.body.replace(marker, '')) !== original.body) {
       // Opening list and quotation delimiters can change meaning when preceded by a marker.
       // The independently rendered parts establish the boundary when they reconstruct the full text.
-      const before = sourceQuoteText(source.slice(0, start));
-      const after = sourceQuoteText(source.slice(end));
-      if (!renderedExact || [before, renderedExact, after].filter(Boolean).join(' ') !== original.body) continue;
+      if (exact && !renderedRange) continue;
+      const before = sourceQuoteText(source.slice(0, start), definitions);
+      const after = sourceQuoteText(source.slice(renderedRange ? end : start), definitions);
+      if ([before, renderedRange, after].filter(Boolean).join(' ') !== original.body) continue;
       indexed = original;
       offset = before ? before.length + 1 : 0;
       afterMarker = offset;
@@ -218,9 +239,9 @@ function* sourceOffsetHits(sections: readonly IndexedSection[], quote: ReaderQuo
     // An unchanged quote can occupy the old offset after a different paragraph moves there.
     if (!contextMatches(source.slice(0, start), source.slice(end), prefix, suffix)) {
       const after = normalized(indexed.body.slice(afterMarker));
-      if (!renderedExact || !after.startsWith(renderedExact) ||
-        !contextMatches(indexed.body.slice(0, offset), after.slice(renderedExact.length),
-          sourceQuoteText(quote.prefix) || prefix, sourceQuoteText(quote.suffix) || suffix)) continue;
+      if ((exact && !renderedRange) || !after.startsWith(renderedRange) ||
+        !contextMatches(indexed.body.slice(0, offset), after.slice(renderedRange.length),
+          sourceQuoteText(quote.prefix, definitions) || prefix, sourceQuoteText(quote.suffix, definitions) || suffix)) continue;
     }
     const text = (indexed: IndexedSection, span: Span) => normalized(indexed.body.slice(span.index, span.end).replace(marker, ''));
     const selected = indexed.spans.find(span => offset >= span.index && offset < span.end);
@@ -238,9 +259,13 @@ function* sourceOffsetHits(sections: readonly IndexedSection[], quote: ReaderQuo
   }
 }
 
+function* renderedQuoteHits(quotes: readonly {section: IndexedSection; quote: ReaderQuoteAnchor}[], contextual = true) {
+  for (const {section, quote} of quotes) yield* quoteHits([section], contextual ? quote : {...quote, prefix: '', suffix: ''});
+}
+
 /** Resolve a stored quote to the same block anchor the ordinary reading view renders. */
 export function makeCheckParagraphLinks(bookId: string, sections: readonly CheckSection[], preferredLayer: ReadingLayer = 'original') {
-  const indexed = sections.map(indexSection);
+  const indexed = sections.map(section => ({...indexSection(section), definitions: referenceDefinitions(section.source)}));
   return ({anchor}: ReaderQuestion) => {
     const link = (hit: Hit | undefined) => hit
       ? sectionPath(bookId, {sectionId: hit.sectionId, anchor: hit.block.id}, hit.layer)
@@ -250,16 +275,18 @@ export function makeCheckParagraphLinks(bookId: string, sections: readonly Check
     if (!normalized(anchor.exact)) return link(bestHit(positionHits(indexed, anchor), preferredLayer, anchor.page).hit);
     const contextual = bestHit(quoteHits(indexed, anchor), preferredLayer, anchor.page);
     if (contextual.found) return link(contextual.hit);
-    const rendered = {
-      exact: sourceQuoteText(anchor.exact), prefix: sourceQuoteText(anchor.prefix), suffix: sourceQuoteText(anchor.suffix),
+    const rendered = indexed.map(section => ({section, quote: {
+      exact: sourceQuoteText(anchor.exact, section.definitions),
+      prefix: sourceQuoteText(anchor.prefix, section.definitions),
+      suffix: sourceQuoteText(anchor.suffix, section.definitions),
       page: anchor.page,
-    };
+    }}));
     // Without a source-position match, rendered text still needs a unique contextual match.
-    const renderedContext = bestHit(quoteHits(indexed, rendered), preferredLayer, anchor.page);
+    const renderedContext = bestHit(renderedQuoteHits(rendered), preferredLayer, anchor.page);
     if (renderedContext.found) return link(renderedContext.hit);
     // The source can change around an intact quote. Require a uniquely located paragraph.
     const raw = bestHit(quoteHits(indexed, {...anchor, prefix: '', suffix: ''}), preferredLayer, anchor.page);
     if (raw.found) return link(raw.hit);
-    return link(bestHit(quoteHits(indexed, {...rendered, prefix: '', suffix: ''}), preferredLayer, anchor.page).hit);
+    return link(bestHit(renderedQuoteHits(rendered, false), preferredLayer, anchor.page).hit);
   };
 }

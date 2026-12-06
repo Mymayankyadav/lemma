@@ -1,6 +1,6 @@
-import type {Page, Route} from '@playwright/test';
+import type {Route} from '@playwright/test';
 import type {ReaderCheck, ReaderCheckAnswer, ReaderCommand, ReaderLayerRecord, ReaderPlan, ReaderReceipt} from '../../../src/data/reader';
-import {readerFixture} from './fixture';
+import {readerFixture, type ReaderFixtureSurface} from './fixture';
 
 const id = (n: number) => '77777777-7777-4777-8777-' + String(n).padStart(12, '0');
 export const crashParagraph = 'A closed contour traversed twice adds its turn count on each pass.';
@@ -80,12 +80,16 @@ export async function crashPlanFixture({
     plans.set(plan.id, {...plan, version: nextVersion++, blocks: plan.blocks.map(row => row.id === block.id ? {...row, check_id: check.id} : row)});
   }
 
-  function prependCrashParagraph(text: string) {
-    crashLayer = {...crashLayer, version: crashLayer.version + 1, body: text + '\n\n' + crashLayer.body};
+  function replaceCrashBody(body: string) {
+    crashLayer = {...crashLayer, version: crashLayer.version + 1, body};
     return crashLayer.version;
   }
 
-  async function install(page: Page) {
+  function prependCrashParagraph(text: string) {
+    return replaceCrashBody(text + '\n\n' + crashLayer.body);
+  }
+
+  async function install(page: ReaderFixtureSurface) {
     await book.install(page);
     await page.route('**/rest/v1/**', async route => {
       const request = route.request();
@@ -166,5 +170,6 @@ export async function crashPlanFixture({
     });
   }
 
-  return {...book, sections, formula, theorem, exam, plans, answers, writes, layerReads, attachCheck, prependCrashParagraph, install};
+  return {...book, sections, formula, theorem, exam, plans, answers, writes, layerReads, attachCheck, replaceCrashBody,
+    prependCrashParagraph, install};
 }

@@ -269,8 +269,11 @@ test('replan can replace an unchecked group with a fitting exam section without 
   const sections = [section(1, {minutes: {original: 8}}), section(2, {minutes: {original: 8}})];
   const grouped = {id: id(1), title: 'Both sections', section_ids: [id(1), id(2)], minutes: 16, state: 'todo'};
   const original = plan([grouped]);
-  const revised = replanBlocks({sections, plan: original, nowMs: now + 110 * 60_000, examSectionIds: [id(1)]});
-  assert.deepEqual(revised.map(block => [block.id, block.section_ids, block.minutes, block.state]), [[id(1), [id(1)], 8, 'todo']]);
+  const replanTime = now + 110 * 60_000;
+  const revised = replanBlocks({sections, plan: original, nowMs: replanTime, examSectionIds: [id(1)]});
+  const replacementId = 'replan:' + JSON.stringify([id(1), grouped.id, replanTime]);
+  assert.deepEqual(revised.map(block => [block.id, block.section_ids, block.minutes, block.state]), [[replacementId, [id(1)], 8, 'todo']]);
+  assert.notEqual(revised[0].id, grouped.id, 'a replacement must not reuse its removed group identity');
   const enoughTime = replanBlocks({sections, plan: original, nowMs: now, examSectionIds: [id(1)]});
   assert.equal(new Set(enoughTime.map(block => block.id)).size, enoughTime.length);
   assert.deepEqual(enoughTime[0].section_ids, grouped.section_ids);
@@ -730,4 +733,75 @@ test('numbered exam references handle punctuation, plural lists, and exact dotte
   assert.deepEqual(named('Version 2.1 and dissection 2.2'), []);
   assert.deepEqual(buildPlanBlocks({sections, minutes: 10}).map(block => block.id), [id(1)]);
   assert.deepEqual(buildPlanBlocks({sections, minutes: 10, examSectionIds: prioritized}).map(block => block.id), [id(2)]);
+});
+
+test('raw Markdown reference-link quotes and context resolve using definitions in their source document', () => {
+  const linkFor = source => {
+    const builder = new DocumentBuilder('markdown');
+    buildMarkdown(source, builder);
+    return makeCheckParagraphLinks(id(90), [{sectionId: id(1), source,
+      blocks: builder.finish().sections.flatMap(section => section.blocks)}]);
+  };
+  for (const [exact, definition] of [
+    ['Read [the proof][proof].', '[proof]: https://example.invalid/proof'],
+    ['Read [the proof][].', '[the proof]: https://example.invalid/proof'],
+    ['Read [the proof].', '[the proof]: https://example.invalid/proof'],
+  ]) {
+    assert.equal(linkFor(exact + '\n\n' + definition)(question('mcq', 'A', {exact, prefix: '', suffix: ''})),
+      `/read/${id(90)}/${id(1)}?layer=original&anchor=block-1`);
+  }
+  const link = linkFor('Use [Case A][case]. A useful fact.\n\nUse [Case B][case]. A useful fact.\n\n[case]: https://example.invalid/case');
+  assert.equal(link(question('mcq', 'A', {exact: 'A useful fact.', prefix: 'Use [Case B][case].', suffix: ''})),
+    `/read/${id(90)}/${id(1)}?layer=original&anchor=block-2`);
+});
+
+test('blank-exact positional anchors resolve paragraphs beginning at Markdown list and quotation delimiters', () => {
+  for (const [before, selected] of [
+    ['- First fact.\n', '- Second fact.'],
+    ['1. First fact.\n', '2. Second fact.'],
+    ['> First fact.\n>\n', '> Second fact.'],
+  ]) {
+    const source = before + selected;
+    const builder = new DocumentBuilder('markdown');
+    buildMarkdown(source, builder);
+    const blocks = builder.finish().sections.flatMap(section => section.blocks);
+    const targetParagraph = entries => {
+      for (const entry of entries) {
+        if (entry.type === 'paragraph' && entry.content?.some(part => part.text === 'Second fact.')) return entry.id;
+        const nested = targetParagraph(entry.type === 'list' ? entry.items.flat() : entry.blocks ?? []);
+        if (nested) return nested;
+      }
+    };
+    const expected = targetParagraph(blocks);
+    assert.ok(expected, 'the actual reader parser produces the second paragraph');
+    const link = makeCheckParagraphLinks(id(90), [{sectionId: id(1), source, blocks}]);
+    assert.equal(link(question('mcq', 'A', {exact: '', prefix: '', suffix: '', start: [...before].length,
+      end: [...source].length})), `/read/${id(90)}/${id(1)}?layer=original&anchor=${expected}`);
+  }
+});
+
+test('exam chapter labels accept Roman punctuation and section-sign labels', () => {
+  const sections = [section(1, {title: 'Dense material', label: 'III', minutes: {original: 10}, theoremCount: 8}),
+    section(2, {title: 'Named chapter', label: 'IV', minutes: {original: 10}}),
+    section(3, {title: 'Named section', label: '§1.2', minutes: {original: 10}})];
+  const named = title => examSectionIds(sections, [{key: 'exercise', title, marks: 10}], id(90));
+  assert.deepEqual(named('Study Chapter IV.'), [id(2)]);
+  assert.deepEqual(named('Study Section 1.2.'), [id(3)]);
+  assert.deepEqual(named('Study Chapter III and IV.'), [id(1), id(2)]);
+  assert.deepEqual(named('Study Chapter IV.a.'), []);
+  assert.deepEqual(buildPlanBlocks({sections, minutes: 10, examSectionIds: named('Study Chapter IV.')})
+    .map(block => block.id), [id(2)]);
+});
+
+test('explicit exam references and specific titles do not also prioritize unrelated title substrings', () => {
+  const sections = [section(1, {title: 'Groups', minutes: {original: 8}, theoremCount: 4}),
+    section(2, {title: 'Symmetry groups', anchor: 'sec:symmetry', minutes: {original: 8}})];
+  for (const blueprint of [
+    [{key: 'exercise', title: 'Symmetry groups', section: 'sec:symmetry', marks: 10}],
+    [{key: 'exercise', title: 'Review Symmetry groups', marks: 10}],
+  ]) {
+    const named = examSectionIds(sections, blueprint, id(90));
+    assert.deepEqual(named, [id(2)]);
+    assert.deepEqual(buildPlanBlocks({sections, minutes: 8, examSectionIds: named}).map(block => block.id), [id(2)]);
+  }
 });

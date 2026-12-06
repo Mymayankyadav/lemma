@@ -1,6 +1,7 @@
 import {READER_LAYERS, type ReadingLayer} from '../shared/readingModel';
+import type {PlanBlockReplacement} from './planner';
 
-type ReadingFinish = {bookId: string; planId: string; blockId: string | null; sectionId: string; layer: ReadingLayer};
+export type ReadingFinish = {bookId: string; planId: string; blockId: string | null; sectionId: string; layer: ReadingLayer};
 type ReadingVisit = Omit<ReadingFinish, 'layer'>;
 export type Intent = ReadingFinish & {token: string; resolvedBlockId?: string};
 type ElapsedReading = ReadingFinish & {seconds: number; resolvedBlockId?: string};
@@ -175,6 +176,120 @@ export function createPlanReadingJournal(storage: JournalStorage, newToken: () =
       const journal = read(accountKey, intent.bookId);
       const pending = journal.pending.filter(entry => !sameIntent(entry, intent));
       if (pending.length !== journal.pending.length) save(accountKey, intent.bookId, {...journal, pending});
+    },
+  };
+}
+
+type SharedStorage = JournalStorage & Pick<Storage, 'key' | 'length'>;
+type SharedCompletion = Pick<ReadingFinish, 'planId' | 'sectionId' | 'layer'> & {blockId: string};
+export type ReplacementRecord = PlanBlockReplacement & {planId: string; previousVersion: number; expected: string; confirmed?: true};
+
+/** Tabs publish independent records instead of replacing a shared collection. */
+export function createSharedPlanReading(storage: SharedStorage, newToken: () => string = () => crypto.randomUUID()) {
+  const fallback = new Map<string, unknown>();
+  const ownElapsed = new Map<string, ElapsedReading>();
+  const removed = new Set<string>();
+  let writer: string | undefined;
+  const prefix = (owner: string, book: string, kind: string) => 'lemma.reader.plan-shared.v1.' + JSON.stringify([owner, book, kind]) + '.';
+
+  function write(key: string, value: unknown) {
+    storage.setItem(key, JSON.stringify(value));
+  }
+
+  function remember(key: string, value: unknown) {
+    removed.delete(key);
+    try {write(key, value); fallback.delete(key);}
+    catch {fallback.set(key, value);}
+  }
+
+  function records(owner: string, book: string, kind: string) {
+    const start = prefix(owner, book, kind);
+    const values = new Map([...fallback].filter(([key]) => key.startsWith(start)));
+    try {
+      for (let index = 0; index < storage.length; index++) {
+        const key = storage.key(index);
+        if (!key?.startsWith(start) || removed.has(key) || fallback.has(key)) continue;
+        const raw = storage.getItem(key);
+        if (raw !== null) {
+          try {values.set(key, JSON.parse(raw));}
+          catch { /* An invalid record cannot certify progress. */ }
+        }
+      }
+    } catch {
+      // Other tabs' records are unavailable while storage is blocked.
+      for (const [key, entry] of ownElapsed) if (key.startsWith(start) && !values.has(key)) values.set(key, entry);
+    }
+    return [...values.values()];
+  }
+
+  const replacementKey = (owner: string, book: string, record: ReplacementRecord) => prefix(owner, book, 'replacement') +
+    JSON.stringify([record.planId, record.previousVersion, record.previousBlockId, record.sectionId, record.blockId]);
+  const bindingKind = (visit: ReadingVisit) => 'binding.' + JSON.stringify([visit.planId, visit.blockId, visit.sectionId]);
+
+  function storedReplacement(key: string): ReplacementRecord | null {
+    const cached = fallback.get(key) as ReplacementRecord | undefined;
+    if (cached) return cached;
+    try {return JSON.parse(storage.getItem(key) ?? 'null') as ReplacementRecord | null;}
+    catch {return null;}
+  }
+
+  return {
+    observe(owner: string, reading: ReadingFinish, seconds: number) {
+      writer ??= newToken();
+      const {bookId, planId, blockId, sectionId, layer} = reading;
+      const key = prefix(owner, bookId, 'elapsed') + JSON.stringify([writer, planId, blockId, sectionId, layer]);
+      const entry = {...reading, seconds: Math.min(Number.MAX_SAFE_INTEGER, (ownElapsed.get(key)?.seconds ?? 0) + seconds)};
+      if (!Number.isSafeInteger(seconds) || seconds <= 0 || !isElapsed(entry, bookId)) return false;
+      try {
+        storage.getItem(key);
+        write(key, entry);
+      } catch {return false;}
+      ownElapsed.set(key, entry);
+      return true;
+    },
+    elapsed(owner: string, book: string) {
+      return records(owner, book, 'elapsed').filter((entry): entry is ElapsedReading => isElapsed(entry, book));
+    },
+    boundBlock(owner: string, visit: ReadingVisit) {
+      const bindings = [...new Set(records(owner, visit.bookId, bindingKind(visit)).filter(isIdentifier))];
+      return bindings.length > 1 ? null : bindings[0];
+    },
+    bind(owner: string, visit: ReadingVisit, blockId: string) {
+      remember(prefix(owner, visit.bookId, bindingKind(visit)) + JSON.stringify(blockId), blockId);
+    },
+    finish(owner: string, book: string, {planId, blockId, sectionId, layer}: SharedCompletion) {
+      remember(prefix(owner, book, 'completed') + JSON.stringify([planId, blockId, sectionId, layer]), {planId, blockId, sectionId, layer});
+    },
+    completed(owner: string, book: string) {
+      return records(owner, book, 'completed').filter((entry): entry is SharedCompletion => {
+        if (!entry || typeof entry !== 'object') return false;
+        const row = entry as Record<string, unknown>;
+        return isIdentifier(row.planId) && isIdentifier(row.blockId) && isIdentifier(row.sectionId) && READER_LAYERS.some(layer => layer === row.layer);
+      });
+    },
+    stage(owner: string, book: string, record: ReplacementRecord) {
+      const key = replacementKey(owner, book, record);
+      // Reissuing a lost response must preserve an already confirmed relationship.
+      if (!storedReplacement(key)?.confirmed) remember(key, record);
+    },
+    confirm(owner: string, book: string, record: ReplacementRecord) {
+      remember(replacementKey(owner, book, record), {...record, confirmed: true});
+    },
+    discard(owner: string, book: string, record: ReplacementRecord) {
+      const key = replacementKey(owner, book, record);
+      if (storedReplacement(key)?.confirmed) return;
+      fallback.delete(key);
+      removed.add(key);
+      try {storage.removeItem(key);}
+      catch { /* This tab will continue to ignore the rejected replacement. */ }
+    },
+    replacements(owner: string, book: string) {
+      return records(owner, book, 'replacement').filter((entry): entry is ReplacementRecord => {
+        if (!entry || typeof entry !== 'object') return false;
+        const row = entry as Record<string, unknown>;
+        return isIdentifier(row.planId) && isIdentifier(row.previousBlockId) && isIdentifier(row.sectionId) && isIdentifier(row.blockId) &&
+          Number.isSafeInteger(row.previousVersion) && typeof row.expected === 'string' && (row.confirmed === undefined || row.confirmed === true);
+      });
     },
   };
 }
