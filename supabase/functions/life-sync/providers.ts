@@ -197,9 +197,19 @@ function literalCredentialValue(text: string, match: RegExpMatchArray, position:
   if (position === 'before-label' && !quoted) return reverseLabelSeparator.test(tail);
   return quoted || position !== 'clause' || /\.$/u.test(raw) || valueContinuation.test(tail) || promptAfterValue.test(tail) || valueChannel.test(tail);
 }
+// The full matchers bind a value to its surrounding grammar. Check their
+// required words first so ordinary subjects and previews do not compile and
+// run all of the large Unicode expressions in a cold Edge worker.
+const credentialNounCue = /(?:codes?|tokens?|numbers?)\b/iu;
+const signInWords = String.raw`\b(?:sign(?:ing)?|log(?:ging)?)[ \p{Pd}]?in(?:to)?\b`;
+const signInCue = new RegExp(signInWords, 'iu');
+const authenticationCue = new RegExp(signInWords +
+  String.raw`|\b(?:authenticat|verif|confirm|validat|approv|authori[sz]|access|activat|recover|unlock|(?:sign|log)[ \t]+you\b)`, 'iu');
+const directChallengeCue = new RegExp('^\\s*(?:please\\s+)?' + directEntryVerb + '\\s+', 'iu');
 const credentialMatchers = [
-  [genericCode, 'clause'], [codeBeforeLabel, 'before-label'], [instructedChallenge, 'before-purpose'],
-  [purposeThenChallenge, 'clause'], [challengeWith, 'clause'],
+  [credentialNounCue, genericCode, 'clause'], [credentialNounCue, codeBeforeLabel, 'before-label'],
+  [authenticationCue, instructedChallenge, 'before-purpose'], [authenticationCue, purposeThenChallenge, 'clause'],
+  [authenticationCue, challengeWith, 'clause'],
 ] as const;
 const instructionClauseEnd = String.raw`(?=[ \t]*(?:[.!?;\n]|,[ \t]*(?:then|and)\b|$))`;
 // A purpose-only subject binds a complete literal value or a direct value continuation.
@@ -209,8 +219,8 @@ const bareSubjectUse = String.raw`${instructionPrelude}(?:${extendedEntryVerb}|$
 const bareSubjectValueTail = new RegExp(String.raw`^(?:[ \t]*[.!?]?[ \t]*$|[ \t]*(?:[.!?;\p{Pd}−][ \t\n]*|\s+)(?:${bareSubjectExpiry}|${bareSubjectUse}))`, 'iu');
 const bareSubjectReference = /^(?:hello|welcome|thanks?|try again|windows hello|(?:security|account|access|sign-in|login) (?:alert|notice|update|help|instructions?)|session (?:complete|ended|expired|timed out)|approved|confirmed|denied|verified|completed|rejected|updated|status updated|no action (?:needed|required))$/iu;
 function hasSubjectChallenge(subject: string, snippet: string) {
-  const named = credentialSubject.test(subject);
-  if (!named && !authenticationSubject.test(subject)) return false;
+  const named = credentialNounCue.test(subject) && credentialSubject.test(subject);
+  if (!named && !(authenticationCue.test(subject) && authenticationSubject.test(subject))) return false;
   const instruction = leadingChallenge.exec(snippet);
   if (instruction) return literalCredentialValue(snippet, instruction, 'clause');
   const bare = bareCredentialValue.exec(snippet);
@@ -301,21 +311,27 @@ function isHttpLink(value: string) {
   try {return !!new URL(value.replace(/[.,!?;]+$/, '')).hostname;}
   catch {return false;}
 }
-const hasAuthLink = (text: string) => linkInSecurityText.some(pattern =>
-  [...text.matchAll(pattern)].some(match => isHttpLink(match[1])));
+const httpLinkCue = /https?:\/\//iu;
+const linkNounCue = /(?:links?|urls?)\b/iu;
+const hasAuthLink = (text: string) => httpLinkCue.test(text) &&
+  (linkNounCue.test(text) || authenticationCue.test(text)) &&
+  linkInSecurityText.some(pattern => [...text.matchAll(pattern)].some(match => isHttpLink(match[1])));
 function hasSubjectAuthLink(subject: string, snippet: string) {
-  if (!authenticationSubject.test(subject) && !authenticationLinkSubject.test(subject)) return false;
+  if (!httpLinkCue.test(snippet)) return false;
+  if (!(authenticationCue.test(subject) && authenticationSubject.test(subject)) &&
+      !(linkNounCue.test(subject) && authenticationLinkSubject.test(subject))) return false;
   const match = subjectBoundLeadingUrl.exec(snippet) ?? subjectBoundAuthUrl.exec(snippet);
   return !!match && isHttpLink(match[1]);
 }
 function securityMessage(text: string) {
+  if (credentialReference.test(text)) return true;
   // A course identifier and a separate RSVP sign-in reminder are unrelated.
   // Bind an unlabelled token to its own authentication instruction instead.
-  const leading = standaloneChallenge.exec(text);
+  const leading = directChallengeCue.test(text) && standaloneChallenge.exec(text);
   const standaloneNumber = leading && /^\p{Nd}{5,10}$/u.test(leading[1].replace(/\.+$/, '')) &&
     /^[.!]?\s*$/.test(text.slice(leading[0].length));
-  return credentialReference.test(text) || hasAuthLink(text) || !!standaloneNumber || hasAuthRequestApproval(text) ||
-    credentialMatchers.some(([pattern, position]) =>
+  return !!standaloneNumber || hasAuthLink(text) || (signInCue.test(text) && hasAuthRequestApproval(text)) ||
+    credentialMatchers.some(([cue, pattern, position]) => cue.test(text) &&
       [...text.matchAll(pattern)].some(match => literalCredentialValue(text, match, position)));
 }
 const calendarTransition = String.raw`(?:\s+|,\s*)(?:(?:on|by|before|when\s*:|date\s*:)\s+)?(?:${isoPattern}|${writtenPattern})`;
@@ -551,7 +567,7 @@ export function indexGmail(response: unknown, now: Date): Item | null {
   const cleanSubject = safeText(subject), cleanSnippet = safeText(snippet, true);
   const sensitive = [subject, snippet, header('from')].some(value => securityMessage(safeText(value, true))) ||
     hasSubjectAuthLink(cleanSubject, cleanSnippet) || hasSubjectChallenge(cleanSubject, cleanSnippet) ||
-    (authRequestSubject.test(cleanSubject) && hasRequestApprovalValue(cleanSnippet));
+    (signInCue.test(cleanSubject) && authRequestSubject.test(cleanSubject) && hasRequestApprovalValue(cleanSnippet));
   const sender = redactMail(header('from').split('<', 1)[0], 120);
   const title = sensitive ? 'Account security message' : redactMail(subject, 240) || 'No subject';
   return {
