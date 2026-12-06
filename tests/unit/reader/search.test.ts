@@ -116,6 +116,17 @@ describe('reader search', () => {
     expect(searchSpans('It is well-defined.', 'WELL-DEFINED')).toEqual([{start: 6, end: 18}]);
   });
 
+  it('keeps raw dollar formula boundaries and finds a later valid match within the requested limit', () => {
+    const query = '\\alpha\\beta';
+    for (const source of ['$$\\alpha$$\n\n$$\\beta$$', '$\\alpha$$\\beta$', '$\\alpha$ $\\beta$', '$\\alpha$ {} $\\beta$']) {
+      expect(searchSpans(source, query)).toEqual([]);
+      const later = source + '\n\n$$\\alpha {\\beta}$$';
+      expect(searchSpans(later, query, undefined, true, 1).map(({start, end}) => later.slice(start, end))).toEqual(['\\alpha {\\beta']);
+    }
+    const mixed = 'A closed curve $\\gamma$ remains.';
+    expect(searchSpans(mixed, 'closed curve \\gamma').map(({start, end}) => mixed.slice(start, end))).toEqual(['closed curve $\\gamma']);
+  });
+
   it('ranks a precise anchor ahead of text, deduplicates the label and groups by book and section', () => {
     const exact = hit({kind: 'label', id: 'found-label', rank: 119, anchor: 'block-5'});
     const stored = hit({kind: 'label', id: 'saved', rank: 100});

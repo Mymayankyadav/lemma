@@ -108,6 +108,7 @@ it('keeps explicit TeX matches within a formula while allowing prose between inl
   const separate: ReaderBlock[] = [{type: 'equation', id: 'alpha', tex: '\\alpha'}, {type: 'equation', id: 'beta', tex: '\\beta'}];
   const scan = (blocks: ReaderBlock[], query = '\\alpha\\beta') => originalSearchHits(book, new Map([['section', {blocks}]]), query);
   expect(scan(separate)).toEqual([]);
+  expect(scan([{type: 'code', id: 'code', text: '$$\\alpha$$\n\n$$\\beta$$'}])).toEqual([]);
   expect(scan(separate, '\\alpha')[0].anchor).toBe('alpha');
   expect(scan(separate, '\\beta')[0].anchor).toBe('beta');
   expect(scan([{type: 'equation', id: 'combined', tex: '\\alpha {\\beta}'}])[0].anchor).toBe('combined');

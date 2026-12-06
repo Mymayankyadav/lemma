@@ -155,7 +155,15 @@ export function groupSearchHits(hits: readonly ReaderSearchHit[]) {
 }
 
 export function searchSpans(value: string, query: string, quote?: string, tex = isSearchTex(query), limit = 1000): SearchSpan[] {
-  const normalized = tex ? value.replace(/[\s{}$]+/gu, '') : value.replace(/\s+/gu, ' ').toLowerCase();
+  const boundaries = new Set<number>();
+  const normalized = tex ? value.replace(/[\s{}$]+/gu, (gap, offset: number) => {
+    // Keep a boundary between dollar-delimited formulas, including raw code.
+    if (gap.indexOf('$') !== gap.lastIndexOf('$')) {
+      boundaries.add(offset + gap.indexOf('$'));
+      return '\0';
+    }
+    return '';
+  }) : value.replace(/\s+/gu, ' ').toLowerCase();
   for (const term of new Set([query, quote ?? ''])) {
     const needle = tex ? normalizeSearchTex(term) : term.trim().replace(/\s+/gu, ' ').toLowerCase();
     if (!needle) continue;
@@ -170,7 +178,7 @@ export function searchSpans(value: string, query: string, quote?: string, tex = 
     let at = 0, index = 0, begin = -1;
     for (const group of value.matchAll(/\s+|[^\s]/gu)) {
       const raw = group[0];
-      const part = tex ? raw.replace(/[\s{}$]+/gu, '') : /^\s/u.test(raw) ? ' ' : raw.toLowerCase();
+      const part = tex ? boundaries.has(group.index) ? '\0' : raw.replace(/[\s{}$]+/gu, '') : /^\s/u.test(raw) ? ' ' : raw.toLowerCase();
       const after = at + part.length;
       while (matches[index] && after > matches[index].start && part) {
         if (begin < 0) begin = group.index;
