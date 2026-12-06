@@ -160,8 +160,7 @@ function sectionCitation(id: string, book: ReaderBook) {
 
 async function writtenLayer(
   row: ReaderLayerRecord, book: LiveReadingBook, section: ReadingSection, owner: string,
-  original: ReadingBlocksContent, references: SectionContent['references'],
-  figures: Parameters<typeof placeFigures>[1],
+  original: ReadingBlocksContent, figures: Parameters<typeof placeFigures>[1],
 ): Promise<WrittenLayer> {
   const [doc, writtenAt] = await Promise.all([
     markdown(row.body),
@@ -175,7 +174,7 @@ async function writtenLayer(
       const citation = ref.kind === 'page' ? pdfCitation(ref.page, section, book) : sectionCitation(ref.section_id, book);
       return citation ? [citation] : [];
     }),
-    ...placeFigures(blocks, figures, references.names, section.id, false, localReferences.names),
+    ...placeFigures(blocks, figures, localReferences.names, section.id, false),
   };
 }
 
@@ -240,10 +239,10 @@ export const liveReader = {
     const localReferences = fallback ? localDocumentReferences(fallback, section.id) : undefined;
     const original: ReadingBlocksContent = {
       blocks, macros: indexed?.document.macros ?? {}, assets: indexed?.document.assets ?? {}, localReferences,
-      ...placeFigures(blocks, figures, references.names, section.id, true, localReferences?.names),
+      ...placeFigures(blocks, figures, localReferences?.names ?? references.names, section.id, true),
     };
     const written = await Promise.all(layers.filter(layer => !layer.cleared).map(async row =>
-      [row.layer, await writtenLayer(row, book, section, identity.owner, original, references, figures)] as const));
+      [row.layer, await writtenLayer(row, book, section, identity.owner, original, figures)] as const));
     identity.verify();
     return {original, references, ...Object.fromEntries(written)};
   },

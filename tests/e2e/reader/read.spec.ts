@@ -43,6 +43,8 @@ for (const mode of modes) test.describe(mode.name, () => {
     }
     await expect(section(page).locator('.katex-mathml math').first()).toBeAttached();
     await expect(section(page).locator('.reader-equation-number').first()).toHaveText('(1.1)');
+    await expect(section(page).locator(`[data-reader-anchor="${fixture.originalEquationBlock}"]`)
+      .getByText('Original equation figure')).toBeAttached();
     await click(section(page).locator('summary'));
     await expect(section(page).getByText('A small movement', {exact: false})).toBeVisible();
     await click(section(page).getByRole('link', {name: 'Footnote 1'}));
@@ -58,6 +60,8 @@ for (const mode of modes) test.describe(mode.name, () => {
     await expect(layer(page, 'Explained')).toHaveAttribute('aria-pressed', 'true');
     await expect(section(page).getByText(/Written by Claude/)).toContainText(/2026/);
     await expect(section(page).locator('.reader-attribution time')).toHaveAttribute('datetime', '2026-12-05T10:00:00.000Z');
+    await expect(section(page).locator(`[data-reader-anchor="${fixture.originalEquationBlock}"]`)).toBeAttached();
+    await expect(section(page).getByText('Original equation figure')).toHaveCount(0);
     const figureHeading = section(page).getByRole('heading', {name: 'Moving the origin between the loops', exact: true});
     const plot = figureHeading.locator('..').getByRole('img', {name: 'The winding number'});
     await expect(plot).toBeVisible();

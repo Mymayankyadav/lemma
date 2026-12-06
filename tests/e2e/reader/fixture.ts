@@ -57,6 +57,7 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
   let commandCount = 0;
   const receipts = new Map<string, unknown>();
   const figureHeading = 'Moving the origin between the loops';
+  const originalEquationBlock = parsed.references['eq:winding'].blockId;
   const explained = {
     id: uuid(61), source_id: sourceId.latex, section_id: winding.id, layer: 'explained',
     body: [
@@ -64,6 +65,14 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
       'Stand at $z_0$ and watch a point move along the loop. Each small change in angle adds to the count.',
       localFigureAnchor ? '## ' + figureHeading : figureHeading,
       'A small move inside one region leaves the number unchanged. The count can change when the point crosses the curve.[^intuition]',
+      // Give the layer enough independently numbered blocks to reuse the original equation's ID.
+      ...(localFigureAnchor ? [
+        'The starting point can be anywhere on the curve.',
+        'The direction of travel determines the sign.',
+        'Tracing a curve twice doubles the winding number.',
+        'A curve that retraces its path has net winding number zero.',
+        'Moving the marked point can change which region contains it.',
+      ] : []),
       '[^intuition]: This explanation uses the continuous choice of an angle along the curve.',
     ].join('\n\n'),
     refs: [{kind: 'section', section_id: cauchy.id}], author: 'claude', handoff_id: uuid(62),
@@ -74,6 +83,10 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
     caption: '', author: 'claude', anchor: {
       exact: localFigureAnchor ? '#moving-the-origin-between-the-loops' : figureHeading, prefix: '', suffix: '',
     },
+  };
+  const originalFigure = {
+    ...figure, id: uuid(64), caption: 'Original equation figure',
+    anchor: {exact: 'eq:winding', prefix: '', suffix: ''},
   };
 
   async function install(page: Page) {
@@ -152,7 +165,7 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
           data = sectionId === winding.id ? [explained] : [];
           break;
         case 'reader_figures':
-          data = sectionId === winding.id ? [figure] : [];
+          data = sectionId === winding.id ? (localFigureAnchor ? [figure, originalFigure] : [figure]) : [];
           break;
         case 'reader_positions': {
           const row = positions.get(source);
@@ -178,7 +191,7 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
     });
   }
 
-  return {ids: sourceId, winding, cauchy, example, pdfSection, positions, progress, install};
+  return {ids: sourceId, winding, cauchy, example, pdfSection, originalEquationBlock, positions, progress, install};
 }
 
 function fulfillRows(route: Route, data: unknown) {
