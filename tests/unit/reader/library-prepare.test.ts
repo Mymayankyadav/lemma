@@ -34,6 +34,57 @@ vi.mock('../../../src/data/quick-captures', () => ({ getQuickCaptureApi: () => (
 beforeEach(() => { mock.deviceSession.mockReturnValue(null); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetAllMocks(); publishAuth(null); });
 
+it.each(['digital', 'scan', 'partly transcribed'])('prepares every page of a confirmed connector PDF: %s', async kind => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const partial = kind === 'partly transcribed', scan = kind === 'scan';
+  const source: LibrarySource = {
+    id: 'connector-original', projectId: path.id, path, filename: 'attached.pdf', storedName: 'connector-original.pdf',
+    title: 'Attached book', short: 'attached', pageCount: partial ? 1 : 0, hasText: partial,
+    status: partial ? 'ready' : 'extracting', sha256: null, outline: [], createdAt: '2026-12-05T00:00:00Z',
+  };
+  const transcription = { page: 1, label: '1', body: 'Chapter 1 Foundations\n\nAuthoritative transcription.' };
+  mock.liveSource.mockResolvedValue(source);
+  mock.pages.mockResolvedValue({ pageCount: source.pageCount, hasText: partial, transcribedPages: partial ? [1] : [],
+    outline: [], pages: partial ? [transcription] : [] });
+  mock.original.mockResolvedValue(new File(['Mocked at the PDF ingest boundary.'], source.filename, { type: 'application/pdf' }));
+  vi.spyOn(pdfIngest, 'ingest').mockResolvedValue({ pageCount: 2, hasText: !scan, outline: [], pages: [
+    { page: 1, label: '1', body: scan ? '' : 'Chapter 1 Foundations\n\nRaw first-page text.' },
+    { page: 2, label: '2', body: scan ? '' : 'Chapter 2 Applications\n\nTheorem 2.1 (Boundary): Every set qualifies.' },
+  ] });
+  const metadata = vi.fn(), pages = vi.fn();
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/source_pages')) {
+      pages(JSON.parse(String(init?.body)));
+      expect(new Headers(init?.headers).get('prefer')).toContain('resolution=ignore-duplicates');
+      return new Response(null, { status: 201 });
+    }
+    expect(url.searchParams.get('page_count')).toBe(`eq.${source.pageCount}`);
+    expect(url.searchParams.get('status')).toBe(`eq.${source.status}`);
+    metadata(JSON.parse(String(init?.body)));
+    return Response.json({ id: source.id });
+  } } });
+  mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
+  mock.readBook.mockResolvedValue(null);
+  mock.command.mockResolvedValue({ status: 'ok' });
+
+  await expect(prepareExisting(source, vi.fn())).resolves.toMatchObject({ sourceId: source.id, transcription: scan });
+  expect(mock.original).toHaveBeenCalledExactlyOnceWith(source);
+  expect(metadata).toHaveBeenCalledWith(expect.objectContaining({ page_count: 2, has_text: !scan,
+    ...(partial ? {} : { status: 'ready' }) }));
+  if (scan) expect(writtenSections()).toEqual([expect.objectContaining({ title: 'Original pages', page_from: 1, page_to: 2 })]);
+  else expect(writtenSections()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ title: 'Foundations' }), expect.objectContaining({ title: 'Applications' }),
+    expect.objectContaining({ title: 'Theorem 2.1 Boundary' }),
+  ]));
+  if (partial) {
+    expect(pages.mock.calls[0][0][0].body).toBe(transcription.body);
+    expect(writtenSections().find(section => section.title === 'Foundations')?.body).toContain('Authoritative transcription.');
+    expect(writtenSections().map(section => section.body).join('\n')).not.toContain('Raw first-page text.');
+  }
+});
+
 it.each(['first Read', 'new upload'])('recovers dense PDF text beyond the legacy page index on %s', async entry => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };

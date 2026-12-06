@@ -209,6 +209,10 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
   // A retry can hold the source snapshot from when its upload was still in progress.
   const source = initialSource.status !== 'ready' && getMode() === 'live' ? await liveSource(initialSource.id) : initialSource;
   verify();
+  // The connector confirms the private original without running the browser's
+  // hashed upload/extraction pipeline. Its page count may cover only transcription.
+  const confirmedPdf = getMode() === 'live' && sourceUploadKind(source) === 'pdf' && source.sha256 === null &&
+    /\.pdf$/i.test(source.storedName ?? '') && (source.status === 'ready' || source.status === 'extracting');
   let indexed: IndexedPages | undefined;
   if (source.status !== 'ready') {
     // Connector attachments may remain extracting after save_pages commits a
@@ -218,14 +222,30 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
       indexed = await sourcePages(source);
       verify();
     }
-    if (!indexed?.hasText || !indexed.transcribedPages.length)
+    if (!confirmedPdf && (!indexed?.hasText || !indexed.transcribedPages.length))
       throw new LemmaError('conflict', 'The source upload hasn’t completed. Check it under Sources on its Path.');
   }
   update('reading', source.title);
   const kind = bookKind(source);
   const storedPdfPages = sourceUploadKind(source) === 'pdf' && (source.pageCount !== null || indexed !== undefined);
   let prepared: PreparedFile;
-  if (getMode() === 'live' && !storedPdfPages && (kind === 'arxiv' || kind === 'epub' || kind === 'latex')) {
+  if (confirmedPdf) {
+    const file = await originalFile(source);
+    verify();
+    if (!file) throw new LemmaError('invalid', 'The original upload is unavailable. Try again.');
+    const full = await ingest(file);
+    verify();
+    // Re-read after extraction so a transcription committed while the PDF was
+    // downloading stays authoritative and additional physical pages remain visible.
+    const saved = await sourcePages(source);
+    verify();
+    const complete = mergePdfPages(full, saved);
+    const { db, userId, verify: verifyOwner } = await libraryOwner();
+    verify();
+    await saveSourceText(db, userId, source.id, complete, { pageCount: source.pageCount, status: source.status });
+    verifyOwner();
+    prepared = await preparedPdf(full.hasText, complete);
+  } else if (getMode() === 'live' && !storedPdfPages && (kind === 'arxiv' || kind === 'epub' || kind === 'latex')) {
     const file = await originalFile(source);
     verify();
     if (file) {
@@ -249,6 +269,22 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
   return { sourceId: source.id, transcription };
 }
 
+function mergePdfPages(full: IngestResult, saved: IndexedPages): IndexedPages {
+  const transcribed = new Set(saved.transcribedPages);
+  const pages = new Map(saved.pages.map(page => [page.page, page]));
+  for (const page of full.pages) if (!transcribed.has(page.page)) pages.set(page.page, page);
+  return { ...saved, pages: [...pages.values()].sort((a, b) => a.page - b.page),
+    pageCount: Math.max(saved.pageCount, full.pageCount), hasText: saved.hasText || full.hasText,
+    outline: full.outline.length ? full.outline : saved.outline };
+}
+
+async function preparedPdf(hasOriginalText: boolean, extracted: IndexedPages): Promise<PreparedFile> {
+  // Selectable footers do not turn a scan into a digital text source.
+  const scan = !hasOriginalText || !extracted.hasText || extracted.transcribedPages.length > 0;
+  const scanPages = scan ? extracted.transcribedPages : undefined;
+  return { document: await pdfStructure(extracted), scanPages, transcription: scanPages?.length === 0 };
+}
+
 async function fromSourcePages(source: LibrarySource, verify: () => void, indexed?: IndexedPages, original?: File): Promise<PreparedFile> {
   let extracted = indexed ?? await sourcePages(source);
   verify();
@@ -263,17 +299,10 @@ async function fromSourcePages(source: LibrarySource, verify: () => void, indexe
       if (file) {
         const full = await ingest(file);
         verify();
-        const pages = new Map(extracted.pages.map(page => [page.page, page]));
-        for (const page of full.pages) if (!transcribed.has(page.page)) pages.set(page.page, page);
-        extracted = { ...extracted, pages: [...pages.values()].sort((a, b) => a.page - b.page),
-          pageCount: Math.max(extracted.pageCount, full.pageCount), hasText: extracted.hasText || full.hasText,
-          outline: full.outline.length ? full.outline : extracted.outline };
+        extracted = mergePdfPages(full, extracted);
       }
     }
-    // Sources can classify a PDF with selectable footers as a scan. A saved transcription can then set hasText.
-    const scan = !source.hasText || !extracted.hasText || extracted.transcribedPages.length > 0;
-    const scanPages = scan ? extracted.transcribedPages : undefined;
-    return { document: await pdfStructure(extracted), scanPages, transcription: scanPages?.length === 0 };
+    return preparedPdf(source.hasText, extracted);
   }
   if (!extracted.hasText) return { document: null, transcription: true };
   if (textKind({ name: source.filename, type: '' })) {
