@@ -97,6 +97,7 @@ test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connec
   const stack = await startConsentStack({browser:false,migrations:() => [
     readFileSync(new URL('./oauth-fixtures.sql',import.meta.url),'utf8'),
     readFileSync(new URL('./lookup-push-fixture.sql',import.meta.url),'utf8'),
+    readFileSync(new URL('../../fixtures/realtime/messages.sql',import.meta.url),'utf8'),
     ...migrations.map(name => readFileSync(new URL(`../../../supabase/migrations/${name}`,import.meta.url),'utf8')),
   ].join('\n')});
   try {

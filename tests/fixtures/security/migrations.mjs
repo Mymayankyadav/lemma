@@ -6,6 +6,7 @@ export const securityMigrations = [
   'supabase/migrations/20261218023400_life_mcp_security.sql',
   'tests/mcp/life/lookup-push-fixture.sql',
   'supabase/migrations/20261218023500_life_mcp_rules.sql',
+  'tests/fixtures/realtime/messages.sql',
   'supabase/migrations/20261218023600_life_mcp_browser.sql',
   'supabase/migrations/20261218023700_life_mcp_lookup.sql',
 ];

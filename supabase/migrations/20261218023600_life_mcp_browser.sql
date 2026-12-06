@@ -41,6 +41,8 @@ create table browser_bindings (
   attachment_version bigint not null,
   snapshot_ref text,
   snapshot_targets jsonb not null default '{}'::jsonb,
+  command_generation bigint not null default 0 check (command_generation >= 0),
+  snapshot_generation bigint not null default 0 check (snapshot_generation >= 0),
   next_target_ref integer not null default 1 check (next_target_ref between 1 and 100000),
   last_event_seq bigint not null default 0 check (last_event_seq >= 0),
   allow_history boolean not null default false,
@@ -58,6 +60,7 @@ create table browser_calls (
   scope text not null,
   grant_id uuid not null,
   attachment_version bigint not null,
+  command_generation bigint not null default 0 check (command_generation >= 0),
   tool text not null,
   operation text not null,
   step_kinds text[] not null default '{}' check (cardinality(step_kinds) <= 5
@@ -256,6 +259,7 @@ declare
   attach_decision text;
   approved_attach_grant uuid;
   started_seq bigint;
+  call_generation bigint := 0;
 begin
   if p_op not in ('attach','next','snapshot','tabs','history','act') or p_wait_ms not between 1000 and 25000
     or p_tool is distinct from (case when p_op = 'act' then 'browser_act' else 'browser_read' end) then
@@ -370,6 +374,17 @@ begin
       end if;
     end if;
   end if;
+  if outcome is null and p_op in ('snapshot','next') and exists (
+    select 1 from lemma_life.browser_calls b join public.life_device_commands c
+      on (c.user_id,c.id) = (b.user_id,b.command_id)
+    where (b.user_id,b.session_id,b.attachment_version) = (p_owner,chosen_session,attachment_version)
+      and b.operation in ('snapshot','next') and b.released_at is null
+      and c.status in ('queued','claimed') and c.expires_at > clock_timestamp()
+  ) then
+    -- The phone finishes one snapshot-producing read before the next is queued.
+    -- HTTP release may still overlap; its generation is checked separately.
+    outcome := 'refused';
+  end if;
   if outcome is null then
     select expires_at into grant_expires from public.life_grants where (user_id,id) = (p_owner,checked_grant);
     command_expires := least(session.expires_at,grant_expires,launched_at+p_wait_ms*interval '1 ms',
@@ -404,12 +419,18 @@ begin
         'events',jsonb_build_array(jsonb_build_object('seq',started_seq,'kind','started'))));
     end if;
   end if;
+  if p_op in ('snapshot','next','act') then
+    update lemma_life.browser_bindings b set command_generation = b.command_generation + 1
+      where (b.user_id,b.session_id) = (p_owner,chosen_session)
+      returning b.command_generation into strict call_generation;
+  end if;
   if p_op = 'attach' then
     update lemma_life.browser_attach_codes set consumed_at = launched_at,client_id = actor.id,grant_id = checked_grant
       where (user_id,digest) = (p_owner,code.digest);
   elsif p_op = 'act' then
     update public.life_browser_sessions set steps_used = steps_used + steps where (user_id,id) = (p_owner,chosen_session);
-    update lemma_life.browser_bindings set snapshot_ref = null,snapshot_targets = '{}'::jsonb
+    update lemma_life.browser_bindings set snapshot_ref = null,snapshot_targets = '{}'::jsonb,
+      snapshot_generation = call_generation
       where (user_id,session_id) = (p_owner,chosen_session);
   end if;
   if p_op = 'history' then args := jsonb_build_object('limit',coalesce(args->'limit','20'::jsonb)); end if;
@@ -418,8 +439,8 @@ begin
     values (p_owner,session.device_id,policy.generation,case when p_op <> 'attach' then chosen_session end,
       checked_grant,p_request_key::text,1,p_op,args,launched_at,command_expires) returning * into command;
   insert into lemma_life.browser_calls(user_id,request_key,command_id,session_id,client_id,calling_session,scope,grant_id,
-    attachment_version,tool,operation,allow_history,step_kinds,history_limit)
-    values (p_owner,p_request_key,command.id,chosen_session,actor.id,p_auth_session,scope_name,checked_grant,attachment_version,
+    attachment_version,command_generation,tool,operation,allow_history,step_kinds,history_limit)
+    values (p_owner,p_request_key,command.id,chosen_session,actor.id,p_auth_session,scope_name,checked_grant,attachment_version,call_generation,
       p_tool,p_op,coalesce(code.allow_history,false) and session.allow_history,case when p_op = 'act' then array(
         select wire->>'kind' from jsonb_array_elements(args->'steps') with ordinality as step(wire,position) order by position
       ) else '{}'::text[] end,case when p_op = 'history' then (args->>'limit')::integer end);
@@ -469,6 +490,7 @@ declare
   aliases jsonb;
   next_ref integer;
   target_count integer;
+  accepted_generation bigint;
   session public.life_browser_sessions;
 begin
   select * into policy from public.life_policy where user_id = p_owner for update;
@@ -541,11 +563,14 @@ begin
       else
         targets := device_result.payload#>'{document,targets}';
         target_count := jsonb_array_length(targets);
-        select next_target_ref into strict next_ref from lemma_life.browser_bindings
+        select next_target_ref,snapshot_generation into strict next_ref,accepted_generation from lemma_life.browser_bindings
           where (user_id,session_id) = (p_owner,call.session_id);
-        if next_ref + target_count > 100000 then
+        if call.command_generation < accepted_generation then
+          outcome := 'stale_ref';
+        elsif next_ref + target_count > 100000 then
           outcome := 'budget_exceeded';
-          update lemma_life.browser_bindings set snapshot_ref = null,snapshot_targets = '{}'::jsonb
+          update lemma_life.browser_bindings set snapshot_ref = null,snapshot_targets = '{}'::jsonb,
+            snapshot_generation = call.command_generation
             where (user_id,session_id) = (p_owner,call.session_id);
         else
           -- Chat references never repeat in one session. A late action from a
@@ -556,7 +581,7 @@ begin
           from (select target,position,'e' || (next_ref + position - 1) as alias
             from jsonb_array_elements(targets) with ordinality as s(target,position)) projected;
           update lemma_life.browser_bindings set snapshot_ref = device_result.payload#>>'{document,snapshot_ref}',
-            snapshot_targets = aliases,next_target_ref = next_ref + target_count
+            snapshot_targets = aliases,next_target_ref = next_ref + target_count,snapshot_generation = call.command_generation
             where (user_id,session_id) = (p_owner,call.session_id);
           device_result.payload := jsonb_set(device_result.payload,'{document,targets}',targets);
         end if;
@@ -589,13 +614,61 @@ revoke all on function public.life_browser_release(uuid,uuid,uuid,bigint,uuid,ti
   from public,anon,authenticated,service_role;
 grant execute on function public.life_browser_release(uuid,uuid,uuid,bigint,uuid,timestamptz,boolean) to service_role;
 
+create function lemma_life.life_command_topic(p_owner uuid,p_device_key uuid)
+returns text language sql immutable strict set search_path = '' as $$
+  select 'life-command:' || p_owner::text || ':' || p_device_key::text
+$$;
+revoke all on function lemma_life.life_command_topic(uuid,uuid) from public,anon,authenticated,service_role;
+
+create function lemma_life.can_read_life_command_topic(p_topic text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.life_device_keys k join public.life_policy p on p.user_id = k.user_id
+    where k.user_id = (select lemma_life.first_party_owner()) and p.enabled
+      and k.purpose = 'device' and k.revoked_at is null
+      and p_topic = lemma_life.life_command_topic(k.user_id,k.id)
+  )
+$$;
+revoke all on function lemma_life.can_read_life_command_topic(text) from public,anon,authenticated,service_role;
+grant execute on function lemma_life.can_read_life_command_topic(text) to anon,authenticated;
+
+create function lemma_life.wake_life_command()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  perform realtime.send(jsonb_build_object('id',new.id,'version',new.version),'command_pending',
+    lemma_life.life_command_topic(new.user_id,new.device_key_id),true);
+  return null;
+end
+$$;
+revoke all on function lemma_life.wake_life_command() from public,anon,authenticated,service_role;
+
 do $$
 begin
-  if exists (select 1 from pg_catalog.pg_publication where pubname = 'supabase_realtime') and not exists (
+  -- Postgres Changes cannot apply row authorization to DELETE events.
+  if exists (
     select 1 from pg_catalog.pg_publication_tables where pubname = 'supabase_realtime'
       and schemaname = 'public' and tablename = 'life_device_commands'
   ) then
-    alter publication supabase_realtime add table public.life_device_commands;
+    raise exception 'Life device commands must be outside the supabase_realtime publication';
   end if;
+  -- Standalone PostgreSQL consumers can run without the Supabase Realtime service.
+  if to_regclass('realtime.messages') is null then return; end if;
+
+  create policy life_command_wake_receive on realtime.messages for select to authenticated
+    using (extension = 'broadcast' and topic = (select realtime.topic())
+      and (select lemma_life.can_read_life_command_topic(realtime.topic())));
+
+  -- A permissive provider policy for another channel must not open this namespace.
+  create policy life_command_wake_receive_guard on realtime.messages as restrictive for select to anon,authenticated
+    using (case when starts_with(topic,'life-command:') or starts_with((select realtime.topic()),'life-command:')
+      then extension = 'broadcast' and topic = (select realtime.topic())
+        and (select lemma_life.can_read_life_command_topic(realtime.topic()))
+      else true end);
+  create policy life_command_wake_send_guard on realtime.messages as restrictive for insert to anon,authenticated
+    with check (not starts_with(topic,'life-command:')
+      and not starts_with(coalesce((select realtime.topic()),''),'life-command:'));
+
+  create trigger life_device_commands_wake after insert on public.life_device_commands
+    for each row when (new.status = 'queued') execute function lemma_life.wake_life_command();
 end
 $$;

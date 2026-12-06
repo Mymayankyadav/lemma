@@ -380,6 +380,17 @@ select life_test.ok(pg_temp.browser_begin(call_key,'attach','{"attach_ref":"LMA-
 select life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'attach','{"attach_ref":"LMA-123"}')->>'code' = 'refused',
   'attach code is single-use before the phone responds');
 reset role;
+select c.id as attach_wake_command,'life-command:' || c.user_id || ':' || c.device_key_id as attach_wake_topic
+  from relay_test f join lemma_life.browser_calls b on (b.user_id,b.request_key) = (f.owner,f.call_key)
+  join public.life_device_commands c on (c.user_id,c.id) = (b.user_id,b.command_id) \gset
+set local role authenticated;
+select life_test.claim('security-fixture');
+select set_config('realtime.topic',:'attach_wake_topic',true);
+select life_test.ok((select public.life_phone_command(f.phone,(m.payload->>'id')::uuid,(m.payload->>'version')::bigint)
+    #>>'{args,attach_ref}' from realtime.messages m where m.topic = :'attach_wake_topic' and m.event = 'command_pending'
+    and m.private and m.payload->>'id' = :'attach_wake_command') = 'attach-fixture',
+  'the enrolled owner receives the private wake and claims its queued version') from relay_test f;
+reset role;
 update public.life_browser_sessions s set client_id = (f.chat->>'client')::uuid,
   attach_code_hash = sha256(convert_to('legacy-code','UTF8')),
   attach_expires_at = s.started_at + interval '5 minutes'
@@ -388,7 +399,7 @@ select life_test.ok((select c.client_id = (f.chat->>'client')::uuid and g.reques
   from lemma_life.browser_attach_codes c join public.life_grants g on (g.user_id,g.id) = (c.user_id,c.grant_id)
   where (c.user_id,c.attach_ref) = (f.owner,'attach-fixture') and c.client_id is not null),
   'the server consumes the code for the exact approved client and grant') from relay_test f;
-select life_test.ok(pg_temp.complete_browser(call_key,jsonb_build_object('kind','session','session_id',browser)),
+select life_test.ok(pg_temp.complete_browser(call_key,jsonb_build_object('kind','session','session_id',browser),already_claimed => true),
   'the claimed attach accepts its signed completion') from relay_test;
 select life_test.ok((select c.status = 'done' and c.version = 3 and c.grant_id = b.grant_id and r.result_sha256 is not null
   from lemma_life.browser_calls b join public.life_device_commands c on (c.user_id,c.id) = (b.user_id,b.command_id)
@@ -555,6 +566,94 @@ select life_test.ok(public.life_browser_begin(owner,(chat->>'oauth')::uuid,revok
   'a revoked OAuth session cannot queue browser work with a renewed client grant') from relay_test;
 select life_test.ok(exists (select 1 from public.life_grant_uses a where a.request_key = f.revoked_key and a.decision = 'denied'),
   'the revoked caller is audited') from relay_test f;
+
+savepoint snapshot_release_order;
+reset role;
+do $$
+declare
+  f relay_test;
+  first_op text;
+  first_key uuid;
+  second_key uuid;
+  overlap_key uuid;
+  action_id uuid;
+  late_key uuid;
+  response jsonb;
+  latest_alias text;
+  snapshot_payload jsonb;
+begin
+  select * into strict f from relay_test;
+  foreach first_op in array array['snapshot','next'] loop
+    first_key := gen_random_uuid();
+    second_key := gen_random_uuid();
+    overlap_key := gen_random_uuid();
+    action_id := gen_random_uuid();
+    snapshot_payload := jsonb_build_object('kind','snapshot','document',jsonb_build_object(
+      'session_id',f.browser,'snapshot_ref','ordered-first','summary','First signed page',
+      'targets',jsonb_build_array(jsonb_build_object('target_ref','first-phone-target','kind','button','label','First'))));
+    perform life_test.ok(pg_temp.browser_begin(first_key,first_op,'{}') ? 'command','the first ordered read queues');
+    perform life_test.ok(pg_temp.browser_begin(overlap_key,'snapshot','{}') = '{"code":"refused"}'::jsonb
+      and not exists (select 1 from lemma_life.browser_calls where request_key = overlap_key),
+      'a second snapshot-producing read cannot run while the first is queued');
+    perform life_test.ok(pg_temp.complete_browser(first_key,snapshot_payload),'the phone completes snapshot A first');
+    perform life_test.ok(pg_temp.browser_begin(second_key,case first_op when 'snapshot' then 'next' else 'snapshot' end,'{}') ? 'command',
+      'snapshot B queues after A completes and before A releases');
+    snapshot_payload := jsonb_set(jsonb_set(snapshot_payload,'{document,snapshot_ref}','"ordered-second"'),
+      '{document,targets,0,target_ref}','"second-phone-target"');
+    perform life_test.ok(pg_temp.complete_browser(second_key,snapshot_payload),'the phone then completes snapshot B');
+    perform life_test.ok((public.life_browser_poll(f.owner,first_key)->>'state') = 'result'
+      and (public.life_browser_poll(f.owner,second_key)->>'state') = 'result',
+      'both signed snapshots are available before either HTTP release');
+    response := pg_temp.browser_release(second_key);
+    latest_alias := response#>>'{value,payload,document,targets,0,target_ref}';
+    perform life_test.ok(latest_alias is not null and response#>>'{value,payload,document,snapshot_ref}' = 'ordered-second',
+      'B releases first with its own action reference');
+    perform life_test.ok(pg_temp.browser_release(first_key) = '{"code":"stale_ref"}'::jsonb,
+      'the later HTTP release of A returns no obsolete page or target');
+    perform life_test.ok(exists (select 1 from lemma_life.browser_bindings b
+      where (b.user_id,b.session_id,b.snapshot_ref) = (f.owner,f.browser,'ordered-second')
+        and b.snapshot_targets->>latest_alias = 'second-phone-target'),
+      'the newest phone snapshot and target map survive the reversed release');
+    perform life_test.ok((select count(*) = 3 and count(distinct u.request_key) = 3
+      from public.life_grant_uses u join lemma_life.mcp_call_details d using(user_id,request_key)
+      where u.user_id = f.owner and ((u.request_key = first_key and d.outcome = 'stale_ref')
+        or (u.request_key = second_key and d.outcome = 'done') or (u.request_key = overlap_key and d.outcome = 'refused'))),
+      'the two releases and overlapping refusal each have exactly one committed receipt');
+    response := pg_temp.browser_begin(action_id,'act',jsonb_build_object('steps',jsonb_build_array(
+      jsonb_build_object('kind','click','target_ref',latest_alias))));
+    perform life_test.ok(response#>'{command,args}' = jsonb_build_object('snapshot_ref','ordered-second','steps',
+      jsonb_build_array(jsonb_build_object('kind','click','target_ref','second-phone-target'))),
+      'an action using B still queues the current phone target');
+    perform life_test.ok(pg_temp.complete_browser(action_id,'{"kind":"steps","results":[{"step_index":0,"outcome":"applied"}]}'),
+      'the phone completes the action on B');
+    perform life_test.ok(pg_temp.browser_release(action_id)#>>'{value,status}' = 'done','the action releases normally');
+  end loop;
+
+  first_key := gen_random_uuid();
+  late_key := gen_random_uuid();
+  action_id := gen_random_uuid();
+  perform life_test.ok(pg_temp.browser_begin(first_key,'snapshot','{}') ? 'command','queue the page for the consume check');
+  perform life_test.ok(pg_temp.complete_browser(first_key,snapshot_payload),'complete the page for the consume check');
+  latest_alias := pg_temp.browser_release(first_key)#>>'{value,payload,document,targets,0,target_ref}';
+  perform life_test.ok(pg_temp.browser_begin(late_key,'snapshot','{}') ? 'command','queue another read before the action');
+  perform life_test.ok(pg_temp.complete_browser(late_key,snapshot_payload),'hold a completed read until after the action queues');
+  perform life_test.ok(pg_temp.browser_begin(action_id,'act',jsonb_build_object('steps',jsonb_build_array(
+    jsonb_build_object('kind','click','target_ref',latest_alias)))) ? 'command','an action consumes the released snapshot');
+  perform life_test.ok(pg_temp.browser_release(late_key) = '{"code":"stale_ref"}'::jsonb
+    and exists (select 1 from lemma_life.browser_bindings b where (b.user_id,b.session_id) = (f.owner,f.browser)
+      and b.snapshot_ref is null and b.snapshot_targets = '{}'),
+    'an older completed read cannot revive a page map consumed by an action');
+  perform life_test.ok(pg_temp.complete_browser(action_id,'{"code":"denied"}','refused'),'the phone refuses the interrupted action');
+  perform life_test.ok(pg_temp.browser_release(action_id)->>'code' = 'refused','the refused action is released and audited');
+  perform life_test.ok((select count(*) = 1 from public.life_grant_uses u
+    join lemma_life.mcp_call_details d using(user_id,request_key)
+    where (u.user_id,u.request_key,d.outcome) = (f.owner,late_key,'stale_ref')),
+    'the consumed-map refusal has one receipt');
+end
+$$;
+rollback to savepoint snapshot_release_order;
+release savepoint snapshot_release_order;
+set local role service_role;
 select life_test.ok(pg_temp.browser_begin(snapshot_key,'snapshot','{}') ? 'command','queue the first snapshot') from relay_test;
 reset role;
 select life_test.ok(pg_temp.complete_browser(snapshot_key,jsonb_build_object('kind','snapshot','document',
