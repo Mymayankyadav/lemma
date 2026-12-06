@@ -209,6 +209,25 @@ test('a pause before secure fill preserves the already-applied ordinary prefix i
   }
 });
 
+test('legacy interruptions preserve applied and refused steps before an unreached secure fill', async () => {
+  const steps = [click,click,codeFill];
+  for (const outcome of ['waiting_for_owner','paused','handed_over']) {
+    const reply = results.valid.find(row => row.outcome === outcome && row.payload.results?.length === 2);
+    const {db,seen,command} = safetyFixture(steps,reply);
+    assert.equal(resultForBrowserCommand(command,reply),true);
+    const projected = reply.payload.results.map(({step_index,outcome}) => ({step_index,outcome}));
+    assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps},signal),{
+      code:outcome,details:{session,untrusted:true,payload:{kind:'steps',results:projected}},
+    });
+    assert.equal(seen.at(-1)[1].p_valid,true);
+    const changed = {...reply.payload,results:[
+      {step_index:0,outcome:'refused',code:'denied'},reply.payload.results[1],
+    ]};
+    const altered = safetyFixture(steps,reply,{release:{code:outcome,details:{session,payload:changed}}});
+    assert.deepEqual(await relayBrowser(altered.db,caller,key,'browser_act',{session,steps},signal),{code:outcome});
+  }
+});
+
 test('a later ordinary step does not invalidate an earlier fill of a nearly expired SMS code', async () => {
   const steps = [codeFill,click];
   const approval = approvalAudit({issuedAtMs:Date.parse('2026-12-03T10:00:54Z'),

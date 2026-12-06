@@ -86,6 +86,23 @@ test('the v2 lookup result signature binds the exact JSON, owner, device, comman
   }
 });
 
+test('v1 completed action receipts retain their indexed refusal, pause and stale outcomes', async () => {
+  const act = browserCommands.valid.find(command => command.kind === 'act');
+  const command = {...act,args:{...act.args,steps:[{kind:'click',target_ref:'field-fixture'}]}};
+  const {authority,signResult} = resultSigner(command);
+  for (const result of [
+    {step_index:0,outcome:'refused',code:'denied'},
+    {step_index:0,outcome:'paused',reason:'denied'},
+    {step_index:0,outcome:'stale_ref',target_ref:'field-fixture'},
+  ]) {
+    const payload = {kind:'steps',results:[result]};
+    const reply = {protocol_version:1,command_id:command.command_id,
+      completed_at:'2026-12-03T10:01:00Z',outcome:'done',payload};
+    const exact = JSON.stringify(reply);
+    assert.deepEqual((await verifyPhoneResult(owner,authority,exact,signResult(exact)))?.payload,payload);
+  }
+});
+
 test('the signed browser ingress only accepts the closed secure fill result and matching audit event', async () => {
   const act = browserCommands.valid.find(command => command.kind === 'act');
   const command = {...act,args:{...act.args,steps:[{kind:'secure_fill',target_ref:'field-fixture',fill_kind:'code'}]}};

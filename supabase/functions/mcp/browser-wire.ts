@@ -49,6 +49,7 @@ const safetyOutcomes = {
   passkey_required: 'waiting_for_owner', code_waiting: 'waiting_for_owner', your_turn_payment: 'handed_over',
   refused: 'refused', paused: 'paused', stale_ref: 'stale_ref',
 } as const;
+const v2Outcomes = new Set(['filled','declined','expired','passkey_required','code_waiting','your_turn_payment']);
 type SafetyStep = {step_index:number;outcome:keyof typeof safetyOutcomes | 'applied'};
 type SafetyAudit = {step_index:number;event:'code_filled' | 'password_filled' | 'approved_with_passkey' | 'paid_in_upi_app';origin:string;
   approval?:BrowserApproval};
@@ -80,7 +81,9 @@ export function isBrowserSafetyResult(wire: unknown, allowInterruptedPrefix = fa
   // JSONB container overhead while retaining the exact frame strings.
   if (new TextEncoder().encode(JSON.stringify((wire as SafetyResult).payload)).length > 380*1024) return false;
   const {results,audit} = (wire as SafetyResult).payload;
-  return audit !== undefined || results.some(step => step.outcome !== 'applied') ||
+  // Ordinary v1 batches may finish with indexed refusal, pause or stale-ref
+  // receipts. Only v2-specific evidence selects the stricter v2 semantics.
+  return audit !== undefined || results.some(step => v2Outcomes.has(step.outcome)) ||
     (allowInterruptedPrefix && (wire as SafetyResult).outcome !== 'done');
 }
 

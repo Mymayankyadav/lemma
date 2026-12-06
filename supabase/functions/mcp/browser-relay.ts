@@ -86,15 +86,15 @@ async function verifySafetyApprovals(db: LifeDatabase, owner: string, key: strin
   return true;
 }
 
-function safetyReceipt(command: JsonObject, wire: unknown) {
+function safetyReceipt(command: JsonObject, wire: unknown): {payload:{results:{step_index:number;outcome:string}[]}} | null {
   if (!resultForBrowserCommand(command,wire)) return null;
   if (isBrowserSafetyResult(wire,true)) return wire;
   const steps = isObject(command.args) ? command.args.steps : undefined;
   if (!Array.isArray(steps) || !steps.some(isSecureFillStep) || !isObject(wire.payload) || !Array.isArray(wire.payload.results)) return null;
-  // A legacy interruption can still report the ordinary steps completed before
-  // a secure fill. Validate both envelopes, then project the same safe prefix.
-  const normalized = {...wire,payload:{kind:'steps',results:wire.payload.results}};
-  return isBrowserSafetyResult(normalized,true) && resultForBrowserCommand(command,normalized) ? normalized : null;
+  // The v1 envelope and its indexed prefix were already validated above. Its
+  // final step status need not equal the outer interruption, so do not reinterpret
+  // it as v2. Project only the same value-free fields from either receipt format.
+  return {payload:{results:wire.payload.results.map(step => ({step_index:step.step_index,outcome:step.outcome}))}};
 }
 
 function releaseSafetyResult(outcome: LifeCallResult, command: JsonObject, observed: JsonObject): LifeCallResult {

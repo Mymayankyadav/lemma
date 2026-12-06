@@ -28,14 +28,14 @@ Merged subsequent base heads `6959f45f0a2b2837140c32ec98d59d15f7d2db7b` and `cf4
 
 Tests run after merging OS-F3 `cf4f0a11594011cd3af662d3adb03dc4d267d822` (which includes the merged OS-F1 and current main):
 
-- `node --test tests/mcp/life/*.test.mjs`: 52 passed after the third review's SMS timing fix and updated-base integration.
+- `node --test tests/mcp/life/*.test.mjs`: 54 passed after the fourth review's v1 compatibility fixes and updated-base integration.
 - `node contracts/generate.mjs --check`, `node scripts/ci/lint.mjs`, and `git diff --check`: passed.
 - TypeScript and Vitest could not start: their repository dependencies are absent.
 - Playwright E2E could not start: the available runtime has no test command or repository test dependencies.
 - The SQL/OAuth entry point could not start: `tsx`, Docker and PostgreSQL are absent.
 - The environment initially had approximately 48 MB free; a sparse checkout was necessary. No dependency or lockfile was changed.
 
-Self-review: round 1 reported seven blocking findings. Its two relay behavior findings have failing-before/passing-after regression tests; the approval contract and verification portion of the signature finding now has actual A18 vectors and transport-only rejection tests. Round 2 found the ordinary-prefix and native send-format bugs; both now have regression coverage, and all seven native action vectors pass. Round 3 found a batch-deadline bug: an SMS filled while valid must remain recorded even if a later ordinary step finishes after its deadline. That failing-before/passing-after regression now passes. Round 3 also confirmed the live persistence, nonterminal waiting lifecycle and delivery-independent audit gaps below. A fourth fresh whole-diff review follows this push.
+Self-review: round 1 reported seven blocking findings. Its two relay behavior findings have failing-before/passing-after regression tests; the approval contract and verification portion of the signature finding now has actual A18 vectors and transport-only rejection tests. Round 2 found the ordinary-prefix and native send-format bugs; both now have regression coverage, and all seven native action vectors pass. Round 3 found a batch-deadline bug: an SMS filled while valid must remain recorded even if a later ordinary step finishes after its deadline. That failing-before/passing-after regression now passes. Round 4 found two additional v1 compatibility regressions: completed v1 refusal/pause/stale receipts were misclassified as v2, and mixed legacy interruptions lost an applied/refused prefix before secure fill. Both have failing-before/passing-after tests at the signed-ingress and relay boundaries. The five remaining findings concern live persistence, waiting and payment lifecycle, settings RPCs, durable verified audit, and SQL fixture wiring as described below. A fifth fresh whole-diff review follows this push.
 
 ### Status
 
