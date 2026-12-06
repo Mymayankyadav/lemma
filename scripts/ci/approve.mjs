@@ -15,7 +15,7 @@
 //      - fast-gate and scope green on the head; no S0 freeze, except for the incident's own fix PR.
 // v4 (tasks on the lemma-control board, see board.mjs): Ready is `Ready · Head: <sha>` + `Agent: <name>` by any valid
 // agent (a continuation builder may finish another agent's PR); approvals are order-signed (`Approve` then
-// `Order: <id> · Head: <sha> · Agent: codex-<id>`), from an order-reviewer issue in lemma-control, by an agent with no
+// `Order: <id> · Head: <sha> · Agent: codex-<id>` or `claude-<id>`), from an order-reviewer issue in lemma-control, by an agent with no
 // `Agent:` commit trailer in the PR, one per order; 2 for a task with lock: true, else 1; the PR carries the `ready`
 // label and no `hold` label. Legacy N-items that are not on the board keep the rules above until Control retires them.
 // ALL_OPEN=1 (ci.yml, after a green main) evaluates every open PR labelled needs-review, oldest first, so approvals that
@@ -27,7 +27,7 @@ import { api, paginate, repoPath, addLabels, parseLine1, GhError, REPO, appendSu
 import { classifyTitle } from './scope.mjs';
 import { botToken, botOpts, requiredStates, classifyMergeError } from './automerge.mjs';
 import { renderFeedback, upsertFeedback } from './feedback.mjs';
-import { agentKey, validAgentName, NAME_FORMATS, chatParts } from './lib.mjs';
+import { agentKey, validAgentName, NAME_FORMATS, chatParts, orderSigned } from './lib.mjs';
 import { forHead, parseVerdict, parseReady, effectiveVerdicts, needsReviewWanted, validReady, isTrusted } from './verdicts.mjs';
 import { loadSessions, saveSessions, checkSession, touchSession, lockMessage } from './sessions.mjs';
 import { loadBoard, boardTaskFor, reviewerOrderIds, commitTrailers, orderApprovals } from './board.mjs';
@@ -90,7 +90,7 @@ export function evaluateMerge(ctx) {
     reasons.push(`${approvals.length} of ${needed} order-signed approval(s) on ${pr.headSha.slice(0, 7)}${task.lock ? ' (a 🔒 task needs 2, from different orders)' : ''}`);
     for (const x of standing.filter((s) => s.kind === 'approve' && !approvals.includes(s))) {
       const why = x.format !== 'order' ? 'it is not order-signed ("Approve", then "Order: <id> · Head: <sha> · Agent: codex-<id>")'
-        : x.agent !== `codex-${x.order}` ? `it is not signed codex-${x.order}`
+        : !orderSigned(x.agent, x.order) ? `it is not signed codex-${x.order} (or claude-${x.order})`
         : !ctx.orders?.has(x.order) ? `order ${x.order} is not a reviewer order in lemma-control`
         : ctx.trailers?.has(x.agent) ? `${x.agent} has a commit in this PR`
         : x.key === authorKey ? 'it has the same Agent name as the PR author' : 'another approval already uses that order';

@@ -31,6 +31,7 @@ import {
   useUpdateSettings,
 } from "../../data/hooks";
 import { getApi } from "../../data";
+import { authGeneration } from "../../data/authBoundary";
 import { getMode } from "../../data/mode";
 import { renderMarkdown } from "../../lib/render";
 import type {
@@ -147,8 +148,10 @@ function LegacySettingsPage() {
   };
   const download = async () => {
     try {
-      const blob = await getApi().exportAll(),
-        url = URL.createObjectURL(blob),
+      const generation = authGeneration();
+      const blob = await getApi().exportAll();
+      if (generation !== authGeneration()) throw Error("The export account changed");
+      const url = URL.createObjectURL(blob),
         a = document.createElement("a");
       a.href = url;
       a.download = `lemma-backup-${new Date().toISOString().slice(0, 10)}.json`;

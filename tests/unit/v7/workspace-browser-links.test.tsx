@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {createRoot,type Root} from 'react-dom/client';
 import {Link,MemoryRouter,useLocation} from 'react-router';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {publishAuth} from '../../../src/data/authBoundary';
 
 const browser=vi.hoisted(()=>({enabled:true,available:true,open:vi.fn(),toast:vi.fn()}));
 vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'&&browser.enabled}));
@@ -26,13 +27,14 @@ vi.mock('../../../src/ui/v7/Sheet',()=>({Sheet:()=>null}));
 
 import V7Shell from '../../../src/app/v7/V7Shell';
 
-let host:HTMLDivElement,portal:HTMLDivElement,root:Root,handled:boolean|undefined;
+let host:HTMLDivElement,portal:HTMLDivElement,root:Root,handled:boolean|undefined,previousUrl:string;
 function suppressNavigation(event:Event){
  handled=event.defaultPrevented;
  event.preventDefault();
 }
 beforeEach(()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+ previousUrl=window.location.href;
  browser.enabled=true;browser.available=true;browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
  host=document.createElement('div');portal=document.createElement('div');document.body.append(host,portal);root=createRoot(host);
  document.addEventListener('click',suppressNavigation);
@@ -41,6 +43,8 @@ afterEach(async()=>{
  await act(async()=>root.unmount());
  document.removeEventListener('click',suppressNavigation);
  host.remove();portal.remove();
+ window.history.replaceState(null,'',previousUrl);
+ publishAuth(null);
  vi.restoreAllMocks();
 });
 async function render(children:ReactNode){
@@ -171,5 +175,28 @@ describe('OS-L39 workspace browser links',()=>{
   expect(browser.open).toHaveBeenCalledTimes(2);
   expect(browser.toast).toHaveBeenCalledTimes(1);
   expect(fallback).not.toHaveBeenCalled();
+ });
+
+ it.each([['unsupported','owner-b'],['failed','owner-a']] as const)('discards a delayed %s response when the shell belongs to an earlier session of %s',async(result,owner)=>{
+  window.history.replaceState(null,'','?demo=0');
+  publishAuth({id:'owner-a'});
+  let respond!:(result:'unsupported'|'failed')=>void;
+  browser.open.mockImplementationOnce(()=>new Promise<'unsupported'|'failed'>(resolve=>{respond=resolve;}));
+  const fallback=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  const url='https://arxiv.org/owner-a-private-reading';
+  await render(<a href={url}>Open Owner A’s reading</a>);
+  const oldLink=host.querySelector('a')!;
+  await click(oldLink);
+  expect(browser.open).toHaveBeenCalledExactlyOnceWith(url);
+
+  await act(async()=>{publishAuth(null);publishAuth({id:owner});});
+  // The auth publication may arrive before the old route DOM is replaced.
+  expect(host.contains(oldLink)).toBe(true);
+  await act(async()=>respond(result));
+  expect(fallback).not.toHaveBeenCalled();
+  expect(browser.toast).not.toHaveBeenCalled();
+  await click(oldLink);
+  expect(handled).toBe(true);
+  expect(browser.open).toHaveBeenCalledTimes(1);
  });
 });

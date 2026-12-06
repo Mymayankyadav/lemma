@@ -1,5 +1,6 @@
-import {act} from 'react';
+import {act,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
+import {MemoryRouter} from 'react-router';
 import {readFileSync} from 'node:fs';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {LemmaNativePlugin} from '../../../src/platform/bridge';
@@ -7,13 +8,16 @@ import {setLemmaNativeForTests} from '../../../src/platform/bridge';
 import {markNativeApp} from '../../../src/platform/native';
 import {RELEASES_URL, releaseLinks} from '../../../src/platform/device';
 import {PHONE_REMINDER_KINDS, planReminders} from '../../../src/platform/reminders';
-import {backupFileName, shareFile} from '../../../src/platform/files';
+import {ANDROID_BRIDGE_STRING_LIMIT, backupFileName, shareFile} from '../../../src/platform/files';
+import {platformPort} from '../../../src/platform/port';
+import {BackupTooLargeError} from '../../../src/data/api';
 import {REMINDER_KINDS, reminderKindRows} from '../../../src/features/settings/v7/reminderKinds';
 
 // N130 · the Owner's decisions of 12 Nov 2026 on the v7 UX audit r3 (E6, E8, E14, E15, E16, E18, E20).
 const exportAll = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/data', () => ({getApi: () => ({exportAll})}));
 import ExportSettings from '../../../src/features/settings/v6/Export';
+import {DataAccount} from '../../../src/features/settings/v7/DataAccount';
 
 const app = () => {(window as unknown as {Capacitor: unknown}).Capacitor = {isNativePlatform: () => true, getPlatform: () => 'android'};};
 const fakeNative = (patch: Partial<LemmaNativePlugin>) => patch as LemmaNativePlugin;
@@ -60,12 +64,12 @@ describe('E14 · AW2 · the backup goes to the share sheet in the app', () => {
     expect(native.shareFile).toHaveBeenCalledWith({name: 'lemma-backup-2026-11-12.json', mime: 'application/json', text: '{"v":1}', title: 'Save your Lemma backup'});
     expect(backupFileName(new Date('2026-11-12T08:00:00Z'))).toBe('lemma-backup-2026-11-12.json');
   });
-  async function mountExport() {
+  async function mountExport(content:ReactNode=<ExportSettings />) {
     Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
     const host = document.createElement('div');
     document.body.append(host);
     const root = createRoot(host);
-    await act(async () => root.render(<ExportSettings />));
+    await act(async () => root.render(content));
     return {host, done: async () => {await act(async () => root.unmount()); host.remove();}};
   }
   it('in the app, "Save a backup" opens the share sheet and never clicks a download link', async () => {
@@ -90,6 +94,63 @@ describe('E14 · AW2 · the backup goes to the share sheet in the app', () => {
     expect(host.textContent).toContain('Download a backup');
     expect(host.textContent).not.toContain('Save a backup');
     await done();
+  });
+  it('points to browser export before reading a backup beyond the Android string limit',async()=>{
+    app();
+    const native=fakeNative({shareFile:vi.fn()});
+    setLemmaNativeForTests(native);
+    const oversized=new Blob([],{type:'application/json'});
+    Object.defineProperty(oversized,'size',{value:ANDROID_BRIDGE_STRING_LIMIT+1});
+    const read=vi.spyOn(oversized,'text');
+    exportAll.mockResolvedValue(oversized);
+    const {host,done}=await mountExport();
+    try{
+      await act(async()=>host.querySelector('button')!.click());
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('too large for the Android share sheet');
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('download a complete backup from Settings before deleting');
+      expect(exportAll).toHaveBeenCalledWith({maxBytes:ANDROID_BRIDGE_STRING_LIMIT});
+      expect(read).not.toHaveBeenCalled();
+      expect(native.shareFile).not.toHaveBeenCalled();
+      expect(host.querySelector('[role="status"]')).toBeNull();
+    }finally{await done();}
+  });
+  it('allows the account export to use the chunked Android bridge without a single-string limit',async()=>{
+    app();
+    vi.spyOn(platformPort,'discover').mockReturnValue({kind:'legacy-android',methods:['shareFile','shareFileChunk']});
+    const native=fakeNative({shareFile:vi.fn(),shareFileChunk:vi.fn(async request=>request.operation==='finish'?{shared:true}:undefined)});
+    setLemmaNativeForTests(native);
+    const blob=new Blob(['{"original":"'+'x'.repeat(256*1024)+'"}'],{type:'application/json'});
+    const read=vi.spyOn(blob,'text').mockRejectedValue(new Error('The backup cannot fit in one string'));
+    exportAll.mockImplementation(async options=>{
+      if(options?.maxBytes!==undefined)throw new BackupTooLargeError();
+      return blob;
+    });
+    const {host,done}=await mountExport();
+    try{
+      await act(async()=>host.querySelector('button')!.click());
+      await vi.waitFor(()=>expect(host.querySelector('[role="status"]')?.textContent).toContain('share sheet'));
+      expect(vi.mocked(native.shareFileChunk).mock.calls.map(([request])=>request.operation)).toEqual(['start','append','append','finish']);
+      expect(native.shareFile).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
+    }finally{await done();}
+  });
+  it('shows an unsuccessful native share inside the account deletion dialog',async()=>{
+    app();
+    const native=fakeNative({shareFile:vi.fn().mockRejectedValue(new Error('Could not prepare the file'))});
+    setLemmaNativeForTests(native);
+    exportAll.mockResolvedValue(new Blob(['{"cards":[]}'],{type:'application/json'}));
+    const {host,done}=await mountExport(<MemoryRouter><DataAccount demo={false} onSignOut={()=>{}} signingOut={false}/></MemoryRouter>);
+    try{
+      const open=[...host.querySelectorAll('button')].find(button=>button.textContent==='Delete…')!;
+      await act(async()=>open.click());
+      const dialog=host.querySelector('dialog[open]')!;
+      const backup=[...dialog.querySelectorAll('button')].find(button=>button.textContent?.includes('Save a backup first'))!;
+      await act(async()=>backup.click());
+      await vi.waitFor(()=>expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('A complete backup could not be shared.'));
+      expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('Open Lemma in your browser');
+      expect(dialog.textContent).not.toContain('Your backup is in Android');
+      expect(native.shareFile).toHaveBeenCalledOnce();
+    }finally{await done();}
   });
 });
 
