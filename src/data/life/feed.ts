@@ -92,8 +92,13 @@ export async function listMail(demo: boolean, filter: MailFilter, offset: number
 export type LifeProposal = {id: string; title: string; kind: string};
 export async function listNeedsReview(demo: boolean): Promise<LifeProposal[]> {
   if (demo) return [];
-  const {data, error} = await liveClient().from('life_proposals').select('id,title,kind')
-    .eq('status', 'pending').order('created_at', {ascending: false}).order('id').limit(10);
-  if (error) throw new Error('Items waiting for review could not be loaded.');
-  return data;
+  // The two Activity groups need independent limits: a busy memory queue must
+  // not make a pending collection look absent (or hide Needs you in reverse).
+  const pages = await Promise.all([true, false].map(collections => {
+    let query = liveClient().from('life_proposals').select('id,title,kind').eq('status', 'pending');
+    query = collections ? query.eq('kind', 'collection') : query.neq('kind', 'collection');
+    return query.order('created_at', {ascending: false}).order('id').limit(10);
+  }));
+  if (pages.some(page => page.error)) throw new Error('Items waiting for review could not be loaded.');
+  return pages.flatMap(page => page.data ?? []);
 }

@@ -10,7 +10,7 @@ const {from, query} = vi.hoisted(() => {
 });
 vi.mock('../../src/data/live/client', () => ({liveClient: () => ({from})}));
 
-import {LIFE_PAGE_SIZE, acceptMailFilter, daysFrom, isCalendarItem, listActivity, listMail} from '../../src/data/life/feed';
+import {LIFE_PAGE_SIZE, acceptMailFilter, daysFrom, isCalendarItem, listActivity, listMail, listNeedsReview} from '../../src/data/life/feed';
 
 describe('Life feed adapters', () => {
   it('serves example sources and calendar actions without reading Supabase', async () => {
@@ -61,5 +61,29 @@ describe('Life feed adapters', () => {
     expect(acceptMailFilter(row, 'Gmail')).toBe(true);
     expect(acceptMailFilter(row, 'Important')).toBe(false);
     expect(acceptMailFilter({...row, important: true}, 'Important')).toBe(true);
+  });
+
+  it.each(['memory', 'collection'])('keeps both Activity review groups visible behind ten newer %s proposals', async dominant => {
+    const other = dominant === 'memory' ? 'collection' : 'memory';
+    const rows = [...Array.from({length: 10}, (_, index) => ({id: 'new-' + index, title: 'New proposal', kind: dominant, status: 'pending'})),
+      {id: 'older', title: 'Still awaiting review', kind: other, status: 'pending'},
+      {id: 'done', title: 'Already handled', kind: other, status: 'approved'}];
+    from.mockImplementation(() => {
+      const filters: ((row: typeof rows[number]) => boolean)[] = [];
+      const page = {
+        select: () => page,
+        eq: (key: 'kind' | 'status', value: string) => {filters.push(row => row[key] === value); return page;},
+        neq: (key: 'kind', value: string) => {filters.push(row => row[key] !== value); return page;},
+        order: () => page,
+        limit: async (size: number) => ({data: rows.filter(row => filters.every(filter => filter(row))).slice(0, size), error: null}),
+      };
+      return page as unknown as typeof query;
+    });
+    try {
+      const pending = await listNeedsReview(false);
+      expect(pending.filter(row => row.kind === dominant)).toHaveLength(10);
+      expect(pending.filter(row => row.kind === other).map(row => row.id)).toEqual(['older']);
+      expect(pending.some(row => row.id === 'done')).toBe(false);
+    } finally {from.mockImplementation(() => query);}
   });
 });
