@@ -7,8 +7,8 @@ import type { MathValue } from './complex'
 import { compileExpression, isReservedName } from './expression'
 import type { CompiledExpression } from './expression'
 import {
-  atFraction, clamp, closestDefinedParameter, curvePoint, insideRegion, interpolate, nearestCurveParameter, sampleCurve,
-  segmentFraction, snapToBounds, stepAlongCurve, stepPointAxis, width, winding,
+  atFraction, clamp, closestDefinedParameter, curvePoint, insideRegion, interpolate, nearestCurveParameter, nextTickIndex,
+  sampleCurve, segmentFraction, snapToBounds, stepAlongCurve, stepPointAxis, tickValue, width, winding,
 } from './geometry'
 import type { Bounds, Coordinate, Range, SampledCurve } from './geometry'
 import { decodeFigureSpec, FigureSpecError } from './schema'
@@ -130,12 +130,19 @@ function prepareParameter(spec: ReaderFigureParameter, field: string): Parameter
 }
 
 export function sliderValue(parameter: Parameter, index: number) {
-  return index >= parameter.ticks ? parameter.max : parameter.min + index * parameter.step
+  return index >= parameter.ticks ? parameter.max : tickValue(parameter.min, parameter.step, index)
 }
 
 export function sliderIndex(parameter: Parameter, value: number) {
   const index = Math.min(parameter.ticks - 1, Math.max(0, Math.round((value - parameter.min) / parameter.step)))
   return parameter.max - value <= Math.abs(sliderValue(parameter, index) - value) ? parameter.ticks : index
+}
+
+export function stepSlider(parameter: Parameter, value: number, direction: number) {
+  const index = sliderIndex(parameter, value)
+  const evaluatedTick = parameter.min + index * parameter.step
+  const next = nextTickIndex(index, sliderValue(parameter, index), value, direction, evaluatedTick)
+  return sliderValue(parameter, clamp(next, { min: 0, max: parameter.ticks }))
 }
 
 function geometryAt<K extends Geometry['kind']>(frame: Frame, id: string, kind: K): LocatedGeometry<K> | undefined {

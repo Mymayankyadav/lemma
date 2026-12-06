@@ -6,11 +6,13 @@ Use `<ReaderFigure spec={data} />` from `src/reader/figures`. `prepareReaderFigu
 
 The renderer uses an SVG with the spec's title and description. Coordinates increase upward, and optional axes and grid use the same coordinate system as the curves, fixed and movable points, lines, vectors, circles, polygons, filled regions, and plain or KaTeX labels. Native sliders and separately focusable point handles work with arrows. Free points can snap, points on a segment or curve stay on it, and region points stay inside or on the boundary. Chips set named parameters. Play follows one parameter and stops when reduced motion is active. The Reader integration in OS-L33 uses the shared default-off `reader` flag from OS-L29.
 
+Slider and free-point keyboard controls step through integer tick indices, then convert the chosen tick to its decimal value. Free-point snapping uses the same zero-based grid for pointer and keyboard movement.
+
 ### Verification
 
 - `npm run contracts:gen` generated the TypeScript. `tests/unit/contracts/osl1-contracts.test.ts` validates the manifest and schema fixtures and checks repeatable generation.
 - `tests/unit/reader/figures/figure.test.tsx` renders every valid fixture and checks the failing field of every refusal. It covers the SVG shapes and descriptions, trusted-markup restrictions in labels, 50-element, 2,000-sample and 64 KB bounds, drag constraints including decimal snap points at the view box edges, signed partial turns, and the reference's final 0, 1 and 2 turns.
 - `tests/unit/reader/figures/expression.test.ts` covers precedence, real and complex maths, winding calls, domain errors, size limits, and refusal of prototype and global access.
-- `tests/e2e/reader-figure.spec.ts` verifies the light and dark reference captures, keyboard and pointer controls, uninterrupted Play through a parent refresh, and reduced motion in Chromium. Its 2,000-sample case measures a production renderer mount through layout and SVG geometry against a 16 ms budget.
+- `tests/e2e/reader-figure.spec.ts` verifies the light and dark reference captures, keyboard and pointer controls, uninterrupted Play through a parent refresh, and reduced motion in Chromium. A seeded set of decimal ranges checks that ArrowRight advances one tick and ArrowLeft returns to the same tick. The 2,000-sample case measures a production renderer mount through layout and SVG geometry against a 16 ms budget.
 
 Nothing left.

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import fixtures from '../../../../contracts/v2/reader-figure.fixtures.json'
 import { ReaderFigure, prepareReaderFigure } from '../../../../src/reader/figures'
 import { changeValues, drawFigure, initialState, movePoint, sliderIndex, sliderValue } from '../../../../src/reader/figures/model'
-import { curvePath, sampleCurve, stepAlongCurve, winding } from '../../../../src/reader/figures/geometry'
+import { curvePath, sampleCurve, snapToBounds, stepAlongCurve, stepPointAxis, winding } from '../../../../src/reader/figures/geometry'
 
 function prepare(data: unknown) {
   const result = prepareReaderFigure(data)
@@ -187,6 +187,17 @@ describe('reader figure contract and renderer', () => {
 
     const up = movePoint(start, 'origin', point, { dx: 0, dy: 1 }, figure.bounds)
     expect(drawFigure(figure, up).elements[0].shape).toMatchObject({ position: { x: 0.8, y: 0.5 } })
+  })
+
+  it('uses the same exact decimal snap positions for pointer and keyboard movement', () => {
+    const range = { min: -0.8, max: 0.9 }
+    const right = stepPointAxis(0.2, 1, range, 0.1)
+    expect(right).toBe(0.3)
+    expect(stepPointAxis(right, -1, range, 0.1)).toBe(0.2)
+    expect(snapToBounds(0.31, range, 0.1)).toBe(right)
+    const min = 0.1 + 0.2
+    expect(stepPointAxis(min, -1, range, 0.1)).toBe(0.2)
+    expect(stepPointAxis(0.4, -1, { min, max: 0.5 }, 0.1)).toBe(min)
   })
 
   it('preserves the other bound parameter when moving a point clipped by the view box', () => {

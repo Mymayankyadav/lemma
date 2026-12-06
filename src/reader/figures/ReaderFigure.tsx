@@ -3,7 +3,7 @@ import { motionReduced, useMotionReduced } from '../../ui/v7/effects'
 import '../../ui/v7/tokens.css'
 import { atFraction, width } from './geometry'
 import {
-  changeValues, drawFigure, formatReadout, initialState, movePoint, prepareReaderFigure, sliderIndex, sliderValue,
+  changeValues, drawFigure, formatReadout, initialState, movePoint, prepareReaderFigure, sliderIndex, sliderValue, stepSlider,
 } from './model'
 import type { Parameter, PreparedFigure } from './model'
 import { Plot } from './Plot'
@@ -88,31 +88,23 @@ function Figure({ figure }: { figure: PreparedFigure }) {
           <input type="range" min={0} max={parameter.ticks} step={1} value={index}
             aria-valuetext={String(Number(value.toPrecision(8)))}
             onKeyDown={event => {
+              if (event.altKey || event.ctrlKey || event.metaKey) return
               const { key } = event
               const direction = sliderArrows.get(key)
-              if (direction === undefined && !['Home', 'End', 'PageUp', 'PageDown'].includes(key)) return
+              if (direction === undefined && key !== 'Home' && key !== 'End') {
+                if (key === 'PageUp' || key === 'PageDown') event.stopPropagation()
+                return
+              }
               event.stopPropagation()
+              event.preventDefault()
 
-              // The native thumb rounds to a tick. A key can target that same tick while the value is between steps.
-              const tick = sliderValue(parameter, index)
-              if (tick === value) return
-              const atMinimum = index === 0
-              const atMaximum = index === parameter.ticks
+              let next = key === 'Home' ? parameter.min : parameter.max
               if (direction !== undefined) {
                 const horizontal = key === 'ArrowLeft' || key === 'ArrowRight'
                 const rtl = horizontal && getComputedStyle(event.currentTarget).direction === 'rtl'
-                const delta = (tick - value) * (rtl ? -direction : direction)
-                // Rounding in the step offset and tick position can accumulate.
-                const offset = index * parameter.step
-                const positionScale = Math.max(Math.abs(parameter.min), Math.abs(tick), Math.abs(value))
-                const roundoff = atMinimum || atMaximum ? 0
-                  : Math.min(parameter.step / 4, positionScale * Number.EPSILON + offset * Number.EPSILON)
-                if (delta <= roundoff) return
-              } else if (!(key === 'Home' && atMinimum) && !(key === 'End' && atMaximum)) {
-                return
+                next = stepSlider(parameter, value, rtl ? -direction : direction)
               }
-              event.preventDefault()
-              updateSlider(parameter, tick)
+              if (next !== value) updateSlider(parameter, next)
             }}
             onChange={event => updateSlider(parameter, sliderValue(parameter, event.currentTarget.valueAsNumber))} />
         </label>

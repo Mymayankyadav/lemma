@@ -160,29 +160,54 @@ export function curvePath(curve: SampledCurve, until = curve.max): string {
 
 export const svgPoint = ({ x, y }: Coordinate) => x + ' ' + -y
 
-function roundedBoundaryIndex(index: number) {
-  // A decimal edge such as 0.3 / 0.1 can fall just short of a grid point.
-  const nearest = Math.round(index)
-  const tolerance = Math.min(0.25, Math.abs(index) * Number.EPSILON)
-  return Math.abs(index - nearest) <= tolerance ? nearest : index
+function decimalParts(value: number) {
+  const [mantissa, exponent = '0'] = String(value).split('e')
+  const [whole, fraction = ''] = mantissa.split('.')
+  return { units: BigInt(whole + fraction), exponent: Number(exponent) - fraction.length }
+}
+
+export function tickValue(origin: number, step: number, index: number): number {
+  const start = decimalParts(origin)
+  const interval = decimalParts(step)
+  // Add and multiply in common decimal units before converting back to a number.
+  const exponent = Math.min(start.exponent, interval.exponent)
+  const base = start.units * 10n ** BigInt(start.exponent - exponent)
+  const stride = interval.units * 10n ** BigInt(interval.exponent - exponent)
+  return Number(`${base + BigInt(index) * stride}e${exponent}`)
+}
+
+export function nextTickIndex(index: number, tick: number, value: number, direction: number, evaluatedTick: number): number {
+  // A constant expression may already have produced the binary representation of this tick.
+  // If the value is off-grid, the nearest tick may already be in the pressed direction.
+  return value !== evaluatedTick && (tick - value) * direction > 0 ? index : index + direction
+}
+
+function snapIndexBounds(range: Range, step: number): Range | undefined {
+  const first = Math.round(range.min / step)
+  const last = Math.round(range.max / step)
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last)) return
+  const min = range.min !== first * step && tickValue(0, step, first) < range.min ? first + 1 : first
+  const max = range.max !== last * step && tickValue(0, step, last) > range.max ? last - 1 : last
+  if (min <= max) return { min, max }
 }
 
 export function snapToBounds(value: number, range: Range, step?: number) {
   const bounded = clamp(value, range)
   if (!step) return bounded
-  const index = bounded / step
-  const min = Math.ceil(roundedBoundaryIndex(range.min / step))
-  const max = Math.floor(roundedBoundaryIndex(range.max / step))
-  if (min > max || !Number.isFinite(index)) return bounded
-  return clamp(clamp(Math.round(index), { min, max }) * step, range)
+  const indices = snapIndexBounds(range, step)
+  const index = Math.round(bounded / step)
+  if (!indices || !Number.isSafeInteger(index)) return bounded
+  return clamp(tickValue(0, step, clamp(index, indices)), range)
 }
 
 export function stepPointAxis(value: number, direction: number, range: Range, snap?: number) {
   if (direction === 0) return value
   if (snap === undefined) return clamp(value + direction * (width(range) / 50), range)
-  const index = roundedBoundaryIndex(value / snap)
-  const next = direction > 0 ? Math.floor(index) + 1 : Math.ceil(index) - 1
-  const snapped = snapToBounds(Number.isFinite(next) ? next * snap : value, range, snap)
+  const indices = snapIndexBounds(range, snap)
+  if (!indices) return clamp(value + direction * snap, range)
+  const index = Math.round(value / snap)
+  const next = nextTickIndex(index, tickValue(0, snap, index), value, direction, index * snap)
+  const snapped = clamp(tickValue(0, snap, clamp(next, indices)), range)
   // At an edge between grid lines, the nearest snap point may be behind the current point.
   return direction > 0 ? Math.max(value, snapped) : Math.min(value, snapped)
 }
