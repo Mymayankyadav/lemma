@@ -49,6 +49,39 @@ test('memory search passes a server-generated vector to the same audited transac
   assert.equal(Object.hasOwn(calls[1].args,'p_embedding'),false);
 });
 
+test('collection reads return exact decimals in both MCP result representations', async () => {
+  const handle = 'collection:' + owner;
+  const amount = '12345678901.12345678901', reference = '9007199254740993';
+  const rawRpc = `{"value":{"item":{"kind":"collection","handle":"${handle}","title":"Measurements","rows":[
+    {"position":1,"title":null,"note":"","url":null,"data":{"amount":${amount},"reference":${reference},"width":12.5,
+       "label":"Sample","available":false,"optional":null},"number_text":{"amount":"${amount}","reference":"${reference}","width":"12.5"}}
+  ]},"untrusted":true}}`;
+  const decoded = JSON.parse(rawRpc);
+  assert.notEqual(String(decoded.value.item.rows[0].data.amount), amount);
+  assert.notEqual(String(decoded.value.item.rows[0].data.reference), reference);
+  let rpcCalls = 0;
+  const db = {rpc: async (name, args) => {
+    rpcCalls++;
+    assert.equal(name,'life_mcp_call');
+    assert.equal(args.p_tool,'life_get');
+    assert.deepEqual(args.p_args,{handle,part:'body'});
+    return {data: JSON.parse(rawRpc), error: null};
+  }};
+  const p = profile({call: (...args) => callLife(db, ...args)});
+  for (const version of [modern, legacy]) {
+    const response = await serveLife(request('tools/call',{name:'life_get',arguments:{handle,part:'body'}},{version}),p);
+    const {result} = await response.json();
+    const item = result.structuredContent.item;
+    assert.equal(item.handle,handle);
+    assert.equal(result.structuredContent.untrusted,true);
+    assert.deepEqual(item.rows,[{...decoded.value.item.rows[0], data: {
+      amount,reference,width:'12.5',label:'Sample',available:false,optional:null,
+    }}]);
+    assert.deepEqual(JSON.parse(result.content[0].text),result.structuredContent);
+  }
+  assert.equal(rpcCalls,2);
+});
+
 test('discovers stateless MCP and returns a private, sorted tool list within 8,000 characters', async () => {
   const response = await serveLife(request('server/discover'), profile());
   const {result} = await response.json();
@@ -163,15 +196,39 @@ test('browser act discovers the seven Drive safety terms and accepts only a fiel
 });
 
 test('negotiates legacy initialization, acknowledges its notification, and accepts a later tool call', async () => {
-  const initialize = request('initialize', {protocolVersion: legacy, capabilities: {}, clientInfo: {name: 'fixture', version: '1'}},
-    {version: null});
-  const {result} = await (await serveLife(initialize, profile())).json();
-  assert.equal(result.protocolVersion, legacy);
-  assert.equal(result.resultType, undefined);
+  const params = {protocolVersion: legacy, capabilities: {}, clientInfo: {name: 'fixture', version: '1'}};
+  for (const version of [null, legacy]) {
+    const response = await serveLife(request('initialize', params, {version}), profile());
+    assert.equal(response.status, 200);
+    const {result} = await response.json();
+    assert.equal(result.protocolVersion, legacy);
+    assert.equal(result.resultType, undefined);
+  }
   const initialized = request('notifications/initialized', {}, {version: legacy, notification: true});
-  assert.equal((await serveLife(initialized, profile())).status, 202);
+  const acknowledged = await serveLife(initialized, profile());
+  assert.equal(acknowledged.status, 202);
+  assert.equal(await acknowledged.text(), '');
   const oldCall = request('tools/call', {name: 'access', arguments: {op: 'stop'}}, {version: legacy});
   assert.deepEqual((await (await serveLife(oldCall, profile())).json()).result.structuredContent, {stopped: true});
+});
+
+test('validates protocol headers before handling initialize', async () => {
+  const p = profile({call: async () => assert.fail('initialize must not invoke a tool')});
+  const params = {protocolVersion: legacy, capabilities: {}, clientInfo: {name: 'fixture', version: '1'}};
+  const badVersion = {'MCP-Protocol-Version': 'broken'};
+  const cases = [
+    [request('initialize', params, {version: legacy, headerOverrides: badVersion}), 400, -32022],
+    [request('initialize', params, {headerOverrides: badVersion}), 400, -32020],
+    [request('initialize', params, {headerOverrides: {'Mcp-Method': 'ping'}}), 400, -32020],
+    [request('initialize', {}), 404, -32601],
+  ];
+  for (const [req, status, code] of cases) {
+    const response = await serveLife(req, p);
+    assert.equal(response.status, status);
+    const {id, error} = await response.json();
+    assert.equal(id, 71);
+    assert.equal(error?.code, code);
+  }
 });
 
 test('returns version negotiation, method, and header errors without invoking a tool', async () => {
@@ -187,6 +244,60 @@ test('returns version negotiation, method, and header errors without invoking a 
     const res = await serveLife(req, p);
     assert.equal(res.status, status);
     assert.equal((await res.json()).error.code, code);
+  }
+});
+
+test('malformed parameters retain the request ID on both MCP versions', async () => {
+  let calls = 0;
+  const p = profile({call: async () => {
+    calls++;
+    return {value: {}};
+  }});
+  for (const version of [modern, legacy]) {
+    for (const [method, id] of [['tools/list', 71], ['tools/call', 0], ['tools/call', 'request-71']]) {
+      const params = method === 'tools/call' ? {name: 'access', arguments: {op: 'status'}} : {};
+      const template = request(method, params, {version});
+      const req = new Request(template.url, {method: 'POST', headers: template.headers,
+        body: JSON.stringify({jsonrpc: '2.0', id, method, params: []})});
+      const response = await serveLife(req, p);
+      assert.equal(response.status, 400);
+      const {id: responseId, error} = await response.json();
+      assert.equal(error?.code, -32602);
+      assert.equal(responseId, id, `${version} ${method}`);
+    }
+  }
+  assert.equal(calls, 0);
+});
+
+test('invalid request envelopes retain a readable ID on both MCP versions', async () => {
+  const p = profile({call: async () => assert.fail('invalid request must not dispatch')});
+  for (const version of [modern, legacy]) {
+    const template = request('tools/list', {}, {version});
+    const valid = await template.json();
+    for (const [body, expectedCode, expectedId] of [
+      [JSON.stringify({...valid, method: false}), -32600, 71],
+      [JSON.stringify({...valid, id: true}), -32600, null],
+      ['{', -32700, null],
+    ]) {
+      const req = new Request(template.url, {method: 'POST', headers: template.headers, body});
+      const response = await serveLife(req, p);
+      assert.equal(response.status, 400);
+      const {id, error} = await response.json();
+      assert.equal(error?.code, expectedCode);
+      assert.equal(id, expectedId, version);
+    }
+  }
+});
+
+test('malformed notifications receive an empty HTTP 400 on both MCP versions', async () => {
+  const p = profile({call: async () => assert.fail('notification must not dispatch')});
+  for (const version of [modern, legacy]) {
+    const template = request('notifications/initialized', {}, {version, notification: true});
+    const body = JSON.stringify({...await template.json(), params: []});
+    const req = new Request(template.url, {method: 'POST', headers: template.headers, body});
+    const response = await serveLife(req, p);
+    assert.equal(response.status, 400);
+    assert.equal(await response.text(), '', version);
   }
 });
 
@@ -211,10 +322,18 @@ test('all baseline tool schemas reject absent, invalid, or extra fields', async 
   const p = profile({call: async () => assert.fail('invalid tool input reached the transaction')});
   const cases = [
     ['access', {op: 'status', client: owner}],
+    ['life_context', {date: '0000-01-01'}],
+    ['life_context', {date: '1900-02-29'}],
     ['life_context', {date: '2026-02-30'}],
     ['life_context', {sections: ['today', 'today']}],
     ['life_search', {query: 'x', limit: 21}],
     ['life_search', {query: 'x', since: 'then'}],
+    ['life_search', {query: 'x', since: '0000-01-01T00:00:00Z'}],
+    ['life_search', {query: 'x', since: '2026-12-06T17:00:00+16:00'}],
+    ['life_search', {query: 'x', until: '2026-12-06T17:00:00-16:00'}],
+    ['life_search', {query: 'x', since: '2026-12-06T17:00:00+15:60'}],
+    ['life_search', {query: 'x', since: '2026-12-06T17:00:00.1234567Z'}],
+    ['life_search', {query: 'x', since: '2026-12-06T24:00:00Z'}],
     ['life_search', {query: 'x', user_id: owner}],
     ['life_get', {}],
     ['life_get', {handle: 'mail:short'}],
@@ -225,6 +344,26 @@ test('all baseline tool schemas reject absent, invalid, or extra fields', async 
     const json = await (await serveLife(call(tool, args), p)).json();
     assert.equal(json.error.code, -32602, tool);
   }
+});
+
+test('Life accepts calendar dates and forwards exact search timestamp filters', async () => {
+  const seen = [];
+  const p = profile({call: async (_caller, _key, tool, args) => {
+    seen.push({tool,args});
+    return {value: {accepted: true}};
+  }});
+  const cases = [
+    {tool: 'life_context', args: {date: '0001-01-01'}},
+    {tool: 'life_context', args: {date: '2000-02-29'}},
+    {tool: 'life_context', args: {date: '9999-12-31'}},
+    {tool: 'life_search', args: {query: 'x', since: '2024-02-29T10:11:12.123456+15:59',
+      until: '2024-02-29T13:14:15.123456000-15:59'}},
+  ];
+  for (const {tool,args} of cases) {
+    const {result} = await (await serveLife(call(tool, args), p)).json();
+    assert.deepEqual(result?.structuredContent, {accepted: true}, tool);
+  }
+  assert.deepEqual(seen, cases);
 });
 
 test('only access status accepts a lookup handle', async () => {
@@ -263,6 +402,74 @@ test('open proposal payloads reject PostgreSQL-incompatible text before dispatch
   const result = await serveLife(call('propose', valid), p);
   assert.deepEqual((await result.json()).result.structuredContent, {accepted: true});
   assert.deepEqual(seen, [{tool: 'propose', args: valid}]);
+});
+
+test('proposal nesting is bounded before RPC serialization', async () => {
+  let rpcCalls = 0;
+  let sent;
+  const db = {rpc(name, args) {
+    rpcCalls++;
+    sent = {name, args: JSON.parse(JSON.stringify(args))};
+    return Promise.resolve({data: {value: {status: 'pending'}}, error: null});
+  }};
+  const p = profile({call: (...args) => callLife(db, ...args)});
+  const template = call('propose', {kind: 'note', payload: {nested: '__nested__'}, reason: 'Review'});
+  const body = await template.text();
+  async function submit(nested) {
+    const req = new Request(template.url, {method: 'POST', headers: template.headers,
+      body: body.replace('"__nested__"', () => nested)});
+    return (await serveLife(req, p)).json();
+  }
+  const nest = (open, close, count) => open.repeat(count) + '"preserved"' + close.repeat(count);
+  // The tool arguments and proposal payload objects are the first two levels.
+  for (const nested of [nest('[', ']', 9_000), nest('[', ']', 63), nest('{"child":', '}', 63)]) {
+    const response = await submit(nested);
+    assert.equal(response.id, 71);
+    assert.equal(response.error?.code, -32602);
+    assert.equal(rpcCalls, 0);
+  }
+
+  for (const nested of ['{"field from client":[false,null,{"score":1.25}]}',
+    nest('[', ']', 62), nest('{"child":', '}', 62)]) {
+    const response = await submit(nested);
+    assert.deepEqual(response.result?.structuredContent, {status: 'pending'});
+    assert.equal(sent.name, 'life_mcp_call');
+    assert.equal(sent.args.p_tool, 'propose');
+    assert.deepEqual(sent.args.p_args, {kind: 'note', payload: {nested: JSON.parse(nested)}, reason: 'Review'});
+  }
+  assert.equal(rpcCalls, 3);
+});
+
+test('proposal numbers are rejected before RPC if JSON transport would change their value', async () => {
+  const seen = [];
+  const db = {rpc(name, args) {
+    seen.push({name, args});
+    return Promise.resolve({data: {value: {status: 'pending'}}, error: null});
+  }};
+  const p = profile({call: (caller, key, tool, args, signal) => callLife(db, caller, key, tool, args, signal)});
+  async function rawProposal(token) {
+    const template = call('propose', {kind: 'note', payload: {nested: [{value: '__number__'}]}, reason: 'Review'});
+    const body = (await template.text()).replace('"__number__"', token);
+    return new Request(template.url, {method: 'POST', headers: template.headers, body});
+  }
+  for (const token of ['9007199254740993', '12.1234567890123456789', '0.10000000000000001', '1e-400', '1e309']) {
+    const response = await (await serveLife(await rawProposal(token), p)).json();
+    assert.equal(response.id, 71);
+    assert.equal(response.error?.code, -32602, token);
+    assert.match(response.error.message, /strings/);
+  }
+  assert.deepEqual(seen, []);
+  for (const [token, expected] of [
+    ['123', 123], ['1.2300e2', 123], ['0.1', 0.1], ['1e20', 1e20],
+    ['"9007199254740993"', '9007199254740993'],
+    ['"12.1234567890123456789"', '12.1234567890123456789'],
+    ['"quoted \\\"9007199254740993\\\""', 'quoted "9007199254740993"'],
+  ]) {
+    const response = await (await serveLife(await rawProposal(token), p)).json();
+    assert.equal(response.result.structuredContent.status, 'pending', token);
+    assert.equal(seen.at(-1).args.p_args.payload.nested[0].value, expected);
+  }
+  assert.ok(seen.every(call => call.name === 'life_mcp_call'));
 });
 
 test('each documented Life error is structured and carries the same code in the legacy text block', async () => {

@@ -1,9 +1,12 @@
 import {useState} from 'react';
 import {Download} from 'lucide-react';
 import {getApi} from '../../../data';
+import {BackupTooLargeError} from '../../../data/api';
 import {authGeneration} from '../../../data/authBoundary';
 import {useToast} from '../../../ui/Toast';
 import {isNative} from '../../../platform/native';
+
+const browserBackup='Open Lemma in your browser and download a complete backup from Settings before deleting your account.';
 
 /** N28.2.2: the same authenticated exportAll download as legacy Settings. AW2 (v7 UX audit r3, E14): inside the
  *  Android app a download cannot be saved, so the same file goes to Android's share sheet (Files, Drive, email).
@@ -19,14 +22,18 @@ export function useBackup(){
   setBusy(true);setError('');setShared(false);
   try{
    const generation=authGeneration();
-   const blob=await getApi().exportAll();
    const files=await import('../../../platform/files');
+   if(generation!==authGeneration())throw Error('The export account changed');
+   const blob=await getApi().exportAll(files.supportsChunkedFileShare()?undefined:{maxBytes:files.ANDROID_BRIDGE_STRING_LIMIT});
+   if(generation!==authGeneration())throw Error('The export account changed');
    if(!await files.shareFile(blob,files.backupFileName(),undefined,()=>generation===authGeneration()))throw Error('Share sheet unavailable');
    setShared(true);
    notify('Choose where to keep your backup',{tone:'success'});
-  }catch{
-   setError("Couldn't prepare the backup. Try again.");
-   notify("Couldn't prepare the backup.",{tone:'danger'});
+  }catch(error){
+   const reason=error instanceof BackupTooLargeError||error instanceof RangeError
+    ?'This backup is too large for the Android share sheet.':'A complete backup could not be shared.';
+   setError(reason+' '+browserBackup);
+   notify(reason,{tone:'danger'});
   }finally{setBusy(false);}
  }
  async function download(){
@@ -34,7 +41,9 @@ export function useBackup(){
   setBusy(true);setError('');
   let url:string|null=null;
   try{
+   const generation=authGeneration();
    const blob=await getApi().exportAll();
+   if(generation!==authGeneration())throw Error('The export account changed');
    url=URL.createObjectURL(blob);
    const anchor=document.createElement('a');
    anchor.href=url;

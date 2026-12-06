@@ -33,8 +33,23 @@ export async function callLife(db: LifeDatabase, caller: OAuthCaller, key: strin
   const query = args.query;
   const memorySearch = tool === 'life_search' && Array.isArray(args.kinds) && args.kinds.length === 1 && args.kinds[0] === 'memory';
   const embedding = memorySearch && typeof query === 'string' && !signal.aborted ? await vectorize(query.trim()).catch(() => null) : null;
-  return lifeOutcome(await lifeRpc(db, 'life_mcp_call', {
+  const outcome = lifeOutcome(await lifeRpc(db, 'life_mcp_call', {
     ...lifeCallerArgs(caller), p_request_key: key, p_tool: tool, p_args: args,
     ...(embedding ? {p_embedding: embedding} : {}),
   }, signal));
+  if (tool !== 'life_get' || args.part !== 'body' || !('value' in outcome)) return outcome;
+  const {item} = outcome.value;
+  if (!isObject(item) || item.kind !== 'collection' || !Array.isArray(item.rows)) return outcome;
+
+  const rows = item.rows.map((row: unknown) => {
+    if (!isObject(row)) return row;
+    const {data, number_text} = row;
+    if (!isObject(data) || !isObject(number_text)) return row;
+    // PostgREST decodes numeric cells as doubles. The generated decimal text
+    // is the exact value, and the map continues to identify the numeric cells.
+    const exact = Object.entries(number_text).filter(([key,value]) =>
+      typeof value === 'string' && Object.hasOwn(data,key) && typeof data[key] === 'number');
+    return {...row, data: {...data, ...Object.fromEntries(exact)}};
+  });
+  return {value: {...outcome.value, item: {...item, rows}}};
 }

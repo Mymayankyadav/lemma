@@ -10,6 +10,8 @@ The first unfamiliar attach creates that request in the same transaction as its 
 
 The first-party phone reads request details with `life_phone_pending_access`. `life_phone_command` takes the expected queue version from the wake-up row and atomically claims it. Core verifies A5's result signature, retains the signed digest and DER evidence, and marks the command done in the result transaction. The fake phone uses the service-only transactions for session setup, attach registration and approval. Connecting those operations to AF1 requires Control to specify the signed phone requests and how Core verifies them. [Gateway plan](https://github.com/Mymayankyadav/lemma-control/blob/main/plan/06-mcp-gateway.md) · [A6 result signing](https://github.com/Mymayankyadav/lemma-control/blob/main/specs/A6.md)
 
+The merged base makes a Core session's client immutable once attached and binds its commands to that client's grant. The initial unfamiliar-client approval flow follows those guards. Control needs to reconcile the gateway plan's later switch of OAuth client with that session model; retaining a physical browser across separate Core sessions is one possible interpretation. This bundle does not replace the base identity guards.
+
 | Check | Evidence |
 | --- | --- |
 | Phone outcomes, signed step prefixes, polling deadlines and notification payload | `node --test tests/mcp/life/browser.test.mjs` |

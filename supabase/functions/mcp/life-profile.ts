@@ -1,6 +1,7 @@
 import {inputs,lookupInput,lookupRequest} from './life-inputs.ts';
 import {browserRequest, browserTools} from './browser-tools.ts';
 import {isObject, matchesInput, uuid, type InputSchema, type JsonObject} from './life-schema.ts';
+import {JsonNumberPrecisionError, parseLifeJson} from './life-json.ts';
 
 const current = '2026-07-28';
 const legacy = '2025-11-25';
@@ -82,7 +83,7 @@ export async function readLifeRequest(body: ReadableStream<Uint8Array> | null, l
   try {
     while (true) {
       const {done, value} = await reader.read();
-      if (done) return JSON.parse(text + decoder.decode());
+      if (done) return parseLifeJson(text + decoder.decode());
       size += value.byteLength;
       if (size > limit) throw new RangeError('Request size exceeded');
       text += decoder.decode(value, {stream: true});
@@ -138,21 +139,30 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   const fail = (code: number, message: string, status = 200, data?: JsonObject) =>
     Response.json({jsonrpc: '2.0', id, error: {code, message, ...(data ? {data} : {})}}, {status, headers});
   let body: unknown;
+  let impreciseNumbers = false;
   try { body = await readLifeRequest(req.body); }
-  catch (error) { return error instanceof RangeError ? fail(-32600, 'Request is too large', 413) : fail(-32700, 'Invalid JSON', 400); }
-  if (!isObject(body) || body.jsonrpc !== '2.0' || typeof body.method !== 'string') return fail(-32600, 'Invalid request', 400);
-  const {method, params = {}} = body;
-  if (!isObject(params)) return fail(-32602, 'Invalid parameters', 400);
-  const versionHeader = req.headers.get('MCP-Protocol-Version');
-  if (!Object.hasOwn(body, 'id')) {
-    return method === 'notifications/initialized' && (versionHeader === legacy || versionHeader === null)
-      ? new Response(null, {status: 202, headers}) : new Response(null, {status: 400, headers});
+  catch (error) {
+    if (error instanceof JsonNumberPrecisionError) {
+      body = error.value;
+      impreciseNumbers = true;
+    } else return error instanceof RangeError ? fail(-32600, 'Request is too large', 413) : fail(-32700, 'Invalid JSON', 400);
   }
-  if (typeof body.id !== 'string' && !Number.isSafeInteger(body.id)) return fail(-32600, 'Invalid request ID', 400);
-  id = body.id as string | number;
+  if (!isObject(body)) return fail(-32600, 'Invalid request', 400);
+  const {jsonrpc, method, params = {}, id: requestId} = body;
+  if (typeof requestId === 'string' || (typeof requestId === 'number' && Number.isSafeInteger(requestId))) id = requestId;
+  if (jsonrpc !== '2.0' || typeof method !== 'string') return fail(-32600, 'Invalid request', 400);
+  const versionHeader = req.headers.get('MCP-Protocol-Version');
+  const paramsAreObject = isObject(params);
+  if (!Object.hasOwn(body, 'id')) {
+    const initialized = method === 'notifications/initialized' && (versionHeader === legacy || versionHeader === null);
+    return new Response(null, {status: initialized && paramsAreObject ? 202 : 400, headers});
+  }
+  if (!paramsAreObject) return fail(-32602, 'Invalid parameters', 400);
+  if (id === null) return fail(-32600, 'Invalid request ID', 400);
+  if (impreciseNumbers) return fail(-32602, 'Use strings for numeric values that cannot be transported exactly.');
   const meta = isObject(params._meta) ? params._meta : {};
   const inBody = meta[versionKey];
-  const modern = method !== 'initialize' && (inBody !== undefined || versionHeader === current || method === 'server/discover');
+  const modern = inBody !== undefined || versionHeader === current || method === 'server/discover';
   const result = (value: JsonObject, resultType = 'complete') => Response.json({jsonrpc: '2.0', id, result: modern ? {
     ...value, resultType, _meta: {'io.modelcontextprotocol/serverInfo': serverInfo},
   } : value}, {headers});
@@ -167,13 +177,13 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     }
     if (inBody !== current) return fail(-32022, 'Unsupported protocol version', 400, {supported: versions, requested: inBody});
     if (!isObject(meta[clientCapabilitiesKey])) return fail(-32602, 'Client capabilities are required', 400);
-  } else if (method !== 'initialize' && versionHeader !== legacy) {
+  } else if (versionHeader !== legacy && !(method === 'initialize' && versionHeader === null)) {
     return fail(-32022, 'Unsupported protocol version', 400, {supported: versions, requested: versionHeader});
   }
 
   if (method === 'server/discover') return result({supportedVersions: versions, capabilities: {tools: {}, ...(profile.task ? {extensions:{[tasksId]:{}}} : {})}, ...cache});
   if (method === 'initialize') {
-    if (versionHeader === current) return fail(-32601, 'Method not found', 404);
+    if (modern) return fail(-32601, 'Method not found', 404);
     if (typeof params.protocolVersion !== 'string' || !isObject(params.capabilities) || !isObject(params.clientInfo)) {
       return fail(-32602, 'Invalid initialization', 400);
     }

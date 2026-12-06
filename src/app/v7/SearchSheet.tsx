@@ -1,7 +1,7 @@
 import {useMoneySnapshot} from '../../data/money/queries';
 import {useMoneyLocked} from '../../features/money/appLock';
 import {moneySearchItems} from './moneySearch';
-import {useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {Globe} from 'lucide-react';
 import {getApi} from '../../data';
 import {useAtlas,useHome} from '../../data/hooks';
@@ -16,14 +16,17 @@ import {searchActionIcon,searchGroupIcon} from './searchIcons';
 import {isFlagOn} from '../../flags';
 import {browserAvailable,openBrowser} from '../../platform/browser';
 import {readRoomRecent,rememberRoomItem} from '../../ui/v7/room';
+import {recentSession,recentStorageKey,subscribeRecentSession} from '../../ui/v7/recentScope';
 import {useStudyUi} from '../../data/StudyUiRelease';
 
 const recentKey='lemma.v7.recent';
-const readRecent=():SearchItem[]=>{try{
- const items=(JSON.parse(localStorage.getItem(recentKey)??'[]') as SearchItem[]).map(canonicalSearchItem);
+const readRecent=(scope:string):SearchItem[]=>{try{
+ const key=recentStorageKey(recentKey,scope);if(!key)return [];
+ const items=(JSON.parse(localStorage.getItem(key)??'[]') as SearchItem[]).map(canonicalSearchItem);
  return [...new Map(items.map(item=>[item.id,item])).values()].slice(0,5);
 }catch{return [];}};
-const writeRecent=(item:SearchItem)=>{try{localStorage.setItem(recentKey,JSON.stringify([item,...readRecent().filter(entry=>entry.id!==item.id)].slice(0,5)));}catch{/* recents are a convenience */}};
+const writeRecent=(item:SearchItem,scope:string)=>{try{const key=recentStorageKey(recentKey,scope);if(key)localStorage.setItem(key,JSON.stringify([item,...readRecent(scope).filter(entry=>entry.id!==item.id)].slice(0,5)));}catch{/* recents are a convenience */}};
+type SearchProps={moneyOnly?:boolean;onPick:(item:SearchItem,snapshot:SearchSnapshot)=>void;initial?:SearchSnapshot};
 type BrowserOption={id:'browser';title:string;url:string;group?:never;parent?:never};
 type SearchOption=SearchItem|BrowserOption;
 // A bare host has a dotted name with a letter in its suffix, so decimals stay search terms.
@@ -37,8 +40,16 @@ function browserOption(query:string):BrowserOption|null{
  }catch{return null;}
 }
 /** PLAN §6.1 G: search or jump to a path, checkpoint, card, concept, task, setting or action from the data the screens already load. */
-export default function SearchSheet({onPick,initial,moneyOnly=false}:{moneyOnly?:boolean;onPick:(item:SearchItem,snapshot:SearchSnapshot)=>void;initial?:SearchSnapshot}){
- const open=true,room=isFlagOn('v7Room'),studyRepair=useStudyUi();
+export default function SearchSheet(props:SearchProps){
+ const scope=useSyncExternalStore(subscribeRecentSession,recentSession,recentSession);
+ const openedScope=useRef(scope);
+ // Remount cancels private asynchronous results and clears the cached query,
+ // recents and selection, even when this sheet stays open across sign-out.
+ return <ScopedSearchSheet key={scope} {...props} initial={openedScope.current===scope?props.initial:undefined} scope={scope}
+  onPick={(item,snapshot)=>{if(scope===recentSession())props.onPick(item,snapshot);}}/>;
+}
+function ScopedSearchSheet({onPick,initial,moneyOnly=false,scope}:SearchProps&{scope:string}){
+ const room=isFlagOn('v7Room'),studyRepair=useStudyUi();
  const home=useHome(),atlas=useAtlas();
  const [query,setQuery]=useState(initial?.query??''),[activeId,setActiveId]=useState(initial?.activeId??null);
  const moneyEnabled=isFlagOn('money'),moneyLocked=useMoneyLocked();
@@ -50,32 +61,32 @@ export default function SearchSheet({onPick,initial,moneyOnly=false}:{moneyOnly?
  const projects=useMemo(()=>(home.data?.projects??[]).filter(project=>!project.system),[home.data]);
  // Checkpoints and tasks load once, when search first opens; cards are searched as the query grows.
  useEffect(()=>{
-  if(!open||moneyOnly)return;let live=true;
+  if(moneyOnly)return;let live=true;
   void Promise.all(projects.slice(0,12).map(project=>getApi().getProject(project.slug).catch(()=>null))).then(details=>{
    if(!live)return;
    setCheckpoints(details.flatMap(detail=>detail?detail.checkpoints.map(cp=>({id:'cp:'+detail.project.slug+':'+cp.code,group:'Checkpoints' as const,title:cp.title,parent:detail.project.title,to:'/p/'+detail.project.slug+'/cp/'+cp.code})):[]));
   });
   void getTaskApi().listTasks({limit:50}).then(page=>{if(live)setTasks(page.items.map(task=>({id:'task:'+task.id,group:'Tasks' as const,title:task.title,to:'/tasks'})));}).catch(()=>{});
   return()=>{live=false;};
- },[open,projects,moneyOnly]);
+ },[projects,moneyOnly]);
  useEffect(()=>{
   setSources([]);
-  if(!open||moneyOnly||!studyRepair||query.trim().length<2)return;
+  if(moneyOnly||!studyRepair||query.trim().length<2)return;
   let live=true;
   const timer=window.setTimeout(()=>{void getApi().searchSources(query).then(rows=>{
    if(live)setSources(rows.map(source=>({id:'source:'+source.id,group:'Sources',title:source.title,parent:source.projectTitle,aliases:[source.short,source.filename],to:'/p/'+encodeURIComponent(source.projectSlug)+'?tab=sources&source='+encodeURIComponent(source.id)})));
   }).catch(()=>{});},120);
   return()=>{live=false;window.clearTimeout(timer);};
- },[open,studyRepair,query,moneyOnly]);
+ },[studyRepair,query,moneyOnly]);
  useEffect(()=>{
   const text=query.trim();
-  if(!open||moneyOnly||text.length<2){setCards([]);return;}
+  if(moneyOnly||text.length<2){setCards([]);return;}
   let live=true;
   const timer=window.setTimeout(()=>{void getApi().searchCards(text).then(rows=>{
    if(live)setCards(rows.slice(0,40).map(row=>({id:'card:'+row.noteNo,group:'Cards' as const,title:row.front,parent:projects.find(project=>project.slug===row.projectSlug)?.title??row.projectSlug,to:'/cards/'+row.noteNo})));
   }).catch(()=>{});},120);
   return()=>{live=false;window.clearTimeout(timer);};
- },[query,open,projects,moneyOnly]);
+ },[query,projects,moneyOnly]);
  const items=useMemo<SearchItem[]>(()=>moneyOnly ? moneyItems : [
   ...projects.map(project=>({id:'path:'+project.slug,group:'Paths' as const,title:project.title,parent:project.subject.name,to:'/p/'+project.slug})),
   ...checkpoints,...(studyRepair?sources:[]),...cards,
@@ -86,7 +97,7 @@ export default function SearchSheet({onPick,initial,moneyOnly=false}:{moneyOnly?
   ...actions(home.data?.due??0),
  ],[projects,checkpoints,sources,studyRepair,cards,atlas.data,tasks,home.data,moneyItems,moneyOnly]);
  const results=useMemo(()=>search(items,query,expanded),[items,query,expanded]);
- const recent=useMemo(()=>open&&!moneyOnly?(room?readRoomRecent():readRecent()):[],[open,room,moneyOnly]);
+ const recent=useMemo(()=>!moneyOnly?(room?readRoomRecent(scope):readRecent(scope)):[],[room,moneyOnly,scope]);
  const idle=!query.trim(),actionItems=moneyOnly?moneyItems:items.filter(item=>item.group==='Actions');
  const canBrowse=isFlagOn('browserLinks')&&browserAvailable();
  const browser=useMemo(()=>canBrowse?browserOption(query):null,[canBrowse,query]);
@@ -107,7 +118,7 @@ export default function SearchSheet({onPick,initial,moneyOnly=false}:{moneyOnly?
  // Scroll the sheet body, not the page, and leave space for the sticky search field.
  useEffect(()=>{
   const field=fieldRef.current,results=resultsRef.current,body=results?.closest<HTMLElement>('.v7-sheet-body');
-  if(!open||!keepActiveVisible||!activeItem||!field||!results||!body)return;
+  if(!keepActiveVisible||!activeItem||!field||!results||!body)return;
   let frame=0;
   const reveal=()=>{
    cancelAnimationFrame(frame);
@@ -127,26 +138,26 @@ export default function SearchSheet({onPick,initial,moneyOnly=false}:{moneyOnly?
   observer?.observe(results);
   observer?.observe(body);
   return()=>{observer?.disconnect();cancelAnimationFrame(frame);};
- },[open,keepActiveVisible,active,activeItem,results.flat]);
+ },[keepActiveVisible,active,activeItem,results.flat]);
  async function openInBrowser(url:string){
   if(openingBrowser.current)return;
   openingBrowser.current=true;
   setBrowserError(null);
   try{
-   if(await openBrowser(url)!=='opened')setBrowserError(url);
+   if(await openBrowser(url)!=='opened'&&scope===recentSession())setBrowserError(url);
   }finally{openingBrowser.current=false;}
  }
  function openItem(raw:SearchOption){
+  if(scope!==recentSession())return;
   if('url' in raw){
    setActiveId(raw.id);
    void openInBrowser(raw.url);
    return;
   }
   const item=canonicalSearchItem(raw);
-  // Source names stay within the current search visit. Existing recents are not
-  // owner-keyed, so do not persist a newly exposed private source title there.
+  // Source and Money names stay within the current search visit.
   if(item.group!=='Sources'&&item.group!=='Money'){
-   if(room)rememberRoomItem(item);else writeRecent({id:item.id,group:item.group,title:item.title,parent:item.parent,to:item.to});
+   if(room)rememberRoomItem(item,scope);else writeRecent({id:item.id,group:item.group,title:item.title,parent:item.parent,to:item.to},scope);
   }
   onPick(item,{query,activeId:item.id,expanded:[...expanded]});
  }

@@ -1,9 +1,9 @@
 import {it,expect,vi,beforeEach} from 'vitest';
 import {LiveAdapter} from '../../../src/data/live/adapter';
-import {noteOrds} from '../../../src/data/live/helpers';
+import {ingest} from '../../../src/pdf/ingest';
 const f=vi.hoisted(()=>({db:null as any,rows:{} as Record<string,any[]>,lostReady:false,next:0}));
 vi.mock('../../../src/data/live/client',()=>({liveClient:()=>f.db}));
-vi.mock('../../../src/pdf/ingest',()=>({ingest:async()=>({pageCount:1,pages:[{page:1,label:'1',body:'The only accepted text'}],outline:[],hasText:true})}));
+vi.mock('../../../src/pdf/ingest',()=>({ingest:vi.fn(async()=>({pageCount:1,pages:[{page:1,label:'1',body:'The only accepted text'}],outline:[],hasText:true}))}));
 class Query implements PromiseLike<any>{
  op='select';value:any;filters:any[]=[];one=false;
  constructor(public table:string){}
@@ -70,6 +70,38 @@ it('control: an ordinary acknowledged source import persists its pages',async()=
  Object.defineProperty(file,'arrayBuffer',{value:async()=>new TextEncoder().encode('# Proof').buffer});
  const source=await new LiveAdapter().addSource('p',file,()=>{});
  expect(source.status).toBe('ready');expect(f.rows.source_pages).toHaveLength(1);
+});
+
+it.each([
+ ['text/markdown','# Proof\nThe retained proof.'],
+ ['text/x-tex','\\section{Proof}\nThe retained proof.'],
+])('exports a text-only %s import named paper.pdf',async(type,text)=>{
+ const real=await vi.importActual<typeof import('../../../src/pdf/ingest')>('../../../src/pdf/ingest');
+ vi.mocked(ingest).mockImplementationOnce(real.ingest);
+ const file=new File([text],'paper.pdf',{type});
+ Object.defineProperties(file,{
+  arrayBuffer:{value:async()=>new TextEncoder().encode(text).buffer},
+  text:{value:async()=>text},
+ });
+ const storageFrom=vi.fn();
+ f.db.storage={from:storageFrom};
+ f.db.rpc=vi.fn(async(name:string,args?:{p_table:string|null})=>{
+  if(name==='begin_owner_export')return {data:'snapshot',error:null};
+  if(name==='end_owner_export')return {data:null,error:null};
+  if(name!=='owner_export_page')throw Error('Unexpected export RPC '+name);
+  const rows=args?.p_table==null?[{table_name:'sources'},{table_name:'source_pages'}]:f.rows[args.p_table];
+  return {data:{rows,nextCursor:null},error:null};
+ });
+
+ const api=new LiveAdapter();
+ await api.addSource('p',file,()=>{});
+ expect(f.rows.sources[0]).toMatchObject({filename:'paper.pdf',has_text:true,status:'ready',storage_path:null});
+ const backup=JSON.parse(await (await api.exportAll()).text());
+ expect(backup.tables.sources).toEqual(f.rows.sources);
+ expect(backup.tables.source_pages[0].body).toContain('The retained proof.');
+ expect(backup.manifest.originals).toEqual({complete:true,count:0,bytes:0});
+ expect(backup.sourceOriginals).toBeUndefined();
+ expect(storageFrom).not.toHaveBeenCalled();
 });
 
 it('imports a source at the 50 MB limit', async () => {

@@ -79,7 +79,7 @@ describe('Android rule submission', () => {
   it('uses the pinned A9 host key from rulesGet, with the canonical origin only in the proof', async () => {
     const pinned: RuleChange = {...change, target: 'https://example.invalid', action: 'read', scope: 'session', sessionId: phone};
     const signed = proof(pinned, now, now + 300, 'session-only');
-    const native = mockPhone(['example.invalid'], pinned.action, signed);
+    const native = mockPhone(['example.invalid'], pinned.action, signed, 'session-only');
     await expect(phoneRules(native.port, false).authorize(pinned)).rejects.toThrow('Change this on your phone.');
     expect(native.rulesGet).not.toHaveBeenCalled();
     expect(native.rulesSet).not.toHaveBeenCalled();
@@ -90,6 +90,66 @@ describe('Android rule submission', () => {
     ]});
   });
 
+  it.each([true, false])('restores an A9 saved rule with a separate session view (saved row visible: %s)', async visible => {
+    const edit: RuleChange = {...change, target: 'https://example.invalid', action: 'read', decision: 'session-only'};
+    const signed = proof(edit);
+    const native = mockPhone(['example.invalid'], edit.action, signed);
+    const saved = {target: 'example.invalid', actionClass: 'read', decision: 'blocked' as const, source: 'site', signedHere: false};
+    native.rulesGet.mockResolvedValue({ok: true, rules: [
+      {...saved, decision: 'session-only', source: 'session'}, ...(visible ? [saved] : []),
+    ]});
+    const rules = phoneRules(native.port, true);
+    if (!visible) {
+      await expect(rules.authorize(edit)).rejects.toThrow(phoneDecisionUnavailable);
+      expect(native.rulesSet).not.toHaveBeenCalled();
+    }
+    await expect(rules.authorize(edit, 'blocked')).resolves.toEqual(signed);
+    expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
+      {target: 'example.invalid', actionClass: 'read', scope: 'all', decision: 'session-only'},
+    ]});
+  });
+
+  it('uses the session decision when updating the active session site rule', async () => {
+    const edit: RuleChange = {...change, target: 'https://example.invalid', action: 'read', scope: 'session',
+      sessionId: phone, decision: 'session-only'};
+    const signed = proof(edit);
+    const native = mockPhone(['example.invalid'], edit.action, signed);
+    const session = {target: 'example.invalid', actionClass: 'read', decision: 'blocked' as const, source: 'session', signedHere: false};
+    native.rulesGet.mockResolvedValue({ok: true, rules: [session, {...session, decision: 'allow', source: 'site'}]});
+    await expect(phoneRules(native.port, true).authorize(edit)).resolves.toEqual(signed);
+    expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
+      {target: 'example.invalid', actionClass: 'read', scope: 'session', decision: 'session-only'},
+    ]});
+  });
+
+  it.each([
+    {scope: 'permanent', nativeScope: 'all', prior: 'blocked', requested: 'allow'},
+    {scope: 'session', nativeScope: 'session', prior: 'ask-every-time', requested: 'session-only'},
+  ] as const)('uses the scoped Core decision for an A9 $scope group edit', async ({scope, nativeScope, prior, requested}) => {
+    const edit: RuleChange = {...change, targetKind: 'group', target: '_commerce', action: 'read', scope,
+      sessionId: scope === 'session' ? phone : null, decision: requested};
+    const signed = proof(edit, now, now + 300, prior);
+    const native = mockPhone(['_commerce'], edit.action, signed, prior);
+    native.rulesGet.mockResolvedValue({ok: true, rules: [
+      {target: '_commerce', actionClass: 'read', decision: 'allow', source: 'group', signedHere: true},
+    ]});
+    await expect(phoneRules(native.port, true).authorize(edit, prior)).resolves.toEqual(signed);
+    expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
+      {target: '_commerce', actionClass: 'read', scope: nativeScope, decision: requested},
+    ]});
+    await expect(verifyRuleEdit(signed, edit, {...authority, priorDecision: prior}, now)).resolves.toBe(true);
+  });
+
+  it('refuses a group with an unknown scoped prior before any native write', async () => {
+    const edit: RuleChange = {...change, targetKind: 'group', target: '_commerce', action: 'read'};
+    const native = mockPhone(['_commerce'], edit.action, proof(edit));
+    native.rulesGet.mockResolvedValue({ok: true, rules: [
+      {target: '_commerce', actionClass: 'read', decision: 'blocked', source: 'group', signedHere: false},
+    ]});
+    await expect(phoneRules(native.port, true).authorize(edit, null)).rejects.toThrow(phoneDecisionUnavailable);
+    expect(native.rulesSet).not.toHaveBeenCalled();
+  });
+
   it.each([
     {kind: 'site', target: 'https://catalogue.invalid', keys: ['https://catalogue.invalid'], expected: 'https://catalogue.invalid'},
     {kind: 'site', target: 'https://catalogue.invalid:8443', keys: ['catalogue.invalid', 'catalogue.invalid:8443'], expected: 'catalogue.invalid:8443'},
@@ -98,7 +158,7 @@ describe('Android rule submission', () => {
     const edit: RuleChange = {...change, targetKind: kind, target};
     const signed = proof(edit);
     const native = mockPhone([...keys], edit.action, signed);
-    await expect(phoneRules(native.port, true).authorize(edit)).resolves.toEqual(signed);
+    await expect(phoneRules(native.port, true).authorize(edit, 'blocked')).resolves.toEqual(signed);
     expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
       {target: expected, actionClass: edit.action, scope: 'all', decision: edit.decision},
     ]});

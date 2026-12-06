@@ -1,9 +1,9 @@
 import type {PadStrokes} from '../../ui/v7/ink/ink';
 import {readTutorAcceptedSpans, referencedImageIds, type TutorAcceptedSpan} from '../../../supabase/functions/_shared/tutor-answer';
-import {TUTOR_ATTACHMENT_COUNT,unresolvedTutorImageIds,type TutorAttachment,type TutorDrawingInk,type TutorImageDraft} from './attachment-types';
+import {IMAGE_ONLY_ANSWER,TUTOR_ATTACHMENT_COUNT,unresolvedTutorImageIds,type TutorAttachment,type TutorDrawingInk,type TutorImageDraft} from './attachment-types';
 import {authGeneration,onAccountChange} from '../authBoundary';
 import {getDemoProfile,getMode,type DemoProfile} from '../mode';
-import {subscribeTutorLocalCleanup,tutorLocalScopeActive,tutorOwnerDeleted,tutorStorageOwner} from './local-storage';
+import {readTutorDraftImageHolds,subscribeTutorLocalCleanup,tutorLocalScopeActive,tutorOwnerDeleted,tutorStorageOwner} from './local-storage';
 
 export type InkDraft={
   drawingId?:string;strokes:PadStrokes;width:number;accent:boolean;queuedText?:string;
@@ -14,6 +14,8 @@ export type InkDraft={
   stagedDrawing?:{id:string;replacesId?:string};
   /** Encoded attachments, including finished drawings. Keep the key used by older device drafts. */
   photos:TutorImageDraft[];
+  /** Confirmed images awaiting the release of another composer or a newer saved answer. */
+  submittedImageIds?:string[];
 };
 export const emptyInk:InkDraft={strokes:[],photos:[],width:3,accent:false};
 export type InkRecovery={draft:InkDraft;status:'loading'|'failed'|'ready';textOnly?:true};
@@ -46,10 +48,12 @@ export function finishStagedDrawing(draft:InkDraft,id:string):InkDraft {
 
 const UNREFERENCED_IMAGE_LIMIT=12;
 export function keepDraftImage(draft:InkDraft,image:TutorImageDraft,referenced:readonly string[]):TutorImageDraft[] {
-  const keep=new Set(referenced);
-  const images=[...draft.photos.filter(item=>item.id!==image.id),image];
-  const recent=new Set(images.filter(item=>!keep.has(item.id)).slice(-UNREFERENCED_IMAGE_LIMIT).map(item=>item.id));
-  return images.filter(item=>keep.has(item.id)||recent.has(item.id));
+  return pruneDraftImages([...draft.photos.filter(item=>item.id!==image.id),image],new Set(referenced));
+}
+
+function pruneDraftImages(photos:TutorImageDraft[],keep:ReadonlySet<string>):TutorImageDraft[] {
+  const recent=new Set(photos.filter(item=>!keep.has(item.id)).slice(-UNREFERENCED_IMAGE_LIMIT).map(item=>item.id));
+  return photos.filter(item=>keep.has(item.id)||recent.has(item.id));
 }
 
 /** Validate a learner edit against the latest draft, after asynchronous image preparation. */
@@ -60,18 +64,81 @@ export function editInkDraft(draft:InkDraft,edit:(draft:InkDraft)=>InkDraft,refe
   return count<=TUTOR_ATTACHMENT_COUNT?next:draft;
 }
 
-export function removeSubmittedInk(draft:InkDraft,submitted:ReadonlySet<string>):InkDraft {
+function answerIdentity(text:string,spans?:readonly TutorAcceptedSpan[]):string {
+  const question=text.trim()||IMAGE_ONLY_ANSWER,offset=text.length-text.trimStart().length;
+  const accepted=readTutorAcceptedSpans(question,spans?.map(span=>({...span,start:span.start-offset,end:span.end-offset})));
+  return JSON.stringify([question,accepted.map(({start,end,text,source,aidId,aidVersion})=>[start,end,text,source,aidId,aidVersion])]);
+}
+
+export function removeSubmittedInk(draft:InkDraft,submitted:ReadonlySet<string>,
+  answer?:{question:string;acceptedSpans?:readonly TutorAcceptedSpan[]},retainedImages:readonly string[]=[]):InkDraft {
+  const queued=draft.queuedText!==undefined,refs=referencedImageIds(draft.queuedText??'');
+  const legacy=refs.length===0&&!draft.inlineImages;
+  const queuedIds=legacy?[...new Set([...draft.photos.map(photo=>photo.id),...(draft.drawingId&&draft.strokes.length?[draft.drawingId]:[])])]:refs;
+  const clearQueue=queued&&!!answer&&queuedIds.length>0&&queuedIds.length===submitted.size&&queuedIds.every(id=>submitted.has(id))&&
+    (!legacy||!draft.strokes.length||!!draft.drawingId)&&
+    answerIdentity(draft.queuedText!,draft.queuedAcceptedSpans)===answerIdentity(answer.question,answer.acceptedSpans);
+  // A later answer can reuse an already-sent image. Preserve both its text and
+  // its bytes until the confirmed submission matches the queued answer itself.
+  const retained=new Set(retainedImages);
+  if(queued&&!clearQueue)for(const id of queuedIds)retained.add(id);
+  const removable=(id:string)=>submitted.has(id)&&!retained.has(id);
   const staged=draft.stagedDrawing;
-  const current=staged&&submitted.has(staged.id)?finishStagedDrawing(draft,staged.id):draft;
-  const drawing=!!current.drawingId&&submitted.has(current.drawingId);
-  const photos=current.photos.filter(photo=>!submitted.has(photo.id));
-  if(current===draft&&!drawing&&photos.length===draft.photos.length)return draft;
-  return {...current,photos,queuedText:undefined,queuedAcceptedSpans:undefined,...(drawing&&{strokes:[],drawingId:undefined})};
+  const current=staged&&removable(staged.id)?finishStagedDrawing(draft,staged.id):draft;
+  const drawing=!!current.drawingId&&removable(current.drawingId);
+  const photos=current.photos.filter(photo=>!removable(photo.id));
+  if(current===draft&&!drawing&&photos.length===draft.photos.length&&!clearQueue)return draft;
+  return {...current,photos,...(clearQueue&&{queuedText:undefined,queuedAcceptedSpans:undefined}),
+    ...(drawing&&{strokes:[],drawingId:undefined})};
 }
 
 const DRAFTS='drafts',DELETED_OWNERS='deleted-owners';
 const accountChanged=()=>new Error('The account changed. Reopen the tutor.');
 const storageUnavailable=()=>new Error('Tutor image storage is unavailable.');
+const draftKey=(scope:TutorInkScope)=>('ownerId' in scope?'lemma.tutor.draft:':'lemma.demo-tutor:')+
+  JSON.stringify(['ownerId' in scope?scope.ownerId:scope.profile,scope.pathId,scope.checkpointId]);
+
+function retainedInkImages(scope:TutorInkScope,draft:InkDraft):Set<string> {
+  const key=draftKey(scope)+':question',live='ownerId' in scope;
+  // An opener publishes its hold before reading the saved question. A closing
+  // composer saves any pending edits before releasing its hold.
+  const held=live?readTutorDraftImageHolds(key):[];
+  const stored=(live?localStorage:sessionStorage).getItem(key)??'';
+  const refs=new Set([...referencedImageIds(stored),...(held??draft.photos.map(photo=>photo.id))]);
+  if(held===null&&draft.drawingId)refs.add(draft.drawingId);
+  return refs;
+}
+
+type SubmittedAnswer={question:string;acceptedSpans?:readonly TutorAcceptedSpan[];attachments?:readonly {id:string}[]};
+
+export function cleanSubmittedInk(scope:TutorInkScope,draft:InkDraft,answers:readonly SubmittedAnswer[]=[],pendingImageIds:readonly string[]=[]):InkDraft {
+  if(!answers.length&&!draft.submittedImageIds?.length)return draft;
+  const ids=new Set(draft.submittedImageIds),retained=[...retainedInkImages(scope,draft),...pendingImageIds];
+  let next=draft;
+  for(const answer of answers){
+    if(!answer.attachments?.length)continue;
+    const submitted=new Set(answer.attachments.map(image=>image.id));
+    for(const id of submitted)ids.add(id);
+    next=removeSubmittedInk(next,submitted,answer,retained);
+  }
+  if(!ids.size)return draft;
+  next=removeSubmittedInk(next,ids,undefined,retained);
+  const present=new Set([...next.photos.map(photo=>photo.id),next.drawingId]);
+  const pending=[...ids].filter(id=>present.has(id));
+  const prior=draft.submittedImageIds??[];
+  if(pending.length===prior.length&&pending.every((id,index)=>id===prior[index]))return next;
+  return {...next,submittedImageIds:pending.length?pending:undefined};
+}
+
+/** Keep deferred copies in storage without offering them for legacy insertion in a new answer. */
+export function visibleInkDraft(draft:InkDraft,held:ReadonlySet<string>):InkDraft {
+  if(draft.inlineImages||draft.queuedText!==undefined||!draft.submittedImageIds?.length)return draft;
+  const hide=new Set(draft.submittedImageIds.filter(id=>!held.has(id)));
+  const photos=draft.photos.filter(photo=>!hide.has(photo.id));
+  const drawing=!!draft.drawingId&&hide.has(draft.drawingId);
+  if(!drawing&&photos.length===draft.photos.length)return draft;
+  return {...draft,photos,...(drawing&&{strokes:[],drawingId:undefined})};
+}
 
 export function assertTutorInkScope(scope:TutorInkScope):void {
   if('ownerId' in scope ? !tutorLocalScopeActive(scope) : getMode()!=='demo'||getDemoProfile()!==scope.profile)throw accountChanged();
@@ -97,10 +164,11 @@ function openInkDb():Promise<IDBDatabase> {
   });
 }
 
-async function persist<T>(scope:TutorInkScope,mode:IDBTransactionMode,operation:(store:IDBObjectStore,key:string)=>IDBRequest<T>):Promise<T> {
+async function persist<T>(scope:TutorInkScope,mode:IDBTransactionMode,operation:(store:IDBObjectStore,key:string)=>IDBRequest<T>,
+  change?:(value:T,store:IDBObjectStore,key:string)=>T):Promise<T> {
   assertTutorInkScope(scope);
   const live='ownerId' in scope;
-  const key=(live?'lemma.tutor.draft:':'lemma.demo-tutor:')+JSON.stringify([live?scope.ownerId:scope.profile,scope.pathId,scope.checkpointId])+':ink';
+  const key=draftKey(scope)+':ink';
   const db=await openInkDb();
   try {
     assertTutorInkScope(scope);
@@ -122,8 +190,8 @@ async function persist<T>(scope:TutorInkScope,mode:IDBTransactionMode,operation:
         try {assertTutorInkScope(scope);if(failure)throw failure;resolve(result);} catch(error) {reject(error);}
       };
       function access() {
-        const request=operation(tx.objectStore(DRAFTS),key);
-        request.onsuccess=()=>guard(()=>{result=request.result;});
+        const store=tx.objectStore(DRAFTS),request=operation(store,key);
+        request.onsuccess=()=>guard(()=>{result=change?change(request.result,store,key):request.result;});
       }
       // The owner marker and draft share one transaction with deletion, including across tabs.
       guard(()=>{
@@ -159,8 +227,7 @@ export async function removeDeletedOwnerInk(ownerId:string):Promise<void> {
   } finally {db.close();}
 }
 
-export async function readInkDraft(scope:TutorInkScope):Promise<InkDraft> {
-  const draft:InkDraft|undefined=await persist({...scope},'readonly',(store,key)=>store.get(key));
+function checkedInkDraft(draft:InkDraft|undefined):InkDraft {
   if(draft&&(!Array.isArray(draft.strokes)||!Array.isArray(draft.photos)||draft.photos.some(image=>typeof image?.id!=='string')))
     throw storageUnavailable();
   if (!draft) return emptyInk;
@@ -168,8 +235,43 @@ export async function readInkDraft(scope:TutorInkScope):Promise<InkDraft> {
   const spans = readTutorAcceptedSpans(draft.queuedText ?? '', draft.queuedAcceptedSpans);
   return {...draft, queuedAcceptedSpans: spans.length ? spans : undefined};
 }
+export async function readInkDraft(scope:TutorInkScope):Promise<InkDraft> {
+  return checkedInkDraft(await persist({...scope},'readonly',(store,key)=>store.get(key)));
+}
 export function writeInkDraft(scope:TutorInkScope,draft:InkDraft) {
   return persist({...scope},'readwrite',(store,key)=>store.put(draft,key));
+}
+/** Apply selective cleanup to the latest row in the same transaction as the write. */
+export function updateInkDraft(scope:TutorInkScope,change:(draft:InkDraft)=>InkDraft):Promise<InkDraft> {
+  return persist({...scope},'readwrite',(store,key)=>store.get(key),(raw,store,key)=>{
+    const before=checkedInkDraft(raw),changed=change(before);
+    if(changed===before)return before;
+    const next=checkedInkDraft(changed);
+    store.put(next,key);
+    return next;
+  });
+}
+
+/** Rebase an edit from an open composer without replacing attachments from another tab. */
+export function writeInkEdit(scope:TutorInkScope,before:InkDraft,edited:InkDraft):Promise<InkDraft> {
+  const fields=(Object.keys({...before,...edited}) as Array<keyof InkDraft>)
+    .filter(key=>key!=='photos'&&key!=='submittedImageIds'&&before[key]!==edited[key]);
+  return updateInkDraft(scope,stored=>{
+    const next:InkDraft={...stored,...Object.fromEntries(fields.map(key=>[key,edited[key]]))};
+    if(before.photos===edited.photos)return next;
+    const previous=new Map(before.photos.map(photo=>[photo.id,photo]));
+    const editedIds=new Set(edited.photos.map(photo=>photo.id));
+    const additions=edited.photos.filter(photo=>previous.get(photo.id)!==photo);
+    const addedIds=new Set(additions.map(photo=>photo.id));
+    const keep=retainedInkImages(scope,stored);
+    for(const id of referencedImageIds(next.queuedText??''))keep.add(id);
+    if(next.queuedText!==undefined&&!next.inlineImages)for(const photo of stored.photos)keep.add(photo.id);
+    if(next.stagedDrawing)keep.add(next.stagedDrawing.id);
+    const surviving=stored.photos.filter(photo=>!addedIds.has(photo.id)&&
+      (!previous.has(photo.id)||editedIds.has(photo.id)||keep.has(photo.id)));
+    next.photos=pruneDraftImages([...surviving,...additions],new Set([...keep,...addedIds]));
+    return next;
+  });
 }
 export function imageData(blob:Blob) {
   return new Promise<string>((resolve,reject)=>{

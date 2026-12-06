@@ -160,10 +160,20 @@ begin
   else
     grant_id := lemma_life.mcp_grant(actor,scope_name,p_auth_session);
     if grant_id is null then outcome := 'denied';
-    elsif requested_kind = 'lookup' and (jsonb_typeof(p_args->'sources') is distinct from 'array' or exists (
-      select 1 from jsonb_array_elements_text(p_args->'sources') q(source)
-      where not exists (select 1 from lemma_life.lookup_recipes r where r.user_id = p_owner and r.source = q.source)
-    )) then outcome := 'refused'; end if;
+    elsif requested_kind = 'lookup' then
+      if jsonb_typeof(p_args->'sources') is distinct from 'array' then outcome := 'refused';
+      -- Approval binds the grant to one phone. Keep an eligible key active
+      -- through the request write by taking a share lock on it.
+      elsif jsonb_array_length(p_args->'sources') = 0 or not exists (
+        select 1 from public.life_device_keys d
+        where d.user_id = p_owner and d.purpose = 'device' and d.revoked_at is null
+          and not exists (
+            select 1 from jsonb_array_elements_text(p_args->'sources') as requested(source)
+            where not exists (select 1 from lemma_life.lookup_recipes r
+              where (r.user_id,r.device_id,r.source) = (p_owner,d.app_device_id,requested.source))
+          ) for share of d
+      ) then outcome := 'refused'; end if;
+    end if;
   end if;
   if outcome is null then
     select r.id into request_id from public.life_access_requests r join lemma_life.mcp_access_details d

@@ -90,15 +90,48 @@ select life_test.ok(not (public.life_phone_pending_access(other_phone) @> jsonb_
   and public.life_phone_pending_access(phone) @> jsonb_build_array(jsonb_build_object('id',approval)),
   'only the phone with the requested source sees its pending approval') from lookup_test;
 set local role service_role;
-select public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+select life_test.ok(public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
   extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
-  '{"op":"request","kind":"lookup","sources":["sample-shop","other-source"],"purpose":"Both sources"}')
-    #>>'{value,requestId}' as combined_request from lookup_test \gset
+  '{"op":"request","kind":"lookup","sources":["sample-shop","other-source"],"purpose":"Split sources"}') = '{"code":"refused"}',
+  'a Lookup request split across phones returns a structured refusal') from lookup_test;
+reset role;
+select life_test.ok((select count(*) from public.life_access_requests r
+  where r.user_id = f.owner and r.scope = 'life.lookup' and r.decision = 'pending') = 1,
+  'the split request creates no extra pending approval') from lookup_test f;
+
 set local role authenticated;
 select life_test.claim('security-fixture');
-select life_test.ok(not (public.life_phone_pending_access(phone) @> jsonb_build_array(jsonb_build_object('id',:'combined_request')))
+select life_test.ok(public.life_lookup_source_register(phone,'second-sample','search','recipe-fixture','Second sample',
+  'https://reference.fixture.invalid'),'the first phone registers a second source') from lookup_test;
+set local role service_role;
+select public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
+  '{"op":"request","kind":"lookup","sources":["sample-shop","second-sample"],"purpose":"Both sources"}')
+    #>>'{value,requestId}' as combined_request from lookup_test \gset
+select life_test.ok(public.life_push_request(owner,:'combined_request')->>'kind' = 'access_request',
+  'a request for multiple sources on one phone can notify the owner') from lookup_test;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_phone_pending_access(phone) @> jsonb_build_array(jsonb_build_object('id',:'combined_request',
+    'sources','["sample-shop","second-sample"]'::jsonb))
   and not (public.life_phone_pending_access(other_phone) @> jsonb_build_array(jsonb_build_object('id',:'combined_request'))),
   'a phone must cover every requested source before showing an approval') from lookup_test;
+set local role service_role;
+select life_test.ok(not public.life_phone_decide_access(owner,other_phone,:'combined_request',true,null),
+  'a phone without the requested sources cannot approve the window') from lookup_test;
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'combined_request',true,null),
+  'the phone that covers both sources approves the window') from lookup_test;
+select life_test.ok(pg_temp.lookup_begin('sample-shop') ? 'taskId' and pg_temp.lookup_begin('second-sample') ? 'taskId',
+  'the approved window queues work for both sources');
+
+set local role authenticated;
+select life_test.claim('security-fixture');
+select public.life_revoke_device_keys(other_phone) from lookup_test;
+set local role service_role;
+select life_test.ok(public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
+  '{"op":"request","kind":"lookup","sources":["other-source"],"purpose":"Unavailable phone"}') = '{"code":"refused"}',
+  'a retained recipe on a revoked phone cannot create an approval') from lookup_test;
 rollback to savepoint lookup_phone_routing;
 release savepoint lookup_phone_routing;
 set local role authenticated;
@@ -131,15 +164,52 @@ select life_test.ok(lemma_life.scope_max('life.lookup') = interval '60 minutes' 
   'Lookup has the larger bound and the supervised scopes keep their limits');
 
 savepoint lookup_window_choices;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_lookup_source_register(phone,'overlap-shop','search','recipe-fixture','Overlap shop',
+  'https://reference.fixture.invalid'),'the phone registers a source separate from the default window') from lookup_test;
 set local role service_role;
 update lookup_test set approval = (public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
   extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
-  '{"op":"request","kind":"lookup","sources":["sample-shop"],"minutes":60,"purpose":"Longer lookup window"}')#>>'{value,requestId}')::uuid;
+  '{"op":"request","kind":"lookup","sources":["overlap-shop"],"minutes":60,"purpose":"Longer lookup window"}')#>>'{value,requestId}')::uuid;
 select life_test.ok(public.life_phone_decide_access(owner,phone,approval,true,null),'the phone can approve an explicit 60-minute window')
   from lookup_test;
 reset role;
 select life_test.ok((select expires_at-issued_at from public.life_grants where request_id = approval) = interval '60 minutes',
   'the standing consent cap does not shorten a separately approved 60-minute window') from lookup_test;
+set local role service_role;
+select life_test.ok(pg_temp.lookup_begin('overlap-shop') ? 'taskId','the 60-minute window accepts a reservation')
+  from generate_series(1,12);
+select life_test.ok(pg_temp.lookup_begin('overlap-shop') = '{"code":"budget_exceeded","details":{}}'::jsonb,
+  'the 60-minute window reaches its budget while still active');
+
+select public.life_mcp_request_access(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from now()+interval '2 minutes')::bigint,gen_random_uuid(),
+  '{"op":"request","kind":"lookup","sources":["overlap-shop"],"minutes":15,"purpose":"Shorter lookup window"}')
+    #>>'{value,requestId}' as short_request from lookup_test \gset
+select life_test.ok(public.life_phone_decide_access(owner,phone,:'short_request',true,null),
+  'the same phone approves an overlapping 15-minute window') from lookup_test;
+update lookup_test set task = (pg_temp.lookup_begin('overlap-shop')->>'taskId')::uuid;
+reset role;
+select life_test.ok((select short_window.expires_at-short_window.issued_at = interval '15 minutes'
+    and long_window.revoked_at is null and long_window.expires_at > short_window.expires_at
+    and short_window.expires_at > clock_timestamp()
+  from public.life_device_commands c
+  join public.life_grants short_window on (short_window.user_id,short_window.id) = (c.user_id,c.grant_id)
+  join public.life_grants long_window on (long_window.user_id,long_window.request_id) = (c.user_id,f.approval)
+  where (c.user_id,c.id,c.device_id,short_window.request_id) = (f.owner,f.task,f.phone,:'short_request'::uuid)),
+  'the next command uses the fresh 15-minute window while the exhausted 60-minute window is still active') from lookup_test f;
+set local role service_role;
+select life_test.ok(pg_temp.lookup_begin('overlap-shop') ? 'taskId','the fresh window accepts a reservation')
+  from generate_series(1,11);
+select life_test.ok(pg_temp.lookup_begin('overlap-shop') = '{"code":"budget_exceeded","details":{}}'::jsonb,
+  'exhausting both eligible windows returns a budget error without requesting approval');
+reset role;
+select life_test.ok((select count(*) = 24 and count(*) filter (where g.request_id = f.approval) = 12
+    and count(*) filter (where g.request_id = :'short_request'::uuid) = 12
+  from lemma_life.lookup_tasks t join public.life_grants g on (g.user_id,g.id) = (t.user_id,t.grant_id)
+  where (t.user_id,t.source) = (f.owner,'overlap-shop')),
+  'each overlapping window retains its own 12 reservations') from lookup_test f;
 rollback to savepoint lookup_window_choices;
 release savepoint lookup_window_choices;
 

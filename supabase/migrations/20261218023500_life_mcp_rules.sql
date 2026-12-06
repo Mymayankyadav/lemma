@@ -86,7 +86,7 @@ returns jsonb language sql stable set search_path = '' as $$
   )
   select coalesce((
     select s.choice from session_edit s left join saved p on true
-    where p.changed_at is null or s.changed_at > p.changed_at or
+    where p.changed_at is null or
       lemma_life.rule_decision_rank(s.decision) <= lemma_life.rule_decision_rank(p.decision)
   ),(select choice from saved))
 $$;
@@ -94,11 +94,17 @@ revoke all on function lemma_life.rule_override(uuid,text,text,text,uuid) from p
 
 create function lemma_life.rule_choice(p_owner uuid,p_kind text,p_target text,p_action text,p_session uuid)
 returns jsonb language sql stable set search_path = '' as $$
-  select coalesce(lemma_life.rule_override(p_owner,p_kind,p_target,p_action,p_session),(
-    select inherited.choice from public.life_site_groups g
-    cross join lateral (select lemma_life.rule_override(p_owner,'group','_' || g.id::text,p_action,p_session) as choice) inherited
-    where p_kind = 'site' and g.user_id = p_owner and p_target = any(g.sites) and inherited.choice is not null
-    order by lemma_life.rule_decision_rank(inherited.choice->>'decision'),g.id limit 1
+  -- Select the latest choices within each scope, then keep the strictest
+  -- applicable site or group decision. Prefer direct proof on equal ranks.
+  with choices(choice,group_id) as (
+    select lemma_life.rule_override(p_owner,p_kind,p_target,p_action,p_session),null::uuid
+    union all
+    select lemma_life.rule_override(p_owner,'group','_' || g.id::text,p_action,p_session),g.id
+    from public.life_site_groups g where p_kind = 'site' and g.user_id = p_owner and p_target = any(g.sites)
+  )
+  select coalesce((
+    select choice from choices where choice is not null
+    order by lemma_life.rule_decision_rank(choice->>'decision'),group_id nulls first limit 1
   ),jsonb_build_object('action',p_action,'decision',null::text,'unsigned',false))
 $$;
 revoke all on function lemma_life.rule_choice(uuid,text,text,text,uuid) from public, anon, authenticated, service_role;

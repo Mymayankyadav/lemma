@@ -7,7 +7,7 @@ import {liveClient} from '../../../src/data/live/client';
 import {savePages} from '../../../supabase/functions/mcp/tools/transcribe';
 import {source as resolveSource,project as resolveProject} from '../../../supabase/functions/mcp/resolve';
 import {counts} from '../../../supabase/functions/mcp/packet';
-import {proposePlanChange} from '../../../supabase/functions/mcp/tools/write';
+import {proposePlanChange,saveProgress} from '../../../supabase/functions/mcp/tools/write';
 import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 vi.mock('../../../src/data/live/client',()=>({liveClient:vi.fn()}));
@@ -21,9 +21,9 @@ async function as(id:string){await db.exec('reset role');await q("select set_con
 async function admin(){await db.exec('reset role');}
 async function rpc(sql:string,args:unknown[]=[]){return (await q(sql,args))[0].r;}
 const context=()=>({db:fake,userId:owner,batch:[] as any[]});
-async function commit(c:ReturnType<typeof context>){
+async function commit(c:ReturnType<typeof context>,tool='save_pages'){
  await db.exec('set role service_role');
- try{return await rpc("select public.mcp_commit($1,'save_pages','chatgpt','Local reproduction',$2::jsonb) r",[owner,JSON.stringify(c.batch)]);}finally{await as(owner);}
+ try{return await rpc("select public.mcp_commit($1,$2,'chatgpt','Local reproduction',$3::jsonb) r",[owner,tool,JSON.stringify(c.batch)]);}finally{await as(owner);}
 }
 async function note(type='basic',front='Question'){
  const n=(await q("insert into public.notes(user_id,project_id,front,back,type) values($1,$2,$3,'Answer',$4) returning *",[owner,project,front,type]))[0];
@@ -111,11 +111,29 @@ it('saves the owner correction when approving a card-edit proposal',async()=>{
 
 it('keeps the new cloze cards after the note update commits but its response is lost',async()=>{
  const n=await note('cloze','{{c1::first}}');loseNoteUpdateResponse=true;
- await expect(new LiveAdapter().updateNote(Number(n.no),{front:'{{c1::first}} and {{c2::second}}'})).rejects.toThrow(/offline|Network request failed/);
+ await expect(new LiveAdapter().updateNote(Number(n.no),{front:'{{c1::first}} and {{c2::second}}'},Number(n.version))).rejects.toThrow(/offline|Network request failed/);
  const saved=(await q('select front from public.notes where id=$1',[n.id]))[0];
  const cards=await q('select ord from public.cards where note_id=$1 order by ord',[n.id]);
  console.info('note after uncertain update',saved,cards);
  expect(cards.map(c=>c.ord)).toEqual([1,2]);
+});
+
+it('keeps the two colliding determinant prompts attached to their own attempts',async()=>{
+ await q('update public.settings set flags=$2::jsonb where user_id=$1',[owner,JSON.stringify({recheck_v2:true,items:true})]);
+ await q("insert into public.sessions(user_id,project_id,number,goal,style) values($1,$2,1,'Determinants','socratic')",[owner,project]);
+ const first='Find the determinant of [[62804,2],[17,26180]]';
+ const second='Find the determinant of [[24180,2],[17,50724]]';
+ for(const [item,outcome] of [[first,'demonstrated'],[second,'failed'],[first.replace('Find the','Find  the'),'partial']]){
+  const c=context();
+  await saveProgress(c,{project:'proofs',session:'S1',events:[{kind:'attempt',text:'Compute the determinant',item,outcome}]});
+  await commit(c,'save_progress');
+ }
+ expect(await q(`select i.text,e.outcome from public.evidence e
+  left join public.items i on i.id=e.item_id and i.user_id=e.user_id
+  where e.user_id=$1 order by e.session_event_id`,[owner])).toEqual([
+  {text:first,outcome:'pass'},{text:second,outcome:'fail'},{text:first,outcome:'partial'},
+ ]);
+ expect(await q('select text from public.items where user_id=$1 order by text',[owner])).toEqual([{text:second},{text:first}]);
 });
 
 it('lets a newly transcribed source accept the next batch of pages',async()=>{
@@ -123,6 +141,29 @@ it('lets a newly transcribed source accept the next batch of pages',async()=>{
  await commit(first);const src=(await q('select * from public.sources where project_id=$1',[project]))[0];
  console.info('first transcription result',message,'page_count',src.page_count);
  const second=context();await expect(savePages(second,{project:'proofs',source:src.short,client:'chatgpt',pages:[{page:2,text:'Second proof'}]})).resolves.toContain('saved pages');
+});
+
+it('preserves the latest page metadata when a prepared transcription only replaces text',async()=>{
+ const original=context();
+ await savePages(original,{project:'proofs',title:'Lecture notes',client:'chatgpt',
+  pages:[{page:1,text:'Original proof',label:'i',confidence:'high'}]});
+ await commit(original);
+ const [src]=await q('select id,short from public.sources where project_id=$1',[project]);
+
+ const replacement=context();
+ await savePages(replacement,{project:'proofs',source:src.short,replace:true,client:'chatgpt',
+  pages:[{page:1,text:'Updated proof'}]});
+ await q("update public.source_pages set label='ii',confidence='check' where source_id=$1 and page=1",[src.id]);
+ await commit(replacement);
+
+ const readPage=async()=>(await q('select body,label,confidence from public.source_pages where source_id=$1 and page=1',[src.id]))[0];
+ expect(await readPage()).toEqual({body:'Updated proof',label:'ii',confidence:'check'});
+
+ const labeled=context();
+ await savePages(labeled,{project:'proofs',source:src.short,replace:true,client:'chatgpt',
+  pages:[{page:1,text:'Reviewed proof',label:'1',confidence:'high'}]});
+ await commit(labeled);
+ expect(await readPage()).toEqual({body:'Reviewed proof',label:'1',confidence:'high'});
 });
 
 it('resolves a source by its exact short name beyond the first 100 sources',async()=>{

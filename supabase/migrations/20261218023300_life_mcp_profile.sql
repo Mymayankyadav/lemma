@@ -1,5 +1,14 @@
 -- Life MCP uses service-role RPCs. OAuth callers never receive Data API table access.
 set search_path = lemma_life, pg_catalog;
+-- Keep caller payloads intact and owner review context outside the public row shape.
+create table mcp_proposal_context (
+  user_id uuid not null,
+  proposal_id uuid not null,
+  context jsonb not null check (pg_catalog.jsonb_typeof(context) = 'object'),
+  primary key (user_id,proposal_id),
+  foreign key (user_id,proposal_id) references public.life_proposals(user_id,id) on delete cascade
+);
+revoke all on table mcp_proposal_context from public, anon, authenticated, service_role;
 create table mcp_call_details (
   user_id uuid not null,
   request_key uuid not null,
@@ -29,6 +38,19 @@ create table mcp_reconnected_sessions (
 );
 revoke all on table connection_revocations,mcp_reconnected_sessions from public, anon, authenticated, service_role;
 reset search_path;
+
+create function public.life_proposal_context(p_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.first_party_owner();
+begin
+  if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
+  return (select c.context from lemma_life.mcp_proposal_context c
+    where (c.user_id,c.proposal_id) = (owner_id,p_id));
+end
+$$;
+revoke all on function public.life_proposal_context(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.life_proposal_context(uuid) to authenticated;
 
 create function lemma_life.mcp_actor(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint)
 returns public.life_clients language plpgsql security definer set search_path = '' as $$
@@ -159,29 +181,69 @@ begin
 end
 $$;
 
+-- The owner stores the original text. Omit records with credential cues at
+-- the MCP boundary, before text is shortened, searched or returned.
+create function lemma_life.mcp_sensitive_text(p_text text)
+returns boolean language sql immutable strict set search_path = '' as $$
+  select content ~* (
+    $cue$\m(passwords?|passphrases?|pass[[:space:]-]*codes?|(?:otp|pin)(?:[[:space:]-]*code)?s?|cvv2?s?|cvc2?s?|cids?|$cue$ ||
+    $cue$(?:one[[:space:]-]*time|single[[:space:]-]*use)[[:space:]-]*(?:password|code|pin)s?|$cue$ ||
+    $cue$(?:verification|authentication|confirmation|security|login|sign[[:space:]-]*in|2fa|mfa)[[:space:]-]*codes?|$cue$ ||
+    $cue$codes?[[:space:]-]+(?:to|for)[[:space:]-]+(?:verifying|verify|log[[:space:]-]*in|sign[[:space:]-]*in|$cue$ ||
+    $cue$(?:(?:complete|completing|finish|finishing)[[:space:]-]+)?(?:(?:the|your)[[:space:]-]+)?$cue$ ||
+    $cue$(?:(?:two|2|multi)[[:space:]-]*factor[[:space:]-]+auth(?:entication)?|2fa|mfa))|$cue$ ||
+    $cue$card[[:space:]-]*(?:number|details|expiry|expiration)|card[[:space:]-]*holder[[:space:]-]*name)(?:\M|(?=[0-9]))$cue$
+  )
+    -- Short values can be credentials when presented as a code, whatever the stated purpose.
+    or content ~* (
+      $prompt$\m(?:enter|type|input|submit|use|using)[[:space:]:=-]+(?:(?:the|your|this|following)[[:space:]-]+){0,2}$prompt$ ||
+      $prompt$(?:(?:codes?|number)[[:space:]:=-]+)?$prompt$ || code_value ||
+      $prompt$|\mcodes?\M[^.!?]{0,48}$prompt$ || code_value ||
+      '|' || code_value || $prompt$[[:space:]:=-]+(?:is[[:space:]]+)?(?:your|the|this)[[:space:]-]+codes?\M$prompt$
+    )
+    -- Match a password in URI userinfo ahead of the host, using the original text.
+    or p_text ~* (
+      $uri$\m[a-z][a-z0-9+.-]*://(?:[a-z0-9._~!$&'()*+,;=-]|%[0-9a-f]{2})*:$uri$ ||
+      $uri$(?:[a-z0-9._~!$&'()*+,;=:-]|%[0-9a-f]{2})+@(?:[[:alnum:]_~-]|\[|%[0-9a-f]{2})$uri$
+    )
+    or content ~ $card$(^|[^[:alnum:]])(?:[0-9][ -]?){12,18}[0-9]($|[^[:alnum:]])$card$
+  from (select pg_catalog.translate(p_text,U&'_\00A0\202F\2010\2011\2012\2013\2014\2212','   ------') as content,
+    $value$\m(?:[0-9]{4,8}|[0-9]{3}[ -][0-9]{3}|(?=[a-z0-9]{0,9}[0-9])(?=[a-z0-9]{0,9}[a-z])[a-z0-9]{6,10})\M$value$ as code_value
+  ) cues
+$$;
+revoke all on function lemma_life.mcp_sensitive_text(text) from public, anon, authenticated, service_role;
+
 create function lemma_life.mcp_items(p_owner uuid,p_at timestamptz)
 returns table(kind text,id uuid,title text,snippet text,at timestamptz,category text,sensitivity text)
 language sql stable set search_path = '' as $$
-  select 'activity',a.id,a.title,left(a.summary,200),a.occurred_at,null::text,'personal'
+  select k.kind,a.id,a.title,left(a.summary,200),a.occurred_at,null::text,'personal'
   from public.life_activity_items a
+  cross join (values ('activity'),('page')) k(kind)
   where a.user_id = p_owner and not a.dismissed and a.expires_at > p_at
+    and (k.kind = 'activity' or a.kind = 'web')
+    and not lemma_life.mcp_sensitive_text(concat_ws(' ',a.title,a.summary))
+    -- The mail writer also copies the subject into Activity. Its sensitive
+    -- cue may appear only in the mail snippet.
+    and not exists (select 1 from public.life_mail_messages m
+      where (m.user_id,m.dedupe_key) = (a.user_id,a.dedupe_key)
+        and lemma_life.mcp_sensitive_text(concat_ws(' ',m.subject,m.snippet)))
   union all
   select 'mail',m.id,m.subject,m.snippet,m.received_at,null::text,'private'
   from public.life_mail_messages m where m.user_id = p_owner and m.expires_at > p_at
+    and not lemma_life.mcp_sensitive_text(concat_ws(' ',m.subject,m.snippet))
   union all
   select 'memory',m.id,m.title,left(m.body,200),m.updated_at,c.label,'private'
   from public.memories m join public.memory_categories c on (c.user_id,c.id) = (m.user_id,m.category_id)
   where m.user_id = p_owner and c.chat_readable
+    and not lemma_life.mcp_sensitive_text(concat_ws(' ',m.title,m.body,c.label))
   union all
   select 'collection',c.id,c.title,''::text,c.created_at,null::text,'personal'
   from public.life_collections c where c.user_id = p_owner
-  union all
-  select 'page',a.id,a.title,left(a.summary,200),a.occurred_at,null::text,'personal'
-  from public.life_activity_items a
-  where a.user_id = p_owner and a.kind = 'web' and not a.dismissed and a.expires_at > p_at
+    and not lemma_life.mcp_sensitive_text(concat_ws(' ',c.title,c.columns::text))
   union all
   select 'capture',p.id,p.title,''::text,p.created_at,null::text,'private'
   from public.life_proposals p where p.user_id = p_owner and p.kind = 'capture' and p.status <> 'rejected'
+    and not lemma_life.mcp_sensitive_text(p.title)
 $$;
 revoke all on function lemma_life.mcp_items(uuid,timestamptz) from public, anon, authenticated, service_role;
 
@@ -194,6 +256,9 @@ declare
   ranking_mode text;
   search_from timestamptz;
   search_until timestamptz;
+  since_text text := p_args->>'since';
+  until_text text := p_args->>'until';
+  finer_than_microsecond constant text := '[.][0-9]{6}[0-9]*[1-9]';
   row_limit integer := coalesce((p_args->>'limit')::integer,20);
   query_text text := pg_catalog.lower(pg_catalog.btrim(p_args->>'query'));
   memory_only boolean := coalesce(p_args->'kinds' = '["memory"]'::jsonb,false);
@@ -201,8 +266,14 @@ declare
   candidate_limit constant integer := 120;
   result jsonb;
 begin
-  if p_args ? 'since' then search_from := (p_args->>'since')::timestamptz; end if;
-  if p_args ? 'until' then search_until := (p_args->>'until')::timestamptz; end if;
+  if (p_args ? 'since' and (pg_catalog.jsonb_typeof(p_args->'since') is distinct from 'string'
+      or not pg_catalog.pg_input_is_valid(since_text,'timestamp with time zone') or since_text ~ finer_than_microsecond))
+    or (p_args ? 'until' and (pg_catalog.jsonb_typeof(p_args->'until') is distinct from 'string'
+      or not pg_catalog.pg_input_is_valid(until_text,'timestamp with time zone') or until_text ~ finer_than_microsecond)) then
+    return '{"code":"refused"}'::jsonb;
+  end if;
+  search_from := since_text::timestamptz;
+  search_until := until_text::timestamptz;
   if p_args ? 'cursor' then
     cursor_handle := pg_catalog.split_part(p_args->>'cursor','|',2);
     cursor_mode := nullif(pg_catalog.split_part(p_args->>'cursor','|',3),'');
@@ -283,7 +354,9 @@ begin
       item := item || pg_catalog.jsonb_build_object('rows',coalesce((
         select jsonb_agg(to_jsonb(r) - 'user_id' - 'collection_id' order by r.position)
         from (select * from public.life_collection_rows
-          where (user_id,collection_id) = (p_owner,item_id) order by position limit 20) r),'[]'::jsonb));
+          where (user_id,collection_id) = (p_owner,item_id)
+            and not lemma_life.mcp_sensitive_text(concat_ws(' ',title,url,note,data::text,number_text::text))
+          order by position limit 20) r),'[]'::jsonb));
     end if;
   end if;
   return pg_catalog.jsonb_build_object('value',pg_catalog.jsonb_build_object('item',item,'untrusted',true));
@@ -305,12 +378,20 @@ revoke all on function lemma_life.reachable_life_phones(uuid,timestamptz) from p
 create function lemma_life.mcp_life_context_value(p_owner uuid,p_args jsonb,p_at timestamptz)
 returns jsonb language plpgsql stable set search_path = '' as $$
 declare
-  day date := coalesce((p_args->>'date')::date,(p_at at time zone 'UTC')::date);
+  day date;
   wanted jsonb := coalesce(p_args->'sections','["today","activity","calendar"]'::jsonb);
   sections jsonb := '{}'::jsonb;
   items jsonb;
   section text;
 begin
+  if p_args ? 'date' and (pg_catalog.jsonb_typeof(p_args->'date') is distinct from 'string'
+      or not pg_catalog.pg_input_is_valid(p_args->>'date','date')) then
+    return '{"code":"refused"}'::jsonb;
+  end if;
+  day := coalesce((p_args->>'date')::date,(p_at at time zone 'UTC')::date);
+  if day not between date '0001-01-01' and date '9999-12-31' then
+    return '{"code":"refused"}'::jsonb;
+  end if;
   for section in select pg_catalog.jsonb_array_elements_text(wanted)
   loop
     case section
@@ -321,7 +402,8 @@ begin
         select coalesce(jsonb_agg(to_jsonb(b) order by b.starts_at,b.title),'[]'::jsonb) into items
         from (select left(title,120) as title,starts_at,ends_at,kind from public.calendar_blocks
           where user_id = p_owner and status <> 'cancelled' and starts_at < (day + 1)::timestamp at time zone 'UTC'
-            and ends_at > day::timestamp at time zone 'UTC' order by starts_at,id limit 10) b;
+            and ends_at > day::timestamp at time zone 'UTC' and not lemma_life.mcp_sensitive_text(title)
+          order by starts_at,id limit 10) b;
       when 'money' then
         items := '{"status":"denied"}'::jsonb;
       else
@@ -419,8 +501,10 @@ begin
           insert into public.life_proposals(user_id,kind,title,payload)
             values (p_owner,proposal_kind,
               coalesce(nullif(left(btrim(p_args#>>'{payload,title}'),240),''),initcap(replace(p_args->>'kind','_',' '))),
-              p_args->'payload' || jsonb_build_object('lifeProposal',p_args - 'payload'))
+              p_args->'payload')
             returning id into proposal_id;
+          insert into lemma_life.mcp_proposal_context(user_id,proposal_id,context)
+            values (p_owner,proposal_id,p_args - 'payload');
           outcome := pg_catalog.jsonb_build_object('value',pg_catalog.jsonb_build_object('proposalId',proposal_id,'status','pending'));
       end case;
     end if;
