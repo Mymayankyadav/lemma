@@ -72,6 +72,23 @@ describe('reader-import', () => {
     expect(f.save).toHaveBeenCalledWith(token, userId, pathId, expect.objectContaining({ extension: 'pdf', mime: 'application/pdf' }));
   });
 
+  it('fetches the PDF when an e-print contains gzipped PostScript', async () => {
+    const f = fixture();
+    const postscript = new Uint8Array(gzipSync('%!PS-Adobe-3.0\n%%Pages: 1\nshowpage\n'));
+    const pdf = '%PDF-1.7 synthetic fixture';
+    f.fetch.mockResolvedValueOnce(new Response(postscript, {
+      headers: { 'Content-Type': 'application/postscript', 'Content-Encoding': 'x-gzip' },
+    })).mockResolvedValueOnce(new Response(pdf));
+    expect((await f.request({ arxiv: 'hep-th/9601001', pathId })).status).toBe(201);
+    expect(f.fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+      '/e-print/hep-th/9601001', '/pdf/hep-th/9601001',
+    ]);
+    expect(f.save).toHaveBeenCalledOnce();
+    expect(f.save).toHaveBeenCalledWith(token, userId, pathId, expect.objectContaining({
+      extension: 'pdf', bytes: new TextEncoder().encode(pdf),
+    }));
+  });
+
   it('retains a compressed single-file TeX download', async () => {
     const bytes = new Uint8Array(gzipSync('% Long comment\n'.repeat(1800) + paper));
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes));

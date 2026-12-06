@@ -27,7 +27,9 @@ for (const viewport of viewports) {
       const latex = page.getByRole('article', { name: 'two-files preparation' });
       await expect(latex.getByText('Structure found', { exact: true })).toBeVisible();
       await expect(latex.getByText('Archive', { exact: true })).toBeVisible();
-      await expect(page.getByRole('region', { name: 'All books' }).getByRole('link', { name: /two-files/ })).toContainText(pathName!);
+      await expect(latex.getByText('Sets', { exact: true })).toBeVisible();
+      const latexRow = page.getByRole('region', { name: 'All books' }).getByRole('link', { name: /two-files/ });
+      await expect(latexRow).toContainText(pathName!);
       await expect(path).toHaveValue(pathId);
 
       await page.getByLabel('Markdown file', { exact: true }).setInputFiles('tests/fixtures/reader/book.md');
@@ -35,6 +37,13 @@ for (const viewport of viewports) {
       const markdown = page.getByRole('article', { name: 'book preparation' });
       await expect(markdown.getByText('Foundations', { exact: true })).toBeVisible();
       await expect(page.getByRole('region', { name: 'All books' }).getByRole('link', { name: /^book Markdown/ })).toContainText(pathName!);
+      if (viewport.width === 390) {
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await expect(markdown.getByRole('heading', { name: 'book', exact: true })).not.toBeInViewport();
+      }
+      await latexRow.click();
+      await expect(latex.getByRole('heading', { name: 'two-files', exact: true })).toBeInViewport();
+      await expect(page.getByRole('group', { name: 'two-files', exact: true })).toBeFocused();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
       await page.screenshot({ path: testInfo.outputPath('library.png'), fullPage: true });
     });
@@ -42,23 +51,31 @@ for (const viewport of viewports) {
     test('shows oversized, unreadable and offline failures without adding a book', async ({ page, context }, testInfo) => {
       await page.goto(`./?demo=1&flags=${flags}#/read`);
       await expect(page.getByLabel('Add to Path')).toBeVisible();
-      const status = page.getByRole('article', { name: 'Import status' });
+      const books = page.getByRole('region', { name: 'All books' });
+      await books.getByRole('link', { name: /^Compactness problem sheet/ }).click();
+      await expect(page.getByRole('article', { name: 'Compactness problem sheet preparation' }).getByText('Structure found', { exact: true })).toBeVisible();
+      const status = page.getByRole('region', { name: 'Add something to read' }).getByRole('article', { name: 'Import status' });
+      const alert = status.getByRole('alert');
       const file = testInfo.outputPath('large.zip');
       await writeFile(file, '');
       await truncate(file, 50 * 1024 * 1024 + 1);
       await page.getByLabel('LaTeX file', { exact: true }).setInputFiles(file);
       await page.getByRole('button', { name: 'Add to Library' }).click();
-      await expect(status.getByRole('alert')).toHaveText('Choose a file no larger than 50 MB.');
+      await expect(alert).toHaveText('Choose a file no larger than 50 MB.');
+      await expect(alert).toBeInViewport();
+      await expect(status.getByRole('link', { name: 'Open Path Sources' })).toHaveCount(0);
 
       await page.getByLabel('LaTeX file', { exact: true }).setInputFiles({ name: 'broken.zip', mimeType: 'application/zip', buffer: Buffer.from('unreadable') });
       await page.getByRole('button', { name: 'Add to Library' }).click();
-      await expect(status.getByRole('alert')).toContainText('This file could not be read.');
+      await expect(alert).toContainText('This file could not be read.');
+      await expect(alert).toBeInViewport();
 
       await page.getByLabel('Markdown file', { exact: true }).setInputFiles('tests/fixtures/reader/book.md');
       await context.setOffline(true);
       await page.getByRole('button', { name: 'Add to Library' }).click();
-      await expect(status.getByRole('alert')).toContainText('You’re offline.');
-      await expect(page.getByRole('region', { name: 'All books' }).getByRole('link', { name: /large|broken|^book Markdown/ })).toHaveCount(0);
+      await expect(alert).toContainText('You’re offline.');
+      await expect(alert).toBeInViewport();
+      await expect(books.getByRole('link', { name: /large|broken|^book Markdown/ })).toHaveCount(0);
     });
 
     test('imports an arXiv link through the function and saves the real parsed structure', async ({ page }) => {

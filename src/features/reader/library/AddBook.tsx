@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { FileArchive, FileText, Image, NotebookText, ScrollText } from 'lucide-react';
 import { Link } from 'react-router';
 import { quickCaptureId } from '../../../data/quick-captures/model';
@@ -17,12 +17,13 @@ const choices = [
   { id: 'photos', title: 'Photos of pages', description: 'Transcribe with Claude', icon: Image, accept: 'image/*' },
 ] as const satisfies readonly { id: Format; title: string; description: string; icon: typeof FileText; accept?: string }[];
 
-export function AddBook({ paths, preferredPath, loading, busy, onAdd }: {
+export function AddBook({ paths, preferredPath, loading, busy, onAdd, feedback }: {
   paths: readonly PathChoice[];
   preferredPath: string | null;
   loading: boolean;
   busy: boolean;
   onAdd: (request: AddRequest) => void;
+  feedback?: ReactNode;
 }) {
   const pathControl = useId();
   const [selectedPath, setSelectedPath] = useState('');
@@ -79,6 +80,7 @@ export function AddBook({ paths, preferredPath, loading, busy, onAdd }: {
       {(format === 'arxiv' || files.length > 0) && <Button variant="primary" type="submit" loading={busy} disabled={!canSubmit}>
         {format === 'photos' ? 'Save photos' : 'Add to Library'}
       </Button>}
+      {feedback}
     </form>
   </section>;
 }

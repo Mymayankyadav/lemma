@@ -109,6 +109,9 @@ async function gzipExtension(bytes: Uint8Array<ArrayBuffer>): Promise<'tex.gz' |
 
 async function readFile(response: Response, id: string, pdfOnly: boolean, limit: number): Promise<ArxivFile | null> {
   const bytes = await boundedBody(response, limit, tooLarge);
+  const mime = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase();
+  // The e-print endpoint can serve legacy renderings for papers without TeX source.
+  if (!pdfOnly && (mime === 'application/postscript' || mime === 'application/x-dvi')) return null;
   if (!pdfOnly && bytes[0] === 0x1f && bytes[1] === 0x8b) {
     const extension = await gzipExtension(bytes);
     return { id, bytes, extension, mime: 'application/gzip' };
@@ -123,7 +126,6 @@ async function readFile(response: Response, id: string, pdfOnly: boolean, limit:
   const decoder = new TextDecoder();
   const prefix = decoder.decode(bytes.subarray(0, 1024));
   if (/^\s*%PDF-[12]\.\d/.test(prefix)) return { id, bytes, extension: 'pdf', mime: 'application/pdf' };
-  const mime = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase();
   if (!pdfOnly && bytes.length && !bytes.includes(0) &&
       (mime === 'application/x-eprint' || (mime !== 'text/html' && isTex(decoder.decode(bytes))))) {
     return { id, bytes, extension: 'tex', mime: 'text/x-tex' };

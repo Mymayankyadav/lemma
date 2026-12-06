@@ -1,20 +1,25 @@
 // @vitest-environment node
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
+import { LemmaError } from '../../../src/data';
 import { publishAuth } from '../../../src/data/authBoundary';
 import type { ReaderSectionInput } from '../../../src/data/reader';
 import { addToLibrary, prepareExisting } from '../../../src/features/reader/library/data';
 import { scannedPageCount, SCANNED_STRUCTURE_ANCHOR, type LibrarySource } from '../../../src/features/reader/library/model';
 import { pdfDocument } from '../../../supabase/functions/reader-import/pdf';
+import { sourceHash } from '../../../supabase/functions/reader-import/source';
 
 vi.mock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url', () => ({
   default: new URL('../../../node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).href,
 }));
 
 const mock = vi.hoisted(() => ({ pages: vi.fn(), original: vi.fn(), readBook: vi.fn(), sectionAnchors: vi.fn(), command: vi.fn(),
-  addSource: vi.fn(), photoPdf: vi.fn(), quickSave: vi.fn(), libraryOwner: vi.fn() }));
+  addSource: vi.fn(), getProject: vi.fn(), photoPdf: vi.fn(), quickSave: vi.fn(), libraryOwner: vi.fn(), deviceSession: vi.fn() }));
 vi.mock('../../../src/data', async importOriginal => ({
-  ...await importOriginal<typeof import('../../../src/data')>(), getApi: () => ({ addSource: mock.addSource }),
+  ...await importOriginal<typeof import('../../../src/data')>(), getApi: () => ({ addSource: mock.addSource, getProject: mock.getProject }),
+}));
+vi.mock('../../../src/data/deviceSession', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/data/deviceSession')>(), readDeviceSession: mock.deviceSession,
 }));
 vi.mock('../../../src/data/mode', () => ({ getMode: () => 'live' }));
 vi.mock('../../../src/data/reader', () => ({ reader: { readBook: mock.readBook, command: mock.command } }));
@@ -24,6 +29,7 @@ vi.mock('../../../src/features/reader/library/live', () => ({
 vi.mock('../../../src/features/reader/library/photoPdf', () => ({ photoPdf: mock.photoPdf }));
 vi.mock('../../../src/data/quick-captures', () => ({ getQuickCaptureApi: () => ({ save: mock.quickSave }) }));
 
+beforeEach(() => { mock.deviceSession.mockReturnValue(null); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetAllMocks(); publishAuth(null); });
 
 it('refreshes an arXiv scan from multiple batches of saved transcription', async () => {
@@ -187,6 +193,70 @@ it('aborts structure preparation if the account changes during the initial book 
   mock.readBook.mockImplementationOnce(() => { publishAuth({ id: 'second-owner' }); return null; });
   await expect(prepareExisting(scan, vi.fn())).rejects.toMatchObject({ code: 'auth' });
   expect(mock.command).not.toHaveBeenCalled();
+});
+
+it('aborts structure preparation when the saved session changes before the SDK event', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  publishAuth({ id: 'owner' });
+  mock.deviceSession.mockReturnValue({ ownerId: 'owner', sessionId: 'first-session' });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = {
+    id: 'book', projectId: path.id, path, filename: 'book.pdf', title: 'Book', short: 'book',
+    pageCount: 1, hasText: true, status: 'ready', outline: [], createdAt: '2026-12-05T00:00:00Z',
+  };
+  mock.pages.mockResolvedValue({ pageCount: 1, hasText: true, transcribedPages: [], outline: [],
+    pages: [{ page: 1, label: '1', body: 'Private page.' }] });
+  mock.readBook.mockImplementationOnce(() => {
+    mock.deviceSession.mockReturnValue({ ownerId: 'owner', sessionId: 'second-session' });
+    return null;
+  });
+  await expect(prepareExisting(source, vi.fn())).rejects.toMatchObject({ code: 'auth' });
+  expect(mock.command).not.toHaveBeenCalled();
+});
+
+it('does not upload a previously selected file after the saved session changes during parsing', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  publishAuth({ id: 'owner' });
+  mock.deviceSession.mockReturnValue({ ownerId: 'owner', sessionId: 'first-session' });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const file = new File(['# Foundations\n\nA page about sets.'], 'book.md');
+  const read = file.arrayBuffer.bind(file);
+  vi.spyOn(file, 'arrayBuffer').mockImplementation(async () => {
+    mock.deviceSession.mockReturnValue({ ownerId: 'owner', sessionId: 'second-session' });
+    return read();
+  });
+
+  await expect(addToLibrary({ kind: 'file', path, file }, vi.fn())).rejects.toMatchObject({ code: 'auth' });
+  expect(mock.addSource).not.toHaveBeenCalled();
+});
+
+it.each(['pdf', 'md'])('retries %s preparation after the source upload was already saved', async extension => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const file = new File(['# Foundations\n\nA page about sets.'], `book.${extension}`);
+  const source: LibrarySource = {
+    id: 'book', projectId: path.id, path, filename: file.name, title: 'Book', short: 'book',
+    pageCount: 1, hasText: true, status: 'ready', outline: [], sha256: await sourceHash(file), createdAt: '2026-12-05T00:00:00Z',
+  };
+  mock.addSource.mockResolvedValueOnce(source).mockRejectedValueOnce(new LemmaError('conflict', 'Already added'));
+  mock.getProject.mockResolvedValue({ sources: [
+    { ...source, id: 'unready', status: 'extracting' },
+    { ...source, id: 'other-path', projectId: 'other-path' },
+    { ...source, id: 'other-hash', sha256: 'another-file' },
+    source,
+  ] });
+  mock.pages.mockResolvedValue({ pageCount: 1, hasText: true, transcribedPages: [], outline: [],
+    pages: [{ page: 1, label: '1', body: 'A page about sets.' }] });
+  mock.readBook.mockResolvedValue(null);
+  mock.command.mockRejectedValueOnce(new Error('Connection interrupted during structure replace')).mockResolvedValueOnce({ status: 'ok' });
+  const request = { kind: 'file' as const, path, file };
+
+  await expect(addToLibrary(request, vi.fn())).rejects.toThrow('Connection interrupted');
+  await expect(addToLibrary(request, vi.fn())).resolves.toMatchObject({ sourceId: source.id });
+  expect(mock.getProject).toHaveBeenCalledExactlyOnceWith(path.slug);
+  expect(mock.command).toHaveBeenCalledTimes(2);
+  expect(mock.command.mock.lastCall?.[0]).toMatchObject({ target: { source_id: source.id }, operation: 'replace',
+    patch: { sections: [expect.objectContaining({ body: expect.stringContaining('A page about sets.') })] } });
 });
 
 it('reuses a draft’s photo keys on retry and gives new drafts fresh keys for the same source', async () => {

@@ -153,10 +153,10 @@ function savedBooks(data: LibraryData): LibraryBook[] {
     if (!numberedChapters.length) for (const section of chapters) chapterIds.add(section.id);
     const position = positions.get(source.id);
     const progressRows = sections.flatMap(section => progress.get(section.id) ?? []);
-    const latest = progressRows.filter(row => row.state !== 'unread' && row.state !== 'skipped')
-      .flatMap(row => row.readAt ? [row.readAt] : []).sort().at(-1);
-    const lastRead = [position?.readAt, latest].flatMap(value => value ? [value] : []).sort().at(-1) ?? null;
-    const currentLayer = position?.layer ?? 'original';
+    const latest = progressRows.filter(row => row.readAt && row.state !== 'unread' && row.state !== 'skipped')
+      .sort((a, b) => (a.readAt ?? '').localeCompare(b.readAt ?? '')).at(-1);
+    const lastRead = [position?.readAt, latest?.readAt].flatMap(value => value ? [value] : []).sort().at(-1) ?? null;
+    const currentLayer = position?.layer ?? latest?.layer ?? 'original';
     const read = new Set(progressRows.filter(row => row.layer === currentLayer && (row.state === 'done' || row.state === 'skimmed')).map(row => row.sectionId));
     const written = new Set<Layer>(sections.length ? ['original'] : []);
     for (const section of sections) for (const layer of layers.get(section.id) ?? []) written.add(layer.layer);

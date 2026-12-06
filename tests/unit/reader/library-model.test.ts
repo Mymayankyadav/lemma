@@ -49,6 +49,22 @@ describe('Library model', () => {
     expect([...book.written]).toEqual(['original', 'crash', 'explained']);
   });
 
+  it('uses the latest progress layer when a book has no saved position', () => {
+    const readAt = '2026-01-04T10:00:00Z';
+    const { books: [book], recent } = libraryBooks({ sources: [source('book', 'book.pdf')],
+      sections: ['first', 'second'].map((id, ord) => ({ id, sourceId: 'book', parentId: null, ord, kind: 'section', title: id })),
+      positions: [], layers: [], progress: [
+        { sectionId: 'first', layer: 'original', state: 'done', readAt: '2026-01-01T10:00:00Z' },
+        { sectionId: 'first', layer: 'explained', state: 'done' },
+        { sectionId: 'second', layer: 'explained', state: 'skimmed', readAt },
+        { sectionId: 'second', layer: 'crash', state: 'skipped', readAt: '2026-01-05T10:00:00Z' },
+      ],
+    });
+    expect(book.progress).toBe(100);
+    expect(book.lastRead).toBe(readAt);
+    expect(recent).toEqual([book]);
+  });
+
   it('chooses the last available Path and validates files before parsing', () => {
     const alternate = { id: 'q', slug: 'logic', title: 'Logic' };
     expect(defaultPath([path, alternate], 'q')).toBe('q');

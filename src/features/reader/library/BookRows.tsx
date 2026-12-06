@@ -4,6 +4,7 @@ import { libraryBookHref } from './entry';
 import { attachedChatUrl, bookKindNames, sourceUploadKind, type LibraryBook, type Layer } from './model';
 
 const labels: Record<Layer, string> = { original: 'Original', explained: 'Explained', crash: 'Crash' };
+const outlineKinds = new Set(['part', 'chapter', 'section', 'subsection']);
 const prettyDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const quantity = (count: number, one: string, many = one + 's') => `${count} ${count === 1 ? one : many}`;
 
@@ -51,6 +52,8 @@ export function BookPreparation({ book, chatUrl, selected = false, readHref }: {
 }) {
   const chat = attachedChatUrl(chatUrl);
   const { source, preparation, chapters, sections, theoremCount } = book;
+  const headings = selected ? sections.filter(section => outlineKinds.has(section.kind)) : [];
+  const contents = headings.length ? headings : chapters;
   const totals = preparation.total;
   const unit = chapters.some(chapter => chapter.kind === 'chapter') ? 'chapter' : 'section';
   const units = totals === 1 ? unit : unit + 's';
@@ -70,9 +73,9 @@ export function BookPreparation({ book, chatUrl, selected = false, readHref }: {
       <ul><li>Explained · {preparation.explained} of {totals} {units}</li><li>Crash · {preparation.crash} of {totals} {units}</li></ul>
       {preparation.next !== null && (chat || progress > 0) && <p>{unit === 'chapter' ? 'Chapter' : 'Section'} {preparation.next} of {totals} is next</p>}
     </div>}
-    {selected && chapters.length > 0 && <details open className="reader-contents">
+    {selected && contents.length > 0 && <details open className="reader-contents">
       <summary>Contents</summary>
-      <ol>{chapters.map(chapter => <li key={chapter.id}>{chapter.title || 'Untitled section'}</li>)}</ol>
+      <ol>{contents.map(section => <li key={section.id}>{section.title || 'Untitled section'}</li>)}</ol>
     </details>}
     {(readHref || chat || scanPath) && <footer>
       {readHref && <Link className="v7-button v7-primary" to={readHref}>Open book</Link>}

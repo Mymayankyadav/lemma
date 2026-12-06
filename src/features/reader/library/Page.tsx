@@ -17,20 +17,27 @@ import './library.css';
 
 type Update = Parameters<typeof addToLibrary>[1];
 type Run = (update: Update) => ReturnType<typeof addToLibrary>;
-type Job = { title: string; text: string; kind: 'busy' | 'done' | 'error'; photoChat?: string; source?: LibraryBook['source'] };
+type Job = {
+  title: string;
+  text: string;
+  kind: 'busy' | 'done' | 'error';
+  photoChat?: string;
+  sourceId?: string;
+  source?: LibraryBook['source'];
+};
 const stages = { fetching: 'Getting the paper from arXiv…', reading: 'Reading the file…', saving: 'Saving the source and structure…' };
 const libraryKey = ['reader-library'] as const;
 
 export default function ReaderLibraryRoute() {
   useSurfaceBeta();
-  return readerEnabled() ? <ReaderLibrary/> : <Navigate to="/" replace/>;
+  const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration);
+  return readerEnabled() ? <ReaderLibrary key={generation} generation={generation}/> : <Navigate to="/" replace/>;
 }
 
-function ReaderLibrary() {
+function ReaderLibrary({ generation }: { generation: number }) {
   const router = useContext(UNSAFE_DataRouterContext)?.router;
   const [params, setParams] = useSearchParams();
   const requested = params.get('book');
-  const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration);
   const client = useQueryClient();
   const paths = useProjects();
   const library = useQuery({
@@ -53,26 +60,26 @@ function ReaderLibrary() {
   const inFlight = useRef(false);
   const mounted = useRef(true);
   const attemptedBook = useRef<string | null>(null);
-  const previousGeneration = useRef(generation);
+  const selectedBook = useRef<HTMLDivElement>(null);
+  const activeId = active?.source.id;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
-    if (previousGeneration.current === generation) return;
-    previousGeneration.current = generation;
-    setJob(null);
-    setAttempt(value => value + 1);
-    attemptedBook.current = null;
-  }, [generation]);
+    if (!activeId) return;
+    selectedBook.current?.scrollIntoView({ block: 'start' });
+    selectedBook.current?.focus({ preventScroll: true });
+  }, [activeId]);
 
   const run = useCallback(async (operation: Run, title: string, request?: AddRequest, source?: LibraryBook['source']) => {
     if (inFlight.current) return;
     inFlight.current = true;
-    setJob({ title, kind: 'busy', text: stages.reading });
+    const target = { source, sourceId: source?.id };
+    setJob({ ...target, title, kind: 'busy', text: stages.reading });
     const current = () => mounted.current && generation === authGeneration();
     try {
       let jobTitle = title;
       const result = await operation((stage, name) => {
         if (name) jobTitle = name;
-        if (current()) setJob({ title: jobTitle, kind: 'busy', text: stages[stage] });
+        if (current()) setJob({ ...target, title: jobTitle, kind: 'busy', text: stages[stage] });
       });
       if (generation !== authGeneration()) return;
       if (request) rememberPath(request.path.id);
@@ -82,12 +89,18 @@ function ReaderLibrary() {
         setAttempt(value => value + 1);
         setParams(new URLSearchParams({ book: result.sourceId }));
       }
-      if (result.photoChat) setJob({ title: jobTitle, kind: 'done', text: 'Photos saved. Open Claude to transcribe the pages into your Path.', photoChat: result.photoChat });
-      else if (result.transcription) setJob({ title: jobTitle, kind: 'done', text: 'A transcription makes the text on the scanned pages readable.', source });
+      if (result.photoChat) setJob({
+        title: jobTitle, kind: 'done', sourceId: result.sourceId, photoChat: result.photoChat,
+        text: 'Photos saved. Open Claude to transcribe the pages into your Path.',
+      });
+      else if (result.transcription) setJob({
+        ...target, title: jobTitle, kind: 'done', sourceId: result.sourceId,
+        text: 'A transcription makes the text on the scanned pages readable.',
+      });
       else setJob(null);
     } catch (error) {
       if (current()) {
-        setJob({ title, kind: 'error', text: error instanceof Error ? error.message : 'Could not prepare this book. Try again.', source });
+        setJob({ ...target, title, kind: 'error', text: error instanceof Error ? error.message : 'Could not prepare this book. Try again.' });
         if (request) void client.invalidateQueries({ queryKey: libraryKey });
       }
     } finally { inFlight.current = false; }
@@ -115,8 +128,11 @@ function ReaderLibrary() {
   const term = search.trim().toLowerCase();
   const filtered = term ? books.filter(book => `${book.source.title} ${book.source.filename} ${book.source.path.title}`.toLowerCase().includes(term)) : books;
   const pathOptions = (paths.data ?? []).filter(path => path.status !== 'archived' && !path.system);
-  const jobSource = job?.source ?? active?.source;
-  const sourceHref = jobSource ? `/p/${encodeURIComponent(jobSource.path.slug)}?${new URLSearchParams({ tab: 'sources', source: jobSource.id })}` : undefined;
+  const bookJob = job?.sourceId === activeId && activeId ? job : null;
+  const importJob = job && !job.sourceId ? job : null;
+  const retrySource = bookJob?.source;
+  const preparationCard = preparation && (preparation.sections.length > 0 || !bookJob)
+    ? <BookPreparation book={preparation} selected={!!active} readHref={readHref}/> : null;
 
   return <main id="main-content" className="v7-page reader-library" aria-labelledby="reader-title">
     <header className="reader-library-heading">
@@ -128,26 +144,40 @@ function ReaderLibrary() {
     {showSearch && <div className="reader-library-search"><Field label="Find a book" type="search" autoFocus value={search} onChange={event => setSearch(event.target.value)}/></div>}
     <div className="reader-library-layout">
       <div className="reader-library-books reader-library-upper">
-        {job && <article className="reader-job" aria-label="Import status">
-          <h2>{job.title}</h2>
-          <p role={job.kind === 'error' ? 'alert' : 'status'}>{job.text}</p>
-          {job.kind === 'busy' && <progress aria-label="Preparing the book"/>}
-          {job.photoChat && <a className="v7-button v7-primary" href={job.photoChat} rel="noreferrer" target="_blank">Open Claude to transcribe</a>}
-          {job.kind !== 'busy' && jobSource && sourceHref && <div className="flex flex-wrap gap-2">
-            <Link className="v7-button v7-secondary" to={sourceHref}>Open Path Sources</Link>
-            {job.source && <Button onClick={() => void run(update => prepareExisting(job.source!, update), job.title, undefined, job.source)}>Try again</Button>}
-          </div>}
-        </article>}
-        {preparation && (preparation.sections.length > 0 || !job) && <BookPreparation book={preparation} selected={!!active} readHref={readHref}/>}
+        {active ? <div ref={selectedBook} className="reader-selected-book" role="group" aria-label={active.source.title} tabIndex={-1}>
+          {bookJob && <JobStatus job={bookJob} retry={retrySource
+            ? () => void run(update => prepareExisting(retrySource, update), bookJob.title, undefined, retrySource) : undefined}/>}
+          {preparationCard}
+        </div> : preparationCard}
         {library.isError && <div className="reader-job"><p role="alert">Could not load the Library.</p><Button onClick={() => void library.refetch()}>Try again</Button></div>}
         {library.isPending && <p role="status">{library.isPaused ? 'Connect to load the Library.' : 'Loading the Library…'}</p>}
         {requested && library.isSuccess && !active && <p role="status">This source is unavailable in your Library.</p>}
         {!term && recent.length > 0 && <section aria-labelledby="reader-continue"><h2 id="reader-continue">Continue</h2><BookRows books={recent} recent/></section>}
       </div>
-      <AddBook key={attempt} paths={pathOptions} preferredPath={lastPath()} loading={paths.isPending} busy={job?.kind === 'busy'} onAdd={add}/>
+      <AddBook key={attempt} paths={pathOptions} preferredPath={lastPath()} loading={paths.isPending} busy={job?.kind === 'busy'} onAdd={add}
+        feedback={importJob && <JobStatus job={importJob} revealError/>}/>
       {library.isSuccess && <section className="reader-library-books reader-library-all" aria-labelledby="reader-all"><h2 id="reader-all">All books</h2>
         {filtered.length ? <BookRows books={filtered}/> : <p>{term ? 'No books match your search.' : 'No books yet.'}</p>}
       </section>}
     </div>
   </main>;
+}
+
+function JobStatus({ job, retry, revealError = false }: { job: Job; retry?: () => void; revealError?: boolean }) {
+  const status = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (revealError && job.kind === 'error') status.current?.scrollIntoView({ block: 'nearest' });
+  }, [job, revealError]);
+  const source = job.source;
+  const sourceHref = source ? `/p/${encodeURIComponent(source.path.slug)}?${new URLSearchParams({ tab: 'sources', source: source.id })}` : undefined;
+  return <article ref={status} className="reader-job" aria-label="Import status">
+    <h2>{job.title}</h2>
+    <p role={job.kind === 'error' ? 'alert' : 'status'}>{job.text}</p>
+    {job.kind === 'busy' && <progress aria-label="Preparing the book"/>}
+    {job.photoChat && <a className="v7-button v7-primary" href={job.photoChat} rel="noreferrer" target="_blank">Open Claude to transcribe</a>}
+    {job.kind !== 'busy' && sourceHref && <div className="flex flex-wrap gap-2">
+      <Link className="v7-button v7-secondary" to={sourceHref}>Open Path Sources</Link>
+      {retry && <Button onClick={retry}>Try again</Button>}
+    </div>}
+  </article>;
 }

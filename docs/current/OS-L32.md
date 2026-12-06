@@ -1,24 +1,57 @@
 ## OS-L32 Library and import
 
-The Library lists the sources in visible Paths. Saved positions and section progress use the action journal to supply Continue and the last-read dates. The Library groups active sections into chapters and counts fresh Explained and Crash layers separately. The preparation card accepts the attached Claude conversation URL for OS-L36.
+The default-off `reader` flag exposes the Library at `/read`, a Library destination in the main navigation, and Read on a Path’s Sources. The Library lists sources in the user’s visible Paths as books, with title, kind, pages or sections, reading progress, written layers and last-read time. Continue contains the last three read books. Saved positions and section progress use the action journal for their reading dates. Without a saved position, progress uses the latest read layer instead of assuming Original.
 
-Library imports use the owner’s Sources rows and private uploads. The Library checks the saved device session before sending requests and before using their results, including changes made in another tab. Local PDFs and Markdown use the existing source uploader. The Reader documents parser builds the outline and the Reader command saves it on the first open or import. EPUB table captions are included in saved sections and searchable source pages. If the source is still processing on first open, the Library prepares it once a refresh finds it ready. Try again checks the latest source status immediately.
+### Imports and preparation
 
-Scans enter with their original pages and offer transcription even when page numbers or footers are selectable. When a transcription batch reveals an earlier chapter, unchanged chapters keep their IDs, reading state, and Claude layers. The photo picker uploads a PDF of the pages and saves the same page images in quick capture so Claude can transcribe them into the chosen source through `save_pages`. Its JPEGs fit the connector’s 4 MiB inline limit. Retrying a draft reuses its attachment IDs and a fresh draft gets new IDs.
+“Add something to read” accepts PDF, EPUB, LaTeX (`.tex`, `.zip`, `.tar.gz`), Markdown, an arXiv ID or link, and photos of pages. It uses a chosen Path, initially the last available Path used by that account. Local PDFs and Markdown reuse the source uploader. Native EPUB and LaTeX originals use standard, lossless embedded attachments in a PDF at the existing private source key, retaining the original filename and checksum. Account export retains the attachment. The 50 MiB Storage ceiling includes the PDF cover. [Embedded files in PDF](https://pdfa.org/files-inside-pdf/)
 
-EPUB, LaTeX and archive originals are standard, lossless embedded attachments in a PDF stored at the existing source key. The source keeps the original filename and checksum. Reader preparation recovers the native bytes before parsing. Account export retains the whole PDF and its attachment through the existing backup format. The 50 MiB Storage ceiling includes the PDF cover and attachment. [Embedded files in PDF](https://pdfa.org/files-inside-pdf/)
+OS-L30 parses the document and OS-L29’s `reader_sections` replace command saves its structure. Existing sources are prepared on their first Read. If an upload is still processing, polling or Try again prepares it after it finishes. Retrying an upload whose source was saved before preparation failed reuses the ready source with the same hash in the selected Path. Preparation stays bound to the saved account and session through parsing, reads, writes and photo handoff, including a cross-tab change before the SDK publishes an account event.
 
-`reader-import` verifies the app session and selected Path. It fetches arXiv source files over HTTPS, checks every redirect and streams with a 50 MB limit. A missing source falls back to the paper’s PDF. Each owner has 20 rolling-hour reservations stored as immutable receipts. The Edge Function writes the download with the caller’s Storage and Sources permissions. [arXiv source formats](https://info.arxiv.org/help/mimetypes.html)
+The preparation card shows file-reading and saving states, found chapters and theorems, and fresh Explained and Crash chapters written by Claude. It exposes Open the chat when OS-L36 supplies an attached Claude conversation URL. Selecting a book brings its preparation into view and focuses it; import errors stay beside the form and do not link to a previously selected book’s Path. The outline includes nested headings from archives.
 
-### Verification
+Scans retain their original pages and offer transcription even when page numbers or footers are selectable. When a later transcription batch reveals an earlier chapter, unchanged chapters keep their IDs, reading state and Claude layers. Photo import saves a PDF of the pages and the same page images in quick capture, with JPEGs within the connector’s 4 MiB inline limit. Claude can transcribe them through the existing `save_pages` flow. Retrying a photo draft reuses its attachment IDs; a fresh draft gets new IDs.
 
-- The targeted Reader, PDF, data, export, and route unit suites passed 132 tests. They cover Library ordering and Claude layer counts, Path defaults, validation, stable section IDs for out-of-order transcription, and the account boundary during preparation and photo handoff. `library-prepare.test.ts` verifies that selectable page numbers keep both existing Sources PDFs and arXiv PDFs in the transcription flow. `library-session.test.ts` verifies cross-tab session changes and token refresh, and `library-epub.test.ts` verifies caption retention from the EPUB fixture.
-- `import-edge.test.ts` covers verified sessions, arXiv IDs and links, host and redirect restrictions, PDF fallback, download size and concurrent quota reservations. Deno checked the deployable entry point.
-- `original.test.ts` independently opens the PDF attachments with PDF.js and compares their bytes. `v6-export.test.ts` checks the backup checksum and recovers the native EPUB bytes from the export.
-- Playwright passed 17 Chromium tests. The Library suite exercised ZIP, Markdown, and mocked arXiv imports at 390×844 and 1180×820, including oversized, unreadable, and offline failures. It also verified the default-off route, first Read from a Path, recovery when an upload finishes after first Read, EPUB upload and byte recovery through mocked private Storage, progress-only Continue, and the inline photograph handoff. The upload recovery cases check polling and Try again. The existing route and source storage suites ran against the same production build.
-- The Reader access, command, limits, structure, and history SQL checks and the inherited OAuth Realtime check passed with PGlite. The two-backend Reader test uses CI’s PostgreSQL fixture. Repository lint and the production build passed.
-- `LEMMA_PERF=off npm test -- --maxWorkers 3` passed 4,502 tests with one skip on the updated Reader stack.
+`reader-import` independently verifies the app session and chosen Path. It fetches only HTTPS arxiv.org URLs, checks every redirect, bounds both declared and streamed downloads at 50 MiB, and admits at most 20 imports per rolling hour per owner through immutable receipt reservations. It stores the file with the caller’s Storage and Sources permissions. Missing source files and standalone PostScript/DVI deliveries use the paper’s PDF; supported TeX and archive bytes remain unchanged. [arXiv delivery formats](https://info.arxiv.org/help/mimetypes.html)
 
-The `reader-import` deploy step is on `main`. This branch includes the current Reader data and document bases while their PRs are open. [Deployment workflow #2009](https://github.com/Mymayankyadav/lemma/pull/2009)
+### Done-line evidence
 
-Nothing left.
+| Requirement | Code and regression coverage |
+| --- | --- |
+| Flagged route and navigation; Read on each source | `routes.tsx`, `V7Shell.tsx`, `SourcesV7.tsx`; `routes-lazy.test.ts`; Playwright “hides the Library when the reader flag is off” and “first Read from a Path structures an existing source”. |
+| Every visible source as a book; three-book Continue; metadata, reading dates, layers and progress | `library-model.test.ts`; Playwright “uses saved reading progress for Continue even without a position”. |
+| Chosen/last-used Path; all local formats; lossless native original storage | `library-model.test.ts`, `original.test.ts`, `v6-export.test.ts`; Playwright ZIP/Markdown import and EPUB private-bucket tests. |
+| OS-L30 structure saved with OS-L29; first-open and upload recovery | `library-model.test.ts`, `library-prepare.test.ts`; Playwright first Read, polling and Try again. The PDF/Markdown retry regressions cover a saved source followed by a failed structure replacement. |
+| Chapters, theorems, Claude preparation counts and attached chat | `library-model.test.ts`, `BookRows.tsx`, `Page.tsx`; both viewport ZIP cases assert the archive heading and included subsection. |
+| Photo transcription and stable existing scan structure | `library-prepare.test.ts`; Playwright “hands page photos to the existing transcription flow with the chosen Path”. |
+| Authenticated, host-limited arXiv import; 50 MiB limit and 20/hour quota | `import-edge.test.ts` uses mocked fetch for signed-out requests, hosts and redirects, declared/streamed size, concurrent quota, source/PDF and legacy-format fallback, original storage and page indexing. |
+| Account boundary through the complete operation | `library-session.test.ts` and the account-change/cross-tab regressions in `library-prepare.test.ts`. |
+| 390×844 and 1180×820 imports and failure states | `reader-library.spec.ts` runs ZIP, Markdown and mocked arXiv at both sizes. Oversized, unreadable and offline errors must appear beside the form and in the viewport; selecting another book must reveal its details. |
+
+### Continuation after the base PRs merged
+
+Agent: `chat-515522#nd9l`. The branch fetched and merged `origin/main` at `fd229d21ba4e6f223803ed1d13c34f7371bdef95`; the published merge is `cd2a83c64a5aa9ad0d6de528707c3c6f97a6bc0f`. Both parents are retained. Conflicts preserve the merged OS-L29/OS-L30 versions and browser-link behavior alongside the Library entry points. No rebase or force-push was used. The PR’s “Waiting for base” line was removed. The resulting diff contains only OS-L32 scope paths.
+
+The current OS-L32 spec and its history were checked before building: its latest Control specification is dated 5 December 2026, earlier than the starting head. The existing PR body, implementation handoff and every comment/review were read. The `reader-import` deploy step is already on main through [#2009](https://github.com/Mymayankyadav/lemma/pull/2009).
+
+### Verification in this continuation
+
+- `node scripts/ci/lint.mjs`: passed, 2,824 files.
+- `npm run contracts:gen`: passed with no generated changes.
+- `git diff --check`: passed. The changed-file list was checked against OS-L32’s Scope.
+- Node 24 ran seven direct Library checks for book/Continue ordering, Claude-layer progress, progress-only reading, Path and file validation, chat URLs, scan counts and lossless original attachments. All passed.
+- Node 24 ran six mocked Edge checks against the real modules: session verification, hosts/redirects, declared/streamed size, supported file bytes, the concurrent rolling-hour quota, and legacy-format PDF fallback. All passed. The fallback regression fails on the pre-fix merge and passes with the fix.
+- Node 24 ran seven preparation/model checks for saved-upload recovery, session changes during parsing and book lookup, initial SDK restore, token refresh, and progress without a position. All passed; six regression cases fail against the pre-fix merge.
+- Installed Playwright’s Babel transform accepted all 29 changed TypeScript/TSX files; this is a syntax check, not a TypeScript typecheck.
+
+The environment had roughly 135 MiB free before checkout. A shallow sparse checkout made the work possible; project dependencies are absent and a full install would not fit. These attempted suites could not run here and are left for the Ready head’s CI, as BUILDER.md requires:
+
+- `npm run typecheck` and `npm run build`: `tsc` is unavailable; production/PWA and asset checks therefore have no build to inspect.
+- `LEMMA_PERF=off npm test -- tests/unit/reader tests/unit/pdf tests/unit/data/reader.test.ts tests/unit/data/reader-session.test.ts tests/unit/app/routes-lazy.test.ts tests/unit/export/v6-export.test.ts --maxWorkers 1`: Vitest is unavailable. This includes the listed Library/Edge tests and the new regressions.
+- `npm run e2e -- tests/e2e/reader-library.spec.ts tests/e2e/source-storage.spec.ts tests/e2e/routes.spec.ts`: the project’s `@playwright/test` package and app build dependencies are unavailable. System Chromium alone cannot run the app suite.
+- `deno check supabase/functions/reader-import/index.ts`: Deno is unavailable.
+- Reader SQL access/command/structure/history/limits and concurrency suites: PGlite and the PostgreSQL fixture are unavailable; the access-suite attempt failed on the missing PGlite package.
+
+The earlier continuation recorded 4,502 unit tests and 17 Playwright tests passing on the previous stack. Those are historical results, not a claim that these suites ran on this continuation’s head.
+
+Nothing left in the implementation. The unavailable suites are explicitly recorded for CI.
