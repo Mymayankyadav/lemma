@@ -18,6 +18,8 @@ The LaTeX regressions cover literal table commands, bracketed content, and theor
 
 Tests also verify PDF bookmarks aligned to visible headings, standard LaTeX book numbering and paragraph boundaries after comments, Markdown emphasis around TeX, and EPUB grouped definitions and line breaks in code.
 
+The regression cases cover wrapped PDF headings, question headings, numbered function displays, and prose references before declarations. The LaTeX article checks the single number attached to a multline display and the counter for numeric citations. The EPUB spine navigation fixture checks readable table-of-contents blocks and the printed number on a heading with an unnumbered nav label.
+
 ### Known gaps (Harden)
 
 Control assigned the following cases to Harden. [OS-L30 triage](https://github.com/Mymayankyadav/lemma-control/blob/main/specs/OS-L30.md)

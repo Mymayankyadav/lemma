@@ -95,7 +95,7 @@ function navigation(nav: EpubNode, navPath: string) {
   return entries
 }
 
-const containers = new Set(['article', 'aside', 'body', 'div', 'footer', 'header', 'main', 'section'])
+const containers = new Set(['article', 'aside', 'body', 'div', 'footer', 'header', 'main', 'nav', 'section'])
 const blockTags = new Set([
   'blockquote',
   'dl',
@@ -162,7 +162,12 @@ function figureContent(children: EpubChild[], image?: EpubNode, caption?: EpubNo
 class EpubChapter {
   readonly #navById = new Map<string, NavEntry>()
   #chapterStart?: ReaderBlock
-  #pendingHeading?: { block: Extract<ReaderBlock, { type: 'heading' }>; title: string; fragment?: string }
+  #pendingHeading?: {
+    block: Extract<ReaderBlock, { type: 'heading' }>
+    section: ReaderSection
+    title: string
+    fragment?: string
+  }
   #rootDepth = 0
   #footnotes = 0
 
@@ -238,7 +243,8 @@ class EpubChapter {
     if (!this.#chapterStart) this.#rootDepth = entry.depth
     const kind = headingKind(entry.depth - entry.groups.length)
     const block = this.heading(entry.depth, entry.title, textInline(entry.title), entry.fragment, undefined, kind)
-    if (block) this.#pendingHeading = { block, title: entry.title, fragment: entry.fragment }
+    const section = this.builder.current
+    if (block && section) this.#pendingHeading = { block, section, title: entry.title, fragment: entry.fragment }
     if (entry.fragment) this.#navById.delete(entry.fragment)
   }
 
@@ -363,7 +369,18 @@ class EpubChapter {
         const matchesNav = preceding && (entry || preceding.fragment || depth === 0 || title === preceding.title)
         const at = this.#chapterStart ? this.#rootDepth + Math.max(this.toc.length ? 1 : 0, depth) : 0
         const block = matchesNav ? preceding.block : this.heading(at, title, content, childId, parent)
-        if (matchesNav && content.length) preceding.block.content = content
+        if (matchesNav && content.length) {
+          preceding.block.content = content
+          const { number } = headingNumber(title)
+          if (number && !preceding.section.number) {
+            preceding.section.number = number
+            this.builder.target(preceding.block, ['§' + number], {
+              number,
+              name: 'Section',
+              title: preceding.section.title,
+            })
+          }
+        }
         this.anchor(block, childId)
         for (const alias of aliases) {
           this.anchor(block, alias)

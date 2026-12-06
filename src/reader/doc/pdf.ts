@@ -4,15 +4,19 @@ import { headingKind, headingNumber, theoremKind, theoremNames } from './heading
 import type { ReaderBlock } from './types'
 
 const numberedBox =
-  /^(theorem|definition|lemma|proposition|corollary|example|exercise|remark)\s+(\d+(?:\.\d+)*)(?:\s*\(([^()\n]+)\))?\s*[:.]?\s*(.*)$/i
-const figureCaption = /^(?:fig\.?|figure)\s+(\d+(?:\.\d+)*)(?:\s*[:.]\s*|\s+|$)(.*)$/i
+  /^(?<kind>theorem|definition|lemma|proposition|corollary|example|exercise|remark)\s+(?<number>\d+(?:\.\d+)*)(?:\s*\((?<title>[^()\n]+)\))?(?:\s*(?<separator>[:.])\s*|\s+|$)(?<body>.*)$/i
+const figureCaption =
+  /^(?:fig\.?|figure)\s+(?<number>\d+(?:\.\d+)*)(?:\s*(?<separator>[:.])\s*|\s+|$)(?<body>.*)$/i
+const continuesProse = /^\p{Ll}{2,}\s+\p{L}/u
 const equationNumber = /^(.*?)\s*\((\d+(?:\.\d+)*[a-z]?)\)\s*$/i
 const bareExpression = /^(?:\p{L}\s*\(\s*[\p{L}\p{N}]+(?:\s*,\s*[\p{L}\p{N}]+)*\s*\)|[\p{L}\p{N}]\s*-\s*[\p{L}\p{N}]|\p{L}{1,2}(?:\s+\p{N}+)?|\p{N}+)$/u
+const namedFunction = /^(?:sin|cos|tan|cot|sec|csc|log|ln|exp|lim|max|min)(?:\s+[\p{L}\p{N}]+|\s*\([^()]+\))$/u
 const startsWithProse = /^\p{Lu}\p{Ll}*\s+\p{Lu}?\p{Ll}{2,}\s+[\p{L}\p{N}]/u
 const shortProse = /^(?:as|at|by|in|of|on|to)$/i
 const looksMathematical = (line: string) =>
   !startsWithProse.test(line) &&
   ((bareExpression.test(line) && !shortProse.test(line)) ||
+    namedFunction.test(line) ||
     /[=<>±−×÷∫∑∏√∈≈≤≥^_]|\\[a-zA-Z]|[\p{L}\p{N})]\s*\+\s*[\p{L}\p{N}(]/u.test(line))
 // A title word is separated from the rest of the line. Function calls such as Re(z) stay with the equation.
 function hasProseTitle(title: string) {
@@ -68,9 +72,10 @@ function placeOutline(items: OutlineItem[], lines: string[]) {
   const markers = new Map<number, (OutlineItem & { end: number })[]>()
   if (!items.length) return markers
   const headings = lines.map(headingNumber)
+  const titles = headings.map(({ title }) => normalize(title))
   const positions = new Map<string, number[]>()
-  headings.forEach(({ title }, i) => {
-    const key = normalize(title)
+  titles.forEach((title, i) => {
+    const key = title.split(' ', 1)[0]
     const matches = positions.get(key) ?? []
     matches.push(i)
     positions.set(key, matches)
@@ -78,20 +83,31 @@ function placeOutline(items: OutlineItem[], lines: string[]) {
   let offset = 0
   for (const item of items) {
     const { title, number } = headingNumber(item.title)
-    const match = positions.get(normalize(title))?.find(
-      (i) => i >= offset && (!number || !headings[i].number || headings[i].number === number),
-    )
-    let at = match ?? offset
-    let printed = match === undefined ? item.title : lines[match]
+    const key = normalize(title)
+    let at = offset
+    let end = offset
+    let printed = item.title
+    for (const i of positions.get(key.split(' ', 1)[0]) ?? []) {
+      if (i < offset || (number && headings[i].number && headings[i].number !== number)) continue
+      let candidate = titles[i]
+      let next = i + 1
+      // Printed headings can wrap even when the bookmark title is a single line.
+      while (next < lines.length && lines[next] && key.startsWith(candidate + ' '))
+        candidate += ' ' + normalize(lines[next++])
+      if (candidate !== key) continue
+      at = i
+      end = next
+      printed = lines.slice(i, end).join(' ')
+      break
+    }
     // PDF.js may put a part or chapter number on its own line above the heading.
-    if (match !== undefined && match > offset && !headings[match].number) {
-      const previous = headings[match - 1]
-      if (previous.title === lines[match - 1] && (previous.prefix === 'chapter' || previous.prefix === 'part')) {
-        at = match - 1
+    if (at > offset && !headings[at].number) {
+      const previous = headings[at - 1]
+      if (previous.title === lines[at - 1] && (previous.prefix === 'chapter' || previous.prefix === 'part')) {
+        at--
         printed = lines[at] + ' ' + printed
       }
     }
-    const end = match === undefined ? offset : match + 1
     const existing = markers.get(at) ?? []
     existing.push({ ...item, title: number ? item.title : printed, end })
     markers.set(at, existing)
@@ -102,7 +118,7 @@ function placeOutline(items: OutlineItem[], lines: string[]) {
 
 function detectedHeading(line: string) {
   const number = headingNumber(line)
-  if (!number.number || line.length > 160 || /[.!?]$/.test(number.title)) return
+  if (!number.number || line.length > 160 || /[.!]$/.test(number.title)) return
   // A bare single number can also start a list. Require title casing when
   // it is followed by list punctuation and has no explicit section prefix.
   if (!number.prefix && !number.number.includes('.') && /^\d+[.:]/.test(line) && !/^\p{Lu}/u.test(number.title))
@@ -159,8 +175,12 @@ export function buildPdf(extracted: IngestResult, builder: DocumentBuilder) {
         caption = container = undefined
         continue
       }
-      const box = numberedBox.exec(line)
-      const figure = figureCaption.exec(line)
+      const boxMatch = numberedBox.exec(line)?.groups
+      const box =
+        boxMatch && (boxMatch.title || boxMatch.separator || !continuesProse.test(boxMatch.body)) ? boxMatch : undefined
+      const figureMatch = figureCaption.exec(line)?.groups
+      const figure =
+        figureMatch && (figureMatch.separator || !continuesProse.test(figureMatch.body)) ? figureMatch : undefined
       const possibleEquation = equationNumber.exec(line)
       const equation =
         possibleEquation && (!possibleEquation[1] || looksMathematical(possibleEquation[1]))
@@ -175,8 +195,8 @@ export function buildPdf(extracted: IngestResult, builder: DocumentBuilder) {
         heading(builder, line, found.level, page.page, false, chapter)
       } else if (box) {
         flush()
-        const kind = theoremKind(box[1])!
-        const [, , number, title, body] = box
+        const kind = theoremKind(box.kind)!
+        const { number, title, body } = box
         container = []
         caption = undefined
         const block = builder.add(
@@ -195,7 +215,7 @@ export function buildPdf(extracted: IngestResult, builder: DocumentBuilder) {
         if (proof[3]) paragraph.push(proof[3])
       } else if (figure) {
         flush()
-        const [, number, body] = figure
+        const { number, body } = figure
         container = undefined
         caption = builder.add({ type: 'figure', caption: textInline(body), number }, undefined, page.page)
         if (caption) builder.target(caption, [`Fig. ${number}`, `Figure ${number}`], { name: 'Figure', number })

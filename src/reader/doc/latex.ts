@@ -805,7 +805,7 @@ class LatexReader {
       let number = row.tag
       if (!number && !row.suppress && !starred && name !== 'multline')
         number = this.count('equation', within)
-      if (!number && multlineNumber && (row.labels.length || i === cleaned.length - 1)) number = multlineNumber
+      if (!number && i === cleaned.length - 1) number = multlineNumber
       return { number, label: row.labels[0] }
     })
     const body = cleaned
@@ -831,7 +831,7 @@ class LatexReader {
       this.builder.target(
         block,
         [...labels, printed],
-        { number: row.number, name: 'Equation' },
+        { number: name === 'multline' ? number : row.number, name: 'Equation' },
         multi ? i : undefined,
       )
     })
@@ -1027,6 +1027,7 @@ class LatexReader {
       const block = this.builder.add({ type: 'heading', level: 1, content: textInline('Bibliography') })
       if (block) this.#lastLabel = { block, name: 'Bibliography' }
     }
+    let numericItems = 0
     for (const part of parts.slice(1)) {
       if (this.builder.full) break
       const cursor = new TexCursor(part.text)
@@ -1036,8 +1037,8 @@ class LatexReader {
         this.builder.warn('Missing LaTeX bibliography key.')
         continue
       }
-      const index = ++this.#bibliographyItems
-      const number = label === undefined ? String(index) : plainText(this.inlines(label, depth + 1))
+      this.#bibliographyItems++
+      const number = label === undefined ? String(++numericItems) : plainText(this.inlines(label, depth + 1))
       const text = part.text
         .slice(cursor.index)
         .replace(/\\newblock\s*/g, ' ')

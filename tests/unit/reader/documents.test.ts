@@ -90,7 +90,12 @@ describe('Reader documents', () => {
     })
     expect(doc.references['eq:last']).toMatchObject({ row: 2 })
     expect(doc.references['(3)']).toEqual(doc.references['eq:last'])
-    expect(assertTarget(doc, 'eq:multi', 'equation')).toMatchObject({ number: '4' })
+    const multline = assertTarget(doc, 'eq:multi', 'equation')
+    expect(multline).toMatchObject({
+      number: '4',
+      rows: [{ number: undefined, label: 'eq:multi' }, { number: '4' }],
+    })
+    expect(doc.references['(4)']).toMatchObject({ blockId: multline.id, row: 1 })
     expect(allBlocks(doc).filter((block) => block.type === 'equation' && !block.number)).toHaveLength(3)
     expect(doc.macros).toEqual({
       '\\RR': '\\mathbf{R}',
@@ -144,6 +149,8 @@ describe('Reader documents', () => {
           target: doc.references['tab:caption'],
         }),
         expect.objectContaining({ type: 'reference', key: 'sample', text: '[Sample]' }),
+        expect.objectContaining({ type: 'reference', key: 'notes', text: '[1]' }),
+        expect.objectContaining({ type: 'reference', key: 'eq:multi', text: '(4)' }),
         expect.objectContaining({ type: 'link', href: 'https://example.org/a%20b' }),
         expect.objectContaining({ type: 'emphasis' }),
         expect.objectContaining({ type: 'strong' }),
@@ -669,6 +676,22 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
     expect(doc.warnings).toEqual([])
   })
 
+  it('preserves a spine navigation document and numbers headings with unnumbered nav labels', async () => {
+    const doc = await parseReaderDocument(file('spine-navigation.epub'))
+    const [contents, chapter] = doc.sections
+    expect(contents.title).toBe('Table of contents')
+    expect(contents.blocks.map((block) => block.type)).toEqual(['heading', 'list'])
+    expect(chapter).toMatchObject({ title: 'Introduction', number: '1' })
+    const heading = assertTarget(doc, '§1', 'heading')
+    expect(heading).toBe(chapter.blocks[0])
+    const key = 'OPS/chapter.xhtml#intro'
+    expect(doc.references[key]).toEqual(doc.references['§1'])
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({ type: 'reference', key, target: doc.references[key] }),
+    )
+    expect(doc.warnings).toEqual([])
+  })
+
   it('follows EPUB spine and nav, keeps MathML and links, and sanitizes XHTML', async () => {
     const doc = await parseReaderDocument(file('book.epub'))
     expect(doc.title, doc.warnings.join(' ')).toBe('Mathematics from EPUB')
@@ -889,6 +912,70 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
       children: [{ kind: 'section', title: 'Compactness' }, { title: 'Sequences' }],
     })
     expect(doc.sections[1]).toMatchObject({ title: 'Limits', pageFrom: 3, pageTo: 3 })
+  })
+
+  it('keeps paragraphs in their sections when a PDF bookmark title wraps', async () => {
+    const titles = ['Introduction', 'An introduction to foundational methods for comparing structures', 'Conclusion']
+    const doc = await parseReaderPdf({
+      pageCount: 1,
+      hasText: true,
+      pages: [{
+        page: 1,
+        label: '1',
+        body: [
+          '1 Introduction',
+          'First paragraph.',
+          '2 An introduction to foundational methods for',
+          'comparing structures',
+          'Second paragraph.',
+          '3 Conclusion',
+          'Final paragraph.',
+        ].join('\n'),
+      }],
+      outline: titles.map((title) => ({ title, page: 1, level: 0 })),
+    })
+    expect(doc.sections.map((section) => section.title)).toEqual(titles)
+    expect(doc.sections.map((section) => section.blocks[1])).toMatchObject(
+      ['First paragraph.', 'Second paragraph.', 'Final paragraph.'].map((text) => ({
+        content: [{ type: 'text', text }],
+      })),
+    )
+    expect(assertTarget(doc, '§2', 'heading')).toBe(doc.sections[1].blocks[0])
+  })
+
+  it('recognizes ordinary PDF headings, functions and declarations alongside prose references', async () => {
+    const doc = await parseReaderPdf({
+      pageCount: 1,
+      hasText: true,
+      outline: [],
+      pages: [{
+        page: 1,
+        label: '1',
+        body: [
+          '1 Why compactness?',
+          'sin x (1)',
+          'log x (2)',
+          'Theorem 1 gives a finite subcover.',
+          'Theorem 1 Every cover has a finite subcover.',
+          '',
+          'Figure 1 shows a finite subcover.',
+          'Figure 1: A finite subcover.',
+        ].join('\n'),
+      }],
+    })
+    expect(doc.sections[0].title).toBe('Why compactness?')
+    expect(assertTarget(doc, '§1', 'heading')).toBe(doc.sections[0].blocks[0])
+    expect(assertTarget(doc, '(1)', 'equation')).toMatchObject({ text: 'sin x' })
+    expect(assertTarget(doc, '(2)', 'equation')).toMatchObject({ text: 'log x' })
+    expect(assertTarget(doc, 'Theorem 1', 'theorem')).toMatchObject({
+      blocks: [{ content: [{ type: 'text', text: 'Every cover has a finite subcover.' }] }],
+    })
+    expect(assertTarget(doc, 'Fig. 1', 'figure')).toMatchObject({
+      caption: [{ type: 'text', text: 'A finite subcover.' }],
+    })
+    expect(doc.sections[0].blocks.filter((block) => block.type === 'theorem' || block.type === 'figure')).toHaveLength(2)
+    expect(allInlines(doc)).toContainEqual({ type: 'text', text: 'Theorem 1 gives a finite subcover.' })
+    expect(allInlines(doc)).toContainEqual({ type: 'text', text: 'Figure 1 shows a finite subcover.' })
   })
 
   it('indexes numbered PDF expressions without an equality sign', async () => {
