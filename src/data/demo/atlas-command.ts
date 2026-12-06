@@ -158,15 +158,19 @@ export function previewDemoConceptMerge(data:DemoStore,sourceId:string,
   const keptKind=linksByPair.get(linkKey(fromId,toId));
   return keptKind!==undefined&&keptKind!==link.kind;
  }).length;
+ const directLinks=data.links.filter(link=>
+  (link.fromId===sourceId&&link.toId===keepId)||(link.fromId===keepId&&link.toId===sourceId)).length;
  return {status:'ok',actionNo:null,changed:[],sourceVersion:demoConceptVersion(source),
   keepVersion:demoConceptVersion(keep),impact:impact(data,sourceId),
-  mergeAllowed:conflictingLinks===0,protectedDependencies:{conflictingLinks}};
+  mergeAllowed:conflictingLinks===0&&directLinks===0,protectedDependencies:{conflictingLinks,directLinks}};
 }
 export function mergeDemoConcept(data:DemoStore,sourceId:string,expected:number,
  keepId:string,keepVersion:number):AtlasMutationResult{
  const preview=previewDemoConceptMerge(data,sourceId,keepId);
  const source=find(data,sourceId),keep=find(data,keepId);
  check(source,expected);check(keep,keepVersion);
+ if(preview.protectedDependencies?.directLinks)
+  fail('conflict','Atlas merge conflicts with a relationship between these concepts. Keep both ideas and connect them with an approved alias.');
  if(preview.mergeAllowed===false)
   fail('conflict','Atlas merge has conflicting relationship types. Keep both ideas and connect them with an approved alias.');
  const links=data.links.map(x=>({

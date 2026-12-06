@@ -52,10 +52,12 @@ describe('N105.2 Atlas explicit command controls',()=>{
    expect(onClose).not.toHaveBeenCalled();
   }finally{await close()}
  });
- it('explains a relationship type collision before refusing confirmation',async()=>{
+ it.each([
+  ['conflictingLinks','Conflicting relationship types'],['directLinks','Links between these concepts'],
+ ])('explains %s before refusing confirmation',async(key,label)=>{
   const previewConceptMerge=vi.fn(async()=>({
    status:'ok',actionNo:null,changed:[],sourceVersion:3,keepVersion:4,impact,
-   mergeAllowed:false,protectedDependencies:{conflictingLinks:1},
+   mergeAllowed:false,protectedDependencies:{[key]:1},
   }));
   const mergeConcept=vi.fn();
   vi.mocked(getApi).mockReturnValue({previewConceptMerge,mergeConcept} as never);
@@ -70,7 +72,7 @@ describe('N105.2 Atlas explicit command controls',()=>{
    await act(async()=>[...host.querySelectorAll('button')].find(b=>
     b.textContent==='Preview merge impact')!.click());
    expect(host.querySelector('[aria-label="Protected learning history"]')?.textContent)
-    .toContain('Conflicting relationship types1');
+    .toContain(label+'1');
    expect(host.textContent).toContain('This merge would lose a relationship');
    expect((host.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
    await act(async()=>host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));

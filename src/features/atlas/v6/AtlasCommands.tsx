@@ -15,10 +15,11 @@ const dependencyLabels:Record<string,string>={
  aliases:'Aliases',practiceBank:'Practice questions',rechecks:'Scheduled rechecks',
  familyReferences:'Skill families',itemTags:'Exercise tags',cuedAttempts:'Cued attempts',cuedItems:'Cued exercises',
  conflictingLinks:'Conflicting relationship types',
+ directLinks:'Links between these concepts',
 };
 const mergeBlocked=(preview:AtlasMergePreview|null)=>preview?.mergeAllowed===false||
  Object.values(preview?.protectedDependencies??{}).some(count=>count>0);
-const mergeBlockedMessage=(preview:AtlasMergePreview)=>preview.protectedDependencies?.conflictingLinks
+const mergeBlockedMessage=(preview:AtlasMergePreview)=>preview.protectedDependencies?.conflictingLinks||preview.protectedDependencies?.directLinks
  ?'This merge would lose a relationship. Keep both ideas and connect them with an approved alias.'
  :'This idea has saved learning history or semantic links. Keep both ideas and connect them with an approved alias.';
 function MergeImpact({impact,className}:{impact:AtlasMergeImpact;className:string}){

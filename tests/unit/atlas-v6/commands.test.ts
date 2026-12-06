@@ -67,6 +67,21 @@ describe('N105.2 owner Atlas graph demo commands',()=>{
    .rejects.toMatchObject({code:'conflict',message:expect.stringMatching(/conflicting relationship types/i)});
   expect(await api.getAtlas()).toEqual(before);
  });
+ it.each([
+  ['outgoing','prereq'],['incoming','prereq'],['outgoing','related'],['incoming','related'],
+ ] as const)('preserves a direct %s %s relationship instead of merging it away',async(direction,kind)=>{
+  const api=new DemoAdapter(),subjectId=(await api.getAtlas()).subjects[0].id;
+  const source=(await api.createConcept({subjectId,name:'Direct source '+direction+' '+kind})).concept.id;
+  const keep=(await api.createConcept({subjectId,name:'Direct kept '+direction+' '+kind})).concept.id;
+  const [from,to]=direction==='outgoing'?[source,keep]:[keep,source];
+  await api.linkConcept(from,1,to,kind);
+  const before=await api.getAtlas(),preview=await api.previewConceptMerge(source,keep);
+  expect(preview).toMatchObject({mergeAllowed:false,protectedDependencies:{directLinks:1}});
+  expect(preview.impact[kind==='prereq'?direction==='outgoing'?'outgoingPrerequisites':'incomingPrerequisites':'relatedConcepts']).toBe(1);
+  await expect(api.mergeConcept(source,preview.sourceVersion,keep,preview.keepVersion))
+   .rejects.toMatchObject({code:'conflict',message:expect.stringMatching(/relationship between these concepts/i)});
+  expect(await api.getAtlas()).toEqual(before);
+ });
 });
 
 describe('N105.2 live owner-RLS command envelopes and retry',()=>{

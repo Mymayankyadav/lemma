@@ -3,6 +3,7 @@ process.on('uncaughtException',e=>{console.error(e.message);if(e.where)console.e
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite(),q=async(sql,args=[])=>(await db.query(sql,args)).rows;
 const owner=randomUUID(),other=randomUUID(),project=randomUUID(),cp=randomUUID(),session=randomUUID(),source=randomUUID();
@@ -118,12 +119,35 @@ async function tutorDeleteRestriction(){
   'the explicitly confirmed permanent Path purge removes the conversation');
 }
 
+async function atlasDeleteRestriction(kind){
+ const subject=randomUUID(),concept=randomUUID(),peer=randomUUID();
+ await q("insert into public.subjects(id,user_id,name,glyph,hue) values($1,$2,$3,'P','cyan')",[subject,owner,'Protected ideas '+kind]);
+ await q("insert into public.concepts(id,user_id,subject_id,slug,name) values($1,$3,$4,'protected','Protected idea'),($2,$3,$4,'peer','Peer idea')",[concept,peer,owner,subject]);
+ const original=await preview('concepts',{id:concept});
+ if(kind==='instruction')await q("insert into public.instruction_events(user_id,concept_id,origin) values($1,$2,'tutor')",[owner,concept]);
+ if(kind==='cued')await q('insert into public.attempts(user_id,cued) values($1,array[$2]::uuid[])',[owner,concept]);
+ if(kind==='semantic')await q("insert into public.atlas_links(user_id,from_id,to_id,kind,status,origin) values($1,$2,$3,'analogous','approved','tutor')",[owner,concept,peer]);
+ const snapshot=()=>q(`select
+  (select to_jsonb(c) from public.concepts c where id=$1) concept,
+  (select jsonb_agg(to_jsonb(e) order by id) from public.instruction_events e where concept_id=$1) instruction,
+  (select jsonb_agg(to_jsonb(a) order by id) from public.attempts a where $1=any(cued)) cued,
+  (select jsonb_agg(to_jsonb(l) order by id) from public.atlas_links l where from_id=$1 or to_id=$1) links`,[concept]);
+ const before=await snapshot();
+ await assert.rejects(preview('concepts',{id:concept}),/learning evidence|semantic links/i,
+  'a protected idea must not receive a deletion token for an operation its evidence guard refuses');
+ await assert.rejects(deleteRow('concepts',concept,original.token),/learning evidence|semantic links/i,
+  'evidence added after preview is rechecked under the confirmation locks');
+ assert.deepEqual(await snapshot(),before,'refusal preserves the concept and every protected record');
+ await assert.rejects(preview('concepts',{id:concept},other),/changed or not found/,'preview remains owner-bound');
+}
+
 try{
  await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
  create schema auth;create schema extensions;create table auth.users(id uuid primary key);
  create function auth.uid() returns uuid language sql as $a$select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,nullif(current_setting('test.uid',true),'')::uuid)$a$;
  create function extensions.gen_random_bytes(n int) returns bytea language sql as $b$select decode(repeat('00',n),'hex')$b$;
  grant usage on schema auth to authenticated,service_role;grant execute on function auth.uid() to authenticated,service_role;`);
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  const sorted=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
  const isN239=name=>name.includes('_n239_');
@@ -137,6 +161,7 @@ try{
  const canExecute=async fn=>(await q("select has_function_privilege('anon',$1,'EXECUTE') anon,has_function_privilege('authenticated',$1,'EXECUTE') authenticated,has_function_privilege('service_role',$1,'EXECUTE') service",[fn]))[0];
  assert.deepEqual(await canExecute('public.mcp_commit(uuid,text,text,text,jsonb)'),{anon:false,authenticated:false,service:true},'replacement preserves service-role-only commit authority');
  assert.deepEqual(await canExecute('public.undo_action(uuid,bigint,boolean)'),{anon:false,authenticated:true,service:true},'replacement preserves Undo authority');
+ assert.deepEqual(await canExecute('public.n239_mcp_delete_scope(uuid,text,jsonb,boolean)'),{anon:false,authenticated:false,service:true},'the replaced deletion preview remains service-role-only');
  assert.deepEqual(await canExecute('public.n239_checkpoint_has_saved_tutor(uuid,uuid)'),{anon:false,authenticated:false,service:false},'the shared preview/trigger predicate remains private');
  await q('insert into auth.users(id) values($1),($2)',[owner,other]);
  for(const [id,secret] of [[owner,'a'.repeat(48)],[other,'b'.repeat(48)]])await q("insert into public.settings(user_id,connector_secret) values($1,$2)",[id,secret]);
@@ -365,6 +390,7 @@ try{
   ['Undo preserves unversioned legacy card edits',()=>restoreCardEdit(true)],
   ['ordinary proposal inserts cannot impersonate Undo',rejectsSpoofedProposalUndo],
   ['checkpoint and Path previews report saved Tutor conversations',tutorDeleteRestriction],
+  ...['instruction','cued','semantic'].map(kind=>['concept preview reports protected '+kind,()=>atlasDeleteRestriction(kind)]),
  ]){
   try{await check();console.log('PASS '+name)}catch(error){blocked.push(name);console.error('FAIL '+name+': '+error.message)}
  }

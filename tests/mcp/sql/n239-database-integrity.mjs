@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
+import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite(),q=async(sql,values=[])=>(await db.query(sql,values)).rows;
 const one=async(sql,values=[])=>(await q(sql,values))[0].result;
@@ -235,11 +236,42 @@ async function atlasLinkCollision(direction,late=false){
  assert.equal((await one('select public.undo_action($1,$2,false) result',[owner,merged.actionNo])).undone,merged.actionNo);
  assert.deepEqual(await links(),equivalent,'Undo restores each equivalent edge and its recorded timestamp');
 }
+async function atlasDirectLink(direction,kind,late=false){
+ const {owner,subject}=await seed('atlas-direct-link');
+ const make=name=>one('insert into public.concepts(user_id,subject_id,slug,name) values($1,$2,$3,$3) returning id result',[owner,subject,name]);
+ const source=await make('source'),keep=await make('keep');
+ const edge=direction==='outgoing'?[source,keep]:[keep,source];
+ const link=()=>q('insert into public.concept_links(user_id,from_id,to_id,kind) values($1,$2,$3,$4)',[owner,...edge,kind]);
+ const preview=()=>invoke('concepts_command',command('concepts','preview_merge',source,{keep_id:keep}));
+ const snapshot=()=>q(`select
+  (select jsonb_agg(to_jsonb(c) order by id) from public.concepts c where user_id=$1) concepts,
+  (select jsonb_agg(to_jsonb(l) order by from_id,to_id) from public.concept_links l where user_id=$1) links,
+  (select count(*) from public.actions where user_id=$1) actions,
+  (select count(*) from public.command_receipts where user_id=$1) receipts`,[owner]);
+ if(!late)await link();
+ await as(owner);
+ const first=await preview();
+ if(late){
+  assert.equal(first.mergeAllowed,true);
+  // A legacy writer can insert an edge without changing either concept version.
+  await as();await link();await as(owner);
+ }
+ const before=await snapshot();
+ await assert.rejects(invoke('concepts_command',command('concepts','merge',source,
+  {keep_id:keep,keep_version:first.keepVersion},first.sourceVersion)),/relationship between these concepts/i,
+  'a merge must refuse any edge that rewiring would turn into an invalid self-link');
+ assert.deepEqual(await snapshot(),before,'refusal preserves both concepts, the complete edge, history and receipts');
+ const blocked=late?await preview():first;
+ assert.equal(blocked.mergeAllowed,false);
+ assert.equal(blocked.protectedDependencies.directLinks,1);
+ assert.equal(blocked.impact[kind==='prereq'?direction+'Prerequisites':'relatedConcepts'],1);
+}
 try{
  await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create schema extensions;create table auth.users(id uuid primary key)");
  await db.exec("create function auth.uid() returns uuid language sql as $auth$ select coalesce(nullif(coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb->>'sub','')::uuid,nullif(current_setting('test.uid',true),'')::uuid) $auth$");
  await db.exec("create function extensions.gen_random_bytes(n int) returns bytea language sql as $bytes$select decode(repeat('00',n),'hex')$bytes$");
  await db.exec('grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated');
+ await db.exec(oauthProviderSchemaSql);
  const dir=new URL('../../../supabase/migrations/',import.meta.url);
  const sorted=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
  const isN239=name=>name.includes('_n239_');
@@ -258,7 +290,10 @@ try{
  for(const [name,test] of [['#1820 schedule correction',reviewCorrection],['#1815 tutor preservation',tutorRemoval],
   ['#1757 Atlas merge safety',atlasMerge],['#1757 outgoing relationship conflict',()=>atlasLinkCollision('outgoing')],
   ['#1757 incoming relationship conflict',()=>atlasLinkCollision('incoming')],
-  ['#1757 relationship conflict added after preview',()=>atlasLinkCollision('incoming',true)]]){
+  ['#1757 relationship conflict added after preview',()=>atlasLinkCollision('incoming',true)],
+  ...['incoming','outgoing'].flatMap(direction=>['prereq','related'].flatMap(kind=>[false,true].map(late=>[
+   `#1757 ${direction} direct ${kind}${late?' added after preview':''}`,()=>atlasDirectLink(direction,kind,late),
+  ])))]){
   try{await test();console.log('PASS '+name)}catch(error){failed.push(name);console.error('FAIL '+name+': '+error.message)}
  }
  assert.deepEqual(failed,[],'critical database regressions');
