@@ -307,6 +307,24 @@ begin
 end
 $$;
 
+-- A contract-valid step time in year 0000 cannot crash ingestion or release; the signed completion time is used.
+do $$
+declare
+  request uuid := gen_random_uuid();
+  payload jsonb := '{"kind":"steps","results":[{"step_index":0,"outcome":"applied"}],
+    "audit":[{"step_index":0,"event":"paid_in_upi_app","origin":"https://catalogue.invalid","performed_at":"0000-01-01T00:00:00Z"}]}';
+begin
+  perform pg_temp.safety_snapshot();
+  perform life_test.ok(pg_temp.safety_begin('drive',request,'{"kind":"click","target_ref":"e1"}') ? 'command','queue a payment step');
+  perform life_test.ok(pg_temp.complete_safety(request,'done',payload),'store a result with a year-0000 step time');
+  perform life_test.ok(pg_temp.safety_release(request)#>>'{value,status}' = 'done','release does not fail on the step time');
+  perform life_test.ok(exists (select 1 from lemma_life.mcp_browser_safety_receipts r join public.life_device_results d
+    on d.user_id = r.user_id and d.command_id = (select command_id from lemma_life.browser_calls where request_key = request)
+    where r.request_key = request and r.event = 'paid_in_upi_app' and r.performed_at = d.completed_at),
+    'the payment is journalled at the signed completion time');
+end
+$$;
+
 -- Claim and release recheck global settings if the owner tightens after enqueue.
 select pg_temp.safety_snapshot();
 select life_test.ok(pg_temp.safety_begin('drive',:'code_key',

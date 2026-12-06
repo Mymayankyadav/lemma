@@ -806,7 +806,8 @@ begin
     insert into lemma_life.mcp_browser_safety_receipts(user_id,request_key,client_id,session_id,position,step_kind,outcome,event,origin,
       performed_at,approval_proof,approval_key_id,approval_nonce,approval_public_key)
     select p_owner,p_request_key,call.client_id,call.session_id,m.position,m.kind,m.outcome,m.marker->>'event',m.marker->>'origin',
-      coalesce((m.marker->>'performed_at')::timestamptz,result.completed_at),
+      -- The contract admits any four-digit year; PostgreSQL has no year 0. Keep the signed completion time then.
+      case when m.marker->>'performed_at' ~ '^[1-9][0-9]{3}-' then (m.marker->>'performed_at')::timestamptz else result.completed_at end,
       case when m.approved then m.marker->'approval' end,
       case when m.approved then m.marker#>>'{approval,key_id}' end,
       case when m.approved then (m.marker#>>'{approval,frame_json}')::jsonb->>'nonce' end,
