@@ -1,5 +1,6 @@
 import type {SectionContent} from '../shared/readingContent';
 import type {ReaderBook, ReadingLayer, ReadingTarget} from '../shared/readingModel';
+import type {ReaderBlock} from '../../../reader/doc';
 
 export const SEARCH_QUERY_LIMIT = 240;
 export const SEARCH_PAGE_SIZE = 30;
@@ -59,6 +60,21 @@ export function labelTarget(names: ReadonlyMap<string, ReadingTarget>, query: st
   }
 }
 
+/** Markdown keeps printed equation tags in TeX instead of its reference index. */
+export function taggedEquationAnchor(blocks: readonly ReaderBlock[], query: string): string | undefined {
+  const requested = normalizedLabel(query).replace(/^\((.*)\)$/u, '$1');
+  for (const block of blocks) {
+    if (block.type === 'equation' && block.tex) {
+      for (const tag of block.tex.matchAll(/(?<!\\)(?:\\\\)*\\tag\*?\s*\{\s*([\p{L}\p{N}.]+)\s*\}/gu)) {
+        if (tag[1].toLowerCase() === requested) return block.id;
+      }
+    }
+    const children = block.type === 'list' ? block.items.flat() : 'blocks' in block ? block.blocks : undefined;
+    const nested = children && taggedEquationAnchor(children, query);
+    if (nested) return nested;
+  }
+}
+
 export function localSearchLabels(book: ReaderBook, sectionId: string, content: SectionContent | undefined, query: string) {
   if (!content) return [];
   const layers = [
@@ -68,7 +84,9 @@ export function localSearchLabels(book: ReaderBook, sectionId: string, content: 
   ] as const;
   const hits: ReaderSearchHit[] = [];
   for (const [layer, references] of layers) {
+    const tag = taggedEquationAnchor(content[layer]?.blocks ?? [], query);
     const target = (references && labelTarget(references.names, query)) ??
+      (tag ? {sectionId, anchor: tag} : undefined) ??
       (layer === 'original' ? labelTarget(content.references.names, query) : undefined);
     const section = book.sections.find(row => row.id === target?.sectionId);
     if (!target || !section) continue;

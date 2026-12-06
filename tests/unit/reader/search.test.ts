@@ -3,7 +3,7 @@ import type {SectionContent} from '../../../src/features/reader/shared/readingCo
 import {sectionPath, type ReaderBook} from '../../../src/features/reader/shared/readingModel';
 import {
   groupSearchHits, isReaderLabelQuery, isSearchTex, labelTarget, localSearchLabels, normalizeSearchTex, rankedSearchHits,
-  searchSpans, type ReaderSearchHit,
+  searchSpans, taggedEquationAnchor, type ReaderSearchHit,
 } from '../../../src/features/reader/tools/search';
 
 const book: ReaderBook = {
@@ -55,6 +55,20 @@ describe('reader search', () => {
       .toEqual([String.raw`\frac {x^2}{y`]);
     expect(searchSpans(source, String.raw`\frac{{X}^2}{y}`)).toEqual([]);
     expect(searchSpans(source, '$ { } $')).toEqual([]);
+  });
+
+  it('resolves Markdown equation tags in their own layer without an original reference', () => {
+    const explained = {...content.original, claude: true, writtenAt: null, stale: false, citations: [], blocks: [
+      {type: 'paragraph' as const, id: 'mention', content: [{type: 'text' as const, text: 'See (4.12) below.'}]},
+      {type: 'equation' as const, id: 'tagged', tex: 'x=2\\tag{4.12}'},
+      {type: 'equation' as const, id: 'starred', tex: 'y=3\\tag*{4.13}'},
+    ]};
+    const current = {...content, explained};
+    const hits = localSearchLabels(book, 'integrals', current, 'Equation ( 4.12 )');
+    const layer = hits.find(result => result.layer === 'explained')!;
+    expect(sectionPath(layer.bookId, layer, layer.layer)).toBe('/read/analysis/integrals?layer=explained&anchor=tagged');
+    expect(taggedEquationAnchor(explained.blocks, '(4.13)')).toBe('starred');
+    expect(taggedEquationAnchor([{type: 'equation', id: 'escaped', tex: 'x\\\\tag{4.12}'}], '(4.12)')).toBeUndefined();
   });
 
   it('highlights phrases across spacing and can use the matched word from a ranked excerpt', () => {

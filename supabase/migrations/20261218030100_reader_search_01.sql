@@ -26,6 +26,12 @@ language sql stable security invoker set search_path = '' as $search$
     where char_length(btrim(p_query)) between 1 and 240 and auth.uid() is not null
   ), terms as (
     select owner, term, lower(regexp_replace(term, '[[:space:]]+', ' ', 'g')) as folded,
+      regexp_replace(
+        case when (left(term, 2) = chr(92) || '(' and right(term, 2) = chr(92) || ')')
+               or (left(term, 2) = chr(92) || '[' and right(term, 2) = chr(92) || ']')
+          then substr(term, 3, char_length(term) - 4) else term end,
+        '[[:space:]{}$]+', '', 'g'
+      ) as compact,
       plainto_tsquery('english'::regconfig, term) as words,
       case when term ~ '[\\^_={}+$*/<>]' or (strpos(term, '-') > 0 and
           term ~ '^[[:space:]]*[(]?[[:space:]]*-?[[:space:]]*([[:alpha:]]|[[:digit:]]+([.][[:digit:]]+)?)[[:space:]]*(-[[:space:]]*([[:alpha:]]|[[:digit:]]+([.][[:digit:]]+)?)[[:space:]]*)*[)]?[[:space:]]*$') then
@@ -49,7 +55,14 @@ language sql stable security invoker set search_path = '' as $search$
       )
       from regexp_split_to_table(coalesce(terms.tex, terms.folded), '') with ordinality as chars(ch, ord)
       where ch <> ''
-    ) as literal_pattern
+    ) as literal_pattern, (
+      select string_agg(
+        case when strpos(chr(92) || '.$^|?*+()[]{}', ch) > 0 then chr(92) || ch else ch end,
+        '[[:space:]{}$]*' order by ord
+      )
+      from regexp_split_to_table(terms.compact, '') with ordinality as chars(ch, ord)
+      where ch <> ''
+    ) as math_pattern
     from terms
   ), sections as materialized (
     select s.*, b.title as book_title
@@ -102,22 +115,52 @@ language sql stable security invoker set search_path = '' as $search$
       p.page, p.body, p.tsv, null, 2
     from books b
     join public.source_pages p on p.user_id = b.user_id and p.source_id = b.source_id
+  ), formulas as materialized (
+    -- Tokenize delimiters, including escaped dollars and adjacent formulas.
+    -- Bare searches normalize known math only, never neighbouring prose.
+    select d.hit_id, d.book_id, d.kind, d.layer, f.at,
+      coalesce(f.parts[1], f.parts[2]) as body, f.parts[1] is not null as display
+    from documents d
+    cross join lateral regexp_matches(d.body,
+      $math$(?:\$\$((?:\\.|[^\\$]|\$(?!\$))+)\$\$|\$(?!\$)((?:\\.|[^\\$\r\n])+)\$|\\.|[^\\$]+|\$\$|\$)$math$,
+      'g') with ordinality as f(parts, at)
+    where f.parts[1] is not null or f.parts[2] is not null
+  ), formula_matches as materialized (
+    select distinct on (f.hit_id, f.book_id, f.kind, f.layer)
+      f.*, (regexp_match(f.body, t.math_pattern))[1] as found
+    from formulas f cross join patterns t
+    where t.compact <> '' and strpos(regexp_replace(f.body, '[[:space:]{}$]+', '', 'g'), t.compact) > 0
+    order by f.hit_id, f.book_id, f.kind, f.layer, f.at
+  ), formula_labels as (
+    select d.hit_id || ':tag:' || f.at::text as hit_id, d.book_id, d.book_title, d.section_id, d.section_title,
+      d.layer, 'label'::text as kind, null::text as anchor, d.page, '(' || tags.parts[1] || ')' as body,
+      null::tsvector as vector, d.ord, 100::real as rank, true as literal
+    from documents d
+    join formulas f on f.hit_id = d.hit_id and f.book_id = d.book_id and f.kind = d.kind and f.layer = d.layer and f.display
+    cross join terms t
+    cross join lateral regexp_matches(f.body,
+      $tag$(?<!\\)(?:\\\\)*\\tag\*?[[:space:]]*\{[[:space:]]*([[:alnum:].]+)[[:space:]]*\}$tag$, 'g') tags(parts)
+    where d.kind in ('section', 'layer') and
+      btrim(regexp_replace(t.folded, '^(equation|eq[.]?)[[:space:]]+', ''), '# ()') = lower(tags.parts[1])
   ), matched as materialized (
-    select d.*, t.owner, t.words, m.literal
+    select d.*, t.owner, t.words, m.literal, f.found as math_found
     from documents d cross join terms t
+    left join formula_matches f on f.hit_id = d.hit_id and f.book_id = d.book_id and f.kind = d.kind and f.layer = d.layer
     cross join lateral (
-      select case when t.tex is not null then t.tex <> '' and
+      select f.found is not null or case when t.tex is not null then t.tex <> '' and
           strpos(regexp_replace(d.body, '[[:space:]{}$]+', '', 'g'), t.tex) > 0
         else strpos(lower(regexp_replace(d.body, '[[:space:]]+', ' ', 'g')), t.folded) > 0
         end
     ) m(literal)
     where m.literal or (t.tex is null and d.vector @@ t.words)
   ), ranked as (
-    select * from labels
+    select labels.*, null::text as math_found from labels
+    union all
+    select formula_labels.*, null::text as math_found from formula_labels
     union all
     select m.hit_id, m.book_id, m.book_title, coalesce(m.section_id, s.id), coalesce(m.section_title, s.title), m.layer,
       m.kind, m.anchor, m.page, m.body, m.vector, coalesce(m.ord, s.ord),
-      (case when m.literal then 60 else 30 end + m.weight + least(5, 5 * ts_rank_cd(m.vector, m.words)))::real, m.literal
+      (case when m.literal then 60 else 30 end + m.weight + least(5, 5 * ts_rank_cd(m.vector, m.words)))::real, m.literal, m.math_found
     from matched m
     left join lateral (
       select candidate.id, candidate.title, candidate.ord
@@ -138,7 +181,8 @@ language sql stable security invoker set search_path = '' as $search$
     offset greatest(0, coalesce(p_offset, 0))
   ), passages as (
     select r.*, case when r.kind = 'label' then r.body
-      when r.literal then (regexp_match(r.body, t.literal_pattern, case when t.tex is null then 'i' else '' end))[1]
+      when r.literal then coalesce(
+        (regexp_match(r.body, t.literal_pattern, case when t.tex is null then 'i' else '' end))[1], r.math_found)
       else null end as found,
       case when not r.literal then ts_headline('english'::regconfig, r.body, t.words,
         'StartSel=‹, StopSel=›, MinWords=10, MaxWords=24, MaxFragments=1') end as headline

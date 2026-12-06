@@ -9,6 +9,9 @@ try {
   const second = await f.source(owner.owner, owner.project, 'Search second book');
   const contextBody = 'Read [the theorem](https://example.invalid/hilbert-space).\n\n' +
     'A boundless region appears at first.\n\nThe bound holds and continuity follows.';
+  const mathBody = 'The product is $a{b}$ and the function is $f ( {x} )$.\n\n' +
+    'See (4.13) below.\n\n$$\nx=2\\tag{4.13}\n$$\n\nSee (4.14) below.\n\n$$\ny=3\\tag*{4.14}\n$$';
+  const paragraphs = 'The eigenvalues become\n\ncontinuous across the limiting interval.';
   const chapter = section({
     title: 'Continuity', label: '3', page_from: 1, page_to: 8,
     body: 'Spectral continuity explains why the eigenvalues converge.',
@@ -40,7 +43,8 @@ try {
 
   const refs = [{kind: 'section', section_id: chapter.id}];
   await write('reader_layers', 'set', {
-    body: 'Spectral continuity gives an intuitive explanation here.', refs, structure_version: structureVersion,
+    body: 'Spectral continuity gives an intuitive explanation here.\n\n' + mathBody + '\n\n' + paragraphs,
+    refs, structure_version: structureVersion,
   }, {section_id: chapter.id, layer: 'explained'});
   await write('reader_layers', 'set', {
     body: contextBody, refs, structure_version: structureVersion,
@@ -58,8 +62,8 @@ try {
   await f.q(`
     insert into public.reader_turns(user_id,source_id,section_id,layer,anchor,question,state,answer)
     values ($1,$2,$3,'explained','{"exact":"continuity","prefix":"","suffix":""}',
-      'Why is this true?','answered','Spectral continuity is a consequence of the bound.')
-  `, [owner.owner, owner.book, chapter.id]);
+      'Why is this true?','answered',$4)
+  `, [owner.owner, owner.book, chapter.id, 'Spectral continuity is a consequence of the bound.\n\n' + mathBody]);
   await f.q(`
     insert into public.reader_turns(user_id,source_id,section_id,layer,anchor,question)
     values ($1,$2,$3,'original','{"exact":"continuity","prefix":"","suffix":""}','Unanswered spectral continuity question?')
@@ -91,6 +95,24 @@ try {
     assert.equal(hit.section_id, term.includes('3.2') ? theorem.id : equation.id, term);
   }
   assert.deepEqual(await query('Theorem 3.9', owner.book), []);
+  for (const term of ['(4.13)', 'Equation ( 4.13 )', 'eq. 4.14']) {
+    const [tagged] = await query(term, owner.book);
+    assert.equal(tagged.kind, 'label', term);
+    assert.equal(tagged.section_id, chapter.id, term);
+    assert.equal(tagged.layer, 'explained', term);
+    assert.equal(tagged.quote, term.includes('4.14') ? '(4.14)' : '(4.13)', term);
+  }
+
+  for (const term of ['ab', 'f(x)']) {
+    const formula = await query(term, owner.book);
+    assert.deepEqual(new Set(formula.map(hit => hit.kind)), new Set(['layer', 'answer']), term);
+    assert.ok(formula.every(hit => hit.section_id === chapter.id && hit.layer === 'explained'), term);
+    assert.ok(formula.every(hit => hit.quote.replace(/[\s{}]/g, '') === term), term);
+    assert.ok(formula.every(hit => hit.snippet.includes(hit.quote)), term);
+  }
+  const [spanning] = await query('become continuous', owner.book);
+  assert.equal(spanning.layer, 'explained');
+  assert.equal(spanning.quote, 'become\n\ncontinuous');
 
   const [math] = await query(String.raw`\(x^{2} + \frac{ {1} } {y}\)`, owner.book);
   assert.equal(math.section_id, equation.id);
@@ -112,6 +134,17 @@ try {
   assert.equal(unmapped.page, 9);
   assert.equal(unmapped.section_id, chapter.id);
   assert.deepEqual(await query('x'.repeat(241), owner.book), []);
+  let mathVersion = 0;
+  for (const [body, expected] of [
+    ['$a{b}$', true], ['$$a{b}$$', true], ['$a$$b$', false], ['a b', false],
+    ['\\$a{b}$', false], ['$$a{b}$', false], ['$a{b}\n$', false], ['$$a{\nb}$$', true], ['$A{B}$', false],
+  ]) {
+    mathVersion = readerVersion(await write('reader_layers', 'set', {
+      body, refs, structure_version: structureVersion,
+    }, {section_id: equation.id, layer: 'explained'}, mathVersion));
+    const found = (await query('ab', owner.book)).filter(hit => hit.section_id === equation.id && hit.layer === 'explained');
+    assert.equal(found.length > 0, expected, body);
+  }
   await assert.rejects(f.as('', () => f.q("select * from public.reader_search('spectral')"), 'anon'),
     {code: '42501'});
 

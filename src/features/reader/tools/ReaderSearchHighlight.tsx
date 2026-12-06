@@ -1,6 +1,6 @@
 import {useLayoutEffect, useState, type RefObject} from 'react';
 import type {SectionContent} from '../shared/readingContent';
-import {isSearchTex, labelTarget, searchSpans, type ReaderSearchFocus, type SearchSpan} from './search';
+import {isSearchTex, labelTarget, searchSpans, taggedEquationAnchor, type ReaderSearchFocus, type SearchSpan} from './search';
 import './readerSearch.css';
 
 const highlightName = 'reader-search-result';
@@ -30,11 +30,17 @@ export function ReaderSearchPassage({focus, fallback = false}: {focus?: ReaderSe
 type Match = {element: HTMLElement; ranges: Range[]; inline?: boolean};
 
 function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: number, wholeWords = false): Match | undefined {
+  const originalArticle = element.matches('.reader-section[data-reader-mark-layer="original"]');
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode(node) {
       const parent = node.nodeType === Node.ELEMENT_NODE ? node as HTMLElement : node.parentElement;
       const physicalPage = Number(parent?.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage);
-      if (!parent || parent.closest('[aria-hidden="true"],button') || (page !== undefined && physicalPage !== page)) return NodeFilter.FILTER_REJECT;
+      if (!parent || parent.closest('[aria-hidden="true"],button,.reader-interactive,.reader-search-answer,[data-reader-mark-ignore]') ||
+          (page !== undefined && physicalPage && physicalPage !== page)) return NodeFilter.FILTER_REJECT;
+      if (page !== undefined && physicalPage !== page &&
+          (node.nodeType === Node.TEXT_NODE || parent.matches('.lemma-math,.reader-mathml'))) return NodeFilter.FILTER_REJECT;
+      if (originalArticle && !parent.closest('h1,.reader-mark-blocks') &&
+          (node.nodeType === Node.TEXT_NODE || parent.matches('.lemma-math,.reader-mathml'))) return NodeFilter.FILTER_REJECT;
       if (node.nodeType === Node.ELEMENT_NODE && parent.matches('.lemma-math,.reader-mathml')) return NodeFilter.FILTER_ACCEPT;
       if (parent.closest('.lemma-math,.reader-mathml')) return NodeFilter.FILTER_REJECT;
       return node.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
@@ -89,8 +95,9 @@ export function findReaderSearchMatch(root: HTMLElement, {hit, query}: ReaderSea
   if (hit.kind === 'label') {
     const current = content?.[hit.layer]?.localReferences;
     const resolved = (current && labelTarget(current.names, query)) ??
-      (content && labelTarget(content.references.names, query));
-    const anchor = hit.anchor ?? (resolved && resolved.sectionId === hit.sectionId ? resolved.anchor : undefined);
+      (hit.layer === 'original' && content ? labelTarget(content.references.names, query) : undefined);
+    const anchor = hit.anchor ?? (resolved && resolved.sectionId === hit.sectionId ? resolved.anchor : undefined) ??
+      taggedEquationAnchor(content?.[hit.layer]?.blocks ?? [], query);
     const target = anchor && [heading, ...(section?.querySelectorAll<HTMLElement>('[data-reader-anchor]') ?? [])]
       .find(item => item?.dataset.readerAnchor === anchor);
     const element = target || heading;
@@ -102,7 +109,7 @@ export function findReaderSearchMatch(root: HTMLElement, {hit, query}: ReaderSea
   const blocks = [...(section?.querySelectorAll<HTMLElement>('[data-reader-anchor]') ?? [])];
   const anchored = hit.anchor && [hit.layer === 'original' ? heading : null, ...blocks]
     .find(element => element?.dataset.readerAnchor === hit.anchor);
-  const candidates = [anchored, hit.kind === 'section' && !hit.anchor && heading, ...blocks];
+  const candidates = [anchored, hit.kind === 'section' && !hit.anchor && heading, ...blocks, section];
   const terms = [...new Set([query, hit.quote])].filter((term): term is string => !!term);
   if (pdf) for (const term of terms) {
     const match = textMatch(pdf, term, true, undefined, term !== query && !isSearchTex(query));

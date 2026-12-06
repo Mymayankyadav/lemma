@@ -156,3 +156,46 @@ it('does not treat a synthetic title as proof that a removed native PDF quote is
   expect(resolveMarkLocation(selected, replaced, true, section, evidence).status).toBe('missing');
   expect(resolveMarkLocation({...selected, anchor: {...selected.anchor, page: undefined}}, replaced, true, section, evidence).status).toBe('found');
 });
+
+it('excludes outline headings and unpaged DOM titles from physical PDF quote evidence', () => {
+  const selected = {...mark, anchor: quoteAnchor('Compactness', 0, 11, 1)};
+  const section: ReadingSection = {id: 'section', parentId: null, ord: 0, kind: 'section', title: 'Compactness', minutes: {}};
+  const replaced = content([[1, 'The rewritten proof.']]);
+  replaced.original.blocks.unshift({type: 'heading', id: 'outline-heading', page: 1, level: 1,
+    content: [{type: 'text', text: section.title}]});
+  const root = document.createElement('article');
+  root.innerHTML = '<h1>Compactness</h1><p data-reader-mark-page="1">The rewritten proof.</p>';
+  const surface = indexMarkSurface(root, 'original');
+  const pending = resolveMarkSurfaces([selected], 'section', [surface], replaced, true, {section}).get(mark.id)!;
+  expect(pending.status).toBe('unverified');
+  expect(pending.ranges).toHaveLength(0);
+  const evidence = {pageCount: 1, pages: new Map([[1, 'The rewritten proof.']])};
+  expect(resolveMarkLocation(selected, replaced, true, section, evidence).status).toBe('missing');
+  const title = {...selected, anchor: {...selected.anchor, page: undefined}};
+  const unpaged = resolveMarkSurfaces([title], 'section', [surface], replaced, true, {section, evidence}).get(mark.id)!;
+  expect(unpaged.ranges[0].startContainer).toBe(root.querySelector('h1')!.firstChild);
+});
+
+it('paints only the resolved physical page while preserving unpaged selections across pages', () => {
+  const original = 'Saved context. Compactness follows.';
+  const changed = 'Changed context. Compactness follows.';
+  const start = original.indexOf('Compactness');
+  const selected = {...mark, anchor: quoteAnchor(original, start, start + 11, 1)};
+  const root = document.createElement('article');
+  root.innerHTML = '<h1>Compactness</h1><p data-reader-mark-page="1">' + changed +
+    '</p><p data-reader-mark-page="2">' + original + '</p>';
+  const surface = indexMarkSurface(root, 'original');
+  const transcribed = content([[1, changed], [2, original]]);
+  const evidence = {pageCount: 2, pages: new Map([[1, changed]])};
+  const found = resolveMarkSurfaces([selected], 'section', [surface], transcribed, true, {evidence}).get(mark.id)!;
+  expect(found.page).toBe(1);
+  expect(found.ranges).toHaveLength(1);
+  expect(found.ranges[0].startContainer).toBe(root.querySelector('p')!.firstChild);
+  const across = 'follows. Saved context.';
+  const from = surface.text.indexOf(across);
+  const unpaged = {...mark, anchor: quoteAnchor(surface.text, from, from + across.length)};
+  const spanning = resolveMarkSurfaces([unpaged], 'section', [surface], transcribed, true).get(mark.id)!;
+  expect(spanning.ranges).toHaveLength(1);
+  expect(spanning.ranges[0].startContainer).toBe(root.querySelector('p')!.firstChild);
+  expect(spanning.ranges[0].endContainer).toBe(root.querySelectorAll('p')[1].firstChild);
+});

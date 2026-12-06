@@ -35,3 +35,29 @@ it('shows each layer estimate and saved section state with selected-layer progre
   expect(container.querySelector('progress[aria-label="Explained progress"]')?.getAttribute('value')).toBe('0');
   expect(container.querySelector('a[aria-current="location"]')?.getAttribute('href')).toBe('/read/book/residue?layer=explained');
 });
+
+it('includes independently readable theorem, equation and figure sections in contents and completion', () => {
+  const chapter: ReadingSection = {id: 'chapter', parentId: null, ord: 0, kind: 'chapter',
+    title: 'Limits', minutes: {original: 12}};
+  const entries: ReadingSection[] = ['theorem', 'equation', 'figure'].map((kind, ord) => ({
+    id: kind, parentId: chapter.id, ord: ord + 1, kind, title: kind + ' target',
+    minutes: {original: 2, explained: 3, crash: 1},
+  }));
+  const book: ReaderBook = {id: 'book', title: 'Analysis', pdf: false, pageCount: null,
+    structureVersion: 1, returnTo: '/projects', position: null, sections: [chapter, ...entries], progress: [
+      {sectionId: 'theorem', layer: 'original', state: 'done', seconds: 120},
+      {sectionId: 'theorem', layer: 'explained', state: 'skimmed', seconds: 30},
+      {sectionId: 'theorem', layer: 'crash', state: 'skipped', seconds: 0},
+    ]};
+  const container = document.createElement('div');
+  container.innerHTML = renderToStaticMarkup(<MemoryRouter><ReaderContents book={book}
+    index={indexSections(book.sections)} section={entries[0]} layer="original"/></MemoryRouter>);
+  expect([...container.querySelectorAll('a')].map(link => link.getAttribute('href'))).toEqual(
+    ['chapter', 'theorem', 'equation', 'figure'].map(id => '/read/book/' + id + '?layer=original'),
+  );
+  const current = container.querySelector('a[aria-current="location"]')!;
+  expect(current.textContent).toBe('theorem target');
+  expect([...current.parentElement!.querySelectorAll('dd')].map(entry => entry.textContent))
+    .toEqual(['2 min · Done', '3 min · Skimmed', '1 min · Skipped']);
+  expect(container.querySelector('progress')?.getAttribute('value')).toBe('33');
+});

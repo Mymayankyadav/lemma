@@ -68,13 +68,18 @@ export function resolveMarkSurfaces(
     }
     for (const surface of surfaces) {
       if (surface.layer !== mark.layer || !surface.text || (surface.page && page && surface.page !== page)) continue;
-      const hint = page ?? mark.anchor.page;
-      const bounds = hint && surfacePageBounds(surface, hint);
-      const preferred = bounds ? {...bounds, localOffsets: originalPdf} : undefined;
-      const anchor = originalPdf && !surface.page && !preferred ? {...mark.anchor, start: undefined, end: undefined} : mark.anchor;
-      const hit = findMarkQuote(surface.text, anchor, preferred);
+      const physical = originalPdf && mark.anchor.page !== undefined ? page : undefined;
+      const bounds = physical === undefined ? undefined : surfacePageBounds(surface, physical);
+      if (physical !== undefined && !bounds) continue;
+      // Physical anchors use page-local offsets and cannot be confirmed by an
+      // unpaged heading or a stronger-context copy on another displayed page.
+      const offset = bounds?.from ?? 0;
+      const text = bounds ? surface.text.slice(bounds.from, bounds.to) : surface.text;
+      const anchor = physical !== undefined && physical !== mark.anchor.page
+        ? {...mark.anchor, start: undefined, end: undefined} : mark.anchor;
+      const hit = findMarkQuote(text, anchor);
       if (hit.status === 'found') {
-        const range = surfaceQuoteRange(surface, hit.from, hit.to, page);
+        const range = surfaceQuoteRange(surface, hit.from + offset, hit.to + offset, physical);
         if (range) {ranges.push(range); page ??= surface.page;}
       } else if (!(pdf && mark.layer === 'original' && hit.status === 'missing') &&
           (hit.status === 'ambiguous' || status === 'unverified')) status = hit.status;

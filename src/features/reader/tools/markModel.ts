@@ -57,6 +57,10 @@ export function resolveLayerMark(mark: ReaderMark, content: SectionContent | und
   if (!mark.anchor.exact) return {status: 'location', page: mark.anchor.page};
   if (!content) return {status: 'unverified'};
   let blocks = content[mark.layer]?.blocks ?? [];
+  const nativePdf = pdf && mark.layer === 'original' && mark.anchor.page !== undefined;
+  // The PDF parser's leading outline heading is omitted by the reading view;
+  // neither it nor the displayed section title proves text exists on paper.
+  if (nativePdf && blocks[0]?.type === 'heading') blocks = blocks.slice(1);
   if (mark.layer === 'original' && title && (!pdf || mark.anchor.page === undefined) && (pdf || blocks[0]?.type !== 'heading')) {
     // A displayed title is not evidence that a native PDF quote moved pages.
     const heading: ReaderBlock = {type: 'heading', id: 'reader-title', level: 1, content: [{type: 'text', text: title}]};
@@ -70,7 +74,6 @@ export function resolveLayerMark(mark: ReaderMark, content: SectionContent | und
     offset = span.end + 1;
     return [span];
   });
-  const nativePdf = pdf && mark.layer === 'original' && mark.anchor.page !== undefined;
   const pageSpans = nativePdf ? spans.filter(span => span.page === mark.anchor.page) : [];
   const preferred = pageSpans.length ? {from: pageSpans[0].start, to: pageSpans.at(-1)!.end, localOffsets: true} : undefined;
   // Native PDF offsets are page-local. Use the physical page only to break an

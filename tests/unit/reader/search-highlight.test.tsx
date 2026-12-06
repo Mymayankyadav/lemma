@@ -2,6 +2,7 @@ import {expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {findReaderSearchMatch, ReaderSearchPassage} from '../../../src/features/reader/tools/ReaderSearchHighlight';
 import type {ReaderSearchHit} from '../../../src/features/reader/tools/search';
+import type {SectionContent} from '../../../src/features/reader/shared/readingContent';
 
 const hit: ReaderSearchHit = {id: 'hit', bookId: 'book', bookTitle: 'Book', sectionId: 'section',
   sectionTitle: 'Continuity', layer: 'explained', kind: 'layer', snippet: 'Continuity of the curve.', rank: 60};
@@ -58,6 +59,33 @@ it('highlights a search phrase spanning adjacent table cells', () => {
   expect(found.ranges[0].endOffset).toBe(4);
 });
 
+it('highlights a visible phrase spanning paragraphs before using a source excerpt', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section"><h1>Eigenvalues</h1><div data-reader-mark-layer="explained">' +
+    '<div data-reader-anchor="first"><p>The eigenvalues become</p></div>' +
+    '<div data-reader-anchor="second"><p>continuous across the limiting interval.</p></div></div></article>';
+  const found = findReaderSearchMatch(root, {hit: {...hit, quote: 'become\n\ncontinuous'}, query: 'become continuous'})!;
+  expect(found.element).toBe(root.querySelector('[data-reader-anchor="first"]'));
+  expect(found.ranges).toHaveLength(1);
+  expect(found.ranges[0].startContainer).toBe(root.querySelector('p')!.firstChild);
+  expect(found.ranges[0].startOffset).toBe('The eigenvalues '.length);
+  expect(found.ranges[0].endContainer).toBe(root.querySelectorAll('p')[1].firstChild);
+  expect(found.ranges[0].endOffset).toBe('continuous'.length);
+
+  root.querySelector('article')!.dataset.readerMarkLayer = 'original';
+  const blocks = root.querySelector('[data-reader-mark-layer="explained"]')!;
+  blocks.removeAttribute('data-reader-mark-layer'); blocks.className = 'reader-mark-blocks';
+  const original = findReaderSearchMatch(root, {hit: {...hit, kind: 'section', layer: 'original'}, query: 'become continuous'})!;
+  expect(original.ranges[0].startContainer).toBe(found.ranges[0].startContainer);
+  const fromHeading = findReaderSearchMatch(root, {hit: {...hit, kind: 'section', layer: 'original'}, query: 'Eigenvalues The eigenvalues'})!;
+  expect(fromHeading.ranges[0].startContainer).toBe(root.querySelector('h1')!.firstChild);
+  expect(fromHeading.ranges[0].endContainer).toBe(root.querySelector('p')!.firstChild);
+  root.querySelector('[data-reader-anchor="second"]')!.remove();
+  root.querySelector('article')!.insertAdjacentHTML('beforeend',
+    '<aside data-reader-search-excerpt class="reader-search-answer">become continuous</aside>');
+  expect(findReaderSearchMatch(root, {hit: {...hit, kind: 'section', layer: 'original'}, query: 'become continuous'})?.inline).toBe(true);
+});
+
 it('uses full-text context and word boundaries instead of highlighting a different earlier word', () => {
   const root = document.createElement('div');
   root.innerHTML = '<article class="reader-section"><h1>Bounds</h1><div data-reader-mark-layer="explained">' +
@@ -104,4 +132,21 @@ it('normalizes a known formula when the typed query contains no TeX command or o
     '<div data-reader-anchor="equation"><span class="lemma-math"><annotation encoding="application/x-tex">f ( {x} )</annotation></span></div></article>';
   const found = findReaderSearchMatch(root, {hit: {...hit, kind: 'section', layer: 'original', anchor: 'equation'}, query: 'f(x)'})!;
   expect(found.element).toBe(root.querySelector('.lemma-math'));
+});
+
+it('jumps to a numbered layer equation ahead of an earlier prose mention and original label', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section"><h1>Chapter</h1><div data-reader-mark-layer="explained">' +
+    '<div data-reader-anchor="mention"><p>See (4.12) below.</p></div>' +
+    '<div data-reader-anchor="tagged"><span class="lemma-math"><annotation encoding="application/x-tex">x=2\\tag{4.12}</annotation></span></div>' +
+    '</div></article>';
+  const original = {blocks: [], macros: {}, assets: {}, figures: new Map(), unplacedFigures: []};
+  const content: SectionContent = {original,
+    references: {sections: new Map(), names: new Map([['(4.12)', {sectionId: 'section', anchor: 'original-equation'}]])},
+    explained: {...original, claude: true, writtenAt: null, stale: false, citations: [],
+      blocks: [{type: 'paragraph', id: 'mention', content: [{type: 'text', text: 'See (4.12) below.'}]},
+        {type: 'equation', id: 'tagged', tex: 'x=2\\tag{4.12}'}]}};
+  const found = findReaderSearchMatch(root, {hit: {...hit, kind: 'label', quote: '(4.12)'}, query: '(4.12)'}, content)!;
+  expect(found.element).toBe(root.querySelector('[data-reader-anchor="tagged"]'));
+  expect(found.ranges).toHaveLength(0);
 });

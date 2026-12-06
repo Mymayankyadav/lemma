@@ -193,7 +193,7 @@ export function surfaceQuoteRange(surface: MarkSurface, from: number, to: number
   const end = lowerBound(runs, run => run.start < to) - 1;
   if (end < start || !runs[start] || !runs[end]) return null;
   const hitPage = singlePage(surface, from, to);
-  if (page && hitPage && page !== hitPage) return null;
+  if (page !== undefined && page !== hitPage) return null;
   const before = textPoint(runs[start], from - runs[start].start, 'start');
   const after = textPoint(runs[end], to - runs[end].start, 'end');
   const range = surface.element.ownerDocument.createRange();

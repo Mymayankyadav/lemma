@@ -97,6 +97,14 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
         'A boundless region appears at first. The bound holds and continuity follows.',
       quote: query === 'hilbert-space' ? query : 'bound holds and continuity', excerpt: null, rank: 33,
     })),
+    ...[
+      {query: 'ab', kind: 'layer', snippet: 'The product is $a{b}$.', quote: 'a{b'},
+      {query: 'become continuous', kind: 'layer', snippet: 'The eigenvalues become continuous across the limiting interval.', quote: 'become\n\ncontinuous'},
+      {query: '(4.13)', kind: 'label', snippet: '(4.13)', quote: '(4.13)'},
+    ].map(result => ({
+      ...result, hit_id: uuid(61) + ':' + result.query, book_id: sourceId.latex, book_title: 'Complex Analysis',
+      section_id: winding.id, section_title: winding.title, layer: 'explained', anchor: null, page: null, excerpt: null, rank: 100,
+    })),
   ];
   const positionHistory = new Map<string, string>();
   let commandCount = 0;
@@ -113,6 +121,11 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
         'Read [the theorem](https://example.invalid/hilbert-space).',
         'A boundless region appears at first.',
         'The bound holds and continuity follows.',
+        'The product is $a{b}$.',
+        'The eigenvalues become',
+        'continuous across the limiting interval.',
+        'See (4.13) below.',
+        '$$\nx=2\\tag{4.13}\n$$',
       ] : []),
       localFigureAnchor ? '## ' + figureHeading : figureHeading,
       'A small move inside one region leaves the number unchanged. The count can change when the point crosses the curve.[^intuition]',

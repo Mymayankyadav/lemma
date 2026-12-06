@@ -90,7 +90,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
   });
 
   test('shows layer estimates and progress and peeks at a theorem, equation, and figure in place', async ({page}) => {
-    await openBook(page);
+    const fixture = await openBook(page);
     if (layout.touch) await press(page.getByRole('button', {name: 'Contents'}));
     const contents = page.getByRole('navigation', {name: 'Book contents'});
     const current = contents.getByRole('link', {name: /The winding number/});
@@ -99,6 +99,9 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await expect(row.locator('dt')).toHaveText(['Original', 'Explained', 'Crash']);
     await expect(row.locator('dd')).toHaveText([/\d+ min · Reading/, /\d+ min · Skimmed/, /\d+ min · Skipped/]);
     await expect(contents.getByRole('link', {name: /Cauchy's theorem/}).locator('..').locator('dd').first()).toContainText('Done');
+    const stored = contents.getByRole('link', {name: '3.2 · Compactness lemma', exact: true});
+    await expect(stored).toHaveAttribute('href', new RegExp('/read/' + fixture.ids.latex + '/' + fixture.storedTheorem.id + '\\?layer=original$'));
+    await expect(stored.locator('..').locator('dd')).toHaveText([/\d+ min · Unread/, /\d+ min · Unread/, /\d+ min · Unread/]);
     await expect(contents.getByRole('progressbar', {name: 'Original progress'})).toHaveAttribute('value', /^[1-9]\d?$/);
     if (layout.touch) await press(page.getByRole('button', {name: 'Close contents'}));
 
@@ -143,6 +146,27 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await press(hidden.getByRole('button', {name: /Explained.*hilbert-space/}));
     await expect(reading(page).getByRole('heading', {name: 'Search match', exact: true})).toBeVisible();
     await expect(reading(page).locator('[data-reader-search-excerpt] mark')).toHaveText('hilbert-space');
+  });
+
+  test('finds bare TeX, highlights across paragraphs and jumps past an equation label mention', async ({page}) => {
+    await openBook(page);
+    const bare = await openSearch(page, 'ab');
+    await press(bare.getByRole('button', {name: /Explained.*product/}));
+    await expect(reading(page).locator('.lemma-math[data-reader-search-match] annotation')).toHaveText('a{b}');
+
+    const spanning = await openSearch(page, 'become continuous');
+    await press(spanning.getByRole('button', {name: /Explained.*eigenvalues/}));
+    await expect(reading(page).locator('[data-reader-search-match]')).toContainText('The eigenvalues become');
+    await expect.poll(() => page.evaluate(() => {
+      const range = [...(CSS.highlights.get('reader-search-result') ?? [])][0];
+      return range ? [range.startContainer.textContent, range.endContainer.textContent] : null;
+    })).toEqual(['The eigenvalues become', 'continuous across the limiting interval.']);
+    await expect(reading(page).getByRole('heading', {name: 'Search match', exact: true})).toHaveCount(0);
+
+    const tagged = await openSearch(page, '(4.13)');
+    await press(tagged.getByRole('button', {name: /Jump to label.*\(4\.13\)/}));
+    await expect(reading(page).locator('[data-reader-search-match] .reader-equation')).toBeVisible();
+    await expect(reading(page).locator('[data-reader-search-match] annotation')).toHaveText('x=2\\tag{4.13}');
   });
 
   test('retains a mark on a fallback Original heading after visiting another section', async ({page}) => {

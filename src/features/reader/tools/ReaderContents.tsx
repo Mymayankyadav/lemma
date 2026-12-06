@@ -14,13 +14,13 @@ export default function ReaderContents({book, index, section, layer, onVisit}: {
   book: ReaderBook; index: SectionIndex; section: ReadingSection; layer: ReadingLayer; onVisit?: () => void;
 }) {
   const progress = new Map(book.progress.map(row => [readingProgressKey(row.sectionId, row.layer), row.state]));
-  const percent = bookReadPercent(index, book.progress.filter(row => row.layer === layer));
+  const percent = bookReadPercent({...index, contents: index.ordered}, book.progress.filter(row => row.layer === layer));
   return <nav className="reader-contents reader-tools-contents" aria-label="Book contents">
     <div className="reader-contents-progress">
       <span>{LAYER_TITLE[layer]} progress</span><span>{percent}% read</span>
       <progress aria-label={LAYER_TITLE[layer] + ' progress'} max={100} value={percent}/>
     </div>
-    <ol>{index.contents.map(({section: entry, depth}) => {
+    <ol>{index.ordered.map(({section: entry, depth}) => {
       const state = progress.get(readingProgressKey(entry.id, layer));
       const current = entry.id === section.id;
       return <li key={entry.id} style={{paddingInlineStart: Math.min(depth, 4) * 6}}>
