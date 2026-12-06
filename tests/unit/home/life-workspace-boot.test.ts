@@ -89,6 +89,30 @@ it('does not skip invalidations when navigation wins the startup race', async ()
   expect(readChanges).toHaveBeenCalledExactlyOnceWith(0);
 });
 
+it.each(['hashchange', 'router push'])('does not project a late original boot over a newer Today visit after %s', async navigation => {
+  const client = new QueryClient(), data = snapshot();
+  let finish!: (value: ReturnType<typeof snapshot>) => void;
+  const read = vi.fn(() => new Promise<ReturnType<typeof snapshot>>(resolve => {finish = resolve;}));
+  const boot = createLifeWorkspaceBoot(client, owner, authGeneration(), info, read);
+  const oldHome = boot.takeHome();
+  await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+  window.history.replaceState(null, '', '/#/calendar');
+  if (navigation === 'hashchange') window.dispatchEvent(new HashChangeEvent('hashchange'));
+  else boot.leaveToday(); // createHashRouter pushes do not emit hashchange.
+  window.history.replaceState(null, '', '/#/');
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+  const key = ['home', 'workspace', owner, authGeneration()];
+  const fresh = {...data.home, due: 7};
+  client.setQueryData(key, fresh);
+  client.setQueryData(['home'], fresh);
+  finish(data);
+  await oldHome;
+  expect(client.getQueryData(key)).toEqual(fresh);
+  expect(client.getQueryData(['home'])).toEqual(fresh);
+  await boot.changes(0);
+  expect(readChanges).toHaveBeenCalledExactlyOnceWith(0);
+});
+
 it('retains device delivery claims and acknowledgements for recovered commands', async () => {
   const client = new QueryClient(), base = api();
   const command = {id: '33333333-3333-4333-8333-333333333333', kind: 'open' as const,

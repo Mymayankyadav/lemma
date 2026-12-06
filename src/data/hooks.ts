@@ -17,6 +17,15 @@ export function useHome(...args: Parameters<LemmaApi['getHome']>) {
  const route = typeof location === 'undefined' ? '' : location.hash.slice(1).split('?',1)[0]
  const compact = (route === '/' || !route) && getMode() === 'live' && currentEffectiveShell() === 'v7' && isFlagOn('life')
  const generation = useSyncExternalStore(onAccountChange,authGeneration,authGeneration), owner = authOwner()
+ useEffect(()=>{
+  if(compact)return
+  // Calendar edits refresh their own caches. Re-entry must also revalidate
+  // Today's snapshot, without making late readers repeat the cold boot.
+  const exact={queryKey:['home','workspace',owner,generation],exact:true}
+  lifeWorkspaceBoot(client)?.leaveToday()
+  void client.cancelQueries(exact)
+  void client.invalidateQueries({...exact,refetchType:'none'})
+ },[client,compact,owner,generation])
  const standard = useQuery({...queryDefaults,enabled:()=>!compact&&!authSignedOut(),
   queryKey:['home'],queryFn:()=>getApi().getHome()})
  const workspace = useQuery({
@@ -25,10 +34,11 @@ export function useHome(...args: Parameters<LemmaApi['getHome']>) {
   enabled:()=>compact&&!authSignedOut()&&Boolean(authOwner()),
   placeholderData: standard.data,
   refetchInterval: compact ? 30_000 : false,
-  queryFn: async ():Promise<HomeSummary> => {
+  queryFn: async ({signal}):Promise<HomeSummary> => {
    const stamp = Date.now()
    const home = await lifeWorkspaceBoot(client)?.takeHome() ??
     await (await import('../features/home/v7/readLifeTodayDay')).readLifeWorkspaceHome()
+   if(signal.aborted)return home
    if (home.todayWorkspace) {
     const focusKey = activeFocusKey(false,owner,generation)
     if ((client.getQueryState(focusKey)?.dataUpdatedAt ?? 0) <= stamp) client.setQueryData(focusKey,home.todayWorkspace.active)

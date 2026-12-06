@@ -58,7 +58,7 @@ export function createLifeWorkspaceBoot(client: QueryClient, owner: string, gene
   info: DeviceInfo, read: (info: DeviceInfo) => Promise<Boot | null> = readBoot) {
   let request: Promise<Boot | null> | null = null, result: Boot | null = null;
   let homeTaken = false, settingsTaken = false, pendingTaken = false, feedTaken = false;
-  let checkpointApplied = false, snapshotAt = 0;
+  let checkpointApplied = false, snapshotAt = 0, projectionAllowed = true;
   let settle!: (value: Boot | null) => void;
   const ready = new Promise<Boot | null>(resolve => {settle = resolve;});
   const current = () => !authSignedOut() && authOwner() === owner && authGeneration() === generation;
@@ -74,7 +74,13 @@ export function createLifeWorkspaceBoot(client: QueryClient, owner: string, gene
     void client.invalidateQueries({refetchType: 'none', predicate: query =>
       !projection(query.queryKey) && query.state.dataUpdatedAt <= snapshotAt});
   };
-  const leave = () => {if (!request && !atToday()) settle(null);};
+  const leave = () => {
+    if (atToday()) return;
+    // A later Today visit may already have a newer snapshot when this shared
+    // boot finishes. Keep device recovery, but never overwrite that new visit.
+    projectionAllowed = false;
+    if (!request) settle(null);
+  };
   window.addEventListener('hashchange', leave);
   const unfence = onAccountChange(() => {if (!current()) settle(null);});
   void ready.then(() => {window.removeEventListener('hashchange', leave); unfence();});
@@ -94,7 +100,7 @@ export function createLifeWorkspaceBoot(client: QueryClient, owner: string, gene
       const data = await read(info);
       assertCurrent();
       result = data;
-      if (data && atToday()) {
+      if (data && atToday() && projectionAllowed) {
         snapshotAt = Date.now();
         checkpointApplied = true;
         invalidateOlder();
@@ -113,7 +119,7 @@ export function createLifeWorkspaceBoot(client: QueryClient, owner: string, gene
     return request;
   };
   return {
-    owner, generation, client, info, invalidateOlder,
+    owner, generation, client, info, invalidateOlder, leaveToday: leave,
     takeHome(): Promise<HomeSummary | null> | null {
       if (homeTaken || result) return null;
       homeTaken = true;
