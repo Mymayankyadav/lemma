@@ -150,6 +150,8 @@ create temp table mcp_privacy_mail as
     ('privacy-compact','Privacy fixture message E','OTP123456',true),
     ('privacy-single-use','Account access','Your single-use code to access your account: 524913.',true),
     ('privacy-code-purpose','Privacy fixture message F','Code to resume setup: 524913.',true),
+    ('privacy-provider','Privacy fixture provider notice','524913 is your ExampleApp code.',true),
+    ('privacy-provider-dash','Privacy fixture provider reminder','524913 — ExampleApp code.',true),
     ('privacy-parcel','Privacy fixture parcel',
       'Dispatch is on schedule. Tracking now supports two-factor authentication. Tracking ID 789012.',false)
   ) m(key,subject,snippet,withheld);
@@ -292,7 +294,7 @@ select life_test.ok(result->>'code' = 'refused', 'a known handle cannot release 
 select life_test.ok(jsonb_array_length(result#>'{value,item,rows}') = 1
   and result#>'{value,item,rows,0}' @> '{"title":"Regular row","data":{"value":"Catalogue sample"}}',
   'collection body keeps ordinary rows and omits sensitive cells') from mcp_privacy_releases where name = 'collection body';
-select life_test.ok((select count(*) from mcp_privacy_releases) = 38 and not exists (
+select life_test.ok((select count(*) from mcp_privacy_releases) = 42 and not exists (
   select 1 from mcp_privacy_releases p where (
     select count(*) from public.life_grant_uses r join lemma_life.mcp_call_details d using(user_id,request_key)
     where (r.user_id,r.request_key,d.tool,d.outcome) = (f.owner,p.request_key,p.tool,coalesce(p.result->>'code','served'))

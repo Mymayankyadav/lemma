@@ -199,7 +199,7 @@ returns boolean language sql immutable strict set search_path = '' as $$
       $prompt$\m(?:enter|type|input|submit|use|using)[[:space:]:=-]+(?:(?:the|your|this|following)[[:space:]-]+){0,2}$prompt$ ||
       $prompt$(?:(?:codes?|number)[[:space:]:=-]+)?$prompt$ || code_value ||
       $prompt$|\mcodes?\M[^.!?]{0,48}$prompt$ || code_value ||
-      '|' || code_value || $prompt$[[:space:]:=-]+(?:is[[:space:]]+)?(?:your|the|this)[[:space:]-]+codes?\M$prompt$
+      '|' || code_value || $prompt$[^.!?]{0,48}\mcodes?\M$prompt$
     )
     -- Match a password in URI userinfo ahead of the host, using the original text.
     or p_text ~* (
