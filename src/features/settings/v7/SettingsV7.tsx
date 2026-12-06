@@ -268,7 +268,7 @@ export default function SettingsV7(){
  const navigationSections: Section[] = [];
  if(osNavigation&&uiBeta)navigationSections.push('beta');
  if(isFlagOn('life'))navigationSections.push('integrations');
- if(osNavigation&&isFlagOn('life'))navigationSections.push('security');
+ if(osNavigation)navigationSections.push('security');
  const requestedSection=sectionOf(params.get('section'));
  const section=(requestedSection==='beta'||requestedSection==='security'||requestedSection==='integrations')&&!navigationSections.includes(requestedSection)?null:requestedSection;
  const animatePanel=useBaseSurfaceMotion();
@@ -312,7 +312,8 @@ export default function SettingsV7(){
   {section==='reminders'&&<ReminderLists settings={data}/>}
   {section==='beta'&&<div className="v7-settings-body"><BetaTesting/><BetaNavigation/></div>}
   {section==='integrations'&&<Suspense fallback={<Skeleton/>}><LifeIntegrations/></Suspense>}
-  {section==='security'&&<Suspense fallback={<Skeleton/>}><SecuritySettings/></Suspense>}
+  {section==='security'&&(isFlagOn('life')?<Suspense fallback={<Skeleton/>}><SecuritySettings/></Suspense>:
+   <section className="v7-settings-body" aria-label="Life security"><p>Life is turned off on this device.</p><Link to="/settings?section=advanced">Open Beta settings</Link></section>)}
   {section==='data'&&<>
    <DataAccount demo={getMode()==='demo'} signingOut={signOut.isPending} onSignOut={()=>{void signOut.mutateAsync().then(()=>navigate('/sign-in'));}}/>
    {isFlagOn('lifeCapture')&&<div className="v7-settings-body"><CaptureTokens/></div>}

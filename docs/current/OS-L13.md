@@ -7,3 +7,5 @@ Settings › Beta keeps the device’s choice between Option A and Option B. Opt
 `os-navigation.spec.ts` checks the five destinations, hit areas and geometry at 320, 700 and 1100 px, links to the original Study screens, the Progress Life segment and the persisted Beta selection.
 
 The 6 December continuation applies the same exactly-five, 44 px hit-area, bounds, non-overlap, active-link and Library checks to both Option A and Option B at all three widths. The Settings interaction still proves that the owner can choose and persist Option B. The main merge retains the newer workspace-browser link handling and Reader/browser Beta flags.
+
+The Library links depend on `osNav` independently of the Life data flag. If navigation is on while Life data is off, the Life destinations and Security section show a feature-off page with a link to Beta settings. They do not mount Life data readers. The dedicated navigation regression exercises all five Library links in that combination; both flags off retains the existing route gate.

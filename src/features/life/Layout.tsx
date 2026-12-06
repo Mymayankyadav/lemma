@@ -30,5 +30,13 @@ export function LifePanel({page, label, children}: {page: LifePage; label: strin
 
 export function LifeGate({children}: {children: ReactNode}) {
   useSurfaceBeta();
-  return isFlagOn('life') ? children : <NotFoundV7/>;
+  if (isFlagOn('life')) return children;
+  if (!isFlagOn('osNav')) return <NotFoundV7/>;
+  return <main id="main-content" className="v7-page">
+    <HubHeader title="Life"/>
+    <section className="life-data-panel" aria-label="Life availability">
+      <p>Life is turned off on this device.</p>
+      <Link to="/settings?section=advanced">Open Beta settings</Link>
+    </section>
+  </main>;
 }

@@ -479,7 +479,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
    {entry&&<SessionRow entry={entry}/>}
    {capture&&<Capture/>}
    </div>
-   <LibraryNav life={Boolean(osNavigation)&&isFlagOn('life')} route={location.pathname+location.search} pending={home.data?.pendingProposals??0}/>
+   <LibraryNav life={Boolean(osNavigation)} route={location.pathname+location.search} pending={home.data?.pendingProposals??0}/>
    <Link className="v7-rail-settings" to="/settings" data-v7-state="row"><Settings aria-hidden="true"/><span>Settings</span></Link>
   </Dock>}
   <Sheet open={shortcuts} onClose={()=>setShortcuts(false)} title="Keyboard shortcuts" footer={<Button variant="primary" onClick={()=>setShortcuts(false)}>Done</Button>}>

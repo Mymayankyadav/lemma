@@ -87,3 +87,20 @@ test('Beta Settings selects Option B and keeps it on the same device', async ({p
   await expect(nav(page).getByRole('link', {name: 'Paths', exact: true})).toBeVisible();
   await expect(page.getByRole('radio', {name: /Option B/})).toHaveCount(0);
 });
+
+test('OS navigation keeps its destinations when Life data is independently off', async ({page}) => {
+  await page.setViewportSize({width: 1100, height: 850});
+  await page.goto(route('/life', 'osNav,-life'));
+  await expect(nav(page).getByRole('link')).toHaveCount(5);
+  for (const label of standard) await expect(nav(page).getByRole('link', {name: label, exact: true})).toBeVisible();
+  const library = page.getByRole('navigation', {name: 'Library'});
+  for (const name of ['Activity', 'Mail', 'Memory', 'Web', 'Security']) {
+    await expect(library.getByRole('link', {name, exact: true})).toBeVisible();
+    await library.getByRole('link', {name, exact: true}).click();
+    await expect(page.getByText('Life is turned off on this device.')).toBeVisible();
+    await expect(page.getByRole('heading', {name: 'Page not found'})).toHaveCount(0);
+  }
+  await expect(page.getByRole('region', {name: 'Life security'})).toBeVisible();
+  await page.getByRole('link', {name: 'Open Beta settings', exact: true}).click();
+  await expect(page.getByRole('switch', {name: 'Beta testing', exact: true})).toBeVisible();
+});
