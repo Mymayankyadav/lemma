@@ -38,15 +38,18 @@ async function connectableClient({origin, anonKey, serviceKey}) {
   const signedIn = await owner.auth.signInWithPassword({email,password});
   assert.ifError(signedIn.error);
 
-  const registration = await fetch(`${auth}/admin/oauth/clients`, {
-    method:'POST', headers:{Authorization:`Bearer ${serviceKey}`,'Content-Type':'application/json'},
-    body:JSON.stringify({client_name:'Local Life integration',redirect_uris:[redirect],
-      token_endpoint_auth_method:'none',grant_types:['authorization_code']}),
-  });
-  assert.equal(registration.status,201,'OAuth client registration');
-  const {client_id} = await registration.json();
+  async function registerClient(label) {
+    const registration = await fetch(`${auth}/admin/oauth/clients`, {
+      method:'POST', headers:{Authorization:`Bearer ${serviceKey}`,'Content-Type':'application/json'},
+      body:JSON.stringify({client_name:label,redirect_uris:[redirect],
+        token_endpoint_auth_method:'none',grant_types:['authorization_code']}),
+    });
+    assert.equal(registration.status,201,'OAuth client registration');
+    return (await registration.json()).client_id;
+  }
+  const defaultClient = await registerClient('Local Life integration');
 
-  async function startConsent(scopes = ['life.items.read']) {
+  async function startConsent(scopes = ['life.items.read'],client_id = defaultClient) {
     const verifier = randomBytes(48).toString('base64url');
     const state = randomBytes(20).toString('hex');
     const params = new URLSearchParams({
@@ -64,7 +67,7 @@ async function connectableClient({origin, anonKey, serviceKey}) {
     const details = await owner.auth.oauth.getAuthorizationDetails(authorizationId);
     assert.ifError(details.error);
     const selection = {p_authorization_id:authorizationId,p_oauth_client_id:client_id,p_scopes:scopes};
-    assert.ifError((await owner.rpc('life_prepare_oauth_consent',selection)).error);
+    if (scopes !== null) assert.ifError((await owner.rpc('life_prepare_oauth_consent',selection)).error);
     let redirectUrl = details.data.redirect_url;
     if (!redirectUrl) {
       const approved = await owner.auth.oauth.approveAuthorization(authorizationId,{skipBrowserRedirect:true});
@@ -90,7 +93,7 @@ async function connectableClient({origin, anonKey, serviceKey}) {
     };
   }
 
-  return {admin,owner,ownerId:signedIn.data.user.id,ownerToken:signedIn.data.session.access_token,startConsent};
+  return {admin,owner,ownerId:signedIn.data.user.id,ownerToken:signedIn.data.session.access_token,registerClient,startConsent};
 }
 
 test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connection', {timeout:90_000}, async () => {
@@ -101,7 +104,7 @@ test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connec
     ...migrations.map(name => readFileSync(new URL(`../../../supabase/migrations/${name}`,import.meta.url),'utf8')),
   ].join('\n')});
   try {
-    const {admin,owner,ownerId,ownerToken,startConsent} = await connectableClient(stack);
+    const {admin,owner,ownerId,ownerToken,registerClient,startConsent} = await connectableClient(stack);
     const first = await startConsent(['life.items.read','life.lookup']);
     assert.ifError((await first.record()).error);
     const oauthToken = await first.exchange();
@@ -193,6 +196,23 @@ test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connec
     assert.equal((await (await search(oauthToken)).json()).result.structuredContent.code,'denied');
     const lateToken = await earlierApproval.exchange();
     assert.equal((await (await search(lateToken)).json()).result.structuredContent.code,'denied');
+
+    const otherClient = await registerClient('OAuth client without Life grants');
+    const providerConsent = await startConsent(null,otherClient);
+    const otherToken = await providerConsent.exchange();
+    const {data:otherClaims,error:claimsError} = await admin.auth.getClaims(otherToken);
+    assert.ifError(claimsError);
+    assert.equal(otherClaims.claims.iss,profile.issuer);
+    assert.equal(otherClaims.claims.aud,'authenticated');
+    assert.equal(otherClaims.claims.client_id,otherClient);
+    stack.query(`insert into public.life_clients(user_id,oauth_client_id,label,status)
+      values ('${ownerId}','${otherClient}','OAuth client without Life grants','active')`);
+    const refused = await search(otherToken);
+    assert.equal(refused.status,200);
+    assert.deepEqual((await refused.json()).result.structuredContent.code,'denied');
+    assert.equal(stack.query(`select count(*) from public.life_grant_uses a
+      join public.life_clients c on (c.user_id,c.id) = (a.user_id,a.client_id)
+      where c.oauth_client_id = '${otherClient}' and a.decision = 'denied' and a.grant_id is null`),'1');
   } finally {
     await stack.close();
   }

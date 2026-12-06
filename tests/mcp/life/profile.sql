@@ -822,8 +822,8 @@ insert into life_test.owners(name) values ('midnight-fold');
 insert into auth.users select id from life_test.owners where name = 'midnight-fold';
 insert into auth.sessions(id,user_id) select session_id,id from life_test.owners where name = 'midnight-fold';
 create temp table mcp_fold_fixture as
-  select owner,life_test.search_grant(owner) as chat,november + ((7 - extract(dow from november)::integer) % 7) as day
-  from (select life_test.id('midnight-fold') as owner,make_date(extract(year from now())::integer,11,1) as november) f;
+  select owner,life_test.search_grant(owner) as chat,date '2020-11-01' as day
+  from (select life_test.id('midnight-fold') as owner) f;
 grant select on mcp_fold_fixture to authenticated,service_role;
 insert into public.settings(user_id,time_zone) select owner,'America/Havana' from mcp_fold_fixture
   on conflict (user_id) do update set time_zone = excluded.time_zone;
@@ -844,15 +844,20 @@ select life_test.ok((p.at at time zone 'America/Havana') = f.day::timestamp + in
   'fixture represents midnight thirty in Havana in the ' || p.name)
   from mcp_fold_points p cross join mcp_fold_fixture f where p.local_day = 0;
 insert into public.life_activity_items(user_id,dedupe_key,kind,title,occurred_at,expires_at)
-  select owner,'fold-point-' || name,'note','Activity ' || name,at,greatest(now(),at)+interval '1 day' from mcp_fold_points;
+  select owner,'fold-point-' || name,'note','Activity ' || name,at,at+interval '90 days' from mcp_fold_points;
 set local role authenticated;
 select life_test.claim('midnight-fold');
 select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
   'resource','life_mail_messages','operation','save','patch',jsonb_build_object('message_key','fold-mail-' || name,
     'dedupe_key','fold-mail-' || name,'subject','Mail ' || name,'snippet','Ordinary notice',
-    'received_at',at,'expires_at',greatest(now(),at)+interval '1 day')))->>'status' = 'applied',
+    'received_at',statement_timestamp(),'expires_at',statement_timestamp()+interval '1 day')))->>'status' = 'applied',
   'mail writer stores ' || name) from mcp_fold_points;
 reset role;
+-- Validate the live writer first, then age its fixtures to the observed fold.
+update public.life_mail_messages m set received_at = p.at, expires_at = p.at+interval '90 days'
+  from mcp_fold_points p where (m.user_id,m.dedupe_key) = (p.owner,'fold-mail-' || p.name);
+update public.life_activity_items a set occurred_at = p.at, details_observed_at = p.at, expires_at = p.at+interval '90 days'
+  from mcp_fold_points p where (a.user_id,a.dedupe_key) = (p.owner,'fold-mail-' || p.name);
 create temp table mcp_fold_calendar as
   select f.owner,v.*,f.day::timestamp at time zone 'UTC' as utc_midnight
   from mcp_fold_fixture f cross join (values
@@ -871,6 +876,14 @@ create temp table mcp_fold_reads as
   select f.*,v.local_day,gen_random_uuid() as request_key,null::jsonb as result
   from mcp_fold_fixture f cross join (values (-1),(0),(1)) v(local_day);
 grant select,update on mcp_fold_reads to service_role;
+-- Read at the historical reference time while exercising the real serving
+-- transaction, including its current OAuth checks and receipt write.
+alter function lemma_life.mcp_life_context_value(public.life_clients,uuid,jsonb,timestamptz)
+  rename to test_mcp_life_context_value;
+create function lemma_life.mcp_life_context_value(p_actor public.life_clients,p_auth_session uuid,p_args jsonb,p_at timestamptz)
+returns jsonb language sql set search_path = '' as $$
+  select lemma_life.test_mcp_life_context_value(p_actor,p_auth_session,p_args,timestamptz '2020-11-03 00:00:00+00')
+$$;
 set local role service_role;
 update mcp_fold_reads set result = public.life_mcp_call(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
   extract(epoch from clock_timestamp()+interval '1 minute')::bigint,request_key,'life_context',
