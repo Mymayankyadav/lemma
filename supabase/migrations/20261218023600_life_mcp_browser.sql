@@ -41,6 +41,7 @@ create table browser_bindings (
   snapshot_ref text,
   snapshot_targets jsonb not null default '{}'::jsonb,
   next_target_ref integer not null default 1 check (next_target_ref between 1 and 100000),
+  last_event_seq bigint not null default 0 check (last_event_seq >= 0),
   allow_history boolean not null default false,
   primary key (user_id,session_id),
   foreign key (user_id,session_id) references public.life_browser_sessions(user_id,id) on delete cascade,
@@ -71,6 +72,10 @@ create table mcp_access_details (
   request_id uuid not null,
   kind text not null check (kind in ('drive','watch','lookup')),
   details jsonb not null,
+  attach_session_id uuid check (attach_session_id is null or kind in ('drive','watch')),
+  lookup_notice_attempts smallint not null default 0 check (lookup_notice_attempts between 0 and 3),
+  lookup_notice_attempted_at timestamptz,
+  lookup_notice_delivered_at timestamptz,
   primary key (user_id,request_id),
   foreign key (user_id,request_id) references public.life_access_requests(user_id,id) on delete cascade
 );
@@ -233,6 +238,7 @@ declare
   steps integer;
   phone_steps jsonb;
   approval jsonb;
+  started_seq bigint;
 begin
   if p_op not in ('attach','next','snapshot','tabs','history','act') or p_wait_ms not between 1000 and 25000
     or p_tool is distinct from (case when p_op = 'act' then 'browser_act' else 'browser_read' end) then
@@ -342,10 +348,27 @@ begin
       update lemma_life.mcp_call_details set tool = p_tool,operation = p_op,session_id = chosen_session
         where (user_id,request_key) = (p_owner,p_request_key);
       if approval ? 'code' then return approval; end if;
+      update lemma_life.mcp_access_details set attach_session_id = coalesce(attach_session_id,chosen_session)
+        where (user_id,request_id) = (p_owner,(approval#>>'{value,requestId}')::uuid);
       return jsonb_build_object('code','waiting_for_owner','requestId',approval#>'{value,requestId}');
     end if;
     perform lemma_life.mcp_receipt(actor,p_request_key,scope_name,checked_grant,p_tool,p_op,outcome);
     return jsonb_build_object('code',outcome);
+  end if;
+  if p_op = 'next' then
+    select e.seq into started_seq from public.life_browser_events e
+      where (e.user_id,e.session_id,e.kind) = (p_owner,chosen_session,'started') and e.seq > binding.last_event_seq
+      order by e.seq limit 1;
+    if found then
+      update lemma_life.browser_bindings b set last_event_seq = started_seq
+        where (b.user_id,b.session_id,b.client_id,b.grant_id,b.attachment_version) =
+          (p_owner,chosen_session,actor.id,checked_grant,binding.attachment_version);
+      perform lemma_life.mcp_receipt(actor,p_request_key,scope_name,checked_grant,p_tool,p_op,'done');
+      update lemma_life.mcp_call_details set session_id = chosen_session where (user_id,request_key) = (p_owner,p_request_key);
+      return jsonb_build_object('value',jsonb_build_object('status','done',
+        'session',jsonb_build_object('id',chosen_session,'state',session.state),
+        'events',jsonb_build_array(jsonb_build_object('seq',started_seq,'kind','started'))));
+    end if;
   end if;
   if p_op = 'attach' then
     update lemma_life.browser_attach_codes set consumed_at = launched_at,client_id = actor.id,grant_id = checked_grant

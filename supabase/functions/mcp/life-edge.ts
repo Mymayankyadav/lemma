@@ -6,11 +6,14 @@ import {lookup, lookupStatus, lookupCancel, accessWithSources} from './lookup.ts
 
 const notifyLifeAccess: NotifyLifeAccess = async (owner,requestId,signal) => {
   const secret = Deno.env.get('PUSH_SHARED_SECRET');
-  if (!secret) return;
-  await fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/push',{
+  if (!secret) return false;
+  const response = await fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/push',{
     method:'POST',headers:{'Content-Type':'application/json','X-Push-Secret':secret},
     body:JSON.stringify({lifeAccess:{owner,requestId}}),signal:AbortSignal.any([signal,AbortSignal.timeout(4_000)]),
   });
+  if (!response.ok) return false;
+  const delivery: {sent?: unknown} | null = await response.json().catch(() => null);
+  return typeof delivery?.sent === 'number' && delivery.sent > 0;
 };
 
 export function serveLifeEdge(req: Request): Response | Promise<Response> {

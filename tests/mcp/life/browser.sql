@@ -51,6 +51,72 @@ begin
 end
 $$;
 
+savepoint browser_chat_start;
+with approved as (
+  insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,deadline_at,decision,decided_at)
+    select owner,(chat->>'client')::uuid,'life.watch',900,0,now()+interval '10 minutes','approved',clock_timestamp() from relay_test
+  returning user_id,id,client_id,scope
+)
+insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
+  select user_id,id,client_id,scope,0,now(),now()+interval '15 minutes' from approved;
+do $$
+declare
+  fixture relay_test;
+  other_client jsonb;
+  mode_name text;
+  browser_id uuid;
+  approval_id uuid;
+  event_key uuid;
+  oauth_client uuid;
+  oauth_session uuid;
+  oauth_expiry bigint := extract(epoch from now()+interval '2 minutes')::bigint;
+  response jsonb;
+begin
+  select * into strict fixture from relay_test;
+  oauth_client := (fixture.chat->>'oauth')::uuid;
+  oauth_session := (fixture.chat->>'session')::uuid;
+  other_client := life_test.search_grant(fixture.owner);
+  foreach mode_name in array array['drive','watch'] loop
+    approval_id := (public.life_mcp_request_access(fixture.owner,oauth_client,oauth_session,oauth_expiry,gen_random_uuid(),
+      jsonb_build_object('op','request','kind',mode_name,'task','Chat-start browser'))#>>'{value,requestId}')::uuid;
+    insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
+      values (fixture.owner,fixture.phone,0,mode_name,'Chat-start browser',clock_timestamp()+interval '5 minutes')
+      returning id into browser_id;
+    if mode_name = 'watch' then
+      update public.life_browser_sessions set state = 'active' where (user_id,id) = (fixture.owner,browser_id);
+      insert into public.life_browser_events(user_id,session_id,kind,payload)
+        values (fixture.owner,browser_id,'started','{"private":"persisted native event data"}');
+    end if;
+    perform life_test.ok(public.life_phone_decide_access(fixture.owner,fixture.phone,approval_id,true,browser_id),
+      'the fake phone approves the chat-start session');
+    perform life_test.ok(public.life_mcp_status(fixture.owner,oauth_client,oauth_session,oauth_expiry,gen_random_uuid())
+      #>'{value,sessions}' @> jsonb_build_array(jsonb_build_object('id',browser_id,'mode',mode_name)),
+      'status exposes the approved session to the request client');
+    perform life_test.ok(public.life_browser_begin(fixture.owner,(other_client->>'oauth')::uuid,(other_client->>'session')::uuid,
+      oauth_expiry,gen_random_uuid(),'browser_read','next',browser_id,'{}',25000)->>'code' = 'denied',
+      'another client cannot fetch or consume the started event');
+    event_key := gen_random_uuid();
+    response := public.life_browser_begin(fixture.owner,oauth_client,oauth_session,oauth_expiry,event_key,
+      'browser_read','next',browser_id,'{}',25000);
+    perform life_test.ok(response = jsonb_build_object('value',jsonb_build_object('status','done',
+      'session',jsonb_build_object('id',browser_id,'state','active'),'events','[{"seq":1,"kind":"started"}]'::jsonb)),
+      'next releases the trusted started event without exposing the stored payload');
+    perform life_test.ok(exists (
+      select 1 from public.life_grant_uses u join lemma_life.mcp_call_details d using (user_id,request_key)
+      join public.life_grants g on (g.user_id,g.id) = (u.user_id,u.grant_id)
+      where (u.user_id,u.request_key,u.client_id,g.request_id) = (fixture.owner,event_key,(fixture.chat->>'client')::uuid,approval_id)
+        and (d.tool,d.operation,d.outcome,d.session_id) = ('browser_read','next','done',browser_id)
+    ) and not exists (select 1 from lemma_life.browser_calls b where (b.user_id,b.request_key) = (fixture.owner,event_key)),
+      'the started event is audited against the approved grant without queueing phone work');
+    perform life_test.ok(public.life_browser_begin(fixture.owner,oauth_client,oauth_session,oauth_expiry,gen_random_uuid(),
+      'browser_read','next',browser_id,'{}',25000) @> '{"command":{"kind":"next","protocol_version":1}}',
+      'a subsequent next consumes the cursor and queues the ordinary v1 read');
+  end loop;
+end
+$$;
+rollback to savepoint browser_chat_start;
+release savepoint browser_chat_start;
+
 set local role service_role;
 select life_test.ok(public.life_register_browser_attach(owner,phone,browser,'LMA-456','attach-expired',false),'register expiry test code') from relay_test;
 reset role;
@@ -88,6 +154,16 @@ select life_test.denies(format($sql$select public.life_phone_decide_access(owner
   from relay_test$sql$,:'drive_request'));
 select life_test.claim('security-fixture',true);
 select life_test.denies($sql$select public.life_phone_pending_access(phone) from relay_test$sql$);
+savepoint wrong_attach_session;
+reset role;
+insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
+  select owner,phone,0,'drive','Different waiting session',clock_timestamp()+interval '5 minutes' from relay_test
+  returning id as wrong_browser \gset
+set local role service_role;
+select life_test.ok(not public.life_phone_decide_access(owner,phone,:'drive_request',true,:'wrong_browser'),
+  'an attach approval cannot start a different waiting session') from relay_test;
+rollback to savepoint wrong_attach_session;
+release savepoint wrong_attach_session;
 set local role service_role;
 select life_test.ok(public.life_phone_decide_access(owner,phone,:'drive_request',true,browser),
   'the owner approves the unfamiliar client on the phone') from relay_test;

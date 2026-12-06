@@ -128,6 +128,52 @@ test('waits are bounded for actions and next, and Stop closes the release', asyn
   }
 });
 
+test('the final cutoff read releases validated terminal results for actions and next', async () => {
+  for (const [tool,args,deadline] of [
+    ['browser_act',{session,steps:[{click:'e1'}]},20_000],
+    ['browser_read',{op:'next',session},25_000],
+  ]) {
+    const command = cmd.valid.find(row => row.kind === (tool === 'browser_act' ? 'act' : 'next')) ??
+      {...attach,kind:'next',session_id:session,args:{}};
+    const template = results.valid.find(row => row.payload.kind === (tool === 'browser_act' ? 'steps' : 'snapshot'));
+    const reply = {...template, command_id: command.command_id, payload: tool === 'browser_act' ? template.payload :
+      {...template.payload,document:{...template.payload.document,session_id:command.session_id}}};
+    for (const arrival of [deadline-250,deadline+250]) {
+      let clock = 0;
+      const polls = [];
+      const tick = {now:()=>clock,wait:async ms=>{clock+=ms;}};
+      const db = {async rpc(name, options) {
+        if (name === 'life_browser_begin') return {data:{command},error:null};
+        if (name === 'life_browser_poll') {
+          polls.push(clock);
+          return {data:clock >= arrival ? {state:'result',result:reply} : {state:'pending'},error:null};
+        }
+        assert.equal(name,'life_browser_release');
+        assert.equal(options.p_valid,true);
+        assert.equal(options.p_completed_at,arrival <= deadline ? reply.completed_at : null);
+        return {data:options.p_completed_at ? {value:{status:'done',payload:reply.payload}} : {code:'needs_phone'},error:null};
+      }};
+      const response = await relayBrowser(db,caller,key,tool,args,signal,tick);
+      assert.deepEqual(polls.slice(-2),[deadline-500,deadline]);
+      assert.equal(tick.now(),deadline);
+      assert.deepEqual(response,arrival <= deadline ?
+        {value:{status:'done',payload:reply.payload,untrusted:true}} : {code:'needs_phone'});
+    }
+  }
+});
+
+test('next returns the audited Core started event without polling the phone', async () => {
+  const value = {status:'done',session:{id:session,state:'active'},events:[{seq:1,kind:'started'}]};
+  const db = {async rpc(name,args) {
+    assert.equal(name,'life_browser_begin');
+    assert.equal(args.p_op,'next');
+    assert.equal(args.p_session,session);
+    return {data:{value},error:null};
+  }};
+  const clock = {now:()=>assert.fail('the relay must not start a phone wait'),wait:async()=>assert.fail('unexpected wait')};
+  assert.deepEqual(await relayBrowser(db,caller,key,'browser_read',{op:'next',session},signal,clock),{value});
+});
+
 test('phone polling aborts an in-flight request at the deadline and discards late replies', async () => {
   const callerSignal = new AbortController().signal;
   let observing;
