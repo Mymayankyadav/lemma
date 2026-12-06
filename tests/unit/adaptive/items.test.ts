@@ -22,7 +22,7 @@ describe('items (§10)',()=>{
     expect(fingerprint(String.raw` Is zero in $\left[ f(0),\, g(1) \right]$. `)).toBe(closed);
     expect(fingerprint(String.raw`Is zero in $\left(\, f(0), g(1)\, \right]$?`)).toBe(halfOpen);
   });
-  it('carries the stored fingerprint in the new key for legacy lookup',()=>{
+  it('keeps the exact stored fingerprint for non-interval prompts',()=>{
     const examples=[
       ['Prove that $f(x)$ is continuous.','s-1yfxtwn'],
       ['Evaluate f(x,y) at x=2 and y=4.','t-1gqpixw'],
@@ -37,11 +37,35 @@ describe('items (§10)',()=>{
       ['Evaluate $f^2 (x,y)$.','g-q59tib'],
       ['Find the entry A^2[0,1] of the matrix.','10-wm44ym'],
       ['Find the value in $A[0,1]$.','n-15k56hn'],
+      ['Is the value in $A[0,1]$ correct?','t-17kzoj4'],
+      ['Find the magnitude of the vector [3,4].','10-1ojqslv'],
+      ['Find the magnitude of the vector (3,4).','10-1ojqslv'],
+      ['Plot the point [3,4].','i-1qy465a'],
+      ['Use the tuple [3,4].','h-1p96e04'],
+      ['Take the list [3,4].','h-4c3jr6'],
+      ['[1,2] Evaluate $f(2)$.','g-11to0sp'],
     ];
     for(const [prompt,stored] of examples){
       expect(legacyFingerprint(prompt)).toBe(stored);
-      expect(fingerprint(prompt).startsWith('v2-'+stored+'-')).toBe(true);
+      expect(fingerprint(prompt)).toBe(stored);
     }
+  });
+  it('carries the exact stored fingerprint in the interval key for legacy lookup',()=>{
+    expect(legacyFingerprint('Is zero in [0,1]?')).toBe('e-lmljmr');
+    expect(fingerprint('Is zero in [0,1]?')).toMatch(/^v2-e-lmljmr-[a-z0-9]+-[a-z0-9]+$/);
+    expect(fingerprint('Is zero in (0,1)?')).toBe('e-lmljmr');
+  });
+  it.each([
+    '0, positive infinity',
+    'negative infinity, positive infinity',
+    'zero, one',
+    '0, square root of two',
+    '0, one half',
+    '0, ∞',
+    String.raw`0, \infty`,
+    String.raw`0, \text{positive infinity}`,
+  ])('keeps interval boundaries with endpoints %s',endpoints=>{
+    expect(fingerprint(`Is zero in $[${endpoints})$?`)).not.toBe(fingerprint(`Is zero in $(${endpoints})$?`));
   });
   it.each([String.raw`\max\{0,-1\}`,String.raw`\max\lbrace 0,-1\rbrace`])('keeps interval boundaries with nested comma in %s',endpoint=>{
     const closed=fingerprint('Is zero in $['+endpoint+',1]$?');
@@ -51,12 +75,28 @@ describe('items (§10)',()=>{
   it('keeps interval boundaries in prose without a membership operator',()=>{
     expect(fingerprint('Prove that [0,1] is compact.')).not.toBe(fingerprint('Prove that (0,1) is compact.'));
   });
+  it('keeps interval boundaries after text whose lowercase form expands',()=>{
+    const forms=['[0,1]','(0,1)','[0,1)','(0,1]'];
+    expect(new Set(forms.map(form=>fingerprint('İ. Is zero in '+form+'?'))).size).toBe(forms.length);
+  });
+  it('recognizes consecutive operands of an interval list',()=>{
+    const closed=fingerprint('Compare the intervals (0,1), [2,3].');
+    expect(fingerprint('Compare the intervals (0,1) [2,3].')).toBe(closed);
+    expect(fingerprint('Compare the intervals (0,1) (2,3).')).not.toBe(closed);
+    const compare='Compare the intervals [0,1] ';
+    expect(fingerprint(compare+'[square root of two, positive infinity)')).not.toBe(
+      fingerprint(compare+'(square root of two, positive infinity)'),
+    );
+    expect(fingerprint(compare+'[show work, please]')).toBe(fingerprint(compare+'(show work, please)'));
+  });
   it('ignores decorative delimiters in headings and instructions',()=>{
     expect(fingerprint('[Exercise 5] Evaluate $f(2)$.')).toBe(fingerprint('Exercise 5: Evaluate $f(2)$.'));
     expect(fingerprint('Calculate x. (Show your work.)')).toBe(fingerprint('Calculate x. Show your work.'));
     expect(fingerprint('[Exercise 5, part B] Evaluate $f(2)$.')).toBe(fingerprint('Exercise 5, part B: Evaluate $f(2)$.'));
     expect(fingerprint('[Exercise 5, part B (optional)] Evaluate $f(2)$.')).toBe(fingerprint('Exercise 5, part B (optional): Evaluate $f(2)$.'));
     expect(fingerprint('Calculate x. (Show your work, please.)')).toBe(fingerprint('Calculate x. Show your work, please.'));
+    const heading='What is in [chapter one, example two]?';
+    expect(fingerprint(heading)).toBe(legacyFingerprint(heading));
   });
   it('uses the semicolon between endpoints written with decimal commas',()=>{
     const forms=['[0,5; 1,5]','(0,5; 1,5)','[0,5; 1,5)','(0,5; 1,5]'];
@@ -79,6 +119,7 @@ describe('items (§10)',()=>{
     expect(fingerprint(String.raw`Is $0\in\quad \left[0,1\right]$?`)).toBe(closed);
     expect(fingerprint(String.raw`Is $0\in\quad (0,1)$?`)).toBe(open);
     expect(fingerprint(String.raw`Is $0\in\left[0,\;1\right]$?`)).toBe(closed);
+    expect(fingerprint('Is 0 ∈ t [0,1]?')).toBe(fingerprint('Is 0 ∈ t[0,1]?'));
   });
   it.each([String.raw`\in\qquad`,String.raw`\text{ in }`])('separates interval boundaries after %s',membership=>{
     expect(fingerprint('Is $0'+membership+' [0,1]$?')).not.toBe(fingerprint('Is $0'+membership+' (0,1)$?'));

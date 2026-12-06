@@ -1,50 +1,208 @@
--- BUG1812: keep square boundary positions after the connector's presentation normalization.
--- The legacy fingerprint already represents the other tokens, including their JS case folding.
+-- BUG1812: retain literal square endpoints when a pair denotes an interval.
+-- The legacy fingerprint still represents every other token, including the connector's case folding.
 create function public.lemma_item_delimiter_shape(p_text text) returns text
 language plpgsql immutable strict security invoker set search_path='' as $normalize$
 declare
- source text:=pg_catalog.translate(p_text,U&'\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF',
-  pg_catalog.repeat(' ',19));
- parts text[]; token text; body text; body_start int; offset_at int:=1; depth int:=0;
+ -- Match the connector's ASCII context case folding and JavaScript whitespace.
+ source text collate pg_catalog."C":=pg_catalog.translate(p_text,
+  U&'ABCDEFGHIJKLMNOPQRSTUVWXYZ\0009\000A\000B\000C\000D\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF',
+  'abcdefghijklmnopqrstuvwxyz'||pg_catalog.repeat(' ',24));
+ context_layout constant text:=$layout$\\(?:(?:text|textrm|textnormal|mbox) *\{|(?:left|right|bigg?[lr]?|quad|qquad)(?![a-z])|[,;!()[\]])|[ ${}"'`]$layout$;
+ numeric_factor constant text:=$number$(?:[0-9.+*/^ π−-]|\\(?:[dt]?frac|sqrt|pi|cdot|times)(?![a-z]))*$number$;
+ scalar_factor constant text:=$scalar$[0-9π]|\\pi(?![a-z])$scalar$;
+ interval_label constant text:=$label$(?:^|[^a-z0-9_])interval(s?)(?![a-z0-9_]) *(?:[:=]|[a-z] *=)? *($label$||numeric_factor||')$';
+ membership constant text:=$member$(?:(∈|∉|\\(?:in|notin)(?![a-z]))|(?:^|[^a-z0-9_])(?:in(?:side)?|belongs? to|(?:an? )?element of)(?![a-z0-9_])) *(?:: *)?($member$||numeric_factor||'|[a-z]) *$';
+ number_domain constant text:=$domain$(?:(?:positive|negative|non[- ]?negative|non[- ]?positive|even|odd|prime|real|natural|whole|rational) +){0,2}(?:numbers?|integers?|rationals?)$domain$;
+ quantifier constant text:='(?:all(?: +the)?|any|each|every|which|what)';
+ member_term constant text:=$term$(?:[+−-]?(?:[0-9]+(?:[.,][0-9]+)?|π)|zero|one|two|three|four|five|six|seven|eight|nine|ten|(?:[a-z](?:_?[0-9]+)?|\\[a-z]+)(?: *\([^!?;]*\))?|$term$||number_domain||')';
+ member_subject constant text:=$subject$(?:^|[^a-z0-9_])(?:(?:is|are|do(?:es)?|find|choose|select|list|give|identify|count|enumerate|determine) +(?:(?:$subject$||quantifier||
+  $subject$|the|an?) +)?(?:(?:real +)?(?:number|point|value) +)?$subject$||member_term||$subject$(?: +(?:contained|included))?|$subject$||member_term||
+  $subject$ +(?:is|are|lies?|falls?|(?:is|are) +(?:contained|included))|$subject$||quantifier||' +'||number_domain||') *$';
+ fronted_membership constant text:=$member$(?:^|[.!?;:]) *(?:in|inside) *$$member$;
+ inclusion_question constant text:=$question$^ *[,;:]? *(?:is|are) +(?:(?:the|an?) +)?(?:(?:real +)?(?:number|point|value) +)?$question$||member_term||
+  $question$ +(?:included|contained)(?= *(?:$|[.!?]))$question$;
+ standalone constant text:=$standalone$(?:^|[.,:;!?=]|(?:^|[^a-z0-9_])(?:that|whether|if|assuming|consider|is|are|be|show|prove|verify|determine|check|compare|for|take|from|to|find|give|does|do|can|will|write|express|rewrite|convert|represent|compute|calculate|evaluate|simplify)) *$$standalone$;
+ interval_description constant text:=$description$(?:(?:an?|the) +)?(?:(?:half[- ]open|open|closed|bounded|unbounded|real|compact|connected) +)*intervals?$description$;
+ topology_term constant text:='(?:compact|(?:path[- ])?connected|open|closed)';
+ topology_property constant text:=topology_term||'(?: +(?:and|but) +(?:not +)?'||topology_term||
+  $topology$)*(?= *(?:$|[.!?]|[,;:] *(?:$|(?:and|but|because|since|when)(?![a-z0-9_]))|(?:in|under|with respect to) +(?:(?:(?:the|a|its) +)?(?:(?:usual|standard|subspace|relative|euclidean|order|product) +)*topology|ℝ|\\mathbb +r|r|(?:the +)?real +line)(?![a-z0-9_])))$topology$;
+ interval_or_topology constant text:='(?:'||interval_description||'|'||topology_property||')';
+ interval_property constant text:=$property$^ *(?:(?:is|be|are|denotes?|represents?) +$property$||interval_or_topology||
+  $property$|(?:in|as|to|into) +(?:interval|inequality) +notation|(?:as|to|into) +(?:(?:an?|the) +)?(?:(?:strict|compound) +)?inequalit(?:y|ies)|(?:contains?|includes?|excludes?) +(?:[+−-]?[0-9]+(?:[.,][0-9]+)?|zero|one|two))(?=$|[^a-z0-9_])$property$;
+ copula constant text:=$copula$(?:^|[^a-z0-9_])(?:is|are) *$$copula$;
+ bare_property constant text:='^ *'||interval_or_topology||'(?=$|[^a-z0-9_])';
+ cover_prefix constant text:=$cover$(?:^|[^a-z0-9_])cover *$$cover$;
+ cover_suffix constant text:=$cover$^ *with (?:the )?intervals?(?=$|[^a-z0-9_])$cover$;
+ scaled_expression constant text:=$scaled$(?:^|[^a-z0-9_])(?:evaluate|compute|calculate|simplify) +([a-z]) *$$scaled$;
+ scalar_assignment constant text:=$assignment$(?:^|[^a-z0-9_])(?:for|where|with|given|let) +([a-z]) *(?:=|be(?![a-z0-9_])) *($assignment$||numeric_factor||$assignment$)(?=$|[?!;,:]|\.(?: |$))$assignment$;
+ set_operator constant text:=$operator$(?:∪|∩|∖|\\(?:cup|cap|setminus|smallsetminus)(?![a-z]))$operator$;
+ set_start constant text:='^ *'||set_operator;
+ set_suffix constant text:=set_start||$suffix$ *(?:[a-z] *= *)?(?=\[|\(|\\l(?:brack|paren)(?![a-z]))$suffix$;
+ set_continuation constant text:='^ *'||set_operator||' *(?:[a-z] *= *)?$';
+ set_relation constant text:=$relation$^ *(?:(?:intersects?|overlaps?)(?: +with)?|(?:is +)?disjoint from|(?:is +)?(?:an? +)?(?:subset|superset) of) +$relation$||interval_description||'(?=$|[^a-z0-9_])';
+ round_close constant text:=$close$^ *(?:\)|\\rparen(?![a-z]))$close$;
+ round_closers constant text:=$close$^(?: *(?:\)|\\rparen(?![a-z])))+$close$;
+ list_continuation constant text:=$next$^ *(?:[,;] *(?:and +)?|and +|or +)? *(?:[a-z] *= *)?$$next$;
+ set_type constant text:=$type$(?:(?:coordinate|ordered|finite) +)*(?:lists?|vectors?|points?|tuples?|pairs?|matrices|matrix|arrays?|sequences?)$type$;
+ set_request constant text:=$request$(?:find|compute|calculate|evaluate|simplify|determine|compare|give|write|express|represent|is|are|does|do)$request$;
+ typed_set_prefix constant text:=$prefix$(?:^|[.!?] *)(?:(?:given|using|consider|take|with) +(?:(?:the|these|those|both|two|three|four|several|[0-9]+) +)*$prefix$||set_type||
+  $prefix$(?: +of +(?:(?:real|integer|ordered|finite|numeric) +){0,2}(?:numbers?|coordinates?|points?|values?|integers?)| +[a-z](?: *(?:,|and) +[a-z])*)?(?: *[.,;:] *| +)|(?:treat|interpret|regard|take|read|view|use) +(?:(?:both|these|the|two|given|following) +)*(?:pairs?|operands?|expressions?|objects?) +as +(?:(?:the|an?|two|both) +)?$prefix$||set_type||
+  $prefix$(?: *[.!?;:] *| +))(?:(?:then|now) +)?$prefix$||set_request||' *$';
+ typed_set_suffix constant text:=$suffix$^ *(?:(?:as|are|is)|, *treating +(?:(?:both|these|the) +)*(?:pairs?|operands?) +as) +(?:(?:the|an?|both|these|two) +)?$suffix$||set_type||'(?=$|[^a-z0-9_])';
+ non_interval_label constant text:=$label$^ *(?:(?:is|are|as) +(?:(?:an?|the) +)?)?(?:coordinates?|points?|vectors?|tuples?|matrices|matrix|lists?|entries|entry)(?=$|[^a-z0-9_])$label$;
+ indexed_relationship constant text:=$relation$^ *(?:contains?|includes?|excludes?) +(?:[^.!?;]|\.(?! ))* +(?:as|in|for) +(?:(?:its|the|an?) +)?(?:[a-z0-9_-]+ +){0,2}(?:coordinates?|components?|entries|entry)(?=$|[^a-z0-9_])$relation$;
+ non_scalar_type constant text:='(?:matrix|array|table|sequence|list|tuple|vector|function|map(?:ping)?)';
+ named_interval constant text:=$label$(?:^|[^a-z0-9_])$label$||non_scalar_type||
+  $label$ +(?:(?:named|called) +)?(?:\\(?:operatorname|mathrm) *)?intervals? *$$label$;
+ non_scalar_declaration constant text:=$label$(?:^|[^a-z0-9_])(?:$label$||non_scalar_type||
+  $label$ +(?:(?:named|called) +)?([a-z])|([a-z]) +(?:is|be|as|denotes?|represents?) +(?:(?:an?|the) +)?$label$||non_scalar_type||
+  $label$)(?=$|[^a-z0-9_])$label$;
+ editorial_pair constant text:=$editorial$(?:^ *(?:chapter|exercise|problem|question|section|part) +(?:[0-9]+|[a-z])(?=$|[^a-z0-9_])|^ *please(?=$|[^a-z0-9_])|[,;] *please[.!? ]*$|^ *(?:show|explain|check|justify|give|include|state|provide) +(?:(?:your|the|a) +)?(?:work|reasoning|reasons?|justifications?|proofs?|answers?|solutions?)(?=$|[^a-z0-9_]))$editorial$;
+ delimiter_tokens constant text:=$tokens$(.*?)(\\(?:[lr](?:angle|brace|brack|ceil|floor|group|paren|vert)(?![a-z])|[\[\](),;])|[\[\]()\{\},;])$tokens$;
+ parts text[]; token text; opening text; open_at int; body_start int;
+ offset_at int; after_token int:=1; depth int:=0; has_two_operands boolean;
+ context_start int; context_depth int; wrapper_start int; wrapper_depth int; is_interval_group boolean;
  openers text[]:='{}'; positions int[]:='{}'; commas int[]:='{}'; semicolons int[]:='{}';
- kept int[]:='{}'; marker int; words int; shape text:='';
+ interval_groups boolean[]:='{}';
+ context_before text collate pg_catalog."C"; context_after text collate pg_catalog."C";
+ context_between text collate pg_catalog."C"; member_at int;
+ set_tail text collate pg_catalog."C"; set_token text; set_parts text[];
+ operand_end int; operand_depth int; operand_closed boolean; has_set_type boolean;
+ matches text[]; assigned text[]; interval_kind text; last_interval_kind text; last_interval_end int;
+ has_interval boolean:=false; kept int[]:='{}'; marker int; words int; shape text:='';
 begin
- -- Match the connector's pairedDelimiterOffsets. Each nested group counts its own separators.
- for parts in select pg_catalog.regexp_matches(source,
-  $tokens$(.*?)(\\(?:[lr](?:angle|brace|brack|ceil|floor|group|paren|vert)(?![a-z])|[\[\](),;])|[\[\]()\{\},;])$tokens$,'gis')
+ -- Match intervalDelimiterOffsets in adaptive/items.ts. Each nested group counts its own separators.
+ for parts in select pg_catalog.regexp_matches(source,delimiter_tokens,'gs')
  loop
-  offset_at:=offset_at+pg_catalog.char_length(parts[1]);
-  token:=pg_catalog.lower(parts[2]);
+  offset_at:=after_token+pg_catalog.char_length(parts[1]);
+  token:=parts[2];
+  after_token:=offset_at+pg_catalog.char_length(token);
   if token in ('(','[','{') or pg_catalog.left(token,2)='\l' then
    depth:=depth+1;
    openers[depth]:=token; positions[depth]:=offset_at; commas[depth]:=0; semicolons[depth]:=0;
+   interval_groups[depth]:=false;
   elsif depth>0 then
    if token=',' then commas[depth]:=commas[depth]+1;
    elsif token=';' then semicolons[depth]:=semicolons[depth]+1;
    elsif token in (')',']','}') or pg_catalog.left(token,2)='\r' then
-    if openers[depth] in ('(','[','\lparen','\lbrack') and token in (')',']','\rparen','\rbrack')
-       and (openers[depth]='[' or token=']')
-       and (semicolons[depth]=1 or (semicolons[depth]=0 and commas[depth]=1)) then
-     body_start:=positions[depth]+pg_catalog.char_length(openers[depth]);
-     body:=pg_catalog.regexp_replace(pg_catalog.substr(source,body_start,offset_at-body_start),
-      $presentation$\\(?:left|right|,|;|!|quad)|\$$presentation$,' ','gi');
-     if not (body~$plain$^[[:alnum:]\s\[\](),;."'?!:]+$$plain$ and
-             body~$phrase$(?:[[:alpha:]]{2,}\s+[[:alnum:]]+|[[:alnum:]]+\s+[[:alpha:]]{2,})$phrase$) then
-      if openers[depth]='[' then kept:=pg_catalog.array_append(kept,positions[depth]); end if;
-      if token=']' then kept:=pg_catalog.array_append(kept,offset_at); end if;
+    opening:=openers[depth];
+    open_at:=positions[depth];
+    is_interval_group:=interval_groups[depth];
+    has_two_operands:=semicolons[depth]=1 or (semicolons[depth]=0 and commas[depth]=1);
+    depth:=depth-1;
+    if is_interval_group then
+     if token~round_close and last_interval_end>open_at and pg_catalog.btrim(pg_catalog.regexp_replace(
+       pg_catalog.substr(source,last_interval_end,offset_at-last_interval_end),context_layout,' ','g'))='' then
+      last_interval_end:=after_token;
+     end if;
+     continue;
+    end if;
+    if not has_two_operands or opening not in ('(','[','\lparen','\lbrack')
+       or token not in (')',']','\rparen','\rbrack') then continue; end if;
+
+    body_start:=open_at+pg_catalog.char_length(opening);
+    context_after:=pg_catalog.regexp_replace(pg_catalog.regexp_replace(pg_catalog.substr(source,after_token),context_layout,' ','g'),' +',' ','g');
+    context_start:=open_at;
+    context_depth:=depth;
+    if context_after~set_start or context_after~round_close then
+     while context_depth>0 and openers[context_depth] in ('(','\lparen') loop
+      wrapper_start:=positions[context_depth]+pg_catalog.char_length(openers[context_depth]);
+      if pg_catalog.btrim(pg_catalog.regexp_replace(
+        pg_catalog.substr(source,wrapper_start,context_start-wrapper_start),context_layout,' ','g'))<>'' then exit; end if;
+      context_start:=positions[context_depth];
+      context_depth:=context_depth-1;
+     end loop;
+    end if;
+    context_before:=pg_catalog.regexp_replace(pg_catalog.regexp_replace(pg_catalog.left(source,context_start-1),context_layout,' ','g'),' +',' ','g');
+    if context_after~non_interval_label or context_after~indexed_relationship or context_before~named_interval then continue; end if;
+
+    context_between:=case when last_interval_end<=context_start then pg_catalog.regexp_replace(pg_catalog.regexp_replace(
+      pg_catalog.substr(source,last_interval_end,context_start-last_interval_end),context_layout,' ','g'),' +',' ','g') end;
+    interval_kind:=null;
+    matches:=pg_catalog.regexp_match(context_before,interval_label);
+    if matches is not null and (pg_catalog.btrim(matches[2])='' or matches[2]~scalar_factor) then
+     interval_kind:=case when matches[1]='s' then 'list' else 'single' end;
+    elsif (context_between~set_continuation or (last_interval_kind='list' and context_between~list_continuation))
+       and pg_catalog.regexp_replace(pg_catalog.regexp_replace(
+       pg_catalog.substr(source,body_start,offset_at-body_start),context_layout,' ','g'),' +',' ','g')!~editorial_pair then
+     interval_kind:=last_interval_kind;
+    else
+     matches:=pg_catalog.regexp_match(context_before,membership);
+     if matches is not null and (pg_catalog.btrim(matches[2])='' or matches[2]~scalar_factor
+         or (matches[1] is not null and matches[2]~'^[a-z]$' and not exists(
+           select 1 from pg_catalog.unnest(array[context_before,context_after]) as context(value)
+           cross join lateral pg_catalog.regexp_matches(context.value,non_scalar_declaration,'g') as declaration(parts)
+           where coalesce(declaration.parts[1],declaration.parts[2])=matches[2]))) then
+      member_at:=pg_catalog.regexp_instr(context_before,membership);
+      if matches[1] is not null or pg_catalog.left(context_before,member_at-1)~member_subject then
+       interval_kind:='single';
+      end if;
+     end if;
+
+     if interval_kind is null and ((context_before~standalone and
+         (context_after~interval_property or context_after~set_relation))
+         or (context_before~copula and context_after~bare_property)
+         or (context_before~fronted_membership and context_after~inclusion_question)
+         or (context_before~cover_prefix and context_after~cover_suffix)) then
+      interval_kind:='single';
+     end if;
+
+     if interval_kind is null and context_before~standalone and context_after~set_suffix then
+      -- An explicit list or vector declaration applies only to this contiguous set expression.
+      has_set_type:=context_before~typed_set_prefix;
+      set_tail:=context_after;
+      while not has_set_type loop
+       operand_end:=pg_catalog.regexp_instr(set_tail,set_suffix,1,1,1);
+       if operand_end=0 then exit; end if;
+       operand_depth:=0;
+       operand_closed:=false;
+       for set_parts in select pg_catalog.regexp_matches(pg_catalog.substr(set_tail,operand_end),delimiter_tokens,'gs') loop
+        set_token:=set_parts[2];
+        operand_end:=operand_end+pg_catalog.char_length(set_parts[1])+pg_catalog.char_length(set_token);
+        if set_token in ('(','[','{') or pg_catalog.left(set_token,2)='\l' then
+         operand_depth:=operand_depth+1;
+        elsif set_token in (')',']','}') or pg_catalog.left(set_token,2)='\r' then
+         operand_depth:=operand_depth-1;
+         if operand_depth=0 then operand_closed:=true; exit; end if;
+        end if;
+       end loop;
+       if not operand_closed then exit; end if;
+       set_tail:=pg_catalog.regexp_replace(pg_catalog.substr(set_tail,operand_end),round_closers,'');
+       has_set_type:=set_tail~typed_set_suffix;
+      end loop;
+      if not has_set_type then interval_kind:='single'; end if;
+     end if;
+
+     if interval_kind is null then
+      matches:=pg_catalog.regexp_match(context_before,scaled_expression);
+      if matches is not null then
+       assigned:=coalesce(pg_catalog.regexp_match(context_after,scalar_assignment),pg_catalog.regexp_match(context_before,scalar_assignment));
+       if assigned[1]=matches[1] and assigned[2]~scalar_factor then interval_kind:='single'; end if;
+      end if;
      end if;
     end if;
-    depth:=depth-1;
+
+    if interval_kind is not null then
+     has_interval:=true;
+     last_interval_kind:=interval_kind;
+     last_interval_end:=after_token;
+     for wrapper_depth in context_depth+1..depth loop
+      interval_groups[wrapper_depth]:=true;
+     end loop;
+     if opening='[' then kept:=pg_catalog.array_append(kept,open_at); end if;
+     if token=']' then kept:=pg_catalog.array_append(kept,offset_at); end if;
+    end if;
    end if;
   end if;
-  offset_at:=offset_at+pg_catalog.char_length(parts[2]);
  end loop;
 
+ -- An open interval still needs its own identity when a closed form owns the legacy key.
+ if not has_interval then return null; end if;
  for marker in select pg_catalog.unnest(kept) order by 1 loop
   token:=pg_catalog.substr(source,marker,1);
   -- Named TeX delimiters were already in the legacy key.
   words:=pg_catalog.regexp_count(pg_catalog.regexp_replace(pg_catalog.left(source,marker-1),
-   $layout$\\(?:left|right|,|;|!|quad)|[$\s{}()[\].,;:!?'"`]+$layout$,' ','gi'),'\S+');
+   $layout$\\(?:left|right|,|;|!|quad)|[$ {}()[\].,;:!?'"`]+$layout$,' ','g'),'[^ ]+');
   shape:=shape||words::text||token;
  end loop;
  return shape;
@@ -152,9 +310,10 @@ begin
    item_fp:=coalesce(legacy_fp,requested_fp);
    if v_items and not v_atlas and jsonb_typeof(event_row->'item')='string' and jsonb_typeof(event_row->'fp')='string' and char_length(requested_fp) between 3 and 40 then
     paired_fp:=null;
-    if item_fp~'^[a-z0-9]+-[a-z0-9]+$' then
+    item_shape:=case when item_fp~'^[a-z0-9]+-[a-z0-9]+$'
+      then public.lemma_item_delimiter_shape(left(event_row->>'item',2000)) end;
+    if item_shape is not null then
      legacy_fp:=item_fp;
-     item_shape:=public.lemma_item_delimiter_shape(left(event_row->>'item',2000));
      -- Both connector versions resolve to the same key during a rolling deployment.
      paired_fp:='v2-'||pg_catalog.md5(legacy_fp||':'||item_shape);
      perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('lemma:item:'||p_user_id::text||':'||legacy_fp,0));
