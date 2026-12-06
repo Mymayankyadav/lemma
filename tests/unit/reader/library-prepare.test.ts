@@ -508,7 +508,7 @@ it.each(['new', 'legacy sequential'])('keeps reading positions and progress on t
   if (layout === 'new') for (const previous of before) expect(saved.find(section => section.id === previous.id)).toEqual(previous);
 });
 
-it.each(['local duplicate', 'arXiv duplicate', 'reopen', 'concurrent correction', 'fresh native'])(
+it.each(['local duplicate', 'arXiv duplicate', 'reopen', 'previously prepared', 'concurrent correction', 'fresh native'])(
   'keeps the authoritative TeX index format after original attachment: %s', async entry => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
@@ -525,6 +525,12 @@ A finite set has infinitely many elements.\begin{claim}A named claim.\end{claim}
   mock.original.mockResolvedValue(file); mock.liveSource.mockResolvedValue(source); mock.invokeArxiv.mockResolvedValue(source.id);
   mock.readBook.mockResolvedValue(null); mock.command.mockResolvedValue({ status: 'ok' });
   const upload = vi.spyOn(sourceStorage, 'storeOriginal').mockResolvedValue(source.id);
+  if (entry === 'previously prepared') {
+    mock.original.mockResolvedValueOnce(null);
+    await prepareExisting(source, vi.fn());
+    expect(writtenSections().some(section => section.kind === 'theorem')).toBe(false);
+    mock.readBook.mockResolvedValue({ structure_version: 1 });
+  }
   if (entry === 'concurrent correction') {
     mock.pages.mockResolvedValueOnce(saved).mockResolvedValue({ ...saved,
       pages: saved.pages.map(page => ({ ...page, body: page.body.replace('finitely', 'exactly three') })) });
@@ -541,7 +547,8 @@ A finite set has infinitely many elements.\begin{claim}A named claim.\end{claim}
   const text = writtenSections().map(section => section.body).join('\n');
   expect(text).toContain(native ? 'has infinitely' : 'has finitely');
   if (!native) expect(text).not.toContain('infinitely');
-  if (native) expect(writtenSections()).toContainEqual(expect.objectContaining({ kind: 'theorem', title: 'Claim 1', body: 'A named claim.' }));
+  expect(writtenSections()).toContainEqual(expect.objectContaining({ kind: 'theorem', title: 'Claim 1', body: 'A named claim.' }));
+  if (entry === 'previously prepared') expect(mock.command).toHaveBeenCalledTimes(2);
   expect(writtenSections()).toContainEqual(expect.objectContaining({ title: 'Foundations' }));
   expect(saved.pages).toEqual(indexed.pages);
 });

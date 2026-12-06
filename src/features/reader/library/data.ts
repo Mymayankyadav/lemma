@@ -397,7 +397,7 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
     else if (file) {
       const saved = extension(file) === 'tex' ? await sourcePages(source, true) : undefined;
       verify();
-      if (saved?.legacyTexIndex) prepared = await fromSourcePages(source, verify, saved);
+      if (saved?.legacyTexIndex) prepared = await fromSourcePages(source, verify, saved, file);
       else {
         const parsed = await parseFile(file);
         prepared = parsed;
@@ -425,9 +425,10 @@ function transcriptionSnapshot(indexed: IndexedPages): string {
   return JSON.stringify(indexed.pages.filter(page => transcribed.has(page.page)));
 }
 
-async function transcriptionGuard(source: LibrarySource, indexed: IndexedPages, verify: () => void): Promise<ContentGuard> {
+async function transcriptionGuard(source: LibrarySource, indexed: IndexedPages, verify: () => void, originalContext?: string): Promise<ContentGuard> {
   const snapshot = transcriptionSnapshot(indexed);
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshot));
+  const content = originalContext === undefined ? snapshot : JSON.stringify([snapshot, 'tex-preamble-v1', originalContext]);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content));
   verify();
   const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
   return { fingerprint, check: async () => {
@@ -460,7 +461,7 @@ async function fromSourcePages(source: LibrarySource, verify: () => void, indexe
   uploadedMarkdown?: ReaderDocument): Promise<PreparedFile> {
   let extracted = indexed ?? await sourcePages(source);
   verify();
-  const verifyContent = await transcriptionGuard(source, extracted, verify);
+  let verifyContent = await transcriptionGuard(source, extracted, verify);
   if (sourceUploadKind(source) === 'pdf') {
     const transcribed = new Set(extracted.transcribedPages);
     // The legacy Sources index clips extracted pages at 20,000 UTF-16 units
@@ -494,8 +495,20 @@ async function fromSourcePages(source: LibrarySource, verify: () => void, indexe
     // saved corrections uses the same authoritative page snapshot as first Read.
     if (kind === 'md' && uploadedMarkdown && !extracted.transcribedPages.length)
       return { document: uploadedMarkdown, verifyContent };
-    const body = await indexedText(extracted, source.sha256, kind);
+    let body = await indexedText(extracted, source.sha256, kind);
     verify();
+    if (kind === 'tex' && original) {
+      const text = await original.text(), marker = '\\begin{document}', start = text.indexOf(marker);
+      verify();
+      // Legacy indexing removed setup such as custom theorem and macro definitions.
+      // Restore that context around the authoritative body, not the original prose.
+      if (start >= 0 && !/^\s*\\document(?:class|style)\b/.test(body)) {
+        const preamble = text.slice(0, start + marker.length);
+        body = preamble + '\n' + body + '\n\\end{document}';
+        // Attaching this context also refreshes our earlier body-only preparation.
+        verifyContent = await transcriptionGuard(source, extracted, verify, preamble);
+      }
+    }
     const file = new File([body], source.filename);
     return { document: await parseReaderDocument(file), verifyContent };
   }
