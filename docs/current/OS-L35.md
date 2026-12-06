@@ -14,4 +14,17 @@ The connector uses the default-off `reader` setting (`settings.flags.reader` for
 
 ### Remaining release gap
 
-OS-L29's `reader_figures_spec_check` measures PostgreSQL's formatted JSONB. `node tests/mcp/sql/reader-figure-storage-limit.mjs` sends a valid figure to the connector and reproduces the database rejection below OS-L31's 64 KiB compact UTF-8 limit. Control needs to align `supabase/migrations/20261218030029_reader_01_books.sql` with the shared limit in the reader data prerequisite.
+OS-L29's `reader_figures_spec_check` measures PostgreSQL's formatted JSONB. The renderer-valid figure in `node tests/mcp/sql/reader-figure-storage-limit.mjs` takes 65,353 compact UTF-8 bytes and 66,122 formatted bytes. The existing check rejects it.
+
+Control can apply this check when OS-L29 creates `reader_figures` in `supabase/migrations/20261218030029_reader_01_books.sql`. It removes formatting spaces outside JSON strings before counting bytes and keeps the stored figure intact.
+
+```sql
+check (
+  jsonb_typeof(spec) = 'object'
+  and octet_length(
+    regexp_replace(spec::text, $figure_json$("(?:[^"\\]|\\.)*")| +$figure_json$, '\1', 'g')
+  ) <= 65536
+)
+```
+
+The connector round-tripped the original fixture with this check in disposable PGlite and PostgreSQL databases. A 65,536-byte figure also round-tripped with quoted text, a backslash, spaces and a multibyte character. The check rejected 65,537 bytes.
