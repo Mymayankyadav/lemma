@@ -123,10 +123,15 @@ function sectionOrder(sections: readonly SectionSummary[]): SectionSummary[] {
   for (const children of byParent.values()) children.sort(order);
   const visited = new Set<string>(), ordered: SectionSummary[] = [];
   function visit(root: SectionSummary) {
-    if (visited.has(root.id)) return;
-    visited.add(root.id);
-    ordered.push(root);
-    for (const child of byParent.get(root.id) ?? []) visit(child);
+    const pending = [root];
+    while (pending.length) {
+      const section = pending.pop()!;
+      if (visited.has(section.id)) continue;
+      visited.add(section.id);
+      ordered.push(section);
+      const children = byParent.get(section.id) ?? [];
+      for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]);
+    }
   }
   for (const root of byParent.get('') ?? []) visit(root);
   // A saved partial tree should still be visible in the Library.
@@ -162,15 +167,18 @@ function savedBooks(data: LibraryData): LibraryBook[] {
     for (const section of sections) for (const layer of layers.get(section.id) ?? []) written.add(layer.layer);
 
     const members = new Map(chapters.map(chapter => [chapter.id, [chapter]]));
+    const chapterFor = new Map<string, string | null>(chapters.map(chapter => [chapter.id, chapter.id]));
     for (const unit of units) {
       if (chapterIds.has(unit.id)) continue;
       let ancestor = unit.parentId;
       const seen = new Set([unit.id]);
-      while (ancestor && !seen.has(ancestor)) {
-        if (chapterIds.has(ancestor)) { members.get(ancestor)?.push(unit); break; }
+      while (ancestor && !seen.has(ancestor) && !chapterFor.has(ancestor)) {
         seen.add(ancestor);
         ancestor = children.get(ancestor) ?? null;
       }
+      const chapter = ancestor ? chapterFor.get(ancestor) ?? null : null;
+      for (const id of seen) chapterFor.set(id, chapter);
+      if (chapter) members.get(chapter)?.push(unit);
     }
     const hasClaudeLayer = (section: SectionSummary, layer: WrittenLayer) => layers.get(section.id)?.some(row => row.layer === layer && row.author === 'claude');
     const complete = (chapter: SectionSummary, layer: WrittenLayer) => {

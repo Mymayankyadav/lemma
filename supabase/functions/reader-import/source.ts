@@ -29,7 +29,7 @@ function checked<T>({ data, error }: { data: T; error: { message: string } | nul
   return data;
 }
 
-export async function saveSourceText(db: SupabaseClient, owner: string, sourceId: string, read: SourceText) {
+async function indexSourcePages(db: SupabaseClient, owner: string, sourceId: string, read: SourceText) {
   for (let offset = 0; offset < read.pages.length; offset += 50) {
     const pages = read.pages.slice(offset, offset + 50).map(page => {
       // The original file and Reader structure retain the full text. The legacy page index has a 20,000-character ceiling.
@@ -40,62 +40,90 @@ export async function saveSourceText(db: SupabaseClient, owner: string, sourceId
     const result = await db.from('source_pages').upsert(pages, { onConflict: 'source_id,page', ignoreDuplicates: true });
     if (result.error) throw new Error(result.error.message);
   }
-  return checked(await db.from('sources').update({ page_count: read.pageCount, outline: read.outline, has_text: read.hasText })
-    .eq('user_id', owner).eq('id', sourceId).select('id').single());
 }
 
-/** Use the same owner-scoped Sources rows, private bucket, hash, and guarded abort as PDF uploads. */
+export async function saveSourceText(db: SupabaseClient, owner: string, sourceId: string, read: SourceText) {
+  await indexSourcePages(db, owner, sourceId, read);
+  // A concurrent first open or transcription may already have saved newer metadata.
+  const result = await db.from('sources').update({ page_count: read.pageCount, outline: read.outline, has_text: read.hasText })
+    .eq('user_id', owner).eq('id', sourceId).is('page_count', null).select('id').maybeSingle();
+  if (result.error) throw new Error(result.error.message);
+}
+
+interface Reservation {
+  id: string;
+  status: string;
+  version: number;
+  filename: string;
+  kind: string;
+  bytes: number;
+  page_count: number | null;
+  storage_path: string | null;
+}
+const reservationFields = 'id,status,version,filename,kind,bytes,page_count,storage_path';
+
+/** Native retries share an owner-scoped reservation and only advance its lifecycle. */
 export async function storeOriginal(
   db: SupabaseClient, owner: string, pathId: string, upload: OriginalUpload, extracted?: SourceText,
 ) {
   const stored = sourcePdf(upload.file, upload.extension);
   const sha = await sourceHash(upload.file);
-  const existing = checked(await db.from('sources').select('id,status').eq('user_id', owner)
-    .eq('project_id', pathId).eq('sha256', sha).limit(1));
-  if (existing[0]) {
-    if (existing[0].status === 'ready') return existing[0].id as string;
-    throw new SourceUploadConflict('This file is already being uploaded. Open it from the Library once it is ready.');
+  const matching = () => db.from('sources').select(reservationFields).eq('user_id', owner)
+    .eq('project_id', pathId).eq('sha256', sha);
+  let row = checked(await matching().limit(1))[0] as Reservation | undefined;
+  if (!row) {
+    const id = crypto.randomUUID();
+    const inserted = await db.from('sources').insert({ id, user_id: owner, project_id: pathId,
+      title: upload.title.trim().slice(0, 120) || 'Untitled source', filename: upload.filename, kind: 'book',
+      bytes: stored.size, sha256: sha, status: 'uploading', has_text: false,
+    }).select(reservationFields).single();
+    if (inserted.error?.code === '23505') row = checked(await matching().limit(1))[0] as Reservation | undefined;
+    else if (inserted.error || !inserted.data) {
+      // A committed reservation can outlive its lost reply.
+      row = (await matching().eq('id', id).maybeSingle()).data as Reservation | undefined;
+    } else row = inserted.data as Reservation;
+    if (!row) checked(inserted);
   }
+  if (!row) throw new Error('Source could not be saved.');
+  if (row.status === 'ready') return row.id;
+  const sourceId = row.id, path = `${owner}/${sourceId}.pdf`;
+  // Do not take over the ordinary PDF uploader or a differently wrapped native file.
+  if (!['uploading', 'extracting'].includes(row.status) || row.kind !== 'book' ||
+      row.filename !== upload.filename || row.bytes !== stored.size ||
+      (row.storage_path !== null && row.storage_path !== path) ||
+      (row.status === 'extracting' && row.storage_path !== path) ||
+      (upload.extension === 'pdf' && row.page_count !== null))
+    throw new SourceUploadConflict('This file has an unfinished upload. Check it under Sources on its Path.');
 
-  const title = upload.title.trim().slice(0, 120) || 'Untitled source';
-  const sourceId = crypto.randomUUID();
-  const path = `${owner}/${sourceId}.pdf`;
   const bucket = db.storage.from('sources');
-  // Upload against an existing rows-based reservation so the ordinary source lifecycle can recover it.
-  const inserted = await db.from('sources').insert({ id: sourceId, user_id: owner, project_id: pathId,
-    title, filename: upload.filename, kind: 'book',
-    bytes: stored.size, sha256: sha, status: 'uploading', has_text: false,
-  }).select('id').single();
-  if (inserted.error?.code === '23505') {
-    const duplicate = checked(await db.from('sources').select('id,status').eq('user_id', owner)
-      .eq('project_id', pathId).eq('sha256', sha).limit(1));
-    if (duplicate[0]?.status === 'ready') return duplicate[0].id as string;
-    throw new SourceUploadConflict('This file is already being uploaded. Try again shortly.');
-  }
+  const current = () => matching().eq('id', sourceId).maybeSingle();
   try {
-    if (inserted.error || !inserted.data) {
-      // A timed-out response may follow a committed reservation. Only resume the ID this request generated.
-      const reserved = await db.from('sources').select('status').eq('user_id', owner).eq('id', sourceId)
-        .eq('project_id', pathId).eq('sha256', sha).maybeSingle();
-      if (reserved.data?.status !== 'uploading') checked(inserted);
-    }
     const result = await bucket.upload(path, stored, { upsert: false, contentType: 'application/pdf' });
     if (result.error) {
       const info = await bucket.info(path);
       if (info.error || info.data?.size !== stored.size) throw new Error(result.error.message);
     }
-    checked(await db.from('sources').update({ storage_path: path, status: 'extracting' })
-      .eq('user_id', owner).eq('id', sourceId).select('id').single());
-    if (extracted) await saveSourceText(db, owner, sourceId, extracted);
-    checked(await db.from('sources').update({ status: 'ready' }).eq('user_id', owner).eq('id', sourceId).select('id').single());
+    if (row.status === 'uploading') {
+      const started = await db.from('sources').update({ storage_path: path, status: 'extracting' })
+        .eq('user_id', owner).eq('id', sourceId).eq('sha256', sha)
+        .eq('status', 'uploading').eq('version', row.version).select('id').maybeSingle();
+      if (started.error) throw new Error(started.error.message);
+    }
+    row = checked(await current()) as Reservation;
+    if (row.status === 'ready') return sourceId;
+    if (row.status !== 'extracting' || row.storage_path !== path)
+      throw new SourceUploadConflict('This upload changed. Try adding the same file again.');
+    if (extracted) await indexSourcePages(db, owner, sourceId, extracted);
+    // Publish metadata and readiness together. A sibling cannot overwrite a ready
+    // source or newer metadata after finishing its own page writes.
+    const metadata = extracted ? { page_count: extracted.pageCount, outline: extracted.outline, has_text: extracted.hasText } : {};
+    checked(await db.from('sources').update({ ...metadata, status: 'ready' }).eq('user_id', owner).eq('id', sourceId)
+      .eq('sha256', sha).eq('status', 'extracting').eq('version', row.version).select('id').maybeSingle());
     return sourceId;
   } catch (error) {
-    const row = await db.from('sources').select('status,version').eq('user_id', owner).eq('id', sourceId).eq('sha256', sha).maybeSingle();
-    if (row.data?.status === 'ready') return sourceId; // The completion reply may have been lost.
-    if (row.data) {
-      const aborted = await db.rpc('abort_source_import', { p_id: sourceId, p_sha: sha, p_version: row.data.version });
-      if (!aborted.error && aborted.data === true) await bucket.remove([path]).catch(() => undefined);
-    }
+    try { if ((await current()).data?.status === 'ready') return sourceId; } catch { /* Keep the original failure. */ }
+    // Keep the reservation resumable. Aborting it could delete another identical
+    // request's in-flight object or pages, which do not advance the source version.
     throw error;
   }
 }

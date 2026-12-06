@@ -11,6 +11,21 @@ const source = (id: string, filename: string, title = id): LibrarySource => ({
 });
 
 describe('Library model', () => {
+  it('keeps a deeply nested saved outline in order without blocking other books', () => {
+    const id = (index: number) => `30000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+    const sections = Array.from({ length: 10_000 }, (_, index) => ({
+      id: id(index), sourceId: 'deep', parentId: index ? id(index - 1) : null, ord: 0,
+      kind: index === 0 ? 'chapter' : 'section', title: `Section ${index + 1}`,
+    }));
+    const { books } = libraryBooks({ sources: [source('deep', 'deep.pdf'), source('other', 'other.md')],
+      sections: [...sections].reverse(), layers: [], positions: [], progress: [],
+    });
+    expect(books).toHaveLength(2);
+    expect(books[0].sections.map(section => section.id)).toEqual(sections.map(section => section.id));
+    expect(books[0].preparation).toEqual({ total: 1, explained: 0, crash: 0, next: 1 });
+    expect(books[1].source.id).toBe('other');
+  });
+
   it('lists every source and picks the three last read, independently of creation order', () => {
     const sources = [source('A', 'paper.pdf'), source('B', 'arXiv 2411.04120.tar.gz'), source('C', 'notes.md'),
       source('D', 'book.epub'), source('E', '')];

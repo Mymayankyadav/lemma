@@ -161,7 +161,7 @@ async function addLocal(request: Extract<AddRequest, { kind: 'file' }>, update: 
     const source = await uploadSource(api, path, file, progress => {
       if (progress.phase === 'uploading' || progress.phase === 'saving') update('saving', title);
     }, verify);
-    return prepareSource({ ...source, path }, update, verify);
+    return prepareSource({ ...source, path }, update, verify, file);
   }
   const { document, extracted } = await parseFile(file);
   if (document && !document.sections.length) throw unreadable();
@@ -203,7 +203,7 @@ export function prepareExisting(source: LibrarySource, update: Update): Promise<
   return inLibrarySession(verify => prepareSource(source, update, verify));
 }
 
-async function prepareSource(initialSource: LibrarySource, update: Update, verify: () => void): Promise<Result> {
+async function prepareSource(initialSource: LibrarySource, update: Update, verify: () => void, original?: File): Promise<Result> {
   online();
   verify();
   // A retry can hold the source snapshot from when its upload was still in progress.
@@ -239,8 +239,8 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
         await saveSourceText(db, userId, source.id, parsed.extracted);
         verifyOwner();
       }
-    } else prepared = await fromSourcePages(source, indexed);
-  } else prepared = await fromSourcePages(source, indexed);
+    } else prepared = await fromSourcePages(source, verify, indexed, original);
+  } else prepared = await fromSourcePages(source, verify, indexed, original);
   const { document, transcription, scanPages } = prepared;
   verify();
   if (!document) return { sourceId: source.id, transcription: true };
@@ -249,9 +249,27 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
   return { sourceId: source.id, transcription };
 }
 
-async function fromSourcePages(source: LibrarySource, indexed?: IndexedPages): Promise<PreparedFile> {
-  const extracted = indexed ?? await sourcePages(source);
+async function fromSourcePages(source: LibrarySource, verify: () => void, indexed?: IndexedPages, original?: File): Promise<PreparedFile> {
+  let extracted = indexed ?? await sourcePages(source);
+  verify();
   if (sourceUploadKind(source) === 'pdf') {
+    const transcribed = new Set(extracted.transcribedPages);
+    // The legacy Sources index clips extracted pages at 20,000 UTF-16 units
+    // (19,999 at a surrogate boundary). Recover dense pages from the original,
+    // while keeping committed transcriptions authoritative.
+    if (extracted.pages.some(page => !transcribed.has(page.page) && page.body.length >= 19_999)) {
+      const file = original ?? (getMode() === 'live' ? await originalFile(source) : null);
+      verify();
+      if (file) {
+        const full = await ingest(file);
+        verify();
+        const pages = new Map(extracted.pages.map(page => [page.page, page]));
+        for (const page of full.pages) if (!transcribed.has(page.page)) pages.set(page.page, page);
+        extracted = { ...extracted, pages: [...pages.values()].sort((a, b) => a.page - b.page),
+          pageCount: Math.max(extracted.pageCount, full.pageCount), hasText: extracted.hasText || full.hasText,
+          outline: full.outline.length ? full.outline : extracted.outline };
+      }
+    }
     // Sources can classify a PDF with selectable footers as a scan. A saved transcription can then set hasText.
     const scan = !source.hasText || !extracted.hasText || extracted.transcribedPages.length > 0;
     const scanPages = scan ? extracted.transcribedPages : undefined;

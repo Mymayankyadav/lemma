@@ -211,7 +211,7 @@ test('uploads an EPUB original to the private PDF bucket and prepares its chapte
       const row = request.postDataJSON();
       expect(row).toMatchObject({ user_id: owner, project_id: projectId, filename, status: 'uploading' });
       sourceId = row.id;
-      payload.sources = [{ ...row, short: 'book', outline: [], projects: project }];
+      payload.sources = [{ ...row, version: 1, storage_path: null, page_count: null, short: 'book', outline: [], projects: project }];
     }
     if (key === 'sources' && request.method() === 'PATCH') {
       const [row] = payload.sources as object[];

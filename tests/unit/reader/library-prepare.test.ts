@@ -8,6 +8,7 @@ import { addToLibrary, prepareExisting } from '../../../src/features/reader/libr
 import { scannedPageCount, SCANNED_STRUCTURE_ANCHOR, type LibrarySource } from '../../../src/features/reader/library/model';
 import { pdfDocument } from '../../../supabase/functions/reader-import/pdf';
 import { sourceHash } from '../../../supabase/functions/reader-import/source';
+import * as pdfIngest from '../../../src/pdf/ingest';
 
 vi.mock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url', () => ({
   default: new URL('../../../node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).href,
@@ -32,6 +33,54 @@ vi.mock('../../../src/data/quick-captures', () => ({ getQuickCaptureApi: () => (
 
 beforeEach(() => { mock.deviceSession.mockReturnValue(null); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetAllMocks(); publishAuth(null); });
+
+it.each(['first Read', 'new upload'])('recovers dense PDF text beyond the legacy page index on %s', async entry => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = {
+    id: 'dense-pdf', projectId: path.id, path, filename: 'dense.pdf', title: 'Dense book', short: 'dense',
+    pageCount: 2, hasText: true, status: 'ready', outline: [], createdAt: '2026-12-05T00:00:00Z',
+  };
+  const body = 'Chapter 1 Foundations\n\n' + 'A dense printed paragraph contains definitions and examples.\n'.repeat(400) +
+    '\nTheorem 4.2 (Boundary): All finite sets satisfy this property.';
+  const file = new File(['PDF extraction is mocked at the ingest boundary.'], source.filename, { type: 'application/pdf' });
+  const transcription = 'Chapter 2 Saved transcription\n\nCorrected text from the second page.';
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, transcribedPages: [2], outline: [], pages: [
+    { page: 1, label: '1', body: body.slice(0, 20_000) }, { page: 2, label: '2', body: transcription },
+  ] });
+  const ingest = vi.spyOn(pdfIngest, 'ingest').mockResolvedValue({ pageCount: 2, hasText: true, outline: [], pages: [
+    { page: 1, label: '1', body }, { page: 2, label: '2', body: 'Uncorrected PDF text.' },
+  ] });
+  mock.original.mockResolvedValue(file);
+  mock.addSource.mockResolvedValue(source);
+  mock.readBook.mockResolvedValue(null);
+  mock.command.mockResolvedValue({ status: 'ok' });
+
+  if (entry === 'first Read') await prepareExisting(source, vi.fn());
+  else await addToLibrary({ kind: 'file', path, file }, vi.fn());
+  expect(ingest).toHaveBeenCalledExactlyOnceWith(file);
+  expect(mock.original).toHaveBeenCalledTimes(entry === 'first Read' ? 1 : 0);
+  expect(writtenSections()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ kind: 'chapter', title: 'Foundations' }),
+    expect.objectContaining({ kind: 'theorem', title: 'Theorem 4.2 Boundary' }),
+    expect.objectContaining({ title: 'Saved transcription', body: expect.stringContaining('Corrected text') }),
+  ]));
+  expect(writtenSections().map(section => section.body).join('\n')).not.toContain('Uncorrected PDF text');
+});
+
+it('keeps a dense committed PDF transcription without downloading the original', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = { id: 'dense-scan', projectId: path.id, path, filename: 'scan.pdf', title: 'Scan', short: 'scan',
+    pageCount: 1, hasText: true, status: 'ready', outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  const body = 'Chapter 1 Transcribed\n\n' + 'Saved transcription. '.repeat(1_100);
+  mock.pages.mockResolvedValue({ pageCount: 1, hasText: true, transcribedPages: [1], outline: [], pages: [{ page: 1, label: '1', body }] });
+  mock.readBook.mockResolvedValue(null);
+  mock.command.mockResolvedValue({ status: 'ok' });
+  await prepareExisting(source, vi.fn());
+  expect(mock.original).not.toHaveBeenCalled();
+  expect(writtenSections()[0]).toMatchObject({ title: 'Transcribed', body: expect.stringContaining('Saved transcription.') });
+});
 
 it('prepares a connector PDF with saved transcription even while its source remains extracting', async () => {
   vi.stubGlobal('navigator', { onLine: true });

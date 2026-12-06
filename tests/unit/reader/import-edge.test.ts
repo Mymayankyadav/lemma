@@ -252,7 +252,7 @@ it('recovers a committed source reservation when its response is lost', async ()
       return Response.json({ Key: storedPath });
     }
     if (method === 'POST') {
-      row = JSON.parse(String(init?.body));
+      row = { version: 1, storage_path: null, page_count: null, ...JSON.parse(String(init?.body)) };
       return Response.json({ message: 'The response was lost.' }, { status: 503 });
     }
     if (method === 'PATCH' && row) {
