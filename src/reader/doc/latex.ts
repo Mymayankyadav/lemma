@@ -901,6 +901,7 @@ class LatexReader {
     const tokens = /\\([A-Za-z@]+\*?|[^\n])/g
     const cursor = new TexCursor(raw)
     let start = 0
+    let number: string | undefined
     const pieces: TexCursor[] = []
     const labels: string[] = []
     for (let token = tokens.exec(raw); token; token = tokens.exec(raw)) {
@@ -912,6 +913,7 @@ class LatexReader {
       pieces.push(source.slice(start, token.index))
       if (token[1] === 'label') labels.push(argument.trim())
       else {
+        if (token[1] === 'caption') number = this.count('table', this.#chaptered ? 'chapter' : undefined)
         const caption = takeLabels(argument)
         labels.push(...caption.labels)
         const origin = source.origin?.(token.index)
@@ -923,7 +925,9 @@ class LatexReader {
     const before = this.#lastLabel
     this.parse(joinTex(pieces), file, { visible: true, depth: depth + 1, parent })
     if (this.#lastLabel !== before && this.#lastLabel?.block.type === 'table') {
-      labels.forEach((label) => this.label(label))
+      const block = this.#lastLabel.block
+      this.#lastLabel = { block, number, name: 'Table' }
+      this.builder.target(block, [number && 'Table ' + number, ...labels], { number, name: 'Table' })
     }
   }
 
@@ -932,11 +936,7 @@ class LatexReader {
       .filter((part) => part.text.trim())
       .map((part) => splitTex(part.text, 'cell').map((cell) => this.inlines(cell.text.trim(), depth + 1)))
     const block = this.builder.add({ type: 'table', rows }, parent)
-    if (block) {
-      const number = this.count('table', this.#chaptered ? 'chapter' : undefined)
-      this.#lastLabel = { block, number, name: 'Table' }
-      this.builder.target(block, ['Table ' + number], { number, name: 'Table' })
-    }
+    if (block) this.#lastLabel = { block, name: 'Table' }
   }
 
   bibliography(raw: string, file: string, depth: number, parent?: ReaderBlock[]) {

@@ -172,6 +172,44 @@ Text $\field,\field[C],\unknownmath{x}$.
     expect(doc.warnings).toEqual(['Unknown LaTeX command \\unknownmath.'])
   })
 
+  it('numbers tables at captions and points their labels to the captioned rows', async () => {
+    const doc = await parseReaderDocument(
+      file(
+        'table-captions.tex',
+        String.raw`
+\documentclass{article}
+\begin{document}
+\begin{tabular}{l}Layout\end{tabular}
+\begin{table}
+\caption*{Unnumbered caption}
+\begin{tabular}{l}Unnumbered\end{tabular}
+\end{table}
+\begin{table}
+\caption[Short]{First caption\label{tab:inside}}\label{tab:first}
+\begin{tabular}{l}First\end{tabular}
+\end{table}
+\begin{table}
+\begin{tabular}{l}Second\end{tabular}
+\caption{Second caption}\label{tab:second}
+\end{table}
+See \autoref{tab:first} and \autoref{tab:second}.
+\end{document}`,
+      ),
+    )
+    const first = assertTarget(doc, 'Table 1', 'table')
+    expect(first).toMatchObject({ rows: [[[{ type: 'text', text: 'First' }]]] })
+    expect(doc.references['tab:inside']).toEqual(doc.references['Table 1'])
+    expect(doc.references['tab:first']).toEqual(doc.references['Table 1'])
+    expect(assertTarget(doc, 'Table 2', 'table')).toMatchObject({
+      rows: [[[{ type: 'text', text: 'Second' }]]],
+    })
+    expect(doc.references['tab:second']).toEqual(doc.references['Table 2'])
+    expect(doc.references['Table 3']).toBeUndefined()
+    const refs = allInlines(doc).filter((item) => item.type === 'reference')
+    expect(refs.map((item) => item.text)).toEqual(['Table 1', 'Table 2'])
+    expect(doc.warnings).toEqual([])
+  })
+
   it('preserves wrapped inline TeX, caption labels, and unknown figure content', async () => {
     const source = String.raw`
 \documentclass{article}
@@ -486,6 +524,29 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
       mediaType: 'image/png',
     })
     expect(doc.warnings).toEqual(['Cyclic LaTeX include: book/paper.tex'])
+  })
+
+  it('resolves EPUB nav and chapter links to heading, body, and inline IDs removed by DOMPurify', async () => {
+    const doc = await parseReaderDocument(file('nav-anchors.epub'))
+    const chapters = [
+      ['heading', 'title', 'Nav heading', 'Source heading'],
+      ['body', 'head', 'Nav body', 'Source body'],
+      ['inline', 'body', 'Nav inline', 'Source inline'],
+    ]
+    expect(doc.sections).toHaveLength(chapters.length)
+    for (const [i, [path, id, title, content]] of chapters.entries()) {
+      const key = 'OPS/' + path + '.xhtml#' + id
+      const section = doc.sections[i]
+      expect(section).toMatchObject({ kind: 'chapter', title, label: id })
+      expect(assertTarget(doc, key, 'heading')).toMatchObject({
+        id: section.blocks[0].id,
+        content: [{ type: 'text', text: content }],
+      })
+      expect(allInlines(doc)).toContainEqual(
+        expect.objectContaining({ type: 'reference', key, target: doc.references[key] }),
+      )
+    }
+    expect(doc.warnings).toEqual([])
   })
 
   it('follows EPUB spine and nav, keeps MathML and links, and sanitizes XHTML', async () => {

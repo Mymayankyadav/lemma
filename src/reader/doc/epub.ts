@@ -42,7 +42,7 @@ const hasInlineContent = (child: EpubChild): boolean =>
     ? Boolean(child.trim())
     : Boolean(child.mathml || child.children.some(hasInlineContent))
 const fileTitle = (path: string) => (path.split('/').at(-1) ?? path).replace(/\.[^.]+$/, '')
-const elementId = (node: EpubNode) => node.attrs.id ?? node.attrs['xml:id'] ?? node.attrs.name
+const elementId = (node: EpubNode) => node.attrs.id ?? node.sourceId ?? node.attrs['xml:id'] ?? node.attrs.name
 
 function decodeUri(value: string) {
   try {
@@ -121,14 +121,16 @@ function splitInlineBlocks(node: EpubChild): EpubChild[] {
   const result: EpubChild[] = []
   let inline: EpubChild[] = []
   const attrs = { ...node.attrs }
+  let sourceId = node.sourceId
   const clearId = () => {
     delete attrs.id
     delete attrs['xml:id']
     delete attrs.name
+    sourceId = undefined
   }
   const flush = () => {
     if (!inline.length) return
-    result.push({ ...node, attrs: { ...attrs }, children: inline })
+    result.push({ ...node, attrs: { ...attrs }, sourceId, children: inline })
     clearId()
     inline = []
   }

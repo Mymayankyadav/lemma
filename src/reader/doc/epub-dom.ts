@@ -37,6 +37,7 @@ function normalizeXhtml(source: string) {
 export const readEpubMarkup: ReadEpubMarkup = async (kind, source, marker) => {
   if (source.length > EPUB_MARKUP_CHARS) return { truncated: true }
   let element: Element | null
+  let sourceIds: WeakMap<Node, string> | undefined
   if (kind === 'xml') {
     if (/<!DOCTYPE|<!ENTITY/i.test(source)) return { truncated: false }
     const xml = new DOMParser().parseFromString(source, 'application/xml')
@@ -65,6 +66,13 @@ export const readEpubMarkup: ReadEpubMarkup = async (kind, source, marker) => {
       ],
       FORBID_ATTR: ['style', 'srcset', 'ping'],
     })
+    // Keep stripped IDs as anchor data on surviving nodes. The sanitized attributes stay intact.
+    for (const removed of DOMPurify.removed) {
+      if ('attribute' in removed && removed.attribute?.name === 'id') {
+        const id = removed.attribute.value.trim()
+        if (id) (sourceIds ??= new WeakMap()).set(removed.from, id)
+      }
+    }
     element = safe.nodeType === 1 ? (safe as Element).querySelector('body') : null
   }
   const result: EpubMarkup = { truncated: false }
@@ -78,6 +86,8 @@ export const readEpubMarkup: ReadEpubMarkup = async (kind, source, marker) => {
     const sliceId = attrs[marker]
     delete attrs[marker]
     const entry: EpubNode = { tag, attrs, children: [] }
+    const sourceId = sourceIds?.get(node)
+    if (sourceId) entry.sourceId = sourceId
     if (sliceId) entry.sliceId = sliceId
     if (kind === 'html' && node.namespaceURI === MATHML) entry.mathNamespace = true
     if (depth >= MAX_DOM_DEPTH || nodes >= MAX_DOM_NODES) {

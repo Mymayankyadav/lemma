@@ -9,6 +9,7 @@ export interface EpubNode {
   tag: string
   attrs: Record<string, string>
   children: EpubChild[]
+  sourceId?: string
   sliceId?: string
   mathNamespace?: boolean
   mathml?: string
