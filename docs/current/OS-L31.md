@@ -15,6 +15,17 @@ Sliders and snapped free points calculate integer tick indices in decimal units 
 - `tests/unit/reader/figures/expression.test.ts` covers precedence, real and complex maths, winding calls, domain errors, size limits, and refusal of prototype and global access.
 - `tests/e2e/reader-figure.spec.ts` verifies the light and dark reference captures, keyboard and pointer controls, uninterrupted Play through a parent refresh, and reduced motion in Chromium. A seeded set of decimal ranges checks that ArrowRight advances one tick and ArrowLeft returns to the same tick. The 2,000-sample case measures a production renderer mount through layout and SVG geometry against a 16 ms budget.
 
+### Continuation validation (6 December 2026)
+
+This Hard stop continuation by `chat-599868#qxbx` changes only this note. Fresh self-review by the independent GPT-6.2 Sol Max `self_review` subagent found no H1–H4 findings in the full PR diff or this note.
+
+- Contract generation, the generated TypeScript comparison, and `node contracts/generate.mjs --check` passed.
+- `npm test -- tests/unit/reader/figures tests/unit/contracts/osl1-contracts.test.ts` passed all 102 tests using the exact locked package versions.
+- `node scripts/ci/lint.mjs` passed. The existing Chromium-project `static style rules` Playwright test passed with the production fixture server configured as its base URL; this static check does not launch a browser.
+- The existing reader browser fixture built successfully with Vite's production build. Supplemental schema and model checks verified all listed valid and invalid figure fixtures, the reference's final 0, 1 and 2 turns, all 360 reference slider ticks in both directions, and the reproductions below.
+
+Remaining validation: run `npm run e2e -- reader-figure.spec.ts --project=chromium --workers=1 --update-snapshots=none` successfully before posting Ready. The suite includes both theme comparisons and the 2,000-sample 16 ms check. The local attempt discovered all 11 tests, but the first failed to launch the missing Chromium executable; the next worker timed out in setup, and nine tests did not run. The official locked `playwright install chromium --only-shell` installer exited 1 because `cdn.playwright.dev` returned HTTP 403. The cloud browser could not reach the local fixture server. The [previous review on `bb721dd`](https://github.com/Mymayankyadav/lemma/pull/2002#issuecomment-7454391308) records 11 passing browser tests and a 2.90 ms median on the unchanged implementation; those are historical results. Ready is withheld until the local browser suite passes.
+
 ### Known gaps (Harden)
 
 The Hard stop triage for `R-OS-L31-bb721dd-1` found no H1–H4 blocker. The reference and listed fixtures use ordinary coordinate ranges and step sizes. The large-offset keyboard case from that verdict and the earlier review notes are recorded below. [Hard stop rubric](https://github.com/Mymayankyadav/lemma-control/blob/main/REVIEW.md#hard-stop-from-the-third-review)
