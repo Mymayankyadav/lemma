@@ -2,6 +2,8 @@ import type { Context } from '../db.ts';
 import {openPractice,recordPractice} from '../agenda.ts';
 import {validPracticeScore} from '../../_shared/practice/delivery.ts';
 import {validateConversion} from '../../_shared/adaptive/convert.ts';
+import {isReaderResource} from '../../_shared/reader-connector.ts';
+import type {ReaderConnector} from '../reader-connector.ts';
 
 /** The connector owner is established by the secret-authenticated request, never tool input. */
 export type StudyInput = {
@@ -33,7 +35,11 @@ export type StudyInput = {
 
 /** Forward the exact v6 command to the security-definer, owner-bound RPC.
  * The receipt (including actionNo / conflict) is not transformed or truncated. */
-export async function study(c: Context, input: StudyInput): Promise<unknown> {
+export async function study(c: Context, input: StudyInput, reader?: ReaderConnector): Promise<unknown> {
+  if(isReaderResource(input.command.resource)){
+    if(!reader)throw Error('Reader is unavailable.');
+    return reader.write(input);
+  }
   if(input.command.resource==='practice_questions'){
     const cmd=input.command;
     if(cmd.operation==='score'){

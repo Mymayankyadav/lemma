@@ -1,5 +1,4 @@
-// OS-L29's reader inventory is app-scoped while the reader connector lands separately.
-type ReaderColumnKind = 'owner-editable' | 'command-managed' | 'derived';
+type ReaderColumnKind = 'owner-editable' | 'command-managed' | 'derived' | 'credential';
 const columns = {
   reader_sections: {
     'owner-editable': ['parent_id', 'ord', 'kind', 'label', 'title', 'page_from', 'page_to', 'anchor', 'body', 'words', 'minutes'],
@@ -46,24 +45,40 @@ const columns = {
     derived: ['user_id', 'source_id', 'exam_project_id', 'version'],
   },
   reader_turns: {
-    'owner-editable': ['section_id', 'layer', 'anchor', 'question'],
+    'owner-editable': ['section_id', 'layer', 'anchor', 'question', 'request_kind'],
     'command-managed': ['id', 'state', 'answer', 'answer_refs', 'figure_id', 'check_id'],
-    derived: ['user_id', 'source_id', 'version', 'tsv'],
+    derived: ['user_id', 'source_id', 'version', 'tsv', 'requested_at'],
+  },
+  reader_handoffs: {
+    'command-managed': ['revoked_at', 'connected_at', 'expires_at', 'section_id', 'last_move_no'],
+    credential: ['grant_hash', 'connector_hash'],
+    derived: ['id', 'user_id', 'source_id', 'created_at'],
+  },
+  reader_connector_claims: {
+    'command-managed': ['handoff_id', 'claim_id', 'generation', 'expires_at'],
+    derived: ['user_id', 'turn_id'],
+  },
+  reader_connector_moves: {
+    derived: ['no', 'user_id', 'handoff_id', 'section_id', 'layer'],
   },
 } as const;
 
 export const readerCapabilities = Object.entries(columns).map(([table, groups]) => {
   const telemetry = table === 'reader_positions' || table === 'reader_progress';
+  const session = table === 'reader_handoffs' || table.startsWith('reader_connector_');
+  const command = ['reader_layers', 'reader_figures', 'reader_checks', 'reader_plans', 'reader_turns'].includes(table);
+  const read = ['reader_sections', 'reader_marks', 'reader_positions', 'reader_progress', 'reader_layers', 'reader_figures', 'reader_plans'].includes(table);
   return {
     table,
     version: 1,
     columns: Object.fromEntries(Object.entries(groups).flatMap(([classification, fields]) =>
       fields.map(field => [field, {
         classification: classification as ReaderColumnKind,
-        appPath: 'src/data/reader.ts owner reads and reader_command',
-        mcpPath: 'Reader connector access is scheduled in OS-L35',
-        exportPolicy: 'Owner export through lemma_undo_tables',
-        deletionPolicy: telemetry ? 'Owner purge or reversible source cascade' : 'Owner purge, source cascade, and journal undo',
+        appPath: session ? 'Redacted reader_handoff_command status' : 'src/data/reader.ts owner reads and reader_command',
+        mcpPath: session ? 'Private reader_connector_command session state' : [read && 'Reader get', command && 'Reader study'].filter(Boolean).join(' and ') || 'App only',
+        exportPolicy: session ? 'Private reader session state excluded from export' : 'Owner export through lemma_undo_tables',
+        deletionPolicy: session ? 'Owner purge or source and handoff cascade' : telemetry
+          ? 'Owner purge or reversible source cascade' : 'Owner purge, source cascade, and journal undo',
       }])
     )),
   };
