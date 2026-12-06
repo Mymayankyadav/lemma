@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {publishAuth} from '../../../src/data/authBoundary';
 import {LiveAdapter} from '../../../src/data/live/adapter';
 import {liveClient} from '../../../src/data/live/client';
+import {readerOriginal,sourcePdf} from '../../../supabase/functions/reader-import/original';
 
 vi.mock('../../../src/data/live/client',()=>({liveClient:vi.fn()}));
 type Row=Record<string,unknown>;
@@ -97,6 +98,23 @@ describe('account backup source originals',()=>{
   expect(backup.sourceOriginals).toEqual([{
    id:scanId,sha256:createHash('sha256').update(pdf).digest('hex'),data:`data:application/pdf;base64,${pdf.toString('base64')}`,
   }]);
+ });
+
+ it('backs up a Reader EPUB losslessly through the existing PDF export',async()=>{
+  const epub=await readFile(new URL('../../fixtures/reader/book.epub',import.meta.url));
+  const pdf=sourcePdf(new Blob([epub]),'epub');
+  const source={...scanRow,filename:'Book.epub',bytes:pdf.size,sha256:createHash('sha256').update(epub).digest('hex')};
+  const h=harness(['sources'],{sources:[source]});
+  h.download.mockResolvedValue({data:pdf,error:null});
+  const backup=await exportData();
+  const original=backup.sourceOriginals?.[0];
+  expect(original?.id).toBe(scanId);
+  expect(original?.data.startsWith('data:application/pdf;base64,')).toBe(true);
+  const bytes=Buffer.from(original!.data.split(',')[1],'base64');
+  expect(original?.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
+  const reopened=await readerOriginal(new Blob([bytes],{type:'application/pdf'}),source.filename);
+  expect(reopened.type).toBe('application/epub+zip');
+  expect(Buffer.from(await reopened.arrayBuffer()).equals(epub)).toBe(true);
  });
 
  it('rejects a truncated original when a byte count was recorded',async()=>{

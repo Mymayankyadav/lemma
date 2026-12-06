@@ -38,4 +38,6 @@ export const screenRoutes=[
  ...moneyRoutes(),
  lazyRoute('/life/web',createLazyModule(()=>import('../features/life/web/Page'))),
  lazyRoute('/life/memory',createLazyModule(()=>import('../features/life/memory/Page'))),
+ // Use AppShell's v7 fallback while the Reader has its own route family.
+ {...lazyRoute('/read',v7Modules.readerLibrary),handle:{notFound:true}},
 ];
