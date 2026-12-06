@@ -10,7 +10,21 @@ This bundle builds on the Life data layer in #1987. Each release flag defaults o
 | OS-L12 | Gmail read-only index, YouTube search, arXiv queries and GitHub public activity through the `life-sync` worker. | `life-sync.test.ts`, `life-today.mjs` and `life-integrations.spec.ts` cover the recorded providers, OAuth, Vault, quota, redaction and Settings. |
 | OS-L24 | Morning brief, weekly review and a copyable `life_context` for a chat narrative. | `life-brief.test.ts` and `life-brief.spec.ts` exercise the report rules, demo data and chat context. |
 
-Nothing left in the bundle implementation. Ready is pending until OS-F1 merges and the branch passes the unit, browser and SQL checks against `main`. [OS-F1 PR #1987](https://github.com/Mymayankyadav/lemma/pull/1987)
+### Continuation after the base merged · 6 December 2026
+
+[OS-F1 PR #1987](https://github.com/Mymayankyadav/lemma/pull/1987) is merged. Merge commit `901b8bb224c12d5d27132bd2792492b597db37d3` preserves the previous OS-F2 head `45d5463d6d4fcb1c3ad0666befd89cff45948105` and main `276e9e61852c1d5f51ec515a538c3e3651727d1e` as its two parents. No rebase or force-push. Main's phone-capture, OAuth fixture, browser-link and Reader changes are retained; previously merged migrations and protected paths match main.
+
+This continuation adapts daily usage reads to the merged `dimension`/`key` schema, avoids double-counting category and app totals, and reads every day of a full week within the API cap. It also keeps date-only seminars visible through their local day and extends the navigation geometry audit to both Beta layouts. The new regression cases are in `life-daily.test.ts`, `life-brief.test.ts` and `os-navigation.spec.ts`.
+
+### Verification in this continuation
+
+- `node scripts/ci/lint.mjs`, `npm run contracts:gen -- --check` and `git diff --check origin/main` pass.
+- Supplemental Node 24 checks execute the production Life feed and daily adapters, flag/navigation preferences, all four recorded sync providers, OAuth/cron and quota paths, and briefing/context rules. The daily adapter checks cover 1,400 usage rows and reproduce the old `app_category` failure before the fix. These checks use transport/runtime stubs and are not reported as Vitest, browser or SQL runs.
+- TypeScript, the production build, focused/affected Vitest, Chromium application e2e and the full design/surface audit could not run: the checkout has no frontend dependencies, and free disk space has fluctuated between zero and 128 MB. `npm run typecheck` reports `tsc: not found`; `npm test` reports `vitest: not found`; the surface audit requires `typescript`. Chromium is installed, but the application and its pinned Playwright test dependency are not built/installed.
+- `life-today.mjs`, `first-study-upgrade.mjs` and `oauth-client-realtime.mjs` stop at missing `@electric-sql/pglite`; `life-data.mjs` and `life-embedding.mjs` cannot start Docker; `life-oauth-consent.mjs` requires an unavailable isolated PostgreSQL service. Deno is not installed for the Edge check. Device tests are not runnable here (no KVM).
+- Earlier verification on `45d5463d` recorded 73 focused Vitest tests, 27 Chromium checks and the Life Today/Data/Embedding/First Study/OAuth Consent SQL suites passing. Those results describe the prior head, not this continuation. CI's fast-gate runs the unavailable suites on the new head under the current Builder protocol.
+
+Nothing left.
 
 The protected scope check recognizes bundle titles, and the Supabase workflow deploys `life-sync` once its source reaches `main`. [Merged Control PR #1992](https://github.com/Mymayankyadav/lemma/pull/1992)
 
