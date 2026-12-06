@@ -88,23 +88,62 @@ function isTar(bytes: Uint8Array) {
 }
 const tooLarge = new ImportProblem(413, 'Choose a file no larger than 50 MB.');
 
-async function gzipExtension(bytes: Uint8Array<ArrayBuffer>): Promise<'tex.gz' | 'tar.gz'> {
-  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
-  const prefix = new Uint8Array(512);
-  let size = 0;
-  try {
-    while (size < prefix.length) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const take = Math.min(value.byteLength, prefix.length - size);
-      prefix.set(value.subarray(0, take), size);
+async function archiveExtension(bytes: Uint8Array<ArrayBuffer>, gzip: boolean): Promise<'tex.gz' | 'tar.gz' | null> {
+  const stream = new Blob([bytes]).stream();
+  const reader = (gzip ? stream.pipeThrough(new DecompressionStream('gzip')) : stream).getReader();
+  let chunk: Uint8Array = new Uint8Array(), offset = 0, expanded = 0;
+  const limit = 4 * MAX_ARXIV_BYTES;
+  // Inspect headers without retaining expanded member bodies. This shares the
+  // document reader's expansion ceiling even for a highly compressed e-print.
+  const consume = async (length: number, output?: Uint8Array): Promise<number> => {
+    let size = 0;
+    while (size < length) {
+      if (offset === chunk.length) {
+        const next = await reader.read();
+        if (next.done) break;
+        expanded += next.value.byteLength;
+        if (expanded > limit) throw new Error('Archive expansion limit exceeded.');
+        chunk = next.value;
+        offset = 0;
+      }
+      const take = Math.min(chunk.length - offset, length - size);
+      output?.set(chunk.subarray(offset, offset + take), size);
+      offset += take;
       size += take;
     }
-    if (size === prefix.length && isTar(prefix)) return 'tar.gz';
-    if (!size || prefix.subarray(0, size).includes(0)) throw new Error('Unrecognized source archive.');
-    return 'tex.gz';
+    return size;
+  };
+  try {
+    const header = new Uint8Array(512);
+    const length = await consume(header.length, header);
+    if (length === header.length && header.every(byte => byte === 0)) return null;
+    if (length !== header.length || !isTar(header)) {
+      if (!length || header.subarray(0, length).includes(0)) throw new Error('Unrecognized source archive.');
+      return 'tex.gz';
+    }
+    const text = (start: number, end: number) => new TextDecoder().decode(header.subarray(start, end)).split('\0', 1)[0];
+    for (let entry = 0; entry < 10_000; entry++) {
+      if (header.every(byte => byte === 0)) return null;
+      if (!isTar(header)) throw new Error('Invalid source archive header.');
+      const octal = text(124, 136).trim();
+      const size = /^[0-7]+$/.test(octal) ? Number.parseInt(octal, 8) : NaN;
+      const padded = Math.ceil(size / 512) * 512;
+      if (!Number.isSafeInteger(size) || padded > limit) throw new Error('Invalid archive member size.');
+      const name = [text(345, 500), text(0, 100)].filter(Boolean).join('/');
+      const parts: string[] = [];
+      const safe = !!name && !/^[\/\\]|^[a-z][a-z0-9+.-]*:|[\\\u0000-\u001f\u007f]/i.test(name) && name.split('/').every(part => {
+        if (part === '..') return parts.pop() !== undefined;
+        if (part && part !== '.') parts.push(part);
+        return true;
+      });
+      if (safe && size > 0 && (header[156] === 0 || header[156] === 48) && /\.(?:tex|ltx|latex)$/i.test(parts.join('/')))
+        return 'tar.gz';
+      if (await consume(padded) !== padded || await consume(header.length, header) !== header.length)
+        throw new Error('Truncated source archive.');
+    }
+    throw new Error('Archive entry limit exceeded.');
   } catch { throw new ImportProblem(422, 'The arXiv source archive could not be read.'); }
-  finally { await reader.cancel().catch(() => undefined); }
+  finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
 }
 
 async function readFile(response: Response, id: string, pdfOnly: boolean, limit: number): Promise<ArxivFile | null> {
@@ -113,13 +152,15 @@ async function readFile(response: Response, id: string, pdfOnly: boolean, limit:
   // The e-print endpoint can serve legacy renderings for papers without TeX source.
   if (!pdfOnly && (mime === 'application/postscript' || mime === 'application/x-dvi')) return null;
   if (!pdfOnly && bytes[0] === 0x1f && bytes[1] === 0x8b) {
-    const extension = await gzipExtension(bytes);
+    const extension = await archiveExtension(bytes, true);
+    if (!extension) return null;
     return { id, bytes, extension, mime: 'application/gzip' };
   }
   if (!pdfOnly && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04)
     return { id, bytes, extension: 'zip', mime: 'application/zip' };
   // Fetch may decode arXiv's Content-Encoding before the archive reaches us.
   if (!pdfOnly && isTar(bytes)) {
+    if (!await archiveExtension(bytes, false)) return null;
     const compressed = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
     return { id, bytes: await boundedBody(new Response(compressed), limit, tooLarge), extension: 'tar.gz', mime: 'application/gzip' };
   }

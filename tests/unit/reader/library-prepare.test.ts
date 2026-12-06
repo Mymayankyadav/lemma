@@ -14,7 +14,7 @@ vi.mock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url', () => ({
 }));
 
 const mock = vi.hoisted(() => ({ pages: vi.fn(), original: vi.fn(), readBook: vi.fn(), sectionAnchors: vi.fn(), command: vi.fn(),
-  addSource: vi.fn(), getProject: vi.fn(), photoPdf: vi.fn(), quickSave: vi.fn(), libraryOwner: vi.fn(), deviceSession: vi.fn() }));
+  addSource: vi.fn(), getProject: vi.fn(), photoPdf: vi.fn(), quickSave: vi.fn(), libraryOwner: vi.fn(), deviceSession: vi.fn(), liveSource: vi.fn() }));
 vi.mock('../../../src/data', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/data')>(), getApi: () => ({ addSource: mock.addSource, getProject: mock.getProject }),
 }));
@@ -25,12 +25,52 @@ vi.mock('../../../src/data/mode', () => ({ getMode: () => 'live' }));
 vi.mock('../../../src/data/reader', () => ({ reader: { readBook: mock.readBook, command: mock.command } }));
 vi.mock('../../../src/features/reader/library/live', () => ({
   existingPages: mock.pages, originalFile: mock.original, sourceSectionAnchors: mock.sectionAnchors, libraryOwner: mock.libraryOwner,
+  liveSource: mock.liveSource,
 }));
 vi.mock('../../../src/features/reader/library/photoPdf', () => ({ photoPdf: mock.photoPdf }));
 vi.mock('../../../src/data/quick-captures', () => ({ getQuickCaptureApi: () => ({ save: mock.quickSave }) }));
 
 beforeEach(() => { mock.deviceSession.mockReturnValue(null); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetAllMocks(); publishAuth(null); });
+
+it('prepares a connector PDF with saved transcription even while its source remains extracting', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = {
+    id: 'connector-pdf', projectId: path.id, path, filename: 'attached.pdf', storedName: 'connector-pdf.pdf',
+    title: 'Attached book', short: 'attached', pageCount: 1, hasText: true, status: 'extracting', outline: [], createdAt: '2026-12-05T00:00:00Z',
+  };
+  mock.liveSource.mockResolvedValue(source);
+  mock.pages.mockResolvedValue({ pageCount: 1, hasText: true, transcribedPages: [1], outline: [],
+    pages: [{ page: 1, label: '1', body: 'Chapter 1 Foundations\n\nA saved transcription.' }] });
+  mock.readBook.mockResolvedValue(null);
+  mock.command.mockResolvedValue({ status: 'ok' });
+
+  await expect(prepareExisting(source, vi.fn())).resolves.toMatchObject({ sourceId: source.id, transcription: false });
+  expect(mock.liveSource).toHaveBeenCalledWith(source.id);
+  expect(mock.pages).toHaveBeenCalledOnce();
+  expect(mock.original).not.toHaveBeenCalled();
+  expect(mock.command).toHaveBeenCalledWith(expect.objectContaining({
+    resource: 'reader_sections', operation: 'replace', target: { source_id: source.id },
+    patch: { sections: expect.arrayContaining([expect.objectContaining({ title: 'Foundations', page_from: 1 })]) },
+  }));
+});
+
+it('waits for an extracting browser upload that has no committed transcription', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = {
+    id: 'pending-pdf', projectId: path.id, path, filename: 'pending.pdf', title: 'Pending book', short: 'pending',
+    pageCount: 1, hasText: true, status: 'extracting', outline: [], createdAt: '2026-12-05T00:00:00Z',
+  };
+  mock.liveSource.mockResolvedValue(source);
+  mock.pages.mockResolvedValue({ pageCount: 1, hasText: true, transcribedPages: [], outline: [],
+    pages: [{ page: 1, label: '1', body: 'Text whose browser extraction is not finished.' }] });
+
+  await expect(prepareExisting(source, vi.fn())).rejects.toMatchObject({ code: 'conflict' });
+  expect(mock.command).not.toHaveBeenCalled();
+  expect(mock.original).not.toHaveBeenCalled();
+});
 
 it('refreshes an arXiv scan from multiple batches of saved transcription', async () => {
   vi.stubGlobal('navigator', { onLine: true });

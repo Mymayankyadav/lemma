@@ -209,10 +209,21 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
   // A retry can hold the source snapshot from when its upload was still in progress.
   const source = initialSource.status !== 'ready' && getMode() === 'live' ? await liveSource(initialSource.id) : initialSource;
   verify();
-  if (source.status !== 'ready') throw new LemmaError('conflict', 'The source upload hasn’t completed. Check it under Sources on its Path.');
+  let indexed: IndexedPages | undefined;
+  if (source.status !== 'ready') {
+    // Connector attachments may remain extracting after save_pages commits a
+    // transcription. Its saved provenance distinguishes them from an upload
+    // whose ordinary extraction is still in progress.
+    if (source.status === 'extracting' && sourceUploadKind(source) === 'pdf') {
+      indexed = await sourcePages(source);
+      verify();
+    }
+    if (!indexed?.hasText || !indexed.transcribedPages.length)
+      throw new LemmaError('conflict', 'The source upload hasn’t completed. Check it under Sources on its Path.');
+  }
   update('reading', source.title);
   const kind = bookKind(source);
-  const storedPdfPages = source.pageCount !== null && sourceUploadKind(source) === 'pdf';
+  const storedPdfPages = sourceUploadKind(source) === 'pdf' && (source.pageCount !== null || indexed !== undefined);
   let prepared: PreparedFile;
   if (getMode() === 'live' && !storedPdfPages && (kind === 'arxiv' || kind === 'epub' || kind === 'latex')) {
     const file = await originalFile(source);
@@ -228,8 +239,8 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
         await saveSourceText(db, userId, source.id, parsed.extracted);
         verifyOwner();
       }
-    } else prepared = await fromSourcePages(source);
-  } else prepared = await fromSourcePages(source);
+    } else prepared = await fromSourcePages(source, indexed);
+  } else prepared = await fromSourcePages(source, indexed);
   const { document, transcription, scanPages } = prepared;
   verify();
   if (!document) return { sourceId: source.id, transcription: true };
@@ -238,8 +249,8 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
   return { sourceId: source.id, transcription };
 }
 
-async function fromSourcePages(source: LibrarySource): Promise<PreparedFile> {
-  const extracted = await sourcePages(source);
+async function fromSourcePages(source: LibrarySource, indexed?: IndexedPages): Promise<PreparedFile> {
+  const extracted = indexed ?? await sourcePages(source);
   if (sourceUploadKind(source) === 'pdf') {
     // Sources can classify a PDF with selectable footers as a scan. A saved transcription can then set hasText.
     const scan = !source.hasText || !extracted.hasText || extracted.transcribedPages.length > 0;

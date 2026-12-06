@@ -16,6 +16,26 @@ const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('
 const token = `${encode({ alg: 'HS256' })}.${encode({ role: 'authenticated', sub: userId })}.test`;
 const paper = String.raw`\documentclass{article}\begin{document}\section{Proof} Text.\end{document}`;
 
+function sourceTar(files: Record<string, string>): Uint8Array<ArrayBuffer> {
+  const members = Object.entries(files).flatMap(([name, text]) => {
+    const header = Buffer.alloc(512), body = Buffer.from(text);
+    header.write(name, 0);
+    header.write('0000644\0', 100);
+    header.write('0000000\0', 108);
+    header.write('0000000\0', 116);
+    header.write(body.length.toString(8).padStart(11, '0') + '\0', 124);
+    header.write('00000000000\0', 136);
+    header.fill(32, 148, 156);
+    header.write('0', 156);
+    header.write('ustar\0', 257);
+    header.write('00', 263);
+    const checksum = header.reduce((sum, byte) => sum + byte, 0);
+    header.write(checksum.toString(8).padStart(6, '0') + '\0 ', 148);
+    return [header, body, Buffer.alloc((512 - body.length % 512) % 512)];
+  });
+  return new Uint8Array(Buffer.concat([...members, Buffer.alloc(1024)]));
+}
+
 function fixture() {
   const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => new Response(paper));
   const verifyUser = vi.fn(async (value: string) => value === token ? { id: userId } : null);
@@ -87,6 +107,34 @@ describe('reader-import', () => {
     expect(f.save).toHaveBeenCalledWith(token, userId, pathId, expect.objectContaining({
       extension: 'pdf', bytes: new TextEncoder().encode(pdf),
     }));
+  });
+
+  it.each(['gzip', 'HTTP-decoded'])('fetches the PDF for a %s multifile PostScript archive without LaTeX', async encoding => {
+    const tar = sourceTar({ 'paper.ps': '%!PS-Adobe-3.0\nshowpage\n', 'figure.eps': '%!PS-Adobe-3.0 EPSF-3.0\n' });
+    const bytes = encoding === 'gzip' ? new Uint8Array(gzipSync(tar)) : tar;
+    const pdf = '%PDF-1.7 multifile fallback';
+    const f = fixture();
+    f.fetch.mockResolvedValueOnce(new Response(bytes, { headers: { 'Content-Type': 'application/x-eprint-tar' } }))
+      .mockResolvedValueOnce(new Response(pdf));
+    expect((await f.request({ arxiv: 'hep-th/9601001', pathId })).status).toBe(201);
+    expect(f.fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+      '/e-print/hep-th/9601001', '/pdf/hep-th/9601001',
+    ]);
+    expect(f.save).toHaveBeenCalledOnce();
+    expect(f.save).toHaveBeenCalledWith(token, userId, pathId, expect.objectContaining({
+      extension: 'pdf', bytes: new TextEncoder().encode(pdf),
+    }));
+  });
+
+  it.each(['gzip', 'HTTP-decoded'])('keeps the %s source when LaTeX follows a large image member', async encoding => {
+    const tar = sourceTar({ 'figure.eps': '%!PS-Adobe-3.0\n' + '0 '.repeat(35_000), 'chapters/paper.ltx': paper });
+    const bytes = encoding === 'gzip' ? new Uint8Array(gzipSync(tar)) : tar;
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes));
+    const file = await downloadArxiv('hep-th/9601001', fetch);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(file.extension).toBe('tar.gz');
+    expect(new Uint8Array(gunzipSync(file.bytes))).toEqual(tar);
+    if (encoding === 'gzip') expect(file.bytes).toEqual(bytes);
   });
 
   it('retains a compressed single-file TeX download', async () => {
