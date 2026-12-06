@@ -124,6 +124,29 @@ function* separateDisplays(content: ReaderInline[]): Generator<ReaderInline> {
   }
 }
 
+function* splitLinkedImages(tokens: Token[]): Generator<{ tokens: Token[]; image?: Tokens.Image }> {
+  let run: Token[] = []
+  for (const token of tokens) {
+    if (token.type === 'image') {
+      if (run.length) yield { tokens: run }
+      const image = token as Tokens.Image
+      yield { image, tokens: [{ type: 'text', text: image.text, raw: image.text }] }
+      run = []
+    } else if (token.type === 'em' || token.type === 'strong') {
+      const wrapper = token as Tokens.Em | Tokens.Strong
+      for (const part of splitLinkedImages(wrapper.tokens)) {
+        const wrapped = { ...wrapper, tokens: part.tokens }
+        if (part.image) {
+          if (run.length) yield { tokens: run }
+          yield { image: part.image, tokens: [wrapped] }
+          run = []
+        } else run.push(wrapped)
+      }
+    } else run.push(token)
+  }
+  if (run.length || !tokens.length) yield { tokens: run }
+}
+
 export function buildMarkdown(source: string, builder: DocumentBuilder) {
   const slugs = new Set<string>()
   const nextSuffix = new Map<string, number>()
@@ -131,6 +154,12 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
   const noteNumber = (key: string) => {
     if (!notes.has(key)) notes.set(key, String(notes.size + 1))
     return notes.get(key)!
+  }
+
+  function linkInline(href: string, content: ReaderInline[]): ReaderInline {
+    if (href.startsWith('#') && href.length > 1)
+      return builder.reference('link', href, plainText(content), content)
+    return { type: 'link', href, content }
   }
 
   function inlines(tokens: Token[]): ReaderInline[] {
@@ -163,9 +192,7 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
           const link = token as Tokens.Link
           const content = inlines(link.tokens)
           const href = safeLink(link.href)
-          if (href?.startsWith('#') && href.length > 1)
-            result.push(builder.reference('link', href, plainText(content), content))
-          else if (href) result.push({ type: 'link', href, content })
+          if (href) result.push(linkInline(href, content))
           else result.push(...content)
           break
         }
@@ -238,20 +265,34 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
             prose()
             inline = []
           }
+          const addImage = (image: Tokens.Image, link?: Pick<Tokens.Link, 'href' | 'tokens'>) => {
+            flush()
+            const href = link && safeLink(link.href)
+            builder.add(
+              {
+                type: 'figure',
+                image: safeLink(image.href),
+                caption: textInline(image.title ?? ''),
+                alt: image.text,
+                ...(link && href ? { body: [linkInline(href, inlines(link.tokens))] } : {}),
+              },
+              parent,
+            )
+          }
           for (const part of item.tokens ?? [item]) {
             if (part.type === 'image') {
-              flush()
-              const image = part as Tokens.Image
-              builder.add(
-                {
-                  type: 'figure',
-                  image: safeLink(image.href),
-                  caption: textInline(image.title ?? ''),
-                  alt: image.text,
-                },
-                parent,
-              )
-            } else inline.push(part)
+              addImage(part as Tokens.Image)
+              continue
+            }
+            if (part.type !== 'link') {
+              inline.push(part)
+              continue
+            }
+            const link = part as Tokens.Link
+            for (const { tokens, image } of splitLinkedImages(link.tokens)) {
+              if (image) addImage(image, { href: link.href, tokens })
+              else inline.push({ ...link, tokens })
+            }
           }
           flush()
           break

@@ -10,7 +10,27 @@ This continuation applies REVIEW.md, "Hard stop from the third review", to the t
 
 Only three findings qualify as H2: selecting the included LaTeX file instead of the manuscript omits authored sections; a citation inside display TeX drops its authored page locator; a linked Markdown image loses its image path and caption. These are the only repairs in this continuation, each with a regression test. The other nine findings preserve the content and concern numbering, reference/format fidelity, or heuristic edge cases; their reproductions are recorded below without changing their implementation.
 
-Implementation and verification are in progress. The two LaTeX regressions have reproduced the losses on the starting head.
+The three H2 losses are repaired:
+
+| Finding | Repair | Regression evidence |
+| --- | --- | --- |
+| 1 · LaTeX archive loses manuscript content | Main-file selection scans real commands while skipping verbatim content. | tests/unit/reader/hard-stop-latex.test.ts: "selects the archive manuscript when an included file prints a literal document class"; deterministic verbatim-documentclass.zip preserves both numbered sections and the literal code. |
+| 4 · Display citation loses its page locator | Returned TeX retains the citation postnote beside the resolved bibliography number. | hard-stop-latex.test.ts: "keeps a citation postnote in display math alongside the resolved bibliography number"; asserts [1, p. 9] and successful KaTeX rendering. |
+| 12 · Linked Markdown image loses image data | Paragraph links lift images into existing figure blocks, retaining image path, caption, alt text, link target and surrounding text. The same loss through emphasis/strong wrappers is covered. | tests/unit/reader/hard-stop-markdown.test.ts: image/caption/destination, fragment links with surrounding text, formatted links, and filtering both destinations through the existing safeLink. |
+
+All three original reproductions were run against 6dad738 and failed before the repairs. The formatted-link reproduction also failed before its fix. Six focused regression tests pass on the completed implementation.
+
+Verification for this continuation:
+
+- npm test -- tests/unit/reader tests/unit/pdf tests/unit/mcp4/pdf-pages.test.ts --maxWorkers 1: 75 tests passed in 10 files, including every existing Reader fixture and the six new regressions.
+- node scripts/ci/lint.mjs: passed (2,781 files).
+- node scripts/v7/check-kit.mjs: passed.
+- git diff --check a0e869360b2a7e3141fb17891d7b1b2f08f3e339: passed.
+- npm run build: passed, including TypeScript, the production Vite build, PWA release checks and all 55 release-asset checks.
+
+Self-review: two rounds by tests_review (GPT-6.2 Sol Max), which wrote none of the implementation or tests and reviewed the complete diff against a0e869. It independently reproduced the three original losses and verified the repairs. No H1–H4 blockers remain. The final round also checked the linked-image formatting and URL filtering delta.
+
+Nothing left in the H1–H4 repair brief. The fourteen exact Harden gaps below are intentionally retained under the hard-stop rule.
 
 ### Verification
 
@@ -43,7 +63,7 @@ Control assigned the following cases to Harden. [OS-L30 triage](https://github.c
 
 The following nine findings from order R-OS-L30-6dad738-1 are also assigned to Harden by the hard-stop rule. File and line locations refer to reviewed head 6dad738. These cases are not repaired by this continuation.
 
-6. **Numbered LaTeX item labels (verdict finding 2; src/reader/doc/latex.ts:734).** In a stock article, reproduce with the following body. Both label targets point to the section heading, and the last reference reads "Section 1" instead of "item 2". Ordinary list contents survive; item-specific reference fidelity is outside this hard-stop repair.
+6. **Numbered LaTeX item labels (verdict finding 2; src/reader/doc/latex.ts:734).** In a stock article with hyperref loaded, reproduce with the following body. Both label targets point to the section heading, and the last reference reads "Section 1" instead of "item 2". Ordinary list contents survive; item-specific reference fidelity is outside this hard-stop repair.
    ~~~tex
    \section{Items}
    \begin{enumerate}

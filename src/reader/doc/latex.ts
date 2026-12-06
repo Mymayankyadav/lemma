@@ -4,7 +4,7 @@ import { theoremKind, theoremNames } from './headings'
 import { inlineTex, MAX_TEX_DEPTH, texInlineCommand, texMacroCommands } from './latex-inline'
 import type { TexFootnote, TexInlineContext } from './latex-inline'
 import { createLatexMath } from './latex-math'
-import { cleanTex, joinTex, splitTex, stripTableRules, TexCursor, verbatimEnvs } from './latex-syntax'
+import { cleanTex, hasDocumentClass, joinTex, splitTex, stripTableRules, TexCursor, verbatimEnvs } from './latex-syntax'
 import { archivePath, imageType } from './paths'
 import type { EquationRow, ReaderBlock, ReaderInline, ReaderSectionKind, TheoremKind } from './types'
 
@@ -168,9 +168,7 @@ function takeLabels(source: string) {
 
 function mainFile(files: ReadonlyMap<string, Uint8Array>, builder: DocumentBuilder) {
   const texFiles = [...files.keys()].filter((path) => /\.(?:tex|ltx|latex)$/i.test(path)).sort()
-  const withClass = texFiles.filter((file) =>
-    /(?:^|[^\\])\\documentclass\s*(?:\[|\{)/.test(cleanTex(decode(files.get(file)!))),
-  )
+  const withClass = texFiles.filter((file) => hasDocumentClass(decode(files.get(file)!)))
   const candidates = withClass.length ? withClass : texFiles
   const order = (file: string) =>
     (file.split('/').length - 1) * 2 + (/^(?:.*\/)?(?:main|paper|article|book)\.tex$/i.test(file) ? 0 : 1)
