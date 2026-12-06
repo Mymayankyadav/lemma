@@ -81,3 +81,13 @@ test('a failed journal write is reported so the phone resends the same signed re
   const {db} = database({recordError:{message:'unavailable'}});
   assert.equal(await recordSafetyAudit(db,owner,authSession,command([codeFill]),filled(),signal),false);
 });
+
+test('a transient approval-key lookup failure asks the phone to resend instead of dropping the event', async () => {
+  const seen = [];
+  const db = {rpc(name,args) {
+    seen.push([name,args]);
+    return Promise.resolve({data:null,error:{message:'unavailable'}});
+  }};
+  assert.equal(await recordSafetyAudit(db,owner,authSession,command([codeFill]),filled(),signal),false);
+  assert.deepEqual(seen.map(([name]) => name),['life_browser_approval_authority']);
+});

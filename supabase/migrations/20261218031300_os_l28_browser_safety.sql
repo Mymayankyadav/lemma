@@ -330,6 +330,8 @@ begin
       where user_id = owner_id;
     -- Turning a fill kind off stops queued and claimed fills before the phone can perform them.
     if target_ref = '_browser_safety' and requested = 'blocked' then
+      -- life_browser_begin checks the switch under this lock; take it so no fill is queued unseen.
+      perform 1 from public.life_policy where user_id = owner_id for update;
       update public.life_device_commands c set cancelled_at = pg_catalog.clock_timestamp()
         where c.user_id = owner_id and c.kind = 'act' and c.status in ('queued','claimed') and exists (
           select 1 from pg_catalog.jsonb_array_elements(c.args->'steps') s(step)

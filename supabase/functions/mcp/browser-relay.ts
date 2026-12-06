@@ -96,7 +96,10 @@ export async function recordSafetyAudit(db: LifeDatabase, owner: string, authSes
       !isObject(observed.payload) || !Array.isArray(observed.payload.audit) || observed.payload.audit.length === 0) return true;
   // An unverifiable proof is never journalled. The stored result stays unreleasable: the relay
   // and life_browser_release check the same proofs before chat sees anything.
-  if (!await verifySafetyApprovals(db,owner,command.correlation_id,command,observed,signal).catch(() => null)) return true;
+  const verified = await verifySafetyApprovals(db,owner,command.correlation_id,command,observed,signal).catch(() => undefined);
+  // A transient key lookup failure must not drop the event: report it so the phone resends.
+  if (verified === undefined) return false;
+  if (!verified) return true;
   const request = db.rpc('life_browser_record_safety',{p_owner:owner,p_auth_session:authSession,p_command:command.command_id});
   const {error} = await (request.abortSignal?.(signal) ?? request);
   return !error;
