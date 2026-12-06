@@ -140,8 +140,9 @@ export function sliderIndex(parameter: Parameter, value: number) {
 
 export function stepSlider(parameter: Parameter, value: number, direction: number) {
   const index = sliderIndex(parameter, value)
-  const evaluatedTick = parameter.min + index * parameter.step
-  const next = nextTickIndex(index, sliderValue(parameter, index), value, direction, evaluatedTick)
+  const next = nextTickIndex(index, sliderValue(parameter, index), value, direction, {
+    range: parameter, step: parameter.step, origin: parameter.min,
+  })
   return sliderValue(parameter, clamp(next, { min: 0, max: parameter.ticks }))
 }
 

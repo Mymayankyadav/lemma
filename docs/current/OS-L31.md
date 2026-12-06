@@ -6,7 +6,7 @@ Use `<ReaderFigure spec={data} />` from `src/reader/figures`. `prepareReaderFigu
 
 The renderer uses an SVG with the spec's title and description. Coordinates increase upward, and optional axes and grid use the same coordinate system as the curves, fixed and movable points, lines, vectors, circles, polygons, filled regions, and plain or KaTeX labels. Native sliders and separately focusable point handles work with arrows. Free points can snap, points on a segment or curve stay on it, and region points stay inside or on the boundary. Chips set named parameters. Play follows one parameter and stops when reduced motion is active. The Reader integration in OS-L33 uses the shared default-off `reader` flag from OS-L29.
 
-Slider and free-point keyboard controls step through integer tick indices, then convert the chosen tick to its decimal value. Free-point snapping uses the same zero-based grid for pointer and keyboard movement.
+Slider and free-point keyboard controls step through integer tick indices, then convert the chosen tick to its decimal value. A value computed by an expression counts as the same tick when the difference is only floating-point roundoff. Free-point snapping uses the same zero-based grid for pointer and keyboard movement.
 
 ### Verification
 

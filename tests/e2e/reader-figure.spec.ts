@@ -122,6 +122,10 @@ test.describe('reader figure kit', () => {
       ['0.47', 'ArrowRight', '0.57', '0.1', '0.17'],
       ['0.28', 'ArrowLeft', '0.13', '0.15', '-0.17'],
       ['0.1+0.2', 'ArrowLeft', '0.2', '0.1', '0', '0.3'],
+      ['0.7-0.4', 'ArrowRight', '0.4', '0.1', '0', '0.3'],
+      ['0.8-0.5', 'ArrowLeft', '0.2', '0.1', '-0.2', '0.3'],
+      ['0.1+0.2-0.3', 'ArrowLeft', '-0.1', '0.1', '-0.1', '5.5511151e-17'],
+      ['0.299', 'ArrowRight', '0.3', '0.1'],
     ]) {
       await page.evaluate(spec => window.showReaderFigure(spec), {
         ...fixtures.valid[2],

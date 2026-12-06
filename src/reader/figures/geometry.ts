@@ -176,18 +176,31 @@ export function tickValue(origin: number, step: number, index: number): number {
   return Number(`${base + BigInt(index) * stride}e${exponent}`)
 }
 
-export function nextTickIndex(index: number, tick: number, value: number, direction: number, evaluatedTick: number): number {
-  // A constant expression may already have produced the binary representation of this tick.
+type TickGrid = { range: Range; step: number; origin?: number }
+
+function isAtTick(value: number, tick: number, index: number, { range, step, origin = 0 }: TickGrid): boolean {
+  if (value === origin + index * step) return true
+  // An expression can reach the same tick through a different sequence of operations.
+  // Limit the roundoff comparison to a tiny fraction of a step.
+  const difference = Math.abs(value - tick)
+  const scale = Math.max(Math.abs(range.min), Math.abs(range.max), step)
+  return difference / step <= 1e-9 && difference / scale <= 2 * Number.EPSILON
+}
+
+export function nextTickIndex(index: number, tick: number, value: number, direction: number, grid: TickGrid): number {
   // If the value is off-grid, the nearest tick may already be in the pressed direction.
-  return value !== evaluatedTick && (tick - value) * direction > 0 ? index : index + direction
+  return (tick - value) * direction > 0 && !isAtTick(value, tick, index, grid) ? index : index + direction
 }
 
 function snapIndexBounds(range: Range, step: number): Range | undefined {
   const first = Math.round(range.min / step)
   const last = Math.round(range.max / step)
   if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last)) return
-  const min = range.min !== first * step && tickValue(0, step, first) < range.min ? first + 1 : first
-  const max = range.max !== last * step && tickValue(0, step, last) > range.max ? last - 1 : last
+  const firstTick = tickValue(0, step, first)
+  const lastTick = tickValue(0, step, last)
+  const grid = { range, step }
+  const min = firstTick < range.min && !isAtTick(range.min, firstTick, first, grid) ? first + 1 : first
+  const max = lastTick > range.max && !isAtTick(range.max, lastTick, last, grid) ? last - 1 : last
   if (min <= max) return { min, max }
 }
 
@@ -206,7 +219,7 @@ export function stepPointAxis(value: number, direction: number, range: Range, sn
   const indices = snapIndexBounds(range, snap)
   if (!indices) return clamp(value + direction * snap, range)
   const index = Math.round(value / snap)
-  const next = nextTickIndex(index, tickValue(0, snap, index), value, direction, index * snap)
+  const next = nextTickIndex(index, tickValue(0, snap, index), value, direction, { range, step: snap })
   const snapped = clamp(tickValue(0, snap, clamp(next, indices)), range)
   // At an edge between grid lines, the nearest snap point may be behind the current point.
   return direction > 0 ? Math.max(value, snapped) : Math.min(value, snapped)

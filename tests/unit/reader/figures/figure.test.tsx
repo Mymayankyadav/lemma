@@ -200,6 +200,20 @@ describe('reader figure contract and renderer', () => {
     expect(stepPointAxis(0.4, -1, { min, max: 0.5 }, 0.1)).toBe(min)
   })
 
+  it('steps past a decimal snap position reached by arithmetic', () => {
+    const range = { min: -1, max: 1 }
+    expect(stepPointAxis(0.7 - 0.4, 1, range, 0.1)).toBe(0.4)
+    expect(stepPointAxis(0.4 - 0.7, -1, range, 0.1)).toBe(-0.4)
+    expect(stepPointAxis(0.1 + 0.2 - 0.3, -1, range, 0.1)).toBe(-0.1)
+    expect(stepPointAxis(0.299, 1, range, 0.1)).toBe(0.3)
+  })
+
+  it('reaches a decimal snap bound evaluated with arithmetic', () => {
+    const range = { min: 0.2, max: 0.7 - 0.4 }
+    expect(stepPointAxis(range.min, 1, range, 0.1)).toBe(range.max)
+    expect(snapToBounds(0.35, range, 0.1)).toBe(range.max)
+  })
+
   it('preserves the other bound parameter when moving a point clipped by the view box', () => {
     const base = fixtures.valid[2]
     const figure = prepare({
