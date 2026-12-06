@@ -24,10 +24,19 @@ Control added the reader entry and progress wiring, the shared optional `ReaderP
 ### Tests run
 
 - `npm run typecheck`, `node scripts/ci/lint.mjs`, `npm run contracts:gen` and the local scope evaluator passed. Contract generation produced no diff.
-- `npm test -- tests/unit/reader tests/unit/repo/migration-versions.test.ts tests/unit/ci/guard-v40.test.ts` passed 680 tests, including the reader entry and account-switch regressions.
-- `node --experimental-transform-types --test tests/node/reader-plan.test.mjs tests/node/reader-plan-data.test.mjs` passed 95 tests with the repository's Marked and KaTeX versions.
+- `npm test` passed 5,502 tests with one skip on the merged checkpoint. After the review fixes, `npm test -- tests/unit/reader tests/unit/repo/migration-versions.test.ts tests/unit/ci/guard-v40.test.ts` passed 681 tests, including the reader entry, account-switch and repeated-Replan regressions.
+- `node --experimental-transform-types --test tests/node/reader-plan.test.mjs tests/node/reader-plan-data.test.mjs` passed 96 tests with the repository's Marked and KaTeX versions.
+- The production build and both Reader Playwright specs passed with the Cloud system Chromium configuration. The 60 cases included the phone and wide two-hour exam flows, saved answers and paragraph links, Reader navigation and independent browser profiles. The Reader view also ran on iPad and desktop.
 - The six reader SQL scripts for access, commands, history, limits, plan reading and structure passed in PGlite 0.5.13. The two-backend concurrency check requires native PostgreSQL and runs in fast-gate.
 
 ### Delivery
 
 Merged `origin/main` at `9e54414e76db5156b34cd4e6e1b577b70d424c35` after OS-L33 merged in PR #2005. The final task diff keeps OS-L33's account-bound progress and fresh-position behavior while adding crash-plan navigation, quick checks and progress. The first twelve independent self-review rounds had 6, 4, 3, 3, 4, 3, 4, 6, 6, 9, 5 and 4 blocking findings fixed with regression coverage. The approved migration and type complete the last round's cross-device reading fix.
+
+Round thirteen found two blockers. Reader navigation now retains the plan through shell remounts and ordinary section and layer changes. Replan stores completed members of a displaced group as finished work, so an independent device can replan again without losing that history. The five navigation cases that failed on the merged checkpoint passed on the final implementation. The repeated-Replan regression reproduced the lost evidence before the fix and passed afterward.
+
+Nothing left.
+
+### Notes for Harden
+
+Opening an ordinary Reader Next link in a new tab starts a fresh reading visit without the plan ID. The quick-check paragraph links carry the plan, block, check and question IDs and have new-tab coverage.
