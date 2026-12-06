@@ -70,3 +70,49 @@ it('filters both destinations of a formatted Markdown image link', async () => {
   ])
   expect(doc.sections[0].blocks[0]).not.toHaveProperty('body')
 })
+
+it('keeps a linked Markdown image and its caption when the entire link is bold', async () => {
+  const source = 'Before **see [![Diagram](picture.png "Caption")](https://example.org) here** after.'
+  const doc = await parseReaderDocument(new File([source], 'bold-image-link.md'))
+
+  expect(doc.sections[0].blocks).toMatchObject([
+    {
+      type: 'paragraph',
+      content: [{ type: 'text', text: 'Before ' }, { type: 'strong', content: [{ type: 'text', text: 'see ' }] }],
+    },
+    {
+      type: 'figure',
+      image: 'picture.png',
+      alt: 'Diagram',
+      caption: [{ type: 'text', text: 'Caption' }],
+      body: [
+        {
+          type: 'strong',
+          content: [{ type: 'link', href: 'https://example.org', content: [{ type: 'text', text: 'Diagram' }] }],
+        },
+      ],
+    },
+    {
+      type: 'paragraph',
+      content: [{ type: 'strong', content: [{ type: 'text', text: ' here' }] }, { type: 'text', text: ' after.' }],
+    },
+  ])
+  expect(doc.warnings).toEqual([])
+})
+
+it('keeps an unlinked Markdown image and its caption inside emphasis', async () => {
+  const source = 'Before *![Diagram](picture.png "Caption")* after.'
+  const doc = await parseReaderDocument(new File([source], 'emphasized-image.md'))
+
+  expect(doc.sections[0].blocks).toMatchObject([
+    { type: 'paragraph', content: [{ type: 'text', text: 'Before ' }] },
+    {
+      type: 'figure',
+      image: 'picture.png',
+      alt: 'Diagram',
+      caption: [{ type: 'text', text: 'Caption' }],
+    },
+    { type: 'paragraph', content: [{ type: 'text', text: ' after.' }] },
+  ])
+  expect(doc.warnings).toEqual([])
+})

@@ -32,6 +32,10 @@ Self-review: two rounds by tests_review (GPT-6.2 Sol Max), which wrote none of t
 
 Nothing left in the H1–H4 repair brief. The fourteen exact Harden gaps below are intentionally retained under the hard-stop rule.
 
+### Reviewer fix · R-OS-L30-db214e2-1
+
+Markdown paragraph images now retain their image path and caption when emphasis surrounds the image or the entire image link. The linked case keeps the destination and surrounding formatted prose. The two regressions in tests/unit/reader/hard-stop-markdown.test.ts cover both placements.
+
 ### Verification
 
 | Requirement | Evidence |

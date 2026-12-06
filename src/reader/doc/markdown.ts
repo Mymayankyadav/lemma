@@ -124,7 +124,9 @@ function* separateDisplays(content: ReaderInline[]): Generator<ReaderInline> {
   }
 }
 
-function* splitLinkedImages(tokens: Token[]): Generator<{ tokens: Token[]; image?: Tokens.Image }> {
+function* splitParagraphImages(
+  tokens: Token[],
+): Generator<{ tokens: Token[]; image?: Tokens.Image; href?: string }> {
   let run: Token[] = []
   for (const token of tokens) {
     if (token.type === 'image') {
@@ -132,13 +134,13 @@ function* splitLinkedImages(tokens: Token[]): Generator<{ tokens: Token[]; image
       const image = token as Tokens.Image
       yield { image, tokens: [{ type: 'text', text: image.text, raw: image.text }] }
       run = []
-    } else if (token.type === 'em' || token.type === 'strong') {
-      const wrapper = token as Tokens.Em | Tokens.Strong
-      for (const part of splitLinkedImages(wrapper.tokens)) {
+    } else if (token.type === 'em' || token.type === 'strong' || token.type === 'link') {
+      const wrapper = token as Tokens.Em | Tokens.Strong | Tokens.Link
+      for (const part of splitParagraphImages(wrapper.tokens)) {
         const wrapped = { ...wrapper, tokens: part.tokens }
         if (part.image) {
           if (run.length) yield { tokens: run }
-          yield { image: part.image, tokens: [wrapped] }
+          yield { image: part.image, tokens: [wrapped], href: wrapper.type === 'link' ? wrapper.href : part.href }
           run = []
         } else run.push(wrapped)
       }
@@ -247,8 +249,7 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
         case 'paragraph':
         case 'text': {
           const item = token as Tokens.Paragraph | Tokens.Text
-          let inline: Token[] = []
-          const flush = () => {
+          const addProse = (tokens: Token[]) => {
             let run: ReaderInline[] = []
             const prose = () => {
               if (run.some((part) => part.type !== 'text' || part.text.trim())) {
@@ -256,45 +257,30 @@ export function buildMarkdown(source: string, builder: DocumentBuilder) {
               }
               run = []
             }
-            for (const part of separateDisplays(inlines(inline))) {
+            for (const part of separateDisplays(inlines(tokens))) {
               if (isDisplayTex(part)) {
                 prose()
                 builder.add({ type: 'equation', tex: part.tex }, parent)
               } else run.push(part)
             }
             prose()
-            inline = []
           }
-          const addImage = (image: Tokens.Image, link?: Pick<Tokens.Link, 'href' | 'tokens'>) => {
-            flush()
-            const href = link && safeLink(link.href)
+          for (const { tokens, image, href } of splitParagraphImages(item.tokens ?? [item])) {
+            if (!image) {
+              addProse(tokens)
+              continue
+            }
             builder.add(
               {
                 type: 'figure',
                 image: safeLink(image.href),
                 caption: textInline(image.title ?? ''),
                 alt: image.text,
-                ...(link && href ? { body: [linkInline(href, inlines(link.tokens))] } : {}),
+                ...(href && safeLink(href) ? { body: inlines(tokens) } : {}),
               },
               parent,
             )
           }
-          for (const part of item.tokens ?? [item]) {
-            if (part.type === 'image') {
-              addImage(part as Tokens.Image)
-              continue
-            }
-            if (part.type !== 'link') {
-              inline.push(part)
-              continue
-            }
-            const link = part as Tokens.Link
-            for (const { tokens, image } of splitLinkedImages(link.tokens)) {
-              if (image) addImage(image, { href: link.href, tokens })
-              else inline.push({ ...link, tokens })
-            }
-          }
-          flush()
           break
         }
         case 'readerDisplay':
