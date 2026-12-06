@@ -1,4 +1,8 @@
 -- Life MCP uses service-role RPCs. OAuth callers never receive Data API table access.
+-- Keep call context in the owner's Inbox row alongside the original proposal payload.
+alter table public.life_proposals
+  add column mcp_context jsonb check (pg_catalog.jsonb_typeof(mcp_context) = 'object');
+
 set search_path = lemma_life, pg_catalog;
 create table mcp_call_details (
   user_id uuid not null,
@@ -167,7 +171,9 @@ returns boolean language sql immutable strict set search_path = '' as $$
     $cue$\m(passwords?|passphrases?|pass[[:space:]-]*codes?|(?:otp|pin)(?:[[:space:]-]*code)?s?|cvv2?s?|cvc2?s?|cids?|$cue$ ||
     $cue$one[[:space:]-]*time[[:space:]-]*(?:password|code|pin)s?|$cue$ ||
     $cue$(?:verification|authentication|confirmation|security|login|sign[[:space:]-]*in|2fa|mfa)[[:space:]-]*codes?|$cue$ ||
-    $cue$codes?[[:space:]-]+(?:to|for)[[:space:]-]+(?:verifying|verify|log[[:space:]-]*in|sign[[:space:]-]*in)|$cue$ ||
+    $cue$codes?[[:space:]-]+(?:to|for)[[:space:]-]+(?:verifying|verify|log[[:space:]-]*in|sign[[:space:]-]*in|$cue$ ||
+    $cue$(?:(?:complete|completing|finish|finishing)[[:space:]-]+)?(?:(?:the|your)[[:space:]-]+)?$cue$ ||
+    $cue$(?:(?:two|2|multi)[[:space:]-]*factor[[:space:]-]+auth(?:entication)?|2fa|mfa))|$cue$ ||
     $cue$card[[:space:]-]*(?:number|details|expiry|expiration)|card[[:space:]-]*holder[[:space:]-]*name)\M$cue$
   )
     or p_text ~ $card$(^|[^[:alnum:]])(?:[0-9][ -]?){12,18}[0-9]($|[^[:alnum:]])$card$
@@ -459,10 +465,10 @@ begin
         when 'propose' then
           proposal_kind := case p_args->>'kind' when 'calendar_block' then 'event' when 'deadline' then 'task'
             when 'source_import' then 'note' else p_args->>'kind' end;
-          insert into public.life_proposals(user_id,kind,title,payload)
+          insert into public.life_proposals(user_id,kind,title,payload,mcp_context)
             values (p_owner,proposal_kind,
               coalesce(nullif(left(btrim(p_args#>>'{payload,title}'),240),''),initcap(replace(p_args->>'kind','_',' '))),
-              p_args->'payload' || jsonb_build_object('lifeProposal',p_args - 'payload'))
+              p_args->'payload',p_args - 'payload')
             returning id into proposal_id;
           outcome := pg_catalog.jsonb_build_object('value',pg_catalog.jsonb_build_object('proposalId',proposal_id,'status','pending'));
       end case;

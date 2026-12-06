@@ -111,25 +111,61 @@ select life_test.ok(pg_temp.mcp('life_get',jsonb_build_object('handle',
 select life_test.ok(result#>'{value,sections}' ? 'calendar' and result#>'{value,phone}' = '{"reachable":false}'::jsonb,
   'context includes the requested sections and the phone reachability field')
   from (select pg_temp.mcp('life_context','{"sections":["activity","calendar"]}') as result) context;
-select life_test.ok(pg_temp.mcp('propose','{"kind":"note","payload":{"title":"Draft note"},"reason":"Review"}')
-  #>>'{value,status}' = 'pending', 'proposals are pending');
 select life_test.ok(pg_temp.mcp('access','{"op":"status"}')#>>'{value,state}' = 'active',
   'client can see its own access status');
+reset role;
+
+create temp table mcp_proposal_call as
+  select gen_random_uuid() as request_key, '{
+    "kind":"collection", "category":"Review", "reason":"Compare samples", "evidence":[{"handle":"activity:fixture"}],
+    "payload":{
+      "title":"Draft collection", "lifeProposal":{"tag":"retain","reason":"Payload rationale"},
+      "mcp_context":{"category":"Payload category"},
+      "columns":[{"name":"Label","key":"label","type":"text"}], "rows":[{"label":"Sample"}]
+    }
+  }'::jsonb as args,null::jsonb as result;
+grant select on mcp_proposal_call to authenticated,service_role;
+grant update (result) on mcp_proposal_call to service_role;
+set local role service_role;
+update mcp_proposal_call set result = pg_temp.mcp('propose',args,request_key);
+select life_test.ok(result#>>'{value,status}' = 'pending', 'proposals are pending') from mcp_proposal_call;
+reset role;
+select life_test.ok((select count(*) from public.life_grant_uses r
+  join lemma_life.mcp_call_details d using(user_id,request_key)
+  where (r.user_id,r.request_key,r.scope,r.decision,d.tool,d.outcome) =
+    (life_test.id('owner'),c.request_key,'life.propose','served','propose','served')) = 1,
+  'the pending proposal has exactly one served call receipt') from mcp_proposal_call c;
 
 set local role authenticated;
+select life_test.claim('owner',true);
+select life_test.ok(not exists (select 1 from public.life_proposals p where p.id = (c.result#>>'{value,proposalId}')::uuid)
+  and not exists (select 1 from public.inbox_items_v i where i.domain = 'life' and i.id = (c.result#>>'{value,proposalId}')::uuid),
+  'OAuth cannot read the stored proposal or its Inbox item') from mcp_proposal_call c;
 select life_test.claim('owner');
+select life_test.ok((select p.payload from public.life_proposals p where p.id = (c.result#>>'{value,proposalId}')::uuid)
+  = c.args->'payload', 'the stored proposal preserves every caller payload key and value') from mcp_proposal_call c;
+select life_test.ok((select i.item->'payload' = c.args->'payload' and i.item->'mcp_context' = c.args - 'payload'
+  from public.inbox_items_v i where i.domain = 'life' and i.id = (c.result#>>'{value,proposalId}')::uuid),
+  'the owner Inbox shows the complete payload and separate MCP call context') from mcp_proposal_call c;
+
 select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
   'resource','life_mail_messages','operation','save','patch',jsonb_build_object(
     'message_key',m.key,'dedupe_key',m.key,'subject',m.subject,'snippet',m.snippet)))->>'status' = 'applied',
   'owner mail writer retains the indexed message')
 from (values
   ('privacy-code','Privacy fixture sign-in 123456','Your verification code is 123456'),
-  ('privacy-parcel','Privacy fixture parcel','Dispatch is on schedule.')) m(key,subject,snippet);
-reset role;
+  ('privacy-mfa','Privacy fixture account notice','Use the following code to complete two-factor authentication: 123456.'),
+  ('privacy-parcel','Privacy fixture parcel','Dispatch is on schedule. Tracking now supports two-factor authentication.')) m(key,subject,snippet);
 select life_test.ok(exists (select 1 from public.life_mail_messages m join public.life_activity_items a using(user_id,dedupe_key)
   where m.user_id = f.owner and m.message_key = 'privacy-code' and m.snippet = 'Your verification code is 123456'
     and a.title = 'Privacy fixture sign-in 123456'), 'private mail and its Activity copy remain stored for the owner')
   from mcp_profile_fixture f;
+select life_test.ok(exists (select 1 from public.life_mail_messages m join public.life_activity_items a using(user_id,dedupe_key)
+  where m.user_id = f.owner and m.message_key = 'privacy-mfa'
+    and m.snippet = 'Use the following code to complete two-factor authentication: 123456.'
+    and a.title = 'Privacy fixture account notice'), 'the owner retains the authentication mail and its linked Activity item')
+  from mcp_profile_fixture f;
+reset role;
 
 insert into public.memories(user_id,title,body,category_id)
   select owner,'Privacy fixture memory',repeat('General notes. ',30) || 'Password: synthetic-memory-secret',memory from mcp_profile_fixture;
@@ -156,16 +192,18 @@ create temp table mcp_privacy_releases (
 );
 insert into mcp_privacy_releases(name,tool,args) values
   ('mail search','life_search','{"query":"Privacy fixture","kinds":["mail"]}'),
+  ('activity search','life_search','{"query":"Privacy fixture","kinds":["activity"]}'),
   ('secret search','life_search','{"query":"123456","kinds":["activity","mail"]}'),
   ('context','life_context','{"sections":["mail","activity","calendar","memory"]}');
 insert into mcp_privacy_releases(name,tool,args)
   select m.message_key,'life_get',jsonb_build_object('handle','mail:' || m.id,'part','summary')
   from public.life_mail_messages m join mcp_profile_fixture f on f.owner = m.user_id
-  where m.message_key in ('privacy-code','privacy-parcel')
+  where m.message_key in ('privacy-code','privacy-mfa','privacy-parcel')
   union all select 'mail body','life_get',jsonb_build_object('handle','mail:' || m.id,'part','body')
   from public.life_mail_messages m join mcp_profile_fixture f on f.owner = m.user_id where m.message_key = 'privacy-parcel'
-  union all select 'linked activity','life_get',jsonb_build_object('handle','activity:' || a.id,'part','summary')
-  from public.life_activity_items a join mcp_profile_fixture f on f.owner = a.user_id where a.dedupe_key = 'privacy-code'
+  union all select a.dedupe_key || ' activity','life_get',jsonb_build_object('handle','activity:' || a.id,'part','summary')
+  from public.life_activity_items a join mcp_profile_fixture f on f.owner = a.user_id
+  where a.dedupe_key in ('privacy-code','privacy-mfa')
   union all select 'memory body','life_get',jsonb_build_object('handle','memory:' || m.id,'part','body')
   from public.memories m join mcp_profile_fixture f on f.owner = m.user_id where m.title = 'Privacy fixture memory'
   union all select 'collection body','life_get',jsonb_build_object('handle','collection:' || c.id,'part','body')
@@ -175,25 +213,32 @@ set local role service_role;
 update mcp_privacy_releases set result = pg_temp.mcp(tool,args,request_key);
 reset role;
 select life_test.ok(jsonb_array_length(result#>'{value,items}') = 1
-  and result#>'{value,items,0}' @> '{"title":"Privacy fixture parcel","snippet":"Dispatch is on schedule."}',
-  'mail search retains ordinary mail and omits the credential-bearing message') from mcp_privacy_releases where name = 'mail search';
+  and result#>'{value,items,0}' @> '{"title":"Privacy fixture parcel","snippet":"Dispatch is on schedule. Tracking now supports two-factor authentication."}',
+  'mail search retains ordinary mail and omits credential-bearing messages') from mcp_privacy_releases where name = 'mail search';
+select life_test.ok(jsonb_array_length(result#>'{value,items}') = 1
+  and result#>>'{value,items,0,title}' = 'Privacy fixture parcel',
+  'Activity search omits mail copies even when their subjects have no credential cue')
+  from mcp_privacy_releases where name = 'activity search';
 select life_test.ok(result#>'{value,items}' = '[]'::jsonb,
-  'search also omits the sensitive subject copied into Activity') from mcp_privacy_releases where name = 'secret search';
+  'search omits codes in mail snippets and sensitive subjects copied into Activity')
+  from mcp_privacy_releases where name = 'secret search';
 select life_test.ok(result#>'{value,sections,mail}' @> '[{"title":"Privacy fixture parcel"}]'
+  and result#>'{value,sections,activity}' @> '[{"title":"Privacy fixture parcel"}]'
   and result#>'{value,sections,calendar}' @> '[{"title":"Privacy fixture calendar"}]'
-  and result::text !~ '(Privacy fixture sign-in 123456|Your verification code is 123456|Privacy fixture meeting PIN|Privacy fixture memory)',
+  and result::text !~ '(Privacy fixture sign-in 123456|Your verification code is 123456|Privacy fixture meeting PIN|Privacy fixture memory)'
+  and result::text !~ '(Privacy fixture account notice|complete two-factor authentication: 123456)',
   'context keeps ordinary items and withholds mail, Activity, calendar and memory credentials')
   from mcp_privacy_releases where name = 'context';
-select life_test.ok(result#>'{value,item}' @> '{"title":"Privacy fixture parcel","snippet":"Dispatch is on schedule."}',
+select life_test.ok(result#>'{value,item}' @> '{"title":"Privacy fixture parcel","snippet":"Dispatch is on schedule. Tracking now supports two-factor authentication."}',
   'mail summary keeps normal text') from mcp_privacy_releases where name = 'privacy-parcel';
 select life_test.ok(result->>'code' = 'needs_phone', 'full mail stays on the phone')
   from mcp_privacy_releases where name = 'mail body';
 select life_test.ok(result->>'code' = 'refused', 'a known handle cannot release a sensitive item')
-  from mcp_privacy_releases where name in ('privacy-code','linked activity','memory body');
+  from mcp_privacy_releases where name in ('privacy-code','privacy-mfa','privacy-code activity','privacy-mfa activity','memory body');
 select life_test.ok(jsonb_array_length(result#>'{value,item,rows}') = 1
   and result#>'{value,item,rows,0}' @> '{"title":"Regular row","data":{"value":"Catalogue sample"}}',
   'collection body keeps ordinary rows and omits sensitive cells') from mcp_privacy_releases where name = 'collection body';
-select life_test.ok((select count(*) from mcp_privacy_releases) = 9 and not exists (
+select life_test.ok((select count(*) from mcp_privacy_releases) = 12 and not exists (
   select 1 from mcp_privacy_releases p where (
     select count(*) from public.life_grant_uses r join lemma_life.mcp_call_details d using(user_id,request_key)
     where (r.user_id,r.request_key,d.tool,d.outcome) = (f.owner,p.request_key,p.tool,coalesce(p.result->>'code','served'))
