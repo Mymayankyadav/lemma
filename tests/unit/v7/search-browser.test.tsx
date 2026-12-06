@@ -2,6 +2,7 @@ import {act} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import SearchSheet from '../../../src/app/v7/SearchSheet';
+import {publishAuth} from '../../../src/data/authBoundary';
 import {ROOM_RECENT_KEY} from '../../../src/ui/v7/room';
 
 const bridge=vi.hoisted(()=>({available:vi.fn<()=>boolean>(),open:vi.fn<(url:string)=>Promise<'opened'|'unsupported'|'failed'>>()}));
@@ -47,6 +48,7 @@ afterEach(async()=>{
  await act(async()=>root.unmount());host.remove();
  window.history.replaceState(null,'',previousUrl);
  localStorage.removeItem(recentKey);localStorage.removeItem(ROOM_RECENT_KEY);
+ publishAuth(null);
 });
 
 describe('OS-L39 · Search Go to',()=>{
@@ -128,5 +130,21 @@ describe('OS-L39 · Search Go to',()=>{
   await press('Enter');
   expect(bridge.open).toHaveBeenCalledTimes(2);
   expect(host.querySelector('[role="alert"]')).toBeNull();
+ });
+
+ it('clears a private browser query and fences its old action when the session changes',async()=>{
+  window.history.replaceState(null,'','?demo=0&flags=browserLinks');
+  publishAuth({id:'owner-a'});
+  await render('https://arxiv.org/owner-a-private-reading');
+  const oldOption=browserRow()!;
+  await act(async()=>{
+   publishAuth({id:'owner-b'});
+   // The previous result can remain connected until React commits the new session.
+   expect(oldOption.isConnected).toBe(true);
+   oldOption.click();
+  });
+  expect(bridge.open).not.toHaveBeenCalled();
+  expect(field().value).toBe('');
+  expect(browserRow()).toBeUndefined();
  });
 });

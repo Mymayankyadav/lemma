@@ -29,6 +29,23 @@ export async function all(c: Context, table: string, select = '*'): Promise<any[
   if (error) throw new Error(error.message);
   return data || [];
 }
+/** Walk an owner table by its immutable id, so rows removed before the cursor cannot shift a page. */
+export async function paged(c:Context,table:string,select='*',filter?:(query:any)=>any):Promise<any[]>{
+  const rows:any[]=[],pageSize=500;
+  let after:string|undefined;
+  for(;;){
+    let query=scoped(c,table,select);if(filter)query=filter(query);
+    if(after!==undefined)query=query.gt('id',after);
+    const {data,error}=await query.order('id').limit(pageSize);
+    if(error)throw Error(error.message);
+    const page=data??[];rows.push(...page);
+    if(page.length<pageSize)return rows;
+    const next=page[page.length-1].id,cursor=String(next);
+    if((typeof next!=='string'&&!Number.isSafeInteger(next))||!cursor||cursor===after)
+      throw Error('The '+table+' read page did not advance');
+    after=cursor;
+  }
+}
 export async function insert(c: Context, table: string, values: Record<string, unknown>): Promise<any> {
   if(c.batch){const row={id:crypto.randomUUID(),...values,user_id:c.userId}; c.batch.push({op:'insert',table,values:row});return row;}
   const {data, error} = await c.db.from(table).insert({...values, user_id: c.userId}).select().single();

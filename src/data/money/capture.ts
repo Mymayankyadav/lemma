@@ -5,17 +5,26 @@ import { onAccountChange } from '../authBoundary';
 export type MoneyCaptureRoute = '/money/ask' | '/money/log' | '/money/supplies/add';
 type CaptureDraft = { text: string; route: MoneyCaptureRoute };
 let captureDraft: CaptureDraft | null = null;
+let sharedDrafts: { draft: CaptureDraft; isCurrent: () => boolean }[] = [];
 
 export function setMoneyCaptureText(text: string, route: MoneyCaptureRoute = '/money/ask'): void {
   captureDraft = { text: cleanMoneyText(text, 500), route };
 }
+export function queueMoneyCaptureText(text: string, isCurrent: () => boolean): void {
+  sharedDrafts.push({ draft: { text: cleanMoneyText(text, 500), route: '/money/ask' }, isCurrent });
+}
 export function readMoneyCaptureDraft(route: MoneyCaptureRoute): CaptureDraft | null {
-  return captureDraft?.route === route ? captureDraft : null;
+  if (captureDraft?.route === route) return captureDraft;
+  return sharedDrafts.find(share => share.draft.route === route && share.isCurrent())?.draft ?? null;
 }
 export function clearMoneyCaptureDraft(draft: CaptureDraft | null): void {
   if (draft && captureDraft === draft) captureDraft = null;
+  if (draft) sharedDrafts = sharedDrafts.filter(share => share.draft !== draft && share.isCurrent());
 }
-onAccountChange(() => { captureDraft = null; });
+onAccountChange(() => {
+  captureDraft = null;
+  sharedDrafts = sharedDrafts.filter(share => share.isCurrent());
+});
 export interface MoneyCapture {
   amountMinor: number | null; accountId: string | null; categoryId: string | null;
   valueOn: string; noteText: string; income: boolean; warnings: string[];

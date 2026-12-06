@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {fingerprint,legacyFingerprint,priorB,updateB,uncalibrated,templateItem,normalizeProfile,coreLevels,draftProfile} from '../../../supabase/functions/_shared/adaptive/items.ts';
+import {fingerprint,pairFingerprint,legacyFingerprint,priorB,updateB,uncalibrated,templateItem,normalizeProfile,coreLevels,draftProfile} from '../../../supabase/functions/_shared/adaptive/items.ts';
 import {buildDigest,renderDigest,type EvidenceFact} from '../../../supabase/functions/_shared/adaptive/digest.ts';
 import {readFileSync,readdirSync,statSync} from 'node:fs';
 import {join} from 'node:path';
@@ -11,18 +11,39 @@ let n=0;
 const ev=(p:Partial<EvidenceFact>={}):EvidenceFact=>({id:'e'+(++n),at:1e12+n*1000,day:'2026-11-16',concept_id:'c',level:'use',role:'primary',outcome:'pass',hint_level:0,novelty:'novel',...p});
 
 describe('items (§10)',()=>{
-  it('fingerprint ignores case, spacing and LaTeX delimiters but not content',()=>{
-    expect(fingerprint('Prove that  $f$ is continuous.')).toBe(fingerprint('prove that f is continuous'));
-    expect(fingerprint('Prove f is continuous')).not.toBe(fingerprint('Prove f is open'));
+  it('strong fingerprint ignores whitespace while preserving mathematical case and notation',async()=>{
+    const continuous=await fingerprint('Prove that $f$ is continuous.');
+    expect(await fingerprint('Prove that  $f$ is continuous.')).toBe(continuous);
+    expect(await fingerprint('Prove that $F$ is continuous.')).not.toBe(continuous);
+    expect(await fingerprint('Is zero in [0,1]?')).not.toBe(await fingerprint('Is zero in (0,1)?'));
+    expect(await fingerprint('Prove f is continuous')).not.toBe(await fingerprint('Prove f is open'));
+  });
+  it('distinguishes two determinant prompts that collided under the previous hash',async()=>{
+    const first=await fingerprint('Find the determinant of [[62804,2],[17,26180]]');
+    const second=await fingerprint('Find the determinant of [[24180,2],[17,50724]]');
+    expect(first).not.toBe(second);
+    expect(first).toMatch(/^v3-[0-9a-f]{36}$/);
+  });
+  it('strong identity uses BUG1812 pair overrides without folding mathematical case or punctuation',async()=>{
+    const pairs=[['Is zero in [0,1]?','Is zero in (0,1)?'],
+      ['Is the interval vector [0,1] bounded?','Is the interval vector (0,1) bounded?'],
+      ['Evaluate f(x,y).','Evaluate F(x,y).'],['Evaluate $1.2$.','Evaluate $1,2$.']];
+    for(const [left,right] of pairs) expect(await fingerprint(left)).not.toBe(await fingerprint(right));
+    for(const word of ['vector','point','coordinate','coordinates','list','tuple','pair','sequence','matrix']){
+      expect(await fingerprint(`Use the ${word} [3,4].`)).toBe(await fingerprint(`Use the ${word} (3,4).`));
+    }
+    expect(await fingerprint('Is zero in [0,1]?')).toBe(await fingerprint(String.raw`Is zero in $\left[ 0,\,1\right]$?`));
+    expect(await fingerprint('Is zero in [f(0),g(1)]?')).toBe(await fingerprint('Is zero in (f(0),g(1)]?'));
+    expect(await fingerprint('Evaluate é(x,y).')).toBe(await fingerprint('Evaluate e\u0301(x,y).'));
   });
   it('ignores enclosing brackets when their contents include a square or round group',()=>{
     const closed='Is zero in [f(0),g(1)]?';
     const halfOpen='Is zero in (f(0),g(1)]?';
     const key=legacyFingerprint(closed);
-    expect(fingerprint(closed)).toBe(key);
-    expect(fingerprint(halfOpen)).toBe(key);
-    expect(fingerprint(String.raw` Is zero in $\left[ f(0),\, g(1) \right]$. `)).toBe(key);
-    expect(fingerprint(String.raw`Is zero in $\left(\, f(0), g(1)\, \right]$?`)).toBe(key);
+    expect(pairFingerprint(closed)).toBe(key);
+    expect(pairFingerprint(halfOpen)).toBe(key);
+    expect(pairFingerprint(String.raw` Is zero in $\left[ f(0),\, g(1) \right]$. `)).toBe(key);
+    expect(pairFingerprint(String.raw`Is zero in $\left(\, f(0), g(1)\, \right]$?`)).toBe(key);
   });
   it('carries exact stored fingerprints when adding a written pair shape',()=>{
     const examples: [prompt: string, stored: string, shaped?: true][]=[
@@ -49,13 +70,13 @@ describe('items (§10)',()=>{
     ];
     for(const [prompt,stored,shaped] of examples){
       expect(legacyFingerprint(prompt)).toBe(stored);
-      if(shaped) expect(fingerprint(prompt)).toMatch(new RegExp('^v2-'+stored+'-[a-z0-9]+-[a-z0-9]+$'));
-      else expect(fingerprint(prompt)).toBe(stored);
+      if(shaped) expect(pairFingerprint(prompt)).toMatch(new RegExp('^v2-'+stored+'-[a-z0-9]+-[a-z0-9]+$'));
+      else expect(pairFingerprint(prompt)).toBe(stored);
     }
   });
   it('carries the exact stored fingerprint for all four written pair shapes',()=>{
     const forms=['[0,1]','(0,1)','[0,1)','(0,1]'];
-    const keys=forms.map(form=>fingerprint('Is zero in '+form+'?'));
+    const keys=forms.map(form=>pairFingerprint('Is zero in '+form+'?'));
     expect(legacyFingerprint('Is zero in [0,1]?')).toBe('e-lmljmr');
     for(const key of keys) expect(key).toMatch(/^v2-e-lmljmr-[a-z0-9]+-[a-z0-9]+$/);
     expect(new Set(keys).size).toBe(forms.length);
@@ -70,51 +91,51 @@ describe('items (§10)',()=>{
     String.raw`0, \infty`,
     String.raw`0, \text{positive infinity}`,
   ])('keeps written pair brackets with endpoints %s',endpoints=>{
-    expect(fingerprint(`Is zero in $[${endpoints})$?`)).not.toBe(fingerprint(`Is zero in $(${endpoints})$?`));
+    expect(pairFingerprint(`Is zero in $[${endpoints})$?`)).not.toBe(pairFingerprint(`Is zero in $(${endpoints})$?`));
   });
   it('counts top-level commas outside literal curly braces',()=>{
     const endpoint=String.raw`\max\{0,-1\}`;
     const closed='Is zero in $['+endpoint+',1]$?';
     const open='Is zero in $('+endpoint+',1)$?';
-    expect(fingerprint(closed)).not.toBe(fingerprint(open));
+    expect(pairFingerprint(closed)).not.toBe(pairFingerprint(open));
 
     const namedEndpoint=String.raw`\max\lbrace 0,-1\rbrace`;
     const namedClosed='Is zero in $['+namedEndpoint+',1]$?';
     const namedOpen='Is zero in $('+namedEndpoint+',1)$?';
-    expect(fingerprint(namedClosed)).toBe(legacyFingerprint(namedClosed));
-    expect(fingerprint(namedOpen)).toBe(legacyFingerprint(namedClosed));
+    expect(pairFingerprint(namedClosed)).toBe(legacyFingerprint(namedClosed));
+    expect(pairFingerprint(namedOpen)).toBe(legacyFingerprint(namedClosed));
   });
   it('keeps written pair brackets without a prose cue',()=>{
-    expect(fingerprint('Prove that [0,1] is compact.')).not.toBe(fingerprint('Prove that (0,1) is compact.'));
+    expect(pairFingerprint('Prove that [0,1] is compact.')).not.toBe(pairFingerprint('Prove that (0,1) is compact.'));
   });
   it('keeps written pair brackets after text whose lowercase form expands',()=>{
     const forms=['[0,1]','(0,1)','[0,1)','(0,1]'];
-    expect(new Set(forms.map(form=>fingerprint('İ. Is zero in '+form+'?'))).size).toBe(forms.length);
+    expect(new Set(forms.map(form=>pairFingerprint('İ. Is zero in '+form+'?'))).size).toBe(forms.length);
   });
   it('keeps the shape of each pair in prompts with several pairs',()=>{
-    const closed=fingerprint('Compare the intervals (0,1), [2,3].');
-    expect(fingerprint('Compare the intervals (0,1) [2,3].')).toBe(closed);
-    expect(fingerprint('Compare the intervals (0,1) (2,3).')).not.toBe(closed);
+    const closed=pairFingerprint('Compare the intervals (0,1), [2,3].');
+    expect(pairFingerprint('Compare the intervals (0,1) [2,3].')).toBe(closed);
+    expect(pairFingerprint('Compare the intervals (0,1) (2,3).')).not.toBe(closed);
     const compare='Compare the intervals [0,1] ';
-    expect(fingerprint(compare+'[square root of two, positive infinity)')).not.toBe(
-      fingerprint(compare+'(square root of two, positive infinity)'),
+    expect(pairFingerprint(compare+'[square root of two, positive infinity)')).not.toBe(
+      pairFingerprint(compare+'(square root of two, positive infinity)'),
     );
-    expect(fingerprint(compare+'[show work, please]')).not.toBe(fingerprint(compare+'(show work, please)'));
+    expect(pairFingerprint(compare+'[show work, please]')).not.toBe(pairFingerprint(compare+'(show work, please)'));
   });
   it('applies the same pair rule to headings and instructions',()=>{
-    expect(fingerprint('[Exercise 5] Evaluate $f(2)$.')).toBe(fingerprint('Exercise 5: Evaluate $f(2)$.'));
-    expect(fingerprint('Calculate x. (Show your work.)')).toBe(fingerprint('Calculate x. Show your work.'));
-    expect(fingerprint('[Exercise 5, part B] Evaluate $f(2)$.')).not.toBe(fingerprint('Exercise 5, part B: Evaluate $f(2)$.'));
-    expect(fingerprint('[Exercise 5, part B (optional)] Evaluate $f(2)$.')).toBe(fingerprint('Exercise 5, part B (optional): Evaluate $f(2)$.'));
-    expect(fingerprint('Calculate x. (Show your work, please.)')).not.toBe(fingerprint('Calculate x. Show your work, please.'));
+    expect(pairFingerprint('[Exercise 5] Evaluate $f(2)$.')).toBe(pairFingerprint('Exercise 5: Evaluate $f(2)$.'));
+    expect(pairFingerprint('Calculate x. (Show your work.)')).toBe(pairFingerprint('Calculate x. Show your work.'));
+    expect(pairFingerprint('[Exercise 5, part B] Evaluate $f(2)$.')).not.toBe(pairFingerprint('Exercise 5, part B: Evaluate $f(2)$.'));
+    expect(pairFingerprint('[Exercise 5, part B (optional)] Evaluate $f(2)$.')).toBe(pairFingerprint('Exercise 5, part B (optional): Evaluate $f(2)$.'));
+    expect(pairFingerprint('Calculate x. (Show your work, please.)')).not.toBe(pairFingerprint('Calculate x. Show your work, please.'));
     const heading='What is in [chapter one, example two]?';
-    expect(fingerprint(heading)).not.toBe(legacyFingerprint(heading));
+    expect(pairFingerprint(heading)).not.toBe(legacyFingerprint(heading));
   });
   it('keeps the legacy key for groups without exactly one top-level comma',()=>{
     const forms=['[0,5; 1,5]','(0,5; 1,5)','[0,5; 1,5)','(0,5; 1,5]','[0;1]','(0;1)'];
     for(const form of forms){
       const prompt='Is 0,5 in '+form+'?';
-      expect(fingerprint(prompt)).toBe(legacyFingerprint(prompt));
+      expect(pairFingerprint(prompt)).toBe(legacyFingerprint(prompt));
     }
   });
   it('keeps the legacy key when one written pair bracket is missing',()=>{
@@ -124,20 +145,20 @@ describe('items (§10)',()=>{
       String.raw`Is zero in $\left\lbrack 0,1\right]$?`,
       String.raw`Is zero in $\left\lbrack 0,1\right)$?`,
     ];
-    for(const prompt of prompts) expect(fingerprint(prompt)).toBe(legacyFingerprint(prompt));
+    for(const prompt of prompts) expect(pairFingerprint(prompt)).toBe(legacyFingerprint(prompt));
   });
   it('keeps pair keys across membership and layout formatting',()=>{
-    expect(fingerprint('Is zero in[0,1]?')).toBe(fingerprint('Is zero in [0,1]?'));
-    const closed=fingerprint(String.raw`Is $0\in\left[0,1\right]$?`);
-    const open=fingerprint(String.raw`Is $0\in\left(0,1\right)$?`);
+    expect(pairFingerprint('Is zero in[0,1]?')).toBe(pairFingerprint('Is zero in [0,1]?'));
+    const closed=pairFingerprint(String.raw`Is $0\in\left[0,1\right]$?`);
+    const open=pairFingerprint(String.raw`Is $0\in\left(0,1\right)$?`);
     expect(closed).not.toBe(open);
-    expect(fingerprint(String.raw`Is $0\in\quad \left[0,1\right]$?`)).toBe(closed);
-    expect(fingerprint(String.raw`Is $0\in\quad (0,1)$?`)).toBe(open);
-    expect(fingerprint(String.raw`Is $0\in\left[0,\;1\right]$?`)).toBe(closed);
-    expect(fingerprint('Is 0 ∈ t [0,1]?')).toBe(fingerprint('Is 0 ∈ t[0,1]?'));
+    expect(pairFingerprint(String.raw`Is $0\in\quad \left[0,1\right]$?`)).toBe(closed);
+    expect(pairFingerprint(String.raw`Is $0\in\quad (0,1)$?`)).toBe(open);
+    expect(pairFingerprint(String.raw`Is $0\in\left[0,\;1\right]$?`)).toBe(closed);
+    expect(pairFingerprint('Is 0 ∈ t [0,1]?')).toBe(pairFingerprint('Is 0 ∈ t[0,1]?'));
   });
   it.each([String.raw`\in\qquad`,String.raw`\text{ in }`])('separates written pair brackets after %s',membership=>{
-    expect(fingerprint('Is $0'+membership+' [0,1]$?')).not.toBe(fingerprint('Is $0'+membership+' (0,1)$?'));
+    expect(pairFingerprint('Is $0'+membership+' [0,1]$?')).not.toBe(pairFingerprint('Is $0'+membership+' (0,1)$?'));
   });
   it('prior difficulty: 1–5 maps to −2…+2; defaults by origin',()=>{
     expect([1,2,3,4,5].map(e=>priorB('source_exercise','use',e))).toEqual([-2,-1,0,1,2]);

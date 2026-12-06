@@ -36,7 +36,9 @@ export function printedPageLabels(label: string): string[] {
     label.padStart(label.length + i, '0'));
 }
 export function normalizedFront(s: string): string {
-  return s.toLowerCase().replace(/[$\\]/g,'').replace(/\s+/g,' ').trim();
+  // Mathematical case and notation can change the answer. Only normalize
+  // canonical Unicode and whitespace before deciding to discard a duplicate.
+  return s.normalize('NFC').replace(/\s+/g,' ').trim();
 }
 /** PDF indexes are one-based integers; source labels may also be roman. */
 export function validPdfPageIndex(value:string):boolean{
