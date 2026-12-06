@@ -16,6 +16,8 @@ import {surfaceBetaEnabled} from './app/surfaceBetaPreference';
 export const FLAG_DEFAULTS = {
   /** OS-L29: Reader is available to Beta testing devices as reader surfaces land. */
   reader: false,
+  /** OS-L39: workspace links and Search can open the Android browser on Beta testing devices. */
+  browserLinks: false,
   /** N261: Money is Build work. Each capability needs its own release qualification. */
   money: false,
   moneySupplies: false,
@@ -98,7 +100,7 @@ export const FLAG_DEFAULTS = {
   oauthConsent: false,
 } as const satisfies Record<string, boolean>;
 /** Beta testing devices get features in Build. */
-const betaDefaults = {...FLAG_DEFAULTS, reader:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true};
+const betaDefaults = {...FLAG_DEFAULTS, reader:true, browserLinks:true, money:true, moneySupplies:true, moneyInvest:true, moneyChat:true, moneyAdvanced:true, moneyExecute:true, captureMenu:true, oauthConsent:true};
 
 export type FlagName = keyof typeof FLAG_DEFAULTS;
 
