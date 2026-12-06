@@ -23,7 +23,7 @@ create table public.life_collections (
 create table public.life_collection_rows (
   user_id uuid not null references auth.users(id) on delete cascade,
   collection_id uuid not null,
-  position integer not null check (position between 1 and 200),
+  position integer not null check (position between 1 and 500),
   title text check (char_length(btrim(title)) between 1 and 240),
   url text check (url is null or (char_length(url) <= 2048
     and url ~ '^https?://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$')),
@@ -86,7 +86,7 @@ begin
   if proposal.status <> 'pending' or pg_catalog.jsonb_typeof(rows) is distinct from 'array' then
     raise exception 'Invalid collection proposal' using errcode = '22023';
   end if;
-  if pg_catalog.jsonb_array_length(rows) not between 1 and 200 or exists (
+  if pg_catalog.jsonb_array_length(rows) not between 1 and 500 or exists (
     select 1 from pg_catalog.jsonb_array_elements(rows) as r(value)
     where pg_catalog.jsonb_typeof(r.value) is distinct from 'object'
   ) then
