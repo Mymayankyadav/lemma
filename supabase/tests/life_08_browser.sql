@@ -234,10 +234,24 @@ select life_test.denies(format($sql$
   insert into public.life_device_commands(user_id,device_id,generation,session_id,grant_id,correlation_id,
     protocol_version,kind,args,expires_at)
   values (life_test.id('owner'),%L,0,%L,%L,'invalid-lookup-command',%s,%L,'{}',%L)
-$sql$,:'owner_device_id',:'lookup_session_id',grant_id,protocol_version,kind,:'lookup_expires_at'),expected)
-from (values (:'lookup_grant_id',1,'lookup','23514'),(:'lookup_grant_id',2,'snapshot','23514'),
-  (:'lookup_grant_id',3,'lookup','23514'),(:'wrong_lookup_grant_id',2,'lookup','42501'))
-  as invalid(grant_id,protocol_version,kind,expected);
+$sql$,:'owner_device_id',session_id,grant_id,protocol_version,kind,:'lookup_expires_at'),expected)
+from (values
+  (:'lookup_session_id',:'lookup_grant_id',1,'lookup','23514'),
+  (:'attached_scope_session_id',:'matching_grant_id',2,'snapshot','23514'),
+  (:'lookup_session_id',:'lookup_grant_id',3,'lookup','23514'),
+  (:'lookup_session_id',:'wrong_lookup_grant_id',2,'lookup','42501'),
+  (:'lookup_session_id',null,2,'lookup','42501'),
+  (:'lookup_session_id',:'matching_grant_id',2,'lookup','42501'),
+  (:'attached_scope_session_id',:'lookup_grant_id',2,'lookup','42501'),
+  (:'attached_scope_session_id',:'lookup_grant_id',1,'snapshot','42501'),
+  (:'lookup_session_id',:'matching_grant_id',1,'snapshot','42501')
+) as invalid(session_id,grant_id,protocol_version,kind,expected);
+update public.life_browser_sessions set state = 'paused' where id = :'lookup_session_id';
+select life_test.denies(format($sql$
+  insert into public.life_device_commands(user_id,device_id,generation,session_id,grant_id,correlation_id,
+    protocol_version,kind,args,expires_at)
+  values (life_test.id('owner'),%L,0,%L,%L,'paused-lookup-command',2,'lookup','{}',%L)
+$sql$,:'owner_device_id',:'lookup_session_id',:'lookup_grant_id',:'lookup_expires_at'));
 rollback to savepoint lookup_command_contract;
 release savepoint lookup_command_contract;
 

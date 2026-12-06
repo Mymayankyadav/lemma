@@ -353,6 +353,8 @@ begin
         (new.user_id,new.device_id,new.device_key_id,new.generation,new.session_id)
       and s.ended_at is null and s.expires_at > pg_catalog.clock_timestamp()
       and s.expires_at >= new.expires_at
+      and (s.mode = 'lookup') = (new.kind = 'lookup')
+      and (new.kind <> 'lookup' or s.state = 'active')
       and (new.grant_id is null or exists (
         select 1 from public.life_grants g where (g.user_id,g.id,g.client_id) = (s.user_id,new.grant_id,s.client_id)
       )) for share;
