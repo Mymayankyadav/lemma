@@ -412,7 +412,7 @@ savepoint lookup_origin_edit;
 set local role authenticated;
 select life_test.claim('security-fixture');
 select life_test.denies($sql$select public.life_command(jsonb_build_object('operationId',gen_random_uuid(),'resource','life_sites',
-  'operation','save','id',site_id,'patch','{"origin":"https://changed.fixture.invalid"}'::jsonb)) from lookup_test$sql$,'23505');
+  'operation','save','id',site_id,'patch','{"origin":"https://changed.fixture.invalid","label":"Sample shop"}'::jsonb)) from lookup_test$sql$,'23505');
 set local role service_role;
 select life_test.ok(pg_temp.lookup_begin('sample-shop') ? 'taskId',
   'the owner cannot change a connection origin in place; a rejected edit preserves its registered recipe');
