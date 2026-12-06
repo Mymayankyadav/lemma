@@ -169,6 +169,15 @@ describe('Life source fixtures', () => {
   });
 
   it.each([
+    ['Account update', 'Sign in with the code xkpfzr.', 'xkpfzr'],
+    ['Account update', 'Use xkpfzr to sign in to your account.', 'xkpfzr'],
+    ['Account update', 'Use xkp fzr to sign in to your account.', 'xkp fzr'],
+    ['Account update', 'Sign in with the code xkp fzr.', 'xkp fzr'],
+    ['Account update', 'Your code is xkp fzr. Use it to sign in.', 'xkp fzr'],
+    ['Account update', 'Your code is “to in at”.', 'to in at'],
+    ['Account update', 'Use this six-letter code to log in: abcfgh.', 'abcfgh'],
+    ['Account update', 'To sign in, enter abc def.', 'abc def'],
+    ['Account update', 'Enter abc-def to sign in.', 'abc-def'],
     ['Workspace notice', 'Your sign-in verification token is 482639.', '482639'],
     ['Workspace notice', 'Use this 6-digit code to log in: 482639.', '482639'],
     ['Account update', 'Your 2-step verification number is 481726. It will expire in 10 minutes.', '481726'],
@@ -229,6 +238,161 @@ describe('Life source fixtures', () => {
     expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '', mail: {important: false}});
     expect(JSON.stringify(item)).not.toContain(credential);
     expect(redactMail(snippet)).not.toContain(credential);
+  });
+
+  it.each(['xkpfzr', 'XmPqR', 'bvt', 'éclzt', 'br-kln', 'az.dev', 'xkp fzr', 'qz mn pv', 'écl zrt', 'b7t z2n'])(
+    'protects literal authentication values independently of casing or grouping: %s', credential => {
+      for (const [subject, snippet] of [
+        ['Account update', 'Use ' + credential + ' in the app to sign in.'],
+        ['Account update', 'To sign in, enter the code ' + credential + '.'],
+        ['Account update', 'Sign in with the code ' + credential + ', then close this message.'],
+        ['Account update', 'To sign in, enter ' + credential + ' before the timer expires.'],
+        ['Account update', 'Your access token is ' + credential + ', valid for ten minutes.'],
+        ['Account update', credential + ' is your authorization token.'],
+        ['Your authorization token', credential + '. It expires in 10 minutes.'],
+        ['Sign in to your account', 'Enter ' + credential + '. It expires in ten minutes.'],
+        ['Sign in required', 'Enter ' + credential + ' before it expires.'],
+      ]) {
+        const item = indexGmail({id: 'fixture-alphabetic-credential', internalDate: String(fixedNow.getTime()),
+          labelIds: ['IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+        expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '',
+          mail: {sender: 'Gmail', important: false}});
+        expect(item?.event).toBeUndefined();
+        expect(item?.at).toBeUndefined();
+        expect(JSON.stringify(item)).not.toContain(credential);
+        if (subject === 'Account update') expect(redactMail(snippet)).toBe('[security code]');
+      }
+    });
+
+  it.each([
+    'Use your phone to sign in to your account.',
+    'Sign in with your school account.',
+    'Sign in with school account.',
+    'Use text message to sign in.',
+    'Use phone verification to sign in.',
+    'Sign in with a hardware key.',
+    'Sign in with authenticator app.',
+    'Sign in with GOOGLE.',
+    'Use SSO to sign in.',
+    'Log in with your 2FA app.',
+    'Sign in with the code we sent.',
+    'Sign in with the code you received.',
+    'Sign in with the code shown on your phone.',
+    'Sign in with your access token.',
+    'Your access token is available.',
+    'Your refresh token is active today.',
+    'Your access token is ready now.',
+    'Your access token must remain secret.',
+    'Find the multifactor authentication number in your profile.',
+    'Here is your code.',
+    'Below is your access token.',
+    'Sign in with school account, then close this message.',
+    'Sign in with the code you received, then close this message.',
+    'Sign in with the code before the timer expires.',
+    'To sign in, enter your username before the timer expires.',
+    'To sign in, enter full name before the timer expires.',
+    'To sign in, enter email address before it expires.',
+    'To sign in, enter date of birth before the timer expires.',
+  ])('preserves sign-in methods and value-free references: %s', prefix => {
+    const snippet = prefix + ' Seminar December 8, 2026 at 16:00.';
+    const item = indexGmail({id: 'fixture-authentication-method', internalDate: String(fixedNow.getTime()),
+      labelIds: ['IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: 'Account update'}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'seminar', summary: snippet, mail: {important: true},
+      event: {date: '2026-12-08', time: '16:00'}});
+    expect(redactMail(snippet)).toBe(snippet);
+  });
+
+  it.each(['Use your phone.', 'Use the authenticator.', 'Use Google.', 'Enter this in the app.'])(
+    'keeps a subject-bound method visible without mistaking it for a literal: %s', prefix => {
+      const snippet = prefix + ' Seminar December 8, 2026 at 16:00.';
+      const item = indexGmail({id: 'fixture-subject-method', internalDate: String(fixedNow.getTime()),
+        labelIds: ['IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: 'Sign in to your account'}]}}, fixedNow);
+      expect(item).toMatchObject({kind: 'seminar', summary: snippet, mail: {important: true},
+        event: {date: '2026-12-08', time: '16:00'}});
+    });
+
+  it.each([
+    'https://accounts.example.invalid/magic?token=ABC482TOKEN',
+    'https://accounts.example.invalid/l/mczqhd',
+    'https://auth.example.invalid/#access_token=qtzN7p',
+  ])('suppresses credential-bearing sign-in links in every URL component: %s', link => {
+    for (const snippet of [
+      'Use this link to sign in: ' + link + '.',
+      'Follow the following URL to log into your account:\n' + link,
+      'To sign in, click ' + link + '.',
+      'Sign in using this link: ' + link + '.',
+      'Open ' + link + ' in your browser to sign in.',
+      'Your sign-in link is below.\n' + link,
+      'Account verification URL: ' + link + '.',
+      link + ' — your sign-in link.',
+    ]) {
+      const item = indexGmail({id: 'fixture-sign-in-link', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+        snippet, payload: {headers: [{name: 'Subject', value: 'Account update'}]}}, fixedNow);
+      expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '',
+        mail: {sender: 'Gmail', important: false}});
+      expect(item?.event).toBeUndefined();
+      expect(item?.at).toBeUndefined();
+      expect(JSON.stringify(item)).not.toContain(link);
+      expect(redactMail(snippet)).toBe('[security code]');
+    }
+    for (const subject of ['Sign in to your work account', 'Sign-in required', 'Magic link', 'Your sign-in link']) {
+      for (const snippet of [link, link + '. This link expires in 10 minutes.', 'Follow this link:\n' + link]) {
+        const item = indexGmail({id: 'fixture-subject-link', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+          snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+        expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '', mail: {important: false}});
+        expect(JSON.stringify(item)).not.toContain(link);
+      }
+    }
+  });
+
+  it.each([
+    'Read https://library.example.invalid/notes?week=8. Sign in to RSVP.',
+    'Open https://library.example.invalid/notes. To sign in, use your school account.',
+    'Use https://library.example.invalid/notes to find the reading. Sign in to RSVP.',
+    'Read https://library.example.invalid/notes?token=public-example. Sign in to RSVP.',
+    'Sign in to RSVP. Read https://library.example.invalid/notes#reading.',
+    'Your sign-in link will appear in Settings. Read https://library.example.invalid/notes.',
+    'Public link: https://library.example.invalid/notes.\nSign in to RSVP.',
+    'Sign in to RSVP:\nReading https://library.example.invalid/notes.',
+    'Sign in to your account; the worksheet is https://library.example.invalid/notes.',
+  ])('preserves public reading links beside independent sign-in reminders: %s', prefix => {
+    const snippet = prefix + ' Seminar December 8, 2026 at 16:00.';
+    const item = indexGmail({id: 'fixture-public-link', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+      snippet, payload: {headers: [{name: 'Subject', value: 'Calendar reminder'}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'seminar', summary: snippet.replace(/\s+/g, ' '), mail: {important: true},
+      event: {date: '2026-12-08', time: '16:00'}});
+    expect(redactMail(snippet)).toBe(item?.summary);
+  });
+
+  it.each([
+    ['The seminar is at 18 Orchard Gardens on December 8, 2026 at 4 pm.', '18 Orchard Gardens'],
+    ['The seminar is at 18 orchard gardens on 2026-12-08 at 16:00.', '18 orchard gardens'],
+    ['Seminar at 24A–26B Sample Esplanade — December 8, 2026 at 16:00.', '24A–26B Sample Esplanade'],
+    ['Meet at 13 Broadway. Seminar December 8, 2026 at 4 pm.', '13 Broadway'],
+    ['Meet at No. 24 Orchard Gardens.\nSeminar December 8, 2026 at 4 pm.', '24 Orchard Gardens'],
+  ])('removes an at-only street address while retaining its event: %s', (snippet, address) => {
+    const item = indexGmail({id: 'fixture-at-street', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+      snippet, payload: {headers: [{name: 'Subject', value: 'Topology seminar'}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}, mail: {important: true}});
+    expect(JSON.stringify(item)).not.toContain(address);
+    expect(item?.summary).toContain('at [address]');
+    expect(item?.summary).toMatch(/(?:December 8, 2026 at 4 pm|2026-12-08 at 16:00|December 8, 2026 at 16:00)/);
+    expect(redactMail(snippet)).toBe(item?.summary);
+  });
+
+  it.each([
+    'We meet at 4 pm.', 'Meet at 10 a.m.', 'Meet at 10 tonight.', 'Meet at 10 in the morning.',
+    'Meet at 10 on Tuesday.', 'Lunch begins at 10 sharp.', 'The application opens at 10 local time.',
+    'The seminar begins at 10 o’clock.', 'We stop at 10 participants.', 'We cap registration at 10 confirmed attendees.',
+    'The sensor runs at 18 degrees Celsius.', 'The fee remains at 10 dollars.', 'The level stays at 10 percent.',
+    'Meet at 10 online sessions.',
+  ])('retains at-only clock, quantity and online-venue phrases: %s', prefix => {
+    const snippet = prefix + ' Seminar December 8, 2026 at 16:00.';
+    const item = indexGmail({id: 'fixture-at-control', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+      snippet, payload: {headers: [{name: 'Subject', value: 'Calendar reminder'}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'seminar', summary: snippet, mail: {important: true},
+      event: {date: '2026-12-08', time: '16:00'}});
+    expect(redactMail(snippet)).toBe(snippet);
   });
 
   it.each([
