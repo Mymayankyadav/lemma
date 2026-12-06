@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash, ECDH, generateKeyPairSync, sign} from 'node:crypto';
 import cmd from '../../../contracts/v1/device-command.fixtures.json' with {type:'json'};
 import results from '../../../contracts/v1/device-result.fixtures.json' with {type:'json'};
 import {validDeviceCommand, validDeviceResult, phoneBrowserArgs} from '../../../supabase/functions/mcp/browser-wire.ts';
 import {relayBrowser, requestLifeAccess, waitForPhone} from '../../../supabase/functions/mcp/browser-relay.ts';
+import {verifyPhoneResult} from '../../../supabase/functions/mcp/life-device-result.ts';
 import {sendLifeAccessNotice,sendLifeStopNotice} from '../../../supabase/functions/push/life-access.ts';
 
 const caller = {owner:'90000000-0000-4000-8000-000000000001', client:'90000000-0000-4000-8000-000000000002',
@@ -58,6 +60,37 @@ test('the signed-phone projections use the committed v1 device fixtures', () => 
   assert.equal(phoneBrowserArgs('act',{steps:[{type:'e1',text:'hello',submit:true}]}),null);
   assert.equal(phoneBrowserArgs('act',{steps:[{type:'e1',text:''}]}),null);
   assert.equal(phoneBrowserArgs('act',{steps:[{select:'e3',value:'Choice label'}]}),null);
+});
+
+test('signed v1 action interruptions carry an ordered step prefix without page content', async () => {
+  const action = cmd.valid.find(command => command.kind === 'act');
+  const command = {...action,args:{...action.args,steps:[...action.args.steps,
+    {kind:'scroll',direction:'down',viewport_steps:1}]}};
+  const pair = generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const spki = pair.publicKey.export({format:'der',type:'spki'});
+  const authority = {command,keyId:createHash('sha256').update(spki).digest('hex'),
+    publicKey:ECDH.convertKey(spki.subarray(-65),'prime256v1',undefined,'hex','compressed')};
+  const uuidBytes = id => Buffer.from(id.replaceAll('-',''),'hex');
+  const framePrefix = Buffer.concat([
+    Buffer.from('lemma.a5.local\0','ascii'),Buffer.of(1,1,0,0,0,120),
+    Buffer.from('lemma.device-result.v1\0','ascii'),uuidBytes(caller.owner),uuidBytes(command.device_id),
+    uuidBytes(command.command_id),Buffer.of(1),uuidBytes(command.session_id),
+  ]);
+  function verify(wire) {
+    const json = JSON.stringify(wire);
+    const frame = Buffer.concat([framePrefix,createHash('sha256').update(json).digest()]);
+    return verifyPhoneResult(caller.owner,authority,json,sign('sha256',frame,pair.privateKey).toString('base64'));
+  }
+  for (const outcome of ['handed_over','waiting_for_owner']) {
+    const fixture = results.valid.find(result => result.outcome === outcome && result.payload.results?.length);
+    const [applied] = fixture.payload.results;
+    const payload = {...fixture.payload,results:[applied]};
+    const verified = await verify({...fixture,payload});
+    assert.equal(verified?.outcome,outcome);
+    assert.deepEqual(verified?.payload,payload);
+    assert.equal(await verify({...fixture,payload:{...payload,results:[{...applied,step_index:1}]}}),null);
+    assert.equal(await verify({...fixture,payload:{...payload,document:{summary:'Owner private page'}}}),null);
+  }
 });
 
 test('select forwards an opaque option reference through the supervised phone relay', async () => {

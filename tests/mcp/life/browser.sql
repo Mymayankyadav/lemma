@@ -1,6 +1,7 @@
 -- Run in the disposable Life harness after the known security fixture.
 begin;
 create temp table relay_test as select *,gen_random_uuid() as call_key,gen_random_uuid() as stopped_key,
+  gen_random_uuid() as stopped_act_snapshot_key,gen_random_uuid() as stopped_act_key,
   gen_random_uuid() as auto_attach_key,gen_random_uuid() as history_key,
   gen_random_uuid() as older_key,gen_random_uuid() as newer_key,
   gen_random_uuid() as snapshot_key,gen_random_uuid() as fresh_key,gen_random_uuid() as action_key,
@@ -26,14 +27,14 @@ returns jsonb language sql as $$
     case when op = 'act' then 'browser_act' else 'browser_read' end,op,case when op <> 'attach' then browser end,args,20000)
   from relay_test
 $$;
-create function pg_temp.browser_release(key uuid)
+create function pg_temp.browser_release(key uuid,observed_at timestamptz default null)
 returns jsonb language sql as $$
   select public.life_browser_release(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
     extract(epoch from now()+interval '2 minutes')::bigint,key,
-    (public.life_browser_poll(owner,key)#>>'{result,completed_at}')::timestamptz,true)
+    coalesce(observed_at,(public.life_browser_poll(owner,key)#>>'{result,completed_at}')::timestamptz),true)
   from relay_test
 $$;
-create function pg_temp.complete_browser(key uuid,result jsonb)
+create function pg_temp.complete_browser(key uuid,result jsonb,outcome text default 'done',already_claimed boolean default false)
 returns boolean language plpgsql as $$
 declare
   fixture record;
@@ -43,9 +44,9 @@ begin
     join life_test.owners o on o.id = f.owner
     join public.life_device_keys d on (d.user_id,d.app_device_id,d.purpose) = (f.owner,f.phone,'device');
   perform life_test.claim('security-fixture');
-  if public.life_phone_command(fixture.phone,fixture.command_id,1) is null then return false; end if;
+  if not already_claimed and public.life_phone_command(fixture.phone,fixture.command_id,1) is null then return false; end if;
   return public.life_record_phone_result(fixture.owner,fixture.session_id,fixture.command_id,fixture.key_id,
-    date_trunc('second',clock_timestamp()),'done',result,2,
+    date_trunc('second',clock_timestamp()),outcome,result,2,
     sha256(convert_to(result::text,'UTF8')),decode('3006020101020102','hex'));
 end
 $$;
@@ -166,6 +167,7 @@ declare
   op text;
   call_id uuid;
   command_id uuid;
+  observed_at timestamptz;
   auth_session uuid;
   enrolled_key text;
   response jsonb;
@@ -211,8 +213,12 @@ begin
     call_id := gen_random_uuid();
     perform pg_temp.browser_begin(call_id,'snapshot','{}');
     perform life_test.ok(pg_temp.complete_browser(call_id,private_page),'active phone completes a signed page');
+    observed_at := (public.life_browser_poll(f.owner,call_id)#>>'{result,completed_at}')::timestamptz;
+    perform life_test.ok(observed_at is not null,'the active relay observes the signed page before takeover');
     update public.life_browser_sessions set state = paused_state where (user_id,id) = (f.owner,f.browser);
-    perform life_test.ok(pg_temp.browser_release(call_id) = jsonb_build_object('code',paused_state),
+    perform life_test.ok(public.life_browser_poll(f.owner,call_id) = '{"state":"closed"}',
+      'takeover closes polling for the signed private page');
+    perform life_test.ok(pg_temp.browser_release(call_id,observed_at) = jsonb_build_object('code',paused_state),
       'takeover prevents release of an already signed private page');
     perform life_test.ok(exists (select 1 from lemma_life.mcp_call_details where request_key = call_id and outcome = paused_state),
       'takeover is audited before the denied result returns');
@@ -310,11 +316,85 @@ select life_test.ok((select c.status = 'cancelled' from public.life_device_comma
   on (b.user_id,b.command_id) = (c.user_id,c.id) where (b.user_id,b.request_key) = (f.owner,f.pause_action_key)),
   'the queued action cannot execute after the owner gives back control') from relay_test f;
 update public.life_browser_sessions s set state='active' from relay_test f where (s.user_id,s.id) = (f.owner,f.browser);
+
+-- A phone can apply a step before pausing the session and signing its result.
+do $$
+declare
+  f relay_test;
+  takeover record;
+  auth_session uuid;
+  snapshot_id uuid;
+  call_id uuid;
+  command_id uuid;
+  target_ref jsonb;
+  payload jsonb;
+  response jsonb;
+begin
+  select * into strict f from relay_test;
+  select o.session_id into strict auth_session from life_test.owners o where o.id = f.owner;
+  perform life_test.claim('security-fixture');
+  for takeover in select * from (values
+    ('handed_over','hand_over','handed_over','{"reason":"owner_required"}'::jsonb),
+    ('paused','approval','waiting_for_owner','{"request_ref":"request-fixture"}'::jsonb)
+  ) as cases(state,pause_reason,outcome,details) loop
+    snapshot_id := gen_random_uuid();
+    call_id := gen_random_uuid();
+    perform pg_temp.browser_begin(snapshot_id,'snapshot','{}');
+    perform life_test.ok(pg_temp.complete_browser(snapshot_id,jsonb_build_object('kind','snapshot','document',
+      jsonb_build_object('session_id',f.browser,'snapshot_ref','partial-action','summary','Fixture snapshot',
+        'targets','[{"target_ref":"target-fixture","kind":"button","label":"Fixture button"}]'::jsonb))),
+      'the phone posts a snapshot for the interrupted batch');
+    target_ref := pg_temp.browser_release(snapshot_id)#>'{value,payload,document,targets,0,target_ref}';
+    response := pg_temp.browser_begin(call_id,'act',jsonb_build_object('steps',jsonb_build_array(
+      jsonb_build_object('kind','click','target_ref',target_ref),
+      '{"kind":"scroll","direction":"down","viewport_steps":1}'::jsonb)));
+    command_id := (response#>>'{command,command_id}')::uuid;
+    perform life_test.ok(public.life_phone_command(f.phone,command_id,1) is not null,'the phone claims both steps while active');
+
+    update public.life_browser_sessions set state = takeover.state,pause_reason = takeover.pause_reason
+      where (user_id,id) = (f.owner,f.browser);
+    perform life_test.ok(public.life_phone_command(f.phone,command_id,1) is null,'takeover prevents a repeated claim');
+    perform life_test.ok(public.life_phone_result_authority(f.owner,auth_session,command_id)->>'version' = '2',
+      'the original claim still authorizes a signed action result');
+    perform life_test.ok(public.life_browser_poll(f.owner,call_id) = '{"state":"pending"}',
+      'the relay waits for the interrupted action receipt');
+    payload := takeover.details || '{"results":[{"step_index":0,"outcome":"applied"}]}'::jsonb;
+    perform life_test.ok(pg_temp.complete_browser(call_id,payload,takeover.outcome,true),
+      'the phone posts its signed prefix after the session changes state');
+    perform life_test.ok(pg_temp.browser_release(call_id) = jsonb_build_object('code',takeover.outcome,'details',
+      jsonb_build_object('session',f.browser,'payload',payload,'untrusted',true)),
+      'release returns the signed interruption and applied prefix');
+    perform life_test.ok((select jsonb_agg(jsonb_build_array(position,step_kind,outcome) order by position)
+      from lemma_life.mcp_browser_step_receipts where (user_id,request_key) = (f.owner,call_id)) =
+      '[[1,"click","applied"],[2,"scroll","unreported"]]',
+      'the journal records the applied step and the unreported remainder before release');
+    perform life_test.ok((select outcome from lemma_life.mcp_call_details where (user_id,request_key) = (f.owner,call_id)) = takeover.outcome,
+      'the journal retains the signed terminal outcome');
+    perform life_test.ok(pg_temp.browser_begin(gen_random_uuid(),'tabs','{}') = jsonb_build_object('code',takeover.state),
+      'recording the interrupted batch leaves browser reads blocked');
+    update public.life_browser_sessions set state = 'active',pause_reason = null where (user_id,id) = (f.owner,f.browser);
+  end loop;
+end
+$$;
+
 set local role service_role;
 select life_test.ok(pg_temp.browser_begin(stopped_key,'tabs','{}')#>>'{command,kind}' = 'tabs','attached caller queues read') from relay_test;
+select life_test.ok(pg_temp.browser_begin(stopped_act_snapshot_key,'snapshot','{}') ? 'command',
+  'queue a snapshot for an action interrupted by Stop') from relay_test;
 reset role;
 select life_test.ok(pg_temp.complete_browser(stopped_key,'{"kind":"tabs","tabs":[]}'),
   'the phone posts the tab list before Stop') from relay_test;
+select life_test.ok(pg_temp.complete_browser(stopped_act_snapshot_key,jsonb_build_object('kind','snapshot','document',
+  jsonb_build_object('session_id',browser,'snapshot_ref','before-stop','summary','Fixture snapshot','targets','[]'::jsonb))),
+  'the phone posts the snapshot before Stop') from relay_test;
+set local role service_role;
+select life_test.ok(pg_temp.browser_release(stopped_act_snapshot_key) ? 'value','release the snapshot before Stop') from relay_test;
+select pg_temp.browser_begin(stopped_act_key,'act','{"steps":[{"kind":"scroll","direction":"down","viewport_steps":1}]}')
+  #>>'{command,command_id}' as stopped_act_command from relay_test \gset
+reset role;
+select life_test.ok(public.life_phone_command(phone,:'stopped_act_command',1) is not null,'the phone claims the action before Stop') from relay_test;
+update public.life_browser_sessions s set state = 'paused',pause_reason = 'approval'
+  from relay_test f where (s.user_id,s.id) = (f.owner,f.browser);
 set local role authenticated;
 select life_test.claim('security-fixture');
 select public.life_security_stop(owner) from relay_test;
@@ -324,6 +404,9 @@ select life_test.ok(pg_temp.browser_release(stopped_key)->>'code' = 'expired','S
 select life_test.ok((select count(*) from public.life_grant_uses a where a.request_key = f.stopped_key and a.decision = 'denied')=1,
   'Stop denial still has a transaction receipt') from relay_test f;
 reset role;
+select life_test.ok(not pg_temp.complete_browser(stopped_act_key,
+  '{"request_ref":"request-fixture","results":[{"step_index":0,"outcome":"applied"}]}','waiting_for_owner',true),
+  'Stop invalidates a previously claimed action during an approval pause') from relay_test;
 select life_test.ok(exists (select 1 from public.life_browser_events e where (e.user_id,e.session_id,e.kind) = (f.owner,f.browser,'stopped')),
   'Stop preserves the base session event') from relay_test f;
 delete from public.life_browser_sessions s using relay_test f where (s.user_id,s.id) = (f.owner,f.browser);

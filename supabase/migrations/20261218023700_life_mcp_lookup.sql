@@ -542,7 +542,7 @@ revoke all on function public.life_phone_pending_access(uuid) from public,anon,a
 grant execute on function public.life_phone_pending_access(uuid) to authenticated;
 -- The Realtime event is a wake-up. The phone checks the current command and
 -- grant here before using either a supervised browser session or a lookup.
-create function lemma_life.live_phone_command(p_owner uuid,p_command uuid)
+create function lemma_life.live_phone_command(p_owner uuid,p_command uuid,p_for_result boolean default false)
 returns public.life_device_commands language plpgsql set search_path = '' as $$
 declare
   command public.life_device_commands;
@@ -583,7 +583,11 @@ begin
       and (s.client_id = binding.client_id or (command.kind = 'attach' and s.client_id is null))
       and s.ended_at is null and s.expires_at > clock_timestamp() for share;
   if not found then return null; end if;
-  if command.kind <> 'lookup' and (
+  if command.kind = 'act' and command.status in ('claimed','done') and session.state in ('paused','handed_over') then
+    -- A takeover can interrupt a batch after a step has run. Preserve the
+    -- claim for signed step results and return no work on a repeated claim.
+    if not p_for_result then return null; end if;
+  elsif command.kind <> 'lookup' and (
     session.state in ('paused','handed_over') or (command.kind <> 'attach' and session.state <> 'active')
     or (command.kind = 'history' and (not session.allow_history or not exists (
       select 1 from lemma_life.browser_bindings b where (b.user_id,b.session_id,b.client_id) =
@@ -601,7 +605,7 @@ begin
   return command;
 end
 $$;
-revoke all on function lemma_life.live_phone_command(uuid,uuid) from public,anon,authenticated,service_role;
+revoke all on function lemma_life.live_phone_command(uuid,uuid,boolean) from public,anon,authenticated,service_role;
 
 create function lemma_life.phone_command_json(c public.life_device_commands)
 returns jsonb language sql stable strict set search_path = '' as $$
@@ -639,7 +643,7 @@ declare
   enrolled public.life_device_keys;
 begin
   if not lemma_life.rule_session(p_owner,p_auth_session) then return null; end if;
-  command := lemma_life.live_phone_command(p_owner,p_command);
+  command := lemma_life.live_phone_command(p_owner,p_command,true);
   if command.id is null or command.status not in ('claimed','done') then return null; end if;
   select * into enrolled from public.life_device_keys where (user_id,id) = (p_owner,command.device_key_id);
   return jsonb_build_object('command',lemma_life.phone_command_json(command),'keyId',enrolled.key_id,'version',command.version,
@@ -662,7 +666,7 @@ begin
   perform 1 from auth.sessions s where (s.user_id,s.id) = (p_owner,p_auth_session)
     and s.oauth_client_id is null and (s.not_after is null or s.not_after > clock_timestamp()) for share;
   if not found then return false; end if;
-  command := lemma_life.live_phone_command(p_owner,p_command);
+  command := lemma_life.live_phone_command(p_owner,p_command,true);
   if command.id is null or command.status not in ('claimed','done') or p_completed_at is null or
     octet_length(p_result_sha256) is distinct from 32 or p_signature is null or
     not lemma_life.is_a5_result_signature(p_signature) or
