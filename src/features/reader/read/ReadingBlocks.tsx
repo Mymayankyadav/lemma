@@ -6,7 +6,7 @@ import type {ReaderAsset, ReaderBlock, ReaderInline} from '../../../reader/doc';
 import type {ReaderFigure} from '../../../data/reader';
 import {useMathOverflow} from '../../../ui/useMathOverflow';
 import {
-  locationTarget, resolveTarget, type ReadingBlocksContent, type ReadingReferences,
+  equationRowAnchor, locationTarget, resolveTarget, type ReadingBlocksContent, type ReadingReferences,
 } from '../shared/readingContent';
 import {safeBookSvg} from '../shared/readingAssets';
 import {sectionPath, type ReadingLayer} from '../shared/readingModel';
@@ -115,7 +115,7 @@ function Equation({block, context}: {block: Extract<ReaderBlock, {type: 'equatio
     </div>
     {block.rows?.some(row => row.number || row.label) ? <div className="reader-equation-numbers">
       {block.rows.map((row, i) => <span key={i} className="reader-equation-number"
-        tabIndex={context.primary ? -1 : undefined} data-reader-anchor={context.primary ? block.id + '-row-' + i : undefined}>
+        tabIndex={context.primary ? -1 : undefined} data-reader-anchor={context.primary ? equationRowAnchor(block.id, i) : undefined}>
         {row.number ? number(row.number) : null}
       </span>)}
     </div> : block.number ? <span className="reader-equation-number">{number(block.number)}</span> : null}

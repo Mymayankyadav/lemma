@@ -1,9 +1,9 @@
 import {describe, expect, it, vi} from 'vitest';
 import {readerLayout, resolveReadingVisit, indexSections, siblingSections, applyProgress, type ReadingSection} from '../../../src/features/reader/shared/readingModel';
-import {readingClock, restoreReadingAnchor, READING_IDLE_MS} from '../../../src/features/reader/shared/readingPosition';
+import {captureReadingAnchor, readingClock, restoreReadingAnchor, READING_IDLE_MS} from '../../../src/features/reader/shared/readingPosition';
 import {readingWriteQueue} from '../../../src/features/reader/shared/positionCache';
 import {safeBookSvg} from '../../../src/features/reader/shared/readingAssets';
-import {placeFigures, quoteMatch} from '../../../src/features/reader/shared/readingContent';
+import {locationTarget, placeFigures, quoteMatch} from '../../../src/features/reader/shared/readingContent';
 import type {ReaderBlock} from '../../../src/reader/doc';
 
 const ch: ReadingSection = {id: 'chapter', parentId: null, ord: 0, title: 'Complex Analysis', kind: 'chapter', minutes: {}};
@@ -118,6 +118,37 @@ describe('reading progress and position writes', () => {
     expect([...figures]).toEqual([['target', [figure]]]);
   });
 
+  it('places a row label and direct equation-row anchor beside their containing block', () => {
+    const blocks: ReaderBlock[] = [{
+      id: 'align', type: 'equation', page: 3, tex: 'a &= b \\\\ c &= d', rows: [{number: '1'}, {label: 'eq:second', number: '2'}],
+    }];
+    const target = locationTarget(new Map([['source', 'first']]), {sectionId: 'source', blockId: 'align', row: 1})!;
+    const references = new Map([['eq:second', target]]);
+    const figure = {
+      id: 'plot', source_id: 'book', section_id: 'first', version: 1, author: 'claude' as const,
+      spec: {}, caption: '', anchor: {exact: 'eq:second', prefix: '', suffix: '', page: 3},
+    };
+    const direct = {...figure, id: 'direct', anchor: {...figure.anchor, exact: target.anchor!}};
+    expect([...placeFigures(blocks, [figure, direct], references, 'first', true).figures]).toEqual([['align', [figure, direct]]]);
+    const otherPage = {...figure, anchor: {...figure.anchor, page: 2}};
+    expect(placeFigures(blocks, [otherPage], references, 'first', false).figures.size).toBe(0);
+  });
+
+  it('prefers a matching quote context over a same-page caption alias', () => {
+    const blocks: ReaderBlock[] = [
+      {id: 'caption', page: 3, type: 'figure', caption: [{type: 'text', text: 'Figure 1'}]},
+      {id: 'target', page: 3, type: 'paragraph', content: [{type: 'text', text: 'Compare Figure 1 with the real winding curve.'}]},
+    ];
+    const references = new Map([['Figure 1', {sectionId: 'first', anchor: 'caption'}]]);
+    const figure = {
+      id: 'plot', source_id: 'book', section_id: 'first', version: 1, author: 'claude' as const,
+      spec: {}, caption: '', anchor: {exact: 'Figure 1', prefix: 'Compare ', suffix: ' with the real winding curve.', page: 3},
+    };
+    expect([...placeFigures(blocks, [figure], references, 'first', true).figures]).toEqual([['target', [figure]]]);
+    const bareLabel = {...figure, anchor: {...figure.anchor, prefix: '', suffix: ''}};
+    expect([...placeFigures(blocks, [bareLabel], references, 'first', true).figures]).toEqual([['caption', [bareLabel]]]);
+  });
+
   it('resolves a Unicode offset without a quote and keeps the saved PDF page', () => {
     const blocks: ReaderBlock[] = [
       {id: 'earlier-page', page: 2, type: 'paragraph', content: [{type: 'text', text: 'Back'}]},
@@ -218,4 +249,40 @@ it('reopens a proof when the saved quote is inside its collapsed body', () => {
   });
   expect(scroller.querySelector('details')?.open).toBe(true);
   expect(scroller.scrollTop).toBeGreaterThan(120);
+});
+
+it('restores a saved Unicode offset among identical quotes in the same paragraph', () => {
+  const scroller = document.createElement('div');
+  const block = document.createElement('p');
+  block.dataset.readerBlock = 'repeated';
+  block.textContent = '🧮 One repeated example. '.repeat(200).trim();
+  scroller.append(block);
+  vi.spyOn(block, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+  vi.spyOn(block, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, -scroller.scrollTop, 300, 1000));
+  scroller.scrollTop = 700;
+  const {quote} = captureReadingAnchor(scroller);
+  expect(quote?.exact).toContain('One repeated example.');
+
+  scroller.scrollTop = 0;
+  restoreReadingAnchor(scroller, {block: null, offset: 0, fraction: 0, quote});
+  expect(scroller.scrollTop).toBeCloseTo(700, 0);
+});
+
+it('round-trips an offset-only anchor for a figure without text and accepts offsets into text', () => {
+  const scroller = document.createElement('div');
+  scroller.innerHTML = '<p data-reader-block="before">Before</p><figure data-reader-block="image"><img alt=""></figure>' +
+    '<p data-reader-block="after">After</p>';
+  [...scroller.children].forEach((block, index) => {
+    vi.spyOn(block, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+    vi.spyOn(block, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, index * 100 - scroller.scrollTop, 300, 100));
+  });
+  scroller.scrollTop = 110;
+  const {quote} = captureReadingAnchor(scroller);
+  const offsetAnchor = {exact: '', prefix: '', suffix: '', start: 7, end: 7};
+  expect(quote).toEqual(offsetAnchor);
+  scroller.scrollTop = 0;
+  restoreReadingAnchor(scroller, {block: null, offset: 0, fraction: 0, quote});
+  expect(scroller.scrollTop).toBe(100);
+  restoreReadingAnchor(scroller, {block: null, offset: 0, fraction: 0, quote: {...offsetAnchor, start: 10, end: 11}});
+  expect(scroller.scrollTop).toBe(240);
 });

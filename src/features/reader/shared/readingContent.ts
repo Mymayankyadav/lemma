@@ -31,11 +31,15 @@ export type SectionContent = {
   crash?: WrittenLayer;
 };
 
+export function equationRowAnchor(blockId: string, row: number) {
+  return blockId + '-row-' + row;
+}
+
 export function locationTarget(sections: ReadonlyMap<string, string>, location: ReaderLocation): ReadingTarget | undefined {
   const sectionId = sections.get(location.sectionId);
   return sectionId ? {
     sectionId,
-    anchor: location.row === undefined ? location.blockId : location.blockId + '-row-' + location.row,
+    anchor: location.row === undefined ? location.blockId : equationRowAnchor(location.blockId, location.row),
   } : undefined;
 }
 
@@ -92,8 +96,12 @@ function* quoteOffsets(value: string, {exact, prefix, suffix}: QuoteText) {
   }
 }
 
+export function matchingQuoteOffsets(text: string, quote: ReaderQuoteAnchor) {
+  return quoteOffsets(normalized(text), normalizedQuote(quote));
+}
+
 export function quoteMatch(text: string, quote: ReaderQuoteAnchor) {
-  return quoteOffsets(normalized(text), normalizedQuote(quote)).next().value ?? -1;
+  return matchingQuoteOffsets(text, quote).next().value ?? -1;
 }
 
 export function placeFigures(
@@ -105,6 +113,13 @@ export function placeFigures(
   if (!figures.length) return {figures: anchored, unplacedFigures};
   const parts = [...textParts(blocks)];
   const byId = new Map(parts.map(({block}) => [block.id, block]));
+  for (const {block} of parts) {
+    if (block.type !== 'equation') continue;
+    block.rows?.forEach((_, row) => {
+      const anchor = equationRowAnchor(block.id, row);
+      if (!byId.has(anchor)) byId.set(anchor, block);
+    });
+  }
   let position = 0, index = 0;
   // As for saved reading positions, count Unicode characters in section order
   // with a space between normalized blocks. String searches use UTF-16 indices.
@@ -123,8 +138,10 @@ export function placeFigures(
     const {exact: hint, start, end, page} = figure.anchor;
     const target = resolveTarget(references, hint);
     const labeled = target?.sectionId === sectionId ? target.anchor : undefined;
-    const onPage = (block?: ReaderBlock) => !!block && (!page || !block.page || block.page === page);
-    const byLabel = labeled && onPage(byId.get(labeled)) ? labeled : onPage(byId.get(hint)) ? hint : undefined;
+    const onPage = (block?: ReaderBlock): block is ReaderBlock => !!block && (!page || !block.page || block.page === page);
+    const labelBlock = labeled ? byId.get(labeled) : undefined;
+    const directBlock = byId.get(hint);
+    const byLabel = onPage(labelBlock) ? labelBlock.id : onPage(directBlock) ? directBlock.id : undefined;
     const atOffset = start !== undefined && end !== undefined ? spans.find(span =>
       onPage(span.block) && (start === end
         ? start >= span.start && start <= span.end
@@ -142,11 +159,14 @@ export function placeFigures(
       return first;
     };
     const quote = normalizedQuote(figure.anchor);
-    const match = findMatch(quote) ?? ((quote.prefix || quote.suffix)
+    const hasContext = !!(quote.prefix || quote.suffix);
+    const exactMatch = findMatch(quote);
+    const match = exactMatch ?? (hasContext
       ? findMatch({exact: quote.exact, prefix: '', suffix: ''}) : undefined);
     const byOffset = !quote.exact || match === atOffset ? atOffset?.block.id : undefined;
+    const byContext = hasContext ? exactMatch?.block.id : undefined;
     const byPage = includeUnplaced && page ? parts.find(({block}) => block.page === page)?.block.id : undefined;
-    const key = byOffset ?? byLabel ?? match?.block.id ?? byPage;
+    const key = byOffset ?? byContext ?? byLabel ?? match?.block.id ?? byPage;
     if (key) {
       const list = anchored.get(key) ?? [];
       list.push(figure);

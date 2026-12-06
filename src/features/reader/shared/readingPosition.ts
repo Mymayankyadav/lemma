@@ -1,4 +1,4 @@
-import {quoteMatch} from './readingContent';
+import {matchingQuoteOffsets, quoteMatch} from './readingContent';
 import type {ReadingAnchor} from './readingModel';
 
 export const READING_IDLE_MS = 60_000;
@@ -40,12 +40,12 @@ export function captureReadingAnchor(scroller: HTMLElement, page?: number): Read
   if (block && scroller.scrollTop > 1) {
     const text = Array.from(blockText(block));
     const local = Math.min(Math.max(0, text.length - 1), Math.floor(fraction(offset) * text.length));
-    const exact = text.slice(local, local + 64).join('');
+    const snippet = text.slice(local, local + 64);
     const before = blocks.slice(0, index < 0 ? blocks.length - 1 : index);
     const start = before.reduce((sum, row) => sum + Array.from(blockText(row)).length + 1, local);
-    if (exact) anchor.quote = {
-      exact, prefix: text.slice(Math.max(0, local - 24), local).join(''),
-      suffix: text.slice(local + 64, local + 88).join(''), start, end: start + Array.from(exact).length,
+    anchor.quote = {
+      exact: snippet.join(''), prefix: text.slice(Math.max(0, local - 24), local).join(''),
+      suffix: text.slice(local + 64, local + 88).join(''), start, end: start + snippet.length,
       ...(page ? {page} : {}),
     };
   }
@@ -68,37 +68,49 @@ export function scrollToReadingTarget(scroller: HTMLElement, target: string) {
   return true;
 }
 
+type BlockPosition = {block: HTMLElement; relative: number};
+
+function locateReadingQuote(blocks: HTMLElement[], quote: NonNullable<ReadingAnchor['quote']>) {
+  let nearest: BlockPosition | undefined, byOffset: BlockPosition | undefined;
+  let nearestDistance = Infinity;
+  let start = 0;
+  for (const block of blocks) {
+    const text = blockText(block);
+    const length = Array.from(text).length;
+    const divisor = Math.max(1, length);
+    if (quote.start !== undefined && quote.start >= start && quote.start <= start + length) {
+      byOffset = {block, relative: (quote.start - start) / divisor};
+    }
+    let local = 0, previous = 0;
+    for (const index of matchingQuoteOffsets(text, quote)) {
+      local += Array.from(text.slice(previous, index)).length;
+      previous = index;
+      const distance = quote.start === undefined ? 0 : Math.abs(start + local - quote.start);
+      if (distance === 0) return {block, relative: local / divisor};
+      if (distance < nearestDistance) {
+        nearest = {block, relative: local / divisor};
+        nearestDistance = distance;
+      }
+    }
+    start += length + 1;
+  }
+  return nearest ?? byOffset;
+}
+
 export function restoreReadingAnchor(scroller: HTMLElement, anchor: ReadingAnchor) {
   const blocks = visibleBlocks(scroller);
   const exactBlock = anchor.block ? blocks.find(element => element.dataset.readerBlock === anchor.block) : undefined;
-  if (exactBlock && anchor.fraction > 0 && anchor.fraction < 1 && anchor.offset >= 0) {
-    if (anchor.quote) revealSavedProof(exactBlock, anchor.quote);
-    const bounds = exactBlock.getBoundingClientRect();
-    scroller.scrollTop += bounds.top - scroller.getBoundingClientRect().top + bounds.height * anchor.offset;
-    return;
+  const quote = anchor.quote;
+  const match = exactBlock && anchor.fraction > 0 && anchor.fraction < 1 && anchor.offset >= 0
+    ? {block: exactBlock, relative: anchor.offset}
+    : quote ? locateReadingQuote(blocks, quote) : undefined;
+  if (match) {
+    if (quote?.exact) revealSavedProof(match.block, quote);
+    const bounds = match.block.getBoundingClientRect();
+    scroller.scrollTop += bounds.top - scroller.getBoundingClientRect().top + bounds.height * match.relative;
+  } else {
+    scroller.scrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight) * fraction(anchor.fraction);
   }
-  if (anchor.quote?.exact) {
-    const quote = anchor.quote;
-    const matches: {block: HTMLElement; relative: number; distance: number}[] = [];
-    let start = 0;
-    for (const block of blocks) {
-      const text = blockText(block);
-      const match = quoteMatch(text, quote);
-      if (match >= 0) matches.push({
-        block, relative: match / Math.max(1, text.length),
-        distance: Math.abs(start + Array.from(text.slice(0, match)).length - (quote.start ?? 0)),
-      });
-      start += Array.from(text).length + 1;
-    }
-    const match = matches.sort((a, b) => a.distance - b.distance)[0];
-    if (match) {
-      revealSavedProof(match.block, quote);
-      const bounds = match.block.getBoundingClientRect();
-      scroller.scrollTop += bounds.top - scroller.getBoundingClientRect().top + bounds.height * match.relative;
-      return;
-    }
-  }
-  scroller.scrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight) * fraction(anchor.fraction);
 }
 
 /** Monotonic clock. A tick ending late can only charge time through the last activity's idle deadline. */
