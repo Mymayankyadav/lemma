@@ -160,29 +160,67 @@ export function curvePath(curve: SampledCurve, until = curve.max): string {
 
 export const svgPoint = ({ x, y }: Coordinate) => x + ' ' + -y
 
-function roundedBoundaryIndex(index: number) {
-  // A decimal edge such as 0.3 / 0.1 can fall just short of a grid point.
-  const nearest = Math.round(index)
-  const tolerance = Math.min(0.25, Math.abs(index) * Number.EPSILON)
-  return Math.abs(index - nearest) <= tolerance ? nearest : index
+function decimalParts(value: number) {
+  const [mantissa, exponent = '0'] = String(value).split('e')
+  const [whole, fraction = ''] = mantissa.split('.')
+  return { units: BigInt(whole + fraction), exponent: Number(exponent) - fraction.length }
+}
+
+export function tickValue(origin: number, step: number, index: number): number {
+  const start = decimalParts(origin)
+  const interval = decimalParts(step)
+  // Add and multiply in common decimal units before converting back to a number.
+  const exponent = Math.min(start.exponent, interval.exponent)
+  const base = start.units * 10n ** BigInt(start.exponent - exponent)
+  const stride = interval.units * 10n ** BigInt(interval.exponent - exponent)
+  return Number(`${base + BigInt(index) * stride}e${exponent}`)
+}
+
+type TickGrid = { range: Range; step: number; origin?: number }
+
+function isAtTick(value: number, tick: number, index: number, { range, step, origin = 0 }: TickGrid): boolean {
+  if (value === origin + index * step) return true
+  // An expression can reach the same tick through a different sequence of operations.
+  // Limit the roundoff comparison to a tiny fraction of a step.
+  const difference = Math.abs(value - tick)
+  const scale = Math.max(Math.abs(range.min), Math.abs(range.max), step)
+  return difference / step <= 1e-9 && difference / scale <= 2 * Number.EPSILON
+}
+
+export function nextTickIndex(index: number, tick: number, value: number, direction: number, grid: TickGrid): number {
+  // If the value is off-grid, the nearest tick may already be in the pressed direction.
+  return (tick - value) * direction > 0 && !isAtTick(value, tick, index, grid) ? index : index + direction
+}
+
+function snapIndexBounds(range: Range, step: number): Range | undefined {
+  const first = Math.round(range.min / step)
+  const last = Math.round(range.max / step)
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last)) return
+  const firstTick = tickValue(0, step, first)
+  const lastTick = tickValue(0, step, last)
+  const grid = { range, step }
+  const min = firstTick < range.min && !isAtTick(range.min, firstTick, first, grid) ? first + 1 : first
+  const max = lastTick > range.max && !isAtTick(range.max, lastTick, last, grid) ? last - 1 : last
+  if (min <= max) return { min, max }
 }
 
 export function snapToBounds(value: number, range: Range, step?: number) {
   const bounded = clamp(value, range)
   if (!step) return bounded
-  const index = bounded / step
-  const min = Math.ceil(roundedBoundaryIndex(range.min / step))
-  const max = Math.floor(roundedBoundaryIndex(range.max / step))
-  if (min > max || !Number.isFinite(index)) return bounded
-  return clamp(clamp(Math.round(index), { min, max }) * step, range)
+  const indices = snapIndexBounds(range, step)
+  const index = Math.round(bounded / step)
+  if (!indices || !Number.isSafeInteger(index)) return bounded
+  return clamp(tickValue(0, step, clamp(index, indices)), range)
 }
 
 export function stepPointAxis(value: number, direction: number, range: Range, snap?: number) {
   if (direction === 0) return value
   if (snap === undefined) return clamp(value + direction * (width(range) / 50), range)
-  const index = roundedBoundaryIndex(value / snap)
-  const next = direction > 0 ? Math.floor(index) + 1 : Math.ceil(index) - 1
-  const snapped = snapToBounds(Number.isFinite(next) ? next * snap : value, range, snap)
+  const indices = snapIndexBounds(range, snap)
+  if (!indices) return clamp(value + direction * snap, range)
+  const index = Math.round(value / snap)
+  const next = nextTickIndex(index, tickValue(0, snap, index), value, direction, { range, step: snap })
+  const snapped = clamp(tickValue(0, snap, clamp(next, indices)), range)
   // At an edge between grid lines, the nearest snap point may be behind the current point.
   return direction > 0 ? Math.max(value, snapped) : Math.min(value, snapped)
 }
