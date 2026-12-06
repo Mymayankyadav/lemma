@@ -61,4 +61,14 @@ Standalone Markdown image URLs render alongside archived images. External images
 
 The checkout uses a sparse working tree because the filesystem has only a few megabytes free. The locked Vitest/jsdom, TypeScript/Vite and Playwright test dependencies are absent, and the system Chromium launcher points to a missing executable. The SQL suites lack PGlite and a local PostgreSQL server. Installing these suites is not viable here. Current-head commands and results are recorded in the PR body; the unavailable suites are listed explicitly for `fast-gate`, as allowed by the 6 December Builder protocol. Device tests are not runnable here (no KVM).
 
-Nothing left.
+### Hand-off · 6 December 2026
+
+Stopped at the owner's request after publishing the implementation through `416209a2c09cae3203af013445ec72383fbc1691`. The eighth fresh self-review found three blocking issues that remain open:
+
+1. An image-only Markdown page renders its Original figure but loses its valid page citation because `textPageTargets` excludes blocks without text. Preserve a target for the figure, including an image at the start of a continuation page, and add importer/parser/adapter and focus regressions.
+2. Rejoining every stored text page with two line breaks inserts bytes into hard-sliced source. The real importer splits a long fenced JavaScript sample at 8,000 characters; the reader can insert those line breaks inside a quoted string. Preserve hard-cut continuation bytes while retaining paragraph and section boundaries, with a regression through the real text importer and parser.
+3. The keyboard handler suppresses `/` and `L` when an ordinary reader button has focus, including Next PDF page and figure preset buttons. Keep native control behavior while allowing the specified search and layer shortcuts, and add keyboard regressions.
+
+Fix each finding with a regression test, push, then start another fresh reviewer on the whole diff. Run the available checks and record unavailable suites as above. Ready has not been posted.
+
+Remaining: the three blocking findings from self-review 8, a clean fresh review, final validation and Ready.
