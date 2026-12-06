@@ -52,6 +52,20 @@ it('sanitizes bounded slices and restores nesting, entities, and MathML across s
   expect(JSON.stringify(result)).not.toMatch(/onclick|UNWANTED|"sliceId"/)
 })
 
+it('keeps a removed EPUB ID as data and keeps it out of serialized MathML', async () => {
+  const result = await readEpubEntry(
+    'html',
+    '<html><body><math id="title" display="block"><mi>x</mi></math></body></html>',
+    readEpubMarkup,
+    () => {},
+  )
+  const math = elements(result.root!).find((node) => node.tag === 'math')
+  expect(math?.sourceId).toBe('title')
+  expect(math?.attrs.id).toBeUndefined()
+  expect(math?.mathml).toContain('<mi>x</mi>')
+  expect(math?.mathml).not.toContain('id="title"')
+})
+
 it('bounds package XML parsing while preserving the ordered manifest', async () => {
   const items = Array.from({ length: 900 }, (_, i) => '<item id="ref-' + i + '" href="c' + i + '.xhtml"/>')
   const warnings: string[] = []

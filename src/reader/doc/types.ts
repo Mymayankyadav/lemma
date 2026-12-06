@@ -62,7 +62,7 @@ export type BlockContent =
       number?: string
       alt?: string
     }
-  | { type: 'table'; rows: ReaderInline[][][]; headerRows?: number }
+  | { type: 'table'; rows: ReaderInline[][][]; headerRows?: number; caption?: ReaderInline[] }
   | { type: 'footnote'; number: string; blocks: ReaderBlock[] }
 
 export type ReaderBlock = BlockContent & {

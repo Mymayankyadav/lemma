@@ -42,7 +42,7 @@ const hasInlineContent = (child: EpubChild): boolean =>
     ? Boolean(child.trim())
     : Boolean(child.mathml || child.children.some(hasInlineContent))
 const fileTitle = (path: string) => (path.split('/').at(-1) ?? path).replace(/\.[^.]+$/, '')
-const elementId = (node: EpubNode) => node.attrs.id ?? node.attrs['xml:id'] ?? node.attrs.name
+const elementId = (node: EpubNode) => node.attrs.id ?? node.sourceId ?? node.attrs['xml:id'] ?? node.attrs.name
 
 function decodeUri(value: string) {
   try {
@@ -121,14 +121,16 @@ function splitInlineBlocks(node: EpubChild): EpubChild[] {
   const result: EpubChild[] = []
   let inline: EpubChild[] = []
   const attrs = { ...node.attrs }
+  let sourceId = node.sourceId
   const clearId = () => {
     delete attrs.id
     delete attrs['xml:id']
     delete attrs.name
+    sourceId = undefined
   }
   const flush = () => {
     if (!inline.length) return
-    result.push({ ...node, attrs: { ...attrs }, children: inline })
+    result.push({ ...node, attrs: { ...attrs }, sourceId, children: inline })
     clearId()
     inline = []
   }
@@ -279,7 +281,7 @@ class EpubChapter {
               this.builder.reference('link', targetKey(target.path, target.fragment), plainText(content), content),
             )
           } else if (href) out.push({ type: 'link', href, content })
-          else out.push(...content)
+          else for (const inline of content) out.push(inline)
           break
         }
         case 'img':
@@ -289,7 +291,7 @@ class EpubChapter {
           out.push(...textInline(' '))
           break
         default:
-          out.push(...this.inlines(child.children, literal))
+          for (const inline of this.inlines(child.children, literal)) out.push(inline)
       }
     }
     return out
@@ -468,15 +470,20 @@ class EpubChapter {
           break
         }
         case 'table': {
+          const children = elements(node)
+          const caption = children.find((item) => item.tag === 'caption')
           const tableRows = [...descendants(node)].filter((item) => item.tag === 'tr')
           const rows = tableRows.map((row) =>
             elements(row)
               .filter((cell) => cell.tag === 'td' || cell.tag === 'th')
               .map((cell) => this.inlines(cell.children)),
           )
-          const head = elements(node).find((item) => item.tag === 'thead')
+          const head = children.find((item) => item.tag === 'thead')
           const headerRows = head ? elements(head).filter((item) => item.tag === 'tr').length : undefined
-          block = this.builder.add({ type: 'table', rows, headerRows }, parent)
+          block = this.builder.add(
+            { type: 'table', rows, headerRows, ...(caption ? { caption: this.inlines(caption.children) } : {}) },
+            parent,
+          )
           for (const cell of descendants(node)) this.anchor(block, elementId(cell))
           break
         }

@@ -7,8 +7,12 @@ const numberedBox =
   /^(theorem|definition|lemma|proposition|corollary|example|exercise|remark)\s+(\d+(?:\.\d+)*)(?:\s*\(([^()\n]+)\))?\s*[:.]?\s*(.*)$/i
 const figureCaption = /^(?:fig\.?|figure)\s+(\d+(?:\.\d+)*)(?:\s*[:.]\s*|\s+|$)(.*)$/i
 const equationNumber = /^(.*?)\s*\((\d+(?:\.\d+)*[a-z]?)\)\s*$/i
+const bareExpression = /^(?:\p{L}\s*\(\s*[\p{L}\p{N}]+(?:\s*,\s*[\p{L}\p{N}]+)*\s*\)|[\p{L}\p{N}]\s*-\s*[\p{L}\p{N}])$/u
+const startsWithProse = /^\p{Lu}\p{Ll}+\s+\p{Ll}{2,}\s+\p{L}/u
 const looksMathematical = (line: string) =>
-  /[=<>±×÷∫∑∏√∈≈≤≥^_]|\\[a-zA-Z]|[\p{L}\p{N})]\s*\+\s*[\p{L}\p{N}(]/u.test(line)
+  !startsWithProse.test(line) &&
+  (bareExpression.test(line) ||
+    /[=<>±−×÷∫∑∏√∈≈≤≥^_]|\\[a-zA-Z]|[\p{L}\p{N})]\s*\+\s*[\p{L}\p{N}(]/u.test(line))
 // A title word is separated from the rest of the line. Function calls such as Re(z) stay with the equation.
 function hasProseTitle(title: string) {
   const lead = title.replace(/^(?:an?|the)\s+/i, '')
