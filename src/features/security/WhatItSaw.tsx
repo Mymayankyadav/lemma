@@ -33,6 +33,10 @@ const reads: Record<string, string> = {
 const steps: Record<string, string> = {
   navigate: 'Opened a page', click: 'Clicked a target', fill_text: 'Entered text', select: 'Selected an option', scroll: 'Scrolled the page',
 };
+const lookups: Record<string, string> = {
+  request: 'Requested a lookup window', task_get: 'Checked lookup task status',
+  task_update: 'Requested a lookup task update', task_cancel: 'Requested a lookup task cancellation',
+};
 const outcomes: Record<string, string> = {
   served: 'Allowed', done: 'Allowed', allowed: 'Allowed', applied: 'Allowed', denied: 'Blocked', refused: 'Blocked',
   blocked: 'Blocked', waiting_for_owner: 'Waiting for you', handed_over: 'Your turn', paused: 'Paused',
@@ -43,7 +47,7 @@ const outcomes: Record<string, string> = {
 
 export function auditText(row: AuditLine) {
   const operation = row.operation ?? '';
-  const title = row.tool === 'lookup' && operation === 'request' ? 'Requested a lookup window' :
+  const title = row.tool === 'lookup' ? lookups[operation] :
     row.tool === 'access' ? access[operation] : row.tool === 'browser_read' ? reads[operation] :
     row.tool === 'browser_act' ? steps[operation] : undefined;
   return {title: title ?? calls[row.tool] ?? 'Checked an AI permission', outcome: outcomes[row.outcome] ?? 'Recorded'};
