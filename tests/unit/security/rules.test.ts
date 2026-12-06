@@ -53,7 +53,7 @@ describe('Life rule authority', () => {
     const nativeChange = {target:'https://catalogue.invalid',actionClass:'navigate',scope:'all',decision:'allow'};
     const applied = {...nativeChange,policyEdit:{statement:signed.statement,signatureBase64:signed.signature}};
     const rulesSet = vi.fn(async () => ({ok:true,applied:1,changes:[applied]}));
-    const mock = {discover:() => ({kind:'legacy-android',methods:['rulesSet']}),native:async()=>({rulesSet})} as unknown as PlatformPort;
+    const mock = {life:{supports: () => true, rulesSet}} as unknown as PlatformPort;
     await expect(phoneRules(mock,false).authorize(change)).rejects.toThrow('Change this on your phone.');
     expect(rulesSet).not.toHaveBeenCalled();
     expect(await phoneRules(mock,true).authorize(change)).toEqual(signed);

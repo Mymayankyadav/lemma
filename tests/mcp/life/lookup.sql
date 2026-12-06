@@ -62,6 +62,11 @@ select life_test.claim('security-fixture');
 select life_test.ok(public.life_phone_pending_access(phone) @> jsonb_build_array(jsonb_build_object('id',approval,
   'kind','lookup','purpose','Lookup test','sources',jsonb_build_array('sample-shop'),'minutes',15)),
   'the phone sees the exactly requested sources and duration') from lookup_test;
+select life_test.denies($sql$select public.life_phone_decide_access(owner,phone,approval,true,null)
+  from lookup_test$sql$);
+select life_test.claim('security-fixture',true);
+select life_test.denies($sql$select public.life_phone_decide_access(owner,phone,approval,true,null)
+  from lookup_test$sql$);
 set local role service_role;
 select life_test.ok(pg_temp.lookup_begin('sample-shop')->>'code' = 'waiting_for_owner','standing consent does not open a lookup window');
 reset role;

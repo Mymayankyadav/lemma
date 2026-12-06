@@ -5,17 +5,15 @@ import {authGeneration} from '../../../data/authBoundary';
 import type {RuleChange, RuleProof} from './model';
 
 export function phoneRules(port: PlatformPort = platformPort, android = isNative()) {
-  const available = () => android && port.discover().methods.some(method => method === 'rulesSet');
+  const available = () => android && port.life.supports('rulesSet');
   return {
     available,
     async authorize(change: RuleChange): Promise<RuleProof> {
       if (!available()) throw new Error('Change this on your phone.');
       const generation = authGeneration();
-      const native = await port.native();
-      if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
       const {target, action, scope, decision} = change;
       const request: NativeRuleChange = {target, actionClass: action, scope: scope === 'session' ? 'session' : 'all', decision};
-      const result = await native.rulesSet({changes:[request]});
+      const result = await port.life.rulesSet({changes:[request]});
       if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
       const applied = result?.ok === true && result.applied === 1 && Array.isArray(result.changes) && result.changes.length === 1 ?
         result.changes[0] : null;

@@ -23,9 +23,9 @@ Stacked on OS-F3 #1991 (`task/OS-F3-life-mcp`, starting head `c7e6f817a2b3894122
 | Four redacted timeline events with site and time | UI timeline test, signed-ingress tests and SQL audit cases |
 | Default-off feature exposure | Existing `flags.life` gate and expanded `tests/e2e/life-security.spec.ts` |
 
-Tests run before base integration:
+Tests run after merging OS-F3 `6959f45f0a2b2837140c32ec98d59d15f7d2db7b` (which includes the merged OS-F1 and current main):
 
-- `node --test tests/mcp/life/*.test.mjs`: 36 passed.
+- `node --test tests/mcp/life/*.test.mjs`: 37 passed.
 - `node contracts/generate.mjs --check`, `node scripts/ci/lint.mjs`, and `git diff --check`: passed.
 - TypeScript and Vitest could not start: their repository dependencies are absent.
 - Playwright E2E could not start: the available runtime has no test command or repository test dependencies.

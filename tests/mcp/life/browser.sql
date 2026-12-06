@@ -66,6 +66,14 @@ select life_test.claim('security-fixture');
 select life_test.ok(public.life_phone_pending_access(phone) @> jsonb_build_array(
     jsonb_build_object('id',:'drive_request','kind','drive','task','Read the sample','clientLabel','Chat')),
   'the first-party phone can read the request details before approval') from relay_test;
+select life_test.denies($sql$
+  insert into public.life_browser_sessions(user_id,device_id,generation,mode,task,expires_at)
+  select owner,phone,0,'drive','Unverified session',clock_timestamp()+interval '5 minutes' from relay_test
+$sql$);
+select life_test.denies($sql$select public.life_register_browser_attach(owner,phone,browser,'LMA-128','unverified',false)
+  from relay_test$sql$);
+select life_test.denies(format($sql$select public.life_phone_decide_access(owner,phone,%L::uuid,true,browser)
+  from relay_test$sql$,:'drive_request'));
 select life_test.claim('security-fixture',true);
 select life_test.denies($sql$select public.life_phone_pending_access(phone) from relay_test$sql$);
 set local role service_role;

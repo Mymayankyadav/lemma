@@ -56,6 +56,7 @@ export interface NativeReminder {
   id: string;
   channel: 'review' | 'calendar' | 'plan' | 'resume' | 'digest' | 'tutor';
   at: number;
+  endsAt?: number;
   title: string;
   body: string;
   /** Route opened by a tap, e.g. `/review`. */
@@ -63,6 +64,12 @@ export interface NativeReminder {
   actions: {id: 'open' | 'later' | 'not_today' | 'snooze10' | 'start_block'; label: string; route?: string}[];
   /** Lock-screen text when the content is private. */
   publicTitle: string;
+}
+
+export interface NativeReminderPlan {
+  candidates: NativeReminder[];
+  maxPerDay: number;
+  zone: string;
 }
 
 export interface DeviceCalendarEvent {key: string; title: string; start: number; end: number; description: string; timeZone: string}
@@ -95,7 +102,10 @@ export interface LemmaNativePlugin {
   requestNotifications(): Promise<{permission: PermissionWord}>;
   openNotificationSettings(options: {channel?: string}): Promise<void>;
   openExactAlarmSettings(): Promise<void>;
-  remindersSet(options: {items: NativeReminder[]}): Promise<{scheduled: number}>;
+  remindersSet(options: {
+    items: NativeReminder[];
+    schedule?: NativeReminderPlan;
+  }): Promise<{scheduled: number}>;
 
   studyModeStatus(): Promise<{access: boolean; enabled: boolean; active: boolean}>;
   studyModeSetEnabled(options: {enabled: boolean}): Promise<void>;
@@ -131,9 +141,6 @@ export interface LemmaNativePlugin {
   moneyIntakeReconcile(options: {ownerId: string; reconciliationId: string}): Promise<void>;
   moneyIntakeForgetDeletedOwner(options: {ownerId: string}): Promise<void>;
   moneyUnlock(options: {ownerId: string}): Promise<{authenticated: boolean}>;
-  setSecureWindow(options: {enabled: boolean}): Promise<{ok: boolean}>;
-  confirmAppLock(): Promise<{authenticated: boolean}>;
-  rulesSet(options: {changes: NativeRuleChange[]}): Promise<NativeRulesSetResult>;
   moneyOpenUpi(options: {url: string; ownerId: string; expiresAt?: number}): Promise<{opened: boolean}>;
 
   /** N163: this phone's Firebase Cloud Messaging token. `configured` is false when the app has no Firebase values; `token` is null until Firebase issues one (a `pushToken` event follows). */
@@ -143,6 +150,16 @@ export interface LemmaNativePlugin {
   keyTap(): Promise<void>;
 
   addListener(event: 'timerAction' | 'shareReceived' | 'pushToken' | 'timerChanged' | 'moneyObservation' | 'moneyIntakeCoverage', handler: () => void): Promise<{remove: () => Promise<void>}>;
+}
+
+/** Android's separate LemmaLife plugin. */
+export interface LemmaLifePlugin {
+  browserOpen(options: {readonly url?: string; readonly site?: string}): Promise<
+    {readonly ok: true} | {readonly ok: false; readonly error: string}
+  >;
+  setSecureWindow(options: {enabled: boolean}): Promise<{ok: boolean}>;
+  confirmAppLock(): Promise<{authenticated: boolean}>;
+  rulesSet(options: {changes: NativeRuleChange[]}): Promise<NativeRulesSetResult>;
 }
 
 /**

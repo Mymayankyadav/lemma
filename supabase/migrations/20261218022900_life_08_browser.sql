@@ -87,7 +87,7 @@ create table public.life_browser_sessions (
   foreign key (user_id,device_id,device_key_id) references public.life_device_keys(user_id,app_device_id,id) on delete cascade,
   foreign key (user_id,client_id) references public.life_clients(user_id,id),
   check (isfinite(started_at) and isfinite(expires_at)
-    and expires_at > started_at and expires_at - started_at <= interval '15 minutes'),
+    and expires_at > started_at and (mode = 'watch' or expires_at - started_at <= interval '60 minutes')),
   check ((ended_at is null) = (end_reason is null) and (ended_at is null or isfinite(ended_at))),
   check ((state = 'ended') = (ended_at is not null)),
   check ((attach_code_hash is null) = (attach_expires_at is null)),
@@ -346,24 +346,37 @@ create trigger life_browser_events_sequence before insert on public.life_browser
 create function lemma_life.check_command_session()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if new.session_id is not null then
+  if new.session_id is null then return new; end if;
+  if tg_op = 'INSERT' then
     -- check_active has already pinned the command to the current device key.
     perform 1 from public.life_browser_sessions s
       where (s.user_id,s.device_id,s.device_key_id,s.generation,s.id) =
         (new.user_id,new.device_id,new.device_key_id,new.generation,new.session_id)
       and s.ended_at is null and s.expires_at > pg_catalog.clock_timestamp()
       and s.expires_at >= new.expires_at
+      and (s.mode = 'lookup') = (new.kind = 'lookup')
+      and (new.kind <> 'lookup' or s.state = 'active')
       and (new.grant_id is null or exists (
         select 1 from public.life_grants g where (g.user_id,g.id,g.client_id) = (s.user_id,new.grant_id,s.client_id)
+          and g.scope = case s.mode when 'watch' then 'life.watch' when 'drive' then 'life.browser' else 'life.lookup' end
       )) for share;
-    if not found then raise exception 'Life session is unavailable' using errcode = '42501'; end if;
+  else
+    -- A claim holds the command row. Stop takes the session lock before the command lock.
+    perform 1 from public.life_browser_sessions s
+      where (s.user_id,s.id) = (new.user_id,new.session_id)
+        and s.ended_at is null and s.expires_at > pg_catalog.clock_timestamp()
+        and (new.kind <> 'lookup' or s.state = 'active');
   end if;
+  if not found then raise exception 'Life session is unavailable' using errcode = '42501'; end if;
   return new;
 end
 $$;
 revoke all on function lemma_life.check_command_session() from public, anon, authenticated, service_role;
 create trigger life_device_commands_check_session before insert on public.life_device_commands
   for each row execute function lemma_life.check_command_session();
+create trigger life_device_commands_check_claim_session before update of status on public.life_device_commands
+  for each row when (old.status = 'queued' and new.status = 'claimed')
+  execute function lemma_life.check_command_session();
 
 create function public.life_revoke_device_keys(p_device_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$

@@ -158,7 +158,7 @@ create table public.life_device_commands (
   foreign key (user_id, device_id, device_key_id) references public.life_device_keys(user_id, app_device_id, id) on delete cascade,
   foreign key (user_id, grant_id) references public.life_grants(user_id, id),
   check ((protocol_version = 1 and kind in ('attach','next','snapshot','tabs','history','act'))
-    or (protocol_version = 2 and kind = 'tab')),
+    or (protocol_version = 2 and kind in ('tab','lookup'))),
   check ((kind = 'attach') = (session_id is null)),
   check (status not in ('claimed','done') or claimed_at is not null),
   check (status <> 'queued' or claimed_at is null),
@@ -270,10 +270,10 @@ $$;
 revoke all on function lemma_life.require_active_device(uuid,uuid,bigint) from public, anon, authenticated, service_role;
 
 create function lemma_life.device_command_grant_active(p_owner uuid, p_grant uuid, p_generation bigint,
-  p_now timestamptz, p_deadline timestamptz)
+  p_kind text, p_now timestamptz, p_deadline timestamptz)
 returns boolean language plpgsql stable set search_path = '' as $$
 begin
-  if p_grant is null then return true; end if;
+  if p_grant is null then return p_kind <> 'lookup'; end if;
   -- Resolve the managed Auth catalog only when checking an OAuth grant, as in L1.
   return exists (
     select 1 from public.life_grants g
@@ -282,13 +282,15 @@ begin
     join public.life_access_requests r on (r.user_id,r.client_id,r.scope,r.generation,r.id) =
       (g.user_id,g.client_id,g.scope,g.generation,g.request_id)
     where (g.user_id,g.id,g.generation) = (p_owner,p_grant,p_generation)
-      and g.scope in ('life.browser','life.watch','life.lookup') and g.revoked_at is null
+      and (case when p_kind = 'lookup' then g.scope = 'life.lookup'
+        else g.scope in ('life.browser','life.watch') end)
+      and g.revoked_at is null
       and g.issued_at <= p_now and g.expires_at >= p_deadline
       and c.status = 'active' and r.decision = 'approved'
   );
 end
 $$;
-revoke all on function lemma_life.device_command_grant_active(uuid,uuid,bigint,timestamptz,timestamptz)
+revoke all on function lemma_life.device_command_grant_active(uuid,uuid,bigint,text,timestamptz,timestamptz)
   from public, anon, authenticated, service_role;
 
 create function lemma_life.check_device_command()
@@ -304,7 +306,7 @@ begin
   if new.status <> 'queued' or new.version <> 1 or new.claimed_at is not null or new.cancelled_at is not null then
     raise exception 'Life commands must start queued' using errcode = '22023';
   end if;
-  if not lemma_life.device_command_grant_active(new.user_id,new.grant_id,new.generation,now_at,new.expires_at) then
+  if not lemma_life.device_command_grant_active(new.user_id,new.grant_id,new.generation,new.kind,now_at,new.expires_at) then
     raise exception 'Life command grant is unavailable' using errcode = '42501';
   end if;
   return new;
@@ -341,7 +343,7 @@ begin
       select 1 from public.life_policy p join public.life_device_keys k using (user_id)
       where (p.user_id,p.generation,k.app_device_id,k.id) = (new.user_id,new.generation,new.device_id,new.device_key_id)
         and p.enabled and k.purpose = 'device' and k.revoked_at is null
-    ) or not lemma_life.device_command_grant_active(new.user_id,new.grant_id,new.generation,now_at,new.expires_at) then
+    ) or not lemma_life.device_command_grant_active(new.user_id,new.grant_id,new.generation,new.kind,now_at,new.expires_at) then
       raise exception 'Life command is no longer claimable' using errcode = '42501';
     end if;
     new.claimed_at := now_at;

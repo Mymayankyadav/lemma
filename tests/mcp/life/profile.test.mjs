@@ -227,7 +227,29 @@ test('all baseline tool schemas reject absent, invalid, or extra fields', async 
   }
 });
 
+test('only access status accepts a lookup handle', async () => {
+  const seen = [];
+  const p = profile({call: async (_caller, _key, tool, args) => {
+    seen.push({tool,args});
+    return {value: {accepted: true}};
+  }});
+  const stopWithHandle = await serveLife(call('access', {op: 'stop', handle: session}), p);
+  assert.equal((await stopWithHandle.json()).error?.code, -32602);
+  const status = await serveLife(call('access', {op: 'status', handle: session}), p);
+  assert.deepEqual((await status.json()).result.structuredContent, {accepted: true});
+  const stop = await serveLife(call('access', {op: 'stop'}), p);
+  assert.deepEqual((await stop.json()).result.structuredContent, {accepted: true});
+  assert.deepEqual(seen, [
+    {tool: 'access', args: {op: 'status', handle: session}},
+    {tool: 'access', args: {op: 'stop'}},
+  ]);
+});
+
 test('each documented Life error is structured and carries the same code in the legacy text block', async () => {
+  assert.deepEqual(Object.keys(lifeErrors).sort(), [
+    'budget_exceeded', 'denied', 'expired', 'handed_over', 'needs_phone', 'needs_you', 'paused',
+    'refused', 'stale_ref', 'waiting_for_owner',
+  ]);
   for (const [code, message] of Object.entries(lifeErrors)) {
     const res = await serveLife(call('access', {op: 'status'}), profile({call: async () => ({code})}));
     const {result} = await res.json();
