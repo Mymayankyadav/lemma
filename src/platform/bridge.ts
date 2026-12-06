@@ -143,6 +143,13 @@ export interface LemmaNativePlugin {
   addListener(event: 'timerAction' | 'shareReceived' | 'pushToken' | 'timerChanged' | 'moneyObservation' | 'moneyIntakeCoverage', handler: () => void): Promise<{remove: () => Promise<void>}>;
 }
 
+/** The browser entry point of Android's separate LemmaLife plugin. */
+export interface LemmaLifePlugin {
+  browserOpen(options: {readonly url?: string; readonly site?: string}): Promise<
+    {readonly ok: true} | {readonly ok: false; readonly error: string}
+  >;
+}
+
 /**
  * Capacitor's plugin proxy answers every property with a native method, `then` included, so a promise that resolves
  * to it treats it as a thenable and calls a native `then()` that does not exist: every call silently failed on the
