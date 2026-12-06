@@ -85,10 +85,18 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
   const proposals = new Map<string, ProposalRow>();
   const searchRows = [
     {
+      query: 'finite subcover',
       hit_id: 'page:' + sourceId.pdf + ':2', book_id: sourceId.pdf, book_title: 'Topology notes', section_id: pdfSection.id,
       section_title: pdfSection.title, layer: 'original', kind: 'page', anchor: null, page: 2,
       snippet: 'A compact set admits a finite subcover.', quote: 'finite subcover', excerpt: null, rank: 8,
     },
+    ...['bound continuity', 'hilbert-space'].map(query => ({
+      query, hit_id: uuid(61), book_id: sourceId.latex, book_title: 'Complex Analysis', section_id: winding.id,
+      section_title: winding.title, layer: 'explained', kind: 'layer', anchor: null, page: null,
+      snippet: query === 'hilbert-space' ? 'Read [the theorem](https://example.invalid/hilbert-space).' :
+        'A boundless region appears at first. The bound holds and continuity follows.',
+      quote: query === 'hilbert-space' ? query : 'bound holds and continuity', excerpt: null, rank: 33,
+    })),
   ];
   const positionHistory = new Map<string, string>();
   let commandCount = 0;
@@ -100,7 +108,12 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
     body: [
       'Think of the winding number as ${n(\\gamma,z_0)}$ full turns.',
       'Stand at $z_0$ and watch a point move along the loop. Each small change in angle adds to the count.',
-      ...(textbookTools ? ['See the [stored theorem](#thm:stored).'] : []),
+      ...(textbookTools ? [
+        'See the [stored theorem](#thm:stored).',
+        'Read [the theorem](https://example.invalid/hilbert-space).',
+        'A boundless region appears at first.',
+        'The bound holds and continuity follows.',
+      ] : []),
       localFigureAnchor ? '## ' + figureHeading : figureHeading,
       'A small move inside one region leaves the number unchanged. The count can change when the point crosses the curve.[^intuition]',
       // Give the layer enough independently numbered blocks to reuse the original equation's ID.
@@ -203,7 +216,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
         const call = request.postDataJSON() as SearchCall;
         searches.push(call);
         return route.fulfill({json: searchRows.filter(row => (!call.p_book || row.book_id === call.p_book) &&
-          row.quote.toLowerCase() === call.p_query.trim().toLowerCase()).slice(call.p_offset, call.p_offset + call.p_limit)});
+          row.query === call.p_query.trim().toLowerCase()).slice(call.p_offset, call.p_offset + call.p_limit)});
       }
       if (path === 'proposals' && request.method() === 'POST') {
         const write = request.postDataJSON() as ProposalRow | ProposalRow[];

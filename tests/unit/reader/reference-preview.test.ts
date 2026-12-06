@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import type {ReaderBlock} from '../../../src/reader/doc';
 import type {ReaderFigure} from '../../../src/data/reader';
 import type {ReadingBlocksContent, SectionContent} from '../../../src/features/reader/shared/readingContent';
-import {referencePreview} from '../../../src/features/reader/tools/referencePreview';
+import {canPeekReference, referencePreview} from '../../../src/features/reader/tools/referencePreview';
 
 const equation: ReaderBlock = {
   type: 'equation', id: 'equation', tex: '\\begin{aligned} a &= b \\\\ b &= c \\end{aligned}',
@@ -33,6 +33,11 @@ const section: SectionContent = {
 };
 
 describe('reader reference previews', () => {
+  it('keeps page citations as direct page links even when their section is a theorem', () => {
+    expect(canPeekReference({sectionId: 'theorem', page: 3}, 'theorem')).toBe(false);
+    expect(canPeekReference({sectionId: 'theorem'}, 'theorem')).toBe(true);
+    expect(canPeekReference({sectionId: 'theorem', anchor: 'equation', page: 3}, 'theorem')).toBe(true);
+  });
   it('finds a nested numbered equation row and retains the source macros', () => {
     const preview = referencePreview(section, 'original', 'equation-row-1');
     expect(preview?.blocks).toEqual([equation]);

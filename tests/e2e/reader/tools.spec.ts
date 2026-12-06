@@ -57,7 +57,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
     const fixture = await openBook(page);
 
     const labelSearch = await openSearch(page, '(1.1)');
-    await press(labelSearch.getByRole('button', {name: /\(1\.1\)/}));
+    await press(labelSearch.getByRole('button', {name: /Jump to label.*\(1\.1\)/}));
     await expect.poll(() => new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('anchor')).toBe(fixture.originalEquationBlock);
     await expect(reading(page).locator('[data-reader-search-match]')).toContainText('(1.1)');
 
@@ -132,6 +132,37 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await press(reading(page).getByRole('navigation', {name: 'Original citations'}).getByRole('link', {name: /Compactness lemma/}));
     await expect(peek.getByText('Every compact metric space is complete.')).toBeVisible();
     await expect(page).toHaveURL(explainedUrl);
+  });
+
+  test('keeps saved-layer full-text context and hidden Markdown matches reviewable', async ({page}) => {
+    await openBook(page);
+    const context = await openSearch(page, 'bound continuity');
+    await press(context.getByRole('button', {name: /Explained.*bound holds and continuity/}));
+    await expect(reading(page).locator('[data-reader-search-match]')).toHaveText('The bound holds and continuity follows.');
+    const hidden = await openSearch(page, 'hilbert-space');
+    await press(hidden.getByRole('button', {name: /Explained.*hilbert-space/}));
+    await expect(reading(page).getByRole('heading', {name: 'Search match', exact: true})).toBeVisible();
+    await expect(reading(page).locator('[data-reader-search-excerpt] mark')).toHaveText('hilbert-space');
+  });
+
+  test('retains a mark on a fallback Original heading after visiting another section', async ({page}) => {
+    const fixture = await openBook(page);
+    await page.goto(readerUrl(fixture.ids.latex, fixture.storedTheorem.id));
+    const heading = page.getByRole('heading', {level: 1, name: 'Compactness lemma'});
+    await expect(reading(page).getByText('Every compact metric space is complete.', {exact: true})).toBeVisible();
+    await heading.evaluate(element => {
+      const range = document.createRange(); range.selectNodeContents(element);
+      const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+    });
+    await press(reading(page).getByRole('button', {name: 'Highlight green', exact: true}));
+    await expect.poll(() => [...fixture.marks.values()][0]?.anchor.exact).toBe('Compactness lemma');
+    await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id));
+    await press(page.getByRole('button', {name: 'Marks', exact: true}));
+    const marks = page.getByRole('dialog', {name: 'Marks'});
+    const saved = marks.getByRole('link', {name: 'Compactness lemma', exact: true});
+    await expect(saved).toBeVisible();
+    await expect(saved.locator('..')).toHaveAttribute('data-reader-mark-status', 'found');
+    await expect(marks.getByText('Quote no longer found.', {exact: true})).toHaveCount(0);
   });
 
   test('marks the primary Original heading and a passage spanning its first paragraph', async ({page}) => {

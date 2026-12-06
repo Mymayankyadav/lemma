@@ -102,7 +102,7 @@ export default function ReadingView(props: Props) {
   const {peek, open: openReference, close: closeReference} = useReaderPeek({
     book, section, content, loadSection: props.loadSection,
   });
-  useReaderSearchHighlight(session.root, props.searchFocus, content);
+  const searchFallback = useReaderSearchHighlight(session.root, props.searchFocus, content);
 
   useLayoutEffect(() => {
     if (props.focus === 'layer') layerRef.current?.focus({preventScroll: true});
@@ -264,7 +264,7 @@ export default function ReadingView(props: Props) {
             <p>{LAYER_TITLE[layer]} hasn’t been written for this section yet.</p>
             <button type="button" className="reader-control" onClick={ask} aria-haspopup="dialog">Ask Claude</button>
           </div>}
-          <ReaderSearchPassage focus={props.searchFocus}/>
+          <ReaderSearchPassage focus={props.searchFocus} fallback={searchFallback}/>
           {!wide && travel}
         </article>
       </div>

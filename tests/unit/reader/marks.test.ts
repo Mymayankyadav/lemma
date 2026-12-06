@@ -168,7 +168,8 @@ it('checks marks across layer rewrites and exports all of a book’s marks as li
   ]};
   const content = {original: blocks, explained, references: {names: new Map(), sections: new Map()}};
   expect(layerMarkStatus(highlight, content, false)).toBe('missing');
-  expect(layerMarkStatus({...highlight, layer: 'original'}, content, true)).toBe('unverified');
+  // Native PDF selections always record a physical page; this is a reading-title quote.
+  expect(layerMarkStatus({...highlight, layer: 'original'}, content, true)).toBe('missing');
   expect(layerMarkStatus({...highlight, anchor: {exact: 'rewritten', prefix: '', suffix: ''}}, content, false)).toBe('found');
   const note: ReaderMark = {...highlight, id: 'note', layer: 'crash', kind: 'note', colour: null,
     note: 'Try **another proof**\n<script>', anchor: {exact: '⟲  a cycle', prefix: '', suffix: '', page: 3}};
@@ -179,4 +180,20 @@ it('checks marks across layer rewrites and exports all of a book’s marks as li
   expect(marksMarkdown(book, index, [highlight, note], mark => layerMarkStatus(mark, content, false))).toContain(
     '# Complex analysis \\#2 — Marks\n\n## Angles \\[1\\]\n\n### Pink highlight · Explained\n\nQuote no longer found.\n\n> angle\n\n' +
     '### Note · Crash · p. 3\n\nQuote no longer found.\n\n> ⟲  a cycle\n\n> Try \\*\\*another proof\\*\\*\n> \\<script\\>');
+});
+
+it('resolves an unchanged fallback Original heading when its section is no longer mounted', () => {
+  const original: SectionContent['original'] = {assets: {}, macros: {}, figures: new Map(), unplacedFigures: [], blocks: [
+    {type: 'paragraph', id: 'statement', content: [{type: 'text', text: 'Every compact metric space is complete.'}]},
+  ]};
+  const content = {original, references: {names: new Map(), sections: new Map()}};
+  const title = 'Compactness lemma';
+  const heading = {...highlight, layer: 'original' as const, anchor: quoteAnchor(title + ' Every compact metric space is complete.', 0, title.length)};
+  expect(layerMarkStatus(heading, content, false, title)).toBe('found');
+  expect(layerMarkStatus(heading, content, false, 'Rewritten heading')).toBe('missing');
+  expect(layerMarkStatus(heading, content, true, 'Rewritten heading')).toBe('missing');
+  const spanning = {...heading, anchor: quoteAnchor(title + ' Every compact metric space is complete.', 0, title.length + 14)};
+  expect(layerMarkStatus(spanning, content, false, title)).toBe('found');
+  expect(layerMarkStatus({...heading, layer: 'explained'}, {...content, explained: {...original,
+    claude: true, writtenAt: null, stale: false, citations: []}}, false, title)).toBe('missing');
 });

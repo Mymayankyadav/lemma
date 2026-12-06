@@ -1,9 +1,10 @@
 import {expect, it} from 'vitest';
 import type {ReaderMark} from '../../../src/data/reader';
 import type {SectionContent} from '../../../src/features/reader/shared/readingContent';
+import type {ReadingSection} from '../../../src/features/reader/shared/readingModel';
 import {quoteAnchor} from '../../../src/features/reader/tools/markAnchors';
 import {resolveLayerMark} from '../../../src/features/reader/tools/markModel';
-import {resolveMarkSurfaces} from '../../../src/features/reader/tools/markResolution';
+import {resolveMarkLocation, resolveMarkSurfaces, resolvePdfMark} from '../../../src/features/reader/tools/markResolution';
 import {indexMarkSurface, selectedMark} from '../../../src/features/reader/tools/markSurfaces';
 
 const mark: ReaderMark = {id: 'mark', source_id: 'book', section_id: 'section', layer: 'original',
@@ -78,4 +79,44 @@ it('uses the same page-local quote offsets in selectable PDF text and the multi-
     expect(found.ranges).toHaveLength(1);
     expect(found.ranges[0].startContainer).toBe(node);
   } finally {selection.removeAllRanges(); root.remove();}
+});
+
+it('keeps a native quote on its saved page when transcription cannot resolve a repeated running header', () => {
+  const text = 'Running header. A com- pact set.';
+  const selected = {...mark, anchor: quoteAnchor(text, 0, 14, 2)};
+  const transcribed = content([[2, 'A compact set.'], [3, 'The proof follows.']]);
+  const third = nativePage(3, text);
+  const resolved = resolveMarkSurfaces([selected], 'section', [third], transcribed, true).get(mark.id)!;
+  expect(resolved.status).toBe('unverified');
+  expect(resolved.page).toBe(2);
+  expect(resolved.ranges).toHaveLength(0);
+  expect(resolvePdfMark(selected, {pageCount: 3, pages: new Map([[3, text]])})).toBeUndefined();
+  const section: ReadingSection = {id: 'section', parentId: null, ord: 0, kind: 'section', title: 'Running header', minutes: {}};
+  const titled = resolveMarkSurfaces([selected], 'section', [third], content([[3, 'The proof follows.']]), true, {section}).get(mark.id)!;
+  expect(titled.page).toBe(2);
+  expect(titled.ranges).toHaveLength(0);
+});
+
+it('flags a removed PDF quote only after complete native page evidence also rules it out', () => {
+  const selected = {...mark, anchor: quoteAnchor('The original theorem.', 0, 20, 1)};
+  const replacement = 'A replacement argument.';
+  const transcribed = content([[1, replacement]]);
+  expect(resolveMarkLocation(selected, transcribed, true).status).toBe('unverified');
+  const evidence = {pageCount: 1, pages: new Map([[1, replacement]])};
+  expect(resolvePdfMark(selected, evidence)).toEqual({status: 'missing'});
+  expect(resolveMarkLocation(selected, undefined, true, undefined, evidence).status).toBe('unverified');
+  expect(resolveMarkLocation(selected, transcribed, true, undefined, evidence).status).toBe('missing');
+  expect(resolveMarkSurfaces([selected], 'section', [], transcribed, true, {evidence}).get(mark.id)?.status).toBe('missing');
+  expect(resolveMarkLocation(selected, content([[1, 'The original theorem.']]), true, undefined, evidence).status).toBe('found');
+});
+
+it('requires complete native coverage before relocating a PDF-only quotation to another page', () => {
+  const text = 'A com- pact set admits a finite subcover.';
+  const selected = {...mark, anchor: quoteAnchor(text, 0, 15, 2)};
+  const pages = new Map([[3, text]]);
+  expect(resolvePdfMark(selected, {pageCount: 3, pages}, {pageFrom: 2, pageTo: 3})).toBeUndefined();
+  pages.set(2, 'The introduction was replaced.');
+  expect(resolvePdfMark(selected, {pageCount: 3, pages}, {pageFrom: 2, pageTo: 3})).toEqual({status: 'found', page: 3});
+  pages.set(2, text);
+  expect(resolvePdfMark(selected, {pageCount: 3, pages}, {pageFrom: 2, pageTo: 3})).toEqual({status: 'found', page: 2});
 });

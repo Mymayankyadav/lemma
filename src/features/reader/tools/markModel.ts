@@ -48,10 +48,15 @@ function readingParts(blocks: ReaderBlock[], inheritedPage?: number): {text: str
 export type MarkStatus = 'found' | 'missing' | 'ambiguous' | 'location' | 'unverified';
 
 /** Check Marks whose layer is not mounted, using the same math source and text as the reading surface. */
-export function resolveLayerMark(mark: ReaderMark, content: SectionContent | undefined, pdf: boolean): {status: MarkStatus; page?: number} {
+export function resolveLayerMark(mark: ReaderMark, content: SectionContent | undefined, pdf: boolean, title?: string): {status: MarkStatus; page?: number} {
   if (!mark.anchor.exact) return {status: 'location', page: mark.anchor.page};
   if (!content) return {status: 'unverified'};
-  const blocks = content[mark.layer]?.blocks ?? [];
+  let blocks = content[mark.layer]?.blocks ?? [];
+  if (mark.layer === 'original' && title && (pdf || blocks[0]?.type !== 'heading')) {
+    // A displayed title is not evidence that a native PDF quote moved pages.
+    const heading: ReaderBlock = {type: 'heading', id: 'reader-title', level: 1, content: [{type: 'text', text: title}]};
+    blocks = [heading, ...blocks.slice(blocks[0]?.type === 'heading' ? 1 : 0)];
+  }
   let offset = 0;
   const spans = readingParts(blocks).flatMap(part => {
     const text = normalizeMarkText(part.text);
@@ -73,12 +78,12 @@ export function resolveLayerMark(mark: ReaderMark, content: SectionContent | und
   }
   // Transcriptions can dehyphenate or otherwise differ from selectable PDF text.
   // They can confirm a quote, but cannot prove it disappeared from the paper.
-  const unverified = pdf && mark.layer === 'original';
+  const unverified = pdf && mark.layer === 'original' && mark.anchor.page !== undefined;
   return {status: result.status === 'missing' && unverified ? 'unverified' : result.status};
 }
 
-export function layerMarkStatus(mark: ReaderMark, content: SectionContent | undefined, pdf: boolean): MarkStatus {
-  return resolveLayerMark(mark, content, pdf).status;
+export function layerMarkStatus(mark: ReaderMark, content: SectionContent | undefined, pdf: boolean, title?: string): MarkStatus {
+  return resolveLayerMark(mark, content, pdf, title).status;
 }
 
 export function filterMarks(marks: ReaderMark[], kind: ReaderMarkKind | '', colour: ReaderColour | '') {

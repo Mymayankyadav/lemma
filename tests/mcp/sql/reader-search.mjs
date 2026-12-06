@@ -7,13 +7,15 @@ try {
   const other = await f.student('reader-search-other');
   await assert.rejects(f.source(owner.owner, owner.project, 'Reader search second book'), {code: '22001'});
   const second = await f.source(owner.owner, owner.project, 'Search second book');
+  const contextBody = 'Read [the theorem](https://example.invalid/hilbert-space).\n\n' +
+    'A boundless region appears at first.\n\nThe bound holds and continuity follows.';
   const chapter = section({
     title: 'Continuity', label: '3', page_from: 1, page_to: 8,
     body: 'Spectral continuity explains why the eigenvalues converge.',
   });
   const theorem = section({
     parent_id: chapter.id, ord: 1, kind: 'theorem', label: '3.2', title: 'Continuous eigenvalues',
-    page_from: 3, page_to: 3, body: 'Every normalized vector has a limit.',
+    page_from: 3, page_to: 3, body: 'Every normalized vector has a limit.\n\n' + contextBody,
   });
   const equation = section({
     parent_id: chapter.id, ord: 2, kind: 'equation', label: '4.12', title: 'Identity',
@@ -40,6 +42,9 @@ try {
   await write('reader_layers', 'set', {
     body: 'Spectral continuity gives an intuitive explanation here.', refs, structure_version: structureVersion,
   }, {section_id: chapter.id, layer: 'explained'});
+  await write('reader_layers', 'set', {
+    body: contextBody, refs, structure_version: structureVersion,
+  }, {section_id: theorem.id, layer: 'explained'});
   const crash = await write('reader_layers', 'set', {
     body: 'Spectral continuity in cleared text.', refs, structure_version: structureVersion,
   }, {section_id: chapter.id, layer: 'crash'});
@@ -97,6 +102,12 @@ try {
   assert.equal((await query('WELL-DEFINED', owner.book))[0].section_id, equation.id);
   const [stemmed] = await query('converging', owner.book);
   assert.equal(stemmed.quote.toLowerCase(), 'converge');
+  const contextual = (await query('bound continuity', owner.book)).filter(hit => hit.section_id === theorem.id);
+  assert.deepEqual(new Set(contextual.map(hit => hit.kind)), new Set(['section', 'layer']));
+  assert.ok(contextual.every(hit => hit.quote === 'bound holds and continuity'));
+  const hiddenLink = (await query('hilbert-space', owner.book)).find(hit => hit.kind === 'layer');
+  assert.equal(hiddenLink.quote, 'hilbert-space');
+  assert.match(hiddenLink.snippet, /https:\/\/example.invalid\/hilbert-space/);
   const [unmapped] = await query('unmapped pagination', owner.book);
   assert.equal(unmapped.page, 9);
   assert.equal(unmapped.section_id, chapter.id);

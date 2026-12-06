@@ -143,8 +143,23 @@ language sql stable security invoker set search_path = '' as $search$
       case when not r.literal then ts_headline('english'::regconfig, r.body, t.words,
         'StartSel=‹, StopSel=›, MinWords=10, MaxWords=24, MaxFragments=1') end as headline
     from picked r cross join patterns t
+  ), contexts as (
+    select p.*, q.quote as context_quote
+    from passages p cross join terms t
+    left join lateral (
+      -- Keep the shortest highlighted window covering every query lexeme.
+      -- A title sharing one stem must not drag the quote away from the body.
+      select candidate.quote
+      from (select regexp_split_to_array(p.headline, '[‹›]') as parts) split
+      cross join lateral generate_series(2, cardinality(split.parts), 2) starts(at)
+      cross join lateral generate_series(starts.at, cardinality(split.parts), 2) ends(at)
+      cross join lateral (select array_to_string(split.parts[starts.at:ends.at], '') as quote) candidate
+      where to_tsvector('english'::regconfig, candidate.quote) @@ t.words
+      order by char_length(candidate.quote), starts.at, ends.at
+      limit 1
+    ) q on p.headline is not null
   ), locations as (
-    select p.*, strpos(p.body, p.found) as at from passages p
+    select p.*, strpos(p.body, p.found) as at from contexts p
   ), snippets as (
     select p.*, case
       when p.headline is not null then replace(replace(p.headline, '‹', ''), '›', '')
@@ -160,7 +175,7 @@ language sql stable security invoker set search_path = '' as $search$
     p.layer, p.kind, p.anchor, p.page,
     left(regexp_replace(btrim(p.preview), '[[:space:]]+', ' ', 'g'), 400),
     case when p.kind = 'answer' then p.preview end,
-    left(coalesce(p.found, (regexp_match(p.headline, '‹([^›]+)›'))[1]), 400),
+    left(coalesce(p.found, p.context_quote, regexp_replace((regexp_match(p.headline, '‹(.*)›'))[1], '[‹›]', '', 'g')), 400),
     p.rank
   from snippets p
   order by p.rank desc, p.book_title, p.book_id, p.ord, p.section_id, p.kind, p.hit_id;

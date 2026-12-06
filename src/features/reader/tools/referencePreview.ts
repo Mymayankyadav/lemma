@@ -19,6 +19,9 @@ function referenceBlock(blocks: ReaderBlock[], anchor: string) {
 
 export const isReferenceSection = (kind: string | undefined) => kind === 'theorem' || kind === 'equation' || kind === 'figure';
 
+export const canPeekReference = (target: ReadingTarget, kind: string | undefined) =>
+  !!target.anchor || target.page === undefined && isReferenceSection(kind);
+
 export function referencePreview(section: SectionContent, layer: ReadingLayer, anchor?: string, sectionKind?: string): ReadingBlocksContent | undefined {
   const content = section[layer];
   if (!content) return;

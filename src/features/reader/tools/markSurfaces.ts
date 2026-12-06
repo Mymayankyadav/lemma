@@ -16,6 +16,8 @@ export type MarkSurface = {
   element: HTMLElement;
   layer: ReaderLayer;
   page?: number;
+  pageCount?: number;
+  documentId?: string;
   text: string;
   runs: TextRun[];
 };
@@ -75,7 +77,10 @@ export function readMarkSurfaces(root: HTMLElement, page?: number) {
     const textLayer = element.querySelector<HTMLElement>('.textLayer');
     if (!textLayer) return [];
     const displayed = Number(textLayer.getAttribute('aria-label')?.match(/\d+$/)?.[0]);
-    return [indexMarkSurface(textLayer, layer, displayed || page)];
+    const pageCount = Number(textLayer.closest<HTMLElement>('[data-reader-pdf-pages]')?.dataset.readerPdfPages);
+    return [{...indexMarkSurface(textLayer, layer, displayed || page),
+      documentId: textLayer.closest<HTMLElement>('[data-reader-pdf-id]')?.dataset.readerPdfId,
+      pageCount: Number.isSafeInteger(pageCount) && pageCount > 0 ? pageCount : undefined}];
   });
 }
 

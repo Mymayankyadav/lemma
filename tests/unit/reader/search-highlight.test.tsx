@@ -1,5 +1,6 @@
 import {expect, it} from 'vitest';
-import {findReaderSearchMatch} from '../../../src/features/reader/tools/ReaderSearchHighlight';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {findReaderSearchMatch, ReaderSearchPassage} from '../../../src/features/reader/tools/ReaderSearchHighlight';
 import type {ReaderSearchHit} from '../../../src/features/reader/tools/search';
 
 const hit: ReaderSearchHit = {id: 'hit', bookId: 'book', bookTitle: 'Book', sectionId: 'section',
@@ -34,4 +35,51 @@ it('keeps a PDF result on its physical page when the selectable PDF layer is una
   expect(findReaderSearchMatch(root, focus)?.element).toBe(root.querySelector('[data-reader-anchor="p3"]'));
   root.querySelector('[data-reader-anchor="p3"]')!.remove();
   expect(findReaderSearchMatch(root, focus)).toBeUndefined();
+});
+
+it('keeps an anchored prose hit ahead of a later formula containing the same term', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section" data-reader-mark-layer="original"><h1>Angles</h1>' +
+    '<div data-reader-anchor="prose"><p>Follow the angle around the curve.</p></div>' +
+    '<div data-reader-anchor="equation"><span class="lemma-math"><annotation encoding="application/x-tex">\\angle{z}</annotation></span></div></article>';
+  const found = findReaderSearchMatch(root, {hit: {...hit, kind: 'section', layer: 'original', anchor: 'prose'}, query: 'angle'})!;
+  expect(found.element).toBe(root.querySelector('[data-reader-anchor="prose"]'));
+  expect(found.ranges[0].toString()).toBe('angle');
+});
+
+it('highlights a search phrase spanning adjacent table cells', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section" data-reader-mark-layer="original"><h1>Terms</h1>' +
+    '<div data-reader-anchor="table"><table><tbody><tr><td>alpha</td><td>beta</td></tr></tbody></table></div></article>';
+  const found = findReaderSearchMatch(root, {hit: {...hit, kind: 'section', layer: 'original', anchor: 'table'}, query: 'alpha beta'})!;
+  expect(found.element).toBe(root.querySelector('[data-reader-anchor="table"]'));
+  expect(found.ranges[0].startContainer).toBe(root.querySelector('td')!.firstChild);
+  expect(found.ranges[0].endContainer).toBe(root.querySelectorAll('td')[1].firstChild);
+  expect(found.ranges[0].endOffset).toBe(4);
+});
+
+it('uses full-text context and word boundaries instead of highlighting a different earlier word', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section"><h1>Bounds</h1><div data-reader-mark-layer="explained">' +
+    '<div data-reader-anchor="earlier"><p>A boundless region appears at first.</p></div>' +
+    '<div data-reader-anchor="match"><p>The bound holds and continuity follows.</p></div></div></article>';
+  const found = findReaderSearchMatch(root, {hit: {...hit, quote: 'bound holds and continuity'}, query: 'bound continuity'})!;
+  expect(found.element).toBe(root.querySelector('[data-reader-anchor="match"]'));
+  expect(found.ranges[0].toString()).toBe('bound holds and continuity');
+  const stemmed = findReaderSearchMatch(root, {hit: {...hit, quote: 'bound'}, query: 'bounding'})!;
+  expect(stemmed.element).toBe(found.element);
+  expect(stemmed.ranges[0].toString()).toBe('bound');
+});
+
+it('makes a match hidden in raw Markdown available in a highlighted source excerpt', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section"><h1>Links</h1><div data-reader-mark-layer="explained">' +
+    '<div data-reader-anchor="link"><p>Read <a href="https://example.invalid/hilbert-space">the theorem</a>.</p></div></div></article>';
+  const focus = {hit: {...hit, snippet: 'Read [the theorem](https://example.invalid/hilbert-space).', quote: 'hilbert-space'}, query: 'hilbert-space'};
+  expect(findReaderSearchMatch(root, focus)).toBeUndefined();
+  root.insertAdjacentHTML('beforeend', renderToStaticMarkup(<ReaderSearchPassage focus={focus} fallback/>));
+  const found = findReaderSearchMatch(root, focus)!;
+  expect(found.element).toBe(root.querySelector('[data-reader-search-excerpt]'));
+  expect(found.inline).toBe(true);
+  expect(found.element.querySelector('mark')?.textContent).toBe('hilbert-space');
 });
