@@ -80,8 +80,12 @@ export function currentPlanBlock(blocks: readonly ReaderPlanBlock[]) {
 
 export function planReadingBlock(blocks: readonly ReaderPlanBlock[], sectionId: string, blockId?: string | null) {
   if (blockId != null) {
-    const requested = blocks.find(block => block.id === blockId && block.section_ids.includes(sectionId));
-    if (requested) return requested;
+    const origin = blocks.findIndex(block => block.id === blockId);
+    if (origin >= 0) {
+      // Next carries its origin while the preceding reading save may still be in flight.
+      const scheduled = blocks.slice(origin).find(block => block.section_ids.includes(sectionId));
+      if (scheduled) return scheduled;
+    }
   }
   const current = currentPlanBlock(blocks);
   if (current?.section_ids.includes(sectionId)) return current;
@@ -89,11 +93,13 @@ export function planReadingBlock(blocks: readonly ReaderPlanBlock[], sectionId: 
   return matching.length === 1 ? matching[0] : undefined;
 }
 
-export function finishPlanReading(blocks: readonly ReaderPlanBlock[], sectionId: string, blockId?: string | null) {
+export function finishPlanReading(
+  blocks: readonly ReaderPlanBlock[], sectionId: string, blockId?: string | null, completed?: ReadonlySet<string>,
+) {
   const target = planReadingBlock(blocks, sectionId, blockId);
   if (!target || terminal(target)) return [...blocks];
-  // An individual finish contributes to a group's reading. Its remaining sections and check still govern completion.
-  const state: ReaderPlanBlock['state'] = !target.check_id && target.section_ids.length === 1 ? 'done' : 'doing';
+  const allRead = target.section_ids.every(id => id === sectionId || completed?.has(id));
+  const state: ReaderPlanBlock['state'] = !target.check_id && allRead ? 'done' : 'doing';
   const updated = blocks.map<ReaderPlanBlock>(block => block === target && block.state !== state ? {...block, state} : block);
   if (state !== 'done' || target !== currentPlanBlock(blocks)) return updated;
   const next = currentPlanBlock(updated);

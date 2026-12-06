@@ -678,5 +678,56 @@ test('reading Next targets the current matching block while explicit completed r
   assert.deepEqual(next.map(block => block.state), ['done', 'done', 'doing']);
   assert.deepEqual(finishPlanReading(next, id(2), 'second'), next);
   const ambiguous = [{...blocks[0], section_ids: [id(3)]}, blocks[1], blocks[2]];
-  assert.deepEqual(finishPlanReading(ambiguous, id(2), 'first'), ambiguous);
+  assert.deepEqual(finishPlanReading(ambiguous, id(2)), ambiguous);
+  assert.deepEqual(finishPlanReading(ambiguous, id(2), 'first').map(block => block.state), ['doing', 'done', 'todo']);
+  const firstAlreadyRead = [ambiguous[0], {...blocks[1], state: 'done'}, {...blocks[2], state: 'doing'}];
+  assert.deepEqual(finishPlanReading(firstAlreadyRead, id(2), 'first'), firstAlreadyRead);
+});
+
+test('raw Markdown quote offsets select exact paragraphs at list and nested quotation delimiters', () => {
+  const linkFor = (source, displayed = source) => {
+    const builder = new DocumentBuilder('markdown');
+    buildMarkdown(displayed, builder);
+    const blocks = builder.finish().sections.flatMap(section => section.blocks);
+    return makeCheckParagraphLinks(id(90), [{sectionId: id(1), source, blocks}]);
+  };
+  const url = target => `/read/${id(90)}/${id(1)}?layer=original&anchor=${target}`;
+  for (const [before, exact, after, target] of [
+    ['- Energy is conserved.\n', '- Energy is conserved.', '', 'block-3'],
+    ['> > **Energy** is conserved.\n>\n', '> > **Energy** is conserved.', '', 'block-5'],
+    ['1. _Energy_ is conserved.\n', '2. _Energy_ is conserved.', '', 'block-3'],
+    ['- **Energy** is conserved.\n', '- **Energy**', ' is conserved.', 'block-3'],
+  ]) {
+    const link = linkFor(before + exact + after);
+    const start = [...before].length;
+    const quote = {exact, prefix: '', suffix: ''};
+    assert.equal(link(question('mcq', 'A', {...quote, start, end: start + [...exact].length})), url(target));
+    assert.equal(link(question('mcq', 'A', quote)), null);
+  }
+
+  const exact = '- Finite subcover.';
+  const swapped = linkFor(`Case B.\n\n${exact}\n\nCase A.\n\n${exact}`);
+  const start = 'Case A.\n\n'.length;
+  assert.equal(swapped(question('mcq', 'A', {exact, prefix: 'Case A.', suffix: '', start, end: start + exact.length})), url('block-6'));
+
+  const shorter = linkFor([exact, exact, exact].join('\n'), [exact, exact].join('\n'));
+  const repeatedStart = exact.length + 1;
+  assert.equal(shorter(question('mcq', 'A', {exact, prefix: '', suffix: '', start: repeatedStart, end: repeatedStart + exact.length})), null);
+});
+
+test('numbered exam references handle punctuation, plural lists, and exact dotted labels in a tight plan', () => {
+  const sections = [section(1, {title: 'Dense proof material', minutes: {original: 10}, theoremCount: 8}),
+    section(2, {title: 'Energy and work', label: '2.1', minutes: {original: 10}}),
+    section(3, {title: 'Power', label: '2.2', minutes: {original: 10}}),
+    section(4, {title: 'Kinetic energy', label: '2.1.3', minutes: {original: 10}})];
+  const named = (title, book = sections) => examSectionIds(book, [{key: 'problems', title, marks: 10}], id(90));
+  const prioritized = named('Use section 2.1.');
+  assert.deepEqual(prioritized, [id(2)]);
+  assert.deepEqual(named('Exercises from sections 2.1 and 2.2'), [id(2), id(3)]);
+  assert.deepEqual(named('Use sections 2.1.3, 2.2, and 1.'), [id(1), id(3), id(4)]);
+  assert.deepEqual(named('Use section 2.1.3.'), [id(4)]);
+  assert.deepEqual(named('Review section 2.1.3', [{...sections[1], title: 'Section 2.1'}]), []);
+  assert.deepEqual(named('Version 2.1 and dissection 2.2'), []);
+  assert.deepEqual(buildPlanBlocks({sections, minutes: 10}).map(block => block.id), [id(1)]);
+  assert.deepEqual(buildPlanBlocks({sections, minutes: 10, examSectionIds: prioritized}).map(block => block.id), [id(2)]);
 });

@@ -310,16 +310,30 @@ describe('crash plan reading progress', () => {
     expect(finishPlanReading(blocks, 'shared section', skipped.id)).toEqual(blocks);
   });
 
-  it('leaves ambiguous noncurrent matches alone until a reading block is named', () => {
+  it('uses a known navigation origin and leaves unbound noncurrent matches ambiguous', () => {
     const current = block('current section', 4, {state: 'doing'});
     const first = block('first shared reading', 5, {section_ids: ['shared section']});
     const later = block('later shared reading', 5, {section_ids: ['shared section']});
     const blocks = [current, first, later];
-    expect(planReadingBlock(blocks, 'shared section', current.id)).toBe(undefined);
+    expect(planReadingBlock(blocks, 'shared section', current.id)).toBe(first);
     expect(planReadingBlock(blocks, 'shared section')).toBe(undefined);
-    expect(finishPlanReading(blocks, 'shared section', current.id)).toEqual(blocks);
+    expect(finishPlanReading(blocks, 'shared section')).toEqual(blocks);
+    expect(finishPlanReading(blocks, 'shared section', current.id)).toEqual([current, {...first, state: 'done'}, later]);
     expect(planReadingBlock(blocks, 'shared section', later.id)).toBe(later);
     expect(finishPlanReading(blocks, 'shared section', later.id)).toEqual([current, first, {...later, state: 'done'}]);
+    const alreadyRead = [current, {...first, state: 'done' as const}, {...later, state: 'doing' as const}];
+    expect(planReadingBlock(alreadyRead, 'shared section', current.id)).toBe(alreadyRead[1]);
+    expect(finishPlanReading(alreadyRead, 'shared section', current.id)).toEqual(alreadyRead);
+  });
+
+  it('completes a verified unchecked group while a checked group still waits for its check', () => {
+    const group = block('group', 20, {section_ids: ['first', 'second'], state: 'doing'});
+    const next = block('next', 10);
+    expect(finishPlanReading([group, next], 'second', group.id, new Set(['first'])))
+      .toEqual([{...group, state: 'done'}, {...next, state: 'doing'}]);
+    const checked = {...group, check_id: 'required-check'};
+    expect(finishPlanReading([checked, next], 'second', checked.id, new Set(['first'])))
+      .toEqual([checked, next]);
   });
 
   it('completes a single-section block, preserves terminal blocks, and activates the next block', () => {

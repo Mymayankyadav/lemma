@@ -139,7 +139,7 @@ function PlanForm({data, saving, blocked, onCreate, onCancel}: {
     }
     const exam = data.exams.find(record => record.id === examId);
     const blocks = buildPlanBlocks({
-      sections: data.sections, minutes: budget.minutes, examSectionIds: exam?.sectionIds, progress: data.progress, includeRead: true,
+      sections: data.sections, minutes: budget.minutes, examSectionIds: exam?.sectionIds,
     });
     if (!blocks.length) {
       setError('No section fits this time. Try a longer session.');
@@ -291,16 +291,7 @@ export function PlanPage({book, owner, returnTo, returnSectionId}: {
   }, [mutate]);
   const blocked = saving || !!failedWrite || dataQuery.isFetching || dataQuery.isError;
 
-  const progress = useMemo(() => {
-    const latest = data?.progress ?? book.progress;
-    // Lifetime book completion is not completion of a new review session. Explicit finishes
-    // from plan reading links, Finish block, and saved checks persist the plan's own states.
-    const ordinary = latest.map(row => row.state === 'done' ? {...row, state: 'unread' as const, seconds: 0} : row);
-    const completed = data?.planProgress.filter(row => row.planId === plan?.id).map(row => ({
-      blockId: row.blockId, sectionId: row.sectionId, layer: row.layer, state: 'done' as const, seconds: 0,
-    })) ?? [];
-    return [...ordinary, ...completed];
-  }, [book.progress, data?.progress, data?.planProgress, plan?.id]);
+  const progress = useMemo(() => data?.planProgress.filter(row => row.planId === plan?.id) ?? [], [data?.planProgress, plan?.id]);
   const blocks = useMemo(() => plan ? applyPlanProgress(plan.blocks, progress) : [], [plan, progress]);
   const progressChanged = plan && blocks.some((block, index) => block.state !== plan.blocks[index]?.state);
   useEffect(() => {
@@ -428,9 +419,17 @@ export function PlanPage({book, owner, returnTo, returnSectionId}: {
   const exam = data?.exams.find(row => row.id === plan?.exam_id);
   const done = blocks.filter(block => block.state === 'done').length;
   const showingPlan = !!plan && !creating;
-  const returnBlock = showingPlan && requested === plan.id && returnSectionId && !new URLSearchParams(search).has('blockId')
-    ? planReadingBlock(blocks, returnSectionId) : undefined;
-  const readingLink = returnBlock ? `${returnTo}&blockId=${encodeURIComponent(returnBlock.id)}` : returnTo;
+  let readingLink = returnTo;
+  if (showingPlan) {
+    const query = new URLSearchParams(search);
+    const boundBlock = requested === plan.id ? query.get('blockId') : null;
+    const returnBlock = boundBlock ?? (returnSectionId ? planReadingBlock(blocks, returnSectionId)?.id : undefined);
+    query.delete('plan');
+    query.set('planId', plan.id);
+    if (returnBlock) query.set('blockId', returnBlock);
+    else query.delete('blockId');
+    readingLink = `${pathname}?${query}`;
+  }
   return <div className="reader-crash-plan">
     <header className="reader-plan-header">
       <Link className="reader-control" to={readingLink}><ChevronLeft size={20} aria-hidden="true"/> Back to reading</Link>

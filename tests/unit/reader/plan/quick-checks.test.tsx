@@ -118,6 +118,36 @@ it.each(['Use **compactness** here.', 'Use compactness here.'])(
   },
 );
 
+it.each([
+  ['unordered list', '- Energy is conserved.\n', '- Energy is conserved.', '', 'block-3'],
+  ['nested quotation', '> > **Energy** is conserved.\n>\n', '> > **Energy** is conserved.', '', 'block-5'],
+  ['ordered list with emphasis', '1. _Energy_ is conserved.\n', '2. _Energy_ is conserved.', '', 'block-3'],
+  ['partly quoted formatted list item', '- **Energy** is conserved.\n', '- **Energy**', ' is conserved.', 'block-3'],
+])('uses the raw quote offset at the opening delimiter of an %s', (_kind, before, exact, after, target) => {
+  const source = before + exact + after;
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown(source, builder);
+  const blocks = builder.finish().sections.flatMap(section => section.blocks);
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+  const start = [...before].length;
+  const quote = {exact, prefix: '', suffix: ''};
+  expect(link({...one, anchor: {...quote, start, end: start + [...exact].length}}))
+    .toBe('/read/book/section?layer=original&anchor=' + target);
+  expect(link({...one, anchor: quote})).toBeNull();
+});
+
+it('uses context to repair a list item quote after its old raw offset moves to a different case', () => {
+  const exact = '- Finite subcover.';
+  const source = `Case B.\n\n${exact}\n\nCase A.\n\n${exact}`;
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown(source, builder);
+  const blocks = builder.finish().sections.flatMap(section => section.blocks);
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+  const start = 'Case A.\n\n'.length;
+  expect(link({...one, anchor: {exact, prefix: 'Case A.', suffix: '', start, end: start + exact.length}}))
+    .toBe('/read/book/section?layer=original&anchor=block-6');
+});
+
 it('leaves an offset unresolved when raw and rendered quote counts disagree', () => {
   const exact = 'Use **compactness** here.';
   const source = [exact, exact, exact].join('\n\n');
@@ -125,6 +155,17 @@ it('leaves an offset unresolved when raw and rendered quote counts disagree', ()
   const link = makeCheckParagraphLinks('book', [{sectionId: 'section', layer: 'crash', source, blocks}], 'crash');
   const start = [...(exact + '\n\n')].length;
   expect(link({...one, anchor: {exact, prefix: '', suffix: '', start, end: start + [...exact].length}})).toBeNull();
+});
+
+it('preserves duplicate-count validation for raw offsets at list delimiters', () => {
+  const exact = '- Energy is conserved.';
+  const source = [exact, exact, exact].join('\n');
+  const builder = new DocumentBuilder('markdown');
+  buildMarkdown([exact, exact].join('\n'), builder);
+  const blocks = builder.finish().sections.flatMap(section => section.blocks);
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', source, blocks}]);
+  const start = exact.length + 1;
+  expect(link({...one, anchor: {exact, prefix: '', suffix: '', start, end: start + exact.length}})).toBeNull();
 });
 
 it.each([['Case A.', 'Case B.'], ['**Case A.**', '**Case B.**']])(

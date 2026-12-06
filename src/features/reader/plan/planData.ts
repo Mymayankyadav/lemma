@@ -3,10 +3,10 @@ import {LemmaError} from '../../../data/api';
 import {readDeviceSession} from '../../../data/deviceSession';
 import {getExamApi} from '../../../data/exam/queries';
 import {
-  reader, type ReaderCheckAnswer, type ReaderPage, type ReaderPageRequest, type ReaderPlan,
+  reader, type ReaderCheckAnswer, type ReaderPage, type ReaderPageRequest, type ReaderPlan, type ReaderPlanBlock, type ReaderProgress,
 } from '../../../data/reader';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
-import {type ProgressChange, type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
+import {readingProgressKey, type ProgressChange, type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
 import {countSectionTheorems, finishPlanReading, planLayerSections, planReadingBlock, type PlanSection} from './planner';
 import {createPlanCommands, PlanSaveConflictError, type CrashPlanPatch, type PlanIdentity} from './planCommands';
 import {examSectionIds} from './examSections';
@@ -14,6 +14,7 @@ import {planChecksMissing} from './quickCheckModel';
 import {createPlanReadingJournal, type Intent} from './planReadingJournal';
 
 export type CrashPlanExam = {id: string; title: string; startsAt: string | null; sectionIds: string[]};
+export type CrashPlanProgress = ReadingProgress & {planId: string; blockId: string; state: 'reading' | 'done'};
 
 function account(): PlanIdentity {
   const session = readDeviceSession();
@@ -93,9 +94,7 @@ export async function loadCrashPlanData(book: LiveReadingBook) {
     book: {...openedBook, title: metadata.title, pageCount: metadata.page_count,
       structureVersion: metadata.structure_version, sections} satisfies LiveReadingBook,
     progress: progress.map(row => ({sectionId: row.section_id, layer: row.layer, state: row.status, seconds: row.seconds_read})) as ReadingProgress[],
-    planProgress: readingJournal.completed(identity.key, book.id).filter(entry => progress.some(row =>
-      row.section_id === entry.sectionId && row.layer === entry.layer && row.status === 'done'))
-      .map(entry => ({...entry, blockId: entry.resolvedBlockId ?? entry.blockId})),
+    planProgress: scopedPlanProgress(identity, book.id, plans, progress),
     exams: exams.sittings.filter(exam => ['planned', 'active', 'paused'].includes(exam.status)).map(exam => ({
       id: exam.id, title: exam.title, startsAt: exam.starts_at,
       sectionIds: examSectionIds(sections, exam.blueprint, book.id),
@@ -160,27 +159,73 @@ export async function updateCrashPlan(plan: ReaderPlan, patch: CrashPlanPatch) {
 
 function targetForReading(identity: PlanIdentity, plan: ReaderPlan, visit: Parameters<typeof readingJournal.boundBlock>[1]) {
   const binding = readingJournal.boundBlock(identity.key, visit);
-  return binding ? plan.blocks.find(block => block.id === binding && block.section_ids.includes(visit.sectionId)) :
+  const block = binding ? plan.blocks.find(row => row.id === binding && row.section_ids.includes(visit.sectionId)) :
     planReadingBlock(plan.blocks, visit.sectionId, visit.blockId);
+  return {binding, block};
 }
 
-export async function canFinishCrashPlanSection(bookId: string, planId: string, blockId: string, sectionId: string) {
+function pendingBlock(block: ReaderPlanBlock) {
+  return block.state === 'todo' || block.state === 'doing';
+}
+
+function finishedRows(progress: readonly ReaderProgress[]) {
+  return new Set(progress.filter(row => row.status === 'done').map(row => readingProgressKey(row.section_id, row.layer)));
+}
+
+function confirmedForBlock(identity: PlanIdentity, plan: ReaderPlan, block: ReaderPlanBlock) {
+  return readingJournal.completed(identity.key, plan.source_id).filter(entry => entry.planId === plan.id &&
+    (entry.resolvedBlockId ?? entry.blockId) === block.id && block.section_ids.includes(entry.sectionId));
+}
+
+function scopedPlanProgress(identity: PlanIdentity, bookId: string, plans: ReaderPlan[], progress: ReaderProgress[]) {
+  const plansById = new Map(plans.map(plan => [plan.id, plan]));
+  const done = finishedRows(progress);
+  const scoped = new Map<string, CrashPlanProgress>();
+
+  function put(entry: {planId: string; sectionId: string; layer: ReadingLayer}, blockId: string, seconds: number, state: 'reading' | 'done') {
+    const {planId, sectionId, layer} = entry;
+    const key = JSON.stringify([planId, blockId, sectionId, layer]);
+    const previous = scoped.get(key);
+    scoped.set(key, {planId, blockId, sectionId, layer, state, seconds: Math.min(Number.MAX_SAFE_INTEGER, (previous?.seconds ?? 0) + seconds)});
+  }
+
+  for (const entry of readingJournal.elapsed(identity.key, bookId)) {
+    const plan = plansById.get(entry.planId);
+    if (!plan) continue;
+    // An unbound visit whose origin was removed has no evidence linking its time to a later block.
+    if (entry.blockId !== null && !entry.resolvedBlockId && !plan.blocks.some(block => block.id === entry.blockId)) continue;
+    const target = targetForReading(identity, plan, entry).block;
+    if (!target) continue;
+    if (!entry.resolvedBlockId) readingJournal.bind(identity.key, entry, target.id);
+    put(entry, target.id, entry.seconds, 'reading');
+  }
+  for (const entry of readingJournal.completed(identity.key, bookId)) {
+    const blockId = entry.resolvedBlockId ?? entry.blockId;
+    if (blockId && plansById.has(entry.planId) && done.has(readingProgressKey(entry.sectionId, entry.layer))) put(entry, blockId, 0, 'done');
+  }
+  return [...scoped.values()];
+}
+
+export async function canFinishCrashPlanSection(bookId: string, planId: string, blockId: string | null, sectionId: string) {
   const identity = account();
   const plans = await all(identity, request => reader.listPlans(bookId, request));
   identity.verify();
   const plan = plans.find(row => row.id === planId);
-  const target = plan && targetForReading(identity, plan, {bookId, planId, blockId, sectionId});
-  if (!target || target.state === 'done' || target.state === 'skipped') return false;
-  const readLayers = new Set(readingJournal.completed(identity.key, bookId).filter(entry => entry.planId === planId &&
-    (entry.resolvedBlockId ?? entry.blockId) === target.id && entry.sectionId === sectionId).map(entry => entry.layer));
+  const target = plan && targetForReading(identity, plan, {bookId, planId, blockId: blockId || null, sectionId}).block;
+  if (!plan || !target || !pendingBlock(target)) return false;
+  const readLayers = new Set(confirmedForBlock(identity, plan, target).filter(entry => entry.sectionId === sectionId).map(entry => entry.layer));
   if (!readLayers.size) return true;
   const progress = await all(identity, request => reader.listProgress(bookId, request));
   return !progress.some(row => row.section_id === sectionId && readLayers.has(row.layer) && row.status === 'done');
 }
 
 export function rememberCrashPlanReading(bookId: string, planId: string | null, blockId: string | null, change: ProgressChange) {
-  if (!planId || !blockId || !change.finished) return undefined;
-  return readingJournal.remember(account().key, {bookId, planId, blockId, sectionId: change.sectionId, layer: change.layer});
+  if (!planId || (!change.finished && !change.seconds)) return undefined;
+  const identity = account();
+  const reading = {bookId, planId, blockId: blockId || null, sectionId: change.sectionId, layer: change.layer};
+  if (change.finished) return readingJournal.remember(identity.key, reading, change.seconds);
+  readingJournal.observe(identity.key, reading, change.seconds);
+  return undefined;
 }
 
 export async function saveCrashPlanReading(bookId: string, planId: string | null, change: ProgressChange, intent?: Intent) {
@@ -197,8 +242,31 @@ export async function saveCrashPlanReading(bookId: string, planId: string | null
   }
   let conflicts = 0;
   for (;;) {
+    identity.verify();
+    if (!readingJournal.hasPending(identity.key, reading)) return;
     const plans = await all(identity, request => reader.listPlans(bookId, request));
     identity.verify();
+    const plan = plans.find(row => row.id === planId);
+    const resolution = plan && targetForReading(identity, plan, reading);
+    const target = resolution?.block;
+    let completed: Set<string> | undefined;
+    let refreshEvidence = false;
+    if (plan && target && pendingBlock(target) && !target.check_id && target.section_ids.length > 1) {
+      const before = confirmedForBlock(identity, plan, target);
+      if (target.section_ids.every(id => id === reading.sectionId || before.some(entry => entry.sectionId === id))) {
+        const done = finishedRows(await all(identity, request => reader.listProgress(bookId, request)));
+        identity.verify();
+        const confirmed = confirmedForBlock(identity, plan, target);
+        const earlier = new Set(before.map(entry => readingProgressKey(entry.sectionId, entry.layer)));
+        // A sibling can confirm while this progress request is returning an older snapshot.
+        refreshEvidence = confirmed.some(entry => {
+          const key = readingProgressKey(entry.sectionId, entry.layer);
+          return !earlier.has(key) && !done.has(key);
+        });
+        if (done.has(readingProgressKey(reading.sectionId, reading.layer))) completed = new Set(confirmed
+          .filter(entry => done.has(readingProgressKey(entry.sectionId, entry.layer))).map(entry => entry.sectionId));
+      }
+    }
     // The read can already see a committed completion whose reply never arrived. Replay its
     // envelope before acknowledging the intent or treating the plan as ready for another edit.
     const pending = commands.pendingReading(bookId, planId);
@@ -206,13 +274,15 @@ export async function saveCrashPlanReading(bookId: string, planId: string | null
       await recoverReadingUpdate(identity, pending);
       continue;
     }
-    const plan = plans.find(row => row.id === planId);
+    if (refreshEvidence) continue;
     if (!plan) return acknowledged();
-    const target = targetForReading(identity, plan, reading);
-    if (!target) return acknowledged();
+    if (!target) {
+      if (!resolution?.binding && plan.blocks.some(block => pendingBlock(block) && block.section_ids.includes(reading.sectionId))) return;
+      return acknowledged();
+    }
     // Keep the navigation target across a lost reply, reload, or layer change.
     readingJournal.bind(identity.key, reading, target.id);
-    const blocks = finishPlanReading(plan.blocks, change.sectionId, target.id);
+    const blocks = finishPlanReading(plan.blocks, change.sectionId, target.id, completed);
     if (blocks.every((block, index) => block === plan.blocks[index])) return acknowledged(target.id);
     try {
       await commands.update(plan, {blocks}, {intent: reading, blockId: target.id});

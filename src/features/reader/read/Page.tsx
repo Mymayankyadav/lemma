@@ -89,10 +89,10 @@ function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClien
     : !!content.data[visit.layer]);
   const alreadyRead = book.progress.some(row => row.sectionId === section?.id && row.layer === visit.layer && row.state === 'done');
   // The Reader's ordinary Finish section is disabled for a completed last section. A new plan can review it again.
-  const checkFinish = !!(!finishedInReader && canRead && alreadyRead && planId && blockId && section && !siblingSections(index, section).next);
+  const checkFinish = !!(!finishedInReader && canRead && alreadyRead && planId && section && !siblingSections(index, section).next);
   const finishEligibility = useQuery({
     queryKey: [...bookKey, 'finish-plan-section', planId, blockId, section?.id],
-    queryFn: () => canFinishCrashPlanSection(book.id, planId!, blockId!, section!.id),
+    queryFn: () => canFinishCrashPlanSection(book.id, planId!, blockId, section!.id),
     enabled: checkFinish, staleTime: 0,
   });
   async function savePosition(position: ReadingPosition) {
@@ -113,7 +113,7 @@ function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClien
     try {
       await saveCrashPlanReading(book.id, planId, change, intent);
     } finally {
-      if (change.finished && planId) {
+      if (planId && (change.finished || change.seconds > 0)) {
         void queryClient.invalidateQueries({queryKey: ['reader-crash-plan', bookKey[1], book.id]});
       }
     }

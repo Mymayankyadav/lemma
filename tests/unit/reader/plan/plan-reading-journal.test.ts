@@ -213,6 +213,39 @@ describe('crash plan reading journal', () => {
     expect(reopened.completed(account, first.bookId)).toEqual([{...finished, resolvedBlockId: 'resolved block'}]);
   });
 
+  it('persists elapsed deltas separately from completion and never adds time during retry acknowledgement', () => {
+    const storage = memoryStorage();
+    const journal = createPlanReadingJournal(storage, () => 'finish-token');
+    journal.observe(account, first, 120);
+    journal.observe(account, first, 180);
+    expect(journal.list(account, first.bookId)).toEqual([]);
+    expect(journal.completed(account, first.bookId)).toEqual([]);
+    const pending = journal.remember(account, first, 15);
+    journal.bind(account, pending, 'resolved block');
+    journal.acknowledge(account, pending, 'resolved block');
+    journal.acknowledge(account, pending, 'resolved block');
+    const reopened = createPlanReadingJournal(storage);
+    expect(reopened.elapsed(account, first.bookId)).toEqual([{...first, seconds: 315, resolvedBlockId: 'resolved block'}]);
+    reopened.observe(account, {...first, blockId: 'later review'}, 60);
+    expect(reopened.elapsed(account, first.bookId)).toEqual([
+      {...first, seconds: 315, resolvedBlockId: 'resolved block'}, {...first, blockId: 'later review', seconds: 60},
+    ]);
+  });
+
+  it('accepts a null origin but requires a resolved block before storing its completion', () => {
+    const storage = memoryStorage();
+    const journal = createPlanReadingJournal(storage, () => 'unbound-token');
+    const unbound = {...first, blockId: null};
+    const pending = journal.remember(account, unbound, 60);
+    expect(createPlanReadingJournal(storage).list(account, first.bookId)).toEqual([pending]);
+    expect(() => journal.acknowledge(account, pending)).toThrow(/reading finish is invalid/);
+    journal.bind(account, pending, 'actual block');
+    journal.acknowledge(account, pending, 'actual block');
+    const reopened = createPlanReadingJournal(storage);
+    expect(reopened.completed(account, first.bookId)).toEqual([{...pending, resolvedBlockId: 'actual block'}]);
+    expect(reopened.elapsed(account, first.bookId)).toEqual([{...unbound, seconds: 60, resolvedBlockId: 'actual block'}]);
+  });
+
   it('reports invalid storage data and preserves it for recovery', () => {
     const storage = memoryStorage();
     const journal = createPlanReadingJournal(storage, () => 'finish-one');

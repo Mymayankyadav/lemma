@@ -202,24 +202,33 @@ function* sourceOffsetHits(sections: readonly IndexedSection[], quote: ReaderQuo
     while (source.includes(marker)) marker += '\uFDEF';
     const original = indexSection({sectionId, blocks: sourceQuoteBlocks(source)});
     const marked = indexSection({sectionId, blocks: sourceQuoteBlocks(source.slice(0, start) + marker + source.slice(start))});
-    // Inserting within a markup delimiter can change its grammar. Such a position is not evidence.
-    if (normalized(marked.body.replace(marker, '')) !== original.body) continue;
-    const offset = marked.body.indexOf(marker);
-    if (offset < 0) continue;
+    let indexed = marked;
+    let offset = marked.body.indexOf(marker);
+    let afterMarker = offset + marker.length;
+    if (offset < 0 || normalized(marked.body.replace(marker, '')) !== original.body) {
+      // Opening list and quotation delimiters can change meaning when preceded by a marker.
+      // The independently rendered parts establish the boundary when they reconstruct the full text.
+      const before = sourceQuoteText(source.slice(0, start));
+      const after = sourceQuoteText(source.slice(end));
+      if (!renderedExact || [before, renderedExact, after].filter(Boolean).join(' ') !== original.body) continue;
+      indexed = original;
+      offset = before ? before.length + 1 : 0;
+      afterMarker = offset;
+    }
     // An unchanged quote can occupy the old offset after a different paragraph moves there.
     if (!contextMatches(source.slice(0, start), source.slice(end), prefix, suffix)) {
-      const after = normalized(marked.body.slice(offset + marker.length));
+      const after = normalized(indexed.body.slice(afterMarker));
       if (!renderedExact || !after.startsWith(renderedExact) ||
-        !contextMatches(marked.body.slice(0, offset), after.slice(renderedExact.length),
+        !contextMatches(indexed.body.slice(0, offset), after.slice(renderedExact.length),
           sourceQuoteText(quote.prefix) || prefix, sourceQuoteText(quote.suffix) || suffix)) continue;
     }
     const text = (indexed: IndexedSection, span: Span) => normalized(indexed.body.slice(span.index, span.end).replace(marker, ''));
-    const selected = marked.spans.find(span => offset >= span.index && offset < span.end);
+    const selected = indexed.spans.find(span => offset >= span.index && offset < span.end);
     if (!selected) continue;
-    const selectedText = text(marked, selected);
+    const selectedText = text(indexed, selected);
     const matching = (indexed: IndexedSection) => indexed.spans.filter(span =>
       span.block.type === selected.block.type && text(indexed, span) === selectedText);
-    const sourceMatches = matching(marked);
+    const sourceMatches = matching(indexed);
     const renderedMatches = matching(section);
     if (sourceMatches.length !== matching(original).length || sourceMatches.length !== renderedMatches.length) continue;
     const target = renderedMatches[sourceMatches.indexOf(selected)];

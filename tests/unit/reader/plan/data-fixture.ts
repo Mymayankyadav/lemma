@@ -169,7 +169,7 @@ export function registerPlanDataCases(test: (name: string, run: () => Promise<vo
     return {model, session};
   }
 
-  async function finish(model: PlanDataFixture, sectionId: string, blockId: string, layer: ReadingLayer = 'original') {
+  async function finish(model: PlanDataFixture, sectionId: string, blockId: string | null, layer: ReadingLayer = 'original') {
     const change: ProgressChange = {sectionId, layer, seconds: 15, finished: true};
     const intent = data.rememberCrashPlanReading(bookId, planId, blockId, change);
     assert.ok(intent);
@@ -334,6 +334,7 @@ export function registerPlanDataCases(test: (name: string, run: () => Promise<vo
     assert.deepEqual(state.committed, [reading.operationId]);
     assert.deepEqual(resumed.plans[0], latest);
     assert.deepEqual(resumed.planProgress.map(row => [row.sectionId, row.blockId]), [[sectionA, blockA]]);
+    assert.equal(resumed.planProgress[0].seconds, 15, 'replaying the command cannot record the reading time twice');
     assert.equal(data.pendingCrashPlanSave(bookId), null);
 
     const blocks = replanBlocks({plan: resumed.plans[0], sections: resumed.sections, progress: resumed.progress,
@@ -357,6 +358,7 @@ export function registerPlanDataCases(test: (name: string, run: () => Promise<vo
     assert.equal(final.plans[0].version, 11);
     assert.deepEqual(final.plans[0].blocks.map(row => row.state), ['done', 'skipped', 'doing']);
     assert.deepEqual(final.planProgress.map(row => [row.sectionId, row.blockId]), [[sectionA, blockA]]);
+    assert.equal(final.planProgress[0].seconds, 15);
   });
 
   test('a late reading reply leaves a newer unresolved Skip envelope available for exact retry', async () => {
@@ -398,5 +400,140 @@ export function registerPlanDataCases(test: (name: string, run: () => Promise<vo
       release();
       await finishReading.catch(() => {});
     }
+  });
+
+  test('a plan-only reading entry freezes the resolved block while bare reading remains unscoped', async () => {
+    const {model, session} = setup();
+    const {state} = model;
+    state.sections[0].minutes = {};
+    state.sections.push(section(sectionB, 'Scheduled section', {ord: 2}));
+    state.plans[0].blocks = [block(blockB, sectionB, 'doing'), block(reviewB, sectionB)];
+    const change: ProgressChange = {sectionId: sectionB, layer: 'original', seconds: 15, finished: true};
+    assert.equal(data.rememberCrashPlanReading(bookId, null, null, change), undefined);
+    assert.equal(session.entries.size, 0);
+    const intent = data.rememberCrashPlanReading(bookId, planId, null, change);
+    assert.ok(intent, 'an explicit plan ID retains an intent even before a block is known');
+    const [pending] = session.entries.values();
+    assert.equal(JSON.parse(pending).pending[0].blockId, null);
+    await model.liveReader.saveProgress(bookId, change);
+    await data.saveCrashPlanReading(bookId, planId, change, intent);
+    assert.deepEqual(state.plans[0].blocks.map(row => row.state), ['done', 'doing']);
+    assert.equal(await data.canFinishCrashPlanSection(bookId, planId, null, sectionB), false);
+    assert.equal(await data.canFinishCrashPlanSection(bookId, planId, reviewB, sectionB), true);
+    await finish(model, sectionB, null, 'crash');
+    const loaded = await data.loadCrashPlanData(model.cached);
+    assert.deepEqual(loaded.plans[0].blocks.map(row => row.state), ['done', 'doing']);
+    assert.deepEqual(loaded.planProgress.filter(row => row.sectionId === sectionB).map(row => row.blockId), [blockB, blockB]);
+    assert.equal(state.committed.length, 1);
+  });
+
+  test('finishing a whole unchecked group persists Done before the plan screen or another tab opens', async () => {
+    const {model} = setup();
+    const {state} = model;
+    const sectionC = id(3);
+    state.sections.push(section(sectionB, 'Second', {ord: 2}), section(sectionC, 'Third', {ord: 3}));
+    state.plans[0].blocks = [
+      {...block(blockA, sectionA, 'doing'), section_ids: [sectionA, sectionB], minutes: 40},
+      block('next-c', sectionC),
+    ];
+    await finish(model, sectionA, blockA);
+    assert.equal(state.plans[0].blocks[0].state, 'doing');
+    await finish(model, sectionB, blockA);
+    assert.deepEqual(state.plans[0].blocks.map(row => row.state), ['done', 'doing']);
+    assert.equal(state.committed.length, 1);
+    assert.equal(state.progress.filter(row => row.status === 'done').length, 2);
+    // A fresh tab has no session journal; it must see the completion persisted by the reading adapter.
+    install(model, storage());
+    const otherTab = await data.loadCrashPlanData(model.cached);
+    assert.equal(otherTab.planProgress.length, 0);
+    assert.deepEqual(otherTab.plans[0].blocks.map(row => row.state), ['done', 'doing']);
+  });
+
+  test('Next can finish the first repeated section before the previous block reply arrives', async () => {
+    const {model} = setup();
+    const {state} = model;
+    state.sections.push(section(sectionB, 'Second', {ord: 2}));
+    state.plans[0].blocks.push(block(blockB, sectionB), block(reviewB, sectionB));
+    const change: ProgressChange = {sectionId: sectionA, layer: 'original', seconds: 15, finished: true};
+    const delayedIntent = data.rememberCrashPlanReading(bookId, planId, blockA, change);
+    assert.ok(delayedIntent);
+    await model.liveReader.saveProgress(bookId, change);
+    // The committed book response has not yet reached A's caller; its plan update has not started.
+    await finish(model, sectionB, blockA);
+    assert.deepEqual(state.plans[0].blocks.map(row => row.state), ['doing', 'done', 'todo']);
+    await data.saveCrashPlanReading(bookId, planId, change, delayedIntent);
+    assert.deepEqual(state.plans[0].blocks.map(row => row.state), ['done', 'done', 'doing']);
+    await finish(model, sectionB, blockA, 'crash');
+    assert.deepEqual(state.plans[0].blocks.map(row => row.state), ['done', 'done', 'doing']);
+    assert.deepEqual(state.commands.map(command => command.expectedVersion), [7, 8]);
+  });
+
+  test('Replan credits elapsed reading only to the explicit review block that earned it', async () => {
+    const {model} = setup();
+    const {state} = model;
+    const extra = id(3);
+    state.sections.push(section(sectionB, 'Repeated material', {ord: 2, minutes: {original: 10}}),
+      section(extra, 'Unrelated material', {ord: 3, minutes: {original: 5}}));
+    state.plans[0].blocks = [{...block(blockB, sectionB, 'doing'), minutes: 10}, {...block(reviewB, sectionB), minutes: 10}];
+    const change: ProgressChange = {sectionId: sectionB, layer: 'original', seconds: 300, finished: false};
+    const intent = data.rememberCrashPlanReading(bookId, planId, blockB, change);
+    await model.liveReader.saveProgress(bookId, change);
+    await data.saveCrashPlanReading(bookId, planId, change, intent);
+    const loaded = await data.loadCrashPlanData(model.cached);
+    const progress = loaded.planProgress.filter(row => row.planId === planId);
+    assert.deepEqual(progress.map(row => [row.blockId, row.state, row.seconds]), [[blockB, 'reading', 300]]);
+    const replanned = replanBlocks({sections: loaded.sections, plan: loaded.plans[0], progress,
+      nowMs: Date.parse('2026-12-31T11:45:00Z')});
+    assert.deepEqual(replanned.map(row => [row.id, row.minutes, row.state]), [[blockB, 5, 'doing'], [reviewB, 10, 'todo']]);
+    assert.ok(replanned.every(row => !row.section_ids.includes(extra)));
+  });
+
+  test('a new review retains its elapsed credit even when lifetime book progress is already Done', async () => {
+    const {model} = setup();
+    const {state} = model;
+    state.sections[0].minutes = {original: 30};
+    state.plans[0].blocks[0].minutes = 30;
+    state.progress = [{id: id(300), source_id: bookId, section_id: sectionA, layer: 'original',
+      status: 'done', seconds_read: 1800, version: 1}];
+    const change: ProgressChange = {sectionId: sectionA, layer: 'original', seconds: 600, finished: false};
+    const intent = data.rememberCrashPlanReading(bookId, planId, blockA, change);
+    await model.liveReader.saveProgress(bookId, change);
+    await data.saveCrashPlanReading(bookId, planId, change, intent);
+    const loaded = await data.loadCrashPlanData(model.cached);
+    assert.equal(loaded.progress[0].state, 'done');
+    assert.equal(loaded.progress[0].seconds, 2400);
+    const progress = loaded.planProgress.filter(row => row.planId === planId);
+    assert.deepEqual(progress.map(row => [row.blockId, row.state, row.seconds]), [[blockA, 'reading', 600]]);
+    const nowMs = Date.parse('2026-12-31T11:40:00Z');
+    const replanned = replanBlocks({sections: loaded.sections, plan: loaded.plans[0], progress, nowMs});
+    assert.deepEqual(replanned.map(row => [row.id, row.minutes, row.state]), [[blockA, 20, 'doing']]);
+    assert.deepEqual(replanBlocks({sections: loaded.sections, plan: {...loaded.plans[0], blocks: replanned}, progress, nowMs}), replanned);
+  });
+
+  test('a pending reading intent cannot act under a different account with the same book and plan IDs', async () => {
+    const original = setup();
+    const change: ProgressChange = {sectionId: sectionA, layer: 'original', seconds: 15, finished: true};
+    const intent = data.rememberCrashPlanReading(bookId, planId, blockA, change);
+    assert.ok(intent);
+    await original.model.liveReader.saveProgress(bookId, change);
+
+    const other = setup();
+    assert.notEqual(original.model.ownerId, other.model.ownerId);
+    let otherReads = 0;
+    const listPlans = other.model.reader.listPlans;
+    other.model.reader.listPlans = async (book, request) => {
+      otherReads++;
+      return listPlans(book, request);
+    };
+    await data.saveCrashPlanReading(bookId, planId, change, intent);
+    assert.equal(otherReads, 0);
+    assert.equal(other.model.state.commands.length, 0);
+    assert.equal(other.model.state.plans[0].blocks[0].state, 'doing');
+
+    install(original.model, original.session);
+    await data.saveCrashPlanReading(bookId, planId, change, intent);
+    assert.equal(original.model.state.plans[0].blocks[0].state, 'done');
+    assert.equal(original.model.state.commands.length, 1);
+    assert.equal(other.model.state.plans[0].blocks[0].state, 'doing');
   });
 }
