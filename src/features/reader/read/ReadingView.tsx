@@ -79,11 +79,18 @@ export default function ReadingView(props: Props) {
   const canRead = layer === 'original' ? hasOriginalText || book.pdf : !!written;
   const sectionRead = book.progress.some(row => row.sectionId === section.id && row.layer === layer && row.state === 'done');
   const inlinePdf = book.pdf && layer === 'original' && !wide && !hasOriginalText;
+  const resumedPdf = useRef(false);
   const session = useReadingSession({
     sectionId: section.id, layer, restore, target, page, ready: !!content && !error,
-    trackTime: canRead,
+    trackTime: canRead, knownPositionTime: book.position?.updatedAt,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
+
+  useEffect(() => {
+    if (!content || resumedPdf.current) return;
+    resumedPdf.current = true;
+    if (book.pdf && restore?.pdfOffset !== undefined && !wide && !inlinePdf) setSheet('original');
+  }, [book.pdf, content, restore, wide, inlinePdf]);
 
   useLayoutEffect(() => {
     if (props.focus === 'layer') layerRef.current?.focus({preventScroll: true});
@@ -130,12 +137,12 @@ export default function ReadingView(props: Props) {
 
   function changePage(number: number) {
     setPage(number);
-    session.changed();
+    session.changed({block: null, offset: 0, fraction: 0, page: number, pdfOffset: 0});
   }
 
   const original = book.pdf
     ? <Suspense fallback={<p className="reader-support" role="status">Opening original PDF…</p>}>
-      <PdfOriginal loadUrl={loadPdf} page={page ?? 1} onPage={changePage}/>
+      <PdfOriginal loadUrl={loadPdf} page={page ?? 1} onPage={changePage} onReady={session.trackPdf}/>
     </Suspense>
     : content ? <ReadingBlocks book={book.id} content={content.original} references={content.references} primary={false}/> : null;
   const minutes = section.minutes[layer];
@@ -205,7 +212,8 @@ export default function ReadingView(props: Props) {
       {wide && <aside className="reader-contents-pane" aria-labelledby="reader-contents-title">
         <h2 id="reader-contents-title">Contents</h2>{contents}
       </aside>}
-      <div ref={session.scroller} className="reader-section-scroll" tabIndex={0} role="region" aria-labelledby="reader-section-title">
+      <div ref={session.scroller} className="reader-section-scroll" data-reader-scroll data-reader-pdf-scroll={inlinePdf || undefined}
+        tabIndex={0} role="region" aria-labelledby="reader-section-title">
         <article className="reader-section">
           <header className="reader-section-heading">
             {metadata && <p>{metadata}</p>}
@@ -237,8 +245,8 @@ export default function ReadingView(props: Props) {
           {!wide && travel}
         </article>
       </div>
-      {wide && <aside className="reader-original-pane" aria-labelledby="reader-original-title">
-        <h2 id="reader-original-title" tabIndex={-1}>{book.pdf ? 'Original page' : 'Original'}</h2>
+      {wide && <aside className="reader-original-pane" data-reader-scroll aria-labelledby="reader-original-title">
+        <h2 id="reader-original-title" data-reader-scroll-heading tabIndex={-1}>{book.pdf ? 'Original page' : 'Original'}</h2>
         <div className="reader-original-body">{original}</div>
       </aside>}
       {wide && travel}

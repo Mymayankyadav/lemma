@@ -3,8 +3,9 @@ import {webcrypto} from 'node:crypto';
 import type {ReaderCommand, ReaderPosition, ReaderReceipt} from '../../../src/data/reader';
 import type {ReadingPosition} from '../../../src/features/reader/shared/readingModel';
 import {
-  acknowledgePosition, cachePendingPosition, pendingReadingPosition, positionOperationId, positionObservationTime,
+  acknowledgePosition, cachePendingPosition, pendingReadingPosition, positionOperationId, positionObservationTime, positionPdfOffset,
 } from '../../../src/features/reader/shared/positionCache';
+import {nextReadingObservationTime} from '../../../src/features/reader/shared/readingPosition';
 
 type PositionCommand = Extract<ReaderCommand, {resource: 'reader_positions'}>;
 const mocks = vi.hoisted(() => ({
@@ -79,6 +80,49 @@ it('encodes the observation in a UUIDv7 while leaving each command unique', () =
   expect(positionObservationTime(first)).toBe(at);
   expect(positionObservationTime(crypto.randomUUID())).toBeNull();
   expect(() => positionOperationId(Infinity)).toThrow(RangeError);
+});
+
+it('preserves scanned PDF offsets in marked UUIDv8 receipts without confusing legacy IDs', () => {
+  const at = Date.parse('2026-12-06T13:00:00Z');
+  for (const offset of [0, .4, 1]) {
+    const id = positionOperationId(at, offset);
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{9}a33$/);
+    expect(positionObservationTime(id)).toBe(at);
+    expect(Math.abs(positionPdfOffset(id)! - offset)).toBeLessThanOrEqual(1 / 8190);
+    expect(positionOperationId(at, offset)).not.toBe(id);
+  }
+  expect(positionPdfOffset(positionOperationId(at))).toBeNull();
+  expect(positionPdfOffset(crypto.randomUUID())).toBeNull();
+  const unmarked = positionOperationId(at, .4).slice(0, -3) + '000';
+  expect(positionPdfOffset(unmarked)).toBeNull();
+  expect(positionObservationTime(unmarked)).toBeNull();
+  expect(() => positionOperationId(at, Infinity)).toThrow(RangeError);
+  expect(() => positionOperationId(at, -1)).toThrow(RangeError);
+});
+
+it('reads the PDF page and within-page offset from the trusted receipt on another device', async () => {
+  const first = (await import('../../../src/features/reader/shared/liveReader')).liveReader;
+  await first.savePosition('book', {...pending, anchor: {...pending.anchor, page: 3, pdfOffset: .514}});
+  expect(row.anchor).toEqual({exact: '', prefix: '', suffix: '', page: 3});
+  vi.resetModules();
+  const next = (await import('../../../src/features/reader/shared/liveReader')).liveReader;
+  const restored = await next.savePosition('book', {...pending, updatedAt: 1500});
+  expect(restored?.anchor.page).toBe(3);
+  expect(Math.abs(restored!.anchor.pdfOffset! - .514)).toBeLessThanOrEqual(1 / 8190);
+  expect(restored?.updatedAt).toBe(pending.updatedAt);
+  expect(mocks.command).toHaveBeenCalledTimes(1);
+});
+
+it('accepts subsequent reading on a slower device after it has opened the faster device position', async () => {
+  const phone = (await import('../../../src/features/reader/shared/liveReader')).liveReader;
+  await phone.savePosition('book', {...pending, sectionId: 'fast-clock-phone', updatedAt: 160_000});
+  vi.resetModules();
+  const laptop = (await import('../../../src/features/reader/shared/liveReader')).liveReader;
+  const observedAt = nextReadingObservationTime(160_000, 160_000, 105_000);
+  await laptop.savePosition('book', {...pending, sectionId: 'later-reading-on-laptop', updatedAt: observedAt});
+  expect(row.section_id).toBe('later-reading-on-laptop');
+  expect(mocks.command).toHaveBeenCalledTimes(2);
+  expect(positionObservationTime(mocks.command.mock.calls[1][0].operationId)).toBe(160_001);
 });
 
 it('replays a pending position after reopening without replacing its observation timestamp', async () => {

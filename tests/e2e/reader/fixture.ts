@@ -5,8 +5,11 @@ import {splitTextSource} from '../../../src/pdf/text-source';
 
 const latex = readFileSync(new URL('../../fixtures/reader/reading-view.tex', import.meta.url), 'utf8');
 const pdf = readFileSync(new URL('../../fixtures/reader/rotated-source.pdf', import.meta.url));
+const tallPdf = readFileSync(new URL('../../fixtures/reader/tall-scan.pdf', import.meta.url));
+const figureArchive = Buffer.from(readFileSync(new URL('../../fixtures/reader/reading-pdf-figure.zip.b64', import.meta.url), 'utf8').trim(), 'base64');
 const plot = JSON.parse(readFileSync(new URL('../../../contracts/v2/reader-figure.fixtures.json', import.meta.url), 'utf8')).valid[0];
 const article = parseReaderDocument(new File([latex], 'reading-view.tex'));
+const figureArticle = parseReaderDocument(new File([new Uint8Array(figureArchive)], 'reading-view.zip'));
 const storedSource = splitTextSource(latex, 'tex');
 const storedArticle = parseReaderDocument(new File([storedSource.pages.map(page => page.body).join('\n\n')], 'reading-view.tex'));
 const uuid = (n: number) => '88888888-8888-4888-8888-' + String(n).padStart(12, '0');
@@ -42,22 +45,23 @@ function bookRows(sections: ReaderSection[]) {
   return rows;
 }
 
-export async function readerFixture({localFigureAnchor = false, storedText = false, extensionlessPdf = false}:
-  {localFigureAnchor?: boolean; storedText?: boolean; extensionlessPdf?: boolean} = {}) {
-  const parsed = await (storedText ? storedArticle : article);
+export async function readerFixture({localFigureAnchor = false, storedText = false, extensionlessPdf = false, tallScan = false, pdfFigure = false}:
+  {localFigureAnchor?: boolean; storedText?: boolean; extensionlessPdf?: boolean; tallScan?: boolean; pdfFigure?: boolean} = {}) {
+  const parsed = await (pdfFigure ? figureArticle : storedText ? storedArticle : article);
   const sections = bookRows(parsed.sections);
   const winding = sections.find(row => row.anchor === 'sec:winding')!;
   const example = sections.find(row => row.title === 'Reading the example')!;
   const cauchy = sections.find(row => row.anchor === 'sec:cauchy')!;
   const pdfSection = {
     ...winding, source_id: sourceId.pdf, id: uuid(50), parent_id: null, ord: 1, label: '2', anchor: 'compactness',
-    title: 'Compactness', body: '', page_from: 2, page_to: 3, minutes: {original: 1, explained: 1, crash: 1},
+    title: 'Compactness', body: '', page_from: tallScan ? 1 : 2, page_to: tallScan ? 1 : 3, minutes: {original: 1, explained: 1, crash: 1},
   };
   const positions = new Map<string, Row>([[sourceId.latex, {
     id: uuid(60), source_id: sourceId.latex, section_id: winding.id, layer: 'original', anchor: null, version: 1,
   }]]);
   const progress = new Map<string, Row>();
   const positionHistory = new Map<string, {at: string; actionNumber: number}>();
+  const positionOperations = new Map<string, string>();
   let commandCount = 0;
   const receipts = new Map<string, {status: string; operationId: string; actionNo: number; changed: {id: string; version: number}[]}>();
   const receiptResources = new Map<string, string>();
@@ -120,14 +124,14 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
     };
     await page.route('**/storage/v1/**', async route => {
       const path = new URL(route.request().url()).pathname;
-      const format = path.includes('reading-view.tex') ? 'latex' : 'pdf';
+      const format = path.includes('reading-view.') ? 'latex' : 'pdf';
       if (route.request().method() === 'POST') {
         return route.fulfill({json: {signedURL: '/object/sign/sources/' + owner +
-          (format === 'latex' ? '/reading-view.tex' : '/sample.pdf') + '?token=fixture'}});
+          (format === 'latex' ? (pdfFigure ? '/reading-view.zip' : '/reading-view.tex') : '/sample.pdf') + '?token=fixture'}});
       }
       return route.fulfill(format === 'latex'
-        ? {body: latex, contentType: 'application/x-tex', headers: {'access-control-allow-origin': '*'}}
-        : {body: pdf, contentType: 'application/pdf', headers: {'access-control-allow-origin': '*'}});
+        ? {body: pdfFigure ? figureArchive : latex, contentType: pdfFigure ? 'application/zip' : 'application/x-tex', headers: {'access-control-allow-origin': '*'}}
+        : {body: tallScan ? tallPdf : pdf, contentType: 'application/pdf', headers: {'access-control-allow-origin': '*'}});
     });
     await page.route('**/rest/v1/**', async route => {
       const request = route.request();
@@ -153,7 +157,10 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
         const row = {...p.target, ...p.patch, id: prior?.id ?? uuid(100 + commandCount), version: version + 1};
         store.set(key, row);
         const receipt = {status: 'ok', operationId: p.operationId, actionNo: ++commandCount, changed: [{id: row.id, version: row.version}]};
-        if (isPosition) positionHistory.set(row.id, {at: new Date().toISOString(), actionNumber: receipt.actionNo});
+        if (isPosition) {
+          positionHistory.set(row.id, {at: new Date().toISOString(), actionNumber: receipt.actionNo});
+          positionOperations.set(p.target.source_id, p.operationId);
+        }
         receipts.set(p.operationId, receipt);
         receiptResources.set(p.operationId, p.resource);
         return route.fulfill({json: receipt});
@@ -162,10 +169,10 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
       switch (path) {
         case 'reader_books':
           data = [{source_id: source, project_id: projectId, title: isPdf ? 'Topology notes' : 'Complex Analysis',
-            page_count: isPdf ? 3 : storedText ? storedSource.pageCount : null, structure_version: 1}];
+            page_count: isPdf ? (tallScan ? 1 : 3) : storedText ? storedSource.pageCount : null, structure_version: 1}];
           break;
         case 'sources': {
-          const filename = isPdf ? (extensionlessPdf ? 'Topology notes' : 'sample.pdf') : 'reading-view.tex';
+          const filename = isPdf ? (extensionlessPdf ? 'Topology notes' : 'sample.pdf') : pdfFigure ? 'reading-view.zip' : 'reading-view.tex';
           const storage_path = !isPdf && storedText ? null : owner + '/' + (isPdf ? 'sample.pdf' : filename);
           const outline = !isPdf && storedText ? storedSource.outline : [];
           data = [{id: source, filename, storage_path, outline, has_text: !isPdf, projects: {slug: 'logic'}}];
@@ -220,7 +227,7 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
     });
   }
 
-  return {ids: sourceId, winding, cauchy, example, pdfSection, originalEquationBlock, positions, progress, install};
+  return {ids: sourceId, winding, cauchy, example, pdfSection, originalEquationBlock, positions, positionOperations, progress, install};
 }
 
 function fulfillRows(route: Route, data: unknown) {

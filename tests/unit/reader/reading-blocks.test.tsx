@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-import {act} from 'react';
+import {act, useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {MemoryRouter} from 'react-router';
@@ -8,6 +8,14 @@ import {ReadingBlocks} from '../../../src/features/reader/read/ReadingBlocks';
 import {parseReaderDocument} from '../../../src/reader/doc';
 import {documentBlocks} from '../../../src/features/reader/shared/documentModel';
 import {placeFigures, type ReadingBlocksContent} from '../../../src/features/reader/shared/readingContent';
+
+vi.mock('../../../src/features/reader/read/PdfOriginal', () => ({default: function PdfBoundary({loadUrl, page, label, onPage, onReady}: {
+  loadUrl: () => Promise<string | null>; page: number; label: string; onPage?: unknown; onReady?: unknown;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {void loadUrl().then(setUrl);}, [loadUrl]);
+  return <canvas aria-label={label} data-pdf-url={url} data-page={page} data-controls={!!onPage} data-tracking={!!onReady}/>;
+}}));
 
 const references = {names: new Map(), sections: new Map()};
 const content: ReadingBlocksContent = {blocks: [], macros: {}, assets: {}, figures: new Map(), unplacedFigures: []};
@@ -80,6 +88,37 @@ it('renders and releases each image referenced by a single archived figure', asy
     await act(async () => root.unmount());
   }
   expect(revoke.mock.calls).toEqual([['blob:reader-first'], ['blob:reader-second']]);
+});
+
+it('renders a LaTeX archive PDF figure through the page renderer and releases its bytes', async () => {
+  const archive = readFileSync('tests/fixtures/reader/reading-pdf-figure.zip.b64', 'utf8');
+  const doc = await parseReaderDocument(new File([new Uint8Array(Buffer.from(archive.trim(), 'base64'))], 'reading-view.zip'));
+  const block = documentBlocks(doc).find(block => block.type === 'figure' && block.image === 'plot.pdf');
+  if (!block) throw new Error('The LaTeX archive must retain its PDF figure');
+  expect(doc.assets['plot.pdf'].mediaType).toBe('application/pdf');
+  const create = vi.fn().mockReturnValue('blob:reader-pdf-figure');
+  const revoke = vi.fn();
+  vi.stubGlobal('URL', class extends URL {static createObjectURL = create; static revokeObjectURL = revoke;});
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const view = document.createElement('div');
+  const root = createRoot(view);
+  try {
+    await act(async () => root.render(<MemoryRouter>
+      <ReadingBlocks book="fixture" content={{...content, blocks: [block], assets: doc.assets}} references={references}/>
+    </MemoryRouter>));
+    expect(create).toHaveBeenCalledOnce();
+    const blob = create.mock.calls[0][0] as Blob;
+    expect(blob.type).toBe('application/pdf');
+    expect(blob.size).toBe(doc.assets['plot.pdf'].bytes.byteLength);
+    const page = view.querySelector('figure canvas');
+    expect(page?.getAttribute('aria-label')).toBe('Embedded PDF figure');
+    expect(page?.getAttribute('data-pdf-url')).toBe('blob:reader-pdf-figure');
+    expect(page?.getAttribute('data-page')).toBe('1');
+    expect(page?.getAttribute('data-controls')).toBe('false');
+    expect(page?.getAttribute('data-tracking')).toBe('false');
+    expect(view.querySelector('figcaption')?.textContent).toContain('Embedded PDF plot');
+  } finally {await act(async () => root.unmount());}
+  expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:reader-pdf-figure');
 });
 
 it('renders standalone Markdown image URLs with their alternative text and caption', async () => {

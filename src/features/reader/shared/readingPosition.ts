@@ -13,6 +13,25 @@ const visibleBlocks = (scroller: HTMLElement) => [...scroller.querySelectorAll<H
 const collapsedSpaces = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ');
 const blockText = (block: HTMLElement) => collapsedSpaces(block.textContent ?? '').trim();
 
+/** A movement after seeing another device's observation must be newer, even with clock skew. */
+export function nextReadingObservationTime(previous: number, known: number, now = Date.now()) {
+  return Math.max(now, previous + 1, known + 1);
+}
+
+function pdfViewportTop(scroller: HTMLElement) {
+  const top = scroller.getBoundingClientRect().top + scroller.clientTop;
+  const header = scroller.querySelector<HTMLElement>(':scope > [data-reader-scroll-heading]');
+  return header ? Math.max(top, header.getBoundingClientRect().bottom) : top;
+}
+
+export function capturePdfReadingAnchor(scroller: HTMLElement, frame: HTMLElement, page: number): ReadingAnchor {
+  const bounds = frame.getBoundingClientRect();
+  return {
+    block: null, offset: 0, fraction: 0,
+    page, pdfOffset: fraction((pdfViewportTop(scroller) - bounds.top) / Math.max(1, bounds.height)),
+  };
+}
+
 type ClosedProof = {proof: HTMLDetailsElement; start: number; end: number};
 
 // Keep offsets in the full text so they work whether a proof is open or closed.
@@ -41,6 +60,8 @@ const visibleLength = (length: number, closed: ClosedProof[]) =>
 
 /** Record a local block position and a quote that can be restored on a different viewport. */
 export function captureReadingAnchor(scroller: HTMLElement, page?: number): ReadingAnchor {
+  const pdf = scroller.querySelector<HTMLElement>('[data-reader-pdf-page]');
+  if (pdf) return capturePdfReadingAnchor(scroller, pdf, Number(pdf.dataset.readerPdfPage));
   const top = scroller.getBoundingClientRect().top;
   const blocks = visibleBlocks(scroller);
   const index = blocks.findIndex(block => block.getBoundingClientRect().bottom > top + 1);
@@ -133,6 +154,16 @@ function revealQuote({block, local, length}: QuotePosition) {
 }
 
 export function restoreReadingAnchor(scroller: HTMLElement, anchor: ReadingAnchor) {
+  if (anchor.pdfOffset !== undefined) {
+    const frame = scroller.querySelector<HTMLElement>('[data-reader-pdf-page="' + anchor.page + '"]');
+    if (frame) {
+      const bounds = frame.getBoundingClientRect();
+      scroller.scrollTop += bounds.top - pdfViewportTop(scroller) + bounds.height * fraction(anchor.pdfOffset);
+    }
+    // The PDF can finish loading after the text section. Its ready callback
+    // restores this anchor against the final page geometry.
+    return;
+  }
   const blocks = visibleBlocks(scroller);
   const exactBlock = anchor.block ? blocks.find(element => element.dataset.readerBlock === anchor.block) : undefined;
   const local = exactBlock && anchor.fraction > 0 && anchor.fraction < 1 && anchor.offset >= 0

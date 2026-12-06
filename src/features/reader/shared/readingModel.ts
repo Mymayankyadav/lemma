@@ -25,6 +25,8 @@ export type ReadingAnchor = {
   offset: number;
   fraction: number;
   page?: number;
+  /** Visible top of an original PDF page, relative to its full rendered height. */
+  pdfOffset?: number;
   quote?: ReaderQuoteAnchor;
 };
 

@@ -13,7 +13,7 @@ import {MAX_SOURCE_FILE_BYTES, textKind} from '../../../pdf/validate';
 import {bookReferences, documentBlocks, indexOriginal, localDocumentReferences} from './documentModel';
 import {
   acknowledgePosition, cachePendingPosition, cachePendingProgress, pendingReadingPosition, readingWriteQueue,
-  readPendingProgress, progressRetryId, positionOperationId, positionObservationTime, type PendingProgressWrite,
+  readPendingProgress, progressRetryId, positionOperationId, positionObservationTime, positionPdfOffset, type PendingProgressWrite,
 } from './positionCache';
 import {placeFigures, type ReadingBlocksContent, type SectionContent, type WrittenLayer} from './readingContent';
 import {PROGRESS_FLUSH_MS} from './readingPosition';
@@ -118,9 +118,11 @@ async function storedPositionRecord(owner: string, record: ReaderPosition) {
     operationId = receipt?.operation_id;
     observedAt = operationId ? positionObservationTime(operationId) : null;
   }
+  const pdfOffset = operationId && record.anchor?.page ? positionPdfOffset(operationId) : null;
   const position: ReadingPosition = {
     sectionId: record.section_id, layer: record.layer,
-    anchor: {block: null, offset: 0, fraction: 0, page: record.anchor?.page, quote: record.anchor ?? undefined},
+    anchor: {block: null, offset: 0, fraction: 0, page: record.anchor?.page, quote: record.anchor ?? undefined,
+      ...(pdfOffset !== null ? {pdfOffset} : {})},
     updatedAt: observedAt ?? (entry ? Date.parse(entry.actions.created_at) : 0),
   };
   return {position, operationId};
@@ -345,7 +347,8 @@ function flushProgress(identity: ReturnType<typeof account>, book: string, queue
 }
 
 function quoteFor(position: ReadingPosition): ReaderQuoteAnchor | null {
-  const {quote, page} = position.anchor;
+  const {quote, page, pdfOffset} = position.anchor;
+  if (pdfOffset !== undefined && page) return {exact: '', prefix: '', suffix: '', page};
   return quote ?? (page ? {exact: '', prefix: '', suffix: '', page} : null);
 }
 
@@ -375,7 +378,7 @@ async function writePosition(identity: ReturnType<typeof account>, book: string,
       acknowledgePosition(identity.owner, book, position);
       return saved;
     }
-    const operationId = positionOperationId(position.updatedAt);
+    const operationId = positionOperationId(position.updatedAt, position.anchor.page ? position.anchor.pdfOffset : undefined);
     const receipt = await send({
       resource: 'reader_positions', operation: 'set', operationId,
       target: {source_id: book}, expectedVersion: previous?.version ?? 0,

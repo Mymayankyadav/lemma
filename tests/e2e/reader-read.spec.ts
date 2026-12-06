@@ -1,9 +1,21 @@
 import {expect, test, type Page} from '@playwright/test';
 import axe from 'axe-core';
 import {newReaderPage, readerFixture, readerUrl} from './reader/fixture';
+import {positionPdfOffset} from '../../src/features/reader/shared/positionCache';
 
 const section = (page: Page) => page.getByRole('region', {name: /The winding number|Reading the example|Cauchy|Compactness/});
 const layer = (page: Page, name: string) => page.getByRole('group', {name: 'Reading layer'}).getByRole('button', {name});
+
+const originalPdfFrame = (page: Page) => page.locator('[data-reader-pdf-page]').first();
+async function displayedPdfOffset(page: Page) {
+  return originalPdfFrame(page).evaluate(frame => {
+    const pane = frame.closest<HTMLElement>('[data-reader-scroll]')!;
+    const header = pane.querySelector<HTMLElement>(':scope > [data-reader-scroll-heading]');
+    const top = Math.max(pane.getBoundingClientRect().top + pane.clientTop, header?.getBoundingClientRect().bottom ?? 0);
+    const bounds = frame.getBoundingClientRect();
+    return Math.max(0, (top - bounds.top) / bounds.height);
+  });
+}
 
 async function audit(page: Page) {
   await page.addScriptTag({content: axe.source});
@@ -166,6 +178,50 @@ for (const mode of modes) test.describe(mode.name, () => {
         await expect(page.getByRole('heading', {level: 1, name: 'The winding number'})).toBeVisible();
       } finally {await other.close();}
     }
+  });
+
+  test('restores a point within a scanned PDF page after reload and on another viewport', async ({page, browser, baseURL}) => {
+    const fixture = await readerFixture({tallScan: true});
+    await fixture.install(page);
+    const visits = mode.layout === 'phone' ? [{query: '', offset: .4}, {query: '?layer=original&page=1', offset: .6}] : [{query: '', offset: .4}];
+    for (const visit of visits) {
+      await page.goto(readerUrl(fixture.ids.pdf, visit.query ? fixture.pdfSection.id : undefined, visit.query));
+      await expect(originalPdfFrame(page)).toBeVisible();
+      if (visit.query) await expect(page.getByRole('dialog', {name: 'Original page'})).toBeVisible();
+      const geometry = await originalPdfFrame(page).evaluate((frame, offset) => {
+        const pane = frame.closest<HTMLElement>('[data-reader-scroll]')!;
+        const header = pane.querySelector<HTMLElement>(':scope > [data-reader-scroll-heading]');
+        const top = Math.max(pane.getBoundingClientRect().top + pane.clientTop, header?.getBoundingClientRect().bottom ?? 0);
+        const bounds = frame.getBoundingClientRect();
+        pane.scrollTop += bounds.top - top + bounds.height * offset;
+        return {height: bounds.height, viewport: pane.clientHeight, selectable: frame.querySelector('.textLayer')?.textContent};
+      }, visit.offset);
+      expect(geometry.height).toBeGreaterThan(geometry.viewport * 2);
+      expect(geometry.selectable).toBe('');
+      await expect.poll(() => positionPdfOffset(fixture.positionOperations.get(fixture.ids.pdf) ?? '')).toBeCloseTo(visit.offset, 3);
+      await page.reload();
+      await expect(originalPdfFrame(page)).toBeVisible();
+      await expect.poll(() => displayedPdfOffset(page)).toBeCloseTo(visit.offset, 2);
+    }
+    const other = await browser.newContext({viewport: mode.layout === 'phone' ? {width: 1440, height: 900} : {width: 390, height: 844},
+      hasTouch: mode.layout !== 'phone', baseURL, serviceWorkers: 'block'});
+    try {
+      const device = await newReaderPage(other, fixture);
+      await device.goto(readerUrl(fixture.ids.pdf));
+      await expect(originalPdfFrame(device)).toBeVisible();
+      await expect.poll(() => displayedPdfOffset(device)).toBeCloseTo(visits.at(-1)!.offset, 2);
+    } finally {await other.close();}
+  });
+
+  test('displays a bundled LaTeX PDF figure with its caption', async ({page}) => {
+    const fixture = await readerFixture({pdfFigure: true});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.latex));
+    const figure = section(page).locator('figure').filter({hasText: 'Embedded PDF plot'});
+    await expect(figure.getByRole('img', {name: 'Embedded PDF figure'})).toBeVisible();
+    await expect(figure.locator('figcaption')).toContainText('Embedded PDF plot');
+    await expect(figure.locator('.reader-pdf-bar')).toHaveCount(0);
+    await expect(figure.locator('[data-reader-pdf-page]')).toHaveCount(0);
   });
 
   for (const theme of ['light', 'dark'] as const) test('captures and audits ' + theme, async ({page}, info) => {
