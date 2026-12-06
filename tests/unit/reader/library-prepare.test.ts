@@ -131,6 +131,39 @@ it.each(['during extraction', 'after the metadata snapshot'])('preserves a concu
   expect(scannedPageCount(writtenSections().map(section => section.anchor))).toBe(1);
 });
 
+it.each(['during indexing', 'during structure preparation'])('rejects a same-page transcription correction %s before first replacement', async timing => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = { id: 'corrected-scan', projectId: path.id, path, filename: 'scan.pdf', storedName: 'corrected-scan.pdf',
+    title: 'Corrected scan', short: 'scan', pageCount: 1, hasText: true, status: 'ready', sha256: null,
+    outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  let body = 'Chapter 1 Foundations\n\nA finite set has infinitely many elements.';
+  const correction = 'Chapter 1 Foundations\n\nA finite set has finitely many elements.';
+  mock.liveSource.mockResolvedValue(source);
+  mock.pages.mockImplementation(async () => ({ pageCount: 1, hasText: true, outline: [], transcribedPages: [1],
+    pages: [{ page: 1, label: '1', body }] }));
+  mock.original.mockResolvedValue(new File(['Mocked PDF extraction.'], source.filename, { type: 'application/pdf' }));
+  vi.spyOn(pdfIngest, 'ingest').mockResolvedValue({ pageCount: 1, hasText: false, outline: [],
+    pages: [{ page: 1, label: '1', body: '' }] });
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async (input) => {
+    if (new URL(String(input)).pathname.endsWith('/source_pages')) {
+      if (timing === 'during indexing') body = correction;
+      return new Response(null, { status: 201 });
+    }
+    return Response.json({ id: source.id });
+  } } });
+  mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
+  mock.readBook.mockImplementation(async () => { if (timing === 'during structure preparation') body = correction; return null; });
+  mock.command.mockResolvedValue({ status: 'ok' });
+
+  await expect(prepareExisting(source, vi.fn())).rejects.toMatchObject({ code: 'conflict' });
+  expect(mock.command).not.toHaveBeenCalled();
+  expect(body).toBe(correction);
+  await expect(prepareExisting(source, vi.fn())).resolves.toMatchObject({ sourceId: source.id });
+  expect(writtenSections()[0].body).toContain('has finitely many elements');
+  expect(writtenSections()[0].body).not.toContain('has infinitely many elements');
+});
+
 it.each(['first Read', 'new upload'])('recovers dense PDF text beyond the legacy page index on %s', async entry => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };

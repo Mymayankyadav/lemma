@@ -68,7 +68,8 @@ export async function loadLibrary(): Promise<LibraryData> {
   };
 }
 
-async function saveStructure(sourceId: string, document: ReaderDocument, verify: () => void, scanPages?: number[]) {
+async function saveStructure(sourceId: string, document: ReaderDocument, verify: () => void, scanPages?: number[],
+  verifyContent?: () => Promise<void>) {
   const sections = await structureRows(document, sourceId, scanPages !== undefined);
   verify();
   if (!sections.length) throw unreadable();
@@ -84,6 +85,7 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
     return previous === null || (scanPages !== undefined && previous >= scanPages.length);
   };
   if (current && await prepared()) return;
+  await verifyContent?.();
   verify();
   const receipt = await reader.command({
     operationId: crypto.randomUUID(), expectedVersion: current?.structure_version ?? 0,
@@ -230,6 +232,7 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
   const kind = bookKind(source);
   const storedPdfPages = sourceUploadKind(source) === 'pdf' && (source.pageCount !== null || indexed !== undefined);
   let prepared: PreparedFile;
+  let verifyContent: (() => Promise<void>) | undefined;
   if (readPdfOriginal) {
     const file = await originalFile(source);
     verify();
@@ -251,6 +254,13 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
       { pageCount: current.pageCount, status: current.status, hasText: current.hasText });
     verifyOwner();
     if (!completed) throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
+    const snapshot = transcriptionSnapshot(saved);
+    verifyContent = async () => {
+      const latest = await sourcePages(current);
+      verify();
+      if (transcriptionSnapshot(latest) !== snapshot)
+        throw new LemmaError('conflict', 'The transcription changed while this book was being prepared. Open it again to retry.');
+    };
     prepared = await preparedPdf(full.hasText, complete);
   } else if (getMode() === 'live' && !storedPdfPages && (kind === 'arxiv' || kind === 'epub' || kind === 'latex')) {
     const file = await originalFile(source);
@@ -272,8 +282,13 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
   verify();
   if (!document) return { sourceId: source.id, transcription: true };
   update('saving', source.title);
-  await saveStructure(source.id, document, verify, scanPages);
+  await saveStructure(source.id, document, verify, scanPages, verifyContent);
   return { sourceId: source.id, transcription };
+}
+
+function transcriptionSnapshot(indexed: IndexedPages): string {
+  const transcribed = new Set(indexed.transcribedPages);
+  return JSON.stringify(indexed.pages.filter(page => transcribed.has(page.page)));
 }
 
 function mergePdfPages(full: IngestResult, saved: IndexedPages): IndexedPages {

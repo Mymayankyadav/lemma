@@ -68,9 +68,9 @@ type ReadQuery = { table: 'reader_positions' | 'reader_progress'; ids: string[] 
 
 async function lastRead(context: LibraryOwner, { table, ids }: ReadQuery) {
   const { db, userId } = context;
-  // The action journal timestamps positions and progress across devices.
+  // Restoring a deleted source reinserts reading rows, but is not a new read.
   const query = db.from('action_changes').select('row_pk,actions!inner(created_at)')
-    .eq('actions.user_id', userId).eq('table_name', table).not('new', 'is', null);
+    .eq('actions.user_id', userId).is('actions.undoes', null).eq('table_name', table).not('new', 'is', null);
   if (ids.length === 1) query.eq('row_pk', JSON.stringify({ user_id: userId, id: ids[0] }));
   else query.in('row_pk->>id', ids);
   const result = await query.order('action_no', { ascending: false }).limit(1);

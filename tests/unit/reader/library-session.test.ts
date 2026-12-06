@@ -71,3 +71,41 @@ it('accepts a Library response when another tab refreshes the same session', asy
   });
   await expect(liveSource(sourceId)).resolves.toMatchObject({ id: sourceId, title: source.title });
 });
+
+it.each(['position', 'progress'])('keeps the original last-read date and Continue order after a deleted book’s %s is restored', async reading => {
+  const oldRead = '2026-12-02T00:00:00Z', newerRead = '2026-12-03T00:00:00Z', restored = '2026-12-05T00:00:00Z';
+  const newerId = '55555555-5555-4555-8555-555555555555';
+  const sources = [
+    { ...source, filename: 'older.pdf', project_id: 'path', page_count: 1, has_text: true, outline: [] },
+    { ...source, id: newerId, title: 'Actually read more recently', filename: 'newer.pdf', project_id: 'path', page_count: 1, has_text: true, outline: [] },
+  ];
+  const positions = [{ id: 'newer-position', source_id: newerId, layer: 'original' },
+    ...(reading === 'position' ? [{ id: 'older-position', source_id: sourceId, layer: 'original' }] : [])];
+  const progress = reading === 'progress' ? ['first', 'second'].map(id => ({
+    id: `${id}-progress`, source_id: sourceId, section_id: id, layer: 'original', status: 'done',
+  })) : [];
+  const sections = ['first', 'second'].map((id, ord) => ({ id, source_id: sourceId, parent_id: null, ord, kind: 'section', title: id }));
+  const records = [...positions.map(row => ({ ...row, table: 'reader_positions' })), ...progress.map(row => ({ ...row, table: 'reader_progress' }))];
+  const events = records.flatMap(row => [
+    { row_pk: { user_id: owner, id: row.id }, table_name: row.table, action_no: row.source_id === newerId ? 2 : 1,
+      actions: { created_at: row.source_id === newerId ? newerRead : oldRead, undoes: null } },
+    ...(row.source_id === sourceId ? [{ row_pk: { user_id: owner, id: row.id }, table_name: row.table, action_no: 4,
+      actions: { created_at: restored, undoes: 3 } }] : []),
+  ]);
+  const tables: Record<string, unknown[]> = { sources, reader_sections: sections, reader_layers: [], reader_positions: positions, reader_progress: progress };
+  transport.mockImplementation(async input => {
+    const url = new URL(String(input)), table = url.pathname.split('/').at(-1)!;
+    if (table !== 'action_changes') return Response.json(tables[table] ?? []);
+    const one = url.searchParams.get('row_pk');
+    const ids = one ? [JSON.parse(one.slice(3)).id]
+      : (url.searchParams.get('row_pk->>id') ?? '').slice(4, -1).split(',');
+    const history = events.filter(event => `eq.${event.table_name}` === url.searchParams.get('table_name') && ids.includes(event.row_pk.id) &&
+      (url.searchParams.get('actions.undoes') !== 'is.null' || event.actions.undoes === null));
+    return Response.json(history.sort((a, b) => b.action_no - a.action_no).slice(0, 1));
+  });
+  const { liveLibrary } = await import('../../../src/features/reader/library/live');
+  const { libraryBooks } = await import('../../../src/features/reader/library/model');
+  const { books, recent } = libraryBooks(await liveLibrary());
+  expect(books.find(book => book.source.id === sourceId)?.lastRead).toBe(oldRead);
+  expect(recent.map(book => book.source.id)).toEqual([newerId, sourceId]);
+});
