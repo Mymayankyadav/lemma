@@ -16,7 +16,8 @@ import ReaderSearch from '../tools/ReaderSearch';
 import {ReaderSearchPassage, useReaderSearchHighlight} from '../tools/ReaderSearchHighlight';
 import type {ReaderSearchFocus, ReaderSearchHit} from '../tools/search';
 import {MarkToolbar, MarksPanel, useReaderMarks} from '../tools/ReaderMarks';
-import {ReaderReferencePeek, useReaderPeek} from '../tools/ReaderReferencePeek';
+import {ReaderReferencePeek, useReaderPeek, type OpenReaderPeek} from '../tools/ReaderReferencePeek';
+import ReaderReferenceLink from '../tools/ReaderReferenceLink';
 import '../tools/readerToolPlacement.css';
 
 const PdfOriginal = lazy(() => import('./PdfOriginal'));
@@ -44,13 +45,13 @@ type Props = {
   saveProgress: (change: ProgressChange) => Promise<void>;
 };
 
-function CitationList({book, written}: {book: ReaderBook; written: WrittenLayer}) {
+function CitationList({book, written, onReference}: {book: ReaderBook; written: WrittenLayer; onReference: OpenReaderPeek}) {
   if (!written.citations.length) return null;
   return <nav className="reader-citations" aria-label="Original citations">
-    {written.citations.map((citation, index) => <Link key={index}
-      to={sectionPath(book.id, citation, 'original')} state={{readerFocus: 'heading'}}>
+    {written.citations.map((citation, index) => <ReaderReferenceLink key={index}
+      book={book.id} target={citation} layer="original" onReference={onReference}>
       {citation.label}
-    </Link>)}
+    </ReaderReferenceLink>)}
   </nav>;
 }
 
@@ -229,25 +230,27 @@ export default function ReadingView(props: Props) {
         <h2 id="reader-contents-title">Contents</h2>{contents}
       </aside>}
       <div ref={session.scroller} className="reader-section-scroll" tabIndex={0} role="region" aria-labelledby="reader-section-title">
-        <article className="reader-section">
+        <article className="reader-section" data-reader-mark-layer={layer === 'original' ? 'original' : undefined}>
+          {content && !error && <MarkToolbar marks={marks} onOpenMarks={() => setSheet('marks')}/>}
+          {saveError && <p className="reader-support" role="status">Reading progress could not sync yet.</p>}
+          {content && !error && layer === 'original' && book.pdf && !wide && !inlinePdf &&
+            <button type="button" className="reader-control reader-open-original" onClick={openOriginal} aria-haspopup="dialog">Original page</button>}
           <header className="reader-section-heading">
-            {metadata && <p>{metadata}</p>}
-            <h1 id="reader-section-title" tabIndex={-1} ref={headingRef} data-reader-anchor={layer === 'original' ? heading?.id : undefined}>
+            {metadata && <p data-reader-mark-ignore="">{metadata}</p>}
+            <h1 id="reader-section-title" tabIndex={-1} ref={headingRef} data-reader-anchor={layer === 'original' ? heading?.id : undefined}
+              data-reader-mark-page={layer === 'original' ? heading?.page : undefined}>
               {heading && content && !book.pdf ? <ReadingHeading book={book.id} content={content.original}
                 references={content.references} onReference={openReference}/> : section.title}
             </h1>
           </header>
-          {content && !error && <MarkToolbar marks={marks} onOpenMarks={() => setSheet('marks')}/>}
-          {saveError && <p className="reader-support" role="status">Reading progress could not sync yet.</p>}
           {error ? <div className="reader-message">
             <p role="status">This section could not be opened.</p>
             <button type="button" className="reader-control" onClick={retry}>Try again</button>
           </div> : !content ? <p className="reader-support" role="status">Opening section…</p> : layer === 'original' ? <>
-            {book.pdf && !wide && !inlinePdf && <button type="button" className="reader-control reader-open-original" onClick={openOriginal} aria-haspopup="dialog">Original page</button>}
             {inlinePdf ? (sheet === 'original' ? null : original) : !hasOriginalText && <p className="reader-support">
               {book.pdf ? 'The original page is in the side panel.' : 'This section has no original text.'}
             </p>}
-            <div data-reader-mark-layer="original"><ReadingBlocks book={book.id} content={content.original}
+            <div className="reader-mark-blocks"><ReadingBlocks book={book.id} content={content.original}
               references={content.references} omitHeading onReference={openReference}/></div>
           </> : written ? <>
             <div className="reader-written-meta"><Attribution written={written}/>
@@ -256,7 +259,7 @@ export default function ReadingView(props: Props) {
             {written.stale && <p className="reader-support">The original changed after this layer was written.</p>}
             <div data-reader-mark-layer={layer}><ReadingBlocks book={book.id} content={written}
               references={content.references} layer={layer} onReference={openReference}/></div>
-            <CitationList book={book} written={written}/>
+            <CitationList book={book} written={written} onReference={openReference}/>
           </> : <div className="reader-message">
             <p>{LAYER_TITLE[layer]} hasn’t been written for this section yet.</p>
             <button type="button" className="reader-control" onClick={ask} aria-haspopup="dialog">Ask Claude</button>

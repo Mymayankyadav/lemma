@@ -32,7 +32,8 @@ export function normalizeSearchTex(query: string) {
 }
 
 export function isSearchTex(query: string) {
-  return /[\\^_={}+$*/<>]/u.test(query);
+  return /[\\^_={}+$*/<>]/u.test(query) || query.includes('-') &&
+    /^\s*\(?\s*-?\s*(?:\p{L}|\d+(?:\.\d+)?)\s*(?:-\s*(?:\p{L}|\d+(?:\.\d+)?)\s*)*\)?\s*$/u.test(query);
 }
 
 function normalizedLabel(value: string) {

@@ -7,7 +7,7 @@ export default function ReaderReferenceLink({book, target, layer, onReference, c
   book: string; target: ReadingTarget; layer: ReadingLayer; onReference?: OpenReaderPeek;
   children: ReactNode; 'aria-label'?: string;
 }) {
-  return <Link to={sectionPath(book, target, layer)} aria-label={label} onClick={event => {
+  return <Link to={sectionPath(book, target, layer)} state={{readerFocus: 'heading'}} aria-label={label} onClick={event => {
     if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (onReference?.(target, layer, event.currentTarget)) event.preventDefault();
   }}>{children}</Link>;

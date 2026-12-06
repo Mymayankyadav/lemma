@@ -14,6 +14,16 @@ it('highlights the chosen layer passage when the section heading contains the sa
   expect(match?.ranges[0].toString()).toBe('Continuity');
 });
 
+it('highlights an anchored source heading even when it is outside the block wrapper', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section"><h1 data-reader-anchor="heading">Reading the example</h1>' +
+    '<div data-reader-mark-layer="original"><div data-reader-anchor="paragraph">Begin here.</div></div></article>';
+  const focus = {hit: {...hit, kind: 'section' as const, layer: 'original' as const, anchor: 'heading'}, query: 'Reading the example'};
+  const found = findReaderSearchMatch(root, focus)!;
+  expect(found.element).toBe(root.querySelector('h1'));
+  expect(found.ranges[0].toString()).toBe('Reading the example');
+});
+
 it('keeps a PDF result on its physical page when the selectable PDF layer is unavailable', () => {
   const root = document.createElement('div');
   root.innerHTML = '<article class="reader-section"><h1>Continuity</h1><div data-reader-mark-layer="original">' +

@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import type {SectionContent} from '../../../src/features/reader/shared/readingContent';
 import {sectionPath, type ReaderBook} from '../../../src/features/reader/shared/readingModel';
 import {
-  groupSearchHits, isReaderLabelQuery, labelTarget, localSearchLabels, normalizeSearchTex, rankedSearchHits,
+  groupSearchHits, isReaderLabelQuery, isSearchTex, labelTarget, localSearchLabels, normalizeSearchTex, rankedSearchHits,
   searchSpans, type ReaderSearchHit,
 } from '../../../src/features/reader/tools/search';
 
@@ -63,6 +63,14 @@ describe('reader search', () => {
       .toEqual(['finite\nintegral', 'finite integral']);
     expect(searchSpans(source, 'converging', 'converge').map(({start, end}) => source.slice(start, end)))
       .toEqual(['converge']);
+  });
+
+  it('normalizes raw subtraction as TeX while keeping hyphenated prose case-insensitive', () => {
+    for (const query of ['x - y', 'x-y', '(x - y)', '- x', '12.5 - 2']) expect(isSearchTex(query)).toBe(true);
+    expect(searchSpans('The expression is x-y.', 'x - y').map(({start, end}) => 'The expression is x-y.'.slice(start, end)))
+      .toEqual(['x-y']);
+    expect(isSearchTex('WELL-DEFINED')).toBe(false);
+    expect(searchSpans('It is well-defined.', 'WELL-DEFINED')).toEqual([{start: 6, end: 18}]);
   });
 
   it('ranks a precise anchor ahead of text, deduplicates the label and groups by book and section', () => {

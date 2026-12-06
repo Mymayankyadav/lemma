@@ -7,7 +7,8 @@ import {searchSpans, type ReaderSearchHit} from './search';
 function ownText(block: ReaderBlock) {
   switch (block.type) {
     case 'heading': case 'paragraph': return plainText(block.content);
-    case 'equation': return block.tex ?? block.text ?? '';
+    case 'equation': return block.tex ?? block.text ?? (block.mathml
+      ? new DOMParser().parseFromString(block.mathml, 'text/html').body.textContent ?? '' : '');
     case 'code': return block.text;
     case 'theorem': return [block.name ?? block.kind, block.number, block.title].filter(Boolean).join(' ');
     case 'proof': return ['Proof', block.title].filter(Boolean).join(' ');

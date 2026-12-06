@@ -66,7 +66,8 @@ export function findReaderSearchMatch(root: HTMLElement, {hit, query}: ReaderSea
     const saved = root.querySelector<HTMLElement>('[data-reader-saved-answer]');
     return saved ? {element: saved, ranges: [], inline: true} : undefined;
   }
-  const section = root.querySelector<HTMLElement>('.reader-section [data-reader-mark-layer="' + hit.layer + '"]');
+  const section = root.querySelector<HTMLElement>('.reader-section[data-reader-mark-layer="' + hit.layer + '"], ' +
+    '.reader-section [data-reader-mark-layer="' + hit.layer + '"]');
   if (hit.kind === 'label') {
     const current = content?.[hit.layer]?.localReferences;
     const resolved = (current && labelTarget(current.names, query)) ??
@@ -81,20 +82,21 @@ export function findReaderSearchMatch(root: HTMLElement, {hit, query}: ReaderSea
     '.reader-pdf-page .textLayer[aria-label="Selectable text for PDF page ' + hit.page + '"]',
   );
   const blocks = [...(section?.querySelectorAll<HTMLElement>('[data-reader-anchor]') ?? [])];
-  const anchored = hit.anchor && blocks.find(element => element.dataset.readerAnchor === hit.anchor);
+  const anchored = hit.anchor && [hit.layer === 'original' ? heading : null, ...blocks]
+    .find(element => element?.dataset.readerAnchor === hit.anchor);
   for (const term of new Set([query, hit.quote])) {
     if (!term) continue;
     if (pdf) {
       const match = textMatch(pdf, term, true);
       if (match) return match;
     }
-    if (isSearchTex(query) && section) {
-      const formulas = [...(anchored ? anchored.querySelectorAll<HTMLElement>('.lemma-math') : []),
-        ...section.querySelectorAll<HTMLElement>('.lemma-math')];
+    if (section) {
+      const formulas = [...(anchored ? anchored.querySelectorAll<HTMLElement>('.lemma-math,.reader-mathml') : []),
+        ...section.querySelectorAll<HTMLElement>('.lemma-math,.reader-mathml')];
       const formula = formulas.find(element => {
         if (hit.kind === 'page' && Number(element.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage) !== hit.page) return false;
         const tex = element.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? element.textContent ?? '';
-        return searchSpans(tex, term, undefined, true).length > 0;
+        return searchSpans(tex, term, undefined, isSearchTex(query)).length > 0;
       });
       if (formula) return {element: formula, ranges: []};
     }

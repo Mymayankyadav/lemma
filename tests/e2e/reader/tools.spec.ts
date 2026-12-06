@@ -61,6 +61,10 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await expect.poll(() => new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('anchor')).toBe(fixture.originalEquationBlock);
     await expect(reading(page).locator('[data-reader-search-match]')).toContainText('(1.1)');
 
+    const titleSearch = await openSearch(page, 'Reading the example');
+    await press(titleSearch.getByRole('button', {name: /Original.*Reading the example/}));
+    await expect(page.getByRole('heading', {level: 1, name: 'Reading the example'})).toHaveAttribute('data-reader-search-match', 'text');
+
     const bookSearch = await openSearch(page, 'closed curve in the disk');
     await expect(bookSearch.getByText("Cauchy's theorem", {exact: true})).toBeVisible();
     await press(bookSearch.getByRole('button', {name: /closed curve in the disk/}));
@@ -124,6 +128,38 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await press(reading(page).getByRole('link', {name: 'stored theorem', exact: true}));
     await expect(peek.getByText('Every compact metric space is complete.')).toBeVisible();
     await expect(page).toHaveURL(explainedUrl);
+    await press(peek.getByRole('button', {name: 'Close reference peek'}));
+    await press(reading(page).getByRole('navigation', {name: 'Original citations'}).getByRole('link', {name: /Compactness lemma/}));
+    await expect(peek.getByText('Every compact metric space is complete.')).toBeVisible();
+    await expect(page).toHaveURL(explainedUrl);
+  });
+
+  test('marks the primary Original heading and a passage spanning its first paragraph', async ({page}) => {
+    const fixture = await openBook(page);
+    await page.getByRole('heading', {level: 1, name: 'The winding number'}).evaluate(element => {
+      const range = document.createRange(); range.selectNodeContents(element);
+      const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+    });
+    await press(reading(page).getByRole('button', {name: 'Highlight yellow', exact: true}));
+    await expect.poll(() => [...fixture.marks.values()].find(mark => mark.kind === 'highlight')?.anchor.exact).toBe('The winding number');
+
+    const quote = await page.locator('.reader-section').evaluate(element => {
+      const heading = element.querySelector('h1')!;
+      const paragraph = element.querySelector('.reader-paragraph')!;
+      const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+      const end = walker.nextNode()!;
+      const range = document.createRange(); range.setStart(heading, 0); range.setEnd(end, 8);
+      const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+      return heading.textContent + ' ' + end.textContent!.slice(0, 8);
+    });
+    await press(reading(page).getByRole('group', {name: 'Mark selected text'}).getByRole('button', {name: 'Bookmark', exact: true}));
+    await expect.poll(() => [...fixture.marks.values()].find(mark => mark.kind === 'bookmark')?.anchor.exact).toBe(quote);
+    if (!layout.touch) await page.setViewportSize({width: 390, height: 844});
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => {
+      const heading = document.querySelector('.reader-section h1')!;
+      return [...(CSS.highlights.get('reader-mark-yellow') ?? [])].some(range => heading.contains(range.startContainer));
+    })).toBe(true);
   });
 
   test('persists highlighted text, a bookmark and a note, then opens the highlight as a card proposal', async ({page}) => {

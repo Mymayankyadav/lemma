@@ -17,7 +17,7 @@ try {
   });
   const equation = section({
     parent_id: chapter.id, ord: 2, kind: 'equation', label: '4.12', title: 'Identity',
-    page_from: 4, page_to: 4, body: String.raw`The equation is $ x^2 + \frac1y $.`,
+    page_from: 4, page_to: 4, body: String.raw`The equation is $ x^2 + \frac1y $. The difference $x-y$ is well-defined.`,
   });
   const removed = section({
     parent_id: chapter.id, ord: 3, kind: 'theorem', label: '3.9', title: 'Removed',
@@ -91,6 +91,10 @@ try {
   assert.equal(math.section_id, equation.id);
   assert.equal(math.quote, String.raw`x^2 + \frac1y`);
   assert.deepEqual(await query(String.raw`X^{2}+\frac{1}{y}`, owner.book), []);
+  const [difference] = await query('x - y', owner.book);
+  assert.equal(difference.section_id, equation.id);
+  assert.equal(difference.quote, 'x-y');
+  assert.equal((await query('WELL-DEFINED', owner.book))[0].section_id, equation.id);
   const [stemmed] = await query('converging', owner.book);
   assert.equal(stemmed.quote.toLowerCase(), 'converge');
   const [unmapped] = await query('unmapped pagination', owner.book);

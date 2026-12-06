@@ -2,7 +2,8 @@ import type {ReaderLayer, ReaderQuoteAnchor} from '../../../data/reader';
 import {maxQuoteLength, quoteAnchor} from './markAnchors';
 
 export const markSurfaceSelector = '[data-reader-mark-layer]';
-const ignored = '.reader-interactive, .reader-caption:empty, script, style, [data-reader-mark-ignore]';
+const ignored = '.reader-interactive, .reader-caption:empty, script, style, button, nav, input, textarea, select, ' +
+  '.reader-mark-toolbar, .reader-mark-selection, .reader-support, .reader-message, .reader-search-answer, [data-reader-mark-ignore]';
 const block = 'h1,h2,div,p,pre,li,summary,th,td,caption,figcaption,br';
 
 type Point = {node: Node; offset: number};
@@ -44,6 +45,7 @@ export function indexMarkSurface(element: HTMLElement, layer: ReaderLayer, page?
       return;
     }
     if (!(node instanceof Element) || node.matches(ignored)) return;
+    if (node !== element && node.matches(markSurfaceSelector)) return;
     const nextPage = scannedPage(node) ?? physicalPage;
     if (node.matches('.lemma-math')) {
       append(node.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? node.textContent ?? '', before, after, nextPage);
@@ -97,10 +99,31 @@ function singlePage(surface: MarkSurface, from: number, to: number) {
   return page;
 }
 
-// Normalization changes only whitespace or Unicode combining sequences. Walk those
-// groups lazily instead of retaining an object for every character in a chapter.
-function normalizedGroups(raw: string) {
-  return raw.matchAll(/\s+|[^\s\p{M}]\p{M}*|\p{M}+/gu);
+export function surfacePageBounds(surface: MarkSurface, page: number) {
+  const first = surface.runs.find(run => run.page === page);
+  let last: TextRun | undefined;
+  for (let i = surface.runs.length - 1; i >= 0; i--) {
+    if (surface.runs[i].page === page) {last = surface.runs[i]; break;}
+  }
+  return first && last ? {from: first.start, to: last.end} : undefined;
+}
+
+function surfaceAnchor(surface: MarkSurface, from: number, to: number) {
+  const page = singlePage(surface, from, to);
+  const bounds = page && surfacePageBounds(surface, page);
+  return bounds ? quoteAnchor(surface.text.slice(bounds.from, bounds.to), from - bounds.from, to - bounds.from, page) :
+    quoteAnchor(surface.text, from, to);
+}
+
+const graphemes = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
+
+// Graphemes cover combining accents and composing Hangul Jamo. Walk lazily;
+// unchanged text runs need no normalization mapping at all.
+function* normalizedGroups(raw: string): Generator<{0: string; index: number}> {
+  for (const chunk of raw.matchAll(/\s+|\S+/gu)) {
+    if (/^\s/u.test(chunk[0])) {yield chunk; continue;}
+    for (const part of graphemes.segment(chunk[0])) yield {0: part.segment, index: chunk.index + part.index};
+  }
 }
 
 function textPoint(run: TextRun, relative: number, edge: 'start' | 'end'): Point {
@@ -138,7 +161,9 @@ export type SelectedMark = {surface: MarkSurface; anchor: ReaderQuoteAnchor | nu
 export function selectedMark(surfaces: MarkSurface[], selection: Selection | null): SelectedMark | null {
   if (!selection?.rangeCount || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
-  const surface = surfaces.find(({element}) => element.contains(range.startContainer) && element.contains(range.endContainer));
+  const nearest = (node: Node) => elementFor(node)?.closest(markSurfaceSelector);
+  const surface = surfaces.find(({element}) => element.contains(range.startContainer) && element.contains(range.endContainer) &&
+    nearest(range.startContainer) === element.closest(markSurfaceSelector) && nearest(range.endContainer) === element.closest(markSurfaceSelector));
   if (!surface) return null;
   const {runs, text} = surface;
   const start = range.cloneRange(), end = range.cloneRange();
@@ -154,7 +179,7 @@ export function selectedMark(surfaces: MarkSurface[], selection: Selection | nul
   if (from >= to) return null;
   let count = 0;
   for (const _character of text.slice(from, to)) if (++count > maxQuoteLength) return {surface, anchor: null};
-  return {surface, anchor: quoteAnchor(text, from, to, singlePage(surface, from, to))};
+  return {surface, anchor: surfaceAnchor(surface, from, to)};
 }
 
 export function surfaceQuoteRange(surface: MarkSurface, from: number, to: number, page?: number) {
@@ -192,7 +217,7 @@ export function currentMarkLocation(surfaces: MarkSurface[], layer: ReaderLayer,
   const from = run ? run.start : 0;
   const excerpt = Array.from(text.slice(from, from + 160)).slice(0, 80).join('').trimEnd();
   const to = from + excerpt.length;
-  return quoteAnchor(text, from, to, singlePage(surface, from, to));
+  return surfaceAnchor(surface, from, to);
 }
 
 export function revealMarkRange(range: Range) {

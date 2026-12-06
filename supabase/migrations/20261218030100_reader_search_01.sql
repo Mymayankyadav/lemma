@@ -27,7 +27,8 @@ language sql stable security invoker set search_path = '' as $search$
   ), terms as (
     select owner, term, lower(regexp_replace(term, '[[:space:]]+', ' ', 'g')) as folded,
       plainto_tsquery('english'::regconfig, term) as words,
-      case when term ~ '[\\^_={}+$*/<>]' then
+      case when term ~ '[\\^_={}+$*/<>]' or (strpos(term, '-') > 0 and
+          term ~ '^[[:space:]]*[(]?[[:space:]]*-?[[:space:]]*([[:alpha:]]|[[:digit:]]+([.][[:digit:]]+)?)[[:space:]]*(-[[:space:]]*([[:alpha:]]|[[:digit:]]+([.][[:digit:]]+)?)[[:space:]]*)*[)]?[[:space:]]*$') then
         regexp_replace(
           case when (left(term, 2) = chr(92) || '(' and right(term, 2) = chr(92) || ')')
                  or (left(term, 2) = chr(92) || '[' and right(term, 2) = chr(92) || ']')

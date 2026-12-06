@@ -60,13 +60,20 @@ export function resolveLayerMark(mark: ReaderMark, content: SectionContent | und
     offset = span.end + 1;
     return [span];
   });
-  const result = findMarkQuote(spans.map(span => span.text).join(' '), mark.anchor);
+  const nativePdf = pdf && mark.layer === 'original' && mark.anchor.page !== undefined;
+  const pageSpans = nativePdf ? spans.filter(span => span.page === mark.anchor.page) : [];
+  const preferred = pageSpans.length ? {from: pageSpans[0].start, to: pageSpans.at(-1)!.end, localOffsets: true} : undefined;
+  // Native PDF offsets are page-local. Use the physical page only to break an
+  // equal-context tie, so a unique quote can still move to a different page.
+  const anchor = nativePdf && !preferred ? {...mark.anchor, start: undefined, end: undefined} : mark.anchor;
+  const result = findMarkQuote(spans.map(span => span.text).join(' '), anchor, preferred);
   if (result.status === 'found') {
     const page = spans.find(span => span.end > result.from)?.page ?? mark.anchor.page;
     return {status: result.status, page};
   }
-  // An image-only imported index cannot prove a quote disappeared from PDF.js text.
-  const unverified = !spans.length && pdf && mark.layer === 'original';
+  // Transcriptions can dehyphenate or otherwise differ from selectable PDF text.
+  // They can confirm a quote, but cannot prove it disappeared from the paper.
+  const unverified = pdf && mark.layer === 'original';
   return {status: result.status === 'missing' && unverified ? 'unverified' : result.status};
 }
 

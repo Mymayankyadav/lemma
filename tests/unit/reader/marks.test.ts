@@ -85,7 +85,8 @@ it('relocates a saved PDF quote across physical pages and links to its resolved 
   expect(resolveLayerMark(mark, content, true)).toEqual({status: 'found', page: 3});
   expect(markPath({...book, pdf: true}, mark, resolveLayerMark(mark, content, true).page))
     .toBe('/read/book/section?layer=original&page=3&mark=mark-a');
-  expect(layerMarkStatus({...mark, anchor: {...mark.anchor, exact: 'withdrawn quote'}}, content, true)).toBe('missing');
+  expect(layerMarkStatus({...mark, anchor: {...mark.anchor, exact: 'withdrawn quote'}}, content, true)).toBe('unverified');
+  expect(layerMarkStatus({...mark, anchor: {...mark.anchor, exact: 'withdrawn quote'}}, content, false)).toBe('missing');
 });
 
 it('maps normalized whitespace and Unicode to precise DOM boundaries within a long text run', () => {
@@ -103,6 +104,61 @@ it('maps normalized whitespace and Unicode to precise DOM boundaries within a lo
     selection.addRange(range);
     expect(selectedMark([surface], selection)?.anchor?.exact).toBe('café and');
   } finally {selection.removeAllRanges(); element.remove();}
+});
+
+it('captures and paints complete decomposed Hangul syllables after NFC normalization', () => {
+  const element = document.createElement('div');
+  element.textContent = '한글'.normalize('NFD');
+  const surface = indexMarkSurface(element, 'original');
+  expect(surface.text).toBe('한글');
+  const range = surfaceQuoteRange(surface, 0, 1)!;
+  expect(range.toString()).toBe('한'.normalize('NFD'));
+  expect(range.endOffset).toBe(3);
+  document.body.append(element);
+  const selection = window.getSelection()!;
+  try {
+    selection.removeAllRanges(); selection.addRange(range);
+    expect(selectedMark([surface], selection)?.anchor?.exact).toBe('한');
+  } finally {selection.removeAllRanges(); element.remove();}
+});
+
+it('marks the primary Original heading and selections extending into the first paragraph', () => {
+  const root = document.createElement('main');
+  root.innerHTML = '<article data-reader-mark-layer="original"><div class="reader-mark-toolbar"><button>Bookmark</button></div>' +
+    '<header><p data-reader-mark-ignore>2 min</p><h1>Reading the example</h1></header>' +
+    '<div><p>The first paragraph explains it.</p></div></article>';
+  document.body.append(root);
+  const [surface] = readMarkSurfaces(root);
+  expect(surface.text).toBe('Reading the example The first paragraph explains it.');
+  const first = root.querySelector('h1')!.firstChild!, last = root.querySelector('article > div:last-child p')!.firstChild!;
+  const range = document.createRange(); range.setStart(first, 0); range.setEnd(last, 9);
+  const selection = window.getSelection()!;
+  try {
+    selection.removeAllRanges(); selection.addRange(range);
+    const quote = selectedMark([surface], selection)?.anchor;
+    expect(quote?.exact).toBe('Reading the example The first');
+    const painted = surfaceQuoteRange(surface, 0, quote!.exact.length)!;
+    expect(painted.startContainer).toBe(first);
+    expect(painted.endContainer).toBe(last);
+    expect(painted.endOffset).toBe(9);
+  } finally {selection.removeAllRanges(); root.remove();}
+});
+
+it('selects a nested native PDF surface independently of the primary Original heading surface', () => {
+  const root = document.createElement('main');
+  root.innerHTML = '<article data-reader-mark-layer="original"><h1>Compactness</h1>' +
+    '<div data-reader-mark-layer="original" data-reader-mark-pdf><div class="textLayer" aria-label="Selectable text for PDF page 2">A finite subcover.</div></div></article>';
+  document.body.append(root);
+  const surfaces = readMarkSurfaces(root);
+  expect(surfaces.map(surface => surface.text)).toEqual(['Compactness', 'A finite subcover.']);
+  const node = root.querySelector('.textLayer')!.firstChild!;
+  const range = document.createRange(); range.selectNodeContents(node);
+  const selection = window.getSelection()!;
+  try {
+    selection.removeAllRanges(); selection.addRange(range);
+    expect(selectedMark(surfaces, selection)?.surface.page).toBe(2);
+    expect(selectedMark(surfaces, selection)?.anchor?.exact).toBe('A finite subcover.');
+  } finally {selection.removeAllRanges(); root.remove();}
 });
 
 it('checks marks across layer rewrites and exports all of a book’s marks as literal Markdown', () => {

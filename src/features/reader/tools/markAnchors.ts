@@ -34,18 +34,18 @@ function matchingContext(actual: string, saved: string, backwards: boolean) {
 }
 
 /** Match the quote first. Offsets only distinguish exact ties when the saved context still agrees. */
-export function findMarkQuote(text: string, anchor: ReaderQuoteAnchor): QuoteMatch {
+export function findMarkQuote(text: string, anchor: ReaderQuoteAnchor, preferred?: {from: number; to: number; localOffsets?: boolean}): QuoteMatch {
   const exact = normalizeMarkText(anchor.exact);
   if (!exact) return {status: 'location'};
   const prefix = normalizeMarkText(anchor.prefix), suffix = normalizeMarkText(anchor.suffix);
-  let savedOffset = 0, count = 0;
+  let savedOffset = preferred?.localOffsets ? preferred.from : 0, count = 0;
   if (anchor.start !== undefined) {
-    for (const character of text) {
+    for (const character of text.slice(savedOffset)) {
       if (count++ >= anchor.start) break;
       savedOffset += character.length;
     }
   }
-  let best = -1, bestScore = -1, ties = 0, atSavedOffset = -1;
+  let best = -1, bestScore = -1, ties = 0, atSavedOffset = -1, preferredAt = -1, preferredTies = 0;
   for (let at = text.indexOf(exact); at !== -1; at = text.indexOf(exact, at + 1)) {
     const after = at + exact.length;
     const beforeText = text.slice(Math.max(0, at - prefix.length - 1), at).trimEnd();
@@ -57,15 +57,22 @@ export function findMarkQuote(text: string, anchor: ReaderQuoteAnchor): QuoteMat
       bestScore = score;
       ties = 0;
       atSavedOffset = -1;
+      preferredAt = -1;
+      preferredTies = 0;
     }
     ties++;
+    if (preferred && at >= preferred.from && after <= preferred.to) {
+      preferredAt = at;
+      preferredTies++;
+    }
     // Compare the recorded code point offset only once a candidate matches all its context.
     if (score > 0 && score === prefix.length + suffix.length && anchor.start !== undefined &&
-        at === savedOffset) {
+        at === savedOffset && (!preferred || at >= preferred.from && after <= preferred.to)) {
       atSavedOffset = at;
     }
   }
   if (!ties) return {status: 'missing'};
+  if (ties > 1 && preferredTies === 1) return {status: 'found', from: preferredAt, to: preferredAt + exact.length};
   if (ties > 1 && atSavedOffset < 0) return {status: 'ambiguous'};
   const from = ties > 1 ? atSavedOffset : best;
   return {status: 'found', from, to: from + exact.length};

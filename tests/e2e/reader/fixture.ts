@@ -113,7 +113,8 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
       ] : []),
       '[^intuition]: This explanation uses the continuous choice of an angle along the curve.',
     ].join('\n\n'),
-    refs: [{kind: 'section', section_id: cauchy.id}], author: 'claude', handoff_id: uuid(62),
+    refs: [{kind: 'section', section_id: cauchy.id}, ...(textbookTools ? [{kind: 'section', section_id: storedTheorem.id}] : [])],
+    author: 'claude', handoff_id: uuid(62),
     stale: false, cleared: false, version: 1,
   };
   const figure = {
