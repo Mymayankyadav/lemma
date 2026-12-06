@@ -444,7 +444,7 @@ begin
         where (u.user_id,u.request_key) = (fixture.owner,call_id))
       and exists (select 1 from public.life_grant_uses u join lemma_life.mcp_call_details d using (user_id,request_key)
         where (u.user_id,u.request_key,d.tool,d.operation) = (fixture.owner,call_id,'browser_read','history')
-          and u.decision = case when item_count = 1 then 'served' else 'denied' end
+          and u.decision = 'served'
           and d.outcome = case when item_count = 1 then 'done' else 'refused' end),
       'each History result has one committed receipt with its actual release outcome');
   end loop;

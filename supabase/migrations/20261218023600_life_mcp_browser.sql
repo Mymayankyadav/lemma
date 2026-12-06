@@ -248,7 +248,7 @@ declare
   outcome text;
   checked_grant uuid;
   scope_name text := 'life.browser';
-  attachment_version bigint;
+  call_attachment_version bigint;
   args jsonb := p_args;
   launched_at timestamptz;
   grant_expires timestamptz;
@@ -285,7 +285,7 @@ begin
     if found and lemma_life.grant_allows(p_owner,actor.id,binding.grant_id,binding.scope,p_oauth_client,p_auth_session) then
       scope_name := binding.scope;
       checked_grant := binding.grant_id;
-      attachment_version := binding.attachment_version;
+      call_attachment_version := binding.attachment_version;
     end if;
   end if;
   launched_at := pg_catalog.clock_timestamp();
@@ -300,7 +300,7 @@ begin
       where (v.user_id,v.session_id,v.version) = (p_owner,code.session_id,code.attachment_version)) then outcome := 'expired';
     else
       chosen_session := code.session_id;
-      attachment_version := code.attachment_version;
+      call_attachment_version := code.attachment_version;
       args := jsonb_build_object('attach_ref',code.attach_ref);
     end if;
   end if;
@@ -377,7 +377,7 @@ begin
   if outcome is null and p_op in ('snapshot','next') and exists (
     select 1 from lemma_life.browser_calls b join public.life_device_commands c
       on (c.user_id,c.id) = (b.user_id,b.command_id)
-    where (b.user_id,b.session_id,b.attachment_version) = (p_owner,chosen_session,attachment_version)
+    where (b.user_id,b.session_id,b.attachment_version) = (p_owner,chosen_session,call_attachment_version)
       and b.operation in ('snapshot','next') and b.released_at is null
       and c.status in ('queued','claimed') and c.expires_at > clock_timestamp()
   ) then
@@ -394,7 +394,7 @@ begin
   if outcome is not null then
     if outcome = 'waiting_for_owner' and p_op = 'attach' then
       approval := lemma_life.request_access(p_owner,p_oauth_client,p_auth_session,p_expires_at,p_request_key,
-        jsonb_build_object('op','request','kind',session.mode,'task',session.task),chosen_session,attachment_version);
+        jsonb_build_object('op','request','kind',session.mode,'task',session.task),chosen_session,call_attachment_version);
       -- Keep the approval and the one browser-call receipt in this transaction.
       update lemma_life.mcp_call_details set tool = p_tool,operation = p_op,session_id = chosen_session
         where (user_id,request_key) = (p_owner,p_request_key);
@@ -440,7 +440,7 @@ begin
       checked_grant,p_request_key::text,1,p_op,args,launched_at,command_expires) returning * into command;
   insert into lemma_life.browser_calls(user_id,request_key,command_id,session_id,client_id,calling_session,scope,grant_id,
     attachment_version,command_generation,tool,operation,allow_history,step_kinds,history_limit)
-    values (p_owner,p_request_key,command.id,chosen_session,actor.id,p_auth_session,scope_name,checked_grant,attachment_version,call_generation,
+    values (p_owner,p_request_key,command.id,chosen_session,actor.id,p_auth_session,scope_name,checked_grant,call_attachment_version,call_generation,
       p_tool,p_op,coalesce(code.allow_history,false) and session.allow_history,case when p_op = 'act' then array(
         select wire->>'kind' from jsonb_array_elements(args->'steps') with ordinality as step(wire,position) order by position
       ) else '{}'::text[] end,case when p_op = 'history' then (args->>'limit')::integer end);
