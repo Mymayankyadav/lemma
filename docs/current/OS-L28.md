@@ -3,6 +3,7 @@
 Agent: `chat-472579#s66p`.
 
 Stacked on OS-F3 #1991 (`task/OS-F3-life-mcp`, starting head `c7e6f817a2b3894122441a5f6cf883591724b2d4`).
+Merged subsequent base heads `6959f45f0a2b2837140c32ec98d59d15f7d2db7b` and `cf4f0a11594011cd3af662d3adb03dc4d267d822` without rewriting history.
 
 ### Implementation
 
@@ -25,23 +26,23 @@ Stacked on OS-F3 #1991 (`task/OS-F3-life-mcp`, starting head `c7e6f817a2b3894122
 | Four redacted timeline events with site and time | UI timeline test, signed-ingress tests and SQL audit cases |
 | Default-off feature exposure | Existing `flags.life` gate and expanded `tests/e2e/life-security.spec.ts` |
 
-Tests run after merging OS-F3 `6959f45f0a2b2837140c32ec98d59d15f7d2db7b` (which includes the merged OS-F1 and current main):
+Tests run after merging OS-F3 `cf4f0a11594011cd3af662d3adb03dc4d267d822` (which includes the merged OS-F1 and current main):
 
-- `node --test tests/mcp/life/*.test.mjs`: 47 passed after the second review fixes.
+- `node --test tests/mcp/life/*.test.mjs`: 52 passed after the third review's SMS timing fix and updated-base integration.
 - `node contracts/generate.mjs --check`, `node scripts/ci/lint.mjs`, and `git diff --check`: passed.
 - TypeScript and Vitest could not start: their repository dependencies are absent.
 - Playwright E2E could not start: the available runtime has no test command or repository test dependencies.
 - The SQL/OAuth entry point could not start: `tsx`, Docker and PostgreSQL are absent.
 - The environment initially had approximately 48 MB free; a sparse checkout was necessary. No dependency or lockfile was changed.
 
-Self-review: round 1 reported seven blocking findings. Its two relay behavior findings have failing-before/passing-after regression tests; the approval contract and verification portion of the signature finding now has actual A18 vectors and transport-only rejection tests. Round 2 reported the four database/test-integration blockers below and two further behavior findings. The ordinary prefix before a secure fill is now preserved in both receipt formats, and sends use the native string preview; both have failing-before/passing-after regression coverage. All seven native action vectors now pass. Live database integration, durable proof retention and SQL fixture wiring still require the scope extension below. A third fresh whole-diff review follows this push.
+Self-review: round 1 reported seven blocking findings. Its two relay behavior findings have failing-before/passing-after regression tests; the approval contract and verification portion of the signature finding now has actual A18 vectors and transport-only rejection tests. Round 2 found the ordinary-prefix and native send-format bugs; both now have regression coverage, and all seven native action vectors pass. Round 3 found a batch-deadline bug: an SMS filled while valid must remain recorded even if a later ordinary step finishes after its deadline. That failing-before/passing-after regression now passes. Round 3 also confirmed the live persistence, nonterminal waiting lifecycle and delivery-independent audit gaps below. A fourth fresh whole-diff review follows this push.
 
 ### Status
 
 Waiting for base: #1991
 
-The existing database constraints and projections reject secure-fill receipts and passkey edits. A complete additive migration is drafted for `supabase/migrations/20261218023800_os_l28_browser_safety.sql`: separate v2 policy/audit ledgers, a browser-call metadata column, compatible RPC replacements, a private approval-key authority and exact passkey evidence retention. Existing CHECK constraints remain intact. SQL regression fixtures are present. The SQL harness must apply the existing account-deletion guard and OS-L40 enrollment migrations, then this add-on, and run both new SQL fixtures after the baseline fixtures.
+The existing database constraints and projections reject secure-fill receipts and passkey edits. An additive migration draft is prepared for `supabase/migrations/20261218023800_os_l28_browser_safety.sql`: separate v2 policy/audit ledgers, a browser-call metadata column, compatible RPC replacements, a private approval-key authority and exact passkey evidence retention. Existing CHECK constraints remain intact. SQL regression fixtures are present. The SQL harness must apply the existing account-deletion guard and OS-L40 enrollment migrations, then this add-on, and run both new SQL fixtures after the baseline fixtures.
 
-The migration path is absent from the task Scope. Authorization to include it has been requested; it is not yet in this PR. Live persistence/queue integration and SQL fixture wiring remain blocked on that scope decision. No Done claim is made for those live paths yet.
+The migration path is absent from the task Scope. Authorization to include it and necessary signed-result integration has been requested; neither is yet in this PR. Finishing requires a nonterminal waiting action that can later report completion, a real handover/UPI-return receipt path, and durable owner audit at signed-result ingestion even if chat disconnects or Stop suppresses delivery. The latter needs a minimal hook in `supabase/functions/mcp/life-device-edge.ts`, also outside Scope, with verification logic kept in `browser-*.ts`. The existing draft must be completed for these lifecycle paths after the scope decision. No Done claim is made for live persistence/queue integration, durable ingestion or SQL fixture wiring yet.
 
 No Ready label or comment until integration is complete, fresh self-review has no blocking findings, and every base has merged.

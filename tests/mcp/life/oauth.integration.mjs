@@ -46,7 +46,7 @@ async function connectableClient({origin, anonKey, serviceKey}) {
   assert.equal(registration.status,201,'OAuth client registration');
   const {client_id} = await registration.json();
 
-  async function startConsent() {
+  async function startConsent(scopes = ['life.items.read']) {
     const verifier = randomBytes(48).toString('base64url');
     const state = randomBytes(20).toString('hex');
     const params = new URLSearchParams({
@@ -63,7 +63,7 @@ async function connectableClient({origin, anonKey, serviceKey}) {
     assert.ok(authorizationId);
     const details = await owner.auth.oauth.getAuthorizationDetails(authorizationId);
     assert.ifError(details.error);
-    const selection = {p_authorization_id:authorizationId,p_oauth_client_id:client_id,p_scopes:['life.items.read']};
+    const selection = {p_authorization_id:authorizationId,p_oauth_client_id:client_id,p_scopes:scopes};
     assert.ifError((await owner.rpc('life_prepare_oauth_consent',selection)).error);
     let redirectUrl = details.data.redirect_url;
     if (!redirectUrl) {
@@ -100,9 +100,11 @@ test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connec
   ].join('\n')});
   try {
     const {admin,owner,ownerId,ownerToken,startConsent} = await connectableClient(stack);
-    const first = await startConsent();
+    const first = await startConsent(['life.items.read','life.lookup']);
     assert.ifError((await first.record()).error);
     const oauthToken = await first.exchange();
+    assert.equal(stack.query("select bool_and(expires_at-issued_at = interval '15 minutes') from public.life_grants where scope = 'life.lookup'"),'t',
+      'standing Lookup consent keeps the 15 minutes shown on the existing consent screen');
     stack.query(`
       insert into public.life_activity_items(user_id,dedupe_key,kind,title,expires_at)
         select id,'seminar','seminar','Life integration seminar',statement_timestamp()+interval '1 hour' from auth.users;

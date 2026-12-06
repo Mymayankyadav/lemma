@@ -59,7 +59,10 @@ export async function verifyEnrolledP256(point: string, keyId: string, signature
     const spki = await crypto.subtle.exportKey('spki',publicKey);
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',spki));
     if (Array.from(hash,byte => byte.toString(16).padStart(2,'0')).join('') !== keyId) return false;
-    return await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},publicKey,raw,message);
+    // Deno can retain the compressed bytes on raw import, while its ECDSA
+    // verifier requires an uncompressed point. SPKI import normalizes the key.
+    const normalized = await crypto.subtle.importKey('spki',spki,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+    return await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},normalized,raw,message);
   } catch { return false; }
 }
 

@@ -114,7 +114,7 @@ function releaseSafetyResult(outcome: LifeCallResult, command: JsonObject, obser
 }
 
 export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: string, tool: 'browser_read' | 'browser_act',
-  args: JsonObject, signal: AbortSignal, clock?: RelayTiming): Promise<LifeCallResult> {
+  args: JsonObject, signal: AbortSignal, clock?: RelayTiming, notify?: NotifyLifeAccess): Promise<LifeCallResult> {
   const op = tool === 'browser_act' ? 'act' : String(args.op);
   const phoneArgs = phoneBrowserArgs(op,args);
   const requestedSteps = phoneArgs?.steps;
@@ -125,6 +125,9 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
   try {
     const begin = await lifeRpc(db,'life_browser_begin',{...rpc,p_tool:tool,p_op:op,
       p_session:requestedSession,p_args:phoneArgs,p_wait_ms:wait},signal);
+    if (begin.code === 'waiting_for_owner' && typeof begin.requestId === 'string' && uuid.test(begin.requestId)) {
+      await notify?.(caller.owner,begin.requestId,signal).catch(() => {});
+    }
     if (!isObject(begin.command)) return secure ? browserCode(lifeOutcome(begin)) : lifeOutcome(begin);
     const command = begin.command;
     const queuedSteps = isObject(command.args) ? command.args.steps : undefined;

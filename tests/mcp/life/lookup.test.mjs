@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fixtures from '../../../contracts/v1/lookup.fixtures.json' with {type:'json'};
+import deviceFixtures from '../../../contracts/v2/device-lookup-command.fixtures.json' with {type:'json'};
 import {lookup,lookupStatus,validLookupInput,validLookupResult,accessWithSources} from '../../../supabase/functions/mcp/lookup.ts';
 
 const caller = {owner:'90000000-0000-4000-8000-000000000001',client:'90000000-0000-4000-8000-000000000002',
@@ -85,4 +86,17 @@ test('a disconnect during lookup release cancels the durable task with the origi
   }};
   await assert.rejects(lookup(db,caller,key,args,controller.signal),{name:'AbortError'});
   assert.equal(cancelled,true);
+});
+
+test('the fixed owner-required phone refusal retains a completed needs-you task through polling', async () => {
+  const wire = deviceFixtures.validResults.find(reply => reply.result.code === 'owner_required').result;
+  const completed = {code:'needs_you',details:{task:{...meta,status:'completed'}}};
+  const db = {async rpc(name,input) {
+    if (name === 'life_lookup_poll') return {data:{state:'result',result:wire},error:null};
+    assert.equal(name,'life_lookup_release');
+    assert.equal(input.p_result_valid,true);
+    assert.deepEqual(input.p_observed,wire);
+    return {data:completed,error:null};
+  }};
+  assert.deepEqual(await lookupStatus(db,caller,key,handle,signal),completed);
 });

@@ -31,6 +31,34 @@ select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'original_r
   'scope','session','sessionId',f.other_session,'targetKind','site','target','https://catalogue.invalid','action','navigate')) is null,
   'the original registered phone does not authorize the second phone session')
 from rule_session_fixture f join life_test.owners o on o.id = f.owner;
+-- Enrollment is trusted, but an explicit web inventory record is not a phone.
+-- Change it after a valid authority lookup to exercise the final recheck too.
+select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'original_rules_key',jsonb_build_object(
+  'scope','permanent','targetKind','site','target','https://catalogue.invalid','action','read')) is not null,
+  'the Android inventory key is initially eligible phone authority')
+from rule_session_fixture f join life_test.owners o on o.id = f.owner;
+reset role;
+update public.app_devices set platform = 'web' where user_id in (select owner from rule_session_fixture);
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_site_rules_snapshot(owner)->'defaultsRevision' = 'null'::jsonb,
+  'web inventory keys do not advertise phone rules availability') from rule_session_fixture;
+set local role service_role;
+select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'original_rules_key',jsonb_build_object(
+  'scope','permanent','targetKind','site','target','https://catalogue.invalid','action','read')) is null,
+  'an enrolled web inventory key is not phone rule authority')
+from rule_session_fixture f join life_test.owners o on o.id = f.owner;
+select life_test.ok(public.life_rule_record(f.owner,o.session_id,:'original_rules_key',jsonb_build_object(
+  'scope','permanent','targetKind','site','target','https://catalogue.invalid','action','read','decision','allow','revision',repeat('c',64)),
+  jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',:'original_rules_key',f.owner,
+    f.original_phone,repeat('c',64),repeat('d',64),'site','https://catalogue.invalid','read','permanent','blocked','allow',
+    floor(extract(epoch from clock_timestamp())),ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),
+    'signature','fixture verified before inventory changed')) @> '{"applied":false,"unsigned":true}'::jsonb,
+  'the final transaction refuses a key whose inventory is web')
+from rule_session_fixture f join life_test.owners o on o.id = f.owner;
+reset role;
+update public.app_devices set platform = 'android' where user_id in (select owner from rule_session_fixture);
+set local role service_role;
 select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'original_rules_key',jsonb_build_object(
   'scope','session','sessionId',f.original_session,'targetKind','site','target','https://catalogue.invalid','action','navigate')) is null,
   'the previous session revision cannot be replayed after a session switch')

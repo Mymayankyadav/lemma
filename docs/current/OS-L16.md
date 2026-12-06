@@ -4,6 +4,8 @@ The Life endpoint uses OAuth and is disabled unless `LIFE_MCP_ENABLED=true`. It 
 
 The gateway accepts a verified Supabase Auth token with a matching issuer, authenticated audience, owner, OAuth client and session. It sends the validated identity and arguments to one database transaction per tool. The transaction evaluates owner access and records the use before returning a result. Proposals remain pending in the Inbox. Memory reads respect the category’s chat-access setting.
 
+Open proposal payloads validate every nested JSON string and property name before dispatch. NUL characters and unpaired UTF-16 surrogates return the protocol's invalid-input error instead of failing PostgreSQL JSON decoding outside the audited transaction. The profile regression covers both invalid names and values and a valid supplementary character.
+
 Phone reachability uses the existing app-device heartbeat. An Android phone counts as reachable for 30 seconds after its last activity while its Life device key is active. The `access(status)` response shows this signal to clients with an active grant.
 
 | Check | Evidence |

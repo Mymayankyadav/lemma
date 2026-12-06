@@ -128,7 +128,7 @@ begin
   attachment_version := lemma_life.advance_browser_attachment(p_owner,p_session);
   insert into lemma_life.browser_attach_codes(user_id,digest,session_id,attach_ref,attachment_version,expires_at,allow_history)
     values (p_owner,code_digest,p_session,p_ref,attachment_version,
-      least(t+interval '5 minutes',session.expires_at),p_history)
+      least(t+interval '5 minutes',session.expires_at),session.allow_history and p_history)
     on conflict do nothing;
   return found;
 end
@@ -157,13 +157,13 @@ begin
   if not coalesce(policy.enabled,false) or actor.status <> 'active' then outcome := 'denied';
   elsif requested_kind is null or requested_kind not in ('watch','drive','lookup')
     or (case when requested_kind = 'lookup' then duration not in (15,30,60) else duration <> 15 end) then outcome := 'refused';
-  elsif requested_kind = 'lookup' and (jsonb_typeof(p_args->'sources') is distinct from 'array' or exists (
-    select 1 from jsonb_array_elements_text(p_args->'sources') q(source)
-    where not exists (select 1 from lemma_life.lookup_recipes r where r.user_id = p_owner and r.source = q.source)
-  )) then outcome := 'refused';
   else
     grant_id := lemma_life.mcp_grant(actor,scope_name,p_auth_session);
-    if grant_id is null then outcome := 'denied'; end if;
+    if grant_id is null then outcome := 'denied';
+    elsif requested_kind = 'lookup' and (jsonb_typeof(p_args->'sources') is distinct from 'array' or exists (
+      select 1 from jsonb_array_elements_text(p_args->'sources') q(source)
+      where not exists (select 1 from lemma_life.lookup_recipes r where r.user_id = p_owner and r.source = q.source)
+    )) then outcome := 'refused'; end if;
   end if;
   if outcome is null then
     select r.id into request_id from public.life_access_requests r join lemma_life.mcp_access_details d
@@ -222,6 +222,7 @@ declare
   command_expires timestamptz;
   steps integer;
   phone_steps jsonb;
+  approval jsonb;
 begin
   if p_op not in ('attach','next','snapshot','tabs','history','act') or p_wait_ms not between 1000 and 25000
     or p_tool is distinct from (case when p_op = 'act' then 'browser_act' else 'browser_read' end) then
@@ -275,13 +276,14 @@ begin
     for share of d;
     -- A native pause can update the session without taking the owner policy lock.
     -- Pin the current state and budget after the device key, in revocation order.
-    if found and p_op = 'act' then
+    if found then
       select s.* into session from public.life_browser_sessions s
       where (s.user_id,s.id,s.device_key_id,s.generation) = (p_owner,chosen_session,session.device_key_id,policy.generation)
         and s.ended_at is null and s.expires_at > clock_timestamp() for no key update;
     end if;
     if not found then outcome := 'expired';
     elsif session.client_id is not null and session.client_id <> actor.id then outcome := 'denied';
+    elsif session.state in ('paused','handed_over') then outcome := session.state;
     elsif p_op = 'attach' then
       scope_name := case when session.mode = 'watch' then 'life.watch' else 'life.browser' end;
       select * into binding from lemma_life.browser_bindings b
@@ -296,11 +298,10 @@ begin
       ) then outcome := 'waiting_for_owner'; end if;
     elsif session.state = 'waiting_for_chat' or session.client_id is null then outcome := 'denied';
     else
-      if p_op = 'history' and not binding.allow_history then outcome := 'denied';
+      if p_op = 'history' and not (binding.allow_history and session.allow_history) then outcome := 'denied';
       elsif p_op = 'act' then
         steps := jsonb_array_length(args->'steps');
         if session.mode <> 'drive' then outcome := 'denied';
-        elsif session.state in ('paused','handed_over') then outcome := session.state;
         elsif binding.snapshot_ref is null then outcome := 'stale_ref';
         elsif steps is null or steps not between 1 and 5 then outcome := 'refused';
         elsif session.steps_used + steps > least(60,session.step_budget) then outcome := 'budget_exceeded';
@@ -324,6 +325,15 @@ begin
     if command_expires <= pg_catalog.clock_timestamp() then outcome := 'expired'; end if;
   end if;
   if outcome is not null then
+    if outcome = 'waiting_for_owner' and p_op = 'attach' then
+      approval := public.life_mcp_request_access(p_owner,p_oauth_client,p_auth_session,p_expires_at,p_request_key,
+        jsonb_build_object('op','request','kind',session.mode,'task',session.task));
+      -- Keep the approval and the one browser-call receipt in this transaction.
+      update lemma_life.mcp_call_details set tool = p_tool,operation = p_op,session_id = chosen_session
+        where (user_id,request_key) = (p_owner,p_request_key);
+      if approval ? 'code' then return approval; end if;
+      return jsonb_build_object('code','waiting_for_owner','requestId',approval#>'{value,requestId}');
+    end if;
     perform lemma_life.mcp_receipt(actor,p_request_key,scope_name,checked_grant,p_tool,p_op,outcome);
     return jsonb_build_object('code',outcome);
   end if;
@@ -342,7 +352,7 @@ begin
   insert into lemma_life.browser_calls(user_id,request_key,command_id,session_id,client_id,calling_session,scope,grant_id,
     attachment_version,tool,operation,allow_history,step_kinds)
     values (p_owner,p_request_key,command.id,chosen_session,actor.id,p_auth_session,scope_name,checked_grant,attachment_version,
-      p_tool,p_op,coalesce(code.allow_history,false),case when p_op = 'act' then array(
+      p_tool,p_op,coalesce(code.allow_history,false) and session.allow_history,case when p_op = 'act' then array(
         select wire->>'kind' from jsonb_array_elements(args->'steps') with ordinality as step(wire,position) order by position
       ) else '{}'::text[] end);
   return jsonb_build_object('command',jsonb_strip_nulls(jsonb_build_object('kind',p_op,'command_id',command.id,
@@ -390,6 +400,7 @@ declare
   aliases jsonb;
   next_ref integer;
   target_count integer;
+  session public.life_browser_sessions;
 begin
   select * into policy from public.life_policy where user_id = p_owner for update;
   select * into call from lemma_life.browser_calls b
@@ -403,12 +414,20 @@ begin
     grant_id := call.grant_id;
   end if;
   t := pg_catalog.clock_timestamp();
-  if grant_id is null then outcome := 'expired';
-  elsif p_valid is distinct from true then outcome := 'refused';
-  elsif not exists (select 1 from public.life_browser_sessions s join public.life_device_keys d
+  select s.* into session from public.life_browser_sessions s join public.life_device_keys d
     on (d.user_id,d.app_device_id,d.id) = (s.user_id,s.device_id,s.device_key_id)
     where (s.user_id,s.id,s.generation) = (p_owner,call.session_id,policy.generation)
-      and s.ended_at is null and s.expires_at > t and d.revoked_at is null for share of d) then outcome := 'expired';
+      and s.ended_at is null and s.expires_at > t and d.revoked_at is null for share of d;
+  if found then
+    select s.* into session from public.life_browser_sessions s
+      where (s.user_id,s.id,s.device_key_id,s.generation) = (p_owner,call.session_id,session.device_key_id,policy.generation)
+        and s.ended_at is null and s.expires_at > clock_timestamp() for no key update;
+  end if;
+  if grant_id is null then outcome := 'expired';
+  elsif p_valid is distinct from true then outcome := 'refused';
+  elsif session.id is null then outcome := 'expired';
+  elsif session.state in ('paused','handed_over') then outcome := session.state;
+  elsif call.operation = 'history' and not session.allow_history then outcome := 'denied';
   elsif not exists (select 1 from lemma_life.browser_attachment_versions v
     where (v.user_id,v.session_id,v.version) = (p_owner,call.session_id,call.attachment_version)) then outcome := 'expired';
   elsif call.operation <> 'attach' and not exists (select 1 from lemma_life.browser_bindings b
@@ -428,10 +447,11 @@ begin
         and ((s.client_id is not null and s.client_id <> actor.id) or s.attach_expires_at <= t)) then outcome := 'expired';
       else
         update public.life_browser_sessions set client_id = actor.id,
-          state = case when state = 'waiting_for_chat' then 'active' else state end
+          state = case when state = 'waiting_for_chat' then 'active' else state end,
+          attach_code_hash = null,attach_expires_at = null
           where (user_id,id) = (p_owner,call.session_id);
         insert into lemma_life.browser_bindings(user_id,session_id,client_id,scope,grant_id,attachment_version,allow_history)
-          values (p_owner,call.session_id,actor.id,call.scope,call.grant_id,call.attachment_version,call.allow_history)
+          values (p_owner,call.session_id,actor.id,call.scope,call.grant_id,call.attachment_version,call.allow_history and session.allow_history)
           on conflict (user_id,session_id) do update set client_id = excluded.client_id,
             scope = excluded.scope,grant_id = excluded.grant_id,attachment_version = excluded.attachment_version,
             allow_history = excluded.allow_history,snapshot_ref = null,snapshot_targets = '{}'::jsonb;
@@ -465,7 +485,7 @@ begin
   end if;
   outcome := coalesce(outcome,device_result.outcome,'expired');
   update lemma_life.browser_calls set released_at = t where (user_id,request_key) = (p_owner,p_request_key);
-  if p_completed_at is null then
+  if p_completed_at is null or outcome in ('paused','handed_over') then
     update public.life_device_commands set cancelled_at = t
       where (user_id,id) = (p_owner,call.command_id) and status in ('queued','claimed');
   end if;

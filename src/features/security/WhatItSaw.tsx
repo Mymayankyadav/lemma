@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {useQuery} from '@tanstack/react-query';
+import {useInfiniteQuery} from '@tanstack/react-query';
 import {Button, Skeleton} from '../../ui/v7/components';
 import {securityRpc, type AuditFilters, type AuditLine, type BrowserAuditEvent, type Connection} from './data';
 import {exactOrigin} from './origin';
@@ -55,16 +55,19 @@ const timeLabel = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeS
 
 export function WhatItSaw({connections, generation, demo}: {connections: Connection[]; generation: number; demo: boolean}) {
   const [filters, setFilters] = useState<AuditFilters>({day: '', client: '', kind: ''});
-  const history = useQuery({
+  const history = useInfiniteQuery({
     queryKey: ['life-security-audit', generation, filters],
-    queryFn: ({signal}) => demo ? [] : securityRpc<AuditLine[]>('life_security_audit', {
+    initialPageParam: null as Pick<AuditLine, 'at' | 'id'> | null,
+    queryFn: ({signal, pageParam}) => demo ? [] : securityRpc<AuditLine[]>('life_security_audit', {
       p_day: filters.day || null, p_client: filters.client || null, p_kind: filters.kind || null,
+      p_before_at: pageParam?.at ?? null, p_before_id: pageParam?.id ?? null,
     }, signal),
+    getNextPageParam: (page) => page.length === 100 ? {at: page[99].at, id: page[99].id} : undefined,
   });
   const update = (name: keyof AuditFilters, value: string) => setFilters(current => ({...current, [name]: value}));
   const labels = new Map(connections.map(client => [client.id, client.label]));
   const groups = new Map<string, AuditLine[]>();
-  for (const line of history.data ?? []) {
+  for (const line of history.data?.pages.flat() ?? []) {
     const session = line.session ?? '';
     const group = groups.get(session);
     if (group) group.push(line);
@@ -98,5 +101,8 @@ export function WhatItSaw({connections, generation, demo}: {connections: Connect
         </li>;
       })}</ol>
     </div>)}
+    {history.hasNextPage && <Button disabled={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>
+      {history.isFetchingNextPage ? 'Loading earlier activity…' : 'Show earlier activity'}
+    </Button>}
   </section>;
 }

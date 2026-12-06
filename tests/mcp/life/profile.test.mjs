@@ -245,6 +245,26 @@ test('only access status accepts a lookup handle', async () => {
   ]);
 });
 
+test('open proposal payloads reject PostgreSQL-incompatible text before dispatch', async () => {
+  const seen = [];
+  const p = profile({call: async (_caller, _key, tool, args) => {
+    seen.push({tool,args});
+    return {value: {accepted: true}};
+  }});
+  for (const payload of [
+    {nested: {body: 'text\0after'}}, {nested: ['\ud800']}, {nested: {body: '\udfff'}},
+    {'bad\0key': 'value'}, {nested: {'\ud800': 'value'}},
+  ]) {
+    const result = await serveLife(call('propose', {kind: 'memory', payload, reason: 'Remember this'}), p);
+    assert.equal((await result.json()).error?.code, -32602);
+  }
+  assert.deepEqual(seen, []);
+  const valid = {kind: 'memory', payload: {nested: ['A valid pair: \ud83d\udcd6', null, 1]}, reason: 'Remember this'};
+  const result = await serveLife(call('propose', valid), p);
+  assert.deepEqual((await result.json()).result.structuredContent, {accepted: true});
+  assert.deepEqual(seen, [{tool: 'propose', args: valid}]);
+});
+
 test('each documented Life error is structured and carries the same code in the legacy text block', async () => {
   assert.deepEqual(Object.keys(lifeErrors).sort(), [
     'budget_exceeded', 'denied', 'expired', 'handed_over', 'needs_phone', 'needs_you', 'paused',

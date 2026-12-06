@@ -11,6 +11,22 @@ returns interval language sql immutable strict set search_path = '' as $$
   end
 $$;
 
+-- Existing OAuth consent still offers a 15-minute standing Lookup permission.
+-- Only a separately approved MCP window can use the expanded 30/60-minute cap.
+create function lemma_life.bound_standing_lookup_grant()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.scope = 'life.lookup' and new.expires_at > new.issued_at + interval '15 minutes' and not exists (
+    select 1 from lemma_life.mcp_access_details d
+      where (d.user_id,d.request_id,d.kind) = (new.user_id,new.request_id,'lookup')
+  ) then new.expires_at := new.issued_at + interval '15 minutes'; end if;
+  return new;
+end
+$$;
+revoke all on function lemma_life.bound_standing_lookup_grant() from public,anon,authenticated,service_role;
+create trigger life_grants_bound_standing_lookup before insert or update of expires_at,issued_at,scope,request_id
+  on public.life_grants for each row execute function lemma_life.bound_standing_lookup_grant();
+
 -- Trusted enrollment provides the owner's available read recipes. The gateway
 -- accepts only these recipe references and the fixed v1 LookupInput.
 set search_path = lemma_life, pg_catalog;
@@ -19,10 +35,27 @@ create table lookup_recipes (
   source text not null check (source ~ '^[a-z][a-z0-9-]{1,31}$'),
   action text not null check (action ~ '^[a-z][a-z0-9_]{1,31}$'),
   device_id uuid not null,
+  site_id uuid not null,
+  registration_id uuid not null default gen_random_uuid(),
   recipe_ref text not null check (recipe_ref ~ '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$'),
   label text not null check (char_length(label) between 1 and 120),
   primary key (user_id,source,action),
-  foreign key (user_id,device_id) references public.app_devices(user_id,id) on delete cascade
+  foreign key (user_id,device_id) references public.app_devices(user_id,id) on delete cascade,
+  foreign key (user_id,site_id) references public.life_sites(user_id,id) on delete cascade
+);
+-- Approval captures the exact recipes and connection incarnation the owner saw.
+-- Keep that record after a disconnect, so reconnecting cannot reuse the window.
+create table lookup_approved_recipes (
+  user_id uuid not null,
+  request_id uuid not null,
+  source text not null,
+  action text not null,
+  device_id uuid not null,
+  site_id uuid not null,
+  registration_id uuid not null,
+  recipe_ref text not null,
+  primary key (user_id,request_id,source,action),
+  foreign key (user_id,request_id) references public.life_access_requests(user_id,id) on delete cascade
 );
 create table lookup_tasks (
   user_id uuid not null,
@@ -33,6 +66,10 @@ create table lookup_tasks (
   grant_id uuid not null,
   generation bigint not null,
   source text not null,
+  action text not null,
+  recipe_ref text not null,
+  site_id uuid not null,
+  registration_id uuid not null,
   created_at timestamptz not null,
   expires_at timestamptz not null,
   completed_at timestamptz,
@@ -44,29 +81,61 @@ create table lookup_tasks (
 );
 create index life_lookup_tasks_by_grant on lookup_tasks(user_id,grant_id);
 create index life_lookup_tasks_expiry on lookup_tasks(expires_at);
-revoke all on table lookup_recipes,lookup_tasks from public,anon,authenticated,service_role;
+revoke all on table lookup_recipes,lookup_approved_recipes,lookup_tasks from public,anon,authenticated,service_role;
 reset search_path;
 
+create function lemma_life.forget_lookup_recipes_on_origin_change()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  delete from lemma_life.lookup_recipes where (user_id,site_id) = (new.user_id,new.id);
+  return null;
+end
+$$;
+revoke all on function lemma_life.forget_lookup_recipes_on_origin_change() from public,anon,authenticated,service_role;
+create trigger life_sites_forget_lookup_recipes after update of origin on public.life_sites for each row
+  when (old.origin is distinct from new.origin) execute function lemma_life.forget_lookup_recipes_on_origin_change();
+
+create function lemma_life.lookup_recipe_current(job lemma_life.lookup_tasks)
+returns boolean language sql set search_path = '' as $$
+  select exists (
+    select 1 from lemma_life.lookup_recipes r
+      join public.life_sites s on (s.user_id,s.id) = (r.user_id,r.site_id)
+      join public.life_grants g on (g.user_id,g.id) = (job.user_id,job.grant_id)
+      join lemma_life.lookup_approved_recipes a on (a.user_id,a.request_id,a.source,a.action,a.device_id,a.site_id,a.recipe_ref) =
+        (g.user_id,g.request_id,r.source,r.action,r.device_id,r.site_id,r.recipe_ref)
+        and a.registration_id = r.registration_id
+      where (r.user_id,r.source,r.action,r.device_id,r.site_id,r.recipe_ref) =
+        (job.user_id,job.source,job.action,job.device_id,job.site_id,job.recipe_ref)
+        and r.registration_id = job.registration_id for share of r,s
+  )
+$$;
+revoke all on function lemma_life.lookup_recipe_current(lemma_life.lookup_tasks) from public,anon,authenticated,service_role;
+
 -- A connected phone registers only public source metadata and an opaque recipe reference.
-create function public.life_lookup_source_register(p_device uuid,p_source text,p_action text,p_recipe_ref text,p_label text)
+create function public.life_lookup_source_register(p_device uuid,p_source text,p_action text,p_recipe_ref text,p_label text,p_origin text)
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare
   owner_id uuid := lemma_life.first_party_owner();
   epoch bigint;
+  connected_site uuid;
 begin
   if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
   select generation into epoch from public.life_policy where user_id = owner_id and enabled for update;
   if not found then return false; end if;
   perform lemma_life.require_active_device(owner_id,p_device,epoch);
-  insert into lemma_life.lookup_recipes(user_id,device_id,source,action,recipe_ref,label)
-    values (owner_id,p_device,p_source,p_action,p_recipe_ref,p_label)
-    on conflict (user_id,source,action) do update set recipe_ref = excluded.recipe_ref,label = excluded.label
+  select s.id into connected_site from public.life_sites s where (s.user_id,s.origin) = (owner_id,p_origin) for key share;
+  if not found then return false; end if;
+  insert into lemma_life.lookup_recipes(user_id,device_id,site_id,source,action,recipe_ref,label)
+    values (owner_id,p_device,connected_site,p_source,p_action,p_recipe_ref,p_label)
+    on conflict (user_id,source,action) do update set recipe_ref = excluded.recipe_ref,label = excluded.label,site_id = excluded.site_id,
+      registration_id = case when (lookup_recipes.recipe_ref,lookup_recipes.site_id) is distinct from (excluded.recipe_ref,excluded.site_id)
+        then gen_random_uuid() else lookup_recipes.registration_id end
       where lookup_recipes.device_id = excluded.device_id;
   return found;
 end
 $$;
-revoke all on function public.life_lookup_source_register(uuid,text,text,text,text) from public,anon,authenticated,service_role;
-grant execute on function public.life_lookup_source_register(uuid,text,text,text,text) to authenticated;
+revoke all on function public.life_lookup_source_register(uuid,text,text,text,text,text) from public,anon,authenticated,service_role;
+grant execute on function public.life_lookup_source_register(uuid,text,text,text,text,text) to authenticated;
 
 create function public.life_mcp_status(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,p_request_key uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -124,7 +193,8 @@ begin
   else
     select r.* into recipe from lemma_life.lookup_recipes r join public.life_device_keys d
       on (d.user_id,d.app_device_id,d.purpose) = (r.user_id,r.device_id,'device')
-    where (r.user_id,r.source,r.action) = (p_owner,p_source,p_action) and d.revoked_at is null for share of d;
+      join public.life_sites s on (s.user_id,s.id) = (r.user_id,r.site_id)
+    where (r.user_id,r.source,r.action) = (p_owner,p_source,p_action) and d.revoked_at is null for share of d,r,s;
     if not found then outcome := 'refused'; reason := 'unknown_recipe'; end if;
   end if;
   if outcome is null then
@@ -134,6 +204,9 @@ begin
         = (g.user_id,g.request_id,recipe.device_id)
       join public.life_device_keys approved_key on (approved_key.user_id,approved_key.app_device_id,approved_key.id)
         = (approval.user_id,approval.device_id,approval.device_key_id)
+      join lemma_life.lookup_approved_recipes a on (a.user_id,a.request_id,a.source,a.action,a.device_id,a.site_id,a.recipe_ref) =
+        (g.user_id,g.request_id,recipe.source,recipe.action,recipe.device_id,recipe.site_id,recipe.recipe_ref)
+        and a.registration_id = recipe.registration_id
       where (g.user_id,g.client_id,g.scope) = (p_owner,actor.id,'life.lookup') and d.kind = 'lookup'
         and d.details->'sources' ? p_source
         and approved_key.purpose = 'device' and approved_key.revoked_at is null
@@ -181,8 +254,10 @@ begin
     protocol_version,kind,args,issued_at,expires_at)
     values (p_owner,task_id,recipe.device_id,window_grant.generation,task_id,window_grant.id,task_id::text,2,'lookup',
       jsonb_build_object('recipe_id',recipe.recipe_ref,'inputs',p_inputs,'task_ref',task_id),now_at,command_expires);
-  insert into lemma_life.lookup_tasks(user_id,id,client_id,calling_session,device_id,grant_id,generation,source,created_at,expires_at)
-    values (p_owner,task_id,actor.id,p_auth_session,recipe.device_id,window_grant.id,window_grant.generation,p_source,now_at,command_expires);
+  insert into lemma_life.lookup_tasks(user_id,id,client_id,calling_session,device_id,grant_id,generation,source,action,recipe_ref,site_id,
+    registration_id,created_at,expires_at)
+    values (p_owner,task_id,actor.id,p_auth_session,recipe.device_id,window_grant.id,window_grant.generation,p_source,p_action,
+      recipe.recipe_ref,recipe.site_id,recipe.registration_id,now_at,command_expires);
   return jsonb_build_object('taskId',task_id);
 end
 $$;
@@ -264,7 +339,8 @@ begin
   allowed := actor.status = 'active' and job.id is not null and exists (select 1 from public.life_device_commands c join public.life_device_keys d
     on (d.user_id,d.app_device_id,d.id) = (c.user_id,c.device_id,c.device_key_id)
     where (c.user_id,c.id) = (p_owner,job.id) and d.revoked_at is null for share of d)
-    and lemma_life.grant_allows(p_owner,actor.id,job.grant_id,'life.lookup',p_oauth_client,p_auth_session);
+    and lemma_life.grant_allows(p_owner,actor.id,job.grant_id,'life.lookup',p_oauth_client,p_auth_session)
+    and lemma_life.lookup_recipe_current(job);
   if allowed then
     select r.payload into wire from public.life_device_results r join public.life_device_commands c
       on (c.user_id,c.id,c.grant_id) = (r.user_id,r.command_id,job.grant_id)
@@ -272,7 +348,9 @@ begin
   end if;
   outcome := case when not allowed then 'denied' when job.expires_at <= clock_timestamp() then 'expired'
     when job.cancelled_at is not null then 'cancelled' when wire is null or wire is distinct from p_observed then 'pending'
-    when p_result_valid is distinct from true or wire->>'outcome' is distinct from 'done' then 'refused' else 'complete' end;
+    when p_result_valid is distinct from true then 'refused'
+    when wire->>'outcome' = 'refused' and wire->>'code' = 'owner_required' then 'needs_you'
+    when wire->>'outcome' is distinct from 'done' then 'refused' else 'complete' end;
   perform lemma_life.mcp_receipt(actor,p_request_key,'life.lookup',case when allowed then job.grant_id end,'lookup',null,outcome);
   case outcome
     when 'pending' then
@@ -283,7 +361,7 @@ begin
         'task',lemma_life.lookup_task_meta(job,'completed')));
     when 'cancelled' then
       return jsonb_build_object('value',jsonb_build_object('status',outcome,'task',lemma_life.lookup_task_meta(job,'cancelled')));
-    when 'refused' then
+    when 'refused','needs_you' then
       return jsonb_build_object('code',outcome,'details',jsonb_build_object('task',lemma_life.lookup_task_meta(job,'completed')));
     else return jsonb_build_object('code',outcome);
   end case;
@@ -363,6 +441,7 @@ declare
   new_grant uuid;
   attachment_version bigint;
   enrolled_key uuid;
+  session public.life_browser_sessions;
 begin
   select * into policy from public.life_policy where user_id = p_owner and enabled for update;
   if not found then return false; end if;
@@ -387,12 +466,12 @@ begin
     ) then return false; end if;
     expiry := decided + request.requested_seconds*interval '1 second';
   else
-    select s.expires_at into expiry from public.life_browser_sessions s
+    select s.* into session from public.life_browser_sessions s
       where (s.user_id,s.id,s.device_id,s.generation,s.mode) = (p_owner,p_session,p_device,policy.generation,metadata.kind)
         and s.device_key_id = enrolled_key and s.ended_at is null and s.expires_at > decided
         and (s.client_id is null or s.client_id = request.client_id) for update;
     if not found then return false; end if;
-    expiry := least(expiry,decided+request.requested_seconds*interval '1 second');
+    expiry := least(session.expires_at,decided+request.requested_seconds*interval '1 second');
   end if;
   update public.life_access_requests set decision = 'approved',decided_at = decided where (user_id,id) = (p_owner,p_request);
   insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
@@ -402,14 +481,29 @@ begin
       where (user_id,id) = (p_owner,p_session) and client_id is null;
     insert into lemma_life.browser_trusted_clients(user_id,device_key_id,client_id)
       values (p_owner,enrolled_key,request.client_id) on conflict do nothing;
-    attachment_version := lemma_life.advance_browser_attachment(p_owner,p_session);
-    insert into lemma_life.browser_bindings(user_id,session_id,client_id,scope,grant_id,attachment_version)
-      values (p_owner,p_session,request.client_id,request.scope,new_grant,attachment_version) on conflict (user_id,session_id)
+    -- An unfamiliar client's first approval must not consume the code the owner
+    -- just shared. Renewing an existing attachment still revokes its old work.
+    if session.state = 'waiting_for_chat' and not exists (select 1 from lemma_life.browser_bindings b
+      where (b.user_id,b.session_id) = (p_owner,p_session)) then
+      select v.version into attachment_version from lemma_life.browser_attachment_versions v
+        where (v.user_id,v.session_id) = (p_owner,p_session) and exists (
+          select 1 from lemma_life.browser_attach_codes c where (c.user_id,c.session_id,c.attachment_version) =
+            (p_owner,p_session,v.version) and c.consumed_at is null and c.expires_at > decided);
+    end if;
+    if attachment_version is null then attachment_version := lemma_life.advance_browser_attachment(p_owner,p_session); end if;
+    insert into lemma_life.browser_bindings(user_id,session_id,client_id,scope,grant_id,attachment_version,allow_history)
+      values (p_owner,p_session,request.client_id,request.scope,new_grant,attachment_version,session.allow_history) on conflict (user_id,session_id)
       do update set client_id = excluded.client_id,scope = excluded.scope,grant_id = excluded.grant_id,
-        attachment_version = excluded.attachment_version,snapshot_ref = null,snapshot_targets = '{}'::jsonb,allow_history = false;
+        attachment_version = excluded.attachment_version,snapshot_ref = null,snapshot_targets = '{}'::jsonb,
+        allow_history = excluded.allow_history;
   end if;
   insert into lemma_life.mcp_approval_devices(user_id,request_id,device_id,device_key_id)
     values (p_owner,p_request,p_device,enrolled_key);
+  if metadata.kind = 'lookup' then
+    insert into lemma_life.lookup_approved_recipes(user_id,request_id,source,action,device_id,site_id,recipe_ref,registration_id)
+      select p_owner,p_request,r.source,r.action,r.device_id,r.site_id,r.recipe_ref,r.registration_id from lemma_life.lookup_recipes r
+        where (r.user_id,r.device_id) = (p_owner,p_device) and metadata.details->'sources' ? r.source;
+  end if;
   return true;
 end
 $$;
@@ -453,6 +547,7 @@ returns public.life_device_commands language plpgsql set search_path = '' as $$
 declare
   command public.life_device_commands;
   binding record;
+  session public.life_browser_sessions;
 begin
   perform 1 from public.life_policy where user_id = p_owner and enabled for share;
   if not found then return null; end if;
@@ -472,8 +567,8 @@ begin
   if command.kind = 'lookup' then
     select t.client_id,t.grant_id,t.calling_session,t.id as session_id,'life.lookup' as scope
       into binding from lemma_life.lookup_tasks t where (t.user_id,t.id) = (p_owner,p_command)
-        and t.cancelled_at is null and exists (select 1 from lemma_life.lookup_recipes r
-          where (r.user_id,r.device_id,r.source,r.recipe_ref) = (t.user_id,t.device_id,t.source,command.args->>'recipe_id'));
+        and t.cancelled_at is null and t.recipe_ref = command.args->>'recipe_id'
+        and lemma_life.lookup_recipe_current(t);
   else
     select b.client_id,b.grant_id,b.calling_session,b.session_id,b.scope
       into binding from lemma_life.browser_calls b
@@ -481,11 +576,23 @@ begin
           (b.user_id,b.session_id,b.attachment_version)
       where (b.user_id,b.command_id) = (p_owner,p_command) and b.released_at is null;
   end if;
-  if not found or command.grant_id is distinct from binding.grant_id or not exists (select 1 from public.life_browser_sessions s
+  if not found or command.grant_id is distinct from binding.grant_id then return null; end if;
+  select s.* into session from public.life_browser_sessions s
     where (s.user_id,s.id,s.device_id,s.device_key_id,s.generation) =
       (p_owner,binding.session_id,command.device_id,command.device_key_id,command.generation)
       and (s.client_id = binding.client_id or (command.kind = 'attach' and s.client_id is null))
-      and s.ended_at is null and s.expires_at > clock_timestamp()) then return null; end if;
+      and s.ended_at is null and s.expires_at > clock_timestamp() for share;
+  if not found then return null; end if;
+  if command.kind <> 'lookup' and (
+    session.state in ('paused','handed_over') or (command.kind <> 'attach' and session.state <> 'active')
+    or (command.kind = 'history' and (not session.allow_history or not exists (
+      select 1 from lemma_life.browser_bindings b where (b.user_id,b.session_id,b.client_id) =
+        (p_owner,session.id,binding.client_id) and b.allow_history)))
+  ) then
+    update public.life_device_commands set status = 'cancelled'
+      where (user_id,id) = (p_owner,p_command) and status in ('queued','claimed');
+    return null;
+  end if;
   if not exists (select 1 from public.life_clients c where (c.user_id,c.id) = (p_owner,binding.client_id)
     and (lemma_life.mcp_actor(p_owner,c.oauth_client_id,binding.calling_session,ceil(extract(epoch from command.expires_at))::bigint)).status = 'active'
     and lemma_life.grant_allows(p_owner,c.id,binding.grant_id,binding.scope,c.oauth_client_id,binding.calling_session)) then
@@ -515,8 +622,6 @@ begin
   if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
   command := lemma_life.live_phone_command(owner_id,p_command);
   if command.id is null or command.device_id is distinct from p_device then return null; end if;
-  if command.kind = 'act' and not exists (select 1 from public.life_browser_sessions s
-    where (s.user_id,s.id,s.state) = (owner_id,command.session_id,'active') for share) then next_status := 'cancelled'; end if;
   update public.life_device_commands set status = next_status
     where (user_id,id,status,version) = (owner_id,p_command,'queued',p_expected_version)
     returning * into command;

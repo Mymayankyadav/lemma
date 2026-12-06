@@ -91,9 +91,11 @@ export function browserApprovalFrame(proof: BrowserApproval, origin: string, act
   // expiry and nonce consumption remain enforced by A18/B25 on the phone.
   const completed = typeof completedAt === 'string' ? Date.parse(completedAt) : NaN;
   if (!Number.isFinite(completed) || frame.issuedAtMs >= completed+1000 || frame.expiresAtMs <= completed) return null;
+  // completedAt belongs to the whole batch. A later ordinary step may finish
+  // after the SMS deadline; B25 checked that deadline when it consumed the fill.
   if (summary.action === 'secret.fill.code' &&
       ((summary.details.receivedAtMs as number) > frame.issuedAtMs ||
-       (summary.details.receivedAtMs as number)+600000 <= completed)) return null;
+       (summary.details.receivedAtMs as number)+600000 <= frame.issuedAtMs)) return null;
   return frame as ApprovalFrame;
 }
 

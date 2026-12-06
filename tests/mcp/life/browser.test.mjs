@@ -209,6 +209,27 @@ test('a pause before secure fill preserves the already-applied ordinary prefix i
   }
 });
 
+test('a later ordinary step does not invalidate an earlier fill of a nearly expired SMS code', async () => {
+  const steps = [codeFill,click];
+  const approval = approvalAudit({issuedAtMs:Date.parse('2026-12-03T10:00:54Z'),
+    summaryPatch:{details:{sender:'VM-FIXTURE',receivedAtMs:Date.parse('2026-12-03T09:51:00Z')}}});
+  const audit = [{step_index:0,event:'code_filled',origin:approval.origin},approval];
+  const results = [{step_index:0,outcome:'filled'},{step_index:1,outcome:'applied'}];
+  for (const completed_at of ['2026-12-03T10:00:55Z','2026-12-03T10:01:03Z']) {
+    const reply = {...signedReply('done',results,audit),completed_at};
+    const {db,command} = safetyFixture(steps,reply);
+    assert.equal(resultForBrowserCommand(command,reply),true,completed_at);
+    assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps},signal),{
+      value:{status:'done',session,untrusted:true,payload:{kind:'steps',results}},
+    });
+  }
+  const expiredApproval = approvalAudit({issuedAtMs:Date.parse('2026-12-03T10:01:00Z'),
+    summaryPatch:{details:{sender:'VM-FIXTURE',receivedAtMs:Date.parse('2026-12-03T09:51:00Z')}}});
+  const reply = {...signedReply('done',results,[audit[0],expiredApproval]),completed_at:'2026-12-03T10:01:03Z'};
+  const {command} = safetyFixture(steps,reply);
+  assert.equal(resultForBrowserCommand(command,reply),false);
+});
+
 test('audited Drive safety outcomes contain only their bound step index and closed status', async () => {
   const outcomes = [
     ['passkey_required','waiting_for_owner',click], ['code_waiting','waiting_for_owner',codeFill],
@@ -364,6 +385,23 @@ test('Drive requests send only a committed approval reference to the push sender
   };
   await requestLifeAccess(db,notify,caller,key,{op:'request',kind:'drive',task:'A private task'},signal);
   assert.deepEqual(events,['life_mcp_request_access',key]);
+});
+
+test('an unfamiliar attach notifies the committed approval without a second audited request', async () => {
+  const events = [];
+  const db = {async rpc(name,args) {
+    events.push(name);
+    assert.equal(name,'life_browser_begin');
+    assert.equal(args.p_request_key,key);
+    return {data:{code:'waiting_for_owner',requestId:session},error:null};
+  }};
+  const notify = async (owner,requestId) => {
+    assert.equal(owner,caller.owner);
+    events.push(requestId);
+  };
+  const result = await relayBrowser(db,caller,key,'browser_read',{op:'attach',code:'LMA-123'},signal,undefined,notify);
+  assert.deepEqual(result,{code:'waiting_for_owner'});
+  assert.deepEqual(events,['life_browser_begin',session]);
 });
 
 test('Stop sends the policy epoch without request details',async () => {
