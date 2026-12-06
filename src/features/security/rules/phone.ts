@@ -7,13 +7,17 @@ import {decisions, loosens, type RuleChange, type RuleDecision, type RuleProof} 
 export const phoneDecisionUnavailable = 'The phone signs looser decisions. You can block this action here.';
 export const phoneSessionUnavailable = 'This phone could not verify the selected browser session.';
 
+const phoneId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const policyRevision = /^[0-9a-f]{64}$/;
+
 export function phoneRules(port: PlatformPort = platformPort, android = isNative()) {
   const canReadSession = () => port.life.supports('browserSessions');
   const available = (scope: RuleChange['scope'] = 'permanent') => android &&
     port.life.supports('rulesGet') && port.life.supports('rulesSet') && (scope === 'permanent' || canReadSession());
   return {
     available,
-    async authorize(change: RuleChange, scopedPrior: RuleDecision | null = null): Promise<RuleProof | null> {
+    async authorize(change: RuleChange, scopedPrior: RuleDecision | null = null,
+      recordRevision?: (phone: string, revision: string) => Promise<void>): Promise<RuleProof | null> {
       if (!available()) throw new Error('Change this on your phone.');
       const generation = authGeneration();
       const {action, scope, decision, sessionId} = change;
@@ -42,16 +46,23 @@ export function phoneRules(port: PlatformPort = platformPort, android = isNative
         if (!looser) throw new Error(phoneDecisionUnavailable);
       }
       const request: NativeRuleChange = {target, actionClass: action, scope: scope === 'session' ? 'session' : 'all', decision};
-      if (scope === 'session') {
+      async function checkSession() {
         const local = await port.life.browserSessions();
         if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
         const now = Date.now();
         const open = local.ok ? local.sessions.filter(row => row.state !== 'ended' && Date.parse(row.endsAt) > now) : [];
         if (open.length !== 1 || open[0].id !== sessionId) throw new Error(phoneSessionUnavailable);
       }
+      if (scope === 'session') await checkSession();
       const result = await port.life.rulesSet({changes:[request]});
       if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
       const success = result?.ok === true && Array.isArray(result.changes);
+      if (success && scope === 'session') {
+        if (result.sessionId !== undefined && result.sessionId !== sessionId) throw new Error(phoneSessionUnavailable);
+        // The pinned A9 response has no session ID. Re-read its current session
+        // before confirming the edit or sending a proof to Core.
+        await checkSession();
+      }
       // An empty successful result for this single request means A9 found the
       // exact scoped native decision already in place.
       if (scopedPrior === null && success && result.applied === 0 && result.changes.length === 0 &&
@@ -61,7 +72,13 @@ export function phoneRules(port: PlatformPort = platformPort, android = isNative
           applied.decision !== decision) {
         throw new Error('The phone did not authorize this change.');
       }
-      if (scopedPrior === null && !Object.hasOwn(applied, 'policyEdit') && !Object.hasOwn(applied, 'sessionException')) return null;
+      if (scopedPrior === null && !Object.hasOwn(applied, 'policyEdit') && !Object.hasOwn(applied, 'sessionException')) {
+        if (result.ok && typeof result.phoneId === 'string' && phoneId.test(result.phoneId) &&
+            typeof result.policyRevision === 'string' && policyRevision.test(result.policyRevision)) {
+          await recordRevision?.(result.phoneId, result.policyRevision);
+        }
+        return null;
+      }
       const proof = applied.policyEdit;
       if (typeof proof?.statement !== 'string' || !proof.statement || typeof proof.signatureBase64 !== 'string' || !proof.signatureBase64) {
         throw new Error('The phone did not authorize this change.');

@@ -19,6 +19,10 @@ const revision = 'a'.repeat(64);
 const actionRow = (host: HTMLElement, label: string) => Array.from(host.querySelectorAll('fieldset'))
   .find(row => row.querySelector('legend')?.textContent?.startsWith(label));
 const readRow = (host: HTMLElement) => actionRow(host, 'Read a page');
+const waitForRender = (check: () => void) => vi.waitFor(async () => {
+  await act(async () => {});
+  check();
+});
 
 function MountedEditor() {
   const generation = useSyncExternalStore(onAccountChange, authGeneration, authGeneration);
@@ -35,11 +39,16 @@ async function withEditor(check: (host: HTMLElement, cache: QueryClient, reopen:
     document.body.append(host);
     publishAuth({id: owner});
     const generation = authGeneration();
-    const open = () => act(async () => root.render(<QueryClientProvider client={cache}><MemoryRouter>
-      <MountedEditor/>
-    </MemoryRouter></QueryClientProvider>));
+    const open = async () => {
+      await act(async () => root.render(<QueryClientProvider client={cache}><MemoryRouter>
+        <MountedEditor/>
+      </MemoryRouter></QueryClientProvider>));
+      await waitForRender(() => {
+        expect(cache.getQueryState(['life-site-rules', generation, false])?.status).toBe('success');
+        expect(readRow(host)?.querySelectorAll('input')).toHaveLength(4);
+      });
+    };
     await open();
-    await act(async () => {await vi.waitFor(() => expect(cache.getQueryState(['life-site-rules', generation, false])?.status).toBe('success'));});
     await check(host, cache, async () => {
       await act(async () => root.render(null));
       await open();
@@ -78,7 +87,7 @@ test('web can explicitly block a new site action that still follows the phone de
     expect(rpc).toHaveBeenCalledWith('life_site_rule_tighten', {p_change: {
       targetKind: 'site', target: origin, action: 'read', scope: 'permanent', decision: 'blocked', revision, sessionId: null,
     }});
-    expect(readRow(host)?.querySelector('input:checked')).toBe(block);
+    await waitForRender(() => expect(readRow(host)?.querySelector('input:checked')).toBe(block));
     expect(readRow(host)?.textContent).toContain('Unsigned on this device');
     expect(invoke).not.toHaveBeenCalled();
   });
@@ -116,6 +125,7 @@ test('the iPad editor refreshes when entering session rules and stops offering e
         await vi.waitFor(() => expect(cache.isFetching()).toBe(0));
       });
       expect(rpc).toHaveBeenCalledTimes(2);
+      await waitForRender(() => expect(readRow(host)?.querySelectorAll('input')[1]?.checked).toBe(true));
       const options = Array.from(readRow(host)!.querySelectorAll('input'));
       expect(options[1].checked).toBe(true);
       expect(options[2].disabled && options[3].disabled).toBe(true);
@@ -139,12 +149,60 @@ test('the iPad editor refreshes when entering session rules and stops offering e
         finishSnapshot(snapshot);
         await vi.waitFor(() => expect(cache.isFetching()).toBe(0));
       });
-      expect(host.textContent).toContain('No browser session is active.');
+      await waitForRender(() => expect(host.textContent).toContain('No browser session is active.'));
       expect(readRow(host)).toBeUndefined();
       expect(rpc.mock.calls.filter(([name]) => name === 'life_site_rule_tighten')).toHaveLength(1);
       expect(invoke).not.toHaveBeenCalled();
     });
   } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('the Android editor refuses an edit when the phone switches sessions and refreshes the empty session view', async () => {
+  const sessionId = '99000000-0000-4000-8000-000000000001';
+  let currentSession = sessionId;
+  let active = true;
+  const read = {action: 'read', decision: null, unsigned: false} as const;
+  rpc.mockImplementation(async (name: string): Promise<RuleSnapshot> => {
+    if (name !== 'life_site_rules_snapshot') throw new Error('Unexpected Life RPC');
+    return {revision, defaultsRevision: 'd'.repeat(64), sessionId: active ? sessionId : null,
+      sessionRevision: active ? revision : null, targets: [{kind: 'site', target: origin, label: 'New site',
+        permanent: [read], session: active ? [read] : []}]};
+  });
+  vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
+  const supports = vi.spyOn(platformPort.life, 'supports').mockReturnValue(true);
+  const browserSessions = vi.spyOn(platformPort.life, 'browserSessions').mockImplementation(async () => ({ok: true, sessions: [
+    {id: currentSession, kind: 'watch', state: 'active', task: 'Fixture browsing', endsAt: new Date(Date.now() + 60_000).toISOString()},
+  ]}));
+  const rulesGet = vi.spyOn(platformPort.life, 'rulesGet').mockResolvedValue({ok: true, rules: [
+    {target: 'new-site.invalid', actionClass: 'read', decision: 'allow', source: 'session', signedHere: false},
+  ]});
+  const rulesSet = vi.spyOn(platformPort.life, 'rulesSet').mockImplementation(async ({changes}) => {
+    currentSession = '99000000-0000-4000-8000-000000000002';
+    active = false;
+    return {ok: true, applied: 1, changes};
+  });
+  try {
+    await withEditor(async host => {
+      const session = Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Rules for this session')!;
+      await act(async () => session.click());
+      await waitForRender(() => expect(readRow(host)?.disabled).toBe(false));
+      await act(async () => readRow(host)!.querySelectorAll('input')[1].click());
+      await waitForRender(() => {
+        expect(host.querySelector('[role="alert"]')?.textContent).toBe(nativeRules.phoneSessionUnavailable);
+        expect(host.textContent).toContain('No browser session is active.');
+      });
+      expect(host.textContent).not.toContain('On this phone');
+      expect(browserSessions).toHaveBeenCalledTimes(2);
+      expect(invoke).not.toHaveBeenCalled();
+      expect(rpc.mock.calls.every(([name]) => name === 'life_site_rules_snapshot')).toBe(true);
+    });
+  } finally {
+    rulesSet.mockRestore();
+    rulesGet.mockRestore();
+    browserSessions.mockRestore();
+    supports.mockRestore();
     vi.unstubAllGlobals();
   }
 });
@@ -182,7 +240,7 @@ test('the reopened Android editor can confirm an existing phone choice without c
           ask.click();
           await vi.waitFor(() => expect(cache.getMutationCache().getAll()[index]?.state.status).toBe('success'));
         });
-        expect(readRow(host)?.querySelector('input:checked')).toBe(ask);
+        await waitForRender(() => expect(readRow(host)?.querySelector('input:checked')).toBe(ask));
         expect(readRow(host)?.textContent).toContain('On this phone');
       }
       const request = {changes: [
@@ -205,13 +263,14 @@ test('the Android editor keeps separate phone-only choices within the matching r
   let sessionId = '99000000-0000-4000-8000-000000000001';
   let sessionRevision = 'e'.repeat(64);
   let coreRead: RuleDecision | null = null;
+  const siteLabel = () => `New site (${sessionId.at(-1)}, ${sessionRevision[0]}, ${coreRead ?? 'default'})`;
   const nativeDecisions: Record<'read' | 'download', RuleDecision> = {read: 'session-only', download: 'allow'};
   rpc.mockImplementation(async (name: string): Promise<RuleSnapshot> => {
     if (name !== 'life_site_rules_snapshot') throw new Error('Unexpected Life RPC');
     const read = {action: 'read', decision: null, unsigned: false} as const;
     const download = {action: 'download', decision: null, unsigned: false} as const;
     return {revision, defaultsRevision: 'd'.repeat(64), sessionId, sessionRevision,
-      targets: [{kind: 'site', target: origin, label: 'New site',
+      targets: [{kind: 'site', target: origin, label: siteLabel(),
         session: [{...read, decision: coreRead}, download], permanent: [read, download]}]};
   });
   vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
@@ -235,12 +294,16 @@ test('the Android editor keeps separate phone-only choices within the matching r
   });
   try {
     await withEditor(async (host, cache) => {
-      const refresh = () => act(async () => cache.invalidateQueries({queryKey: ['life-site-rules', authGeneration(), false]}));
+      const refresh = async () => {
+        await act(async () => cache.invalidateQueries({queryKey: ['life-site-rules', authGeneration(), false]}));
+        await waitForRender(() => expect(host.querySelector('select option:checked')?.textContent).toBe(siteLabel()));
+      };
       const downloadRow = () => actionRow(host, 'Download')!;
       const buttons = Array.from(host.querySelectorAll('button'));
       const saved = buttons.find(button => button.textContent === 'Saved rules')!;
       const session = buttons.find(button => button.textContent === 'Rules for this session')!;
       await act(async () => session.click());
+      await waitForRender(() => expect(readRow(host)?.disabled).toBe(false));
       expect(readRow(host)?.textContent).toContain('Phone default');
       const ask = readRow(host)!.querySelectorAll('input')[1];
       expect(ask.disabled).toBe(false);
@@ -252,7 +315,7 @@ test('the Android editor keeps separate phone-only choices within the matching r
         {target: 'new-site.invalid', actionClass: 'read', decision: 'ask-every-time', scope: 'session'},
       ]});
       expect(nativeDecisions.read).toBe('ask-every-time');
-      expect(readRow(host)?.querySelector('input:checked')).toBe(ask);
+      await waitForRender(() => expect(readRow(host)?.querySelector('input:checked')).toBe(ask));
       expect(readRow(host)?.textContent).toContain('On this phone');
 
       const sessionDownload = downloadRow().querySelectorAll('input')[2];
@@ -266,7 +329,7 @@ test('the Android editor keeps separate phone-only choices within the matching r
       expect(nativeDecisions.download).toBe('session-only');
       expect(readRow(host)?.querySelector('input:checked')).toBe(ask);
       expect(readRow(host)?.textContent).toContain('On this phone');
-      expect(downloadRow().querySelector('input:checked')).toBe(sessionDownload);
+      await waitForRender(() => expect(downloadRow().querySelector('input:checked')).toBe(sessionDownload));
       expect(downloadRow().textContent).toContain('On this phone');
 
       await act(async () => saved.click());
@@ -279,17 +342,17 @@ test('the Android editor keeps separate phone-only choices within the matching r
 
       coreRead = 'blocked';
       await refresh();
-      expect(readRow(host)?.querySelector('input:checked')).toBe(readRow(host)?.querySelector('input'));
+      await waitForRender(() => expect(readRow(host)?.querySelector('input:checked')).toBe(readRow(host)?.querySelector('input')));
       expect(readRow(host)?.textContent).not.toContain('On this phone');
       expect(downloadRow().querySelector('input:checked')).toBe(sessionDownload);
       coreRead = null;
       await refresh();
-      expect(readRow(host)?.querySelector('input:checked')).toBeNull();
+      await waitForRender(() => expect(readRow(host)?.querySelector('input:checked')).toBeNull());
 
       const originalRevision = sessionRevision;
       sessionRevision = 'f'.repeat(64);
       await refresh();
-      expect(downloadRow().querySelector('input:checked')).toBeNull();
+      await waitForRender(() => expect(downloadRow().querySelector('input:checked')).toBeNull());
       sessionRevision = originalRevision;
       await refresh();
       expect(downloadRow().querySelector('input:checked')).toBeNull();
@@ -299,10 +362,11 @@ test('the Android editor keeps separate phone-only choices within the matching r
         askDownload.click();
         await vi.waitFor(() => expect(cache.getMutationCache().getAll()[2]?.state.status).toBe('success'));
       });
-      expect(downloadRow().querySelector('input:checked')).toBe(askDownload);
+      await waitForRender(() => expect(downloadRow().querySelector('input:checked')).toBe(askDownload));
 
       sessionId = '99000000-0000-4000-8000-000000000002';
       await refresh();
+      await waitForRender(() => expect(downloadRow().querySelector('input:checked')).toBeNull());
       expect(readRow(host)?.querySelector('input:checked')).toBeNull();
       expect(downloadRow().querySelector('input:checked')).toBeNull();
       expect(downloadRow().textContent).toContain('Phone default');
@@ -313,10 +377,10 @@ test('the Android editor keeps separate phone-only choices within the matching r
         newSessionRead.click();
         await vi.waitFor(() => expect(cache.getMutationCache().getAll()[3]?.state.status).toBe('success'));
       });
-      expect(readRow(host)?.querySelector('input:checked')).toBe(newSessionRead);
+      await waitForRender(() => expect(readRow(host)?.querySelector('input:checked')).toBe(newSessionRead));
       await act(async () => publishAuth({id: 'other-rules-owner'}));
       await act(async () => {await vi.waitFor(() => expect(cache.getQueryState(['life-site-rules', authGeneration(), false])?.status).toBe('success'));});
-      expect(readRow(host)?.querySelector('input:checked')).toBeNull();
+      await waitForRender(() => expect(readRow(host)?.querySelector('input:checked')).toBeNull());
       expect(readRow(host)?.textContent).toContain('Phone default');
       expect(rpc.mock.calls.every(([name]) => name === 'life_site_rules_snapshot')).toBe(true);
       expect(invoke).not.toHaveBeenCalled();
@@ -384,7 +448,7 @@ test('the Android editor confirms a stored site Allow after losing the response 
       expect(rpc.mock.calls.filter(([name]) => name === 'life_site_rule_accepted')).toEqual([[
         'life_site_rule_accepted', {p_change: stored?.change, p_proof: {statement, signature}},
       ]]);
-      expect(readRow(host)?.querySelector('input:checked')).toBe(options[1]);
+      await waitForRender(() => expect(readRow(host)?.querySelector('input:checked')).toBe(options[1]));
       expect(host.querySelector('[role="alert"]')).toBeNull();
     });
   } finally {
@@ -436,7 +500,9 @@ test('the Android editor restores a saved rule and retries its proof after a tra
         allowSession.click();
         await vi.waitFor(() => expect(cache.getMutationCache().getAll()[0]?.state.status).toBe('error'));
       });
-      const retry = Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Retry save');
+      const findRetry = () => Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Retry save');
+      await waitForRender(() => expect(findRetry()).toBeDefined());
+      const retry = findRetry();
       expect(retry).toBeDefined();
       await act(async () => {
         retry!.click();
@@ -449,7 +515,7 @@ test('the Android editor restores a saved rule and retries its proof after a tra
       expect(invoke).toHaveBeenCalledTimes(2);
       expect(invoke.mock.calls[0]).toEqual(invoke.mock.calls[1]);
       expect(invoke.mock.calls[1][1].body.proof).toEqual({statement, signature});
-      expect(readRow(host)?.querySelector('input:checked')).toBe(allowSession);
+      await waitForRender(() => expect(readRow(host)?.querySelector('input:checked')).toBe(allowSession));
     });
   } finally {
     rulesSet.mockRestore();

@@ -20,12 +20,13 @@ const pair = generateKeyPairSync('ec', {namedCurve: 'prime256v1'});
 const spki = pair.publicKey.export({type: 'spki', format: 'der'});
 const point = (key: KeyObject) =>
   ECDH.convertKey(key.export({type:'spki',format:'der'}).subarray(-65),'prime256v1',undefined,'hex','compressed');
-const authority: RulesAuthority = {ownerId: owner, phoneId: phone, policyRevision: revision, priorDecision: 'blocked',
-  defaultsRevision: 'b'.repeat(64), keyId: createHash('sha256').update(spki).digest('hex'), publicKey: point(pair.publicKey)};
+const authority: RulesAuthority = {ownerId: owner, phoneId: phone, editRevision: revision, priorDecision: 'blocked',
+  defaultsRevision: 'b'.repeat(64), keyId: createHash('sha256').update(spki).digest('hex'), publicKey: point(pair.publicKey),
+  lastSignedPhoneRevision: null, reportedPhoneRevision: null, sessionStartedAt: null};
 
-function proof(target = change, from = now, to = now + 300, prior: RuleDecision = 'blocked') {
+function proof(target = change, from = now, to = now + 300, prior: RuleDecision = 'blocked', phoneRevision = target.revision) {
   const statement = ['org.lemma.browser.rules/policy-edit/v1', authority.keyId, authority.ownerId, authority.phoneId,
-    target.revision, authority.defaultsRevision, target.targetKind, target.target, target.action, target.scope,
+    phoneRevision, authority.defaultsRevision, target.targetKind, target.target, target.action, target.scope,
     prior, target.decision, from, to, ''].join('\n');
   const signature = sign('sha256', Buffer.from(statement,'ascii'), pair.privateKey).toString('base64');
   return {statement, signature};
@@ -72,7 +73,7 @@ describe('Life rule authority', () => {
     await expect(verifyRuleEdit({...good,signature:Buffer.from('not-der').toString('base64')},change,authority,now)).resolves.toBe(false);
     await expect(verifyRuleEdit(proof(fixed),fixed,authority,now)).resolves.toBe(false);
     await expect(verifyRuleEdit(good,change,authority,now+300)).resolves.toBe(false);
-    await expect(verifyRuleEdit(good,change,{...authority,policyRevision:'c'.repeat(64)},now)).resolves.toBe(false);
+    await expect(verifyRuleEdit(good,change,{...authority,editRevision:'c'.repeat(64)},now)).resolves.toBe(false);
     await expect(verifyRuleEdit(proof(change,now,now+301),change,authority,now)).resolves.toBe(false);
   });
 
@@ -82,19 +83,27 @@ describe('Life rule authority', () => {
     await expect(verifyRuleEdit(signed, change, authority, now)).resolves.toBe(false);
   });
 
-  it('rejects a valid successor-revision proof against unchanged Core authority', async () => {
-    const core = {...authority, priorDecision: null};
-    const nativeEdit: RuleChange = {...change, revision: 'c'.repeat(64)};
-    const signed = proof(nativeEdit, now, now + 300, 'ask-every-time');
-    await expect(verifyRuleEdit(signed, nativeEdit, {...core, policyRevision: nativeEdit.revision}, now)).resolves.toBe(true);
-    await expect(verifyRuleEdit(signed, change, core, now)).resolves.toBe(false);
-    await expect(verifyRuleEdit(signed, nativeEdit, core, now)).resolves.toBe(false);
+  it('accepts successive signed phone revisions after a phone-only tightening and refuses older proofs', async () => {
+    const firstRevision = '2'.padStart(64, '0');
+    const secondRevision = '3'.padStart(64, '0');
+    const first: RuleChange = {...change, decision: 'session-only'};
+    const signed = proof(first, now, now + 300, 'ask-every-time', firstRevision);
+    const core = {...authority, priorDecision: null, reportedPhoneRevision: firstRevision};
+    await expect(verifyRuleEdit(signed, first, core, now)).resolves.toBe(true);
+    const next = {...change, revision: 'c'.repeat(64)};
+    await expect(verifyRuleEdit(signed, {...first, revision: next.revision}, core, now)).resolves.toBe(false);
+    const nextAuthority = {...core, editRevision: next.revision, priorDecision: 'session-only' as const,
+      lastSignedPhoneRevision: firstRevision};
+    await expect(verifyRuleEdit(proof(next, now, now + 300, 'session-only', secondRevision), next, nextAuthority, now)).resolves.toBe(true);
+    await expect(verifyRuleEdit(signed, {...first, revision: next.revision}, {...nextAuthority, priorDecision: null}, now)).resolves.toBe(false);
+    await expect(verifyRuleEdit(proof(next, now, now + 300, 'session-only', '1'.padStart(64, '0')),
+      next, nextAuthority, now)).resolves.toBe(false);
   });
 
   it('verifies saved and session proofs signed from the same active phone context', async () => {
     const sessionId = '30000000-0000-4000-8000-000000000003';
     const activeRevision = createHash('sha256').update([revision, sessionId, phone].join(':')).digest('hex');
-    const activeAuthority = {...authority, policyRevision: activeRevision};
+    const activeAuthority = {...authority, editRevision: activeRevision};
     const saved: RuleChange = {...change, revision: activeRevision};
     const scoped: RuleChange = {...saved, scope: 'session', sessionId};
     const savedProof = proof(saved);
@@ -105,9 +114,9 @@ describe('Life rule authority', () => {
 
     const nextSessionId = '30000000-0000-4000-8000-000000000004';
     const nextRevision = createHash('sha256').update([revision, nextSessionId, phone].join(':')).digest('hex');
-    const nextAuthority = {...activeAuthority, policyRevision: nextRevision};
-    await expect(verifyRuleEdit(savedProof, {...saved, revision: nextRevision}, nextAuthority, now)).resolves.toBe(false);
-    await expect(verifyRuleEdit(sessionProof, {...scoped, revision: nextRevision, sessionId: nextSessionId}, nextAuthority, now)).resolves.toBe(false);
+    const nextAuthority = {...activeAuthority, editRevision: nextRevision, sessionStartedAt: now + 1};
+    await expect(verifyRuleEdit(savedProof, {...saved, revision: nextRevision}, nextAuthority, now + 1)).resolves.toBe(false);
+    await expect(verifyRuleEdit(sessionProof, {...scoped, revision: nextRevision, sessionId: nextSessionId}, nextAuthority, now + 1)).resolves.toBe(false);
   });
 });
 
@@ -121,12 +130,35 @@ describe('Android rule submission', () => {
     expect(native.rulesSet).not.toHaveBeenCalled();
     await expect(phoneRules(native.port, true).authorize(pinned)).resolves.toEqual(signed);
     expect(native.rulesGet).toHaveBeenCalledOnce();
-    expect(native.browserSessions).toHaveBeenCalledOnce();
+    expect(native.browserSessions).toHaveBeenCalledTimes(2);
     expect(native.browserSessions.mock.invocationCallOrder[0]).toBeGreaterThan(native.rulesGet.mock.invocationCallOrder[0]);
     expect(native.browserSessions.mock.invocationCallOrder[0]).toBeLessThan(native.rulesSet.mock.invocationCallOrder[0]);
+    expect(native.browserSessions.mock.invocationCallOrder[1]).toBeGreaterThan(native.rulesSet.mock.invocationCallOrder[0]);
     expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
       {target: 'example.invalid', actionClass: 'read', scope: 'session', decision: 'allow'},
     ]});
+  });
+
+  it('refuses a session change observed after the native edit and does not acknowledge its revision', async () => {
+    const edit: RuleChange = {...change, scope: 'session', sessionId: phone, decision: 'ask-every-time'};
+    const native = mockPhone(['catalogue.invalid'], edit.action, null, 'allow');
+    native.browserSessions.mockResolvedValueOnce({ok: true, sessions: [browserSession()]})
+      .mockResolvedValueOnce({ok: true, sessions: [browserSession({id: owner})]});
+    const recordRevision = vi.fn();
+    await expect(phoneRules(native.port, true).authorize(edit, null, recordRevision)).rejects.toThrow(phoneSessionUnavailable);
+    expect(native.rulesSet).toHaveBeenCalledOnce();
+    expect(recordRevision).not.toHaveBeenCalled();
+  });
+
+  it('reports a revision published by a phone-only tightening', async () => {
+    const edit: RuleChange = {...change, decision: 'ask-every-time'};
+    const native = mockPhone(['catalogue.invalid'], edit.action, null, 'allow');
+    const phoneRevision = '4'.padStart(64, '0');
+    native.rulesSet.mockImplementationOnce(async ({changes}) => ({ok: true, applied: 1, changes,
+      phoneId: phone, policyRevision: phoneRevision}));
+    const recordRevision = vi.fn();
+    await expect(phoneRules(native.port, true).authorize(edit, null, recordRevision)).resolves.toBeNull();
+    expect(recordRevision).toHaveBeenCalledExactlyOnceWith(phone, phoneRevision);
   });
 
   it.each([

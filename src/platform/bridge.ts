@@ -23,6 +23,9 @@ export type NativeRulesGetResult = {
 export type NativeRulesSetResult = {
   ok: true;
   applied: number;
+  sessionId?: string;
+  phoneId?: string;
+  policyRevision?: string;
   changes: (NativeRuleChange & {policyEdit?: {statement: string; signatureBase64: string}})[];
 } | {ok: false; error: string};
 

@@ -14,8 +14,11 @@ select public.life_register_device_key(other_phone,'device',:'replacement_public
 select public.life_register_device_key(other_phone,'rules','p256v1:AmsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKW',repeat('e',64))
   ->>'key_id' as other_rules_key from rule_session_fixture \gset
 reset role;
+update public.life_browser_sessions s set started_at = date_trunc('second',clock_timestamp()) - interval '1 second'
+  from rule_session_fixture f where (s.user_id,s.id) = (f.owner,f.original_session);
 insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,started_at,expires_at)
-  select owner,other_session,other_phone,0,'watch','Watch the sample',clock_timestamp(),clock_timestamp()+interval '5 minutes' from rule_session_fixture;
+  select owner,other_session,other_phone,0,'watch','Watch the sample',date_trunc('second',clock_timestamp()),
+    clock_timestamp()+interval '5 minutes' from rule_session_fixture;
 insert into lemma_life.rule_policy_revisions(user_id,revision)
   select owner,repeat('c',64) from rule_session_fixture
   on conflict (user_id) do update set revision = excluded.revision;
@@ -34,7 +37,7 @@ create temporary table shared_active_rule_edits as
     jsonb_build_object('scope',edit.scope,'sessionId',case when edit.scope = 'session' then f.other_session end,
       'targetKind','site','target','https://catalogue.invalid','action','read','decision','allow','revision',:'active_revision') as change,
     jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',:'other_rules_key',f.owner,
-      f.other_phone,:'active_revision',repeat('e',64),'site','https://catalogue.invalid','read',edit.scope,'blocked','allow',
+      f.other_phone,lpad('1',64,'0'),repeat('e',64),'site','https://catalogue.invalid','read',edit.scope,'blocked','allow',
       floor(extract(epoch from clock_timestamp())),ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),
       'signature','fixture already verified by the edge') as proof
   from rule_session_fixture f join life_test.owners o on o.id = f.owner
@@ -50,7 +53,7 @@ from rule_session_fixture f join life_test.owners o on o.id = f.owner;
 -- Change it after a valid authority lookup to exercise the final recheck too.
 select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'original_rules_key',jsonb_build_object(
   'scope','permanent','targetKind','site','target','https://catalogue.invalid','action','read'))
-  @> jsonb_build_object('phoneId',f.original_phone,'policyRevision',:'active_revision'),
+  @> jsonb_build_object('phoneId',f.original_phone,'editRevision',:'active_revision'),
   'another enrolled Android can authorize a saved edit against the same active revision')
 from rule_session_fixture f join life_test.owners o on o.id = f.owner;
 reset role;
@@ -82,11 +85,11 @@ from rule_session_fixture f join life_test.owners o on o.id = f.owner;
 select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'other_rules_key',jsonb_build_object(
   'scope','session','sessionId',f.other_session,'targetKind','site','target','https://catalogue.invalid','action','navigate'))
     @> jsonb_build_object('phoneId',f.other_phone,'defaultsRevision',repeat('e',64),
-      'publicKey','026b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296','policyRevision',:'active_revision'),
+      'publicKey','026b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296','editRevision',:'active_revision'),
   'the active phone supplies its enrolled P-256 point and defaults revision')
 from rule_session_fixture f join life_test.owners o on o.id = f.owner;
 
-select life_test.ok(public.life_rule_authority(owner,auth_session,:'other_rules_key',change)->>'policyRevision' = :'active_revision',
+select life_test.ok(public.life_rule_authority(owner,auth_session,:'other_rules_key',change)->>'editRevision' = :'active_revision',
   'one loaded phone context authorizes ' || scope) from shared_active_rule_edits;
 
 savepoint shared_rule_context;
@@ -109,6 +112,71 @@ rollback to shared_rule_context;
 select life_test.ok(public.life_rule_record(owner,auth_session,:'other_rules_key',change,proof) @> '{"applied":true,"unsigned":false}',
   'the same loaded phone revision can instead save a signed permanent edit') from shared_active_rule_edits where scope = 'permanent';
 rollback to shared_rule_context;
+
+reset role;
+create function pg_temp.scoped_rule_test_proof(p_owner uuid,p_phone uuid,p_key text,p_defaults text,p_change jsonb,p_prior text,p_phone_revision text)
+returns jsonb language sql as $$
+  select jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',p_key,p_owner,p_phone,
+    p_phone_revision,p_defaults,p_change->>'targetKind',p_change->>'target',p_change->>'action',p_change->>'scope',
+    p_prior,p_change->>'decision',floor(extract(epoch from clock_timestamp())),
+    ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),'signature','fixture verified scoped-prior proof')
+$$;
+
+savepoint phone_revisions;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_site_rule_phone_revision(owner,other_phone,other_session,lpad('2',64,'0')),
+  'a phone-only tightening can report its native revision') from rule_session_fixture;
+select life_test.ok(public.life_site_rule_phone_revision(owner,other_phone,other_session,lpad('1',64,'0'))
+  and not public.life_site_rule_phone_revision(owner,original_phone,other_session,lpad('3',64,'0')),
+  'out-of-order metadata cannot roll back the phone revision and a different phone cannot report it for this session') from rule_session_fixture;
+reset role;
+do $$
+declare
+  fixture rule_session_fixture;
+  app_session uuid;
+  rules_key text;
+  defaults_revision text;
+  first_change jsonb;
+  second_change jsonb;
+  first_proof jsonb;
+  second_proof jsonb;
+  current_revision text;
+begin
+  select * into strict fixture from rule_session_fixture;
+  select session_id into strict app_session from life_test.owners where id = fixture.owner;
+  select key_id,installed_defaults_revision into strict rules_key,defaults_revision from public.life_device_keys
+    where (user_id,app_device_id,purpose) = (fixture.owner,fixture.other_phone,'rules') and revoked_at is null;
+  first_change := jsonb_build_object('targetKind','site','target','https://catalogue.invalid','action','read','scope','session',
+    'sessionId',fixture.other_session,'revision',public.life_site_rules_snapshot(fixture.owner)->>'sessionRevision',
+    'decision','ask-every-time');
+  perform life_test.ok(public.life_rule_authority(fixture.owner,app_session,rules_key,first_change)
+    @> jsonb_build_object('lastSignedPhoneRevision',null::text,'reportedPhoneRevision',lpad('2',64,'0'),'priorDecision',null::text),
+    'phone-only metadata advances the reported revision and leaves the rule unmodified');
+  first_proof := pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,
+    first_change,'blocked',lpad('2',64,'0'));
+  perform life_test.ok(public.life_rule_record(fixture.owner,app_session,rules_key,first_change,first_proof)
+    @> '{"applied":true,"unsigned":false}','the next signed loosening uses the phone-only revision');
+  second_change := first_change || jsonb_build_object('revision',public.life_site_rules_snapshot(fixture.owner)->>'sessionRevision',
+    'decision','allow');
+  second_proof := pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,
+    second_change,'ask-every-time',lpad('3',64,'0'));
+  perform life_test.ok(public.life_rule_record(fixture.owner,app_session,rules_key,second_change,second_proof)
+    @> '{"applied":true,"unsigned":false}','the second signed loosening uses its own native revision');
+  current_revision := public.life_site_rules_snapshot(fixture.owner)->>'sessionRevision';
+  perform life_test.ok(public.life_rule_authority(fixture.owner,app_session,rules_key,second_change)
+    @> jsonb_build_object('lastSignedPhoneRevision',lpad('3',64,'0'),'reportedPhoneRevision',lpad('2',64,'0')),
+    'Core stores the consumed native revision and retains the reported revision');
+  perform life_test.ok(public.life_rule_record(fixture.owner,app_session,rules_key,
+    first_change || jsonb_build_object('revision',current_revision),first_proof) @> '{"applied":false,"stale":true}',
+    'replaying an older statement with a fresh editor token cannot write');
+  perform life_test.ok(public.life_rule_record(fixture.owner,app_session,null,
+    first_change || jsonb_build_object('revision',current_revision),first_proof) @> '{"applied":false,"unsigned":true}',
+    'an unverified old proof cannot be applied as an unsigned tightening');
+end
+$$;
+rollback to phone_revisions;
+release savepoint phone_revisions;
 
 reset role;
 savepoint new_rule_session;
@@ -140,7 +208,7 @@ set local role service_role;
 select life_test.ok(public.life_rule_record(f.owner,o.session_id,:'original_rules_key',jsonb_build_object(
   'scope','permanent','targetKind','site','target','https://catalogue.invalid','action','read','decision','allow','revision',:'active_revision'),
   jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',:'original_rules_key',f.owner,
-    f.original_phone,:'active_revision',repeat('d',64),'site','https://catalogue.invalid','read','permanent','blocked','allow',
+    f.original_phone,lpad('1',64,'0'),repeat('d',64),'site','https://catalogue.invalid','read','permanent','blocked','allow',
     floor(extract(epoch from clock_timestamp())),ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),
     'signature','fixture already verified by the edge'))->>'applied' = 'true',
   'the verified phone loosening applies') from rule_session_fixture f join life_test.owners o on o.id = f.owner;
@@ -264,14 +332,14 @@ select public.life_site_rules_snapshot(owner)->>'sessionRevision' as strict_sess
 set local role service_role;
 select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'other_rules_key',jsonb_build_object(
   'scope','session','sessionId',f.other_session,'targetKind','group','target','_99000000-0000-4000-8000-000000000016','action','read'))
-  @> jsonb_build_object('phoneId',f.other_phone,'policyRevision',:'strict_session_revision','priorDecision','blocked'),
+  @> jsonb_build_object('phoneId',f.other_phone,'editRevision',:'strict_session_revision','priorDecision','blocked'),
   'live authority still binds a same-scope group edit to its enrolled phone and current prior')
   from rule_session_fixture f join life_test.owners o on o.id = f.owner;
 select life_test.ok(public.life_rule_record(f.owner,o.session_id,:'other_rules_key',jsonb_build_object(
   'scope','session','sessionId',f.other_session,'targetKind','group','target','_99000000-0000-4000-8000-000000000016',
   'action','read','decision','ask-every-time','revision',:'strict_session_revision'),
   jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',:'other_rules_key',f.owner,
-    f.other_phone,:'strict_session_revision',repeat('e',64),'group','_99000000-0000-4000-8000-000000000016','read',
+    f.other_phone,lpad('10',64,'0'),repeat('e',64),'group','_99000000-0000-4000-8000-000000000016','read',
     'session','blocked','ask-every-time',floor(extract(epoch from clock_timestamp())),
     ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),'signature','fixture verified same-scope proof'))
   @> '{"applied":true,"unsigned":false}', 'a verified phone edit can replace the stricter decision in its own scope')
@@ -294,13 +362,6 @@ select life_test.ok(public.life_site_rule_tighten(owner,jsonb_build_object(
 
 savepoint exact_scoped_prior;
 reset role;
-create function pg_temp.scoped_rule_test_proof(p_owner uuid,p_phone uuid,p_key text,p_defaults text,p_change jsonb,p_prior text)
-returns jsonb language sql as $$
-  select jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',p_key,p_owner,p_phone,
-    p_change->>'revision',p_defaults,p_change->>'targetKind',p_change->>'target',p_change->>'action',p_change->>'scope',
-    p_prior,p_change->>'decision',floor(extract(epoch from clock_timestamp())),
-    ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),'signature','fixture verified scoped-prior proof')
-$$;
 do $$
 declare
   fixture rule_session_fixture;
@@ -310,6 +371,7 @@ declare
   defaults_revision text;
   proposal jsonb;
   signed_proof jsonb;
+  phone_revision integer := 31;
 begin
   perform life_test.claim('security-fixture');
   select * into strict fixture from rule_session_fixture;
@@ -323,9 +385,11 @@ begin
     proposal := jsonb_build_object('targetKind','site','target',scenario.target,'action','read','scope',scenario.scope,
       'sessionId',case when scenario.scope = 'session' then fixture.other_session end,
       'revision',public.life_site_rules_snapshot(fixture.owner)->>'revision','decision',scenario.scoped);
-    signed_proof := pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,proposal,scenario.effective);
+    signed_proof := pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,
+      proposal,scenario.effective,lpad(to_hex(phone_revision),64,'0'));
     perform life_test.ok(public.life_rule_record(fixture.owner,app_session,rules_key,proposal,signed_proof)
       @> '{"applied":true,"unsigned":false}','a previous phone edit establishes the exact scoped decision');
+    phone_revision := phone_revision + 1;
     perform life_test.ok(pg_temp.projected_read_rule(fixture.owner,'site',scenario.target,scenario.scope)
       @> jsonb_build_object('decision',scenario.effective,'scopedDecision',scenario.scoped),
       'the owner snapshot preserves both the effective restriction and the editable scope');
@@ -335,12 +399,15 @@ begin
       'signature authority reads the exact scoped prior');
     perform life_test.ok(public.life_site_rule_tighten(fixture.owner,proposal) @> '{"applied":false,"unsigned":true}',
       'the same desired change remains forbidden as an unsigned edit');
-    signed_proof := pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,proposal,scenario.effective);
+    signed_proof := pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,
+      proposal,scenario.effective,lpad(to_hex(phone_revision),64,'0'));
     perform life_test.ok(public.life_rule_record(fixture.owner,app_session,rules_key,proposal,signed_proof)
       @> '{"applied":false,"unsigned":true}','a signature claiming the stricter effective prior fails the transaction recheck');
-    signed_proof := pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,proposal,scenario.scoped);
+    signed_proof := pg_temp.scoped_rule_test_proof(fixture.owner,fixture.other_phone,rules_key,defaults_revision,
+      proposal,scenario.scoped,lpad(to_hex(phone_revision),64,'0'));
     perform life_test.ok(public.life_rule_record(fixture.owner,app_session,rules_key,proposal,signed_proof)
       @> '{"applied":true,"unsigned":false}','the authorized exact-scope loosening applies');
+    phone_revision := phone_revision + 1;
     perform life_test.ok(pg_temp.projected_read_rule(fixture.owner,'site',scenario.target,scenario.scope)
       @> jsonb_build_object('decision',scenario.effective,'scopedDecision','allow'),
       'the stricter saved or inherited decision still governs the action');
@@ -357,7 +424,7 @@ create temporary table masked_site_receipt as
     jsonb_build_object('targetKind','site','target','https://strict-member.invalid','action','read','scope','permanent',
       'sessionId',null::uuid,'revision',:'masked_site_revision','decision','allow') as change,
     jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',:'other_rules_key',f.owner,
-      f.other_phone,:'masked_site_revision',repeat('e',64),'site','https://strict-member.invalid','read',
+      f.other_phone,lpad('40',64,'0'),repeat('e',64),'site','https://strict-member.invalid','read',
       'permanent','ask-every-time','allow',floor(extract(epoch from clock_timestamp())),
       ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),'signature','fixture verified masked proof') as proof
   from rule_session_fixture f join life_test.owners o on o.id = f.owner;

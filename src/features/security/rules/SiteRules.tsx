@@ -82,7 +82,13 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
         if (!result.applied) throw new Error('This rule changed. Check its current decision.');
         return false;
       }
-      const result = await saveSignedRule({owner, generation, change, authorize: candidate => phone.authorize(candidate, scopedPrior),
+      const result = await saveSignedRule({owner, generation, change, authorize: candidate => phone.authorize(candidate, scopedPrior,
+        async (device, revision) => {
+          const recorded = await securityRpc<boolean>('life_site_rule_phone_revision', {
+            p_device: device, p_session: candidate.sessionId, p_revision: revision,
+          });
+          if (!recorded) throw new Error('The phone rule revision could not be saved.');
+        }),
         async upload(proof) {
           const {data: receipt, error} = await liveClient().functions.invoke('mcp/life/rules', {
             body: {expectedOwner: owner, change, proof},
@@ -129,6 +135,9 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
       {isError && <p role="alert">Could not load site rules. <Button onClick={() => void refetch()}>Retry</Button></p>}
       {data && !selected && !checkingSession && <p>No sites or groups are configured.</p>}
       {data && view === 'session' && sessionReady && !liveSession && <p>No browser session is active.</p>}
+      {changeRule.isError && <p role="alert">{errorMessage === phoneDecisionUnavailable || errorMessage === phoneSessionUnavailable ? errorMessage :
+        <>Could not save the rule. {retry ? <Button onClick={() => changeRule.mutate(retry)}>Retry save</Button> :
+          'Review the current choice and try again.'}</>}</p>}
       {selected && data && (view === 'permanent' || (liveSession && !isError)) && <>
         <div className="life-security-filters"><label>Group or site
           <select value={selected.kind + ':' + selected.target} onChange={event => selectTarget(event.target.value)}>
@@ -140,9 +149,6 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
         </label></div>
         {selected.inheritedGroup && <p>Group · {selected.inheritedGroup}</p>}
         {!phoneAvailable && <p>{view === 'session' && phone.available() ? phoneSessionUnavailable : 'Change looser rules on your phone.'}</p>}
-        {changeRule.isError && <p role="alert">{errorMessage === phoneDecisionUnavailable || errorMessage === phoneSessionUnavailable ? errorMessage :
-          <>Could not save the rule. {retry ? <Button onClick={() => changeRule.mutate(retry)}>Retry save</Button> :
-            'Review the current choice and try again.'}</>}</p>}
         <ul className="life-site-rule-list">
           {(Object.entries(ruleActions) as [RuleAction, string][]).map(([action, label]) => {
             const {row, scopedPrior} = ruleChoiceFor(selected, view, action);

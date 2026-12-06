@@ -3,6 +3,14 @@ create table rule_policy_revisions (
   user_id uuid primary key references auth.users(id) on delete cascade,
   revision text not null check (revision ~ '^[0-9a-f]{64}$')
 );
+create table rule_phone_revisions (
+  user_id uuid not null,
+  rules_key_id uuid not null,
+  signed_revision text check (signed_revision ~ '^[0-9a-f]{64}$'),
+  reported_revision text check (reported_revision ~ '^[0-9a-f]{64}$'),
+  primary key (user_id,rules_key_id),
+  foreign key (user_id,rules_key_id) references public.life_device_keys(user_id,id) on delete cascade
+);
 create table policy_edits (
   user_id uuid not null references auth.users(id) on delete cascade,
   id uuid not null default gen_random_uuid(),
@@ -13,6 +21,7 @@ create table policy_edits (
   session_id uuid,
   statement text,
   signature text,
+  request_revision text check (request_revision ~ '^[0-9a-f]{64}$'),
   unsigned boolean not null,
   applied boolean not null,
   created_at timestamptz not null default pg_catalog.clock_timestamp(),
@@ -21,7 +30,7 @@ create table policy_edits (
 );
 create index life_policy_edits_target on policy_edits(user_id,target_kind,target,action_class,session_id,created_at desc,id)
   where applied;
-revoke all on table rule_policy_revisions, policy_edits
+revoke all on table rule_policy_revisions, rule_phone_revisions, policy_edits
   from public, anon, authenticated, service_role;
 reset search_path;
 
@@ -173,8 +182,8 @@ returns public.life_browser_sessions language sql stable set search_path = '' as
 $$;
 revoke all on function lemma_life.active_rule_session(uuid,timestamptz) from public, anon, authenticated, service_role;
 
--- A9 has one signing context for both scopes. While a browser session is
--- active, its ID and phone participate in that context's revision.
+-- Both editor scopes share an optimistic-lock token. It includes the current
+-- session and phone while a browser session is active.
 create function lemma_life.active_rule_revision(p_revision text,p_session uuid,p_device uuid)
 returns text language sql immutable set search_path = '' as $$
   select case when p_session is null then p_revision
@@ -247,7 +256,7 @@ begin
       and ((p_change->>'scope' = 'permanent' and session_ref is null) or
         (p_change->>'scope' = 'session' and session_ref = (select s.id from lemma_life.active_rule_session(owner_id) s)))
       and e.statement = p_proof->>'statement' and e.signature = p_proof->>'signature'
-      and split_part(e.statement,chr(10),5) = p_change->>'revision');
+      and e.request_revision = p_change->>'revision');
 end
 $$;
 revoke all on function public.life_site_rule_accepted(uuid,jsonb,jsonb) from public, anon, authenticated, service_role;
@@ -265,8 +274,11 @@ declare
   current_state lemma_life.rule_policy_revisions;
   current_session public.life_browser_sessions;
   trusted_revision text;
+  phone_revision text;
+  phone_state lemma_life.rule_phone_revisions;
   enrolled_defaults text;
   enrolled_device_key uuid;
+  enrolled_rules_key uuid;
   effective_prior text;
   scoped_prior text;
   signed boolean := false;
@@ -294,7 +306,7 @@ begin
     perform 1 from public.app_devices phone where phone.user_id = owner_id and phone.platform = 'android'
       and phone.id::text = pg_catalog.split_part(p_proof->>'statement',chr(10),4) for share;
     if found then
-      select k.installed_defaults_revision,d.id into enrolled_defaults,enrolled_device_key
+      select k.installed_defaults_revision,d.id,k.id into enrolled_defaults,enrolled_device_key,enrolled_rules_key
         from public.life_device_keys k join public.life_device_keys d
           on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
         where (k.user_id,k.key_id) = (owner_id,p_key) and k.purpose = 'rules' and k.algorithm = 'p256'
@@ -310,21 +322,36 @@ begin
   end if;
   effective_prior := lemma_life.rule_choice(owner_id,kind,target_ref,action_wire,session_ref)->>'decision';
   if enrolled_device_key is not null then
+    phone_revision := pg_catalog.split_part(p_proof->>'statement',chr(10),5);
+    select * into phone_state from lemma_life.rule_phone_revisions r
+      where (r.user_id,r.rules_key_id) = (owner_id,enrolled_rules_key) for update;
+    if phone_revision ~ '^[0-9a-f]{64}$' and (
+      phone_revision collate "C" <= phone_state.signed_revision or phone_revision collate "C" < phone_state.reported_revision
+    ) then return '{"applied":false,"stale":true}'::jsonb; end if;
     -- The phone signs the prior decision for the exact target and scope.
     scoped_prior := lemma_life.rule_override(owner_id,kind,target_ref,action_wire,session_ref,p_exact_scope => true)->>'decision';
     signed := (scope = 'permanent' or enrolled_device_key = current_session.device_key_id)
       and enrolled_defaults = pg_catalog.split_part(p_proof->>'statement',chr(10),6)
-      and trusted_revision = pg_catalog.split_part(p_proof->>'statement',chr(10),5)
+      and phone_revision ~ '^[0-9a-f]{64}$'
       and (scoped_prior is null or scoped_prior = pg_catalog.split_part(p_proof->>'statement',chr(10),11))
+      and (current_session.id is null or pg_catalog.split_part(p_proof->>'statement',chr(10),13)::bigint >=
+        ceil(extract(epoch from current_session.started_at)))
       and extract(epoch from pg_catalog.clock_timestamp()) < pg_catalog.split_part(p_proof->>'statement',chr(10),14)::bigint;
   end if;
-  -- Only the enrolled phone can attest to an installed default that Core has
-  -- no override for. An unsigned edit can still explicitly block the action.
-  allowed := coalesce(signed,false) or lemma_life.rule_decision_rank(requested) <= lemma_life.rule_decision_rank(coalesce(effective_prior,'blocked'));
-  insert into lemma_life.policy_edits(user_id,target_kind,target,action_class,decision,session_id,statement,signature,unsigned,applied)
+  -- A failed phone proof cannot be retried as an unsigned tightening.
+  allowed := case when p_proof is not null then coalesce(signed,false)
+    else lemma_life.rule_decision_rank(requested) <= lemma_life.rule_decision_rank(coalesce(effective_prior,'blocked')) end;
+  insert into lemma_life.policy_edits(user_id,target_kind,target,action_class,decision,session_id,statement,signature,request_revision,unsigned,applied)
     values (owner_id,kind,target_ref,action_wire,requested,session_ref,left(p_proof->>'statement',1024),left(p_proof->>'signature',128),
-      not coalesce(signed,false),allowed)
+      trusted_revision,not coalesce(signed,false),allowed)
     returning id into edit_id;
+  if signed then
+    insert into lemma_life.rule_phone_revisions(user_id,rules_key_id,signed_revision)
+      values (owner_id,enrolled_rules_key,phone_revision)
+    on conflict (user_id,rules_key_id) do update set signed_revision = excluded.signed_revision;
+  end if;
+  -- Advance the editor's optimistic-lock token independently of the phone's
+  -- authorization revision, which comes from the verified statement.
   if allowed then
     update lemma_life.rule_policy_revisions set revision = pg_catalog.encode(pg_catalog.sha256(pg_catalog.uuid_send(edit_id)),'hex')
       where user_id = owner_id;
@@ -341,6 +368,38 @@ $$;
 revoke all on function public.life_site_rule_tighten(uuid,jsonb) from public, anon, authenticated, service_role;
 grant execute on function public.life_site_rule_tighten(uuid,jsonb) to authenticated;
 
+create function public.life_site_rule_phone_revision(p_expected_owner uuid,p_device uuid,p_session uuid,p_revision text)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.require_owner(p_expected_owner);
+  current_session public.life_browser_sessions;
+  enrolled_rules_key uuid;
+begin
+  if p_revision is null or p_revision !~ '^[0-9a-f]{64}$' then return false; end if;
+  perform 1 from public.life_policy where user_id = owner_id and enabled for update;
+  if not found then return false; end if;
+  perform 1 from public.app_devices phone where (phone.user_id,phone.id) = (owner_id,p_device)
+    and phone.platform = 'android' for share;
+  if not found then return false; end if;
+  select * into current_session from lemma_life.active_rule_session(owner_id,clock_timestamp());
+  select k.id into enrolled_rules_key from public.life_device_keys k
+    join public.life_device_keys d on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
+    where (k.user_id,k.app_device_id,k.purpose) = (owner_id,p_device,'rules')
+      and k.revoked_at is null and d.purpose = 'device' and d.revoked_at is null
+      and (p_session is null or (current_session.id,current_session.device_key_id) = (p_session,d.id)) for share of k,d;
+  if not found then return false; end if;
+  -- A phone-only tightening reports its current revision. It grants no rule
+  -- and never consumes the next statement signed at that revision.
+  insert into lemma_life.rule_phone_revisions as r(user_id,rules_key_id,reported_revision)
+    values (owner_id,enrolled_rules_key,p_revision)
+  on conflict (user_id,rules_key_id) do update
+    set reported_revision = greatest(r.reported_revision collate "C",excluded.reported_revision);
+  return true;
+end
+$$;
+revoke all on function public.life_site_rule_phone_revision(uuid,uuid,uuid,text) from public, anon, authenticated, service_role;
+grant execute on function public.life_site_rule_phone_revision(uuid,uuid,uuid,text) to authenticated;
+
 create function lemma_life.rule_session(owner_id uuid,p_auth_session uuid)
 returns boolean language plpgsql stable set search_path = '' as $$
 begin
@@ -355,13 +414,16 @@ returns jsonb language plpgsql stable security definer set search_path = '' as $
 begin
   return (select jsonb_build_object('ownerId',p_owner,'phoneId',k.app_device_id,'keyId',k.key_id,
     'publicKey',encode(k.public_key,'hex'),
-    'policyRevision',lemma_life.active_rule_revision(coalesce(p.revision,lemma_life.initial_rule_revision(p_owner)),s.id,s.device_id),
+    'editRevision',lemma_life.active_rule_revision(coalesce(p.revision,lemma_life.initial_rule_revision(p_owner)),s.id,s.device_id),
+    'lastSignedPhoneRevision',r.signed_revision,'reportedPhoneRevision',r.reported_revision,
+    'sessionStartedAt',ceil(extract(epoch from s.started_at)),
     'defaultsRevision',k.installed_defaults_revision,'priorDecision',
     lemma_life.rule_override(p_owner,p_change->>'targetKind',p_change->>'target',p_change->>'action',
       (p_change->>'sessionId')::uuid,p_exact_scope => true)->>'decision')
   from public.life_device_keys k join public.life_device_keys d on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
   join public.app_devices phone on (phone.user_id,phone.id) = (k.user_id,k.app_device_id) and phone.platform = 'android'
   left join lemma_life.rule_policy_revisions p on p.user_id = k.user_id
+  left join lemma_life.rule_phone_revisions r on (r.user_id,r.rules_key_id) = (k.user_id,k.id)
   left join lemma_life.active_rule_session(p_owner) s on true
   where ((p_change->>'scope' = 'permanent' and p_change->>'sessionId' is null) or
     (p_change->>'scope' = 'session' and s.id = (p_change->>'sessionId')::uuid and s.device_key_id = d.id))

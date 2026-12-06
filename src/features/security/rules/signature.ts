@@ -13,7 +13,10 @@ export type RulesAuthority = {
   ownerId: string;
   phoneId: string;
   publicKey: string;
-  policyRevision: string;
+  editRevision: string;
+  lastSignedPhoneRevision: string | null;
+  reportedPhoneRevision: string | null;
+  sessionStartedAt: number | null;
   defaultsRevision: string;
   priorDecision: RuleDecision | null;
 };
@@ -88,12 +91,15 @@ export async function verifyRuleEdit(proof: RuleProof, change: RuleChange, autho
       !Object.hasOwn(ruleActions, action) || fixedActions.has(action as RuleAction) ||
       (scope !== 'permanent' && scope !== 'session') || (scope === 'session') !== Boolean(change.sessionId)) return false;
   if (key !== authority.keyId || owner !== authority.ownerId || phone !== authority.phoneId ||
-      revision !== authority.policyRevision || revision !== change.revision || defaults !== authority.defaultsRevision ||
+      change.revision !== authority.editRevision || defaults !== authority.defaultsRevision ||
+      (authority.lastSignedPhoneRevision !== null && revision <= authority.lastSignedPhoneRevision) ||
+      (authority.reportedPhoneRevision !== null && revision < authority.reportedPhoneRevision) ||
       (authority.priorDecision !== null && previous !== authority.priorDecision) ||
       requested !== change.decision || !decisions.includes(requested as RuleDecision) ||
       !decisions.includes(previous as RuleDecision) || !loosens(previous as RuleDecision, requested as RuleDecision)) return false;
   const from = Number(issued), until = Number(expires);
-  if (from > now || now >= until || until - from > 300) return false;
+  if (from > now || now >= until || until - from > 300 ||
+      (authority.sessionStartedAt !== null && from < authority.sessionStartedAt)) return false;
 
   return verifyEnrolledP256(authority.publicKey,key,proof.signature,new TextEncoder().encode(proof.statement));
 }
