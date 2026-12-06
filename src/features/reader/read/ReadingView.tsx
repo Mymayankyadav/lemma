@@ -1,24 +1,36 @@
 import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {Link, useNavigate} from 'react-router';
-import {Bookmark, ChevronLeft, ChevronRight, List, Search, SquarePen} from 'lucide-react';
+import {BookOpen, Bookmark, ChevronLeft, ChevronRight, List, Search, SquarePen, X} from 'lucide-react';
 import {
   bookReadPercent, chapterFor, LAYER_TITLE, READER_LAYERS, sectionCount, sectionPath, siblingSections,
   type ReaderBook, type ReadingLayer, type ReadingPosition, type ReadingAnchor, type ReadingSection,
   type ProgressChange, type SectionIndex, type ReadingTarget,
 } from '../shared/readingModel';
 import type {SectionContent, WrittenLayer} from '../shared/readingContent';
+import AskPanel from '../ask/AskPanel';
+import PassageActions, {type PassageEdit} from '../ask/PassageActions';
+import PassageEditor, {type EditPassage} from '../ask/PassageEditor';
+import ReadAlongPanel from '../ask/ReadAlongPanel';
+import {passageKey, sectionPassage, type AskIntent, type Passage} from '../ask/model';
+import {savePassageMark, usePassageHighlights} from '../ask/passageMarks';
+import {usePassageAsk} from '../ask/usePassageAsk';
+import type {ReadAlong} from '../ask/useReadAlong';
 import {ReadingBlocks, ReadingHeading} from './ReadingBlocks';
 import ReaderContents from './ReaderContents';
 import ReaderDialog from './ReaderDialog';
 import {useReaderLayout} from './ReaderFrame';
 import {useReadingSession} from './useReadingSession';
+import '../ask/ask.css';
 
 const PdfOriginal = lazy(() => import('./PdfOriginal'));
 const dateFormat = new Intl.DateTimeFormat(undefined, {day: 'numeric', month: 'short', year: 'numeric'});
 
-type Sheet = 'contents' | 'search' | 'bookmark' | 'ask' | 'original';
+type Sheet = 'contents' | 'search' | 'bookmark' | 'ask' | 'original' | 'share';
 type Props = {
   book: ReaderBook;
+  owner: string;
+  projectSlug?: string;
+  sharing: ReadAlong;
   index: SectionIndex;
   section: ReadingSection;
   layer: ReadingLayer;
@@ -58,7 +70,7 @@ function labelForPage(page: number | undefined, pageCount: number | null) {
 }
 
 export default function ReadingView(props: Props) {
-  const {book, index, section, layer, content, restore, target, error, retry, loadPdf, savePosition, saveProgress} = props;
+  const {book, owner, projectSlug, sharing, index, section, layer, content, restore, target, error, retry, loadPdf, savePosition, saveProgress} = props;
   const navigate = useNavigate();
   const layout = useReaderLayout();
   const wide = layout === 'wide';
@@ -66,8 +78,15 @@ export default function ReadingView(props: Props) {
   const sheet = wide && (openSheet === 'original' || openSheet === 'contents') ? null : openSheet;
   const [page, setPage] = useState(props.page ?? restore?.page ?? section.pageFrom ?? (book.pdf ? 1 : undefined));
   const [saveError, setSaveError] = useState(false);
+  const [passageStatus, setPassageStatus] = useState('');
+  const [editor, setEditor] = useState<EditPassage | null>(null);
+  const highlightWrite = useRef<{key: string; operationId: string; busy: boolean} | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const layerRef = useRef<HTMLButtonElement>(null);
+  const askRef = useRef<HTMLButtonElement>(null);
+  const asideTitle = useRef<HTMLHeadingElement>(null);
+  const asking = sheet === 'ask';
+  const ask = usePassageAsk(owner, book.id, book.title, section.id, asking, sharing.attached);
   const {previous, next} = siblingSections(index, section);
   const {number, total} = sectionCount(index, section);
   const chapter = chapterFor(index, section);
@@ -84,11 +103,25 @@ export default function ReadingView(props: Props) {
     trackTime: canRead,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
+  const refreshHighlights = usePassageHighlights(owner, book.id, section.id, session.root);
 
   useLayoutEffect(() => {
     if (props.focus === 'layer') layerRef.current?.focus({preventScroll: true});
     else if (props.focus === 'heading' && !target) headingRef.current?.focus({preventScroll: true});
   }, [props.focus, target]);
+  useLayoutEffect(() => {
+    if (wide && asking) asideTitle.current?.focus({preventScroll: true});
+  }, [wide, asking]);
+  useEffect(() => {
+    if (!passageStatus) return;
+    const timeout = window.setTimeout(() => setPassageStatus(''), 4500);
+    return () => window.clearTimeout(timeout);
+  }, [passageStatus]);
+
+  function closeAsk() {
+    setSheet(null);
+    askRef.current?.focus({preventScroll: true});
+  }
 
   function visit(target: ReadingTarget, nextLayer = layer, focus: Props['focus'] = 'heading') {
     session.flush();
@@ -97,8 +130,14 @@ export default function ReadingView(props: Props) {
 
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
-      if (sheet || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
       const focused = event.target instanceof Element ? event.target : null;
+      if (wide && asking && !editor && event.key === 'Escape') {
+        event.preventDefault();
+        closeAsk();
+        return;
+      }
+      if (sheet || editor) return;
       if (focused?.closest('input,textarea,select,[contenteditable],dialog,.reader-figure,.reader-pdf,[data-math-scroll]')) return;
       if (window.getSelection()?.isCollapsed === false) return;
       const key = event.key.toLowerCase();
@@ -126,7 +165,7 @@ export default function ReadingView(props: Props) {
     }
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
-  }, [book.id, content, layer, navigate, next, page, previous, section.id, session, sheet]);
+  }, [asking, book.id, content, editor, layer, navigate, next, page, previous, section.id, session, sheet, wide]);
 
   function changePage(number: number) {
     setPage(number);
@@ -151,12 +190,50 @@ export default function ReadingView(props: Props) {
   ].filter(Boolean).join(' · ');
 
   const contents = <ReaderContents book={book} index={index} section={section} layer={layer} onVisit={() => setSheet(null)}/>;
-  const ask = () => setSheet('ask');
+  function openAsk() {
+    if (!ask.pinned) ask.pin(sectionPassage(section, layer, page));
+    setSheet('ask');
+  }
+  function askPassage(passage: Passage, question: string, intent: AskIntent) {
+    ask.pin(passage);
+    setSheet('ask');
+    void ask.send(passage, question, intent);
+  }
+  async function editPassage(passage: Passage, kind: PassageEdit) {
+    setPassageStatus('');
+    if (kind !== 'highlight') { setEditor({kind, passage}); return; }
+    if (highlightWrite.current?.busy) return;
+    const key = passageKey(passage);
+    const operationId = highlightWrite.current?.key === key ? highlightWrite.current.operationId : crypto.randomUUID();
+    highlightWrite.current = {key, operationId, busy: true};
+    try {
+      await savePassageMark(book.id, passage, operationId);
+      setPassageStatus('Passage highlighted.');
+      void refreshHighlights();
+    } catch { setPassageStatus('Could not save the highlight. Select the passage and try again.'); }
+    finally { highlightWrite.current.busy = false; }
+  }
+  function share() {
+    setSheet('share');
+    if (sharing.canStart && !sharing.busy) {
+      session.flush();
+      void sharing.start();
+    }
+  }
   const openOriginal = () => {
-    if (book.pdf && wide) document.getElementById('reader-original-title')?.focus({preventScroll: true});
+    if (book.pdf && wide) {
+      if (asking) closeAsk();
+      else document.getElementById('reader-original-title')?.focus({preventScroll: true});
+    }
     else if (book.pdf) setSheet('original');
     else visit({sectionId: section.id}, 'original');
   };
+  const conversation = <AskPanel owner={owner} book={book.id} pdf={book.pdf} section={section} index={index}
+    ask={ask} attached={sharing.attached} edit={setEditor}/>;
+  const selectionActions = <>
+    <PassageActions root={session.root} section={section.id} onAsk={askPassage} onEdit={(passage, kind) => {void editPassage(passage, kind);}}/>
+    <div className={passageStatus ? 'reader-passage-notice' : 'sr-only'} role="status">{passageStatus}</div>
+  </>;
 
   const travel = <nav className="reader-travel" aria-label="Section navigation">
         {previous ? <Link to={sectionPath(book.id, {sectionId: previous.id}, layer)} state={{readerFocus: 'heading'}}
@@ -188,6 +265,12 @@ export default function ReadingView(props: Props) {
           }}>{LAYER_TITLE[choice]}</button>)}
       </div>
       <div className="reader-actions">
+        <button type="button" className="reader-icon reader-share-toggle" aria-label="Read with Claude" title="Read with Claude"
+          aria-haspopup="dialog" data-connected={sharing.attached || undefined} onClick={share}>
+          <BookOpen size={18} aria-hidden="true"/>
+        </button>
+        {wide && <button type="button" ref={askRef} className="reader-icon" aria-label="Ask the book" title="Ask the book"
+          aria-expanded={asking} onClick={asking ? closeAsk : openAsk}><SquarePen size={18} aria-hidden="true"/></button>}
         <button type="button" className="reader-icon reader-search-toggle" aria-label="Search book" aria-keyshortcuts="/"
           aria-haspopup="dialog" onClick={() => setSheet('search')}>
           <Search size={18} aria-hidden="true"/>{wide && <><span>Search book</span><kbd aria-hidden="true">/</kbd></>}
@@ -206,14 +289,14 @@ export default function ReadingView(props: Props) {
         <h2 id="reader-contents-title">Contents</h2>{contents}
       </aside>}
       <div ref={session.scroller} className="reader-section-scroll" tabIndex={0} role="region" aria-labelledby="reader-section-title">
-        <article className="reader-section">
+        <article className="reader-section" data-reader-passage={layer} data-reader-page={book.pdf ? page : undefined}>
           <header className="reader-section-heading">
-            {metadata && <p>{metadata}</p>}
+            {metadata && <p data-reader-passage-ignore>{metadata}</p>}
             <h1 id="reader-section-title" tabIndex={-1} ref={headingRef} data-reader-anchor={layer === 'original' ? heading?.id : undefined}>
               {heading && content && !book.pdf ? <ReadingHeading book={book.id} content={content.original} references={content.references}/> : section.title}
             </h1>
           </header>
-          {saveError && <p className="reader-support" role="status">Reading progress could not sync yet.</p>}
+          {saveError && <p className="reader-support" role="status" data-reader-passage-ignore>Reading progress could not sync yet.</p>}
           {error ? <div className="reader-message">
             <p role="status">This section could not be opened.</p>
             <button type="button" className="reader-control" onClick={retry}>Try again</button>
@@ -232,31 +315,42 @@ export default function ReadingView(props: Props) {
             <CitationList book={book} written={written}/>
           </> : <div className="reader-message">
             <p>{LAYER_TITLE[layer]} hasn’t been written for this section yet.</p>
-            <button type="button" className="reader-control" onClick={ask} aria-haspopup="dialog">Ask Claude</button>
+            <button type="button" className="reader-control" onClick={openAsk} aria-haspopup={wide ? undefined : 'dialog'}>Ask Claude</button>
           </div>}
           {!wide && travel}
         </article>
       </div>
-      {wide && <aside className="reader-original-pane" aria-labelledby="reader-original-title">
+      {wide && (asking ? <aside className="reader-ask-aside" aria-labelledby="reader-ask-title">
+        <header><h2 ref={asideTitle} id="reader-ask-title" tabIndex={-1}>Ask Claude</h2>
+          <button type="button" className="reader-icon" onClick={closeAsk} aria-label="Close ask claude"><X size={19} aria-hidden="true"/></button>
+        </header>
+        {conversation}
+      </aside> : <aside className="reader-original-pane" aria-labelledby="reader-original-title">
         <h2 id="reader-original-title" tabIndex={-1}>{book.pdf ? 'Original page' : 'Original'}</h2>
-        <div className="reader-original-body">{original}</div>
-      </aside>}
+        <div className="reader-original-body" data-reader-passage={book.pdf ? undefined : 'original'}>{original}</div>
+      </aside>)}
       {wide && travel}
     </div>
 
     {!wide && <footer className="reader-askbar">
-      <button type="button" className="reader-ask-prompt" onClick={ask} aria-haspopup="dialog">
+      <button type="button" ref={askRef} className="reader-ask-prompt" onClick={openAsk} aria-haspopup="dialog">
         <span aria-hidden="true"/>Ask Claude about this section…
       </button>
-      <button type="button" className="reader-icon reader-ask-icon" onClick={ask} aria-label="Ask Claude" aria-haspopup="dialog">
+      <button type="button" className="reader-icon reader-ask-icon" onClick={openAsk} aria-label="Ask Claude" aria-haspopup="dialog">
         <SquarePen size={17} aria-hidden="true"/>
       </button>
     </footer>}
 
-    {sheet && <ReaderDialog title={{contents: 'Contents', search: 'Search book', bookmark: 'Bookmark', ask: 'Ask Claude', original: 'Original page'}[sheet]}
+    {sheet && !(wide && asking) && <ReaderDialog key={sheet} title={{contents: 'Contents', search: 'Search book', bookmark: 'Bookmark',
+      ask: 'Ask Claude', original: 'Original page', share: 'Read with Claude'}[sheet]}
       onClose={() => setSheet(null)}>
-      {sheet === 'contents' ? contents : sheet === 'original' ? original :
-        <p className="reader-support">{{search: 'Book search is coming soon.', bookmark: 'Reader bookmarks are coming soon.', ask: 'Asking Claude from the reader is coming soon.'}[sheet]}</p>}
+      {sheet === 'contents' ? contents : sheet === 'original' ? <>{original}{selectionActions}</> : sheet === 'ask' ? conversation :
+        sheet === 'share' ? <ReadAlongPanel sharing={sharing} index={index} section={section}/> :
+          <p className="reader-support">{{search: 'Book search is coming soon.', bookmark: 'Reader bookmarks are coming soon.'}[sheet]}</p>}
     </ReaderDialog>}
+    {editor && <ReaderDialog title={editor.kind === 'note' ? 'Note on this passage' : 'Make a card'} onClose={() => setEditor(null)}>
+      <PassageEditor edit={editor} book={book.id} projectSlug={projectSlug} onSave={message => { setEditor(null); setPassageStatus(message); }}/>
+    </ReaderDialog>}
+    {sheet !== 'original' && selectionActions}
   </div>;
 }

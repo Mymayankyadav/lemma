@@ -1,11 +1,12 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState, useSyncExternalStore} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useLocation, useParams} from 'react-router';
-import {authOwner} from '../../../data/authBoundary';
+import {authOwner, onAccountChange} from '../../../data/authBoundary';
 import {readDeviceSession} from '../../../data/deviceSession';
 import {lastReadingPosition, updateBookProgress} from '../shared/access';
 import {indexSections, resolveReadingVisit, type ReadingPosition, type ProgressChange, type ReaderBook} from '../shared/readingModel';
 import {getMode} from '../../../data/mode';
+import {useReadAlong} from '../ask/useReadAlong';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import ReaderFrame from './ReaderFrame';
 import ReadingView from './ReadingView';
@@ -24,7 +25,7 @@ export default function Page() {
   const location = useLocation();
   const demo = getMode() === 'demo';
   const queryClient = useQueryClient();
-  const owner = authOwner() ?? readDeviceSession()?.ownerId ?? null;
+  const owner = useSyncExternalStore(onAccountChange, authOwner, authOwner) ?? readDeviceSession()?.ownerId ?? null;
   const bookKey = useMemo(() => ['reader-book', owner, bookId], [owner, bookId]);
   const bookQuery = useQuery({queryKey: bookKey, queryFn: () => liveReader.book(bookId), enabled: !demo, refetchOnWindowFocus: false});
   const book = bookQuery.data;
@@ -40,15 +41,16 @@ export default function Page() {
   // A saved position should choose the initial bare-route visit only. Autosaving must not move the reader.
   return <ReaderFrame>{demo ? <Empty message="Open your signed-in library to read a book."/> : bookQuery.isError && !book ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
     bookQuery.isPending ? <Empty message="Opening book…"/> :
-    !book ? <Empty message="Book unavailable."/> :
+    !book || !owner ? <Empty message="Book unavailable."/> :
     !book.sections.length ? <Empty message="This book has no reading sections yet."/> :
-    <Visit key={location.key} entry={location.key} book={book} index={index} sectionId={sectionId} query={query}
+    <BookVisit key={owner + '/' + book.id} owner={owner} entry={location.key} book={book} index={index} sectionId={sectionId} query={query}
       focus={(location.state as {readerFocus?: 'layer' | 'heading'} | null)?.readerFocus}
       bookKey={bookKey} queryClient={queryClient}/>}
   </ReaderFrame>;
 }
 
 type VisitProps = {
+  owner: string;
   book: LiveReadingBook;
   entry: string;
   index: ReturnType<typeof indexSections>;
@@ -59,7 +61,14 @@ type VisitProps = {
   queryClient: ReturnType<typeof useQueryClient>;
 };
 
-function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClient}: VisitProps) {
+function BookVisit(props: VisitProps) {
+  const sharing = useReadAlong(props.owner, props.book.id);
+  return <Visit key={props.entry} {...props} sharing={sharing}/>;
+}
+
+function Visit({owner, book, entry, index, sectionId, query, focus, bookKey, queryClient, sharing}: VisitProps & {
+  sharing: ReturnType<typeof useReadAlong>;
+}) {
   // The navigation entry owns the initial position, even as autosaving updates the book cache.
   const [visit] = useState(() => resolveReadingVisit(index, book.position, sectionId, query,
     window.history.state?.readerVisitedTarget === entry));
@@ -87,7 +96,8 @@ function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClien
     queryClient.setQueryData<ReaderBook | null>(bookKey, old => updateBookProgress(old, progress));
   }
   if (!section) return <Empty message="This section is no longer in the book."/>;
-  return <ReadingView book={book} index={index} section={section} layer={visit.layer} content={content.data}
+  return <ReadingView book={book} owner={owner} projectSlug={book.source.projects?.slug} sharing={sharing}
+    index={index} section={section} layer={visit.layer} content={content.data}
     restore={visit.restore} target={visit.anchor} page={visit.page} openPdf={visit.openPdf} focus={focus}
     loadPdf={loadPdf} error={content.isError && !content.data}
     retry={() => {void content.refetch();}} savePosition={savePosition} saveProgress={saveProgress}/>;

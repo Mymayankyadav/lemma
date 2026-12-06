@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { quotedRange, selectedPassage } from '../../../src/features/reader/ask/anchors';
+
+function mount(layer = 'explained', html = '<p>🌱 First uses <em>the same quote</em>.</p><p>Second uses <b>the same quote</b> again.</p>') {
+  const pane = document.createElement('article');
+  pane.dataset.readerPassage = layer;
+  pane.innerHTML = html;
+  const root = document.createElement('div');
+  root.append(pane);
+  return { pane, root };
+}
+
+describe('passage anchors', () => {
+  it('captures only selected text, with Unicode offsets, and restores the right repetition', () => {
+    const { pane, root } = mount();
+    const range = document.createRange();
+    range.selectNodeContents(pane.querySelector('b')!);
+    const capture = selectedPassage(root, range, 'section')!;
+    expect(capture).toMatchObject({ layer: 'explained', sectionId: 'section', anchor: {
+      exact: 'the same quote', prefix: '🌱 First uses the same quote. Second uses', suffix: 'again.', start: 41, end: 55,
+    } });
+    expect(quotedRange(pane, capture.anchor)?.startContainer.parentElement?.tagName).toBe('B');
+  });
+
+  it('spans blocks, omits hidden controls and duplicate TeX, and attaches the physical PDF page', () => {
+    const { pane, root } = mount('original', '<p>A <span class="katex"><span class="katex-mathml"><math><semantics>' +
+      '<mi>x</mi><annotation>x</annotation></semantics></math></span><span class="katex-html">x</span></span></p>' +
+      '<button>Next page</button><p>continues here.</p>');
+    pane.dataset.readerPage = '6';
+    const range = document.createRange();
+    range.selectNodeContents(pane);
+    const capture = selectedPassage(root, range, 'section')!;
+    expect(capture.anchor).toEqual({ exact: 'A x continues here.', prefix: '', suffix: '', page: 6, start: 0, end: 19 });
+    pane.dataset.readerPage = '7';
+    expect(quotedRange(pane, capture.anchor)).toBeNull();
+  });
+
+  it('limits the stored quote and context by Unicode characters', () => {
+    const before = 'p'.repeat(75), excerpt = '🌱'.repeat(550);
+    const { pane, root } = mount('crash', `<p>${before} ${excerpt} after</p>`);
+    const node = pane.querySelector('p')!.firstChild!;
+    const range = document.createRange();
+    range.setStart(node, before.length + 1);
+    range.setEnd(node, before.length + 1 + excerpt.length);
+    expect(selectedPassage(root, range, 'section')?.anchor).toEqual({
+      exact: '🌱'.repeat(500), prefix: 'p'.repeat(63), suffix: '🌱'.repeat(50) + ' after', start: 76, end: 576,
+    });
+  });
+
+  it('rejects a selection crossing layer panes and restores moved, uniquely contextual text', () => {
+    const { pane, root } = mount();
+    const original = mount('original', '<p>More words.</p>').pane;
+    root.append(original);
+    const range = document.createRange();
+    range.setStart(pane.querySelector('b')!.firstChild!, 0);
+    range.setEnd(original.querySelector('p')!.firstChild!, 5);
+    expect(selectedPassage(root, range, 'section')).toBeNull();
+    range.selectNodeContents(pane.querySelector('b')!);
+    const { anchor } = selectedPassage(root, range, 'section')!;
+    pane.prepend(document.createTextNode('New words. '));
+    expect(quotedRange(pane, anchor)?.startContainer.parentElement?.tagName).toBe('B');
+  });
+});
