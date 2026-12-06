@@ -39,7 +39,7 @@ function bookRows(sections: ReaderSection[]) {
   return rows;
 }
 
-export async function readerFixture() {
+export async function readerFixture({localFigureAnchor = false}: {localFigureAnchor?: boolean} = {}) {
   const parsed = await article;
   const sections = bookRows(parsed.sections);
   const winding = sections.find(row => row.anchor === 'sec:winding')!;
@@ -56,12 +56,13 @@ export async function readerFixture() {
   const positionHistory = new Map<string, string>();
   let commandCount = 0;
   const receipts = new Map<string, unknown>();
+  const figureHeading = 'Moving the origin between the loops';
   const explained = {
     id: uuid(61), source_id: sourceId.latex, section_id: winding.id, layer: 'explained',
     body: [
       'Think of the winding number as ${n(\\gamma,z_0)}$ full turns.',
       'Stand at $z_0$ and watch a point move along the loop. Each small change in angle adds to the count.',
-      'Moving the origin between the loops',
+      localFigureAnchor ? '## ' + figureHeading : figureHeading,
       'A small move inside one region leaves the number unchanged. The count can change when the point crosses the curve.[^intuition]',
       '[^intuition]: This explanation uses the continuous choice of an angle along the curve.',
     ].join('\n\n'),
@@ -70,7 +71,9 @@ export async function readerFixture() {
   };
   const figure = {
     id: uuid(63), source_id: sourceId.latex, section_id: winding.id, version: 1, spec: plot,
-    caption: '', author: 'claude', anchor: {exact: 'Moving the origin between the loops', prefix: '', suffix: ''},
+    caption: '', author: 'claude', anchor: {
+      exact: localFigureAnchor ? '#moving-the-origin-between-the-loops' : figureHeading, prefix: '', suffix: '',
+    },
   };
 
   async function install(page: Page) {

@@ -1,4 +1,4 @@
-import {matchingQuoteOffsets, quoteMatch} from './readingContent';
+import {matchingQuoteOffsets} from './readingContent';
 import type {ReadingAnchor} from './readingModel';
 
 export const READING_IDLE_MS = 60_000;
@@ -10,18 +10,34 @@ const blockSelector = '[data-reader-block]';
 
 const visibleBlocks = (scroller: HTMLElement) => [...scroller.querySelectorAll<HTMLElement>(blockSelector)]
   .filter(element => element.getClientRects().length > 0);
-// Text content stays available before a proof or another disclosure is opened.
-const blockText = (block: HTMLElement) => (block.textContent ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+const collapsedSpaces = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ');
+const blockText = (block: HTMLElement) => collapsedSpaces(block.textContent ?? '').trim();
 
-function revealSavedProof(block: HTMLElement, quote: NonNullable<ReadingAnchor['quote']>) {
-  const phrase = {...quote, prefix: '', suffix: ''};
-  for (const proof of block.querySelectorAll<HTMLDetailsElement>('details:not([open])')) {
-    const summary = proof.querySelector('summary');
-    if (quoteMatch(blockText(proof), phrase) >= 0 && (!summary || quoteMatch(blockText(summary), phrase) < 0)) {
-      proof.open = true;
-    }
+type ClosedProof = {proof: HTMLDetailsElement; start: number; end: number};
+
+// Keep offsets in the full text so they work whether a proof is open or closed.
+function closedProofRanges(block: HTMLElement, length: number) {
+  const closed = block.querySelectorAll<HTMLDetailsElement>('details:not([open])');
+  const ranges: ClosedProof[] = [];
+  if (!closed.length) return ranges;
+  const prefix = block.ownerDocument.createRange();
+  prefix.selectNodeContents(block);
+  const offset = () => Math.min(length, Array.from(collapsedSpaces(prefix.toString()).trimStart()).length);
+  for (const proof of closed) {
+    const summary = proof.querySelector(':scope > summary');
+    if (summary) prefix.setEndAfter(summary);
+    else prefix.setEndBefore(proof);
+    const start = offset();
+    if (start < (ranges.at(-1)?.end ?? 0)) continue;
+    prefix.setEndAfter(proof);
+    const end = offset();
+    if (start < end) ranges.push({proof, start, end});
   }
+  return ranges;
 }
+
+const visibleLength = (length: number, closed: ClosedProof[]) =>
+  closed.reduce((remaining, {start, end}) => remaining - (end - start), length);
 
 /** Record a local block position and a quote that can be restored on a different viewport. */
 export function captureReadingAnchor(scroller: HTMLElement, page?: number): ReadingAnchor {
@@ -39,13 +55,21 @@ export function captureReadingAnchor(scroller: HTMLElement, page?: number): Read
   };
   if (block && scroller.scrollTop > 1) {
     const text = Array.from(blockText(block));
-    const local = Math.min(Math.max(0, text.length - 1), Math.floor(fraction(offset) * text.length));
-    const snippet = text.slice(local, local + 64);
+    const closed = closedProofRanges(block, text.length);
+    const length = visibleLength(text.length, closed);
+    let local = Math.min(Math.max(0, length - 1), Math.floor(fraction(offset) * length));
+    let runStart = 0, runEnd = text.length;
+    for (const {start, end} of closed) {
+      if (local < start) { runEnd = start; break; }
+      local += end - start;
+      runStart = end;
+    }
+    const snippetEnd = Math.min(runEnd, local + 64);
     const before = blocks.slice(0, index < 0 ? blocks.length - 1 : index);
     const start = before.reduce((sum, row) => sum + Array.from(blockText(row)).length + 1, local);
     anchor.quote = {
-      exact: snippet.join(''), prefix: text.slice(Math.max(0, local - 24), local).join(''),
-      suffix: text.slice(local + 64, local + 88).join(''), start, end: start + snippet.length,
+      exact: text.slice(local, snippetEnd).join(''), prefix: text.slice(Math.max(runStart, local - 24), local).join(''),
+      suffix: text.slice(snippetEnd, Math.min(runEnd, snippetEnd + 24)).join(''), start, end: start + snippetEnd - local,
       ...(page ? {page} : {}),
     };
   }
@@ -68,27 +92,26 @@ export function scrollToReadingTarget(scroller: HTMLElement, target: string) {
   return true;
 }
 
-type BlockPosition = {block: HTMLElement; relative: number};
+type QuotePosition = {block: HTMLElement; local: number; length: number};
 
 function locateReadingQuote(blocks: HTMLElement[], quote: NonNullable<ReadingAnchor['quote']>) {
-  let nearest: BlockPosition | undefined, byOffset: BlockPosition | undefined;
+  let nearest: QuotePosition | undefined, byOffset: QuotePosition | undefined;
   let nearestDistance = Infinity;
   let start = 0;
   for (const block of blocks) {
     const text = blockText(block);
     const length = Array.from(text).length;
-    const divisor = Math.max(1, length);
     if (quote.start !== undefined && quote.start >= start && quote.start <= start + length) {
-      byOffset = {block, relative: (quote.start - start) / divisor};
+      byOffset = {block, local: quote.start - start, length};
     }
     let local = 0, previous = 0;
     for (const index of matchingQuoteOffsets(text, quote)) {
       local += Array.from(text.slice(previous, index)).length;
       previous = index;
       const distance = quote.start === undefined ? 0 : Math.abs(start + local - quote.start);
-      if (distance === 0) return {block, relative: local / divisor};
+      if (distance === 0) return {block, local, length};
       if (distance < nearestDistance) {
-        nearest = {block, relative: local / divisor};
+        nearest = {block, local, length};
         nearestDistance = distance;
       }
     }
@@ -97,15 +120,28 @@ function locateReadingQuote(blocks: HTMLElement[], quote: NonNullable<ReadingAnc
   return nearest ?? byOffset;
 }
 
+function revealQuote({block, local, length}: QuotePosition) {
+  let closed = closedProofRanges(block, length);
+  let hidden = closed.find(({start, end}) => local >= start && local < end);
+  while (hidden) {
+    hidden.proof.open = true;
+    closed = closedProofRanges(block, length);
+    hidden = closed.find(({start, end}) => local >= start && local < end);
+  }
+  const before = closed.filter(({end}) => end <= local);
+  return {block, relative: visibleLength(local, before) / Math.max(1, visibleLength(length, closed))};
+}
+
 export function restoreReadingAnchor(scroller: HTMLElement, anchor: ReadingAnchor) {
   const blocks = visibleBlocks(scroller);
   const exactBlock = anchor.block ? blocks.find(element => element.dataset.readerBlock === anchor.block) : undefined;
-  const quote = anchor.quote;
-  const match = exactBlock && anchor.fraction > 0 && anchor.fraction < 1 && anchor.offset >= 0
+  const local = exactBlock && anchor.fraction > 0 && anchor.fraction < 1 && anchor.offset >= 0
     ? {block: exactBlock, relative: anchor.offset}
-    : quote ? locateReadingQuote(blocks, quote) : undefined;
+    : undefined;
+  const quote = anchor.quote && (!local || local.block.querySelector('details'))
+    ? locateReadingQuote(blocks, anchor.quote) : undefined;
+  const match = quote ? revealQuote(quote) : local;
   if (match) {
-    if (quote?.exact) revealSavedProof(match.block, quote);
     const bounds = match.block.getBoundingClientRect();
     scroller.scrollTop += bounds.top - scroller.getBoundingClientRect().top + bounds.height * match.relative;
   } else {

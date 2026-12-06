@@ -24,7 +24,7 @@ for (const mode of modes) test.describe(mode.name, () => {
   test.use({viewport: mode.viewport, hasTouch: mode.hasTouch, serviceWorkers: 'block', deviceScaleFactor: 1});
 
   test('reads a LaTeX book, follows references, opens an original PDF and resumes', async ({page, browser, baseURL}) => {
-    const fixture = await readerFixture();
+    const fixture = await readerFixture({localFigureAnchor: true});
     await fixture.install(page);
     await page.goto(readerUrl(fixture.ids.latex));
     await expect(page.getByRole('heading', {level: 1, name: 'The winding number'})).toBeVisible();
@@ -58,7 +58,8 @@ for (const mode of modes) test.describe(mode.name, () => {
     await expect(layer(page, 'Explained')).toHaveAttribute('aria-pressed', 'true');
     await expect(section(page).getByText(/Written by Claude/)).toContainText(/2026/);
     await expect(section(page).locator('.reader-attribution time')).toHaveAttribute('datetime', '2026-12-05T10:00:00.000Z');
-    const plot = section(page).getByRole('img', {name: 'The winding number'});
+    const figureHeading = section(page).getByRole('heading', {name: 'Moving the origin between the loops', exact: true});
+    const plot = figureHeading.locator('..').getByRole('img', {name: 'The winding number'});
     await expect(plot).toBeVisible();
     await click(section(page).getByRole('button', {name: 'Outside'}));
     await expect(section(page).getByRole('button', {name: 'Outside'})).toHaveAttribute('aria-pressed', 'true');

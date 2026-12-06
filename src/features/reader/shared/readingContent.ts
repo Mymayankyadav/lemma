@@ -100,13 +100,9 @@ export function matchingQuoteOffsets(text: string, quote: ReaderQuoteAnchor) {
   return quoteOffsets(normalized(text), normalizedQuote(quote));
 }
 
-export function quoteMatch(text: string, quote: ReaderQuoteAnchor) {
-  return matchingQuoteOffsets(text, quote).next().value ?? -1;
-}
-
 export function placeFigures(
   blocks: ReaderBlock[], figures: ReaderFigure[], references: ReadonlyMap<string, ReadingTarget>,
-  sectionId: string, includeUnplaced: boolean,
+  sectionId: string, includeUnplaced: boolean, localReferences?: ReadonlyMap<string, ReadingTarget>,
 ) {
   const anchored = new Map<string, ReaderFigure[]>();
   const unplacedFigures: ReaderFigure[] = [];
@@ -136,7 +132,7 @@ export function placeFigures(
   const sectionText = spans.map(span => span.text).join(' ');
   for (const figure of figures) {
     const {exact: hint, start, end, page} = figure.anchor;
-    const target = resolveTarget(references, hint);
+    const target = (localReferences && resolveTarget(localReferences, hint)) ?? resolveTarget(references, hint);
     const labeled = target?.sectionId === sectionId ? target.anchor : undefined;
     const onPage = (block?: ReaderBlock): block is ReaderBlock => !!block && (!page || !block.page || block.page === page);
     const labelBlock = labeled ? byId.get(labeled) : undefined;

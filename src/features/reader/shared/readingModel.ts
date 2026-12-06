@@ -98,7 +98,7 @@ export function indexSections(sections: readonly ReadingSection[]) {
   // Old or partial structures can contain a cycle. Keep their sections reachable.
   walk(byOrder);
   const chapters = ordered.filter(({section}) => textSections.has(section.kind));
-  return {byId, byAnchor, contents: chapters.length ? chapters : ordered};
+  return {byId, byAnchor, ordered, contents: chapters.length ? chapters : ordered};
 }
 
 export type SectionIndex = ReturnType<typeof indexSections>;
@@ -141,8 +141,14 @@ export function sectionPath(book: string, target: ReadingTarget, layer?: Reading
 
 export function siblingSections(index: SectionIndex, section: ReadingSection) {
   const position = index.contents.findIndex(entry => entry.section.id === section.id);
-  if (position < 0) return {previous: undefined, next: undefined};
-  return {previous: index.contents[position - 1]?.section, next: index.contents[position + 1]?.section};
+  if (position >= 0) return {previous: index.contents[position - 1]?.section, next: index.contents[position + 1]?.section};
+  const inBook = index.ordered.findIndex(entry => entry.section.id === section.id);
+  if (inBook < 0) return {previous: undefined, next: undefined};
+  const readable = new Set(index.contents.map(entry => entry.section.id));
+  return {
+    previous: index.ordered.slice(0, inBook).reverse().find(entry => readable.has(entry.section.id))?.section,
+    next: index.ordered.slice(inBook + 1).find(entry => readable.has(entry.section.id))?.section,
+  };
 }
 
 export function chapterFor(index: SectionIndex, section: ReadingSection) {

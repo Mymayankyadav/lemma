@@ -3,7 +3,7 @@ import {readerLayout, resolveReadingVisit, indexSections, siblingSections, apply
 import {captureReadingAnchor, readingClock, restoreReadingAnchor, READING_IDLE_MS} from '../../../src/features/reader/shared/readingPosition';
 import {readingWriteQueue} from '../../../src/features/reader/shared/positionCache';
 import {safeBookSvg} from '../../../src/features/reader/shared/readingAssets';
-import {locationTarget, placeFigures, quoteMatch} from '../../../src/features/reader/shared/readingContent';
+import {locationTarget, matchingQuoteOffsets, placeFigures} from '../../../src/features/reader/shared/readingContent';
 import type {ReaderBlock} from '../../../src/reader/doc';
 
 const ch: ReadingSection = {id: 'chapter', parentId: null, ord: 0, title: 'Complex Analysis', kind: 'chapter', minutes: {}};
@@ -19,6 +19,16 @@ describe('reading layout and routing', () => {
     const index = indexSections([next, first, ch]);
     expect(index.contents.map(row => [row.section.id, row.depth])).toEqual([['chapter', 0], ['first', 1], ['next', 1]]);
     expect(siblingSections(index, first)).toEqual({previous: ch, next});
+  });
+
+  it('finds navigation neighbors for a directly opened theorem outside the contents list', () => {
+    const theorem: ReadingSection = {id: 'lemma', parentId: first.id, ord: 2, title: 'The theorem', kind: 'theorem', minutes: {}};
+    const after = {...next, ord: 3};
+    const index = indexSections([after, theorem, first, ch]);
+    const visit = resolveReadingVisit(index, null, theorem.id, new URLSearchParams());
+    expect(visit.section).toBe(theorem);
+    expect(index.contents.map(({section}) => section.id)).toEqual([ch.id, first.id, after.id]);
+    expect(siblingSections(index, theorem)).toEqual({previous: first, next: after});
   });
 
   it('restores a saved layer and position while direct links choose their original section and anchor', () => {
@@ -79,7 +89,7 @@ describe('reading progress and position writes', () => {
 
   it('uses quote context to place the figure beside the matching paragraph', () => {
     const quote = {exact: 'the loop', prefix: 'Outside', suffix: 'the count is zero'};
-    expect(quoteMatch('Inside the loop the count is one. Outside the loop the count is zero.', quote)).toBe(42);
+    expect([...matchingQuoteOffsets('Inside the loop the count is one. Outside the loop the count is zero.', quote)]).toEqual([42]);
     const block = {id: 'p', type: 'paragraph' as const, content: [{type: 'text' as const, text: 'Outside the loop the count is zero'}]};
     const figure = {id: 'plot', source_id: 'book', section_id: 'first', version: 1,
       author: 'claude' as const, spec: {}, caption: '', anchor: quote};
@@ -249,6 +259,26 @@ it('reopens a proof when the saved quote is inside its collapsed body', () => {
   });
   expect(scroller.querySelector('details')?.open).toBe(true);
   expect(scroller.scrollTop).toBeGreaterThan(120);
+});
+
+it('resumes the visible conclusion without opening a long collapsed proof', () => {
+  const scroller = document.createElement('div');
+  scroller.innerHTML = '<div data-reader-block="theorem"><p>The theorem.</p><details><summary>Proof</summary>' +
+    '<p>' + 'A hidden argument. '.repeat(100) + '</p></details><p>The conclusion stays visible.</p></div>';
+  const block = scroller.firstElementChild!;
+  const proof = block.querySelector('details')!;
+  vi.spyOn(block, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+  vi.spyOn(block, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, -scroller.scrollTop, 300, proof.open ? 4000 : 300));
+  scroller.scrollTop = 180;
+  const {quote} = captureReadingAnchor(scroller);
+  expect(quote?.exact).toContain('stays visible');
+  expect(quote?.start).toBeGreaterThan(1000);
+
+  scroller.scrollTop = 0;
+  restoreReadingAnchor(scroller, {block: null, offset: 0, fraction: 0, quote});
+  expect(proof.open).toBe(false);
+  expect(scroller.scrollTop).toBeGreaterThan(170);
+  expect(scroller.scrollTop).toBeLessThanOrEqual(180);
 });
 
 it('restores a saved Unicode offset among identical quotes in the same paragraph', () => {

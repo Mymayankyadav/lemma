@@ -168,13 +168,14 @@ async function writtenLayer(
     row.author === 'claude' && row.handoff_id ? journalDate(owner, 'reader_layers', row, row.handoff_id) : null,
   ]);
   const blocks = documentBlocks(doc);
+  const localReferences = localDocumentReferences(doc, section.id);
   return {
-    blocks, macros: original.macros, assets: original.assets, localReferences: localDocumentReferences(doc, section.id), claude: row.author === 'claude', writtenAt, stale: row.stale,
+    blocks, macros: original.macros, assets: original.assets, localReferences, claude: row.author === 'claude', writtenAt, stale: row.stale,
     citations: row.refs.flatMap(ref => {
       const citation = ref.kind === 'page' ? pdfCitation(ref.page, section, book) : sectionCitation(ref.section_id, book);
       return citation ? [citation] : [];
     }),
-    ...placeFigures(blocks, figures, references.names, section.id, false),
+    ...placeFigures(blocks, figures, references.names, section.id, false, localReferences.names),
   };
 }
 
@@ -236,10 +237,10 @@ export const liveReader = {
     const fallback = !indexed?.originals.has(section.id) && row?.body ? await markdown(row.body) : null;
     const blocks = indexed?.originals.get(section.id)?.blocks ?? (fallback ? documentBlocks(fallback) : []);
     const references = bookReferences(book.sections, indexed);
+    const localReferences = fallback ? localDocumentReferences(fallback, section.id) : undefined;
     const original: ReadingBlocksContent = {
-      blocks, macros: indexed?.document.macros ?? {}, assets: indexed?.document.assets ?? {},
-      localReferences: fallback ? localDocumentReferences(fallback, section.id) : undefined,
-      ...placeFigures(blocks, figures, references.names, section.id, true),
+      blocks, macros: indexed?.document.macros ?? {}, assets: indexed?.document.assets ?? {}, localReferences,
+      ...placeFigures(blocks, figures, references.names, section.id, true, localReferences?.names),
     };
     const written = await Promise.all(layers.filter(layer => !layer.cleared).map(async row =>
       [row.layer, await writtenLayer(row, book, section, identity.owner, original, references, figures)] as const));
