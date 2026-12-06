@@ -335,8 +335,10 @@
   color: var(--v7-role-text-on-action);
 }
 
-.reader-frame button.reader-plan-primary:enabled:hover {
-  background: var(--v7-role-action-hover);
+@media (hover: hover) {
+  .reader-frame button.reader-plan-primary:enabled:hover {
+    background: var(--v7-role-action-hover);
+  }
 }
 
 .reader-plan-footer .reader-plan-primary {

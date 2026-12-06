@@ -4,7 +4,7 @@ import {openReaderDb, question, readerCommand, readerVersion, section} from './f
 const f = await openReaderDb();
 try {
   const {owner, book} = await f.student('plan-reading');
-  const first = section({title: 'Definitions', ord: 0});
+  const first = section({id: 'abcdef00-0000-4000-8000-000000000001', title: 'Definitions', ord: 0});
   const second = section({title: 'Example', ord: 1});
   const unrelated = section({title: 'Appendix', ord: 2});
   const group = {id: 'group', title: 'Read the example', section_ids: [first.id, second.id], minutes: 20, state: 'doing'};
@@ -35,8 +35,8 @@ try {
   const firstWrite = await update(readerVersion(plan), [{...group, read_sections: [readFirst]}, review]);
   assert.deepEqual(await blocks(), [{...group, read_sections: [readFirst]}, review]);
 
-  // An earlier app version can reschedule a retained block without clearing its evidence.
-  const olderClientGroup = {...group, minutes: 19};
+  // An earlier client can reschedule a retained block using any accepted UUID casing.
+  const olderClientGroup = {...group, section_ids: [first.id.toUpperCase(), second.id], minutes: 19};
   const rescheduled = await update(readerVersion(firstWrite), [olderClientGroup, review]);
   const partiallyRead = [{...olderClientGroup, read_sections: [readFirst]}, review];
   assert.deepEqual(await blocks(), partiallyRead);
@@ -57,6 +57,7 @@ try {
   assert.deepEqual(await blocks(), finished);
 
   for (const read_sections of [null, readFirst, [readFirst, readFirst],
+    [readFirst, {...readFirst, section_id: first.id.toUpperCase()}],
     [{...readFirst, layer: 'other'}], [{...readFirst, section_id: unrelated.id}], [{...readFirst, note: 'unexpected'}]]) {
     await assert.rejects(update(readerVersion(receipt), [{...group, read_sections}, review]), {code: '22023'});
   }

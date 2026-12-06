@@ -59,6 +59,18 @@ async function all<T>(identity: PlanIdentity, read: (request: ReaderPageRequest)
   return rows;
 }
 
+async function loadPlans(identity: PlanIdentity, bookId: string) {
+  const plans = await all(identity, request => reader.listPlans(bookId, request));
+  // Section references are UUIDs stored in JSON. Match the casing returned by the section rows.
+  return plans.map(plan => ({...plan, blocks: plan.blocks.map(block => ({
+    ...block,
+    section_ids: block.section_ids.map(id => id.toLowerCase()),
+    ...(block.read_sections && {read_sections: block.read_sections.map(entry => ({
+      ...entry, section_id: entry.section_id.toLowerCase(),
+    }))}),
+  }))}));
+}
+
 export async function loadCrashPlanData(book: LiveReadingBook) {
   const identity = account(book.ownerId);
   await resumeCrashPlanReading(book.id);
@@ -71,7 +83,7 @@ export async function loadCrashPlanData(book: LiveReadingBook) {
   if (!openedBook) throw new Error('This book is no longer available.');
   const [rows, plans, initialChecks, progress, exams] = await Promise.all([
     all(identity, request => reader.listSections(book.id, request)),
-    all(identity, request => reader.listPlans(book.id, request)),
+    loadPlans(identity, book.id),
     all(identity, request => reader.listChecks(book.id, request)),
     all(identity, request => reader.listProgress(book.id, request)),
     getExamApi().read(metadata.project_id, openedBook.source.projects?.slug ?? ''),
@@ -290,7 +302,7 @@ function scopedPlanProgress(identity: ReadingIdentity, bookId: string, plans: Re
 
 export async function canFinishCrashPlanSection(bookId: string, planId: string, blockId: string | null, sectionId: string, owner?: string) {
   const identity = account(owner);
-  const plans = await all(identity, request => reader.listPlans(bookId, request));
+  const plans = await loadPlans(identity, bookId);
   identity.verify();
   const plan = plans.find(row => row.id === planId);
   const replacements = plan ? savedReplacements(identity, plan) : [];
@@ -335,7 +347,7 @@ export async function saveCrashPlanReading(bookId: string, planId: string | null
       await recoverReadingUpdate(issued);
       continue;
     }
-    const plans = await all(identity, request => reader.listPlans(bookId, request));
+    const plans = await loadPlans(identity, bookId);
     identity.verify();
     const plan = plans.find(row => row.id === planId);
     const replacements = plan ? savedReplacements(identity, plan) : [];
@@ -432,7 +444,7 @@ export function pendingCrashPlanSave(bookId: string) {
       // The exact replay receipt confirms the replacement even if other blocks have since changed.
       for (const replacement of replacements) sharedReading.confirm(identity.owner, bookId, replacement);
     }
-    const plans = await all(identity, request => reader.listPlans(bookId, request));
+    const plans = await loadPlans(identity, bookId);
     const plan = plans.find(row => row.id === saved.id);
     if (!plan) throw new LemmaError('not_found', 'This plan is no longer available. Build a new plan.');
     return plan;

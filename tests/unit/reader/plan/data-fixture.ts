@@ -297,6 +297,45 @@ export function registerPlanDataCases(test: (name: string, run: () => Promise<vo
     assert.equal(await data.canFinishCrashPlanSection(bookId, planId, blockA, sectionA), true);
   });
 
+  test('loads and finishes a legacy group with mixed-case section UUIDs', async () => {
+    const {model} = setup();
+    const {state} = model;
+    const firstId = 'abcdef00-0000-4000-8000-000000000001';
+    const legacyId = firstId.toUpperCase();
+    const legacyBlockId = 'Legacy Block';
+    state.sections = [section(firstId, 'First'), section(sectionB, 'Second', {ord: 2})];
+    state.plans[0].blocks = [{...block(legacyBlockId, legacyId, 'doing'), section_ids: [legacyId, sectionB],
+      read_sections: [{section_id: legacyId, layer: 'original'}]}];
+    await model.liveReader.saveProgress(bookId, {sectionId: firstId, layer: 'original', seconds: 60, finished: true});
+
+    const opened = await data.loadCrashPlanData(model.cached);
+    assert.deepEqual(opened.plans[0].blocks[0].section_ids, [firstId, sectionB]);
+    assert.deepEqual(opened.planProgress.map(entry => [entry.blockId, entry.sectionId, entry.state]), [[legacyBlockId, firstId, 'done']]);
+    assert.equal(await data.canFinishCrashPlanSection(bookId, planId, legacyBlockId, firstId), false);
+
+    await finish(model, sectionB, legacyBlockId);
+    assert.equal(state.plans[0].blocks[0].id, legacyBlockId);
+    assert.equal(state.plans[0].blocks[0].state, 'done');
+    assert.deepEqual(state.plans[0].blocks[0].read_sections?.map(row => row.section_id), [firstId, sectionB]);
+  });
+
+  test('a quick-check paragraph opens from a plan with a legacy section UUID', async () => {
+    const {model} = setup();
+    const sectionId = 'abcdef00-0000-4000-8000-000000000001';
+    const checkId = id(41);
+    model.cached.sections = model.cached.sections.map(row => ({...row, id: sectionId}));
+    model.state.sections = [section(sectionId, 'A useful fact.')];
+    model.state.plans[0].blocks = [{...block(blockA, sectionId.toUpperCase()), check_id: checkId}];
+    model.state.checks = [{id: checkId, source_id: bookId, plan_id: planId, block_id: blockA, section_id: null, version: 1,
+      questions: [{id: 'proof', kind: 'short', prompt: 'Which fact?', options: [], answer: 'A',
+        explanation: 'Use this paragraph.', anchor: {exact: 'A useful fact.', prefix: '', suffix: ''}}]}];
+
+    const target = await resolvePlanParagraph(model.cached, {planId, blockId: blockA, checkId, questionId: 'proof'});
+    assert.ok(target);
+    assert.equal(target.sectionId, sectionId);
+    assert.equal(target.query.get('anchor'), 'block-1');
+  });
+
   test('binds Next reading to the resolved plan block so an old URL cannot finish a later review', async () => {
     const {model, session} = setup();
     const {state} = model;

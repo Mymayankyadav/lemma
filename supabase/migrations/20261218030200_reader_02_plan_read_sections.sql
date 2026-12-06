@@ -30,11 +30,12 @@ begin
         select 1 from jsonb_array_elements(read_sections) as x(evidence)
         where not public.reader_object(evidence, array['section_id','layer'], array['section_id','layer'])
           or not public.reader_text(evidence->'section_id', 1)
-          or not (section_ids ? (evidence->>'section_id'))
+          or not exists (select 1 from jsonb_array_elements_text(section_ids) as ids(section_id)
+            where lower(ids.section_id) = lower(evidence->>'section_id'))
           or coalesce(evidence->>'layer', '') not in ('original','explained','crash')
       ) or exists (
         select 1 from jsonb_array_elements(read_sections) as x(evidence)
-        group by evidence->>'section_id', evidence->>'layer'
+        group by lower(evidence->>'section_id'), evidence->>'layer'
         having count(*) > 1
       ) then return false; end if;
     end if;
@@ -75,7 +76,8 @@ begin
       else jsonb_build_object('read_sections', coalesce((
         select jsonb_agg(saved.evidence order by saved.ord)
         from jsonb_array_elements(previous.block->'read_sections') with ordinality as saved(evidence,ord)
-        where (b.block->'section_ids') ? (saved.evidence->>'section_id')
+        where exists (select 1 from jsonb_array_elements_text(b.block->'section_ids') as ids(section_id)
+          where lower(ids.section_id) = lower(saved.evidence->>'section_id'))
       ), '[]'::jsonb))
     end order by b.ord)
     into normalized

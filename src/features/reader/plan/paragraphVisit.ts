@@ -40,7 +40,8 @@ export async function resolvePlanParagraph(book: LiveReadingBook, {planId, block
   const question = check?.questions.find(question => question.id === questionId);
   if (!block || !question || check?.plan_id !== planId || check?.block_id !== blockId) return null;
 
-  const sections = book.sections.filter(section => block.section_ids.includes(section.id));
+  const sectionIds = block.section_ids.map(id => id.toLowerCase());
+  const sections = book.sections.filter(section => sectionIds.includes(section.id));
   const documents: Awaited<ReturnType<typeof readCheckedSection>>[] = [];
   for (let start = 0; start < sections.length; start += 8) {
     documents.push(...await Promise.all(sections.slice(start, start + 8).map(section => readCheckedSection(book, section))));
@@ -49,7 +50,7 @@ export async function resolvePlanParagraph(book: LiveReadingBook, {planId, block
     const blocks = content[layer]?.blocks;
     return blocks ? [{sectionId: section.id, layer, blocks, source: source[layer]}] : [];
   }));
-  const first = documents.find(document => document.section.id === block.section_ids[0]);
+  const first = documents.find(document => document.section.id === sectionIds[0]);
   const preferred = first ? planReadingLayer({...first.section, availableLayers: READER_LAYERS.filter(layer => !!first.content[layer])})?.layer : undefined;
   const link = makeCheckParagraphLinks(book.id, sources, preferred)(question);
   if (!link) return null;
