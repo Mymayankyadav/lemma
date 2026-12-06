@@ -104,12 +104,12 @@ export default function ReadingView(props: Props) {
 
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
-      if (sheet || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      if ((sheet && sheet !== 'original') || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
       const focused = event.target instanceof Element ? event.target : null;
-      if (focused?.closest('input,textarea,select,[contenteditable],dialog,.reader-figure,.reader-pdf,[data-math-scroll]')) return;
-      if (window.getSelection()?.isCollapsed === false) return;
+      if (focused?.closest('input,textarea,select,[contenteditable]') || (sheet !== 'original' && focused?.closest('dialog'))) return;
       const key = event.key.toLowerCase();
       if (key === 'arrowleft' || key === 'arrowright') {
+        if (sheet || focused?.closest('.reader-figure,.reader-pdf,[data-math-scroll]') || window.getSelection()?.isCollapsed === false) return;
         const scrollArea = focused?.closest('.reader-table,.reader-code');
         if (scrollArea && scrollArea.scrollWidth > scrollArea.clientWidth) return;
       }
@@ -261,7 +261,7 @@ export default function ReadingView(props: Props) {
       </button>
     </footer>}
 
-    {sheet && <ReaderDialog title={{contents: 'Contents', search: 'Search book', bookmark: 'Bookmark', ask: 'Ask Claude', original: 'Original page'}[sheet]}
+    {sheet && <ReaderDialog key={sheet} title={{contents: 'Contents', search: 'Search book', bookmark: 'Bookmark', ask: 'Ask Claude', original: 'Original page'}[sheet]}
       onClose={() => setSheet(null)}>
       {sheet === 'contents' ? contents : sheet === 'original' ? original :
         <p className="reader-support">{{search: 'Book search is coming soon.', bookmark: 'Reader bookmarks are coming soon.', ask: 'Asking Claude from the reader is coming soon.'}[sheet]}</p>}

@@ -1,9 +1,14 @@
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {MemoryRouter} from 'react-router';
 import {expect, it, vi} from 'vitest';
 import type {ReaderSection as StoredSection} from '../../../src/data/reader';
 import {parseReaderDocument, type ReaderSection} from '../../../src/reader/doc';
-import {splitTextSource, type TextKind} from '../../../src/pdf/text-source';
+import {MAX_PAGE_CHARS, splitTextSource, type TextKind} from '../../../src/pdf/text-source';
+import {ReadingBlocks} from '../../../src/features/reader/read/ReadingBlocks';
 import {textParts} from '../../../src/features/reader/shared/readingContent';
 import {indexSections, resolveReadingVisit, sectionPath} from '../../../src/features/reader/shared/readingModel';
+import {scrollToReadingTarget} from '../../../src/features/reader/shared/readingPosition';
 
 const fixture = vi.hoisted(() => ({
   filename: '', source: {} as ReturnType<typeof splitTextSource>, sections: [] as StoredSection[],
@@ -40,7 +45,7 @@ vi.mock('../../../src/data/live/client', () => ({liveClient: () => ({from: (tabl
 async function openSource(id: string, text: string, kind: TextKind = 'md') {
   fixture.filename = 'source.' + kind;
   fixture.source = splitTextSource(text, kind);
-  const document = await parseReaderDocument(new File([fixture.source.pages.map(page => page.body).join('\n\n')], fixture.filename));
+  const document = await parseReaderDocument(new File([text], fixture.filename));
   fixture.sections = [];
   const walk = (sections: ReaderSection[], parent: string | null) => {
     for (const section of sections) {
@@ -102,4 +107,66 @@ it('maps a LaTeX continuation inside a subsection to that subsection’s full-do
   const original = (await liveReader.section(book, inside)).original;
   expect([...textParts(original.blocks)].find(part => part.block.id === citation.anchor)?.text.trim())
     .toBe(continuation.body.split('\n\n')[0].trim());
+});
+
+const image = '![](https://example.invalid/diagram.png)';
+
+it.each([
+  {name: 'image-only source', text: image, firstPage: true},
+  {name: 'image-led continuation', text: '# Diagrams\n\n' + 'x'.repeat(5994) + '\n\n' + image +
+    '\n\n' + 'The diagram shows a cycle. '.repeat(100), firstPage: false},
+])('cites and focuses the Original figure for an $name', async ({name, text, firstPage}) => {
+  const {book, layer, liveReader} = await openSource(name, text);
+  const page = fixture.source.pages.find(page => page.body.startsWith(image));
+  expect(page).toBeDefined();
+  expect(page?.page === 1).toBe(firstPage);
+  const current = book.sections[0];
+  const {original, references} = await liveReader.section(book, current);
+  const figure = original.blocks.find(block => block.type === 'figure');
+  expect(figure).toBeDefined();
+  const citation = layer.citations.find(citation => citation.label === 'p. ' + page?.page);
+  expect(citation).toEqual({sectionId: current.id, anchor: figure?.id, label: 'p. ' + page?.page});
+  const url = new URL(sectionPath(book.id, citation!, 'original'), 'https://example.invalid');
+  const visit = resolveReadingVisit(indexSections(book.sections), null, current.id, url.searchParams);
+  expect(visit.layer).toBe('original');
+
+  const scroller = document.createElement('div');
+  scroller.innerHTML = renderToStaticMarkup(createElement(MemoryRouter, null,
+    createElement(ReadingBlocks, {book: book.id, content: original, references})));
+  document.body.append(scroller);
+  try {
+    expect(scrollToReadingTarget(scroller, visit.anchor!)).toBe(true);
+    expect(document.activeElement?.getAttribute('data-reader-anchor')).toBe(figure?.id);
+    expect(document.activeElement?.querySelector('figure img')?.getAttribute('src')).toBe('https://example.invalid/diagram.png');
+  } finally {
+    scroller.remove();
+  }
+});
+
+it.each([
+  {name: 'hard-cut quoted text', code: Array.from({length: 260}, (_, index) =>
+    `const sample${String(index).padStart(3, '0')} = "A value preserved across a hard cut.";`).join('\n'), length: MAX_PAGE_CHARS},
+  {name: 'hard cut at a surrogate pair', code: 'x'.repeat(MAX_PAGE_CHARS - '```js\n'.length - 1) +
+    '🧭' + 'z'.repeat(200), length: MAX_PAGE_CHARS - 1},
+])('restores $name without changing the code or the following sections', async ({name, code, length}) => {
+  const source = '# Example\n\n```js\n' + code + '\n```\n\nAn ordinary paragraph.\n\n# Next\n\nA different section.';
+  const {book, liveReader} = await openSource(name, source);
+  const firstCodePage = fixture.source.pages.find(page => page.body.startsWith('```js'));
+  expect(firstCodePage?.body.length).toBe(length);
+  const example = book.sections.find(section => section.title === 'Example')!;
+  const {original} = await liveReader.section(book, example);
+  expect(original.blocks.map(block => block.type)).toEqual(['heading', 'code', 'paragraph']);
+  expect(original.blocks[1]).toMatchObject({type: 'code', text: code});
+  expect(original.blocks[2]).toMatchObject({content: [{type: 'text', text: 'An ordinary paragraph.'}]});
+  const next = book.sections.find(section => section.title === 'Next')!;
+  expect((await liveReader.section(book, next)).original.blocks[1])
+    .toMatchObject({content: [{type: 'text', text: 'A different section.'}]});
+});
+
+it('keeps bundled paragraphs after a full-length paragraph on their own blocks', async () => {
+  const full = 'a'.repeat(MAX_PAGE_CHARS);
+  const {book, liveReader} = await openSource('full paragraph', full + '\n\nFirst paragraph.\n\nSecond paragraph.');
+  expect(fixture.source.pages.map(page => page.body)).toEqual([full, 'First paragraph.\n\nSecond paragraph.']);
+  const {original} = await liveReader.section(book, book.sections[0]);
+  expect([...textParts(original.blocks)].map(part => part.text)).toEqual([full, 'First paragraph.', 'Second paragraph.']);
 });

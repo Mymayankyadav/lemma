@@ -9,6 +9,7 @@ import {
 } from '../../../data/reader';
 import {parseReaderDocument, parseReaderPdf, type ReaderDocument} from '../../../reader/doc';
 import type {OutlineItem, IngestedPage} from '../../../pdf/parse';
+import {MAX_PAGE_CHARS} from '../../../pdf/text-source';
 import {MAX_SOURCE_FILE_BYTES, textKind} from '../../../pdf/validate';
 import {bookReferences, documentBlocks, indexOriginal, localDocumentReferences, textPageTargets} from './documentModel';
 import {
@@ -157,10 +158,20 @@ async function getDocument(book: LiveReadingBook, owner: string): Promise<{
         pages, pageCount: book.pageCount ?? pages.at(-1)!.page, outline: book.source.outline ?? [],
         hasText: book.source.has_text,
       })};
-    // The normal text importer keeps its source in source_pages, without a
-    // storage object. Feed that source to the same typed document parser.
-    const body = pages.map(page => page.body).join('\n\n');
     const starts = new Set((book.source.outline ?? []).map(item => item.page));
+    // A hard cut slices a single paragraph at the import limit, or one code
+    // unit earlier to keep a surrogate pair intact. Section starts and pages
+    // containing grouped paragraphs still have a paragraph boundary.
+    const body = pages.map((page, index) => {
+      const previous = pages[index - 1];
+      if (!previous) return page.body;
+      const length = previous.body.length;
+      const hardCut = length === MAX_PAGE_CHARS ||
+        (length === MAX_PAGE_CHARS - 1 && (page.body.codePointAt(0) ?? 0) > 0xffff);
+      const continuation = hardCut && page.page === previous.page + 1 && !starts.has(page.page) &&
+        !previous.body.includes('\n\n') && !page.body.includes('\n\n');
+      return (continuation ? '' : '\n\n') + page.body;
+    }).join('');
     const headings = pages.filter(page => starts.has(page.page)).map(page => page.body.trimStart());
     const tex = headings.length
       ? headings.some(heading => /^\\(?:chapter|section)\b/.test(heading))

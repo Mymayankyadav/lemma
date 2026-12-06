@@ -77,8 +77,17 @@ for (const mode of modes) test.describe(mode.name, () => {
     const figureHeading = section(page).getByRole('heading', {name: 'Moving the origin between the loops', exact: true});
     const plot = figureHeading.locator('..').getByRole('img', {name: 'The winding number'});
     await expect(plot).toBeVisible();
-    await click(section(page).getByRole('button', {name: 'Outside'}));
-    await expect(section(page).getByRole('button', {name: 'Outside'})).toHaveAttribute('aria-pressed', 'true');
+    const preset = section(page).getByRole('button', {name: 'Outside'});
+    await click(preset);
+    await expect(preset).toHaveAttribute('aria-pressed', 'true');
+    await preset.focus();
+    await page.keyboard.press('/');
+    await expect(page.getByRole('dialog', {name: 'Search book'})).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(preset).toBeFocused();
+    await page.keyboard.press('l');
+    await expect(layer(page, 'Crash')).toHaveAttribute('aria-pressed', 'true');
+    await click(layer(page, 'Explained'));
     const horizontalAreas = [section(page).getByRole('region', {name: 'Table'}), section(page).locator('pre.reader-code')];
     const focusedOffset = () => page.evaluate(() => document.activeElement?.scrollLeft ?? 0);
     for (const area of horizontalAreas) {
@@ -228,6 +237,26 @@ for (const mode of modes) test.describe(mode.name, () => {
     await expect(figure.locator('figcaption')).toContainText('Embedded PDF plot');
     await expect(figure.locator('.reader-pdf-bar')).toHaveCount(0);
     await expect(figure.locator('[data-reader-pdf-page]')).toHaveCount(0);
+  });
+
+  test('keeps search and layer shortcuts available from the original PDF controls', async ({page}) => {
+    const fixture = await readerFixture();
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id, '?layer=original&page=2'));
+    const nextPage = page.getByRole('button', {name: 'Next page'});
+    await expect(nextPage).toBeEnabled();
+    await nextPage.focus();
+    await page.keyboard.press('l');
+    await expect(layer(page, 'Explained')).toHaveAttribute('aria-pressed', 'true');
+    await layer(page, 'Original').click();
+    await expect(nextPage).toBeEnabled();
+    await nextPage.focus();
+    await page.keyboard.press('/');
+    const search = page.getByRole('dialog', {name: 'Search book'});
+    await expect(search).toBeVisible();
+    await expect(search.getByRole('button', {name: 'Close search book'})).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(search).toHaveCount(0);
   });
 
   for (const theme of ['light', 'dark'] as const) test('captures and audits ' + theme, async ({page}, info) => {

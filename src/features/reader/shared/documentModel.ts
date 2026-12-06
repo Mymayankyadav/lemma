@@ -1,4 +1,4 @@
-import type {ReaderDocument, ReaderSection} from '../../../reader/doc';
+import type {ReaderBlock, ReaderDocument, ReaderSection} from '../../../reader/doc';
 import {locationTarget, textParts, type ReadingReferences} from './readingContent';
 import {indexAnchors, type ReadingSection, type ReadingTarget} from './readingModel';
 
@@ -85,19 +85,25 @@ export function documentBlocks(doc: ReaderDocument) {
   return flatten(doc.sections).flatMap(({section}) => section.blocks);
 }
 
+function pagePartKey({block, text}: {block: ReaderBlock; text: string}) {
+  const image = block.type === 'figure' ? block.image ?? block.images?.[0] : undefined;
+  // The importer strips NUL bytes from text, leaving distinct keys for image targets.
+  return key(text) || (image ? '\0' + image + '\0' : '');
+}
+
 /** Virtual text pages retain whole-document IDs and section ownership. */
 export function textPageTargets(
   indexed: ReturnType<typeof indexOriginal>, pages: {page: number; document: ReaderDocument}[], outline: readonly {page: number}[],
 ) {
   const entries = flatten(indexed.document.sections).flatMap(({section}) => {
     const sectionId = indexed.sections.get(section.id);
-    return sectionId ? [...textParts(section.blocks)].map(({block, text}) => ({block, text: key(text), sectionId})) : [];
+    return sectionId ? [...textParts(section.blocks)].map(part => ({block: part.block, text: pagePartKey(part), sectionId})) : [];
   }).filter(entry => entry.text);
   const targets = new Map<number, ReadingTarget>();
   if (!entries.length) return targets;
   const starts = new Set(outline.map(item => item.page));
   const fragments = pages.map(page => ({
-    page: page.page, parts: [...textParts(documentBlocks(page.document))].map(part => ({...part, text: key(part.text)})).filter(part => part.text),
+    page: page.page, parts: [...textParts(documentBlocks(page.document))].map(part => ({...part, text: pagePartKey(part)})).filter(part => part.text),
   }));
   const runs = [{page: 0, start: 0}];
   let nextHeading = 0;
