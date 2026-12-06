@@ -70,23 +70,19 @@ function runCaptureAttempt(delay:number){
  if(typeof attempt!=='function')throw Error('Capture timer was not scheduled.');
  attempt();
 }
-function useDurableQueue(rejectUnscoped = false) {
- const claimedBy = new Map<string, string>();
+function useDurableQueue(rejectUnscoped = false, intakeSession = f.savedSession) {
+ const scope = f.mode === 'demo' ? 'demo:default' : intakeSession && JSON.stringify([intakeSession.ownerId,intakeSession.sessionId]);
  const deliver = async (options?: ShareTakeOptions) => {
   if (!options) {
    if (rejectUnscoped) throw Error('Share session required');
    return {items: f.items.splice(0)};
   }
-  return {items: f.items.filter(({id}) => {
-   if (!id) throw Error('Fixture delivery is missing its native ID');
-   if (!claimedBy.has(id)) claimedBy.set(id, options.session);
-   return claimedBy.get(id) === options.session;
-  })};
+  return {items: options.session === scope ? f.items : []};
  };
  const take = vi.fn(deliver);
  f.native.shareTake = take;
  f.ack.mockImplementation(async ({id, session, paths}: {id: string; session: string; paths?: string[]}) => {
-  if (claimedBy.get(id) !== session) return;
+  if (scope !== session) return;
   f.items = f.items.flatMap(item => {
    if (item.id !== id) return [item];
    const waiting = item.files?.filter(file => !paths?.includes(file.path));
@@ -284,10 +280,10 @@ describe('native shares retain accepted input (#1795, #1796)',()=>{
   expect(f.ack).toHaveBeenCalledExactlyOnceWith({id:'guest-share',session:firstScope});
   expect(f.items).toEqual([]);
  });
- it('waits to claim a modern delivery until the live owner’s session hydrates',async()=>{
+ it('waits for the verified session before reading its retained delivery',async()=>{
   f.savedSession=null;
   f.items=[{id:'live-share',kind:'text',text:'Restored proof'}];
-  useDurableQueue(true);
+  useDurableQueue(true,{ownerId:'owner-a',sessionId:'hydrated-session'});
   vi.resetModules();
   const freshStart=await import('../../../src/platform/start');
   const freshShares=await import('../../../src/platform/share');

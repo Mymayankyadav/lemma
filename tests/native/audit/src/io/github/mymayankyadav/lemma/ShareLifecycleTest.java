@@ -26,7 +26,7 @@ import org.junit.rules.TemporaryFolder;
 
 public final class ShareLifecycleTest {
     private static final String PROOF = "Same proof ∀x";
-    private static final String NOTEBOOK = "owner-a/session-a";
+    private static final String NOTEBOOK = "[\"owner-a\",\"session-a\"]";
     private static final byte[] PDF = new byte[] {37, 80, 68, 70, 0, (byte) 0xff, 10};
 
     @Rule public final TemporaryFolder temporary = new TemporaryFolder();
@@ -43,6 +43,28 @@ public final class ShareLifecycleTest {
         Path root = temporary.newFolder().toPath();
         runProcess(root, "storage-unavailable");
         runProcess(root, "retry-launch");
+    }
+
+    @Test public void restoresTheIntakeBindingBeforeAnyBridgeRead() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        runProcess(root, "received");
+        runProcess(root, "restored-different-owner");
+        runProcess(root, "restored-different-session");
+        runProcess(root, "bridge-reply-lost");
+    }
+
+    @Test public void anInterruptedLaunchKeepsItsOriginalBinding() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        runProcess(root, "storage-unavailable");
+        runProcess(root, "retry-different-owner");
+        runProcess(root, "retry-launch");
+    }
+
+    @Test public void signOutClearsPendingFilesAndDescriptorsAcrossRestoration() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        runProcess(root, "received");
+        runProcess(root, "clear-shares");
+        runProcess(root, "restored-after-clear");
     }
 
     @Test public void retriesAnIncompleteNativeCopyWithoutOfferingPartialBytes() throws Exception {
@@ -64,6 +86,9 @@ public final class ShareLifecycleTest {
         String phase = args[1];
         FixtureActivity activity = new FixtureActivity(root, !phase.equals("truncated-copy"));
         Path savedState = root.resolve("saved-state");
+        SessionStore.current = new SessionStore.Session("https://example.invalid", "fixture", "fixture", Long.MAX_VALUE);
+        SessionStore.current.ownerId = "owner-a";
+        SessionStore.current.sessionId = "session-a";
         switch (phase) {
             case "received":
                 activity.setIntent(textIntent());
@@ -75,7 +100,33 @@ public final class ShareLifecycleTest {
                 }
                 activity.onNewIntent(textIntent());
                 activity.onNewIntent(fileGroupIntent());
+                JSONArray queue = new JSONArray(Files.readString(activity.files.resolve("incoming-shares.json")));
+                assertEquals(3, queue.length());
+                for (int i = 0; i < queue.length(); i++) {
+                    assertEquals(NOTEBOOK, queue.getJSONObject(i).getString("binding"));
+                }
                 save(activity, savedState);
+                return;
+            case "restored-different-owner":
+            case "restored-different-session":
+            case "retry-different-owner":
+                if (!phase.equals("restored-different-session")) SessionStore.current.ownerId = "owner-b";
+                SessionStore.current.sessionId = "session-b";
+                restore(activity, textIntent(), savedState);
+                String current = new JSONArray().put(SessionStore.current.ownerId).put(SessionStore.current.sessionId).toString();
+                assertEquals(0, ShareIntake.take(activity, current).length());
+                return;
+            case "clear-shares":
+                SessionStore.current = null;
+                assertTrue(ShareIntake.clear(activity));
+                assertFalse(Files.exists(activity.files.resolve("incoming-shares.json")));
+                try (var files = Files.list(activity.files.resolve("shared"))) {
+                    assertEquals(0, files.count());
+                }
+                return;
+            case "restored-after-clear":
+                restore(activity, textIntent(), savedState);
+                assertEquals(0, ShareIntake.take(activity, NOTEBOOK).length());
                 return;
             case "bridge-reply-lost":
                 restore(activity, textIntent(), savedState);
@@ -100,7 +151,7 @@ public final class ShareLifecycleTest {
                 ShareIntake.ack(activity, before.getJSONObject(2).getString("id"), NOTEBOOK, new JSONArray());
                 assertTrue(unacknowledged.exists());
                 ShareIntake.ackCachedFiles(activity, new JSONArray().put(unacknowledged.getAbsolutePath()));
-                for (String other : new String[] {"owner-b/session-b", "owner-a/session-b"}) {
+                for (String other : new String[] {"[\"owner-b\",\"session-b\"]", "[\"owner-a\",\"session-b\"]"}) {
                     assertEquals(0, ShareIntake.take(activity, other).length());
                     ShareIntake.ack(activity, before.getJSONObject(2).getString("id"), other, pdf);
                 }

@@ -149,6 +149,7 @@ const receiptScenarios=[
  ['pending','Send preserves a newer tab draft and its image while the final keystroke autosave is pending'],
  ['elapsed','Send preserves a newer tab draft and its image when the autosave runs before acknowledgement'],
  ['peer-pending','a Send receipt preserves images while the other Tutor tab is still debouncing its edit'],
+ ['peer-interleaved','a Send receipt cannot erase a peer autosave racing the confirmed draft removal'],
  ['peer-open','a Tutor tab can edit both photos after the other tab confirms Send'],
  ['peer-reconciles','a Tutor tab keeps both photos when it reconciles another tab’s pending Send'],
  ['peer-loading','a Tutor tab restoring the shared draft keeps both photos through the other tab’s receipt'],
@@ -165,8 +166,9 @@ for(const [scenario,title] of receiptScenarios)test(title,async({page,context})=
  const legacyPeer=scenario==='legacy-peer',legacy=legacyPeer||scenario==='legacy-queued'
  const question=legacy?'Original proof':`Original proof [[lemma-image:${reused}]] [[lemma-image:${submittedOnly}]]`
  const peerPending=scenario==='peer-pending',peerLoading=scenario==='peer-loading'
+ const peerInterleaved=scenario==='peer-interleaved'
  const peerUnmount=scenario==='peer-unmount',peerClose=scenario==='peer-close',peerReconciles=scenario==='peer-reconciles'
- const peerComposer=peerPending||peerLoading||peerUnmount||peerClose||peerReconciles||legacyPeer||scenario==='peer-open'
+ const peerComposer=peerPending||peerInterleaved||peerLoading||peerUnmount||peerClose||peerReconciles||legacyPeer||scenario==='peer-open'
  const submittedQuestion=scenario==='saved'||peerComposer||legacy?question:'Final '+question
  const competingDraft=scenario==='saved'||scenario==='pending'||scenario==='elapsed'
  const newerQuestion=`Revised proof [[lemma-image:${reused}]]`
@@ -293,9 +295,41 @@ for(const [scenario,title] of receiptScenarios)test(title,async({page,context})=
    await newerTab.keyboard.insertText('Revised ')
    await expect(peerAnswer).toContainText('Revised Original proof')
   }
-  if(peerPending){
+  if(peerPending||peerInterleaved){
    await editPeer()
    expect(await storedQuestion()).toBe(question)
+  }
+  if(peerInterleaved){
+   await page.evaluate(draftKey=>{
+    const remove=Storage.prototype.removeItem
+    const locks=navigator.locks,request=locks.request
+    let finishRemoval:(()=>void)|undefined,unblock!:()=>void
+    const removing=new Promise<void>(resolve=>{unblock=resolve})
+    locks.request=((name:string,...args:unknown[])=>{
+     const change=args.at(-1)
+     if(name===draftKey&&typeof change==='function')args[args.length-1]=async (lock:Lock|null)=>{
+      const result=change(lock)
+      if(finishRemoval)await removing
+      return result
+     }
+     return Reflect.apply(request,locks,[name,...args])
+    }) as typeof request
+    Storage.prototype.removeItem=function(this:Storage,name:string){
+     if(this===localStorage&&name===draftKey){
+      Storage.prototype.removeItem=remove
+      // Hold the storage deletion after comparison without releasing its real browser lock.
+      finishRemoval=()=>remove.call(this,name)
+      document.documentElement.dataset.tutorDraftRemoval='held'
+      return
+     }
+     remove.call(this,name)
+    }
+    window.addEventListener('finish-tutor-draft-removal',()=>{
+     finishRemoval?.()
+     locks.request=request
+     unblock()
+    },{once:true})
+   },key+':question')
   }
   if(competingDraft)await newerTab.evaluate(({key,newerDraft})=>localStorage.setItem(key+':question',newerDraft),{key,newerDraft})
   if(scenario==='elapsed')await page.clock.runFor(600)
@@ -310,6 +344,16 @@ for(const [scenario,title] of receiptScenarios)test(title,async({page,context})=
    await expect(peerAnswer.getByRole('button',{name:'View photo',exact:true})).toHaveCount(2)
   }
   release()
+  if(peerInterleaved){
+   await expect(page.locator('html')).toHaveAttribute('data-tutor-draft-removal','held')
+   await newerTab.clock.runFor(600)
+   await expect.poll(()=>newerTab.evaluate(async ({draftKey,edited})=>{
+    if(localStorage.getItem(draftKey)===edited)return true
+    const {pending}=await navigator.locks.query()
+    return pending?.some(lock=>lock.name===draftKey)??false
+   },{draftKey:key+':question',edited:'Revised '+question})).toBe(true)
+   await page.evaluate(()=>window.dispatchEvent(new Event('finish-tutor-draft-removal')))
+  }
   if(legacy){
    await expect.poll(()=>refreshedAfterReceipt).toBe(true)
    const answer=page.getByRole('textbox',{name:'Your answer',exact:true})
@@ -330,15 +374,15 @@ for(const [scenario,title] of receiptScenarios)test(title,async({page,context})=
   }
   if(peerComposer){
    await expect.poll(()=>refreshedAfterReceipt).toBe(true)
-   expect(await storedQuestion()).toBeNull()
+   if(!peerInterleaved)expect(await storedQuestion()).toBeNull()
    await expect.poll(storedPhotos).toEqual(originalPhotos)
    if(peerLoading)await newerTab.evaluate(()=>window.dispatchEvent(new Event('restore-tutor-images')))
-   if(!peerPending&&!peerClose)await editPeer()
+   if(!peerPending&&!peerInterleaved&&!peerClose)await editPeer()
    if(peerUnmount||peerClose){
     expect(await storedQuestion()).toBeNull()
     await newerTab.evaluate(()=>{location.hash='/settings?section=data'})
     await expect(newerTab.getByRole('heading',{name:'Data and account',exact:true})).toBeVisible()
-   }else await newerTab.clock.runFor(600)
+   }else if(!peerInterleaved)await newerTab.clock.runFor(600)
    if(!peerClose){
     await expect.poll(storedQuestion).toBe('Revised '+question)
     await newerTab.clock.resume()
@@ -367,7 +411,10 @@ for(const [scenario,title] of receiptScenarios)test(title,async({page,context})=
    await page.clock.runFor(600)
    expect(await storedQuestion()).toBe(expectedQuestion)
   }
- } finally {release();await newerTab.close()}
+ } finally {
+  if(peerInterleaved)await page.evaluate(()=>window.dispatchEvent(new Event('finish-tutor-draft-removal'))).catch(()=>{})
+  release();await newerTab.close()
+ }
 })
 
 const peerDraftScenarios=[
@@ -375,6 +422,8 @@ const peerDraftScenarios=[
  ['pending','a pending Tutor edit saves when another tab confirms Send of the old draft'],
  ['unchanged','Tutor autosave leaves a confirmed answer cleared when its pending text is unchanged'],
  ['peer-saved','Tutor autosaves a new edit started after another tab saves a draft'],
+ ['closed-pending','Tutor recovers an edit when its tab closes before the autosave can acquire the lock'],
+ ['closed-peer','Tutor keeps a newer peer autosave when reopening after a blocked tab closes'],
 ] as const
 for(const [scenario,title] of peerDraftScenarios){
  test(title,async({page,context})=>{
@@ -384,6 +433,7 @@ for(const [scenario,title] of peerDraftScenarios){
   const original='Shared old answer.',fresh='A newer unsent proof.',peerDraft='An answer saved in the other tab.'
   const flags='/lemma/?demo=0&flags=v7Shell,tutorThreads,-tutorScratch#'
   const tutor=flags+'/p/logic/cp/CP1/tutor'
+  const closes=scenario==='closed-pending'||scenario==='closed-peer'
   let thread:TutorThreadView={head:{threadId:null,pendingTurnId:null,lastSequence:0},turns:[],recoveredDrafts:[],canSubmit:true,canConnect:false}
   let sentQuestion:string|undefined,release!:()=>void
   const receipt=new Promise<void>(resolve=>{release=resolve})
@@ -420,7 +470,7 @@ for(const [scenario,title] of peerDraftScenarios){
    if(scenario==='peer-saved'){
     await peerAnswer.fill(peerDraft)
     await expect.poll(stored).toBe(peerDraft)
-   }else {
+   }else if(!closes){
     await other.getByRole('button',{name:'Send',exact:true}).click()
     await expect.poll(()=>sentQuestion).toBe(original)
    }
@@ -428,6 +478,34 @@ for(const [scenario,title] of peerDraftScenarios){
    const now=Date.now()
    await page.clock.install({time:now})
    await page.clock.pauseAt(now+1000)
+   if(closes){
+    await other.evaluate(key=>{
+     let release!:()=>void
+     const held=new Promise<void>(resolve=>{release=resolve})
+     window.addEventListener('release-tutor-draft-close-lock',release,{once:true})
+     void navigator.locks.request(key,()=>{
+      document.documentElement.dataset.tutorDraftCloseLock='held'
+      return held
+     })
+    },key)
+    await expect(other.locator('html')).toHaveAttribute('data-tutor-draft-close-lock','held')
+    await answer.fill(fresh)
+    expect(await stored()).toBe(original)
+    await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')))
+    await page.close()
+    const peerStored=()=>other.evaluate(key=>localStorage.getItem(key),key)
+    expect(await peerStored()).toBe(original)
+    await other.evaluate(()=>window.dispatchEvent(new Event('release-tutor-draft-close-lock')))
+    if(scenario==='closed-peer'){
+     await peerAnswer.fill(peerDraft)
+     await expect.poll(peerStored).toBe(peerDraft)
+    }
+    await other.reload()
+    const expected=scenario==='closed-peer'?peerDraft:fresh
+    await expect(peerAnswer).toHaveValue(expected)
+    await expect.poll(peerStored).toBe(expected)
+    return
+   }
    if(scenario==='pending'||scenario==='unchanged'){
     await answer.fill(fresh)
     if(scenario==='unchanged')await answer.fill(original)

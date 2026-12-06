@@ -30,6 +30,7 @@ public final class ShareIntake {
 
     static final long MAX_BYTES = 50L * 1024 * 1024;
     private static final String QUEUE = "incoming-shares.json";
+    private static final String LOCAL_DEMO = "local-demo";
 
     /** Whether a file is something Lemma can add as a source. Pure. */
     public static boolean acceptedFile(String name, String mime) {
@@ -60,13 +61,31 @@ public final class ShareIntake {
 
     /** True only after the share is on disk. Activity restoration can then skip the same launch intent. */
     public static boolean capture(Context context, Intent intent) {
-        if (intent == null) return false;
-        String action = intent.getAction();
-        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return false;
+        return capture(context, intent, null);
+    }
+
+    static boolean isShare(Intent intent) {
+        return intent != null && (Intent.ACTION_SEND.equals(intent.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction()));
+    }
+
+    static boolean capture(Context context, Intent intent, String launchBinding) {
+        if (!isShare(intent) || !captureOnDisk(context, intent, launchBinding)) return false;
+        try {
+            LemmaNativePlugin.signal("shareReceived");
+        } catch (RuntimeException unavailable) {
+            // The committed share is still available on startup and resume.
+        }
+        return true;
+    }
+
+    // The native account transition holds this lock too, including removal of its retained copies.
+    private static synchronized boolean captureOnDisk(Context context, Intent intent, String launchBinding) {
+        String binding = currentBinding(context);
+        if (binding.isEmpty() || (launchBinding != null && !launchBinding.equals(binding))) return false;
         JSONArray files = null;
         try {
             List<Uri> uris = new ArrayList<>();
-            if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
                 ArrayList<Uri> list = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
                 if (list != null) uris.addAll(list);
             } else {
@@ -83,40 +102,54 @@ public final class ShareIntake {
                 item = new JSONObject().put("kind", "file").put("files", files);
             }
             item.put("id", UUID.randomUUID().toString());
-            enqueue(context, item);
+            JSONArray queue = readQueue(context);
+            queue.put(new JSONObject().put("binding", binding).put("item", item));
+            writeQueue(context, queue);
         } catch (IOException | JSONException | RuntimeException unavailable) {
             deleteFiles(context, files);
             return false;
         }
-        try {
-            LemmaNativePlugin.signal("shareReceived");
-        } catch (RuntimeException unavailable) {
-            // The committed share is still available on startup and resume.
-        }
         return true;
     }
 
-    private static synchronized void enqueue(Context context, JSONObject item) throws IOException, JSONException {
-        JSONArray queue = readQueue(context);
-        queue.put(new JSONObject().put("item", item));
-        writeQueue(context, queue);
+    static String currentBinding(Context context) {
+        try {
+            SessionStore.Session account = SessionStore.load(context);
+            if (account == null) return SessionStore.hasSavedSession(context) ? "" : LOCAL_DEMO;
+            String sessionId = account.authSessionId();
+            if (account.ownerId.isEmpty() || sessionId.isEmpty()) return "";
+            // The WebView presents the same tuple. Keep the bearer out of the queue and launch state.
+            return new JSONArray().put(account.ownerId).put(sessionId).toString();
+        } catch (RuntimeException unavailable) {
+            return "";
+        }
     }
 
-    /** Claim a share for this WebView session before returning it. A dropped bridge reply is safe to retry. */
+    private static boolean demoSession(String session) {
+        return session.startsWith("demo:") && session.length() > "demo:".length();
+    }
+
+    private static boolean matchesCurrentSession(Context context, String session) {
+        String binding = currentBinding(context);
+        return LOCAL_DEMO.equals(binding) ? demoSession(session) : binding.equals(session);
+    }
+
+    /** Read shares already bound to the owner and session. A dropped bridge reply is safe to retry. */
     public static synchronized JSONArray take(Context context, String session) throws IOException, JSONException {
         requireSession(session);
-        JSONArray queue = readQueue(context);
         JSONArray received = new JSONArray();
-        boolean claimed = false;
+        if (!matchesCurrentSession(context, session)) return received;
+        JSONArray queue = readQueue(context);
+        boolean claimedDemo = false;
         for (int i = 0; i < queue.length(); i++) {
             JSONObject entry = queue.getJSONObject(i);
-            if (!entry.has("session")) {
-                entry.put("session", session);
-                claimed = true;
+            if (demoSession(session) && LOCAL_DEMO.equals(entry.optString("binding"))) {
+                entry.put("binding", session);
+                claimedDemo = true;
             }
-            if (session.equals(entry.getString("session"))) received.put(entry.getJSONObject("item"));
+            if (session.equals(entry.optString("binding"))) received.put(entry.getJSONObject("item"));
         }
-        if (claimed) writeQueue(context, queue);
+        if (claimedDemo) writeQueue(context, queue);
         return received;
     }
 
@@ -124,6 +157,7 @@ public final class ShareIntake {
     public static synchronized void ack(Context context, String id, String session, JSONArray paths)
             throws IOException, JSONException {
         requireSession(session);
+        if (!matchesCurrentSession(context, session)) return;
         JSONArray queue = readQueue(context);
         JSONArray kept = new JSONArray();
         JSONArray acceptedFiles = new JSONArray();
@@ -132,8 +166,12 @@ public final class ShareIntake {
         boolean changed = false;
         for (int i = 0; i < queue.length(); i++) {
             JSONObject entry = queue.getJSONObject(i);
+            if (!session.equals(entry.optString("binding"))) {
+                kept.put(entry);
+                continue;
+            }
             JSONObject item = entry.getJSONObject("item");
-            if (!id.equals(item.getString("id")) || !session.equals(entry.optString("session"))) {
+            if (!id.equals(item.getString("id"))) {
                 kept.put(entry);
                 continue;
             }
@@ -161,6 +199,29 @@ public final class ShareIntake {
 
     private static void requireSession(String session) {
         if (session == null || session.isEmpty()) throw new IllegalArgumentException("Share session required");
+    }
+
+    /** Discard retained shares, including incomplete descriptors and private copies, on session exit. */
+    static synchronized boolean clear(Context context) {
+        File data = context.getFilesDir();
+        boolean cleared = deleteIfPresent(new File(data, QUEUE));
+        cleared &= deleteIfPresent(new File(data, QUEUE + ".tmp"));
+        cleared &= clearFiles(sharedDir(context));
+        cleared &= clearFiles(new File(context.getCacheDir(), "shared"));
+        return cleared;
+    }
+
+    private static boolean clearFiles(File directory) {
+        if (!directory.exists()) return true;
+        File[] files = directory.listFiles();
+        if (files == null) return false;
+        boolean cleared = true;
+        for (File file : files) cleared &= deleteIfPresent(file);
+        return cleared;
+    }
+
+    private static boolean deleteIfPresent(File file) {
+        return !file.exists() || file.delete();
     }
 
     /** Previous bridge versions handed the WebView a cache path to acknowledge. */

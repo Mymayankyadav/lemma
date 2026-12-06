@@ -2,7 +2,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import {authGeneration,publishAuth} from '../../../src/data/authBoundary'
 import {openLiveManualTutor} from '../../../src/data/tutor/live-manual'
 import {emptyInk,readInkDraft,writeInkDraft} from '../../../src/data/tutor/ink-storage'
-import {holdTutorDraftImages,readTutorDraftImageHolds,removeDeletedOwnerTutorData,tutorLocalScopeActive,tutorOwnerDeleted,tutorStorageOwner,writeTutorLocal} from '../../../src/data/tutor/local-storage'
+import {holdTutorDraftImages,readTutorDraft,readTutorDraftImageHolds,recoverTutorDraftWrite,rememberTutorDraftWrite,removeDeletedOwnerTutorData,removeTutorDraftIf,tutorLocalScopeActive,tutorOwnerDeleted,tutorStorageOwner,withTutorDraftLock,writeTutorLocal} from '../../../src/data/tutor/local-storage'
 import type {TutorThreadView} from '../../../src/data/tutor/manual-api'
 
 const mocks=vi.hoisted(()=>({mode:'live',rpc:vi.fn()}))
@@ -17,6 +17,7 @@ const keys=(id=owner)=>[
  ...['question','context','source','attached-local','reply:turn','followup'].map(field=>'lemma.tutor.draft:'+tuple(id)+':'+field),
  'lemma.tutor.draft:'+tuple(id)+':question:pending-images:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
  'lemma.tutor.draft:'+tuple(id)+':question:open-images:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+ 'lemma.tutor.draft:'+tuple(id)+':question:pending-write:cccccccc-cccc-4ccc-8ccc-cccccccccccc',
  'lemma.tutor.draft:'+tuple(id,'input','preferences')+':input-assist',
 ]
 const saved:TutorThreadView={head:{threadId:'thread',lastSequence:1,pendingTurnId:null},canSubmit:true,canConnect:false,
@@ -29,6 +30,90 @@ beforeEach(()=>{
 afterEach(()=>{vi.restoreAllMocks();publishAuth(null)})
 
 describe('owner-scoped tutor local cleanup',()=>{
+ it('opens an interrupted write, retains its image and promotes only its exact revision',async()=>{
+  const scope={ownerId:owner,generation:authGeneration()},key=keys()[3]
+  const image='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',answer='Recent draft [[lemma-image:'+image+']]'
+  localStorage.setItem(key,'Original answer')
+  const journal=rememberTutorDraftWrite(scope,key,'Original answer',answer)
+  const other=rememberTutorDraftWrite(scope,key,'Different baseline','A different draft')
+  const request=vi.fn(async (_name:string,change:()=>unknown)=>change())
+  vi.stubGlobal('navigator',{locks:{request}})
+  try {
+   expect(localStorage.getItem(key)).toBe('Original answer')
+   expect(readTutorDraft(key)).toBe(answer)
+   expect(readTutorDraftImageHolds(key)).toContain(image)
+   expect(await recoverTutorDraftWrite(scope,key)).toBe(answer)
+   expect(request.mock.calls[0][0]).toBe(key)
+   expect(localStorage.getItem(key)).toBe(answer)
+   expect(localStorage.getItem(journal)).toBeNull()
+   expect(localStorage.getItem(other)).not.toBeNull()
+  } finally {vi.unstubAllGlobals()}
+ })
+ it('keeps a newer peer value when a closed tab left a write against an older baseline',async()=>{
+  const scope={ownerId:owner,generation:authGeneration()},key=keys()[3]
+  localStorage.setItem(key,'Original answer')
+  const journal=rememberTutorDraftWrite(scope,key,'Original answer','Closing edit')
+  localStorage.setItem(key,'Newer peer answer')
+  vi.stubGlobal('navigator',{locks:{request:async (_name:string,change:()=>unknown)=>change()}})
+  try {
+   expect(readTutorDraft(key)).toBe('Newer peer answer')
+   expect(await recoverTutorDraftWrite(scope,key)).toBe('Newer peer answer')
+   expect(localStorage.getItem(key)).toBe('Newer peer answer')
+   expect(localStorage.getItem(journal)).not.toBeNull()
+  } finally {vi.unstubAllGlobals()}
+ })
+ it('preserves an autosave that requests the draft lock during receipt comparison',async()=>{
+  const scope={ownerId:owner,generation:authGeneration()},key=keys()[3]
+  localStorage.setItem(key,'Confirmed answer')
+  let held=false
+  const waiting:(()=>void)[]=[]
+  const request=(_key:string,change:()=>unknown)=>new Promise((resolve,reject)=>{
+   const run=()=>{
+    held=true
+    try {resolve(change())} catch(error){reject(error)}
+    finally {held=false;waiting.shift()?.()}
+   }
+   if(held)waiting.push(run)
+   else run()
+  })
+  vi.stubGlobal('navigator',{locks:{request}})
+  try {
+   let autosave:Promise<void>|undefined
+   await expect(removeTutorDraftIf(scope,key,saved=>{
+    autosave=withTutorDraftLock(scope,key,()=>writeTutorLocal(scope,key,'Newer answer'))
+    expect(localStorage.getItem(key)).toBe('Confirmed answer')
+    return saved==='Confirmed answer'
+   })).resolves.toBe(true)
+   await autosave
+   expect(localStorage.getItem(key)).toBe('Newer answer')
+  } finally {vi.unstubAllGlobals()}
+ })
+ it('checks account generation after waiting for the lock shared by a draft save and a receipt',async()=>{
+  const scope={ownerId:owner,generation:authGeneration()},key=keys()[3]
+  localStorage.setItem(key,'Original answer')
+  let unlock!:()=>void
+  const held=new Promise<void>(resolve=>{unlock=resolve})
+  const request=vi.fn(async (_name:string,run:()=>unknown)=>{await held;return run()})
+  vi.stubGlobal('navigator',{locks:{request}})
+  try {
+   const save=withTutorDraftLock(scope,key,()=>writeTutorLocal(scope,key,'Later answer'))
+   const receipt=removeTutorDraftIf(scope,key,saved=>saved==='Original answer')
+   expect(request.mock.calls.map(([name])=>name)).toEqual([key,key])
+   publishAuth(null);publishAuth({id:owner})
+   unlock()
+   for(const pending of [save,receipt])await expect(pending).rejects.toThrow('account changed')
+   expect(localStorage.getItem(key)).toBe('Original answer')
+  } finally {vi.unstubAllGlobals()}
+ })
+ it('keeps the persisted copy when no cross-tab lock is available for a receipt',async()=>{
+  const scope={ownerId:owner,generation:authGeneration()},key=keys()[3]
+  localStorage.setItem(key,'Original answer')
+  vi.stubGlobal('navigator',{})
+  try {
+   expect(await removeTutorDraftIf(scope,key,saved=>saved==='Original answer')).toBe(false)
+   expect(localStorage.getItem(key)).toBe('Original answer')
+  } finally {vi.unstubAllGlobals()}
+ })
  it('removes every live tutor record for the exact owner and preserves other owners and demo storage',async()=>{
   const removed=[...keys(),'lemma.tutor.draft:'+tuple(owner,'a]:"\\path','c:p]')+':reply:turn:two']
   const retained=[...keys(owner+'-other'),...keys('other'),

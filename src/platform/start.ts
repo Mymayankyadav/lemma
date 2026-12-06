@@ -417,6 +417,8 @@ async function connectSession(): Promise<void> {
       onReady: target => {
         dismissFailure?.(); dismissFailure = undefined;
         if (!target.session) return;
+        // A startup read can precede the native copy of the authenticated session.
+        void takeShares();
         window.dispatchEvent(new Event(MONEY_INTAKE_CHANGED));
         void syncPush(); void replayActions(); void scheduleReminders(); void syncCalendar(); void drainMoneyIntake();
       },

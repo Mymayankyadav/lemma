@@ -1,5 +1,6 @@
 import {authGeneration,authOwner} from '../authBoundary'
 import {getMode} from '../mode'
+import {referencedImageIds} from '../../../supabase/functions/_shared/tutor-answer'
 
 type Scope={ownerId:string;generation:number}
 const deletedPrefix='lemma.tutor.deleted.v1:'
@@ -8,6 +9,57 @@ const listeners=new Set<()=>void>()
 
 const tutorPendingImagesPrefix=(questionKey:string)=>questionKey+':pending-images:'
 const tutorOpenImagesPrefix=(questionKey:string)=>questionKey+':open-images:'
+const tutorDraftWritePrefix=(key:string)=>key+':pending-write:'
+
+type DraftValue=string|null
+type PendingDraftWrite={key:string;baseline:DraftValue;value:DraftValue;savedAt:number}
+const journalId=/^[0-9a-f-]{36}$/
+
+function pendingDraftWrites(key:string):PendingDraftWrite[] {
+ const prefix=tutorDraftWritePrefix(key),writes:PendingDraftWrite[]=[]
+ for(const journalKey of Object.keys(localStorage)){
+  if(!journalKey.startsWith(prefix)||!journalId.test(journalKey.slice(prefix.length))||!tutorStorageOwner(journalKey))continue
+  try {
+   const write=JSON.parse(localStorage.getItem(journalKey)??'null') as Omit<PendingDraftWrite,'key'>|null
+   if(write&&Number.isFinite(write.savedAt)&&(write.baseline===null||typeof write.baseline==='string')&&
+      (write.value===null||typeof write.value==='string'))writes.push({...write,key:journalKey})
+  }catch{/* A malformed backup is not a recoverable draft. */}
+ }
+ return writes.sort((a,b)=>b.savedAt-a.savedAt||b.key.localeCompare(a.key))
+}
+
+export function canApplyTutorDraftWrite(current:DraftValue,baseline:DraftValue,value:DraftValue):boolean {
+ return current===baseline||current===null&&value!==baseline
+}
+
+/** Persist an exact revision before an asynchronous lock can outlive the document. */
+export function rememberTutorDraftWrite(scope:Scope,key:string,baseline:DraftValue,value:DraftValue):string {
+ const journalKey=tutorDraftWritePrefix(key)+crypto.randomUUID()
+ writeTutorLocal(scope,journalKey,JSON.stringify({baseline,value,savedAt:Date.now()}))
+ return journalKey
+}
+
+function recoverableDraftWrite(key:string,current:DraftValue):PendingDraftWrite|undefined {
+ return pendingDraftWrites(key).find(write=>write.value===current||canApplyTutorDraftWrite(current,write.baseline,write.value))
+}
+
+export function readTutorDraft(key:string):DraftValue {
+ const current=localStorage.getItem(key),write=recoverableDraftWrite(key,current)
+ return write?write.value:current
+}
+
+export function recoverTutorDraftWrite(scope:Scope,key:string):Promise<DraftValue> {
+ return withTutorDraftLock(scope,key,locked=>{
+  const current=localStorage.getItem(key),write=locked&&recoverableDraftWrite(key,current)
+  if(!write)return current
+  if(write.value!==current){
+   if(write.value===null)localStorage.removeItem(key)
+   else writeTutorLocal(scope,key,write.value)
+  }
+  localStorage.removeItem(write.key)
+  return write.value
+ })
+}
 
 function readTutorPendingImageIds(questionKey:string):string[] {
  const prefix=tutorPendingImagesPrefix(questionKey),now=Date.now(),ids=new Set<string>()
@@ -82,6 +134,7 @@ export async function retireClosedTutorImageHolds(questionKey:string):Promise<vo
 
 export function readTutorDraftImageHolds(questionKey:string):string[]|null {
  const prefix=tutorOpenImagesPrefix(questionKey),ids=new Set(readTutorPendingImageIds(questionKey))
+ for(const write of pendingDraftWrites(questionKey))for(const id of referencedImageIds(write.value??''))ids.add(id)
  for(const key of Object.keys(localStorage)){
   if(!key.startsWith(prefix)||!tutorStorageOwner(key))continue
   const hold=readOpenImages(key)
@@ -107,12 +160,14 @@ export function tutorStorageOwner(key:string):string|null {
   try {
    const scope:unknown=JSON.parse(value.slice(0,i+1)),suffix=value.slice(i+1)
    if(!Array.isArray(scope)||scope.length!==3||!scope.every(part=>typeof part==='string')||!scope[0])return null
+   const draftField=suffix.replace(/:pending-write:[0-9a-f-]{36}$/,'')
    const valid=prefix==='lemma.tutor.confirmed.v1:'?suffix==='':
     (prefix==='lemma.tutor.pending.v1:'||prefix==='lemma.tutor.connector.v1:')?suffix.startsWith(':')&&suffix.length>1:
-     [':question',':context',':source',':attached-local',':ink',':followup',':removed-messages'].includes(suffix)||
+     [':question',':context',':source',':attached-local',':followup'].includes(draftField)||
+     [':ink',':removed-messages'].includes(suffix)||
      /^:question:(?:pending|open)-images:[0-9a-f-]{36}$/.test(suffix)||
      ([':input-assist',':writing-aid',':writing-aid-model'].includes(suffix)&&scope[1]==='input'&&scope[2]==='preferences')||
-     (suffix.startsWith(':reply:')&&suffix.length>7)||
+     (draftField.startsWith(':reply:')&&draftField.length>7)||
      // N228: a questionnaire's unsaved answers, kept until the server has them.
      /^:questionnaire:[0-9a-f-]{36}$/.test(suffix)
    return valid?scope[0]:null
@@ -159,6 +214,32 @@ export function writeTutorLocal(scope:Scope,key:string,value:string):void {
   localStorage.removeItem(key)
   throw new Error('The account changed. Reopen the tutor.')
  }
+}
+
+export async function withTutorDraftLock<T>(scope:Scope,key:string,change:(locked:boolean)=>T):Promise<T> {
+ const run=(locked:boolean)=>{
+  if(tutorStorageOwner(key)!==scope.ownerId||!tutorLocalScopeActive(scope))throw new Error('The account changed. Reopen the tutor.')
+  return change(locked)
+ }
+ const locks=globalThis.navigator?.locks
+ return locks?locks.request(key,()=>run(true)):run(false)
+}
+
+/** Keep the stored copy if the browser cannot coordinate receipt cleanup with other tabs. */
+export function removeTutorDraftIf(scope:Scope,key:string,matches:(saved:string)=>boolean):Promise<boolean> {
+ return withTutorDraftLock(scope,key,locked=>{
+  if(!locked)return false
+  const saved=localStorage.getItem(key)
+  const removed=saved!==null&&matches(saved)
+  if(removed)localStorage.removeItem(key)
+  removeConfirmedTutorDraftWrites(key,matches)
+  return removed
+ })
+}
+
+/** Call under the draft lock. A receipt can retire only its exact buffered content. */
+export function removeConfirmedTutorDraftWrites(key:string,matches:(saved:string)=>boolean):void {
+ for(const write of pendingDraftWrites(key))if(write.value!==null&&matches(write.value))localStorage.removeItem(write.key)
 }
 
 /** Call only after a confirmed deletion receipt for the captured current account. */

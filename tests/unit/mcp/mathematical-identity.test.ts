@@ -17,6 +17,8 @@ describe('mathematical identities (#1771, #1812)',()=>{
   ['Define A','Define a'],['Is zero in [0,1]?','Is zero in (0,1)?'],
   ['What is 0.1?','What is 01?'],['Compute n!','Compute n'],
   ['Is {0,1} finite?','Is (0,1) finite?'],['Evaluate \\sin x','Evaluate sin x'],
+  [String.raw`Prove $A \leftarrow B$.`,String.raw`Prove $A \rightarrow B$.`],
+  [String.raw`Evaluate \quadruple x.`, 'Evaluate ruple x.'],
  ])('retains the distinction between %s and %s',async(left,right)=>{
   expect(normalizedFront(left)).not.toBe(normalizedFront(right));
   expect(await fingerprint(left)).not.toBe(await fingerprint(right));

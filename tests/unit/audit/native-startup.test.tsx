@@ -73,19 +73,19 @@ it('retains every file from consecutive share intents until the New path importe
  expect(files.map(x=>x.name)).toEqual(['first.md','second.md']);
 });
 
-it('keeps a live native share queued through Sign in until the signed-in Capture can open it',async()=>{
+it('retries an owner-bound share after Android accepts the restored session',async()=>{
  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  const previousLocation=location.href;
  const delivery={id:'launch-proof',kind:'text',text:'Keep this proof through sign-in'};
- let queued=true;
- const take=vi.fn(async (options?:{session:string})=>{
-  const items=queued?[delivery]:[];
-  if(!options)queued=false;
-  return {items};
- });
+ const binding=JSON.stringify([ownerId,sessionId]);
+ let queued=true,nativeReady=false;
+ let acceptSession!:()=>void;
+ const sessionReady=new Promise<void>(resolve=>{acceptSession=resolve;});
+ const setSession=vi.fn(async()=>{await sessionReady;nativeReady=true;});
+ const take=vi.fn(async (options?:{session:string})=>({items:queued&&nativeReady&&options?.session===binding?[delivery]:[]}));
  const ack=vi.fn(async()=>{queued=false;});
- f.native.shareTake=take;f.native.shareAck=ack;f.user=null;publishAuth(null);
+ f.native.shareTake=take;f.native.shareAck=ack;f.native.setSession=setSession;f.user=null;publishAuth(null);
  history.replaceState(null,'','#/');
  function CaptureRoute(){
   const {pathname}=useLocation(),[open,setOpen]=useState(false);
@@ -108,11 +108,15 @@ it('keeps a live native share queued through Sign in until the signed-in Capture
 
   const accessToken=saveFixtureSession();
   await act(async()=>f.auth('SIGNED_IN',{user:f.user,access_token:accessToken}));
+  await vi.waitFor(()=>expect(setSession).toHaveBeenCalled());
+  await vi.waitFor(()=>expect(take).toHaveBeenCalledWith({session:binding}));
+  expect(ack).not.toHaveBeenCalled();
+  await act(async()=>{acceptSession();await vi.dynamicImportSettled();});
   await vi.waitFor(()=>expect(host.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe(delivery.text));
-  expect(take).toHaveBeenCalledWith({session:JSON.stringify([ownerId,sessionId])});
-  expect(ack).toHaveBeenCalledExactlyOnceWith({id:delivery.id,session:JSON.stringify([ownerId,sessionId])});
+  expect(ack).toHaveBeenCalledExactlyOnceWith({id:delivery.id,session:binding});
   expect(queued).toBe(false);
  }finally{
+  acceptSession();
   await act(async()=>root.unmount());client.clear();host.remove();
   localStorage.removeItem(storageKey);publishAuth(null);
   history.replaceState(null,'',previousLocation);
