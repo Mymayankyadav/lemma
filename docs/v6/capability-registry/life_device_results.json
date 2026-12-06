@@ -1,0 +1,63 @@
+{
+  "table": "life_device_results",
+  "version": 1,
+  "description": "Device results with A5 completion evidence and an independent deadline of one day for browser work and seven days for other device work.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "command_id": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "outcome": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "payload": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "result_sha256": {
+      "classification": "command-managed",
+      "appPath": "The trusted relay stores the raw SHA-256 digest of the original A5 result bytes for a signed completion.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the result retention deadline or removed by owning account deletion."
+    },
+    "signature": {
+      "classification": "command-managed",
+      "appPath": "The trusted relay stores the detached canonical DER signature paired with the A5 result digest.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the result retention deadline or removed by owning account deletion."
+    },
+    "completed_at": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged at the retention deadline or removed by owning account deletion."
+    },
+    "expires_at": {
+      "classification": "derived",
+      "appPath": "The database calculates the owner-visible retention deadline using the completion time and command kind.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Purged when the result reaches this deadline or removed by owning account deletion."
+    }
+  }
+}

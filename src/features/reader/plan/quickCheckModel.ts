@@ -120,6 +120,22 @@ function bestHit(hits: Iterable<Hit>, preferredLayer: ReadingLayer, page?: numbe
   return {hit: ambiguous ? undefined : best, found: best !== undefined};
 }
 
+/** Stored anchors can quote source markup while the reader indexes its rendered inline text. */
+function sourceQuoteText(source: string) {
+  const literals: string[] = [];
+  const protect = (text: string) => `\uE000${literals.push(text) - 1}\uE001`;
+  // Keep math subscripts, case and code punctuation intact while removing prose emphasis.
+  let text = source.replace(/(`+)([\s\S]*?)\1|\$\$([\s\S]+?)\$\$|\$((?:\\.|[^$\n])+)\$|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]/g,
+    (_match, _ticks, code, display, math, paren, bracket) => protect(code ?? display ?? math ?? paren ?? bracket));
+  text = text.replace(/\[([^\]]+)\]\([^\n)]*\)/g, '$1')
+    .replace(/\\(?:textbf|textit|emph|texttt)\{([^{}]*)\}/g, '$1')
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2')
+    .replace(/\*(?=\S)([^*]*?\S)\*/g, '$1')
+    .replace(/(^|[^\p{L}\p{N}_])_(?=\S)([^_]*?\S)_(?=$|[^\p{L}\p{N}_])/gu, '$1$2')
+    .replace(/\\([*_`[\]{}])/g, '$1');
+  return text.replace(/\uE000(\d+)\uE001/g, (_match, index) => literals[Number(index)]);
+}
+
 /** Resolve a stored quote to the same block anchor the ordinary reading view renders. */
 export function makeCheckParagraphLinks(bookId: string, sections: readonly CheckSection[], preferredLayer: ReadingLayer = 'original') {
   const indexed = sections.map(indexSection);
@@ -130,7 +146,16 @@ export function makeCheckParagraphLinks(bookId: string, sections: readonly Check
     if (!normalized(anchor.exact)) return link(bestHit(positionHits(indexed, anchor), preferredLayer, anchor.page).hit);
     const contextual = bestHit(quoteHits(indexed, anchor), preferredLayer, anchor.page);
     if (contextual.found) return link(contextual.hit);
+    const rendered = {
+      exact: sourceQuoteText(anchor.exact), prefix: sourceQuoteText(anchor.prefix), suffix: sourceQuoteText(anchor.suffix),
+      page: anchor.page,
+    };
+    // Source offsets cease to identify a position once markup has been removed.
+    const renderedContext = bestHit(quoteHits(indexed, rendered), preferredLayer, anchor.page);
+    if (renderedContext.found) return link(renderedContext.hit);
     // The source can change around an intact quote. Require a uniquely located paragraph.
-    return link(bestHit(quoteHits(indexed, {...anchor, prefix: '', suffix: ''}), preferredLayer, anchor.page).hit);
+    const raw = bestHit(quoteHits(indexed, {...anchor, prefix: '', suffix: ''}), preferredLayer, anchor.page);
+    if (raw.found) return link(raw.hit);
+    return link(bestHit(quoteHits(indexed, {...rendered, prefix: '', suffix: ''}), preferredLayer, anchor.page).hit);
   };
 }

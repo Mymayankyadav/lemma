@@ -1,4 +1,5 @@
 import {authGeneration, authOwner, authSignedOut, onAccountChange} from '../../../data/authBoundary';
+import {LemmaError} from '../../../data/api';
 import {readDeviceSession} from '../../../data/deviceSession';
 import {getExamApi} from '../../../data/exam/queries';
 import {
@@ -97,6 +98,20 @@ onAccountChange(user => {
 export const createCrashPlan = commands.create;
 export const updateCrashPlan = commands.update;
 export const saveCrashPlanAnswer = commands.answer;
+export const pendingCrashPlanAnswer = commands.pendingAnswer;
+
+export function pendingCrashPlanSave(bookId: string) {
+  const identity = account();
+  const pending = commands.pendingPlan(bookId);
+  if (!pending) return null;
+  return async () => {
+    const saved = await pending.retry();
+    const plans = await all(identity, request => reader.listPlans(bookId, request));
+    const plan = plans.find(row => row.id === saved.id);
+    if (!plan) throw new LemmaError('not_found', 'This plan is no longer available. Build a new plan.');
+    return plan;
+  };
+}
 
 export async function completeCrashPlanBlock(
   bookId: string, sections: readonly {sectionId: string; layer: ReadingLayer}[],

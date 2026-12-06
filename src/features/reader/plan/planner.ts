@@ -65,6 +65,11 @@ function terminal(block: ReaderPlanBlock) {
   return block.state === 'done' || block.state === 'skipped';
 }
 
+/** The schedule order remains authoritative even if a later section was read before. */
+export function currentPlanBlock(blocks: readonly ReaderPlanBlock[]) {
+  return blocks.find(block => !terminal(block));
+}
+
 function withProgress(block: ReaderPlanBlock, progress: PlanProgress): ReaderPlanBlock {
   if (terminal(block)) return block;
   if (block.section_ids.every(id => progress.done.has(id))) return {...block, state: 'done'};
@@ -130,12 +135,15 @@ function schedule(candidates: Candidate[], minutes: number, slots: number) {
   candidates.sort((a, b) => Number(b.exam) - Number(a.exam) || b.theorems - a.theorems || a.order - b.order);
   const chosen: ReaderPlanBlock[] = [];
   const covered = new Set<string>();
+  const ids = new Set<string>();
   for (const {block} of candidates) {
     // A checked block has a reserved slot so it can keep its check if it leaves the schedule.
-    if ((!block.check_id && slots <= 0) || block.minutes > minutes || block.section_ids.some(id => covered.has(id))) continue;
+    if ((!block.check_id && slots <= 0) || block.minutes > minutes || ids.has(block.id) ||
+      block.section_ids.some(id => covered.has(id))) continue;
     minutes -= block.minutes;
     if (!block.check_id) slots--;
     block.section_ids.forEach(id => covered.add(id));
+    ids.add(block.id);
     chosen.push(block);
   }
   return chosen;
@@ -176,7 +184,9 @@ export function replanBlocks({sections, plan, nowMs, examSectionIds = [], progre
     const candidate = rateExistingBlock(block, rated.ratings, excluded);
     return candidate ? [candidate] : [];
   });
-  const retained = [...history, ...checked, ...existing.map(({block}) => block)];
+  // Unchecked groups may no longer fit; retain their individual sections as alternatives.
+  // Checked groups keep their identity and members so saved checks are never detached.
+  const retained = [...history, ...checked];
   const ids = new Set(retained.map(block => block.id));
   const sectionsInPlan = new Set(retained.flatMap(block => block.section_ids));
   const fresh = newCandidates(rated, index).filter(({block}) => !ids.has(block.id) && !sectionsInPlan.has(block.section_ids[0]));

@@ -1,4 +1,4 @@
-import {useCallback, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useLocation, useParams} from 'react-router';
 import {authOwner} from '../../../data/authBoundary';
@@ -29,11 +29,18 @@ export default function Page() {
   const bookKey = useMemo(() => ['reader-book', owner, bookId], [owner, bookId]);
   const bookQuery = useQuery({queryKey: bookKey, queryFn: () => liveReader.book(bookId), enabled: !demo, refetchOnWindowFocus: false});
   const book = bookQuery.data;
+  const openedBook = book?.id;
   const index = useMemo(() => indexSections(book?.sections ?? []), [book?.sections]);
   const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const readingQuery = new URLSearchParams(query);
   readingQuery.delete('plan');
   const returnTo = location.pathname + (readingQuery.toString() ? '?' + readingQuery : '');
+  useEffect(() => {
+    if (demo || !openedBook) return;
+    void liveReader.resumeProgress(openedBook, progress => {
+      queryClient.setQueryData<ReaderBook | null>(bookKey, old => updateBookProgress(old, progress));
+    }).catch(() => {});
+  }, [demo, openedBook, bookKey, queryClient]);
   // A saved position should choose the initial bare-route visit only. Autosaving must not move the reader.
   return <ReaderFrame>{demo ? <Empty message="Open your signed-in library to read a book."/> : bookQuery.isError && !book ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
     bookQuery.isPending ? <Empty message="Opening book…"/> :

@@ -7,12 +7,13 @@ import type {ReaderCheckAnswer, ReaderPlan, ReaderPlanBlock} from '../../../data
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import {LAYER_TITLE, readingProgressKey, sectionPath, type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
 import {
-  applyPlanProgress, buildPlanBlocks, planBudget, planReadingLayer, replanBlocks, type PlanSection,
+  applyPlanProgress, buildPlanBlocks, currentPlanBlock, planBudget, planReadingLayer, replanBlocks, type PlanSection,
 } from './planner';
 import {
-  completeCrashPlanBlock, createCrashPlan, loadCrashPlanAnswers, loadCrashPlanData, saveCrashPlanAnswer, updateCrashPlan,
+  completeCrashPlanBlock, createCrashPlan, loadCrashPlanAnswers, loadCrashPlanData, pendingCrashPlanAnswer,
+  pendingCrashPlanSave, saveCrashPlanAnswer, updateCrashPlan,
 } from './planData';
-import {PlanSaveConflictError} from './planCommands';
+import {isUncertainPlanSave, PlanSaveConflictError} from './planCommands';
 import {QuickCheck} from './QuickCheck';
 import {isCheckAnswerCorrect, makeCheckParagraphLinks} from './quickCheckModel';
 import './plan.css';
@@ -56,12 +57,8 @@ function formatTimeLeft(endsAt: string, now: number) {
   return [hours ? `${hours} h` : '', rest ? `${rest} min` : ''].filter(Boolean).join(' ');
 }
 
-function currentBlock(blocks: readonly ReaderPlanBlock[]) {
-  return blocks.find(block => block.state === 'doing') ?? blocks.find(block => block.state === 'todo');
-}
-
 function activateCurrent(blocks: ReaderPlanBlock[]) {
-  const current = currentBlock(blocks);
+  const current = currentPlanBlock(blocks);
   return blocks.map(block => block === current && block.state === 'todo' ? {...block, state: 'doing' as const} : block);
 }
 
@@ -156,13 +153,17 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
   const queryClient = useQueryClient();
   const dataKey = useMemo(() => ['reader-crash-plan', owner, book.id, book.structureVersion], [book.id, book.structureVersion, owner]);
   const bookKey = useMemo(() => ['reader-book', owner, book.id], [book.id, owner]);
-  const dataQuery = useQuery({queryKey: dataKey, queryFn: () => loadCrashPlanData(book)});
+  // Reading updates a separate cache. Always load its latest progress on return to the plan.
+  const dataQuery = useQuery({queryKey: dataKey, queryFn: () => loadCrashPlanData(book), staleTime: 0, refetchOnMount: 'always'});
   const data = dataQuery.data;
   const [now, setNow] = useState(Date.now);
   const [creating, setCreating] = useState(false);
   const [selection, setSelection] = useState<{planId: string; blockId: string} | null>(null);
-  const [notice, setNotice] = useState('');
-  const [failedWrite, setFailedWrite] = useState<PlanWrite | null>(null);
+  const [recovery] = useState(() => pendingCrashPlanSave(book.id));
+  const [notice, setNotice] = useState(recovery ? 'An earlier save still needs confirmation. Retry it to continue.' : '');
+  const [failedWrite, setFailedWrite] = useState<PlanWrite | null>(() => recovery ? {
+    run: recovery, message: 'The earlier plan save could not be confirmed.', select: true,
+  } : null);
   const mounted = useRef(true);
   const writing = useRef(false);
   const syncAttempt = useRef('');
@@ -205,9 +206,7 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
     },
     onError: (error, write) => {
       setNotice(error.message || write.message);
-      const canRetry = !(error instanceof PlanSaveConflictError) &&
-        (!(error instanceof LemmaError) || ['server', 'offline'].includes(error.code));
-      setFailedWrite(canRetry ? write : null);
+      setFailedWrite(isUncertainPlanSave(error) ? write : null);
       void queryClient.invalidateQueries({queryKey: dataKey});
     },
     onSettled: () => { writing.current = false; },
@@ -219,7 +218,7 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
     setNotice('');
     mutate(write);
   }, [mutate]);
-  const blocked = saving || !!failedWrite;
+  const blocked = saving || !!failedWrite || dataQuery.isFetching || dataQuery.isError;
 
   const progress = useMemo(() => {
     const latest = data?.progress ?? book.progress;
@@ -247,7 +246,7 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
     return () => window.clearInterval(timer);
   }, [endTime]);
 
-  const current = currentBlock(blocks);
+  const current = currentPlanBlock(blocks);
   const selected = (selection && selection.planId === plan?.id && blocks.find(block => block.id === selection.blockId)) || current;
   const check = selected && data?.checks.find(row => row.plan_id === plan?.id && row.block_id === selected.id);
   const sections = useMemo(() => new Map(data?.sections.map(section => [section.id, section])), [data?.sections]);
@@ -359,7 +358,7 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
         <h1>Crash plan</h1>
         <p className="reader-plan-book">{book.title}</p>
         {dataQuery.isPending && <p role="status">Opening crash plans…</p>}
-        {dataQuery.isError && !data && <p role="alert" className="reader-plan-error">Crash plans could not be opened.{' '}
+        {dataQuery.isError && <p role="alert" className="reader-plan-error">Crash plans could not be refreshed.{' '}
           <button type="button" className="reader-control" onClick={() => { void dataQuery.refetch(); }}>Try again</button>
         </p>}
         {notice && <p role="alert" className="reader-plan-error">{notice}{' '}{failedWrite &&
@@ -409,6 +408,7 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
               {check ? answers.isError ? <p role="alert">Saved answers could not be opened.{' '}
                 <button type="button" className="reader-control" onClick={() => {void answers.refetch();}}>Try again</button>
               </p> : answers.data ? <QuickCheck key={check.id} check={check} answers={answers.data} onSave={saveAnswer}
+                pendingAnswer={questionId => pendingCrashPlanAnswer(book.id, check.id, questionId)}
                 paragraphLink={question => {
                   const link = paragraphs.data?.(question);
                   return link ? withPlan(link, plan.id) : null;

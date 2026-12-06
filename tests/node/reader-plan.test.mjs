@@ -13,9 +13,10 @@ registerHooks({resolve(specifier, context, nextResolve) {
   return nextResolve(specifier, context);
 }});
 
-const {buildPlanBlocks, replanBlocks, planBudget, planReadingLayer, applyPlanProgress, countSectionTheorems} =
+const {buildPlanBlocks, replanBlocks, planBudget, planReadingLayer, applyPlanProgress, countSectionTheorems, currentPlanBlock} =
   await import('../../src/features/reader/plan/planner.ts');
 const {createPlanCommands} = await import('../../src/features/reader/plan/planCommands.ts');
+const {LemmaError} = await import('../../src/data/api.ts');
 const {examSectionIds} = await import('../../src/features/reader/plan/examSections.ts');
 const {canSaveCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks} =
   await import('../../src/features/reader/plan/quickCheckModel.ts');
@@ -245,4 +246,101 @@ test('answer retries keep the original envelope after a refresh observes the com
 test('an account switch discards the response before it can enter this plan cache', async () => {
   const fixture = storeFixture(async command => {fixture.switchAccount(); return success(command);});
   await assert.rejects(fixture.service.create(id(90), draft()), /Account changed/);
+});
+
+test('the current block respects exam priority when a later section was already started', () => {
+  const blocks = buildPlanBlocks({sections: [section(1), section(2)], minutes: 25,
+    examSectionIds: [id(2)], progress: [progress(1, 'crash', 'reading', 60)]});
+  assert.equal(blocks[1].state, 'doing');
+  assert.equal(currentPlanBlock(blocks).id, id(2));
+  assert.equal(currentPlanBlock([{...blocks[0], state: 'done'}, blocks[1]]).id, id(1));
+});
+
+test('replan can replace an unchecked group with a fitting exam section without duplicate IDs', () => {
+  const sections = [section(1, {minutes: {original: 8}}), section(2, {minutes: {original: 8}})];
+  const grouped = {id: id(1), title: 'Both sections', section_ids: [id(1), id(2)], minutes: 16, state: 'todo'};
+  const original = plan([grouped]);
+  const revised = replanBlocks({sections, plan: original, nowMs: now + 110 * 60_000, examSectionIds: [id(1)]});
+  assert.deepEqual(revised.map(block => [block.id, block.section_ids, block.minutes, block.state]), [[id(1), [id(1)], 8, 'todo']]);
+  const enoughTime = replanBlocks({sections, plan: original, nowMs: now, examSectionIds: [id(1)]});
+  assert.equal(new Set(enoughTime.map(block => block.id)).size, enoughTime.length);
+  assert.deepEqual(enoughTime[0].section_ids, grouped.section_ids);
+  const checked = replanBlocks({sections, plan: plan([{...grouped, check_id: id(500)}]),
+    nowMs: now + 110 * 60_000, examSectionIds: [id(1)]});
+  assert.deepEqual(checked, [{...grouped, check_id: id(500), state: 'skipped'}]);
+});
+
+test('source Markdown and TeX quotes resolve to rendered inline paragraphs without losing math case or subscripts', () => {
+  const rendered = {id: 'formatted', type: 'paragraph', content: [
+    {type: 'text', text: 'The '}, {type: 'strong', content: [{type: 'text', text: 'index'}]},
+    {type: 'text', text: ' of '}, {type: 'math', tex: 'z'}, {type: 'text', text: ' is 2.'},
+  ]};
+  const link = makeCheckParagraphLinks(id(90), [{sectionId: id(1), blocks: [rendered,
+    paragraph('math', 'The value of x_1 is A_B.'), paragraph('code', 'Use literal_a_b.')]}]);
+  const quote = exact => question('mcq', 'A', {exact, prefix: '', suffix: ''});
+  assert.match(link(quote('The **index** of $z$ is 2.')), /anchor=formatted$/);
+  assert.match(link(quote('The \\textbf{index} of \\(z\\) is 2.')), /anchor=formatted$/);
+  assert.match(link(quote('The _value_ of **$x_1$** is $A_B$.')), /anchor=math$/);
+  assert.match(link(quote('Use `literal_a_b`.')), /anchor=code$/);
+  assert.equal(link(quote('The value of $x_1$ is $a_b$.')), null);
+});
+
+test('formatted quote context distinguishes repeated paragraphs but never invents an ambiguous link', () => {
+  const link = makeCheckParagraphLinks(id(90), [{sectionId: id(1), blocks: [
+    paragraph('first', 'First. The index of z is 2. End.'),
+    paragraph('second', 'Second. The index of z is 2. End.'),
+  ]}]);
+  const anchor = {exact: 'The **index** of $z$ is 2.', prefix: '**Second.**', suffix: 'End.', start: 100, end: 130};
+  assert.match(link(question('mcq', 'A', anchor)), /anchor=second$/);
+  assert.equal(link(question('mcq', 'A', {...anchor, prefix: ''})), null);
+});
+
+test('a remounted plan recovers its original write even when its form and deadline are gone', async () => {
+  const fixture = storeFixture(async (command, attempt) => {
+    if (attempt === 1) throw new Error('Response lost');
+    return success(command);
+  });
+  await assert.rejects(fixture.service.create(id(90), draft()));
+  assert.equal(fixture.service.pendingPlan(id(91)), null);
+  const recovery = fixture.service.pendingPlan(id(90));
+  assert.ok(recovery);
+  const saved = await recovery.retry();
+  assert.deepEqual(fixture.sent[0], fixture.sent[1]);
+  assert.equal(saved.id, fixture.sent[0].target.id);
+  assert.equal(fixture.service.pendingPlan(id(90)), null);
+  await fixture.service.create(id(90), {...draft(), minutes: 90});
+  assert.notEqual(fixture.sent[2].operationId, fixture.sent[0].operationId);
+});
+
+test('a remounted check recovers the immutable submitted answer and retries its exact envelope', async () => {
+  const fixture = storeFixture(async (command, attempt) => {
+    if (attempt === 1) throw new Error('Response lost');
+    return success(command);
+  });
+  await assert.rejects(fixture.service.answer(id(90), id(500), 'q1', ['B', 'C']));
+  const recovered = fixture.service.pendingAnswer(id(90), id(500), 'q1');
+  assert.deepEqual(recovered, ['B', 'C']);
+  recovered.push('A');
+  assert.deepEqual(fixture.service.pendingAnswer(id(90), id(500), 'q1'), ['B', 'C']);
+  assert.equal(fixture.service.pendingAnswer(id(90), id(501), 'q1'), undefined);
+  await fixture.service.answer(id(90), id(500), 'q1', fixture.service.pendingAnswer(id(90), id(500), 'q1'));
+  assert.deepEqual(fixture.sent[0], fixture.sent[1]);
+  assert.equal(fixture.service.pendingAnswer(id(90), id(500), 'q1'), undefined);
+});
+
+test('a definitive command rejection permits a corrected plan and answer without an uncertain retry', async () => {
+  for (const code of ['not_found', 'invalid', 'conflict', 'auth', 'not_implemented']) {
+    const fixture = storeFixture(async (command, attempt) => {
+      if (attempt === 1 || attempt === 3) throw new LemmaError(code, 'Command rejected');
+      return success(command);
+    });
+    await assert.rejects(fixture.service.create(id(90), {...draft(), exam_id: id(800)}), /Command rejected/);
+    assert.equal(fixture.service.pendingPlan(id(90)), null);
+    await fixture.service.create(id(90), draft());
+    assert.notEqual(fixture.sent[0].operationId, fixture.sent[1].operationId);
+    await assert.rejects(fixture.service.answer(id(90), id(500), 'q1', 'A'));
+    assert.equal(fixture.service.pendingAnswer(id(90), id(500), 'q1'), undefined);
+    await fixture.service.answer(id(90), id(500), 'q1', 'B');
+    assert.equal(fixture.sent[3].patch.answer, 'B');
+  }
 });

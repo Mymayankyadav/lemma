@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import type {ReaderPlanBlock} from '../../../../src/data/reader';
 import type {ReadingProgress} from '../../../../src/features/reader/shared/readingModel';
 import {
-  applyPlanProgress, buildPlanBlocks, countSectionTheorems, planBudget, planReadingLayer,
+  applyPlanProgress, buildPlanBlocks, countSectionTheorems, currentPlanBlock, planBudget, planReadingLayer,
   remainingPlanMinutes, replanBlocks, type PlanSection,
 } from '../../../../src/features/reader/plan/planner';
 
@@ -153,6 +153,24 @@ describe('replan crash blocks', () => {
 });
 
 describe('crash plan reading progress', () => {
+  it('keeps exam priority when a lower-priority section has already been started', () => {
+    const sections = [section('started', 0, {original: 10}), section('exam', 1, {original: 10})];
+    const blocks = buildPlanBlocks({sections, minutes: 20, examSectionIds: ['exam'], progress: [
+      {sectionId: 'started', layer: 'original', state: 'reading', seconds: 60},
+    ]});
+    expect(blocks.map(item => [item.id, item.state])).toEqual([['exam', 'todo'], ['started', 'doing']]);
+    expect(currentPlanBlock(blocks)?.id).toBe('exam');
+  });
+
+  it('replaces an unchecked group that no longer fits with a fitting exam section', () => {
+    const sections = [section('exam', 0, {original: 8}), section('other', 1, {original: 8})];
+    const grouped = block('exam', 16, {section_ids: ['exam', 'other']});
+    const plan = {blocks: [grouped], minutes: 120, ends_at: deadline};
+    const result = replanBlocks({sections, plan, nowMs: start + 110 * minute, examSectionIds: ['exam']});
+    expect(result).toEqual([block('exam', 8)]);
+    expect(replanBlocks({sections, plan, nowMs: start, examSectionIds: ['exam']})).toEqual([grouped]);
+  });
+
   it('reflects partial and complete progress across sections and preserves skips', () => {
     const grouped = block('grouped', 6, {section_ids: ['first', 'second']});
     const skipped = block('skipped', 3, {state: 'skipped'});

@@ -38,4 +38,6 @@ export const screenRoutes=[
  lazyRoute('/kit',v7?v7Modules.kit:createLazyModule(()=>import('../features/kit/Page'))),
  ...moneyRoutes(),
  ...readerRoutes(),
+ lazyRoute('/life/web',createLazyModule(()=>import('../features/life/web/Page'))),
+ lazyRoute('/life/memory',createLazyModule(()=>import('../features/life/memory/Page'))),
 ];

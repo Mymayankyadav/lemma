@@ -1,3 +1,4 @@
+import {LemmaError} from '../../../data/api';
 import type {
   ReaderCheckAnswer, ReaderCommand, ReaderPlan, ReaderReceipt,
 } from '../../../data/reader';
@@ -18,6 +19,11 @@ export class PlanSaveConflictError extends Error {
   }
 }
 
+export function isUncertainPlanSave(error: unknown) {
+  return !(error instanceof PlanSaveConflictError) &&
+    (!(error instanceof LemmaError) || error.code === 'server' || error.code === 'offline');
+}
+
 /** Keep an issued envelope until its result is known, including after a lost response. */
 export function createPlanCommands({command, identity, newId}: Dependencies) {
   const pending = new Map<string, {input: string; command: ReaderCommand}>();
@@ -34,7 +40,14 @@ export function createPlanCommands({command, identity, newId}: Dependencies) {
     }
     const work = previous ?? {input: serialized, command: structuredClone(make())};
     pending.set(scopedKey, work);
-    const receipt = await command(work.command);
+    let receipt: ReaderReceipt;
+    try {
+      receipt = await command(work.command);
+    } catch (error) {
+      // A rejected command did not commit. Let the user correct its input.
+      if (!isUncertainPlanSave(error)) pending.delete(scopedKey);
+      throw error;
+    }
     account.verify();
     if (receipt.status === 'conflict') {
       pending.delete(scopedKey);
@@ -48,6 +61,28 @@ export function createPlanCommands({command, identity, newId}: Dependencies) {
 
   return {
     clear() { pending.clear(); },
+    pendingPlan(bookId: string) {
+      const account = identity();
+      account.verify();
+      for (const [scopedKey, work] of pending) {
+        const [owner, key] = JSON.parse(scopedKey) as [string, string];
+        if (owner !== account.key || work.command.resource !== 'reader_plans' ||
+          work.command.target.source_id !== bookId) continue;
+        return {
+          retry: () => issue(account, key, JSON.parse(work.input), () => work.command),
+        };
+      }
+      return null;
+    },
+    pendingAnswer(bookId: string, checkId: string, questionId: string): ReaderCheckAnswer['answer'] | undefined {
+      const account = identity();
+      account.verify();
+      const key = JSON.stringify([account.key, JSON.stringify(['answer', bookId, checkId, questionId])]);
+      const work = pending.get(key);
+      if (work?.command.resource === 'reader_check_answers' && work.command.operation === 'answer') {
+        return structuredClone(work.command.patch.answer);
+      }
+    },
     async create(bookId: string, draft: CrashPlanDraft): Promise<ReaderPlan> {
       const account = identity();
       const saved = await issue(account, 'create:' + bookId, draft, () => ({

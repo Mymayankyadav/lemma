@@ -173,6 +173,48 @@ test.describe('reader figure kit', () => {
     }
   })
 
+  test('slider arrows advance by one tick on a dense decimal range', async ({ page }) => {
+    await open(page)
+    await page.evaluate(spec => window.showReaderFigure(spec), {
+      ...fixtures.valid[2],
+      parameters: [{ id: 'amount', label: 'Amount', min: '-3', max: '1',
+        step: '0.0000000000000005', initial: '-0.78' }],
+      chips: [
+        { label: 'Start tick', values: [{ parameter: 'amount', value: '-0.78' }] },
+        { label: 'Next tick', values: [{ parameter: 'amount', value: '-0.7799999999999995' }] },
+      ],
+    })
+    const amount = page.getByRole('slider', { name: 'Amount' })
+    const start = page.getByRole('button', { name: 'Start tick' })
+    const next = page.getByRole('button', { name: 'Next tick' })
+    await expect(start).toHaveAttribute('aria-pressed', 'true')
+    await amount.press('ArrowRight')
+    await expect(next).toHaveAttribute('aria-pressed', 'true')
+    await amount.press('ArrowLeft')
+    await expect(start).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('slider arrows visit a full step before a nearby decimal endpoint', async ({ page }) => {
+    await open(page)
+    await page.evaluate(spec => window.showReaderFigure(spec), {
+      ...fixtures.valid[2],
+      parameters: [{ id: 'amount', label: 'Amount', min: '0', max: '20000.000001', step: '20000', initial: '0' }],
+      chips: [
+        { label: 'Full step', values: [{ parameter: 'amount', value: '20000' }] },
+        { label: 'Endpoint', values: [{ parameter: 'amount', value: '20000.000001' }] },
+      ],
+    })
+    const amount = page.getByRole('slider', { name: 'Amount' })
+    const fullStep = page.getByRole('button', { name: 'Full step' })
+    const endpoint = page.getByRole('button', { name: 'Endpoint' })
+    await amount.press('ArrowRight')
+    await expect(fullStep).toHaveAttribute('aria-pressed', 'true')
+    await amount.press('ArrowRight')
+    await expect(endpoint).toHaveAttribute('aria-pressed', 'true')
+    await amount.press('ArrowLeft')
+    await expect(fullStep).toHaveAttribute('aria-pressed', 'true')
+  })
+
   test('pointer drags the reference point with snapping and the walker along the curve', async ({ page }) => {
     await open(page)
     await slider(page).press('End')

@@ -98,10 +98,14 @@ export default function ReadingView(props: Props) {
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
       if (sheet || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (event.target instanceof Element &&
-        event.target.closest('input,textarea,select,[contenteditable],dialog,.reader-figure,.reader-pdf,[data-math-scroll]')) return;
+      const focused = event.target instanceof Element ? event.target : null;
+      if (focused?.closest('input,textarea,select,[contenteditable],dialog,.reader-figure,.reader-pdf,[data-math-scroll]')) return;
       if (window.getSelection()?.isCollapsed === false) return;
       const key = event.key.toLowerCase();
+      if (key === 'arrowleft' || key === 'arrowright') {
+        const scrollArea = focused?.closest('.reader-table,.reader-code');
+        if (scrollArea && scrollArea.scrollWidth > scrollArea.clientWidth) return;
+      }
       if (key === '/') {
         event.preventDefault();
         setSheet('search');

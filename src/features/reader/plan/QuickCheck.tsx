@@ -1,7 +1,7 @@
 import {useId, useState, type FormEvent} from 'react';
 import {Link} from 'react-router';
 import type {ReaderCheck, ReaderCheckAnswer, ReaderQuestion} from '../../../data/reader';
-import {PlanSaveConflictError} from './planCommands';
+import {isUncertainPlanSave} from './planCommands';
 import {canSaveCheckAnswer, isCheckAnswerCorrect, type CheckAnswer} from './quickCheckModel';
 
 type Props = {
@@ -9,16 +9,20 @@ type Props = {
   answers: readonly ReaderCheckAnswer[];
   onSave: (questionId: string, answer: CheckAnswer) => Promise<void>;
   paragraphLink: (question: ReaderQuestion) => string | null;
+  pendingAnswer?: (questionId: string) => CheckAnswer | undefined;
 };
 
-type QuestionProps = Pick<Props, 'onSave' | 'paragraphLink'> & {question: ReaderQuestion; saved?: ReaderCheckAnswer};
+type QuestionProps = Pick<Props, 'onSave' | 'paragraphLink' | 'pendingAnswer'> & {question: ReaderQuestion; saved?: ReaderCheckAnswer};
 type FailedSave = {answer: CheckAnswer; message: string; mustRetry: boolean};
 
-function Question({question, saved, onSave, paragraphLink}: QuestionProps) {
+function Question({question, saved, onSave, paragraphLink, pendingAnswer}: QuestionProps) {
   const name = useId();
-  const [draft, setDraft] = useState<CheckAnswer | null>(null);
+  const [recovery] = useState(() => pendingAnswer?.(question.id));
+  const [draft, setDraft] = useState<CheckAnswer | null>(recovery ?? null);
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState<FailedSave | null>(null);
+  const [failed, setFailed] = useState<FailedSave | null>(() => recovery === undefined ? null : {
+    answer: recovery, message: 'An earlier answer still needs confirmation. Retry it to continue.', mustRetry: true,
+  });
   const several = question.kind === 'msq';
   const answer = draft ?? saved?.answer ?? (several ? [] : '');
   const selected = Array.isArray(answer) ? answer : [];
@@ -53,7 +57,7 @@ function Question({question, saved, onSave, paragraphLink}: QuestionProps) {
       setFailed({
         answer: submitted,
         message: error instanceof Error && error.message ? error.message : 'Try again.',
-        mustRetry: !(error instanceof PlanSaveConflictError),
+        mustRetry: isUncertainPlanSave(error),
       });
     } finally {
       setSaving(false);
@@ -86,12 +90,12 @@ function Question({question, saved, onSave, paragraphLink}: QuestionProps) {
   </form>;
 }
 
-export function QuickCheck({check, answers, onSave, paragraphLink}: Props) {
+export function QuickCheck({check, answers, onSave, paragraphLink, pendingAnswer}: Props) {
   const heading = useId();
   const saved = new Map(answers.filter(answer => answer.check_id === check.id).map(answer => [answer.question_id, answer]));
   return <section className="reader-plan-check" aria-labelledby={heading}>
     <h2 id={heading}>Quick check</h2>
     {check.questions.map(question => <Question key={JSON.stringify([check.id, question.id])} question={question}
-      saved={saved.get(question.id)} onSave={onSave} paragraphLink={paragraphLink}/>)}
+      saved={saved.get(question.id)} onSave={onSave} paragraphLink={paragraphLink} pendingAnswer={pendingAnswer}/>)}
   </section>;
 }

@@ -1,6 +1,6 @@
 import {expect, test, type Page} from '@playwright/test';
 import axe from 'axe-core';
-import {newReaderPage, readerFixture, readerUrl} from './fixture';
+import {newReaderPage, readerFixture, readerUrl} from './reader/fixture';
 
 const section = (page: Page) => page.getByRole('region', {name: /The winding number|Reading the example|Cauchy|Compactness/});
 const layer = (page: Page, name: string) => page.getByRole('group', {name: 'Reading layer'}).getByRole('button', {name});
@@ -67,6 +67,16 @@ for (const mode of modes) test.describe(mode.name, () => {
     await expect(plot).toBeVisible();
     await click(section(page).getByRole('button', {name: 'Outside'}));
     await expect(section(page).getByRole('button', {name: 'Outside'})).toHaveAttribute('aria-pressed', 'true');
+    const horizontalAreas = [section(page).getByRole('region', {name: 'Table'}), section(page).locator('pre.reader-code')];
+    const focusedOffset = () => page.evaluate(() => document.activeElement?.scrollLeft ?? 0);
+    for (const area of horizontalAreas) {
+      await area.focus();
+      await page.keyboard.press('ArrowRight');
+      await expect.poll(focusedOffset).toBeGreaterThan(0);
+      await page.keyboard.press('ArrowLeft');
+      await expect.poll(focusedOffset).toBe(0);
+      await expect(area).toBeFocused();
+    }
     await click(section(page).getByRole('link', {name: 'Footnote 1'}));
     await expect(layer(page, 'Explained')).toHaveAttribute('aria-pressed', 'true');
     await expect(section(page).getByRole('note', {name: 'Footnote 1'}))

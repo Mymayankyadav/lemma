@@ -2,10 +2,13 @@ process.on('uncaughtException',error=>{console.error(error.message);if(error.whe
 // Differential test of the claim "Replaces function: save_progress ... same behaviour": until settings.atlas_migrated_at is set, the Atlas
 // version must behave exactly like the previous one. Two disposable databases, one with every migration before Atlas v3 and one with all of them,
 // receive the same legacy payloads under every flag combination; each result, error text and written row is compared.
+import {tsImport} from 'tsx/esm/api';
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
 import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
+const {fingerprint,legacyFingerprint}=await tsImport('../../../supabase/functions/_shared/adaptive/items.ts',import.meta.url);
+const itemCases=JSON.parse(await readFile(new URL('../../fixtures/bug1812-item-fingerprints.json',import.meta.url),'utf8'));
 const owner='11111111-1111-1111-1111-111111111111',U=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const [subject,project,cp,sess,cA,cB,otherSubject,cOther]=[1,2,3,4,5,6,7,8].map(U);
 const dir=new URL('../../../supabase/migrations/',import.meta.url),all=(await readdir(dir)).filter(n=>n.endsWith('.sql')&&!n.includes('_storage')).sort();
@@ -27,7 +30,8 @@ async function build(names){
  await q("insert into public.sessions(id,user_id,project_id,number,goal,style,checkpoint_id) values($1,$2,$3,1,'g','s',$4)",[sess,owner,project,cp]);
  return {db,q};
 }
-const before=all.filter(n=>n<'20261218'),A=await build(before),B=await build(all);
+const itemMigration='20261218022530_bug1812_item_fingerprints.sql';
+const before=all.filter(n=>n<'20261218'),A=await build(before),B=await build(all.filter(n=>n!==itemMigration));
 const call=async({q},payload)=>{await q('begin');try{const r=(await q('select public.save_progress($1,$2,$3,$4::jsonb) r',[owner,project,sess,JSON.stringify(payload)]))[0].r;
  const state={r,events:await q("select kind,body,outcome,hint_level from public.session_events order by id"),
   evidence:await q("select e.level,e.role,e.outcome,e.hint_level,e.novelty,e.kind,e.origin,e.confidence,c.slug,c.subject_id=$1 own_subject from public.evidence e left join public.concepts c on c.id=e.concept_id order by e.id",[subject]),
@@ -36,6 +40,34 @@ const call=async({q},payload)=>{await q('begin');try{const r=(await q('select pu
  return {ok:state};}catch(e){return {error:e.message};}finally{await q('rollback');}};
 const setFlags=async(flags)=>{for(const {q} of [A,B])await q('update public.settings set flags=$1::jsonb',[JSON.stringify(flags)]);};
 const ev=(over={})=>({kind:'attempt',text:'tried it',outcome:'demonstrated',...over});
+const saveItemEvents=({q},events,fields={})=>q('select public.save_progress($1,$2,$3,$4::jsonb)',[
+ owner,project,sess,JSON.stringify({...fields,events}),
+]);
+const savePrompts=async (db,prompts,keyFor)=>{
+ for(let index=0;index<prompts.length;index+=10){
+  await saveItemEvents(db,prompts.slice(index,index+10).map(item=>ev({item,fp:keyFor(item)})));
+ }
+};
+const itemHistory=async({q})=>({
+ items:await q('select * from public.items order by id'),
+ evidence:await q('select * from public.evidence order by id'),
+});
+
+// Use the deployed RPC to seed the legacy item and evidence for each case before installing BUG1812.
+const [closedPrompt,openPrompt]=['Is zero in [0,1]?','Is zero in (0,1)?'];
+const originalKey='e-lmljmr';
+const basePrompts=itemCases.map(({groups})=>groups[0][0]);
+await setFlags({recheck_v2:true,items:true});
+for(const db of [A,B]) await savePrompts(db,[...basePrompts,openPrompt],legacyFingerprint);
+const legacyHistory=await itemHistory(B);
+const seeded=new Map(legacyHistory.items.map(row=>[row.fingerprint,row]));
+const originalAttempts=legacyHistory.evidence.filter(e=>[closedPrompt,openPrompt].includes(e.ctx.item));
+assert.equal(seeded.size,itemCases.length,'each shared case has its own legacy item');
+assert.deepEqual(originalAttempts.map(e=>e.item_id),[seeded.get(originalKey).id,seeded.get(originalKey).id],
+ 'the pre-migration RPC reproduces the conflated item in issue #1812');
+await B.db.exec(await readFile(new URL(itemMigration,dir),'utf8'));
+assert.deepEqual(await itemHistory(B),legacyHistory,'applying the migration preserves the full item and evidence history');
+
 const events=[];
 for(const kind of ['pretest','attempt','hint','explanation','evidence','recheck','note'])
  for(const outcome of [undefined,'demonstrated','partial','failed'])
@@ -63,3 +95,63 @@ assert.equal(Object.keys((await call(A,structured)).ok??{}).length>0,true,'the p
 // `concepts[]` on an explanation is ignored before cutover in both
 for(const c of [A,B])assert.ok((await call(c,{events:[{kind:'explanation',text:'Compactness explained',concepts:['compactness']}]})).ok);
 console.log('PASS save_progress before cutover equals the previous function on '+compared+' legacy payloads (only a structured attempt is refused)');
+
+// Replay the same cases as the production handler test, with current and legacy connector payloads.
+await setFlags({recheck_v2:true,items:true});
+const [{id:lastLegacyEvent}]=await B.q('select max(id) id from public.session_events');
+const otherOwner=U(9);
+const vectorKey='10-1ojqslv';
+const vectorPrompt=itemCases.find(c=>c.baseKey===vectorKey).groups[0][1];
+await B.q('insert into auth.users(id) values($1)',[otherOwner]);
+const [foreignItem]=await B.q(`
+ insert into public.items(user_id,origin,text,fingerprint) values($1,'tutor_generated',$2,$3) returning *
+`,[otherOwner,vectorPrompt,vectorKey]);
+
+for(const [caseIndex,{name,groups,legacy,legacyGroup,baseKey,shapes}] of itemCases.entries()){
+ const prompts=groups.flat();
+ const key=legacyFingerprint(prompts[0]);
+ if(baseKey) assert.equal(key,baseKey,name);
+ assert.ok(prompts.every(prompt=>legacyFingerprint(prompt)===key),name+' shares one base key');
+
+ const writers=caseIndex%2===0 ? [fingerprint,legacyFingerprint] : [legacyFingerprint,fingerprint];
+ for(const writer of writers) await savePrompts(B,prompts,writer);
+ const evidence=await B.q(`
+  select e.ctx->>'item' prompt,e.ctx->>'fp' fp,i.id,i.user_id,i.fingerprint,
+   public.lemma_item_delimiter_shape(e.ctx->>'item') shape
+  from public.evidence e join public.items i on i.id=e.item_id
+  where e.user_id=$1 and e.session_event_id>$2 and e.ctx->>'item'=any($3::text[])
+ `,[owner,lastLegacyEvent,prompts]);
+
+ const ids=groups.map((group,groupIndex)=>{
+  const useLegacy=legacy||legacyGroup===groupIndex;
+  const [first]=evidence.filter(row=>row.prompt===group[0]);
+  assert.ok(first,name+' has evidence for '+group[0]);
+  for(const prompt of group){
+   const attempts=evidence.filter(row=>row.prompt===prompt);
+   assert.equal(attempts.length,2,name+' saves both writer versions for '+prompt);
+   for(const attempt of attempts){
+    assert.equal(attempt.id,first.id,name+' uses the same item for '+prompt);
+    assert.equal(attempt.user_id,owner,name+' links to the correct owner');
+    assert.equal(attempt.fp,attempt.fingerprint,name+' records the stored fingerprint in evidence');
+    assert.equal(attempt.shape===null,useLegacy,name+' classifies '+prompt);
+    if(shapes) assert.equal(attempt.shape,shapes[groupIndex],name+' records the written shape of '+prompt);
+   }
+  }
+  if(groupIndex===0) assert.equal(first.id,seeded.get(key).id,name+' reuses the pre-migration item');
+  if(legacy) assert.equal(first.fingerprint,key,name+' preserves the original fingerprint');
+  return first.id;
+ });
+ assert.equal(new Set(ids).size,groups.length,name+' keeps the expected item identities distinct');
+}
+assert.deepEqual(await B.q('select * from public.items where user_id=$1',[otherOwner]),[foreignItem]);
+
+const allWrites=async()=>({
+ ...await itemHistory(B),
+ events:await B.q('select * from public.session_events order by id'),
+ checkpoint:await B.q('select current_step from public.checkpoints where id=$1',[cp]),
+});
+const beforeRejectedSave=await allWrites();
+const rolledBackItem='Is zero in [0,10)?';
+await assert.rejects(saveItemEvents(B,[ev({item:rolledBackItem,fp:fingerprint(rolledBackItem)}),ev({kind:'bogus'})],{step:2}),/Invalid event kind/);
+assert.deepEqual(await allWrites(),beforeRejectedSave,'a later invalid event rolls back the item and linked writes');
+console.log('PASS BUG1812 shared item fingerprints across '+itemCases.length+' cases, including migration history, mixed writers, owner isolation, and rollback');

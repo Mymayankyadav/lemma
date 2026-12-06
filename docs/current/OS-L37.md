@@ -21,14 +21,14 @@ No dependency, flag, migration, calendar or day-plan changes were added. The rea
 
 ### Tests run
 
-- `node --test tests/node/reader-plan.test.mjs`: 20 tests passed, using the actual TypeScript modules under Node 24.
+- `node --test tests/node/reader-plan.test.mjs`: 27 tests passed, using the actual TypeScript modules under Node 24. The seven new native regressions also ran against the preceding implementation: all seven failed there while its original 20 passed.
 - The 10 planner Vitest cases and the pure quick-check cases also passed with their assertions executed through a local Node compatibility harness. This does not count as a native Vitest or React run.
-- TypeScript/TSX syntax parsed with the already installed Playwright Babel parser; `git diff --check` passed.
+- All 14 affected source/test files parsed with the already installed Playwright Babel parser; `git diff --check` passed. The browser spec is `tests/e2e/reader-crash-plan.spec.ts`, at the top level required by the affected-test selector.
 - Full `npm run typecheck`, `npm test -- tests/unit/reader/plan`, production build, and Playwright execution could not run: the initial full clone failed with no disk space, so a compact checkout was used; TypeScript, Vitest, the app dependencies and `@playwright/test` are not installed. The existing global Playwright CLI has no `test` command. No dependency installation was retried on the nearly full disk.
 - Full repository lint could not run from the compact checkout because its supporting CI files are absent. The affected source and tests receive the syntax and whitespace checks above.
 
 ### Delivery
 
-Stacked from OS-L33 branch `task/OS-L33-reading-view` at `c9bd1a1e9dcadd3f42ec45786609e07ef374d349`. Independent self-review is in progress. The task remains unready until the base merges and the required merge from `origin/main` and test rerun are complete.
+Stacked from OS-L33 branch `task/OS-L33-reading-view` at `c9bd1a1e9dcadd3f42ec45786609e07ef374d349`, with the updated base `fa7dbc50ddc5205b537b46d4ffd40d38fe2b0d31` merged without rebasing. The first independent self-review reported six blocking findings; all six have fixes and regression coverage. A new independent whole-diff review is next. The task remains unready until the base merges and the required merge from `origin/main` and test rerun are complete.
 
 Waiting for base: #2005

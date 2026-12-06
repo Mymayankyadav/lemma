@@ -11,10 +11,14 @@ import {parseReaderDocument, parseReaderPdf, type ReaderDocument} from '../../..
 import type {OutlineItem, IngestedPage} from '../../../pdf/parse';
 import {MAX_SOURCE_FILE_BYTES} from '../../../pdf/validate';
 import {bookReferences, documentBlocks, indexOriginal, localDocumentReferences} from './documentModel';
-import {acknowledgePosition, cachePendingPosition, pendingReadingPosition, readingWriteQueue} from './positionCache';
-import {placeFigures, type ReadingBlocksContent, type SectionContent, type WrittenLayer} from './readingContent';
 import {
-  applyProgress, type ReaderBook, type ReadingProgress, type ReadingPosition, type ReadingSection, type ProgressChange,
+  acknowledgePosition, cachePendingPosition, cachePendingProgress, pendingReadingPosition, readingWriteQueue,
+  readPendingProgress, type PendingProgressWrite,
+} from './positionCache';
+import {placeFigures, type ReadingBlocksContent, type SectionContent, type WrittenLayer} from './readingContent';
+import {PROGRESS_FLUSH_MS} from './readingPosition';
+import {
+  applyProgress, readingProgressKey, type ReaderBook, type ReadingProgress, type ReadingPosition, type ReadingSection, type ProgressChange,
 } from './readingModel';
 
 type SourceFile = {
@@ -26,17 +30,18 @@ export type LiveReadingBook = ReaderBook & {source: SourceFile};
 const indexedBooks = new Map<string, Promise<ReturnType<typeof indexOriginal> | null>>();
 const enqueue = readingWriteQueue();
 const batchSize = 250;
-type ProgressWrite = {
-  change: ProgressChange;
-  issued?: {command: ReaderCommand; result: ReadingProgress};
-};
-const pendingProgress = new Map<string, ProgressWrite[]>();
+type ProgressQueue = {jobs: PendingProgressWrite[]; flushing?: Promise<ReadingProgress>};
+type ProgressQueues = Map<string, ProgressQueue>;
+const pendingProgress = new Map<string, ProgressQueues>();
+const progressRetryWaiters = new Set<() => void>();
 const knownPositionVersions = new Map<string, {id: string; version: number}>();
 
 onAccountChange(() => {
   indexedBooks.clear();
-  pendingProgress.clear();
   knownPositionVersions.clear();
+  // Keep queued writes when the SDK first publishes the restored account.
+  if (authGeneration() !== 1 || !authOwner()) pendingProgress.clear();
+  for (const retry of progressRetryWaiters) retry();
 });
 
 function account() {
@@ -185,13 +190,110 @@ async function readProgress(owner: string, book: string, change: ProgressChange)
     .maybeSingle()) as ReaderProgress | null;
 }
 
-async function send(command: ReaderCommand) {
+function progressQueues(owner: string, book: string) {
+  const key = JSON.stringify([owner, book]);
+  const cached = pendingProgress.get(key);
+  if (cached) return cached;
+  const queues: ProgressQueues = new Map();
+  for (const job of readPendingProgress(owner, book)) {
+    const queueKey = readingProgressKey(job.change.sectionId, job.change.layer);
+    const queue: ProgressQueue = queues.get(queueKey) ?? {jobs: []};
+    queue.jobs.push(job);
+    queues.set(queueKey, queue);
+  }
+  pendingProgress.set(key, queues);
+  return queues;
+}
+
+function stageProgress(owner: string, book: string, queues: ProgressQueues) {
+  cachePendingProgress(owner, book, [...queues.values()].flatMap(queue => queue.jobs));
+}
+
+async function send(command: ReaderCommand, verify: () => void) {
+  verify();
   try {return await reader.command(command);}
   catch (error) {
     // A response can be lost after commit. Retrying the same envelope reuses its receipt.
     if (!(error instanceof LemmaError) || error.code !== 'server' || !navigator.onLine) throw error;
+    verify();
     return reader.command(command);
   }
+}
+
+function waitForProgressRetry() {
+  return new Promise<void>(resolve => {
+    const retry = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', retry);
+      progressRetryWaiters.delete(retry);
+      resolve();
+    };
+    const timer = window.setTimeout(retry, PROGRESS_FLUSH_MS);
+    window.addEventListener('online', retry);
+    progressRetryWaiters.add(retry);
+  });
+}
+
+async function writeProgress(identity: ReturnType<typeof account>, book: string, job: PendingProgressWrite, stage: () => void) {
+  let conflicts = 0;
+  for (;;) {
+    try {
+      identity.verify();
+      const {sectionId, layer} = job.change;
+      const replaying = !!job.issued;
+      if (!job.issued) {
+        const previous = await readProgress(identity.owner, book, job.change);
+        identity.verify();
+        const {state, seconds} = applyProgress(previous ? progressModel(previous) : undefined, job.change);
+        job.issued = {operationId: crypto.randomUUID(), expectedVersion: previous?.version ?? 0, state, seconds};
+        stage();
+      }
+      // Persist the operation before dispatch. A lost response can be replayed
+      // after reload without applying the same reading time twice.
+      const {operationId, expectedVersion, state, seconds} = job.issued;
+      const receipt = await send({
+        resource: 'reader_progress', operation: 'set', operationId, expectedVersion,
+        target: {source_id: book, section_id: sectionId, layer}, patch: {status: state, seconds_read: seconds},
+      }, identity.verify);
+      identity.verify();
+      if (receipt.status === 'ok') {
+        // Another device may have advanced the row since the original write.
+        const current = replaying ? await readProgress(identity.owner, book, job.change) : null;
+        identity.verify();
+        return current ? progressModel(current) : {sectionId, layer, state, seconds};
+      }
+      job.issued = undefined;
+      stage();
+    } catch (error) {
+      if (!(error instanceof LemmaError) || (error.code !== 'server' && error.code !== 'offline')) throw error;
+      await waitForProgressRetry();
+      continue;
+    }
+    if (++conflicts === 3) {
+      conflicts = 0;
+      await waitForProgressRetry();
+    }
+  }
+}
+
+function flushProgress(identity: ReturnType<typeof account>, book: string, queues: ProgressQueues, key: string, queue: ProgressQueue) {
+  queue.flushing ??= enqueue(JSON.stringify([identity.owner, book, key]), async () => {
+    const stage = () => stageProgress(identity.owner, book, queues);
+    try {
+      let saved: ReadingProgress;
+      do {
+        saved = await writeProgress(identity, book, queue.jobs[0], stage);
+        identity.verify();
+        queue.jobs.shift();
+        stage();
+      } while (queue.jobs.length);
+      return saved;
+    } finally {
+      queue.flushing = undefined;
+      if (!queue.jobs.length) queues.delete(key);
+    }
+  });
+  return queue.flushing;
 }
 
 function quoteFor(position: ReadingPosition): ReaderQuoteAnchor | null {
@@ -266,12 +368,11 @@ export const liveReader = {
             return saved;
           }
         }
-        identity.verify();
         const receipt = await send({
           resource: 'reader_positions', operation: 'set', operationId: crypto.randomUUID(),
           target: {source_id: book}, expectedVersion: previous?.version ?? 0,
           patch: {section_id: position.sectionId, layer: position.layer, anchor: quoteFor(position)},
-        });
+        }, identity.verify);
         if (receipt.status === 'ok') {
           if (receipt.changed[0]) knownPositionVersions.set(key, receipt.changed[0]);
           acknowledgePosition(identity.owner, book, position);
@@ -283,49 +384,27 @@ export const liveReader = {
   },
   async saveProgress(book: string, change: ProgressChange): Promise<ReadingProgress> {
     const identity = account();
-    const key = JSON.stringify([identity.owner, book, change.sectionId, change.layer]);
-    return enqueue(key, async () => {
-      identity.verify();
-      const jobs = pendingProgress.get(key) ?? [];
-      if (change.seconds || change.finished) {
-        const last = jobs.at(-1);
-        if (last && !last.issued) {
-          last.change = {...change, seconds: last.change.seconds + change.seconds, finished: last.change.finished || change.finished};
-        } else jobs.push({change});
-        pendingProgress.set(key, jobs);
-      }
-      let updated: ReadingProgress | undefined;
-      while (jobs.length) {
-        const job = jobs[0];
-        for (let attempt = 0; attempt < 3; attempt++) {
-          identity.verify();
-          if (!job.issued) {
-            const previous = await readProgress(identity.owner, book, job.change);
-            identity.verify();
-            const result = applyProgress(previous ? progressModel(previous) : undefined, job.change);
-            job.issued = {result, command: {
-              resource: 'reader_progress', operation: 'set', operationId: crypto.randomUUID(),
-              target: {source_id: book, section_id: change.sectionId, layer: change.layer}, expectedVersion: previous?.version ?? 0,
-              patch: {status: result.state, seconds_read: result.seconds},
-            }};
-          }
-          // Keep the issued envelope until its outcome is known so an interrupted
-          // response can never cause a second increment for the same reading time.
-          const receipt = await send(job.issued.command);
-          if (receipt.status === 'ok') {
-            updated = job.issued.result;
-            jobs.shift();
-            break;
-          }
-          job.issued = undefined;
-          if (attempt === 2) throw new LemmaError('conflict', 'The reading progress changed on another device.');
-        }
-      }
-      pendingProgress.delete(key);
-      if (updated) return updated;
+    const queues = progressQueues(identity.owner, book);
+    const key = readingProgressKey(change.sectionId, change.layer);
+    const queue: ProgressQueue = queues.get(key) ?? {jobs: []};
+    if (change.seconds || change.finished) {
+      const last = queue.jobs.at(-1);
+      if (last && !last.issued) {
+        last.change = {...change, seconds: last.change.seconds + change.seconds, finished: last.change.finished || change.finished};
+      } else queue.jobs.push({change});
+      queues.set(key, queue);
+      stageProgress(identity.owner, book, queues);
+    }
+    if (!queue.jobs.length) {
       const current = await readProgress(identity.owner, book, change);
       identity.verify();
       return current ? progressModel(current) : {...change, state: 'unread'};
-    });
+    }
+    return flushProgress(identity, book, queues, key, queue);
+  },
+  async resumeProgress(book: string, onSaved: (progress: ReadingProgress) => void) {
+    const identity = account();
+    const queues = progressQueues(identity.owner, book);
+    await Promise.allSettled([...queues].map(([key, queue]) => flushProgress(identity, book, queues, key, queue).then(onSaved)));
   },
 };

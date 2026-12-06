@@ -1,6 +1,8 @@
 import {expect, test} from '@playwright/test';
-import {checkPrompts, crashParagraph, crashPlanFixture} from './crash-plan-fixture';
-import {newReaderPage, readerUrl} from './fixture';
+import {checkPrompts, crashParagraph, crashPlanFixture} from './reader/crash-plan-fixture';
+import {newReaderPage, readerUrl} from './reader/fixture';
+
+test.use({serviceWorkers: 'block'});
 
 function testTime() {
   return Math.floor((Date.now() - 30 * 60_000) / 60_000) * 60_000;
@@ -52,6 +54,7 @@ for (const layout of ['phone', 'wide'] as const) {
       await expect(page.getByRole('button', {name: 'Crash', exact: true})).toHaveAttribute('aria-pressed', 'true');
       const target = page.locator(`[data-reader-anchor="${anchor}"]`).filter({hasText: crashParagraph});
       await expect(target).toBeInViewport();
+      await expect(target).toBeFocused();
       await page.getByRole('link', {name: 'Crash plan'}).click();
 
       await oneAnswer.getByRole('radio', {name: 'Two', exact: true}).check();
@@ -119,7 +122,12 @@ test('uses an end time and retries the exact plan after an interrupted response'
   await page.getByRole('button', {name: 'Build plan'}).click();
   const retry = page.getByRole('button', {name: 'Retry save'});
   await expect(retry).toBeVisible();
+  // A route remount must recover the command, rather than rebuild its time-dependent draft.
+  await page.getByRole('link', {name: 'Back to reading'}).click();
   await page.clock.setFixedTime(started + 10 * 60_000);
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  await expect(retry).toBeVisible();
+  await expect(page.getByRole('button', {name: 'New plan'})).toBeDisabled();
   await retry.click();
   await expect(page.getByRole('region', {name: 'Study blocks'})).toBeVisible();
   await expect(retry).toHaveCount(0);
@@ -127,4 +135,30 @@ test('uses an end time and retries the exact plan after an interrupted response'
   expect(writes).toHaveLength(2);
   expect(writes[0]).toEqual(writes[1]);
   expect([...fixture.plans.values()]).toEqual([expect.objectContaining({minutes: 120, exam_id: null, ends_at: deadline.toISOString()})]);
+});
+
+test('immediately reflects a section finished in the reading view and preserves it when replanning', async ({context}) => {
+  const fixture = await crashPlanFixture();
+  const started = testTime();
+  const planId = '77777777-7777-4777-8777-000000000900';
+  fixture.plans.set(planId, {id: planId, source_id: fixture.ids.latex, goal: 'skim', exam_id: null, version: 3,
+    minutes: 120, ends_at: new Date(started + 120 * 60_000).toISOString(), blocks: [{
+      id: fixture.formula.id, title: fixture.formula.title, section_ids: [fixture.formula.id], minutes: 45, state: 'doing',
+    }]});
+  const page = await newReaderPage(context, fixture);
+  await page.clock.setFixedTime(started);
+  await page.goto(readerUrl(fixture.ids.latex, fixture.formula.id, `?plan=1&planId=${planId}`));
+  const studyBlocks = page.getByRole('region', {name: 'Study blocks'});
+  const formula = studyBlocks.getByRole('listitem').filter({has: page.getByRole('heading', {name: fixture.formula.title, exact: true})});
+  await expect(formula).toContainText('Current block');
+  await formula.getByRole('link', {name: 'Read Original'}).click();
+  await page.getByRole('button', {name: 'Finish section'}).click();
+  await expect(page.getByText('Section read', {exact: true})).toBeVisible();
+  await page.getByRole('link', {name: 'Crash plan'}).click();
+  // The clock has not advanced: this is still inside the app's normal 30-second query freshness window.
+  await expect(formula).toContainText('Done');
+  await expect.poll(() => fixture.plans.get(planId)?.blocks[0].state).toBe('done');
+  await page.getByRole('button', {name: 'Replan'}).click();
+  await expect(formula).toContainText('Done');
+  expect(fixture.plans.get(planId)?.blocks.find(block => block.id === fixture.formula.id)?.state).toBe('done');
 });

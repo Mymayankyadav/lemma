@@ -2,8 +2,9 @@ import {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {MemoryRouter} from 'react-router';
 import {expect, it, vi} from 'vitest';
-import type {ReaderCheck, ReaderCheckAnswer, ReaderQuestion} from '../../../../src/data/reader';
+import type {ReaderCheck, ReaderCheckAnswer, ReaderCommand, ReaderQuestion} from '../../../../src/data/reader';
 import {QuickCheck} from '../../../../src/features/reader/plan/QuickCheck';
+import {createPlanCommands} from '../../../../src/features/reader/plan/planCommands';
 import {
   canSaveCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks, type CheckAnswer,
 } from '../../../../src/features/reader/plan/quickCheckModel';
@@ -43,6 +44,19 @@ it('finds a contextual quote in the exact nested paragraph across multiple secti
   ]);
   expect(link(one)).toBe('/read/book/second?layer=original&anchor=tested');
   expect(link({...one, anchor: {...anchor, exact: 'a removed sentence'}})).toBeNull();
+});
+
+it('resolves source formatting against the exact rendered paragraph and keeps math subscripts', () => {
+  const link = makeCheckParagraphLinks('book', [{sectionId: 'section', blocks: [
+    {type: 'paragraph', id: 'index', content: [{type: 'text', text: 'The '},
+      {type: 'strong', content: [{type: 'text', text: 'index'}]}, {type: 'text', text: ' of '},
+      {type: 'math', tex: 'z'}, {type: 'text', text: ' is 2.'}]},
+    p('subscript', 'The value of x_1 is A_B.'),
+  ]}]);
+  expect(link({...one, anchor: {exact: 'The **index** of $z$ is 2.', prefix: '', suffix: ''}}))
+    .toBe('/read/book/section?layer=original&anchor=index');
+  expect(link({...one, anchor: {exact: 'The _value_ of **$x_1$** is $A_B$.', prefix: '', suffix: ''}}))
+    .toBe('/read/book/section?layer=original&anchor=subscript');
 });
 
 it('uses page and Unicode offset to select the cited paragraph and leaves ambiguous quotes unresolved', () => {
@@ -114,6 +128,49 @@ it('restores all saved responses and retries the exact answer after an interrupt
     expect(single.querySelector('[aria-live]')?.textContent).toBe('Correct.');
     expect(single.querySelector('a')).toBeNull();
     expect(single.querySelector('[role="alert"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('restores an interrupted answer after leaving and reopening the check', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const check: ReaderCheck = {id: 'check', source_id: 'book', version: 1, section_id: null,
+    plan_id: 'plan', block_id: 'block', questions: [one]};
+  const command = vi.fn(async (input: ReaderCommand) => ({status: 'ok' as const,
+    operationId: input.operationId, actionNo: 1, changed: [{id: 'answer', version: 2}],
+  })).mockRejectedValueOnce(new Error('Connection interrupted'));
+  let sequence = 0;
+  const service = createPlanCommands({command, newId: () => String(sequence++),
+    identity: () => ({key: 'owner', verify() {}})});
+  let answers: ReaderCheckAnswer[] = [];
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  async function onSave(questionId: string, answer: CheckAnswer) {
+    answers = [await service.answer('book', check.id, questionId, answer, answers[0])];
+    render();
+  }
+  function render() {
+    root.render(<MemoryRouter><QuickCheck check={check} answers={answers} onSave={onSave}
+      paragraphLink={() => null} pendingAnswer={questionId => service.pendingAnswer('book', check.id, questionId)}/></MemoryRouter>);
+  }
+  try {
+    await act(async () => render());
+    await act(async () => host.querySelector<HTMLInputElement>('input[value="A"]')!.click());
+    await act(async () => host.querySelector('button')!.click());
+    await act(async () => root.render(null));
+    await act(async () => render());
+    expect(host.querySelector<HTMLInputElement>('input:checked')?.value).toBe('A');
+    expect(host.querySelector<HTMLInputElement>('input[value="B"]')?.disabled).toBe(true);
+    expect(host.querySelector('button')?.textContent).toBe('Retry answer');
+    await act(async () => host.querySelector('button')!.click());
+    expect(command).toHaveBeenCalledTimes(2);
+    expect(command.mock.calls[0][0]).toEqual(command.mock.calls[1][0]);
+    expect(host.querySelector('[aria-live]')?.textContent).toBe('Correct.');
+    expect(host.querySelector<HTMLInputElement>('input[value="B"]')?.disabled).toBe(false);
   } finally {
     await act(async () => root.unmount());
     host.remove();
