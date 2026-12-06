@@ -59,7 +59,7 @@ function ReaderLibrary({ generation }: { generation: number }) {
   const [search, setSearch] = useState('');
   const inFlight = useRef(false);
   const mounted = useRef(true);
-  const attemptedBook = useRef<string | null>(null);
+  const attemptedBook = useRef<{ sourceId: string; key: string } | null>(null);
   const selectedBook = useRef<HTMLDivElement>(null);
   const activeId = active?.source.id;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -107,13 +107,14 @@ function ReaderLibrary({ generation }: { generation: number }) {
   }, [client, generation, setParams]);
 
   useEffect(() => {
-    if (!requested) { attemptedBook.current = null; return; }
+    if (attemptedBook.current?.sourceId !== requested) attemptedBook.current = null;
+    if (!requested) return;
     if (!active || inFlight.current) return;
     const scanChanged = active.scanPageCount !== null && transcribed > active.scanPageCount;
     if (active.sections.length && !scanChanged) return;
     const key = `${requested}/${active.source.status}/${transcribed}`;
-    if (key === attemptedBook.current) return;
-    attemptedBook.current = key;
+    if (key === attemptedBook.current?.key) return;
+    attemptedBook.current = { sourceId: requested, key };
     void run(update => prepareExisting(active.source, update), active.source.title, undefined, active.source);
   }, [active, requested, run, job?.kind, transcribed]);
 

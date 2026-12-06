@@ -211,8 +211,9 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
   verify();
   // The connector confirms the private original without running the browser's
   // hashed upload/extraction pipeline. Its page count may cover only transcription.
-  const confirmedPdf = getMode() === 'live' && sourceUploadKind(source) === 'pdf' && source.sha256 === null &&
-    /\.pdf$/i.test(source.storedName ?? '') && (source.status === 'ready' || source.status === 'extracting');
+  const readPdfOriginal = getMode() === 'live' && sourceUploadKind(source) === 'pdf' && (
+    (source.sha256 === null && /\.pdf$/i.test(source.storedName ?? '') && (source.status === 'ready' || source.status === 'extracting')) ||
+    (source.pageCount === null && source.status === 'ready'));
   let indexed: IndexedPages | undefined;
   if (source.status !== 'ready') {
     // Connector attachments may remain extracting after save_pages commits a
@@ -222,14 +223,14 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
       indexed = await sourcePages(source);
       verify();
     }
-    if (!confirmedPdf && (!indexed?.hasText || !indexed.transcribedPages.length))
+    if (!readPdfOriginal && (!indexed?.hasText || !indexed.transcribedPages.length))
       throw new LemmaError('conflict', 'The source upload hasn’t completed. Check it under Sources on its Path.');
   }
   update('reading', source.title);
   const kind = bookKind(source);
   const storedPdfPages = sourceUploadKind(source) === 'pdf' && (source.pageCount !== null || indexed !== undefined);
   let prepared: PreparedFile;
-  if (confirmedPdf) {
+  if (readPdfOriginal) {
     const file = await originalFile(source);
     verify();
     if (!file) throw new LemmaError('invalid', 'The original upload is unavailable. Try again.');
@@ -237,13 +238,19 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
     verify();
     // Re-read after extraction so a transcription committed while the PDF was
     // downloading stays authoritative and additional physical pages remain visible.
-    const saved = await sourcePages(source);
+    const current = await liveSource(source.id);
+    verify();
+    if (current.status !== 'ready' && current.status !== 'extracting')
+      throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
+    const saved = await sourcePages(current);
     verify();
     const complete = mergePdfPages(full, saved);
     const { db, userId, verify: verifyOwner } = await libraryOwner();
     verify();
-    await saveSourceText(db, userId, source.id, complete, { pageCount: source.pageCount, status: source.status });
+    const completed = await saveSourceText(db, userId, source.id, complete,
+      { pageCount: current.pageCount, status: current.status, hasText: current.hasText });
     verifyOwner();
+    if (!completed) throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
     prepared = await preparedPdf(full.hasText, complete);
   } else if (getMode() === 'live' && !storedPdfPages && (kind === 'arxiv' || kind === 'epub' || kind === 'latex')) {
     const file = await originalFile(source);
@@ -274,7 +281,7 @@ function mergePdfPages(full: IngestResult, saved: IndexedPages): IndexedPages {
   const pages = new Map(saved.pages.map(page => [page.page, page]));
   for (const page of full.pages) if (!transcribed.has(page.page)) pages.set(page.page, page);
   return { ...saved, pages: [...pages.values()].sort((a, b) => a.page - b.page),
-    pageCount: Math.max(saved.pageCount, full.pageCount), hasText: saved.hasText || full.hasText,
+    pageCount: Math.max(saved.pageCount, full.pageCount), hasText: full.hasText || (saved.hasText && saved.transcribedPages.length > 0),
     outline: full.outline.length ? full.outline : saved.outline };
 }
 

@@ -78,6 +78,25 @@ for (const viewport of viewports) {
       await expect(books.getByRole('link', { name: /large|broken|^book Markdown/ })).toHaveCount(0);
     });
 
+    test('retries a failed book when reopened after another book is imported', async ({ page, context }) => {
+      await page.goto(`./?demo=1&flags=${flags}#/read`);
+      await expect(page.getByLabel('Add to Path')).toBeVisible();
+      const first = page.getByRole('region', { name: 'All books' }).getByRole('link', { name: /^Compactness problem sheet/ });
+      await context.setOffline(true);
+      await first.click();
+      await expect(page.getByRole('alert')).toContainText('You’re offline.');
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await context.setOffline(false);
+
+      await page.getByLabel('Markdown file', { exact: true }).setInputFiles('tests/fixtures/reader/book.md');
+      await page.getByRole('button', { name: 'Add to Library' }).click();
+      await expect(page.getByRole('article', { name: 'book preparation', exact: true }).getByText('Structure found', { exact: true })).toBeVisible();
+      await first.click();
+      const recovered = page.getByRole('article', { name: 'Compactness problem sheet preparation', exact: true });
+      await expect(recovered.getByText('Structure found', { exact: true })).toBeVisible();
+      await expect(page.getByRole('alert')).toHaveCount(0);
+    });
+
     test('imports an arXiv link through the function and saves the real parsed structure', async ({ page }) => {
       const { owner, projectId, payload } = await prepareLiveTutor(page);
       const sourceId = '7450f258-e26b-4b67-b2ff-ae663e5c7bd0', id = '2411.04120';

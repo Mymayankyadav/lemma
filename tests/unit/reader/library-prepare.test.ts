@@ -85,6 +85,52 @@ it.each(['digital', 'scan', 'partly transcribed'])('prepares every page of a con
   }
 });
 
+it.each(['during extraction', 'after the metadata snapshot'])('preserves a concurrent transcription %s', async timing => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const initial: LibrarySource = { id: 'concurrent-scan', projectId: path.id, path, filename: 'scan.pdf', storedName: 'concurrent-scan.pdf',
+    title: 'Concurrent scan', short: 'scan', pageCount: 0, hasText: false, status: 'extracting', sha256: null,
+    outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  let current = { ...initial }, transcribed = false;
+  const transcription = { page: 1, label: '1', body: 'Chapter 1 Foundations\n\nCommitted transcription.' };
+  const saveTranscription = () => { transcribed = true; current = { ...current, pageCount: 1, hasText: true }; };
+  mock.liveSource.mockImplementation(async () => ({ ...current }));
+  mock.pages.mockImplementation(async () => ({ pageCount: current.pageCount, hasText: transcribed, outline: [],
+    pages: transcribed ? [transcription] : [], transcribedPages: transcribed ? [1] : [] }));
+  mock.original.mockResolvedValue(new File(['Mocked PDF extraction.'], initial.filename, { type: 'application/pdf' }));
+  vi.spyOn(pdfIngest, 'ingest').mockImplementation(async () => {
+    if (timing === 'during extraction' && !transcribed) saveTranscription();
+    return { pageCount: 2, hasText: false, outline: [], pages: [
+      { page: 1, label: '1', body: '' }, { page: 2, label: '2', body: '' },
+    ] };
+  });
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/source_pages')) {
+      if (timing === 'after the metadata snapshot' && !transcribed) saveTranscription();
+      return new Response(null, { status: 201 });
+    }
+    const matches = url.searchParams.get('page_count') === `eq.${current.pageCount}` &&
+      url.searchParams.get('status') === `eq.${current.status}` && url.searchParams.get('has_text') === `eq.${current.hasText}`;
+    if (!matches) return Response.json(null);
+    const patch = JSON.parse(String(init?.body));
+    current = { ...current, pageCount: patch.page_count, status: patch.status ?? current.status, hasText: patch.has_text };
+    return Response.json({ id: current.id });
+  } } });
+  mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
+  mock.readBook.mockResolvedValue(null);
+  mock.command.mockResolvedValue({ status: 'ok' });
+
+  if (timing === 'after the metadata snapshot') {
+    await expect(prepareExisting(initial, vi.fn())).rejects.toMatchObject({ code: 'conflict' });
+    expect(mock.command).not.toHaveBeenCalled();
+  }
+  await expect(prepareExisting(initial, vi.fn())).resolves.toMatchObject({ sourceId: initial.id });
+  expect(current).toMatchObject({ status: 'ready', pageCount: 2, hasText: true });
+  expect(writtenSections()[0]).toMatchObject({ page_to: 2, body: expect.stringContaining('Committed transcription.') });
+  expect(scannedPageCount(writtenSections().map(section => section.anchor))).toBe(1);
+});
+
 it.each(['first Read', 'new upload'])('recovers dense PDF text beyond the legacy page index on %s', async entry => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
@@ -256,6 +302,8 @@ it('keeps the PDF ingestion scan classification for a newly saved arXiv original
     return new Response(null, { status: 201 });
   } } });
   mock.original.mockResolvedValueOnce(new File([pdf], scan.filename, { type: 'application/pdf' }));
+  mock.liveSource.mockResolvedValue(scan);
+  mock.pages.mockResolvedValue({ pageCount: 0, hasText: false, outline: [], pages: [], transcribedPages: [] });
   mock.libraryOwner.mockResolvedValueOnce({ db, userId: 'owner', verify: vi.fn() });
   mock.readBook.mockResolvedValueOnce(null);
   mock.command.mockResolvedValue({ status: 'ok' });
