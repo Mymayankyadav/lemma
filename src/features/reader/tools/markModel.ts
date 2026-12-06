@@ -2,7 +2,7 @@ import type {ReaderColour, ReaderMark, ReaderMarkKind, ReaderQuoteAnchor} from '
 import type {ReaderBlock, ReaderInline} from '../../../reader/doc';
 import type {SectionContent} from '../shared/readingContent';
 import {LAYER_TITLE, sectionPath, type ReaderBook, type SectionIndex} from '../shared/readingModel';
-import {findMarkQuote, normalizeMarkText} from './markAnchors';
+import {findMarkQuote, markPageFragments, normalizeMarkText, type MarkFragment} from './markAnchors';
 
 export const markColours = ['yellow', 'pink', 'green', 'blue'] as const satisfies readonly ReaderColour[];
 export const markKinds = {highlight: 'Highlight', bookmark: 'Bookmark', note: 'Note'} satisfies Record<ReaderMarkKind, string>;
@@ -52,9 +52,10 @@ function readingParts(blocks: ReaderBlock[], inheritedPage?: number): {text: str
 }
 
 export type MarkStatus = 'found' | 'missing' | 'ambiguous' | 'location' | 'unverified';
+export type MarkLocation = {status: MarkStatus; page?: number; fragments?: MarkFragment[]};
 
 /** Check Marks whose layer is not mounted, using the same math source and text as the reading surface. */
-export function resolveLayerMark(mark: ReaderMark, content: SectionContent | undefined, pdf: boolean, title?: string): {status: MarkStatus; page?: number} {
+export function resolveLayerMark(mark: ReaderMark, content: SectionContent | undefined, pdf: boolean, title?: string): MarkLocation {
   if (!mark.anchor.exact) return {status: 'location', page: mark.anchor.page};
   if (!content) return {status: 'unverified'};
   let blocks = content[mark.layer]?.blocks ?? [];
@@ -67,12 +68,15 @@ export function resolveLayerMark(mark: ReaderMark, content: SectionContent | und
     const heading: ReaderBlock = {type: 'heading', id: 'reader-title', level: 1, content: [{type: 'text', text: title}]};
     blocks = [heading, ...blocks.slice(blocks[0]?.type === 'heading' ? 1 : 0)];
   }
-  let offset = 0;
+  let text = '', previousPage: number | undefined;
   const spans = readingParts(blocks).flatMap(part => {
-    const text = normalizeMarkText(part.text);
-    if (!text) return [];
-    const span = {text, page: part.page, start: offset, end: offset + text.length};
-    offset = span.end + 1;
+    const body = normalizeMarkText(part.text);
+    if (!body) return [];
+    if (text) text += nativePdf && (!part.page || !previousPage ||
+      part.page !== previousPage && part.page !== previousPage + 1) ? '\0' : ' ';
+    const span = {text: body, page: part.page, start: text.length, end: text.length + body.length};
+    text += body;
+    previousPage = part.page;
     return [span];
   });
   const pageSpans = nativePdf ? spans.filter(span => span.page === mark.anchor.page) : [];
@@ -80,9 +84,15 @@ export function resolveLayerMark(mark: ReaderMark, content: SectionContent | und
   // Native PDF offsets are page-local. Use the physical page only to break an
   // equal-context tie, so a unique quote can still move to a different page.
   const anchor = nativePdf && !preferred ? {...mark.anchor, start: undefined, end: undefined} : mark.anchor;
-  const result = findMarkQuote(spans.map(span => span.text).join(' '), anchor, preferred);
+  const result = findMarkQuote(text, anchor, preferred);
   if (result.status === 'found') {
     const page = spans.find(span => span.end > result.from)?.page ?? mark.anchor.page;
+    if (nativePdf) {
+      const fragments = markPageFragments(text, result.from, result.to,
+        spans.map(span => ({page: span.page, from: span.start, to: span.end})));
+      if (!fragments) return {status: 'unverified'};
+      if (fragments.length) return {status: 'found', page, fragments};
+    }
     return {status: result.status, page};
   }
   // Transcriptions can dehyphenate or otherwise differ from selectable PDF text.

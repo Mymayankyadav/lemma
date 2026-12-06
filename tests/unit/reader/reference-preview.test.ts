@@ -3,6 +3,9 @@ import type {ReaderBlock} from '../../../src/reader/doc';
 import type {ReaderFigure} from '../../../src/data/reader';
 import type {ReadingBlocksContent, SectionContent} from '../../../src/features/reader/shared/readingContent';
 import {canPeekReference, referencePreview} from '../../../src/features/reader/tools/referencePreview';
+import {DocumentBuilder, plainText} from '../../../src/reader/doc/document';
+import {buildMarkdown} from '../../../src/reader/doc/markdown';
+import {documentBlocks, localDocumentReferences} from '../../../src/features/reader/shared/documentModel';
 
 const equation: ReaderBlock = {
   type: 'equation', id: 'equation', tex: '\\begin{aligned} a &= b \\\\ b &= c \\end{aligned}',
@@ -68,5 +71,29 @@ describe('reader reference previews', () => {
     }
     expect(referencePreview(section, 'explained', undefined, 'theorem')).toBe(section.explained);
     expect(referencePreview(section, 'original', undefined, 'chapter')).toBeUndefined();
+  });
+
+  it('peeks at parsed numbered Markdown headings through their bounded statements', () => {
+    const builder = new DocumentBuilder('markdown');
+    buildMarkdown('See [Theorem 9.7](#theorem-97), [the equation](#equation-412), [the figure](#figure-23), and [notes](#review-notes).\n\n' +
+      '## **Theorem 9.7**\n\nEvery compact metric space is complete.\n\n### Proof detail\n\nTake a Cauchy sequence.\n\n' +
+      '## Equation (4.12)\n\n$$x^2 + y^2 = 1$$\n\n## Figure 2.3\n\n![The boundary curve](loop.svg)\n\n' +
+      '# Review notes\n\nThis is outside every declaration.', builder);
+    const blocks = documentBlocks(builder.document);
+    const references = localDocumentReferences(builder.document, 'section');
+    const explained = {...section.explained!, blocks, localReferences: references};
+    const parsed = {...section, explained};
+    const get = (name: string) => referencePreview(parsed, 'explained', references.names.get(name)?.anchor);
+    const theoremPreview = get('theorem-97');
+    expect(theoremPreview?.blocks.map(block => block.type)).toEqual(['heading', 'paragraph', 'heading', 'paragraph']);
+    expect(theoremPreview?.blocks.map(block => 'content' in block ? plainText(block.content) : '').join(' '))
+      .toBe('Theorem 9.7 Every compact metric space is complete. Proof detail Take a Cauchy sequence.');
+    expect(get('equation-412')?.blocks.map(block => block.type)).toEqual(['heading', 'equation']);
+    expect(get('figure-23')?.blocks.map(block => block.type)).toEqual(['heading', 'figure']);
+    expect(theoremPreview?.macros).toBe(explained.macros);
+    expect(theoremPreview?.assets).toBe(explained.assets);
+    expect(theoremPreview?.localReferences).toBe(references);
+    expect(get('review-notes')).toBeUndefined();
+    expect(referencePreview(parsed, 'crash', references.names.get('theorem-97')?.anchor)).toBeUndefined();
   });
 });

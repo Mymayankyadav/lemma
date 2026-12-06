@@ -1,8 +1,8 @@
 import type {ReaderMark} from '../../../data/reader';
 import type {SectionContent} from '../shared/readingContent';
 import type {ReadingSection} from '../shared/readingModel';
-import {findMarkQuote, normalizeMarkText} from './markAnchors';
-import {resolveLayerMark, type MarkStatus} from './markModel';
+import {findMarkQuote, markPageFragments, normalizeMarkText} from './markAnchors';
+import {resolveLayerMark, type MarkLocation, type MarkStatus} from './markModel';
 import {surfacePageBounds, surfaceQuoteRange, type MarkSurface} from './markSurfaces';
 
 export type PdfMarkEvidence = {pageCount: number; pages: ReadonlyMap<number, string>; documentId?: string};
@@ -16,14 +16,14 @@ function matchesSavedContext(text: string, mark: ReaderMark, from: number, to: n
 }
 
 /** Only a complete native text range can disprove or relocate a PDF quote. */
-export function resolvePdfMark(mark: ReaderMark, evidence?: PdfMarkEvidence, section?: SectionRange): {status: MarkStatus; page?: number} | undefined {
+export function resolvePdfMark(mark: ReaderMark, evidence?: PdfMarkEvidence, section?: SectionRange): MarkLocation | undefined {
   if (!evidence || mark.layer !== 'original' || !mark.anchor.page || !mark.anchor.exact) return;
   const {pageCount, pages} = evidence;
   if (!Number.isSafeInteger(pageCount) || pageCount < 1) return;
   const clamp = (page: number) => Math.max(1, Math.min(pageCount, page));
   const from = Math.min(clamp(section?.pageFrom ?? 1), clamp(mark.anchor.page));
   const to = Math.max(from, clamp(section?.pageTo ?? pageCount), clamp(mark.anchor.page));
-  let text = '';
+  let text = '', previousEmpty = false;
   const spans: {page: number; from: number; to: number}[] = [];
   for (let page = from; page <= to; page++) {
     if (!pages.has(page)) {
@@ -34,21 +34,31 @@ export function resolvePdfMark(mark: ReaderMark, evidence?: PdfMarkEvidence, sec
       return local.status === 'found' && matchesSavedContext(normalized, mark, local.from, local.to)
         ? {status: 'found', page: mark.anchor.page} : undefined;
     }
-    if (text) text += ' ';
+    const body = normalizeMarkText(pages.get(page)!);
+    // An unindexed page cannot establish a continuous physical quotation.
+    if (text) text += !body || previousEmpty ? '\0' : ' ';
     const start = text.length;
-    text += normalizeMarkText(pages.get(page)!);
+    text += body;
+    previousEmpty = !body;
     spans.push({page, from: start, to: text.length});
   }
   const saved = spans.find(span => span.page === mark.anchor.page);
   const preferred = saved && {...saved, localOffsets: true};
   const result = findMarkQuote(text, preferred ? mark.anchor : {...mark.anchor, start: undefined, end: undefined}, preferred);
-  return result.status === 'found' ? {status: 'found', page: spans.find(span => span.to > result.from)?.page} :
-    {status: result.status};
+  if (result.status !== 'found') {
+    if (result.status === 'missing' && text.includes('\0') &&
+        findMarkQuote(text.replace(/\0+/gu, ' '), mark.anchor).status !== 'missing') return {status: 'unverified'};
+    return {status: result.status};
+  }
+  const fragments = markPageFragments(text, result.from, result.to, spans);
+  if (!fragments) return {status: 'unverified'};
+  return {status: 'found', page: spans.find(span => span.to > result.from)?.page,
+    ...(fragments.length ? {fragments} : {})};
 }
 
 export function resolveMarkLocation(
   mark: ReaderMark, content: SectionContent | undefined, pdf: boolean, section?: ReadingSection, evidence?: PdfMarkEvidence,
-) {
+): MarkLocation {
   const inferred = resolveLayerMark(mark, content, pdf, section?.title);
   const native = pdf ? resolvePdfMark(mark, evidence, section) : undefined;
   // A quote selected in the transcription may never have appeared verbatim in
@@ -73,6 +83,21 @@ export function resolveMarkSurfaces(
     const ranges: Range[] = [];
     if (originalPdf && inferred.status === 'missing') {
       results.set(mark.id, {status: 'missing', ranges, page});
+      continue;
+    }
+    if (originalPdf && inferred.fragments?.length) {
+      for (const fragment of inferred.fragments) for (const surface of surfaces) {
+        if (surface.layer !== mark.layer || surface.page && surface.page !== fragment.page) continue;
+        const bounds = surfacePageBounds(surface, fragment.page);
+        if (!bounds) continue;
+        const raw = surface.text.slice(bounds.from, bounds.to), text = raw.trim();
+        const offset = bounds.from + raw.length - raw.trimStart().length;
+        const hit = findMarkQuote(text, fragment.anchor);
+        if (hit.status !== 'found' || fragment.atStart && hit.from !== 0 || fragment.atEnd && hit.to !== text.length) continue;
+        const range = surfaceQuoteRange(surface, hit.from + offset, hit.to + offset, fragment.page);
+        if (range) ranges.push(range);
+      }
+      results.set(mark.id, {status: ranges.length ? 'found' : 'unverified', ranges, page});
       continue;
     }
     for (const surface of surfaces) {

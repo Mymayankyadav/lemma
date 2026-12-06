@@ -121,6 +121,67 @@ it('requires complete native coverage before relocating a PDF-only quotation to 
   expect(resolvePdfMark(selected, {pageCount: 3, pages}, {pageFrom: 2, pageTo: 3})).toEqual({status: 'found', page: 2});
 });
 
+it('preserves verified physical fragments when a quote crosses a new page break', () => {
+  const original = 'The continuous function is bounded.';
+  const selected = {...mark, anchor: quoteAnchor(original, 4, 23, 1)};
+  const first = 'A continuous example. The continuous';
+  const second = 'function is bounded. Another function.';
+  const evidence = {pageCount: 2, pages: new Map([[1, first], [2, second]])};
+  const transcribed = content([[1, first], [2, second]]);
+  const expected = [[1, 'continuous', false, true], [2, 'function', true, false]];
+  for (const result of [resolvePdfMark(selected, evidence), resolveLayerMark(selected, transcribed, true),
+    resolveMarkLocation(selected, transcribed, true, undefined, evidence)]) {
+    expect(result?.status).toBe('found');
+    expect(result?.page).toBe(1);
+    expect(result?.fragments?.map(fragment => [fragment.page, fragment.anchor.exact, fragment.atStart, fragment.atEnd])).toEqual(expected);
+  }
+  expect(selected.anchor.exact).toBe('continuous function');
+  expect(resolveLayerMark(selected, content([[1, first], [3, second]]), true).status).toBe('unverified');
+  const interrupted = {pageCount: 3, pages: new Map([[1, first], [2, ''], [3, second]])};
+  expect(resolvePdfMark(selected, interrupted)?.status).toBe('unverified');
+  expect(resolveMarkLocation(selected, content([[1, first], [3, second]]), true, undefined, interrupted).status).toBe('unverified');
+});
+
+it('paints repaginated quote fragments at their verified page edges on native and transcription surfaces', () => {
+  const original = 'The continuous function is bounded.';
+  const selected = {...mark, anchor: quoteAnchor(original, 4, 23, 1)};
+  const first = 'A continuous example. The continuous', second = 'function is bounded. Another function.';
+  const transcribed = content([[1, first], [2, second]]);
+  const evidence = {pageCount: 2, pages: new Map([[1, first], [2, second]])};
+  const one = nativePage(1, first), two = nativePage(2, second);
+  for (const [surface, exact, from] of [[one, 'continuous', first.lastIndexOf('continuous')], [two, 'function', 0]] as const) {
+    const found = resolveMarkSurfaces([selected], 'section', [surface], transcribed, true, {evidence}).get(mark.id)!;
+    expect(found.status).toBe('found');
+    expect(found.ranges).toHaveLength(1);
+    expect(found.ranges[0].toString()).toBe(exact);
+    expect(found.ranges[0].startOffset).toBe(from);
+  }
+  const root = document.createElement('div');
+  root.innerHTML = '<p data-reader-mark-page="1">' + first + '</p><p data-reader-mark-page="2">' + second + '</p>';
+  const found = resolveMarkSurfaces([selected], 'section', [indexMarkSurface(root, 'original')], transcribed, true, {evidence}).get(mark.id)!;
+  expect(found.ranges.map(range => range.toString())).toEqual(['continuous', 'function']);
+  expect(found.ranges[0].startContainer).toBe(found.ranges[0].endContainer);
+  expect(found.ranges[1].startContainer).toBe(found.ranges[1].endContainer);
+  const interior = nativePage(1, first + ' continues here.');
+  expect(resolveMarkSurfaces([selected], 'section', [interior], transcribed, true, {evidence}).get(mark.id)?.ranges).toEqual([]);
+  const blankNative = {pageCount: 2, pages: new Map([[1, ''], [2, '']])};
+  expect(resolveMarkSurfaces([selected], 'section', [indexMarkSurface(root, 'original')], transcribed, true,
+    {evidence: blankNative}).get(mark.id)?.ranges.map(range => range.toString())).toEqual(['continuous', 'function']);
+});
+
+it('does not let an incomplete page join hide a later real quote', () => {
+  const original = 'The continuous function is bounded.';
+  const selected = {...mark, anchor: quoteAnchor(original, 4, 23, 1)};
+  const pages: [number, string][] = [[1, 'The continuous'], [3, 'function is bounded.'],
+    [4, 'Here a continuous function maps a set.']];
+  const transcribed = content(pages);
+  expect(resolveLayerMark(selected, transcribed, true)).toEqual({status: 'found', page: 4});
+  const blankNative = {pageCount: 4, pages: new Map([1, 2, 3, 4].map(page => [page, '']))};
+  expect(resolveMarkLocation(selected, transcribed, true, undefined, blankNative)).toEqual({status: 'found', page: 4});
+  const native = {pageCount: 4, pages: new Map([[2, ''], ...pages])};
+  expect(resolvePdfMark(selected, native)).toEqual({status: 'found', page: 4});
+});
+
 it('verifies all PDF pages when the saved-page copy no longer has the selected context', () => {
   const quote = 'Every compact metric space is complete.';
   const original = 'Consequences of the proof. ' + quote + ' This follows from sequential compactness.';

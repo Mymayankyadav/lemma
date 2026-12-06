@@ -51,7 +51,8 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
   localFigureAnchor?: boolean; textbookTools?: boolean; textOnly?: boolean; pdfOverride?: Buffer; pdfTranscription?: readonly string[];
 } = {}) {
   const sourceTex = textbookTools ? latex.replace('\\begin{proof}',
-    'Compare equation \\eqref{eq:winding} and \\autoref{fig:loops}.\n\n\\begin{proof}') : latex;
+    'Compare equation \\eqref{eq:winding} and \\autoref{fig:loops}.\n\n\\begin{proof}')
+    .replace('\\label{sec:cauchy}', '\\label{sec:cauchy}\nSee Theorem 9.7 for details.\n') : latex;
   const parsed = await (textbookTools ? parseReaderDocument(new File([sourceTex], 'reading-view.tex')) : article);
   const virtual = splitTextSource(sourceTex, 'tex');
   const sections = bookRows(parsed.sections);
@@ -63,6 +64,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
   const winding = sections.find(row => row.anchor === 'sec:winding')!;
   const example = sections.find(row => row.title === 'Reading the example')!;
   const cauchy = sections.find(row => row.anchor === 'sec:cauchy')!;
+  if (textbookTools) cauchy.body = 'See Theorem 9.7 for details.';
   const storedTheorem = {...winding, id: uuid(49), parent_id: cauchy.id, ord: sections.length + 1,
     kind: 'theorem', title: 'Compactness lemma', anchor: 'thm:stored', label: '3.2',
     body: 'Every compact metric space is complete.'};
@@ -116,11 +118,18 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
       {query: 'become continuous', kind: 'layer', snippet: 'The eigenvalues become continuous across the limiting interval.', quote: 'become\n\ncontinuous'},
       {query: '(4.13)', kind: 'layer', snippet: 'x=2\\tag{4.13}', quote: '\\tag{4.13}'},
       {query: '(4.15)', kind: 'layer', snippet: 'x=2\\tag{4.15}', quote: '\\tag{4.15}'},
-      {query: 'theorem 9.7', kind: 'layer', snippet: 'We will apply Theorem 9.7 after the example.', quote: 'Theorem 9.7'},
     ].map(result => ({
       ...result, hit_id: uuid(61) + ':' + result.query, book_id: sourceId.latex, book_title: 'Complex Analysis',
       section_id: winding.id, section_title: winding.title, layer: 'explained', anchor: null, page: null, excerpt: null, rank: 100,
     })),
+    // The SQL fixture verifies this declaration tier before limit/offset. Keep
+    // the competing prose row here so the browser must choose the first hit.
+    {query: 'theorem 9.7', hit_id: cauchy.id, book_id: sourceId.latex, book_title: 'Complex Analysis',
+      section_id: cauchy.id, section_title: cauchy.title, layer: 'original', kind: 'section', anchor: null, page: null,
+      excerpt: null, snippet: cauchy.body, quote: 'Theorem 9.7', rank: 64},
+    {query: 'theorem 9.7', hit_id: uuid(61), book_id: sourceId.latex, book_title: 'Complex Analysis',
+      section_id: winding.id, section_title: winding.title, layer: 'explained', kind: 'layer', anchor: null, page: null,
+      excerpt: null, snippet: '## Theorem 9.7 Every compact metric space is complete.', quote: '## Theorem 9.7', rank: 93},
   ];
   const positionHistory = new Map<string, string>();
   let commandCount = 0;
@@ -145,8 +154,17 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
         'See (4.15) below. Type this Markdown to number an equation:',
         '```markdown\n$$\nx=2\\tag{4.15}\n$$\n```',
         'We will apply Theorem 9.7 after the example.',
+        'See the [local theorem](#theorem-97), [local equation](#equation-821), [local figure](#figure-23), and [review notes](#review-notes).',
         '## Theorem 9.7',
         'Every compact metric space is complete.',
+        '### Proof detail',
+        'Take a Cauchy sequence in the compact space.',
+        '## Equation (8.21)',
+        '$$x^2 + y^2 = 1$$',
+        '## Figure 2.3',
+        '![The boundary curve](loop.svg)',
+        '# Review notes',
+        'This note is outside the numbered declarations.',
       ] : []),
       localFigureAnchor ? '## ' + figureHeading : figureHeading,
       'A small move inside one region leaves the number unchanged. The count can change when the point crosses the curve.[^intuition]',

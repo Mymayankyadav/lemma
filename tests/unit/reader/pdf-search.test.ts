@@ -2,7 +2,7 @@ import {expect, it} from 'vitest';
 import type {ReaderBook} from '../../../src/features/reader/shared/readingModel';
 import {sectionPath} from '../../../src/features/reader/shared/readingModel';
 import {searchPdfDocument, searchPdfLabels} from '../../../src/features/reader/tools/pdfSearch';
-import {localSearchLabels, rankedSearchHits} from '../../../src/features/reader/tools/search';
+import {isPdfDeclarationLabelQuery, localSearchLabels, rankedSearchHits} from '../../../src/features/reader/tools/search';
 import {DocumentBuilder} from '../../../src/reader/doc/document';
 import {buildPdf} from '../../../src/reader/doc/pdf';
 import {bookReferences, indexOriginal} from '../../../src/features/reader/shared/documentModel';
@@ -125,6 +125,42 @@ it('uses the PDF parser for native equation and figure label aliases while keepi
     expect(hits[0].page).toBe(2);
     expect(hits[0].quote).toBe(query.includes('4.12') ? 'x + y = 1 (4.12)' : 'Figure 2.3. The boundary curve.');
     expect(hits.filter(hit => hit.kind === 'label')).toHaveLength(1);
+  }
+});
+
+it('ranks a native equation above an earlier sentence containing algebra and its number', async () => {
+  for (const query of ['(4.12)', 'Equation 4.12', 'Eq. 4.12']) {
+    const {task} = fixture([
+      [{str: 'With x = 1, we obtain (4.12)', hasEOL: true}],
+      [{str: 'x^2 + y^2 = 1   (4.12)', hasEOL: true}],
+    ]);
+    const hits = rankedSearchHits(await searchPdfDocument(book, query, task, new AbortController().signal, noop));
+    expect(hits.filter(hit => hit.kind === 'label').map(hit => [hit.page, hit.quote]))
+      .toEqual([[2, 'x^2 + y^2 = 1   (4.12)']]);
+  }
+  for (const text of ['Re(z) = 1', 'Area = pi r^2', 'sin x = 0', 'lim x = 1']) {
+    const {task} = fixture([[{str: text + ' (4.12)', hasEOL: true}]]);
+    expect((await searchPdfDocument(book, '(4.12)', task, new AbortController().signal, noop))[0].kind).toBe('label');
+  }
+});
+
+it('verifies OCR equation aliases instead of the parser’s first algebraic prose reference', () => {
+  const pages = [{page: 1, label: '1', body: 'With x = 1, we obtain (4.12)'},
+    {page: 2, label: '2', body: 'x^2 + y^2 = 1   (4.12)'}];
+  const builder = new DocumentBuilder('pdf');
+  buildPdf({pages, pageCount: 2, outline: [], hasText: false}, builder);
+  const scanned = {...book, sections: [{...book.sections[0], anchor: builder.document.sections[0].id}]};
+  const indexed = indexOriginal(builder.document, scanned.sections);
+  const references = bookReferences(scanned.sections, indexed);
+  const first = references.names.get('(4.12)');
+  expect(indexed.originals.get('compactness')?.blocks.find(block => block.id === first?.anchor)?.page).toBe(1);
+  const content = {references, original: {blocks: indexed.originals.get('compactness')?.blocks ?? [],
+    macros: {}, assets: {}, figures: new Map(), unplacedFigures: []}};
+  for (const query of ['(4.12)', 'Equation 4.12', 'Eq. 4.12']) {
+    expect(isPdfDeclarationLabelQuery(query)).toBe(true);
+    expect(localSearchLabels(scanned, 'compactness', content, query)).toEqual([]);
+    expect(searchPdfLabels(scanned, query, pages).map(hit => [hit.kind, hit.page, hit.quote]))
+      .toEqual([['label', 2, 'x^2 + y^2 = 1   (4.12)']]);
   }
 });
 

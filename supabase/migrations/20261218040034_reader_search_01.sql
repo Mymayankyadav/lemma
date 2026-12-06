@@ -1,4 +1,98 @@
 -- OS-L34: search only the signed-in owner's active books.
+-- Recognize a printed Markdown heading before pagination. This reads only its
+-- supplied text; the caller remains responsible for owner-scoped documents.
+create function public.reader_search_heading(p_body text, p_query text)
+returns text language plpgsql immutable strict security invoker set search_path = '' as $heading$
+declare
+  syntax constant text := $label$(?:(?:(?:equation|eq[.]?)[[:space:]]+)?\([[:space:]]*([[:alnum:].]+)[[:space:]]*\)|(?:(§)[[:space:]]*|([[:alpha:]][[:alpha:] .-]*)[[:space:]]+)([[:alpha:]]?[0-9]+(?:[.][0-9]+)*[[:alpha:]]?))$label$;
+  wanted text[];
+  parts text[];
+  wanted_kind text;
+  actual_kind text;
+  raw text;
+  line text;
+  title text;
+  source_quote text;
+  paragraph text;
+  fence text;
+  fence_indent integer := 0;
+  html_end text;
+begin
+  wanted := regexp_match(lower(regexp_replace(btrim(p_query), '[[:space:]]+', ' ', 'g')), '^#?' || syntax || '$');
+  if wanted is null or coalesce(wanted[1], wanted[4]) !~ '[0-9]' then return null; end if;
+  wanted_kind := case when wanted[1] is not null then 'equation'
+    when wanted[2] is not null then '§' when wanted[3] in ('eq', 'eq.') then 'equation'
+    when wanted[3] in ('fig', 'fig.') then 'figure' else wanted[3] end;
+  foreach raw in array regexp_split_to_array(p_body, E'\n') loop
+    line := rtrim(raw, E'\r');
+    title := null;
+    source_quote := raw;
+    if html_end is not null then
+      if html_end = 'blank' and line ~ '^[[:space:]]*$' or html_end <> 'blank' and line ~* html_end then html_end := null; end if;
+      continue;
+    end if;
+    if fence is not null then
+      if fence_indent > 0 and line !~ '^[[:space:]]*$' and line !~ ('^ {' || fence_indent || '}') then
+        fence := null;
+      else
+        parts := regexp_match(line, '^ {' || fence_indent || ',' || (fence_indent + 3) || '}(`{3,}|~{3,})([ \t]*)$');
+        if parts is not null and left(parts[1], 1) = left(fence, 1) and char_length(parts[1]) >= char_length(fence) then fence := null; end if;
+        continue;
+      end if;
+    end if;
+    parts := regexp_match(line, '^ {0,3}(?:(?:[-+*]|[0-9]+[.)])[ \t]+)?(`{3,}|~{3,})(.*)$');
+    if parts is not null and (left(parts[1], 1) <> '`' or strpos(parts[2], '`') = 0) then
+      fence := parts[1];
+      fence_indent := coalesce(char_length((regexp_match(line, '^( {0,3}(?:[-+*]|[0-9]+[.)])[ \t]+)'))[1]), 0);
+      paragraph := null; continue;
+    end if;
+    parts := regexp_match(line, '^ {0,3}<(script|pre|style|textarea)(?:[[:space:]>]|$)', 'i');
+    if parts is not null then
+      html_end := '</' || lower(parts[1]) || '[[:space:]]*>';
+    elsif line ~ '^ {0,3}<!--' then html_end := '-->';
+    elsif line ~ '^ {0,3}<[?]' then html_end := '[?]>';
+    elsif line ~ '^ {0,3}<![A-Z]' then html_end := '>';
+    elsif line ~ '^ {0,3}<!\[CDATA\[' then html_end := '\]\]>';
+    elsif line ~* '^ {0,3}</?(address|article|aside|blockquote|body|caption|center|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|head|header|hr|html|iframe|legend|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)(?:[[:space:]/>]|$)' then html_end := 'blank';
+    elsif paragraph is null and line ~ $html$^ {0,3}</?[[:alpha:]][[:alnum:]-]*(?:[[:space:]]+[[:alpha:]_:][[:alnum:]_.:-]*(?:[[:space:]]*=[[:space:]]*(?:[^[:space:]"'=<>`]+|"[^"]*"|'[^']*'))?)*[[:space:]]*/?>[[:space:]]*$$html$ then html_end := 'blank';
+    end if;
+    if html_end is not null then
+      if html_end <> 'blank' and line ~* html_end then html_end := null; end if;
+      paragraph := null; continue;
+    end if;
+    parts := regexp_match(line, '^ {0,3}[#]{1,6}[ \t]+(.*)$');
+    if parts is not null then
+      title := parts[1]; paragraph := null;
+    elsif paragraph is not null and line ~ '^ {0,3}(=+|-+)[ \t]*$' then
+      title := paragraph; source_quote := paragraph || E'\n' || raw; paragraph := null;
+    elsif line ~ '^[[:space:]]*$|^( {4}|\t)|^ {0,3}(>|[-+*][ \t]+|[0-9]+[.)][ \t]+)|^ {0,3}[#]{1,6}[ \t]*$|^ {0,3}(?:([*][ \t]*){3,}|([-][ \t]*){3,}|(_[ \t]*){3,})$' then
+      paragraph := null;
+    else
+      paragraph := case when paragraph is null then raw else paragraph || E'\n' || raw end;
+    end if;
+    if title is null then continue; end if;
+    title := regexp_replace(regexp_replace(title, $link$\[([^]]*)\]\([^)]*\)$link$, '\1', 'g'), '<[^>]*>', '', 'g');
+    for pass in 1..4 loop
+      title := regexp_replace(title, $strong$\*\*([^*[:space:]](?:[^*]*[^*[:space:]])?)\*\*|(^|[^[:alnum:]])__([^_[:space:]](?:[^_]*[^_[:space:]])?)__(?=$|[^[:alnum:]])$strong$, '\1\2\3', 'g');
+      title := regexp_replace(title, $em$(^|[^[:alnum:]])([*_])([^[:space:]*_](?:[^*_]*?[^[:space:]*_])?)\2(?=$|[^[:alnum:]])$em$, '\1\3', 'g');
+    end loop;
+    title := regexp_replace(title, $code$`([^`]+)`$code$, '\1', 'g');
+    title := regexp_replace(title, $math$\$([^$]+)\$$math$, '\1', 'g');
+    title := lower(normalize(regexp_replace(title, '[[:space:]]+', ' ', 'g'), NFC));
+    parts := regexp_match(btrim(title), '^' || syntax || '(?=$|[[:space:]:.,–—-])');
+    if parts is null then continue; end if;
+    actual_kind := case when parts[1] is not null then 'equation'
+      when parts[2] is not null then '§' when parts[3] in ('eq', 'eq.') then 'equation'
+      when parts[3] in ('fig', 'fig.') then 'figure' else parts[3] end;
+    if actual_kind = wanted_kind and coalesce(parts[1], parts[4]) = coalesce(wanted[1], wanted[4]) then return source_quote; end if;
+  end loop;
+  return null;
+end;
+$heading$;
+
+revoke all on function public.reader_search_heading(text, text) from public, anon, authenticated, service_role;
+grant execute on function public.reader_search_heading(text, text) to authenticated;
+
 create function public.reader_search(
   p_query text,
   p_book uuid default null,
@@ -220,25 +314,31 @@ language sql stable security invoker set search_path = '' as $search$
       'g') with ordinality tags(parts, at)
     where f.display and btrim(regexp_replace(t.folded, '^(equation|eq[.]?)[[:space:]]+', ''), '# ()') = lower(tags.parts[2])
     order by f.hit_id, f.book_id, f.kind, f.layer, f.at, tags.at
+  ), heading_matches as materialized (
+    select d.hit_id, d.book_id, d.kind, d.layer, h.found
+    from documents d cross join terms t
+    cross join lateral (select public.reader_search_heading(d.body, t.term) as found) h
+    where d.kind = 'layer' and h.found is not null
   ), matched as materialized (
-    select d.*, t.owner, t.words, m.literal, f.found as math_found, tag.found as tag_found
+    select d.*, t.owner, t.words, m.literal, f.found as math_found, tag.found as tag_found, h.found as heading_found
     from documents d cross join patterns t
     left join formula_matches f on f.hit_id = d.hit_id and f.book_id = d.book_id and f.kind = d.kind and f.layer = d.layer
     left join tag_matches tag on tag.hit_id = d.hit_id and tag.book_id = d.book_id and tag.kind = d.kind and tag.layer = d.layer
+    left join heading_matches h on h.hit_id = d.hit_id and h.book_id = d.book_id and h.kind = d.kind and h.layer = d.layer
     cross join lateral (
-      select f.found is not null or tag.found is not null or case when t.tex is not null then t.tex <> '' and
+      select f.found is not null or tag.found is not null or h.found is not null or case when t.tex is not null then t.tex <> '' and
           strpos(regexp_replace(d.body, '[[:space:]{}$]+', '', 'g'), t.tex) > 0 and d.body ~ t.literal_pattern
         else strpos(lower(regexp_replace(d.body, '[[:space:]]+', ' ', 'g')), t.folded) > 0
         end
     ) m(literal)
     where m.literal or (t.tex is null and d.vector @@ t.words)
   ), ranked as (
-    select labels.*, null::text as math_found, null::text as tag_found from labels
+    select labels.*, null::text as math_found, null::text as tag_found, null::text as heading_found from labels
     union all
     select m.hit_id, m.book_id, m.book_title, coalesce(m.section_id, s.id), coalesce(m.section_title, s.title), m.layer,
       m.kind, m.anchor, m.page, m.body, m.vector, coalesce(m.ord, s.ord),
-      (case when m.tag_found is not null then 90 when m.literal then 60 else 30 end +
-        m.weight + least(5, 5 * ts_rank_cd(m.vector, m.words)))::real, m.literal, m.math_found, m.tag_found
+      (case when m.tag_found is not null or m.heading_found is not null then 90 when m.literal then 60 else 30 end +
+        m.weight + least(5, 5 * ts_rank_cd(m.vector, m.words)))::real, m.literal, m.math_found, m.tag_found, m.heading_found
     from matched m
     left join lateral (
       -- Select the actual boundary before its section: an unmatched or retired
@@ -269,7 +369,7 @@ language sql stable security invoker set search_path = '' as $search$
   ), passages as (
     select r.*, case when r.kind = 'label' then r.body
       when r.literal then coalesce(
-        r.tag_found, (regexp_match(r.body, t.literal_pattern, case when t.tex is null then 'i' else '' end))[1], r.math_found)
+        r.tag_found, r.heading_found, (regexp_match(r.body, t.literal_pattern, case when t.tex is null then 'i' else '' end))[1], r.math_found)
       else null end as found,
       case when not r.literal then ts_headline('english'::regconfig, r.body, t.words,
         'StartSel=‹, StopSel=›, MinWords=10, MaxWords=24, MaxFragments=1') end as headline

@@ -45,6 +45,9 @@ function pdfLabel(texts: readonly string[], query: string, page: number, pageCou
     if (!labelTarget(names, query)) continue;
     const block = builder.document.sections[0]?.blocks[0];
     if (block?.type === 'theorem' && !declarationHeading(line.trim(), keys[0] ?? '', block.title)) continue;
+    // A sentence may contain algebra and finish with an equation reference.
+    // Its prose introduction must not outrank the actual numbered display.
+    if (block?.type === 'equation' && /^(?:with|we|from|using|since|when|because|then|thus|hence|therefore|let|put|take|see|note|assume|suppose|choose|choosing|setting|substituting|equation|eq[.]?)\s+(?=[\p{L}\p{N}])/iu.test(block.text ?? '')) continue;
     if (block?.type === 'figure') {
       const printed = line.trim().match(/^(?:figure|fig\.?)\s+(\d+(?:\.\d+)*)/i);
       if (!printed || printed[1] !== block.number || !declarationHeading(line.trim(), printed[0], undefined, true)) continue;

@@ -96,7 +96,8 @@ describe('reader search', () => {
     expect(numberedHeadingAnchor(blocks, 'Theorem 3.20')).toBeUndefined();
     expect(numberedHeadingAnchor(blocks, 'theorem')).toBeUndefined();
     expect(numberedHeadingAnchor([{type: 'code', id: 'code', text: '## Theorem 3.2'}], 'Theorem 3.2')).toBeUndefined();
-    for (const [title, query] of [['Theorem 3.2 (Compactness)', 'Theorem 3.2'], ['Equation 4.12: Identity', '(4.12)']]) {
+    for (const [title, query] of [['Theorem 3.2 (Compactness)', 'Theorem 3.2'], ['Equation 4.12: Identity', '(4.12)'],
+      ['Equation (4.12): Identity', 'Eq. 4.12'], ['( 4.12 ): Identity', 'Equation 4.12'], ['§ 3.2: Scope', '§3.2']]) {
       expect(numberedHeadingAnchor([{type: 'heading', id: 'titled', level: 2, content: [{type: 'text', text: title}]}], query)).toBe('titled');
     }
   });

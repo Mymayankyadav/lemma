@@ -279,7 +279,78 @@ try {
   await assert.rejects(f.as('', () => f.q("select * from public.reader_search('spectral')"), 'anon'),
     {code: '42501'});
 
-  console.log('PASS reader search ranks, paginates, routes physical and virtual pages, discovers labels and literal tag candidates, normalizes TeX, and isolates owners');
+  const headingBook = await f.source(owner.owner, owner.project, 'Heading ranks');
+  const mention = section({ord: 0, title: 'Earlier mentions', body: 'See Theorem 9.7 for details. See (8.21), Figure 2.3 and § 3.2.'});
+  const declaration = section({ord: 1, title: 'Saved declarations', body: 'The saved layer contains the statements.'});
+  const codeSection = section({ord: 2, title: 'Code examples', body: 'Examples of Markdown syntax.'});
+  const headingRevision = readerVersion(await f.call(owner.owner, readerCommand('reader_sections', 'replace', headingBook, 0, {}, {
+    sections: [mention, declaration, codeSection],
+  })));
+  await f.call(owner.owner, readerCommand('reader_layers', 'set', headingBook, 0,
+    {section_id: codeSection.id, layer: 'explained'}, {
+      body: fence + 'markdown\n## Theorem 9.7\n' + fence,
+      refs: [{kind: 'section', section_id: codeSection.id}], structure_version: headingRevision,
+    }));
+  let headingVersion = 0;
+  for (const [term, heading] of [
+    ['Theorem 9.7', '## **Theorem 9.7**: Compactness'],
+    ['Theorem 9.7', '## Theorem  9.7: Compactness'],
+    ['Theorem 9.7', 'Theorem 9.7: Compactness\n-----------------------'],
+    ['eq. (8.21)', '## Equation (8.21): Identity'],
+    ['Fig. 2.3', '## Figure 2.3 — Boundary'],
+    ['§ 3.2', '## § 3.2: Normalization'],
+  ]) {
+    const body = 'We will apply ' + term + ' below.\n\n' + heading + '\n\nEvery compact metric space is complete.';
+    headingVersion = readerVersion(await f.call(owner.owner, readerCommand('reader_layers', 'set', headingBook, headingVersion,
+      {section_id: declaration.id, layer: 'explained'}, {
+        body, refs: [{kind: 'section', section_id: declaration.id}], structure_version: headingRevision,
+      })));
+    for (const scope of [headingBook, null]) {
+      const [top] = await query(term, scope, 0, 1);
+      assert.equal(top.book_id, headingBook, term);
+      assert.equal(top.section_id, declaration.id, term);
+      assert.equal(top.kind, 'layer', term);
+      assert.equal(top.layer, 'explained', term);
+      assert.equal(top.anchor, null, term);
+      assert.equal(top.quote, heading, term);
+      assert.ok(top.rank >= 93, term);
+    }
+    if (term === 'Theorem 9.7') {
+      const ranked = await query(term, headingBook);
+      assert.ok(ranked[0].rank > ranked.find(hit => hit.section_id === mention.id).rank);
+      assert.ok(ranked.find(hit => hit.section_id === codeSection.id).rank < 90);
+    }
+  }
+  for (const body of [
+    '## Theorem 9.70', '## Theorem 9.7.1', '## Theorem 9.7a', '## The_or_em 9.7', '## The__or__em 9.7', '## Theorem {9.7}',
+    '    ## Theorem 9.7', '\\## Theorem 9.7', '####### Theorem 9.7',
+    fence + '\n## Theorem 9.7\n' + fence,
+    fence + '`\n' + fence + '\n## Theorem 9.7\n' + fence + '`',
+    fence + '\n    ' + fence + '\n## Theorem 9.7\n' + fence,
+    fence + '\n\t' + fence + '\n## Theorem 9.7\n' + fence,
+    '~~~\n## Theorem 9.7\n' + fence,
+    '- ' + fence + '\n  ## Theorem 9.7\n  ' + fence,
+    '<!--\n## Theorem 9.7\n-->', '<pre>\n## Theorem 9.7\n</pre>',
+    '<div>\n## Theorem 9.7\n</div>', '<custom-tag>\n## Theorem 9.7\n</custom-tag>', 'An earlier paragraph.\nTheorem 9.7\n---',
+  ]) {
+    const [row] = await f.as(owner.owner, () => f.q('select public.reader_search_heading($1,$2) as heading', [body, 'Theorem 9.7']));
+    assert.equal(row.heading, null, body);
+  }
+  for (const [body, expected] of [
+    ['## **Theorem** **9.7**', '## **Theorem** **9.7**'],
+    ['## **Theorem *9.7***', '## **Theorem *9.7***'],
+    ['***\nTheorem 9.7\n---', 'Theorem 9.7\n---'],
+    ['##\nTheorem 9.7\n---', 'Theorem 9.7\n---'],
+    [fence + '\n## Theorem 9.7\n' + fence + '`\n\n## Theorem 9.7: Actual', '## Theorem 9.7: Actual'],
+    ['- ' + fence + '\n  ## Theorem 9.7\n## Theorem 9.7: Actual', '## Theorem 9.7: Actual'],
+  ]) {
+    const [row] = await f.as(owner.owner, () => f.q('select public.reader_search_heading($1,$2) as heading', [body, 'Theorem 9.7']));
+    assert.equal(row.heading, expected, body);
+  }
+  await assert.rejects(f.as('', () => f.q("select public.reader_search_heading('## Theorem 9.7','Theorem 9.7')"), 'anon'),
+    {code: '42501'});
+
+  console.log('PASS reader search ranks, paginates, routes pages, prioritizes parsed-heading candidates, discovers labels and tags, normalizes TeX, and isolates owners');
 } finally {
   await f.db.close();
 }

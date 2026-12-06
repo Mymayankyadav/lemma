@@ -19,6 +19,30 @@ export function quoteAnchor(text: string, from: number, to: number, page?: numbe
   };
 }
 
+export type MarkFragment = {page: number; anchor: ReaderQuoteAnchor; atStart: boolean; atEnd: boolean};
+
+/** Keep a verified cross-page quotation paintable without crossing a physical DOM range. */
+export function markPageFragments(text: string, from: number, to: number,
+  spans: readonly {page?: number; from: number; to: number}[]): MarkFragment[] | undefined {
+  const pages: {page?: number; from: number; to: number}[] = [];
+  for (const span of spans) {
+    const previous = pages.at(-1);
+    if (previous && previous.page === span.page) previous.to = span.to;
+    else pages.push({...span});
+  }
+  const touched = pages.filter(span => span.to > span.from && span.to > from && span.from < to);
+  if (!touched.length || touched.some((span, i) => !Number.isSafeInteger(span.page) || !span.page ||
+      i > 0 && span.page !== touched[i - 1].page! + 1)) return;
+  if (touched.length === 1) return [];
+  return touched.flatMap(span => {
+    const body = text.slice(span.from, span.to);
+    const start = Math.max(from, span.from) - span.from, end = Math.min(to, span.to) - span.from;
+    if (!body.slice(start, end).trim()) return [];
+    return [{page: span.page!, anchor: quoteAnchor(body, start, end, span.page),
+      atStart: start === 0, atEnd: end === body.length}];
+  });
+}
+
 export type QuoteMatch = {status: 'found'; from: number; to: number} | {status: 'missing' | 'ambiguous' | 'location'};
 
 function matchingContext(actual: string, saved: string, backwards: boolean) {

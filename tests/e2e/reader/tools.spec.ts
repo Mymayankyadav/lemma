@@ -185,6 +185,8 @@ for (const layout of layouts) test.describe(layout.name, () => {
       ['Theorem 3.2 implies the following fact.', 'Theorem 3.2', 'Every compact space has the stated property.'],
     ]}, {query: 'Figure 2.3', painted: 'Figure 2.3. The boundary curve.', pages: [
       ['Figure 2.3 shows how the boundary is oriented.'], ['Figure 2.3. The boundary curve.'],
+    ]}, {query: '(4.12)', painted: 'x^2 + y^2 = 1 (4.12)', pages: [
+      ['With x = 1, we obtain (4.12)'], ['x^2 + y^2 = 1 (4.12)'],
     ]}]) test('jumps to native PDF ' + target.query + ' ahead of earlier mentions in both scopes', async ({page}) => {
     const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf(target.pages)});
     await fixture.install(page);
@@ -214,6 +216,8 @@ for (const layout of layouts) test.describe(layout.name, () => {
       '2 Compactness\nTheorem 3.2 follows from the next argument.', 'Theorem 3.2 (Compactness).',
     ]}, {query: 'Figure 2.3', declaration: 'Figure 2.3. The boundary curve.', pages: [
       '2 Compactness\nFigure 2.3 shows how the boundary is oriented.', 'Figure 2.3. The boundary curve.',
+    ]}, {query: '(4.12)', declaration: 'x^2 + y^2 = 1 (4.12)', pages: [
+      '2 Compactness\nWith x = 1, we obtain (4.12)', 'x^2 + y^2 = 1 (4.12)',
     ]}]) test('jumps to OCR-only ' + target.query + ' ahead of a sentence mention in both scopes', async ({page}) => {
     const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf([[], []]), pdfTranscription: target.pages});
     await fixture.install(page);
@@ -237,16 +241,48 @@ for (const layout of layouts) test.describe(layout.name, () => {
   test('resolves a printed Markdown heading from a remote result and a local label jump', async ({page}) => {
     const fixture = await readerFixture({textbookTools: true});
     await fixture.install(page);
-    await page.goto(readerUrl(fixture.ids.latex, fixture.cauchy.id));
-    const remote = await openSearch(page, 'Theorem 9.7');
-    await press(remote.getByRole('button', {name: /Explained.*Theorem 9\.7/}));
-    await expect(reading(page).locator('[data-reader-search-match] h2')).toHaveText('Theorem 9.7');
+    for (const library of [false, true]) {
+      await page.goto(readerUrl(fixture.ids.latex, fixture.cauchy.id));
+      await expect(reading(page).getByText('See Theorem 9.7 for details.', {exact: true})).toBeVisible();
+      const remote = await openSearch(page, 'Theorem 9.7', library);
+      const first = remote.locator('.reader-search-results button').first();
+      await expect(first).toContainText('Explained');
+      await press(first);
+      await expect(page).toHaveURL(new RegExp('/' + fixture.winding.id + '.*layer=explained'));
+      await expect(reading(page).locator('[data-reader-search-match] h2')).toHaveText('Theorem 9.7');
+    }
     const local = await openSearch(page, 'Theorem 9.7');
     const first = local.locator('.reader-search-results button').first();
     await expect(first).toContainText('Jump to label');
     await press(first);
     await expect(page).toHaveURL(/layer=explained.*anchor=/);
     await expect(reading(page).locator('[data-reader-search-match] h2')).toHaveText('Theorem 9.7');
+  });
+
+  test('peeks at numbered Markdown headings and keeps ordinary headings as navigation', async ({page}) => {
+    const fixture = await readerFixture({textbookTools: true});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id, '?layer=explained'));
+    const url = page.url();
+    const peek = page.getByRole(layout.touch ? 'dialog' : 'complementary', {name: 'Reference peek'});
+    for (const [link, title, body] of [
+      ['local theorem', 'Theorem 9.7', 'Every compact metric space is complete.'],
+      ['local equation', 'Equation (8.21)', ''],
+      ['local figure', 'Figure 2.3', 'The boundary curve'],
+    ]) {
+      await press(reading(page).getByRole('link', {name: link, exact: true}));
+      await expect(peek.getByRole('heading', {name: title, exact: true})).toBeVisible();
+      if (body) await expect(peek.getByText(body, {exact: true})).toBeVisible();
+      else await expect(peek.locator('.katex-mathml math')).toBeAttached();
+      await expect(peek.getByText('This note is outside the numbered declarations.', {exact: true})).toHaveCount(0);
+      if (link === 'local theorem') await expect(peek.getByText('Take a Cauchy sequence in the compact space.', {exact: true})).toBeVisible();
+      await expect(page).toHaveURL(url);
+      await press(peek.getByRole('button', {name: 'Close reference peek'}));
+    }
+    await press(reading(page).getByRole('link', {name: 'review notes', exact: true}));
+    await expect(peek).toHaveCount(0);
+    await expect(page).toHaveURL(/layer=explained.*anchor=/);
+    await expect(reading(page).getByRole('heading', {name: 'Review notes', exact: true}).locator('..')).toBeFocused();
   });
 
   test('shows layer estimates and progress and peeks at a theorem, equation, and figure in place', async ({page}) => {
@@ -525,6 +561,33 @@ for (const layout of layouts) test.describe(layout.name, () => {
     const proposal = [...fixture.proposals.values()][0];
     await expect(page).toHaveURL(new RegExp('/proposals\\?tab=cards&card=' + proposal.id));
     await expect(page.getByRole('article', {name: /Proposed card/})).toContainText(quote);
+  });
+
+  test('paints each page of a repaginated PDF quote without changing its saved anchor', async ({page}) => {
+    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf([
+      ['Preface.'], ['A continuous example. The continuous'], ['function is bounded. Another function.'],
+    ])});
+    const id = '88888888-8888-4888-8888-000000000390';
+    const anchor = {exact: 'continuous function', prefix: 'The ', suffix: ' is bounded.', page: 2};
+    fixture.marks.set(id, {id, source_id: fixture.ids.pdf, section_id: fixture.pdfSection.id,
+      layer: 'original', kind: 'highlight', colour: 'blue', note: null, version: 1, anchor});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
+    await press(page.getByRole('button', {name: 'Marks', exact: true}));
+    const marks = page.getByRole('dialog', {name: 'Marks'});
+    await expect(marks.locator('.reader-mark-list li')).toHaveAttribute('data-reader-mark-status', 'found');
+    await press(marks.getByRole('link', {name: 'continuous function', exact: true}));
+    if (layout.touch) await press(reading(page).getByRole('button', {name: 'Original page', exact: true}));
+    const pane = layout.touch ? page.getByRole('dialog', {name: 'Original page', exact: true}) : page;
+    for (const [number, text] of [[2, 'continuous'], [3, 'function']] as const) {
+      const native = pane.getByRole('region', {name: 'Selectable text for PDF page ' + number});
+      await expect(native).toBeVisible();
+      await expect.poll(() => native.evaluate(element => [...(CSS.highlights.get('reader-mark-blue') ?? [])]
+        .filter(range => element.contains(range.startContainer) && element.contains(range.endContainer))
+        .map(range => range.toString()))).toEqual([text]);
+      if (number === 2) await press(pane.getByRole('button', {name: 'Next page', exact: true}));
+    }
+    expect(fixture.marks.get(id)?.anchor).toEqual(anchor);
   });
 
   test('keeps detached book marks accessible and exportable after retiring the last section', async ({page}) => {

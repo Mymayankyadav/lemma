@@ -52,7 +52,7 @@ export function isReaderLabelQuery(query: string) {
 }
 
 export function isPdfDeclarationLabelQuery(query: string) {
-  return /^(?:theorem|definition|lemma|proposition|corollary|example|exercise|remark|figure)\s+\d+(?:\.\d+)*$/u.test(normalizedLabel(query));
+  return /^(?:(?:theorem|definition|lemma|proposition|corollary|example|exercise|remark|figure)\s+\d+(?:\.\d+)*|\(\d+(?:\.\d+)*[a-z]?\))$/u.test(normalizedLabel(query));
 }
 
 /** Printed Markdown headings have slug references rather than printed-label aliases. */
@@ -62,7 +62,7 @@ export function numberedHeadingAnchor(blocks: readonly ReaderBlock[], query: str
   for (const block of blocks) {
     if (block.type === 'heading') {
       const text = plainText(block.content).trim();
-      const printed = text.match(/^(?:\([\p{L}\p{N}.]+\)|(?:[\p{L}][\p{L} .-]*\s+|§)[\p{L}]?\d+(?:\.\d+)*[\p{L}]?)(?=$|[\s:.,–—-])/u)?.[0] ?? text;
+      const printed = text.match(/^(?:(?:(?:equation|eq\.?)\s+)?\(\s*[\p{L}\p{N}.]+\s*\)|(?:[\p{L}][\p{L} .-]*\s+|§\s*)[\p{L}]?\d+(?:\.\d+)*[\p{L}]?)(?=$|[\s:.,–—-])/iu)?.[0] ?? text;
       if (normalizedLabel(printed) === label) return block.id;
     }
     const children = block.type === 'list' ? block.items.flat() : 'blocks' in block ? block.blocks : undefined;
