@@ -7,6 +7,7 @@ import {lastReadingPosition, updateBookProgress} from '../shared/access';
 import {indexSections, resolveReadingVisit, type ReadingPosition, type ProgressChange, type ReaderBook} from '../shared/readingModel';
 import {getMode} from '../../../data/mode';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
+import {PROGRESS_FLUSH_MS} from '../shared/readingPosition';
 import ReaderFrame from './ReaderFrame';
 import ReadingView from './ReadingView';
 
@@ -42,11 +43,29 @@ function ReadingPage() {
   const index = useMemo(() => indexSections(book?.sections ?? []), [book?.sections]);
   const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
   useEffect(() => {
-    if (demo || !openedBook) return;
+    if (demo || !openedBook || !hasOpened) return;
+    let active = true, resuming = false;
+    const resumePosition = async () => {
+      if (resuming) return;
+      resuming = true;
+      try {
+        const saved = await liveReader.resumePosition(openedBook);
+        if (active && saved) queryClient.setQueryData<ReaderBook | null>(bookKey, old => lastReadingPosition(old, saved));
+      } catch { /* Keep the pending observation for the next reconnect or tick. */ }
+      finally {resuming = false;}
+    };
+    void resumePosition();
+    const interval = window.setInterval(() => {void resumePosition();}, PROGRESS_FLUSH_MS);
+    window.addEventListener('online', resumePosition);
     void liveReader.resumeProgress(openedBook, progress => {
       queryClient.setQueryData<ReaderBook | null>(bookKey, old => updateBookProgress(old, progress));
     }).catch(() => {});
-  }, [demo, openedBook, bookKey, queryClient]);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('online', resumePosition);
+    };
+  }, [demo, openedBook, hasOpened, bookKey, queryClient]);
   // A saved position should choose the initial bare-route visit only. Autosaving must not move the reader.
   return <ReaderFrame>{demo ? <Empty message="Open your signed-in library to read a book."/> : !hasOpened && bookQuery.isError ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
     !hasOpened ? <Empty message="Opening book…"/> :

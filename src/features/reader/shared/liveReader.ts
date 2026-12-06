@@ -34,7 +34,7 @@ type ProgressQueue = {jobs: PendingProgressWrite[]; flushing?: Promise<ReadingPr
 type ProgressQueues = Map<string, ProgressQueue>;
 const pendingProgress = new Map<string, ProgressQueues>();
 const progressRetryWaiters = new Set<() => void>();
-const knownPositionVersions = new Map<string, {id: string; version: number}>();
+const knownPositionVersions = new Map<string, {id: string; version: number; position: ReadingPosition}>();
 
 onAccountChange(() => {
   indexedBooks.clear();
@@ -329,6 +329,46 @@ function quoteFor(position: ReadingPosition): ReaderQuoteAnchor | null {
   return quote ?? (page ? {exact: '', prefix: '', suffix: '', page} : null);
 }
 
+async function writePosition(identity: ReturnType<typeof account>, book: string, initial: ReadingPosition) {
+  const key = JSON.stringify([identity.owner, book, 'position']);
+  let position = initial;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    identity.verify();
+    const previous = await reader.readPosition(book);
+    identity.verify();
+    let saved: ReadingPosition | null = null;
+    let sameVersion = false;
+    if (previous) {
+      const known = knownPositionVersions.get(key);
+      sameVersion = known?.id === previous.id && known.version === previous.version;
+      saved = sameVersion ? known!.position : await storedPosition(identity.owner, previous);
+      identity.verify();
+    }
+    // Other tabs share the pending slot. It also breaks ties between two
+    // observations made within one millisecond, before either was dispatched.
+    const pending = pendingReadingPosition(identity.owner, book, null);
+    if (pending && pending.updatedAt >= position.updatedAt) position = pending;
+    const sameTimeChange = sameVersion && pending === position && saved?.updatedAt === position.updatedAt &&
+      JSON.stringify(saved) !== JSON.stringify(position);
+    if (saved && saved.updatedAt >= position.updatedAt && !sameTimeChange) {
+      acknowledgePosition(identity.owner, book, position);
+      return saved;
+    }
+    const receipt = await send({
+      resource: 'reader_positions', operation: 'set', operationId: crypto.randomUUID(),
+      target: {source_id: book}, expectedVersion: previous?.version ?? 0,
+      patch: {section_id: position.sectionId, layer: position.layer, anchor: quoteFor(position)},
+    }, identity.verify);
+    identity.verify();
+    if (receipt.status === 'ok') {
+      if (receipt.changed[0]) knownPositionVersions.set(key, {...receipt.changed[0], position});
+      acknowledgePosition(identity.owner, book, position);
+      return JSON.stringify(position) !== JSON.stringify(initial) ? position : null;
+    }
+  }
+  throw new LemmaError('conflict', 'The reading position changed on another device.');
+}
+
 export const liveReader = {
   async book(id: string): Promise<LiveReadingBook | null> {
     const identity = account();
@@ -384,31 +424,15 @@ export const liveReader = {
     const identity = account();
     cachePendingPosition(identity.owner, book, position);
     const key = JSON.stringify([identity.owner, book, 'position']);
+    return enqueue(key, () => writePosition(identity, book, position));
+  },
+  async resumePosition(book: string) {
+    const identity = account();
+    const key = JSON.stringify([identity.owner, book, 'position']);
     return enqueue(key, async () => {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        identity.verify();
-        const previous = await reader.readPosition(book);
-        const known = knownPositionVersions.get(key);
-        if (previous && (!known || previous.id !== known.id || previous.version !== known.version)) {
-          const saved = await storedPosition(identity.owner, previous);
-          identity.verify();
-          if (saved && saved.updatedAt >= position.updatedAt) {
-            acknowledgePosition(identity.owner, book, position);
-            return saved;
-          }
-        }
-        const receipt = await send({
-          resource: 'reader_positions', operation: 'set', operationId: crypto.randomUUID(),
-          target: {source_id: book}, expectedVersion: previous?.version ?? 0,
-          patch: {section_id: position.sectionId, layer: position.layer, anchor: quoteFor(position)},
-        }, identity.verify);
-        if (receipt.status === 'ok') {
-          if (receipt.changed[0]) knownPositionVersions.set(key, receipt.changed[0]);
-          acknowledgePosition(identity.owner, book, position);
-          return null;
-        }
-      }
-      throw new LemmaError('conflict', 'The reading position changed on another device.');
+      identity.verify();
+      const pending = pendingReadingPosition(identity.owner, book, null);
+      return pending ? writePosition(identity, book, pending) : null;
     });
   },
   async saveProgress(book: string, change: ProgressChange): Promise<ReadingProgress> {

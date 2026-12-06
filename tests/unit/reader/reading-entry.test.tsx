@@ -6,7 +6,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import Page from '../../../src/features/reader/read/Page';
 import type {LiveReadingBook} from '../../../src/features/reader/shared/liveReader';
 
-const mocks = vi.hoisted(() => ({book: vi.fn(), section: vi.fn(), view: vi.fn()}));
+const mocks = vi.hoisted(() => ({book: vi.fn(), section: vi.fn(), view: vi.fn(), resumePosition: vi.fn()}));
 vi.mock('../../../src/data/authBoundary', () => ({authOwner: () => 'owner'}));
 vi.mock('../../../src/data/deviceSession', () => ({readDeviceSession: () => null}));
 vi.mock('../../../src/data/mode', () => ({getMode: () => 'live'}));
@@ -16,7 +16,7 @@ vi.mock('../../../src/features/reader/read/ReadingView', () => ({default: ({sect
   return <p data-section>{section.id}</p>;
 }}));
 vi.mock('../../../src/features/reader/shared/liveReader', () => ({liveReader: {
-  book: mocks.book, section: mocks.section, resumeProgress: async () => {}, pdfUrl: async () => null,
+  book: mocks.book, section: mocks.section, resumeProgress: async () => {}, resumePosition: mocks.resumePosition, pdfUrl: async () => null,
 }}));
 
 const book: LiveReadingBook = {
@@ -33,6 +33,7 @@ beforeEach(() => {
   mocks.book.mockReset();
   mocks.section.mockReset().mockResolvedValue({});
   mocks.view.mockReset();
+  mocks.resumePosition.mockReset().mockResolvedValue(null);
   client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: 30_000}}});
   host = document.createElement('div');
   document.body.append(host);
@@ -54,6 +55,7 @@ it('waits for the current device-independent position when a bare route reopens 
   await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
   expect(mocks.book).toHaveBeenCalledWith('book');
   expect(mocks.view).not.toHaveBeenCalled();
+  expect(mocks.resumePosition).not.toHaveBeenCalled();
   expect(host.textContent).toContain('Opening book');
   await act(async () => reply({...book, position: {...book.position!, sectionId: 'phone', updatedAt: 20}}));
   await vi.waitFor(async () => {
@@ -61,6 +63,9 @@ it('waits for the current device-independent position when a bare route reopens 
     expect(host.querySelector('[data-section]')?.textContent).toBe('phone');
   });
   expect(mocks.view.mock.calls.every(([id]) => id === 'phone')).toBe(true);
+  expect(mocks.resumePosition).toHaveBeenCalledExactlyOnceWith('book');
+  await act(async () => {window.dispatchEvent(new Event('online'));});
+  expect(mocks.resumePosition).toHaveBeenCalledTimes(2);
 
   // A later reconnect can refresh the book without tearing down its active visit.
   let fail!: (error: Error) => void;

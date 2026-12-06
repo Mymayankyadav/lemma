@@ -12,7 +12,12 @@ export function pendingReadingPosition(owner: string, book: string, server: Read
 }
 
 export function cachePendingPosition(owner: string, book: string, position: ReadingPosition) {
-  try {localStorage.setItem(storageKey(owner, book), JSON.stringify(position));}
+  try {
+    const pending = pendingReadingPosition(owner, book, null);
+    if (!pending || pending.updatedAt <= position.updatedAt) {
+      localStorage.setItem(storageKey(owner, book), JSON.stringify(position));
+    }
+  }
   catch { /* Account persistence is still available. */ }
 }
 
@@ -20,7 +25,7 @@ export function acknowledgePosition(owner: string, book: string, position: Readi
   try {
     const key = storageKey(owner, book);
     const pending = localStorage.getItem(key);
-    if (pending && (JSON.parse(pending) as ReadingPosition).updatedAt === position.updatedAt) localStorage.removeItem(key);
+    if (pending === JSON.stringify(position)) localStorage.removeItem(key);
   } catch { /* Account persistence is still available. */ }
 }
 
