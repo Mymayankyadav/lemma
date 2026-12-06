@@ -12,7 +12,6 @@ import { quickCaptureFile } from './tools/quick-captures.ts';
 import type {TutorConnector} from './tutor-connector.ts';
 import type {ReaderConnector} from './reader-connector.ts';
 import {isReaderRead} from './reader-read.ts';
-import {readerPageImages} from './reader-pdf.ts';
 import {registeredResources} from './tools/registry.ts';
 import { savePages } from './tools/transcribe.ts';
 import { startSession, saveProgress, endSession, proposeCards, proposeCardEdits, proposePlan, proposePlanChange, createProject, proposals, decide } from './tools/write.ts';
@@ -50,6 +49,7 @@ export function buildServer(c:Context,tutor?:TutorConnector,reader?:ReaderConnec
         if(n==='read_pages'&&a.images){
           if(!reader)throw Error('Reader is unavailable.');
           await reader.authorize();
+          const {readerPageImages}=await import('./reader-pdf.ts');
           return {content:await readerPageImages(c,a)};
         }
         if(n==='get'&&(a.what==='tutor_turn'||a.what==='tutor_next'||a.what==='tutor_attachment'||a.what==='tutor_questionnaires'||a.what==='tutor_followups'||a.what==='tutor_answer_aids')){

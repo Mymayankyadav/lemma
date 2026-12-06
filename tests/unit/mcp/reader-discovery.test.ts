@@ -19,10 +19,6 @@ vi.mock('../../../supabase/functions/mcp/deps.ts',()=>{
     },
   };
 });
-vi.mock('../../../supabase/functions/mcp/reader-pdf.ts',()=>({
-  readerPageImages:()=>{throw Error('Resource discovery must not render a PDF');},
-}));
-
 import {buildServer} from '../../../supabase/functions/mcp/server';
 
 type ToolResult={isError?:boolean;content:{type:string;text:string}[]};
