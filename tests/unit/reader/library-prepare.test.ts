@@ -556,6 +556,7 @@ A finite set has infinitely many elements.\begin{claim}A named claim.\end{claim}
   expect(writtenSections()).toContainEqual(expect.objectContaining({ kind: 'theorem', title: 'Claim 1', body: 'A named claim.' }));
   if (entry === 'previously prepared') expect(mock.command).toHaveBeenCalledTimes(2);
   expect(writtenSections()).toContainEqual(expect.objectContaining({ title: 'Foundations' }));
+  expect(mock.pages).toHaveBeenCalledWith(source, true);
   expect(saved.pages).toEqual(indexed.pages);
 });
 
@@ -802,11 +803,13 @@ it.each(['add', 'first Read'])('recognizes scan footers with physical layout whi
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
   const footer = 'BT /F1 12 Tf 40 40 Td (Digitized for public access by the University Library.) Tj ET\n';
-  for (const variant of ['scan', 'blank page', 'digital repeat', 'selectable body', 'small logo']) {
-    const scan = variant === 'scan' || variant === 'blank page';
-    const image = variant === 'digital repeat' ? '' : `q\n${variant === 'small logo' ? '30 0 0 30 40 20' : '500 0 0 650 50 90'} cm\n/Scan Do\nQ\n`;
-    const text = variant === 'digital repeat' ? footer.replace('40 40 Td', '40 400 Td')
-      : footer + (variant === 'selectable body' ? 'BT /F1 12 Tf 100 400 Td (A short selectable clause.) Tj ET\n' : '');
+  for (const variant of ['scan', 'blank page', 'digital repeat', 'selectable body', 'small logo', 'short digital', 'short scan']) {
+    const scan = variant === 'scan' || variant === 'blank page' || variant === 'short scan';
+    const short = variant.startsWith('short'), digital = variant === 'digital repeat' || variant === 'short digital';
+    const image = digital ? '' : `q\n${variant === 'small logo' ? '30 0 0 30 40 20' : '500 0 0 650 50 90'} cm\n/Scan Do\nQ\n`;
+    const caption = short ? 'BT /F1 12 Tf 40 40 Td (Theorem 1: x = x.) Tj ET\n' : footer;
+    const text = digital ? caption.replace('40 40 Td', '40 400 Td')
+      : caption + (variant === 'selectable body' ? 'BT /F1 12 Tf 100 400 Td (A short selectable clause.) Tj ET\n' : '');
     const drawings = variant === 'blank page' ? [image + text, '', image + text] : [image + text, image + text];
     const n = drawings.length, font = 3 + n, imageId = 4 + 2 * n;
     const pdf = pdfDocument([
@@ -819,18 +822,29 @@ it.each(['add', 'first Read'])('recognizes scan footers with physical layout whi
         new Blob([new Uint8Array([20, 240, 240, 20])]), '\nendstream'],
     ], 1);
     const file = new File([pdf], 'scan.pdf', { type: 'application/pdf' }), extracted = await pdfIngest.ingest(file);
-    expect(extracted.hasText).toBe(true);
+    expect(extracted.hasText).toBe(!short);
     const source: LibrarySource = { id: `layout-${variant}`, projectId: path.id, path, filename: file.name,
-      title: 'Layout fixture', short: 'layout', pageCount: n, hasText: true, status: 'ready', sha256: await sourceHash(file),
+      title: 'Layout fixture', short: 'layout', pageCount: n, hasText: extracted.hasText, status: 'ready', sha256: await sourceHash(file),
       outline: extracted.outline, createdAt: '2026-12-06T00:00:00Z' };
     const snapshot = structuredClone(extracted);
     mock.pages.mockResolvedValue({ ...extracted, transcribedPages: [] }); mock.original.mockResolvedValue(file);
     mock.addSource.mockResolvedValue(source); mock.readBook.mockResolvedValue(null); mock.command.mockResolvedValue({ status: 'ok' });
+    if (variant === 'short digital' && entry === 'first Read') {
+      mock.original.mockResolvedValueOnce(null);
+      expect((await prepareExisting(source, vi.fn())).transcription).toBe(true);
+      mock.readBook.mockResolvedValueOnce({ structure_version: 1 });
+    }
     const result = entry === 'add' ? await addToLibrary({ kind: 'file', path, file }, vi.fn()) : await prepareExisting(source, vi.fn());
     expect(result.transcription).toBe(scan);
     expect(scannedPageCount(writtenSections().map(section => section.anchor))).toBe(scan ? 0 : null);
     expect(Math.max(...writtenSections().map(section => section.page_to ?? 0))).toBe(n);
     expect(extracted).toEqual(snapshot);
+    if (variant === 'short digital') {
+      const model = libraryBooks({ sources: [source], layers: [], positions: [], progress: [],
+        sections: writtenSections().map(section => ({ id: section.id, sourceId: source.id, parentId: section.parent_id ?? null,
+          ord: section.ord, kind: section.kind, title: section.title, anchor: section.anchor })) });
+      expect(model.books[0]).toMatchObject({ theoremCount: 2, awaitingTranscription: false, scanPageCount: null });
+    }
   }
 });
 
@@ -923,16 +937,18 @@ it('preserves an existing chapter and its reading state when an earlier page rev
   expect(retained).toEqual(applications);
 });
 
-it('keeps PDF chapter reading data after repeated corrections to its title', async () => {
+it.each(['pdf', 'md', 'tex'])('keeps %s chapter reading data after repeated corrections to its title', async format => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
-  const source: LibrarySource = { id: 'pdf-identity', projectId: path.id, path, filename: 'book.pdf', title: 'Book', short: 'book',
+  const source: LibrarySource = { id: `${format}-identity`, projectId: path.id, path, filename: `book.${format}`, title: 'Book', short: 'book',
     pageCount: 2, hasText: true, status: 'ready', sha256: 'a'.repeat(64), outline: [], createdAt: '2026-12-05T00:00:00Z' };
   let title = 'Fundations', version = 0, saved: ReaderSectionInput[] = [];
   const receipts = new Map<string, unknown>();
+  const heading = (number: number, text: string) => format === 'pdf' ? `Chapter ${number} ${text}`
+    : format === 'md' ? `# ${text}` : `\\section{${text}}`;
   mock.pages.mockImplementation(async () => ({ pageCount: 2, hasText: true, outline: [], transcribedPages: [1], pages: [
-    { page: 1, label: '1', body: `Chapter 1 ${title}\n\nAn introduction to finite sets.` },
-    { page: 2, label: '2', body: 'Chapter 2 Applications\n\nAn application of finite sets.' },
+    { page: 1, label: '1', body: `${heading(1, title)}\n\nAn introduction to finite sets.` },
+    { page: 2, label: '2', body: `${heading(2, 'Applications')}\n\nAn application of finite sets.` },
   ] }));
   mock.readBook.mockImplementation(async () => version ? { structure_version: version } : null);
   mock.sectionAnchors.mockImplementation(async () => saved.map(section => section.anchor));
@@ -955,7 +971,7 @@ it('keeps PDF chapter reading data after repeated corrections to its title', asy
   for (title of ['Foundations', 'Foundations of finite sets']) {
     await prepareExisting(source, vi.fn());
     const corrected = saved.find(section => section.id === position.sectionId);
-    expect(corrected).toMatchObject({ title, label: '1', page_from: 1, page_to: 1 });
+    expect(corrected).toMatchObject({ title, ...(format === 'pdf' ? { label: '1', page_from: 1, page_to: 1 } : {}) });
     expect(saved.find(section => section.id === neighbor.id)).toEqual(neighbor);
     expect(layer.sectionId).toBe(corrected!.id);
     const model = libraryBooks({ sources: [source], layers: [layer], positions: [],
@@ -965,6 +981,95 @@ it('keeps PDF chapter reading data after repeated corrections to its title', asy
     expect(model.books[0].progress).toBe(50);
   }
   expect(mock.command).toHaveBeenCalledTimes(3);
+});
+
+it.each(['undo', 'redo', 'late undo', 'conflict undo', 'deletion receipt', 'ordinary', 'other source', 'page undo', 'source restore', 'query error'])(
+  'checks the owner journal before repairing an existing outline: %s', async mode => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = { id: 'undo-outline', projectId: path.id, path, filename: 'book.md', title: 'Book', short: 'book',
+    pageCount: 1, hasText: true, status: 'ready', outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  let body = '# Fundations\n\nAn introduction to finite sets.\n\n# Applications\n\nAn application of finite sets.';
+  let version = 0, sequence = 0, saved: ReaderSectionInput[] = [], all = new Map<string, ReaderSectionInput>();
+  let late = false, conflict = false, failQuery = false;
+  const receipts = new Map<string, unknown>(), queries: URLSearchParams[] = [];
+  const journal: { action_no: number; table: string; op: string; source: string; version: number; owner: string; undoes: number }[] = [];
+  const inverse = (restoredVersion: number) => ({ action_no: 900, table: 'reader_sections', op: 'update',
+    source: source.id, version: restoredVersion, owner: 'owner', undoes: 700 });
+  mock.pages.mockImplementation(async () => ({ pageCount: 1, hasText: true, outline: [], transcribedPages: [1],
+    pages: [{ page: 1, label: '1', body }] }));
+  mock.readBook.mockImplementation(async () => version ? { structure_version: version } : null);
+  mock.sectionAnchors.mockImplementation(async (_source, includeRetired) =>
+    (includeRetired ? [...all.values()] : saved).map(section => section.anchor));
+  mock.listSections.mockImplementation(async () => {
+    if (late) { late = false; journal.push(inverse(version)); }
+    return { rows: saved, nextOffset: null };
+  });
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async input => {
+    const url = new URL(String(input)), params = url.searchParams;
+    if (url.pathname.endsWith('/command_receipts')) return Response.json({ result: receipts.get(params.get('operation_id')!.slice(3)) });
+    expect(url.pathname).toBe('/rest/v1/action_changes');
+    expect(params.get('actions.user_id')).toBe('eq.owner');
+    expect(params.get('table_name')).toBe('eq.reader_sections');
+    expect(params.get('op')).toBe('eq.update');
+    expect(params.get('actions.undoes')).toBe('not.is.null');
+    queries.push(params);
+    if (failQuery) return Response.json({ message: 'History unavailable' }, { status: 400 });
+    const found = journal.filter(row => row.owner === 'owner' && row.table === 'reader_sections' && row.op === 'update' &&
+      row.source === params.get('new->>source_id')!.slice(3) && String(row.version) === params.get('new->>structure_version')!.slice(3) &&
+      row.action_no > Number(params.get('action_no')!.slice(3)));
+    return Response.json(found.slice(-1).map(row => ({ action_no: row.action_no, actions: { undoes: row.undoes } })));
+  } } });
+  mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
+  mock.command.mockImplementation(async input => {
+    expect(input.expectedVersion).toBe(version);
+    if (conflict) { conflict = false; journal.push(inverse(version)); return { status: 'conflict' }; }
+    version = [73, 190, 270, 420][sequence];
+    const actionNo = [501, 580, 700, 1_000][sequence++];
+    saved = input.patch.sections;
+    for (const section of saved) all.set(section.id, structuredClone(section));
+    const receipt = { status: 'ok', actionNo, changed: [{ id: source.id, version }] };
+    receipts.set(input.operationId, receipt);
+    return receipt;
+  });
+  await prepareExisting(source, vi.fn());
+  if (mode === 'deletion receipt') {
+    body = '# Applications\n\nAn application of finite sets.';
+    await prepareExisting(source, vi.fn());
+    expect(saved).toHaveLength(1);
+    expect(preparationStamp(saved.map(row => row.anchor))).toBeNull();
+  }
+  const prior = { version, saved: structuredClone(saved), all: structuredClone(all) };
+  body = mode === 'deletion receipt' ? body.replace('Applications', 'Applications of finite sets') : body.replace('Fundations', 'Foundations');
+  if (mode === 'undo' || mode === 'redo' || mode === 'deletion receipt') {
+    await prepareExisting(source, vi.fn());
+    const refreshed = { version, saved: structuredClone(saved), all: structuredClone(all) };
+    version = prior.version; saved = prior.saved; all = prior.all;
+    journal.push(inverse(version));
+    if (mode === 'redo') {
+      version = refreshed.version; saved = refreshed.saved; all = refreshed.all;
+      journal.push({ ...inverse(version), action_no: 950, undoes: 900 });
+      body = body.replace('An introduction', 'A corrected introduction');
+    }
+  } else if (mode === 'late undo') late = true;
+  else if (mode === 'conflict undo') conflict = true;
+  else if (mode === 'other source') journal.push({ ...inverse(version), source: 'another-book' });
+  else if (mode === 'page undo') journal.push({ ...inverse(version), table: 'source_pages' });
+  else if (mode === 'source restore') journal.push({ ...inverse(version), op: 'insert' });
+  else if (mode === 'query error') failQuery = true;
+  const writes = mock.command.mock.calls.length, snapshot = structuredClone(saved), preservedVersion = version;
+  queries.length = 0;
+  if (mode === 'query error') await expect(prepareExisting(source, vi.fn())).rejects.toMatchObject({ message: 'History unavailable' });
+  else await prepareExisting(source, vi.fn());
+  const preserve = ['undo', 'redo', 'late undo', 'conflict undo', 'deletion receipt', 'query error'].includes(mode);
+  expect(mock.command).toHaveBeenCalledTimes(writes + (preserve && mode !== 'conflict undo' ? 0 : 1));
+  if (preserve) { expect(saved).toEqual(snapshot); expect(version).toBe(preservedVersion); }
+  else expect(saved.some(row => row.title === 'Foundations')).toBe(true);
+  expect(queries.length).toBeGreaterThan(0);
+  const actionNo = mode === 'deletion receipt' || mode === 'redo' ? 580 : 501;
+  expect(queries[0].get('action_no')).toBe(`gt.${actionNo}`);
+  expect(queries[0].get('new->>structure_version')).toBe(`eq.${preservedVersion}`);
+  if (mode === 'late undo' || mode === 'conflict undo') expect(queries.length).toBeGreaterThan(1);
 });
 
 it('aborts structure preparation if the account changes during the initial book lookup', async () => {

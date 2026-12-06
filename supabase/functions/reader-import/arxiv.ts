@@ -81,6 +81,7 @@ function texProbe() {
   let depth = 0, optional = 0, body = false, visible = false, plain = false;
   let argument = '', capture = '', value = '';
   let definitions = 0, definitionDepth = 0, unbracedName = false;
+  let verbPending = 0, inlineDelimiter = '', literalSuffix = '', literalMatch = 0, literalText = false;
   const command = (name: string) => {
     if (definitions) {
       if (unbracedName && depth === definitionDepth) { definitions--; unbracedName = false; }
@@ -94,19 +95,53 @@ function texProbe() {
       unbracedName = /^(?:newcommand|renewcommand|providecommand|DeclareRobustCommand)$/.test(name);
       return;
     }
+    if (name === 'verb') { verbPending = 1; return; }
     if (depth) { if (capture === 'heading') value += name; return; }
     if (name === 'begin' || name === 'end') argument = name;
     else if (/^(?:part|chapter|section|subsection|subsubsection)$/.test(name)) argument = 'heading';
     else if (name === 'document') body = true; // AMS-TeX.
     else if (name === 'bye' || name === 'enddocument') found ||= visible || plain;
   };
+  const closeLiteral = () => {
+    if (literalText) {
+      if (body) visible = true;
+      if (capture === 'heading' && value.length < 64) value += 'code';
+    }
+    literalText = false;
+  };
   const feed = (text: string) => {
     for (const char of text) {
       if (char === '\0') invalid = true;
+      // Literal examples may contain every TeX control character. Consume them
+      // before comments, commands and grouping, keeping state across chunks.
+      if (inlineDelimiter) {
+        if (char === inlineDelimiter) { inlineDelimiter = ''; closeLiteral(); }
+        else if (char === '\n' || char === '\r') { inlineDelimiter = ''; literalText = false; }
+        else if (!/\s/.test(char)) literalText = true;
+        continue;
+      }
+      if (literalSuffix) {
+        if (literalMatch === 4 && /\s/.test(char)) continue;
+        const expected = literalMatch < 4 ? '\\end'[literalMatch] : literalMatch === 4 ? '{' : literalSuffix[literalMatch - 5];
+        if (char === expected) {
+          literalMatch++;
+          if (literalMatch === 5 + literalSuffix.length) { literalSuffix = ''; literalMatch = 0; closeLiteral(); }
+        } else {
+          literalText ||= literalMatch > 0 || !/\s/.test(char);
+          literalMatch = char === '\\' ? 1 : 0;
+        }
+        continue;
+      }
       if (comment) { if (char === '\n' || char === '\r') comment = false; continue; }
       if (word !== null) {
         if (/[a-z@]/i.test(char)) { word = word.length < 32 ? word + char : 'unsupported-command'; continue; }
         command(word); word = null;
+      }
+      if (verbPending) {
+        if (verbPending === 1 && char === '*') { verbPending = 2; continue; }
+        verbPending = 0;
+        if (!/\s/.test(char)) { inlineDelimiter = char; literalText = false; }
+        continue;
       }
       if (escaped) {
         escaped = false;
@@ -130,6 +165,9 @@ function texProbe() {
         if (definitions && depth === definitionDepth) definitions--;
         if (!depth && capture) {
           if (capture === 'begin' && value.trim() === 'document') body = true;
+          if (capture === 'begin' && /^(?:verbatim\*?|lstlisting|minted)$/.test(value.trim())) {
+            literalSuffix = value.trim() + '}'; literalMatch = 0; literalText = false;
+          }
           if (capture === 'end' && value.trim() === 'document') { found ||= visible; body = false; }
           if (capture === 'heading' && value.trim()) found = true;
           capture = ''; value = '';

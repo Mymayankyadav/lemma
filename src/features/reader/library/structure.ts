@@ -207,6 +207,10 @@ export async function reconcileTextSections(rows: ReaderSectionInput[], saved: R
       : row.title;
     return JSON.stringify([row.kind, name, row.body ?? '']);
   };
+  const passage = (row: ReaderSectionInput) => {
+    const body = (row.body ?? '').replace(/^#{1,6}[ \t]+[^\n]*(?:\n\n|$)/, '');
+    return body.trim() ? JSON.stringify([row.kind, body]) : '';
+  };
   const used = new Set<string>();
   const pending = [{ rows: incoming.get('') ?? [], parentId: null as string | null }];
   while (pending.length) {
@@ -214,6 +218,7 @@ export async function reconcileTextSections(rows: ReaderSectionInput[], saved: R
     const old = (previous.get(current.parentId ?? '') ?? []).slice().sort((a, b) => a.ord - b.ord);
     const oldContent = group(old, content), newContent = group(siblings, content);
     const oldTitles = group(old, title), newTitles = group(siblings, title);
+    const oldPassages = group(old.filter(row => passage(row)), passage), newPassages = group(siblings.filter(row => passage(row)), passage);
     const unique = (key: string, before: Map<string, ReaderSectionInput[]>, after: Map<string, ReaderSectionInput[]>) => {
       const prior = before.get(key), next = after.get(key);
       return prior?.length === 1 && next?.length === 1 && !used.has(prior[0].id) ? prior[0] : undefined;
@@ -228,7 +233,8 @@ export async function reconcileTextSections(rows: ReaderSectionInput[], saved: R
       const authored = label(row);
       const match = (authored ? unique(authored, oldLabels, newLabels) : undefined) ??
         exact(row) ??
-        (!theoremKinds.has(row.kind) ? unique(title(row), oldTitles, newTitles) : undefined);
+        (!theoremKinds.has(row.kind) ? unique(title(row), oldTitles, newTitles) : undefined) ??
+        (passage(row) ? unique(passage(row), oldPassages, newPassages) : undefined);
       row.parent_id = current.parentId;
       if (match) { row.id = match.id; used.add(match.id); }
       else row.id = await readerSectionId(sourceId, JSON.stringify(['text-section-v1', baseVersion,

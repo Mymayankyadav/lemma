@@ -14,7 +14,7 @@ import { documentPages, indexedText, markScanSections, pdfStructure, readerInput
 import { bookKind, importTitle, originalSectionAnchor, preparationStamp, scannedPageCount, sourceUploadKind, uploadKind, uploadProblem, type LibraryData, type LibrarySource, type PathChoice } from './model';
 import type { AddRequest } from './AddBook';
 import { existingPages, invokeArxiv, libraryOwner, liveLibrary, liveSource, originalFile, sourceSectionAnchors, type IndexedPages } from './live';
-import { ambiguousPdfText, hasScannedBody } from './pdfScan';
+import { ambiguousPdfText, pdfTextLayout, type PdfTextLayout } from './pdfScan';
 
 type Stage = 'fetching' | 'reading' | 'saving';
 type Update = (stage: Stage, title?: string) => void;
@@ -72,8 +72,9 @@ export async function loadLibrary(): Promise<LibraryData> {
 }
 
 interface ContentGuard { fingerprint: string; check: () => Promise<void>; physicalPageCount?: number }
+interface PreparationReceipt { version: number; actionNo?: number }
 
-async function preparationVersion(sourceId: string, operationId: string, verify: () => void): Promise<number | null> {
+async function preparationReceipt(sourceId: string, operationId: string, verify: () => void): Promise<PreparationReceipt | null> {
   const { db, userId, verify: verifyOwner } = await libraryOwner();
   verify();
   const { data, error } = await db.from('command_receipts').select('result').eq('user_id', userId)
@@ -81,9 +82,27 @@ async function preparationVersion(sourceId: string, operationId: string, verify:
   verifyOwner();
   verify();
   if (error) throw error;
-  const result = data?.result as { status?: string; changed?: { id: string; version: number }[] } | undefined;
+  const result = data?.result as { status?: string; actionNo?: number | null; changed?: { id: string; version: number }[] } | undefined;
   const version = result?.status === 'ok' ? result.changed?.find(row => row.id === sourceId)?.version : undefined;
-  return Number.isInteger(version) && version! > 0 ? version! : null;
+  return Number.isInteger(version) && version! > 0 ? { version: version!,
+    actionNo: Number.isSafeInteger(result?.actionNo) && result!.actionNo! > 0 ? result!.actionNo! : undefined } : null;
+}
+
+async function restoredOutline(sourceId: string, receipt: PreparationReceipt, verify: () => void): Promise<boolean> {
+  if (receipt.actionNo === undefined) return false;
+  const { db, userId, verify: verifyOwner } = await libraryOwner();
+  verify();
+  // History restores the old Reader revision. Its later journal action still
+  // distinguishes that explicit choice from our original preparation receipt.
+  const { data, error } = await db.from('action_changes').select('action_no,actions!inner(undoes)')
+    .eq('actions.user_id', userId).eq('table_name', 'reader_sections').eq('op', 'update')
+    .eq('new->>source_id', sourceId).eq('new->>structure_version', String(receipt.version))
+    .gt('action_no', receipt.actionNo).not('actions.undoes', 'is', null)
+    .order('action_no', { ascending: false }).limit(1).maybeSingle();
+  verifyOwner();
+  verify();
+  if (error) throw error;
+  return data !== null;
 }
 
 const deletionOperationId = (sourceId: string, version: number, stampedOperation: string) =>
@@ -98,26 +117,29 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
   if (getMode() === 'demo') { demoSections.set(sourceId, sections); return; }
   const current = await reader.readBook(sourceId);
   verify();
+  let replacing: PreparationReceipt | null = null;
   const prepared = async (version: number, anchors: (string | null)[], stampedAnchors: (string | null)[]) => {
     const previous = scannedPageCount(anchors);
     const needsCoverage = previous !== null && (scanPages === undefined || previous < scanPages.length);
     const stamp = preparationStamp(stampedAnchors);
     if (!verifyContent || !stamp) return !needsCoverage;
     // Only repair our own committed outline. A subsequent editor's structure wins.
-    let writtenVersion = await preparationVersion(sourceId, stamp.operationId, verify);
+    let receipt = await preparationReceipt(sourceId, stamp.operationId, verify);
     verify();
-    if (writtenVersion === version) return !needsCoverage && !(previous === null && scanPages !== undefined) &&
-      stamp.fingerprint === verifyContent.fingerprint;
+    if (receipt?.version === version && !needsCoverage && !(previous === null && scanPages !== undefined) &&
+      stamp.fingerprint === verifyContent.fingerprint) return true;
     // Deletion-only writes preserve every surviving anchor. Their deterministic
     // receipts extend the last stamped write without invalidating chapter layers.
-    while (writtenVersion !== null && writtenVersion < version) {
-      const operation = await deletionOperationId(sourceId, writtenVersion, stamp.operationId);
+    while (receipt !== null && receipt.version < version) {
+      const operation = await deletionOperationId(sourceId, receipt.version, stamp.operationId);
       verify();
-      const next = await preparationVersion(sourceId, operation, verify);
-      if (next === null || next <= writtenVersion || next > version) return true;
-      writtenVersion = next;
+      const next = await preparationReceipt(sourceId, operation, verify);
+      if (next === null || next.version <= receipt.version || next.version > version) return true;
+      receipt = next;
     }
-    return writtenVersion !== version;
+    if (receipt?.version !== version) return true;
+    replacing = receipt;
+    return restoredOutline(sourceId, receipt, verify);
   };
   const [anchors, stampedAnchors] = current ? await Promise.all([
     sourceSectionAnchors(sourceId), sourceSectionAnchors(sourceId, true),
@@ -186,6 +208,8 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
   }
   await verifyContent?.check();
   verify();
+  // Recheck after parsing and content validation, immediately before writing.
+  if (replacing && await restoredOutline(sourceId, replacing, verify)) return;
   const receipt = await reader.command({
     operationId, expectedVersion: current?.structure_version ?? 0,
     resource: 'reader_sections', operation: 'replace', target: { source_id: sourceId }, patch: { sections },
@@ -315,7 +339,7 @@ async function addLocal(request: Extract<AddRequest, { kind: 'file' }>, update: 
 }
 
 async function sourcePages(source: LibrarySource, inspectNativeIndex = false): Promise<IndexedPages> {
-  if (getMode() === 'live') return existingPages(source, inspectNativeIndex);
+  if (getMode() === 'live') return inspectNativeIndex ? existingPages(source, true) : existingPages(source);
   const api = getApi(), pages: IngestResult['pages'] = [];
   const transcribedPages: number[] = [];
   for (let page = 1; page <= (source.pageCount ?? 0); page++) {
@@ -352,10 +376,10 @@ async function fromPdfOriginal(source: LibrarySource, file: File, verify: () => 
       ...(logicalIndex ? { preserveIndex: true } : { originalPageCount: full.pageCount }) });
   verifyOwner();
   if (!completed) throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
-  const scannedBody = !saved.transcribedPages.length && full.hasText && ambiguousPdfText(full.pages)
-    ? await hasScannedBody(file).catch(() => false) : false;
+  const layout = !saved.transcribedPages.length && ambiguousPdfText(full.pages)
+    ? await pdfTextLayout(file).catch(() => null) : null;
   verify();
-  return { ...await preparedPdf(full.hasText, complete, scannedBody),
+  return { ...await preparedPdf(full.hasText, complete, layout),
     verifyContent: { ...await transcriptionGuard(current, saved, verify), physicalPageCount: full.pageCount } };
 }
 
@@ -454,9 +478,9 @@ function mergePdfPages(full: IngestResult, saved: IndexedPages, useSavedOutline 
     outline: full.outline.length ? full.outline : useSavedOutline ? saved.outline.filter(item => physical(item.page)) : [] };
 }
 
-async function preparedPdf(hasOriginalText: boolean, extracted: IndexedPages, scannedBody = false): Promise<PreparedFile> {
+async function preparedPdf(hasOriginalText: boolean, extracted: IndexedPages, layout: PdfTextLayout = null): Promise<PreparedFile> {
   // Selectable footers do not turn a scan into a digital text source.
-  const scan = scannedBody || !hasOriginalText || !extracted.hasText || extracted.transcribedPages.length > 0;
+  const scan = layout === 'scan' || (layout !== 'digital' && (!hasOriginalText || !extracted.hasText)) || extracted.transcribedPages.length > 0;
   const scanPages = scan ? extracted.transcribedPages : undefined;
   return { document: await pdfStructure(extracted), scanPages, transcription: scanPages?.length === 0 };
 }
@@ -480,17 +504,17 @@ async function fromSourcePages(source: LibrarySource, verify: () => void, indexe
         extracted = mergePdfPages(full, extracted);
       }
     }
-    let scannedBody = false;
-    if (!transcribed.size && source.hasText && extracted.hasText && ambiguousPdfText(extracted.pages)) {
+    let layout: PdfTextLayout = null;
+    if (!transcribed.size && ambiguousPdfText(extracted.pages)) {
       // Layout is extra evidence; an unavailable original must not hide an indexed book.
       try {
         const file = original ?? (getMode() === 'live' ? await originalFile(source) : null);
         verify();
-        if (file) scannedBody = await hasScannedBody(file);
+        if (file) layout = await pdfTextLayout(file);
       } catch { /* Keep the usable index when optional layout inspection is unavailable. */ }
       verify();
     }
-    return { ...await preparedPdf(source.hasText, extracted, scannedBody), verifyContent };
+    return { ...await preparedPdf(source.hasText, extracted, layout), verifyContent };
   }
   if (!extracted.hasText) return { document: null, transcription: true };
   const kind = textKind({ name: source.filename, type: '' });

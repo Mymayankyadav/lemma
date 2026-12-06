@@ -267,6 +267,51 @@ describe('reader-import', () => {
   });
 
   it.each([
+    String.raw`\verb|\end{document}|`,
+    String.raw`\verb*|% } [ \end{document}|`,
+    String.raw`\verb%\end{document}%`,
+    ...['verbatim', 'verbatim*', 'lstlisting', 'minted'].map(name =>
+      `\\begin{${name}}${name === 'lstlisting' ? '[language=TeX]' : name === 'minted' ? '{latex}' : ''}\n\\end{document}\n\\end \t{${name}}`),
+  ].flatMap(literal => ['raw', 'gzip', 'tar.gz', 'deflated zip'].map(encoding => [literal, encoding])))(
+    'retains readable source containing literal TeX control words: %s (%s)', async (literal, encoding) => {
+    const body = String.raw`\documentclass{article}\newtheorem{result}{Theorem}\begin{document}` + '\n' + literal +
+      String.raw`\begin{result}A finite set is finite.\end{result}\end{document}`;
+    const bytes = encoding === 'raw' ? new TextEncoder().encode(body) : encoding === 'gzip' ? new Uint8Array(gzipSync(body))
+      : encoding === 'tar.gz' ? new Uint8Array(gzipSync(sourceTar({ 'paper.tex': body }))) : sourceZip('paper.tex', body, 8);
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes))
+      .mockResolvedValueOnce(new Response('%PDF-1.4 fallback'));
+    const extension = encoding === 'raw' ? 'tex' : encoding === 'gzip' ? 'tex.gz' : encoding === 'tar.gz' ? 'tar.gz' : 'zip';
+    expect(await downloadArxiv('2411.04120', fetch)).toMatchObject({ extension, bytes });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each(['inline', 'block'])('does not promote an auxiliary-only %s literal to a document', async kind => {
+    const example = String.raw`\begin{document}\section{Fake}Example.\end{document}`;
+    const body = String.raw`\documentclass{article}` + (kind === 'inline' ? `\\verb|${example}|`
+      : `\\begin{verbatim}\n${example}\n\\end{verbatim}`) + String.raw`\newcommand{\x}[1]{#1}`;
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(new Uint8Array(gzipSync(body))))
+      .mockResolvedValueOnce(new Response('%PDF-1.4 fallback'));
+    expect((await downloadArxiv('2411.04120', fetch)).extension).toBe('pdf');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([512, 512 + 65_536].flatMap(boundary => ['word', 'delimiter', 'environment close'].map(part => ({ boundary, part }))))(
+    'keeps literal state across the gzip feed boundary $boundary in $part', async ({ boundary, part }) => {
+    const literal = part === 'environment close' ? String.raw`\begin{lstlisting}\end{document}\end` + ' \t{lstlisting}'
+      : String.raw`\verb*|\end{document}|`;
+    const body = String.raw`\documentclass{article}\begin{document}` + literal + String.raw`A valid body.\end{document}`;
+    const offset = part === 'environment close' ? body.indexOf('\\end \t{lstlisting}') + 5
+      : body.indexOf('\\verb*|') + (part === 'word' ? 3 : 6);
+    const padding = '%' + 'x'.repeat(boundary - offset - 2) + '\n';
+    expect(new TextEncoder().encode(padding + body.slice(0, offset))).toHaveLength(boundary);
+    const bytes = new Uint8Array(gzipSync(padding + body));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes))
+      .mockResolvedValueOnce(new Response('%PDF-1.4 fallback'));
+    expect(await downloadArxiv('2411.04120', fetch)).toMatchObject({ extension: 'tex.gz', bytes });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([
     String.raw`A plain TeX paper with a readable body.\bye`,
     String.raw`\input amstex\document A legacy AMS-TeX paper.\enddocument`,
     String.raw`\documentstyle{article}\begin{document}A LaTeX 2.09 paper.\end{document}`,

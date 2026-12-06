@@ -6,8 +6,10 @@ export function ambiguousPdfText(pages: IngestResult['pages']) {
   return bodies.length > 0 && (bodies.every(body => body.length <= 512) || (bodies.length > 1 && new Set(bodies).size === 1));
 }
 
-/** A page-sized raster with only margin text is still a scan. No rendering is needed. */
-export async function hasScannedBody(file: File): Promise<boolean> {
+export type PdfTextLayout = 'digital' | 'scan' | null;
+
+/** Positive body-text evidence can also identify digital pages below the legacy text threshold. */
+export async function pdfTextLayout(file: File): Promise<PdfTextLayout> {
   const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = getDocument({ data: new Uint8Array(await file.arrayBuffer()), useSystemFonts: true });
   const identity = () => [1, 0, 0, 1, 0, 0];
@@ -30,7 +32,7 @@ export async function hasScannedBody(file: File): Promise<boolean> {
           const endX = x + a / scale * item.width, endY = y + b / scale * item.width;
           if (Math.max(x, endX) > left + width * .1 && Math.min(x, endX) < right - width * .1 &&
               Math.max(y, endY) + item.height > bottom + height * .1 && Math.min(y, endY) < top - height * .1)
-            return false;
+            return 'digital';
         }
         if (raster) continue;
         const operators = await page.getOperatorList(), stack: number[][] = [];
@@ -54,6 +56,11 @@ export async function hasScannedBody(file: File): Promise<boolean> {
         }
       } finally { page.cleanup(); }
     }
-    return raster;
+    return raster ? 'scan' : null;
   } finally { await task.destroy().catch(() => undefined); }
+}
+
+/** A page-sized raster with only margin text is still a scan. No rendering is needed. */
+export async function hasScannedBody(file: File): Promise<boolean> {
+  return await pdfTextLayout(file) === 'scan';
 }
