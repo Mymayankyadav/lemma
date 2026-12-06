@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {useMutation, useQuery} from '@tanstack/react-query';
+import {useQuery} from '@tanstack/react-query';
 import {Link} from 'react-router';
 import {HubHeader} from '../../app/v7/PageHeaders';
 import NotFoundV7 from '../../app/v7/NotFoundV7';
@@ -73,20 +73,12 @@ export function SecuritySettings() {
       return data;
     },
   });
-  const stop = useMutation({mutationFn: async () => {
-    if (demo) return;
-    const {error} = await liveClient().rpc('life_stop_all');
-    if (error) throw new Error('AI access could not be stopped.');
-  }});
   return <section className="life-data-panel" aria-label="Life security">
     <h2>Chat connections</h2>
     {clients.isPending && <p role="status">Loading connections…</p>}
     {clients.isError && <p role="alert">{clients.error.message}</p>}
     {clients.data?.length === 0 && <p>No chat connections.</p>}
     {clients.data && <ul>{clients.data.map(client => <li key={client.id}>{client.label} · {client.status}</li>)}</ul>}
-    <Button variant="danger" loading={stop.isPending} onClick={() => stop.mutate()}>Stop all AI access</Button>
-    {stop.isSuccess && <p role="status">AI access stopped.</p>}
-    {stop.isError && <p role="alert">{stop.error.message}</p>}
     <Link to="/settings?section=integrations">Manage integrations</Link>
   </section>;
 }

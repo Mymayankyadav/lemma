@@ -42,7 +42,9 @@ for (const layout of [
           await expect(library.getByRole('link', {name, exact: true})).toBeVisible();
         }
         await library.getByRole('link', {name: 'Security', exact: true}).click();
-        await expect(page.getByRole('region', {name: 'Life security'})).toBeVisible();
+        const security = page.getByRole('region', {name: 'Life security'});
+        await expect(security.getByRole('heading', {name: 'Chat connections'})).toBeVisible();
+        await expect(security.getByRole('button', {name: 'Stop all AI access'})).toHaveCount(0);
       }
     });
   }
