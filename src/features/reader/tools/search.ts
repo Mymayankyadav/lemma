@@ -85,9 +85,9 @@ export function localSearchLabels(book: ReaderBook, sectionId: string, content: 
   const hits: ReaderSearchHit[] = [];
   for (const [layer, references] of layers) {
     const tag = taggedEquationAnchor(content[layer]?.blocks ?? [], query);
-    const target = (references && labelTarget(references.names, query)) ??
-      (tag ? {sectionId, anchor: tag} : undefined) ??
+    const indexed = (references && labelTarget(references.names, query)) ??
       (layer === 'original' ? labelTarget(content.references.names, query) : undefined);
+    const target = tag && !indexed?.anchor ? {sectionId, anchor: tag} : indexed;
     const section = book.sections.find(row => row.id === target?.sectionId);
     if (!target || !section) continue;
     const isPersistedAlias = !target.anchor && [section.title, section.anchor].every(value =>

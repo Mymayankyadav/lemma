@@ -167,6 +167,18 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await press(tagged.getByRole('button', {name: /Jump to label.*\(4\.13\)/}));
     await expect(reading(page).locator('[data-reader-search-match] .reader-equation')).toBeVisible();
     await expect(reading(page).locator('[data-reader-search-match] annotation')).toHaveText('x=2\\tag{4.13}');
+    const code = await openSearch(page, '(4.15)');
+    await expect(code.getByRole('button', {name: /Jump to label/})).toHaveCount(0);
+    await press(code.getByRole('button', {name: /Explained.*tag/}));
+    await expect(reading(page).locator('[data-reader-search-match] pre code')).toContainText('\\tag{4.15}');
+  });
+
+  test('highlights a virtual source page in a text-only book', async ({page}) => {
+    await openBook(page);
+    const search = await openSearch(page, 'accumulated change of angle');
+    await press(search.getByRole('button', {name: /Original.*Page 1.*accumulated/}));
+    await expect(reading(page).locator('[data-reader-search-match]')).toContainText('accumulated change of angle');
+    await expect(reading(page).getByRole('heading', {name: 'Search match', exact: true})).toHaveCount(0);
   });
 
   test('retains a mark on a fallback Original heading after visiting another section', async ({page}) => {

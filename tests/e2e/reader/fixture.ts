@@ -90,6 +90,12 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
       section_title: pdfSection.title, layer: 'original', kind: 'page', anchor: null, page: 2,
       snippet: 'A compact set admits a finite subcover.', quote: 'finite subcover', excerpt: null, rank: 8,
     },
+    {
+      query: 'accumulated change of angle', hit_id: 'virtual-page-1', book_id: sourceId.latex,
+      book_title: 'Complex Analysis', section_id: winding.id, section_title: winding.title,
+      layer: 'original', kind: 'page', anchor: null, page: 1,
+      snippet: 'The integral measures the accumulated change of angle.', quote: 'accumulated change of angle', excerpt: null, rank: 64,
+    },
     ...['bound continuity', 'hilbert-space'].map(query => ({
       query, hit_id: uuid(61), book_id: sourceId.latex, book_title: 'Complex Analysis', section_id: winding.id,
       section_title: winding.title, layer: 'explained', kind: 'layer', anchor: null, page: null,
@@ -100,7 +106,8 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
     ...[
       {query: 'ab', kind: 'layer', snippet: 'The product is $a{b}$.', quote: 'a{b'},
       {query: 'become continuous', kind: 'layer', snippet: 'The eigenvalues become continuous across the limiting interval.', quote: 'become\n\ncontinuous'},
-      {query: '(4.13)', kind: 'label', snippet: '(4.13)', quote: '(4.13)'},
+      {query: '(4.13)', kind: 'layer', snippet: 'x=2\\tag{4.13}', quote: '\\tag{4.13}'},
+      {query: '(4.15)', kind: 'layer', snippet: 'x=2\\tag{4.15}', quote: '\\tag{4.15}'},
     ].map(result => ({
       ...result, hit_id: uuid(61) + ':' + result.query, book_id: sourceId.latex, book_title: 'Complex Analysis',
       section_id: winding.id, section_title: winding.title, layer: 'explained', anchor: null, page: null, excerpt: null, rank: 100,
@@ -126,6 +133,8 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
         'continuous across the limiting interval.',
         'See (4.13) below.',
         '$$\nx=2\\tag{4.13}\n$$',
+        'See (4.15) below. Type this Markdown to number an equation:',
+        '```markdown\n$$\nx=2\\tag{4.15}\n$$\n```',
       ] : []),
       localFigureAnchor ? '## ' + figureHeading : figureHeading,
       'A small move inside one region leaves the number unchanged. The count can change when the point crosses the curve.[^intuition]',

@@ -8,6 +8,13 @@ import {surfacePageBounds, surfaceQuoteRange, type MarkSurface} from './markSurf
 export type PdfMarkEvidence = {pageCount: number; pages: ReadonlyMap<number, string>; documentId?: string};
 type SectionRange = Pick<ReadingSection, 'pageFrom' | 'pageTo'>;
 
+function matchesSavedContext(text: string, mark: ReaderMark, from: number, to: number) {
+  const prefix = normalizeMarkText(mark.anchor.prefix), suffix = normalizeMarkText(mark.anchor.suffix);
+  if (!prefix && !suffix) return false;
+  return (!prefix || text.slice(Math.max(0, from - prefix.length - 1), from).trimEnd().endsWith(prefix)) &&
+    (!suffix || text.slice(to, to + suffix.length + 1).trimStart().startsWith(suffix));
+}
+
 /** Only a complete native text range can disprove or relocate a PDF quote. */
 export function resolvePdfMark(mark: ReaderMark, evidence?: PdfMarkEvidence, section?: SectionRange): {status: MarkStatus; page?: number} | undefined {
   if (!evidence || mark.layer !== 'original' || !mark.anchor.page || !mark.anchor.exact) return;
@@ -22,8 +29,10 @@ export function resolvePdfMark(mark: ReaderMark, evidence?: PdfMarkEvidence, sec
     if (!pages.has(page)) {
       const savedText = pages.get(mark.anchor.page);
       if (savedText === undefined) return;
-      const local = findMarkQuote(normalizeMarkText(savedText), mark.anchor);
-      return local.status === 'found' ? {status: 'found', page: mark.anchor.page} : undefined;
+      const normalized = normalizeMarkText(savedText);
+      const local = findMarkQuote(normalized, mark.anchor);
+      return local.status === 'found' && matchesSavedContext(normalized, mark, local.from, local.to)
+        ? {status: 'found', page: mark.anchor.page} : undefined;
     }
     if (text) text += ' ';
     const start = text.length;

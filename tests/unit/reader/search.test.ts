@@ -69,6 +69,10 @@ describe('reader search', () => {
     expect(sectionPath(layer.bookId, layer, layer.layer)).toBe('/read/analysis/integrals?layer=explained&anchor=tagged');
     expect(taggedEquationAnchor(explained.blocks, '(4.13)')).toBe('starred');
     expect(taggedEquationAnchor([{type: 'equation', id: 'escaped', tex: 'x\\\\tag{4.12}'}], '(4.12)')).toBeUndefined();
+    const original = {...content.original, blocks: explained.blocks};
+    const unanchored = {...content, original, references: {...content.references,
+      names: new Map([['(4.12)', {sectionId: 'integrals'}]])}};
+    expect(localSearchLabels(book, 'integrals', unanchored, '(4.12)')[0].anchor).toBe('tagged');
   });
 
   it('highlights phrases across spacing and can use the matched word from a ranked excerpt', () => {

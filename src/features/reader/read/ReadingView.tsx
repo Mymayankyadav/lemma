@@ -102,7 +102,7 @@ export default function ReadingView(props: Props) {
   const {peek, open: openReference, close: closeReference} = useReaderPeek({
     book, section, content, loadSection: props.loadSection,
   });
-  const searchFallback = useReaderSearchHighlight(session.root, props.searchFocus, content);
+  const searchFallback = useReaderSearchHighlight(session.root, props.searchFocus, content, book.pdf);
 
   useLayoutEffect(() => {
     if (props.focus === 'layer') layerRef.current?.focus({preventScroll: true});

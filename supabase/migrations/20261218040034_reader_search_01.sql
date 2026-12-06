@@ -131,36 +131,37 @@ language sql stable security invoker set search_path = '' as $search$
     from formulas f cross join patterns t
     where t.compact <> '' and strpos(regexp_replace(f.body, '[[:space:]{}$]+', '', 'g'), t.compact) > 0
     order by f.hit_id, f.book_id, f.kind, f.layer, f.at
-  ), formula_labels as (
-    select d.hit_id || ':tag:' || f.at::text as hit_id, d.book_id, d.book_title, d.section_id, d.section_title,
-      d.layer, 'label'::text as kind, null::text as anchor, d.page, '(' || tags.parts[1] || ')' as body,
-      null::tsvector as vector, d.ord, 100::real as rank, true as literal
-    from documents d
-    join formulas f on f.hit_id = d.hit_id and f.book_id = d.book_id and f.kind = d.kind and f.layer = d.layer and f.display
+  ), tag_matches as materialized (
+    -- Raw Markdown can contain fenced examples. Return a text match; only the
+    -- parsed destination can establish that a tag belongs to an equation.
+    select distinct on (f.hit_id, f.book_id, f.kind, f.layer)
+      f.hit_id, f.book_id, f.kind, f.layer, tags.parts[1] as found
+    from formulas f
     cross join terms t
     cross join lateral regexp_matches(f.body,
-      $tag$(?<!\\)(?:\\\\)*\\tag\*?[[:space:]]*\{[[:space:]]*([[:alnum:].]+)[[:space:]]*\}$tag$, 'g') tags(parts)
-    where d.kind in ('section', 'layer') and
-      btrim(regexp_replace(t.folded, '^(equation|eq[.]?)[[:space:]]+', ''), '# ()') = lower(tags.parts[1])
+      $tag$(?<!\\)(?:\\\\)*(\\tag\*?[[:space:]]*\{[[:space:]]*([[:alnum:].]+)[[:space:]]*\})$tag$,
+      'g') with ordinality tags(parts, at)
+    where f.display and btrim(regexp_replace(t.folded, '^(equation|eq[.]?)[[:space:]]+', ''), '# ()') = lower(tags.parts[2])
+    order by f.hit_id, f.book_id, f.kind, f.layer, f.at, tags.at
   ), matched as materialized (
-    select d.*, t.owner, t.words, m.literal, f.found as math_found
+    select d.*, t.owner, t.words, m.literal, f.found as math_found, tag.found as tag_found
     from documents d cross join terms t
     left join formula_matches f on f.hit_id = d.hit_id and f.book_id = d.book_id and f.kind = d.kind and f.layer = d.layer
+    left join tag_matches tag on tag.hit_id = d.hit_id and tag.book_id = d.book_id and tag.kind = d.kind and tag.layer = d.layer
     cross join lateral (
-      select f.found is not null or case when t.tex is not null then t.tex <> '' and
+      select f.found is not null or tag.found is not null or case when t.tex is not null then t.tex <> '' and
           strpos(regexp_replace(d.body, '[[:space:]{}$]+', '', 'g'), t.tex) > 0
         else strpos(lower(regexp_replace(d.body, '[[:space:]]+', ' ', 'g')), t.folded) > 0
         end
     ) m(literal)
     where m.literal or (t.tex is null and d.vector @@ t.words)
   ), ranked as (
-    select labels.*, null::text as math_found from labels
-    union all
-    select formula_labels.*, null::text as math_found from formula_labels
+    select labels.*, null::text as math_found, null::text as tag_found from labels
     union all
     select m.hit_id, m.book_id, m.book_title, coalesce(m.section_id, s.id), coalesce(m.section_title, s.title), m.layer,
       m.kind, m.anchor, m.page, m.body, m.vector, coalesce(m.ord, s.ord),
-      (case when m.literal then 60 else 30 end + m.weight + least(5, 5 * ts_rank_cd(m.vector, m.words)))::real, m.literal, m.math_found
+      (case when m.tag_found is not null then 90 when m.literal then 60 else 30 end +
+        m.weight + least(5, 5 * ts_rank_cd(m.vector, m.words)))::real, m.literal, m.math_found, m.tag_found
     from matched m
     left join lateral (
       select candidate.id, candidate.title, candidate.ord
@@ -182,7 +183,7 @@ language sql stable security invoker set search_path = '' as $search$
   ), passages as (
     select r.*, case when r.kind = 'label' then r.body
       when r.literal then coalesce(
-        (regexp_match(r.body, t.literal_pattern, case when t.tex is null then 'i' else '' end))[1], r.math_found)
+        r.tag_found, (regexp_match(r.body, t.literal_pattern, case when t.tex is null then 'i' else '' end))[1], r.math_found)
       else null end as found,
       case when not r.literal then ts_headline('english'::regconfig, r.body, t.words,
         'StartSel=‹, StopSel=›, MinWords=10, MaxWords=24, MaxFragments=1') end as headline
@@ -219,7 +220,8 @@ language sql stable security invoker set search_path = '' as $search$
     p.layer, p.kind, p.anchor, p.page,
     left(regexp_replace(btrim(p.preview), '[[:space:]]+', ' ', 'g'), 400),
     case when p.kind = 'answer' then p.preview end,
-    left(coalesce(p.found, p.context_quote, regexp_replace((regexp_match(p.headline, '‹(.*)›'))[1], '[‹›]', '', 'g')), 400),
+    left(coalesce(regexp_replace(p.tag_found, '[[:space:]]+', '', 'g'), p.found, p.context_quote,
+      regexp_replace((regexp_match(p.headline, '‹(.*)›'))[1], '[‹›]', '', 'g')), 400),
     p.rank
   from snippets p
   order by p.rank desc, p.book_title, p.book_id, p.ord, p.section_id, p.kind, p.hit_id;

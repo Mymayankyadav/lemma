@@ -2,6 +2,7 @@ import {expect, it, vi} from 'vitest';
 import {indexSections, type ReaderBook} from '../../../src/features/reader/shared/readingModel';
 import {pdfMarkEvidenceKey} from '../../../src/features/reader/tools/pdfMarkEvidence';
 import {usePdfMarkEvidence} from '../../../src/features/reader/tools/usePdfMarkEvidence';
+import {quoteAnchor} from '../../../src/features/reader/tools/markAnchors';
 
 const harness = vi.hoisted(() => ({cache: new Map<string, unknown>(), options: undefined as unknown, getDocument: vi.fn()}));
 vi.mock('@tanstack/react-query', () => ({
@@ -44,4 +45,26 @@ it('does not let delayed old PDF metadata overwrite a replacement mounted during
   expect(await scan).toBe(replacement);
   expect(harness.cache.get(key)).toBe(replacement);
   expect(destroy).toHaveBeenCalledTimes(1);
+});
+
+it('continues the native scan when a cached saved-page copy has changed context', () => {
+  const quote = 'Every compact metric space is complete.';
+  const original = 'Consequences of the proof. ' + quote + ' This follows from sequential compactness.';
+  const sidebar = 'Recall for the next chapter. ' + quote + ' The exercises give related examples.';
+  const book: ReaderBook = {id: 'b', title: 'Book', returnTo: '/projects', pdf: true, structureVersion: 2,
+    pageCount: 3, position: null, progress: [], sections: [
+      {id: 's', parentId: null, ord: 0, kind: 'section', title: 'Proof', minutes: {}, pageFrom: 2, pageTo: 3},
+    ]};
+  const anchor = quoteAnchor(original, original.indexOf(quote), original.indexOf(quote) + quote.length, 2);
+  const options = {owner: 'owner', book, index: indexSections(book.sections), documentKey: 'rewritten-pdf',
+    loadPdf: async () => 'https://example.invalid/rewritten.pdf', marks: [
+      {id: 'm', source_id: 'b', section_id: 's', layer: 'original' as const, kind: 'highlight' as const,
+        colour: 'blue' as const, note: null, version: 1, anchor},
+    ]};
+  usePdfMarkEvidence({...options, evidence: {pageCount: 3, pages: new Map([[2, sidebar]])}});
+  expect((harness.options as {enabled: boolean}).enabled).toBe(true);
+  usePdfMarkEvidence({...options, evidence: {pageCount: 3, pages: new Map([[2, original]])}});
+  expect((harness.options as {enabled: boolean}).enabled).toBe(false);
+  usePdfMarkEvidence({...options, evidence: {pageCount: 3, pages: new Map([[2, sidebar], [3, original]])}});
+  expect((harness.options as {enabled: boolean}).enabled).toBe(false);
 });

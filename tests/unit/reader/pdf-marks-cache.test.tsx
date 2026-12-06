@@ -1,11 +1,11 @@
 import {act, useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {expect, it} from 'vitest';
+import {expect, it, vi} from 'vitest';
 import type {ReaderMark} from '../../../src/data/reader';
 import type {SectionContent} from '../../../src/features/reader/shared/readingContent';
 import type {ReadingSection} from '../../../src/features/reader/shared/readingModel';
-import {useMarkSurfaces} from '../../../src/features/reader/tools/ReaderMarks';
+import {useMarkSurfaces, usePaintMarks} from '../../../src/features/reader/tools/ReaderMarks';
 import {quoteAnchor} from '../../../src/features/reader/tools/markAnchors';
 import {resolveMarkLocation, type PdfMarkEvidence} from '../../../src/features/reader/tools/markResolution';
 
@@ -57,5 +57,29 @@ it('keeps verified native PDF relocation across reader visits and discards anoth
     await act(async () => root.unmount());
     client.clear();
     node.remove();
+  }
+});
+
+it('reveals a targeted quote again after native verification moves it to another page', async () => {
+  const node = document.createElement('div'), first = document.createElement('span'), second = document.createElement('span');
+  first.textContent = 'The sidebar copy.'; second.textContent = 'The original quotation.';
+  document.body.append(node, first, second);
+  first.scrollIntoView = vi.fn(); second.scrollIntoView = vi.fn();
+  const a = document.createRange(); a.selectNodeContents(first);
+  const b = document.createRange(); b.selectNodeContents(second);
+  function Visit({page, range}: {page: number; range: Range}) {
+    usePaintMarks([], new Map([['m', {status: 'found', page, ranges: [range]}]]), 'm');
+    return null;
+  }
+  const root = createRoot(node);
+  try {
+    await act(async () => root.render(<Visit page={2} range={a}/>));
+    await act(async () => root.render(<Visit page={2} range={a.cloneRange()}/>));
+    expect(first.scrollIntoView).toHaveBeenCalledTimes(1);
+    await act(async () => root.render(<Visit page={3} range={b}/>));
+    expect(second.scrollIntoView).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    node.remove(); first.remove(); second.remove();
   }
 });

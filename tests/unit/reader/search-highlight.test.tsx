@@ -33,9 +33,22 @@ it('keeps a PDF result on its physical page when the selectable PDF layer is una
     '<div data-reader-anchor="p3" data-reader-mark-page="3"><p>Continuity on the requested page.</p></div>' +
     '</div></article>';
   const focus = {hit: {...hit, kind: 'page' as const, layer: 'original' as const, page: 3}, query: 'continuity'};
-  expect(findReaderSearchMatch(root, focus)?.element).toBe(root.querySelector('[data-reader-anchor="p3"]'));
+  expect(findReaderSearchMatch(root, focus, undefined, true)?.element).toBe(root.querySelector('[data-reader-anchor="p3"]'));
   root.querySelector('[data-reader-anchor="p3"]')!.remove();
-  expect(findReaderSearchMatch(root, focus)).toBeUndefined();
+  expect(findReaderSearchMatch(root, focus, undefined, true)).toBeUndefined();
+});
+
+it('highlights virtual text-source page hits without requiring physical PDF metadata', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section" data-reader-mark-layer="original"><h1>Operators</h1>' +
+    '<div class="reader-mark-blocks"><div data-reader-anchor="prose"><p>An operator on a compact metric space.</p></div>' +
+    '<div data-reader-anchor="formula"><span class="lemma-math"><annotation encoding="application/x-tex">f ( {x} )</annotation></span></div></div></article>';
+  const focus = {hit: {...hit, kind: 'page' as const, layer: 'original' as const, page: 1}, query: 'compact metric space'};
+  const found = findReaderSearchMatch(root, focus, undefined, false)!;
+  expect(found.element).toBe(root.querySelector('[data-reader-anchor="prose"]'));
+  expect(found.ranges[0].toString()).toBe('compact metric space');
+  expect(findReaderSearchMatch(root, {...focus, query: 'f(x)'}, undefined, false)?.element).toBe(root.querySelector('.lemma-math'));
+  expect(findReaderSearchMatch(root, focus, undefined, true)).toBeUndefined();
 });
 
 it('keeps an anchored prose hit ahead of a later formula containing the same term', () => {
@@ -149,4 +162,22 @@ it('jumps to a numbered layer equation ahead of an earlier prose mention and ori
   const found = findReaderSearchMatch(root, {hit: {...hit, kind: 'label', quote: '(4.12)'}, query: '(4.12)'}, content)!;
   expect(found.element).toBe(root.querySelector('[data-reader-anchor="tagged"]'));
   expect(found.ranges).toHaveLength(0);
+  const discovered = findReaderSearchMatch(root, {hit: {...hit, quote: '\\tag{4.12}'}, query: '(4.12)'}, content)!;
+  expect(discovered.element).toBe(found.element);
+});
+
+it('keeps a Markdown tag example as code text and highlights its command before a prose mention', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section"><h1>Numbering</h1><div data-reader-mark-layer="explained">' +
+    '<div data-reader-anchor="mention"><p>See (4.12) below.</p></div>' +
+    '<div data-reader-anchor="example"><pre><code>$$\nx=2\\tag{4.12}\n$$</code></pre></div></div></article>';
+  const original = {blocks: [], macros: {}, assets: {}, figures: new Map(), unplacedFigures: []};
+  const content: SectionContent = {original, references: {names: new Map(), sections: new Map()},
+    explained: {...original, claude: true, writtenAt: null, stale: false, citations: [],
+      blocks: [{type: 'paragraph', id: 'mention', content: [{type: 'text', text: 'See (4.12) below.'}]},
+        {type: 'code', id: 'example', text: '$$\nx=2\\tag{4.12}\n$$'}]}};
+  const found = findReaderSearchMatch(root, {hit: {...hit, quote: '\\tag{4.12}'}, query: '(4.12)'}, content)!;
+  expect(found.element).toBe(root.querySelector('[data-reader-anchor="example"]'));
+  expect(found.ranges[0].startContainer).toBe(root.querySelector('code')!.firstChild);
+  expect(found.ranges[0].toString()).toContain('\\tag{4.12');
 });

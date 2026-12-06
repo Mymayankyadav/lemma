@@ -105,8 +105,8 @@ export function useMarkSurfaces(root: Options['root'], page: number | undefined,
   return {surfaces, selection, evidence};
 }
 
-function usePaintMarks(marks: ReaderMark[], positions: ReturnType<typeof resolveMarkSurfaces>, target: string | undefined) {
-  const revealed = useRef<string | undefined>(undefined);
+export function usePaintMarks(marks: ReaderMark[], positions: ReturnType<typeof resolveMarkSurfaces>, target: string | undefined) {
+  const revealed = useRef<{target: string; page?: number; node: Node; offset: number} | undefined>(undefined);
   useLayoutEffect(() => {
     const registry = globalThis.CSS?.highlights;
     if (registry && typeof Highlight === 'function') {
@@ -120,9 +120,13 @@ function usePaintMarks(marks: ReaderMark[], positions: ReturnType<typeof resolve
       }
       for (const [name, ranges] of byColour) registry.set(name, new Highlight(...ranges));
     }
-    const range = target && positions.get(target)?.ranges[0];
-    if (range && revealed.current !== target) {
-      revealed.current = target;
+    const position = target ? positions.get(target) : undefined;
+    const range = position?.ranges[0];
+    const before = revealed.current;
+    if (!target) revealed.current = undefined;
+    if (target && range && (before?.target !== target || before?.page !== position?.page ||
+        before?.node !== range.startContainer || before?.offset !== range.startOffset)) {
+      revealed.current = {target, page: position?.page, node: range.startContainer, offset: range.startOffset};
       revealMarkRange(range);
     }
     return () => {for (const name of highlightNames) registry?.delete(name);};

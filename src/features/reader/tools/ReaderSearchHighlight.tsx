@@ -84,7 +84,9 @@ function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: num
   return {element: passage ?? element, ranges};
 }
 
-export function findReaderSearchMatch(root: HTMLElement, {hit, query}: ReaderSearchFocus, content?: SectionContent): Match | undefined {
+export function findReaderSearchMatch(
+  root: HTMLElement, {hit, query}: ReaderSearchFocus, content?: SectionContent, pdfBook = false,
+): Match | undefined {
   const heading = root.querySelector<HTMLElement>('.reader-section h1');
   if (hit.kind === 'answer') {
     const saved = root.querySelector<HTMLElement>('[data-reader-saved-answer]');
@@ -92,41 +94,56 @@ export function findReaderSearchMatch(root: HTMLElement, {hit, query}: ReaderSea
   }
   const section = root.querySelector<HTMLElement>('.reader-section[data-reader-mark-layer="' + hit.layer + '"], ' +
     '.reader-section [data-reader-mark-layer="' + hit.layer + '"]');
-  if (hit.kind === 'label') {
+  const physicalPage = pdfBook && hit.kind === 'page' ? hit.page : undefined;
+  const tagQuote = hit.quote && /^\\tag\*?\s*\{\s*[\p{L}\p{N}.]+\s*\}$/u.test(hit.quote) ? hit.quote : undefined;
+  const tagged = !hit.anchor && tagQuote ? taggedEquationAnchor(content?.[hit.layer]?.blocks ?? [], query) : undefined;
+  if (hit.kind === 'label' || tagged) {
     const current = content?.[hit.layer]?.localReferences;
     const resolved = (current && labelTarget(current.names, query)) ??
       (hit.layer === 'original' && content ? labelTarget(content.references.names, query) : undefined);
-    const anchor = hit.anchor ?? (resolved && resolved.sectionId === hit.sectionId ? resolved.anchor : undefined) ??
-      taggedEquationAnchor(content?.[hit.layer]?.blocks ?? [], query);
+    const anchor = hit.kind === 'label'
+      ? hit.anchor ?? (resolved && resolved.sectionId === hit.sectionId ? resolved.anchor : undefined) ??
+        taggedEquationAnchor(content?.[hit.layer]?.blocks ?? [], query)
+      : tagged;
     const target = anchor && [heading, ...(section?.querySelectorAll<HTMLElement>('[data-reader-anchor]') ?? [])]
       .find(item => item?.dataset.readerAnchor === anchor);
-    const element = target || heading;
-    return element ? {element, ranges: []} : undefined;
+    const element = target || (hit.kind === 'label' ? heading : undefined);
+    if (element && (physicalPage === undefined ||
+        Number(element.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage) === physicalPage)) return {element, ranges: []};
   }
-  const pdf = hit.kind === 'page' && hit.page && root.querySelector<HTMLElement>(
-    '.reader-pdf-page .textLayer[aria-label="Selectable text for PDF page ' + hit.page + '"]',
+  const pdf = physicalPage && root.querySelector<HTMLElement>(
+    '.reader-pdf-page .textLayer[aria-label="Selectable text for PDF page ' + physicalPage + '"]',
   );
   const blocks = [...(section?.querySelectorAll<HTMLElement>('[data-reader-anchor]') ?? [])];
   const anchored = hit.anchor && [hit.layer === 'original' ? heading : null, ...blocks]
     .find(element => element?.dataset.readerAnchor === hit.anchor);
   const candidates = [anchored, hit.kind === 'section' && !hit.anchor && heading, ...blocks, section];
   const terms = [...new Set([query, hit.quote])].filter((term): term is string => !!term);
-  if (pdf) for (const term of terms) {
+  if (pdf) for (const term of tagQuote ? [tagQuote, ...terms] : terms) {
     const match = textMatch(pdf, term, true, undefined, term !== query && !isSearchTex(query));
+    if (match) return match;
+  }
+  function matchElement(element: HTMLElement, term: string): Match | undefined {
+    const match = textMatch(element, term, false, physicalPage, term !== query && !isSearchTex(query));
+    if (match) return match;
+    const formula = [...element.querySelectorAll<HTMLElement>('.lemma-math,.reader-mathml')].find(item => {
+      if (physicalPage !== undefined && Number(item.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage) !== physicalPage) return false;
+      const tex = item.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? item.textContent ?? '';
+      return searchSpans(tex, term, undefined, true).length > 0;
+    });
+    return formula ? {element: formula, ranges: []} : undefined;
+  }
+  // SQL discovers raw tags without parsing Markdown. A code example remains a
+  // text hit; search its exact command before an earlier prose number.
+  if (tagQuote && !hit.anchor) for (const element of candidates) {
+    const match = element && matchElement(element, tagQuote);
     if (match) return match;
   }
   for (const element of candidates) {
     if (!element) continue;
     for (const term of terms) {
-      const wholeWords = term !== query && !isSearchTex(query);
-      const match = textMatch(element, term, false, hit.kind === 'page' ? hit.page : undefined, wholeWords);
+      const match = matchElement(element, term);
       if (match) return match;
-      const formula = [...element.querySelectorAll<HTMLElement>('.lemma-math,.reader-mathml')].find(item => {
-        if (hit.kind === 'page' && Number(item.closest<HTMLElement>('[data-reader-mark-page]')?.dataset.readerMarkPage) !== hit.page) return false;
-        const tex = item.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? item.textContent ?? '';
-        return searchSpans(tex, term, undefined, true).length > 0;
-      });
-      if (formula) return {element: formula, ranges: []};
     }
   }
   const excerpt = root.querySelector<HTMLElement>('[data-reader-search-excerpt]');
@@ -134,7 +151,7 @@ export function findReaderSearchMatch(root: HTMLElement, {hit, query}: ReaderSea
 }
 
 export function useReaderSearchHighlight(
-  root: RefObject<HTMLElement | null>, focus?: ReaderSearchFocus, content?: SectionContent,
+  root: RefObject<HTMLElement | null>, focus?: ReaderSearchFocus, content?: SectionContent, pdfBook = false,
 ) {
   const [fallback, setFallback] = useState(false);
   useLayoutEffect(() => {
@@ -149,7 +166,7 @@ export function useReaderSearchHighlight(
     };
     const paint = () => {
       clear();
-      const match = findReaderSearchMatch(surface, focus, content);
+      const match = findReaderSearchMatch(surface, focus, content, pdfBook);
       setFallback(Boolean(content && focus.hit.kind !== 'label' && (!match || match.element.hasAttribute('data-reader-search-excerpt'))));
       if (!match) return;
       const canPaint = !!(highlights && typeof Highlight === 'function' && match.ranges.length);
@@ -173,6 +190,6 @@ export function useReaderSearchHighlight(
       observer.disconnect();
       clear();
     };
-  }, [root, focus, content]);
+  }, [root, focus, content, pdfBook]);
   return fallback;
 }

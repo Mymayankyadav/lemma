@@ -97,11 +97,28 @@ try {
   assert.deepEqual(await query('Theorem 3.9', owner.book), []);
   for (const term of ['(4.13)', 'Equation ( 4.13 )', 'eq. 4.14']) {
     const [tagged] = await query(term, owner.book);
-    assert.equal(tagged.kind, 'label', term);
+    assert.equal(tagged.kind, 'layer', term);
     assert.equal(tagged.section_id, chapter.id, term);
     assert.equal(tagged.layer, 'explained', term);
-    assert.equal(tagged.quote, term.includes('4.14') ? '(4.14)' : '(4.13)', term);
+    assert.equal(tagged.quote, term.includes('4.14') ? '\\tag*{4.14}' : '\\tag{4.13}', term);
+    assert.ok(tagged.snippet.includes(tagged.quote), term);
   }
+  const fence = String.fromCharCode(96).repeat(3);
+  await write('reader_layers', 'set', {refs, structure_version: structureVersion,
+    body: 'See (4.15) below. Type this Markdown to number an equation:\n\n' +
+      fence + 'markdown\n$$\nx=2\\tag{4.15}\n$$\n' + fence,
+  }, {section_id: theorem.id, layer: 'crash'});
+  const [code] = await query('(4.15)', owner.book);
+  assert.equal(code.kind, 'layer');
+  assert.equal(code.layer, 'crash');
+  assert.equal(code.quote, '\\tag{4.15}');
+  assert.ok(code.snippet.includes(code.quote));
+  await f.q('insert into public.source_pages(user_id,source_id,page,body) values ($1,$2,2,$3)',
+    [owner.owner, owner.book, '$$\nz=1\\tag{4.16}\n$$']);
+  const [virtualTag] = await query('Equation 4.16', owner.book);
+  assert.equal(virtualTag.kind, 'page');
+  assert.equal(virtualTag.section_id, chapter.id);
+  assert.equal(virtualTag.quote, '\\tag{4.16}');
 
   for (const term of ['ab', 'f(x)']) {
     const formula = await query(term, owner.book);
@@ -148,7 +165,7 @@ try {
   await assert.rejects(f.as('', () => f.q("select * from public.reader_search('spectral')"), 'anon'),
     {code: '42501'});
 
-  console.log('PASS reader search ranks, paginates, resolves numbered labels and TeX, and isolates owners');
+  console.log('PASS reader search ranks, paginates, discovers labels and literal tag candidates, normalizes TeX, and isolates owners');
 } finally {
   await f.db.close();
 }

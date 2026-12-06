@@ -121,6 +121,23 @@ it('requires complete native coverage before relocating a PDF-only quotation to 
   expect(resolvePdfMark(selected, {pageCount: 3, pages}, {pageFrom: 2, pageTo: 3})).toEqual({status: 'found', page: 2});
 });
 
+it('verifies all PDF pages when the saved-page copy no longer has the selected context', () => {
+  const quote = 'Every compact metric space is complete.';
+  const original = 'Consequences of the proof. ' + quote + ' This follows from sequential compactness.';
+  const sidebar = 'Recall for the next chapter. ' + quote + ' The exercises give related examples.';
+  const selected = {...mark, anchor: quoteAnchor(original, original.indexOf(quote), original.indexOf(quote) + quote.length, 2)};
+  const section: ReadingSection = {id: 'section', parentId: null, ord: 0, kind: 'section',
+    title: 'Compactness', minutes: {}, pageFrom: 2, pageTo: 3};
+  const evidence = {pageCount: 3, pages: new Map([[2, sidebar]])};
+  expect(resolvePdfMark(selected, evidence, section)).toBeUndefined();
+  expect(resolvePdfMark(selected, {...evidence, pages: new Map([[2, original]])}, section)).toEqual({status: 'found', page: 2});
+  const noContext = {...selected, anchor: {exact: quote, prefix: '', suffix: '', page: 2}};
+  expect(resolvePdfMark(noContext, evidence, section)).toBeUndefined();
+  evidence.pages.set(3, original);
+  expect(resolvePdfMark(selected, evidence, section)).toEqual({status: 'found', page: 3});
+  expect(resolveMarkLocation(selected, content([[2, sidebar]]), true, section, evidence)).toEqual({status: 'found', page: 3});
+});
+
 it('keeps a newly selected native page ahead of an incomplete transcription on another page', () => {
   const text = 'A proof uses a finite subcover. More follows.';
   const from = text.indexOf('finite subcover');
@@ -186,7 +203,7 @@ it('paints only the resolved physical page while preserving unpaged selections a
     '</p><p data-reader-mark-page="2">' + original + '</p>';
   const surface = indexMarkSurface(root, 'original');
   const transcribed = content([[1, changed], [2, original]]);
-  const evidence = {pageCount: 2, pages: new Map([[1, changed]])};
+  const evidence = {pageCount: 2, pages: new Map([[1, original]])};
   const found = resolveMarkSurfaces([selected], 'section', [surface], transcribed, true, {evidence}).get(mark.id)!;
   expect(found.page).toBe(1);
   expect(found.ranges).toHaveLength(1);

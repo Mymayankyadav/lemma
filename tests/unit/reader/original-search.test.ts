@@ -1,6 +1,6 @@
 import {expect, it} from 'vitest';
 import type {ReaderBlock} from '../../../src/reader/doc';
-import type {ReaderBook} from '../../../src/features/reader/shared/readingModel';
+import {sectionPath, type ReaderBook} from '../../../src/features/reader/shared/readingModel';
 import {originalSearchHits} from '../../../src/features/reader/tools/originalSearch';
 import {rankedSearchHits} from '../../../src/features/reader/tools/search';
 
@@ -29,6 +29,50 @@ it('finds displayed source prose without relying on a saved section body or an R
 it('searches nested TeX and figure captions with stable block targets', () => {
   expect(originalSearchHits(book, originals, String.raw`\frac{x^2}{y}`).map(hit => hit.anchor)).toEqual(['equation']);
   expect(originalSearchHits(book, originals, 'punctured plane').map(hit => hit.anchor)).toEqual(['figure']);
+});
+
+it('finds a remote file equation tag ahead of a prose mention and an unanchored persisted label', () => {
+  const remote = {...book, id: 'remote-book'};
+  const original: ReaderBlock[] = [
+    {type: 'paragraph', id: 'mention', content: [{type: 'text', text: 'See (4.12) below.'}]},
+    {type: 'equation', id: 'tagged', tex: 'x=y\\tag{4.12}'},
+  ];
+  for (const query of ['(4.12)', 'Equation ( 4.12 )']) {
+    const [hit] = originalSearchHits(remote, new Map([['section', {blocks: original}]]), query);
+    expect(hit.kind).toBe('label');
+    expect(hit.anchor).toBe('tagged');
+    expect(sectionPath(hit.bookId, hit, hit.layer)).toBe('/read/remote-book/section?layer=original&anchor=tagged');
+    expect(rankedSearchHits([{...hit, id: 'stored', anchor: undefined, rank: 120}, hit])).toEqual([hit]);
+  }
+});
+
+it('searches source phrases across paragraphs without repeating inline formulas or crossing sections', () => {
+  const original: ReaderBlock[] = [
+    {type: 'heading', id: 'heading', level: 1, content: [{type: 'text', text: 'Limits'}]},
+    {type: 'paragraph', id: 'first', content: [{type: 'text', text: 'The eigenvalues become'}]},
+    {type: 'paragraph', id: 'second', content: [{type: 'text', text: 'continuous across the limiting interval.'}]},
+    {type: 'paragraph', id: 'math', content: [{type: 'text', text: 'A curve '}, {type: 'math', tex: '\\gamma'}]},
+    {type: 'paragraph', id: 'after-math', content: [{type: 'text', text: 'has a winding number.'}]},
+  ];
+  const source = new Map([['section', {blocks: original}]]);
+  expect(originalSearchHits(book, source, 'become continuous').map(hit => [hit.anchor, hit.quote]))
+    .toEqual([['first', 'become continuous']]);
+  expect(originalSearchHits(book, source, 'Limits The eigenvalues').map(hit => hit.anchor)).toEqual(['heading']);
+  expect(originalSearchHits(book, source, '\\gamma has a winding number').map(hit => hit.anchor)).toEqual(['math']);
+  expect(originalSearchHits(book, source, '\\gamma \\gamma')).toEqual([]);
+  const second = {...book.sections[0], id: 'second-section', ord: 2};
+  const split = new Map([['section', {blocks: [original[1]]}], [second.id, {blocks: [original[2]]}]]);
+  expect(originalSearchHits({...book, sections: [...book.sections, second]}, split, 'become continuous')).toEqual([]);
+});
+
+it('keeps nested figure text and its caption in their rendered reading order', () => {
+  const original: ReaderBlock[] = [{type: 'figure', id: 'figure',
+    body: [{type: 'text', text: 'Begin with'}],
+    blocks: [{type: 'paragraph', id: 'inside', content: [{type: 'text', text: 'an enclosed region.'}]}],
+    caption: [{type: 'text', text: 'Finish with a contour.'}]}];
+  const source = new Map([['section', {blocks: original}]]);
+  expect(originalSearchHits(book, source, 'region. Finish').map(hit => hit.anchor)).toEqual(['inside']);
+  expect(originalSearchHits(book, source, 'Begin with Finish')).toEqual([]);
 });
 
 it('normalizes known display and inline math without depending on the query syntax heuristic', () => {
