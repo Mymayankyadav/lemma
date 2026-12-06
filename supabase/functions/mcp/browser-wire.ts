@@ -74,13 +74,14 @@ export function phonePayload(schema: unknown, document: string) {
 export const validDeviceCommand = (wire: unknown) => matchesInput(commandSchema,wire) || matchesInput(extendedActSchema,wire);
 export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire) || isBrowserSafetyResult(wire);
 
-export function isBrowserSafetyResult(wire: unknown): wire is SafetyResult {
+export function isBrowserSafetyResult(wire: unknown, allowInterruptedPrefix = false): wire is SafetyResult {
   if (!matchesInput(safetyResultSchema,wire)) return false;
   // The existing signed-result store allows 384 KiB of JSONB. Leave room for
   // JSONB container overhead while retaining the exact frame strings.
   if (new TextEncoder().encode(JSON.stringify((wire as SafetyResult).payload)).length > 380*1024) return false;
   const {results,audit} = (wire as SafetyResult).payload;
-  return audit !== undefined || results.some(step => step.outcome !== 'applied');
+  return audit !== undefined || results.some(step => step.outcome !== 'applied') ||
+    (allowInterruptedPrefix && (wire as SafetyResult).outcome !== 'done');
 }
 
 export function isSecureFillStep(step: unknown): step is JsonObject {
@@ -139,7 +140,8 @@ export function resultForBrowserCommand(command: JsonObject, wire: unknown): wir
   if (!isObject(wire) || wire.command_id !== command.command_id || wire.protocol_version !== command.protocol_version ||
       !isObject(wire.payload) || typeof command.kind !== 'string') return false;
   const steps = isObject(command.args) ? command.args.steps : undefined;
-  if (isBrowserSafetyResult(wire)) return command.kind === 'act' && Array.isArray(steps) && validSafetySteps(steps,wire);
+  const secure = Array.isArray(steps) && steps.some(isSecureFillStep);
+  if (isBrowserSafetyResult(wire,secure)) return command.kind === 'act' && Array.isArray(steps) && validSafetySteps(steps,wire);
   if (!matchesInput(resultSchema,wire) ||
       (Array.isArray(steps) && steps.some(isSecureFillStep) && wire.outcome === 'done')) return false;
   const payload = wire.payload;

@@ -188,6 +188,27 @@ test('an interrupted mixed batch preserves completed fill audit and releases onl
   }
 });
 
+test('a pause before secure fill preserves the already-applied ordinary prefix in both receipt formats', async () => {
+  const steps = [click,codeFill];
+  const results = [{step_index:0,outcome:'applied'}];
+  const replies = ['paused','stale_ref','refused','handed_over','waiting_for_owner'].map(outcome => signedReply(outcome,results));
+  for (const [outcome,payload] of [
+    ['paused',{reason:'owner_required',results}],
+    ['handed_over',{reason:'owner_required',results}],
+    ['waiting_for_owner',{request_ref:'approval-fixture',results}],
+  ]) replies.push({...signedReply(outcome,results),payload});
+  for (const reply of replies) {
+    const {db,seen,command} = safetyFixture(steps,reply);
+    assert.equal(resultForBrowserCommand(command,reply),true,JSON.stringify(reply));
+    assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps},signal),{
+      code:reply.outcome,details:{session,untrusted:true,payload:{kind:'steps',results}},
+    });
+    assert.equal(seen.at(-1)[1].p_valid,true);
+    assert.equal(resultForBrowserCommand(command,signedReply(reply.outcome,
+      [...results,{step_index:1,outcome:'applied'}])),false);
+  }
+});
+
 test('audited Drive safety outcomes contain only their bound step index and closed status', async () => {
   const outcomes = [
     ['passkey_required','waiting_for_owner',click], ['code_waiting','waiting_for_owner',codeFill],

@@ -13,12 +13,13 @@ const hex = /^[0-9a-f]{64}$/;
 const actions = new Set(['order','send','account.create','account.change','delete','secret.fill.code','secret.fill.password']);
 const keys = (value: JsonObject, required: string[], optional: string[] = []) =>
   required.every(key => Object.hasOwn(value,key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
-const text = (value: unknown, maximum = 512): value is string =>
-  typeof value === 'string' && value.length <= maximum && value.isWellFormed() && !value.includes('\0');
-const identifier = (value: unknown) => text(value,256) && value.length > 0;
+const text = (value: unknown, maximum = 512, allowEmpty = false, multiline = false): value is string =>
+  typeof value === 'string' && value.length <= maximum && value.isWellFormed() &&
+  (allowEmpty || value.trim().length > 0) && !/[\p{Cc}\p{Cf}]/u.test(multiline ? value.replace(/[\r\n]/g,'') : value);
+const identifier = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-const list = (value: unknown, maximum = 40, width = 512) =>
-  Array.isArray(value) && value.length <= maximum && value.every(item => text(item,width));
+const list = (value: unknown, allowEmpty = false) =>
+  Array.isArray(value) && (allowEmpty || value.length > 0) && value.length <= 40 && value.every(item => text(item));
 
 /** A18/B25 canonical JSON. Comparing the original text also rejects duplicate members. */
 export function canonicalApprovalJson(value: unknown, depth = 0): string | null {
@@ -44,14 +45,17 @@ function validDetails(action: string, details: JsonObject, summary: JsonObject):
     case 'order': return keys(details,['items','total','paymentLabel','deliveryLabel']) && list(details.items) &&
       text(details.total) && text(details.paymentLabel) && text(details.deliveryLabel);
     case 'send': return keys(details,['to','cc','bcc','subject','firstLines','bodySha256']) &&
-      list(details.to) && list(details.cc) && list(details.bcc) && text(details.subject) &&
-      list(details.firstLines,3,4096) && typeof details.bodySha256 === 'string' && hex.test(details.bodySha256);
+      list(details.to,true) && list(details.cc,true) && list(details.bcc,true) &&
+      [details.to,details.cc,details.bcc].some(recipients => Array.isArray(recipients) && recipients.length > 0) &&
+      text(details.subject,512,true) && text(details.firstLines,4096,true,true) &&
+      details.firstLines.split(/\r\n|[\r\n]/).length <= 3 && typeof details.bodySha256 === 'string' && hex.test(details.bodySha256);
     case 'account.create': return keys(details,['account']) && text(details.account);
     case 'account.change': return typeof details.masked === 'boolean' && text(details.setting) &&
       (details.masked ? keys(details,['setting','masked']) && typeof summary.requestCommitment === 'string' :
-        keys(details,['setting','masked','value']) && text(details.value));
+        keys(details,['setting','masked','value']) && text(details.value,512,true));
     case 'delete': return keys(details,['objects']) && list(details.objects);
-    case 'secret.fill.code': return keys(details,['sender','receivedAtMs']) && text(details.sender,160) && integer(details.receivedAtMs);
+    case 'secret.fill.code': return keys(details,['sender','receivedAtMs']) && text(details.sender,160) && integer(details.receivedAtMs) &&
+      details.receivedAtMs <= Number.MAX_SAFE_INTEGER-600000;
     case 'secret.fill.password': return keys(details,[]);
     default: return false;
   }

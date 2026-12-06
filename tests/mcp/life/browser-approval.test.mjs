@@ -10,19 +10,25 @@ const code = {kind:'secure_fill',fill_kind:'code'};
 const completedAt = '2026-12-03T10:01:00Z';
 const parse = (proof,action = code,time = completedAt) => browserApprovalFrame(proof,origin,action,time);
 
-test('separate A18 signatures preserve the published B25 order and code bytes', async () => {
+test('separate A18 signatures preserve all seven published B25 action vectors', async () => {
+  assert.deepEqual(vectors.map(vector => vector.frame.summary.action).sort(),[
+    'account.change','account.create','delete','order','secret.fill.code','secret.fill.password','send',
+  ]);
   for (const vector of vectors) {
     const proof = {enrollment_id:approvalAuthority.enrollment_id,key_id:vector.key_id,
       frame_json:Buffer.from(vector.signing_bytes_hex,'hex').toString('utf8'),signature_der_base64:vector.signature_der_base64};
     const spki = Buffer.from(vector.public_key_spki_base64,'base64');
     const authority = {...approvalAuthority,approval_key:`p256v1:${ECDH.convertKey(spki.subarray(-65),
       'prime256v1',undefined,undefined,'compressed').toString('base64url')}`};
-    const action = vector.frame.summary.action === 'secret.fill.code' ? code : {kind:'click'};
+    const action = vector.frame.summary.action.startsWith('secret.fill.') ?
+      {kind:'secure_fill',fill_kind:vector.frame.summary.action.split('.').at(-1)} : {kind:'click'};
     const time = new Date(Math.floor(vector.frame.issuedAtMs/1000)*1000).toISOString().replace('.000Z','Z');
     const frame = browserApprovalFrame(proof,vector.frame.summary.origin,action,time);
-    assert.ok(frame);
+    assert.ok(frame,vector.frame.summary.action);
     assert.equal(await verifyBrowserApproval(proof,frame,authority),true);
-    const altered = {...proof,frame_json:proof.frame_json.replace('e17','e18')};
+    const mutated = JSON.parse(proof.frame_json);
+    mutated.summary.element.ref = mutated.summary.element.ref === 'e1' ? 'e2' : 'e1';
+    const altered = {...proof,frame_json:canonicalFixture(mutated)};
     assert.equal(await verifyBrowserApproval(altered,frame,authority),false);
   }
 });
@@ -76,4 +82,22 @@ test('a valid signature also requires the exact canonical summary digest', async
   changed.summary.element.ref = 'e2';
   const altered = {...good,frame_json:canonicalFixture(changed)};
   assert.equal(await verifyBrowserApproval(altered,parse(altered),approvalAuthority),false);
+});
+
+test('native review metadata keeps recipient and label bounds while allowing an empty send preview', async () => {
+  const details = {to:['recipient@example.invalid'],cc:[],bcc:[],subject:'',firstLines:'',bodySha256:'e'.repeat(64)};
+  const proof = approvalFixture({action:'send',summaryPatch:{details}});
+  const frame = parse(proof,{kind:'click'});
+  assert.ok(frame);
+  assert.equal(await verifyBrowserApproval(proof,frame,approvalAuthority),true);
+  for (const invalid of [
+    approvalFixture({action:'send',summaryPatch:{details:{...details,to:[]}}}),
+    approvalFixture({action:'send',summaryPatch:{details:{...details,firstLines:['wrong wire type']}}}),
+    approvalFixture({action:'send',summaryPatch:{details:{...details,firstLines:'one\ntwo\nthree\nfour'}}}),
+    approvalFixture({action:'order',summaryPatch:{details:{items:[],total:'INR 1',paymentLabel:'UPI',deliveryLabel:'Fixture'}}}),
+    approvalFixture({action:'delete',summaryPatch:{details:{objects:[]}}}),
+    approvalFixture({action:'account.create',summaryPatch:{details:{account:'   '}}}),
+    approvalFixture({action:'order',summaryPatch:{sessionId:'wrong native ID'}}),
+  ]) assert.equal(parse(invalid,{kind:'click'}),null);
+  assert.equal(parse(approvalFixture({summaryPatch:{details:{sender:'',receivedAtMs:Date.parse(completedAt)-1000}}})),null);
 });

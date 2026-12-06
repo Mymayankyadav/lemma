@@ -66,7 +66,7 @@ function browserCode(outcome: LifeCallResult): LifeCallResult {
 
 async function verifySafetyApprovals(db: LifeDatabase, owner: string, key: string, command: JsonObject,
   observed: JsonObject, signal: AbortSignal): Promise<boolean> {
-  if (!isBrowserSafetyResult(observed)) return true;
+  if (!isBrowserSafetyResult(observed,true)) return true;
   const authorities = new Map<string,JsonObject>();
   const steps = isObject(command.args) && Array.isArray(command.args.steps) ? command.args.steps : [];
   for (const marker of observed.payload.audit ?? []) {
@@ -86,14 +86,26 @@ async function verifySafetyApprovals(db: LifeDatabase, owner: string, key: strin
   return true;
 }
 
+function safetyReceipt(command: JsonObject, wire: unknown) {
+  if (!resultForBrowserCommand(command,wire)) return null;
+  if (isBrowserSafetyResult(wire,true)) return wire;
+  const steps = isObject(command.args) ? command.args.steps : undefined;
+  if (!Array.isArray(steps) || !steps.some(isSecureFillStep) || !isObject(wire.payload) || !Array.isArray(wire.payload.results)) return null;
+  // A legacy interruption can still report the ordinary steps completed before
+  // a secure fill. Validate both envelopes, then project the same safe prefix.
+  const normalized = {...wire,payload:{kind:'steps',results:wire.payload.results}};
+  return isBrowserSafetyResult(normalized,true) && resultForBrowserCommand(command,normalized) ? normalized : null;
+}
+
 function releaseSafetyResult(outcome: LifeCallResult, command: JsonObject, observed: JsonObject): LifeCallResult {
-  if (!isBrowserSafetyResult(observed)) return browserCode(outcome);
+  const receipt = safetyReceipt(command,observed);
+  if (!receipt) return browserCode(outcome);
   const release = 'value' in outcome ? outcome.value : outcome.details;
   const releasedStatus = 'value' in outcome ? outcome.value.status : outcome.code;
   if (!release || release.session !== command.session_id || releasedStatus !== observed.outcome) return browserCode(outcome);
-  const released = {...observed,payload:release.payload};
-  if (!isBrowserSafetyResult(released) || !resultForBrowserCommand(command,released)) return browserCode(outcome);
-  const {results} = observed.payload;
+  const released = safetyReceipt(command,{...observed,payload:release.payload});
+  if (!released) return browserCode(outcome);
+  const {results} = receipt.payload;
   if (results.length !== released.payload.results.length || results.some((step,index) =>
     step.outcome !== released.payload.results[index].outcome)) return browserCode(outcome);
   const details = {session:command.session_id,payload:{kind:'steps',results:results.map(({step_index,outcome}) => ({step_index,outcome}))},
@@ -135,7 +147,7 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
       p_valid:result === undefined || result.state === 'closed' || verified,
     },signal);
     const outcome = lifeOutcome(final);
-    if (verified && isBrowserSafetyResult(observed)) return releaseSafetyResult(outcome,command,observed);
+    if (verified && (secure || isBrowserSafetyResult(observed))) return releaseSafetyResult(outcome,command,observed);
     if (secure || (tool === 'browser_act' && !verified)) return browserCode(outcome);
     return 'value' in outcome ? {value:{...outcome.value,untrusted:true}} : outcome;
   } catch (error) {

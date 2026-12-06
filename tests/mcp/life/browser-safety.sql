@@ -191,6 +191,67 @@ select pg_temp.safety_roundtrip('refused','expired','password');
 select pg_temp.safety_roundtrip('done','applied',null,'approved_with_passkey');
 select pg_temp.safety_roundtrip('done','applied',null,'paid_in_upi_app');
 
+-- A matching enrollment ID in the receipt must still belong to the queued
+-- device. This case would pass if the device join were accidentally removed.
+do $$
+declare
+  request uuid := gen_random_uuid();
+  other_enrollment uuid := (select (receipt->>'enrollment_id')::uuid from safety_approval where kind = 'other');
+  marker jsonb := jsonb_set(pg_temp.safety_approval_marker('code'),'{approval,enrollment_id}',to_jsonb(other_enrollment::text));
+  payload jsonb := jsonb_build_object('kind','steps','results','[{"step_index":0,"outcome":"filled"}]'::jsonb,
+    'audit',jsonb_build_array('{"step_index":0,"event":"code_filled","origin":"https://catalogue.invalid"}'::jsonb,marker));
+begin
+  perform pg_temp.safety_snapshot();
+  perform life_test.ok(pg_temp.safety_begin('drive',request,
+    '{"kind":"secure_fill","target_ref":"e1","fill_kind":"code"}') ? 'command','queue a device-binding regression');
+  perform life_test.ok(pg_temp.complete_safety(request,'done',payload),'store a synthetic signed wrong-device receipt');
+  perform life_test.ok((select public.life_browser_approval_authority(owner,request,other_enrollment) = '{}'::jsonb
+    from safety_sessions where mode = 'drive'),'a named enrollment still must belong to the queued device');
+  perform life_test.ok(pg_temp.safety_release(request) = '{"code":"refused"}'::jsonb,
+    'release rechecks the proof device independently of the edge');
+  perform life_test.ok(not exists (select 1 from lemma_life.mcp_browser_safety_receipts where request_key = request
+    and approval_proof is not null),'the owner audit never labels the wrong device proof approved');
+end
+$$;
+
+select life_test.denies($sql$update lemma_life.mcp_browser_safety_receipts
+  set approval_proof = jsonb_set(approval_proof,'{signature_der_base64}','null'::jsonb)
+  where approval_proof is not null$sql$,'23514');
+select life_test.denies($sql$update lemma_life.mcp_browser_safety_receipts
+  set approval_proof = jsonb_set(approval_proof,'{frame_json}',
+    to_jsonb(jsonb_set((approval_proof->>'frame_json')::jsonb,'{nonce}','null'::jsonb)::text))
+  where approval_proof is not null$sql$,'23514');
+
+-- Replaying exactly the same proof in another queued result cannot create a
+-- second approval. The original completed fill and proof remain in the audit.
+do $$
+declare
+  first_request uuid := gen_random_uuid();
+  second_request uuid := gen_random_uuid();
+  request uuid;
+  marker jsonb := pg_temp.safety_approval_marker('code');
+  payload jsonb := jsonb_build_object('kind','steps','results','[{"step_index":0,"outcome":"filled"}]'::jsonb,
+    'audit',jsonb_build_array('{"step_index":0,"event":"code_filled","origin":"https://catalogue.invalid"}'::jsonb,marker));
+begin
+  foreach request in array array[first_request,second_request] loop
+    perform pg_temp.safety_snapshot();
+    perform life_test.ok(pg_temp.safety_begin('drive',request,
+      '{"kind":"secure_fill","target_ref":"e1","fill_kind":"code"}') ? 'command','queue a proof-replay regression');
+    perform life_test.ok(pg_temp.complete_safety(request,'done',payload),'store the signed fixture receipt');
+    if request = first_request then
+      perform life_test.ok(pg_temp.safety_release(request)#>>'{value,status}' = 'done','consume the first per-use proof');
+    else
+      perform life_test.ok(pg_temp.safety_release(request) = '{"code":"refused"}'::jsonb,'refuse a replayed per-use proof');
+    end if;
+  end loop;
+  perform life_test.ok((select count(*) = 1 from lemma_life.mcp_browser_safety_receipts
+    where approval_key_id = marker#>>'{approval,key_id}'
+      and approval_nonce = (marker#>>'{approval,frame_json}')::jsonb->>'nonce'),
+    'only the original approval remains, with no duplicate receipt');
+end
+$$;
+
+
 -- An owner touch or stale target can interrupt after a successful fill. Keep
 -- its proof and owner event while the remaining steps stay unreported.
 do $$
@@ -213,6 +274,35 @@ begin
     perform life_test.ok(pg_temp.safety_release(request)->>'code' = status,'retain the coarse interruption result');
     perform life_test.ok(exists (select 1 from lemma_life.mcp_browser_safety_receipts where request_key = request
       and event = 'approved_with_passkey' and approval_proof is not null),'retain the completed fill proof before interruption');
+  end loop;
+end
+$$;
+
+-- The ordinary prefix must also survive when the phone pauses before reaching
+-- any secure fill, in both the old and extended interruption envelopes.
+do $$
+declare
+  request uuid;
+  payload jsonb;
+  prefix jsonb := '[{"step_index":0,"outcome":"applied"}]'::jsonb;
+begin
+  for payload in select jsonb_build_object('kind','steps','results',prefix)
+    union all select jsonb_build_object('reason','owner_required','results',prefix)
+  loop
+    request := gen_random_uuid();
+    perform pg_temp.safety_snapshot();
+    perform life_test.ok((select public.life_browser_begin(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+      extract(epoch from now()+interval '2 minutes')::bigint,request,'browser_act','act',browser,
+      '{"steps":[{"kind":"click","target_ref":"e1"},{"kind":"secure_fill","target_ref":"e1","fill_kind":"code"}]}',20000) ? 'command'
+      from safety_sessions where mode = 'drive'),'queue an ordinary prefix followed by a secure fill');
+    perform life_test.ok(pg_temp.complete_safety(request,'paused',payload),'post the paused prefix');
+    perform life_test.ok(pg_temp.safety_release(request)#>'{details,payload,results}' = prefix,
+      'release retains the completed ordinary prefix');
+    perform life_test.ok(exists (select 1 from lemma_life.mcp_browser_step_receipts
+      where request_key = request and position = 1 and outcome = 'applied'),'journal the completed ordinary step');
+    perform life_test.ok(exists (select 1 from lemma_life.mcp_browser_safety_receipts
+      where request_key = request and position = 2 and outcome = 'unreported' and event is null),
+      'the pending secure fill is never labelled filled or approved');
   end loop;
 end
 $$;

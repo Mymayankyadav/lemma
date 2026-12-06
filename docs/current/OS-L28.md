@@ -8,7 +8,7 @@ Stacked on OS-F3 #1991 (`task/OS-F3-life-mcp`, starting head `c7e6f817a2b3894122
 
 - Additive v2 step and result contracts define `secure_fill {ref, kind}` for code/password and `passkey_required`, `code_waiting`, `your_turn_payment`, `filled`, `declined`, and `expired`. Closed schemas prohibit caller-supplied or returned secret values. Existing v1 contracts stay unchanged.
 - The relay carries the exact secure-fill step inside the existing signed action envelope. It validates step indices, fill kinds, completion, canonical origins and audit events before releasing a result. Paused, stale and otherwise interrupted mixed batches retain their completed prefix. Public UUID case is normalized. Chat receives step indices and statuses; audit metadata remains owner-only.
-- Every filled step requires its separate A18/B25 passkey proof. The closed contract retains the canonical frame and DER signature on the approval event. The relay checks the canonical summary digest and signature against the queued owner's device enrollment before release. Native DOM/step binding, per-use hardware authentication and exact effect-time nonce consumption remain phone responsibilities. Published A18 order/code vectors verify unchanged in Core.
+- Every filled step requires its separate A18/B25 passkey proof. The closed contract retains the canonical frame and DER signature on the approval event. The relay checks the canonical summary digest and signature against the queued owner's device enrollment before release. Native DOM/step binding, per-use hardware authentication and exact effect-time nonce consumption remain phone responsibilities. All seven published A18 action vectors verify unchanged in Core, including the string-valued send preview.
 - Browser safety shows four permission levels, fixed UPI hand-over, SMS and password switches, and password sites. Risky rules offer Passkey/Block. Re-enabling uses the existing phone-signed path.
 - What it saw recognizes code filled, password filled, approved with passkey, and paid in your UPI app (you), using fixed labels, validated origins and timestamps.
 - Existing `life` gating remains default off and enabled by Beta testing. No dependency or phone implementation was added.
@@ -27,14 +27,14 @@ Stacked on OS-F3 #1991 (`task/OS-F3-life-mcp`, starting head `c7e6f817a2b3894122
 
 Tests run after merging OS-F3 `6959f45f0a2b2837140c32ec98d59d15f7d2db7b` (which includes the merged OS-F1 and current main):
 
-- `node --test tests/mcp/life/*.test.mjs`: 45 passed after the first review fixes.
+- `node --test tests/mcp/life/*.test.mjs`: 47 passed after the second review fixes.
 - `node contracts/generate.mjs --check`, `node scripts/ci/lint.mjs`, and `git diff --check`: passed.
 - TypeScript and Vitest could not start: their repository dependencies are absent.
 - Playwright E2E could not start: the available runtime has no test command or repository test dependencies.
 - The SQL/OAuth entry point could not start: `tsx`, Docker and PostgreSQL are absent.
 - The environment initially had approximately 48 MB free; a sparse checkout was necessary. No dependency or lockfile was changed.
 
-Self-review: the first fresh whole-diff review reported seven blocking findings. Both relay behavior findings now have failing-before/passing-after regression tests. The approval contract and verification portion of the signature finding is fixed with actual A18 vectors and transport-only rejection tests. Live database integration, durable proof retention and SQL fixture wiring still require the scope extension below. A second fresh whole-diff review follows this push.
+Self-review: round 1 reported seven blocking findings. Its two relay behavior findings have failing-before/passing-after regression tests; the approval contract and verification portion of the signature finding now has actual A18 vectors and transport-only rejection tests. Round 2 reported the four database/test-integration blockers below and two further behavior findings. The ordinary prefix before a secure fill is now preserved in both receipt formats, and sends use the native string preview; both have failing-before/passing-after regression coverage. All seven native action vectors now pass. Live database integration, durable proof retention and SQL fixture wiring still require the scope extension below. A third fresh whole-diff review follows this push.
 
 ### Status
 
