@@ -4,6 +4,7 @@ create table lemma_life.sync_activity_metadata (
   activity_id uuid not null,
   external_url text check (char_length(external_url) <= 500),
   schedule_precision text check (schedule_precision in ('exact','date','unknown')),
+  schedule_date date check (schedule_date is null or schedule_precision is not distinct from 'date'),
   primary key (user_id,activity_id),
   foreign key (user_id,activity_id) references public.life_activity_items(user_id,id) on delete cascade
 );
@@ -36,24 +37,27 @@ begin
   owner_zone := coalesce((select time_zone from public.settings where user_id = owner_id), 'UTC');
   today := (statement_timestamp() at time zone owner_zone)::date;
   with candidates as (
-    (select 1 as priority,'delivery' as kind,a.id,a.title,a.summary,a.occurred_at,null::integer as minutes,null::text as precision
+    (select 1 as priority,'delivery' as kind,a.id,a.title,a.summary,a.occurred_at,null::integer as minutes,null::text as precision,null::date as schedule_date
       from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
         and a.kind in ('delivery','order') and a.expires_at > statement_timestamp()
         and a.occurred_at between statement_timestamp() - interval '7 days' and statement_timestamp() + interval '7 days'
       order by a.occurred_at desc,a.id limit 1)
     union all
-    (select 2,a.kind,a.id,a.title,a.summary,a.occurred_at,null::integer,meta.schedule_precision
+    (select 2,a.kind,a.id,a.title,a.summary,a.occurred_at,null::integer,meta.schedule_precision,meta.schedule_date
       from public.life_activity_items a left join lemma_life.sync_activity_metadata meta
         on (meta.user_id,meta.activity_id)=(a.user_id,a.id)
       where a.user_id = owner_id and not a.dismissed
         and a.kind in ('seminar','deadline') and meta.schedule_precision is distinct from 'unknown'
         and a.expires_at > statement_timestamp()
-        and a.occurred_at >= case when meta.schedule_precision = 'date'
-          then today::timestamp at time zone owner_zone else statement_timestamp() end
-        and a.occurred_at <= statement_timestamp() + interval '7 days'
-      order by a.occurred_at,a.id limit 1)
+        and case when meta.schedule_date is not null then meta.schedule_date between today and today + 7
+          else a.occurred_at >= case when meta.schedule_precision = 'date'
+            then today::timestamp at time zone owner_zone else statement_timestamp() end
+          and a.occurred_at <= statement_timestamp() + interval '7 days' end
+      order by case when meta.schedule_date is not null then
+        (meta.schedule_date + case when a.kind = 'deadline' then time '23:59' else time '09:00' end) at time zone owner_zone
+        else a.occurred_at end,a.id limit 1)
     union all
-    (select 3,'mail',a.id,a.title,''::text,a.occurred_at,null::integer,null::text
+    (select 3,'mail',a.id,a.title,''::text,a.occurred_at,null::integer,null::text,null::date
       from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
         and a.kind = 'mail' and a.expires_at > statement_timestamp()
         and not exists (select from public.life_mail_messages m join lemma_life.sync_mail_metadata meta
@@ -62,12 +66,12 @@ begin
         and a.occurred_at between statement_timestamp() - interval '7 days' and statement_timestamp()
       order by a.occurred_at desc,a.id limit 1)
     union all
-    (select 4,'sleep',null::uuid,'Last night’s sleep','',null::timestamptz,h.sleep_minutes,null::text
+    (select 4,'sleep',null::uuid,'Last night’s sleep','',null::timestamptz,h.sleep_minutes,null::text,null::date
       from public.life_health_daily h where (h.user_id,h.day) = (owner_id,today)
         and h.sleep_minutes is not null)
   )
   select coalesce(jsonb_agg(jsonb_build_object('id',coalesce(id::text,'sleep'),'kind',kind,'title',title,
-    'detail',summary,'at',occurred_at,'minutes',minutes,'schedule_precision',precision) order by priority),'[]'::jsonb)
+    'detail',summary,'at',occurred_at,'minutes',minutes,'schedule_precision',precision,'schedule_date',schedule_date) order by priority),'[]'::jsonb)
     into rows from candidates;
   return jsonb_build_object('rows',rows);
 end

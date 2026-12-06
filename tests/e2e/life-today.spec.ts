@@ -2,19 +2,19 @@ import {expect, test} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
 
-for (const boot of ['direct', 'returning', 'timezone-change', 'navigate'] as const) {
+for (const boot of ['direct', 'returning', 'timezone-change', 'navigate', 'non-beta', 'civil-date'] as const) {
 test.describe(`Life Today ${boot}`, () => {
-test.use({timezoneId: boot === 'timezone-change' ? 'Asia/Kolkata' : 'UTC'});
-test('live Beta Today stays within the complete request budget', async ({page}) => {
+test.use({timezoneId: boot === 'timezone-change' ? 'Asia/Kolkata' : boot === 'civil-date' ? 'Pacific/Honolulu' : 'UTC'});
+test('live Today stays within the complete request budget', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
-  await setBetaTesting(page);
+  if (boot !== 'non-beta') await setBetaTesting(page);
   const {payload, projectId, cpId} = await prepareLiveTutor(page, true,
-    boot === 'returning' || boot === 'timezone-change' ? {id: '99999999-9999-4999-8999-999999999999',
-      setupZone: boot === 'timezone-change' ? 'UTC' : undefined} : undefined);
+    boot === 'returning' || boot === 'timezone-change' || boot === 'civil-date' ? {id: '99999999-9999-4999-8999-999999999999',
+      setupZone: boot === 'returning' ? undefined : 'UTC'} : undefined);
   const browserZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
   const savedSettings = payload['rpc/bootstrap'] as Record<string, unknown>;
   const reading = new Date(Date.now() - 86_400_000);
-  reading.setUTCHours(boot === 'timezone-change' ? 5 : 11, boot === 'timezone-change' ? 30 : 0, 0, 0);
+  reading.setUTCHours(boot === 'timezone-change' ? 5 : boot === 'civil-date' ? 20 : 11, boot === 'timezone-change' ? 30 : 0, 0, 0);
   const day = reading.toISOString().slice(0, 10);
   await page.clock.install({time: reading});
   const row = (kind: string, title: string, minutes: number | null = null) => ({id: kind, kind, title, detail: '', at: null, minutes});
@@ -22,6 +22,9 @@ test('live Beta Today stays within the complete request budget', async ({page}) 
     row('delivery', 'Notebook delivery'), row('seminar', 'Topology seminar'),
     row('mail', 'A library hold'), row('sleep', 'Last night’s sleep', 466),
   ]};
+  if (boot === 'civil-date') Object.assign(life.rows[1], {
+    at: day + 'T09:00:00Z', schedule_precision: 'date', schedule_date: day,
+  });
   const project = {id: projectId, slug: 'logic', title: 'Logic', goal: 'Study implications',
     status: 'active', style: 'socratic', done: 0, total: 1, subject: {name: 'Logic', glyph: '∫', hue: 'amber'},
     current: {code: 'CP1', title: 'Implications', step: 0, stepsTotal: 1}};
@@ -52,7 +55,7 @@ test('live Beta Today stays within the complete request budget', async ({page}) 
       savedSettings.time_zone = request.postDataJSON().p_zone;
       return intercepted.fulfill({json: savedSettings});
     }
-    if (resource === 'rpc/life_workspace_boot' && boot === 'timezone-change') {
+    if (resource === 'rpc/life_workspace_boot' && (boot === 'timezone-change' || boot === 'civil-date')) {
       expect(savedSettings.time_zone, 'The boot snapshot waits for account time-zone setup').toBe(browserZone);
     }
     if (resource === 'settings' && request.method() === 'PATCH') Object.assign(savedSettings, request.postDataJSON());
@@ -95,15 +98,27 @@ test('live Beta Today stays within the complete request budget', async ({page}) 
   await expect(card.getByRole('link', {name: 'Money', exact: true})).toHaveCount(1);
   await expect(page.getByRole('region', {name: 'Money', exact: true})).toHaveCount(0);
   await page.waitForLoadState('networkidle');
-  await expect(page.getByRole('region', {name: 'Your next step'}).getByText('Prove the converse')).toBeVisible();
+  if (boot === 'non-beta') {
+    const needs = page.getByRole('region', {name: 'Needs you', exact: true});
+    await expect(needs.getByText('4 cards due')).toBeVisible();
+    await expect(needs.getByText('about 2 min')).toBeVisible();
+    expect(requests.some(resource => /insight/.test(resource))).toBe(false);
+  } else {
+    await expect(page.getByRole('region', {name: 'Your next step'}).getByText('Prove the converse')).toBeVisible();
+    expect(requests).toContain('/functions/v1/mcp/agenda');
+  }
   expect(requests).toEqual(expect.arrayContaining([
-    boot === 'navigate' ? 'rpc/life_workspace_home' : 'rpc/life_workspace_boot', '/functions/v1/mcp/agenda',
+    boot === 'navigate' ? 'rpc/life_workspace_home' : 'rpc/life_workspace_boot',
   ]));
   expect(requests.length, 'All REST and Edge requests while entering Today').toBeLessThanOrEqual(3);
-  if (boot === 'direct' || boot === 'timezone-change') expect(requests).toContain('rpc/life_workspace_setup');
-  if (boot === 'timezone-change') expect(savedSettings.time_zone).toBe(browserZone);
+  if (boot === 'direct' || boot === 'timezone-change' || boot === 'non-beta' || boot === 'civil-date') expect(requests).toContain('rpc/life_workspace_setup');
+  if (boot === 'timezone-change' || boot === 'civil-date') expect(savedSettings.time_zone).toBe(browserZone);
   expect(await page.locator('*').count()).toBeLessThanOrEqual(1500);
   measuring = false;
+  if (boot === 'civil-date') await test.step('The announced date survives travel and reaches the calendar draft', async () => {
+    await card.getByRole('button', {name: 'Add Topology seminar to calendar', exact: true}).click();
+    await expect(page.getByRole('dialog', {name: 'Choose date and time'}).getByText('Date found · ' + day)).toBeVisible();
+  });
   if (boot === 'direct') await test.step('Capture save and undo refresh the Today calendar', async () => {
     const ruler = page.getByRole('region', {name: 'Today', exact: true});
     await expect(ruler.getByText('Nothing else planned today')).toHaveCount(1);

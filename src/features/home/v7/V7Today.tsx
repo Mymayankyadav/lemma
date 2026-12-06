@@ -40,6 +40,7 @@ import {announceFocusChange,focusClock,focusWord,useActiveFocus,useNow} from '..
 import {kitSubject} from '../../atlas/v7/model';
 import {practiceProgress} from '../../practice/progress';
 import {useReviewEstimate} from '../../review/v6/estimate';
+import {estimatedReviewMinutes} from '../../../lib/insights';
 import {QUICK_NO_TIMER,needsRows,offerClose,practiceToday,presetLine,targetDone,targetRows,tasksDueToday} from './needsModel';
 import {isFlagOn} from '../../../flags';
 import {Ruler} from './Ruler';
@@ -95,7 +96,8 @@ export default function V7Today(){
  // N151 · AN3: "as of HH:MM" beside the briefing when any of its numbers come from the saved copy, not the server.
  const asOf=useSavedCopyAt(compactToday?[home,settings]:[home,settings,dayQuery]);
  // V03: the same estimate the Review hub prints ("About n min at your pace"); asked for after first paint.
- const reviewMinutes=useReviewEstimate(due,ready&&!beta&&!compactToday);
+ const savedReviewMinutes=useReviewEstimate(due,ready&&!beta&&!compactToday);
+ const reviewMinutes=savedReviewMinutes??(compactToday&&ready?Math.max(1,estimatedReviewMinutes(due)):null);
  const state:HeroState=heroState({session:!!entry,next,now,closed:!!data?.closed,hasPaths:projects.length>0});
  const word=entry?focusWord(entry):null;
  // TD5: the owner's daily focus minimum, or the deployed default (20 min) until it is changed in Settings.
