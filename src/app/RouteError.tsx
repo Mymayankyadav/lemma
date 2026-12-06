@@ -63,7 +63,10 @@ export function markLoadingSurface(element:HTMLElement|null){
 
 export function RouteFallback(){
  const beta=useSurfaceBeta(),{pathname}=useLocation(),v7=isFlagOn('v7Shell');
- if(!v7||!beta)return <main className={v7?'v7-page lemma-route-fallback':'lemma-route-fallback'} data-loading-surface="route-generic"><div role="status"><h1>Loading screen…</h1></div></main>;
+ if(!v7||!beta)return <main className={v7?'v7-page lemma-route-fallback':'lemma-route-fallback'} data-loading-surface="route-generic">
+  <BootReady/>
+  <div role="status"><h1>Loading screen…</h1></div>
+ </main>;
  return <main className="v7-page lemma-route-fallback" aria-label="Opening screen" data-route-fallback="" aria-busy="true">
   <BootReady/>
   <h1 className="sr-only">{routeLoadingLabel(pathname)}</h1>

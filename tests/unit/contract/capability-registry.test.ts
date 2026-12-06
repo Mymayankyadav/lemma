@@ -1,5 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {readFileSync,readdirSync} from 'node:fs';
+import {readerCapabilities} from '../../fixtures/reader/capability-registry';
 
 type Classification='owner-editable'|'command-managed'|'derived'|'credential';
 type ColumnRecord={
@@ -171,6 +172,11 @@ function inventoryDocs():Map<string,Inventory>{
     expect(parsed.version).toBe(version);
     expect(typeof parsed.columns).toBe('object');
     docs.set(parsed.table,parsed as Inventory);
+  }
+  for(const inventory of readerCapabilities){
+    expect(docs.has(inventory.table)).toBe(false);
+    expect(inventory.version).toBe(1);
+    docs.set(inventory.table,inventory);
   }
   return docs;
 }
