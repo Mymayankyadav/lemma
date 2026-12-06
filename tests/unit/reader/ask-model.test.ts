@@ -4,7 +4,7 @@ import { askActions, askClaudeLink, groupTurns, newAsk, passageKey, readAlongLin
   type Passage, type PassageTurn } from '../../../src/features/reader/ask/model';
 import { sessionWrites } from '../../../src/features/reader/ask/activity';
 import type { ActivityRow } from '../../../src/features/reader/ask/readerApi';
-import { refreshClaudePreparation } from '../../../src/features/reader/library/claudePreparation';
+import { preparationCoverage, refreshClaudePreparation } from '../../../src/features/reader/library/claudePreparation';
 import { indexSections, type ReadingSection } from '../../../src/features/reader/shared/readingModel';
 
 const passage: Passage = { sectionId: 'section', layer: 'crash', anchor: {
@@ -40,6 +40,14 @@ describe('Ask the book model', () => {
     expect(new URL(readAlongLink('AABBCCDD-11223344')).searchParams.get('q')).toBe('Read along with me in Lemma · AABBCCDD-11223344');
   });
 
+  it('includes the whole selected passage in Claude’s prompt beyond the stored excerpt', () => {
+    const text = 'The running example stays fixed. '.repeat(20) + 'The final example crosses the boundary.';
+    const long = { ...passage, text, anchor: { ...passage.anchor, exact: text.slice(0, 500) } };
+    const command = newAsk('book', long, 'Why does the final example cross the boundary?', 'operation');
+    expect(command.patch.anchor.exact).toHaveLength(500);
+    expect(new URL(askClaudeLink('Linear Algebra', long, command.patch.question)).searchParams.get('q')).toContain(text);
+  });
+
   it('groups what Claude wrote by journal action and refreshes the Library’s saved layer coverage', async () => {
     const section: ReadingSection = { id: 'section', parentId: null, ord: 1, kind: 'section', title: 'Eigenvectors', minutes: {} };
     const base: ActivityRow = { action_no: 22, table_name: 'reader_turns', op: 'update', section: section.id, previous_section: null,
@@ -47,15 +55,29 @@ describe('Ask the book model', () => {
     const rows = [base, { ...base, table_name: 'reader_checks' },
       { ...base, action_no: 21, table_name: 'reader_layers', layer: 'crash', handoff: 'here' },
       { ...base, action_no: 20, table_name: 'reader_layers', layer: 'explained', handoff: 'another' },
-      { ...base, action_no: 19, turn_state: 'claimed' }];
+      { ...base, action_no: 19, turn_state: 'claimed' },
+      { ...base, action_no: 18, table_name: 'reader_figures', op: 'insert' }];
     expect(sessionWrites(rows, 'here', indexSections([section]))).toEqual([
-      { action: 22, labels: ['Answer pinned to p. 6', 'Quick check · Eigenvectors'] },
-      { action: 21, labels: ['Crash · Eigenvectors'] },
+      { action: 22, labels: ['Answer pinned to p. 6', 'Quick check · Eigenvectors'], undoable: true },
+      { action: 21, labels: ['Crash · Eigenvectors'], undoable: true },
+      { action: 18, labels: ['Figure · Eigenvectors'], undoable: false },
     ]);
     const client = new QueryClient();
     const key = ['reader-library', 'live', 'owner', 1];
     client.setQueryData(key, { explained: 0, crash: 0 });
     await refreshClaudePreparation(client);
     expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
+  it('counts a chapter covered by a written chapter or by all of its written sections', () => {
+    expect(preparationCoverage([
+      { id: 'a', parent_id: null, kind: 'chapter' }, { id: 'as', parent_id: 'a', kind: 'section' },
+      { id: 'b', parent_id: null, kind: 'chapter' }, { id: 'bs1', parent_id: 'b', kind: 'section' },
+      { id: 'bs2', parent_id: 'b', kind: 'section' },
+    ], [
+      { section_id: 'a', layer: 'crash' }, { section_id: 'as', layer: 'explained' },
+      { section_id: 'bs1', layer: 'crash' }, { section_id: 'bs2', layer: 'crash' },
+      { section_id: 'bs1', layer: 'explained' },
+    ])).toEqual({ total: 2, unit: 'chapter', explained: 1, crash: 2 });
   });
 });

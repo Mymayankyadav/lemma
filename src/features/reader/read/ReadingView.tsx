@@ -215,7 +215,7 @@ export default function ReadingView(props: Props) {
   }
   function share() {
     setSheet('share');
-    if (sharing.canStart && !sharing.busy) {
+    if (sharing.canStart && !sharing.busy && !sharing.needsEnable) {
       session.flush();
       void sharing.start();
     }

@@ -4,7 +4,7 @@ import { CONTEXT_LIMIT, normaliseQuote, QUOTE_LIMIT, type Passage } from './mode
 
 export const passageSelector = '[data-reader-passage]';
 const boundaries = 'p,h1,h2,h3,h4,h5,h6,li,pre,th,td,summary,figcaption,.reader-block,.textLayer span';
-const ignored = 'button,input,textarea,select,[hidden],.reader-figure,.katex-html,annotation,[data-reader-passage-ignore]';
+const ignored = 'button,input,textarea,select,[hidden],.reader-figure,.katex-html,[data-reader-passage-ignore]';
 
 type Part = { node: Text; start: number; end: number };
 
@@ -15,6 +15,8 @@ function passageText(pane: Element) {
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     const parent = node.parentElement;
     if (!parent || !node.length || parent.closest(passageSelector) !== pane || parent.closest(ignored)) continue;
+    const math = parent.closest('.katex-mathml');
+    if (math?.querySelector('annotation') && !parent.closest('annotation')) continue;
     const closed = parent.closest('details:not([open])');
     if (closed && parent.closest('summary')?.parentElement !== closed) continue;
     const block = parent.closest(boundaries);
@@ -36,12 +38,20 @@ export function selectedPassage(root: HTMLElement, range: Range, sectionId: stri
   const layer = READER_LAYERS.find(candidate => candidate === pane.dataset.readerPassage);
   if (!layer) return null;
 
+  // KaTeX's selectable glyphs are separate from its semantic TeX annotation.
+  // Expand a selection ending inside a formula to that whole formula.
+  const firstMath = elementOf(range.startContainer)?.closest('.katex-html')?.closest('.katex');
+  const lastMath = elementOf(range.endContainer)?.closest('.katex-html')?.closest('.katex');
+  const selectedRange = range.cloneRange();
+  if (firstMath) selectedRange.setStartBefore(firstMath);
+  if (lastMath) selectedRange.setEndAfter(lastMath);
+
   const { text, parts } = passageText(pane);
   let start: number | undefined, end: number | undefined;
   for (const part of parts) {
-    if (!range.intersectsNode(part.node)) continue;
-    const left = part.node === range.startContainer ? range.startOffset : 0;
-    const right = part.node === range.endContainer ? range.endOffset : part.node.length;
+    if (!selectedRange.intersectsNode(part.node)) continue;
+    const left = part.node === selectedRange.startContainer ? selectedRange.startOffset : 0;
+    const right = part.node === selectedRange.endContainer ? selectedRange.endOffset : part.node.length;
     if (left >= right) continue;
     start ??= part.start + left;
     end = part.start + right;
@@ -56,7 +66,7 @@ export function selectedPassage(root: HTMLElement, range: Range, sectionId: stri
   end = start + excerpt.length;
   const before = Array.from(text.slice(0, start));
   const page = Number(pane.dataset.readerPage);
-  return { sectionId, layer, anchor: {
+  return { sectionId, layer, text: normaliseQuote(trimmed), anchor: {
     exact, prefix: normaliseQuote(before.slice(-CONTEXT_LIMIT).join('')),
     suffix: normaliseQuote(Array.from(text.slice(end)).slice(0, CONTEXT_LIMIT).join('')),
     start: before.length, end: before.length + Array.from(excerpt).length,
@@ -92,7 +102,11 @@ export function quotedRange(pane: HTMLElement, anchor: ReaderQuoteAnchor): Range
   const last = parts.find(part => end > part.start && end <= part.end);
   if (!first || !last) return null;
   const range = pane.ownerDocument.createRange();
-  range.setStart(first.node, start - first.start);
-  range.setEnd(last.node, end - last.start);
+  const firstMath = first.node.parentElement?.closest('.katex-mathml')?.closest('.katex');
+  const lastMath = last.node.parentElement?.closest('.katex-mathml')?.closest('.katex');
+  if (firstMath) range.setStartBefore(firstMath);
+  else range.setStart(first.node, start - first.start);
+  if (lastMath) range.setEndAfter(lastMath);
+  else range.setEnd(last.node, end - last.start);
   return range;
 }

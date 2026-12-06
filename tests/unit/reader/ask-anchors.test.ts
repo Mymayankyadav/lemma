@@ -42,9 +42,22 @@ describe('passage anchors', () => {
     const range = document.createRange();
     range.setStart(node, before.length + 1);
     range.setEnd(node, before.length + 1 + excerpt.length);
-    expect(selectedPassage(root, range, 'section')?.anchor).toEqual({
+    const capture = selectedPassage(root, range, 'section')!;
+    expect(capture.text).toBe(excerpt);
+    expect(capture.anchor).toEqual({
       exact: '🌱'.repeat(500), prefix: 'p'.repeat(63), suffix: '🌱'.repeat(50) + ' after', start: 76, end: 576,
     });
+  });
+
+  it('anchors a selection of only the visible KaTeX glyphs to the source formula', () => {
+    const { pane, root } = mount('crash', '<p>Use <span class="katex"><span class="katex-mathml"><math><semantics>' +
+      '<msup><mi>x</mi><mn>2</mn></msup><annotation>x^2</annotation></semantics></math></span>' +
+      '<span class="katex-html" aria-hidden="true"><span>x</span><span>2</span></span></span> here.</p>');
+    const range = document.createRange();
+    range.selectNodeContents(pane.querySelector('.katex-html')!);
+    const { anchor } = selectedPassage(root, range, 'section')!;
+    expect(anchor).toEqual({ exact: 'x^2', prefix: 'Use', suffix: 'here.', start: 4, end: 7 });
+    expect(quotedRange(pane, anchor)?.intersectsNode(pane.querySelector('.katex-html')!)).toBe(true);
   });
 
   it('rejects a selection crossing layer panes and restores moved, uniquely contextual text', () => {

@@ -48,7 +48,7 @@ for (const layout of layouts) test.describe(layout.name, () => {
   test('attaches Claude, pins a SQL reply, makes study material and stops sharing', async ({ page, context }) => {
     test.setTimeout(65_000);
     const fixture = await readerFixture();
-    const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id);
+    const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id, { chapter: fixture.chapter.id });
     await fixture.install(page);
     await connector.install(page);
     await context.route('https://claude.ai/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Claude fixture</title>' }));
@@ -131,9 +131,19 @@ for (const layout of layouts) test.describe(layout.name, () => {
       await expect(sharing.getByRole('heading', { name: 'Written in this session' })).toBeVisible();
       await expect(sharing.getByText(/Crash ·/)).toBeVisible();
       expect(connector.startCount()).toBe(1);
-      await press(sharing.getByRole('button', { name: 'Stop sharing', exact: true }));
+      if (layout.hasTouch) await press(sharing.getByRole('button', { name: 'Stop sharing', exact: true }));
+      else connector.supersedeDuringJournal();
       await expect(sharing.getByText('Sharing stopped')).toBeVisible();
       expect(connector.state()).toBe('stopped');
+      if (!layout.hasTouch) {
+        expect(connector.turns().some(turn => turn.anchor.page === 97)).toBe(true);
+        await expect(sharing.getByText('Answer pinned to p. 97')).toHaveCount(0);
+        await expect(sharing.getByRole('button', { name: 'Undo Answer pinned to p. 97' })).toHaveCount(0);
+      }
+      await press(sharing.getByRole('link', { name: 'View Library progress' }));
+      const preparation = page.getByRole('article', { name: 'Complex Analysis preparation' });
+      await expect(preparation).toContainText('Explained · 1 of 1 chapter');
+      await expect(preparation).toContainText('Crash · 1 of 1 chapter');
     } finally {
       await page.close();
       connector.close();
@@ -171,6 +181,36 @@ for (const layout of layouts) test.describe(layout.name, () => {
       connector.close();
     }
   });
+});
+
+test('a beta reader can opt in to account connector access before the first handoff', async ({ page, context }) => {
+  const fixture = await readerFixture();
+  const connector = fakeReaderConnector(fixture.ids.latex, fixture.winding.id, fixture.cauchy.id, { needsEnable: true });
+  await fixture.install(page);
+  await connector.install(page);
+  await context.route('https://claude.ai/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Claude fixture</title>' }));
+  try {
+    await page.addInitScript(() => localStorage.setItem('lemma.v7.beta-testing', '1'));
+    await page.goto(`./?demo=0&flags=v7Shell,v6Shell#/read/${fixture.ids.latex}/${fixture.winding.id}`);
+    await expect(page.locator('.reader-frame')).toHaveAttribute('data-v7-beta', '');
+    await opening(page).click();
+    const sharing = page.getByRole('dialog', { name: 'Read with Claude' });
+    await expect(sharing.getByText('Enable Reader access for your connector')).toBeVisible();
+    expect(connector.settings()).toEqual({ flags: { reader: false, anotherFlag: true }, flagWrites: 0 });
+    expect(connector.startCount()).toBe(0);
+    const opened = page.waitForEvent('popup');
+    await sharing.getByRole('button', { name: 'Enable Reader and open Claude' }).click();
+    const chat = await opened;
+    await chat.waitForURL('https://claude.ai/new?**');
+    expect(new URL(chat.url()).searchParams.get('q')).toBe(`Read along with me in Lemma · ${connector.code}`);
+    await expect(sharing.getByText('Waiting for Claude', { exact: true })).toBeVisible();
+    expect(connector.settings()).toEqual({ flags: { reader: true, anotherFlag: true }, flagWrites: 1 });
+    expect(connector.startCount()).toBe(1);
+    await chat.close();
+  } finally {
+    await page.close();
+    connector.close();
+  }
 });
 
 test('opens a question from the phone’s original PDF sheet with its physical page', async ({ page, context }) => {

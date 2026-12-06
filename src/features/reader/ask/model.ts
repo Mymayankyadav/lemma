@@ -7,7 +7,7 @@ export const QUESTION_LIMIT = 4000;
 export const QUOTE_LIMIT = 500;
 export const CONTEXT_LIMIT = 64;
 
-export type Passage = { sectionId: string; layer: ReaderLayer; anchor: ReaderQuoteAnchor };
+export type Passage = { sectionId: string; layer: ReaderLayer; anchor: ReaderQuoteAnchor; text?: string };
 export type AskIntent = 'question' | 'explain' | 'example' | 'visualise' | 'quiz';
 export type PassageTurn = ReaderTurn & { requested_at: string };
 export type AskCommand = Extract<ReaderCommand, { operation: 'ask' }>;
@@ -61,7 +61,7 @@ export function newAsk(book: string, passage: Passage, question: string, operati
 export function passagePrompt(bookTitle: string, passage: Passage, question: string) {
   const { layer, anchor } = passage;
   const context = [bookTitle, LAYER_TITLE[layer], anchor.page ? `p. ${anchor.page}` : null].filter(Boolean).join(' · ');
-  return `${question.trim()}\n\nFrom ${context}\n\n“${anchor.exact}”`;
+  return `${question.trim()}\n\nFrom ${context}\n\n“${passage.text ?? anchor.exact}”`;
 }
 
 export const askClaudeLink = (bookTitle: string, passage: Passage, question: string) =>

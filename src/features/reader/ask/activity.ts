@@ -1,7 +1,7 @@
 import { LAYER_TITLE, type SectionIndex } from '../shared/readingModel';
 import type { ActivityRow } from './readerApi';
 
-export type SessionWrite = { action: number; labels: string[] };
+export type SessionWrite = { action: number; labels: string[]; undoable: boolean };
 
 export function sessionWrites(rows: readonly ActivityRow[], handoff: string, index: SectionIndex): SessionWrite[] {
   const actions = new Map<number, SessionWrite>();
@@ -12,7 +12,7 @@ export function sessionWrites(rows: readonly ActivityRow[], handoff: string, ind
     let label: string;
     switch (row.table_name) {
       case 'reader_layers': {
-        if ((row.handoff && row.handoff !== handoff) || (row.layer !== 'crash' && row.layer !== 'explained')) continue;
+        if (row.handoff !== handoff || (row.layer !== 'crash' && row.layer !== 'explained')) continue;
         const layer = LAYER_TITLE[row.layer];
         label = row.cleared === 'true' ? `${layer} cleared${where}` : `${layer}${where}`;
         break;
@@ -26,8 +26,9 @@ export function sessionWrites(rows: readonly ActivityRow[], handoff: string, ind
       case 'reader_plans': label = 'Crash plan'; break;
       default: continue;
     }
-    const write = actions.get(row.action_no) ?? { action: row.action_no, labels: [] };
+    const write = actions.get(row.action_no) ?? { action: row.action_no, labels: [], undoable: false };
     write.labels.push(label);
+    write.undoable ||= row.table_name === 'reader_layers' || row.table_name === 'reader_turns';
     actions.set(row.action_no, write);
   }
   return [...actions.values()];

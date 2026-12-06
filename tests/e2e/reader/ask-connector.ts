@@ -15,17 +15,19 @@ function rows(route: Route, values: unknown[]) {
   return route.fulfill({ json: route.request().headers().accept?.includes('vnd.pgrst.object') ? values[0] ?? null : values });
 }
 
-export function fakeReaderConnector(book: string, section: string, citedSection: string) {
+export function fakeReaderConnector(book: string, section: string, citedSection: string, options: { chapter?: string; needsEnable?: boolean } = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec(`create table reader_turns (
     id text primary key, source_id text not null, section_id text not null, layer text not null, anchor text not null,
     question text not null, intent text not null, requested_at text not null, version integer not null default 1,
     state text not null default 'waiting', answer text, answer_refs text not null default '[]', figure_id text, check_id text
-  )`);
+  ); create table reader_layers (section_id text, layer text, body text, primary key (section_id, layer))`);
   const insert = db.prepare(`insert or ignore into reader_turns
     (id, source_id, section_id, layer, anchor, question, intent, requested_at) values (?, ?, ?, ?, ?, ?, ?, ?)`);
   const select = db.prepare('select * from reader_turns where source_id = ? and section_id = ? order by requested_at, id');
   const reply = db.prepare(writeReply);
+  const writeLayer = db.prepare('insert or replace into reader_layers (section_id, layer, body) values (?, ?, ?)');
+  const selectLayers = db.prepare('select * from reader_layers where ? is null or section_id = ?');
   const id = '88888888-8888-4888-8888-000000000091';
   const figureId = '88888888-8888-4888-8888-000000000092';
   const checkId = '88888888-8888-4888-8888-000000000093';
@@ -41,7 +43,13 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
   const cards: Array<{ front: string; back: string }> = [];
   let share: { id: string; sourceId: string; sectionId: string; expiresAt: string; state: 'waiting' | 'listening' | 'stopped' } | undefined;
   let startCount = 0;
+  let flags: Record<string, boolean> = { reader: !options.needsEnable, anotherFlag: true };
+  let flagWrites = 0;
+  let replaceDuringJournal = false;
   const selectedTurns = (source = book, inSection = section) => (select.all(source, inSection) as TurnRow[]).map(turnFromSql);
+  function savedReply(turn: string) {
+    return reply.get(answer, JSON.stringify([{ kind: 'section', section_id: citedSection }]), figureId, checkId, turn);
+  }
 
   async function install(page: Page) {
     await page.route('**/rest/v1/**', async route => {
@@ -49,9 +57,18 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
       const url = new URL(request.url());
       const table = url.pathname.split('/rest/v1/')[1];
       const eq = (name: string) => url.searchParams.get(name)?.replace(/^eq\./, '');
+      if (table === 'settings' && options.needsEnable) {
+        if (request.method() === 'PATCH') {
+          if (eq('flags') !== JSON.stringify(flags)) return rows(route, []);
+          flags = request.postDataJSON().flags;
+          flagWrites++;
+        }
+        return rows(route, [{ flags, desired_retention: .9, new_per_day: 20, reviews_per_day: 200, rollover_hour: 4, time_zone: 'UTC' }]);
+      }
       if (table === 'rpc/reader_handoff_command') {
         const { p } = request.postDataJSON();
         if (p.operation === 'start') {
+          if (!flags.reader) return route.fulfill({ status: 403, json: { code: '42501', message: 'Reader unavailable' } });
           startCount++;
           share = { id, sourceId: p.sourceId, state: 'waiting', sectionId: section, expiresAt: new Date(Date.now() + 600_000).toISOString() };
           return route.fulfill({ json: { ...share, code } });
@@ -89,14 +106,26 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
       if (table === 'reader_checks' && eq('id') === checkId) return rows(route, [{ id: checkId, questions: [question] }]);
       if (table === 'reader_check_answers') return rows(route, checkAnswers.filter(row => row.check_id === eq('check_id')));
       if (table === 'action_changes' && url.searchParams.has('actions.tool')) {
-        return rows(route, selectedTurns().filter(turn => turn.state === 'answered').flatMap(turn => [
-          { action_no: 2, table_name: 'reader_turns', op: 'update', section, turn_state: turn.state, actions: { created_at: turn.requested_at } },
-          { action_no: 1, table_name: 'reader_layers', op: 'insert', section, handoff: id, layer: 'crash', actions: { created_at: turn.requested_at } },
-        ]));
+        if (replaceDuringJournal && share) {
+          replaceDuringJournal = false;
+          share.state = 'stopped';
+          const later = '88888888-8888-4888-8888-000000000099';
+          insert.run(later, book, section, 'original', JSON.stringify({ exact: 'Later handoff', prefix: '', suffix: '', page: 97 }),
+            'From a later handoff', 'question', new Date().toISOString());
+          savedReply(later);
+        }
+        const written = selectedTurns().filter(turn => turn.state === 'answered');
+        const journal = written.map((turn, i) => ({ action_no: 2 + i, table_name: 'reader_turns', op: 'update', section,
+          turn_state: turn.state, page: turn.anchor.page, actions: { created_at: turn.requested_at } }));
+        const layers = written.length ? [{ action_no: 1, table_name: 'reader_layers', op: 'insert', section,
+          handoff: id, layer: 'crash', actions: { created_at: written[0].requested_at } }] : [];
+        return rows(route, [...journal, ...layers]);
       }
-      if (table === 'reader_layers' && eq('section_id') === section && selectedTurns().some(turn => turn.state === 'answered')) {
-        return rows(route, [{ id: noteId, source_id: book, section_id: section, layer: 'crash', body: crashBody,
-          refs: [{ kind: 'section', section_id: citedSection }], author: 'claude', handoff_id: id, stale: false, cleared: false, version: 1 }]);
+      if (table === 'reader_layers' && (!eq('source_id') || eq('source_id') === book)) {
+        const sectionId = eq('section_id') ?? null;
+        const layerRows = selectLayers.all(sectionId, sectionId);
+        if (layerRows.length) return rows(route, layerRows.map((layer, i) => ({ ...layer, id: `${noteId}-${i}`, source_id: book,
+          refs: [{ kind: 'section', section_id: citedSection }], author: 'claude', handoff_id: id, stale: false, cleared: false, version: 1 })));
       }
       if (table === 'projects' && eq('slug') === 'logic') return rows(route, [{ id: projectId, slug: 'logic' }]);
       if (table === 'notes' && request.method() === 'POST') {
@@ -109,13 +138,18 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
   }
 
   return { install, code, answer, crashBody, marks, cards, checkAnswers, turns: selectedTurns, polls: () => polls,
-    startCount: () => startCount, state: () => share?.state,
+    startCount: () => startCount, state: () => share?.state, settings: () => ({ flags, flagWrites }),
+    supersedeDuringJournal() { replaceDuringJournal = true; },
     attach() { if (share) share.state = 'listening'; },
     reply(turn: string) {
       if (share?.state !== 'listening') throw new Error('No attached chat');
-      if (!reply.get(answer, JSON.stringify([{ kind: 'section', section_id: citedSection }]), figureId, checkId, turn)) {
+      if (!savedReply(turn)) {
         throw new Error('Expected a waiting turn for the SQL reply');
       }
+      const chapter = options.chapter ?? section;
+      writeLayer.run(chapter, 'explained', 'A local move leaves the count unchanged.');
+      writeLayer.run(chapter, 'crash', crashBody);
+      if (chapter !== section) writeLayer.run(section, 'crash', crashBody);
     },
     close() { db.close(); },
   };

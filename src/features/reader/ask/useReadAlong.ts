@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authOwner, authSignedOut } from '../../../data/authBoundary';
+import { LemmaError } from '../../../data/api';
 import { reader } from '../../../data/reader';
 import { refreshClaudePreparation } from '../library/claudePreparation';
 import { POLL_MS, readAlongLink } from './model';
-import { handoffCommand, readActivity, type Handoff } from './readerApi';
+import { connectorReaderAllowed, enableConnectorReader, handoffCommand, readActivity, type ActivityRow, type Handoff } from './readerApi';
 
 const HANDOFF_WINDOW_MS = 600_000;
 type SavedHandoff = { operationId: string; start?: { id: string; at: string; expiresAt: string } };
@@ -32,6 +33,7 @@ export function useReadAlong(owner: string, book: string) {
   const [code, setCode] = useState<string>();
   const [busy, setBusy] = useState<'start' | 'stop' | 'chat' | null>(null);
   const [error, setError] = useState('');
+  const [needsEnable, setNeedsEnable] = useState(false);
   const [undoing, setUndoing] = useState<number>();
   const mounted = useRef(false);
   const chat = useRef<Window | null>(null);
@@ -48,8 +50,16 @@ export function useReadAlong(owner: string, book: string) {
   const phase = active(state) && Date.parse(status.data!.expiresAt) <= Date.now() ? 'expired' : state;
   const activityKey = ['reader-handoff-writes', owner, book, start?.id];
   const activity = useQuery({
-    queryKey: activityKey, enabled: !!start && !!state && state !== 'waiting',
-    queryFn: ({ signal }) => readActivity(owner, book, start!.at, signal),
+    queryKey: activityKey, enabled: !!start && phase === 'listening',
+    queryFn: async ({ signal }) => {
+      const rows = await readActivity(owner, book, start!.at, status.data!.expiresAt, signal);
+      // A newer handoff can revoke this one while the journal is being read.
+      // Keep the last verified snapshot if that happened.
+      const confirmed = await handoffCommand(owner, { operation: 'status', id: start!.id }, book, signal);
+      if (confirmed.state === 'listening') return rows;
+      client.setQueryData(handoffKey, confirmed);
+      return client.getQueryData<ActivityRow[]>(activityKey) ?? [];
+    },
     refetchInterval: phase === 'listening' ? POLL_MS : false,
   });
   const change = activity.data?.map(row => `${row.action_no}/${row.table_name}`).join(',');
@@ -68,9 +78,15 @@ export function useReadAlong(owner: string, book: string) {
 
   const current = () => !authSignedOut() && (authOwner() === null || authOwner() === owner);
 
-  async function open(recover = false) {
+  function focusChat() {
+    if (!chat.current || chat.current.closed) return false;
+    chat.current.focus();
+    return true;
+  }
+
+  async function open(recover = false, enable = false) {
     if (pending.current) return;
-    if (recover && chat.current && !chat.current.closed) { chat.current.focus(); return; }
+    if (recover && focusChat()) return;
     const tab = popup();
     if (recover && code) {
       if (tab) { tab.location.replace(readAlongLink(code)); chat.current = tab; }
@@ -82,6 +98,10 @@ export function useReadAlong(owner: string, book: string) {
     const operationId = saved && (!start || recover) ? saved.operationId : crypto.randomUUID();
     if (!recover) save({ operationId });
     try {
+      if (enable) {
+        await enableConnectorReader(owner);
+        if (mounted.current) setNeedsEnable(false);
+      }
       const session = await handoffCommand(owner, { operation: 'start', sourceId: book, operationId }, book);
       if (!current()) { tab?.close(); return; }
       const at = Date.parse(session.expiresAt) - HANDOFF_WINDOW_MS;
@@ -99,7 +119,12 @@ export function useReadAlong(owner: string, book: string) {
       if (tab) { tab.location.replace(readAlongLink(session.code)); chat.current = tab; }
     } catch (failure) {
       tab?.close();
-      if (mounted.current) setError(failure instanceof Error ? failure.message : 'Could not start sharing. Try again.');
+      const flagDenied = !recover && failure instanceof LemmaError && failure.code === 'auth' && failure.message === 'Reader unavailable' &&
+        await connectorReaderAllowed(owner).then(allowed => !allowed, () => false);
+      if (mounted.current) {
+        if (flagDenied) setNeedsEnable(true);
+        else setError(failure instanceof Error ? failure.message : 'Could not start sharing. Try again.');
+      }
     } finally {
       pending.current = false;
       if (mounted.current) setBusy(null);
@@ -115,10 +140,12 @@ export function useReadAlong(owner: string, book: string) {
     stopOperation.current = operation;
     try {
       const stopped = await handoffCommand(owner, { operation: 'stop', ...operation }, book);
-      await client.cancelQueries({ queryKey: handoffKey, exact: true });
+      await Promise.all([
+        client.cancelQueries({ queryKey: handoffKey, exact: true }),
+        client.cancelQueries({ queryKey: activityKey, exact: true }),
+      ]);
       client.setQueryData(handoffKey, stopped);
       if (mounted.current) setCode(undefined);
-      void client.invalidateQueries({ queryKey: activityKey });
       void refreshClaudePreparation(client);
     } catch (failure) {
       if (mounted.current) setError(failure instanceof Error ? failure.message : 'Could not stop sharing. Try again.');
@@ -145,7 +172,7 @@ export function useReadAlong(owner: string, book: string) {
   }
 
   return {
-    start: () => open(), openChat: () => open(true), stop, undo, undoing, busy, error,
+    start: () => open(), enableAndStart: () => open(false, true), openChat: () => open(true), focusChat, stop, undo, undoing, busy, error, needsEnable,
     handoff: status.data, phase, code, restoring: !!start && status.isPending,
     refreshError: status.isError, retry: () => { void status.refetch(); },
     attached: phase === 'listening' && !status.isError && busy !== 'stop',

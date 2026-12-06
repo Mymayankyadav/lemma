@@ -5,6 +5,7 @@ import { deviceSessionId, readDeviceSession } from '../../../data/deviceSession'
 import { supabasePublishableKey, supabaseUrl } from '../../../data/env';
 import { liveClient } from '../../../data/live/client';
 import type { ReaderCheck, ReaderFigure, ReaderMark, ReaderReceipt } from '../../../data/reader';
+import type { PreparationLayer, PreparationSection } from '../library/claudePreparation';
 import type { AskCommand, AskIntent, PassageTurn } from './model';
 
 export type HandoffState = 'waiting' | 'listening' | 'stopped' | 'expired';
@@ -109,15 +110,56 @@ export async function handoffCommand(owner: string, command: HandoffCommand, boo
   return result;
 }
 
-export async function readActivity(owner: string, book: string, startedAt: string, signal: AbortSignal) {
+export async function readActivity(owner: string, book: string, startedAt: string, expiresAt: string, signal: AbortSignal) {
   const { db, data } = await clientFor(owner);
   return data<ActivityRow[]>(await db.from('action_changes').select([
     'action_no', 'table_name', 'op', 'section:new->>section_id', 'previous_section:old->>section_id',
     'handoff:new->>handoff_id', 'layer:new->>layer', 'cleared:new->>cleared', 'turn_state:new->>state', 'page:new->anchor->>page',
     'actions!inner(created_at)',
   ].join(',')).eq('actions.user_id', owner).eq('actions.source', 'claude').eq('actions.tool', 'study')
-    .gte('actions.created_at', startedAt).is('actions.undone_by', null).is('actions.undoes', null)
+    .gte('actions.created_at', startedAt).lt('actions.created_at', expiresAt).is('actions.undone_by', null).is('actions.undoes', null)
     .in('table_name', ['reader_layers', 'reader_turns', 'reader_figures', 'reader_checks', 'reader_plans'])
     .or(`new->>source_id.eq.${book},old->>source_id.eq.${book}`)
     .order('action_no', { ascending: false }).order('seq').limit(60).abortSignal(signal));
+}
+
+export async function readPreparation(owner: string, book: string, signal: AbortSignal) {
+  const { db, data } = await clientFor(owner);
+  const page = 250;
+  const sections: PreparationSection[] = [], layers: PreparationLayer[] = [];
+  let moreSections = true, moreLayers = true;
+  for (let offset = 0; moreSections || moreLayers; offset += page) {
+    const [s, l] = await Promise.all([
+      moreSections ? db.from('reader_sections').select('id,parent_id,kind').eq('user_id', owner).eq('source_id', book)
+        .eq('active', true).order('ord').order('id').range(offset, offset + page - 1).abortSignal(signal)
+        .then(data<PreparationSection[]>) : [],
+      moreLayers ? db.from('reader_layers').select('section_id,layer').eq('user_id', owner).eq('source_id', book)
+        .eq('author', 'claude').eq('cleared', false).eq('stale', false).order('id').range(offset, offset + page - 1)
+        .abortSignal(signal).then(data<PreparationLayer[]>) : [],
+    ]);
+    sections.push(...s);
+    layers.push(...l);
+    moreSections = s.length === page;
+    moreLayers = l.length === page;
+  }
+  return { sections, layers };
+}
+
+export async function connectorReaderAllowed(owner: string) {
+  const { db, data } = await clientFor(owner);
+  const row = data<{ flags: Record<string, boolean> }>(await db.from('settings').select('flags').eq('user_id', owner).single());
+  return row.flags?.reader === true;
+}
+
+/** Called only by the account owner's explicit opt-in in the sharing dialog. */
+export async function enableConnectorReader(owner: string) {
+  const { db, data } = await clientFor(owner);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const row = data<{ flags: Record<string, boolean> }>(await db.from('settings').select('flags').eq('user_id', owner).single());
+    if (row.flags.reader === true) return;
+    const saved = data<{ flags: Record<string, boolean> } | null>(await db.from('settings').update({ flags: { ...row.flags, reader: true } })
+      .eq('user_id', owner).eq('flags', JSON.stringify(row.flags)).select('flags').maybeSingle());
+    if (saved?.flags.reader === true) return;
+  }
+  throw new LemmaError('conflict', 'Your settings changed. Try enabling Reader access again.');
 }

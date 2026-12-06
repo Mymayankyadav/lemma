@@ -43,6 +43,7 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
   const parsed = await article;
   const sections = bookRows(parsed.sections);
   const winding = sections.find(row => row.anchor === 'sec:winding')!;
+  const chapter = sections.find(row => row.kind === 'chapter')!;
   const example = sections.find(row => row.title === 'Reading the example')!;
   const cauchy = sections.find(row => row.anchor === 'sec:cauchy')!;
   const pdfSection = {
@@ -160,7 +161,10 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
           break;
         case 'sources': {
           const filename = isPdf ? 'sample.pdf' : 'reading-view.tex';
-          data = [{id: source, filename, storage_path: owner + '/' + filename, outline: [], has_text: !isPdf, projects: {slug: 'logic'}}];
+          data = [{id: source, user_id: owner, project_id: projectId, title: isPdf ? 'Topology notes' : 'Complex Analysis',
+            short: 'reader-fixture', status: 'ready', page_count: isPdf ? 3 : null, created_at: at,
+            filename, storage_path: owner + '/' + filename, outline: [], has_text: !isPdf,
+            projects: {id: projectId, slug: 'logic', title: 'Logic'}}];
           break;
         }
         case 'reader_sections':
@@ -196,7 +200,7 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
     });
   }
 
-  return {ids: sourceId, winding, cauchy, example, pdfSection, originalEquationBlock, positions, progress, install};
+  return {ids: sourceId, winding, cauchy, chapter, example, pdfSection, originalEquationBlock, positions, progress, install};
 }
 
 function fulfillRows(route: Route, data: unknown) {
