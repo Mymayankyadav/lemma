@@ -30,3 +30,21 @@ it('searches nested TeX and figure captions with stable block targets', () => {
   expect(originalSearchHits(book, originals, String.raw`\frac{x^2}{y}`).map(hit => hit.anchor)).toEqual(['equation']);
   expect(originalSearchHits(book, originals, 'punctured plane').map(hit => hit.anchor)).toEqual(['figure']);
 });
+
+it('normalizes known display and inline math without depending on the query syntax heuristic', () => {
+  const cases: ReaderBlock[] = [
+    {type: 'equation', id: 'display', tex: 'f ( {x} )'},
+    {type: 'paragraph', id: 'inline', content: [{type: 'text', text: 'Consider '}, {type: 'math', tex: 'f ( {x} )'}]},
+  ];
+  for (const block of cases) {
+    const [hit] = originalSearchHits(book, new Map([['section', {blocks: [block]}]]), 'f(x)');
+    expect(hit.anchor).toBe(block.id);
+    expect(hit.quote).toBe('f ( {x} )');
+  }
+  const paragraph: ReaderBlock = {type: 'paragraph', id: 'mixed', content: [
+    {type: 'text', text: 'A closed curve '}, {type: 'math', tex: String.raw`\gamma`}, {type: 'text', text: ' in the disk.'},
+  ]};
+  const [mixed] = originalSearchHits(book, new Map([['section', {blocks: [paragraph]}]]), String.raw`closed curve \gamma`);
+  expect(mixed.anchor).toBe('mixed');
+  expect(mixed.quote).toBe(String.raw`closed curve \gamma`);
+});

@@ -38,6 +38,10 @@ export function findMarkQuote(text: string, anchor: ReaderQuoteAnchor, preferred
   const exact = normalizeMarkText(anchor.exact);
   if (!exact) return {status: 'location'};
   const prefix = normalizeMarkText(anchor.prefix), suffix = normalizeMarkText(anchor.suffix);
+  const word = /[\p{L}\p{N}\p{M}_]/u;
+  const first = Array.from(exact)[0], last = Array.from(exact).at(-1)!;
+  const wordStart = word.test(first) && !word.test(Array.from(anchor.prefix.normalize('NFC')).at(-1) ?? '');
+  const wordEnd = word.test(last) && !word.test(Array.from(anchor.suffix.normalize('NFC'))[0] ?? '');
   let savedOffset = preferred?.localOffsets ? preferred.from : 0, count = 0;
   if (anchor.start !== undefined) {
     for (const character of text.slice(savedOffset)) {
@@ -48,6 +52,9 @@ export function findMarkQuote(text: string, anchor: ReaderQuoteAnchor, preferred
   let best = -1, bestScore = -1, ties = 0, atSavedOffset = -1, preferredAt = -1, preferredTies = 0;
   for (let at = text.indexOf(exact); at !== -1; at = text.indexOf(exact, at + 1)) {
     const after = at + exact.length;
+    const beforeCharacter = text.slice(Math.max(0, at - 2), at).match(/.$/u)?.[0] ?? '';
+    const afterCharacter = text.slice(after, after + 2).match(/^./u)?.[0] ?? '';
+    if (wordStart && word.test(beforeCharacter) || wordEnd && word.test(afterCharacter)) continue;
     const beforeText = text.slice(Math.max(0, at - prefix.length - 1), at).trimEnd();
     const afterText = text.slice(after, after + suffix.length + 1).trimStart();
     const score = matchingContext(beforeText, prefix, true) + matchingContext(afterText, suffix, false);

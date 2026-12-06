@@ -1,6 +1,6 @@
 import {useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject} from 'react';
 import {createPortal} from 'react-dom';
-import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
+import {skipToken, useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useNavigate} from 'react-router';
 import {Bookmark, Download, NotebookPen} from 'lucide-react';
 import {LemmaError} from '../../../data/api';
@@ -9,9 +9,11 @@ import type {ReaderColour, ReaderMark, ReaderMarkKind, ReaderQuoteAnchor} from '
 import ReaderDialog from '../read/ReaderDialog';
 import type {SectionContent} from '../shared/readingContent';
 import type {ReaderBook, ReadingLayer, ReadingSection, SectionIndex} from '../shared/readingModel';
-import {downloadMarks, filterMarks, markColours, markKinds, markLabel, markPath, marksMarkdown, type MarkStatus} from './markModel';
+import {downloadMarks, filterMarks, markColours, markKinds, markLabel, markPath, marksMarkdown, sameMarkAnchor, type MarkStatus} from './markModel';
 import {listBookMarks, marksOwner, proposeHighlightCard, saveReaderMark, type MarkCommand} from './markStore';
 import {resolveMarkLocation, resolveMarkSurfaces, type PdfMarkEvidence} from './markResolution';
+import {pdfMarkEvidenceKey} from './pdfMarkEvidence';
+import {usePdfMarkEvidence} from './usePdfMarkEvidence';
 import {currentMarkLocation, markSurfaceSelector, readMarkSurfaces, revealMarkRange, selectedMark, type MarkSurface, type SelectedMark} from './markSurfaces';
 import './readerMarks.css';
 
@@ -21,13 +23,14 @@ const highlightNames = [...markColours.map(colour => 'reader-mark-' + colour), '
 type Options = {
   book: ReaderBook;
   index: SectionIndex;
-  section: ReadingSection;
+  section?: ReadingSection;
   layer: ReadingLayer;
   page?: number;
   root: RefObject<HTMLElement | null>;
   targetMark?: string;
   content?: SectionContent;
   loadSection: (sectionId: string) => Promise<SectionContent>;
+  loadPdf?: () => Promise<string | null>;
 };
 
 type MarkLocation = {layer: ReadingLayer; anchor: ReaderQuoteAnchor};
@@ -45,11 +48,8 @@ export function useMarkSurfaces(root: Options['root'], page: number | undefined,
   const [surfaces, setSurfaces] = useState<MarkSurface[]>([]);
   const [selection, setSelection] = useState<SelectedMark | null>(null);
   const queryClient = useQueryClient();
-  const evidenceKey = useMemo(() => ['reader-pdf-mark-evidence', documentKey], [documentKey]);
-  const evidence = useSyncExternalStore(
-    listener => queryClient.getQueryCache().subscribe(listener),
-    () => queryClient.getQueryData<PdfMarkEvidence>(evidenceKey), () => undefined,
-  );
+  const evidenceKey = useMemo(() => pdfMarkEvidenceKey(documentKey), [documentKey]);
+  const {data: evidence} = useQuery<PdfMarkEvidence>({queryKey: evidenceKey, queryFn: skipToken});
   useLayoutEffect(() => {
     if (!root.current) return;
     const element = root.current;
@@ -136,10 +136,12 @@ export function useReaderMarks(options: Options) {
   const key = ['reader-marks', owner, book.id] as const;
   const query = useQuery({queryKey: key, queryFn: ({signal}) => listBookMarks(owner!, book.id, signal), enabled: !!owner});
   const rows = query.data ?? noMarks;
+  const documentKey = JSON.stringify([owner, book.id, book.structureVersion]);
   const {surfaces, selection, evidence} = useMarkSurfaces(root, page,
-    rows.some(mark => !!mark.anchor.exact && (mark.section_id === section.id || book.pdf && mark.layer === 'original')),
-    JSON.stringify([owner, book.id, book.structureVersion]));
-  const resolved = useMemo(() => resolveMarkSurfaces(rows, section.id, surfaces, content, book.pdf, {section, evidence}),
+    rows.some(mark => !!mark.anchor.exact && (mark.section_id === section?.id || book.pdf && mark.layer === 'original')),
+    documentKey);
+  const nativeQuery = usePdfMarkEvidence({owner, book, index: options.index, marks: rows, documentKey, evidence, loadPdf: options.loadPdf});
+  const resolved = useMemo(() => resolveMarkSurfaces(rows, section?.id ?? '', surfaces, content, book.pdf, {section, evidence}),
     [rows, section, surfaces, content, book.pdf, evidence]);
   usePaintMarks(rows, resolved, targetMark);
 
@@ -152,20 +154,20 @@ export function useReaderMarks(options: Options) {
   function location(): MarkLocation {
     if (selection?.anchor) return {layer: selection.surface.layer, anchor: selection.anchor};
     const current = surfaces.length || !root.current ? surfaces : readMarkSurfaces(root.current, page);
-    return {layer, anchor: currentMarkLocation(current, layer, page)};
+    return {layer, anchor: currentMarkLocation(current, layer, page, book.pdf)};
   }
 
   function statusFor(mark: ReaderMark, markContent?: SectionContent): MarkStatus {
     if (!options.index.byId.has(mark.section_id)) return 'missing';
     const visible = resolved.get(mark.id)?.status;
     if (visible === 'found') return visible;
-    const inferred = resolveMarkLocation(mark, mark.section_id === section.id ? content : markContent, book.pdf,
+    const inferred = resolveMarkLocation(mark, mark.section_id === section?.id ? content : markContent, book.pdf,
       options.index.byId.get(mark.section_id), evidence).status;
     return inferred === 'unverified' ? visible ?? inferred : inferred;
   }
 
   function pageFor(mark: ReaderMark, markContent?: SectionContent) {
-    return resolveMarkLocation(mark, mark.section_id === section.id ? content : markContent, book.pdf,
+    return resolveMarkLocation(mark, mark.section_id === section?.id ? content : markContent, book.pdf,
       options.index.byId.get(mark.section_id), evidence).page ??
       resolved.get(mark.id)?.page ?? mark.anchor.page;
   }
@@ -195,10 +197,11 @@ export function useReaderMarks(options: Options) {
   }
 
   async function create(draft: MarkDraft) {
+    if (!section) return false;
     const patch = {kind: draft.kind, section_id: section.id, layer: draft.layer, anchor: draft.anchor,
       colour: draft.colour ?? null, note: draft.note ?? null};
     const existing = patch.kind === 'bookmark' && rows.some(row => row.kind === 'bookmark' && row.section_id === patch.section_id &&
-      row.layer === patch.layer && JSON.stringify(row.anchor) === JSON.stringify(patch.anchor));
+      row.layer === patch.layer && sameMarkAnchor(row.anchor, patch.anchor));
     if (existing) {
       setNotice({message: 'Bookmark already saved.'});
       return true;
@@ -238,7 +241,7 @@ export function useReaderMarks(options: Options) {
   }
 
   const target = rows.find(row => row.id === targetMark);
-  return {...options, owner, rows, query, working, notice, selection, location, statusFor, pageFor, create, remove, makeCard,
+  return {...options, owner, rows, query, nativeQuery, working, notice, selection, location, statusFor, pageFor, create, remove, makeCard,
     targetStatus: target && statusFor(target), targetPage: book.pdf && target?.layer === 'original' ? pageFor(target) : undefined};
 }
 
@@ -303,7 +306,7 @@ export function MarksPanel({marks}: {marks: Marks}) {
   const [kind, setKind] = useState<ReaderMarkKind | ''>('');
   const [colour, setColour] = useState<ReaderColour | ''>('');
   const rows = filterMarks(marks.rows, kind, colour);
-  const sections = [...new Set(marks.rows.flatMap(mark => mark.anchor.exact && mark.section_id !== marks.section.id &&
+  const sections = [...new Set(marks.rows.flatMap(mark => mark.anchor.exact && mark.section_id !== marks.section?.id &&
     marks.index.byId.has(mark.section_id) ? [mark.section_id] : []))];
   const texts = useQueries({queries: sections.map(id => ({
     queryKey: ['reader-marks-text', marks.owner, marks.book.id, marks.book.structureVersion, id],
@@ -334,6 +337,9 @@ export function MarksPanel({marks}: {marks: Marks}) {
       }}><Download size={15} aria-hidden="true"/>Export Markdown</button>
     </div>
     <MarkNotice notice={marks.notice}/>
+    {marks.nativeQuery.isFetching && <p className="reader-support" role="status">Checking Original marks…</p>}
+    {marks.nativeQuery.isError && <div className="reader-message"><p role="status">Original marks could not be verified.</p>
+      <button type="button" className="reader-control" onClick={() => {void marks.nativeQuery.refetch();}}>Try again</button></div>}
     {marks.query.isPending ? <p className="reader-support" role="status">Loading marks…</p> : null}
     {marks.query.isError && <div className="reader-message">
       <p role="status">Marks could not be loaded.</p>

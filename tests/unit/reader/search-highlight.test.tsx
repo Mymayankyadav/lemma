@@ -83,3 +83,25 @@ it('makes a match hidden in raw Markdown available in a highlighted source excer
   expect(found.inline).toBe(true);
   expect(found.element.querySelector('mark')?.textContent).toBe('hilbert-space');
 });
+
+it('highlights a source phrase spanning prose and inline TeX', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section" data-reader-mark-layer="original"><h1>Winding</h1>' +
+    '<div data-reader-anchor="mixed"><p>A closed curve <span class="lemma-math"><annotation encoding="application/x-tex">\\gamma</annotation></span> in the disk.</p></div></article>';
+  const found = findReaderSearchMatch(root, {hit: {...hit, kind: 'section', layer: 'original', anchor: 'mixed'}, query: String.raw`closed curve \gamma`})!;
+  const paragraph = root.querySelector('p')!;
+  expect(found.element).toBe(root.querySelector('[data-reader-anchor="mixed"]'));
+  expect(found.ranges).toHaveLength(1);
+  expect(found.ranges[0].startContainer).toBe(paragraph.firstChild);
+  expect(found.ranges[0].startOffset).toBe(2);
+  expect(found.ranges[0].endContainer).toBe(paragraph);
+  expect(found.ranges[0].endOffset).toBe(2);
+});
+
+it('normalizes a known formula when the typed query contains no TeX command or operator', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section" data-reader-mark-layer="original"><h1>Functions</h1>' +
+    '<div data-reader-anchor="equation"><span class="lemma-math"><annotation encoding="application/x-tex">f ( {x} )</annotation></span></div></article>';
+  const found = findReaderSearchMatch(root, {hit: {...hit, kind: 'section', layer: 'original', anchor: 'equation'}, query: 'f(x)'})!;
+  expect(found.element).toBe(root.querySelector('.lemma-math'));
+});

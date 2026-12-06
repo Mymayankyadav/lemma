@@ -1,7 +1,7 @@
 import {expect, it} from 'vitest';
 import type {ReaderMark} from '../../../src/data/reader';
 import {findMarkQuote, normalizeMarkText, quoteAnchor} from '../../../src/features/reader/tools/markAnchors';
-import {filterMarks, layerMarkStatus, markPath, marksMarkdown, resolveLayerMark} from '../../../src/features/reader/tools/markModel';
+import {filterMarks, layerMarkStatus, markPath, marksMarkdown, resolveLayerMark, sameMarkAnchor} from '../../../src/features/reader/tools/markModel';
 import {indexMarkSurface, readMarkSurfaces, selectedMark, surfaceQuoteRange} from '../../../src/features/reader/tools/markSurfaces';
 import type {SectionContent} from '../../../src/features/reader/shared/readingContent';
 import {indexSections, type ReaderBook, type ReadingSection} from '../../../src/features/reader/shared/readingModel';
@@ -31,6 +31,24 @@ it('keeps a unique quote through a context rewrite and reports withdrawn or indi
   expect(findMarkQuote('Opening replaced theorem. Next paragraph.', anchor)).toEqual({status: 'missing'});
   expect(findMarkQuote('selected theorem or selected theorem', anchor)).toEqual({status: 'ambiguous'});
   expect(findMarkQuote('', {exact: '', prefix: '', suffix: '', page: 2})).toEqual({status: 'location'});
+});
+
+it('does not move a whole-word quote inside another word but preserves intentional partial selections', () => {
+  const original = 'A finite set is compact.';
+  const start = original.indexOf('set');
+  const anchor = quoteAnchor(original, start, start + 3);
+  expect(findMarkQuote('A subset of a compact space can be open.', anchor)).toEqual({status: 'missing'});
+  expect(findMarkQuote('A setup is different.', anchor)).toEqual({status: 'missing'});
+  expect(findMarkQuote('The set remains.', anchor)).toEqual({status: 'found', from: 4, to: 7});
+  expect(findMarkQuote('A subset remains.', quoteAnchor('A subset is useful.', 5, 8))).toEqual({status: 'found', from: 5, to: 8});
+  expect(findMarkQuote('A setup remains.', quoteAnchor('A setup routine.', 2, 5))).toEqual({status: 'found', from: 2, to: 5});
+});
+
+it('recognizes the same bookmark after PostgreSQL JSONB reorders its quote fields', () => {
+  const anchor = quoteAnchor('Some text continues', 0, 9);
+  const returned = JSON.parse('{"end":9,"exact":"Some text","start":0,"prefix":"","suffix":" continues"}');
+  expect(sameMarkAnchor(anchor, returned)).toBe(true);
+  expect(sameMarkAnchor(anchor, {...returned, page: 3})).toBe(false);
 });
 
 it('maps a cross-node selection to its normalized quote and back without changing inline markup', () => {

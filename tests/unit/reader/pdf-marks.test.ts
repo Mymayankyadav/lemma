@@ -5,7 +5,7 @@ import type {ReadingSection} from '../../../src/features/reader/shared/readingMo
 import {quoteAnchor} from '../../../src/features/reader/tools/markAnchors';
 import {resolveLayerMark} from '../../../src/features/reader/tools/markModel';
 import {resolveMarkLocation, resolveMarkSurfaces, resolvePdfMark} from '../../../src/features/reader/tools/markResolution';
-import {indexMarkSurface, selectedMark} from '../../../src/features/reader/tools/markSurfaces';
+import {currentMarkLocation, indexMarkSurface, selectedMark} from '../../../src/features/reader/tools/markSurfaces';
 
 const mark: ReaderMark = {id: 'mark', source_id: 'book', section_id: 'section', layer: 'original',
   kind: 'highlight', colour: 'blue', note: null, version: 1, anchor: {exact: '', prefix: '', suffix: ''}};
@@ -119,4 +119,40 @@ it('requires complete native coverage before relocating a PDF-only quotation to 
   expect(resolvePdfMark(selected, {pageCount: 3, pages}, {pageFrom: 2, pageTo: 3})).toEqual({status: 'found', page: 3});
   pages.set(2, text);
   expect(resolvePdfMark(selected, {pageCount: 3, pages}, {pageFrom: 2, pageTo: 3})).toEqual({status: 'found', page: 2});
+});
+
+it('keeps a newly selected native page ahead of an incomplete transcription on another page', () => {
+  const text = 'A proof uses a finite subcover. More follows.';
+  const from = text.indexOf('finite subcover');
+  const selected = {...mark, anchor: quoteAnchor(text, from, from + 'finite subcover'.length, 2)};
+  const transcribed = content([[2, 'The transcript omitted that line.'], [3, 'We also use a finite subcover here.']]);
+  const found = resolveMarkSurfaces([selected], 'section', [nativePage(2, text)], transcribed, true).get(mark.id)!;
+  expect(found.status).toBe('found');
+  expect(found.page).toBe(2);
+  expect(found.ranges).toHaveLength(1);
+  expect(resolveMarkLocation(selected, transcribed, true)).toEqual({status: 'unverified', page: 2});
+  expect(resolveMarkLocation(selected, transcribed, true, undefined, {pageCount: 3, pages: new Map([[2, text]])}))
+    .toEqual({status: 'found', page: 2});
+});
+
+it('bookmarks the displayed physical page without a selection and can use its OCR when native text is blank', () => {
+  const heading = document.createElement('article'); heading.innerHTML = '<h1>Compactness</h1>';
+  const title = indexMarkSurface(heading, 'original');
+  const third = nativePage(3, 'The proof on page three.');
+  expect(currentMarkLocation([title, third], 'original', 3)).toEqual(quoteAnchor(third.text, 0, third.text.length, 3));
+  expect(currentMarkLocation([title, third], 'original', 4, true).page).toBe(3);
+  expect(currentMarkLocation([title], 'original', 3, true)).toEqual({exact: '', prefix: '', suffix: '', page: 3});
+  const transcribed = document.createElement('div'); transcribed.innerHTML = '<p data-reader-mark-page="3">The OCR proof.</p>';
+  const ocr = currentMarkLocation([title, nativePage(3, ''), indexMarkSurface(transcribed, 'original')], 'original', 3, true);
+  expect(ocr.exact).toBe('The OCR proof.');
+  expect(ocr.page).toBe(3);
+});
+
+it('does not treat a synthetic title as proof that a removed native PDF quote is still present', () => {
+  const selected = {...mark, anchor: quoteAnchor('Compactness', 0, 11, 1)};
+  const section: ReadingSection = {id: 'section', parentId: null, ord: 0, kind: 'section', title: 'Compactness', minutes: {}};
+  const replaced = content([[1, 'The rewritten proof.']]);
+  const evidence = {pageCount: 1, pages: new Map([[1, 'The rewritten proof.']])};
+  expect(resolveMarkLocation(selected, replaced, true, section, evidence).status).toBe('missing');
+  expect(resolveMarkLocation({...selected, anchor: {...selected.anchor, page: undefined}}, replaced, true, section, evidence).status).toBe('found');
 });

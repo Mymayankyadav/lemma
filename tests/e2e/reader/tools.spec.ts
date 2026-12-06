@@ -227,6 +227,11 @@ for (const layout of layouts) test.describe(layout.name, () => {
 
     await page.reload();
     await expect.poll(() => page.evaluate(() => CSS.highlights.get('reader-mark-blue')?.size ?? 0)).toBeGreaterThan(0);
+    await selectQuote(page);
+    await press(selected.getByRole('button', {name: 'Bookmark', exact: true}));
+    await expect(reading(page).getByText('Bookmark already saved.', {exact: true})).toBeVisible();
+    expect([...fixture.marks.values()].filter(mark => mark.kind === 'bookmark')).toHaveLength(1);
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
     await press(page.getByRole('button', {name: 'Marks', exact: true}));
     const marks = page.getByRole('dialog', {name: 'Marks'});
     await expect(marks.getByText(noteText, {exact: true})).toBeVisible();
@@ -246,5 +251,72 @@ for (const layout of layouts) test.describe(layout.name, () => {
     const proposal = [...fixture.proposals.values()][0];
     await expect(page).toHaveURL(new RegExp('/proposals\\?tab=cards&card=' + proposal.id));
     await expect(page.getByRole('article', {name: /Proposed card/})).toContainText(selectedQuote);
+  });
+
+  test('bookmarks and notes the displayed PDF page without a text selection', async ({page}) => {
+    const fixture = await readerFixture();
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
+    await expect(page.getByRole('img', {name: 'Original PDF page 2'})).toBeVisible();
+    await press(page.getByRole('button', {name: 'Next page', exact: true}));
+    await expect(page.getByRole('img', {name: 'Original PDF page 3'})).toBeVisible();
+    await press(reading(page).getByRole('button', {name: 'Bookmark', exact: true}));
+    await expect.poll(() => [...fixture.marks.values()].find(mark => mark.kind === 'bookmark')?.anchor.page).toBe(3);
+    await press(reading(page).getByRole('button', {name: 'Add note', exact: true}));
+    const note = page.getByRole('dialog', {name: 'Add note'});
+    await note.getByRole('textbox', {name: 'Note', exact: true}).fill('Return to page three.');
+    await press(note.getByRole('button', {name: 'Save note', exact: true}));
+    await expect.poll(() => [...fixture.marks.values()].find(mark => mark.kind === 'note')?.anchor.page).toBe(3);
+    await press(page.getByRole('button', {name: 'Marks', exact: true}));
+    const marks = page.getByRole('dialog', {name: 'Marks'});
+    await expect(marks.locator('.reader-mark-label')).toHaveText([/Bookmark.*p\. 3/, /Note.*p\. 3/]);
+    await press(marks.getByRole('link').first());
+    await expect(page.getByRole('img', {name: 'Original PDF page 3'})).toBeVisible();
+  });
+
+  test('flags a removed PDF quote without visiting every page in its section', async ({page}) => {
+    const fixture = await readerFixture({textbookTools: true});
+    const id = '88888888-8888-4888-8888-000000000380';
+    fixture.marks.set(id, {id, source_id: fixture.ids.pdf, section_id: fixture.pdfSection.id,
+      layer: 'original', kind: 'highlight', colour: 'yellow', note: null, version: 1,
+      anchor: {exact: 'This native quotation was removed.', prefix: '', suffix: '', page: 2}});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
+    await press(page.getByRole('button', {name: 'Marks', exact: true}));
+    const marks = page.getByRole('dialog', {name: 'Marks'});
+    await expect(marks.getByText('Quote no longer found.', {exact: true})).toBeVisible();
+    await expect(marks.locator('.reader-mark-list li')).toHaveAttribute('data-reader-mark-status', 'missing');
+    await press(page.getByRole('button', {name: 'Close marks'}));
+    if (!layout.touch) await expect(page.getByRole('img', {name: 'Original PDF page 2'})).toBeVisible();
+    expect(fixture.positions.get(fixture.ids.pdf)?.anchor?.page ?? 2).toBe(2);
+  });
+
+  test('keeps detached book marks accessible and exportable after retiring the last section', async ({page}) => {
+    const fixture = await readerFixture({textbookTools: true});
+    const id = '88888888-8888-4888-8888-000000000381';
+    fixture.marks.set(id, {id, source_id: fixture.ids.latex, section_id: fixture.winding.id,
+      layer: 'explained', kind: 'note', colour: null, note: 'Keep this observation.', version: 1,
+      anchor: {exact: 'The saved quotation.', prefix: '', suffix: ''}});
+    fixture.retireSections([fixture.winding.id]);
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id));
+    await expect(page.getByText('This section is no longer in the book.', {exact: true})).toBeVisible();
+    await press(page.getByRole('button', {name: 'Marks', exact: true}));
+    await expect(page.getByRole('dialog', {name: 'Marks'}).getByText('Keep this observation.', {exact: true})).toBeVisible();
+    fixture.retireSections();
+    await page.reload();
+    await expect(page.getByText('This book has no reading sections yet.', {exact: true})).toBeVisible();
+    await press(page.getByRole('button', {name: 'Marks', exact: true}));
+    const marks = page.getByRole('dialog', {name: 'Marks'});
+    await expect(marks.getByText('Section no longer available.', {exact: true})).toBeVisible();
+    await expect(marks.getByText('Keep this observation.', {exact: true})).toBeVisible();
+    const downloaded = page.waitForEvent('download');
+    await press(marks.getByRole('button', {name: 'Export Markdown', exact: true}));
+    const markdown = await readFile((await (await downloaded).path())!, 'utf8');
+    expect(markdown).toContain('The saved quotation.');
+    expect(markdown).toContain('Keep this observation.');
+    await press(marks.getByRole('button', {name: 'Remove note', exact: true}));
+    await expect.poll(() => fixture.marks.size).toBe(0);
+    expect(fixture.positions.get(fixture.ids.latex)?.version).toBe(1);
   });
 });

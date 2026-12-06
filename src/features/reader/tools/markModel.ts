@@ -1,4 +1,4 @@
-import type {ReaderColour, ReaderMark, ReaderMarkKind} from '../../../data/reader';
+import type {ReaderColour, ReaderMark, ReaderMarkKind, ReaderQuoteAnchor} from '../../../data/reader';
 import type {ReaderBlock, ReaderInline} from '../../../reader/doc';
 import type {SectionContent} from '../shared/readingContent';
 import {LAYER_TITLE, sectionPath, type ReaderBook, type SectionIndex} from '../shared/readingModel';
@@ -6,6 +6,11 @@ import {findMarkQuote, normalizeMarkText} from './markAnchors';
 
 export const markColours = ['yellow', 'pink', 'green', 'blue'] as const satisfies readonly ReaderColour[];
 export const markKinds = {highlight: 'Highlight', bookmark: 'Bookmark', note: 'Note'} satisfies Record<ReaderMarkKind, string>;
+
+export function sameMarkAnchor(left: ReaderQuoteAnchor, right: ReaderQuoteAnchor) {
+  return left.exact === right.exact && left.prefix === right.prefix && left.suffix === right.suffix &&
+    left.start === right.start && left.end === right.end && left.page === right.page;
+}
 
 function mathText(markup: string) {
   return new DOMParser().parseFromString(markup, 'text/html').body.textContent ?? '';
@@ -52,7 +57,7 @@ export function resolveLayerMark(mark: ReaderMark, content: SectionContent | und
   if (!mark.anchor.exact) return {status: 'location', page: mark.anchor.page};
   if (!content) return {status: 'unverified'};
   let blocks = content[mark.layer]?.blocks ?? [];
-  if (mark.layer === 'original' && title && (pdf || blocks[0]?.type !== 'heading')) {
+  if (mark.layer === 'original' && title && (!pdf || mark.anchor.page === undefined) && (pdf || blocks[0]?.type !== 'heading')) {
     // A displayed title is not evidence that a native PDF quote moved pages.
     const heading: ReaderBlock = {type: 'heading', id: 'reader-title', level: 1, content: [{type: 'text', text: title}]};
     blocks = [heading, ...blocks.slice(blocks[0]?.type === 'heading' ? 1 : 0)];

@@ -198,7 +198,7 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
           if (p.expectedVersion !== version) return conflict(p.operationId, version);
           if (p.operation === 'delete') marks.delete(id);
           else marks.set(id, {colour: null, note: null, ...previous, ...p.patch, id, source_id: p.target.source_id, version: version + 1});
-          return receiptFor(p.operationId, id, version + 1);
+          return receiptFor(p.operationId, id, p.operation === 'delete' ? version : version + 1);
         }
         const isPosition = p.resource === 'reader_positions';
         if (!isPosition && p.resource !== 'reader_progress') return route.fulfill({status: 400, json: {message: 'Unexpected fixture command'}});
@@ -230,7 +230,8 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
         case 'reader_books':
           data = (eq('source_id') ? [source] : [sourceId.latex, sourceId.pdf]).map(id => ({
             source_id: id, project_id: projectId, title: id === sourceId.pdf ? 'Topology notes' : 'Complex Analysis',
-            page_count: id === sourceId.pdf ? 3 : null, structure_version: 1,
+            page_count: id === sourceId.pdf ? 3 : null,
+            structure_version: id === sourceId.pdf ? pdfSection.structure_version : Math.max(1, ...sections.map(row => row.structure_version)),
           }));
           break;
         case 'sources': {
@@ -246,7 +247,8 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
           ] : [];
           break;
         case 'reader_sections':
-          data = (isPdf ? [pdfSection] : sections).filter(row => !eq('id') || row.id === eq('id'));
+          data = (isPdf ? [pdfSection] : sections).filter(row => (!eq('id') || row.id === eq('id')) &&
+            (eq('active') === undefined || row.active === (eq('active') === 'true')));
           break;
         case 'reader_layers':
           data = sectionId === winding.id ? [explained] : [];
@@ -264,7 +266,9 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
             (!sectionId || row.section_id === sectionId) && (!eq('layer') || row.layer === eq('layer')));
           break;
         case 'reader_marks':
-          data = [...marks.values()].filter(row => row.source_id === source && (!eq('id') || row.id === eq('id')));
+          data = [...marks.values()].filter(row => row.source_id === source && (!eq('id') || row.id === eq('id'))).map(row => ({
+            ...row, anchor: Object.fromEntries(Object.entries(row.anchor).sort(([a], [b]) => a.length - b.length || a.localeCompare(b))),
+          }));
           break;
         case 'proposals':
           data = [...proposals.values()].filter(row => !eq('id') || row.id === eq('id'));
@@ -287,7 +291,12 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
     });
   }
 
-  return {ids: sourceId, winding, cauchy, example, storedTheorem, pdfSection, originalEquationBlock, positions, progress, marks, searches, proposals, install};
+  function retireSections(ids?: string[]) {
+    const version = Math.max(1, ...sections.map(row => row.structure_version)) + 1;
+    for (const row of sections) if (!ids || ids.includes(row.id)) {row.active = false; row.structure_version = version;}
+  }
+  return {ids: sourceId, winding, cauchy, example, storedTheorem, pdfSection, originalEquationBlock,
+    positions, progress, marks, searches, proposals, retireSections, install};
 }
 
 function fulfillRows(route: Route, data: unknown) {

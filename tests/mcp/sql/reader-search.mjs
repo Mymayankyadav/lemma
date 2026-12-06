@@ -5,7 +5,7 @@ const f = await openReaderDb(process.env.N191_POSTGRES_URL);
 try {
   const owner = await f.student('reader-search-owner');
   const other = await f.student('reader-search-other');
-  await assert.rejects(f.source(owner.owner, owner.project, 'Reader search second book'), {code: '22001'});
+  await assert.rejects(f.source(owner.owner, owner.project, 'Reader search second book'), {code: '23514'});
   const second = await f.source(owner.owner, owner.project, 'Search second book');
   const contextBody = 'Read [the theorem](https://example.invalid/hilbert-space).\n\n' +
     'A boundless region appears at first.\n\nThe bound holds and continuity follows.';

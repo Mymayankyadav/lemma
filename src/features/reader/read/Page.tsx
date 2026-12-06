@@ -1,4 +1,4 @@
-import {useCallback, useMemo, useState} from 'react';
+import {useCallback, useMemo, useState, type ReactNode} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Link, useLocation, useParams} from 'react-router';
 import {authOwner} from '../../../data/authBoundary';
@@ -10,12 +10,14 @@ import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import ReaderFrame from './ReaderFrame';
 import ReadingView from './ReadingView';
 import type {ReaderSearchFocus} from '../tools/search';
+import BookMarksAccess from '../tools/BookMarksAccess';
 
-function Empty({message, onRetry}: {message: string; onRetry?: () => void}) {
+function Empty({message, onRetry, children}: {message: string; onRetry?: () => void; children?: ReactNode}) {
   return <div className="reader-empty">
     <h1>Reader</h1>
     <p role="status">{message}</p>
     {onRetry && <button type="button" className="reader-control" onClick={onRetry}>Try again</button>}
+    {children}
     <Link to="/projects">Back to Paths</Link>
   </div>;
 }
@@ -35,7 +37,7 @@ export default function Page() {
   return <ReaderFrame>{demo ? <Empty message="Open your signed-in library to read a book."/> : bookQuery.isError && !book ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
     bookQuery.isPending ? <Empty message="Opening book…"/> :
     !book ? <Empty message="Book unavailable."/> :
-    !book.sections.length ? <Empty message="This book has no reading sections yet."/> :
+    !book.sections.length ? <Empty message="This book has no reading sections yet."><BookMarksAccess book={book}/></Empty> :
     <Visit key={location.key} entry={location.key} book={book} index={index} sectionId={sectionId} query={query}
       focus={(location.state as {readerFocus?: 'layer' | 'heading'} | null)?.readerFocus}
       searchFocus={(location.state as {readerSearch?: ReaderSearchFocus} | null)?.readerSearch}
@@ -90,7 +92,7 @@ function Visit({book, entry, index, sectionId, query, focus, searchFocus, bookKe
     const progress = await liveReader.saveProgress(book.id, change);
     queryClient.setQueryData<ReaderBook | null>(bookKey, old => updateBookProgress(old, progress));
   }
-  if (!section) return <Empty message="This section is no longer in the book."/>;
+  if (!section) return <Empty message="This section is no longer in the book."><BookMarksAccess book={book}/></Empty>;
   return <ReadingView book={book} index={index} section={section} layer={visit.layer} content={content.data}
     restore={visit.restore} target={visit.anchor} page={visit.page} openPdf={visit.openPdf} focus={focus}
     searchFocus={searchFocus} mark={query.get('mark') ?? undefined}

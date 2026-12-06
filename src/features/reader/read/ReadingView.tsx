@@ -95,7 +95,7 @@ export default function ReadingView(props: Props) {
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
   const marks = useReaderMarks({book, index, section, layer, page, root: session.root, targetMark: props.mark,
-    content, loadSection: props.loadSection});
+    content, loadSection: props.loadSection, loadPdf});
   useLayoutEffect(() => {
     if (marks.targetPage) setPage(marks.targetPage);
   }, [marks.targetPage]);
@@ -238,7 +238,7 @@ export default function ReadingView(props: Props) {
           <header className="reader-section-heading">
             {metadata && <p data-reader-mark-ignore="">{metadata}</p>}
             <h1 id="reader-section-title" tabIndex={-1} ref={headingRef} data-reader-anchor={layer === 'original' ? heading?.id : undefined}
-              data-reader-mark-page={layer === 'original' ? heading?.page : undefined}>
+              data-reader-mark-page={layer === 'original' && !book.pdf ? heading?.page : undefined}>
               {heading && content && !book.pdf ? <ReadingHeading book={book.id} content={content.original}
                 references={content.references} onReference={openReference}/> : section.title}
             </h1>

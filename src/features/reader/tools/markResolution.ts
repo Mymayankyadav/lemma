@@ -19,7 +19,12 @@ export function resolvePdfMark(mark: ReaderMark, evidence?: PdfMarkEvidence, sec
   let text = '';
   const spans: {page: number; from: number; to: number}[] = [];
   for (let page = from; page <= to; page++) {
-    if (!pages.has(page)) return;
+    if (!pages.has(page)) {
+      const savedText = pages.get(mark.anchor.page);
+      if (savedText === undefined) return;
+      const local = findMarkQuote(normalizeMarkText(savedText), mark.anchor);
+      return local.status === 'found' ? {status: 'found', page: mark.anchor.page} : undefined;
+    }
     if (text) text += ' ';
     const start = text.length;
     text += normalizeMarkText(pages.get(page)!);
@@ -40,6 +45,8 @@ export function resolveMarkLocation(
   // A quote selected in the transcription may never have appeared verbatim in
   // native text. Either source can confirm it; absence needs both sources.
   if (native?.status === 'found') return native;
+  if (pdf && mark.layer === 'original' && mark.anchor.page && inferred.page !== undefined &&
+      inferred.page !== mark.anchor.page && !native) return {status: 'unverified' as const, page: mark.anchor.page};
   return inferred.status === 'unverified' && native && (native.status !== 'missing' || content) ? native : inferred;
 }
 

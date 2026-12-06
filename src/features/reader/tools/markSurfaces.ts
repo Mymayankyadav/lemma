@@ -206,21 +206,27 @@ function elementFor(node: Node) {
   return node instanceof Element ? node : node.parentElement;
 }
 
-export function currentMarkLocation(surfaces: MarkSurface[], layer: ReaderLayer, page?: number): ReaderQuoteAnchor {
-  const surface = surfaces.find(item => item.layer === layer && item.text);
-  if (!surface) {
-    return layer === 'original' && page
-      ? {exact: '', prefix: '', suffix: '', page}
+export function currentMarkLocation(surfaces: MarkSurface[], layer: ReaderLayer, page?: number, pdf = false): ReaderQuoteAnchor {
+  const native = surfaces.filter(item => item.layer === layer && item.page);
+  const displayed = native.find(item => item.page === page) ?? native[0];
+  const physical = layer === 'original' && (pdf || native.length) ? displayed?.page ?? page : undefined;
+  const surface = physical ? native.find(item => item.page === physical && item.text) ??
+    surfaces.find(item => item.layer === layer && item.text && surfacePageBounds(item, physical)) :
+    surfaces.find(item => item.layer === layer && item.text);
+  if (!surface?.text) {
+    return layer === 'original' && (physical ?? page)
+      ? {exact: '', prefix: '', suffix: '', page: physical ?? page}
       : {exact: '', prefix: '', suffix: '', start: 0, end: 0};
   }
   const {runs, element, text} = surface;
+  const bounds = physical && surfacePageBounds(surface, physical);
   const scroller = element.closest('.reader-section-scroll, .reader-original-pane, dialog');
   const blocks = [...element.querySelectorAll('.reader-block, p, summary')];
   const top = scroller?.getBoundingClientRect().top ?? 0;
   const visible = blocks.find(item => item.getBoundingClientRect().bottom > top);
-  const run = visible && runs.find(part => visible.contains(part.before.node) && part.value !== ' ');
-  const from = run ? run.start : 0;
-  const excerpt = Array.from(text.slice(from, from + 160)).slice(0, 80).join('').trimEnd();
+  const run = visible && runs.find(part => visible.contains(part.before.node) && part.value !== ' ' && (!physical || part.page === physical));
+  const from = run ? run.start : bounds ? bounds.from : 0;
+  const excerpt = Array.from(text.slice(from, Math.min(from + 160, bounds ? bounds.to : text.length))).slice(0, 80).join('').trimEnd();
   const to = from + excerpt.length;
   return surfaceAnchor(surface, from, to);
 }
