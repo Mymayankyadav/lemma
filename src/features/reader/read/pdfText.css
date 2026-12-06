@@ -1,0 +1,63 @@
+.reader-pdf-mount {
+  min-width: 0;
+}
+.reader-pdf-page {
+  position: relative;
+  margin-inline: auto;
+  background: white;
+  box-shadow: var(--v7-shadow-1);
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+}
+.reader-pdf-page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* pdf.js supplies the positioned spans and scale variables for its selectable text. */
+.reader-pdf-page .textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  text-align: initial;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  color-scheme: only light;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+}
+.reader-pdf-page .textLayer :is(span, br) {
+  position: absolute;
+  white-space: pre;
+  color: transparent;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  transform-origin: 0 0;
+}
+.reader-pdf-page .textLayer > :not(.markedContent),
+.reader-pdf-page .textLayer .markedContent span:not(.markedContent) {
+  font-size: calc(var(--text-scale-factor) * var(--font-height, 0));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size)));
+}
+.reader-pdf-page .textLayer .markedContent {
+  display: contents;
+}
+.reader-pdf-page .textLayer ::selection {
+  background: rgb(108 140 230 / 38%);
+  color: transparent;
+}
+.reader-pdf-page .textLayer[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.reader-pdf-page .textLayer[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.reader-pdf-page .textLayer[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
