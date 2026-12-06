@@ -133,6 +133,44 @@ test('first Read from a Path structures an existing source', async ({ page }) =>
   await expect(preparation.getByText('Structure found', { exact: true })).toBeVisible();
 });
 
+for (const recovery of ['the next poll', 'Try again'] as const) {
+  test(`prepares an opened source after its upload finishes via ${recovery}`, async ({ page }) => {
+    const { owner, projectId, payload } = await prepareLiveTutor(page);
+    await page.clock.install();
+    const project = { id: projectId, slug: 'logic', title: 'Logic', status: 'active', system: false };
+    const source = { id: '59340000-0000-4000-8000-000000000001', user_id: owner, project_id: projectId,
+      title: 'Queued book', filename: 'queued.pdf', short: 'queued', status: 'extracting', page_count: 1,
+      has_text: true, outline: [], projects: project, created_at: '2026-12-06T00:00:00Z' };
+    payload['rpc/project_summaries'] = [project];
+    payload.sources = [source];
+    payload.source_pages = [{ page: 1, label: '1', body: 'Chapter 1 Foundations\n\nThe finished upload has text.' }];
+    const prepared: string[] = [];
+    await page.route('**/rest/v1/**', async route => {
+      const request = route.request(), key = new URL(request.url()).pathname.replace('/rest/v1/', '');
+      if (key === 'rpc/reader_command') {
+        const { p } = request.postDataJSON();
+        prepared.push(p.target.source_id);
+        payload.reader_sections = p.patch.sections.map((row: object) => ({ ...row, source_id: source.id }));
+        payload.reader_books = [{ source_id: source.id, structure_version: 1 }];
+        return route.fulfill({ json: { status: 'ok', actionNo: 1, changed: p.patch.sections } });
+      }
+      return route.fulfill({ json: liveTutorFixtureResponse(payload, key, request.headers().accept) });
+    });
+
+    await page.goto(`./?demo=0&flags=${flags}#/read?book=${source.id}`);
+    const importStatus = page.getByRole('article', { name: 'Import status' });
+    await expect(importStatus.getByRole('alert')).toContainText('The source upload hasn’t completed.');
+    expect(prepared).toHaveLength(0);
+    source.status = 'ready';
+    if (recovery === 'Try again') await importStatus.getByRole('button', { name: 'Try again' }).click();
+    else await page.clock.fastForward(8_001);
+
+    const book = page.getByRole('article', { name: 'Queued book preparation' });
+    await expect(book.getByText('Foundations', { exact: true })).toBeVisible();
+    expect(prepared).toEqual([source.id]);
+  });
+}
+
 test('uploads an EPUB original to the private PDF bucket and prepares its chapters', async ({ page }) => {
   const { owner, projectId, payload } = await prepareLiveTutor(page);
   const project = { id: projectId, slug: 'logic', title: 'Logic', status: 'active', system: false };

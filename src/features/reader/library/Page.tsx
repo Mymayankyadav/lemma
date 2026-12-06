@@ -98,7 +98,7 @@ function ReaderLibrary() {
     if (!active || inFlight.current) return;
     const scanChanged = active.scanPageCount !== null && transcribed > active.scanPageCount;
     if (active.sections.length && !scanChanged) return;
-    const key = `${requested}/${transcribed}`;
+    const key = `${requested}/${active.source.status}/${transcribed}`;
     if (key === attemptedBook.current) return;
     attemptedBook.current = key;
     void run(update => prepareExisting(active.source, update), active.source.title, undefined, active.source);

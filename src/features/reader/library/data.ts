@@ -164,10 +164,13 @@ async function sourcePages(source: LibrarySource): Promise<IndexedPages> {
   return { pages, transcribedPages, outline: source.outline, pageCount: source.pageCount ?? 0, hasText: pages.some(page => !!page.body.trim()) };
 }
 
-export async function prepareExisting(source: LibrarySource, update: Update): Promise<Result> {
+export async function prepareExisting(initialSource: LibrarySource, update: Update): Promise<Result> {
   online();
-  if (source.status !== 'ready') throw new LemmaError('conflict', 'The source upload hasn’t completed. Check it under Sources on its Path.');
   const generation = authGeneration();
+  // A retry can hold the source snapshot from when its upload was still in progress.
+  const source = initialSource.status !== 'ready' && getMode() === 'live' ? await liveSource(initialSource.id) : initialSource;
+  verifyAccount(generation);
+  if (source.status !== 'ready') throw new LemmaError('conflict', 'The source upload hasn’t completed. Check it under Sources on its Path.');
   update('reading', source.title);
   const kind = bookKind(source);
   const storedPdfPages = source.pageCount !== null && sourceUploadKind(source) === 'pdf';
