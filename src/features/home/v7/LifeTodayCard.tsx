@@ -23,7 +23,8 @@ export function LifeTodayCard({life, money, zone}: {
         const Icon = icons[row.kind];
         const event = (row.kind === 'seminar' || row.kind === 'deadline') && row.at !== null
           ? {kind: row.kind, title: row.title, occurred_at: row.at, schedule_precision: row.schedule_precision, schedule_date: row.schedule_date} : null;
-        const date = event && (row.schedule_precision === 'date' ? formatShortDate(row.schedule_date ?? event.occurred_at, {zone}) : formatDateTime(event.occurred_at, {zone}));
+        const date = row.measured_on ? formatShortDate(row.measured_on, {zone}) :
+          event && (row.schedule_precision === 'date' ? formatShortDate(row.schedule_date ?? event.occurred_at, {zone}) : formatDateTime(event.occurred_at, {zone}));
         const detail = [date,
           row.minutes === null ? row.detail : formatDuration(row.minutes)].filter(Boolean).join(' · ');
         return <li key={row.id} className="v7-today-life-row">

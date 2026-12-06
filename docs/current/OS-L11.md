@@ -1,5 +1,7 @@
 ## OS-L11 Life on Today
 
+Today uses the newest non-null sleep aggregate from the seven completed local days. Yesterday shows as Last night’s sleep and earlier measurements show their recorded date. The SQL fixture supplies rows for two completed days, the unfinished day and a second owner. It verifies the chosen date and value through all three Home wrappers. Life details use the v7 caption size checked by the offline, first-run and next-step design audits.
+
 Today shows up to four Life rows. The Money row shares the same card when both flags are on and Money is visible under its existing settings. It retains the existing Money lock and amount reveal. Settings › Appearance can hide the Life card on this device.
 
 The new migration keeps the original `home_summary()` signature and study fields while adding a first-party Life projection. The existing exam and Money wrappers still add their own keys. The live Today screen reads Home, calendar blocks, study entries, active focus and compact recommendation inputs in one owner-scoped call. The review preview uses the ranked Review queue and the same after-exam cap as Review. The Life projection stays out of the study offline cache.

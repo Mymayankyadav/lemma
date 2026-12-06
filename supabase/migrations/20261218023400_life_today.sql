@@ -37,13 +37,13 @@ begin
   owner_zone := coalesce((select time_zone from public.settings where user_id = owner_id), 'UTC');
   today := (statement_timestamp() at time zone owner_zone)::date;
   with candidates as (
-    (select 1 as priority,'delivery' as kind,a.id,a.title,a.summary,a.occurred_at,null::integer as minutes,null::text as precision,null::date as schedule_date
+    (select 1 as priority,'delivery' as kind,a.id,a.title,a.summary,a.occurred_at,null::integer as minutes,null::text as precision,null::date as schedule_date,null::date as measured_on
       from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
         and a.kind in ('delivery','order') and a.expires_at > statement_timestamp()
         and a.occurred_at between statement_timestamp() - interval '7 days' and statement_timestamp() + interval '7 days'
       order by a.occurred_at desc,a.id limit 1)
     union all
-    (select 2,a.kind,a.id,a.title,a.summary,a.occurred_at,null::integer,meta.schedule_precision,meta.schedule_date
+    (select 2,a.kind,a.id,a.title,a.summary,a.occurred_at,null::integer,meta.schedule_precision,meta.schedule_date,null::date
       from public.life_activity_items a left join lemma_life.sync_activity_metadata meta
         on (meta.user_id,meta.activity_id)=(a.user_id,a.id)
       where a.user_id = owner_id and not a.dismissed
@@ -57,7 +57,7 @@ begin
         (meta.schedule_date + case when a.kind = 'deadline' then time '23:59' else time '09:00' end) at time zone owner_zone
         else a.occurred_at end,a.id limit 1)
     union all
-    (select 3,'mail',a.id,a.title,''::text,a.occurred_at,null::integer,null::text,null::date
+    (select 3,'mail',a.id,a.title,''::text,a.occurred_at,null::integer,null::text,null::date,null::date
       from public.life_activity_items a where a.user_id = owner_id and not a.dismissed
         and a.kind = 'mail' and a.expires_at > statement_timestamp()
         and not exists (select from public.life_mail_messages m join lemma_life.sync_mail_metadata meta
@@ -66,12 +66,14 @@ begin
         and a.occurred_at between statement_timestamp() - interval '7 days' and statement_timestamp()
       order by a.occurred_at desc,a.id limit 1)
     union all
-    (select 4,'sleep',null::uuid,'Last night’s sleep','',null::timestamptz,h.sleep_minutes,null::text,null::date
-      from public.life_health_daily h where (h.user_id,h.day) = (owner_id,today)
-        and h.sleep_minutes is not null)
+    (select 4,'sleep',null::uuid,case when h.day = today - 1 then 'Last night’s sleep' else 'Sleep' end,
+      '',null::timestamptz,h.sleep_minutes,null::text,null::date,h.day
+      from public.life_health_daily h where h.user_id = owner_id and h.day between today - 7 and today - 1
+        and h.sleep_minutes is not null order by h.day desc limit 1)
   )
   select coalesce(jsonb_agg(jsonb_build_object('id',coalesce(id::text,'sleep'),'kind',kind,'title',title,
-    'detail',summary,'at',occurred_at,'minutes',minutes,'schedule_precision',precision,'schedule_date',schedule_date) order by priority),'[]'::jsonb)
+    'detail',summary,'at',occurred_at,'minutes',minutes,'schedule_precision',precision,'schedule_date',schedule_date,
+    'measured_on',measured_on) order by priority),'[]'::jsonb)
     into rows from candidates;
   return jsonb_build_object('rows',rows);
 end

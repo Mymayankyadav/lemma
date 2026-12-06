@@ -9,6 +9,7 @@ export type LifeTodayRow = {
   minutes: number | null;
   schedule_precision?: 'exact' | 'date' | 'unknown' | null;
   schedule_date?: string | null;
+  measured_on?: string | null;
 };
 export type LifeTodaySummary = {rows: LifeTodayRow[]};
 

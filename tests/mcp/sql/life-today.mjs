@@ -10,6 +10,7 @@ const {PGlite} = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite
 const db = new PGlite();
 const now = new Date();
 const day = now.toISOString().slice(0, 10);
+const completedDay = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
 const owner = '11111111-1111-4111-8111-111111111111';
 const other = '22222222-2222-4222-8222-222222222222';
 const session = '33333333-3333-4333-8333-333333333333';
@@ -73,7 +74,8 @@ try {
     ($2,'delivery','delivery','Other parcel',now(),now()+interval '7 days'),
     ($1,'seminar','seminar','Topology seminar',now()+interval '1 day',now()+interval '7 days'),
     ($1,'mail','mail','Library notice',now(),now()+interval '7 days')`, [owner, other]);
-  await db.query('insert into public.life_health_daily(user_id,day,sleep_minutes) values ($1,$3,455),($2,$3,500)', [owner, other, day]);
+  await db.query(`insert into public.life_health_daily(user_id,day,sleep_minutes)
+    values ($1,$3::date-1,455),($1,$3::date-2,400),($1,$3::date,600),($2,$3::date-1,500)`, [owner, other, day]);
   await db.query(`insert into public.life_proposals(user_id,id,kind,title,payload)
     values ($1,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','memory','Example memory','{"body":"Fictional text","source":"From browsing"}')`, [owner]);
   await authenticate();
@@ -83,6 +85,7 @@ try {
     assert.deepEqual(compatible, Object.fromEntries(Object.entries(before[key]).filter(([name]) => name !== 'money')));
     assert.deepEqual(life.rows.map(row => row.title), ['Owner parcel', 'Topology seminar', 'Library notice', 'Last night’s sleep']);
     assert.equal(life.rows[3].minutes, 455);
+    assert.equal(life.rows[3].measured_on, completedDay);
     if (key === 'combined') {
       const withoutTimestamp = value => JSON.parse(JSON.stringify(value, (name, item) => name === 'asOf' ? undefined : item));
       assert.deepEqual(withoutTimestamp(money), withoutTimestamp(before.combined.money));
