@@ -8,6 +8,8 @@ Audit history pages by timestamp and receipt ID, retaining the selected filters.
 
 Polling a legacy Lookup handle is labeled “Checked Life access” and appears in the Access filter. MCP Lookup task status, update and cancellation each have their own label under Lookup activity. A new lookup and a request for a lookup window keep their existing labels. The mounted audit test checks the labels and both kind filters.
 
-This phone shows recent activity alongside session and revocation state. It uses the same Android heartbeat signal as the Life MCP profile.
+This phone shows recent activity alongside session and revocation state. It uses the same reachability check as the Life MCP profile.
+
+Live session and the phone’s “In session” badge reflect working Lookup tasks and current browser attachments. Completed or cancelled Lookups disappear on the next overview refresh. Revoking a connection removes its attachment while independent sessions remain visible. An authorized client can still poll a completed Lookup within its original lifetime.
 
 `tests/e2e/life-security.spec.ts` checks an iPad viewport, phone reachability, every audit call kind, Stop, and the PostgreSQL grant and session rows. `tests/unit/security/security-centre.test.tsx` covers old hosts, Android app-lock cancellation and success, a PIN set while the Stop dialog is open, and queued Stop after an account change. The Android methods are in A16. Device tests not runnable here (no KVM).

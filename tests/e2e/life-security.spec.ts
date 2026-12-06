@@ -124,7 +124,6 @@ test('the web rule editor tightens, marks unsigned edits, and locks fixed and lo
   test.setTimeout(90_000);
   await runLifeSql('postgres:17', [
     ...securityMigrations,
-    'supabase/migrations/20261218023500_life_mcp_rules.sql',
     'tests/fixtures/security/settings.sql', 'tests/fixtures/security/rules.sql',
   ], async (psql: (statement: string) => string) => {
     await securityApi(page, psql);

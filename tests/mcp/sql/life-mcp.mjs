@@ -16,10 +16,6 @@ execFileSync(process.execPath, ['--import', 'tsx', '--test', ...gatewayTests], {
 
 await runLifeSql('postgres:17', [
   ...securityMigrations,
-  'tests/mcp/life/lookup-push-fixture.sql',
-  'supabase/migrations/20261218023500_life_mcp_rules.sql',
-  'supabase/migrations/20261218023600_life_mcp_browser.sql',
-  'supabase/migrations/20261218023700_life_mcp_lookup.sql',
   'tests/mcp/life/profile.sql',
   'tests/fixtures/security/settings.sql',
   'tests/mcp/life/security.sql',

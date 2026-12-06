@@ -163,8 +163,28 @@ begin
       'deviceId',d.app_device_id,'device',d.label) order by s.started_at desc)
       from public.life_browser_sessions s join public.life_device_keys d
         on (d.user_id,d.app_device_id,d.id) = (s.user_id,s.device_id,s.device_key_id)
+      join public.life_policy p on (p.user_id,p.generation) = (s.user_id,s.generation) and p.enabled
       where s.user_id = owner_id and s.ended_at is null and s.expires_at > statement_timestamp()
-        and d.revoked_at is null),'[]'::jsonb),
+        and d.revoked_at is null
+        and ((s.mode <> 'lookup' and s.client_id is null) or exists (
+          select 1 from public.life_grants g
+          join public.life_clients c on (c.user_id,c.id) = (g.user_id,g.client_id) and c.status = 'active'
+          left join lemma_life.connection_revocations rev on (rev.user_id,rev.client_id) = (c.user_id,c.id)
+          where (g.user_id,g.client_id,g.generation) = (s.user_id,s.client_id,s.generation)
+            and (rev.revoked_at is null or rev.reconnected_at is not null)
+            and g.revoked_at is null and g.issued_at <= statement_timestamp() and g.expires_at > statement_timestamp()
+            and ((s.mode = 'lookup' and s.state = 'active' and g.scope = 'life.lookup' and exists (
+              select 1 from lemma_life.lookup_tasks t
+              where (t.user_id,t.id,t.client_id,t.device_id,t.generation,t.grant_id) =
+                (s.user_id,s.id,s.client_id,s.device_id,s.generation,g.id)
+                and t.completed_at is null and t.cancelled_at is null and t.expires_at > statement_timestamp()
+            )) or (s.mode in ('drive','watch') and g.scope = case s.mode when 'drive' then 'life.browser' else 'life.watch' end
+              and exists (
+                select 1 from lemma_life.browser_bindings b join lemma_life.browser_attachment_versions v
+                  on (v.user_id,v.session_id,v.version) = (b.user_id,b.session_id,b.attachment_version)
+                where (b.user_id,b.session_id,b.client_id,b.grant_id,b.scope) = (s.user_id,s.id,s.client_id,g.id,g.scope)
+              )))
+        ))),'[]'::jsonb),
     'connections',coalesce((
       select jsonb_agg(jsonb_build_object('id',c.id,'label',c.label,'state',
         case when v.revoked_at is not null and v.reconnected_at is null then 'revoked'
