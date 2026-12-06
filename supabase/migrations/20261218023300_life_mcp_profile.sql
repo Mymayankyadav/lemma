@@ -122,6 +122,16 @@ $$;
 revoke all on function lemma_life.mcp_receipt(public.life_clients,uuid,text,uuid,text,text,text)
   from public, anon, authenticated, service_role;
 
+create function lemma_life.mcp_tool_scope(p_tool text)
+returns text language sql immutable strict set search_path = '' as $$
+  select case p_tool
+    when 'access' then 'life.browser' when 'browser_act' then 'life.browser' when 'browser_read' then 'life.browser'
+    when 'life_context' then 'life.context.read' when 'life_get' then 'life.items.read' when 'life_search' then 'life.items.read'
+    when 'lookup' then 'life.lookup' when 'propose' then 'life.propose'
+  end
+$$;
+revoke all on function lemma_life.mcp_tool_scope(text) from public, anon, authenticated, service_role;
+
 -- Admit each tool call once, before any business dispatch or transport polling.
 -- The serving transaction still checks the grant and records its own outcome.
 create function public.life_mcp_admit(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
@@ -131,10 +141,10 @@ declare
   actor public.life_clients;
   calls_used integer;
   outcome text := 'allowed';
-  scope_name text;
+  scope_name text := lemma_life.mcp_tool_scope(p_tool);
 begin
   if p_request_key is null or p_valid_arguments is null or p_stop is null
-    or p_tool is null or p_tool not in ('access','browser_act','browser_read','life_context','life_get','life_search','lookup','propose')
+    or scope_name is null
     or (p_stop and (p_tool <> 'access' or not p_valid_arguments)) then
     raise exception 'Invalid Life admission' using errcode = '22023';
   end if;
@@ -155,9 +165,6 @@ begin
     end if;
   end if;
   if outcome <> 'allowed' then
-    scope_name := case p_tool when 'life_context' then 'life.context.read' when 'propose' then 'life.propose'
-      when 'lookup' then 'life.lookup' when 'life_get' then 'life.items.read' when 'life_search' then 'life.items.read'
-      else 'life.browser' end;
     perform lemma_life.mcp_receipt(actor,p_request_key,scope_name,null,p_tool,null,outcome);
   end if;
   return pg_catalog.jsonb_build_object('outcome',outcome);
@@ -166,6 +173,46 @@ $$;
 revoke all on function public.life_mcp_admit(uuid,uuid,uuid,bigint,uuid,text,boolean,boolean)
   from public, anon, authenticated, service_role;
 grant execute on function public.life_mcp_admit(uuid,uuid,uuid,bigint,uuid,text,boolean,boolean) to service_role;
+
+-- The gateway calls this only when a verified caller's invocation ended in a denial.
+-- A lost session can prevent the serving transaction from resolving an actor.
+create function public.life_mcp_record_denial(p_owner uuid,p_oauth_client uuid,p_request_key uuid,
+  p_tool text,p_operation text,p_lookup_status boolean,p_outcome text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  audit_client_id uuid;
+  scope_name text := lemma_life.mcp_tool_scope(p_tool);
+begin
+  if p_request_key is null or scope_name is null or p_outcome is null or p_outcome not in ('denied','expired')
+    or p_lookup_status is null or (p_lookup_status and (p_tool,p_operation) is distinct from ('access','status'))
+    or (p_operation is not null and not case p_tool
+      when 'access' then p_operation in ('status','stop','watch','drive','lookup')
+      when 'browser_act' then p_operation = 'act'
+      when 'browser_read' then p_operation in ('attach','next','snapshot','tabs','history')
+      when 'lookup' then p_operation in ('task_get','task_update','task_cancel')
+      else false end) then
+    raise exception 'Invalid Life terminal denial' using errcode = '22023';
+  end if;
+  if p_lookup_status or (p_tool,p_operation) = ('access','lookup') then scope_name := 'life.lookup';
+  elsif (p_tool,p_operation) = ('access','watch') then scope_name := 'life.watch'; end if;
+  select c.id into audit_client_id from public.life_clients c
+    where (c.user_id,c.oauth_client_id) = (p_owner,p_oauth_client) for key share;
+  if not found then return '{"recorded":false}'::jsonb; end if;
+
+  -- Preserve any receipt already committed by the serving transaction.
+  with appended as (
+    insert into public.life_grant_uses(user_id,request_key,client_id,grant_id,scope,decision)
+      values (p_owner,p_request_key,audit_client_id,null,scope_name,'denied')
+      on conflict (user_id,request_key) do nothing returning user_id,request_key
+  )
+  insert into lemma_life.mcp_call_details(user_id,request_key,tool,operation,outcome)
+    select user_id,request_key,p_tool,p_operation,p_outcome from appended;
+  return '{"recorded":true}'::jsonb;
+end
+$$;
+revoke all on function public.life_mcp_record_denial(uuid,uuid,uuid,text,text,boolean,text)
+  from public, anon, authenticated, service_role;
+grant execute on function public.life_mcp_record_denial(uuid,uuid,uuid,text,text,boolean,text) to service_role;
 
 -- Use the same Vault and pg_net setup as push_kick. PostgreSQL commits the
 -- policy change before pg_net can send its queued request.

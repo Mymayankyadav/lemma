@@ -1,5 +1,5 @@
 import {adminClient} from './db.ts';
-import {admitLife, callLife} from './life-gateway.ts';
+import {admitLife, callLife, recordLifeDenial} from './life-gateway.ts';
 import {serveLife} from './life-profile.ts';
 import {relayBrowser, requestLifeAccess, type NotifyLifeAccess} from './browser-relay.ts';
 import {lookup, lookupStatus, lookupCancel, accessWithSources} from './lookup.ts';
@@ -31,6 +31,7 @@ export function serveLifeEdge(req: Request): Response | Promise<Response> {
       return error ? null : data?.claims;
     },
     admit: (...args) => admitLife(db, ...args),
+    recordDenial: (...args) => recordLifeDenial(db, ...args),
     task: (caller,key,op,id,signal) => op === 'cancel' ? lookupCancel(db,caller,key,id,signal) : lookupStatus(db,caller,key,id,signal),
     async call(caller,key,tool,args,signal) {
       if (tool === 'lookup') return lookup(db,caller,key,args,signal,undefined,notifyLifeAccess);

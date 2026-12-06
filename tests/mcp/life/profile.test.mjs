@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {serveLife, lifeErrors, oauthCaller} from '../../../supabase/functions/mcp/life-profile.ts';
-import {admitLife, callLife} from '../../../supabase/functions/mcp/life-gateway.ts';
+import {admitLife, callLife, recordLifeDenial} from '../../../supabase/functions/mcp/life-gateway.ts';
 
 const modern = '2026-07-28', legacy = '2025-11-25';
 const issuer = 'http://127.0.0.1:54321/auth/v1';
@@ -13,6 +13,7 @@ const claims = () => ({sub: owner, client_id: client, session_id: session, aud: 
   role: 'authenticated', is_anonymous: false, iss: issuer, exp: Math.floor(Date.now() / 1000) + 30});
 const profile = overrides => ({enabled: true, issuer, resource, verify: async token => token === 'a.b.c' ? claims() : null,
   admit: async (_caller, _key, _tool, validArguments) => validArguments ? 'allowed' : 'invalid_arguments',
+  recordDenial: async () => true,
   call: async () => ({value: {stopped: true}}), ...overrides});
 
 function request(method, params, {version = modern, headerOverrides, path = resource, notification = false} = {}) {
@@ -495,6 +496,82 @@ test('tool rate denial is audited before dispatch and leaves valid Stop availabl
   assert.equal(seen[0].args.p_stop,false);
   assert.equal(seen[1].args.p_stop,true);
   assert.equal(seen[1].args.p_request_key,seen[2].args.p_request_key);
+});
+
+test('a memory search denied after admission waits for its terminal receipt', async () => {
+  const inferred = Promise.withResolvers(), inference = Promise.withResolvers();
+  const auditing = Promise.withResolvers(), receipt = Promise.withResolvers();
+  const req = call('life_search', {query:'ledger',kinds:['memory']});
+  const seen = [];
+  const db = {rpc(name,args) {
+    seen.push({name,args});
+    if (name === 'life_mcp_admit') return Promise.resolve({data:{outcome:'allowed'},error:null});
+    if (name === 'life_mcp_call') return Promise.resolve({data:{code:'denied'},error:null});
+    assert.equal(name,'life_mcp_record_denial');
+    return Object.assign(receipt.promise,{abortSignal(signal) {
+      assert.equal(signal,req.signal);
+      auditing.resolve();
+      return receipt.promise;
+    }});
+  }};
+  const p = profile({admit:(...args) => admitLife(db,...args),recordDenial:(...args) => recordLifeDenial(db,...args),
+    call:(...args) => callLife(db,...args,async () => {
+      inferred.resolve();
+      return inference.promise;
+    })});
+  let released = false;
+  const response = serveLife(req,p).then(result => { released = true; return result; });
+  await inferred.promise;
+  assert.deepEqual(seen.map(({name}) => name),['life_mcp_admit']);
+  inference.resolve([0.1]);
+  await auditing.promise;
+  assert.equal(released,false);
+  assert.deepEqual(seen.map(({name}) => name),['life_mcp_admit','life_mcp_call','life_mcp_record_denial']);
+  const key = seen[0].args.p_request_key;
+  assert.equal(seen[1].args.p_request_key,key);
+  assert.deepEqual(seen[2].args,{p_owner:owner,p_oauth_client:client,p_request_key:key,p_tool:'life_search',
+    p_operation:null,p_lookup_status:false,p_outcome:'denied'});
+  receipt.resolve({data:{recorded:true},error:null});
+  const {result} = await (await response).json();
+  assert.equal(result.isError,true);
+  assert.deepEqual(result.structuredContent,{code:'denied',message:lifeErrors.denied});
+});
+
+test('admission and task denials keep operation provenance and their existing responses', async () => {
+  const admitted = [], audited = [], tasks = [];
+  const p = profile({
+    admit: async (_caller,key) => { admitted.push(key); return 'denied'; },
+    recordDenial: async (caller,key,operation,outcome) => {
+      assert.equal(caller.owner,owner);
+      assert.equal(caller.client,client);
+      audited.push({key,operation,outcome});
+      return true;
+    },
+    call: async () => assert.fail('a denied admission cannot dispatch the tool'),
+    task: async (_caller,key,operation,taskId) => {
+      assert.equal(taskId,session);
+      tasks.push({key,operation});
+      return {code:'expired'};
+    },
+  });
+  const probe = await (await serveLife(call('access',{op:'status',handle:session}),p)).json();
+  assert.deepEqual(probe.result.structuredContent,{code:'denied',message:lifeErrors.denied});
+  assert.deepEqual(audited.shift(),{key:admitted[0],operation:{tool:'access',operation:'status',lookupStatus:true},outcome:'denied'});
+
+  const _meta = {'io.modelcontextprotocol/protocolVersion':modern,'io.modelcontextprotocol/clientCapabilities':{
+    extensions:{'io.modelcontextprotocol/tasks':{}},
+  }};
+  for (const operation of ['get','update','cancel']) {
+    const reply = await (await serveLife(request(`tasks/${operation}`,{taskId:session,_meta,
+      ...(operation === 'update' ? {inputResponses:{}} : {})}),p)).json();
+    assert.deepEqual(reply.error,{code:-32602,message:'Task is unavailable'});
+    assert.equal(reply.result,undefined);
+    const task = tasks.shift();
+    assert.equal(task.operation,operation);
+    assert.deepEqual(audited.shift(),{key:task.key,operation:{tool:'lookup',operation:`task_${operation}`},outcome:'expired'});
+  }
+  assert.equal(admitted.length,1);
+  assert.deepEqual(audited,[]);
 });
 
 test('each documented Life error is structured and carries the same code in the legacy text block', async () => {

@@ -568,6 +568,60 @@ select life_test.ok((select count(*) from public.life_grant_uses g join lemma_li
 rollback to savepoint mcp_admission;
 release savepoint mcp_admission;
 
+savepoint mcp_terminal_denial;
+create temp table mcp_terminal_calls as
+  select f.owner,f.chat,v.*,gen_random_uuid() as request_key
+  from mcp_profile_fixture f cross join (values
+    ('token expiry','life_search',null,'life.items.read',false,'denied'),
+    ('session removal','life_search',null,'life.items.read',false,'denied'),
+    ('served read','life_search',null,'life.items.read',false,'served'),
+    ('admission expiry','access','status','life.lookup',true,'denied'),
+    ('task session removal','lookup','task_get','life.lookup',false,'expired')
+  ) v(scenario,tool,operation,scope,lookup_status,outcome);
+grant select on mcp_terminal_calls to service_role;
+set local role authenticated;
+select life_test.denies($call$select public.life_mcp_record_denial(null,null,null,'life_search',null,false,'denied')$call$);
+set local role service_role;
+select life_test.denies($call$select public.life_mcp_record_denial(owner,(chat->>'oauth')::uuid,receipt,
+  'life_search','task_get',false,'denied') from mcp_profile_fixture$call$,'22023');
+select life_test.ok(public.life_mcp_admit(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from clock_timestamp()+interval '1 minute')::bigint,request_key,'life_search',true,false)->>'outcome' = 'allowed',
+  'admission succeeds before ' || scenario) from mcp_terminal_calls where tool = 'life_search';
+select life_test.ok(public.life_mcp_admit(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from clock_timestamp()-interval '1 minute')::bigint,request_key,tool,true,false)->>'outcome' = 'denied',
+  'admission refuses credentials that expired after Edge verification') from mcp_terminal_calls where scenario = 'admission expiry';
+select life_test.ok(pg_temp.mcp('life_search','{"query":"ledger"}',request_key) ? 'value',
+  'an admitted read returns its data under the active session') from mcp_terminal_calls where scenario = 'served read';
+select life_test.ok(public.life_mcp_call(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from clock_timestamp()-interval '1 minute')::bigint,request_key,'life_search','{"query":"ledger"}')
+  = '{"code":"denied"}'::jsonb,'JWT expiry after admission prevents data release')
+  from mcp_terminal_calls where scenario = 'token expiry';
+reset role;
+delete from auth.sessions s using mcp_profile_fixture f where (s.user_id,s.id) = (f.owner,(f.chat->>'session')::uuid);
+set local role service_role;
+select life_test.ok(pg_temp.mcp('life_search','{"query":"ledger"}',request_key) = '{"code":"denied"}'::jsonb,
+  'removal of the admitted Auth session prevents data release') from mcp_terminal_calls where scenario = 'session removal';
+select life_test.ok(public.life_lookup_release(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from clock_timestamp()+interval '1 minute')::bigint,request_key,gen_random_uuid(),null,true,operation)
+  = '{"code":"expired"}'::jsonb,'a task without a releasable result after session removal fails closed')
+  from mcp_terminal_calls where scenario = 'task session removal';
+select life_test.ok((select count(*) from public.life_grant_uses g join mcp_terminal_calls c using (request_key)) = 1,
+  'the serving read has a receipt and the lost identities still need terminal receipts');
+select life_test.ok(public.life_mcp_record_denial(owner,(chat->>'oauth')::uuid,request_key,tool,operation,lookup_status,
+  case when outcome = 'served' then 'denied' else outcome end)->>'recorded' = 'true',
+  'terminal receipt committed for ' || scenario) from mcp_terminal_calls;
+select life_test.ok(public.life_mcp_record_denial(owner,(chat->>'oauth')::uuid,request_key,tool,operation,lookup_status,'denied')->>'recorded' = 'true',
+  'a repeated receipt write preserves the first outcome for ' || scenario) from mcp_terminal_calls;
+reset role;
+select life_test.ok((select count(*) from public.life_grant_uses g join lemma_life.mcp_call_details d using (user_id,request_key)
+  where (g.user_id,g.request_key,g.client_id,g.scope,d.tool,d.outcome) = (c.owner,c.request_key,(c.chat->>'client')::uuid,c.scope,c.tool,c.outcome)
+    and d.operation is not distinct from c.operation
+    and case when c.scenario = 'served read' then g.decision = 'served' and g.grant_id = (c.chat->>'grant')::uuid
+      else g.decision = 'denied' and g.grant_id is null end) = 1,
+  'exactly one scoped receipt with the original decision for ' || c.scenario) from mcp_terminal_calls c;
+rollback to savepoint mcp_terminal_denial;
+release savepoint mcp_terminal_denial;
+
 create function pg_temp.audit_failure() returns trigger language plpgsql as $$
 begin
   raise exception 'Test receipt failed' using errcode = '23514';

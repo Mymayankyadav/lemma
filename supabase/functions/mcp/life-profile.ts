@@ -48,6 +48,8 @@ export const lifeErrors = {
 export type LifeErrorCode = keyof typeof lifeErrors;
 export type LifeCallResult = {value: JsonObject} | {code: LifeErrorCode; details?: JsonObject};
 export type LifeAdmission = 'allowed' | 'denied' | 'invalid_arguments' | 'rate_limited';
+export type LifeTerminalDenial = 'denied' | 'expired';
+export type LifeAuditOperation = {tool: LifeTool; operation: string | null; lookupStatus?: boolean};
 
 export interface LifeProfile {
   enabled: boolean;
@@ -57,6 +59,8 @@ export interface LifeProfile {
   verify(token: string): Promise<unknown>;
   admit(caller: OAuthCaller, key: string, tool: LifeTool, validArguments: boolean, stop: boolean,
     signal: AbortSignal): Promise<LifeAdmission>;
+  recordDenial(caller: OAuthCaller, key: string, operation: LifeAuditOperation, outcome: LifeTerminalDenial,
+    signal: AbortSignal): Promise<boolean>;
   task?(caller: OAuthCaller, key: string, operation: 'get' | 'update' | 'cancel', taskId: string, signal: AbortSignal): Promise<LifeCallResult>;
   call(caller: OAuthCaller, key: string, tool: LifeTool, args: JsonObject, signal: AbortSignal): Promise<LifeCallResult>;
 }
@@ -101,6 +105,14 @@ function nameHeader(value: string | null) {
   try {
     return new TextDecoder('utf-8', {fatal: true}).decode(Uint8Array.from(atob(value.slice(9, -2)), x => x.charCodeAt(0)));
   } catch { return null; }
+}
+
+function toolAuditOperation(tool: LifeTool, args?: JsonObject): LifeAuditOperation {
+  if (!args) return {tool,operation:null};
+  const operation = tool === 'browser_act' ? 'act' : tool === 'access' && args.op === 'request' ? args.kind :
+    tool === 'access' || tool === 'browser_read' ? args.op : null;
+  return {tool,operation:typeof operation === 'string' ? operation : null,
+    lookupStatus:tool === 'access' && operation === 'status' && typeof args.handle === 'string'};
 }
 
 export async function serveLife(req: Request, profile: LifeProfile): Promise<Response> {
@@ -209,8 +221,12 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
         (method === 'tasks/update' && !isObject(params.inputResponses))) return fail(-32602,'Invalid task parameters');
     try {
       const op = method === 'tasks/get' ? 'get' : method === 'tasks/cancel' ? 'cancel' : 'update';
-      const task = await profile.task(caller,crypto.randomUUID(),op,params.taskId,req.signal);
+      const key = crypto.randomUUID();
+      const task = await profile.task(caller,key,op,params.taskId,req.signal);
       if ('code' in task) {
+        if (task.code === 'denied' || task.code === 'expired') {
+          await profile.recordDenial(caller,key,{tool:'lookup',operation:`task_${op}`},task.code,req.signal);
+        }
         if (op === 'get' && isObject(task.details?.task)) {
           const {task:taskInfo,...details} = task.details;
           return result({...taskInfo,result:{resultType:'complete',...toolOutput({code:task.code,details})}});
@@ -231,17 +247,25 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   if (!isObject(args)) return fail(-32602, 'Invalid tool call parameters');
   const validArguments = !impreciseNumbers && matchesInput(lifeTools[name].inputSchema, args);
   const key = crypto.randomUUID();
+  const auditOperation = toolAuditOperation(name,validArguments ? args : undefined);
 
   try {
     const admission = await profile.admit(caller, key, name, validArguments,
       validArguments && name === 'access' && args.op === 'stop', req.signal);
-    if (admission === 'denied') return result(toolOutput({code:'denied'}));
+    if (admission === 'denied') {
+      await profile.recordDenial(caller,key,auditOperation,'denied',req.signal);
+      return result(toolOutput({code:'denied'}));
+    }
     if (admission === 'rate_limited') return result(toolContent({code:'budget_exceeded',
       message:'Too many Life tool calls. Try again in one minute.',retryAfterSec:60},true));
     if (admission === 'invalid_arguments') return result(toolContent({code:'invalid_arguments',
       message:impreciseNumbers?.message ?? 'Invalid tool arguments. Check the tool input schema.'},true));
     if (!validArguments) throw new Error('Invalid Life admission receipt');
     const outcome = await profile.call(caller, key, name, args, req.signal);
+    if ('code' in outcome && (outcome.code === 'denied' || outcome.code === 'expired')) {
+      const recorded = await profile.recordDenial(caller,key,auditOperation,outcome.code,req.signal);
+      if (!recorded) throw new Error('Missing Life denial receipt');
+    }
     if (name === 'lookup' && tasks && profile.task && 'value' in outcome && outcome.value.status === 'pending' &&
         isObject(outcome.value.task)) return result(outcome.value.task,'task');
     return result(toolOutput(outcome));

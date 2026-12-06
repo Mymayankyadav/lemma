@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {createClient} from '@supabase/supabase-js';
 import {startConsentStack} from '../../fixtures/oauth-consent/stack.ts';
-import {admitLife, callLife} from '../../../supabase/functions/mcp/life-gateway.ts';
+import {admitLife, callLife, recordLifeDenial} from '../../../supabase/functions/mcp/life-gateway.ts';
 import {serveLife} from '../../../supabase/functions/mcp/life-profile.ts';
 
 const sessionOptions = {auth:{persistSession:false,autoRefreshToken:false}};
@@ -117,6 +117,7 @@ test('GoTrue PKCE consent, audited Life tools, and revoke require a fresh connec
         return error ? null : data?.claims;
       },
       admit: (...args) => admitLife(admin,...args),
+      recordDenial: (...args) => recordLifeDenial(admin,...args),
       call: (...args) => callLife(admin,...args),
     };
     const search = (token, options = profile, args = {query:'seminar'}) => serveLife(new Request(resource,{
