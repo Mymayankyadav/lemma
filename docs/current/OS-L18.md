@@ -4,12 +4,13 @@ The gateway checks the Life client and device-command envelope, then waits up to
 
 Watch and Drive requests go through the same owner and generation checks as the relay. The push function looks up a pending request and sends `drive_request` with an opaque request reference and the client label. A new client needs that phone approval before the server binds an attach reference to the client and its grant.
 
-The first-party phone reads request details with `life_phone_pending_access`. `life_phone_command` takes the expected queue version from the wake-up row and atomically claims it. Core records the signed digest and DER evidence and marks the command done in the result transaction. Session setup, attach registration and approval writes remain service-only until Control specifies how the server verifies the phone’s local approval and setup calls. [Gateway plan](https://github.com/Mymayankyadav/lemma-control/blob/main/plan/06-mcp-gateway.md)
+The first-party phone reads request details with `life_phone_pending_access`. `life_phone_command` takes the expected queue version from the wake-up row and atomically claims it. Core verifies A5's result signature, retains the signed digest and DER evidence, and marks the command done in the result transaction. The fake phone uses the service-only transactions for session setup, attach registration and approval. Connecting those operations to AF1 requires Control to specify the signed phone requests and how Core verifies them. [Gateway plan](https://github.com/Mymayankyadav/lemma-control/blob/main/plan/06-mcp-gateway.md) · [A6 result signing](https://github.com/Mymayankyadav/lemma-control/blob/main/specs/A6.md)
 
 | Check | Evidence |
 | --- | --- |
 | Phone outcomes, polling deadlines and notification payload | `node --test tests/mcp/life/browser.test.mjs` |
 | Phone approval, attach expiry and reuse, snapshot binding, step receipts and Stop before release | `tests/mcp/life/browser.sql` in the PostgreSQL 17 Life harness |
+| A first-party app token cannot create a session, register an attach code or approve a Drive request directly | `tests/mcp/life/browser.sql` |
 | Realtime queue publication and token isolation | `tests/mcp/sql/oauth-client-realtime.mjs` checks owner, OAuth and service visibility for the Life queue |
 
 Snapshots publish MCP target references. The action that consumes a snapshot resolves those references to the phone’s opaque targets. For select, use the snapshot’s `option_ref` as `value`. Navigation uses a snapshot target.
