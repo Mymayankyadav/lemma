@@ -64,6 +64,12 @@ describe('Life source fixtures', () => {
   });
 
   it.each([
+    ['Meeting location: 10 Example Parade, Sampleton AB1 2CD.', '10 Example Parade'],
+    ['Meet at 67 Marigold Promenade, Example Village 122002.', '67 Marigold Promenade'],
+    ['Delivery: 7 Orchid Enclave, Sample City 560100.', '7 Orchid Enclave'],
+    ['Meet at 10 Example Parade Exampletown AB1 2CD.', '10 Example Parade'],
+    ['Meeting location: 16 Harbor View\nExampleville 62701.', '16 Harbor View'],
+    ['Seminar at 14 Orchard Quadrant, Modeltown AB1 2CD on 2026-12-08 at 16:00.', '14 Orchard Quadrant'],
     ['Our mailing address is 42, Example Road, Newtown, IL 62701.', '42, Example Road'],
     ['Please send the forms to PO Box 1234, Springfield, IL 62701.', 'Box 1234'],
     ['Return to P.O. Box 1234, Example City, State 62701.', 'Box 1234'],
@@ -88,7 +94,7 @@ describe('Life source fixtures', () => {
     expect(JSON.stringify(item)).not.toContain('62701');
     expect(redactMail(snippet)).not.toContain(privateText);
     if (snippet.includes('2026-12-08')) expect(item?.summary).toContain('2026-12-08');
-    expect(JSON.stringify(item)).not.toMatch(/Sampletown|Example Towers|Sample Layout|99999|XX1 1XX|Ville-exemple|Ciudad Modelo|Exampleton|EX1 4AA/);
+    expect(JSON.stringify(item)).not.toMatch(/Sampletown|Sampleton|Example Towers|Example Village|Exampletown|Exampleville|Sample City|Modeltown|Sample Layout|99999|122002|560100|AB1 2CD|XX1 1XX|Ville-exemple|Ciudad Modelo|Exampleton|EX1 4AA/);
   });
 
   it.each([
@@ -180,6 +186,20 @@ describe('Life source fixtures', () => {
     ['Workspace notice', 'Finish signing in by entering 684253.', '684253'],
     ['Workspace notice', 'Your temporary account access code is ABCDEF.', 'ABCDEF'],
     ['Workspace notice', 'Your single-use code is 684253.', '684253'],
+    ['Workspace update', 'The code is 482731. Enter it to sign in.', '482731'],
+    ['Workspace update', 'This code is 482731. Use it to log into your account.', '482731'],
+    ['Workspace update', 'The temporary code is: “482731”.', '482731'],
+    ['Workspace update', 'For verification, the code is 482 731. Use it to confirm your login.', '482 731'],
+    ['Workspace update', 'The code to sign in on the website is 482731.', '482731'],
+    ['Workspace update', 'Enter 482731 in the app to sign in.', '482731'],
+    ['Workspace update', 'Type A7B.2C9 into the confirmation field to verify your email.', 'A7B.2C9'],
+    ['Workspace update', 'Use 482731 on the website to log into your account.', '482731'],
+    ['Workspace update', 'Use 482731 through the portal for sign-in.', '482731'],
+    ['Workspace update', 'Provide 482731 using the desktop browser to authenticate.', '482731'],
+    ['Workspace update', 'Enter 482731 in this account verification form to approve your login request.', '482731'],
+    ['Workspace update', 'To sign in on your phone, enter 482731.', '482731'],
+    ['Workspace update', 'To verify your email in the verification form, type 482731.', '482731'],
+    ['Workspace update', 'Confirm your login in the app with 482731.', '482731'],
   ])('keeps credentials out of indexed %s mail', (subject, snippet, credential) => {
     const item = indexGmail({id: 'fixture-sign-in', internalDate: String(fixedNow.getTime()),
       labelIds: ['INBOX', 'IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
@@ -249,6 +269,11 @@ describe('Life source fixtures', () => {
     ['Use MATH621 to confirm your seminar registration. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
     ['Your train is headed to B-17, then continues toward campus. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
     ['The tutorial meets at B-17, then participants move to the library. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['The course code is MATH621. Sign in to RSVP. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['Use MATH621 in the library app to find your course. Sign in to RSVP. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['Enter 482731 into the library catalogue to find the reading. Sign in on your phone to RSVP. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['Meeting location: the online classroom. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['Read 10 example handouts, December 8, 2026. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
   ])('preserves dated reminders with ordinary sign-in instructions: %s', (snippet, kind, date, time) => {
     const item = indexGmail({id: 'fixture-reminder', internalDate: String(fixedNow.getTime()),
       labelIds: ['INBOX', 'IMPORTANT'], snippet,
@@ -308,6 +333,34 @@ describe('Life source fixtures', () => {
       .toEqual({kind: 'seminar', event: {date: '2026-12-09', time: '17:00'}});
     expect(calendarFinding('Application due date: 2026-12-09 at 17:00', '', fixedNow))
       .toEqual({kind: 'deadline', event: {date: '2026-12-09', time: '17:00'}});
+  });
+
+  it.each([
+    ['Topology seminar on December 8, 2026', 'Topology seminar on December 8, 2026 at 4 pm.'],
+    ['Topology seminar on December 8, 2026 at 4 pm', 'Topology seminar on December 8, 2026.'],
+    ['Topology seminar on December 8, 2026', 'December 8, 2026 at 4 pm.'],
+    ['Topology seminar on December 8, 2026 at 4 pm', 'December 8, 2026.'],
+  ])('keeps the more precise compatible time when a subject repeats the date: %s', (subject, snippet) => {
+    expect(indexGmail({id: 'fixture-repeated-date', internalDate: String(fixedNow.getTime()), snippet,
+      payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow))
+      .toMatchObject({kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}});
+  });
+
+  it('refines a repeated date/time with an explicit offset but preserves conflicting or uncertain evidence', () => {
+    for (const snippet of ['Seminar December 8, 2026 at 4 pm UTC.', 'December 8, 2026 at 4 pm UTC.']) {
+      expect(calendarFinding('Seminar December 8, 2026 at 4 pm', snippet, fixedNow))
+        .toEqual({kind: 'seminar', at: '2026-12-08T16:00:00.000Z'});
+    }
+    expect(calendarFinding('Seminar December 8, 2026', 'Seminar December 9, 2026 at 4 pm.', fixedNow))
+      .toEqual({kind: 'seminar'});
+    expect(calendarFinding('Seminar December 8, 2026 at 4 pm', 'Seminar December 8, 2026 at 5 pm.', fixedNow))
+      .toEqual({kind: 'seminar'});
+    expect(calendarFinding('Seminar December 8, 2026', 'December 9, 2026 at 4 pm.', fixedNow))
+      .toEqual({kind: 'seminar'});
+    expect(calendarFinding('Seminar December 8, 2026 at 4 pm UTC', 'Seminar December 8, 2026 at 4 pm EST.', fixedNow))
+      .toEqual({kind: 'seminar'});
+    expect(calendarFinding('Seminar December 8, 2026', 'Seminar December 8, 2026 at 4 pm EST.', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: null}});
   });
 
   it('uses a project reservation before each YouTube request and leaves the cache untouched on quota failure', async () => {

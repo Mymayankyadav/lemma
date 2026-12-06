@@ -71,24 +71,27 @@ const codePunctuation = String.raw`[\s:=#\p{Pd}−"'“”‘’«»‹›]*`;
 const codeConnector = codePunctuation + String.raw`(?:(?:is|are|as)\b` + codePunctuation + ')?';
 const authenticationEvent = String.raw`(?:(?:account|new|recent)\s+)?(?:sign|log)[\p{Pd} ]?in(?:\s+(?:attempt|request|activity))?`;
 const authenticationTarget = String.raw`(?:${authenticationEvent}|account|identity|e-?mail(?:\s+address)?|phone(?:\s+number)?|mobile(?:\s+number)?)`;
-const authenticationDestination = String.raw`(?:(?:your|the|this|my|our|an?)\s+)?(?:\p{L}[\p{L}\p{Nd}.'’-]{0,24}\s+){0,2}(?:account|app|dashboard|portal|profile|site|website|workspace)\b`;
+const authNamedNoun = String.raw`(?:(?:your|the|this|my|our|an?)\s+)?(?:\p{L}[\p{L}\p{Nd}.'’-]{0,24}\s+){0,2}`;
+const authenticationDestination = String.raw`${authNamedNoun}(?:account|app|dashboard|portal|profile|site|website|workspace)\b`;
+const authenticationChannel = String.raw`(?:\s+(?:in(?:to)?|on|within|via|through|using)\s+${authNamedNoun}(?:app|browser|dashboard|device|field|form|page|phone|portal|screen|site|website|workspace)\b)?`;
 const authenticationLogin = String.raw`(?:sign(?:ing)?|log(?:ging)?)[- ]?in(?:\s*to\b(?:\s+${authenticationDestination})?)?`;
 const authenticationDeterminer = String.raw`(?:(?:your|the|this|my|our|an?)\s+)?`;
 const authenticationAction = String.raw`(?:${authenticationLogin}|authenticat(?:e|ing)|(?:verif(?:y|ying)|confirm(?:ing)?|validat(?:e|ing)|approv(?:e|ing)|authori[sz](?:e|ing))\s+${authenticationDeterminer}${authenticationTarget}|(?:access(?:ing)?|activat(?:e|ing)|recover(?:ing)?|unlock(?:ing)?)\s+${authenticationDeterminer}account|${authenticationTarget}\s+(?:verification|confirmation|authentication|access|activation|recovery))`;
-const authenticationPurpose = String.raw`(?:(?:finish|complete|continue|resume)\s+(?:(?:your|the|this)\s+)?)?${authenticationAction}`;
-const challengeInstruction = String.raw`(?:enter(?:ing)?|us(?:e|ing)|typ(?:e|ing)|provid(?:e|ing)|input(?:ting)?)\s+(?:(?:the|your|this)\s+)?(?:following\s+)?(?:code\b)?` + codeConnector;
+const authenticationPurpose = String.raw`(?:(?:finish|complete|continue|resume)\s+(?:(?:your|the|this)\s+)?)?${authenticationAction}${authenticationChannel}`;
+const codeDeterminer = String.raw`(?:your|the|this)\s+`;
+const challengeInstruction = String.raw`(?:enter(?:ing)?|us(?:e|ing)|typ(?:e|ing)|provid(?:e|ing)|input(?:ting)?)\s+(?:${codeDeterminer})?(?:following\s+)?(?:code\b)?` + codeConnector;
 const instructedChallenge = new RegExp(String.raw`\b` + challengeInstruction +
-  challengeToken + String.raw`\s+(?:to|for)\s+` + authenticationPurpose + String.raw`\b`, 'giu');
+  challengeToken + authenticationChannel + String.raw`\s+(?:to|for)\s+` + authenticationPurpose + String.raw`\b`, 'giu');
 const purposeThenChallenge = new RegExp(String.raw`\b` + authenticationPurpose +
   String.raw`(?:\s*[:,]\s*|\s+)(?:(?:by|please)\s+)?` + challengeInstruction + challengeToken, 'giu');
 const challengeWith = new RegExp(String.raw`\b` + authenticationPurpose + String.raw`\s+with\s+` + challengeToken, 'giu');
-const codeHead = String.raw`(?:^|[.!?;\n]\s*|\byour\s+|\b(?:enter|use|type|provide|input)\s+(?:(?:the|your|this)\s+)?(?:following\s+)?)`;
+const codeHead = String.raw`(?:^|[.!?;\n]\s*|\b${codeDeterminer}|\b(?:enter|use|type|provide|input)\s+(?:${codeDeterminer})?(?:following\s+)?)`;
 const codeLifetime = String.raw`(?:(?:temporary|single[- ]use|one[- ]time)\s+)?`;
 const namedCodeNoun = String.raw`${codeLifetime}(?:access|recovery|activation|account\s+(?:access|recovery|activation|verification)|(?:sign|log)[\p{Pd} ]?in(?:\s+access)?)\s+codes?\b`;
 const codeNoun = String.raw`(?:${namedCodeNoun}|${codeLifetime}codes?\b)`;
 const qualifiedCode = String.raw`(?:\s+(?:to|for)\s+${authenticationPurpose}\b)?`;
 const genericCode = new RegExp(String.raw`(?:${codeHead}${codeNoun}|\b${namedCodeNoun})` + qualifiedCode + codeConnector + challengeToken, 'giu');
-const codeBeforeLabel = new RegExp(challengeToken + codeConnector + String.raw`(?:your|the|this)\s+` + codeNoun, 'giu');
+const codeBeforeLabel = new RegExp(challengeToken + codeConnector + codeDeterminer + codeNoun, 'giu');
 const leadingChallenge = new RegExp(String.raw`^\s*(?:please\s+)?` + challengeInstruction + challengeToken, 'iu');
 const authenticationSubject = new RegExp(String.raw`^(?:please\s+)?` + authenticationPurpose +
   String.raw`(?:\s+(?:required|request|confirmation|challenge))?[.!]?\s*$`, 'iu');
@@ -125,13 +128,18 @@ const postBox = String.raw`\b(?:P\.?\s*O\.?|Post\s+Office)\s+Box\s+[\p{L}\p{Nd}-
 const deliveryDestination = String.raw`\b(?:(?:deliver(?:ed|ing|y)?|ship(?:ped|ping)?|sent|mail(?:ed|ing)?|return(?:ed|ing)?|head(?:ed|ing)?|en[- ]route|on\s+(?:its|the)\s+way)\s+to|bound\s+for)\b\s*(?::|=)?\s*`;
 const deliveryAddress = String.raw`${deliveryDestination}(?=${unitAddress}|${postBox}|${civicNumber}[\s,]+\p{L})`;
 const buildingCode = String.raw`\p{L}{1,4}[ \t]*(?:[/\p{Pd}−][ \t]*)?\p{Nd}{1,6}\p{L}?(?:[/\p{Pd}−]\p{Nd}{1,6}\p{L}?)?(?![\p{L}\p{Nd}/\p{Pd}−])`;
-const postCode = String.raw`(?:\p{Nd}{4,6}|\p{L}{1,3}\p{Nd}{1,2}\p{L}?[ \t]+\p{Nd}\p{L}{2,3})\b`;
-const locality = String.raw`\p{L}[^,;.!?\n]{0,64}`;
-const postalContinuation = String.raw`(?=[ \t]*(?:,[ \t]*|[ \t]+)${locality}(?:,[ \t]*${locality}){0,2}[ \t]+${postCode}(?=[ \t]*(?:[,;.!?\n]|$)|${calendarTransition}))`;
+const mixedPostCode = String.raw`\p{L}{1,3}\p{Nd}{1,2}\p{L}?[ \t]+\p{Nd}\p{L}{2,3}\b`;
+const postCode = String.raw`(?:\p{Nd}{4,6}\b|${mixedPostCode})`;
+const locality = String.raw`(?!(?:${isoPattern}|${writtenPattern}))\p{L}[^,;.!?\n]{0,64}`;
+const postalLocalities = String.raw`${locality}(?:,[ \t]*${locality}){0,2}[ \t]+`;
+const postalEnd = String.raw`(?=[ \t]*(?:[,;.!?\n]|$)|${calendarTransition})`;
+const postalContinuation = String.raw`(?=[ \t]*(?:,[ \t]*|[ \t]+)${postalLocalities}${postCode}${postalEnd})`;
+const addressName = String.raw`${namedStreetWord}(?:[ \t]+${namedStreetWord}){0,5}`;
+const numberedPostal = String.raw`(?<![\p{L}\p{Nd}/\p{Pd}−])${civicNumber}[ \t]+${addressName}(?=(?:[ \t]*[,\n][ \t]*${postalLocalities}${postCode}|[ \t]+${postalLocalities}${mixedPostCode})${postalEnd})`;
 // A building identifier also needs a location cue and postal continuation;
 // course, room and transport identifiers alone are not postal addresses.
 const contextualBuilding = String.raw`(?:${deliveryDestination}|\bat\s+)${buildingCode}${postalContinuation}`;
-const postalSpan = new RegExp('(?:' + [addressLabel, deliveryAddress, contextualBuilding, unitAddress, streetAddress, prefixedStreet, numberAfterStreet, postBox].join('|') +
+const postalSpan = new RegExp('(?:' + [addressLabel, deliveryAddress, contextualBuilding, numberedPostal, unitAddress, streetAddress, prefixedStreet, numberAfterStreet, postBox].join('|') +
   ')[^;]*?' + addressEnd, 'giu');
 
 function redactPhones(text: string) {
@@ -209,7 +217,7 @@ function calendarDates(text: string, now: Date) {
     const stamp = time && zone ? Date.parse(date + 'T' + time + ':00' + zone) : null;
     if (stamp !== null && !Number.isFinite(stamp)) return [];
     return [{
-      start: match.index, end, date, time: zone === null ? null : time,
+      start: match.index, end, date, time: zone === null ? null : time, uncertainTime: zone === null,
       at: stamp === null ? undefined : new Date(stamp).toISOString(),
     }];
   });
@@ -242,12 +250,19 @@ export function calendarFinding(subject: string, snippet: string, now: Date): {
   const dates = segments.map(text => calendarDates(text, now));
   const related = dates.flatMap((candidates, index) => candidates.filter(date => associatedDate(segments[index], eventMarkers[index], date)));
   // A labelled subject can introduce a bare date in the snippet.
-  const bareDate = dates[0].length === 0 && dates[1].length === 1 && eventMarkers[0].length ? dates[1][0] : undefined;
+  const bareDate = dates[1].length === 1 && eventMarkers[0].length ? dates[1][0] : undefined;
   const barePrefix = bareDate ? segments[1].slice(0, bareDate.start).trim() : '';
   const bareSuffix = bareDate ? segments[1].slice(bareDate.end).split(clauseBoundary)[0] : '';
-  const possible = related.length ? related :
-    bareDate && /^(?:on|by|(?:date|when)\s*:)?$/i.test(barePrefix) && !otherDate.test(bareSuffix) ? [bareDate] : [];
-  const distinct = new Map(possible.map(item => [item.at ?? item.date + 'T' + item.time, item]));
+  const possible = [...related,
+    ...(bareDate && /^(?:on|by|(?:date|when)\s*:)?$/i.test(barePrefix) && !otherDate.test(bareSuffix) ? [bareDate] : []),
+  ];
+  // A date in the subject can introduce a more precise time in the snippet.
+  // Remove only compatible, less specific candidates; retain actual conflicts
+  // and named-zone uncertainty for the owner to confirm.
+  const precise = possible.filter(item => !possible.some(other => item !== other && item.date === other.date &&
+    !item.uncertainTime && (item.time === null && other.time !== null ||
+      item.time === other.time && !item.at && !!other.at)));
+  const distinct = new Map(precise.map(item => [item.at ?? item.date + 'T' + item.time, item]));
   if (distinct.size !== 1) return {kind};
   const event = distinct.values().next().value!;
   return event.at ? {kind, at: event.at} : {kind, event: {date: event.date, time: event.time}};
