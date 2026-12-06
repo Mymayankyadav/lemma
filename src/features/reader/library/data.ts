@@ -9,7 +9,7 @@ import { ingest, type IngestResult } from '../../../pdf/ingest';
 import { textKind } from '../../../pdf/validate';
 import { parseReaderDocument, type ReaderDocument } from '../../../reader/doc';
 import { saveSourceText, sourceHash, storeOriginal, type ReaderOriginalExtension } from '../../../../supabase/functions/reader-import/source';
-import { documentPages, markScanSections, pdfStructure, readerInput, readerSectionId, structureRows } from './structure';
+import { documentPages, indexedMarkdown, markScanSections, pdfStructure, readerInput, readerSectionId, structureRows } from './structure';
 import { bookKind, importTitle, originalSectionAnchor, preparationStamp, scannedPageCount, sourceUploadKind, uploadKind, uploadProblem, type LibraryData, type LibrarySource, type PathChoice } from './model';
 import type { AddRequest } from './AddBook';
 import { existingPages, invokeArxiv, libraryOwner, liveLibrary, liveSource, originalFile, sourceSectionAnchors, type IndexedPages } from './live';
@@ -94,9 +94,10 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
   const prepared = async (version: number, anchors: (string | null)[]) => {
     if (!anchors.length) return false;
     const previous = scannedPageCount(anchors);
-    if (previous !== null && (scanPages === undefined || previous < scanPages.length)) return false;
+    const needsCoverage = previous !== null && (scanPages === undefined || previous < scanPages.length);
     const stamp = preparationStamp(anchors);
-    if (!verifyContent || !stamp || stamp.fingerprint === verifyContent.fingerprint) return true;
+    if (!verifyContent || !stamp) return !needsCoverage;
+    if (!needsCoverage && stamp.fingerprint === verifyContent.fingerprint) return true;
     // Only repair our own committed outline. A subsequent editor's structure wins.
     const writtenVersion = await preparationVersion(sourceId, stamp.operationId, verify);
     verify();
@@ -113,10 +114,8 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
   if (verifyContent) {
     // Keep stamps on untouched chapters, so a later batch does not invalidate
     // their Claude layers. Put the new stamp on a section that already changed.
-    const existing = new Map(anchors.map(anchor => [originalSectionAnchor(anchor), anchor]));
-    let changed = sections.findIndex(section => !existing.has(section.anchor ?? ''));
-    if (changed < 0 && current) {
-      const saved = new Map<string, ReaderSectionInput>();
+    const saved = new Map<string, ReaderSectionInput>();
+    if (current) {
       let offset = 0;
       for (;;) {
         const page = await reader.listSections(sourceId, { offset, limit: 400 });
@@ -125,18 +124,25 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
         if (page.nextOffset === null) break;
         offset = page.nextOffset;
       }
-      changed = sections.findIndex(section => {
-        const previous = saved.get(section.id);
-        return !previous || Object.entries(section).some(([key, value]) => {
-          const old = previous[key as keyof ReaderSectionInput];
-          if (key === 'minutes') return (['original', 'explained', 'crash'] as const)
-            .some(layer => (section.minutes?.[layer] ?? 0) !== (previous.minutes?.[layer] ?? 0));
-          return JSON.stringify(value) !== JSON.stringify(key === 'anchor' ? originalSectionAnchor(old as string | null) : old);
-        });
-      });
-      if (changed < 0) { await verifyContent.check(); verify(); return; }
     }
-    for (const section of sections) section.anchor = existing.get(section.anchor ?? '') ?? section.anchor;
+    const same = (section: ReaderSectionInput, previous: ReaderSectionInput, skipAnchor = false) =>
+      Object.entries(section).every(([key, value]) => {
+        if (key === 'anchor') return skipAnchor || originalSectionAnchor(value as string | null) === originalSectionAnchor(previous.anchor);
+        if (key === 'minutes') return (['original', 'explained', 'crash'] as const)
+          .every(layer => (section.minutes?.[layer] ?? 0) === (previous.minutes?.[layer] ?? 0));
+        return JSON.stringify(value) === JSON.stringify(previous[key as keyof ReaderSectionInput]);
+      });
+    for (const section of sections) {
+      const previous = saved.get(section.id);
+      if (!previous) continue;
+      const plain = originalSectionAnchor(section.anchor), old = originalSectionAnchor(previous.anchor);
+      // A correction elsewhere must not change this digital chapter's anchor.
+      const unchangedDigital = scannedPageCount([old]) === null && plain.startsWith('lemma:scanned-pdf:section:0:') &&
+        plain.slice('lemma:scanned-pdf:section:0:'.length) === old && same(section, previous, true);
+      if (unchangedDigital || same(section, previous)) section.anchor = previous.anchor;
+    }
+    const changed = sections.findIndex(section => !saved.has(section.id) || !same(section, saved.get(section.id)!));
+    if (changed < 0) { await verifyContent.check(); verify(); return; }
     const marked = sections[Math.max(0, changed)];
     marked.anchor = `lemma:prepared:${current?.structure_version ?? 0}:${operationId}:${verifyContent.fingerprint}:${originalSectionAnchor(marked.anchor)}`;
   }
@@ -403,7 +409,10 @@ async function fromSourcePages(source: LibrarySource, verify: () => void, indexe
   }
   if (!extracted.hasText) return { document: null, transcription: true };
   if (textKind({ name: source.filename, type: '' })) {
-    const file = new File([extracted.pages.map(page => page.body).join('\n\n')], source.filename);
+    const body = textKind({ name: source.filename, type: '' }) === 'md'
+      ? await indexedMarkdown(extracted, source.sha256) : extracted.pages.map(page => page.body).join('\n\n');
+    verify();
+    const file = new File([body], source.filename);
     return { document: await parseReaderDocument(file), verifyContent };
   }
   return { document: await pdfStructure(extracted), verifyContent };

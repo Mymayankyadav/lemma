@@ -60,6 +60,7 @@ function ReaderLibrary({ generation }: { generation: number }) {
   const inFlight = useRef(false);
   const mounted = useRef(true);
   const attemptedBook = useRef<{ sourceId: string; key: string } | null>(null);
+  const verifiedBook = useRef<string | null>(null);
   const selectedBook = useRef<HTMLDivElement>(null);
   const activeId = active?.source.id;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -85,6 +86,7 @@ function ReaderLibrary({ generation }: { generation: number }) {
       if (request) rememberPath(request.path.id);
       await Promise.all([libraryKey, ['project'], ['projects'], ['home']].map(queryKey => client.invalidateQueries({ queryKey })));
       if (!current()) return;
+      verifiedBook.current = result.sourceId;
       if (request) {
         setAttempt(value => value + 1);
         setParams(new URLSearchParams({ book: result.sourceId }));
@@ -108,11 +110,12 @@ function ReaderLibrary({ generation }: { generation: number }) {
 
   useEffect(() => {
     if (attemptedBook.current?.sourceId !== requested) attemptedBook.current = null;
+    if (verifiedBook.current !== requested) verifiedBook.current = null;
     if (!requested) return;
     if (!active || inFlight.current) return;
     const scanChanged = active.scanPageCount !== null && transcribed > active.scanPageCount;
     const stamp = preparationStamp(active.sections.map(section => section.anchor));
-    if (active.sections.length && !scanChanged && !stamp) return;
+    if (active.sections.length && !scanChanged && (!stamp || verifiedBook.current === requested)) return;
     const key = `${requested}/${active.source.status}/${transcribed}/${stamp?.operationId ?? ''}`;
     if (key === attemptedBook.current?.key) return;
     attemptedBook.current = { sourceId: requested, key };

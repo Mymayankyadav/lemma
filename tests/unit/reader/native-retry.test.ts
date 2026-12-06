@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
-import { saveSourceText, storeOriginal } from '../../../supabase/functions/reader-import/source';
+import { saveSourceText, sourceHash, storeOriginal } from '../../../supabase/functions/reader-import/source';
+import { readerOriginal } from '../../../supabase/functions/reader-import/original';
 
 const owner = '11111111-1111-4111-8111-111111111111';
 const pathId = '22222222-2222-4222-8222-222222222222';
@@ -82,6 +83,29 @@ it.each(['upload', 'pages'])('resumes the same native reservation after losing c
   expect(state.pages.get(1)?.body).toBe('A paragraph.');
   expect(state.inserts).toBe(1);
   expect(state.uploads).toBe(2);
+  expect(state.aborts).toBe(0);
+});
+
+it.each([false, true])('attaches a legacy ready TeX original while preserving its source and transcription (concurrent edit: %s)', async concurrent => {
+  const { db, state } = fixture();
+  const id = '33333333-3333-4333-8333-333333333333';
+  const outline = [{ title: 'Saved transcription', page: 1, level: 0 }];
+  state.row = { id, user_id: owner, project_id: pathId, sha256: await sourceHash(upload.file), status: 'ready', version: 3,
+    title: 'My original title', short: 'kept', filename: 'legacy.latex', kind: 'other', bytes: upload.file.size,
+    page_count: 2, has_text: true, outline, storage_path: null };
+  state.pages.set(1, { body: 'Saved transcription.' });
+  state.beforeUpload = async () => { if (concurrent) state.row!.version++; };
+  if (concurrent) {
+    await expect(storeOriginal(db, owner, pathId, upload, extracted)).rejects.toThrow('source changed');
+    expect(state.row!.storage_path).toBeNull();
+    state.beforeUpload = async () => {};
+  }
+  await expect(storeOriginal(db, owner, pathId, upload, extracted)).resolves.toBe(id);
+  expect(state.row).toMatchObject({ id, status: 'ready', title: 'My original title', short: 'kept', filename: 'legacy.latex',
+    kind: 'other', page_count: 2, has_text: true, outline, storage_path: `${owner}/${id}.pdf`, bytes: state.stored!.size });
+  expect(await (await readerOriginal(state.stored!, 'legacy.latex')).text()).toBe(await upload.file.text());
+  expect(state.pages.get(1)?.body).toBe('Saved transcription.');
+  expect(state.inserts).toBe(0);
   expect(state.aborts).toBe(0);
 });
 

@@ -2,6 +2,7 @@ import type { ReaderSectionInput } from '../../../data/reader';
 import { MAX_SOURCE_FILE_BYTES } from '../../../pdf/validate';
 import { MAX_READER_SECTIONS, parseReaderPdf, type ReaderBlock, type ReaderDocument, type ReaderInline, type ReaderSection } from '../../../reader/doc';
 import type { IngestResult } from '../../../pdf/ingest';
+import { MAX_PAGE_CHARS, splitTextSource } from '../../../pdf/text-source';
 import { SCANNED_STRUCTURE_ANCHOR } from './model';
 
 const CONTENT_LIMIT = 60_000;
@@ -111,6 +112,8 @@ function theoremBlocks(blocks: ReaderBlock[]): Extract<ReaderBlock, { type: 'the
 }
 
 export async function structureRows(document: ReaderDocument, sourceId: string, scan = false): Promise<ReaderSectionInput[]> {
+  // A first transcription must not change the identity of a digital PDF's chapters.
+  scan ||= document.format === 'pdf';
   const drafts: (Omit<ReaderSectionInput, 'id' | 'parent_id'> & { key: string; parent: string | null })[] = [];
   const matches = new Map<string, number>();
 
@@ -123,10 +126,35 @@ export async function structureRows(document: ReaderDocument, sourceId: string, 
     return `scan:${identity}:${copy}`;
   }
 
-  function visit(sections: ReaderSection[], parent: string | null) {
-    const usePageOrder = scan && sections.every(section => (section.pageFrom ?? 1) <= SCAN_ORDER_PAGES);
-    const pageOrders = new Map<number, number>();
-    for (const [index, section] of sections.entries()) {
+  type Tail = { section: ReaderSection; key: string; title: string; continued: string[] };
+  function appendTail({ section, key, title, continued }: Tail) {
+    const childOrder = scan ? SCAN_CHILD_ORDER : section.children.length;
+    for (const [i, part] of continued.entries()) drafts.push({
+      key: `${key}-continued-${i}`, parent: key, ord: childOrder + i,
+      kind: 'other', title: `${title} (continued)`, body: part,
+    });
+    for (const [i, block] of theoremBlocks(section.blocks).entries()) {
+      const title = heading(block);
+      const blockKey = scan ? scanKey(block.page, block.kind, block.number, title) : block.id;
+      drafts.push({
+        key: blockKey, parent: key, ord: childOrder + continued.length + i,
+        kind: block.kind, title, label: block.number ?? null, anchor: blockKey,
+        body: splitBody(blocksText(block.blocks))[0], page_from: block.page ?? null, page_to: block.page ?? null,
+      });
+    }
+  }
+  const frame = (sections: ReaderSection[], parent: string | null, tail?: Tail) => ({ sections, parent, tail, index: 0,
+    usePageOrder: scan && sections.every(section => (section.pageFrom ?? 1) <= SCAN_ORDER_PAGES), pageOrders: new Map<number, number>() });
+  const stack = [frame(document.sections, null)];
+  while (stack.length) {
+      const current = stack.at(-1)!;
+      if (current.index === current.sections.length) {
+        stack.pop();
+        if (current.tail) appendTail(current.tail);
+        continue;
+      }
+      const index = current.index++, section = current.sections[index];
+      const { parent, usePageOrder, pageOrders } = current;
       const title = section.title.trim() || document.title?.trim() || 'Text';
       const [body, ...continued] = splitBody(blocksText(section.blocks));
       const page = section.pageFrom ?? 1;
@@ -143,25 +171,8 @@ export async function structureRows(document: ReaderDocument, sourceId: string, 
         page_to: section.pageFrom === undefined ? null : section.pageTo ?? section.pageFrom,
         words: section.words, minutes: section.minutes,
       });
-      visit(section.children, key);
-      const childOrder = scan ? SCAN_CHILD_ORDER : section.children.length;
-      for (const [i, part] of continued.entries()) drafts.push({
-        key: `${key}-continued-${i}`, parent: key, ord: childOrder + i,
-        kind: 'other', title: `${title} (continued)`, body: part,
-      });
-      for (const [i, block] of theoremBlocks(section.blocks).entries()) {
-        const title = heading(block);
-        const blockKey = scan ? scanKey(block.page, block.kind, block.number, title) : block.id;
-        drafts.push({
-          key: blockKey, parent: key, ord: childOrder + continued.length + i,
-          kind: block.kind, title, label: block.number ?? null, anchor: blockKey,
-          body: splitBody(blocksText(block.blocks))[0], page_from: block.page ?? null, page_to: block.page ?? null,
-        });
-      }
-    }
+      stack.push(frame(section.children, key, { section, key, title, continued }));
   }
-
-  visit(document.sections, null);
   const ids = new Map(await Promise.all(drafts.map(async ({ key }) => [key, await readerSectionId(sourceId, key)] as const)));
   return drafts.map(({ key, parent, ...row }) => ({ ...row, id: ids.get(key)!, parent_id: parent ? ids.get(parent)! : null }));
 }
@@ -186,18 +197,52 @@ export function markScanSections(sections: ReaderSectionInput[], transcribedPage
 export function documentPages(document: ReaderDocument) {
   const pages: { page: number; label: string; body: string }[] = [];
   const outline: { title: string; page: number; level: number }[] = [];
-  function visit(sections: ReaderSection[], level: number) {
-    for (const section of sections) {
+  const stack = document.sections.map(section => ({ section, level: 0 })).reverse();
+  while (stack.length) {
+      const { section, level } = stack.pop()!;
       if (section.title) outline.push({ title: section.title.slice(0, 200), page: pages.length + 1, level });
       for (const body of splitBody(blocksText(section.blocks), 8_000)) {
         const page = pages.length + 1;
         pages.push({ page, label: String(page), body });
       }
-      visit(section.children, level + 1);
+      for (let i = section.children.length - 1; i >= 0; i--) stack.push({ section: section.children[i], level: level + 1 });
+  }
+  return { pages, outline, pageCount: pages.length, hasText: pages.some(page => !!page.body.trim()) };
+}
+
+/** Recover legacy Markdown cuts without consuming genuine paragraph/heading boundaries. */
+export async function indexedMarkdown(indexed: IngestResult & { transcribedPages: number[] }, sha?: string | null): Promise<string> {
+  const { pages, outline } = indexed, transcribed = new Set(indexed.transcribedPages), starts = new Set(outline.map(item => item.page));
+  const joins = pages.map((page, index) => {
+    const next = pages[index + 1];
+    return !!next && next.page === page.page + 1 && !starts.has(next.page) && !transcribed.has(page.page) && !transcribed.has(next.page) &&
+      !page.body.includes('\n\n') && !next.body.includes('\n\n') &&
+      (page.body.length === MAX_PAGE_CHARS || (page.body.length === MAX_PAGE_CHARS - 1 && (next.body.codePointAt(0) ?? 0) > 0xffff));
+  });
+  const text = (closed: boolean[]) => pages.map((page, index) => page.body + (index === pages.length - 1 ? '' : closed[index] ? '' : '\n\n')).join('');
+  const closed = joins.map(() => false), spaced = text(closed);
+  if (!joins.some(Boolean)) return spaced;
+  // The source hash resolves otherwise indistinguishable full-length paragraphs.
+  if (sha && !transcribed.size) {
+    for (const candidate of [spaced, text(joins)]) for (const suffix of ['', '\n']) {
+      const value = candidate + suffix;
+      const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+      const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+      if (hash === sha) return value;
     }
   }
-  visit(document.sections, 0);
-  return { pages, outline, pageCount: pages.length, hasText: pages.some(page => !!page.body.trim()) };
+  // Without original bytes, close only cuts proven to manufacture an outline entry.
+  const samePages = (read: IngestResult) => read.pages.length === pages.length && read.pages.every((page, index) => page.body === pages[index].body);
+  let replay = splitTextSource(spaced, 'md');
+  for (let i = 0; i < joins.length; i++) {
+    if (!joins[i] || !replay.outline.some(item => item.page === pages[i + 1].page)) continue;
+    closed[i] = true;
+    const candidate = splitTextSource(text(closed), 'md');
+    if (samePages(candidate) && !candidate.outline.some(item => item.page === pages[i + 1].page) &&
+        outline.every(item => candidate.outline.some(row => row.page === item.page && row.title === item.title && row.level === item.level))) replay = candidate;
+    else closed[i] = false;
+  }
+  return text(closed);
 }
 
 /** arXiv sometimes supplies a gzip-compressed standalone TeX document. */

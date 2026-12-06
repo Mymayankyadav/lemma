@@ -9,6 +9,9 @@ import { preparationStamp, scannedPageCount, SCANNED_STRUCTURE_ANCHOR, type Libr
 import { pdfDocument } from '../../../supabase/functions/reader-import/pdf';
 import { sourceHash } from '../../../supabase/functions/reader-import/source';
 import * as pdfIngest from '../../../src/pdf/ingest';
+import { splitTextSource } from '../../../src/pdf/text-source';
+import { parseReaderDocument } from '../../../src/reader/doc';
+import { structureRows } from '../../../src/features/reader/library/structure';
 
 vi.mock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url', () => ({
   default: new URL('../../../node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).href,
@@ -31,7 +34,16 @@ vi.mock('../../../src/features/reader/library/live', () => ({
 vi.mock('../../../src/features/reader/library/photoPdf', () => ({ photoPdf: mock.photoPdf }));
 vi.mock('../../../src/data/quick-captures', () => ({ getQuickCaptureApi: () => ({ save: mock.quickSave }) }));
 
-beforeEach(() => { mock.deviceSession.mockReturnValue(null); });
+beforeEach(() => {
+  mock.deviceSession.mockReturnValue(null);
+  mock.listSections.mockImplementation(async () => ({ rows: writtenSections() ?? [], nextOffset: null }));
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async () => {
+    const book = await mock.readBook.mock.results.at(-1)?.value;
+    return Response.json({ result: { status: 'ok', changed: [{ id: mock.command.mock.lastCall?.[0].target.source_id,
+      version: book?.structure_version }] } });
+  } } });
+  mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
+});
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetAllMocks(); publishAuth(null); });
 
 it.each(['digital', 'scan', 'partly transcribed', 'partly transcribed arXiv', 'partly transcribed arXiv pending'])(
@@ -247,6 +259,68 @@ it.each(['correction during write', 'lost write response', 'offline verification
     await prepareExisting(source, vi.fn());
     expect(mock.command).toHaveBeenCalledTimes(2);
   }
+});
+
+it('first Read keeps a long indexed Markdown line within its original chapter', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const body = '# Foundations\n\n' + 'A'.repeat(8_000) + '# This is prose\n\nExample.';
+  const indexed = splitTextSource(body, 'md');
+  const source: LibrarySource = { id: 'markdown', projectId: path.id, path, filename: 'book.md', title: 'Book', short: 'book',
+    pageCount: indexed.pageCount, hasText: true, status: 'ready', outline: indexed.outline, createdAt: '2026-12-05T00:00:00Z' };
+  mock.pages.mockResolvedValue({ ...indexed, transcribedPages: [] });
+  mock.readBook.mockResolvedValue(null);
+  mock.command.mockResolvedValue({ status: 'ok' });
+  await prepareExisting(source, vi.fn());
+  const expected = await structureRows(await parseReaderDocument(new File([body], source.filename)), source.id);
+  expect(writtenSections().map(({ anchor: _anchor, ...row }) => row)).toEqual(expected.map(({ anchor: _anchor, ...row }) => row));
+  expect(writtenSections().map(section => section.title)).toEqual(['Foundations']);
+});
+
+it('keeps an unchanged digital chapter and its anchor when another page is first transcribed', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = { id: 'digital', projectId: path.id, path, filename: 'book.pdf', title: 'Book', short: 'book',
+    pageCount: 2, hasText: true, status: 'ready', sha256: 'a'.repeat(64), outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  const first = { page: 1, label: '1', body: 'Chapter 1 Foundations\n\nUnchanged text.' };
+  const second = { page: 2, label: '2', body: 'Chapter 2 Applications\n\nOriginal text.' };
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, outline: [], transcribedPages: [], pages: [first, second] });
+  mock.readBook.mockResolvedValueOnce(null).mockResolvedValueOnce({ structure_version: 73 });
+  mock.command.mockResolvedValue({ status: 'ok' });
+  await prepareExisting(source, vi.fn());
+  const before = writtenSections();
+  mock.sectionAnchors.mockResolvedValue(before.map(section => section.anchor));
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, outline: [], transcribedPages: [2],
+    pages: [first, { ...second, body: 'Chapter 2 Applications\n\nCorrected text.' }] });
+  await prepareExisting(source, vi.fn());
+  expect(writtenSections()[0]).toEqual(before[0]);
+  expect(writtenSections()[1]).toMatchObject({ id: before[1].id, body: expect.stringContaining('Corrected text.') });
+});
+
+it('preserves a newer owner edit when a transcription batch expands after a lost response', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = { id: 'edited-scan', projectId: path.id, path, filename: 'scan.pdf', title: 'Scan', short: 'scan',
+    pageCount: 2, hasText: true, status: 'ready', sha256: 'a'.repeat(64),
+    outline: [{ title: 'Chapter 1 Foundations', page: 1, level: 0 }, { title: 'Chapter 2 Applications', page: 2, level: 0 }],
+    createdAt: '2026-12-05T00:00:00Z' };
+  const first = { page: 1, label: '1', body: 'First-page transcription.' }, second = { page: 2, label: '2', body: '' };
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, outline: source.outline, transcribedPages: [1], pages: [first, second] });
+  mock.readBook.mockResolvedValueOnce(null).mockResolvedValueOnce({ structure_version: 73 });
+  mock.command.mockRejectedValueOnce(new Error('Write response lost'));
+  await expect(prepareExisting(source, vi.fn())).rejects.toThrow('Write response lost');
+  const saved = writtenSections();
+  saved[0].body = 'The owner edited this chapter.';
+  mock.sectionAnchors.mockResolvedValue(saved.map(section => section.anchor));
+  mock.pages.mockResolvedValue({ pageCount: 2, hasText: true, outline: source.outline, transcribedPages: [1, 2],
+    pages: [first, { ...second, body: 'Second-page transcription.' }] });
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async () => Response.json({ result: {
+    status: 'ok', changed: [{ id: source.id, version: 1 }],
+  } }) } });
+  mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
+  await prepareExisting(source, vi.fn());
+  expect(mock.command).toHaveBeenCalledTimes(1);
+  expect(saved[0].body).toBe('The owner edited this chapter.');
 });
 
 it.each(['first Read', 'new upload'])('recovers dense PDF text beyond the legacy page index on %s', async entry => {

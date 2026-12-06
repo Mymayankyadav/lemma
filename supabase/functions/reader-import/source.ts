@@ -91,8 +91,28 @@ export async function storeOriginal(
     if (!row) checked(inserted);
   }
   if (!row) throw new Error('Source could not be saved.');
-  if (row.status === 'ready') return row.id;
   const sourceId = row.id, path = `${owner}/${sourceId}.pdf`;
+  const bucket = db.storage.from('sources');
+  const current = () => matching().eq('id', sourceId).maybeSingle();
+  if (row.status === 'ready') {
+    if (row.storage_path) return sourceId;
+    // Legacy Sources stores TeX as indexed text only. Reuse its identity and
+    // transcription, while attaching the identical original required by import.
+    if (upload.extension !== 'tex' || !/\.(tex|latex|ltx)$/i.test(row.filename) || row.bytes !== upload.file.size)
+      throw new SourceUploadConflict('This file already exists without a compatible original upload. Check it under Sources on its Path.');
+    const result = await bucket.upload(path, stored, { upsert: false, contentType: 'application/pdf' });
+    if (result.error) {
+      const info = await bucket.info(path);
+      if (info.error || info.data?.size !== stored.size) throw new Error(result.error.message);
+    }
+    const attached = await db.from('sources').update({ storage_path: path, bytes: stored.size })
+      .eq('user_id', owner).eq('id', sourceId).eq('sha256', sha).eq('status', 'ready')
+      .eq('version', row.version).is('storage_path', null).select('id').maybeSingle();
+    if (attached.error) throw new Error(attached.error.message);
+    const latest = checked(await current()) as Reservation;
+    if (latest.status === 'ready' && latest.storage_path === path && latest.bytes === stored.size) return sourceId;
+    throw new SourceUploadConflict('This source changed while its original was being attached. Try adding the same file again.');
+  }
   // Do not take over the ordinary PDF uploader or a differently wrapped native file.
   if (!['uploading', 'extracting'].includes(row.status) || row.kind !== 'book' ||
       row.filename !== upload.filename || row.bytes !== stored.size ||
@@ -101,8 +121,6 @@ export async function storeOriginal(
       (upload.extension === 'pdf' && row.page_count !== null))
     throw new SourceUploadConflict('This file has an unfinished upload. Check it under Sources on its Path.');
 
-  const bucket = db.storage.from('sources');
-  const current = () => matching().eq('id', sourceId).maybeSingle();
   try {
     const result = await bucket.upload(path, stored, { upsert: false, contentType: 'application/pdf' });
     if (result.error) {

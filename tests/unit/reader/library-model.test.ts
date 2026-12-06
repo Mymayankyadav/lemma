@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { attachedChatUrl, bookKind, defaultPath, libraryBooks, originalSectionAnchor, preparationStamp, scannedPageCount, SCANNED_STRUCTURE_ANCHOR, uploadKind, uploadProblem, type LibrarySource } from '../../../src/features/reader/library/model';
-import { pdfStructure, readerSectionId, structureRows } from '../../../src/features/reader/library/structure';
-import { parseReaderDocument } from '../../../src/reader/doc';
+import { documentPages, indexedMarkdown, pdfStructure, readerSectionId, structureRows } from '../../../src/features/reader/library/structure';
+import { parseReaderDocument, parseReaderPdf } from '../../../src/reader/doc';
+import { splitTextSource } from '../../../src/pdf/text-source';
+import { sourceHash } from '../../../supabase/functions/reader-import/source';
 
 const path = { id: 'p', slug: 'analysis', title: 'Analysis' };
 const source = (id: string, filename: string, title = id): LibrarySource => ({
@@ -135,6 +137,37 @@ describe('Library model', () => {
 });
 
 describe('Reader document to a structure replace', () => {
+  it('converts every level of a valid 5,000-level PDF outline without recursion', async () => {
+    const document = await parseReaderPdf({ pageCount: 1, hasText: true, pages: [{ page: 1, label: '1', body: 'Complete text.' }],
+      outline: Array.from({ length: 5_000 }, (_, level) => ({ title: `Bookmark ${level}`, page: 1, level })) });
+    expect(document.warnings).toEqual([]);
+    const rows = await structureRows(document, 'deep-pdf');
+    expect(rows).toHaveLength(5_000);
+    expect(rows.at(-1)).toMatchObject({ title: 'Bookmark 4999', parent_id: rows[4_998].id });
+    expect(documentPages(document).pageCount).toBe(5_000);
+  });
+
+  it.each([
+    '# Foundations\n\n' + 'A'.repeat(8_000) + '# This is prose\n\nExample.',
+    '# Foundations\n\n' + 'A'.repeat(8_000) + '\n\n## Another section\n\nExample.',
+    '# Foundations\n\n' + 'A'.repeat(8_000) + '\n\n### Actual subject',
+    '# Foundations\n\n' + 'A'.repeat(7_999) + '𝑥# This is prose',
+    '# Foundations\n\n```text\n' + 'A'.repeat(10_000) + '\n```',
+  ])('reconstructs indexed Markdown without changing its confirmed bytes %#', async body => {
+    const indexed = { ...splitTextSource(body, 'md'), transcribedPages: [] as number[] };
+    expect(await indexedMarkdown(indexed, await sourceHash(new Blob([body])))).toBe(body);
+  });
+
+  it('repairs only a proved false heading when original Markdown bytes are unavailable', async () => {
+    const body = '# Foundations\n\n' + 'A'.repeat(8_000) + '# This is prose\n\n' + 'B'.repeat(8_000) + '\n\n### Actual subject';
+    const indexed = { ...splitTextSource(body, 'md'), transcribedPages: [] as number[] };
+    const repaired = await indexedMarkdown(indexed);
+    expect(repaired).toContain('A'.repeat(8_000) + '# This is prose');
+    expect(repaired).toContain('B'.repeat(8_000) + '\n\n### Actual subject');
+    indexed.transcribedPages.push(2);
+    expect(await indexedMarkdown(indexed)).toContain('A'.repeat(8_000) + '\n\n# This is prose');
+  });
+
   it('uses stable UUIDs and preserves hierarchy, theorem anchors and Markdown with TeX', async () => {
     const tex = String.raw`\documentclass{book}\newtheorem{theorem}{Theorem}\begin{document}
     \chapter{Sets}\section{Union}\begin{theorem}[Idempotence] $S\cup S=S$ \end{theorem}\end{document}`;
