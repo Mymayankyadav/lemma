@@ -119,6 +119,31 @@ describe('Life source fixtures', () => {
   });
 
   it.each([
+    {snippet: 'Your package is headed to B-17, Sample Layout Phase 1, Example City 560100.',
+      privateParts: ['B-17', 'Sample Layout Phase 1', 'Example City', '560100']},
+    {snippet: 'Your parcel is on its way to A/23, Example Phase 2, Newtown 999999.',
+      privateParts: ['A/23', 'Example Phase 2', 'Newtown', '999999']},
+    {snippet: 'The parcel is en route to C–7, Fictional Sector 8, Example City 999999.',
+      privateParts: ['C–7', 'Fictional Sector 8', 'Example City', '999999']},
+    {snippet: 'Your package is bound for AB12, Sample Estate, Exampletown AB1 2CD.',
+      privateParts: ['AB12', 'Sample Estate', 'Exampletown', 'AB1 2CD']},
+    {snippet: 'Delivery is headed to B17 Example Towers, Exampletown AB1 2CD.',
+      privateParts: ['B17', 'Example Towers', 'Exampletown', 'AB1 2CD']},
+    {snippet: 'Seminar at B-17, Example Phase 1, Sample City 999999 on 2026-12-08 at 16:00.',
+      privateParts: ['B-17', 'Example Phase 1', 'Sample City', '999999']},
+  ])('redacts a contextual building address and its postal continuation: $snippet', ({snippet, privateParts}) => {
+    const item = indexGmail({id: 'fixture-building', internalDate: String(fixedNow.getTime()),
+      snippet, payload: {headers: [{name: 'Subject', value: 'Fixture update'}]}}, fixedNow);
+    for (const value of privateParts) expect(JSON.stringify(item)).not.toContain(value);
+    expect(item?.summary).toContain('[address]');
+    expect(redactMail(snippet)).toBe(item?.summary);
+    if (snippet.startsWith('Seminar')) {
+      expect(item).toMatchObject({kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}});
+      expect(item?.summary).toContain('2026-12-08 at 16:00');
+    }
+  });
+
+  it.each([
     ['Sign-in challenge', 'Your PIN is 654321.', '654321'],
     ['Access alert', 'Your security code is 748205.', '748205'],
     ['Account notification', 'Your 2FA code is 917846.', '917846'],
@@ -167,6 +192,9 @@ describe('Life source fixtures', () => {
     'log in', 'log into your account', 'sign into your account', 'log in to your account', 'sign in to your account',
     'finish logging into your account', 'complete signing in to your account',
     'log into your work account', 'sign in to the Google account', 'log into the dashboard',
+    'confirm your sign-in', 'verify the login request', 'validate this sign-in attempt',
+    'confirm your account login', 'finish verifying a recent sign-in', 'confirm your sign‑in',
+    'approve your sign-in request', 'authorize this account login',
   ])('suppresses the complete authentication purpose in every instruction position: %s', purpose => {
     const snippetCases = [
       'Use 654321 to ' + purpose + '.',
@@ -186,6 +214,21 @@ describe('Life source fixtures', () => {
       .toMatchObject({kind: 'mail', title: 'Account security message', summary: '', mail: {important: false}});
   });
 
+  it.each(['access code', 'temporary access code', 'account access code', 'recovery code', 'sign-in access code', 'account verification code'])(
+    'suppresses a value-bearing credential label in either order: %s', label => {
+      for (const snippet of [
+        'Your ' + label + ' is 617294 and expires in five minutes. You need it to sign in.',
+        '617294 is your ' + label + '.',
+        'This message contains the ' + label + ': 617294. The value expires shortly.',
+      ]) {
+        const item = indexGmail({id: 'fixture-access-code', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+          snippet, payload: {headers: [{name: 'Subject', value: 'Fixture update'}]}}, fixedNow);
+        expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '', mail: {important: false}});
+        expect(JSON.stringify(item)).not.toContain('617294');
+        expect(redactMail(snippet)).toBe('[security code]');
+      }
+    });
+
   it.each([
     ['Application deadline 2026-12-09 at 17:00. Sign in to submit.', 'deadline', '2026-12-09', '17:00'],
     ['Seminar December 8, 2026 at 4 pm. Sign in to RSVP.', 'seminar', '2026-12-08', '16:00'],
@@ -201,6 +244,11 @@ describe('Life source fixtures', () => {
     ['Take Route 24 to campus. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
     ['Take Route 24 to the seminar on December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
     ['Use MATH621 to find your course. Seminar December 8, 2026 at 4 pm. Log into your account to RSVP.', 'seminar', '2026-12-08', '16:00'],
+    ['The classroom access code will appear after you sign in. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['Access codes are available from the course office. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['Use MATH621 to confirm your seminar registration. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['Your train is headed to B-17, then continues toward campus. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
+    ['The tutorial meets at B-17, then participants move to the library. Seminar December 8, 2026 at 4 pm.', 'seminar', '2026-12-08', '16:00'],
   ])('preserves dated reminders with ordinary sign-in instructions: %s', (snippet, kind, date, time) => {
     const item = indexGmail({id: 'fixture-reminder', internalDate: String(fixedNow.getTime()),
       labelIds: ['INBOX', 'IMPORTANT'], snippet,

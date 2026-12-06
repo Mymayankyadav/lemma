@@ -69,10 +69,12 @@ const labelledCredential = new RegExp(credentialLabel +
 const challengeToken = String.raw`((?:\p{Nd}[ \p{Pd}−]?){4,9}\p{Nd}|[\p{L}\p{Nd}._+-]{3,128})(?![\p{L}\p{Nd}])["'“”‘’«»‹›]*`;
 const codePunctuation = String.raw`[\s:=#\p{Pd}−"'“”‘’«»‹›]*`;
 const codeConnector = codePunctuation + String.raw`(?:(?:is|are|as)\b` + codePunctuation + ')?';
-const authenticationTarget = String.raw`(?:account|identity|e-?mail(?:\s+address)?|phone(?:\s+number)?|mobile(?:\s+number)?)`;
+const authenticationEvent = String.raw`(?:(?:account|new|recent)\s+)?(?:sign|log)[\p{Pd} ]?in(?:\s+(?:attempt|request|activity))?`;
+const authenticationTarget = String.raw`(?:${authenticationEvent}|account|identity|e-?mail(?:\s+address)?|phone(?:\s+number)?|mobile(?:\s+number)?)`;
 const authenticationDestination = String.raw`(?:(?:your|the|this|my|our|an?)\s+)?(?:\p{L}[\p{L}\p{Nd}.'’-]{0,24}\s+){0,2}(?:account|app|dashboard|portal|profile|site|website|workspace)\b`;
 const authenticationLogin = String.raw`(?:sign(?:ing)?|log(?:ging)?)[- ]?in(?:\s*to\b(?:\s+${authenticationDestination})?)?`;
-const authenticationAction = String.raw`(?:${authenticationLogin}|authenticat(?:e|ing)|(?:verif(?:y|ying)|confirm(?:ing)?|validat(?:e|ing))\s+(?:(?:your|the|this)\s+)?${authenticationTarget}|(?:access(?:ing)?|activat(?:e|ing)|recover(?:ing)?|unlock(?:ing)?)\s+(?:(?:your|the|this)\s+)?account|${authenticationTarget}\s+(?:verification|confirmation|authentication|access|activation|recovery))`;
+const authenticationDeterminer = String.raw`(?:(?:your|the|this|my|our|an?)\s+)?`;
+const authenticationAction = String.raw`(?:${authenticationLogin}|authenticat(?:e|ing)|(?:verif(?:y|ying)|confirm(?:ing)?|validat(?:e|ing)|approv(?:e|ing)|authori[sz](?:e|ing))\s+${authenticationDeterminer}${authenticationTarget}|(?:access(?:ing)?|activat(?:e|ing)|recover(?:ing)?|unlock(?:ing)?)\s+${authenticationDeterminer}account|${authenticationTarget}\s+(?:verification|confirmation|authentication|access|activation|recovery))`;
 const authenticationPurpose = String.raw`(?:(?:finish|complete|continue|resume)\s+(?:(?:your|the|this)\s+)?)?${authenticationAction}`;
 const challengeInstruction = String.raw`(?:enter(?:ing)?|us(?:e|ing)|typ(?:e|ing)|provid(?:e|ing)|input(?:ting)?)\s+(?:(?:the|your|this)\s+)?(?:following\s+)?(?:code\b)?` + codeConnector;
 const instructedChallenge = new RegExp(String.raw`\b` + challengeInstruction +
@@ -81,10 +83,12 @@ const purposeThenChallenge = new RegExp(String.raw`\b` + authenticationPurpose +
   String.raw`(?:\s*[:,]\s*|\s+)(?:(?:by|please)\s+)?` + challengeInstruction + challengeToken, 'giu');
 const challengeWith = new RegExp(String.raw`\b` + authenticationPurpose + String.raw`\s+with\s+` + challengeToken, 'giu');
 const codeHead = String.raw`(?:^|[.!?;\n]\s*|\byour\s+|\b(?:enter|use|type|provide|input)\s+(?:(?:the|your|this)\s+)?(?:following\s+)?)`;
-const codeNoun = String.raw`(?:(?:temporary|single[- ]use|one[- ]time)\s+)?(?:(?:account\s+(?:access|recovery|activation)|sign[- ]?in|log[- ]?in)\s+)?code\b`;
+const codeLifetime = String.raw`(?:(?:temporary|single[- ]use|one[- ]time)\s+)?`;
+const namedCodeNoun = String.raw`${codeLifetime}(?:access|recovery|activation|account\s+(?:access|recovery|activation|verification)|(?:sign|log)[\p{Pd} ]?in(?:\s+access)?)\s+codes?\b`;
+const codeNoun = String.raw`(?:${namedCodeNoun}|${codeLifetime}codes?\b)`;
 const qualifiedCode = String.raw`(?:\s+(?:to|for)\s+${authenticationPurpose}\b)?`;
-const genericCode = new RegExp(codeHead + codeNoun + qualifiedCode + codeConnector + challengeToken, 'giu');
-const codeBeforeLabel = new RegExp(challengeToken + codeConnector + String.raw`(?:your|the|this)\s+code\b`, 'giu');
+const genericCode = new RegExp(String.raw`(?:${codeHead}${codeNoun}|\b${namedCodeNoun})` + qualifiedCode + codeConnector + challengeToken, 'giu');
+const codeBeforeLabel = new RegExp(challengeToken + codeConnector + String.raw`(?:your|the|this)\s+` + codeNoun, 'giu');
 const leadingChallenge = new RegExp(String.raw`^\s*(?:please\s+)?` + challengeInstruction + challengeToken, 'iu');
 const authenticationSubject = new RegExp(String.raw`^(?:please\s+)?` + authenticationPurpose +
   String.raw`(?:\s+(?:required|request|confirmation|challenge))?[.!]?\s*$`, 'iu');
@@ -118,8 +122,16 @@ const suffixStreetName = String.raw`${streetName}${streetSuffix}\b\.?[ \t]+`;
 const attachedStreetName = String.raw`\p{L}[\p{L}\p{M}.'’-]*(?:straße|strasse|gasse|weg|platz|allee)\b[ \t]+`;
 const numberAfterStreet = String.raw`(?<![\p{L}\p{Nd}])(?:${prefixStreetName}|${suffixStreetName}|${attachedStreetName})(?:n(?:o\.?|[º°])\s*|#\s*)?${civicNumber}(?![\p{L}\p{Nd}/\p{Pd}−])(?=[ \t]*(?:[,;\n]|[.!?](?:\s|$)|$)|${calendarTransition})`;
 const postBox = String.raw`\b(?:P\.?\s*O\.?|Post\s+Office)\s+Box\s+[\p{L}\p{Nd}-]+\b`;
-const deliveryAddress = String.raw`\b(?:deliver(?:ed|y)?|ship(?:ped|ping)?|sent|mailed|returned)\s+to\s*(?::|=)?\s*(?=${unitAddress}|${postBox}|${civicNumber}[\s,]+\p{L})`;
-const postalSpan = new RegExp('(?:' + [addressLabel, deliveryAddress, unitAddress, streetAddress, prefixedStreet, numberAfterStreet, postBox].join('|') +
+const deliveryDestination = String.raw`\b(?:(?:deliver(?:ed|ing|y)?|ship(?:ped|ping)?|sent|mail(?:ed|ing)?|return(?:ed|ing)?|head(?:ed|ing)?|en[- ]route|on\s+(?:its|the)\s+way)\s+to|bound\s+for)\b\s*(?::|=)?\s*`;
+const deliveryAddress = String.raw`${deliveryDestination}(?=${unitAddress}|${postBox}|${civicNumber}[\s,]+\p{L})`;
+const buildingCode = String.raw`\p{L}{1,4}[ \t]*(?:[/\p{Pd}−][ \t]*)?\p{Nd}{1,6}\p{L}?(?:[/\p{Pd}−]\p{Nd}{1,6}\p{L}?)?(?![\p{L}\p{Nd}/\p{Pd}−])`;
+const postCode = String.raw`(?:\p{Nd}{4,6}|\p{L}{1,3}\p{Nd}{1,2}\p{L}?[ \t]+\p{Nd}\p{L}{2,3})\b`;
+const locality = String.raw`\p{L}[^,;.!?\n]{0,64}`;
+const postalContinuation = String.raw`(?=[ \t]*(?:,[ \t]*|[ \t]+)${locality}(?:,[ \t]*${locality}){0,2}[ \t]+${postCode}(?=[ \t]*(?:[,;.!?\n]|$)|${calendarTransition}))`;
+// A building identifier also needs a location cue and postal continuation;
+// course, room and transport identifiers alone are not postal addresses.
+const contextualBuilding = String.raw`(?:${deliveryDestination}|\bat\s+)${buildingCode}${postalContinuation}`;
+const postalSpan = new RegExp('(?:' + [addressLabel, deliveryAddress, contextualBuilding, unitAddress, streetAddress, prefixedStreet, numberAfterStreet, postBox].join('|') +
   ')[^;]*?' + addressEnd, 'giu');
 
 function redactPhones(text: string) {
