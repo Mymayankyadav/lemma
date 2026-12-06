@@ -27,7 +27,7 @@ The listening deadline is fixed at the first connection. Writing generated conte
 - `node tests/mcp/sql/command-manifest-mirror.mjs` and `node tests/mcp/sql/parity.mjs` passed the registry checks and the real command lifecycles for 42 resource families.
 - The reader and tutor Deno protocol suites passed all four tests without native canvas bindings, including Reader selftest and PDF PNG output.
 - The connector, historical upgrade and Deno protocol suites also passed in a disposable merge with `main` at `e10a65b8`, which includes the N239 Reader undo guard. The same merge passed all 66 focused MCP and N239 unit tests after moving PDF loading into the image request. The discovery regression exercises the server without a PDF mock.
-- `node tests/mcp/sql/reader-figure-storage-limit.mjs` failed on the first valid create with `spec $: The figure exceeds the reader storage limit.` The same test passed in both disposable databases with the proposed forward constraint below.
+- `node tests/mcp/sql/reader-figure-storage-limit.mjs` failed on the first valid create with `spec $: The figure exceeds the reader storage limit.` An isolated read-along reply reproduced the same storage failure for an attachment. Both paths passed in disposable PGlite and PostgreSQL databases using the proposed forward constraint on a rehearsal of `main` at `9e54414e`.
 
 ### Suites pending
 
@@ -50,4 +50,4 @@ alter table public.reader_figures
   );
 ```
 
-The regression checks that the connector round-trips both the original fixture and a 65,536-byte figure containing quoted text, a backslash, spaces and a multibyte character. The connector must refuse a 65,537-byte figure before calling the database, and the database must reject the same oversized figure independently. Applying the migration in disposable PGlite and PostgreSQL databases also preserved every field of a figure saved before the constraint replacement.
+The regression checks direct creation for the original fixture and a 65,536-byte figure containing quoted text, a backslash, spaces and a multibyte character. It also attaches the 65,536-byte figure to a claimed read-along reply and verifies the stored figure, answer and references as the signed-in owner. The connector refuses a 65,537-byte figure before calling the database on both paths, and the database rejects the same oversized figure independently. Applying the migration in both disposable databases also preserved every field of a figure saved before the constraint replacement.
