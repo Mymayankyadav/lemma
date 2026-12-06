@@ -162,7 +162,7 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   if (impreciseNumbers) return fail(-32602, 'Use strings for numeric values that cannot be transported exactly.');
   const meta = isObject(params._meta) ? params._meta : {};
   const inBody = meta[versionKey];
-  const modern = method !== 'initialize' && (inBody !== undefined || versionHeader === current || method === 'server/discover');
+  const modern = inBody !== undefined || versionHeader === current || method === 'server/discover';
   const result = (value: JsonObject, resultType = 'complete') => Response.json({jsonrpc: '2.0', id, result: modern ? {
     ...value, resultType, _meta: {'io.modelcontextprotocol/serverInfo': serverInfo},
   } : value}, {headers});
@@ -177,13 +177,13 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     }
     if (inBody !== current) return fail(-32022, 'Unsupported protocol version', 400, {supported: versions, requested: inBody});
     if (!isObject(meta[clientCapabilitiesKey])) return fail(-32602, 'Client capabilities are required', 400);
-  } else if (method !== 'initialize' && versionHeader !== legacy) {
+  } else if (versionHeader !== legacy && !(method === 'initialize' && versionHeader === null)) {
     return fail(-32022, 'Unsupported protocol version', 400, {supported: versions, requested: versionHeader});
   }
 
   if (method === 'server/discover') return result({supportedVersions: versions, capabilities: {tools: {}, ...(profile.task ? {extensions:{[tasksId]:{}}} : {})}, ...cache});
   if (method === 'initialize') {
-    if (versionHeader === current) return fail(-32601, 'Method not found', 404);
+    if (modern) return fail(-32601, 'Method not found', 404);
     if (typeof params.protocolVersion !== 'string' || !isObject(params.capabilities) || !isObject(params.clientInfo)) {
       return fail(-32602, 'Invalid initialization', 400);
     }

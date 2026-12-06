@@ -49,6 +49,39 @@ test('memory search passes a server-generated vector to the same audited transac
   assert.equal(Object.hasOwn(calls[1].args,'p_embedding'),false);
 });
 
+test('collection reads return exact decimals in both MCP result representations', async () => {
+  const handle = 'collection:' + owner;
+  const amount = '12345678901.12345678901', reference = '9007199254740993';
+  const rawRpc = `{"value":{"item":{"kind":"collection","handle":"${handle}","title":"Measurements","rows":[
+    {"position":1,"title":null,"note":"","url":null,"data":{"amount":${amount},"reference":${reference},"width":12.5,
+       "label":"Sample","available":false,"optional":null},"number_text":{"amount":"${amount}","reference":"${reference}","width":"12.5"}}
+  ]},"untrusted":true}}`;
+  const decoded = JSON.parse(rawRpc);
+  assert.notEqual(String(decoded.value.item.rows[0].data.amount), amount);
+  assert.notEqual(String(decoded.value.item.rows[0].data.reference), reference);
+  let rpcCalls = 0;
+  const db = {rpc: async (name, args) => {
+    rpcCalls++;
+    assert.equal(name,'life_mcp_call');
+    assert.equal(args.p_tool,'life_get');
+    assert.deepEqual(args.p_args,{handle,part:'body'});
+    return {data: JSON.parse(rawRpc), error: null};
+  }};
+  const p = profile({call: (...args) => callLife(db, ...args)});
+  for (const version of [modern, legacy]) {
+    const response = await serveLife(request('tools/call',{name:'life_get',arguments:{handle,part:'body'}},{version}),p);
+    const {result} = await response.json();
+    const item = result.structuredContent.item;
+    assert.equal(item.handle,handle);
+    assert.equal(result.structuredContent.untrusted,true);
+    assert.deepEqual(item.rows,[{...decoded.value.item.rows[0], data: {
+      amount,reference,width:'12.5',label:'Sample',available:false,optional:null,
+    }}]);
+    assert.deepEqual(JSON.parse(result.content[0].text),result.structuredContent);
+  }
+  assert.equal(rpcCalls,2);
+});
+
 test('discovers stateless MCP and returns a private, sorted tool list within 8,000 characters', async () => {
   const response = await serveLife(request('server/discover'), profile());
   const {result} = await response.json();
@@ -134,17 +167,39 @@ test('browser tools accept only the operations carried by v1',async () => {
 });
 
 test('negotiates legacy initialization, acknowledges its notification, and accepts a later tool call', async () => {
-  const initialize = request('initialize', {protocolVersion: legacy, capabilities: {}, clientInfo: {name: 'fixture', version: '1'}},
-    {version: null});
-  const {result} = await (await serveLife(initialize, profile())).json();
-  assert.equal(result.protocolVersion, legacy);
-  assert.equal(result.resultType, undefined);
+  const params = {protocolVersion: legacy, capabilities: {}, clientInfo: {name: 'fixture', version: '1'}};
+  for (const version of [null, legacy]) {
+    const response = await serveLife(request('initialize', params, {version}), profile());
+    assert.equal(response.status, 200);
+    const {result} = await response.json();
+    assert.equal(result.protocolVersion, legacy);
+    assert.equal(result.resultType, undefined);
+  }
   const initialized = request('notifications/initialized', {}, {version: legacy, notification: true});
   const acknowledged = await serveLife(initialized, profile());
   assert.equal(acknowledged.status, 202);
   assert.equal(await acknowledged.text(), '');
   const oldCall = request('tools/call', {name: 'access', arguments: {op: 'stop'}}, {version: legacy});
   assert.deepEqual((await (await serveLife(oldCall, profile())).json()).result.structuredContent, {stopped: true});
+});
+
+test('validates protocol headers before handling initialize', async () => {
+  const p = profile({call: async () => assert.fail('initialize must not invoke a tool')});
+  const params = {protocolVersion: legacy, capabilities: {}, clientInfo: {name: 'fixture', version: '1'}};
+  const badVersion = {'MCP-Protocol-Version': 'broken'};
+  const cases = [
+    [request('initialize', params, {version: legacy, headerOverrides: badVersion}), 400, -32022],
+    [request('initialize', params, {headerOverrides: badVersion}), 400, -32020],
+    [request('initialize', params, {headerOverrides: {'Mcp-Method': 'ping'}}), 400, -32020],
+    [request('initialize', {}), 404, -32601],
+  ];
+  for (const [req, status, code] of cases) {
+    const response = await serveLife(req, p);
+    assert.equal(response.status, status);
+    const {id, error} = await response.json();
+    assert.equal(id, 71);
+    assert.equal(error?.code, code);
+  }
 });
 
 test('returns version negotiation, method, and header errors without invoking a tool', async () => {

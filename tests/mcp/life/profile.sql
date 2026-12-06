@@ -148,10 +148,22 @@ create temp table mcp_privacy_mail as
     ('privacy-hyphen','Your one‑time code is 123456','This code expires in 10 minutes.',true),
     ('privacy-label','Privacy fixture message D','Code: 123‑456.',true),
     ('privacy-compact','Privacy fixture message E','OTP123456',true),
+    ('privacy-single-use','Account access','Your single-use code to access your account: 524913.',true),
+    ('privacy-code-purpose','Privacy fixture message F','Code to resume setup: 524913.',true),
     ('privacy-parcel','Privacy fixture parcel',
       'Dispatch is on schedule. Tracking now supports two-factor authentication. Tracking ID 789012.',false)
   ) m(key,subject,snippet,withheld);
 grant select on mcp_privacy_mail to authenticated;
+
+create temp table mcp_privacy_memory as
+  select gen_random_uuid() as id,m.* from (values
+    ('memory body','Privacy fixture memory',repeat('General notes. ',30) || 'Password: synthetic-memory-secret',true),
+    ('uri memory body','Catalogue account link','https://reader:synthetic-secret@catalogue.invalid/',true),
+    ('encoded uri memory body','Catalogue encoded link',
+      'https://read%65r:synthetic%3Asecret%40catalogue@catalogue.invalid/',true),
+    ('public memory body','Catalogue public link','https://catalogue.invalid/',false)
+  ) m(name,title,body,withheld);
+grant select on mcp_privacy_memory to authenticated;
 
 set local role authenticated;
 select life_test.claim('owner',true);
@@ -182,10 +194,13 @@ select life_test.ok(exists (select 1 from public.life_mail_messages m join publi
   where (m.user_id,m.message_key,m.subject,m.snippet,a.title) = (f.owner,p.key,p.subject,p.snippet,p.subject)),
   'the owner retains the original mail and linked Activity for ' || p.key)
   from mcp_profile_fixture f cross join mcp_privacy_mail p;
+select life_test.ok(public.life_save_memory(m.title,m.body,f.memory,m.id) = m.id, 'the owner saves ' || m.name)
+  from mcp_profile_fixture f cross join mcp_privacy_memory m;
+select life_test.ok(exists (select 1 from public.memories saved
+  where (saved.user_id,saved.id,saved.title,saved.body,saved.category_id) = (f.owner,m.id,m.title,m.body,f.memory)),
+  'the owner retains the original text for ' || m.name) from mcp_profile_fixture f cross join mcp_privacy_memory m;
 reset role;
 
-insert into public.memories(user_id,title,body,category_id)
-  select owner,'Privacy fixture memory',repeat('General notes. ',30) || 'Password: synthetic-memory-secret',memory from mcp_profile_fixture;
 insert into public.calendar_blocks(user_id,kind,title,starts_at,ends_at,status,time_zone)
   select owner,'busy',title,(date_trunc('day',now() at time zone 'UTC') + interval '10 hours') at time zone 'UTC',
     (date_trunc('day',now() at time zone 'UTC') + interval '11 hours') at time zone 'UTC','planned','UTC'
@@ -212,7 +227,9 @@ insert into mcp_privacy_releases(name,tool,args) values
   ('mail search','life_search','{"query":"Privacy fixture","kinds":["mail"]}'),
   ('activity search','life_search','{"query":"Privacy fixture","kinds":["activity"]}'),
   ('secret search','life_search','{"query":"123456","kinds":["activity","mail"]}'),
+  ('single-use search','life_search','{"query":"524913","kinds":["activity","mail"]}'),
   ('account search','life_search','{"query":"Account access","kinds":["activity","mail"]}'),
+  ('memory link search','life_search','{"query":"Catalogue","kinds":["memory"]}'),
   ('context','life_context',jsonb_build_object('date',(now() at time zone 'UTC')::date,
     'sections','["mail","activity","calendar","memory"]'::jsonb));
 insert into mcp_privacy_releases(name,tool,args)
@@ -224,8 +241,8 @@ insert into mcp_privacy_releases(name,tool,args)
   union all select a.dedupe_key || ' activity','life_get',jsonb_build_object('handle','activity:' || a.id,'part','summary')
   from public.life_activity_items a join mcp_profile_fixture f on f.owner = a.user_id
   join mcp_privacy_mail p on a.dedupe_key = p.key where p.withheld
-  union all select 'memory body','life_get',jsonb_build_object('handle','memory:' || m.id,'part','body')
-  from public.memories m join mcp_profile_fixture f on f.owner = m.user_id where m.title = 'Privacy fixture memory'
+  union all select m.name,'life_get',jsonb_build_object('handle','memory:' || m.id,'part','body')
+  from mcp_privacy_memory m
   union all select 'collection body','life_get',jsonb_build_object('handle','collection:' || c.id,'part','body')
   from public.life_collections c join mcp_profile_fixture f on f.owner = c.user_id where c.title = 'Privacy fixture collection';
 grant select,update on mcp_privacy_releases to service_role;
@@ -242,33 +259,77 @@ select life_test.ok(jsonb_array_length(result#>'{value,items}') = 1
   from mcp_privacy_releases where name = 'activity search';
 select life_test.ok(result#>'{value,items}' = '[]'::jsonb,
   'search omits credentials and their linked Activity items for ' || name)
-  from mcp_privacy_releases where name in ('secret search','account search');
+  from mcp_privacy_releases where name in ('secret search','single-use search','account search');
+select life_test.ok(jsonb_array_length(result#>'{value,items}') = 1
+  and result#>'{value,items,0}' @> jsonb_build_object('title',m.title,'snippet',m.body),
+  'memory search returns the public link and withholds URI credentials')
+  from mcp_privacy_releases r cross join mcp_privacy_memory m where r.name = 'memory link search' and not m.withheld;
 select life_test.ok(result#>'{value,sections,mail}' @> '[{"title":"Privacy fixture parcel"}]'
   and result#>'{value,sections,activity}' @> '[{"title":"Privacy fixture parcel"}]'
   and result#>'{value,sections,calendar}' @> '[{"title":"Privacy fixture calendar"}]'
-  and result::text !~ '(Privacy fixture meeting PIN|Privacy fixture memory)'
+  and result#>'{value,sections,memory}' @> jsonb_build_array(jsonb_build_object('title',m.title,'snippet',m.body))
+  and result::text !~ 'Privacy fixture meeting PIN'
+  and not exists (select 1 from mcp_privacy_memory p where p.withheld
+    and result#>'{value,sections,memory}' @> jsonb_build_array(jsonb_build_object('title',p.title)))
   and not exists (select 1 from jsonb_array_elements(
     (result#>'{value,sections,mail}') || (result#>'{value,sections,activity}')) i(item)
-    where concat_ws(' ',i.item->>'title',i.item->>'snippet') ~ '\m(?:123456|123‑456)\M'
+    where concat_ws(' ',i.item->>'title',i.item->>'snippet') ~ '\m(?:123456|123‑456|524913)\M'
       or exists (select 1 from mcp_privacy_mail p where p.withheld and i.item->>'title' = p.subject)),
   'context keeps ordinary items and withholds mail, Activity, calendar and memory credentials')
-  from mcp_privacy_releases where name = 'context';
+  from mcp_privacy_releases r cross join mcp_privacy_memory m where r.name = 'context' and not m.withheld;
 select life_test.ok(result#>'{value,item}' @> jsonb_build_object('title',p.subject,'snippet',p.snippet),
   'mail summary keeps normal text and its tracking ID')
   from mcp_privacy_releases cross join mcp_privacy_mail p where name = 'privacy-parcel' and p.key = 'privacy-parcel';
 select life_test.ok(result->>'code' = 'needs_phone', 'full mail stays on the phone')
   from mcp_privacy_releases where name = 'mail body';
+select life_test.ok(result#>'{value,item}' @> jsonb_build_object('title',m.title,'body',m.body),
+  'memory get returns the public link body') from mcp_privacy_releases join mcp_privacy_memory m using(name)
+  where not m.withheld;
 select life_test.ok(result->>'code' = 'refused', 'a known handle cannot release ' || name)
-  from mcp_privacy_releases where name = 'memory body' or exists (
-    select 1 from mcp_privacy_mail p where p.withheld and name in (p.key,p.key || ' activity'));
+  from mcp_privacy_releases r
+  where exists (select 1 from mcp_privacy_memory m where m.name = r.name and m.withheld)
+    or exists (select 1 from mcp_privacy_mail p where p.withheld and r.name in (p.key,p.key || ' activity'));
 select life_test.ok(jsonb_array_length(result#>'{value,item,rows}') = 1
   and result#>'{value,item,rows,0}' @> '{"title":"Regular row","data":{"value":"Catalogue sample"}}',
   'collection body keeps ordinary rows and omits sensitive cells') from mcp_privacy_releases where name = 'collection body';
-select life_test.ok((select count(*) from mcp_privacy_releases) = 29 and not exists (
+select life_test.ok((select count(*) from mcp_privacy_releases) = 38 and not exists (
   select 1 from mcp_privacy_releases p where (
     select count(*) from public.life_grant_uses r join lemma_life.mcp_call_details d using(user_id,request_key)
     where (r.user_id,r.request_key,d.tool,d.outcome) = (f.owner,p.request_key,p.tool,coalesce(p.result->>'code','served'))
   ) <> 1),'each protected or ordinary release has one transaction receipt') from mcp_profile_fixture f;
+
+savepoint mcp_collection_precision;
+create temp table mcp_precision_fixture as
+  select owner,gen_random_uuid() as proposal,gen_random_uuid() as read_receipt from mcp_profile_fixture;
+grant select on mcp_precision_fixture to authenticated,service_role;
+insert into public.life_proposals(user_id,id,kind,title,payload)
+  select owner,proposal,'collection','Measurement samples',
+    '{"columns":[{"name":"Amount","key":"amount","type":"number"},{"name":"Label","key":"label","type":"text"},
+      {"name":"Available","key":"available","type":"boolean"},{"name":"Optional","key":"optional","type":"text"}],
+      "rows":[{"amount":12345678901.12345678901,"label":"Sample","available":false,"optional":null}]}'::jsonb
+  from mcp_precision_fixture;
+set local role authenticated;
+select life_test.claim('owner');
+select public.life_save_collection(proposal) as precision_collection from mcp_precision_fixture \gset
+select life_test.ok((select c.columns @> '[{"name":"Amount","key":"amount","type":"number"}]'
+  and r.data = '{"amount":12345678901.12345678901,"label":"Sample","available":false,"optional":null}'::jsonb
+  and r.number_text = '{"amount":"12345678901.12345678901"}'::jsonb
+  from public.life_collections c join public.life_collection_rows r on (r.user_id,r.collection_id) = (c.user_id,c.id)
+  where c.id = :'precision_collection'::uuid and r.position = 1),
+  'owner approval stores the exact typed number and its decimal text');
+set local role service_role;
+select pg_temp.mcp('life_get',jsonb_build_object('handle','collection:' || :'precision_collection','part','body'),read_receipt)
+  as precision_reply from mcp_precision_fixture \gset
+select life_test.ok(:'precision_reply'::jsonb#>'{value,item,rows,0,data}' =
+  '{"amount":12345678901.12345678901,"label":"Sample","available":false,"optional":null}'::jsonb
+  and :'precision_reply'::jsonb#>'{value,item,rows,0,number_text}' = '{"amount":"12345678901.12345678901"}'::jsonb,
+  'the audited collection RPC supplies exact decimal text alongside the PostgreSQL number');
+reset role;
+select life_test.ok((select count(*) from public.life_grant_uses g join lemma_life.mcp_call_details d using(user_id,request_key)
+  where (g.user_id,g.request_key,d.tool,d.outcome) = (f.owner,f.read_receipt,'life_get','served')) = 1,
+  'the collection read records a single receipt') from mcp_precision_fixture f;
+rollback to savepoint mcp_collection_precision;
+release savepoint mcp_collection_precision;
 
 create function pg_temp.audit_failure() returns trigger language plpgsql as $$
 begin

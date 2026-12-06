@@ -187,7 +187,7 @@ create function lemma_life.mcp_sensitive_text(p_text text)
 returns boolean language sql immutable strict set search_path = '' as $$
   select content ~* (
     $cue$\m(passwords?|passphrases?|pass[[:space:]-]*codes?|(?:otp|pin)(?:[[:space:]-]*code)?s?|cvv2?s?|cvc2?s?|cids?|$cue$ ||
-    $cue$one[[:space:]-]*time[[:space:]-]*(?:password|code|pin)s?|$cue$ ||
+    $cue$(?:one[[:space:]-]*time|single[[:space:]-]*use)[[:space:]-]*(?:password|code|pin)s?|$cue$ ||
     $cue$(?:verification|authentication|confirmation|security|login|sign[[:space:]-]*in|2fa|mfa)[[:space:]-]*codes?|$cue$ ||
     $cue$codes?[[:space:]-]+(?:to|for)[[:space:]-]+(?:verifying|verify|log[[:space:]-]*in|sign[[:space:]-]*in|$cue$ ||
     $cue$(?:(?:complete|completing|finish|finishing)[[:space:]-]+)?(?:(?:the|your)[[:space:]-]+)?$cue$ ||
@@ -198,9 +198,13 @@ returns boolean language sql immutable strict set search_path = '' as $$
     or content ~* (
       $prompt$\m(?:enter|type|input|submit|use|using)[[:space:]:=-]+(?:(?:the|your|this|following)[[:space:]-]+){0,2}$prompt$ ||
       $prompt$(?:(?:codes?|number)[[:space:]:=-]+)?$prompt$ || code_value ||
-      $prompt$|\mcodes?\M[[:space:]:=-]+(?:is[[:space:]:=-]+)?$prompt$ || code_value ||
-      $prompt$|\m(?:your|this|following)[[:space:]-]+codes?\M[^.!?]{0,48}$prompt$ || code_value ||
+      $prompt$|\mcodes?\M[^.!?]{0,48}$prompt$ || code_value ||
       '|' || code_value || $prompt$[[:space:]:=-]+(?:is[[:space:]]+)?(?:your|the|this)[[:space:]-]+codes?\M$prompt$
+    )
+    -- Match a password in URI userinfo ahead of the host, using the original text.
+    or p_text ~* (
+      $uri$\m[a-z][a-z0-9+.-]*://(?:[a-z0-9._~!$&'()*+,;=-]|%[0-9a-f]{2})*:$uri$ ||
+      $uri$(?:[a-z0-9._~!$&'()*+,;=:-]|%[0-9a-f]{2})+@(?:[[:alnum:]_~-]|\[|%[0-9a-f]{2})$uri$
     )
     or content ~ $card$(^|[^[:alnum:]])(?:[0-9][ -]?){12,18}[0-9]($|[^[:alnum:]])$card$
   from (select pg_catalog.translate(p_text,U&'_\00A0\202F\2010\2011\2012\2013\2014\2212','   ------') as content,
