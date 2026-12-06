@@ -1,9 +1,14 @@
 -- Life MCP uses service-role RPCs. OAuth callers never receive Data API table access.
--- Keep call context in the owner's Inbox row alongside the original proposal payload.
-alter table public.life_proposals
-  add column mcp_context jsonb check (pg_catalog.jsonb_typeof(mcp_context) = 'object');
-
 set search_path = lemma_life, pg_catalog;
+-- Keep caller payloads intact and owner review context outside the public row shape.
+create table mcp_proposal_context (
+  user_id uuid not null,
+  proposal_id uuid not null,
+  context jsonb not null check (pg_catalog.jsonb_typeof(context) = 'object'),
+  primary key (user_id,proposal_id),
+  foreign key (user_id,proposal_id) references public.life_proposals(user_id,id) on delete cascade
+);
+revoke all on table mcp_proposal_context from public, anon, authenticated, service_role;
 create table mcp_call_details (
   user_id uuid not null,
   request_key uuid not null,
@@ -33,6 +38,19 @@ create table mcp_reconnected_sessions (
 );
 revoke all on table connection_revocations,mcp_reconnected_sessions from public, anon, authenticated, service_role;
 reset search_path;
+
+create function public.life_proposal_context(p_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.first_party_owner();
+begin
+  if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
+  return (select c.context from lemma_life.mcp_proposal_context c
+    where (c.user_id,c.proposal_id) = (owner_id,p_id));
+end
+$$;
+revoke all on function public.life_proposal_context(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.life_proposal_context(uuid) to authenticated;
 
 create function lemma_life.mcp_actor(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint)
 returns public.life_clients language plpgsql security definer set search_path = '' as $$
@@ -167,7 +185,7 @@ $$;
 -- the MCP boundary, before text is shortened, searched or returned.
 create function lemma_life.mcp_sensitive_text(p_text text)
 returns boolean language sql immutable strict set search_path = '' as $$
-  select pg_catalog.translate(p_text,'_',' ') ~* (
+  select content ~* (
     $cue$\m(passwords?|passphrases?|pass[[:space:]-]*codes?|(?:otp|pin)(?:[[:space:]-]*code)?s?|cvv2?s?|cvc2?s?|cids?|$cue$ ||
     $cue$one[[:space:]-]*time[[:space:]-]*(?:password|code|pin)s?|$cue$ ||
     $cue$(?:verification|authentication|confirmation|security|login|sign[[:space:]-]*in|2fa|mfa)[[:space:]-]*codes?|$cue$ ||
@@ -176,7 +194,18 @@ returns boolean language sql immutable strict set search_path = '' as $$
     $cue$(?:(?:two|2|multi)[[:space:]-]*factor[[:space:]-]+auth(?:entication)?|2fa|mfa))|$cue$ ||
     $cue$card[[:space:]-]*(?:number|details|expiry|expiration)|card[[:space:]-]*holder[[:space:]-]*name)\M$cue$
   )
+    -- Require a code prompt close to authentication wording, in either order.
+    or content ~* (
+      $prompt$\m(?=.{0,64}\m(?:authenticat(?:e[ds]?|ion|ing)|(?:log(?:ging)?|sign(?:ing)?)[[:space:]-]*in|2fa|mfa|$prompt$ ||
+      $prompt$(?:verif(?:y|ying)|confirm(?:ing)?)[[:space:]-]+(?:your[[:space:]-]+)?(?:identity|account|e-?mail|phone))\M)$prompt$ ||
+      $prompt$(?=.{0,64}(?:\m(?:enter|type|input|submit|use|using)[[:space:]:=-]+(?:codes?[[:space:]:=-]+)?$prompt$ || code_value ||
+      $prompt$|\m(?:your|this|following)[[:space:]-]+codes?\M[^.!?]{0,48}$prompt$ || code_value ||
+      $prompt$|$prompt$ || code_value || $prompt$[[:space:]:=-]+(?:is[[:space:]]+)?(?:your|the|this)[[:space:]-]+codes?\M))$prompt$
+    )
     or p_text ~ $card$(^|[^[:alnum:]])(?:[0-9][ -]?){12,18}[0-9]($|[^[:alnum:]])$card$
+  from (select pg_catalog.translate(p_text,'_',' ') as content,
+    $value$\m(?:[0-9]{4,8}|[0-9]{3}[ -][0-9]{3}|(?=[a-z0-9]{0,9}[0-9])(?=[a-z0-9]{0,9}[a-z])[a-z0-9]{6,10})\M$value$ as code_value
+  ) cues
 $$;
 revoke all on function lemma_life.mcp_sensitive_text(text) from public, anon, authenticated, service_role;
 
@@ -465,11 +494,13 @@ begin
         when 'propose' then
           proposal_kind := case p_args->>'kind' when 'calendar_block' then 'event' when 'deadline' then 'task'
             when 'source_import' then 'note' else p_args->>'kind' end;
-          insert into public.life_proposals(user_id,kind,title,payload,mcp_context)
+          insert into public.life_proposals(user_id,kind,title,payload)
             values (p_owner,proposal_kind,
               coalesce(nullif(left(btrim(p_args#>>'{payload,title}'),240),''),initcap(replace(p_args->>'kind','_',' '))),
-              p_args->'payload',p_args - 'payload')
+              p_args->'payload')
             returning id into proposal_id;
+          insert into lemma_life.mcp_proposal_context(user_id,proposal_id,context)
+            values (p_owner,proposal_id,p_args - 'payload');
           outcome := pg_catalog.jsonb_build_object('value',pg_catalog.jsonb_build_object('proposalId',proposal_id,'status','pending'));
       end case;
     end if;

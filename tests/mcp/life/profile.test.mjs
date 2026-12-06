@@ -264,6 +264,42 @@ test('open proposal payloads reject PostgreSQL-incompatible text before dispatch
   assert.deepEqual(seen, [{tool: 'propose', args: valid}]);
 });
 
+test('proposal nesting is bounded before RPC serialization', async () => {
+  let rpcCalls = 0;
+  let sent;
+  const db = {rpc(name, args) {
+    rpcCalls++;
+    sent = {name, args: JSON.parse(JSON.stringify(args))};
+    return Promise.resolve({data: {value: {status: 'pending'}}, error: null});
+  }};
+  const p = profile({call: (...args) => callLife(db, ...args)});
+  const template = call('propose', {kind: 'note', payload: {nested: '__nested__'}, reason: 'Review'});
+  const body = await template.text();
+  async function submit(nested) {
+    const req = new Request(template.url, {method: 'POST', headers: template.headers,
+      body: body.replace('"__nested__"', () => nested)});
+    return (await serveLife(req, p)).json();
+  }
+  const nest = (open, close, count) => open.repeat(count) + '"preserved"' + close.repeat(count);
+  // The tool arguments and proposal payload objects are the first two levels.
+  for (const nested of [nest('[', ']', 9_000), nest('[', ']', 63), nest('{"child":', '}', 63)]) {
+    const response = await submit(nested);
+    assert.equal(response.id, 71);
+    assert.equal(response.error?.code, -32602);
+    assert.equal(rpcCalls, 0);
+  }
+
+  for (const nested of ['{"field from client":[false,null,{"score":1.25}]}',
+    nest('[', ']', 62), nest('{"child":', '}', 62)]) {
+    const response = await submit(nested);
+    assert.deepEqual(response.result?.structuredContent, {status: 'pending'});
+    assert.equal(sent.name, 'life_mcp_call');
+    assert.equal(sent.args.p_tool, 'propose');
+    assert.deepEqual(sent.args.p_args, {kind: 'note', payload: {nested: JSON.parse(nested)}, reason: 'Review'});
+  }
+  assert.equal(rpcCalls, 3);
+});
+
 test('proposal numbers are rejected before RPC if JSON transport would change their value', async () => {
   const seen = [];
   const db = {rpc(name, args) {
