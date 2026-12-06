@@ -28,10 +28,18 @@ export function lifeOutcome(data: JsonObject): LifeCallResult {
   throw new Error('Invalid Life transaction receipt');
 }
 
-export async function admitLife(db: LifeDatabase, caller: OAuthCaller, key: string, tool: LifeTool,
+export async function registeredLifeClient(db: LifeDatabase, caller: OAuthCaller, signal: AbortSignal): Promise<boolean> {
+  const {registered} = await lifeRpc(db, 'life_mcp_registered', {p_owner:caller.owner,p_oauth_client:caller.client}, signal);
+  if (typeof registered !== 'boolean') throw new Error('Invalid Life client registration');
+  return registered;
+}
+
+export async function admitLife(db: LifeDatabase, caller: OAuthCaller, key: string,
+  {tool,operation,lookupStatus = false}: LifeAuditOperation,
   validArguments: boolean, stop: boolean, signal: AbortSignal): Promise<LifeAdmission> {
   const {outcome} = await lifeRpc(db, 'life_mcp_admit', {
     ...lifeCallerArgs(caller), p_request_key: key, p_tool: tool, p_valid_arguments: validArguments, p_stop: stop,
+    p_operation: operation, p_lookup_status: lookupStatus,
   }, signal);
   if (outcome === 'allowed' || outcome === 'denied' || outcome === 'invalid_arguments' || outcome === 'rate_limited') return outcome;
   throw new Error('Invalid Life admission receipt');

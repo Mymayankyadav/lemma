@@ -57,7 +57,8 @@ export interface LifeProfile {
   resource: string;
   allowedOrigins?: readonly string[];
   verify(token: string): Promise<unknown>;
-  admit(caller: OAuthCaller, key: string, tool: LifeTool, validArguments: boolean, stop: boolean,
+  registered(caller: OAuthCaller, signal: AbortSignal): Promise<boolean>;
+  admit(caller: OAuthCaller, key: string, operation: LifeAuditOperation, validArguments: boolean, stop: boolean,
     signal: AbortSignal): Promise<LifeAdmission>;
   recordDenial(caller: OAuthCaller, key: string, operation: LifeAuditOperation, outcome: LifeTerminalDenial,
     signal: AbortSignal): Promise<boolean>;
@@ -144,11 +145,16 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
 
   const token = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(req.headers.get('Authorization') ?? '')?.[1];
   const caller = token ? oauthCaller(await profile.verify(token).catch(() => null), profile.issuer) : null;
-  if (!caller) {
+  const registered = caller ? await profile.registered(caller,req.signal).catch(() => null) : false;
+  if (registered === null) return new Response(null,{status:503,headers});
+  if (!caller || !registered) {
     // OAuth clients can discover Lemma behind Supabase's function prefix.
     headers.set('WWW-Authenticate', `Bearer resource_metadata="${profile.resource}/.well-known/oauth-protected-resource"`);
     return new Response(null, {status: 401, headers});
   }
+  const recordDenial = async (key: string, operation: LifeAuditOperation, outcome: LifeTerminalDenial) => {
+    if (!await profile.recordDenial(caller,key,operation,outcome,req.signal)) throw new Error('Missing Life denial receipt');
+  };
 
   let id: string | number | null = null;
   const fail = (code: number, message: string, status = 200, data?: JsonObject) =>
@@ -207,7 +213,7 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     }
     return result({protocolVersion: legacy, capabilities: {tools: {}}, serverInfo});
   }
-  if (method === 'ping') return result({});
+  if (method === 'ping' && !modern) return result({});
   if (method === 'tools/list') {
     if (params.cursor !== undefined) return fail(-32602, 'No further tools');
     const tools = Object.keys(lifeTools).sort().map(name => ({name, ...lifeTools[name as LifeTool]}));
@@ -225,7 +231,7 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
       const task = await profile.task(caller,key,op,params.taskId,req.signal);
       if ('code' in task) {
         if (task.code === 'denied' || task.code === 'expired') {
-          await profile.recordDenial(caller,key,{tool:'lookup',operation:`task_${op}`},task.code,req.signal);
+          await recordDenial(key,{tool:'lookup',operation:`task_${op}`},task.code);
         }
         if (op === 'get' && isObject(task.details?.task)) {
           const {task:taskInfo,...details} = task.details;
@@ -250,10 +256,10 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
   const auditOperation = toolAuditOperation(name,validArguments ? args : undefined);
 
   try {
-    const admission = await profile.admit(caller, key, name, validArguments,
+    const admission = await profile.admit(caller, key, auditOperation, validArguments,
       validArguments && name === 'access' && args.op === 'stop', req.signal);
     if (admission === 'denied') {
-      await profile.recordDenial(caller,key,auditOperation,'denied',req.signal);
+      await recordDenial(key,auditOperation,'denied');
       return result(toolOutput({code:'denied'}));
     }
     if (admission === 'rate_limited') return result(toolContent({code:'budget_exceeded',
@@ -263,8 +269,7 @@ export async function serveLife(req: Request, profile: LifeProfile): Promise<Res
     if (!validArguments) throw new Error('Invalid Life admission receipt');
     const outcome = await profile.call(caller, key, name, args, req.signal);
     if ('code' in outcome && (outcome.code === 'denied' || outcome.code === 'expired')) {
-      const recorded = await profile.recordDenial(caller,key,auditOperation,outcome.code,req.signal);
-      if (!recorded) throw new Error('Missing Life denial receipt');
+      await recordDenial(key,auditOperation,outcome.code);
     }
     if (name === 'lookup' && tasks && profile.task && 'value' in outcome && outcome.value.status === 'pending' &&
         isObject(outcome.value.task)) return result(outcome.value.task,'task');

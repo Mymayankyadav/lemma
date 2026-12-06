@@ -53,6 +53,14 @@ create table mcp_rate_windows (
   foreign key (user_id,client_id) references public.life_clients(user_id,id) on delete cascade
 );
 revoke all on table mcp_rate_windows from public, anon, authenticated, service_role;
+create table mcp_phone_activity (
+  user_id uuid not null,
+  device_key_id uuid not null,
+  seen_at timestamptz not null check (pg_catalog.isfinite(seen_at)),
+  primary key (user_id,device_key_id),
+  foreign key (user_id,device_key_id) references public.life_device_keys(user_id,id) on delete cascade
+);
+revoke all on table mcp_phone_activity from public, anon, authenticated, service_role;
 reset search_path;
 
 create function public.life_proposal_context(p_id uuid)
@@ -122,30 +130,49 @@ $$;
 revoke all on function lemma_life.mcp_receipt(public.life_clients,uuid,text,uuid,text,text,text)
   from public, anon, authenticated, service_role;
 
-create function lemma_life.mcp_tool_scope(p_tool text)
-returns text language sql immutable strict set search_path = '' as $$
-  select case p_tool
+create function public.life_mcp_registered(p_owner uuid,p_oauth_client uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('registered',exists (select 1 from public.life_clients c
+    where (c.user_id,c.oauth_client_id) = (p_owner,p_oauth_client)))
+$$;
+revoke all on function public.life_mcp_registered(uuid,uuid) from public, anon, authenticated, service_role;
+grant execute on function public.life_mcp_registered(uuid,uuid) to service_role;
+
+create function lemma_life.mcp_tool_scope(p_tool text,p_operation text,p_lookup_status boolean)
+returns text language sql immutable set search_path = '' as $$
+  select case
+    when p_lookup_status is null or (p_lookup_status and (p_tool,p_operation) is distinct from ('access','status')) then null
+    when p_operation is not null and not case p_tool
+      when 'access' then p_operation in ('status','stop','watch','drive','lookup')
+      when 'browser_act' then p_operation = 'act'
+      when 'browser_read' then p_operation in ('attach','next','snapshot','tabs','history')
+      when 'lookup' then p_operation in ('task_get','task_update','task_cancel')
+      else false end then null
+    when p_lookup_status or (p_tool,p_operation) = ('access','lookup') then 'life.lookup'
+    when (p_tool,p_operation) = ('access','watch') then 'life.watch'
+    else case p_tool
     when 'access' then 'life.browser' when 'browser_act' then 'life.browser' when 'browser_read' then 'life.browser'
     when 'life_context' then 'life.context.read' when 'life_get' then 'life.items.read' when 'life_search' then 'life.items.read'
     when 'lookup' then 'life.lookup' when 'propose' then 'life.propose'
-  end
+    end end
 $$;
-revoke all on function lemma_life.mcp_tool_scope(text) from public, anon, authenticated, service_role;
+revoke all on function lemma_life.mcp_tool_scope(text,text,boolean) from public, anon, authenticated, service_role;
 
 -- Admit each tool call once, before any business dispatch or transport polling.
 -- The serving transaction still checks the grant and records its own outcome.
 create function public.life_mcp_admit(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
-  p_request_key uuid,p_tool text,p_valid_arguments boolean,p_stop boolean)
+  p_request_key uuid,p_tool text,p_valid_arguments boolean,p_stop boolean,p_operation text default null,p_lookup_status boolean default false)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   actor public.life_clients;
   calls_used integer;
   outcome text := 'allowed';
-  scope_name text := lemma_life.mcp_tool_scope(p_tool);
+  scope_name text := lemma_life.mcp_tool_scope(p_tool,p_operation,p_lookup_status);
 begin
   if p_request_key is null or p_valid_arguments is null or p_stop is null
-    or scope_name is null
-    or (p_stop and (p_tool <> 'access' or not p_valid_arguments)) then
+    or scope_name is null or (not p_valid_arguments and p_operation is not null)
+    or (p_tool = 'lookup' and p_operation is not null)
+    or (p_stop and (p_tool <> 'access' or p_operation is distinct from 'stop' or not p_valid_arguments)) then
     raise exception 'Invalid Life admission' using errcode = '22023';
   end if;
   select * into actor from lemma_life.mcp_actor(p_owner,p_oauth_client,p_auth_session,p_expires_at);
@@ -165,14 +192,14 @@ begin
     end if;
   end if;
   if outcome <> 'allowed' then
-    perform lemma_life.mcp_receipt(actor,p_request_key,scope_name,null,p_tool,null,outcome);
+    perform lemma_life.mcp_receipt(actor,p_request_key,scope_name,null,p_tool,p_operation,outcome);
   end if;
   return pg_catalog.jsonb_build_object('outcome',outcome);
 end
 $$;
-revoke all on function public.life_mcp_admit(uuid,uuid,uuid,bigint,uuid,text,boolean,boolean)
+revoke all on function public.life_mcp_admit(uuid,uuid,uuid,bigint,uuid,text,boolean,boolean,text,boolean)
   from public, anon, authenticated, service_role;
-grant execute on function public.life_mcp_admit(uuid,uuid,uuid,bigint,uuid,text,boolean,boolean) to service_role;
+grant execute on function public.life_mcp_admit(uuid,uuid,uuid,bigint,uuid,text,boolean,boolean,text,boolean) to service_role;
 
 -- The gateway calls this only when a verified caller's invocation ended in a denial.
 -- A lost session can prevent the serving transaction from resolving an actor.
@@ -181,20 +208,11 @@ create function public.life_mcp_record_denial(p_owner uuid,p_oauth_client uuid,p
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   audit_client_id uuid;
-  scope_name text := lemma_life.mcp_tool_scope(p_tool);
+  scope_name text := lemma_life.mcp_tool_scope(p_tool,p_operation,p_lookup_status);
 begin
-  if p_request_key is null or scope_name is null or p_outcome is null or p_outcome not in ('denied','expired')
-    or p_lookup_status is null or (p_lookup_status and (p_tool,p_operation) is distinct from ('access','status'))
-    or (p_operation is not null and not case p_tool
-      when 'access' then p_operation in ('status','stop','watch','drive','lookup')
-      when 'browser_act' then p_operation = 'act'
-      when 'browser_read' then p_operation in ('attach','next','snapshot','tabs','history')
-      when 'lookup' then p_operation in ('task_get','task_update','task_cancel')
-      else false end) then
+  if p_request_key is null or scope_name is null or p_outcome is null or p_outcome not in ('denied','expired') then
     raise exception 'Invalid Life terminal denial' using errcode = '22023';
   end if;
-  if p_lookup_status or (p_tool,p_operation) = ('access','lookup') then scope_name := 'life.lookup';
-  elsif (p_tool,p_operation) = ('access','watch') then scope_name := 'life.watch'; end if;
   select c.id into audit_client_id from public.life_clients c
     where (c.user_id,c.oauth_client_id) = (p_owner,p_oauth_client) for key share;
   if not found then return '{"recorded":false}'::jsonb; end if;
@@ -207,7 +225,9 @@ begin
   )
   insert into lemma_life.mcp_call_details(user_id,request_key,tool,operation,outcome)
     select user_id,request_key,p_tool,p_operation,p_outcome from appended;
-  return '{"recorded":true}'::jsonb;
+  return jsonb_build_object('recorded',found or exists (
+    select 1 from public.life_grant_uses u join lemma_life.mcp_call_details d using (user_id,request_key)
+    where (u.user_id,u.request_key,u.client_id) = (p_owner,p_request_key,audit_client_id)));
 end
 $$;
 revoke all on function public.life_mcp_record_denial(uuid,uuid,uuid,text,text,boolean,text)
@@ -314,6 +334,17 @@ returns boolean language sql immutable strict set search_path = '' as $$
       $uri$\m[a-z][a-z0-9+.-]*://[^[:space:][:cntrl:]/?#:@<>"\\]*:$uri$ ||
       $uri$[^[:space:][:cntrl:]/?#@<>"\\]+@[^[:space:][:cntrl:]/?#@<>"\\]$uri$
     )
+    -- Credential parameters on authentication URLs and explicitly labeled sign-in links.
+    or p_text ~* (
+      $link$\mhttps?://[^[:space:][:cntrl:]<>"'\\]+[?&#](?:(?:access|refresh|id|login|signin)[_-]?token|token[_-]?hash|oobcode)=[^&#[:space:]<>"'\\]+$link$ ||
+      $link$|\mhttps?://[^/?#[:space:]<>"'\\]+/(?:[^/?#[:space:]<>"'\\]+/){0,6}(?:sign[._-]?in|log[._-]?in|verify|confirm|magic[._-]?link|passwordless)$link$ ||
+      $link$(?:[/?#][^[:space:]<>"'\\]{0,240})?[?&#](?:token|code|otp|ticket|hash)=[^&#[:space:]<>"'\\]+$link$
+    )
+    or content ~* (
+      $label$\m(?:(?:one[[:space:]-]*time|single[[:space:]-]*use|magic|passwordless)[[:space:]-]+)?$label$ ||
+      $label$(?:(?:sign[[:space:]-]*in|log[[:space:]-]*in)[[:space:]-]+links?|$label$ ||
+      $label$(?:one[[:space:]-]*time|single[[:space:]-]*use|magic|passwordless)[[:space:]-]+links?)\M[^.!?]{0,48}\mhttps?://$label$
+    )
     or content ~ $card$(^|[^[:alnum:]])(?:[0-9][ -]?){12,18}[0-9]($|[^[:alnum:]])$card$
   from (select pg_catalog.translate(p_text,U&'_\00A0\202F\2010\2011\2012\2013\2014\2212','   ------') as content,
     $value$\m(?:[0-9]{4,8}|[0-9]{3}[ -][0-9]{3}|(?=[a-z0-9]{0,9}[0-9])(?=[a-z0-9]{0,9}[a-z])[a-z0-9]{6,10})\M$value$ as code_value
@@ -346,10 +377,10 @@ $$;
 revoke all on function lemma_life.mcp_capture_text(jsonb) from public, anon, authenticated, service_role;
 
 create function lemma_life.mcp_items(p_owner uuid,p_at timestamptz)
-returns table(kind text,id uuid,title text,snippet text,at timestamptz,category text,sensitivity text)
+returns table(kind text,id uuid,title text,snippet text,at timestamptz,category text,sensitivity text,source text,search_text text)
 language sql stable set search_path = '' as $$
-  select k.kind,a.id,a.title,left(a.summary,200),a.occurred_at,null::text,'personal'
-  from public.life_activity_items a
+  select k.kind,a.id,a.title,left(a.summary,200),a.occurred_at,null::text,'personal',coalesce(s.kind,a.kind),a.summary
+  from public.life_activity_items a left join public.life_sources s on (s.user_id,s.id) = (a.user_id,a.source_id)
   cross join (values ('activity'),('page')) k(kind)
   where a.user_id = p_owner and not a.dismissed and a.expires_at > p_at
     and (k.kind = 'activity' or a.kind = 'web')
@@ -364,22 +395,23 @@ language sql stable set search_path = '' as $$
       where (m.user_id,m.dedupe_key) = (a.user_id,a.dedupe_key)
         and lemma_life.mcp_sensitive_text(concat_ws(' ',m.subject,m.snippet)))
   union all
-  select 'mail',m.id,m.subject,m.snippet,m.received_at,null::text,'private'
-  from public.life_mail_messages m where m.user_id = p_owner and m.expires_at > p_at
+  select 'mail',m.id,m.subject,m.snippet,m.received_at,null::text,'private',coalesce(s.kind,'mail'),m.snippet
+  from public.life_mail_messages m left join public.life_sources s on (s.user_id,s.id) = (m.user_id,m.source_id)
+  where m.user_id = p_owner and m.expires_at > p_at
     and not lemma_life.mcp_sensitive_text(concat_ws(' ',m.subject,m.snippet))
     and not exists (select 1 from lemma_life.mcp_mail_redactions r
       where (r.user_id,r.dedupe_key_hash) = (m.user_id,pg_catalog.sha256(pg_catalog.convert_to(m.dedupe_key,'UTF8'))))
   union all
-  select 'memory',m.id,m.title,left(m.body,200),m.updated_at,c.label,'private'
+  select 'memory',m.id,m.title,left(m.body,200),m.updated_at,c.label,'private','memory',m.body
   from public.memories m join public.memory_categories c on (c.user_id,c.id) = (m.user_id,m.category_id)
   where m.user_id = p_owner and c.chat_readable
     and not lemma_life.mcp_sensitive_text(concat_ws(' ',m.title,m.body,c.label))
   union all
-  select 'collection',c.id,c.title,''::text,c.created_at,null::text,'personal'
+  select 'collection',c.id,c.title,''::text,c.created_at,null::text,'personal','collection',''
   from public.life_collections c where c.user_id = p_owner
     and not lemma_life.mcp_sensitive_text(concat_ws(' ',c.title,c.columns::text))
   union all
-  select 'capture',p.id,p.title,coalesce(left(c.body,200),''),p.created_at,null::text,'private'
+  select 'capture',p.id,p.title,coalesce(left(c.body,200),''),p.created_at,null::text,'private','capture',c.body
   from public.life_proposals p cross join lateral (select lemma_life.mcp_capture_text(p.payload) as body) c
   where p.user_id = p_owner and p.kind = 'capture' and p.status <> 'rejected'
     and not lemma_life.mcp_sensitive_text(concat_ws(' ',p.title,c.body))
@@ -444,14 +476,13 @@ begin
   ), cursor_rank as (
     select coalesce((select r.position from memory_ranks r where 'memory:' || r.id = cursor_handle),candidate_limit+1) as position
   ), items as (
-    select i.*,i.kind || ':' || i.id as handle,coalesce(r.position,candidate_limit+1) as memory_rank
+    select i.kind,i.title,i.snippet,i.at,i.category,i.sensitivity,i.source,
+      i.kind || ':' || i.id as handle,coalesce(r.position,candidate_limit+1) as memory_rank
     from lemma_life.mcp_items(p_owner,p_at) i left join memory_ranks r on i.kind = 'memory' and i.id = r.id
     where (not p_args ? 'kinds' or (p_args->'kinds') ? i.kind)
       and (not p_args ? 'category' or lower(i.category) = lower(p_args->>'category'))
       and (search_from is null or i.at >= search_from) and (search_until is null or i.at <= search_until)
-      and (r.id is not null or strpos(lower(i.title),query_text) > 0 or strpos(lower(i.snippet),query_text) > 0
-        or (i.kind = 'capture' and exists (select 1 from public.life_proposals p
-          where (p.user_id,p.id) = (p_owner,i.id) and strpos(lower(lemma_life.mcp_capture_text(p.payload)),query_text) > 0)))
+      and (r.id is not null or strpos(lower(i.title),query_text) > 0 or strpos(lower(i.search_text),query_text) > 0)
   ), page as (
     select i.* from items i cross join cursor_rank r
     where cursor_time is null or i.memory_rank > r.position or (i.memory_rank = r.position
@@ -461,7 +492,7 @@ begin
     select p.*,row_number() over (order by p.memory_rank,p.at desc,p.handle collate "C") as pos from page p
   )
   select pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object('items',coalesce(
-    jsonb_agg(to_jsonb(n) - 'pos' - 'id' - 'memory_rank' order by n.pos) filter (where n.pos <= row_limit),'[]'::jsonb),
+    jsonb_agg(to_jsonb(n) - 'pos' - 'memory_rank' order by n.pos) filter (where n.pos <= row_limit),'[]'::jsonb),
     'untrusted',true,'nextCursor',case when count(*) > row_limit then
       max(to_char(n.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || n.handle || coalesce('|' || ranking_mode,''))
         filter (where n.pos = row_limit) end))
@@ -482,7 +513,7 @@ declare
 begin
   if not pg_catalog.pg_input_is_valid(id_text,'uuid') then return '{"code":"refused"}'::jsonb; end if;
   item_id := id_text::uuid;
-  select to_jsonb(i) - 'id' || pg_catalog.jsonb_build_object('handle',i.kind || ':' || i.id) into item
+  select to_jsonb(i) - 'id' - 'search_text' || pg_catalog.jsonb_build_object('handle',i.kind || ':' || i.id) into item
     from lemma_life.mcp_items(p_owner,p_at) i where (i.id,i.kind) = (item_id,item_kind);
   if item is null then return '{"code":"refused"}'::jsonb; end if;
   if p_args->>'part' = 'body' then
@@ -510,63 +541,103 @@ end
 $$;
 revoke all on function lemma_life.mcp_get(uuid,jsonb,timestamptz) from public, anon, authenticated, service_role;
 
--- The foreground app polls for device commands every five seconds. Use a
--- short freshness window so transient delays do not flicker phone status.
+-- Only the signed device-result path records native Life activity.
+create function lemma_life.record_mcp_phone_activity(p_owner uuid,p_device_key_id uuid,p_at timestamptz)
+returns void language sql set search_path = '' as $$
+  insert into lemma_life.mcp_phone_activity as a(user_id,device_key_id,seen_at)
+    values (p_owner,p_device_key_id,p_at)
+    on conflict (user_id,device_key_id) do update set seen_at = excluded.seen_at
+    where a.seen_at < excluded.seen_at
+$$;
+revoke all on function lemma_life.record_mcp_phone_activity(uuid,uuid,timestamptz) from public, anon, authenticated, service_role;
+
+-- An app heartbeat or a recent signed Life result can establish reachability.
 create function lemma_life.reachable_life_phones(p_owner uuid,p_at timestamptz)
 returns table(device_id uuid) language sql stable strict set search_path = '' as $$
   select d.id from public.app_devices d join public.life_device_keys k
     on (k.user_id,k.app_device_id) = (d.user_id,d.id)
+  left join lemma_life.mcp_phone_activity a on (a.user_id,a.device_key_id) = (k.user_id,k.id)
   where d.user_id = p_owner and d.platform = 'android' and k.purpose = 'device' and k.revoked_at is null
-    and d.last_seen_at between p_at - interval '30 seconds' and p_at
+    and (d.last_seen_at between p_at - interval '30 seconds' and p_at
+      or a.seen_at between p_at - interval '30 seconds' and p_at)
 $$;
 revoke all on function lemma_life.reachable_life_phones(uuid,timestamptz) from public, anon, authenticated, service_role;
 
-create function lemma_life.mcp_life_context_value(p_owner uuid,p_args jsonb,p_at timestamptz)
-returns jsonb language plpgsql stable set search_path = '' as $$
+create function lemma_life.mcp_life_context_value(p_actor public.life_clients,p_auth_session uuid,p_args jsonb,p_at timestamptz)
+returns jsonb language plpgsql set search_path = '' as $$
 declare
+  owner_id uuid := p_actor.user_id;
+  zone_name text;
   day date;
+  day_start timestamptz;
+  day_end timestamptz;
   wanted jsonb := coalesce(p_args->'sections','["today","activity","calendar"]'::jsonb);
   sections jsonb := '{}'::jsonb;
   items jsonb;
   section text;
+  browser jsonb;
+  output jsonb;
 begin
   if p_args ? 'date' and (pg_catalog.jsonb_typeof(p_args->'date') is distinct from 'string'
       or not pg_catalog.pg_input_is_valid(p_args->>'date','date')) then
     return '{"code":"refused"}'::jsonb;
   end if;
-  day := coalesce((p_args->>'date')::date,(p_at at time zone 'UTC')::date);
+  select s.time_zone into zone_name from public.settings s join pg_catalog.pg_timezone_names z on z.name = s.time_zone
+    where s.user_id = owner_id;
+  zone_name := coalesce(zone_name,'UTC');
+  day := coalesce((p_args->>'date')::date,(p_at at time zone zone_name)::date);
   if day not between date '0001-01-01' and date '9999-12-31' then
     return '{"code":"refused"}'::jsonb;
   end if;
+  day_start := day::timestamp at time zone zone_name;
+  day_end := (day + 1)::timestamp at time zone zone_name;
   for section in select pg_catalog.jsonb_array_elements_text(wanted)
   loop
     case section
       when 'health' then
         select to_jsonb(h) - 'user_id' - 'updated_at' into items from public.life_health_daily h
-          where (h.user_id,h.day) = (p_owner,day);
+          where (h.user_id,h.day) = (owner_id,day);
       when 'calendar' then
         select coalesce(jsonb_agg(to_jsonb(b) order by b.starts_at,b.title),'[]'::jsonb) into items
         from (select left(title,120) as title,starts_at,ends_at,kind from public.calendar_blocks
-          where user_id = p_owner and status <> 'cancelled' and starts_at < (day + 1)::timestamp at time zone 'UTC'
-            and ends_at > day::timestamp at time zone 'UTC' and not lemma_life.mcp_sensitive_text(title)
+          where user_id = owner_id and status <> 'cancelled' and starts_at < day_end
+            and ends_at > day_start and not lemma_life.mcp_sensitive_text(title)
           order by starts_at,id limit 10) b;
       when 'money' then
         items := '{"status":"denied"}'::jsonb;
       else
         select coalesce(jsonb_agg(to_jsonb(i) - 'id' - 'category' order by i.at desc,i.id),'[]'::jsonb) into items
-        from (select * from lemma_life.mcp_items(p_owner,p_at)
+        from (select kind,id,title,snippet,at,category,sensitivity,source from lemma_life.mcp_items(owner_id,p_at)
           where kind = (case when section = 'today' then 'activity' else section end)
-            and (section = 'memory' or (at at time zone 'UTC')::date = day)
+            and (section = 'memory' or (at >= day_start and at < day_end))
           order by at desc,id limit 6) i;
     end case;
     sections := sections || pg_catalog.jsonb_build_object(section,items);
   end loop;
-  return pg_catalog.jsonb_build_object('value',pg_catalog.jsonb_build_object('asOf',p_at,'timeZone','UTC',
+  output := pg_catalog.jsonb_build_object('asOf',p_at,'timeZone',zone_name,
     'sections',sections,'phone',pg_catalog.jsonb_build_object('reachable',
-      exists (select 1 from lemma_life.reachable_life_phones(p_owner,p_at))),'untrusted',true));
+      exists (select 1 from lemma_life.reachable_life_phones(owner_id,p_at))),'untrusted',true);
+  -- Browser bindings are installed by the relay migration after this profile.
+  if pg_catalog.to_regclass('lemma_life.browser_bindings') is not null then
+    select pg_catalog.jsonb_build_object('session',s.id,'kind',s.mode,'state',s.state) into browser
+    from lemma_life.browser_bindings b join public.life_browser_sessions s on
+      (s.user_id,s.id,s.client_id) = (b.user_id,b.session_id,b.client_id)
+    join public.life_policy p on (p.user_id,p.generation) = (s.user_id,s.generation)
+    join lemma_life.browser_attachment_versions v on (v.user_id,v.session_id,v.version) = (b.user_id,b.session_id,b.attachment_version)
+    join public.life_device_keys k on (k.user_id,k.app_device_id,k.id) = (s.user_id,s.device_id,s.device_key_id)
+    where (b.user_id,b.client_id) = (owner_id,p_actor.id) and p.enabled and s.ended_at is null and s.expires_at > p_at
+      and s.mode in ('watch','drive') and s.state in ('active','paused','handed_over')
+      and b.scope = case when s.mode = 'watch' then 'life.watch' else 'life.browser' end
+      and k.purpose = 'device' and k.revoked_at is null
+      and lemma_life.grant_allows(owner_id,p_actor.id,b.grant_id,b.scope,p_actor.oauth_client_id,p_auth_session)
+    order by s.started_at desc,s.id limit 1;
+    if browser is not null then output := output || pg_catalog.jsonb_build_object('browser',browser); end if;
+  end if;
+  return pg_catalog.jsonb_build_object('value',output);
 end
 $$;
-revoke all on function lemma_life.mcp_life_context_value(uuid,jsonb,timestamptz) from public, anon, authenticated, service_role;
+revoke all on function lemma_life.mcp_life_context_value(public.life_clients,uuid,jsonb,timestamptz)
+  from public, anon, authenticated, service_role;
 
 create function public.life_mcp_call(p_owner uuid,p_oauth_client uuid,p_auth_session uuid,p_expires_at bigint,
   p_request_key uuid,p_tool text,p_args jsonb,p_embedding real[] default null)
@@ -638,7 +709,7 @@ begin
       outcome := '{"code":"denied"}'::jsonb;
     else
       case p_tool
-        when 'life_context' then outcome := lemma_life.mcp_life_context_value(p_owner,p_args,decision_time);
+        when 'life_context' then outcome := lemma_life.mcp_life_context_value(actor,p_auth_session,p_args,decision_time);
         when 'life_search' then outcome := lemma_life.mcp_search(p_owner,p_args,decision_time,p_embedding);
         when 'life_get' then outcome := lemma_life.mcp_get(p_owner,p_args,decision_time);
         when 'propose' then

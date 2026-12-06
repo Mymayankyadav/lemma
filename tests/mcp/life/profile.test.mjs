@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {serveLife, lifeErrors, oauthCaller} from '../../../supabase/functions/mcp/life-profile.ts';
-import {admitLife, callLife, recordLifeDenial} from '../../../supabase/functions/mcp/life-gateway.ts';
+import {admitLife, callLife, recordLifeDenial, registeredLifeClient} from '../../../supabase/functions/mcp/life-gateway.ts';
 
 const modern = '2026-07-28', legacy = '2025-11-25';
 const issuer = 'http://127.0.0.1:54321/auth/v1';
@@ -12,6 +12,7 @@ const session = '30000000-0000-4000-a000-000000000003';
 const claims = () => ({sub: owner, client_id: client, session_id: session, aud: 'authenticated',
   role: 'authenticated', is_anonymous: false, iss: issuer, exp: Math.floor(Date.now() / 1000) + 30});
 const profile = overrides => ({enabled: true, issuer, resource, verify: async token => token === 'a.b.c' ? claims() : null,
+  registered: async () => true,
   admit: async (_caller, _key, _tool, validArguments) => validArguments ? 'allowed' : 'invalid_arguments',
   recordDenial: async () => true,
   call: async () => ({value: {stopped: true}}), ...overrides});
@@ -216,6 +217,7 @@ test('returns version negotiation, method, and header errors without invoking a 
   const cases = [
     [request('ping', {}, {version: '1900-01-01'}), 400, -32022],
     [request('ping', {}, {headerOverrides: {'Mcp-Method': 'tools/call'}}), 400, -32020],
+    [request('ping'), 404, -32601],
     [request('tools/call', {name: 'access'}, {headerOverrides: {'Mcp-Name': 'life_get'}}), 400, -32020],
     [request('unknown'), 404, -32601],
     [request('tools/call', {name: 'constructor'}), 200, -32602],
@@ -225,6 +227,9 @@ test('returns version negotiation, method, and header errors without invoking a 
     assert.equal(res.status, status);
     assert.equal((await res.json()).error.code, code);
   }
+  const legacyPing = await serveLife(request('ping', {}, {version:legacy}), p);
+  assert.equal(legacyPing.status,200);
+  assert.deepEqual(await legacyPing.json(),{jsonrpc:'2.0',id:71,result:{}});
 });
 
 test('malformed parameters retain the request ID on both MCP versions', async () => {
@@ -495,6 +500,7 @@ test('tool rate denial is audited before dispatch and leaves valid Stop availabl
   assert.deepEqual(seen.map(entry=>entry.name),['life_mcp_admit','life_mcp_admit','life_mcp_call']);
   assert.equal(seen[0].args.p_stop,false);
   assert.equal(seen[1].args.p_stop,true);
+  assert.equal(seen[1].args.p_operation,'stop');
   assert.equal(seen[1].args.p_request_key,seen[2].args.p_request_key);
 });
 
@@ -540,7 +546,7 @@ test('a memory search denied after admission waits for its terminal receipt', as
 test('admission and task denials keep operation provenance and their existing responses', async () => {
   const admitted = [], audited = [], tasks = [];
   const p = profile({
-    admit: async (_caller,key) => { admitted.push(key); return 'denied'; },
+    admit: async (_caller,key,operation) => { admitted.push({key,operation}); return 'denied'; },
     recordDenial: async (caller,key,operation,outcome) => {
       assert.equal(caller.owner,owner);
       assert.equal(caller.client,client);
@@ -556,7 +562,8 @@ test('admission and task denials keep operation provenance and their existing re
   });
   const probe = await (await serveLife(call('access',{op:'status',handle:session}),p)).json();
   assert.deepEqual(probe.result.structuredContent,{code:'denied',message:lifeErrors.denied});
-  assert.deepEqual(audited.shift(),{key:admitted[0],operation:{tool:'access',operation:'status',lookupStatus:true},outcome:'denied'});
+  assert.deepEqual(admitted[0].operation,{tool:'access',operation:'status',lookupStatus:true});
+  assert.deepEqual(audited.shift(),{...admitted[0],outcome:'denied'});
 
   const _meta = {'io.modelcontextprotocol/protocolVersion':modern,'io.modelcontextprotocol/clientCapabilities':{
     extensions:{'io.modelcontextprotocol/tasks':{}},
@@ -572,6 +579,43 @@ test('admission and task denials keep operation provenance and their existing re
   }
   assert.equal(admitted.length,1);
   assert.deepEqual(audited,[]);
+});
+
+test('registration precedes dispatch and a missing denial receipt is an internal error', async () => {
+  let registered = false;
+  const seen = [];
+  const db = {rpc(name,args) {
+    seen.push(name);
+    if (name === 'life_mcp_registered') {
+      assert.deepEqual(args,{p_owner:owner,p_oauth_client:client});
+      return Promise.resolve({data:{registered},error:null});
+    }
+    if (name === 'life_mcp_admit') return Promise.resolve({data:{outcome:'denied'},error:null});
+    assert.equal(name,'life_mcp_record_denial');
+    return Promise.resolve({data:{recorded:false},error:null});
+  }};
+  const p = profile({registered:(...args) => registeredLifeClient(db,...args),admit:(...args) => admitLife(db,...args),
+    recordDenial:(...args) => recordLifeDenial(db,...args),call:async () => assert.fail('denied call cannot dispatch'),
+    task:async () => ({code:'expired'})});
+  const unregistered = await serveLife(call('life_search',{query:'ledger'}),p);
+  assert.equal(unregistered.status,401);
+  assert.match(unregistered.headers.get('WWW-Authenticate'),/^Bearer /);
+  assert.deepEqual(seen.splice(0),['life_mcp_registered']);
+
+  registered = true;
+  const denial = await (await serveLife(call('life_search',{query:'ledger'}),p)).json();
+  assert.equal(denial.error.code,-32603);
+  assert.equal(denial.result,undefined);
+  assert.deepEqual(seen.splice(0),['life_mcp_registered','life_mcp_admit','life_mcp_record_denial']);
+
+  const task = await (await serveLife(request('tasks/get',{taskId:session,_meta:{
+    'io.modelcontextprotocol/protocolVersion':modern,'io.modelcontextprotocol/clientCapabilities':{
+      extensions:{'io.modelcontextprotocol/tasks':{}},
+    },
+  }}),p)).json();
+  assert.equal(task.error.code,-32603);
+  assert.equal(task.result,undefined);
+  assert.deepEqual(seen,['life_mcp_registered','life_mcp_record_denial']);
 });
 
 test('each documented Life error is structured and carries the same code in the legacy text block', async () => {
