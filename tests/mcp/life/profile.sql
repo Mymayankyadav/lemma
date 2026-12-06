@@ -11,13 +11,23 @@ create function net.http_post(url text,body jsonb default '{}',params jsonb defa
 $$;
 create table if not exists public.calendar_blocks (
   id uuid primary key default gen_random_uuid(), user_id uuid not null, kind text not null,
-  title text not null, starts_at timestamptz not null, ends_at timestamptz not null, status text not null
+  title text not null, starts_at timestamptz not null, ends_at timestamptz not null, status text not null, time_zone text not null
 );
 create temp table mcp_profile_fixture as
   select life_test.id('owner') as owner, life_test.search_grant(life_test.id('owner')) as chat,
     gen_random_uuid() as receipt, gen_random_uuid() as memory, gen_random_uuid() as hidden,
     gen_random_uuid() as phone, gen_random_uuid() as other_phone;
 grant select on mcp_profile_fixture to authenticated,service_role;
+
+create temp table invalid_date_calls as
+  select gen_random_uuid() as id,c.* from (values
+    ('life_context','{"date":"0000-01-01"}'::jsonb),
+    ('life_context','{"date":"5000000-01-01","sections":["calendar"]}'),
+    ('life_search','{"query":"ledger","since":"2026-12-06T17:00:00+16:00"}'),
+    ('life_search','{"query":"ledger","until":"2026-12-06T17:00:00-16:00"}'),
+    ('life_search','{"query":"ledger","since":"2026-12-06T17:00:00.1234567Z"}')
+  ) c(tool,args);
+grant select on invalid_date_calls to service_role;
 
 insert into public.life_activity_items(user_id,dedupe_key,kind,title,summary,expires_at)
   select owner,'mine','note','Ledger item','Example summary',now()+interval '1 day' from mcp_profile_fixture;
@@ -77,6 +87,22 @@ select life_test.ok(first_result#>>'{items,0,title}' in ('Handbook','Field notes
   'the memory ranker finds full-body matches, honors chat access, and pages in rank order') from second_page;
 select life_test.ok(pg_temp.mcp('life_search','{"query":"meridian thermos","kinds":["memory"],"since":"2026-01-17T00:00:00Z"}')
   #>>'{value,items,0,title}' = 'Field notes','ranked memory search retains date filtering');
+select life_test.ok(pg_temp.mcp('life_search','{"query":"meridian thermos","kinds":["memory"],
+    "since":"2026-01-17T15:59:00+15:59","until":"2026-01-16T08:01:00.000000000-15:59"}')
+  #>>'{value,items,0,title}' = 'Field notes'
+  and pg_temp.mcp('life_search','{"query":"meridian thermos","kinds":["memory"],
+    "since":"2026-01-17T15:59:00.000001+15:59"}')#>'{value,items}' = '[]'::jsonb,
+  'search accepts the largest offset and retains the microsecond threshold');
+select life_test.ok((pg_temp.mcp('life_context','{"date":"2000-02-29","sections":["calendar"]}')
+  #>'{value,sections}') ? 'calendar','context accepts a valid leap date');
+select life_test.ok(pg_temp.mcp(tool,args,id)->>'code' = 'refused',format('%s refuses %s',tool,args))
+  from invalid_date_calls;
+reset role;
+select life_test.ok((select count(*) from public.life_grant_uses g join lemma_life.mcp_call_details d using (user_id,request_key)
+  where (g.user_id,g.request_key,d.tool,d.outcome) = (f.owner,c.id,c.tool,'refused')) = 1,
+  'invalid date at the database boundary has exactly one refused call receipt')
+  from mcp_profile_fixture f cross join invalid_date_calls c;
+set local role service_role;
 select life_test.ok(pg_temp.mcp('life_get','{"handle":"activity:missing"}')->>'code' = 'refused',
   'get fails closed on a bad handle');
 select life_test.ok(pg_temp.mcp('life_get',jsonb_build_object('handle',
@@ -90,7 +116,89 @@ select life_test.ok(pg_temp.mcp('propose','{"kind":"note","payload":{"title":"Dr
 select life_test.ok(pg_temp.mcp('access','{"op":"status"}')#>>'{value,state}' = 'active',
   'client can see its own access status');
 
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_mail_messages','operation','save','patch',jsonb_build_object(
+    'message_key',m.key,'dedupe_key',m.key,'subject',m.subject,'snippet',m.snippet)))->>'status' = 'applied',
+  'owner mail writer retains the indexed message')
+from (values
+  ('privacy-code','Privacy fixture sign-in 123456','Your verification code is 123456'),
+  ('privacy-parcel','Privacy fixture parcel','Dispatch is on schedule.')) m(key,subject,snippet);
 reset role;
+select life_test.ok(exists (select 1 from public.life_mail_messages m join public.life_activity_items a using(user_id,dedupe_key)
+  where m.user_id = f.owner and m.message_key = 'privacy-code' and m.snippet = 'Your verification code is 123456'
+    and a.title = 'Privacy fixture sign-in 123456'), 'private mail and its Activity copy remain stored for the owner')
+  from mcp_profile_fixture f;
+
+insert into public.memories(user_id,title,body,category_id)
+  select owner,'Privacy fixture memory',repeat('General notes. ',30) || 'Password: synthetic-memory-secret',memory from mcp_profile_fixture;
+insert into public.calendar_blocks(user_id,kind,title,starts_at,ends_at,status,time_zone)
+  select owner,'busy',title,(date_trunc('day',now() at time zone 'UTC') + interval '10 hours') at time zone 'UTC',
+    (date_trunc('day',now() at time zone 'UTC') + interval '11 hours') at time zone 'UTC','planned','UTC'
+  from mcp_profile_fixture cross join (values ('Privacy fixture calendar'),('Privacy fixture meeting PIN: 2846')) c(title);
+with proposal as (
+  insert into public.life_proposals(user_id,kind,title,payload)
+    select owner,'collection','Privacy fixture collection','{}'::jsonb from mcp_profile_fixture returning user_id,id,title
+), collection as (
+  insert into public.life_collections(user_id,proposal_id,title,columns)
+    select user_id,id,title,'[{"name":"Product","key":"value","type":"text"}]'::jsonb from proposal returning user_id,id
+)
+insert into public.life_collection_rows(user_id,collection_id,position,title,data)
+  select user_id,id,position,title,data from collection cross join (values
+    (1,'Regular row','{"value":"Catalogue sample"}'::jsonb),
+    (2,'Private row','{"value":"CVV: 735"}'::jsonb),
+    (3,'Number row','{"value":"4111 1111 1111 1111"}'::jsonb)) r(position,title,data);
+
+create temp table mcp_privacy_releases (
+  name text primary key, tool text not null, args jsonb not null,
+  request_key uuid not null default gen_random_uuid(), result jsonb
+);
+insert into mcp_privacy_releases(name,tool,args) values
+  ('mail search','life_search','{"query":"Privacy fixture","kinds":["mail"]}'),
+  ('secret search','life_search','{"query":"123456","kinds":["activity","mail"]}'),
+  ('context','life_context','{"sections":["mail","activity","calendar","memory"]}');
+insert into mcp_privacy_releases(name,tool,args)
+  select m.message_key,'life_get',jsonb_build_object('handle','mail:' || m.id,'part','summary')
+  from public.life_mail_messages m join mcp_profile_fixture f on f.owner = m.user_id
+  where m.message_key in ('privacy-code','privacy-parcel')
+  union all select 'mail body','life_get',jsonb_build_object('handle','mail:' || m.id,'part','body')
+  from public.life_mail_messages m join mcp_profile_fixture f on f.owner = m.user_id where m.message_key = 'privacy-parcel'
+  union all select 'linked activity','life_get',jsonb_build_object('handle','activity:' || a.id,'part','summary')
+  from public.life_activity_items a join mcp_profile_fixture f on f.owner = a.user_id where a.dedupe_key = 'privacy-code'
+  union all select 'memory body','life_get',jsonb_build_object('handle','memory:' || m.id,'part','body')
+  from public.memories m join mcp_profile_fixture f on f.owner = m.user_id where m.title = 'Privacy fixture memory'
+  union all select 'collection body','life_get',jsonb_build_object('handle','collection:' || c.id,'part','body')
+  from public.life_collections c join mcp_profile_fixture f on f.owner = c.user_id where c.title = 'Privacy fixture collection';
+grant select,update on mcp_privacy_releases to service_role;
+set local role service_role;
+update mcp_privacy_releases set result = pg_temp.mcp(tool,args,request_key);
+reset role;
+select life_test.ok(jsonb_array_length(result#>'{value,items}') = 1
+  and result#>'{value,items,0}' @> '{"title":"Privacy fixture parcel","snippet":"Dispatch is on schedule."}',
+  'mail search retains ordinary mail and omits the credential-bearing message') from mcp_privacy_releases where name = 'mail search';
+select life_test.ok(result#>'{value,items}' = '[]'::jsonb,
+  'search also omits the sensitive subject copied into Activity') from mcp_privacy_releases where name = 'secret search';
+select life_test.ok(result#>'{value,sections,mail}' @> '[{"title":"Privacy fixture parcel"}]'
+  and result#>'{value,sections,calendar}' @> '[{"title":"Privacy fixture calendar"}]'
+  and result::text !~ '(Privacy fixture sign-in 123456|Your verification code is 123456|Privacy fixture meeting PIN|Privacy fixture memory)',
+  'context keeps ordinary items and withholds mail, Activity, calendar and memory credentials')
+  from mcp_privacy_releases where name = 'context';
+select life_test.ok(result#>'{value,item}' @> '{"title":"Privacy fixture parcel","snippet":"Dispatch is on schedule."}',
+  'mail summary keeps normal text') from mcp_privacy_releases where name = 'privacy-parcel';
+select life_test.ok(result->>'code' = 'needs_phone', 'full mail stays on the phone')
+  from mcp_privacy_releases where name = 'mail body';
+select life_test.ok(result->>'code' = 'refused', 'a known handle cannot release a sensitive item')
+  from mcp_privacy_releases where name in ('privacy-code','linked activity','memory body');
+select life_test.ok(jsonb_array_length(result#>'{value,item,rows}') = 1
+  and result#>'{value,item,rows,0}' @> '{"title":"Regular row","data":{"value":"Catalogue sample"}}',
+  'collection body keeps ordinary rows and omits sensitive cells') from mcp_privacy_releases where name = 'collection body';
+select life_test.ok((select count(*) from mcp_privacy_releases) = 9 and not exists (
+  select 1 from mcp_privacy_releases p where (
+    select count(*) from public.life_grant_uses r join lemma_life.mcp_call_details d using(user_id,request_key)
+    where (r.user_id,r.request_key,d.tool,d.outcome) = (f.owner,p.request_key,p.tool,coalesce(p.result->>'code','served'))
+  ) <> 1),'each protected or ordinary release has one transaction receipt') from mcp_profile_fixture f;
+
 create function pg_temp.audit_failure() returns trigger language plpgsql as $$
 begin
   raise exception 'Test receipt failed' using errcode = '23514';

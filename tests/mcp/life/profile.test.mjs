@@ -182,10 +182,18 @@ test('all baseline tool schemas reject absent, invalid, or extra fields', async 
   const p = profile({call: async () => assert.fail('invalid tool input reached the transaction')});
   const cases = [
     ['access', {op: 'status', client: owner}],
+    ['life_context', {date: '0000-01-01'}],
+    ['life_context', {date: '1900-02-29'}],
     ['life_context', {date: '2026-02-30'}],
     ['life_context', {sections: ['today', 'today']}],
     ['life_search', {query: 'x', limit: 21}],
     ['life_search', {query: 'x', since: 'then'}],
+    ['life_search', {query: 'x', since: '0000-01-01T00:00:00Z'}],
+    ['life_search', {query: 'x', since: '2026-12-06T17:00:00+16:00'}],
+    ['life_search', {query: 'x', until: '2026-12-06T17:00:00-16:00'}],
+    ['life_search', {query: 'x', since: '2026-12-06T17:00:00+15:60'}],
+    ['life_search', {query: 'x', since: '2026-12-06T17:00:00.1234567Z'}],
+    ['life_search', {query: 'x', since: '2026-12-06T24:00:00Z'}],
     ['life_search', {query: 'x', user_id: owner}],
     ['life_get', {}],
     ['life_get', {handle: 'mail:short'}],
@@ -196,6 +204,26 @@ test('all baseline tool schemas reject absent, invalid, or extra fields', async 
     const json = await (await serveLife(call(tool, args), p)).json();
     assert.equal(json.error.code, -32602, tool);
   }
+});
+
+test('Life accepts calendar dates and forwards exact search timestamp filters', async () => {
+  const seen = [];
+  const p = profile({call: async (_caller, _key, tool, args) => {
+    seen.push({tool,args});
+    return {value: {accepted: true}};
+  }});
+  const cases = [
+    {tool: 'life_context', args: {date: '0001-01-01'}},
+    {tool: 'life_context', args: {date: '2000-02-29'}},
+    {tool: 'life_context', args: {date: '9999-12-31'}},
+    {tool: 'life_search', args: {query: 'x', since: '2024-02-29T10:11:12.123456+15:59',
+      until: '2024-02-29T13:14:15.123456000-15:59'}},
+  ];
+  for (const {tool,args} of cases) {
+    const {result} = await (await serveLife(call(tool, args), p)).json();
+    assert.deepEqual(result?.structuredContent, {accepted: true}, tool);
+  }
+  assert.deepEqual(seen, cases);
 });
 
 test('only access status accepts a lookup handle', async () => {
@@ -234,6 +262,38 @@ test('open proposal payloads reject PostgreSQL-incompatible text before dispatch
   const result = await serveLife(call('propose', valid), p);
   assert.deepEqual((await result.json()).result.structuredContent, {accepted: true});
   assert.deepEqual(seen, [{tool: 'propose', args: valid}]);
+});
+
+test('proposal numbers are rejected before RPC if JSON transport would change their value', async () => {
+  const seen = [];
+  const db = {rpc(name, args) {
+    seen.push({name, args});
+    return Promise.resolve({data: {value: {status: 'pending'}}, error: null});
+  }};
+  const p = profile({call: (caller, key, tool, args, signal) => callLife(db, caller, key, tool, args, signal)});
+  async function rawProposal(token) {
+    const template = call('propose', {kind: 'note', payload: {nested: [{value: '__number__'}]}, reason: 'Review'});
+    const body = (await template.text()).replace('"__number__"', token);
+    return new Request(template.url, {method: 'POST', headers: template.headers, body});
+  }
+  for (const token of ['9007199254740993', '12.1234567890123456789', '0.10000000000000001', '1e-400', '1e309']) {
+    const response = await (await serveLife(await rawProposal(token), p)).json();
+    assert.equal(response.id, 71);
+    assert.equal(response.error?.code, -32602, token);
+    assert.match(response.error.message, /strings/);
+  }
+  assert.deepEqual(seen, []);
+  for (const [token, expected] of [
+    ['123', 123], ['1.2300e2', 123], ['0.1', 0.1], ['1e20', 1e20],
+    ['"9007199254740993"', '9007199254740993'],
+    ['"12.1234567890123456789"', '12.1234567890123456789'],
+    ['"quoted \\\"9007199254740993\\\""', 'quoted "9007199254740993"'],
+  ]) {
+    const response = await (await serveLife(await rawProposal(token), p)).json();
+    assert.equal(response.result.structuredContent.status, 'pending', token);
+    assert.equal(seen.at(-1).args.p_args.payload.nested[0].value, expected);
+  }
+  assert.ok(seen.every(call => call.name === 'life_mcp_call'));
 });
 
 test('each documented Life error is structured and carries the same code in the legacy text block', async () => {
