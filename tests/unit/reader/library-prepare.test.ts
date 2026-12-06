@@ -170,7 +170,7 @@ it.each([['connector', 'during indexing'], ['connector', 'during structure prepa
   if (upload !== 'connector') expect(mock.original).not.toHaveBeenCalled();
 });
 
-it.each(['correction during write', 'lost write response', 'offline verification', 'newer outline before retry', 'newer outline during retry'])(
+it.each(['correction during write', 'lost write response', 'offline verification', 'correction during retry lookup', 'newer outline before retry', 'newer outline during retry'])(
   'recovers an unverified first structure without overwriting another editor: %s', async timing => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
@@ -180,6 +180,7 @@ it.each(['correction during write', 'lost write response', 'offline verification
   const wrong = 'Chapter 2 Applications\n\nA finite set has infinitely many elements.';
   const correct = 'Chapter 2 Applications\n\nA finite set has finitely many elements.';
   let body = wrong, version = 0, failVerification = timing === 'offline verification';
+  let changeDuringRetry = timing === 'correction during retry lookup';
   let saved: ReaderSectionInput[] = [];
   const receipts = new Map<string, { status: string; changed: { id: string; version: number }[] }>();
   mock.pages.mockImplementation(async () => {
@@ -188,7 +189,10 @@ it.each(['correction during write', 'lost write response', 'offline verification
       { page: 1, label: '1', body: 'Chapter 1 Foundations\n\nThis chapter stays unchanged.' }, { page: 2, label: '2', body },
     ] };
   });
-  mock.readBook.mockImplementation(async () => version ? { structure_version: version } : null);
+  mock.readBook.mockImplementation(async () => {
+    if (version && changeDuringRetry) { changeDuringRetry = false; body = correct; }
+    return version ? { structure_version: version } : null;
+  });
   mock.sectionAnchors.mockImplementation(async () => saved.map(section => section.anchor));
   mock.listSections.mockImplementation(async () => ({ nextOffset: null, rows: saved.map(section => ({ ...section,
     minutes: { crash: section.minutes?.crash, explained: section.minutes?.explained, original: section.minutes?.original },
@@ -210,15 +214,15 @@ it.each(['correction during write', 'lost write response', 'offline verification
     }
     const first = version === 0;
     version = first ? 73 : 190;
-    body = correct;
+    if (!first || !changeDuringRetry) body = correct;
     saved = input.patch.sections;
     const receipt = { status: 'ok', changed: [{ id: source.id, version }] };
     receipts.set(input.operationId, receipt);
-    if (first && timing === 'lost write response') throw new Error('Write response lost');
+    if (first && (timing === 'lost write response' || changeDuringRetry)) throw new Error('Write response lost');
     return receipt;
   });
 
-  if (timing === 'lost write response') await expect(prepareExisting(source, vi.fn())).rejects.toThrow('Write response lost');
+  if (timing === 'lost write response' || changeDuringRetry) await expect(prepareExisting(source, vi.fn())).rejects.toThrow('Write response lost');
   else if (timing === 'offline verification') await expect(prepareExisting(source, vi.fn())).rejects.toThrow('Offline during verification');
   else await expect(prepareExisting(source, vi.fn())).rejects.toMatchObject({ code: 'conflict' });
   expect(saved[1].body).toContain('has infinitely many elements');
@@ -229,6 +233,7 @@ it.each(['correction during write', 'lost write response', 'offline verification
     version = 250;
     saved[1] = { ...saved[1], body: 'An outline edited by the owner.' };
   }
+  if (timing === 'correction during retry lookup') await expect(prepareExisting(source, vi.fn())).rejects.toMatchObject({ code: 'conflict' });
   await expect(prepareExisting(source, vi.fn())).resolves.toMatchObject({ sourceId: source.id });
   expect(saved[0]).toEqual(unchanged);
   if (timing.startsWith('newer outline')) {

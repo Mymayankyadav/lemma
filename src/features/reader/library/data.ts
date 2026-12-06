@@ -104,7 +104,11 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
   };
   const anchors = current ? await sourceSectionAnchors(sourceId) : [];
   verify();
-  if (current && await prepared(current.structure_version, anchors)) return;
+  if (current && await prepared(current.structure_version, anchors)) {
+    await verifyContent?.check();
+    verify();
+    return;
+  }
   const operationId = crypto.randomUUID();
   if (verifyContent) {
     // Keep stamps on untouched chapters, so a later batch does not invalidate
@@ -150,6 +154,8 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
     verify();
     if (!latest || !await prepared(latest.structure_version, latestAnchors))
       throw new LemmaError('conflict', 'This book changed while it was being prepared. Open it again to retry.');
+    await verifyContent?.check();
+    verify();
     return;
   }
   // A Sources correction may commit while the Reader command is in flight.
