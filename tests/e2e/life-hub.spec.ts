@@ -67,6 +67,53 @@ test('Life deep links are gated even if Money is on', async ({page}) => {
   await expect(page.getByRole('region', {name: 'Mail index'})).toHaveCount(0);
 });
 
+test('Activity loads each group before paging a busy web feed', async ({page}) => {
+  const now = new Date();
+  await page.clock.setFixedTime(now);
+  const {payload} = await prepareLiveTutor(page);
+  const rows = [...Array.from({length: 31}, (_, index) => ({
+    id: 'web-' + index, kind: 'web', title: 'Web item ' + index, summary: 'Public activity', dismissed: false,
+    occurred_at: new Date(now.getTime() - index * 60_000).toISOString(), source_label: 'GitHub', source_kind: 'github',
+    schedule_date: null, schedule_precision: null,
+  })), {id: 'delivery', kind: 'delivery', title: 'Older notebook delivery', summary: 'On the way', dismissed: false,
+    occurred_at: new Date(now.getTime() - 86_400_000).toISOString(), source_label: 'Notifications', source_kind: 'notification',
+    schedule_date: null, schedule_precision: null}];
+  const requests: {kind: string | null; offset: number; limit: number}[] = [];
+  await page.route('**/rest/v1/**', intercepted => {
+    const request = intercepted.request(), url = new URL(request.url());
+    const resource = url.pathname.split('/rest/v1/')[1];
+    if (resource === 'life_activity_index_v') {
+      const kind = url.searchParams.get('kind'), offset = Number(url.searchParams.get('offset'));
+      const limit = Number(url.searchParams.get('limit'));
+      requests.push({kind, offset, limit});
+      expect(url.searchParams.get('dismissed')).toBe('eq.false');
+      expect(url.searchParams.get('order')).toBe('occurred_at.desc,id.asc');
+      expect(url.searchParams.get('or')).toContain('schedule_date');
+      expect(limit).toBe(31);
+      // A missing group predicate deliberately returns the old global page,
+      // which hides the delivery and makes the initial assertion fail.
+      const selected = kind === 'in.(order,delivery)' ? rows.filter(row => row.kind === 'delivery' || row.kind === 'order') :
+        kind === 'not.in.(order,delivery)' ? rows.filter(row => row.kind !== 'delivery' && row.kind !== 'order') : rows;
+      return intercepted.fulfill({json: selected.slice(offset, offset + limit)});
+    }
+    return intercepted.fulfill({json: liveTutorFixtureResponse(payload, resource, request.headers().accept)});
+  });
+  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,life#/life');
+  const deliveries = page.locator('.life-feed-group').filter({has: page.getByRole('heading', {name: 'On the way', exact: true})});
+  const week = page.locator('.life-feed-group').filter({has: page.getByRole('heading', {name: 'This week', exact: true})});
+  await expect(deliveries.getByRole('heading', {name: 'Older notebook delivery', exact: true})).toBeVisible();
+  await expect(week.getByRole('listitem')).toHaveCount(30);
+  await expect(week.getByRole('heading', {name: 'Web item 30', exact: true})).toHaveCount(0);
+  const deliveryReads = requests.filter(request => request.kind === 'in.(order,delivery)').length;
+  await page.getByRole('button', {name: 'Load more activity'}).click();
+  await expect(week.getByRole('listitem')).toHaveCount(31);
+  await expect(week.getByRole('heading', {name: 'Web item 30', exact: true})).toBeVisible();
+  await expect(deliveries.getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('button', {name: 'Load more activity'})).toHaveCount(0);
+  expect(requests.filter(request => request.kind === 'in.(order,delivery)')).toHaveLength(deliveryReads);
+  expect(requests.some(request => request.kind === 'not.in.(order,delivery)' && request.offset === 30)).toBe(true);
+});
+
 
 test('an indexed seminar without a time asks the owner to choose one before creating a block', async ({page}) => {
   const {payload} = await prepareLiveTutor(page);

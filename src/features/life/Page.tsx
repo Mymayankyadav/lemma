@@ -8,7 +8,7 @@ import {getMode} from '../../data/mode';
 import {useSettings} from '../../data/hooks';
 import {ownerZone} from '../../lib/format';
 import {isFlagOn} from '../../flags';
-import {LIFE_PAGE_SIZE, listActivity, listNeedsReview, type ActivityItem} from '../../data/life/feed';
+import {LIFE_PAGE_SIZE, listActivity, listNeedsReview, type ActivityGroup, type ActivityItem} from '../../data/life/feed';
 import {Button} from '../../ui/v7/components';
 import {LifeGate, LifePanel} from './Layout';
 import {listLifeInbox} from './web/collections';
@@ -30,32 +30,39 @@ function ActivityRow({row}: {row: ActivityItem}) {
   </li>;
 }
 
+function useActivityFeed(group: ActivityGroup, demo: boolean, zone: string, enabled: boolean) {
+  return useInfiniteQuery({queryKey: ['life-activity', demo, zone, group], initialPageParam: 0,
+    enabled,
+    queryFn: ({pageParam}) => listActivity(demo, group, pageParam, zone),
+    getNextPageParam: (last, _pages, offset) => last.length > LIFE_PAGE_SIZE ? offset + LIFE_PAGE_SIZE : undefined});
+}
+
 function LifeActivity() {
   const demo = getMode() === 'demo';
   const settings = useSettings(), zone = ownerZone(settings.data);
-  const feed = useInfiniteQuery({queryKey: ['life-activity', demo, zone], initialPageParam: 0,
-    enabled: demo || settings.isSuccess,
-    queryFn: ({pageParam}) => listActivity(demo, pageParam, zone),
-    getNextPageParam: (last, _pages, offset) => last.length > LIFE_PAGE_SIZE ? offset + LIFE_PAGE_SIZE : undefined});
+  const deliveriesFeed = useActivityFeed('deliveries', demo, zone, demo || settings.isSuccess);
+  const weekFeed = useActivityFeed('week', demo, zone, demo || settings.isSuccess);
+  const feeds = [deliveriesFeed, weekFeed];
   const proposals = useQuery({queryKey: ['life-needs-review', demo], queryFn: async () => demo ? (await Promise.all([
     listLifeInbox(true, ['collection'], 0), listMemoryProposals(true),
   ])).flatMap((items, index) => items.map(item => ({id: item.id, title: item.title, kind: index === 0 ? 'collection' : 'memory'})))
     : listNeedsReview(false)});
   const sources = useQuery({queryKey: integrationQueryKey(demo), queryFn: () => readIntegrations(demo)});
   const needsConnection = (sources.data ?? []).filter(source => source.status === 'needs_auth' || source.status === 'error');
-  const rows = feed.data?.pages.flatMap(page => page.slice(0, LIFE_PAGE_SIZE)) ?? [];
-  const deliveries = rows.filter(row => row.kind === 'order' || row.kind === 'delivery');
-  const week = rows.filter(row => row.kind !== 'order' && row.kind !== 'delivery');
+  const deliveries = deliveriesFeed.data?.pages.flatMap(page => page.slice(0, LIFE_PAGE_SIZE)) ?? [];
+  const week = weekFeed.data?.pages.flatMap(page => page.slice(0, LIFE_PAGE_SIZE)) ?? [];
   const pending = proposals.data ?? [];
   const needsReview = pending.filter(row => row.kind !== 'collection');
   const collections = pending.filter(row => row.kind === 'collection');
 
   return <LifePanel page="activity" label="Activity">
-    {(feed.isPending || proposals.isPending || sources.isPending) && !settings.isError && <p role="status">Loading Life activity…</p>}
-    {(feed.isError || proposals.isError || sources.isError || settings.isError) && <p role="alert">Some activity could not be loaded.{' '}
+    {(feeds.some(feed => feed.isPending) || proposals.isPending || sources.isPending) && !settings.isError && <p role="status">Loading Life activity…</p>}
+    {(feeds.some(feed => feed.isError) || proposals.isError || sources.isError || settings.isError) && <p role="alert">Some activity could not be loaded.{' '}
       <Button onClick={() => {
-        if (feed.isFetchNextPageError) void feed.fetchNextPage();
-        else if (feed.isError) void feed.refetch();
+        for (const feed of feeds) {
+          if (feed.isFetchNextPageError) void feed.fetchNextPage();
+          else if (feed.isError) void feed.refetch();
+        }
         if (proposals.isError) void proposals.refetch();
         if (sources.isError) void sources.refetch();
         if (settings.isError) void settings.refetch();
@@ -71,7 +78,7 @@ function LifeActivity() {
         <div><h3>{row.title}</h3><Link to={row.kind === 'memory' ? '/life/memory' : '/proposals'}>Review</Link></div>
       </li>)}
     </Group>
-    <Group title="On the way" empty={feed.isSuccess && !deliveries.length}>
+    <Group title="On the way" empty={deliveriesFeed.isSuccess && !deliveries.length}>
       {deliveries.map(row => <ActivityRow key={row.id} row={row}/>)}
     </Group>
     <Group title="From Claude" empty={proposals.isSuccess && !collections.length}>
@@ -80,11 +87,11 @@ function LifeActivity() {
         <div><h3>{row.title}</h3><Link to="/proposals">Review in Inbox</Link></div>
       </li>)}
     </Group>
-    <Group title="This week" empty={feed.isSuccess && !week.length}>
+    <Group title="This week" empty={weekFeed.isSuccess && !week.length}>
       {week.map(row => <ActivityRow key={row.id} row={row}/>)}
     </Group>
-    {feed.hasNextPage && <Button variant="secondary" loading={feed.isFetchingNextPage}
-      onClick={() => void feed.fetchNextPage()}>Load more activity</Button>}
+    {feeds.some(feed => feed.hasNextPage) && <Button variant="secondary" loading={feeds.some(feed => feed.isFetchingNextPage)}
+      onClick={() => {for (const feed of feeds) if (feed.hasNextPage) void feed.fetchNextPage();}}>Load more activity</Button>}
   </LifePanel>;
 }
 

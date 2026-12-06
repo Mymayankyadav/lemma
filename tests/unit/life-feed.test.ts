@@ -3,6 +3,7 @@ import {describe, expect, it, vi} from 'vitest';
 const {from, query} = vi.hoisted(() => {
   const query = {
     select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(), not: vi.fn().mockReturnThis(),
     gte: vi.fn().mockReturnThis(), lte: vi.fn().mockReturnThis(), ilike: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(), range: vi.fn(),
   };
@@ -19,7 +20,9 @@ describe('Life feed adapters', () => {
     expect((await listMail(true, 'IMSc', 0)).map(row => row.id)).toEqual(['seminar']);
     expect((await listMail(true, 'Gmail', 0)).map(row => row.id)).toEqual(['deadline']);
     expect(all.filter(row => row.activity && isCalendarItem(row.activity)).map(row => row.id)).toEqual(['seminar', 'deadline']);
-    expect(await listActivity(true, LIFE_PAGE_SIZE)).toEqual([]);
+    expect((await listActivity(true, 'deliveries', 0)).map(row => row.id)).toEqual(['delivery']);
+    expect((await listActivity(true, 'week', 0)).map(row => row.kind)).not.toContain('delivery');
+    expect(await listActivity(true, 'week', LIFE_PAGE_SIZE)).toEqual([]);
     expect(from).not.toHaveBeenCalled();
   });
 
@@ -40,9 +43,10 @@ describe('Life feed adapters', () => {
     const now = new Date('2026-12-05T12:00:00Z');
     vi.useFakeTimers({now});
     try {
-      await listActivity(false, 0);
+      await listActivity(false, 'week', 0);
       expect(from).toHaveBeenLastCalledWith('life_activity_index_v');
       expect(query.eq).toHaveBeenLastCalledWith('dismissed', false);
+      expect(query.not).toHaveBeenLastCalledWith('kind', 'in', '(order,delivery)');
       expect(query.or).toHaveBeenLastCalledWith(
         `and(schedule_date.is.null,occurred_at.gte.${daysFrom(now, -7)},occurred_at.lte.${daysFrom(now, 7)}),` +
         'and(schedule_date.gte.2026-11-28,schedule_date.lte.2026-12-12)');
@@ -70,13 +74,63 @@ describe('Life feed adapters', () => {
       source_label: 'Gmail', source_kind: 'gmail', schedule_precision: 'date', schedule_date: '2026-12-06'};
     try {
       query.range.mockResolvedValue({data: [record], error: null});
-      const [activity] = await listActivity(false, 0, 'Pacific/Honolulu');
+      const [activity] = await listActivity(false, 'week', 0, 'Pacific/Honolulu');
       expect(activity).toMatchObject({schedule_date: '2026-12-06', schedule_precision: 'date', source: {label: 'Gmail', kind: 'gmail'}});
       expect(query.or).toHaveBeenLastCalledWith(expect.stringContaining('and(schedule_date.gte.2026-11-28,schedule_date.lte.2026-12-12)'));
       query.range.mockResolvedValue({data: [{...record, activity_id: record.id, activity_title: record.title,
         activity_kind: record.kind, activity_at: record.occurred_at}], error: null});
       expect((await listMail(false, 'All', 0))[0].activity).toMatchObject({schedule_date: '2026-12-06', schedule_precision: 'date'});
     } finally {vi.useRealTimers();}
+  });
+
+  it.each(['web', 'delivery'] as const)('pages Activity groups independently behind 31 newer %s rows', async dominant => {
+    const now = new Date('2026-12-06T12:00:00Z');
+    const group = dominant === 'web' ? 'week' : 'deliveries';
+    const otherGroup = dominant === 'web' ? 'deliveries' : 'week';
+    const rows = [...Array.from({length: 31}, (_, index) => ({
+      id: 'new-' + index, title: 'New item ' + index, kind: dominant, dismissed: false,
+      occurred_at: new Date(now.getTime() - index * 1000).toISOString(),
+    })), {id: 'older', title: 'Still available', kind: dominant === 'web' ? 'delivery' : 'seminar',
+      dismissed: false, occurred_at: daysFrom(now, -1)}];
+    const ranges: {group?: string; start: number; end: number}[] = [];
+    from.mockImplementation(() => {
+      const filters: ((row: typeof rows[number]) => boolean)[] = [];
+      const ordering: {key: 'occurred_at' | 'id'; ascending: boolean}[] = [];
+      let selected: string | undefined;
+      const page = {
+        select: () => page,
+        eq: (key: 'dismissed', value: boolean) => {filters.push(row => row[key] === value); return page;},
+        or: () => page,
+        in: (_key: 'kind', values: string[]) => {selected = 'deliveries'; filters.push(row => values.includes(row.kind)); return page;},
+        not: (_key: 'kind', _operator: string, _values: string) => {
+          selected = 'week'; filters.push(row => row.kind !== 'order' && row.kind !== 'delivery'); return page;
+        },
+        order: (key: 'occurred_at' | 'id', options?: {ascending: boolean}) => {
+          ordering.push({key, ascending: options?.ascending ?? true}); return page;
+        },
+        range: async (start: number, end: number) => {
+          ranges.push({group: selected, start, end});
+          const ordered = rows.filter(row => filters.every(filter => filter(row))).sort((a, b) => {
+            for (const {key, ascending} of ordering) {
+              const compared = a[key].localeCompare(b[key]);
+              if (compared) return ascending ? compared : -compared;
+            }
+            return 0;
+          });
+          return {data: ordered.slice(start, end + 1), error: null};
+        },
+      };
+      return page as unknown as typeof query;
+    });
+    try {
+      const first = await listActivity(false, group, 0);
+      expect(first).toHaveLength(31);
+      expect((await listActivity(false, otherGroup, 0)).map(row => row.id)).toEqual(['older']);
+      const next = await listActivity(false, group, LIFE_PAGE_SIZE);
+      expect(next.map(row => row.id)).toEqual(['new-30']);
+      expect(new Set([...first.slice(0, LIFE_PAGE_SIZE), ...next].map(row => row.id)).size).toBe(31);
+      expect(ranges).toEqual([{group, start: 0, end: 30}, {group: otherGroup, start: 0, end: 30}, {group, start: 30, end: 60}]);
+    } finally {from.mockImplementation(() => query);}
   });
 
   it.each(['memory', 'collection'])('keeps both Activity review groups visible behind ten newer %s proposals', async dominant => {

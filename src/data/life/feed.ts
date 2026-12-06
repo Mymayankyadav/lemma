@@ -5,6 +5,7 @@ export const LIFE_PAGE_SIZE = 30;
 
 type Source = {label: string; kind: string};
 export type ActivityKind = 'notification' | 'mail' | 'order' | 'delivery' | 'seminar' | 'deadline' | 'web' | 'note';
+export type ActivityGroup = 'deliveries' | 'week';
 export type ActivityItem = {
   id: string;
   kind: ActivityKind;
@@ -59,14 +60,17 @@ export function activityWindow(start: string, end: string, firstDay: string, end
 }
 const activityColumns = 'id,kind,title,summary,occurred_at,source_label,source_kind,schedule_precision,schedule_date';
 
-export async function listActivity(demo: boolean, offset: number, zone = 'UTC'): Promise<ActivityItem[]> {
+export async function listActivity(demo: boolean, group: ActivityGroup, offset: number, zone = 'UTC'): Promise<ActivityItem[]> {
   const now = new Date();
-  if (demo) return exampleActivity(now).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
+  if (demo) return exampleActivity(now)
+    .filter(row => (row.kind === 'order' || row.kind === 'delivery') === (group === 'deliveries'))
+    .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
     .slice(offset, offset + LIFE_PAGE_SIZE + 1);
   const today = dayKey(now, zone);
-  const {data, error} = await liveClient().from('life_activity_index_v').select(activityColumns)
-    .eq('dismissed', false).or(activityWindow(daysFrom(now, -7), daysFrom(now, 7), shiftDay(today, -7), shiftDay(today, 7), true))
-    .order('occurred_at', {ascending: false}).order('id').range(offset, offset + LIFE_PAGE_SIZE);
+  let query = liveClient().from('life_activity_index_v').select(activityColumns)
+    .eq('dismissed', false).or(activityWindow(daysFrom(now, -7), daysFrom(now, 7), shiftDay(today, -7), shiftDay(today, 7), true));
+  query = group === 'deliveries' ? query.in('kind', ['order', 'delivery']) : query.not('kind', 'in', '(order,delivery)');
+  const {data, error} = await query.order('occurred_at', {ascending: false}).order('id').range(offset, offset + LIFE_PAGE_SIZE);
   if (error) throw new Error('Life activity could not be loaded.');
   return (data ?? []).map(row => ({
     id: row.id, kind: row.kind, title: row.title, summary: row.summary, occurred_at: row.occurred_at,
