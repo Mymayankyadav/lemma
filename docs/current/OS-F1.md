@@ -38,4 +38,24 @@ The local workspace has insufficient disk for a full frontend installation plus 
 
 All 66 targeted browser cases passed on the final merge: proposals (15), Settings (12), capture Settings (3), Life collections/Memory (5), v7 Inbox (8), Inbox keyboard (1), keyboard accessibility (20), and Search destinations/restoration (2). The 200% large-text check that failed in the superseded run passed on its first attempt on this head, as did the 130% check; no UI or assertion change was made for it. The broader browser run recorded two legacy header-border assertions as flaky after each passed its first retry. The non-blocking visual report recorded baseline differences; these are not claimed as matching snapshots. This completion commit changes only this verification note; the tested implementation is unchanged.
 
+### 6 December continuation: first-run loading handoff
+
+The `fast-gate` failure on `2ac2d270a5c7528f7dd155930554c41b8ee2a05e` was a boot handoff race. The failing job and its Playwright JUnit artifact show all three attempts stopping at `v7-n157-room.spec.ts:165`: the level-one heading locator saw both `Loading screen…` from the lazy route fallback and `Loading Lemma` from the HTML splash. The assertion failed with a strict-mode violation before it could wait for `Connect your tutor`. [Failed job](https://github.com/Mymayankyadav/lemma/actions/runs/47634808890/job/146035457158) · [Playwright report artifact](https://github.com/Mymayankyadav/lemma/actions/runs/47634808890/artifacts/15981956947)
+
+`BootReady` now retires the HTML splash in a layout effect, before the replacement surface can be painted. With Beta testing on, it makes the splash inert in that phase and preserves the existing fade and removal. The generic route fallback also performs this handoff when a cold route or shell renders its loading state. The existing first-run order, Calendar controls, header titles and Playwright assertions are unchanged. This narrow shared-boot repair is the explicit scope of this CI continuation; all six members and the newest Control phone-upload contract remain intact.
+
+The new `tests/unit/app/boot-ready.test.tsx` mounts the real route fallback with Beta testing off and on. A parent layout effect observes the heading before passive effects, so the two-heading state is directly asserted. The Beta case also checks the existing fade-end cleanup. The new regression is committed for the standard affected-unit gate; it could not be executed in this environment because React, React DOM, React Router, jsdom and Vitest are not installed.
+
+Self-review: 1 round in this CI continuation by a fresh GPT-6.2 Sol Max subagent that wrote none of the code; findings fixed per round: round 1 none; last round: no blocking finding. The review covered the whole PR against `dc7f4647248e5eb1913c86233ffb8ea7d22d5df0`, all six member specs, every Control note and the boot repair. Protected paths, dependencies and the original Chromium spec are unchanged.
+
+Tests run in this CI continuation:
+
+- `node scripts/ci/lint.mjs`: passed (2,809 files).
+- `npm run contracts:gen -- --check`: passed; generated contracts unchanged.
+- The available Playwright Babel transformer parsed the two changed application files and the new TSX regression. `node --check tests/e2e/v7-n157-room.spec.ts` passed.
+- `git diff --check` passed, and `git diff --exit-code HEAD -- tests/e2e/v7-n157-room.spec.ts` confirmed the failing spec was unchanged.
+- Affected Vitest tests and the new regression could not run: the project and shared runtime lack the required unit-test dependencies. Type checking could not run because TypeScript is absent.
+- The original Playwright suite and the listed Life/Inbox/Settings browser suites could not run: the project lacks `@playwright/test` and the Chromium wrapper points to a missing executable. The workspace had less than 20 MiB free after a text-only sparse checkout, so no dependency or browser installation was attempted. The failed job log and downloaded `junit-e2e-affected-7` report were read instead. That uploaded archive contains the failure XML but not the screenshot and trace files referenced by the XML.
+- `node tests/mcp/sql/life-data.mjs` and `node tests/mcp/sql/life-embedding.mjs` could not run (`spawnSync docker ENOENT`). The OAuth Realtime and pinned PGlite upgrade suites could not run because `@electric-sql/pglite` is absent. This continuation changes no SQL, Edge Function or contract file; the preceding verification remains recorded above, and CI runs the full required gate on the new head.
+
 Nothing left.
