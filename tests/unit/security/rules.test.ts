@@ -81,6 +81,15 @@ describe('Life rule authority', () => {
     await expect(verifyRuleEdit(signed, change, authority, now)).resolves.toBe(false);
   });
 
+  it('rejects a valid successor-revision proof against unchanged Core authority', async () => {
+    const core = {...authority, priorDecision: null};
+    const nativeEdit: RuleChange = {...change, revision: 'c'.repeat(64)};
+    const signed = proof(nativeEdit, now, now + 300, 'ask-every-time');
+    await expect(verifyRuleEdit(signed, nativeEdit, {...core, policyRevision: nativeEdit.revision}, now)).resolves.toBe(true);
+    await expect(verifyRuleEdit(signed, change, core, now)).resolves.toBe(false);
+    await expect(verifyRuleEdit(signed, nativeEdit, core, now)).resolves.toBe(false);
+  });
+
   it('verifies saved and session proofs signed from the same active phone context', async () => {
     const sessionId = '30000000-0000-4000-8000-000000000003';
     const activeRevision = createHash('sha256').update([revision, sessionId, phone].join(':')).digest('hex');
@@ -290,9 +299,42 @@ describe('Android rule submission', () => {
     await expect(phoneRules(native.port, true).authorize(change)).rejects.toThrow('The phone did not authorize this change.');
   });
 
-  it('requires one exact applied native edit for a phone-only receipt', async () => {
+  it('confirms an existing exact native choice for an unset Core rule without a Core write', async () => {
+    publishAuth({id: owner});
+    const edit: RuleChange = {...change, decision: 'ask-every-time'};
+    const native = mockPhone(['catalogue.invalid'], edit.action, null, 'ask-every-time');
+    const upload = vi.fn(async () => true);
+    const refresh = vi.fn<() => Promise<RuleSnapshot>>();
+    await expect(saveSignedRule({owner, generation: authGeneration(), change: edit,
+      authorize: phoneRules(native.port, true).authorize, upload, refresh})).resolves.toBe('phone');
+    expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
+      {target: 'catalogue.invalid', actionClass: edit.action, scope: 'all', decision: 'ask-every-time'},
+    ]});
+    await expect(native.rulesSet.mock.results[0].value).resolves.toEqual({ok: true, applied: 0, changes: []});
+    expect(upload).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {label: 'a failed reply', result: {ok: false, applied: 0, changes: []}},
+    {label: 'a missing applied row', result: {ok: true, applied: 1, changes: []}},
+    {label: 'a returned row despite an applied count of zero', result: {ok: true, applied: 0,
+      changes: [{target: 'catalogue.invalid', actionClass: 'navigate', scope: 'all', decision: 'allow'}]}},
+    {label: 'an extra proof field', result: {ok: true, applied: 0, changes: [], policyEdit: null}},
+    {label: 'a malformed changes field', result: {ok: true, applied: 0, changes: null}},
+  ])('rejects $label as confirmation of an existing phone choice', async ({result}) => {
     const native = mockPhone(['catalogue.invalid'], change.action, null, 'allow');
+    native.rulesSet.mockResolvedValueOnce(result as Awaited<ReturnType<typeof native.rulesSet>>);
     await expect(phoneRules(native.port, true).authorize(change)).rejects.toThrow('The phone did not authorize this change.');
+  });
+
+  it('requires a proof when the phone already has the looser choice and Core has an explicit prior', async () => {
+    const edit: RuleChange = {...change, decision: 'ask-every-time'};
+    const native = mockPhone(['catalogue.invalid'], edit.action, null, 'ask-every-time');
+    native.rulesGet.mockResolvedValueOnce({ok: true, rules: [
+      {target: 'catalogue.invalid', actionClass: edit.action, decision: 'ask-every-time', source: 'session', signedHere: true},
+    ]});
+    await expect(phoneRules(native.port, true).authorize(edit, 'blocked')).rejects.toThrow('The phone did not authorize this change.');
     expect(native.rulesSet).toHaveBeenCalledOnce();
   });
 
@@ -324,9 +366,10 @@ describe('Android rule submission', () => {
     expect(upload.mock.calls).toEqual([[signed], [signed]]);
   });
 
-  it('requires a new phone approval after a tightening supersedes a retained Allow proof', async () => {
+  it('discards a retained Allow proof after an intervening phone-only tightening', async () => {
     publishAuth({id: owner});
     const issued = Math.floor(Date.now() / 1000);
+    // These synthetic proofs share one revision so this test isolates cache invalidation.
     const first = proof(change, issued, issued + 300);
     const fresh = proof(change, issued, issued + 300, 'ask-every-time');
     const native = mockPhone(['catalogue.invalid'], change.action, null);
@@ -376,7 +419,7 @@ describe('Android rule submission', () => {
     expect(upload).toHaveBeenCalledExactlyOnceWith(signed);
   });
 
-  it('drops a retained proof after an account change', async () => {
+  it('drops a retained proof after an account change even when the phone confirms the existing choice', async () => {
     publishAuth({id: owner});
     const issued = Math.floor(Date.now() / 1000);
     const signed = proof(change, issued, issued + 300);
@@ -390,7 +433,7 @@ describe('Android rule submission', () => {
     publishAuth({id: 'different-owner'});
     await expect(saveSignedRule(attempt)).rejects.toThrow('The signed-in account changed.');
     publishAuth({id: owner});
-    await expect(saveSignedRule({...attempt, generation: authGeneration()})).rejects.toThrow('The phone did not authorize this change.');
+    await expect(saveSignedRule({...attempt, generation: authGeneration()})).resolves.toBe('phone');
     expect(native.rulesSet).toHaveBeenCalledTimes(2);
     expect(upload).toHaveBeenCalledExactlyOnceWith(signed);
   });

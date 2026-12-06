@@ -24,7 +24,7 @@ function MountedEditor() {
   return <SiteRules generation={generation} demo={false} back="/settings?section=security"/>;
 }
 
-async function withEditor(check: (host: HTMLElement, cache: QueryClient) => Promise<void>) {
+async function withEditor(check: (host: HTMLElement, cache: QueryClient, reopen: () => Promise<void>) => Promise<void>) {
   const host = document.createElement('div');
   const root = createRoot(host);
   const cache = new QueryClient({defaultOptions: {queries: {retry: false}, mutations: {retry: false}}});
@@ -34,11 +34,15 @@ async function withEditor(check: (host: HTMLElement, cache: QueryClient) => Prom
     document.body.append(host);
     publishAuth({id: owner});
     const generation = authGeneration();
-    await act(async () => root.render(<QueryClientProvider client={cache}><MemoryRouter>
+    const open = () => act(async () => root.render(<QueryClientProvider client={cache}><MemoryRouter>
       <MountedEditor/>
     </MemoryRouter></QueryClientProvider>));
+    await open();
     await act(async () => {await vi.waitFor(() => expect(cache.getQueryState(['life-site-rules', generation, false])?.status).toBe('success'));});
-    await check(host, cache);
+    await check(host, cache, async () => {
+      await act(async () => root.render(null));
+      await open();
+    });
   } finally {
     await act(async () => root.unmount());
     cache.clear();
@@ -77,6 +81,58 @@ test('web can explicitly block a new site action that still follows the phone de
     expect(readRow(host)?.textContent).toContain('Unsigned on this device');
     expect(invoke).not.toHaveBeenCalled();
   });
+});
+
+test('the reopened Android editor can confirm an existing phone choice without committing it again', async () => {
+  let nativeDecision: RuleDecision = 'ask-every-time';
+  const commit = vi.fn((decision: RuleDecision) => {nativeDecision = decision;});
+  rpc.mockImplementation(async (name: string): Promise<RuleSnapshot> => {
+    if (name !== 'life_site_rules_snapshot') throw new Error('Unexpected Life RPC');
+    return {revision, defaultsRevision: 'd'.repeat(64), sessionId: null, sessionRevision: null,
+      targets: [{kind: 'site', target: origin, label: 'New site', session: [],
+        permanent: [{action: 'read', decision: null, unsigned: false}]}]};
+  });
+  vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
+  const supports = vi.spyOn(platformPort.life, 'supports').mockReturnValue(true);
+  const rulesGet = vi.spyOn(platformPort.life, 'rulesGet').mockImplementation(async () => ({ok: true, rules: [
+    {target: 'new-site.invalid', actionClass: 'read', decision: nativeDecision, source: 'site', signedHere: false},
+  ]}));
+  const rulesSet = vi.spyOn(platformPort.life, 'rulesSet').mockImplementation(async ({changes: [edit]}) => {
+    if (edit.decision === nativeDecision) return {ok: true, applied: 0, changes: []};
+    commit(edit.decision);
+    return {ok: true, applied: 1, changes: [edit]};
+  });
+  try {
+    await withEditor(async (host, cache, reopen) => {
+      const generation = authGeneration();
+      for (const index of [0, 1]) {
+        if (index > 0) await reopen();
+        expect(authGeneration()).toBe(generation);
+        expect(readRow(host)?.textContent).toContain('Phone default');
+        const ask = readRow(host)!.querySelectorAll('input')[1];
+        expect(ask.checked).toBe(false);
+        expect(ask.disabled).toBe(false);
+        await act(async () => {
+          ask.click();
+          await vi.waitFor(() => expect(cache.getMutationCache().getAll()[index]?.state.status).toBe('success'));
+        });
+        expect(readRow(host)?.querySelector('input:checked')).toBe(ask);
+        expect(readRow(host)?.textContent).toContain('On this phone');
+      }
+      const request = {changes: [
+        {target: 'new-site.invalid', actionClass: 'read', decision: 'ask-every-time', scope: 'all'},
+      ]};
+      expect(rulesSet.mock.calls).toEqual([[request], [request]]);
+      expect(commit).not.toHaveBeenCalled();
+      expect(rpc.mock.calls.every(([name]) => name === 'life_site_rules_snapshot')).toBe(true);
+      expect(invoke).not.toHaveBeenCalled();
+    });
+  } finally {
+    rulesSet.mockRestore();
+    rulesGet.mockRestore();
+    supports.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });
 
 test('the Android editor keeps separate phone-only choices within the matching rule context', async () => {

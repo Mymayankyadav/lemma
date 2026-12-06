@@ -51,8 +51,12 @@ export function phoneRules(port: PlatformPort = platformPort, android = isNative
       }
       const result = await port.life.rulesSet({changes:[request]});
       if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
-      const applied = result?.ok === true && result.applied === 1 && Array.isArray(result.changes) && result.changes.length === 1 ?
-        result.changes[0] : null;
+      const success = result?.ok === true && Array.isArray(result.changes);
+      // An empty successful result for this single request means A9 found the
+      // exact scoped native decision already in place.
+      if (scopedPrior === null && success && result.applied === 0 && result.changes.length === 0 &&
+          Object.keys(result).length === 3 && ['ok', 'applied', 'changes'].every(key => Object.hasOwn(result, key))) return null;
+      const applied = success && result.applied === 1 && result.changes.length === 1 ? result.changes[0] : null;
       if (!applied || applied.target !== target || applied.actionClass !== action || applied.scope !== request.scope ||
           applied.decision !== decision) {
         throw new Error('The phone did not authorize this change.');
