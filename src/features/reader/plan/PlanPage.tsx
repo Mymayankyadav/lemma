@@ -1,6 +1,6 @@
-import {useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react';
+import {useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ContextType, type FormEvent, type ReactNode} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
-import {Link, useLocation, useNavigate, useNavigationType} from 'react-router';
+import {Link, matchPath, UNSAFE_DataRouterContext, useLocation, useNavigate, useNavigationType} from 'react-router';
 import {ChevronLeft, Clock3} from 'lucide-react';
 import {LemmaError} from '../../../data/api';
 import type {ReaderCheckAnswer, ReaderPlan, ReaderPlanBlock} from '../../../data/reader';
@@ -82,13 +82,33 @@ export function CrashPlanReading({children, ...entry}: PlanEntryProps & {childre
   </div>;
 }
 
-/** Reader links and keyboard/layer controls share the current book's plan context. */
+type ReaderRouter = NonNullable<ContextType<typeof UNSAFE_DataRouterContext>>['router'];
+type ReaderRouteVisit = {key: string; context: PlanReadingContext | null; redirectSearch: string | null};
+const routeVisits = new WeakMap<ReaderRouter, ReaderRouteVisit>();
+
+function recordReaderVisit(router: ReaderRouter, {location, historyAction}: ReaderRouter['state']) {
+  const previous = routeVisits.get(router);
+  if (previous?.key === location.key) return;
+  const bookId = matchPath('/read/:book/:section?', location.pathname)?.params.book;
+  const visit = bookId ? resolvePlanNavigation(previous?.context ?? null, bookId, location.search, historyAction)
+    : {context: null, redirectSearch: null};
+  routeVisits.set(router, {key: location.key, ...visit});
+}
+
+/** The router owns plan context because the shell remounts the Reader across section paths. */
 export function useCrashPlanNavigation(bookId: string) {
-  const {pathname, search} = useLocation();
+  const {key, pathname, search} = useLocation();
   const navigation = useNavigationType();
-  const previous = useRef<PlanReadingContext | null>(null);
-  const {context, redirectSearch} = resolvePlanNavigation(previous.current, bookId, search, navigation);
-  previous.current = context;
+  const router = useContext(UNSAFE_DataRouterContext)?.router;
+  useLayoutEffect(() => {
+    if (!router || routeVisits.has(router)) return;
+    recordReaderVisit(router, router.state);
+    // Follow the router's lifetime so paths outside the Reader clear the context.
+    router.subscribe(state => recordReaderVisit(router, state));
+  }, [router]);
+  const previous = router && routeVisits.get(router);
+  const {redirectSearch} = previous?.key === key ? previous
+    : resolvePlanNavigation(previous?.context ?? null, bookId, search, navigation);
   return redirectSearch ? {pathname, search: redirectSearch} : null;
 }
 
