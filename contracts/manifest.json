@@ -83,6 +83,11 @@
         {
           "schema": "v2/reader-figure.schema.json",
           "fixtures": "v2/reader-figure.fixtures.json"
+        },
+        {
+          "schema": "v2/device-lookup-command.schema.json",
+          "fixtures": "v2/device-lookup-command.fixtures.json",
+          "result": "#/$defs/Result"
         }
       ]
     }

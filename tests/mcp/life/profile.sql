@@ -1,0 +1,520 @@
+-- Run after the Life migrations in the disposable OS-F1 harness.
+begin;
+create schema vault;
+create table vault.decrypted_secrets(name text,decrypted_secret text);
+insert into vault.decrypted_secrets values ('push_shared_secret','disposable-fixture-secret');
+create schema net;
+create temp table life_stop_wake(body jsonb);
+create function net.http_post(url text,body jsonb default '{}',params jsonb default '{}',headers jsonb default '{}',
+  timeout_milliseconds integer default 5000) returns bigint language sql as $$
+  insert into pg_temp.life_stop_wake(body) values (body) returning 1::bigint
+$$;
+create table if not exists public.calendar_blocks (
+  id uuid primary key default gen_random_uuid(), user_id uuid not null, kind text not null,
+  title text not null, starts_at timestamptz not null, ends_at timestamptz not null, status text not null, time_zone text not null
+);
+create temp table mcp_profile_fixture as
+  select life_test.id('owner') as owner, life_test.search_grant(life_test.id('owner')) as chat,
+    gen_random_uuid() as receipt, gen_random_uuid() as memory, gen_random_uuid() as hidden,
+    gen_random_uuid() as phone, gen_random_uuid() as other_phone;
+grant select on mcp_profile_fixture to authenticated,service_role;
+
+create temp table invalid_date_calls as
+  select gen_random_uuid() as id,c.* from (values
+    ('life_context','{"date":"0000-01-01"}'::jsonb),
+    ('life_context','{"date":"5000000-01-01","sections":["calendar"]}'),
+    ('life_search','{"query":"ledger","since":"2026-12-06T17:00:00+16:00"}'),
+    ('life_search','{"query":"ledger","until":"2026-12-06T17:00:00-16:00"}'),
+    ('life_search','{"query":"ledger","since":"2026-12-06T17:00:00.1234567Z"}')
+  ) c(tool,args);
+grant select on invalid_date_calls to service_role;
+
+insert into public.life_activity_items(user_id,dedupe_key,kind,title,summary,expires_at)
+  select owner,'mine','note','Ledger item','Example summary',now()+interval '1 day' from mcp_profile_fixture;
+insert into public.life_activity_items(user_id,dedupe_key,kind,title,expires_at)
+  values (life_test.id('other'),'other','note','Other ledger entry',now()+interval '1 day');
+insert into public.memory_categories(user_id,id,label,chat_readable)
+  select owner,memory,'Shared',true from mcp_profile_fixture union all
+  select owner,hidden,'Private',false from mcp_profile_fixture;
+insert into public.memories(user_id,title,body,category_id)
+  select owner,'Ledger memory','Example memory',memory from mcp_profile_fixture union all
+  select owner,'Ledger hidden','Private memory',hidden from mcp_profile_fixture;
+insert into public.memories(user_id,title,body,category_id,updated_at)
+  select owner,'Handbook',repeat('notes ',40)||'meridian and thermos',memory,'2026-01-16'::timestamptz from mcp_profile_fixture union all
+  select owner,'Field notes','meridian guide for a thermos',memory,'2026-01-17'::timestamptz from mcp_profile_fixture union all
+  select owner,'Hidden guide','meridian and thermos',hidden,'2026-01-17'::timestamptz from mcp_profile_fixture;
+
+with approved as (
+  insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
+  select owner,(chat->>'client')::uuid,s.scope,600,0,now(),now()+interval '1 hour','approved',clock_timestamp()
+  from mcp_profile_fixture cross join (values ('life.context.read'),('life.propose')) s(scope)
+  returning id,user_id,client_id,scope
+)
+insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
+  select user_id,id,client_id,scope,0,now(),now()+interval '10 minutes' from approved;
+
+create function pg_temp.mcp(tool text,args jsonb,call_id uuid default gen_random_uuid())
+returns jsonb language sql as $$
+  select public.life_mcp_call(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+    extract(epoch from now()+interval '1 minute')::bigint,call_id,tool,args)
+  from mcp_profile_fixture
+$$;
+
+set local role authenticated;
+select life_test.claim('owner',true);
+select life_test.ok((select count(*) from public.life_activity_items) = 0
+  and (select count(*) from public.memories) = 0 and (select count(*) from public.life_grants) = 0
+  and (select count(*) from public.life_proposals) = 0, 'OAuth cannot read Life tables');
+select life_test.denies($call$select pg_temp.mcp('life_search','{"query":"ledger"}')$call$);
+
+set local role service_role;
+select life_test.ok((pg_temp.mcp('life_search','{"query":"ledger","limit":1}',receipt)#>'{value,items,0}') ? 'handle',
+  'authorized search returns an opaque handle') from mcp_profile_fixture;
+select life_test.ok((select count(*) from public.life_grant_uses where request_key = receipt and decision = 'served') = 1,
+  'search result has exactly one transaction receipt') from mcp_profile_fixture;
+select life_test.ok(jsonb_array_length(pg_temp.mcp('life_search','{"query":"ledger"}')#>'{value,items}') = 2,
+  'search filters cross-owner and disabled memory categories');
+with first_page as (
+  select pg_temp.mcp('life_search','{"query":"meridian thermos","kinds":["memory"],"category":"shared","limit":1}') -> 'value' as result
+), second_page as (
+  select result as first_result,pg_temp.mcp('life_search',jsonb_build_object('query','meridian thermos',
+    'kinds',jsonb_build_array('memory'),'category','shared','limit',1,'cursor',result->>'nextCursor'))->'value' as result
+  from first_page
+)
+select life_test.ok(first_result#>>'{items,0,title}' in ('Handbook','Field notes')
+  and result#>>'{items,0,title}' in ('Handbook','Field notes')
+  and result#>>'{items,0,title}' <> first_result#>>'{items,0,title}' and not result ? 'nextCursor',
+  'the memory ranker finds full-body matches, honors chat access, and pages in rank order') from second_page;
+select life_test.ok(pg_temp.mcp('life_search','{"query":"meridian thermos","kinds":["memory"],"since":"2026-01-17T00:00:00Z"}')
+  #>>'{value,items,0,title}' = 'Field notes','ranked memory search retains date filtering');
+select life_test.ok(pg_temp.mcp('life_search','{"query":"meridian thermos","kinds":["memory"],
+    "since":"2026-01-17T15:59:00+15:59","until":"2026-01-16T08:01:00.000000000-15:59"}')
+  #>>'{value,items,0,title}' = 'Field notes'
+  and pg_temp.mcp('life_search','{"query":"meridian thermos","kinds":["memory"],
+    "since":"2026-01-17T15:59:00.000001+15:59"}')#>'{value,items}' = '[]'::jsonb,
+  'search accepts the largest offset and retains the microsecond threshold');
+select life_test.ok((pg_temp.mcp('life_context','{"date":"2000-02-29","sections":["calendar"]}')
+  #>'{value,sections}') ? 'calendar','context accepts a valid leap date');
+select life_test.ok(pg_temp.mcp(tool,args,id)->>'code' = 'refused',format('%s refuses %s',tool,args))
+  from invalid_date_calls;
+reset role;
+select life_test.ok((select count(*) from public.life_grant_uses g join lemma_life.mcp_call_details d using (user_id,request_key)
+  where (g.user_id,g.request_key,d.tool,d.outcome) = (f.owner,c.id,c.tool,'refused')) = 1,
+  'invalid date at the database boundary has exactly one refused call receipt')
+  from mcp_profile_fixture f cross join invalid_date_calls c;
+set local role service_role;
+select life_test.ok(pg_temp.mcp('life_get','{"handle":"activity:missing"}')->>'code' = 'refused',
+  'get fails closed on a bad handle');
+select life_test.ok(pg_temp.mcp('life_get',jsonb_build_object('handle',
+  pg_temp.mcp('life_search','{"query":"ledger","kinds":["activity"]}')#>>'{value,items,0,handle}'))
+  #>>'{value,item,title}' = 'Ledger item','get retrieves the scoped item by its search handle');
+select life_test.ok(result#>'{value,sections}' ? 'calendar' and result#>'{value,phone}' = '{"reachable":false}'::jsonb,
+  'context includes the requested sections and the phone reachability field')
+  from (select pg_temp.mcp('life_context','{"sections":["activity","calendar"]}') as result) context;
+select life_test.ok(pg_temp.mcp('access','{"op":"status"}')#>>'{value,state}' = 'active',
+  'client can see its own access status');
+reset role;
+
+create temp table mcp_proposal_call as
+  select gen_random_uuid() as request_key, '{
+    "kind":"collection", "category":"Review", "reason":"Compare samples", "evidence":[{"handle":"activity:fixture"}],
+    "payload":{
+      "title":"Draft collection", "lifeProposal":{"tag":"retain","reason":"Payload rationale"},
+      "mcp_context":{"category":"Payload category"},
+      "columns":[{"name":"Label","key":"label","type":"text"}], "rows":[{"label":"Sample"}]
+    }
+  }'::jsonb as args,null::jsonb as result;
+grant select on mcp_proposal_call to authenticated,service_role;
+grant update (result) on mcp_proposal_call to service_role;
+set local role service_role;
+update mcp_proposal_call set result = pg_temp.mcp('propose',args,request_key);
+select life_test.ok(result#>>'{value,status}' = 'pending', 'proposals are pending') from mcp_proposal_call;
+reset role;
+select life_test.ok((select count(*) from public.life_grant_uses r
+  join lemma_life.mcp_call_details d using(user_id,request_key)
+  where (r.user_id,r.request_key,r.scope,r.decision,d.tool,d.outcome) =
+    (life_test.id('owner'),c.request_key,'life.propose','served','propose','served')) = 1,
+  'the pending proposal has exactly one served call receipt') from mcp_proposal_call c;
+
+create temp table mcp_privacy_mail as
+  select * from (values
+    ('privacy-code','Privacy fixture sign-in 123456','Your verification code is 123456',true),
+    ('privacy-mfa','Privacy fixture account notice','Use the following code to complete two-factor authentication: 123456.',true),
+    ('privacy-authenticate','Privacy fixture message A','Use this code to authenticate: 123456.',true),
+    ('privacy-enter','Privacy fixture message B','To verify your sign-in, enter 123456.',true),
+    ('privacy-subject','Use 123456 to sign in','Your message is ready.',true),
+    ('privacy-reverse','Privacy fixture message C','Enter 123456 to verify your sign-in.',true),
+    ('privacy-access','Account access','Use 123456 to access your account.',true),
+    ('privacy-hyphen','Your one‑time code is 123456','This code expires in 10 minutes.',true),
+    ('privacy-label','Privacy fixture message D','Code: 123‑456.',true),
+    ('privacy-compact','Privacy fixture message E','OTP123456',true),
+    ('privacy-single-use','Account access','Your single-use code to access your account: 524913.',true),
+    ('privacy-code-purpose','Privacy fixture message F','Code to resume setup: 524913.',true),
+    ('privacy-provider','Privacy fixture provider notice','524913 is your ExampleApp code.',true),
+    ('privacy-provider-dash','Privacy fixture provider reminder','524913 — ExampleApp code.',true),
+    ('privacy-parcel','Privacy fixture parcel',
+      'Dispatch is on schedule. Tracking now supports two-factor authentication. Tracking ID 789012.',false)
+  ) m(key,subject,snippet,withheld);
+grant select on mcp_privacy_mail to authenticated;
+
+create temp table mcp_privacy_memory as
+  select gen_random_uuid() as id,m.* from (values
+    ('memory body','Privacy fixture memory',repeat('General notes. ',30) || 'Password: synthetic-memory-secret',true),
+    ('uri memory body','Catalogue account link','https://reader:synthetic-secret@catalogue.invalid/',true),
+    ('encoded uri memory body','Catalogue encoded link',
+      'https://read%65r:synthetic%3Asecret%40catalogue@catalogue.invalid/',true),
+    ('public memory body','Catalogue public link','https://catalogue.invalid/',false)
+  ) m(name,title,body,withheld);
+grant select on mcp_privacy_memory to authenticated;
+
+set local role authenticated;
+select life_test.claim('owner',true);
+select life_test.ok(not exists (select 1 from public.life_proposals p where p.id = (c.result#>>'{value,proposalId}')::uuid)
+  and not exists (select 1 from public.inbox_items_v i where i.domain = 'life' and i.id = (c.result#>>'{value,proposalId}')::uuid),
+  'OAuth cannot read the stored proposal or its Inbox item') from mcp_proposal_call c;
+select life_test.denies($call$select public.life_proposal_context((select (result#>>'{value,proposalId}')::uuid
+  from mcp_proposal_call))$call$);
+select life_test.claim('other');
+select life_test.ok(public.life_proposal_context((result#>>'{value,proposalId}')::uuid) is null,
+  'another owner cannot retrieve the proposal context') from mcp_proposal_call;
+select life_test.claim('owner');
+select life_test.ok((select p.payload from public.life_proposals p where p.id = (c.result#>>'{value,proposalId}')::uuid)
+  = c.args->'payload', 'the stored proposal preserves every caller payload key and value') from mcp_proposal_call c;
+select life_test.ok((select i.item->'payload' = c.args->'payload'
+  from public.inbox_items_v i where i.domain = 'life' and i.id = (c.result#>>'{value,proposalId}')::uuid),
+  'the owner Inbox shows the complete original payload') from mcp_proposal_call c;
+select life_test.ok(public.life_proposal_context((result#>>'{value,proposalId}')::uuid) = args - 'payload',
+  'the owner context RPC returns the exact call context separately') from mcp_proposal_call;
+select life_test.denies($call$select context from lemma_life.mcp_proposal_context$call$);
+
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_mail_messages','operation','save','patch',jsonb_build_object(
+    'message_key',m.key,'dedupe_key',m.key,'subject',m.subject,'snippet',m.snippet,'received_at',now())))->>'status' = 'applied',
+  'owner mail writer retains the indexed message')
+from mcp_privacy_mail m;
+select life_test.ok(exists (select 1 from public.life_mail_messages m join public.life_activity_items a using(user_id,dedupe_key)
+  where (m.user_id,m.message_key,m.subject,m.snippet,a.title) = (f.owner,p.key,p.subject,p.snippet,p.subject)),
+  'the owner retains the original mail and linked Activity for ' || p.key)
+  from mcp_profile_fixture f cross join mcp_privacy_mail p;
+select life_test.ok(public.life_save_memory(m.title,m.body,f.memory,m.id) = m.id, 'the owner saves ' || m.name)
+  from mcp_profile_fixture f cross join mcp_privacy_memory m;
+select life_test.ok(exists (select 1 from public.memories saved
+  where (saved.user_id,saved.id,saved.title,saved.body,saved.category_id) = (f.owner,m.id,m.title,m.body,f.memory)),
+  'the owner retains the original text for ' || m.name) from mcp_profile_fixture f cross join mcp_privacy_memory m;
+reset role;
+
+insert into public.calendar_blocks(user_id,kind,title,starts_at,ends_at,status,time_zone)
+  select owner,'busy',title,(date_trunc('day',now() at time zone 'UTC') + interval '10 hours') at time zone 'UTC',
+    (date_trunc('day',now() at time zone 'UTC') + interval '11 hours') at time zone 'UTC','planned','UTC'
+  from mcp_profile_fixture cross join (values ('Privacy fixture calendar'),('Privacy fixture meeting PIN: 2846')) c(title);
+with proposal as (
+  insert into public.life_proposals(user_id,kind,title,payload)
+    select owner,'collection','Privacy fixture collection','{}'::jsonb from mcp_profile_fixture returning user_id,id,title
+), collection as (
+  insert into public.life_collections(user_id,proposal_id,title,columns)
+    select user_id,id,title,'[{"name":"Product","key":"value","type":"text"}]'::jsonb from proposal returning user_id,id
+)
+insert into public.life_collection_rows(user_id,collection_id,position,title,data)
+  select user_id,id,position,title,data from collection cross join (values
+    (1,'Regular row','{"value":"Catalogue sample"}'::jsonb),
+    (2,'Private row','{"value":"CVV: 735"}'::jsonb),
+    (3,'Number row','{"value":"4111 1111 1111 1111"}'::jsonb),
+    (4,'Spaced number row','{"value":"4111 1111 1111 1111"}'::jsonb)) r(position,title,data);
+
+create temp table mcp_privacy_releases (
+  name text primary key, tool text not null, args jsonb not null,
+  request_key uuid not null default gen_random_uuid(), result jsonb
+);
+insert into mcp_privacy_releases(name,tool,args) values
+  ('mail search','life_search','{"query":"Privacy fixture","kinds":["mail"]}'),
+  ('activity search','life_search','{"query":"Privacy fixture","kinds":["activity"]}'),
+  ('secret search','life_search','{"query":"123456","kinds":["activity","mail"]}'),
+  ('single-use search','life_search','{"query":"524913","kinds":["activity","mail"]}'),
+  ('account search','life_search','{"query":"Account access","kinds":["activity","mail"]}'),
+  ('memory link search','life_search','{"query":"Catalogue","kinds":["memory"]}'),
+  ('context','life_context',jsonb_build_object('date',(now() at time zone 'UTC')::date,
+    'sections','["mail","activity","calendar","memory"]'::jsonb));
+insert into mcp_privacy_releases(name,tool,args)
+  select m.message_key,'life_get',jsonb_build_object('handle','mail:' || m.id,'part','summary')
+  from public.life_mail_messages m join mcp_profile_fixture f on f.owner = m.user_id
+  join mcp_privacy_mail p on m.message_key = p.key
+  union all select 'mail body','life_get',jsonb_build_object('handle','mail:' || m.id,'part','body')
+  from public.life_mail_messages m join mcp_profile_fixture f on f.owner = m.user_id where m.message_key = 'privacy-parcel'
+  union all select a.dedupe_key || ' activity','life_get',jsonb_build_object('handle','activity:' || a.id,'part','summary')
+  from public.life_activity_items a join mcp_profile_fixture f on f.owner = a.user_id
+  join mcp_privacy_mail p on a.dedupe_key = p.key where p.withheld
+  union all select m.name,'life_get',jsonb_build_object('handle','memory:' || m.id,'part','body')
+  from mcp_privacy_memory m
+  union all select 'collection body','life_get',jsonb_build_object('handle','collection:' || c.id,'part','body')
+  from public.life_collections c join mcp_profile_fixture f on f.owner = c.user_id where c.title = 'Privacy fixture collection';
+grant select,update on mcp_privacy_releases to service_role;
+set local role service_role;
+update mcp_privacy_releases set result = pg_temp.mcp(tool,args,request_key);
+reset role;
+select life_test.ok(jsonb_array_length(result#>'{value,items}') = 1
+  and result#>'{value,items,0}' @> jsonb_build_object('title',p.subject,'snippet',p.snippet),
+  'mail search retains ordinary mail and omits credential-bearing messages')
+  from mcp_privacy_releases cross join mcp_privacy_mail p where name = 'mail search' and p.key = 'privacy-parcel';
+select life_test.ok(jsonb_array_length(result#>'{value,items}') = 1
+  and result#>>'{value,items,0,title}' = 'Privacy fixture parcel',
+  'Activity search omits mail copies even when their subjects have no credential cue')
+  from mcp_privacy_releases where name = 'activity search';
+select life_test.ok(result#>'{value,items}' = '[]'::jsonb,
+  'search omits credentials and their linked Activity items for ' || name)
+  from mcp_privacy_releases where name in ('secret search','single-use search','account search');
+select life_test.ok(jsonb_array_length(result#>'{value,items}') = 1
+  and result#>'{value,items,0}' @> jsonb_build_object('title',m.title,'snippet',m.body),
+  'memory search returns the public link and withholds URI credentials')
+  from mcp_privacy_releases r cross join mcp_privacy_memory m where r.name = 'memory link search' and not m.withheld;
+select life_test.ok(result#>'{value,sections,mail}' @> '[{"title":"Privacy fixture parcel"}]'
+  and result#>'{value,sections,activity}' @> '[{"title":"Privacy fixture parcel"}]'
+  and result#>'{value,sections,calendar}' @> '[{"title":"Privacy fixture calendar"}]'
+  and result#>'{value,sections,memory}' @> jsonb_build_array(jsonb_build_object('title',m.title,'snippet',m.body))
+  and result::text !~ 'Privacy fixture meeting PIN'
+  and not exists (select 1 from mcp_privacy_memory p where p.withheld
+    and result#>'{value,sections,memory}' @> jsonb_build_array(jsonb_build_object('title',p.title)))
+  and not exists (select 1 from jsonb_array_elements(
+    (result#>'{value,sections,mail}') || (result#>'{value,sections,activity}')) i(item)
+    where concat_ws(' ',i.item->>'title',i.item->>'snippet') ~ '\m(?:123456|123‑456|524913)\M'
+      or exists (select 1 from mcp_privacy_mail p where p.withheld and i.item->>'title' = p.subject)),
+  'context keeps ordinary items and withholds mail, Activity, calendar and memory credentials')
+  from mcp_privacy_releases r cross join mcp_privacy_memory m where r.name = 'context' and not m.withheld;
+select life_test.ok(result#>'{value,item}' @> jsonb_build_object('title',p.subject,'snippet',p.snippet),
+  'mail summary keeps normal text and its tracking ID')
+  from mcp_privacy_releases cross join mcp_privacy_mail p where name = 'privacy-parcel' and p.key = 'privacy-parcel';
+select life_test.ok(result->>'code' = 'needs_phone', 'full mail stays on the phone')
+  from mcp_privacy_releases where name = 'mail body';
+select life_test.ok(result#>'{value,item}' @> jsonb_build_object('title',m.title,'body',m.body),
+  'memory get returns the public link body') from mcp_privacy_releases join mcp_privacy_memory m using(name)
+  where not m.withheld;
+select life_test.ok(result->>'code' = 'refused', 'a known handle cannot release ' || name)
+  from mcp_privacy_releases r
+  where exists (select 1 from mcp_privacy_memory m where m.name = r.name and m.withheld)
+    or exists (select 1 from mcp_privacy_mail p where p.withheld and r.name in (p.key,p.key || ' activity'));
+select life_test.ok(jsonb_array_length(result#>'{value,item,rows}') = 1
+  and result#>'{value,item,rows,0}' @> '{"title":"Regular row","data":{"value":"Catalogue sample"}}',
+  'collection body keeps ordinary rows and omits sensitive cells') from mcp_privacy_releases where name = 'collection body';
+select life_test.ok((select count(*) from mcp_privacy_releases) = 42 and not exists (
+  select 1 from mcp_privacy_releases p where (
+    select count(*) from public.life_grant_uses r join lemma_life.mcp_call_details d using(user_id,request_key)
+    where (r.user_id,r.request_key,d.tool,d.outcome) = (f.owner,p.request_key,p.tool,coalesce(p.result->>'code','served'))
+  ) <> 1),'each protected or ordinary release has one transaction receipt') from mcp_profile_fixture f;
+
+savepoint mcp_mail_lifetime;
+create temp table mcp_mail_lifetime_reads (like mcp_privacy_releases including defaults);
+grant select,update on mcp_mail_lifetime_reads to service_role;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.denies($call$select user_id from lemma_life.mcp_mail_redactions$call$);
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_mail_messages','operation','save','patch',jsonb_build_object(
+    'message_key','privacy-mail-lifetime','dedupe_key','privacy-mail-lifetime',
+    'subject','524913','snippet','Your verification code is 524913.','received_at',now())))->>'status' = 'applied',
+  'the owner saves mail with the code cue in the snippet');
+select m.id as lifetime_mail_id,a.id as lifetime_activity_id
+  from public.life_mail_messages m join public.life_activity_items a using(user_id,dedupe_key)
+  where m.message_key = 'privacy-mail-lifetime' and (m.subject,m.snippet,a.kind,a.title,a.summary) =
+    ('524913','Your verification code is 524913.','mail','524913','') \gset
+reset role;
+
+insert into mcp_mail_lifetime_reads(name,tool,args)
+  select p.stage || ' ' || c.name,c.tool,c.args
+  from (values ('indexed'),('updated'),('deleted')) p(stage)
+  cross join (values
+    ('search','life_search','{"query":"524913","kinds":["activity","mail"]}'::jsonb),
+    ('context','life_context',jsonb_build_object('date',(now() at time zone 'UTC')::date,
+      'sections','["mail","activity"]'::jsonb)),
+    ('mail','life_get',jsonb_build_object('handle','mail:' || :'lifetime_mail_id','part','summary')),
+    ('activity','life_get',jsonb_build_object('handle','activity:' || :'lifetime_activity_id','part','summary'))
+  ) c(name,tool,args);
+set local role service_role;
+select life_test.denies($call$select user_id from lemma_life.mcp_mail_redactions$call$);
+update mcp_mail_lifetime_reads set result = pg_temp.mcp(tool,args,request_key) where name like 'indexed %';
+
+set local role authenticated;
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_mail_messages','operation','save','patch',jsonb_build_object(
+    'message_key','privacy-mail-lifetime','dedupe_key','privacy-mail-lifetime',
+    'subject','524913','snippet','Status refreshed.','received_at',now())))->>'id' = :'lifetime_mail_id',
+  'updating the mail snippet keeps the same mail row');
+select life_test.ok(exists (select 1 from public.life_mail_messages m join public.life_activity_items a using(user_id,dedupe_key)
+  where (m.id,m.subject,m.snippet,a.id,a.title,a.summary) =
+    (:'lifetime_mail_id'::uuid,'524913','Status refreshed.',:'lifetime_activity_id'::uuid,'524913','')),
+  'the owner sees the updated snippet and the original Activity title');
+set local role service_role;
+update mcp_mail_lifetime_reads set result = pg_temp.mcp(tool,args,request_key) where name like 'updated %';
+
+set local role authenticated;
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_mail_messages','operation','delete','id',:'lifetime_mail_id'))->>'status' = 'applied',
+  'the owner deletes only the indexed mail');
+select life_test.ok(not exists (select 1 from public.life_mail_messages where id = :'lifetime_mail_id'::uuid)
+  and exists (select 1 from public.life_activity_items where id = :'lifetime_activity_id'::uuid
+    and kind = 'mail' and title = '524913' and summary = ''),
+  'the original Activity remains visible to the owner after mail deletion');
+set local role service_role;
+update mcp_mail_lifetime_reads set result = pg_temp.mcp(tool,args,request_key) where name like 'deleted %';
+reset role;
+
+-- Age the ordinary mail index while its Activity copy is still current.
+update public.life_mail_messages set received_at = now() - interval '1 day',expires_at = now() - interval '1 minute'
+  where user_id = life_test.id('owner') and message_key = 'privacy-parcel';
+insert into mcp_mail_lifetime_reads(name,tool,args)
+  select 'expired activity','life_get',jsonb_build_object('handle','activity:' || id,'part','summary')
+  from public.life_activity_items where user_id = life_test.id('owner') and dedupe_key = 'privacy-parcel'
+    and expires_at > clock_timestamp();
+insert into mcp_mail_lifetime_reads(name,tool,args)
+  values ('ordinary note','life_search','{"query":"ledger","kinds":["activity"]}');
+set local role service_role;
+update mcp_mail_lifetime_reads set result = pg_temp.mcp(tool,args,request_key) where result is null;
+reset role;
+select life_test.ok(result#>'{value,items}' = '[]'::jsonb, 'search withholds the mail code for ' || name)
+  from mcp_mail_lifetime_reads where tool = 'life_search' and name <> 'ordinary note';
+select life_test.ok(result#>'{value,sections,mail}' @> '[{"title":"Privacy fixture parcel"}]'
+  and result#>'{value,sections,activity}' @> '[{"title":"Privacy fixture parcel"}]'
+  and not (result#>'{value,sections,mail}' @> '[{"title":"524913"}]')
+  and not (result#>'{value,sections,activity}' @> '[{"title":"524913"}]'),
+  'context keeps active ordinary mail and withholds the code for ' || name)
+  from mcp_mail_lifetime_reads where tool = 'life_context';
+select life_test.ok(result->>'code' = 'refused', 'a known handle is refused for ' || name)
+  from mcp_mail_lifetime_reads where tool = 'life_get';
+select life_test.ok(result#>'{value,items}' @> '[{"title":"Ledger item"}]', 'ordinary non-mail Activity remains readable')
+  from mcp_mail_lifetime_reads where name = 'ordinary note';
+select life_test.ok((select count(*) from mcp_mail_lifetime_reads) = 14 and not exists (
+  select 1 from mcp_mail_lifetime_reads p where (
+    select count(*) from public.life_grant_uses r join lemma_life.mcp_call_details d using(user_id,request_key)
+    where (r.user_id,r.request_key,d.tool,d.outcome) = (f.owner,p.request_key,p.tool,coalesce(p.result->>'code','served'))
+  ) <> 1),'each mail lifecycle read has one transaction receipt') from mcp_profile_fixture f;
+
+insert into auth.users(id) values (gen_random_uuid()) returning id as mail_cascade_owner \gset
+insert into public.life_mail_messages(user_id,message_key,dedupe_key,subject,snippet,expires_at)
+  select :'mail_cascade_owner'::uuid,mail_key,mail_key,'524913','Your verification code is 524913.',now()+interval '1 day'
+  from (values ('cascade-marked'),('cascade-live')) m(mail_key);
+update public.life_mail_messages set snippet = 'Status refreshed.'
+  where user_id = :'mail_cascade_owner'::uuid and message_key = 'cascade-marked';
+select life_test.ok((select count(*) from lemma_life.mcp_mail_redactions where user_id = :'mail_cascade_owner'::uuid) = 1,
+  'the erased snippet leaves a private redaction marker');
+delete from auth.users where id = :'mail_cascade_owner'::uuid;
+select life_test.ok(not exists (select 1 from lemma_life.mcp_mail_redactions where user_id = :'mail_cascade_owner'::uuid)
+  and not exists (select 1 from public.life_mail_messages where user_id = :'mail_cascade_owner'::uuid),
+  'account deletion removes mail and existing markers without recreating them');
+rollback to savepoint mcp_mail_lifetime;
+release savepoint mcp_mail_lifetime;
+
+savepoint mcp_collection_precision;
+create temp table mcp_precision_fixture as
+  select owner,gen_random_uuid() as proposal,gen_random_uuid() as read_receipt from mcp_profile_fixture;
+grant select on mcp_precision_fixture to authenticated,service_role;
+insert into public.life_proposals(user_id,id,kind,title,payload)
+  select owner,proposal,'collection','Measurement samples',
+    '{"columns":[{"name":"Amount","key":"amount","type":"number"},{"name":"Label","key":"label","type":"text"},
+      {"name":"Available","key":"available","type":"boolean"},{"name":"Optional","key":"optional","type":"text"}],
+      "rows":[{"amount":12345678901.12345678901,"label":"Sample","available":false,"optional":null}]}'::jsonb
+  from mcp_precision_fixture;
+set local role authenticated;
+select life_test.claim('owner');
+select public.life_save_collection(proposal) as precision_collection from mcp_precision_fixture \gset
+select life_test.ok((select c.columns @> '[{"name":"Amount","key":"amount","type":"number"}]'
+  and r.data = '{"amount":12345678901.12345678901,"label":"Sample","available":false,"optional":null}'::jsonb
+  and r.number_text = '{"amount":"12345678901.12345678901"}'::jsonb
+  from public.life_collections c join public.life_collection_rows r on (r.user_id,r.collection_id) = (c.user_id,c.id)
+  where c.id = :'precision_collection'::uuid and r.position = 1),
+  'owner approval stores the exact typed number and its decimal text');
+set local role service_role;
+select pg_temp.mcp('life_get',jsonb_build_object('handle','collection:' || :'precision_collection','part','body'),read_receipt)
+  as precision_reply from mcp_precision_fixture \gset
+select life_test.ok(:'precision_reply'::jsonb#>'{value,item,rows,0,data}' =
+  '{"amount":12345678901.12345678901,"label":"Sample","available":false,"optional":null}'::jsonb
+  and :'precision_reply'::jsonb#>'{value,item,rows,0,number_text}' = '{"amount":"12345678901.12345678901"}'::jsonb,
+  'the audited collection RPC supplies exact decimal text alongside the PostgreSQL number');
+reset role;
+select life_test.ok((select count(*) from public.life_grant_uses g join lemma_life.mcp_call_details d using(user_id,request_key)
+  where (g.user_id,g.request_key,d.tool,d.outcome) = (f.owner,f.read_receipt,'life_get','served')) = 1,
+  'the collection read records a single receipt') from mcp_precision_fixture f;
+rollback to savepoint mcp_collection_precision;
+release savepoint mcp_collection_precision;
+
+create function pg_temp.audit_failure() returns trigger language plpgsql as $$
+begin
+  raise exception 'Test receipt failed' using errcode = '23514';
+end $$;
+create trigger profile_test_receipt_failure before insert on public.life_grant_uses
+  for each row execute function pg_temp.audit_failure();
+set local role service_role;
+select life_test.denies($call$select pg_temp.mcp('propose','{"kind":"note","payload":{"title":"Rolled back"},"reason":"Test"}')$call$,
+  '23514');
+reset role;
+drop trigger profile_test_receipt_failure on public.life_grant_uses;
+select life_test.ok(not exists (select 1 from public.life_proposals where title = 'Rolled back'),
+  'audit failure rolls back the proposed write');
+select life_test.ok(not exists (select 1 from lemma_life.mcp_proposal_context where context->>'reason' = 'Test'),
+  'audit failure also rolls back the proposal context');
+create temp table no_grant_caller as
+  select owner,gen_random_uuid() as oauth_id,gen_random_uuid() as session_id from mcp_profile_fixture;
+grant select on no_grant_caller to service_role;
+insert into auth.oauth_clients(id) select oauth_id from no_grant_caller;
+insert into public.life_clients(user_id,oauth_client_id,label,status) select owner,oauth_id,'Scope-less client','active' from no_grant_caller;
+insert into auth.sessions(id,user_id,oauth_client_id) select session_id,owner,oauth_id from no_grant_caller;
+insert into public.app_devices(user_id,id,device_key,platform,label,last_seen_at)
+  select owner,phone,'profile-phone','android','Profile phone',now()-interval '2 minutes' from mcp_profile_fixture
+  union all select life_test.id('other'),other_phone,'other-phone','android','Other phone',now() from mcp_profile_fixture;
+set local role authenticated;
+select life_test.claim('owner');
+select public.life_register_device_key(phone,'device',:'a5_public_key') from mcp_profile_fixture;
+select life_test.claim('other');
+select public.life_register_device_key(other_phone,'device',:'a5_public_key') from mcp_profile_fixture;
+set local role service_role;
+select life_test.ok(pg_temp.mcp('life_context','{}')#>>'{value,phone,reachable}' = 'false',
+  'the owner context ignores another account and a stale phone');
+reset role;
+update public.app_devices d set last_seen_at = clock_timestamp() from mcp_profile_fixture f
+  where (d.user_id,d.id) = (f.owner,f.phone);
+set local role service_role;
+select life_test.ok(pg_temp.mcp('life_context','{}')#>>'{value,phone,reachable}' = 'true'
+  and pg_temp.mcp('access','{"op":"status"}')#>>'{value,phone,reachable}' = 'true',
+  'context and access status show the recently active owner phone');
+select life_test.ok(public.life_mcp_call(owner,oauth_id,session_id,extract(epoch from now()+interval '1 minute')::bigint,
+  gen_random_uuid(),'access','{"op":"status"}')#>>'{value,phone,reachable}' = 'false',
+  'a client with no active grant cannot observe the phone') from no_grant_caller;
+reset role;
+with denied as (
+  insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
+    select n.owner,c.id,'life.context.read',600,0,now(),now()+interval '10 minutes','denied',clock_timestamp()
+    from no_grant_caller n join public.life_clients c on (c.user_id,c.oauth_client_id) = (n.owner,n.oauth_id)
+  returning id,user_id,client_id,scope
+)
+insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
+  select user_id,id,client_id,scope,0,now(),now()+interval '10 minutes' from denied;
+set local role service_role;
+select life_test.ok(output#>'{value,grants}' = '[]'::jsonb and output#>>'{value,phone,reachable}' = 'false',
+  'a grant without an approved request cannot expose phone activity')
+  from no_grant_caller cross join lateral (select public.life_mcp_call(owner,oauth_id,session_id,
+    extract(epoch from now()+interval '1 minute')::bigint,gen_random_uuid(),'access','{"op":"status"}') as output) status;
+reset role;
+update public.life_device_keys k set revoked_at = clock_timestamp() from mcp_profile_fixture f
+  where (k.user_id,k.app_device_id) = (f.owner,f.phone);
+set local role service_role;
+select life_test.ok(pg_temp.mcp('life_context','{}')#>>'{value,phone,reachable}' = 'false',
+  'a revoked device key no longer contributes to phone reachability');
+select life_test.ok(public.life_mcp_call(owner,oauth_id,session_id,extract(epoch from now()+interval '1 minute')::bigint,
+  gen_random_uuid(),'access','{"op":"stop"}')->>'code' = 'denied','an active client with no approved grant cannot stop other clients')
+  from no_grant_caller;
+select life_test.ok(pg_temp.mcp('access','{"op":"stop"}')#>>'{value,stopped}' = 'true','OAuth Stop is scope-reducing');
+select life_test.ok(pg_temp.mcp('life_search','{"query":"ledger"}')->>'code' = 'denied',
+  'the same OAuth session cannot read following Stop');
+reset role;
+select life_test.ok((select count(*) from public.life_grant_uses) = (select count(*) from lemma_life.mcp_call_details),
+  'all tool calls have one root receipt and call details');
+select life_test.ok((select body->'lifeStop' from life_stop_wake) = jsonb_build_object('owner',owner,'epoch','1'),
+  'the OAuth Stop enqueues its committed epoch for FCM') from mcp_profile_fixture;
+set local role authenticated;
+select life_test.claim('other');
+select public.life_stop_all();
+reset role;
+select life_test.ok((select count(*) from life_stop_wake where body#>>'{lifeStop,owner}' = life_test.id('other')::text) = 1,
+  'first-party Stop enqueues the same phone signal');
+set local role service_role;
+select life_test.ok(public.life_push_stop(owner,'1') and not public.life_push_stop(owner,'0'),
+  'the push sender checks the current stopped epoch') from mcp_profile_fixture;
+rollback;
+\echo OS-L16 Life gateway transactions, grant audits, OAuth RLS and Stop passed
