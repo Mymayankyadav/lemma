@@ -199,6 +199,56 @@ describe('Life source fixtures', () => {
     }
   });
 
+  it('redacts a bare building address and keeps the following delivery sentence', () => {
+    const snippet = 'D-17, Sample Enclave, Exampletown 110016. Delivery expected tomorrow.';
+    const item = indexGmail({id: 'fixture-bare-building', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+      snippet, payload: {headers: [{name: 'Subject', value: 'Delivery update'}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'mail', title: 'Delivery update', summary: '[address]. Delivery expected tomorrow.',
+      mail: {important: true}});
+    expect(JSON.stringify(item)).not.toMatch(/D-17|Sample Enclave|Exampletown|110016/);
+    expect(redactMail(snippet)).toBe(item?.summary);
+  });
+
+  it.each([
+    'A/23, Example Phase 2, Newtown 999999',
+    'C–7, Fictional Sector 8, Example City 999999',
+    'D-17/2, Sample Estate, Exampletown AB1 2CD',
+    'Ａ-１７, Sample Estate, Exampletown AB1 2CD',
+    'B/17, Exampletown AB1 2CD',
+  ])('redacts an unlabelled building address and preserves an adjacent seminar time: %s', address => {
+    const snippet = `${address}; Seminar on 2026-12-08, at 16:00.`;
+    const item = indexGmail({id: 'fixture-bare-building-event', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+      snippet, payload: {headers: [{name: 'Subject', value: 'Workspace update'}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'seminar', summary: '[address]; Seminar on 2026-12-08, at 16:00.',
+      event: {date: '2026-12-08', time: '16:00'}, mail: {important: true}});
+    expect(JSON.stringify(item)).not.toContain(address);
+    expect(redactMail(snippet)).toBe(item?.summary);
+  });
+
+  it.each(['Delivery update', 'Address updated'])('uses an explicit postal subject for a one-locality address: %s', subject => {
+    const snippet = 'D/17, Exampletown 110016. Delivery expected tomorrow.';
+    const item = indexGmail({id: 'fixture-subject-building', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+      snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'mail', summary: '[address]. Delivery expected tomorrow.', mail: {important: true}});
+    expect(JSON.stringify(item)).not.toMatch(/D\/17|Exampletown|110016/);
+    expect(redactMail(snippet)).toBe(snippet);
+  });
+
+  it.each([
+    ['Calendar reminder', 'The tutorial meets at B-17, then participants move to the library.'],
+    ['Calendar reminder', 'CS-17, library catalogue, reference number 110016.'],
+    ['Delivery update', 'D-17, order number 110016.'],
+    ['Delivery update', 'D/17, tracking id 110016.'],
+    ['Delivery update', 'B-17, measured at 18 degrees.'],
+  ])('retains an ordinary identifier without an address: %s', (subject, reference) => {
+    const snippet = `${reference} Seminar on 2026-12-08, at 16:00.`;
+    const item = indexGmail({id: 'fixture-nonpostal-building', internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'],
+      snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'seminar', summary: snippet, event: {date: '2026-12-08', time: '16:00'},
+      mail: {important: true}});
+    expect(redactMail(snippet)).toBe(snippet);
+  });
+
   it.each([
     ['Account update', 'Your passphrase is winter-example-fern.', 'winter-example-fern'],
     ['Account update', 'Your pass phrase is winter-example-fern.', 'winter-example-fern'],
@@ -729,6 +779,91 @@ describe('Life source fixtures', () => {
     });
 
   it.each([
+    ['Sign in to Lemma', '731204', '731204'],
+    ['Sign-in required', '731 204', '731 204'],
+    ['Verify your account', 'opal-coral', 'opal-coral'],
+    ['Sign into Lemma', 'xkpfzr', 'xkpfzr'],
+    ['Sign in to Lemma', 'xkp fzr', 'xkp fzr'],
+    ['Log in to your work account', 'qz mn pv', 'qz mn pv'],
+    ['Sign-in required', '“A7B.2C9”', 'A7B.2C9'],
+    ['Sign in to Lemma', '731204. Enter it in the app to continue.', '731204'],
+    ['Sign in to Lemma', '731204. Use this code to continue.', '731204'],
+    ['Sign into Lemma', 'opal-coral. This code expires in five minutes.', 'opal-coral'],
+  ])('binds a complete or directly referenced value under the sign-in subject %s', (subject, snippet, credential) => {
+    const item = indexGmail({id: 'fixture-purpose-subject-value', internalDate: String(fixedNow.getTime()),
+      labelIds: ['IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '',
+      mail: {sender: 'Gmail', important: false}});
+    expect(item?.event).toBeUndefined();
+    expect(item?.at).toBeUndefined();
+    expect(JSON.stringify(item)).not.toContain(credential);
+  });
+
+  const signInAttempt = 'A new device tried to sign in.';
+  it.each([
+    ['Security alert', signInAttempt + ' If this was you, enter 731204 to approve the request.', '731204'],
+    ['Security alert', 'A new device tried to sign in, if this was you, enter 731204 to approve the request.', '731204'],
+    ['Security alert', 'An unrecognized browser attempted to log into your account:\n'
+      + 'If it was you, copy and paste xkp fzr to authorize this request.', 'xkp fzr'],
+    ['Security alert', signInAttempt + ' To approve the request, enter the following code: opal-coral.'
+      + ' Seminar December 8, 2026 at 16:00.', 'opal-coral'],
+    ['Security alert', 'We detected a new sign-in attempt. The code to approve the request is below.\n731204', '731204'],
+    ['Security alert', signInAttempt + ' Use 731204 in the app to confirm the attempt.', '731204'],
+    ['A new device tried to sign in', 'If this was you, enter 731204 to approve the request.', '731204'],
+    ['New sign-in attempt', 'To approve the request, enter xkp fzr.', 'xkp fzr'],
+  ])('binds an approval value to a specific authentication request under %s', (subject, snippet, credential) => {
+    const item = indexGmail({id: 'fixture-authentication-request-value', internalDate: String(fixedNow.getTime()),
+      labelIds: ['IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'mail', title: 'Account security message', summary: '',
+      mail: {sender: 'Gmail', important: false}});
+    expect(item?.event).toBeUndefined();
+    expect(item?.at).toBeUndefined();
+    expect(JSON.stringify(item)).not.toContain(credential);
+    if (subject === 'Security alert') expect(redactMail(snippet)).toBe('[security code]');
+  });
+
+  it.each([
+    ['Sign in to Lemma', 'Verified.', 'Verified.'],
+    ['Sign in to Lemma', 'No action needed.', 'No action needed.'],
+    ['Sign in to Lemma', 'Monday morning.', 'Monday morning.'],
+    ['Sign in to Lemma', 'December 08', 'December 08'],
+    ['Sign in to Lemma', '2026-12-08 at 16:00.', '2026-12-08 at 16:00.'],
+    ['Sign in to Lemma', 'Course MATH621', 'Course MATH621'],
+    ['Sign in to Lemma', 'Room 205', '[address]'],
+    ['Sign in to Lemma', 'Trusted device.', 'Trusted device.'],
+    ['Sign in to Lemma', '“Google”', '“Google”'],
+    ['Sign in to Lemma', 'MATH621. Use this course code to continue.', 'MATH621. Use this course code to continue.'],
+    ['Sign in to RSVP', '731204', '731204'],
+  ])('preserves ordinary previews under the subject %s', (subject, snippet, summary) => {
+    const item = indexGmail({id: 'fixture-purpose-subject-reference', internalDate: String(fixedNow.getTime()),
+      labelIds: ['IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+    expect(item).toMatchObject({title: subject, summary, mail: {important: true}});
+    expect(redactMail(snippet)).toBe(summary);
+  });
+
+  it.each([
+    ['Security alert', 'If this was you, enter 731204 to approve the request.'],
+    ['Security alert', 'Sign in to RSVP. If this was you, enter 731204 to approve the request.'],
+    ['Security alert', signInAttempt + ' The library received a hold request. Use 731204 to approve the request.'],
+    ['Security alert', 'A new device tried to sign in, and the library received a hold request. Use 731204 to approve the request.'],
+    ['Security alert', signInAttempt + ' Enter 731204 to approve the request for the library hold.'],
+    ['Security alert', signInAttempt + ' To approve the request, enter 731204, your library hold reference.'],
+    ['Security alert', signInAttempt + ' To approve the request, enter 731204 (the course enrollment number).'],
+    ['Security alert', signInAttempt + ' To approve the request, enter 731204. This is the library hold reference.'],
+    ['Security alert', signInAttempt + ' The code to approve the request appears in the app.'],
+    ['Security alert', signInAttempt + ' If this was you, use access card to approve the request.'],
+    ['Security alert', signInAttempt + ' If this was you, use trusted device to approve the request.'],
+    ['New sign-in request guide', 'If this was you, enter 731204 to approve the request.'],
+  ])('preserves ordinary approvals and authentication method references under %s', (subject, prefix) => {
+    const snippet = prefix + ' Seminar December 8, 2026 at 16:00.';
+    const item = indexGmail({id: 'fixture-authentication-request-reference', internalDate: String(fixedNow.getTime()),
+      labelIds: ['IMPORTANT'], snippet, payload: {headers: [{name: 'Subject', value: subject}]}}, fixedNow);
+    expect(item).toMatchObject({kind: 'seminar', title: subject, summary: snippet,
+      event: {date: '2026-12-08', time: '16:00'}, mail: {important: true}});
+    expect(redactMail(snippet)).toBe(snippet);
+  });
+
+  it.each([
     'Your 2-step verification number is available in Settings.',
     'Your authorization code is visible once you sign in.',
     'Authorization numbers are available in your account.',
@@ -932,6 +1067,65 @@ describe('Life source fixtures', () => {
     expect(item?.at).toBeUndefined();
     expect(calendarFinding('Due diligence seminar', 'December 8, 2026 at 4 pm.', fixedNow))
       .toMatchObject({kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}});
+  });
+
+  const markedCalendarNotices = [
+    {id: 'fixture-invited-seminar', subject: 'Department seminar', kind: 'seminar',
+      snippet: 'Join us on 8 December 2026 at 16:00.'},
+    {id: 'fixture-last-day', subject: 'Submission deadline', kind: 'deadline',
+      snippet: 'The last day to apply is 8 December 2026 at 16:00.'},
+  ];
+
+  it('imports dated invitations and closing notices through the Gmail read', async () => {
+    const client = fetchMock(url => {
+      const id = url.pathname.split('/').at(-1);
+      if (id === 'messages') return Response.json({messages: markedCalendarNotices.map(message => ({id: message.id}))});
+      const message = markedCalendarNotices.find(notice => notice.id === id);
+      if (!message) throw new Error('Unexpected Gmail fixture request: ' + url.pathname);
+      return Response.json({id, internalDate: String(fixedNow.getTime()), labelIds: ['IMPORTANT'], snippet: message.snippet,
+        payload: {headers: [{name: 'Subject', value: message.subject}]}});
+    });
+    const {items} = await gmail(client, 'recorded-access', fixedNow);
+    expect(items.map(({key, kind, summary, event}) => ({key, kind, summary, event})))
+      .toEqual(markedCalendarNotices.map(({id, kind, snippet}) => ({key: id, kind, summary: snippet,
+        event: {date: '2026-12-08', time: '16:00'}})));
+  });
+
+  it.each([
+    ...markedCalendarNotices.map(({subject, snippet, kind}) => [subject, snippet, kind]),
+    ['Department seminar', 'Dear colleagues,\nJoin us on 8 December 2026 at 16:00.', 'seminar'],
+    ['Department seminar', 'We look forward to seeing you on 8 December 2026 at 16:00.', 'seminar'],
+    ['Department seminar', 'Registration opens on 7 December 2026 at 08:00. Join us on 8 December 2026 at 16:00.', 'seminar'],
+    ['Submission deadline', 'The final day to submit your signed application is 8 December 2026 at 16:00.', 'deadline'],
+    ['Submission deadline', 'Applications close on 8 December 2026 at 16:00 and registration starts on 9 December 2026.', 'deadline'],
+  ])('associates invitation and closing dates under a calendar subject: %s', (subject, snippet, kind) => {
+    expect(calendarFinding(subject, snippet, fixedNow)).toEqual({kind, event: {date: '2026-12-08', time: '16:00'}});
+  });
+
+  it.each([
+    ['Department seminar', 'The invitation was posted: Join us on 8 December 2026 at 16:00.', 'seminar'],
+    ['Department seminar', 'Join us on 8 December 2026 at 16:00 when registration begins.', 'seminar'],
+    ['Department seminar', 'Registration closes on 8 December 2026 at 16:00.', 'seminar'],
+    ['Submission deadline', 'Applications open on 8 December 2026 at 16:00.', 'deadline'],
+    ['Submission deadline', 'The last day to apply will be published on 8 December 2026 at 16:00.', 'deadline'],
+    ['Notice', 'Join us on 8 December 2026 at 16:00.', 'mail'],
+  ])('leaves unrelated calendar dates unassigned: %s', (subject, snippet, kind) => {
+    expect(calendarFinding(subject, snippet, fixedNow)).toEqual({kind});
+  });
+
+  it('preserves calendar precision and uncertainty in invitations and closing notices', () => {
+    expect(calendarFinding('Submission deadline', 'The last day to apply is 8 December 2026.', fixedNow))
+      .toEqual({kind: 'deadline', event: {date: '2026-12-08', time: null}});
+    expect(calendarFinding('Department seminar 2026-12-08', 'Join us on 8 December 2026 at 16:00.', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: '16:00'}});
+    expect(calendarFinding('Submission deadline 2026-12-08 at 16:00', 'The last day to apply is 8 December 2026 at 16:00 UTC.', fixedNow))
+      .toEqual({kind: 'deadline', at: '2026-12-08T16:00:00.000Z'});
+    expect(calendarFinding('Department seminar', 'Join us on 8 December 2026 at 16:00 EST.', fixedNow))
+      .toEqual({kind: 'seminar', event: {date: '2026-12-08', time: null}});
+    expect(calendarFinding('Department seminar', 'Join us on 8 December 2026 at 16:00 or 9 December 2026 at 16:00.', fixedNow))
+      .toEqual({kind: 'seminar'});
+    expect(calendarFinding('Submission deadline 2026-12-08 at 17:00', 'The last day to apply is 8 December 2026 at 16:00.', fixedNow))
+      .toEqual({kind: 'deadline'});
   });
 
   it.each(['2026-12-08', 'December 8, 2026', '8 Dec 2026'])(
