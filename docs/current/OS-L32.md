@@ -54,7 +54,7 @@ Legacy rendering detection examines the bytes as well as the response MIME, incl
 
 ### Continuation after the base PRs merged
 
-Agent: `chat-515522#nd9l`. The branch fetched and merged `origin/main` at `fd229d21ba4e6f223803ed1d13c34f7371bdef95`; the published merge is `cd2a83c64a5aa9ad0d6de528707c3c6f97a6bc0f`. Both parents are retained. Conflicts preserve the merged OS-L29/OS-L30 versions and browser-link behavior alongside the Library entry points. No rebase or force-push was used. The PR’s “Waiting for base” line was removed. The resulting diff contains only OS-L32 scope paths.
+Agent: `chat-515522#nd9l`. The branch fetched and merged `origin/main` at `fd229d21ba4e6f223803ed1d13c34f7371bdef95`; the published merge is `cd2a83c64a5aa9ad0d6de528707c3c6f97a6bc0f`. Both parents are retained. A final fetch found four further main commits through `d82f0a83c2732db4d5fc86bc3520d9284372029b`; those changes were also merged with both parents retained. The three-way merge had no conflicts. A disk-full Git index write was recovered using Git’s identical merge-tree result, without removing source work. Conflicts preserve the merged OS-L29/OS-L30 versions and browser-link behavior alongside the Library entry points. No rebase or force-push was used. The PR’s “Waiting for base” line was removed. The resulting diff contains only OS-L32 scope paths.
 
 The current OS-L32 spec and its history were checked before building: its latest Control specification is dated 5 December 2026, earlier than the starting head. The existing PR body, implementation handoff and every comment/review were read. The `reader-import` deploy step is already on main through [#2009](https://github.com/Mymayankyadav/lemma/pull/2009).
 

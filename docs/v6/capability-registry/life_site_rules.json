@@ -1,0 +1,112 @@
+{
+  "table": "life_site_rules",
+  "version": 1,
+  "description": "Owner-only persistent and session-scoped Life browser rules. Phone rows preserve signed policy-edit evidence.",
+  "columns": {
+    "user_id": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "id": {
+      "classification": "derived",
+      "appPath": "Identifies a rule across subsequent tightening updates.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Session rules are removed with the session. Account deletion removes all rules."
+    },
+    "group_id": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "site_id": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "origin": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "action_class": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "decision": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "scope": {
+      "classification": "command-managed",
+      "appPath": "Distinguishes persistent rules from the rules for one browser session.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Session rules are removed with the session. Account deletion removes all rules."
+    },
+    "session_id": {
+      "classification": "command-managed",
+      "appPath": "Binds a session-scoped rule to its owner’s browser session.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Session rules are removed with the session. Account deletion removes all rules."
+    },
+    "made_on": {
+      "classification": "command-managed",
+      "appPath": "Distinguishes unsigned tightening from rules carrying phone evidence.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Session rules are removed with the session. Account deletion removes all rules."
+    },
+    "signed_by_key_id": {
+      "classification": "command-managed",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    },
+    "signed_statement": {
+      "classification": "command-managed",
+      "appPath": "Holds the canonical statement for the linked rules-signing key.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Session rules are removed with the session. Account deletion removes all rules."
+    },
+    "device_signature": {
+      "classification": "credential",
+      "appPath": "Holds the signature bytes for the canonical phone statement.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "Excluded from portable export.",
+      "deletionPolicy": "Session rules are removed with the session. Account deletion removes all rules."
+    },
+    "version": {
+      "classification": "derived",
+      "appPath": "Increments when the owner tightens this rule scope.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Session rules are removed with the session. Account deletion removes all rules."
+    },
+    "updated_at": {
+      "classification": "derived",
+      "appPath": "First-party owner read through Life RLS. Writes use a scoped command or worker.",
+      "mcpPath": "No direct MCP table access.",
+      "exportPolicy": "No portable account export surface in this bundle.",
+      "deletionPolicy": "Removed by owning account deletion."
+    }
+  }
+}
