@@ -66,7 +66,8 @@ function BriefReport({brief, zone}: {brief: Brief; zone: string}) {
       <h2>Sleep and screen time</h2>
       {brief.averageSleep === null || brief.averageStudyOnSleepDays === null ? <p>No sleep data for this period.</p> :
         <p>{formatDuration(brief.averageSleep)} {weekly ? `average sleep across ${plural(brief.sleepDays, 'tracked day')}` : 'of sleep logged'}
-          {' · '}{formatDuration(brief.averageStudyOnSleepDays)} {weekly ? 'average study on those days' : 'study today'}</p>}
+          {' · '}{formatDuration(brief.averageStudyOnSleepDays)} {weekly ? 'average study on those days' : 'study'}
+          {!weekly && brief.sleepThrough && ` · ${formatShortDate(brief.sleepThrough, {zone})}`}</p>}
       {brief.comparison ? <p>{formatDuration(brief.comparison.screen)} screen time · {formatDuration(brief.comparison.study)} study
         {weekly ? ` across the same ${plural(brief.comparison.days, 'tracked day')}`
           : ` · ${formatShortDate(brief.comparison.through, {zone})}`}</p> : <p>No screen time data for this period.</p>}

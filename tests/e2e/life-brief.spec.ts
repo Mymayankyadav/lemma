@@ -14,10 +14,12 @@ test('Today opens the rule-based Morning brief and the weekly review', async ({p
   await expect(brief.getByText('Algebraic topology seminar')).toBeVisible();
   await expect(brief.getByText('Problem set 6')).toBeVisible();
   await expect(brief.getByText(/screen time ·/)).toBeVisible();
+  await expect(brief.getByText(/7 h 35 min of sleep logged · .* study · Fri 4 Dec/)).toBeVisible();
   await brief.getByRole('button', {name: 'Write with a chat'}).click();
   const context = brief.getByLabel('Prompt and Life context for your chat');
   await expect(context).toHaveValue(/life_context result below/);
   await expect(context).toHaveValue(/screen time and/);
+  await expect(context).toHaveValue(/7 h 35 min sleep and .* study on 2026-12-04/);
   await expect(context).not.toHaveValue(/Algebraic topology seminar/);
   await brief.getByRole('link', {name: 'Open weekly review'}).click();
   await expect(brief).toBeHidden();

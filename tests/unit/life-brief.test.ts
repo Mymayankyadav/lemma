@@ -146,13 +146,29 @@ it.each([
   expect(report.events.map(row => row.id)).toEqual(['today', 'end-of-window']);
 });
 
-it('Morning uses the last completed device day when today has no screen aggregate', () => {
+it('Morning pairs completed-day sleep and screen aggregates with study on that date', () => {
   const brief = briefRules({period: 'morning', now, zone, due: 4, blocks: [], rows: [], entries: [
     entry('today', '2026-11-02T12:00:00Z', '2026-11-02T12:30:00Z'),
     entry('yesterday', '2026-11-01T12:00:00Z', '2026-11-01T13:00:00Z'),
-  ], daily: [{day: '2026-11-01', screen: 120, sleep: 435}, {day: '2026-11-02', screen: null, sleep: 460}]});
+  ], daily: [{day: '2026-11-01', screen: 120, sleep: 450}, {day: '2026-11-02', screen: null, sleep: null}]});
   expect(brief.logged).toBe(30);
-  expect(brief.averageSleep).toBe(460);
-  expect(brief.averageStudyOnSleepDays).toBe(30);
+  expect(brief.averageSleep).toBe(450);
+  expect(brief.averageStudyOnSleepDays).toBe(60);
+  expect(brief.sleepThrough).toBe('2026-11-01');
   expect(brief.comparison).toEqual({days: 1, through: '2026-11-01', screen: 120, study: 60});
+  expect(lifeContext(brief).sections.find(section => section.section === 'notes')?.summary)
+    .toContain('7 h 30 min sleep and 1 h study on 2026-11-01');
+});
+
+it('Morning uses the latest available completed sleep within the past week', () => {
+  const brief = briefRules({period: 'morning', now, zone, due: 0, blocks: [], rows: [], entries: [
+    entry('earlier', '2026-10-31T12:00:00Z', '2026-10-31T12:25:00Z'),
+  ], daily: [
+    {day: '2026-10-30', sleep: 430, screen: 100},
+    {day: '2026-10-31', sleep: 440, screen: null},
+    {day: '2026-11-01', sleep: null, screen: null},
+    {day: '2026-11-02', sleep: 450, screen: null},
+    {day: '2026-11-03', sleep: 460, screen: null},
+  ]});
+  expect(brief).toMatchObject({sleepThrough: '2026-10-31', averageSleep: 440, averageStudyOnSleepDays: 25, comparison: null});
 });

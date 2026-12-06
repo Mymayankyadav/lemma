@@ -20,8 +20,8 @@ export function briefDates(now: Date, zone: string, period: BriefPeriod) {
   const today = dayKey(now, zone);
   const days = period === 'weekly' ? 7 : 1;
   const first = shiftDay(today, 1 - days);
-  const studyFirst = period === 'morning' ? shiftDay(today, -1) : first;
-  const studyDays = period === 'morning' ? 2 : days;
+  const studyFirst = period === 'morning' ? shiftDay(today, -7) : first;
+  const studyDays = period === 'morning' ? 8 : days;
   const range = calendarRange(first, zone, days);
   const activityDays = period === 'weekly' ? days : 8;
   const activityEndDay = shiftDay(first, activityDays);
@@ -42,10 +42,13 @@ export function briefRules(facts: Facts) {
     return {day, study: Math.round(minutes), sleep: metrics.get(day)?.sleep ?? null, screen: metrics.get(day)?.screen ?? null};
   });
   const daily = measured.filter(day => day.day >= first);
-  const sleep = daily.filter(day => day.sleep !== null);
+  const sleep = facts.period === 'morning'
+    ? measured.filter(day => day.day < today && day.sleep !== null).slice(-1)
+    : daily.filter(day => day.sleep !== null);
   const averageSleep = sleep.length ? Math.round(sleep.reduce((total, day) => total + (day.sleep ?? 0), 0) / sleep.length) : null;
   const averageStudyOnSleepDays = sleep.length ? Math.round(sleep.reduce((total, day) => total + day.study, 0) / sleep.length) : null;
-  const tracked = measured.filter(day => day.screen !== null);
+  const screenFirst = facts.period === 'morning' ? shiftDay(today, -1) : first;
+  const tracked = measured.filter(day => day.day >= screenFirst && day.screen !== null);
   const paired = facts.period === 'morning' ? tracked.slice(-1) : tracked;
   const comparison = paired.length ? {
     days: paired.length, through: paired[paired.length - 1].day,
@@ -68,7 +71,7 @@ export function briefRules(facts: Facts) {
   return {
     period: facts.period, first, today, daily, logged: daily.reduce((sum, day) => sum + day.study, 0),
     due: Math.max(0, facts.due),
-    averageSleep, averageStudyOnSleepDays, sleepDays: sleep.length, comparison, calendar, deliveries,
+    averageSleep, averageStudyOnSleepDays, sleepDays: sleep.length, sleepThrough: sleep.at(-1)?.day ?? null, comparison, calendar, deliveries,
     // Date-only rows already passed the civil-day range check. Their stored time is a placeholder.
     events: facts.period === 'morning' ? events.filter(row => row.schedule_precision === 'unknown' ||
       row.schedule_precision === 'date' || Date.parse(row.occurred_at) >= current) : events,
@@ -83,14 +86,17 @@ export function lifeContext(brief: Brief) {
   const comparisons = brief.comparison
     ? `${formatDuration(brief.comparison.screen)} screen time and ${formatDuration(brief.comparison.study)} study across ${brief.comparison.days} tracked days through ${brief.comparison.through}`
     : 'Screen time unavailable';
+  const sleep = brief.averageSleep === null || brief.averageStudyOnSleepDays === null ? 'Sleep unavailable' :
+    brief.period === 'morning' && brief.sleepThrough ?
+      `${formatDuration(brief.averageSleep)} sleep and ${formatDuration(brief.averageStudyOnSleepDays)} study on ${brief.sleepThrough}` :
+      `${formatDuration(brief.averageSleep)} average sleep and ${formatDuration(brief.averageStudyOnSleepDays)} average study across ${brief.sleepDays} tracked days`;
   return {sections: [
     {section: 'agenda', summary: `${brief.first} through ${brief.today}. ${brief.calendar.length} calendar blocks in this brief.`},
     {section: 'deadlines', summary: `${brief.events.filter(row => row.kind === 'deadline').length} deadlines and ${brief.events.filter(row => row.kind === 'seminar').length} seminars in this brief.`},
     {section: 'goals', summary: `${formatDuration(brief.logged)} logged study. ${brief.due} cards currently due.`},
     {section: 'notes', summary: [
       `${brief.deliveries.length} delivery updates`,
-      brief.averageSleep === null || brief.averageStudyOnSleepDays === null ? 'Sleep unavailable' :
-        `${formatDuration(brief.averageSleep)} average sleep and ${formatDuration(brief.averageStudyOnSleepDays)} average study across ${brief.sleepDays} tracked days`,
+      sleep,
       comparisons,
     ].join('. ') + '.'},
   ]};
