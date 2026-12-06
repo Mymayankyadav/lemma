@@ -82,6 +82,31 @@ select life_test.ok(not exists(select 1 from public.life_collections c
 rollback to savepoint typed_collections;
 release savepoint typed_collections;
 
+savepoint collection_row_limit;
+reset role;
+create temp table collection_row_limits(proposal_id uuid default gen_random_uuid(), row_count integer);
+grant select on collection_row_limits to authenticated;
+insert into collection_row_limits(row_count) values (500),(501);
+insert into public.life_proposals(user_id,id,kind,title,payload)
+  select life_test.id('owner'),proposal_id,'collection','Collected readings',jsonb_build_object(
+    'columns','[{"name":"Page","key":"page","type":"number"}]'::jsonb,
+    'rows',(select jsonb_agg(jsonb_build_object('page',page) order by page)
+      from generate_series(1,row_count) as page))
+  from collection_row_limits;
+set local role authenticated;
+select life_test.claim('owner');
+select life_test.ok(public.life_save_collection(proposal_id) is not null,'owner saves a 500-row draft')
+  from collection_row_limits where row_count = 500;
+select life_test.ok((select count(*) = 500 and max(r.position) = 500
+    and bool_and(r.data = jsonb_build_object('page',r.position))
+  from public.life_collection_rows r join public.life_collections c on c.id = r.collection_id
+  join collection_row_limits l on l.proposal_id = c.proposal_id where l.row_count = 500),
+  'approval preserves all 500 typed rows in order');
+select life_test.denies(format('select public.life_save_collection(%L)',proposal_id),'22023')
+  from collection_row_limits where row_count = 501;
+rollback to savepoint collection_row_limit;
+release savepoint collection_row_limit;
+
 update collection_case set category_id = public.life_create_memory_category('Study'),
   hidden_id = public.life_create_memory_category('Personal');
 select public.life_save_memory('Limits','A memory about a limit',category_id) from collection_case;

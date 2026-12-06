@@ -60,8 +60,8 @@ test('an Android host needs screen protection before security data is displayed'
   const host = document.createElement('div');
   const root = createRoot(host);
   const cache = new QueryClient();
-  const discover = vi.spyOn(platformPort,'discover').mockReturnValue({kind:'unsupported',methods:[]});
-  const native = vi.spyOn(platformPort,'native');
+  const supports = vi.spyOn(platformPort.life,'supports').mockReturnValue(false);
+  const protect = vi.spyOn(platformPort.life,'setSecureWindow');
   const previousActEnvironment = Reflect.get(globalThis,'IS_REACT_ACT_ENVIRONMENT');
   Reflect.set(globalThis,'IS_REACT_ACT_ENVIRONMENT',true);
   vi.stubGlobal('Capacitor',{isNativePlatform:() => true,getPlatform:() => 'android'});
@@ -70,13 +70,13 @@ test('an Android host needs screen protection before security data is displayed'
     await act(async () => root.render(<QueryClientProvider client={cache}><MemoryRouter><SecurityCentre/></MemoryRouter></QueryClientProvider>));
     expect(host.querySelector('[role=alert]')?.textContent).toBe('Update the app to protect this screen.');
     expect(host.querySelector('button')).toBeNull();
-    expect(native).not.toHaveBeenCalled();
+    expect(protect).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     cache.clear();
-    native.mockRestore();
-    discover.mockRestore();
+    protect.mockRestore();
+    supports.mockRestore();
     vi.unstubAllGlobals();
     Reflect.set(globalThis,'IS_REACT_ACT_ENVIRONMENT',previousActEnvironment);
   }

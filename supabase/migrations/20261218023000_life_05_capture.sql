@@ -2,8 +2,8 @@ create table public.life_health_daily (
   user_id uuid not null references auth.users(id) on delete cascade,
   day date not null check (isfinite(day)),
   steps integer check (steps between 0 and 1000000),
-  sleep_minutes integer check (sleep_minutes between 0 and 1440),
-  exercise_minutes integer check (exercise_minutes between 0 and 1440),
+  sleep_minutes integer check (sleep_minutes between 0 and 1500),
+  exercise_minutes integer check (exercise_minutes between 0 and 1500),
   updated_at timestamptz not null default statement_timestamp(),
   primary key (user_id,day)
 );
@@ -11,10 +11,11 @@ create table public.life_health_daily (
 create table public.life_usage_daily (
   user_id uuid not null references auth.users(id) on delete cascade,
   day date not null check (isfinite(day)),
-  app_category text not null check (char_length(btrim(app_category)) between 1 and 80),
-  minutes integer not null check (minutes between 0 and 1440),
+  dimension text not null check (dimension in ('category','app')),
+  key text not null check (char_length(btrim(key)) between 1 and 200),
+  minutes integer not null check (minutes between 0 and 1500),
   updated_at timestamptz not null default statement_timestamp(),
-  primary key (user_id,day,app_category)
+  primary key (user_id,day,dimension,key)
 );
 
 create table public.life_capture_tokens (
@@ -52,6 +53,96 @@ create policy life_usage_daily_owner_read on public.life_usage_daily for select 
   using (user_id = (select lemma_life.first_party_owner()));
 create policy life_capture_tokens_owner_read on public.life_capture_tokens for select to authenticated
   using (user_id = (select lemma_life.first_party_owner()));
+
+create function lemma_life.upsert_health_day(p_day date,p_steps integer,p_sleep_minutes integer,p_exercise_minutes integer)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare owner_id uuid := lemma_life.first_party_owner();
+begin
+  if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
+  if p_day is null or p_day not between current_date - 30 and current_date + 1 then
+    raise exception 'Health day is out of range' using errcode = '22023';
+  end if;
+  if p_steps not between 0 and 1000000 or p_sleep_minutes not between 0 and 1500
+      or p_exercise_minutes not between 0 and 1500 then
+    raise exception 'Health metrics are out of range' using errcode = '22023';
+  end if;
+
+  insert into public.life_health_daily(user_id,day,steps,sleep_minutes,exercise_minutes)
+    values (owner_id,p_day,p_steps,p_sleep_minutes,p_exercise_minutes)
+    on conflict (user_id,day) do update set steps = excluded.steps,
+      sleep_minutes = excluded.sleep_minutes, exercise_minutes = excluded.exercise_minutes,
+      updated_at = excluded.updated_at;
+  return pg_catalog.jsonb_build_object('day',p_day);
+end
+$$;
+revoke all on function lemma_life.upsert_health_day(date,integer,integer,integer) from public, anon, authenticated, service_role;
+grant execute on function lemma_life.upsert_health_day(date,integer,integer,integer) to authenticated;
+create function public.life_upsert_health_day(p_day date,p_steps integer,p_sleep_minutes integer,p_exercise_minutes integer)
+returns jsonb language sql set search_path = '' as $$
+  select lemma_life.upsert_health_day(p_day,p_steps,p_sleep_minutes,p_exercise_minutes)
+$$;
+revoke all on function public.life_upsert_health_day(date,integer,integer,integer) from public, anon, authenticated, service_role;
+grant execute on function public.life_upsert_health_day(date,integer,integer,integer) to authenticated;
+
+create function lemma_life.upsert_usage_day(p_day date,p_rows jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  owner_id uuid := lemma_life.first_party_owner();
+  usage_row jsonb;
+  row_minutes numeric;
+begin
+  if owner_id is null then raise exception 'First-party Life owner required' using errcode = '42501'; end if;
+  if p_day is null or p_day not between current_date - 30 and current_date + 1 then
+    raise exception 'Usage day is out of range' using errcode = '22023';
+  end if;
+  if pg_catalog.jsonb_typeof(p_rows) is distinct from 'array' then
+    raise exception 'Usage rows must be an array' using errcode = '22023';
+  end if;
+  if pg_catalog.jsonb_array_length(p_rows) > 200 then
+    raise exception 'A usage day can contain at most 200 rows' using errcode = '22023';
+  end if;
+  for usage_row in select value from pg_catalog.jsonb_array_elements(p_rows) loop
+    if pg_catalog.jsonb_typeof(usage_row) is distinct from 'object'
+        or pg_catalog.jsonb_typeof(usage_row->'dimension') is distinct from 'string'
+        or usage_row->>'dimension' not in ('category','app')
+        or pg_catalog.jsonb_typeof(usage_row->'key') is distinct from 'string'
+        or pg_catalog.char_length(pg_catalog.btrim(usage_row->>'key')) not between 1 and 200
+        or pg_catalog.jsonb_typeof(usage_row->'minutes') is distinct from 'number' then
+      raise exception 'Invalid usage row' using errcode = '22023';
+    end if;
+    row_minutes := (usage_row->'minutes')::numeric;
+    if row_minutes not between 0 and 1500 or row_minutes <> pg_catalog.trunc(row_minutes) then
+      raise exception 'Usage minutes must be an integer from 0 to 1500' using errcode = '22023';
+    end if;
+  end loop;
+  if exists (select 1 from pg_catalog.jsonb_array_elements(p_rows) as item(value)
+      group by value->>'dimension',value->>'key' having count(*) > 1) then
+    raise exception 'Duplicate usage dimension and key' using errcode = '22023';
+  end if;
+
+  -- Serialize replacements of the same owner/day, including days with no rows to lock.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    owner_id::text || ':life-usage-day:' || (p_day - date '2000-01-01')::text,0));
+  delete from public.life_usage_daily where (user_id,day) = (owner_id,p_day);
+  begin
+    insert into public.life_usage_daily(user_id,day,dimension,key,minutes)
+      select owner_id,p_day,value->>'dimension',value->>'key',(value->'minutes')::numeric::integer
+      from pg_catalog.jsonb_array_elements(p_rows) as item(value);
+  exception when program_limit_exceeded then
+    -- The primary key indexes the supplied value, including its padding.
+    raise exception 'Usage key is too large to store' using errcode = '22023';
+  end;
+  return pg_catalog.jsonb_build_object('day',p_day,'row_count',pg_catalog.jsonb_array_length(p_rows));
+end
+$$;
+revoke all on function lemma_life.upsert_usage_day(date,jsonb) from public, anon, authenticated, service_role;
+grant execute on function lemma_life.upsert_usage_day(date,jsonb) to authenticated;
+create function public.life_upsert_usage_day(p_day date,p_rows jsonb)
+returns jsonb language sql set search_path = '' as $$
+  select lemma_life.upsert_usage_day(p_day,p_rows)
+$$;
+revoke all on function public.life_upsert_usage_day(date,jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.life_upsert_usage_day(date,jsonb) to authenticated;
 
 create function lemma_life.create_capture_token(p_label text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
