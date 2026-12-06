@@ -39,8 +39,12 @@ export function useReadingSession(options: Options) {
     const active = () => options.trackTime && document.visibilityState === 'visible' && document.hasFocus();
     const clock = readingClock(now(), active());
     let positionTimer: number | undefined;
-    let lastPosition: string | undefined;
+    let observedAnchor = JSON.stringify(captureReadingAnchor(element, options.page));
+    // Restoring a saved location is not a newer reading action. Ignore the
+    // restoration's scroll event and leave a newer device's position intact.
+    let lastPosition: string | undefined = options.restore ? observedAnchor : undefined;
     let observedAt = Date.now();
+    let retryPosition = false;
     let finished = false;
     let completionSaved = false;
 
@@ -53,8 +57,12 @@ export function useReadingSession(options: Options) {
       const key = JSON.stringify(anchor);
       if (lastPosition === key) return;
       lastPosition = key;
+      retryPosition = false;
       void current.savePosition({sectionId: current.sectionId, layer: current.layer, anchor, updatedAt: observedAt})
-        .catch(() => { if (lastPosition === key) lastPosition = undefined; current.reportError(); });
+        .catch(() => {
+          if (lastPosition === key) {lastPosition = undefined; retryPosition = true;}
+          current.reportError();
+        });
     }
 
     function saveProgress() {
@@ -72,6 +80,12 @@ export function useReadingSession(options: Options) {
       observedAt = Date.now();
       window.clearTimeout(positionTimer);
       positionTimer = window.setTimeout(savePosition, POSITION_DEBOUNCE_MS);
+    }
+    function scrolled() {
+      const anchor = JSON.stringify(captureReadingAnchor(element!, latest.current.page));
+      if (anchor === observedAnchor) return;
+      observedAnchor = anchor;
+      changed();
     }
     function flush() {
       savePosition();
@@ -93,13 +107,13 @@ export function useReadingSession(options: Options) {
     function paneActivity(event: Event) {
       if (event.target !== element) activity();
     }
-    changed();
+    if (!options.restore) changed();
     const interval = window.setInterval(() => {
-      if (positionTimer !== undefined) savePosition();
+      if (positionTimer !== undefined || retryPosition) savePosition();
       saveProgress();
     }, PROGRESS_FLUSH_MS);
     session.current = {finish, changed, flush};
-    element.addEventListener('scroll', changed, {passive: true});
+    element.addEventListener('scroll', scrolled, {passive: true});
     surface.addEventListener('scroll', paneActivity, {capture: true, passive: true});
     surface.addEventListener('pointerdown', activity, {passive: true});
     surface.addEventListener('pointermove', activity, {passive: true});
@@ -114,7 +128,7 @@ export function useReadingSession(options: Options) {
       else saveProgress();
       session.current = null;
       window.clearInterval(interval);
-      element.removeEventListener('scroll', changed);
+      element.removeEventListener('scroll', scrolled);
       surface.removeEventListener('scroll', paneActivity, true);
       surface.removeEventListener('pointerdown', activity);
       surface.removeEventListener('pointermove', activity);

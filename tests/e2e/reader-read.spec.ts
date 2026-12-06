@@ -24,7 +24,7 @@ for (const mode of modes) test.describe(mode.name, () => {
   test.use({viewport: mode.viewport, hasTouch: mode.hasTouch, serviceWorkers: 'block', deviceScaleFactor: 1});
 
   test('reads a LaTeX book, follows references, opens an original PDF and resumes', async ({page, browser, baseURL}) => {
-    const fixture = await readerFixture({localFigureAnchor: true});
+    const fixture = await readerFixture({localFigureAnchor: true, storedText: true, extensionlessPdf: true});
     await fixture.install(page);
     await page.goto(readerUrl(fixture.ids.latex));
     await expect(page.getByRole('heading', {level: 1, name: 'The winding number'})).toBeVisible();
@@ -50,7 +50,7 @@ for (const mode of modes) test.describe(mode.name, () => {
     await click(section(page).getByRole('link', {name: 'Footnote 1'}));
     await expect(section(page).getByRole('note', {name: 'Footnote 1'})).toBeVisible();
 
-    await click(section(page).getByRole('link', {name: 'Theorem 1.1', exact: true}));
+    await click(section(page).getByRole('link', {name: 'Theorem 1', exact: true}));
     await expect(page.getByRole('heading', {level: 1, name: "Cauchy's theorem"})).toBeVisible();
     await expect(section(page).locator('[data-reader-anchor]:focus')).toContainText('Integrals around a small loop');
     await page.keyboard.press('ArrowRight');
@@ -157,6 +157,13 @@ for (const mode of modes) test.describe(mode.name, () => {
         await nextDevice.goto(readerUrl(fixture.ids.latex));
         await expect(nextDevice.getByRole('heading', {level: 1, name: 'Reading the example'})).toBeAttached();
         await expect.poll(() => section(nextDevice).evaluate(element => element.scrollTop)).toBeGreaterThan(100);
+        // Keep the laptop's query cache while the other device reads elsewhere.
+        await page.evaluate(() => {window.location.hash = '/projects';});
+        await expect(page.locator('.reader-frame')).toHaveCount(0);
+        await nextDevice.goto(readerUrl(fixture.ids.latex, fixture.winding.id));
+        await expect.poll(() => fixture.positions.get(fixture.ids.latex)?.section_id).toBe(fixture.winding.id);
+        await page.evaluate(book => {window.location.hash = '/read/' + book;}, fixture.ids.latex);
+        await expect(page.getByRole('heading', {level: 1, name: 'The winding number'})).toBeVisible();
       } finally {await other.close();}
     }
   });

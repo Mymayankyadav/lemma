@@ -20,13 +20,23 @@ function Empty({message, onRetry}: {message: string; onRetry?: () => void}) {
 }
 
 export default function Page() {
+  const location = useLocation();
+  return <ReadingPage key={location.key}/>;
+}
+
+function ReadingPage() {
   const {book: bookId = '', section: sectionId} = useParams();
   const location = useLocation();
   const demo = getMode() === 'demo';
   const queryClient = useQueryClient();
   const owner = authOwner() ?? readDeviceSession()?.ownerId ?? null;
   const bookKey = useMemo(() => ['reader-book', owner, bookId], [owner, bookId]);
-  const bookQuery = useQuery({queryKey: bookKey, queryFn: () => liveReader.book(bookId), enabled: !demo, refetchOnWindowFocus: false});
+  const bookQuery = useQuery({queryKey: bookKey, queryFn: () => liveReader.book(bookId), enabled: !demo,
+    staleTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: false});
+  const [hasOpened, setHasOpened] = useState(false);
+  useEffect(() => {
+    if (bookQuery.isFetchedAfterMount && !bookQuery.isFetching && !bookQuery.isError) setHasOpened(true);
+  }, [bookQuery.isFetchedAfterMount, bookQuery.isFetching, bookQuery.isError]);
   const book = bookQuery.data;
   const openedBook = book?.id;
   const index = useMemo(() => indexSections(book?.sections ?? []), [book?.sections]);
@@ -38,8 +48,8 @@ export default function Page() {
     }).catch(() => {});
   }, [demo, openedBook, bookKey, queryClient]);
   // A saved position should choose the initial bare-route visit only. Autosaving must not move the reader.
-  return <ReaderFrame>{demo ? <Empty message="Open your signed-in library to read a book."/> : bookQuery.isError && !book ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
-    bookQuery.isPending ? <Empty message="Opening book…"/> :
+  return <ReaderFrame>{demo ? <Empty message="Open your signed-in library to read a book."/> : !hasOpened && bookQuery.isError ? <Empty message="This book could not be opened." onRetry={() => {void bookQuery.refetch();}}/> :
+    !hasOpened ? <Empty message="Opening book…"/> :
     !book ? <Empty message="Book unavailable."/> :
     !book.sections.length ? <Empty message="This book has no reading sections yet."/> :
     <Visit key={location.key} entry={location.key} book={book} index={index} sectionId={sectionId} query={query}

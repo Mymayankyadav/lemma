@@ -26,6 +26,7 @@ export function acknowledgePosition(owner: string, book: string, position: Readi
 
 export type PendingProgressWrite = {
   change: ProgressChange;
+  operationId: string;
   issued?: {operationId: string; expectedVersion: number; state: ProgressState; seconds: number};
 };
 
@@ -36,11 +37,22 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function validProgressWrite(value: unknown): value is PendingProgressWrite {
   if (!value || typeof value !== 'object') return false;
-  const {change, issued} = value as PendingProgressWrite;
-  return !!change && typeof change.sectionId === 'string' && READER_LAYERS.includes(change.layer) &&
+  const {change, operationId, issued} = value as PendingProgressWrite;
+  return typeof operationId === 'string' && uuid.test(operationId) &&
+    !!change && typeof change.sectionId === 'string' && READER_LAYERS.includes(change.layer) &&
     typeof change.finished === 'boolean' && nonnegativeInteger(change.seconds) &&
-    (issued === undefined || (!!issued && typeof issued.operationId === 'string' && uuid.test(issued.operationId) &&
+    (issued === undefined || (!!issued && issued.operationId === operationId &&
       nonnegativeInteger(issued.expectedVersion) && progressStates.has(issued.state) && nonnegativeInteger(issued.seconds)));
+}
+
+/** Copies of one intent must also share every retry after a stored conflict. */
+export async function progressRetryId(previous: string) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',
+    new TextEncoder().encode('lemma.reader.progress.retry:' + previous)));
+  digest[6] = (digest[6] & 15) | 128; // A UUIDv8 containing our namespaced hash.
+  digest[8] = (digest[8] & 63) | 128;
+  const hex = Array.from(digest.slice(0, 16), byte => byte.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
 export function readPendingProgress(owner: string, book: string): PendingProgressWrite[] {

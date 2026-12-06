@@ -9,11 +9,11 @@ import {
 } from '../../../data/reader';
 import {parseReaderDocument, parseReaderPdf, type ReaderDocument} from '../../../reader/doc';
 import type {OutlineItem, IngestedPage} from '../../../pdf/parse';
-import {MAX_SOURCE_FILE_BYTES} from '../../../pdf/validate';
+import {MAX_SOURCE_FILE_BYTES, textKind} from '../../../pdf/validate';
 import {bookReferences, documentBlocks, indexOriginal, localDocumentReferences} from './documentModel';
 import {
   acknowledgePosition, cachePendingPosition, cachePendingProgress, pendingReadingPosition, readingWriteQueue,
-  readPendingProgress, type PendingProgressWrite,
+  readPendingProgress, progressRetryId, type PendingProgressWrite,
 } from './positionCache';
 import {placeFigures, type ReadingBlocksContent, type SectionContent, type WrittenLayer} from './readingContent';
 import {PROGRESS_FLUSH_MS} from './readingPosition';
@@ -111,7 +111,7 @@ async function storedPosition(owner: string, record: ReaderPosition | null): Pro
 }
 
 async function getDocument(book: LiveReadingBook, owner: string): Promise<ReaderDocument | null> {
-  if (book.pdf) {
+  if (book.pdf || !book.source.storage_path) {
     const pages: IngestedPage[] = [];
     for (let offset = 0; ; offset += batchSize) {
       const rows = checked(await liveClient().from('source_pages').select('page,label,body')
@@ -120,12 +120,22 @@ async function getDocument(book: LiveReadingBook, owner: string): Promise<Reader
       if (rows.length < batchSize) break;
     }
     if (!pages.length) return null;
-    return parseReaderPdf({
-      pages, pageCount: book.pageCount ?? pages.at(-1)!.page, outline: book.source.outline ?? [],
-      hasText: book.source.has_text,
-    });
+    if (book.pdf) return parseReaderPdf({
+        pages, pageCount: book.pageCount ?? pages.at(-1)!.page, outline: book.source.outline ?? [],
+        hasText: book.source.has_text,
+      });
+    // The normal text importer keeps its source in source_pages, without a
+    // storage object. Feed that source to the same typed document parser.
+    const body = pages.map(page => page.body).join('\n\n');
+    const starts = new Set((book.source.outline ?? []).map(item => item.page));
+    const headings = pages.filter(page => starts.has(page.page)).map(page => page.body.trimStart());
+    const tex = headings.length
+      ? headings.some(heading => /^\\(?:chapter|section)\b/.test(heading))
+      : /^\s*\\(?:documentclass|chapter|section|subsection|begin\s*\{(?:document|theorem|proof|equation|align)\})/m.test(body);
+    const kind = textKind({name: book.source.filename ?? '', type: ''}) ?? (tex ? 'tex' : 'md');
+    return parseReaderDocument(new File([body], book.source.filename || 'source.' + kind,
+      {type: kind === 'tex' ? 'application/x-tex' : 'text/markdown'}));
   }
-  if (!book.source.storage_path) return null;
   const url = await getApi().getSourcePdfUrl(book.id);
   if (!url) return null;
   const response = await fetch(url);
@@ -245,7 +255,7 @@ async function writeProgress(identity: ReturnType<typeof account>, book: string,
         const previous = await readProgress(identity.owner, book, job.change);
         identity.verify();
         const {state, seconds} = applyProgress(previous ? progressModel(previous) : undefined, job.change);
-        job.issued = {operationId: crypto.randomUUID(), expectedVersion: previous?.version ?? 0, state, seconds};
+        job.issued = {operationId: job.operationId, expectedVersion: previous?.version ?? 0, state, seconds};
         stage();
       }
       // Persist the operation before dispatch. A lost response can be replayed
@@ -256,12 +266,30 @@ async function writeProgress(identity: ReturnType<typeof account>, book: string,
         target: {source_id: book, section_id: sectionId, layer}, patch: {status: state, seconds_read: seconds},
       }, identity.verify);
       identity.verify();
-      if (receipt.status === 'ok') {
-        // Another device may have advanced the row since the original write.
-        const current = replaying ? await readProgress(identity.owner, book, job.change) : null;
+      let status = receipt.status;
+      const collision = receipt.status === 'conflict' && receipt.conflict.reason === 'operationId reused with a different payload';
+      if (collision) {
+        // A duplicated tab may have prepared this immutable intent against a
+        // newer row. The stored receipt proves whether that intent already ran.
+        const stored = checked(await liveClient().from('command_receipts').select('status:result->>status')
+          .eq('user_id', identity.owner).eq('operation_id', operationId).eq('resource', 'reader_progress')
+          .eq('trusted_writer_version', 1).maybeSingle()) as {status: string} | null;
         identity.verify();
-        return current ? progressModel(current) : {sectionId, layer, state, seconds};
+        if (stored?.status !== 'ok' && stored?.status !== 'conflict') {
+          throw new LemmaError('server', 'The reading progress receipt is not available yet.');
+        }
+        status = stored.status;
       }
+      if (status === 'ok') {
+        // Another device may have advanced the row since the original write.
+        const current = replaying || collision ? await readProgress(identity.owner, book, job.change) : null;
+        identity.verify();
+        return current ? progressModel(current) : collision
+          ? {sectionId, layer, state: 'unread' as const, seconds: 0} : {sectionId, layer, state, seconds};
+      }
+      const successor = await progressRetryId(operationId);
+      identity.verify();
+      job.operationId = successor;
       job.issued = undefined;
       stage();
     } catch (error) {
@@ -321,7 +349,8 @@ export const liveReader = {
     if (!file) return null;
     return {
       source: file, id: book.source_id, title: book.title, pageCount: book.page_count, structureVersion: book.structure_version,
-      pdf: /\.pdf$/i.test(file.filename) || (!file.filename && (book.page_count ?? 0) > 0),
+      pdf: /\.pdf$/i.test(file.filename) || /\.pdf$/i.test(file.storage_path ?? '') ||
+        (!file.filename && (book.page_count ?? 0) > 0),
       returnTo: file.projects?.slug ? '/p/' + encodeURIComponent(file.projects.slug) : '/projects',
       sections: pages, position: pendingReadingPosition(identity.owner, id, position),
       progress: progress.map(progressModel),
@@ -388,10 +417,9 @@ export const liveReader = {
     const key = readingProgressKey(change.sectionId, change.layer);
     const queue: ProgressQueue = queues.get(key) ?? {jobs: []};
     if (change.seconds || change.finished) {
-      const last = queue.jobs.at(-1);
-      if (last && !last.issued) {
-        last.change = {...change, seconds: last.change.seconds + change.seconds, finished: last.change.finished || change.finished};
-      } else queue.jobs.push({change});
+      // Assign identity before the first await, while the intent is still
+      // unissued. Browsers copy session storage when duplicating a tab.
+      queue.jobs.push({change: {...change}, operationId: crypto.randomUUID()});
       queues.set(key, queue);
       stageProgress(identity.owner, book, queues);
     }

@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {webcrypto} from 'node:crypto';
 import type {ReaderCommand, ReaderProgress, ReaderReceipt} from '../../../src/data/reader';
 import {readPendingProgress} from '../../../src/features/reader/shared/positionCache';
 
@@ -6,7 +7,7 @@ type ProgressCommand = Extract<ReaderCommand, {resource: 'reader_progress'}>;
 
 const mocks = vi.hoisted(() => ({
   command: vi.fn<(command: ProgressCommand) => Promise<ReaderReceipt>>(),
-  read: vi.fn<(table: string, filters: Map<string, string>) => Promise<{data: ReaderProgress | null; error: null}>>(),
+  read: vi.fn<(table: string, filters: Map<string, string | number>) => Promise<{data: ReaderProgress | {status: string} | null; error: null}>>(),
   owner: 'owner',
   generation: 2,
   accountChanged: () => {},
@@ -26,9 +27,9 @@ vi.mock('../../../src/data/live/client', () => ({
   liveClient: () => ({
     from: (table: string) => ({
       select: () => {
-        const filters = new Map<string, string>();
+        const filters = new Map<string, string | number>();
         const query = {
-          eq: (column: string, value: string) => {filters.set(column, value); return query;},
+          eq: (column: string, value: string | number) => {filters.set(column, value); return query;},
           maybeSingle: () => mocks.read(table, filters),
         };
         return query;
@@ -45,17 +46,27 @@ const finished = {sectionId: earlier.sectionId, layer: earlier.layer, seconds: e
 function progressServer() {
   const rows = new Map<string, ReaderProgress>();
   const receipts = new Map<string, ReaderReceipt>();
-  const rowKey = (owner: string | undefined, section: string | undefined, layer: string | undefined) => [owner, section, layer].join('/');
+  const requests = new Map<string, string>();
+  const rowKey = (owner: unknown, section: unknown, layer: unknown) => [owner, section, layer].join('/');
   const deliver = vi.fn(async (_command: ProgressCommand, commit: () => ReaderReceipt) => commit());
   mocks.command.mockImplementation(command => deliver(command, () => {
     const receiptKey = [mocks.owner, command.operationId].join('/');
     const priorReceipt = receipts.get(receiptKey);
-    if (priorReceipt) return priorReceipt;
+    if (priorReceipt) return requests.get(receiptKey) === JSON.stringify(command) ? priorReceipt : {
+      status: 'conflict', operationId: command.operationId, actionNo: null, changed: [],
+      conflict: {reason: 'operationId reused with a different payload'},
+    };
     const {source_id, section_id, layer} = command.target;
     const key = rowKey(mocks.owner, section_id, layer);
     const previous = rows.get(key);
     const version = (previous?.version ?? 0) + 1;
-    expect(command.expectedVersion).toBe(version - 1);
+    requests.set(receiptKey, JSON.stringify(command));
+    if (command.expectedVersion !== version - 1) {
+      const conflict: ReaderReceipt = {status: 'conflict', operationId: command.operationId, actionNo: null, changed: [],
+        conflict: {currentVersion: version - 1}};
+      receipts.set(receiptKey, conflict);
+      return conflict;
+    }
     const id = previous?.id ?? section_id;
     rows.set(key, {id, source_id, section_id, layer, version, status: command.patch.status, seconds_read: command.patch.seconds_read ?? 0});
     const receipt = {status: 'ok', operationId: command.operationId, actionNo: receipts.size + 1, changed: [{id, version}]} as const;
@@ -64,6 +75,13 @@ function progressServer() {
     return result;
   }));
   mocks.read.mockImplementation(async (table, filters) => {
+    if (table === 'command_receipts') {
+      expect(filters.get('user_id')).toBe(mocks.owner);
+      expect(filters.get('resource')).toBe('reader_progress');
+      expect(filters.get('trusted_writer_version')).toBe(1);
+      const receipt = receipts.get([filters.get('user_id'), filters.get('operation_id')].join('/'));
+      return {data: receipt ? {status: receipt.status} : null, error: null};
+    }
     expect(table).toBe('reader_progress');
     expect(filters.get('source_id')).toBe(book);
     return {data: rows.get(rowKey(filters.get('user_id'), filters.get('section_id'), filters.get('layer'))) ?? null, error: null};
@@ -74,6 +92,7 @@ function progressServer() {
 beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers();
+  vi.stubGlobal('crypto', webcrypto);
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   sessionStorage.clear();
   mocks.command.mockReset();
@@ -84,6 +103,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -163,4 +183,52 @@ it('stops a suspended write when another account opens the book', async () => {
   expect(publish).toHaveBeenCalledExactlyOnceWith(finished);
   expect(rows.get('owner/earlier/original')).toMatchObject({status: 'done', seconds_read: 7});
   expect(rows.has('other-owner/earlier/original')).toBe(false);
+});
+
+it('counts an unissued intent once when a duplicate tab inherits its session storage', async () => {
+  const {liveReader} = await import('../../../src/features/reader/shared/liveReader');
+  const {rows} = progressServer();
+  let release!: (value: {data: null; error: null}) => void;
+  mocks.read.mockImplementationOnce(() => new Promise(resolve => {release = resolve;}));
+  const first = liveReader.saveProgress(book, {...earlier, seconds: 17});
+  const key = 'lemma.reader.progress.owner.book';
+  const duplicate = sessionStorage.getItem(key)!;
+  const [intent] = readPendingProgress('owner', book);
+  expect(intent.operationId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(intent.issued).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(0);
+  release({data: null, error: null});
+  await first;
+
+  sessionStorage.setItem(key, duplicate);
+  vi.resetModules();
+  const copied = (await import('../../../src/features/reader/shared/liveReader')).liveReader;
+  const publish = vi.fn();
+  await copied.resumeProgress(book, publish);
+  expect(rows.get('owner/earlier/original')).toMatchObject({seconds_read: 17, version: 1});
+  expect(publish).toHaveBeenCalledExactlyOnceWith({...finished, seconds: 17});
+  expect(mocks.command.mock.calls.map(([command]) => command.operationId)).toEqual([intent.operationId, intent.operationId]);
+});
+
+it('gives copied intents the same successor after a stored version conflict', async () => {
+  const {liveReader} = await import('../../../src/features/reader/shared/liveReader');
+  const {rows} = progressServer();
+  rows.set('owner/earlier/original', {id: 'earlier', source_id: book, section_id: 'earlier', layer: 'original',
+    status: 'reading', seconds_read: 5, version: 1});
+  mocks.read.mockResolvedValueOnce({data: null, error: null});
+  const first = liveReader.saveProgress(book, {...earlier, seconds: 17});
+  const key = 'lemma.reader.progress.owner.book';
+  const duplicate = sessionStorage.getItem(key)!;
+  await first;
+  const [initial, successor] = mocks.command.mock.calls.map(([command]) => command.operationId);
+  expect(initial).not.toBe(successor);
+
+  sessionStorage.setItem(key, duplicate);
+  vi.resetModules();
+  const copied = (await import('../../../src/features/reader/shared/liveReader')).liveReader;
+  const publish = vi.fn();
+  await copied.resumeProgress(book, publish);
+  expect(rows.get('owner/earlier/original')).toMatchObject({seconds_read: 22, version: 2});
+  expect(publish).toHaveBeenCalledExactlyOnceWith({...finished, seconds: 22});
+  expect(mocks.command.mock.calls.map(([command]) => command.operationId)).toEqual([initial, successor, initial, successor]);
 });
