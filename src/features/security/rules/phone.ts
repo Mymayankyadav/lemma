@@ -5,15 +5,19 @@ import {authGeneration} from '../../../data/authBoundary';
 import {decisions, loosens, type RuleChange, type RuleDecision, type RuleProof} from './model';
 
 export const phoneDecisionUnavailable = 'The phone signs looser decisions. You can block this action here.';
+export const phoneSessionUnavailable = 'This phone could not verify the selected browser session.';
 
 export function phoneRules(port: PlatformPort = platformPort, android = isNative()) {
-  const available = () => android && port.life.supports('rulesGet') && port.life.supports('rulesSet');
+  const canReadSession = () => port.life.supports('browserSessions');
+  const available = (scope: RuleChange['scope'] = 'permanent') => android &&
+    port.life.supports('rulesGet') && port.life.supports('rulesSet') && (scope === 'permanent' || canReadSession());
   return {
     available,
     async authorize(change: RuleChange, scopedPrior: RuleDecision | null = null): Promise<RuleProof | null> {
       if (!available()) throw new Error('Change this on your phone.');
       const generation = authGeneration();
-      const {action, scope, decision} = change;
+      const {action, scope, decision, sessionId} = change;
+      if (scope === 'session' && (!sessionId || !canReadSession())) throw new Error(phoneSessionUnavailable);
       const current = await port.life.rulesGet();
       if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
       // The bridge's view omits scope, but returns the exact native target spelling.
@@ -38,6 +42,13 @@ export function phoneRules(port: PlatformPort = platformPort, android = isNative
         if (!looser) throw new Error(phoneDecisionUnavailable);
       }
       const request: NativeRuleChange = {target, actionClass: action, scope: scope === 'session' ? 'session' : 'all', decision};
+      if (scope === 'session') {
+        const local = await port.life.browserSessions();
+        if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
+        const now = Date.now();
+        const open = local.ok ? local.sessions.filter(row => row.state !== 'ended' && Date.parse(row.endsAt) > now) : [];
+        if (open.length !== 1 || open[0].id !== sessionId) throw new Error(phoneSessionUnavailable);
+      }
       const result = await port.life.rulesSet({changes:[request]});
       if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
       const applied = result?.ok === true && result.applied === 1 && Array.isArray(result.changes) && result.changes.length === 1 ?

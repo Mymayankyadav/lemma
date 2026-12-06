@@ -2,9 +2,9 @@
 import {createHash, ECDH, generateKeyPairSync, sign, type KeyObject} from 'node:crypto';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {authGeneration, publishAuth} from '../../../src/data/authBoundary';
-import type {NativeRuleChange} from '../../../src/platform/bridge';
+import type {NativeBrowserSession, NativeBrowserSessionsResult, NativeRuleChange} from '../../../src/platform/bridge';
 import type {PlatformPort} from '../../../src/platform/port';
-import {phoneDecisionUnavailable, phoneRules} from '../../../src/features/security/rules/phone';
+import {phoneDecisionUnavailable, phoneRules, phoneSessionUnavailable} from '../../../src/features/security/rules/phone';
 import {saveSignedRule} from '../../../src/features/security/rules/save';
 import {verifyRuleEdit, type RulesAuthority} from '../../../src/features/security/rules/signature';
 import type {RuleChange, RuleDecision, RuleProof, RuleSnapshot} from '../../../src/features/security/rules/model';
@@ -30,8 +30,15 @@ function proof(target = change, from = now, to = now + 300, prior: RuleDecision 
   return {statement, signature};
 }
 
+function browserSession(overrides: Partial<NativeBrowserSession> = {}): NativeBrowserSession {
+  return {id: phone, kind: 'watch', state: 'active', task: 'Read the sample',
+    endsAt: new Date(Date.now() + 60_000).toISOString(), ...overrides};
+}
+
 function mockPhone(targets: string[], action: RuleChange['action'], signed: RuleProof | null, initial: RuleDecision = 'blocked') {
   let decision = initial;
+  const supports = vi.fn<PlatformPort['life']['supports']>(() => true);
+  const browserSessions = vi.fn<() => Promise<NativeBrowserSessionsResult>>(async () => ({ok: true, sessions: [browserSession()]}));
   const rulesGet = vi.fn(async () => ({ok: true, rules: targets.map(target =>
     ({target, actionClass: action, decision, source: 'site', signedHere: decision !== 'blocked'}))}));
   const rulesSet = vi.fn(async ({changes: [edit]}: {changes: NativeRuleChange[]}) => {
@@ -41,8 +48,8 @@ function mockPhone(targets: string[], action: RuleChange['action'], signed: Rule
       statement: signed.statement, signatureBase64: signed.signature,
     }} : {})}]};
   });
-  const port = {life: {supports: () => true, rulesGet, rulesSet}} as unknown as PlatformPort;
-  return {port, rulesGet, rulesSet};
+  const port = {life: {supports, browserSessions, rulesGet, rulesSet}} as unknown as PlatformPort;
+  return {port, supports, browserSessions, rulesGet, rulesSet};
 }
 
 afterEach(() => publishAuth(null));
@@ -73,6 +80,25 @@ describe('Life rule authority', () => {
     await expect(verifyRuleEdit(signed, change, {...authority, priorDecision: null}, now)).resolves.toBe(true);
     await expect(verifyRuleEdit(signed, change, authority, now)).resolves.toBe(false);
   });
+
+  it('verifies saved and session proofs signed from the same active phone context', async () => {
+    const sessionId = '30000000-0000-4000-8000-000000000003';
+    const activeRevision = createHash('sha256').update([revision, sessionId, phone].join(':')).digest('hex');
+    const activeAuthority = {...authority, policyRevision: activeRevision};
+    const saved: RuleChange = {...change, revision: activeRevision};
+    const scoped: RuleChange = {...saved, scope: 'session', sessionId};
+    const savedProof = proof(saved);
+    const sessionProof = proof(scoped);
+    await expect(verifyRuleEdit(savedProof, saved, activeAuthority, now)).resolves.toBe(true);
+    await expect(verifyRuleEdit(sessionProof, scoped, activeAuthority, now)).resolves.toBe(true);
+    await expect(verifyRuleEdit(savedProof, scoped, activeAuthority, now)).resolves.toBe(false);
+
+    const nextSessionId = '30000000-0000-4000-8000-000000000004';
+    const nextRevision = createHash('sha256').update([revision, nextSessionId, phone].join(':')).digest('hex');
+    const nextAuthority = {...activeAuthority, policyRevision: nextRevision};
+    await expect(verifyRuleEdit(savedProof, {...saved, revision: nextRevision}, nextAuthority, now)).resolves.toBe(false);
+    await expect(verifyRuleEdit(sessionProof, {...scoped, revision: nextRevision, sessionId: nextSessionId}, nextAuthority, now)).resolves.toBe(false);
+  });
 });
 
 describe('Android rule submission', () => {
@@ -85,9 +111,51 @@ describe('Android rule submission', () => {
     expect(native.rulesSet).not.toHaveBeenCalled();
     await expect(phoneRules(native.port, true).authorize(pinned)).resolves.toEqual(signed);
     expect(native.rulesGet).toHaveBeenCalledOnce();
+    expect(native.browserSessions).toHaveBeenCalledOnce();
+    expect(native.browserSessions.mock.invocationCallOrder[0]).toBeGreaterThan(native.rulesGet.mock.invocationCallOrder[0]);
+    expect(native.browserSessions.mock.invocationCallOrder[0]).toBeLessThan(native.rulesSet.mock.invocationCallOrder[0]);
     expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
       {target: 'example.invalid', actionClass: 'read', scope: 'session', decision: 'allow'},
     ]});
+  });
+
+  it.each([
+    {label: 'another open session', result: {ok: true, sessions: [browserSession({id: 'other-session'})]}},
+    {label: 'multiple open sessions', result: {ok: true, sessions: [browserSession(), browserSession({id: 'other-session'})]}},
+    {label: 'an ended match', result: {ok: true, sessions: [browserSession({state: 'ended'})]}},
+    {label: 'an expired match', result: {ok: true, sessions: [browserSession({endsAt: new Date(0).toISOString()})]}},
+    {label: 'an unsupported session query', result: {ok: false, error: 'unsupported'}},
+  ] satisfies {label: string; result: NativeBrowserSessionsResult}[])('refuses $label before changing a native session rule', async ({result}) => {
+    const edit: RuleChange = {...change, scope: 'session', sessionId: phone, decision: 'ask-every-time'};
+    const native = mockPhone(['catalogue.invalid'], edit.action, null, 'session-only');
+    native.browserSessions.mockResolvedValueOnce(result);
+    await expect(phoneRules(native.port, true).authorize(edit)).rejects.toThrow(phoneSessionUnavailable);
+    expect(native.browserSessions).toHaveBeenCalledOnce();
+    expect(native.rulesSet).not.toHaveBeenCalled();
+  });
+
+  it('does not offer or submit session edits without the native session method', async () => {
+    const edit: RuleChange = {...change, scope: 'session', sessionId: phone};
+    const native = mockPhone(['catalogue.invalid'], edit.action, proof(edit));
+    native.supports.mockImplementation(method => method !== 'browserSessions');
+    const rules = phoneRules(native.port, true);
+    expect(rules.available('permanent')).toBe(true);
+    expect(rules.available('session')).toBe(false);
+    await expect(rules.authorize(edit)).rejects.toThrow(phoneSessionUnavailable);
+    expect(native.browserSessions).not.toHaveBeenCalled();
+    expect(native.rulesSet).not.toHaveBeenCalled();
+  });
+
+  it('checks the owner again before a native write after reading session identity', async () => {
+    publishAuth({id: owner});
+    const edit: RuleChange = {...change, scope: 'session', sessionId: phone};
+    const native = mockPhone(['catalogue.invalid'], edit.action, proof(edit));
+    native.browserSessions.mockImplementationOnce(async () => {
+      publishAuth({id: 'different-owner'});
+      return {ok: true, sessions: [browserSession()]};
+    });
+    await expect(phoneRules(native.port, true).authorize(edit)).rejects.toThrow('The signed-in account changed.');
+    expect(native.rulesSet).not.toHaveBeenCalled();
   });
 
   it.each([true, false])('restores an A9 saved rule with a separate session view (saved row visible: %s)', async visible => {
@@ -99,6 +167,7 @@ describe('Android rule submission', () => {
       {...saved, decision: 'session-only', source: 'session'}, ...(visible ? [saved] : []),
     ]});
     await expect(phoneRules(native.port, true).authorize(edit, 'blocked')).resolves.toEqual(signed);
+    expect(native.browserSessions).not.toHaveBeenCalled();
     expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
       {target: 'example.invalid', actionClass: 'read', scope: 'all', decision: 'session-only'},
     ]});

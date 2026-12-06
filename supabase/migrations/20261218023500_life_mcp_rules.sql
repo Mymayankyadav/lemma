@@ -56,6 +56,22 @@ create trigger life_policy_tracks_legacy_rule_edit before insert or update of de
   on public.life_site_rules
   for each row execute function lemma_life.track_legacy_rule_edit();
 
+-- Opening a new browser context supersedes old approvals, even if that
+-- context later closes and an older session becomes current again.
+create function lemma_life.track_rule_session_start()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into lemma_life.rule_policy_revisions(user_id,revision)
+    values (new.user_id,encode(sha256(uuid_send(gen_random_uuid())),'hex'))
+    on conflict (user_id) do update set revision = excluded.revision;
+  return null;
+end
+$$;
+revoke all on function lemma_life.track_rule_session_start() from public, anon, authenticated, service_role;
+create trigger life_policy_tracks_rule_session_start after insert on public.life_browser_sessions
+  for each row when (new.mode in ('watch','drive') and new.ended_at is null)
+  execute function lemma_life.track_rule_session_start();
+
 create function lemma_life.rule_override(p_owner uuid,p_kind text,p_target text,p_action text,p_session uuid)
 returns jsonb language sql stable set search_path = '' as $$
   with edits as (
@@ -145,21 +161,25 @@ returns table(origin text) language sql stable set search_path = '' as $$
 $$;
 revoke all on function lemma_life.rule_site_origins(uuid) from public, anon, authenticated, service_role;
 
-create function lemma_life.active_rule_session(p_owner uuid)
+create function lemma_life.active_rule_session(p_owner uuid,p_at timestamptz default statement_timestamp())
 returns public.life_browser_sessions language sql stable set search_path = '' as $$
   select s from public.life_browser_sessions s join public.life_device_keys d
     on (d.user_id,d.app_device_id,d.id) = (s.user_id,s.device_id,s.device_key_id)
+  join public.life_policy p on (p.user_id,p.generation) = (s.user_id,s.generation) and p.enabled
   where s.user_id = p_owner and s.mode in ('watch','drive') and s.ended_at is null
-    and s.expires_at > statement_timestamp() and d.revoked_at is null
+    and s.expires_at > p_at and d.revoked_at is null
   order by s.started_at desc,s.id limit 1
 $$;
-revoke all on function lemma_life.active_rule_session(uuid) from public, anon, authenticated, service_role;
+revoke all on function lemma_life.active_rule_session(uuid,timestamptz) from public, anon, authenticated, service_role;
 
-create function lemma_life.session_rule_revision(p_revision text,p_session uuid,p_device uuid)
-returns text language sql immutable strict set search_path = '' as $$
-  select encode(sha256(convert_to(p_revision || ':' || p_session || ':' || p_device,'UTF8')),'hex')
+-- A9 has one signing context for both scopes. While a browser session is
+-- active, its ID and phone participate in that context's revision.
+create function lemma_life.active_rule_revision(p_revision text,p_session uuid,p_device uuid)
+returns text language sql immutable set search_path = '' as $$
+  select case when p_session is null then p_revision
+    else encode(sha256(convert_to(p_revision || ':' || p_session || ':' || p_device,'UTF8')),'hex') end
 $$;
-revoke all on function lemma_life.session_rule_revision(text,uuid,uuid) from public, anon, authenticated, service_role;
+revoke all on function lemma_life.active_rule_revision(text,uuid,uuid) from public, anon, authenticated, service_role;
 
 create function public.life_site_rules_snapshot(p_expected_owner uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -168,13 +188,14 @@ declare
   state lemma_life.rule_policy_revisions;
   session_ref uuid;
   session_phone uuid;
-  base_revision text;
+  active_revision text;
   installed_defaults text;
   listing jsonb;
 begin
   select * into state from lemma_life.rule_policy_revisions where user_id = owner_id;
   select id,device_id into session_ref,session_phone from lemma_life.active_rule_session(owner_id);
-  base_revision := coalesce(state.revision,lemma_life.initial_rule_revision(owner_id));
+  active_revision := lemma_life.active_rule_revision(coalesce(state.revision,lemma_life.initial_rule_revision(owner_id)),
+    session_ref,session_phone);
   select k.installed_defaults_revision into installed_defaults
     from public.life_device_keys k join public.life_device_keys d
       on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
@@ -199,9 +220,9 @@ begin
       (select jsonb_agg(lemma_life.rule_choice(owner_id,t.kind,t.target,a.action,session_ref) order by a.action)
       from unnest(array['read','navigate','download','field.edit','form.submit','upload','account.sign_in']) a(action)) end)
     order by t.kind,t.label,t.target),'[]'::jsonb) into listing from targets t;
-  return jsonb_build_object('revision',base_revision,
+  return jsonb_build_object('revision',active_revision,
     'defaultsRevision',installed_defaults,'sessionId',session_ref,
-    'sessionRevision',lemma_life.session_rule_revision(base_revision,session_ref,session_phone),'targets',listing);
+    'sessionRevision',case when session_ref is not null then active_revision end,'targets',listing);
 end
 $$;
 revoke all on function public.life_site_rules_snapshot(uuid) from public, anon, authenticated, service_role;
@@ -220,6 +241,7 @@ declare
   current_session public.life_browser_sessions;
   trusted_revision text;
   enrolled_defaults text;
+  enrolled_device_key uuid;
   prior text;
   signed boolean := false;
   allowed boolean;
@@ -235,35 +257,35 @@ begin
     raise exception 'Invalid Life site rule' using errcode = '22023';
   end if;
 
+  -- Session opening holds a share lock here before it can advance the
+  -- revision. Stop takes an update lock before it closes the active context.
+  perform 1 from public.life_policy where user_id = owner_id for update;
   insert into lemma_life.rule_policy_revisions(user_id,revision)
     values (owner_id,lemma_life.initial_rule_revision(owner_id)) on conflict (user_id) do nothing;
   select * into current_state from lemma_life.rule_policy_revisions where user_id = owner_id for update;
-  trusted_revision := current_state.revision;
-  if session_ref is not null then
-    perform 1 from public.life_policy where user_id = owner_id and enabled for update;
-    if not found then return '{"applied":false,"stale":true}'::jsonb; end if;
-    select * into current_session from lemma_life.active_rule_session(owner_id);
-    if current_session.id is distinct from session_ref then return '{"applied":false,"stale":true}'::jsonb; end if;
-    trusted_revision := lemma_life.session_rule_revision(current_state.revision,session_ref,current_session.device_id);
-  end if;
-  if trusted_revision is distinct from p_change->>'revision' then
-    return '{"applied":false,"stale":true}'::jsonb;
-  end if;
-  prior := lemma_life.rule_choice(owner_id,kind,target_ref,action_wire,session_ref)->>'decision';
   if p_key is not null then
     -- Enrollment and revocation lock the inventory row before its keys.
     perform 1 from public.app_devices phone where phone.user_id = owner_id and phone.platform = 'android'
       and phone.id::text = pg_catalog.split_part(p_proof->>'statement',chr(10),4) for share;
     if found then
-      select k.installed_defaults_revision into enrolled_defaults
+      select k.installed_defaults_revision,d.id into enrolled_defaults,enrolled_device_key
         from public.life_device_keys k join public.life_device_keys d
           on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
         where (k.user_id,k.key_id) = (owner_id,p_key) and k.purpose = 'rules' and k.algorithm = 'p256'
           and k.revoked_at is null and d.purpose = 'device' and d.revoked_at is null
-          and k.app_device_id::text = pg_catalog.split_part(p_proof->>'statement',chr(10),4)
-          and (scope = 'permanent' or d.id = current_session.device_key_id) for share of k,d;
+          and k.app_device_id::text = pg_catalog.split_part(p_proof->>'statement',chr(10),4) for share of k,d;
     end if;
-    signed := found and enrolled_defaults = pg_catalog.split_part(p_proof->>'statement',chr(10),6)
+  end if;
+  select * into current_session from lemma_life.active_rule_session(owner_id,clock_timestamp());
+  trusted_revision := lemma_life.active_rule_revision(current_state.revision,current_session.id,current_session.device_id);
+  if (session_ref is not null and current_session.id is distinct from session_ref) or
+    trusted_revision is distinct from p_change->>'revision' then
+    return '{"applied":false,"stale":true}'::jsonb;
+  end if;
+  prior := lemma_life.rule_choice(owner_id,kind,target_ref,action_wire,session_ref)->>'decision';
+  if enrolled_device_key is not null then
+    signed := (scope = 'permanent' or enrolled_device_key = current_session.device_key_id)
+      and enrolled_defaults = pg_catalog.split_part(p_proof->>'statement',chr(10),6)
       and trusted_revision = pg_catalog.split_part(p_proof->>'statement',chr(10),5)
       and (prior is null or prior = pg_catalog.split_part(p_proof->>'statement',chr(10),11))
       and extract(epoch from pg_catalog.clock_timestamp()) < pg_catalog.split_part(p_proof->>'statement',chr(10),14)::bigint;
@@ -305,15 +327,16 @@ returns jsonb language plpgsql stable security definer set search_path = '' as $
 begin
   return (select jsonb_build_object('ownerId',p_owner,'phoneId',k.app_device_id,'keyId',k.key_id,
     'publicKey',encode(k.public_key,'hex'),
-    'policyRevision',case when p_change->>'scope' = 'permanent' then coalesce(p.revision,lemma_life.initial_rule_revision(p_owner))
-      else lemma_life.session_rule_revision(coalesce(p.revision,lemma_life.initial_rule_revision(p_owner)),s.id,s.device_id) end,
+    'policyRevision',lemma_life.active_rule_revision(coalesce(p.revision,lemma_life.initial_rule_revision(p_owner)),s.id,s.device_id),
     'defaultsRevision',k.installed_defaults_revision,'priorDecision',
     lemma_life.rule_choice(p_owner,p_change->>'targetKind',p_change->>'target',p_change->>'action',(p_change->>'sessionId')::uuid)->>'decision')
   from public.life_device_keys k join public.life_device_keys d on (d.user_id,d.app_device_id) = (k.user_id,k.app_device_id)
   join public.app_devices phone on (phone.user_id,phone.id) = (k.user_id,k.app_device_id) and phone.platform = 'android'
   left join lemma_life.rule_policy_revisions p on p.user_id = k.user_id
-  left join lemma_life.active_rule_session(p_owner) s on s.id = (p_change->>'sessionId')::uuid and s.device_key_id = d.id
-  where (p_change->>'scope' = 'permanent' or s.id is not null) and (k.user_id,k.key_id) = (p_owner,p_key)
+  left join lemma_life.active_rule_session(p_owner) s on true
+  where ((p_change->>'scope' = 'permanent' and p_change->>'sessionId' is null) or
+    (p_change->>'scope' = 'session' and s.id = (p_change->>'sessionId')::uuid and s.device_key_id = d.id))
+    and (k.user_id,k.key_id) = (p_owner,p_key)
     and k.purpose = 'rules' and k.algorithm = 'p256' and k.installed_defaults_revision is not null
     and k.revoked_at is null and d.purpose = 'device' and d.revoked_at is null and lemma_life.rule_session(p_owner,p_auth_session));
 end

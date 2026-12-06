@@ -22,10 +22,25 @@ insert into lemma_life.rule_policy_revisions(user_id,revision)
 
 set local role authenticated;
 select life_test.claim('security-fixture');
+select public.life_site_rules_snapshot(owner)->>'revision' as active_revision from rule_session_fixture \gset
 select life_test.ok(public.life_site_rules_snapshot(owner)->>'sessionId' = other_session::text
-  and public.life_site_rules_snapshot(owner)->>'sessionRevision' <> repeat('c',64)
+  and public.life_site_rules_snapshot(owner)->>'sessionRevision' = :'active_revision'
+  and :'active_revision' <> repeat('c',64)
   and public.life_site_rules_snapshot(owner)->>'defaultsRevision' = repeat('e',64),
-  'session revision and defaults come from the current phone and session') from rule_session_fixture;
+  'saved and session rules share the active revision and current phone defaults') from rule_session_fixture;
+reset role;
+create temporary table shared_active_rule_edits as
+  select f.owner,o.session_id as auth_session,edit.scope,
+    jsonb_build_object('scope',edit.scope,'sessionId',case when edit.scope = 'session' then f.other_session end,
+      'targetKind','site','target','https://catalogue.invalid','action','read','decision','allow','revision',:'active_revision') as change,
+    jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',:'other_rules_key',f.owner,
+      f.other_phone,:'active_revision',repeat('e',64),'site','https://catalogue.invalid','read',edit.scope,'blocked','allow',
+      floor(extract(epoch from clock_timestamp())),ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),
+      'signature','fixture already verified by the edge') as proof
+  from rule_session_fixture f join life_test.owners o on o.id = f.owner
+  cross join (values ('permanent'),('session')) edit(scope);
+grant select on shared_active_rule_edits to service_role;
+
 set local role service_role;
 select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'original_rules_key',jsonb_build_object(
   'scope','session','sessionId',f.other_session,'targetKind','site','target','https://catalogue.invalid','action','navigate')) is null,
@@ -34,8 +49,9 @@ from rule_session_fixture f join life_test.owners o on o.id = f.owner;
 -- Enrollment is trusted, but an explicit web inventory record is not a phone.
 -- Change it after a valid authority lookup to exercise the final recheck too.
 select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'original_rules_key',jsonb_build_object(
-  'scope','permanent','targetKind','site','target','https://catalogue.invalid','action','read')) is not null,
-  'the Android inventory key is initially eligible phone authority')
+  'scope','permanent','targetKind','site','target','https://catalogue.invalid','action','read'))
+  @> jsonb_build_object('phoneId',f.original_phone,'policyRevision',:'active_revision'),
+  'another enrolled Android can authorize a saved edit against the same active revision')
 from rule_session_fixture f join life_test.owners o on o.id = f.owner;
 reset role;
 update public.app_devices set platform = 'web' where user_id in (select owner from rule_session_fixture);
@@ -49,9 +65,9 @@ select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'original_r
   'an enrolled web inventory key is not phone rule authority')
 from rule_session_fixture f join life_test.owners o on o.id = f.owner;
 select life_test.ok(public.life_rule_record(f.owner,o.session_id,:'original_rules_key',jsonb_build_object(
-  'scope','permanent','targetKind','site','target','https://catalogue.invalid','action','read','decision','allow','revision',repeat('c',64)),
+  'scope','permanent','targetKind','site','target','https://catalogue.invalid','action','read','decision','allow','revision',:'active_revision'),
   jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',:'original_rules_key',f.owner,
-    f.original_phone,repeat('c',64),repeat('d',64),'site','https://catalogue.invalid','read','permanent','blocked','allow',
+    f.original_phone,:'active_revision',repeat('d',64),'site','https://catalogue.invalid','read','permanent','blocked','allow',
     floor(extract(epoch from clock_timestamp())),ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),
     'signature','fixture verified before inventory changed')) @> '{"applied":false,"unsigned":true}'::jsonb,
   'the final transaction refuses a key whose inventory is web')
@@ -66,13 +82,54 @@ from rule_session_fixture f join life_test.owners o on o.id = f.owner;
 select life_test.ok(public.life_rule_authority(f.owner,o.session_id,:'other_rules_key',jsonb_build_object(
   'scope','session','sessionId',f.other_session,'targetKind','site','target','https://catalogue.invalid','action','navigate'))
     @> jsonb_build_object('phoneId',f.other_phone,'defaultsRevision',repeat('e',64),
-      'publicKey','026b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
+      'publicKey','026b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296','policyRevision',:'active_revision'),
   'the active phone supplies its enrolled P-256 point and defaults revision')
 from rule_session_fixture f join life_test.owners o on o.id = f.owner;
+
+select life_test.ok(public.life_rule_authority(owner,auth_session,:'other_rules_key',change)->>'policyRevision' = :'active_revision',
+  'one loaded phone context authorizes ' || scope) from shared_active_rule_edits;
+
+savepoint shared_rule_context;
+select life_test.ok(public.life_rule_record(owner,auth_session,:'other_rules_key',change,proof) @> '{"applied":true,"unsigned":false}',
+  'the phone can save a signed session edit from the shared revision') from shared_active_rule_edits where scope = 'session';
+select life_test.ok(public.life_rule_record(owner,auth_session,:'other_rules_key',change,proof) @> '{"applied":false,"stale":true}',
+  'the session edit advances the revision for saved edits too') from shared_active_rule_edits where scope = 'permanent';
+rollback to shared_rule_context;
+select life_test.ok(public.life_rule_record(owner,auth_session,:'other_rules_key',change,proof) @> '{"applied":true,"unsigned":false}',
+  'the same loaded phone revision can instead save a signed permanent edit') from shared_active_rule_edits where scope = 'permanent';
+rollback to shared_rule_context;
+
+reset role;
+savepoint new_rule_session;
+insert into public.life_browser_sessions(user_id,id,device_id,generation,mode,task,started_at,expires_at)
+  select owner,'99000000-0000-4000-8000-000000000018',other_phone,0,'watch','Watch a second sample',
+    clock_timestamp(),clock_timestamp()+interval '5 minutes' from rule_session_fixture;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_site_rules_snapshot(owner) @> '{"sessionId":"99000000-0000-4000-8000-000000000018"}'
+  and public.life_site_rules_snapshot(owner)->>'revision' <> :'active_revision',
+  'a new session on the same phone changes the shared context') from rule_session_fixture;
+set local role service_role;
+select life_test.ok(public.life_rule_record(owner,auth_session,:'other_rules_key',change,proof) @> '{"applied":false,"stale":true}',
+  'the previous loaded revision is stale for ' || scope) from shared_active_rule_edits;
+reset role;
+update public.life_browser_sessions set ended_at = clock_timestamp(),end_reason = 'owner'
+  where id = '99000000-0000-4000-8000-000000000018' and user_id in (select owner from rule_session_fixture);
+set local role authenticated;
+select life_test.claim('security-fixture');
+select life_test.ok(public.life_site_rules_snapshot(owner)->>'sessionId' = other_session::text
+  and public.life_site_rules_snapshot(owner)->>'revision' <> :'active_revision',
+  'returning to the older session uses a fresh revision') from rule_session_fixture;
+set local role service_role;
+select life_test.ok(public.life_rule_record(owner,auth_session,:'other_rules_key',change,proof) @> '{"applied":false,"stale":true}',
+  'returning to the older session cannot revive a pending ' || scope || ' approval') from shared_active_rule_edits;
+rollback to new_rule_session;
+
+set local role service_role;
 select life_test.ok(public.life_rule_record(f.owner,o.session_id,:'original_rules_key',jsonb_build_object(
-  'scope','permanent','targetKind','site','target','https://catalogue.invalid','action','read','decision','allow','revision',repeat('c',64)),
+  'scope','permanent','targetKind','site','target','https://catalogue.invalid','action','read','decision','allow','revision',:'active_revision'),
   jsonb_build_object('statement',concat_ws(chr(10),'org.lemma.browser.rules/policy-edit/v1',:'original_rules_key',f.owner,
-    f.original_phone,repeat('c',64),repeat('d',64),'site','https://catalogue.invalid','read','permanent','blocked','allow',
+    f.original_phone,:'active_revision',repeat('d',64),'site','https://catalogue.invalid','read','permanent','blocked','allow',
     floor(extract(epoch from clock_timestamp())),ceil(extract(epoch from clock_timestamp()+interval '1 minute')),''),
     'signature','fixture already verified by the edge'))->>'applied' = 'true',
   'the verified phone loosening applies') from rule_session_fixture f join life_test.owners o on o.id = f.owner;
@@ -219,4 +276,4 @@ select life_test.ok(pg_temp.projected_read_rule(owner,'group','_99000000-0000-40
   'proof stays on its group row, equal site decisions keep their own provenance, and overlapping Blocks persist')
   from rule_session_fixture;
 rollback;
-\echo OS-L19 session rule revision, phone binding, unset defaults and scope precedence passed
+\echo OS-L19 shared active rule revision, phone binding, unset defaults and scope precedence passed
