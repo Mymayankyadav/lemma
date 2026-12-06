@@ -60,7 +60,7 @@ The current OS-L32 spec and its history were checked before building: its latest
 
 ### Verification in this continuation
 
-- `node scripts/ci/lint.mjs`: passed, 2,826 files.
+- `node scripts/ci/lint.mjs`: passed, 2,879 files after the latest main merge.
 - `npm run contracts:gen`: passed with no generated changes.
 - `git diff --check`: passed. The changed-file list was checked against OS-L32’s Scope.
 - Node 24 ran seven direct Library checks for book/Continue ordering, Claude-layer progress, progress-only reading, Path and file validation, chat URLs, scan counts and lossless original attachments. All passed.
