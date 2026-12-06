@@ -12,7 +12,7 @@ import {peekCaptureText} from '../../platform/share';
 import {browserAvailable,openBrowser} from '../../platform/browser';
 import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
 import {clearToasts,toast} from '../../ui/Toast';
-import {CalendarDays,ChartColumn,ChevronDown,House,Pause,Play,Plus,Route,Search,Settings} from 'lucide-react';
+import {BookOpen,CalendarDays,ChartColumn,ChevronDown,House,Pause,Play,Plus,Route,Search,Settings} from 'lucide-react';
 import {MEANING_ICON} from '../../ui/v7/meanings';
 import {useHome} from '../../data/hooks';
 import {getStudyApi} from '../../data/study';
@@ -41,6 +41,7 @@ import {needsWelcome} from '../../features/sign-in/v7/welcomeRule';
 import {rememberRoomItem} from '../../ui/v7/room';
 import {recentSession,recentSessionForMountedView,subscribeRecentSession} from '../../ui/v7/recentScope';
 import {isFlagOn} from '../../flags';
+import {readerEnabled} from '../../features/reader/library/entry';
 import {markReadingAnchor} from './useRouteReadingFocus';
 import {haptic} from '../../ui/v7/haptics';
 import {useActiveRouteSignature} from './signatureTransition';
@@ -60,6 +61,7 @@ export const tabs=[
  {to:'/calendar',label:'Calendar',Icon:CalendarDays,match:(path:string)=>path.startsWith('/calendar')||path.startsWith('/tasks')},
  {to:'/insights',label:'Progress',Icon:ChartColumn,match:(path:string)=>path.startsWith('/insights')||path.startsWith('/log')},
 ] as const;
+const readerTabs=[...tabs,{to:'/read',label:'Library',Icon:BookOpen,match:(path:string)=>path==='/read'||path.startsWith('/read/')}] as const;
 
 function SessionRow({entry}:{entry:StudyEntryRecord}){
  const home=useHome(),now=useNow(entry.status==='paused'?null:1000),navigate=useNavigate();
@@ -273,6 +275,7 @@ function openWorkspaceBrowserLink(event:MouseEvent<HTMLDivElement>,scope:string,
 
 /** Wraps every v7 route except the kit. Immersive screens provide their own navigation and actions. */
 export default function V7Shell({children,immersive=false,capture=true}:{children:ReactNode;immersive?:boolean;capture?:boolean}){
+ const destinations=readerEnabled()?readerTabs:tabs;
  const uiBeta=useSurfaceBeta();
  const location=useLocation(),navigate=useNavigate(),navigation=useNavigationType(),home=useHome(),{entry}=useActiveFocus();
  const dataRouter=useContext(UNSAFE_DataRouterContext);
@@ -282,15 +285,15 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  warm.current=intent.warm;
  useEffect(()=>{
   if(!baseMotion)return;
-  const destinations=tabs.map(tab=>tab.to);
+  const pendingDestinations=destinations.map(tab=>tab.to);
   let cancel=()=>{};
   function next(){
-   const to=destinations.shift();
+   const to=pendingDestinations.shift();
    if(to)cancel=afterPaintOnIdle(()=>{warm.current(to,beta);next();});
   }
   next();
   return()=>cancel();
- },[baseMotion,beta]);
+ },[baseMotion,beta,destinations]);
  useFocusChangeListener();
  const shell=useRef<HTMLDivElement>(null),routeTrigger=useRef<HTMLAnchorElement|null>(null);
  const routePending=useRef<RoutePendingHandle>(null);
@@ -310,8 +313,8 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  const indicateTab=useCallback((path:string)=>{
   if(uiBeta&&path!==location.pathname)haptic('select');
   if(!baseMotion)return;
-  updatePendingTab(tabbar.current,tabs.findIndex(tab=>tab.to===path),tabs.some(tab=>tab.to===location.pathname)&&path!==location.pathname);
- },[baseMotion,location.pathname,uiBeta]);
+  updatePendingTab(tabbar.current,destinations.findIndex(tab=>tab.to===path),destinations.some(tab=>tab.to===location.pathname)&&path!==location.pathname);
+ },[baseMotion,destinations,location.pathname,uiBeta]);
  useLayoutEffect(()=>{updatePendingTab(tabbar.current,-1,false);},[baseMotion,location.key]);
  // A subject colour chosen in Settings redraws every screen in that colour (PLAN §6.14).
  const colours=useSubjectColours();
@@ -407,7 +410,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   navigate(item.to,{state:{v7SearchFocus:true,v7SearchDestination:item.group==='Settings'}});
  }
  // A route outside the five destinations (Inbox, Settings) highlights none of them; the Library link shows where you are.
- const due=home.data?.due??0,active=tabs.findIndex(tab=>tab.match(location.pathname));
+ const due=home.data?.due??0,active=destinations.findIndex(tab=>tab.match(location.pathname));
  useEffect(()=>{
   const keys=(event:KeyboardEvent)=>{
    if(event.target instanceof HTMLElement&&event.target.closest('input,textarea,select,[contenteditable],dialog'))return;
@@ -425,14 +428,14 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
    if(!wide)return;
    if(event.ctrlKey||event.metaKey||event.altKey)return;
    if(event.key==='?'){event.preventDefault();setShortcuts(true);}
-   else if(!immersive&&/^[1-5]$/.test(event.key)){
-    event.preventDefault();prepareKeyboardNavigation();const {to}=tabs[Number(event.key)-1];indicateTab(to);warm.current(to);navigate(to);
+   else if(!immersive&&/^[1-6]$/.test(event.key)&&destinations[Number(event.key)-1]){
+    event.preventDefault();prepareKeyboardNavigation();const {to}=destinations[Number(event.key)-1];indicateTab(to);warm.current(to);navigate(to);
    }
    else if(!immersive&&event.key.toLowerCase()==='n'&&capture){event.preventDefault();window.dispatchEvent(new Event('v7:capture'));}
    else if(!immersive&&event.key.toLowerCase()==='f'){event.preventDefault();navigate(entry?'/focus':'/?quick=1');}
   };
   window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
- },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname]);
+ },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations]);
  function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest('[data-v7-search-opener]'))searchModule.warm();}
  return <div ref={shell} className="v7-shell" data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onClick={event=>openWorkspaceBrowserLink(event,recordingScope)} onPointerOverCapture={event=>{if(event.pointerType==='mouse'){intent.warmLink(event.target,false);warmSearch(event.target);}}}
   onPointerDownCapture={event=>{if(event.button===0){intent.warmLink(event.target);warmSearch(event.target);}}}
@@ -461,7 +464,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   <OfflineBanner/>
   {location.pathname==='/settings'&&<OfflineSetupNotice/>}
   {baseMotion&&<div ref={announcement} className="v7-sr-only" aria-live="polite"/>}
-  {dataRouter&&<><LayerBack/>{baseMotion&&<RoutePending ref={routePending} shell={shell} trigger={routeTrigger} tabs={tabs} immediate={foundations}/>}</>}
+  {dataRouter&&<><LayerBack/>{baseMotion&&<RoutePending ref={routePending} shell={shell} trigger={routeTrigger} tabs={destinations} immediate={foundations}/>}</>}
   <Fragment key={colours}>{children}</Fragment>
   {searching?.key===key&&searching.scope===navigationScope&&<LazyOverlay key={key} title={searching.moneyOnly?'Search Money':'Search'} full className="v7-search-dialog"
    onClose={()=>setSearching(null)} returnTarget={searchOpener} source={searchModule}
@@ -469,9 +472,9 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   {!immersive&&<Dock className="v7-dock" navigation role="complementary" aria-label="App controls">
    <div className="v7-rail-head"><Link to="/" className="v7-rail-brand" aria-label="Lemma home"><EllMark size={22}/><span>Lemma</span></Link><button type="button" data-v7-search-opener="" onClick={openSearch} aria-keyshortcuts={screens?'Control+K Meta+K':undefined}><Search aria-hidden="true"/><span>Search</span>{screens?<ShortcutHint keys="⌘ / Ctrl K"/>:<kbd>⌘ / Ctrl K</kbd>}</button></div>
    <div className="v7-dock-row">
-   <nav ref={tabbar} aria-label="Main navigation" className="v7-tabbar" data-labels={labelsFit?'all':'selected'} style={{'--v7-tab-index':Math.max(0,active)} as CSSProperties}>
+   <nav ref={tabbar} aria-label="Main navigation" className="v7-tabbar" data-labels={labelsFit?'all':'selected'} style={{'--v7-tab-index':Math.max(0,active),'--v7-tab-count':destinations.length} as CSSProperties}>
     {active>=0&&<span className="v7-tab-pill" aria-hidden="true"/>}
-    {tabs.map(({to,label,Icon},index)=><Link key={label} to={to} className="v7-tab" data-v7-state="tab" aria-current={index===active?'page':undefined} aria-keyshortcuts={screens&&wide?String(index+1):undefined}>
+    {destinations.map(({to,label,Icon},index)=><Link key={label} to={to} className="v7-tab" data-v7-state="tab" aria-current={index===active?'page':undefined} aria-keyshortcuts={screens&&wide?String(index+1):undefined}>
      <span className="v7-tab-icon"><Icon aria-hidden="true"/>{label==='Review'&&due>0&&<span className="v7-tab-pip" aria-label={due+' cards due'}>{due>99?'99+':due}</span>}</span>
      {screens&&<ShortcutHint keys={String(index+1)}/>}
      <span className="v7-tab-label">{label}</span>
@@ -484,7 +487,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
    <Link className="v7-rail-settings" to="/settings" data-v7-state="row"><Settings aria-hidden="true"/><span>Settings</span></Link>
   </Dock>}
   <Sheet open={shortcuts} onClose={()=>setShortcuts(false)} title="Keyboard shortcuts" footer={<Button variant="primary" onClick={()=>setShortcuts(false)}>Done</Button>}>
-   <dl className="v7-shortcuts">{[['⌘ / Ctrl K','Search'],['N','Capture'],['1–5','Switch destinations'],['F','Start or return to focus'],['Space','Pause focus / reveal answer'],['1–4','Grade an answer'],['U','Undo last answer'],['Esc','Close the top layer'],['?','Show shortcuts']].map(([key,label])=><div key={key}><dt><kbd>{key}</kbd></dt><dd>{label}</dd></div>)}</dl>
+   <dl className="v7-shortcuts">{[['⌘ / Ctrl K','Search'],['N','Capture'],['1–'+destinations.length,'Switch destinations'],['F','Start or return to focus'],['Space','Pause focus / reveal answer'],['1–4','Grade an answer'],['U','Undo last answer'],['Esc','Close the top layer'],['?','Show shortcuts']].map(([key,label])=><div key={key}><dt><kbd>{key}</kbd></dt><dd>{label}</dd></div>)}</dl>
   </Sheet>
  </div>;
 }
