@@ -470,15 +470,20 @@ class EpubChapter {
           break
         }
         case 'table': {
+          const children = elements(node)
+          const caption = children.find((item) => item.tag === 'caption')
           const tableRows = [...descendants(node)].filter((item) => item.tag === 'tr')
           const rows = tableRows.map((row) =>
             elements(row)
               .filter((cell) => cell.tag === 'td' || cell.tag === 'th')
               .map((cell) => this.inlines(cell.children)),
           )
-          const head = elements(node).find((item) => item.tag === 'thead')
+          const head = children.find((item) => item.tag === 'thead')
           const headerRows = head ? elements(head).filter((item) => item.tag === 'tr').length : undefined
-          block = this.builder.add({ type: 'table', rows, headerRows }, parent)
+          block = this.builder.add(
+            { type: 'table', rows, headerRows, ...(caption ? { caption: this.inlines(caption.children) } : {}) },
+            parent,
+          )
           for (const cell of descendants(node)) this.anchor(block, elementId(cell))
           break
         }

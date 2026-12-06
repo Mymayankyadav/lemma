@@ -14,6 +14,8 @@ Use the exports from `src/reader/doc`. `parseReaderDocument(file)` reads a local
 | Limits and worker execution | Unit tests exercise the 50 MB input limit, the 5,000-section limit and the 200,000-block limit. The worker tests verify dispatch at 256 KiB, dispatch of compact archives and worker cleanup. Chromium used real workers for large Markdown, EPUB, ZIP, gzip/ustar and PDF. A separate Vite production build of the Reader entry verified the built EPUB and PDF workers under the app base path. The worker partitions and rejoins EPUB markup. The window parses and sanitizes one bounded slice at a time. `epub-slices.test.ts` verifies slice size, structure, CRLF, text, MathML namespaces, and body anchors after a split in the head. In Chromium a 4.88 MB chapter retained all 19,758 blocks through 501 XHTML sanitization calls. The longest call took 11.5 ms and the browser recorded no long tasks during the read. |
 | Tolerant reads | Seeded truncation and junk tests check warnings per corrupt archive or invalid UTF-8 input and allow valid text fragments. Damaged PDF cases exercise the PDF file entry point. Malformed data returns a partial or empty document with warnings when the parser detects damage. |
 
+The LaTeX table regression checks that literal ampersands and environment commands stay in their cells. The EPUB book fixture checks that a table caption keeps its text and emphasis through sanitization.
+
 ### Known gaps (Harden)
 
 Control assigned the following cases to Harden. [OS-L30 triage](https://github.com/Mymayankyadav/lemma-control/blob/main/specs/OS-L30.md)

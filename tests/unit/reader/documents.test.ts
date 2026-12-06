@@ -224,6 +224,32 @@ See \autoref{tab:first}, \autoref{tab:second}, and \autoref{tab:third}.
     expect(doc.warnings).toEqual([])
   })
 
+  it('retains literal row contents and references in a captioned LaTeX table', async () => {
+    const source = String.raw`
+\documentclass{article}
+\begin{document}
+\begin{table}
+\caption{State transitions}\label{tab:states}
+\begin{tabular}{ll}
+\verb|x&y| & description \\
+\verb|\end{table}| & explanation
+\end{tabular}
+\end{table}
+The entries in \autoref{tab:states} are examples.
+\end{document}`
+    const doc = await parseReaderDocument(file('table-literal.tex', source))
+    expect(assertTarget(doc, 'tab:states', 'table')).toMatchObject({
+      rows: [
+        [[{ type: 'code', text: 'x&y' }], [{ type: 'text', text: 'description' }]],
+        [[{ type: 'code', text: '\\end{table}' }], [{ type: 'text', text: 'explanation' }]],
+      ],
+    })
+    expect(allInlines(doc)).toContainEqual(
+      expect.objectContaining({ key: 'tab:states', text: 'Table 1', target: doc.references['tab:states'] }),
+    )
+    expect(doc.warnings).toEqual([])
+  })
+
   it('preserves wrapped inline TeX, caption labels, and unknown figure content', async () => {
     const source = String.raw`
 \documentclass{article}
@@ -622,6 +648,10 @@ x&=1 \label{eq:one}\\*[3pt] y&=2 \label{eq:two}\\ *z&=3
     const smallSection = chapter.children[0]
     expect(smallSection.minutes.original).toBe(smallSection.words / 200 + 1)
     const table = smallSection.blocks.find((block) => block.type === 'table')
+    expect(table?.caption).toEqual([
+      { type: 'text', text: 'Measurements at ' },
+      { type: 'emphasis', content: [{ type: 'text', text: 'noon' }] },
+    ])
     expect(table?.rows[1][0]).toContainEqual(
       expect.objectContaining({
         type: 'mathml',

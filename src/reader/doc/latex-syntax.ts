@@ -101,9 +101,14 @@ export class TexCursor {
     let depth = 1
     const pattern = verbatim
       ? /\\(end)\s*\{([^{}\n]+)\}/g
-      : /\\(begin|end)\s*\{([^{}\n]+)\}|\\(?:[A-Za-z@]+\*?|[^\n])/g
+      : /\\(begin|end)\s*\{([^{}\n]+)\}|\\([A-Za-z@]+\*?|[^\n])/g
     pattern.lastIndex = start
     for (let match = pattern.exec(this.source); match; match = pattern.exec(this.source)) {
+      this.index = pattern.lastIndex
+      if (skipVerbatim(this, match[3], match[1] === 'begin' ? match[2] : undefined)) {
+        pattern.lastIndex = this.index
+        continue
+      }
       if (match[2] !== name) continue
       depth += match[1] === 'begin' ? 1 : -1
       if (depth) continue
@@ -137,6 +142,16 @@ export function joinTex(parts: TexCursor[]) {
 }
 
 export const verbatimEnvs = new Set(['verbatim', 'verbatim*', 'lstlisting', 'minted'])
+
+function skipVerbatim(cursor: TexCursor, command?: string, environment?: string) {
+  if (command === 'verb' || command === 'verb*') {
+    cursor.verbatim()
+    return true
+  }
+  if (!environment || !verbatimEnvs.has(environment)) return false
+  cursor.environment(environment, true)
+  return true
+}
 
 /** Strip comments while leaving literal code and URL arguments intact. */
 export function cleanTex(source: string): string {
@@ -173,11 +188,17 @@ export function splitTex(
   separator: Separator,
 ): { text: string; start: number; separator?: string }[] {
   const tokens = /\\(begin|end)\s*\{([^{}\n]+)\}|\\([A-Za-z@]+\*?|[^\n])|[{}&]/g
+  const cursor = new TexCursor(source)
   const parts: { text: string; start: number; separator?: string }[] = []
   let braces = 0,
     environments = 0,
     start = 0
   for (let match = tokens.exec(source); match; match = tokens.exec(source)) {
+    cursor.index = tokens.lastIndex
+    if (skipVerbatim(cursor, match[3], match[1] === 'begin' ? match[2] : undefined)) {
+      tokens.lastIndex = cursor.index
+      continue
+    }
     if (match[0] === '{') braces++
     else if (match[0] === '}') braces = Math.max(0, braces - 1)
     else if (match[1] === 'begin') environments++
@@ -189,8 +210,6 @@ export function splitTex(
         (separator === 'cell' && match[0] === '&') ||
         match[3] === separator)
     ) {
-      const cursor = new TexCursor(source)
-      cursor.index = tokens.lastIndex
       let spelling = match[0]
       if (separator === 'row') {
         if (source[cursor.index] === '*') cursor.index++

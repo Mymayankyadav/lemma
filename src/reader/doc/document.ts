@@ -57,7 +57,7 @@ function blockWords(block: ReaderBlock): number {
     case 'table':
       return block.rows.reduce(
         (sum, row) => sum + row.reduce((total, cell) => total + words(inlineText(cell, false)), 0),
-        0,
+        words(inlineText(block.caption ?? [], false)),
       )
     case 'theorem':
     case 'proof':
@@ -87,7 +87,10 @@ function blockDisplays(block: ReaderBlock): number {
     case 'figure':
       return inlineDisplays(block.caption) + inlineDisplays(block.body ?? [])
     case 'table':
-      return block.rows.reduce((sum, row) => sum + row.reduce((total, cell) => total + inlineDisplays(cell), 0), 0)
+      return block.rows.reduce(
+        (sum, row) => sum + row.reduce((total, cell) => total + inlineDisplays(cell), 0),
+        inlineDisplays(block.caption ?? []),
+      )
     default:
       return 0
   }
