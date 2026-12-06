@@ -1,4 +1,53 @@
 -- OS-L40: approval keys belong to an existing app device.
+create schema lemma_device_approval_private;
+grant usage on schema lemma_device_approval_private to service_role;
+
+create function lemma_device_approval_private.is_p256_key(approval_key text)
+returns boolean
+language plpgsql immutable strict
+set search_path = ''
+as $p256$
+declare
+  -- NIST SP 800-186 §3.2.1.3, P-256 with a = -3.
+  field_prime constant numeric := 115792089210356248762697446949407573530086143415290314195533631308867097853951;
+  curve_b constant numeric := 41058363725152142129326129780047268409114441015993725554835256314039467401291;
+  compressed_key bytea;
+  x_coordinate numeric := 0;
+  factor numeric;
+  exponent numeric := pg_catalog.div(field_prime - 1, 2);
+  residue numeric := 1;
+begin
+  -- 0x02/0x03 followed by 32 coordinate bytes encodes to these 44 symbols.
+  if approval_key collate pg_catalog."C" !~ '^p256v1:A[g-z0-9_-][A-Za-z0-9_-]{42}$' then
+    return false;
+  end if;
+  compressed_key := pg_catalog.decode(pg_catalog.translate(pg_catalog.substr(approval_key, 8), '-_', '+/'), 'base64');
+  for byte_index in 1..32 loop
+    x_coordinate := x_coordinate * 256 + pg_catalog.get_byte(compressed_key, byte_index);
+  end loop;
+  if x_coordinate >= field_prime then
+    return false;
+  end if;
+
+  -- SEC 1 §2.3.4 requires y² = x³ - 3x + b to have a solution in the field.
+  factor := pg_catalog.mod(x_coordinate * x_coordinate * x_coordinate - 3 * x_coordinate + curve_b, field_prime);
+  if factor = 0 then
+    return pg_catalog.get_byte(compressed_key, 0) = 2; -- y = 0 has even parity.
+  end if;
+  -- Euler's criterion using modular exponentiation by squaring.
+  while exponent > 0 loop
+    if pg_catalog.mod(exponent, 2) = 1 then
+      residue := pg_catalog.mod(residue * factor, field_prime);
+    end if;
+    factor := pg_catalog.mod(factor * factor, field_prime);
+    exponent := pg_catalog.div(exponent, 2);
+  end loop;
+  return residue = 1;
+end;
+$p256$;
+revoke all on function lemma_device_approval_private.is_p256_key(text) from public, anon, authenticated;
+grant execute on function lemma_device_approval_private.is_p256_key(text) to service_role;
+
 create table public.app_device_approval_keys (
   id uuid primary key default pg_catalog.gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -9,10 +58,8 @@ create table public.app_device_approval_keys (
   retired_at timestamptz,
   foreign key (user_id, device_id) references public.app_devices(user_id, id) on delete cascade,
   unique (device_id, revision),
-  -- A 33-byte compressed SEC1 key encodes to 44 unpadded base64url symbols.
-  -- Its 0x02 or 0x03 tag fixes the first two symbols to A followed by indices 32–63.
   constraint app_device_approval_keys_approval_key_check check (
-    approval_key collate pg_catalog."C" ~ '^p256v1:A[g-z0-9_-][A-Za-z0-9_-]{42}$'
+    lemma_device_approval_private.is_p256_key(approval_key)
   )
 );
 create unique index app_device_approval_keys_one_active
@@ -24,6 +71,9 @@ create policy app_device_approval_keys_owner_select on public.app_device_approva
   for select to authenticated using (user_id = (select auth.uid()));
 grant select on public.app_device_approval_keys to authenticated;
 revoke insert, update, delete, truncate on public.app_device_approval_keys from anon, authenticated;
+
+create trigger lemma_account_delete_write_guard before insert or update on public.app_device_approval_keys
+  for each row execute function public.lemma_block_account_deletion_writes();
 
 create function public.register_app_device_approval(
   p_device_id uuid, p_device_key text, p_approval_key text, p_revision bigint

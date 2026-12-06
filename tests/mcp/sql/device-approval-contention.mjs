@@ -29,6 +29,7 @@ async function exercisePreparedDelete() {
   const migrations = new URL('../../../supabase/migrations/', import.meta.url);
   for (const file of [
    '20261106200000_lemma_command_registries.sql',
+   '20261207062300_account_delete_guard.sql',
    '20261213130000_n160_device_commands.sql',
    '20261218030100_os_l40_app_device_approval_keys.sql',
   ]) {

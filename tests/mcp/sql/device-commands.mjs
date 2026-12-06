@@ -149,6 +149,8 @@ try{
   key2.slice(0, -1) + '+',
   key2 + '\n',
   p256('04' + '00'.repeat(32)),
+  p256('02' + '00'.repeat(31) + '01'), // x = 1 has no point on P-256.
+  p256('02ffffffff00000001000000000000000000000000ffffffffffffffffffffffff'), // x = p.
   key2.replace('p256v1:', 'p256v2:'),
  ]) {
   await assert.rejects(enroll(phone.id, phoneKey, malformed, 2), { code: '23514' }, malformed);
@@ -280,12 +282,20 @@ try{
  await q('delete from public.app_devices where id = $1', [phone.id]);
  assert.deepEqual(await approvals(), [{ ...theirApproval, retired_at: null }], 'device deletion cascades to both key revisions');
 
- // Use an owner with no action history for the account cascade.
+ // Use an owner with no action history for the deletion marker and Auth cascade.
  const deletedOwner = '22222222-2222-2222-2222-222222222222';
  await q('insert into auth.users(id) values($1)', [deletedOwner]);
  await as(deletedOwner);
  const deletedDevice = await register(phoneKey, 'Temporary phone', 'android');
+ const unenrolledDevice = await register('phone-key-0002', 'Second temporary phone', 'android');
  const deletedApproval = await enroll(deletedDevice.id, phoneKey, key1, 1);
+ assert.deepEqual(await approvals(), [{ ...deletedApproval, retired_at: null }]);
+ await role('service_role');
+ await q('select public.lemma_begin_account_delete($1)', [deletedOwner]);
+ await as(deletedOwner);
+ const deleting = { code: '42501', message: 'Account deletion is in progress' };
+ await assert.rejects(enroll(deletedDevice.id, phoneKey, key2, 2), deleting);
+ await assert.rejects(enroll(unenrolledDevice.id, 'phone-key-0002', key1, 1), deleting);
  assert.deepEqual(await approvals(), [{ ...deletedApproval, retired_at: null }]);
  await role(null);
  await q('delete from auth.users where id = $1', [deletedOwner]);
