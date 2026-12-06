@@ -23,10 +23,12 @@ export function phoneRules(port: PlatformPort = platformPort, android = isNative
       const targets = new Set(matching.map(row => row.target));
       const [target] = targets;
       if (targets.size !== 1 || !target) throw new Error('The phone could not match this rule.');
-      // A9's group source covers both scopes. Use Core's scoped prior for groups.
+      // A9's group source covers both scopes. Use Core's scoped prior when
+      // present, and require matching phone rows to agree otherwise.
       let relevant = matching;
       if (change.targetKind === 'group') {
-        relevant = [];
+        if (scopedPrior !== null) relevant = [];
+        else if (!matching.every(row => row.decision === matching[0].decision)) throw new Error(phoneDecisionUnavailable);
       } else if (scope === 'permanent') {
         relevant = matching.filter(row => row.source !== 'session');
       } else {

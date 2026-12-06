@@ -140,12 +140,32 @@ describe('Android rule submission', () => {
     await expect(verifyRuleEdit(signed, edit, {...authority, priorDecision: prior}, now)).resolves.toBe(true);
   });
 
-  it('refuses a group with an unknown scoped prior before any native write', async () => {
+  it.each([
+    {scope: 'permanent', nativeScope: 'all', views: 1},
+    {scope: 'session', nativeScope: 'session', views: 2},
+  ] as const)('uses an agreed native prior for an unset $scope group rule', async ({scope, nativeScope, views}) => {
+    const edit: RuleChange = {...change, targetKind: 'group', target: '_commerce', action: 'read', scope,
+      sessionId: scope === 'session' ? phone : null};
+    const signed = proof(edit);
+    const native = mockPhone(['_commerce'], edit.action, signed);
+    native.rulesGet.mockResolvedValue({ok: true, rules: Array.from({length: views}, (_, index) =>
+      ({target: '_commerce', actionClass: 'read', decision: 'blocked' as const, source: 'group', signedHere: index > 0}))});
+    await expect(phoneRules(native.port, true).authorize(edit, null)).resolves.toEqual(signed);
+    expect(native.rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
+      {target: '_commerce', actionClass: 'read', scope: nativeScope, decision: 'allow'},
+    ]});
+    await expect(verifyRuleEdit(signed, edit, {...authority, priorDecision: null}, now)).resolves.toBe(true);
+  });
+
+  it.each([
+    {label: 'conflicting decisions', nativeDecisions: ['blocked', 'ask-every-time']},
+    {label: 'an invalid decision', nativeDecisions: ['unknown']},
+    {label: 'an equal decision', nativeDecisions: ['allow']},
+  ])('refuses $label for an unset group rule before any native write', async ({nativeDecisions}) => {
     const edit: RuleChange = {...change, targetKind: 'group', target: '_commerce', action: 'read'};
     const native = mockPhone(['_commerce'], edit.action, proof(edit));
-    native.rulesGet.mockResolvedValue({ok: true, rules: [
-      {target: '_commerce', actionClass: 'read', decision: 'blocked', source: 'group', signedHere: false},
-    ]});
+    native.rulesGet.mockResolvedValue({ok: true, rules: nativeDecisions.map(decision =>
+      ({target: '_commerce', actionClass: 'read', decision: decision as RuleDecision, source: 'group', signedHere: false}))});
     await expect(phoneRules(native.port, true).authorize(edit, null)).rejects.toThrow(phoneDecisionUnavailable);
     expect(native.rulesSet).not.toHaveBeenCalled();
   });
