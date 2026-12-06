@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { attachedChatUrl, bookKind, defaultPath, libraryBooks, originalSectionAnchor, preparationStamp, scannedPageCount, SCANNED_STRUCTURE_ANCHOR, uploadKind, uploadProblem, type LibrarySource } from '../../../src/features/reader/library/model';
-import { documentPages, indexedMarkdown, indexedText, pdfStructure, readerSectionId, reconcileTextSections, structureRows } from '../../../src/features/reader/library/structure';
+import { documentPages, indexedMarkdown, indexedText, pdfStructure, readerSectionId, reconcilePdfSections, reconcileTextSections, structureRows, texPreamble } from '../../../src/features/reader/library/structure';
 import { parseReaderDocument, parseReaderPdf } from '../../../src/reader/doc';
 import { splitTextSource } from '../../../src/pdf/text-source';
 import { sourceHash } from '../../../supabase/functions/reader-import/source';
@@ -231,6 +231,39 @@ describe('Library model', () => {
 });
 
 describe('Reader document to a structure replace', () => {
+  it('keeps PDF theorem children attached when their chapter title is corrected', async () => {
+    const make = async (title: string) => structureRows(await parseReaderPdf({ pageCount: 1, hasText: true, outline: [],
+      pages: [{ page: 1, label: '1', body: `Chapter 1 ${title}\n\nTheorem 1.1 (Finite): A finite set is finite.` }] }), 'pdf-parent');
+    const before = await make('Fundations'), after = await make('Foundations');
+    expect(before.some(row => row.kind === 'theorem')).toBe(true);
+    await reconcilePdfSections(after, before, 'pdf-parent', 7);
+    expect(after.map(row => [row.id, row.parent_id])).toEqual(before.map(row => [row.id, row.parent_id]));
+    expect(after[0].title).toBe('Foundations');
+  });
+
+  it('does not transfer PDF reading identities when an identical same-page heading cohort grows', async () => {
+    const make = async (count: number) => structureRows(await parseReaderPdf({ pageCount: 1, hasText: false,
+      pages: [{ page: 1, label: '1', body: '' }],
+      outline: Array.from({ length: count }, () => ({ page: 1, title: 'Details', level: 0 })) }), 'ambiguous-pdf');
+    const before = await make(2), after = await make(3);
+    expect(before).toHaveLength(2); expect(after).toHaveLength(3);
+    await reconcilePdfSections(after, before, 'ambiguous-pdf', 9);
+    expect(after.every(row => !before.some(previous => previous.id === row.id))).toBe(true);
+    expect(new Set(after.map(row => row.id)).size).toBe(3);
+  });
+
+  it.each([
+    '% An example: \\begin{document}\n',
+    String.raw`\newcommand{\example}{\begin{document}}` + '\n',
+    String.raw`\verb|\begin{document}|` + '\n',
+    String.raw`\begin{verbatim}\begin{document}\end{verbatim}` + '\n',
+  ])('recovers the TeX preamble past an example document marker: %s', prefix => {
+    const setup = String.raw`\documentclass{article}\newtheorem{result}{Theorem}\begin {document}`;
+    const preamble = texPreamble(prefix + setup + String.raw`\section{Body}Text.\end{document}`);
+    expect(preamble).toContain(setup);
+    expect(preamble).not.toContain(String.raw`\section{Body}`);
+  });
+
   it('converts every level of a valid 5,000-level PDF outline without recursion', async () => {
     const document = await parseReaderPdf({ pageCount: 1, hasText: true, pages: [{ page: 1, label: '1', body: 'Complete text.' }],
       outline: Array.from({ length: 5_000 }, (_, level) => ({ title: `Bookmark ${level}`, page: 1, level })) });

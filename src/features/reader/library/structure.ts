@@ -3,6 +3,7 @@ import { MAX_SOURCE_FILE_BYTES } from '../../../pdf/validate';
 import { MAX_READER_SECTIONS, parseReaderPdf, type ReaderBlock, type ReaderDocument, type ReaderInline, type ReaderSection } from '../../../reader/doc';
 import type { IngestResult } from '../../../pdf/ingest';
 import { MAX_PAGE_CHARS, splitTextSource } from '../../../pdf/text-source';
+import { cleanTex, TexCursor, verbatimEnvs } from '../../../reader/doc/latex-syntax';
 import { originalSectionAnchor, SCANNED_STRUCTURE_ANCHOR } from './model';
 
 const CONTENT_LIMIT = 60_000;
@@ -255,6 +256,66 @@ export async function reconcileTextSections(rows: ReaderSectionInput[], saved: R
     }
     siblings.forEach((row, index) => { row.ord = possible ? orders[index] : (index + 1) * 1024; });
   }
+}
+
+/** Corrected PDF headings retain reading data at the same unambiguous physical location. */
+export async function reconcilePdfSections(rows: ReaderSectionInput[], saved: ReaderSectionInput[], sourceId: string, baseVersion: number) {
+  const group = (items: ReaderSectionInput[], key: (row: ReaderSectionInput) => string) => {
+    const result = new Map<string, ReaderSectionInput[]>();
+    for (const row of items) { const value = key(row), found = result.get(value) ?? []; found.push(row); result.set(value, found); }
+    return result;
+  };
+  const parent = (row: ReaderSectionInput) => row.parent_id ?? '';
+  const incoming = group(rows, parent), previous = group(saved, parent), savedIds = new Set(saved.map(row => row.id));
+  const location = (row: ReaderSectionInput) => JSON.stringify([row.page_from ?? null, row.kind, row.label ?? null]);
+  const heading = (row: ReaderSectionInput) => JSON.stringify([location(row), row.title]);
+  const content = (row: ReaderSectionInput) => JSON.stringify([heading(row), row.body ?? '']);
+  const pending = [{ rows: incoming.get('') ?? [], parentId: null as string | null }];
+  while (pending.length) {
+    const current = pending.pop()!, siblings = current.rows.slice().sort((a, b) => a.ord - b.ord);
+    const old = (previous.get(current.parentId ?? '') ?? []).slice().sort((a, b) => a.ord - b.ord);
+    const matches = new Map<ReaderSectionInput, ReaderSectionInput>(), used = new Set<string>();
+    for (const key of [content, heading, location]) {
+      const before = group(old.filter(row => !used.has(row.id)), key);
+      const after = group(siblings.filter(row => !matches.has(row)), key);
+      for (const [value, next] of after) {
+        const prior = before.get(value);
+        if (!prior || prior.length !== next.length || (key !== content && next.length !== 1)) continue;
+        if (key === location && next[0].page_from == null && next[0].kind !== 'other') continue;
+        next.forEach((row, index) => { matches.set(row, prior[index]); used.add(prior[index].id); });
+      }
+    }
+    for (const [index, row] of siblings.entries()) {
+      const originalId = row.id, match = matches.get(row);
+      row.parent_id = current.parentId;
+      if (match) row.id = match.id;
+      // A changed cohort of identical headings has no safe old identity to reuse.
+      else if (savedIds.has(row.id)) row.id = await readerSectionId(sourceId,
+        JSON.stringify(['pdf-section-v1', baseVersion, current.parentId, originalId, index]));
+      pending.push({ rows: incoming.get(originalId) ?? [], parentId: row.id });
+    }
+  }
+}
+
+/** Recover original TeX setup without treating comments or literal examples as a document boundary. */
+export function texPreamble(source: string): string | null {
+  const cursor = new TexCursor(cleanTex(source));
+  const tokens = /\\([A-Za-z@]+\*?|[^\n])|[{}]/g;
+  let depth = 0;
+  for (let token = tokens.exec(cursor.source); token; token = tokens.exec(cursor.source)) {
+    cursor.index = tokens.lastIndex;
+    const command = token[1];
+    if (command === 'begin') {
+      const name = cursor.argument()?.trim();
+      if (!depth && name === 'document') return cursor.source.slice(0, cursor.index);
+      if (name && verbatimEnvs.has(name)) cursor.environment(name, true);
+    } else if (command === 'verb' || command === 'verb*') cursor.verbatim();
+    else if (command === 'url' || command === 'href') cursor.argument();
+    else if (token[0] === '{') depth++;
+    else if (token[0] === '}') depth = Math.max(0, depth - 1);
+    tokens.lastIndex = cursor.index;
+  }
+  return null;
 }
 
 /** Record each transcribed page once so a later batch leaves unrelated section anchors intact. */

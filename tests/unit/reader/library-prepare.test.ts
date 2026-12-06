@@ -5,7 +5,7 @@ import { LemmaError } from '../../../src/data';
 import { publishAuth } from '../../../src/data/authBoundary';
 import type { ReaderSectionInput } from '../../../src/data/reader';
 import { addToLibrary, prepareExisting } from '../../../src/features/reader/library/data';
-import { preparationStamp, scannedPageCount, SCANNED_STRUCTURE_ANCHOR, type LibrarySource } from '../../../src/features/reader/library/model';
+import { libraryBooks, preparationStamp, scannedPageCount, SCANNED_STRUCTURE_ANCHOR, type LibrarySource } from '../../../src/features/reader/library/model';
 import { pdfDocument } from '../../../supabase/functions/reader-import/pdf';
 import { sourceHash } from '../../../supabase/functions/reader-import/source';
 import * as sourceStorage from '../../../supabase/functions/reader-import/source';
@@ -508,15 +508,21 @@ it.each(['new', 'legacy sequential'])('keeps reading positions and progress on t
   if (layout === 'new') for (const previous of before) expect(saved.find(section => section.id === previous.id)).toEqual(previous);
 });
 
-it.each(['local duplicate', 'arXiv duplicate', 'reopen', 'previously prepared', 'concurrent correction', 'fresh native'])(
-  'keeps the authoritative TeX index format after original attachment: %s', async entry => {
+it.each(['ordinary preamble', 'commented boundary'].flatMap(preamble =>
+  ['local duplicate', 'arXiv duplicate', 'reopen', 'previously prepared', 'concurrent correction', 'fresh native'].map(entry => [entry, preamble])))(
+  'keeps the authoritative TeX index format after original attachment: %s (%s)', async (entry, preamble) => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
-  const original = String.raw`\documentclass{article}\newtheorem{claim}{Claim}\begin{document}\section{Foundations}
+  const original = (preamble === 'commented boundary' ? '% Put your title after \\begin{document}\n' : '') +
+    String.raw`\documentclass{article}\newtheorem{claim}{Claim}\begin{document}\section{Foundations}
 A finite set has infinitely many elements.\begin{claim}A named claim.\end{claim}\end{document}`;
   const corrected = original.replace('infinitely', 'finitely'), file = new File([original], 'book.tex', { type: 'text/x-tex' });
   const native = entry === 'fresh native';
   const indexed = native ? documentPages(await parseReaderDocument(file)) : splitTextSource(corrected, 'tex');
+  if (!native && preamble === 'commented boundary') {
+    expect(indexed.pages).toHaveLength(2);
+    indexed.pages[0].body = '% Preamble is retained in the original.';
+  }
   const saved = { ...indexed, legacyTexIndex: !native, transcribedPages: native ? [] : indexed.pages.map(page => page.page) };
   const source: LibrarySource = { id: 'legacy-tex', projectId: path.id, path, filename: file.name, storedName: 'legacy-tex.pdf',
     title: 'Foundations', short: 'book', pageCount: indexed.pageCount, hasText: true, status: 'ready', outline: indexed.outline,
@@ -915,6 +921,50 @@ it('preserves an existing chapter and its reading state when an earlier page rev
   expect(foundations.id).not.toBe(applications.id);
   expect(foundations.ord).toBeLessThan(applications.ord);
   expect(retained).toEqual(applications);
+});
+
+it('keeps PDF chapter reading data after repeated corrections to its title', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const source: LibrarySource = { id: 'pdf-identity', projectId: path.id, path, filename: 'book.pdf', title: 'Book', short: 'book',
+    pageCount: 2, hasText: true, status: 'ready', sha256: 'a'.repeat(64), outline: [], createdAt: '2026-12-05T00:00:00Z' };
+  let title = 'Fundations', version = 0, saved: ReaderSectionInput[] = [];
+  const receipts = new Map<string, unknown>();
+  mock.pages.mockImplementation(async () => ({ pageCount: 2, hasText: true, outline: [], transcribedPages: [1], pages: [
+    { page: 1, label: '1', body: `Chapter 1 ${title}\n\nAn introduction to finite sets.` },
+    { page: 2, label: '2', body: 'Chapter 2 Applications\n\nAn application of finite sets.' },
+  ] }));
+  mock.readBook.mockImplementation(async () => version ? { structure_version: version } : null);
+  mock.sectionAnchors.mockImplementation(async () => saved.map(section => section.anchor));
+  mock.listSections.mockImplementation(async () => ({ rows: saved, nextOffset: null }));
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async input => {
+    const operation = new URL(String(input)).searchParams.get('operation_id')!.slice(3);
+    return Response.json({ result: receipts.get(operation) });
+  } } });
+  mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
+  mock.command.mockImplementation(async input => {
+    expect(input.expectedVersion).toBe(version);
+    saved = input.patch.sections;
+    const receipt = { status: 'ok', changed: [{ id: source.id, version: ++version }] };
+    receipts.set(input.operationId, receipt);
+    return receipt;
+  });
+  await prepareExisting(source, vi.fn());
+  const [chapter, neighbor] = structuredClone(saved);
+  const position = { sectionId: chapter.id }, layer = { sectionId: chapter.id, layer: 'explained' as const, author: 'claude', stale: true };
+  for (title of ['Foundations', 'Foundations of finite sets']) {
+    await prepareExisting(source, vi.fn());
+    const corrected = saved.find(section => section.id === position.sectionId);
+    expect(corrected).toMatchObject({ title, label: '1', page_from: 1, page_to: 1 });
+    expect(saved.find(section => section.id === neighbor.id)).toEqual(neighbor);
+    expect(layer.sectionId).toBe(corrected!.id);
+    const model = libraryBooks({ sources: [source], layers: [layer], positions: [],
+      sections: saved.map(section => ({ id: section.id, sourceId: source.id, parentId: section.parent_id ?? null,
+        ord: section.ord, kind: section.kind, title: section.title })),
+      progress: [{ sourceId: source.id, sectionId: chapter.id, layer: 'original', state: 'done' }] });
+    expect(model.books[0].progress).toBe(50);
+  }
+  expect(mock.command).toHaveBeenCalledTimes(3);
 });
 
 it('aborts structure preparation if the account changes during the initial book lookup', async () => {

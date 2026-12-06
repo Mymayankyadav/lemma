@@ -116,7 +116,7 @@ function texProbe() {
       }
       if (char === '%') { comment = true; continue; }
       if (char === '\\') { escaped = true; continue; }
-      if (!depth && char === '[') { optional++; continue; }
+      if (!depth && char === '[' && (argument || definitions || optional)) { optional++; continue; }
       if (optional) { if (char === ']') optional--; continue; }
       if (argument) {
         if (/\s/.test(char) || char === '*') continue;

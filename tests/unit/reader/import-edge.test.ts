@@ -245,6 +245,27 @@ describe('reader-import', () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it.each(['raw', 'gzip', 'tar.gz', 'stored zip', 'deflated zip'])(
+    'retains a paper with a literal opening bracket and optional command arguments: %s', async encoding => {
+    const body = String.raw`\documentclass{book}
+\newcommand{\identity}[1]{#1}
+\newtheorem{result}{Theorem}
+\begin{document}
+[ marks a left delimiter.
+\chapter[Short title]{Foundations}
+\begin{result}A finite set is finite.\end{result}
+\end{document}`;
+    const bytes = encoding === 'raw' ? new TextEncoder().encode(body)
+      : encoding === 'gzip' ? new Uint8Array(gzipSync(body))
+      : encoding === 'tar.gz' ? new Uint8Array(gzipSync(sourceTar({ 'paper.tex': body })))
+      : sourceZip('paper.tex', body, encoding === 'deflated zip' ? 8 : 0);
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes))
+      .mockResolvedValueOnce(new Response('%PDF-1.4 fallback'));
+    const extension = encoding === 'raw' ? 'tex' : encoding === 'gzip' ? 'tex.gz' : encoding === 'tar.gz' ? 'tar.gz' : 'zip';
+    expect(await downloadArxiv('2411.04120', fetch)).toMatchObject({ extension, bytes });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it.each([
     String.raw`A plain TeX paper with a readable body.\bye`,
     String.raw`\input amstex\document A legacy AMS-TeX paper.\enddocument`,

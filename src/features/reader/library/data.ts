@@ -8,8 +8,9 @@ import { chatLink } from '../../../lib/chat';
 import { ingest, type IngestResult } from '../../../pdf/ingest';
 import { textKind } from '../../../pdf/validate';
 import { parseReaderDocument, type ReaderDocument } from '../../../reader/doc';
+import { cleanTex } from '../../../reader/doc/latex-syntax';
 import { saveSourceText, sourceHash, storeOriginal, type ReaderOriginalExtension } from '../../../../supabase/functions/reader-import/source';
-import { documentPages, indexedText, markScanSections, pdfStructure, readerInput, readerSectionId, reconcileTextSections, structureRows } from './structure';
+import { documentPages, indexedText, markScanSections, pdfStructure, readerInput, readerSectionId, reconcilePdfSections, reconcileTextSections, structureRows, texPreamble } from './structure';
 import { bookKind, importTitle, originalSectionAnchor, preparationStamp, scannedPageCount, sourceUploadKind, uploadKind, uploadProblem, type LibraryData, type LibrarySource, type PathChoice } from './model';
 import type { AddRequest } from './AddBook';
 import { existingPages, invokeArxiv, libraryOwner, liveLibrary, liveSource, originalFile, sourceSectionAnchors, type IndexedPages } from './live';
@@ -144,6 +145,9 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
     }
     if (document.format === 'markdown' || document.format === 'latex') {
       await reconcileTextSections(sections, [...saved.values()], sourceId, current?.structure_version ?? 0, document.format);
+      verify();
+    } else if (document.format === 'pdf') {
+      await reconcilePdfSections(sections, [...saved.values()], sourceId, current?.structure_version ?? 0);
       verify();
     }
     const same = (section: ReaderSectionInput, previous: ReaderSectionInput, skipAnchor = false) =>
@@ -498,12 +502,11 @@ async function fromSourcePages(source: LibrarySource, verify: () => void, indexe
     let body = await indexedText(extracted, source.sha256, kind);
     verify();
     if (kind === 'tex' && original) {
-      const text = await original.text(), marker = '\\begin{document}', start = text.indexOf(marker);
+      const preamble = texPreamble(await original.text());
       verify();
       // Legacy indexing removed setup such as custom theorem and macro definitions.
       // Restore that context around the authoritative body, not the original prose.
-      if (start >= 0 && !/^\s*\\document(?:class|style)\b/.test(body)) {
-        const preamble = text.slice(0, start + marker.length);
+      if (preamble && !/^\s*\\document(?:class|style)\b/.test(cleanTex(body))) {
         body = preamble + '\n' + body + '\n\\end{document}';
         // Attaching this context also refreshes our earlier body-only preparation.
         verifyContent = await transcriptionGuard(source, extracted, verify, preamble);
