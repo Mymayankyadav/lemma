@@ -76,10 +76,12 @@ export default function ReadingView(props: Props) {
   const written = layer === 'original' ? undefined : content?.[layer];
   const heading = content?.original.blocks[0]?.type === 'heading' ? content.original.blocks[0] : undefined;
   const hasOriginalText = !!content?.original.blocks.some(block => block.type !== 'heading');
+  const canRead = layer === 'original' ? hasOriginalText || book.pdf : !!written;
+  const sectionRead = book.progress.some(row => row.sectionId === section.id && row.layer === layer && row.state === 'done');
   const inlinePdf = book.pdf && layer === 'original' && !wide && !hasOriginalText;
   const session = useReadingSession({
     sectionId: section.id, layer, restore, target, page, ready: !!content && !error,
-    trackTime: layer === 'original' ? hasOriginalText || book.pdf : !!written,
+    trackTime: canRead,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
 
@@ -159,7 +161,10 @@ export default function ReadingView(props: Props) {
         {next ? <Link to={sectionPath(book.id, {sectionId: next.id}, layer)} state={{readerFocus: 'heading'}}
           aria-label={'Next section, ' + next.title} aria-keyshortcuts="ArrowRight" onClick={() => {if (content) session.finish();}}>
           {next.label ?? 'Next'}<ChevronRight size={16} aria-hidden="true"/>
-        </Link> : <span/>}
+        </Link> : content && !error && canRead ? <button type="button" className="reader-text-button"
+          aria-disabled={sectionRead || undefined} onClick={() => {if (!sectionRead) session.finish();}}>
+          <span aria-live="polite">{sectionRead ? 'Section read' : 'Finish section'}</span>
+        </button> : <span/>}
   </nav>;
 
   return <div ref={session.root} className="reader-view" data-layout={layout} onClickCapture={event => {

@@ -112,6 +112,12 @@ for (const mode of modes) test.describe(mode.name, () => {
     await expect.poll(() => fixture.positions.get(fixture.ids.pdf)?.anchor?.page).toBe(3);
     await page.reload();
     await expect(page.getByRole('img', {name: 'Original PDF page 3'})).toBeVisible();
+    if (mode.layout === 'phone') await click(page.getByRole('button', {name: 'Close original page'}));
+    await click(page.getByRole('button', {name: 'Finish section'}));
+    await expect.poll(() => [...fixture.progress.values()]
+      .find(row => row.source_id === fixture.ids.pdf && row.section_id === fixture.pdfSection.id)?.status).toBe('done');
+    await expect(page.getByRole('button', {name: 'Section read'})).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.locator('.reader-meta')).toContainText('100% read');
 
     await page.goto(readerUrl(fixture.ids.latex, fixture.example.id));
     const reading = section(page);
@@ -128,7 +134,7 @@ for (const mode of modes) test.describe(mode.name, () => {
     await page.reload();
     await expect(page.getByRole('heading', {level: 1, name: 'Reading the example'})).toBeAttached();
     await expect.poll(() => reading.evaluate(element => element.scrollTop)).toBeGreaterThan(100);
-    expect([...fixture.progress.values()].some(row => row.status === 'done')).toBe(true);
+    expect([...fixture.progress.values()].some(row => row.source_id === fixture.ids.latex && row.status === 'done')).toBe(true);
 
     if (mode.name === 'desktop') {
       const other = await browser.newContext({viewport: {width: 390, height: 844}, baseURL, serviceWorkers: 'block'});
