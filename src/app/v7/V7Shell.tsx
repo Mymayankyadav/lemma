@@ -5,11 +5,12 @@ import LazyOverlay from './LazyOverlay';
 import RoutePending,{updatePendingTab,type RoutePendingHandle} from './RoutePending';
 import {useRouteIntent} from './routeIntent';
 import {dismissTopLayer,hasOpenLayer,restoreLayerFocus,topLayerOwnsHistory} from '../../ui/v7/layers';
-import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type PointerEvent,type ReactNode,type RefObject} from 'react';
+import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type MouseEvent,type PointerEvent,type ReactNode,type RefObject} from 'react';
 import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
 import {useDeviceCommands} from '../../platform/useDeviceCommands';
+import {browserAvailable,openBrowser} from '../../platform/browser';
 import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
-import {clearToasts} from '../../ui/Toast';
+import {clearToasts,toast} from '../../ui/Toast';
 import {BookOpen,CalendarDays,ChartColumn,ChevronDown,House,Pause,Play,Plus,Route,Search,Settings} from 'lucide-react';
 import {MEANING_ICON} from '../../ui/v7/meanings';
 import {useHome} from '../../data/hooks';
@@ -225,6 +226,36 @@ function OfflineSetupNotice(){
  return <p className="v7-offline-notice mx-auto max-w-[656px] px-4 py-2" role="status">{OFFLINE_SETUP_MESSAGE}</p>;
 }
 
+/** One delegated click handler also receives links rendered in the shell's React portals. */
+function openWorkspaceBrowserLink(event:MouseEvent<HTMLDivElement>,nestedOnly=false){
+ if(event.defaultPrevented||event.button!==0||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||!isFlagOn('browserLinks'))return;
+ const target=event.target instanceof Element?event.target:event.target instanceof Node?event.target.parentElement:null;
+ const link=target?.closest('a[href]');
+ if(!link||link.hasAttribute('download'))return;
+ // Rich text can contain an anchor inside a card's router Link. Claim that click
+ // during capture so the outer Link sees preventDefault before it can navigate.
+ if(nestedOnly&&!link.parentElement?.closest('a[href]'))return;
+ let url:URL;
+ try{url=new URL(link.getAttribute('href')!,link.baseURI);}catch{return;}
+ if(!['http:','https:'].includes(url.protocol)||url.origin===window.location.origin||!browserAvailable())return;
+ const attributes=['target','rel','referrerpolicy'].map(name=>[name,link.getAttribute(name)] as const);
+ event.preventDefault();
+ void openBrowser(url.href).then(result=>{
+  if(result==='opened')return;
+  if(result==='unsupported'){
+   // Community and older hosts can advertise the method before enabling the
+   // browser. Preserve their normal external navigation without replaying the
+   // original control's handlers or re-entering the shell's delegation.
+   const fallback=document.createElement('a');fallback.href=url.href;fallback.hidden=true;
+   for(const [name,value] of attributes)if(value!==null)fallback.setAttribute(name,value);
+   try{document.body.append(fallback);fallback.click();return;}
+   catch{/* Show the retry message if the ordinary navigation could not start. */}
+   finally{fallback.remove();}
+  }
+  toast('Could not open Lemma’s browser. Try again.',{tone:'danger'});
+ });
+}
+
 /** Wraps every v7 route except the kit. Immersive screens provide their own navigation and actions. */
 export default function V7Shell({children,immersive=false,capture=true}:{children:ReactNode;immersive?:boolean;capture?:boolean}){
  const destinations=readerEnabled()?readerTabs:tabs;
@@ -383,9 +414,10 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
   window.addEventListener('keydown',keys);return()=>window.removeEventListener('keydown',keys);
  },[wide,immersive,capture,navigate,entry,prepareKeyboardNavigation,indicateTab,location.pathname,destinations]);
  function warmSearch(target:EventTarget|null){if(target instanceof Element&&target.closest('[data-v7-search-opener]'))searchModule.warm();}
- return <div ref={shell} className="v7-shell" data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onPointerOverCapture={event=>{if(event.pointerType==='mouse'){intent.warmLink(event.target,false);warmSearch(event.target);}}}
+ return <div ref={shell} className="v7-shell" data-surface-role={immersive?'S7':'S0'} data-immersive={immersive?'true':'false'} onClick={openWorkspaceBrowserLink} onPointerOverCapture={event=>{if(event.pointerType==='mouse'){intent.warmLink(event.target,false);warmSearch(event.target);}}}
   onPointerDownCapture={event=>{if(event.button===0){intent.warmLink(event.target);warmSearch(event.target);}}}
   onFocusCapture={event=>{intent.warmLink(event.target);warmSearch(event.target);}} onClickCapture={event=>{
+   openWorkspaceBrowserLink(event,true);
    const link=remember(event);
    if(link)routePending.current?.preview(link.hash.slice(1).split(/[?#]/,1)[0]);
    const previous=routeTrigger.current;
