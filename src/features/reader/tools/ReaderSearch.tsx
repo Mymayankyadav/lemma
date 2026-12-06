@@ -1,0 +1,121 @@
+import {useEffect, useId, useMemo, useState, useSyncExternalStore} from 'react';
+import {useInfiniteQuery} from '@tanstack/react-query';
+import {onAccountChange} from '../../../data/authBoundary';
+import type {SectionContent} from '../shared/readingContent';
+import {LAYER_TITLE, type ReaderBook} from '../shared/readingModel';
+import {readerSearchOwner, readerSearchPage, searchLibraryLabels} from './readerSearchApi';
+import {
+  groupSearchHits, isReaderLabelQuery, localSearchLabels, SEARCH_QUERY_LIMIT, type ReaderSearchHit,
+} from './search';
+import {SearchText} from './ReaderSearchHighlight';
+
+type Scope = 'book' | 'library';
+type LibraryLabels = {key: string; hits: ReaderSearchHit[]; pending: boolean; partial: boolean};
+type Props = {
+  book: ReaderBook;
+  sectionId: string;
+  content?: SectionContent;
+  onVisit: (hit: ReaderSearchHit, query: string) => void;
+};
+
+function subscribeAccount(listener: () => void) {
+  return onAccountChange(listener);
+}
+
+function useLibraryLabels(owner: string | null, book: string, query: string) {
+  const key = JSON.stringify([owner, book, query]);
+  const [data, setData] = useState<LibraryLabels>();
+  useEffect(() => {
+    if (!owner || !query) return;
+    const controller = new AbortController();
+    setData({key, hits: [], pending: true, partial: false});
+    const finish = (partial: boolean) => {
+      if (!controller.signal.aborted) setData(previous =>
+        previous?.key === key ? {...previous, pending: false, partial} : previous);
+    };
+    void searchLibraryLabels(owner, book, query, controller.signal, hits => {
+      if (!controller.signal.aborted) setData(previous =>
+        previous?.key === key ? {...previous, hits: [...previous.hits, ...hits]} : previous);
+    }).then(finish, () => finish(true));
+    return () => controller.abort();
+  }, [key, owner, book, query]);
+  return data?.key === key ? data : undefined;
+}
+
+function resultSource(hit: ReaderSearchHit) {
+  if (hit.kind === 'label') return 'Jump to label';
+  if (hit.kind === 'page') return 'Original · Page ' + hit.page;
+  if (hit.kind === 'answer') return 'Saved answer';
+  return LAYER_TITLE[hit.layer];
+}
+
+export default function ReaderSearch({book, sectionId, content, onVisit}: Props) {
+  const field = useId();
+  const [input, setInput] = useState('');
+  const [submitted, setSubmitted] = useState('');
+  const [scope, setScope] = useState<Scope>('book');
+  const owner = useSyncExternalStore(subscribeAccount, readerSearchOwner, () => null);
+  const trimmed = input.trim();
+  const query = trimmed === submitted ? trimmed : '';
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSubmitted(trimmed), 250);
+    return () => window.clearTimeout(timer);
+  }, [trimmed]);
+
+  const local = useMemo(() => query ? localSearchLabels(book, sectionId, content, query) : [],
+    [book, sectionId, content, query]);
+  const labels = useLibraryLabels(owner, book.id, scope === 'library' && isReaderLabelQuery(query) ? query : '');
+  const searchedBook = scope === 'book' ? book.id : null;
+  const results = useInfiniteQuery({
+    queryKey: ['reader-search', owner, searchedBook, query],
+    enabled: Boolean(owner && query),
+    initialPageParam: 0,
+    queryFn: ({pageParam, signal}) => readerSearchPage(owner!, query, searchedBook, pageParam, signal),
+    getNextPageParam: last => last.nextOffset ?? undefined,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const groups = groupSearchHits([...local, ...(labels?.hits ?? []), ...(results.data?.pages.flatMap(page => page.hits) ?? [])]);
+  const waiting = !!trimmed && (!query || results.isFetching && !results.isFetchingNextPage || !!labels?.pending);
+
+  return <div className="reader-search-tools">
+    <form role="search" className="reader-search-form" onSubmit={event => {
+      event.preventDefault();
+      setSubmitted(trimmed);
+      if (query && results.isError) void results.refetch();
+    }}>
+      <label htmlFor={field}>Search reader</label>
+      <div>
+        <input id={field} type="search" autoFocus value={input} maxLength={SEARCH_QUERY_LIMIT}
+          placeholder="Words, labels or TeX" onChange={event => setInput(event.target.value)}/>
+        <button type="submit" className="reader-control" disabled={!trimmed}>Search</button>
+      </div>
+    </form>
+    <div className="reader-search-scopes" role="group" aria-label="Search scope">
+      <button type="button" className="reader-control" aria-pressed={scope === 'book'} onClick={() => setScope('book')}>This book</button>
+      <button type="button" className="reader-control" aria-pressed={scope === 'library'} onClick={() => setScope('library')}>Library</button>
+    </div>
+    {waiting && !!owner && <p className="reader-support" role="status">Searching…</p>}
+    {trimmed && !owner && <p className="reader-support" role="status">Sign in to search your books.</p>}
+    {query && results.isError && <p className="reader-support" role="status">Search could not finish. Submit the search to try again.</p>}
+    {query && labels?.partial && <p className="reader-support" role="status">Some books could not be checked for labels.</p>}
+    {query && !waiting && results.isSuccess && !groups.length && <p className="reader-support" role="status">No matches.</p>}
+    <div className="reader-search-results">
+      {groups.map(group => <section key={group.key}>
+        {scope === 'library' && <p>{group.bookTitle}</p>}
+        <h3>{group.sectionTitle}</h3>
+        <ul>{group.hits.map(hit => <li key={hit.kind + ':' + hit.id}>
+          <button type="button" onClick={() => onVisit(hit, query)}>
+            <span className="reader-search-source">{resultSource(hit)}</span>
+            <span dir="auto"><SearchText value={hit.snippet} query={query} quote={hit.quote}/></span>
+          </button>
+        </li>)}</ul>
+      </section>)}
+    </div>
+    {results.hasNextPage && <button type="button" className="reader-control"
+      onClick={() => {void results.fetchNextPage();}} disabled={results.isFetching}>
+      {results.isFetchingNextPage ? 'Loading more…' : 'More results'}
+    </button>}
+  </div>;
+}

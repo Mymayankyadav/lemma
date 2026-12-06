@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs';
 import type {BrowserContext, Page, Route} from '@playwright/test';
+import type {ReaderMark} from '../../../src/data/reader';
 import {parseReaderDocument, type ReaderSection} from '../../../src/reader/doc';
 
 const latex = readFileSync(new URL('../../fixtures/reader/reading-view.tex', import.meta.url), 'utf8');
@@ -14,6 +15,12 @@ const byLayer = (section: string, layer: string) => section + ':' + layer;
 type Row = {
   id: string; source_id: string; section_id: string; layer: string; version: number;
   anchor?: {exact: string; page?: number} | null; status?: string; seconds_read?: number;
+};
+type SearchCall = {p_query: string; p_book: string | null; p_offset: number; p_limit: number};
+type ProposalRow = {
+  id: string; user_id: string; project_id: string; kind: string; status: string; origin: string;
+  payload: {front: string; back: string; type: string; kind: string; source?: string};
+  reason: string; created_at: string; session_id: string | null; withdrawn_at: string | null;
 };
 
 function bookRows(sections: ReaderSection[]) {
@@ -39,20 +46,51 @@ function bookRows(sections: ReaderSection[]) {
   return rows;
 }
 
-export async function readerFixture({localFigureAnchor = false}: {localFigureAnchor?: boolean} = {}) {
-  const parsed = await article;
+export async function readerFixture({localFigureAnchor = false, textbookTools = false}: {
+  localFigureAnchor?: boolean; textbookTools?: boolean;
+} = {}) {
+  const sourceTex = textbookTools ? latex.replace('\\begin{proof}',
+    'Compare equation \\eqref{eq:winding} and \\autoref{fig:loops}.\n\n\\begin{proof}') : latex;
+  const parsed = await (textbookTools ? parseReaderDocument(new File([sourceTex], 'reading-view.tex')) : article);
   const sections = bookRows(parsed.sections);
   const winding = sections.find(row => row.anchor === 'sec:winding')!;
   const example = sections.find(row => row.title === 'Reading the example')!;
   const cauchy = sections.find(row => row.anchor === 'sec:cauchy')!;
   const pdfSection = {
     ...winding, source_id: sourceId.pdf, id: uuid(50), parent_id: null, ord: 1, label: '2', anchor: 'compactness',
-    title: 'Compactness', body: '', page_from: 2, page_to: 3, minutes: {original: 1, explained: 1, crash: 1},
+    title: 'Compactness', body: textbookTools ? 'A compact set admits a finite subcover.' : '',
+    page_from: 2, page_to: 3, minutes: {original: 1, explained: 1, crash: 1},
   };
   const positions = new Map<string, Row>([[sourceId.latex, {
     id: uuid(60), source_id: sourceId.latex, section_id: winding.id, layer: 'original', anchor: null, version: 1,
   }]]);
   const progress = new Map<string, Row>();
+  if (textbookTools) {
+    const states = [
+      {section_id: cauchy.id, layer: 'original', status: 'done', seconds_read: 95},
+      {section_id: winding.id, layer: 'original', status: 'reading', seconds_read: 15},
+      {section_id: winding.id, layer: 'explained', status: 'skimmed', seconds_read: 18},
+      {section_id: winding.id, layer: 'crash', status: 'skipped', seconds_read: 0},
+    ];
+    states.forEach((state, i) => progress.set(byLayer(state.section_id, state.layer), {
+      ...state, id: uuid(170 + i), source_id: sourceId.latex, version: 1,
+    }));
+  }
+  const marks = new Map<string, ReaderMark>();
+  const searches: SearchCall[] = [];
+  const proposals = new Map<string, ProposalRow>();
+  const searchRows = [
+    {
+      hit_id: 'section:' + cauchy.id, book_id: sourceId.latex, book_title: 'Complex Analysis', section_id: cauchy.id,
+      section_title: cauchy.title, layer: 'original', kind: 'section', anchor: null, page: null,
+      snippet: 'Its integral around a closed curve in the disk vanishes.', quote: 'closed curve in the disk', excerpt: null, rank: 10,
+    },
+    {
+      hit_id: 'page:' + sourceId.pdf + ':2', book_id: sourceId.pdf, book_title: 'Topology notes', section_id: pdfSection.id,
+      section_title: pdfSection.title, layer: 'original', kind: 'page', anchor: null, page: 2,
+      snippet: 'A compact set admits a finite subcover.', quote: 'finite subcover', excerpt: null, rank: 8,
+    },
+  ];
   const positionHistory = new Map<string, string>();
   let commandCount = 0;
   const receipts = new Map<string, unknown>();
@@ -116,7 +154,7 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
           (format === 'latex' ? '/reading-view.tex' : '/sample.pdf') + '?token=fixture'}});
       }
       return route.fulfill(format === 'latex'
-        ? {body: latex, contentType: 'application/x-tex', headers: {'access-control-allow-origin': '*'}}
+        ? {body: sourceTex, contentType: 'application/x-tex', headers: {'access-control-allow-origin': '*'}}
         : {body: pdf, contentType: 'application/pdf', headers: {'access-control-allow-origin': '*'}});
     });
     await page.route('**/rest/v1/**', async route => {
@@ -127,25 +165,51 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
       const source = eq('source_id') ?? eq('id') ?? sourceId.latex;
       const isPdf = source === sourceId.pdf;
       const sectionId = eq('section_id');
+      const receiptFor = (operationId: string, id: string, version: number) => {
+        const receipt = {status: 'ok', operationId, actionNo: ++commandCount, changed: [{id, version}]};
+        receipts.set(operationId, receipt);
+        return route.fulfill({json: receipt});
+      };
+      const conflict = (operationId: string, version: number) => route.fulfill({
+        json: {status: 'conflict', operationId, changed: [], actionNo: null, conflict: {currentVersion: version}},
+      });
       if (path === 'rpc/reader_command') {
         const {p} = request.postDataJSON();
         const existing = receipts.get(p.operationId);
         if (existing) return route.fulfill({json: existing});
+        if (p.resource === 'reader_marks') {
+          const id = p.target.id ?? uuid(300 + commandCount);
+          const previous = marks.get(id);
+          const version = previous?.version ?? 0;
+          if (p.expectedVersion !== version) return conflict(p.operationId, version);
+          if (p.operation === 'delete') marks.delete(id);
+          else marks.set(id, {colour: null, note: null, ...previous, ...p.patch, id, source_id: p.target.source_id, version: version + 1});
+          return receiptFor(p.operationId, id, version + 1);
+        }
         const isPosition = p.resource === 'reader_positions';
         if (!isPosition && p.resource !== 'reader_progress') return route.fulfill({status: 400, json: {message: 'Unexpected fixture command'}});
         const key = isPosition ? p.target.source_id : byLayer(p.target.section_id, p.target.layer);
         const store = isPosition ? positions : progress;
         const prior = store.get(key);
         const version = prior?.version ?? 0;
-        if (p.expectedVersion !== version) return route.fulfill({
-          json: {status: 'conflict', operationId: p.operationId, changed: [], actionNo: null, conflict: {currentVersion: version}},
-        });
+        if (p.expectedVersion !== version) return conflict(p.operationId, version);
         const row = {...p.target, ...p.patch, id: prior?.id ?? uuid(100 + commandCount), version: version + 1};
         store.set(key, row);
         if (isPosition) positionHistory.set(row.id, new Date().toISOString());
-        const receipt = {status: 'ok', operationId: p.operationId, actionNo: ++commandCount, changed: [{id: row.id, version: row.version}]};
-        receipts.set(p.operationId, receipt);
-        return route.fulfill({json: receipt});
+        return receiptFor(p.operationId, row.id, row.version);
+      }
+      if (path === 'rpc/reader_search') {
+        const call = request.postDataJSON() as SearchCall;
+        searches.push(call);
+        return route.fulfill({json: searchRows.filter(row => (!call.p_book || row.book_id === call.p_book) &&
+          row.quote.toLowerCase() === call.p_query.trim().toLowerCase()).slice(call.p_offset, call.p_offset + call.p_limit)});
+      }
+      if (path === 'proposals' && request.method() === 'POST') {
+        const write = request.postDataJSON() as ProposalRow | ProposalRow[];
+        for (const row of Array.isArray(write) ? write : [write]) {
+          if (!proposals.has(row.id)) proposals.set(row.id, {...row, created_at: at, session_id: null, withdrawn_at: null});
+        }
+        return route.fulfill({status: 201});
       }
       let data: unknown;
       switch (path) {
@@ -155,9 +219,16 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
           break;
         case 'sources': {
           const filename = isPdf ? 'sample.pdf' : 'reading-view.tex';
-          data = [{id: source, filename, storage_path: owner + '/' + filename, outline: [], has_text: !isPdf, projects: {slug: 'logic'}}];
+          data = [{id: source, short: isPdf ? 'Topology' : 'Complex analysis', project_id: projectId,
+            filename, storage_path: owner + '/' + filename, outline: [], has_text: !isPdf || textbookTools, projects: {slug: 'logic'}}];
           break;
         }
+        case 'source_pages':
+          data = textbookTools && isPdf ? [
+            {page: 2, label: '2', body: '2 Compactness\nA compact set admits a finite subcover.'},
+            {page: 3, label: '3', body: 'The next page gives a proof.'},
+          ] : [];
+          break;
         case 'reader_sections':
           data = (isPdf ? [pdfSection] : sections).filter(row => !eq('id') || row.id === eq('id'));
           break;
@@ -176,6 +247,15 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
           data = [...progress.values()].filter(row => row.source_id === source &&
             (!sectionId || row.section_id === sectionId) && (!eq('layer') || row.layer === eq('layer')));
           break;
+        case 'reader_marks':
+          data = [...marks.values()].filter(row => row.source_id === source && (!eq('id') || row.id === eq('id')));
+          break;
+        case 'proposals':
+          data = [...proposals.values()].filter(row => !eq('id') || row.id === eq('id'));
+          break;
+        case 'projects':
+          data = textbookTools ? [{id: projectId, slug: 'logic'}] : [];
+          break;
         case 'action_changes': {
           const row = JSON.parse(eq('row_pk') ?? '{}');
           const activeLayer = url.searchParams.get('actions.undone_by') === 'is.null' &&
@@ -191,7 +271,7 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
     });
   }
 
-  return {ids: sourceId, winding, cauchy, example, pdfSection, originalEquationBlock, positions, progress, install};
+  return {ids: sourceId, winding, cauchy, example, pdfSection, originalEquationBlock, positions, progress, marks, searches, proposals, install};
 }
 
 function fulfillRows(route: Route, data: unknown) {

@@ -1,0 +1,44 @@
+.reader-contents-progress {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  padding: 6px 10px 12px;
+  color: var(--reader-muted);
+  font-size: var(--v7-type-caption);
+}
+.reader-contents-progress progress {
+  flex: 1 0 100%;
+  width: 100%;
+  height: 8px;
+  accent-color: var(--reader-active);
+}
+.reader-tools-contents .reader-contents-link {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.reader-contents-layers {
+  display: grid;
+  gap: 2px 10px;
+  margin: 2px 0 10px;
+  padding-inline: 10px;
+  color: var(--reader-muted);
+  font-size: var(--v7-type-caption);
+}
+.reader-contents-layers > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 8px;
+}
+.reader-contents-layers dd {
+  margin: 0;
+}
+[data-layout="phone"] .reader-contents-layers {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+[data-layout="phone"] .reader-contents-layers > div {
+  display: block;
+}
+.reader-tools-contents li + li {
+  border-block-start: 1px solid var(--reader-rule);
+}

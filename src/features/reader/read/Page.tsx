@@ -9,6 +9,7 @@ import {getMode} from '../../../data/mode';
 import {liveReader, type LiveReadingBook} from '../shared/liveReader';
 import ReaderFrame from './ReaderFrame';
 import ReadingView from './ReadingView';
+import type {ReaderSearchFocus} from '../tools/search';
 
 function Empty({message, onRetry}: {message: string; onRetry?: () => void}) {
   return <div className="reader-empty">
@@ -37,6 +38,7 @@ export default function Page() {
     !book.sections.length ? <Empty message="This book has no reading sections yet."/> :
     <Visit key={location.key} entry={location.key} book={book} index={index} sectionId={sectionId} query={query}
       focus={(location.state as {readerFocus?: 'layer' | 'heading'} | null)?.readerFocus}
+      searchFocus={(location.state as {readerSearch?: ReaderSearchFocus} | null)?.readerSearch}
       bookKey={bookKey} queryClient={queryClient}/>}
   </ReaderFrame>;
 }
@@ -48,16 +50,25 @@ type VisitProps = {
   sectionId: string | undefined;
   query: URLSearchParams;
   focus?: 'layer' | 'heading';
+  searchFocus?: ReaderSearchFocus;
   bookKey: readonly unknown[];
   queryClient: ReturnType<typeof useQueryClient>;
 };
 
-function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClient}: VisitProps) {
+function Visit({book, entry, index, sectionId, query, focus, searchFocus, bookKey, queryClient}: VisitProps) {
   // The navigation entry owns the initial position, even as autosaving updates the book cache.
   const [visit] = useState(() => resolveReadingVisit(index, book.position, sectionId, query,
     window.history.state?.readerVisitedTarget === entry));
   const section = visit.section;
   const loadPdf = useCallback(() => liveReader.pdfUrl(book.id), [book.id]);
+  const loadSection = useCallback(async (id: string) => {
+    const target = index.byId.get(id);
+    if (!target) throw new Error('This reference is no longer in the book.');
+    return queryClient.fetchQuery({
+      queryKey: [...bookKey, 'section', id, book.structureVersion],
+      queryFn: () => liveReader.section(book, target),
+    });
+  }, [book, bookKey, index, queryClient]);
   const content = useQuery({
     queryKey: [...bookKey, 'section', section?.id, book.structureVersion],
     queryFn: () => liveReader.section(book, section!),
@@ -82,6 +93,7 @@ function Visit({book, entry, index, sectionId, query, focus, bookKey, queryClien
   if (!section) return <Empty message="This section is no longer in the book."/>;
   return <ReadingView book={book} index={index} section={section} layer={visit.layer} content={content.data}
     restore={visit.restore} target={visit.anchor} page={visit.page} openPdf={visit.openPdf} focus={focus}
-    loadPdf={loadPdf} error={content.isError && !content.data}
+    searchFocus={searchFocus} mark={query.get('mark') ?? undefined}
+    loadPdf={loadPdf} loadSection={loadSection} error={content.isError && !content.data}
     retry={() => {void content.refetch();}} savePosition={savePosition} saveProgress={saveProgress}/>;
 }

@@ -1,0 +1,63 @@
+import type {ReaderQuoteAnchor} from '../../../data/reader';
+
+export const maxQuoteLength = 500;
+const contextLength = 64;
+
+export const normalizeMarkText = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' ').trim();
+
+/** `from` and `to` are UTF-16 offsets in normalized text. Saved offsets count Unicode characters. */
+export function quoteAnchor(text: string, from: number, to: number, page?: number): ReaderQuoteAnchor {
+  const before = Array.from(text.slice(0, from));
+  const exact = text.slice(from, to);
+  return {
+    exact, prefix: before.slice(-contextLength).join(''),
+    suffix: Array.from(text.slice(to, to + contextLength * 2)).slice(0, contextLength).join(''),
+    start: before.length, end: before.length + Array.from(exact).length,
+    ...(page === undefined ? {} : {page}),
+  };
+}
+
+export type QuoteMatch = {status: 'found'; from: number; to: number} | {status: 'missing' | 'ambiguous' | 'location'};
+
+function matchingContext(actual: string, saved: string, backwards: boolean) {
+  if (!saved) return 0;
+  let matched = 0;
+  while (matched < Math.min(actual.length, saved.length)) {
+    const actualIndex = backwards ? actual.length - 1 - matched : matched;
+    const savedIndex = backwards ? saved.length - 1 - matched : matched;
+    if (actual[actualIndex] !== saved[savedIndex]) break;
+    matched++;
+  }
+  return matched;
+}
+
+/** Match the quote first. Offsets only distinguish exact ties when the saved context still agrees. */
+export function findMarkQuote(text: string, anchor: ReaderQuoteAnchor): QuoteMatch {
+  const exact = normalizeMarkText(anchor.exact);
+  if (!exact) return {status: 'location'};
+  const prefix = normalizeMarkText(anchor.prefix), suffix = normalizeMarkText(anchor.suffix);
+  let best = -1, bestScore = -1, ties = 0, atSavedOffset = -1;
+  for (let at = text.indexOf(exact); at !== -1; at = text.indexOf(exact, at + 1)) {
+    const after = at + exact.length;
+    const beforeText = text.slice(Math.max(0, at - prefix.length - 1), at).trimEnd();
+    const afterText = text.slice(after, after + suffix.length + 1).trimStart();
+    const score = matchingContext(beforeText, prefix, true) + matchingContext(afterText, suffix, false);
+    if (score < bestScore) continue;
+    if (score > bestScore) {
+      best = at;
+      bestScore = score;
+      ties = 0;
+      atSavedOffset = -1;
+    }
+    ties++;
+    // Compare the recorded code point offset only once a candidate matches all its context.
+    if (score > 0 && score === prefix.length + suffix.length && anchor.start !== undefined &&
+        at >= anchor.start && at <= anchor.start * 2 && Array.from(text.slice(0, at)).length === anchor.start) {
+      atSavedOffset = at;
+    }
+  }
+  if (!ties) return {status: 'missing'};
+  if (ties > 1 && atSavedOffset < 0) return {status: 'ambiguous'};
+  const from = ties > 1 ? atSavedOffset : best;
+  return {status: 'found', from, to: from + exact.length};
+}

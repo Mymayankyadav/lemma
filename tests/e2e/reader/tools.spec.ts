@@ -1,0 +1,169 @@
+import {readFile} from 'node:fs/promises';
+import {expect, test, type Locator, type Page} from '@playwright/test';
+import {readerFixture, readerUrl} from './fixture';
+
+const reading = (page: Page) => page.getByRole('region', {name: /The winding number|Cauchy's theorem|Compactness/});
+const selectedQuote = 'Each small change in angle adds to the count.';
+const noteText = 'Review how the change in angle builds the winding number.';
+
+async function selectQuote(page: Page) {
+  const paragraph = reading(page).locator('.reader-paragraph').filter({hasText: selectedQuote});
+  const selection = await paragraph.evaluate((element, exact) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const start = node.textContent?.indexOf(exact) ?? -1;
+      if (start < 0) continue;
+      const range = new Range();
+      range.setStart(node, start);
+      range.setEnd(node, start + exact.length);
+      const selected = window.getSelection()!;
+      selected.removeAllRanges();
+      selected.addRange(range);
+      return selected.toString();
+    }
+    return null;
+  }, selectedQuote);
+  expect(selection).toBe(selectedQuote);
+}
+
+const layouts = [
+  {name: 'phone', viewport: {width: 390, height: 844}, touch: true},
+  {name: 'wide', viewport: {width: 1366, height: 900}, touch: false},
+] as const;
+
+for (const layout of layouts) test.describe(layout.name, () => {
+  test.use({viewport: layout.viewport, hasTouch: layout.touch, serviceWorkers: 'block', deviceScaleFactor: 1});
+  const press = (control: Locator) => layout.touch ? control.tap() : control.click();
+
+  async function openBook(page: Page) {
+    const fixture = await readerFixture({textbookTools: true});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id));
+    await expect(reading(page).getByText(/The integral measures the accumulated change of angle/)).toBeVisible();
+    await expect(page.locator('.reader-view')).toHaveAttribute('data-layout', layout.name);
+    return fixture;
+  }
+
+  async function openSearch(page: Page, term: string, library = false) {
+    await press(page.getByRole('button', {name: 'Search book', exact: true}));
+    const search = page.getByRole('dialog', {name: 'Search book'});
+    if (library) await press(search.getByRole('button', {name: 'Library', exact: true}));
+    await search.getByRole('searchbox', {name: 'Search reader'}).fill(term);
+    await press(search.getByRole('button', {name: 'Search', exact: true}));
+    return search;
+  }
+
+  test('jumps to a formula label and highlights book and library matches in the reading view', async ({page}) => {
+    const fixture = await openBook(page);
+
+    const labelSearch = await openSearch(page, '(1.1)');
+    await press(labelSearch.getByRole('button', {name: /\(1\.1\)/}));
+    await expect.poll(() => new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('anchor')).toBe(fixture.originalEquationBlock);
+    await expect(reading(page).locator('[data-reader-search-match]')).toContainText('(1.1)');
+
+    const bookSearch = await openSearch(page, 'closed curve in the disk');
+    await expect(bookSearch.getByText("Cauchy's theorem", {exact: true})).toBeVisible();
+    await press(bookSearch.getByRole('button', {name: /closed curve in the disk/}));
+    await expect(page.getByRole('heading', {level: 1, name: "Cauchy's theorem"})).toBeVisible();
+    await expect(reading(page).locator('[data-reader-search-match]')).toContainText('closed curve in the disk');
+    expect(fixture.searches).toContainEqual(expect.objectContaining({p_book: fixture.ids.latex, p_query: 'closed curve in the disk'}));
+
+    const library = await openSearch(page, 'finite subcover', true);
+    await expect(library.getByText('Topology notes', {exact: true})).toBeVisible();
+    await press(library.getByRole('button', {name: /finite subcover/}));
+    await expect(page).toHaveURL(new RegExp('/read/' + fixture.ids.pdf + '/' + fixture.pdfSection.id + '.*page=2'));
+    if (layout.touch) await press(page.getByRole('button', {name: 'Close original page'}));
+    await expect(page.locator('[data-reader-search-match]')).toContainText(/finite\s*subcover/);
+    expect(fixture.searches).toContainEqual(expect.objectContaining({p_book: null, p_query: 'finite subcover'}));
+  });
+
+  test('shows layer estimates and progress and peeks at a theorem, equation, and figure in place', async ({page}) => {
+    await openBook(page);
+    if (layout.touch) await press(page.getByRole('button', {name: 'Contents'}));
+    const contents = page.getByRole('navigation', {name: 'Book contents'});
+    const current = contents.getByRole('link', {name: /The winding number/});
+    await expect(current).toHaveAttribute('aria-current', 'location');
+    const row = current.locator('..');
+    await expect(row.locator('dt')).toHaveText(['Original', 'Explained', 'Crash']);
+    await expect(row.locator('dd')).toHaveText([/\d+ min · Reading/, /\d+ min · Skimmed/, /\d+ min · Skipped/]);
+    await expect(contents.getByRole('link', {name: /Cauchy's theorem/}).locator('..').locator('dd').first()).toContainText('Done');
+    await expect(contents.getByRole('progressbar', {name: 'Original progress'})).toHaveAttribute('value', /^[1-9]\d?$/);
+    if (layout.touch) await press(page.getByRole('button', {name: 'Close contents'}));
+
+    const peek = page.getByRole(layout.touch ? 'dialog' : 'complementary', {name: 'Reference peek'});
+    const originalUrl = page.url();
+    const theorem = reading(page).getByRole('link', {name: 'Theorem 1.1', exact: true});
+    await press(theorem);
+    await expect(peek.getByText(/If a function is holomorphic on a disk/)).toBeVisible();
+    await expect(page).toHaveURL(originalUrl);
+    await page.keyboard.press('Escape');
+    await expect(peek).toHaveCount(0);
+    await expect(theorem).toBeFocused();
+
+    await press(reading(page).getByRole('link', {name: '(1.1)', exact: true}));
+    await expect(peek.locator('.reader-equation-number')).toHaveText('(1.1)');
+    await expect(peek.locator('.katex-mathml math')).toBeAttached();
+    await expect(page).toHaveURL(originalUrl);
+    await press(peek.getByRole('button', {name: 'Close reference peek'}));
+
+    await press(reading(page).getByRole('link', {name: /^Figure \d+(\.\d+)*$/}));
+    await expect(peek.getByText(/Moving the origin between the loops/)).toBeVisible();
+    await expect(peek.getByRole('img', {name: 'The winding number'})).toBeVisible();
+    await expect(page).toHaveURL(originalUrl);
+  });
+
+  test('persists highlighted text, a bookmark and a note, then opens the highlight as a card proposal', async ({page}) => {
+    const fixture = await openBook(page);
+    await press(page.getByRole('group', {name: 'Reading layer'}).getByRole('button', {name: 'Explained'}));
+    await expect(reading(page).getByText(selectedQuote, {exact: false})).toBeVisible();
+
+    const selected = reading(page).getByRole('group', {name: 'Mark selected text'});
+    await selectQuote(page);
+    const highlight = selected.getByRole('button', {name: 'Highlight blue', exact: true});
+    await expect(highlight).toBeEnabled();
+    await press(highlight);
+    await expect.poll(() => [...fixture.marks.values()].find(row => row.kind === 'highlight')).toMatchObject({
+      section_id: fixture.winding.id, layer: 'explained', colour: 'blue', anchor: {exact: selectedQuote},
+    });
+    await expect.poll(() => page.evaluate(() => CSS.highlights.get('reader-mark-blue')?.size ?? 0)).toBeGreaterThan(0);
+
+    await selectQuote(page);
+    await press(selected.getByRole('button', {name: 'Bookmark', exact: true}));
+    await expect.poll(() => [...fixture.marks.values()].find(row => row.kind === 'bookmark')).toMatchObject({
+      section_id: fixture.winding.id, layer: 'explained', anchor: {exact: selectedQuote},
+    });
+    await expect(reading(page).getByText('Bookmark saved.', {exact: true})).toBeVisible();
+
+    await selectQuote(page);
+    await press(selected.getByRole('button', {name: 'Add note', exact: true}));
+    const note = page.getByRole('dialog', {name: 'Add note'});
+    await note.getByRole('textbox', {name: 'Note', exact: true}).fill(noteText);
+    await press(note.getByRole('button', {name: 'Save note', exact: true}));
+    await expect.poll(() => [...fixture.marks.values()].find(row => row.kind === 'note')).toMatchObject({
+      section_id: fixture.winding.id, layer: 'explained', anchor: {exact: selectedQuote}, note: noteText,
+    });
+    await expect(note).toHaveCount(0);
+
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => CSS.highlights.get('reader-mark-blue')?.size ?? 0)).toBeGreaterThan(0);
+    await press(page.getByRole('button', {name: 'Marks', exact: true}));
+    const marks = page.getByRole('dialog', {name: 'Marks'});
+    await expect(marks.getByText(noteText, {exact: true})).toBeVisible();
+    const exported = page.waitForEvent('download');
+    await press(marks.getByRole('button', {name: 'Export Markdown', exact: true}));
+    const markdown = await readFile((await (await exported).path())!, 'utf8');
+    expect(markdown).toContain(noteText);
+    expect(markdown).toContain(selectedQuote);
+
+    await marks.getByLabel('Mark kind').selectOption('highlight');
+    await marks.getByLabel('Mark colour').selectOption('blue');
+    await expect(marks.getByText(noteText, {exact: true})).toHaveCount(0);
+    await press(marks.getByRole('button', {name: 'Make a card', exact: true}));
+    await expect.poll(() => [...fixture.proposals.values()][0]).toMatchObject({
+      kind: 'card', status: 'pending', payload: {back: expect.stringContaining(selectedQuote), type: 'basic'},
+    });
+    const proposal = [...fixture.proposals.values()][0];
+    await expect(page).toHaveURL(new RegExp('/proposals\\?tab=cards&card=' + proposal.id));
+    await expect(page.getByRole('article', {name: /Proposed card/})).toContainText(selectedQuote);
+  });
+});

@@ -1,0 +1,149 @@
+import type {SectionContent} from '../shared/readingContent';
+import type {ReaderBook, ReadingLayer, ReadingTarget} from '../shared/readingModel';
+
+export const SEARCH_QUERY_LIMIT = 240;
+export const SEARCH_PAGE_SIZE = 30;
+export type SearchKind = 'label' | 'section' | 'layer' | 'page' | 'answer';
+export type ReaderSearchHit = ReadingTarget & {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  sectionTitle: string;
+  layer: ReadingLayer;
+  kind: SearchKind;
+  snippet: string;
+  excerpt?: string;
+  quote?: string;
+  rank: number;
+};
+
+export type ReaderSearchFocus = {hit: ReaderSearchHit; query: string};
+export type SearchSpan = {start: number; end: number};
+
+function unwrappedTex(query: string) {
+  const trimmed = query.trim();
+  if ((trimmed.startsWith('\\(') && trimmed.endsWith('\\)')) ||
+      (trimmed.startsWith('\\[') && trimmed.endsWith('\\]'))) return trimmed.slice(2, -2);
+  return trimmed;
+}
+
+export function normalizeSearchTex(query: string) {
+  return unwrappedTex(query).replace(/[\s{}$]+/gu, '');
+}
+
+export function isSearchTex(query: string) {
+  return /[\\^_={}+$*/<>]/u.test(query);
+}
+
+function normalizedLabel(value: string) {
+  const label = value.normalize('NFC').trim().replace(/^#/, '').replace(/\s+/gu, ' ').toLowerCase();
+  const equation = /^(?:equation\s+|eq\.?\s+)?\(\s*([\p{L}\p{N}.]+)\s*\)$/u.exec(label) ??
+    /^(?:equation|eq\.?)\s+([\p{L}\p{N}.]+)$/u.exec(label);
+  if (equation) return '(' + equation[1] + ')';
+  return label.replace(/^fig\.?\s+/u, 'figure ').replace(/^§\s*/u, '§');
+}
+
+export function isReaderLabelQuery(query: string) {
+  const label = normalizedLabel(query);
+  return /^(?:\([\p{L}\p{N}.]+\)|(?:[\p{L}][\p{L} .-]*\s+|§)[\p{L}]?\d+(?:\.\d+)*[\p{L}]?|[\p{L}][\w-]*:[\p{L}\p{N}_./:-]+)$/u.test(label);
+}
+
+export function labelTarget(names: ReadonlyMap<string, ReadingTarget>, query: string) {
+  const key = normalizedLabel(query);
+  if (!key) return;
+  const exact = names.get(query.trim().replace(/^#/, ''));
+  if (exact) return exact;
+  for (const [label, target] of names) {
+    if (normalizedLabel(label) === key) return target;
+  }
+}
+
+export function localSearchLabels(book: ReaderBook, sectionId: string, content: SectionContent | undefined, query: string) {
+  if (!content) return [];
+  const layers = [
+    ['original', content.original.localReferences ?? content.references],
+    ['explained', content.explained?.localReferences],
+    ['crash', content.crash?.localReferences],
+  ] as const;
+  const hits: ReaderSearchHit[] = [];
+  for (const [layer, references] of layers) {
+    const target = (references && labelTarget(references.names, query)) ??
+      (layer === 'original' ? labelTarget(content.references.names, query) : undefined);
+    const section = book.sections.find(row => row.id === target?.sectionId);
+    if (!target || !section) continue;
+    const isPersistedAlias = !target.anchor && [section.title, section.anchor].every(value =>
+      !value || normalizedLabel(value) !== normalizedLabel(query));
+    if (isPersistedAlias && !isReaderLabelQuery(query)) continue;
+    hits.push({
+      ...target,
+      id: ['label', section.id, layer, target.anchor ?? ''].join(':'),
+      bookId: book.id, bookTitle: book.title, sectionTitle: section.title,
+      layer, kind: 'label', snippet: query, quote: query, rank: section.id === sectionId ? 120 : 119,
+    });
+  }
+  return hits;
+}
+
+export function rankedSearchHits(hits: readonly ReaderSearchHit[]) {
+  const unique = new Map<string, ReaderSearchHit>();
+  const targets = new Set<string>();
+  for (const hit of [...hits].sort((a, b) => b.rank - a.rank)) {
+    const id = JSON.stringify([hit.bookId, hit.kind, hit.id]);
+    const label = JSON.stringify([hit.bookId, hit.sectionId, hit.layer]);
+    if (unique.has(id) || (hit.kind === 'label' && targets.has(label))) continue;
+    if (hit.kind === 'label') targets.add(label);
+    unique.set(id, hit);
+  }
+  return [...unique.values()];
+}
+
+export function groupSearchHits(hits: readonly ReaderSearchHit[]) {
+  const sections = new Map<string, {key: string; bookTitle: string; sectionTitle: string; hits: ReaderSearchHit[]}>();
+  for (const hit of rankedSearchHits(hits)) {
+    const key = JSON.stringify([hit.bookId, hit.sectionId]);
+    let group = sections.get(key);
+    if (!group) {
+      group = {key, bookTitle: hit.bookTitle, sectionTitle: hit.sectionTitle, hits: []};
+      sections.set(key, group);
+    }
+    group.hits.push(hit);
+  }
+  return [...sections.values()];
+}
+
+function mappedSearchText(value: string, tex: boolean) {
+  let normalized = '';
+  const source: SearchSpan[] = [];
+  let offset = 0;
+  for (const char of value) {
+    const end = offset + char.length;
+    const space = /\s/u.test(char);
+    if (tex && (space || /[{}$]/u.test(char))) {
+      offset = end;
+      continue;
+    }
+    if (space && normalized.endsWith(' ')) {
+      source[source.length - 1].end = end;
+    } else {
+      const part = tex ? char : space ? ' ' : char.toLowerCase();
+      normalized += part;
+      for (let unit = 0; unit < part.length; unit++) source.push({start: offset, end});
+    }
+    offset = end;
+  }
+  return {normalized, source};
+}
+
+export function searchSpans(value: string, query: string, quote?: string, tex = isSearchTex(query)): SearchSpan[] {
+  const {normalized, source} = mappedSearchText(value, tex);
+  for (const term of new Set([query, quote ?? ''])) {
+    const needle = tex ? normalizeSearchTex(term) : term.trim().replace(/\s+/gu, ' ').toLowerCase();
+    if (!needle) continue;
+    const matches: SearchSpan[] = [];
+    for (let start = normalized.indexOf(needle); start >= 0; start = normalized.indexOf(needle, start + needle.length)) {
+      matches.push({start: source[start].start, end: source[start + needle.length - 1].end});
+    }
+    if (matches.length) return matches;
+  }
+  return [];
+}

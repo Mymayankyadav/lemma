@@ -1,0 +1,7 @@
+/* Keep the reading rhythm when tool-owned selection surfaces group the blocks. */
+.reader-section > [data-reader-mark-layer],
+.reader-original-body > [data-reader-mark-layer] {
+  display: grid;
+  gap: var(--v7-space-3);
+  min-width: 0;
+}

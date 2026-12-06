@@ -1,0 +1,169 @@
+-- OS-L34: search only the signed-in owner's active books.
+create function public.reader_search(
+  p_query text,
+  p_book uuid default null,
+  p_offset integer default 0,
+  p_limit integer default 31
+)
+returns table (
+  hit_id text,
+  book_id uuid,
+  book_title text,
+  section_id uuid,
+  section_title text,
+  layer text,
+  kind text,
+  anchor text,
+  page integer,
+  snippet text,
+  excerpt text,
+  quote text,
+  rank real
+)
+language sql stable security invoker set search_path = '' as $search$
+  with input as (
+    select auth.uid() as owner, btrim(p_query) as term
+    where char_length(btrim(p_query)) between 1 and 240 and auth.uid() is not null
+  ), terms as (
+    select owner, term, lower(regexp_replace(term, '[[:space:]]+', ' ', 'g')) as folded,
+      plainto_tsquery('english'::regconfig, term) as words,
+      case when term ~ '[\\^_={}+$*/<>]' then
+        regexp_replace(
+          case when (left(term, 2) = chr(92) || '(' and right(term, 2) = chr(92) || ')')
+                 or (left(term, 2) = chr(92) || '[' and right(term, 2) = chr(92) || ']')
+            then substr(term, 3, char_length(term) - 4) else term end,
+          '[[:space:]{}$]+', '', 'g'
+        )
+      end as tex
+    from input
+  ), patterns as (
+    -- Build literal patterns, with optional grouping/spacing only for TeX.
+    select terms.*, (
+      select string_agg(
+        case when ch = ' ' and terms.tex is null then '[[:space:]]+'
+          when strpos(chr(92) || '.$^|?*+()[]{}', ch) > 0 then chr(92) || ch
+          else ch end,
+        case when terms.tex is null then '' else '[[:space:]{}$]*' end
+        order by ord
+      )
+      from regexp_split_to_table(coalesce(terms.tex, terms.folded), '') with ordinality as chars(ch, ord)
+      where ch <> ''
+    ) as literal_pattern
+    from terms
+  ), sections as materialized (
+    select s.*, b.title as book_title
+    from input i
+    join public.reader_sections s on s.user_id = i.owner and s.active
+    join public.sources b on b.user_id = i.owner and b.id = s.source_id
+    where p_book is null or s.source_id = p_book
+  ), books as (
+    select distinct user_id, source_id, book_title from sections
+  ), labels as (
+    select s.id::text as hit_id, s.source_id as book_id, s.book_title,
+      s.id as section_id, s.title as section_title, 'original'::text as layer, 'label'::text as kind,
+      null::text as anchor, null::integer as page, coalesce(names.printed, s.title) as body,
+      null::tsvector as vector, s.ord, 100::real as rank, true as literal
+    from sections s
+    cross join terms t
+    cross join lateral (
+      select case when nullif(btrim(s.label), '') is null then null
+        when s.kind = 'equation' then '(' || btrim(s.label, ' ()') || ')'
+        when lower(s.label) like lower(s.kind) || ' %' then s.label
+        else initcap(s.kind) || ' ' || btrim(s.label) end
+    ) names(printed)
+    where regexp_replace(t.folded, '^#', '') in (
+      lower(s.label),
+      lower(s.anchor),
+      lower(names.printed),
+      case when s.kind = 'equation' then 'equation ' || lower(btrim(s.label, ' ()')) end,
+      case when s.kind = 'equation' then 'equation ' || lower(names.printed) end,
+      case when s.kind in ('section', 'subsection') then '§' || lower(btrim(s.label, '§ ')) end,
+      case when s.kind in ('section', 'subsection') then '§ ' || lower(btrim(s.label, '§ ')) end
+    )
+  ), documents(hit_id, book_id, book_title, section_id, section_title, layer, kind, anchor, page, body, vector, ord, weight) as (
+    select s.id::text, s.source_id, s.book_title, s.id, s.title, 'original', 'section', null::text,
+      null::integer, s.title || E'\n' || s.body, to_tsvector('english'::regconfig, s.title) || s.tsv, s.ord, 4
+    from sections s
+    union all
+    select l.id::text, s.source_id, s.book_title, s.id, s.title, l.layer, 'layer', null,
+      null, l.body, l.tsv, s.ord, 3
+    from sections s
+    join public.reader_layers l on l.user_id = s.user_id and l.source_id = s.source_id
+      and l.section_id = s.id and not l.cleared
+    union all
+    select a.id::text, s.source_id, s.book_title, s.id, s.title, a.layer, 'answer', null,
+      null, a.answer, a.tsv, s.ord, 1
+    from sections s
+    join public.reader_turns a on a.user_id = s.user_id and a.source_id = s.source_id
+      and a.section_id = s.id and a.state = 'answered'
+    union all
+    select p.page::text, b.source_id, b.book_title, null, null, 'original', 'page', null,
+      p.page, p.body, p.tsv, null, 2
+    from books b
+    join public.source_pages p on p.user_id = b.user_id and p.source_id = b.source_id
+  ), matched as materialized (
+    select d.*, t.owner, t.words, m.literal
+    from documents d cross join terms t
+    cross join lateral (
+      select case when t.tex is not null then t.tex <> '' and
+          strpos(regexp_replace(d.body, '[[:space:]{}$]+', '', 'g'), t.tex) > 0
+        else strpos(lower(regexp_replace(d.body, '[[:space:]]+', ' ', 'g')), t.folded) > 0
+        end
+    ) m(literal)
+    where m.literal or (t.tex is null and d.vector @@ t.words)
+  ), ranked as (
+    select * from labels
+    union all
+    select m.hit_id, m.book_id, m.book_title, coalesce(m.section_id, s.id), coalesce(m.section_title, s.title), m.layer,
+      m.kind, m.anchor, m.page, m.body, m.vector, coalesce(m.ord, s.ord),
+      (case when m.literal then 60 else 30 end + m.weight + least(5, 5 * ts_rank_cd(m.vector, m.words)))::real, m.literal
+    from matched m
+    left join lateral (
+      select candidate.id, candidate.title, candidate.ord
+      from public.reader_sections candidate
+      where m.kind = 'page' and candidate.user_id = m.owner and candidate.source_id = m.book_id and candidate.active
+      -- A page with no containing section can still be opened in the book.
+      order by (m.page between candidate.page_from and candidate.page_to) desc nulls last,
+        case when m.page between candidate.page_from and candidate.page_to
+          then candidate.page_to - candidate.page_from end asc nulls last,
+        case when m.page between candidate.page_from and candidate.page_to then -candidate.ord end,
+        candidate.ord, candidate.id
+      limit 1
+    ) s on true
+  ), picked as materialized (
+    select * from ranked
+    order by rank desc, book_title, book_id, ord, section_id, kind, hit_id
+    limit least(61, greatest(1, coalesce(p_limit, 31)))
+    offset greatest(0, coalesce(p_offset, 0))
+  ), passages as (
+    select r.*, case when r.kind = 'label' then r.body
+      when r.literal then (regexp_match(r.body, t.literal_pattern, case when t.tex is null then 'i' else '' end))[1]
+      else null end as found,
+      case when not r.literal then ts_headline('english'::regconfig, r.body, t.words,
+        'StartSel=‹, StopSel=›, MinWords=10, MaxWords=24, MaxFragments=1') end as headline
+    from picked r cross join patterns t
+  ), locations as (
+    select p.*, strpos(p.body, p.found) as at from passages p
+  ), snippets as (
+    select p.*, case
+      when p.headline is not null then replace(replace(p.headline, '‹', ''), '›', '')
+      when p.at > 0 then
+        case when p.at > 50 then '…' else '' end ||
+        substr(p.body, greatest(1, p.at - 50), least(400, char_length(p.found) + 110)) ||
+        case when p.at + char_length(p.found) + 60 <= char_length(p.body) then '…' else '' end
+      else left(p.body, 300)
+      end as preview
+    from locations p
+  )
+  select p.hit_id, p.book_id, p.book_title, p.section_id, p.section_title,
+    p.layer, p.kind, p.anchor, p.page,
+    left(regexp_replace(btrim(p.preview), '[[:space:]]+', ' ', 'g'), 400),
+    case when p.kind = 'answer' then p.preview end,
+    left(coalesce(p.found, (regexp_match(p.headline, '‹([^›]+)›'))[1]), 400),
+    p.rank
+  from snippets p
+  order by p.rank desc, p.book_title, p.book_id, p.ord, p.section_id, p.kind, p.hit_id;
+$search$;
+
+revoke all on function public.reader_search(text, uuid, integer, integer) from public, anon, authenticated, service_role;
+grant execute on function public.reader_search(text, uuid, integer, integer) to authenticated;

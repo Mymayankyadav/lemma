@@ -8,15 +8,21 @@ import {
 } from '../shared/readingModel';
 import type {SectionContent, WrittenLayer} from '../shared/readingContent';
 import {ReadingBlocks, ReadingHeading} from './ReadingBlocks';
-import ReaderContents from './ReaderContents';
+import ReaderContents from '../tools/ReaderContents';
 import ReaderDialog from './ReaderDialog';
 import {useReaderLayout} from './ReaderFrame';
 import {useReadingSession} from './useReadingSession';
+import ReaderSearch from '../tools/ReaderSearch';
+import {ReaderSearchPassage, useReaderSearchHighlight} from '../tools/ReaderSearchHighlight';
+import type {ReaderSearchFocus, ReaderSearchHit} from '../tools/search';
+import {MarkToolbar, MarksPanel, useReaderMarks} from '../tools/ReaderMarks';
+import {ReaderReferencePeek, useReaderPeek} from '../tools/ReaderReferencePeek';
+import '../tools/readerToolPlacement.css';
 
 const PdfOriginal = lazy(() => import('./PdfOriginal'));
 const dateFormat = new Intl.DateTimeFormat(undefined, {day: 'numeric', month: 'short', year: 'numeric'});
 
-type Sheet = 'contents' | 'search' | 'bookmark' | 'ask' | 'original';
+type Sheet = 'contents' | 'search' | 'marks' | 'ask' | 'original';
 type Props = {
   book: ReaderBook;
   index: SectionIndex;
@@ -30,7 +36,10 @@ type Props = {
   error: boolean;
   retry: () => void;
   focus?: 'layer' | 'heading';
+  searchFocus?: ReaderSearchFocus;
+  mark?: string;
   loadPdf: () => Promise<string | null>;
+  loadSection: (sectionId: string) => Promise<SectionContent>;
   savePosition: (position: ReadingPosition) => Promise<void>;
   saveProgress: (change: ProgressChange) => Promise<void>;
 };
@@ -84,15 +93,29 @@ export default function ReadingView(props: Props) {
     trackTime: canRead,
     savePosition, saveProgress, reportError: () => setSaveError(true),
   });
+  const marks = useReaderMarks({book, index, section, layer, page, root: session.root, targetMark: props.mark,
+    content, loadSection: props.loadSection});
+  const {peek, open: openReference, close: closeReference} = useReaderPeek({
+    book, section, content, loadSection: props.loadSection,
+  });
+  useReaderSearchHighlight(session.root, props.searchFocus, content);
 
   useLayoutEffect(() => {
     if (props.focus === 'layer') layerRef.current?.focus({preventScroll: true});
-    else if (props.focus === 'heading' && !target) headingRef.current?.focus({preventScroll: true});
-  }, [props.focus, target]);
+    else if (props.focus === 'heading' && !target && !props.searchFocus) headingRef.current?.focus({preventScroll: true});
+  }, [props.focus, props.searchFocus, target]);
 
   function visit(target: ReadingTarget, nextLayer = layer, focus: Props['focus'] = 'heading') {
     session.flush();
     void navigate(sectionPath(book.id, target, nextLayer), {state: {readerFocus: focus}});
+  }
+
+  function visitSearch(hit: ReaderSearchHit, query: string) {
+    session.flush();
+    setSheet(null);
+    void navigate(sectionPath(hit.bookId, hit, hit.layer), {
+      state: {readerFocus: 'heading', readerSearch: {hit, query}},
+    });
   }
 
   useEffect(() => {
@@ -130,10 +153,11 @@ export default function ReadingView(props: Props) {
   }
 
   const original = book.pdf
-    ? <Suspense fallback={<p className="reader-support" role="status">Opening original PDF…</p>}>
+    ? <div data-reader-mark-layer="original" data-reader-mark-pdf=""><Suspense fallback={<p className="reader-support" role="status">Opening original PDF…</p>}>
       <PdfOriginal loadUrl={loadPdf} page={page ?? 1} onPage={changePage}/>
-    </Suspense>
-    : content ? <ReadingBlocks book={book.id} content={content.original} references={content.references} primary={false}/> : null;
+    </Suspense></div>
+    : content ? <div data-reader-mark-layer="original"><ReadingBlocks book={book.id} content={content.original}
+      references={content.references} primary={false} onReference={openReference}/></div> : null;
   const minutes = section.minutes[layer];
   const metadata = [
     section.label && (section.label.startsWith('§') || !/^\d/.test(section.label) ? section.label : '§' + section.label),
@@ -188,7 +212,7 @@ export default function ReadingView(props: Props) {
           aria-haspopup="dialog" onClick={() => setSheet('search')}>
           <Search size={18} aria-hidden="true"/>{wide && <><span>Search book</span><kbd aria-hidden="true">/</kbd></>}
         </button>
-        <button type="button" className="reader-icon reader-bookmark" aria-label="Bookmark" aria-haspopup="dialog" onClick={() => setSheet('bookmark')}>
+        <button type="button" className="reader-icon reader-bookmark" aria-label="Marks" aria-haspopup="dialog" onClick={() => setSheet('marks')}>
           <Bookmark size={18} aria-hidden="true"/>
         </button>
         {!wide && <button type="button" className="reader-icon" aria-label="Contents" aria-haspopup="dialog" onClick={() => setSheet('contents')}>
@@ -206,9 +230,11 @@ export default function ReadingView(props: Props) {
           <header className="reader-section-heading">
             {metadata && <p>{metadata}</p>}
             <h1 id="reader-section-title" tabIndex={-1} ref={headingRef} data-reader-anchor={layer === 'original' ? heading?.id : undefined}>
-              {heading && content && !book.pdf ? <ReadingHeading book={book.id} content={content.original} references={content.references}/> : section.title}
+              {heading && content && !book.pdf ? <ReadingHeading book={book.id} content={content.original}
+                references={content.references} onReference={openReference}/> : section.title}
             </h1>
           </header>
+          {content && !error && <MarkToolbar marks={marks} onOpenMarks={() => setSheet('marks')}/>}
           {saveError && <p className="reader-support" role="status">Reading progress could not sync yet.</p>}
           {error ? <div className="reader-message">
             <p role="status">This section could not be opened.</p>
@@ -218,27 +244,32 @@ export default function ReadingView(props: Props) {
             {inlinePdf ? (sheet === 'original' ? null : original) : !hasOriginalText && <p className="reader-support">
               {book.pdf ? 'The original page is in the side panel.' : 'This section has no original text.'}
             </p>}
-            <ReadingBlocks book={book.id} content={content.original} references={content.references} omitHeading/>
+            <div data-reader-mark-layer="original"><ReadingBlocks book={book.id} content={content.original}
+              references={content.references} omitHeading onReference={openReference}/></div>
           </> : written ? <>
             <div className="reader-written-meta"><Attribution written={written}/>
               <button type="button" className="reader-text-button" onClick={openOriginal}>Show original</button>
             </div>
             {written.stale && <p className="reader-support">The original changed after this layer was written.</p>}
-            <ReadingBlocks book={book.id} content={written} references={content.references} layer={layer}/>
+            <div data-reader-mark-layer={layer}><ReadingBlocks book={book.id} content={written}
+              references={content.references} layer={layer} onReference={openReference}/></div>
             <CitationList book={book} written={written}/>
           </> : <div className="reader-message">
             <p>{LAYER_TITLE[layer]} hasn’t been written for this section yet.</p>
             <button type="button" className="reader-control" onClick={ask} aria-haspopup="dialog">Ask Claude</button>
           </div>}
+          <ReaderSearchPassage focus={props.searchFocus}/>
           {!wide && travel}
         </article>
       </div>
-      {wide && <aside className="reader-original-pane" aria-labelledby="reader-original-title">
+      {wide && (peek ? <ReaderReferencePeek book={book.id} peek={peek} close={closeReference} wide/> : <aside className="reader-original-pane" aria-labelledby="reader-original-title">
         <h2 id="reader-original-title" tabIndex={-1}>{book.pdf ? 'Original page' : 'Original'}</h2>
         <div className="reader-original-body">{original}</div>
-      </aside>}
+      </aside>)}
       {wide && travel}
     </div>
+
+    {!wide && peek && <ReaderReferencePeek book={book.id} peek={peek} close={closeReference} wide={false}/>}
 
     {!wide && <footer className="reader-askbar">
       <button type="button" className="reader-ask-prompt" onClick={ask} aria-haspopup="dialog">
@@ -249,10 +280,12 @@ export default function ReadingView(props: Props) {
       </button>
     </footer>}
 
-    {sheet && <ReaderDialog title={{contents: 'Contents', search: 'Search book', bookmark: 'Bookmark', ask: 'Ask Claude', original: 'Original page'}[sheet]}
+    {sheet && <ReaderDialog title={{contents: 'Contents', search: 'Search book', marks: 'Marks', ask: 'Ask Claude', original: 'Original page'}[sheet]}
       onClose={() => setSheet(null)}>
       {sheet === 'contents' ? contents : sheet === 'original' ? original :
-        <p className="reader-support">{{search: 'Book search is coming soon.', bookmark: 'Reader bookmarks are coming soon.', ask: 'Asking Claude from the reader is coming soon.'}[sheet]}</p>}
+        sheet === 'search' ? <ReaderSearch book={book} sectionId={section.id} content={content} onVisit={visitSearch}/> :
+        sheet === 'marks' ? <MarksPanel marks={marks}/> :
+        <p className="reader-support">Asking Claude from the reader is coming soon.</p>}
     </ReaderDialog>}
   </div>;
 }

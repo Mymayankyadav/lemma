@@ -1,0 +1,96 @@
+import {expect, it} from 'vitest';
+import type {ReaderMark} from '../../../src/data/reader';
+import {findMarkQuote, normalizeMarkText, quoteAnchor} from '../../../src/features/reader/tools/markAnchors';
+import {filterMarks, layerMarkStatus, markPath, marksMarkdown} from '../../../src/features/reader/tools/markModel';
+import {indexMarkSurface, readMarkSurfaces, selectedMark, surfaceQuoteRange} from '../../../src/features/reader/tools/markSurfaces';
+import type {SectionContent} from '../../../src/features/reader/shared/readingContent';
+import {indexSections, type ReaderBook, type ReadingSection} from '../../../src/features/reader/shared/readingModel';
+
+const section: ReadingSection = {id: 'section', parentId: null, ord: 1, title: 'Angles [1]', kind: 'section', minutes: {}};
+const book: ReaderBook = {id: 'book', title: 'Complex analysis #2', returnTo: '/projects', pdf: false,
+  structureVersion: 1, pageCount: null, sections: [section], position: null, progress: []};
+const index = indexSections(book.sections);
+
+const highlight: ReaderMark = {id: 'mark-a', source_id: 'book', section_id: 'section', layer: 'explained',
+  kind: 'highlight', colour: 'pink', version: 2, note: null, anchor: {exact: 'angle', prefix: '', suffix: ''}};
+
+it('records Unicode offsets and context, then relocates a duplicate quote by context after an insertion', () => {
+  const original = '🧮 The first winding follows the loop. A second winding reverses orientation.';
+  const from = original.indexOf('winding');
+  const anchor = quoteAnchor(original, from, from + 'winding'.length, 3);
+  expect(anchor).toEqual({exact: 'winding', prefix: '🧮 The first ',
+    suffix: ' follows the loop. A second winding reverses orientation.', start: from - 1, end: from + 6, page: 3});
+  const rewritten = 'Updated example. The second winding can vary. 🧮 The first winding follows the loop.';
+  const moved = rewritten.lastIndexOf('winding');
+  expect(findMarkQuote(rewritten, anchor)).toEqual({status: 'found', from: moved, to: moved + 7});
+});
+
+it('keeps a unique quote through a context rewrite and reports withdrawn or indistinguishable text', () => {
+  const anchor = quoteAnchor('Opening selected theorem. Next paragraph.', 8, 24);
+  expect(findMarkQuote('A new sentence includes the selected theorem here.', anchor)).toEqual({status: 'found', from: 28, to: 44});
+  expect(findMarkQuote('Opening replaced theorem. Next paragraph.', anchor)).toEqual({status: 'missing'});
+  expect(findMarkQuote('selected theorem or selected theorem', anchor)).toEqual({status: 'ambiguous'});
+  expect(findMarkQuote('', {exact: '', prefix: '', suffix: '', page: 2})).toEqual({status: 'location'});
+});
+
+it('maps a cross-node selection to its normalized quote and back without changing inline markup', () => {
+  const layer = document.createElement('div');
+  layer.innerHTML = '<div class="reader-block"><p>🧮 See <em>cafe\u0301</em> across</p></div>' +
+    '<div class="reader-block"><p>another block.</p></div>';
+  document.body.append(layer);
+  const selection = window.getSelection()!;
+  try {
+    const surface = indexMarkSurface(layer, 'crash');
+    const first = layer.querySelector('em')!.firstChild!;
+    const final = layer.querySelectorAll('p')[1].firstChild!;
+    const range = document.createRange();
+    range.setStart(first, 0);
+    range.setEnd(final, 'another'.length);
+    selection.addRange(range);
+    const picked = selectedMark([surface], selection);
+    expect(picked?.anchor).toEqual({exact: 'café across another', prefix: '🧮 See ', suffix: ' block.', start: 6, end: 25});
+    expect(picked?.surface.layer).toBe('crash');
+    const found = findMarkQuote(surface.text, picked!.anchor!);
+    expect(found.status).toBe('found');
+    if (found.status !== 'found') throw Error('Selection was lost');
+    const painted = surfaceQuoteRange(surface, found.from, found.to)!;
+    expect(painted.startContainer).toBe(first);
+    expect(painted.endContainer).toBe(final);
+    expect(painted.endOffset).toBe('another'.length);
+    expect(layer.querySelector('em')?.textContent).toBe('cafe\u0301');
+  } finally {
+    selection.removeAllRanges();
+    layer.remove();
+  }
+});
+
+it('takes PDF quotes from selectable page text rather than controls and retains the displayed physical page', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<div data-reader-mark-layer="original" data-reader-mark-pdf><p>Page 3 of 3</p>' +
+    '<div class="textLayer" aria-label="Selectable text for PDF page 3"><span>Proof</span><br><span>of compactness</span></div></div>';
+  const [page] = readMarkSurfaces(root, 4);
+  expect(page.text).toBe('Proof of compactness');
+  expect(page.page).toBe(3);
+  expect(surfaceQuoteRange(page, 0, 5, 2)).toBeNull();
+  expect(surfaceQuoteRange(page, 0, 5, 3)?.toString()).toBe('Proof');
+});
+
+it('checks marks across layer rewrites and exports all of a book’s marks as literal Markdown', () => {
+  const blocks: SectionContent['original'] = {assets: {}, macros: {}, figures: new Map(), unplacedFigures: [], blocks: []};
+  const explained = {...blocks, claude: true, writtenAt: null, stale: false, citations: [], blocks: [
+    {id: 'new-block', type: 'paragraph' as const, content: [{type: 'text' as const, text: 'A completely rewritten introduction.'}]},
+  ]};
+  const content = {original: blocks, explained, references: {names: new Map(), sections: new Map()}};
+  expect(layerMarkStatus(highlight, content, false)).toBe('missing');
+  expect(layerMarkStatus({...highlight, layer: 'original'}, content, true)).toBe('unverified');
+  expect(layerMarkStatus({...highlight, anchor: {exact: 'rewritten', prefix: '', suffix: ''}}, content, false)).toBe('found');
+  const note: ReaderMark = {...highlight, id: 'note', layer: 'crash', kind: 'note', colour: null,
+    note: 'Try **another proof**\n<script>', anchor: {exact: '⟲  a cycle', prefix: '', suffix: '', page: 3}};
+  expect(filterMarks([highlight, note], 'highlight', 'pink')).toEqual([highlight]);
+  expect(filterMarks([highlight, note], 'note', 'pink')).toEqual([]);
+  expect(normalizeMarkText(note.anchor.exact)).toBe('⟲ a cycle');
+  expect(markPath(book, note)).toBe('/read/book/section?layer=crash&page=3&mark=note');
+  expect(marksMarkdown(book, index, [highlight, note], mark => layerMarkStatus(mark, content, false))).toContain(
+    '# Complex analysis \\#2 — Marks\n\n## Angles \\[1\\]\n\n### Pink highlight · Explained\n\nQuote no longer found.\n\n> angle\n\n' +
+    '### Note · Crash · p. 3\n\nQuote no longer found.\n\n> ⟲  a cycle\n\n> Try \\*\\*another proof\\*\\*\n> \\<script\\>');
+});

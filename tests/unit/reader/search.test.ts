@@ -1,0 +1,84 @@
+import {describe, expect, it} from 'vitest';
+import type {SectionContent} from '../../../src/features/reader/shared/readingContent';
+import {sectionPath, type ReaderBook} from '../../../src/features/reader/shared/readingModel';
+import {
+  groupSearchHits, isReaderLabelQuery, labelTarget, localSearchLabels, normalizeSearchTex, rankedSearchHits,
+  searchSpans, type ReaderSearchHit,
+} from '../../../src/features/reader/tools/search';
+
+const book: ReaderBook = {
+  id: 'analysis', title: 'Analysis', returnTo: '/projects', pdf: false, structureVersion: 1, pageCount: null,
+  sections: [
+    {id: 'integrals', title: 'Integrals', kind: 'section', parentId: null, ord: 0, minutes: {}},
+    {id: 'series', title: 'Series', kind: 'section', parentId: null, ord: 1, minutes: {}},
+  ],
+  position: null, progress: [],
+};
+
+const content: SectionContent = {
+  original: {blocks: [], macros: {}, assets: {}, figures: new Map(), unplacedFigures: []},
+  references: {
+    sections: new Map(),
+    names: new Map([
+      ['Theorem 3.2', {sectionId: 'integrals', anchor: 'block-5'}],
+      ['(4.12)', {sectionId: 'series', anchor: 'block-8-row-2'}],
+      ['eq:sum', {sectionId: 'series', anchor: 'block-8-row-2'}],
+    ]),
+  },
+};
+
+function hit(overrides: Partial<ReaderSearchHit> = {}): ReaderSearchHit {
+  return {
+    id: 'original', bookId: 'analysis', bookTitle: 'Analysis', sectionId: 'integrals', sectionTitle: 'Integrals',
+    layer: 'original', kind: 'section', rank: 60, snippet: 'The integral is finite.', ...overrides,
+  };
+}
+
+describe('reader search', () => {
+  it('jumps to a theorem in a different section and a numbered row in an equation', () => {
+    const [theorem] = localSearchLabels(book, 'series', content, ' theorem   3.2 ');
+    expect(sectionPath(theorem.bookId, theorem, theorem.layer)).toBe('/read/analysis/integrals?layer=original&anchor=block-5');
+
+    const [equation] = localSearchLabels(book, 'integrals', content, 'Equation ( 4.12 )');
+    expect(sectionPath(equation.bookId, equation, equation.layer)).toBe('/read/analysis/series?layer=original&anchor=block-8-row-2');
+    expect(labelTarget(content.references.names, '#eq:sum')).toEqual({sectionId: 'series', anchor: 'block-8-row-2'});
+    expect(localSearchLabels(book, 'integrals', content, '(4.13)')).toEqual([]);
+    expect(['Theorem 3.2', '(4.12)', 'Equation 4.12', 'eq:sum', 'integrals'].map(isReaderLabelQuery))
+      .toEqual([true, true, true, true, false]);
+  });
+
+  it('normalizes spaces and braces in TeX and highlights only the actual source span', () => {
+    const query = String.raw`\(\frac{ {x ^{2}} }{ y }\)`;
+    const source = '📚 Before ' + String.raw`$\frac {x^2}{y}$` + ' after.';
+    expect(normalizeSearchTex(query)).toBe(String.raw`\fracx^2y`);
+    expect(searchSpans(source, query).map(({start, end}) => source.slice(start, end)))
+      .toEqual([String.raw`\frac {x^2}{y`]);
+    expect(searchSpans(source, String.raw`\frac{{X}^2}{y}`)).toEqual([]);
+    expect(searchSpans(source, '$ { } $')).toEqual([]);
+  });
+
+  it('highlights phrases across spacing and can use the matched word from a ranked excerpt', () => {
+    const source = 'The finite\nintegral and the finite integral both converge.';
+    expect(searchSpans(source, 'FINITE INTEGRAL').map(({start, end}) => source.slice(start, end)))
+      .toEqual(['finite\nintegral', 'finite integral']);
+    expect(searchSpans(source, 'converging', 'converge').map(({start, end}) => source.slice(start, end)))
+      .toEqual(['converge']);
+  });
+
+  it('ranks a precise anchor ahead of text, deduplicates the label and groups by book and section', () => {
+    const exact = hit({kind: 'label', id: 'found-label', rank: 119, anchor: 'block-5'});
+    const stored = hit({kind: 'label', id: 'saved', rank: 100});
+    const original = hit();
+    const explained = hit({kind: 'layer', id: 'explained', layer: 'explained', rank: 62});
+    const secondBook = hit({bookId: 'algebra', bookTitle: 'Algebra', rank: 40});
+    const otherSection = hit({sectionId: 'series', sectionTitle: 'Series', id: 'second', rank: 30});
+    const hits = [otherSection, original, stored, secondBook, explained, exact, original];
+    expect(rankedSearchHits(hits)).toEqual([exact, explained, original, secondBook, otherSection]);
+    expect(groupSearchHits(hits).map(group => [group.bookTitle, group.sectionTitle, group.hits.map(item => item.id)]))
+      .toEqual([
+        ['Analysis', 'Integrals', ['found-label', 'explained', 'original']],
+        ['Algebra', 'Integrals', ['original']],
+        ['Analysis', 'Series', ['second']],
+      ]);
+  });
+});
