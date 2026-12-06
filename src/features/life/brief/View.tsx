@@ -59,7 +59,7 @@ function BriefReport({brief, zone}: {brief: Brief; zone: string}) {
       <h2>Seminars and deadlines</h2>
       {brief.events.length ? <ul className="life-brief-list">{brief.events.slice(0, 5).map(row => <li key={row.id}>
         <span>{row.schedule_precision === 'unknown' ? 'Date to confirm' : row.schedule_precision === 'date' ?
-          formatShortDate(row.occurred_at, {zone}) : formatDateTime(row.occurred_at, {zone})}</span><strong>{row.title}</strong>
+          formatShortDate(row.schedule_date ?? row.occurred_at, {zone}) : formatDateTime(row.occurred_at, {zone})}</span><strong>{row.title}</strong>
       </li>)}</ul> : <p>No seminars or deadlines in this period.</p>}
     </section>
     <section className="life-feed-group">

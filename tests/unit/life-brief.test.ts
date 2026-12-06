@@ -75,6 +75,20 @@ it('keeps a date-only seminar visible through its local day', () => {
   expect(report.events.map(row => row.id)).toEqual(['today-without-time', 'upcoming']);
 });
 
+it.each([
+  ['Pacific/Honolulu', '2026-12-06T20:00:00Z'],
+  ['Pacific/Kiritimati', '2026-12-06T01:00:00Z'],
+])('keeps announced civil dates after travel to %s', (zone, instant) => {
+  const report = briefRules({period: 'morning', now: new Date(instant), zone, due: 0, entries: [], daily: [], blocks: [], rows: [
+    {...life('today', 'seminar', '2026-12-06T09:00:00Z'), schedule_precision: 'date', schedule_date: '2026-12-06'},
+    {...life('yesterday', 'deadline', '2026-12-05T23:59:00Z'), schedule_precision: 'date', schedule_date: '2026-12-05'},
+    {...life('end-of-window', 'seminar', '2026-12-13T09:00:00Z'), schedule_precision: 'date', schedule_date: '2026-12-13'},
+    {...life('outside-window', 'seminar', '2026-12-14T00:00:00Z'), schedule_precision: 'date', schedule_date: '2026-12-14'},
+  ]});
+  expect(report.today).toBe('2026-12-06');
+  expect(report.events.map(row => row.id)).toEqual(['today', 'end-of-window']);
+});
+
 it('Morning uses the last completed device day when today has no screen aggregate', () => {
   const brief = briefRules({period: 'morning', now, zone, due: 4, blocks: [], rows: [], entries: [
     entry('today', '2026-11-02T12:00:00Z', '2026-11-02T12:30:00Z'),

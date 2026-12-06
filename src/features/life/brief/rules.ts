@@ -51,10 +51,13 @@ export function briefRules(facts: Facts) {
   const blocks = visibleBlocks(facts.blocks, range);
   const calendar = facts.period === 'weekly' ? blocks : blocks.filter(block => Date.parse(block.endsAt) > facts.now.getTime());
   const activity = facts.rows.filter(row => {
+    if (row.schedule_precision === 'date' && row.schedule_date) return row.schedule_date >= first && row.schedule_date < shiftDay(today, 8);
     const at = Date.parse(row.occurred_at);
     return at >= Date.parse(range.start) && at < Date.parse(activityEnd);
   });
-  const listOrder = (a: ActivityItem, b: ActivityItem) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at) || a.id.localeCompare(b.id);
+  const civilDay = (row: ActivityItem) => row.schedule_date ?? dayKey(new Date(row.occurred_at), facts.zone);
+  const listOrder = (a: ActivityItem, b: ActivityItem) => civilDay(a).localeCompare(civilDay(b)) ||
+    Date.parse(a.occurred_at) - Date.parse(b.occurred_at) || a.id.localeCompare(b.id);
   const deliveries = activity.filter(row => row.kind === 'delivery' || row.kind === 'order').sort((a, b) => listOrder(b, a));
   const events = activity.filter(isCalendarItem).sort(listOrder);
   const current = facts.now.getTime();
