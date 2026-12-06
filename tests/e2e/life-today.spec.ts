@@ -2,14 +2,23 @@ import {expect, test} from '@playwright/test';
 import {setBetaTesting} from './helpers/beta';
 import {liveTutorFixtureResponse, prepareLiveTutor} from './helpers/live-tutor';
 
-for (const boot of ['direct', 'navigate'] as const) test(`live Beta Today reuses its compact response (${boot})`, async ({page}) => {
+for (const boot of ['direct', 'returning', 'navigate'] as const) test(`live Beta Today reuses its compact response (${boot})`, async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await setBetaTesting(page);
-  const {payload, projectId, cpId} = await prepareLiveTutor(page);
+  const {payload, projectId, cpId, owner} = await prepareLiveTutor(page);
+  if (boot === 'returning') await page.addInitScript(owner => {
+    const key = 'sb-yemqnhnztlbyxmjxidis-auth-token', session = JSON.parse(localStorage.getItem(key)!);
+    const parts = session.access_token.split('.');
+    const sessionId = '99999999-9999-4999-8999-999999999999';
+    const claims = {...JSON.parse(atob(parts[1].replaceAll('-', '+').replaceAll('_', '/'))), session_id: sessionId};
+    parts[1] = btoa(JSON.stringify(claims)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+    localStorage.setItem(key, JSON.stringify({...session, access_token: parts.join('.')}));
+    localStorage.setItem('lemma:device-setup', JSON.stringify([owner, sessionId, Intl.DateTimeFormat().resolvedOptions().timeZone]));
+  }, owner);
   const reading = new Date(Date.now() - 86_400_000);
   reading.setUTCHours(11, 0, 0, 0);
   const day = reading.toISOString().slice(0, 10);
-  await page.clock.setFixedTime(reading);
+  await page.clock.install({time: reading});
   const row = (kind: string, title: string, minutes: number | null = null) => ({id: kind, kind, title, detail: '', at: null, minutes});
   const life = {rows: [
     row('delivery', 'Notebook delivery'), row('seminar', 'Topology seminar'),
@@ -27,16 +36,24 @@ for (const boot of ['direct', 'navigate'] as const) test(`live Beta Today reuses
     life, money: {hidden: false, blurAmounts: true, asOf: new Date().toISOString()}, exam: {sittings: []},
     todayWorkspace: workspace,
   };
-  // Device command registration and the owner change feed are app-shell services.
-  // Count all feature and settings API calls, including accidental new table reads.
-  const shell = new Set(['rpc/register_app_device', 'rpc/device_commands_recoverable', 'rpc/changes_since']);
+  const device = {id: '88888888-8888-4888-8888-888888888888'};
+  payload['rpc/life_workspace_boot'] = {home: payload['rpc/life_workspace_home'],
+    settings: payload['rpc/bootstrap'], device, commands: [], checkpoint: 120};
+  payload['rpc/register_app_device'] = device;
+  payload['rpc/device_commands_recoverable'] = [];
+  payload['rpc/changes_since'] = {changes: [], nextCursor: 120, reset: false};
+  // Match the stress auditor: every REST and Edge call counts, including the
+  // device and change-feed services. Successful registration is a real device.
   const requests: string[] = [];
-  let measuring = boot === 'direct';
+  let measuring = boot !== 'navigate';
   await page.route('**/rest/v1/**', intercepted => {
     const request = intercepted.request();
     const resource = new URL(request.url()).pathname.split('/rest/v1/')[1];
-    if (measuring && (boot === 'navigate' || !shell.has(resource))) requests.push(resource);
-    if (resource === 'rpc/register_app_device') return intercepted.fulfill({json: null});
+    if (measuring) requests.push(resource);
+    if (resource === 'rpc/device_command_report') {
+      payload['rpc/device_commands_recoverable'] = [];
+      return intercepted.fulfill({json: {accepted: true, status: 'applied'}});
+    }
     if (resource === 'rpc/study_command') {
       const {p} = request.postDataJSON();
       expect(p.resource).toBe('calendar_blocks');
@@ -58,7 +75,7 @@ for (const boot of ['direct', 'navigate'] as const) test(`live Beta Today reuses
       }},
     } : {}});
   });
-  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,life,money#' + (boot === 'direct' ? '/' : '/life'));
+  await page.goto('/lemma/?demo=0&flags=v7Shell,v6Shell,life,money#' + (boot === 'navigate' ? '/life' : '/'));
   if (boot === 'navigate') {
     await expect(page.getByRole('heading', {name: 'Life · Activity', level: 1})).toBeVisible();
     await page.waitForLoadState('networkidle');
@@ -73,10 +90,12 @@ for (const boot of ['direct', 'navigate'] as const) test(`live Beta Today reuses
   await expect(page.getByRole('region', {name: 'Money', exact: true})).toHaveCount(0);
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('region', {name: 'Your next step'}).getByText('Prove the converse')).toBeVisible();
-  expect(requests).toEqual(expect.arrayContaining(['rpc/life_workspace_home', '/functions/v1/mcp/agenda']));
-  if (boot === 'direct') expect(requests, 'Today and shared workspace feature requests').toHaveLength(3);
-  else expect(requests.length, 'All REST and Edge requests while entering Today').toBeLessThanOrEqual(3);
+  expect(requests).toEqual(expect.arrayContaining([
+    boot === 'navigate' ? 'rpc/life_workspace_home' : 'rpc/life_workspace_boot', '/functions/v1/mcp/agenda',
+  ]));
+  expect(requests.length, 'All REST and Edge requests while entering Today').toBeLessThanOrEqual(3);
   expect(await page.locator('*').count()).toBeLessThanOrEqual(1500);
+  measuring = false;
   if (boot === 'direct') await test.step('Capture save and undo refresh the Today calendar', async () => {
     const ruler = page.getByRole('region', {name: 'Today', exact: true});
     await expect(ruler.getByText('Nothing else planned today')).toHaveCount(1);
@@ -88,6 +107,19 @@ for (const boot of ['direct', 'navigate'] as const) test(`live Beta Today reuses
     await expect(ruler.getByText(/Next at .*Read Euclid/)).toHaveCount(1);
     await page.getByRole('button', {name: 'Undo', exact: true}).click();
     await expect(ruler.getByText('Nothing else planned today')).toHaveCount(1);
+  });
+  if (boot === 'direct') await test.step('Normal command and journal polling continues after the initial snapshot', async () => {
+    const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    payload['rpc/device_commands_recoverable'] = [{id, kind: 'open', payload: {screen: 'today'},
+      expires_at: new Date(reading.getTime() + 3_600_000).toISOString()}];
+    payload['rpc/device_command_claim'] = {accepted: true, status: 'delivered'};
+    const claim = page.waitForRequest(request => request.url().endsWith('/rpc/device_command_claim'));
+    const report = page.waitForRequest(request => request.url().endsWith('/rpc/device_command_report'));
+    const changes = page.waitForRequest(request => request.url().endsWith('/rpc/changes_since'));
+    await page.clock.fastForward(15_000);
+    expect((await claim).postDataJSON()).toMatchObject({p_id: id, p_claim: expect.any(String)});
+    expect((await report).postDataJSON()).toMatchObject({p_id: id, p_stage: 'applied'});
+    expect((await changes).postDataJSON()).toMatchObject({p_cursor: 120});
   });
 });
 

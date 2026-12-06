@@ -7,7 +7,7 @@ import {useRouteIntent} from './routeIntent';
 import {dismissTopLayer,hasOpenLayer,restoreLayerFocus,topLayerOwnsHistory} from '../../ui/v7/layers';
 import {Fragment,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type MouseEvent,type PointerEvent,type ReactNode,type RefObject} from 'react';
 import {useHapticsSetting} from '../../ui/v7/useHapticsSetting';
-import {useDeviceCommands} from '../../platform/useDeviceCommands';
+import {useLifeWorkspaceDeviceCommands} from '../../features/home/v7/useLifeWorkspaceDeviceCommands';
 import {browserAvailable,openBrowser} from '../../platform/browser';
 import {Link,UNSAFE_DataRouterContext,useBlocker,useLocation,useNavigate,useNavigationType} from 'react-router';
 import {clearToasts,toast} from '../../ui/Toast';
@@ -348,7 +348,7 @@ export default function V7Shell({children,immersive=false,capture=true}:{childre
  },[appearanceMode,colourFamily]);
  // AW6: haptic() follows Lemma's Haptics switch everywhere in v7.
  useHapticsSetting();
- useDeviceCommands();
+ useLifeWorkspaceDeviceCommands();
  useEffect(()=>{if(typeof reduceEffects==='boolean')applyReduceEffects(reduceEffects);},[reduceEffects]);
  useEffect(()=>{
   if(location.pathname!=='/'||!settings.data||!home.data||uiBeta)return;

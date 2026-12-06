@@ -1,7 +1,7 @@
 import {onAccountChange,authGeneration,authSignedOut} from './authBoundary';
 import {readDeviceSession} from './deviceSession'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { subscribeOwnerChanges, clearOwnerChangesCursor } from './sync'
 import {LemmaError,type LemmaApi,type NoteStatusGuard} from './api'
 import { getApi } from './index'
@@ -10,12 +10,13 @@ import {currentEffectiveShell,isFlagOn} from '../flags'
 import type {HomeSummary} from './types'
 import {activeFocusKey} from './study/activeFocusKey'
 import {authOwner} from './authBoundary'
+import {isLifeWorkspaceLaunch,lifeWorkspaceBoot} from '../features/home/v7/lifeWorkspaceBoot'
 const queryDefaults = { enabled:()=>!authSignedOut(), staleTime: 30_000, refetchOnWindowFocus: true }
 export function useHome(...args: Parameters<LemmaApi['getHome']>) {
  const client = useQueryClient()
  const route = typeof location === 'undefined' ? '' : location.hash.slice(1).split('?',1)[0]
  const compact = (route === '/' || !route) && getMode() === 'live' && currentEffectiveShell() === 'v7' && isFlagOn('life')
- const owner = authOwner(), generation = authGeneration()
+ const generation = useSyncExternalStore(onAccountChange,authGeneration,authGeneration), owner = authOwner()
  const standard = useQuery({...queryDefaults,enabled:()=>!compact&&!authSignedOut(),
   queryKey:['home'],queryFn:()=>getApi().getHome()})
  const workspace = useQuery({
@@ -26,7 +27,8 @@ export function useHome(...args: Parameters<LemmaApi['getHome']>) {
   refetchInterval: compact ? 30_000 : false,
   queryFn: async ():Promise<HomeSummary> => {
    const stamp = Date.now()
-   const home = await (await import('../features/home/v7/readLifeTodayDay')).readLifeWorkspaceHome()
+   const home = await lifeWorkspaceBoot(client)?.takeHome() ??
+    await (await import('../features/home/v7/readLifeTodayDay')).readLifeWorkspaceHome()
    if (home.todayWorkspace) {
     const focusKey = activeFocusKey(false,owner,generation)
     if ((client.getQueryState(focusKey)?.dataUpdatedAt ?? 0) <= stamp) client.setQueryData(focusKey,home.todayWorkspace.active)
@@ -120,7 +122,11 @@ export function useInsightData(...args: Parameters<LemmaApi['getInsightData']>) 
  return useQuery(insightQuery(args[0]))
 }
 export function useSettings(...args: Parameters<LemmaApi['getSettings']>) {
- return useQuery({ ...queryDefaults, queryKey: ['settings'], queryFn: () => getApi().getSettings() })
+ const client = useQueryClient()
+ useSyncExternalStore(onAccountChange,authGeneration,authGeneration)
+ return useQuery({ ...queryDefaults, enabled:()=>!authSignedOut()&&(!isLifeWorkspaceLaunch()||Boolean(authOwner())),
+  queryKey: ['settings'], queryFn: async () =>
+  await lifeWorkspaceBoot(client)?.takeSettings() ?? await getApi().getSettings() })
 }
 export function useStyles(...args: Parameters<LemmaApi['listStyles']>) {
  return useQuery({ ...queryDefaults, queryKey: ['styles'], queryFn: () => getApi().listStyles() })
@@ -133,7 +139,7 @@ function useOwnerFeed(owner: string | null | undefined) {
  useEffect(() => {
   if (owner === undefined) return
   if (owner === null) { clearOwnerChangesCursor(); return }
-  return subscribeOwnerChanges(owner, client)
+  return subscribeOwnerChanges(owner, client, lifeWorkspaceBoot(client)?.changes)
  }, [owner, client])
 }
 export function useAuth(...args: Parameters<LemmaApi['getAuth']>) {

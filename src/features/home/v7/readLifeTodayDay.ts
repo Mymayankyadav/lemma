@@ -41,6 +41,15 @@ function adaptDay(data: WireSnapshot, now: Date) {
 
 export type LifeTodayWorkspace = ReturnType<typeof adaptDay>;
 
+export function adaptLifeWorkspaceHome(data: unknown, includeMoney: boolean): HomeSummary {
+  if (!data || typeof data !== 'object' || !Array.isArray((data as HomeSummary).projects)) {
+    throw new Error('Today’s workspace could not be loaded.');
+  }
+  const {todayWorkspace, ...home} = data as Omit<HomeSummary, 'todayWorkspace'> & {todayWorkspace: WireSnapshot | null};
+  return {...home, money: includeMoney ? normalizeMoneyTodayCard(home.money) : undefined,
+    todayWorkspace: todayWorkspace ? adaptDay(todayWorkspace, new Date()) : null};
+}
+
 export async function readLifeWorkspaceHome(): Promise<HomeSummary> {
   const owner = authOwner(), generation = authGeneration();
   const args = {p_include_money: isFlagOn('money'), p_include_exam: isFlagOn('examMode')};
@@ -51,8 +60,6 @@ export async function readLifeWorkspaceHome(): Promise<HomeSummary> {
   if ((error && ['PGRST202','42883'].includes(error.code)) || (!error && Array.isArray(data))) {
     return {...await getApi().getHome(), todayWorkspace: null};
   }
-  if (!data || error || !Array.isArray(data.projects)) throw new Error('Today’s workspace could not be loaded.');
-  const {todayWorkspace, ...home} = data as Omit<HomeSummary, 'todayWorkspace'> & {todayWorkspace: WireSnapshot | null};
-  return {...home, money: args.p_include_money ? normalizeMoneyTodayCard(home.money) : undefined,
-    todayWorkspace: todayWorkspace ? adaptDay(todayWorkspace, new Date()) : null};
+  if (error) throw new Error('Today’s workspace could not be loaded.');
+  return adaptLifeWorkspaceHome(data, args.p_include_money);
 }
