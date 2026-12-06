@@ -289,7 +289,7 @@ export default function ReadingView(props: Props) {
     {sheet && <ReaderDialog title={{contents: 'Contents', search: 'Search book', marks: 'Marks', ask: 'Ask Claude', original: 'Original page'}[sheet]}
       onClose={() => setSheet(null)}>
       {sheet === 'contents' ? contents : sheet === 'original' ? <>
-        {props.searchFocus?.hit.kind === 'page' && props.searchFocus.hit.layer === 'original' &&
+        {props.searchFocus && ['page', 'label'].includes(props.searchFocus.hit.kind) && props.searchFocus.hit.layer === 'original' &&
           props.searchFocus.hit.page === page && <ReaderSearchPassage focus={props.searchFocus} fallback/>}
         {original}
       </> :

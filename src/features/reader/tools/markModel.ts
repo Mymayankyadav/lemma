@@ -102,10 +102,10 @@ export function markPath(book: ReaderBook, mark: ReaderMark, page = mark.anchor.
   return sectionPath(book.id, {sectionId: mark.section_id, page}, mark.layer) + '&mark=' + encodeURIComponent(mark.id);
 }
 
-export function markLabel(mark: ReaderMark) {
+export function markLabel(mark: ReaderMark, page = mark.anchor.page) {
   const kind = markKinds[mark.kind];
   return (mark.colour ? mark.colour[0].toUpperCase() + mark.colour.slice(1) + ' ' + kind.toLowerCase() : kind) +
-    ' · ' + LAYER_TITLE[mark.layer] + (mark.anchor.page ? ' · p. ' + mark.anchor.page : '');
+    ' · ' + LAYER_TITLE[mark.layer] + (page ? ' · p. ' + page : '');
 }
 
 const markdownLiteral = (value: string) => value.replace(/[\\`*_\[\]<>#|~]/g, '\\$&');
@@ -114,6 +114,7 @@ const markdownQuote = (value: string) => value.split(/\r\n?|\n/).map(line => '> 
 
 export function marksMarkdown(
   book: ReaderBook, index: SectionIndex, marks: ReaderMark[], statusFor: (mark: ReaderMark) => MarkStatus,
+  pageFor: (mark: ReaderMark) => number | undefined = mark => mark.anchor.page,
 ) {
   const grouped = new Map<string, ReaderMark[]>();
   for (const mark of marks) {
@@ -125,7 +126,7 @@ export function marksMarkdown(
   for (const [id, rows] of entries) {
     output.push('## ' + markdownLine(index.byId.get(id)?.title ?? 'Unavailable section'));
     for (const mark of rows) {
-      output.push('### ' + markLabel(mark));
+      output.push('### ' + markLabel(mark, pageFor(mark)));
       const status = statusFor(mark);
       if (status === 'missing') output.push('Quote no longer found.');
       if (status === 'ambiguous') output.push('Quote matches multiple passages.');

@@ -200,6 +200,19 @@ it('checks marks across layer rewrites and exports all of a book’s marks as li
     '### Note · Crash · p. 3\n\nQuote no longer found.\n\n> ⟲  a cycle\n\n> Try \\*\\*another proof\\*\\*\n> \\<script\\>');
 });
 
+it('exports a relocated PDF highlight with its resolved page while preserving the saved anchor', () => {
+  const saved = {...highlight, layer: 'original' as const, anchor: {exact: 'angle', prefix: '', suffix: '', page: 2}};
+  const original: SectionContent['original'] = {assets: {}, macros: {}, figures: new Map(), unplacedFigures: [], blocks: [
+    {type: 'paragraph', id: 'moved', page: 3, content: [{type: 'text', text: 'The angle remains.'}]},
+  ]};
+  const content = {original, references: {names: new Map(), sections: new Map()}};
+  const resolved = resolveLayerMark(saved, content, true);
+  expect(resolved).toEqual({status: 'found', page: 3});
+  expect(marksMarkdown(book, index, [saved], () => resolved.status, () => resolved.page)).toContain(
+    '### Pink highlight · Original · p. 3\n\n> angle');
+  expect(saved.anchor.page).toBe(2);
+});
+
 it('resolves an unchanged fallback Original heading when its section is no longer mounted', () => {
   const original: SectionContent['original'] = {assets: {}, macros: {}, figures: new Map(), unplacedFigures: [], blocks: [
     {type: 'paragraph', id: 'statement', content: [{type: 'text', text: 'Every compact metric space is complete.'}]},

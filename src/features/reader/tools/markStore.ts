@@ -60,7 +60,7 @@ export async function saveReaderMark(owner: string, command: MarkCommand) {
 }
 
 /** A pending card proposal uses the same owner policy, journal and approval path as other Inbox cards. */
-export async function proposeHighlightCard(owner: string, mark: ReaderMark, sectionTitle: string, id: string) {
+export async function proposeHighlightCard(owner: string, mark: ReaderMark, sectionTitle: string, id: string, page = mark.anchor.page) {
   const {verify, device} = markAccount(owner);
   const {data: {session}, error: authError} = await liveClient().auth.getSession();
   verify();
@@ -90,7 +90,7 @@ export async function proposeHighlightCard(owner: string, mark: ReaderMark, sect
   const result = await db.from('proposals').upsert({
     id, user_id: owner, project_id: source.data.project_id,
     kind: 'card', status: 'pending', origin: 'other', reason: 'Made from a reader highlight.',
-    payload: highlightProposal(mark, sectionTitle, source.data.short),
+    payload: highlightProposal(mark, sectionTitle, source.data.short, page),
   }, {onConflict: 'id', ignoreDuplicates: true});
   checkSession();
   if (result.error) throw new LemmaError('server', result.error.message);

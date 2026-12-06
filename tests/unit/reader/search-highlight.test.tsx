@@ -66,6 +66,20 @@ it('highlights virtual text-source page hits without requiring physical PDF meta
   expect(findReaderSearchMatch(root, focus, undefined, true)).toBeUndefined();
 });
 
+it('reveals a native PDF label declaration instead of the section heading or a same-page prose mention', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section"><h1>Compactness</h1></article>' +
+    '<div class="reader-pdf-page"><div class="textLayer" aria-label="Selectable text for PDF page 2">' +
+    '<span>See Theorem 3.2 for the argument.</span><br><span>Theorem 3.2</span><br>' +
+    '<span>Every compact space has the stated property.</span></div></div>';
+  const focus = {hit: {...hit, kind: 'label' as const, layer: 'original' as const, page: 2, quote: 'Theorem 3.2'}, query: 'Theorem 3.2'};
+  const found = findReaderSearchMatch(root, focus, undefined, true)!;
+  expect(found.element).toBe(root.querySelector('.textLayer'));
+  expect(found.ranges).toHaveLength(1);
+  expect(found.ranges[0].startContainer).toBe(root.querySelectorAll('span')[1].firstChild);
+  expect(found.ranges[0].toString()).toBe('Theorem 3.2');
+});
+
 it('keeps an anchored prose hit ahead of a later formula containing the same term', () => {
   const root = document.createElement('div');
   root.innerHTML = '<article class="reader-section" data-reader-mark-layer="original"><h1>Angles</h1>' +

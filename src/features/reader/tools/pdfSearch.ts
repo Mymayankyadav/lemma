@@ -1,6 +1,8 @@
 import type {PDFDocumentProxy} from 'pdfjs-dist';
+import {DocumentBuilder} from '../../../reader/doc/document';
+import {buildPdf} from '../../../reader/doc/pdf';
 import type {ReaderBook, ReadingSection} from '../shared/readingModel';
-import {searchSpans, type ReaderSearchHit, type SearchSpan} from './search';
+import {isReaderLabelQuery, labelTarget, searchSpans, type ReaderSearchHit, type SearchSpan} from './search';
 
 type PdfSearchTask = {
   promise: Promise<Pick<PDFDocumentProxy, 'numPages' | 'getPage'>>;
@@ -14,6 +16,18 @@ function sectionForPage(sections: readonly ReadingSection[], page: number) {
   // Match the SQL page target, including its ranged-before-unranged fallback.
   return containing.sort((a, b) => (a.pageTo! - a.pageFrom!) - (b.pageTo! - b.pageFrom!) ||
     b.ord - a.ord || a.id.localeCompare(b.id))[0] ?? ranged[0] ?? ordered[0];
+}
+
+function nativeLabel(texts: readonly string[], query: string, page: number, pageCount: number) {
+  if (!isReaderLabelQuery(query)) return;
+  const number = query.match(/[\p{L}]?\d+(?:\.\d+)*[\p{L}]?/u)?.[0];
+  for (const text of texts) for (const line of text.split('\n')) {
+    if (number && !line.includes(number)) continue;
+    const builder = new DocumentBuilder('pdf');
+    buildPdf({pages: [{page, label: String(page), body: line}], pageCount, outline: [], hasText: true}, builder);
+    const names = new Map(Object.keys(builder.document.references).map(name => [name, {sectionId: '', page}]));
+    if (labelTarget(names, query)) return line.trim();
+  }
 }
 
 /** Search selectable text one page at a time, without a canvas or OCR dependency. */
@@ -42,16 +56,23 @@ export async function searchPdfDocument(
         const items = content.items.filter(item => 'str' in item);
         // TextLayer runs can split either words or spaces at font boundaries.
         // Support both renderings, preserving actual line breaks in the joined one.
-        const texts = [items.map(item => item.str).join(' '),
-          items.map(item => item.str + (item.hasEOL ? ' ' : '')).join('')];
+        const texts = [items.map(item => item.str + (item.hasEOL ? '\n' : ' ')).join(''),
+          items.map(item => item.str + (item.hasEOL ? '\n' : '')).join('')];
+        const section = sectionForPage(book.sections, number);
+        if (!section) continue;
+        const label = nativeLabel(texts, query, number, pdf.numPages);
+        if (label) {
+          hits.push({id: 'pdf-label:' + number, bookId: book.id, bookTitle: book.title,
+            sectionId: section.id, sectionTitle: section.title, layer: 'original', kind: 'label', page: number,
+            snippet: label, quote: label, rank: 122});
+          continue;
+        }
         let found: {text: string; match: SearchSpan} | undefined;
         for (const text of texts) {
           const match = searchSpans(text, query, undefined, undefined, 1)[0];
           if (match) {found = {text, match}; break;}
         }
         if (!found) continue;
-        const section = sectionForPage(book.sections, number);
-        if (!section) continue;
         const {text, match} = found;
         const start = Math.max(0, match.start - 100), end = Math.min(text.length, match.end + 220);
         hits.push({id: String(number), bookId: book.id, bookTitle: book.title,

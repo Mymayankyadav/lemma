@@ -233,10 +233,10 @@ export function useReaderMarks(options: Options) {
     setNotice({message: markKinds[mark.kind] + ' removed.'});
   }
 
-  async function makeCard(mark: ReaderMark) {
+  async function makeCard(mark: ReaderMark, page = pageFor(mark)) {
     const title = options.index.byId.get(mark.section_id)?.title ?? book.title;
-    const id = await apply(JSON.stringify(['proposal', mark.id, mark.version]),
-      (operationId, confirmed) => proposeHighlightCard(confirmed, mark, title, operationId),
+    const id = await apply(JSON.stringify(['proposal', mark.id, mark.version, page]),
+      (operationId, confirmed) => proposeHighlightCard(confirmed, mark, title, operationId, page),
       'Could not create a card proposal. Try again.');
     if (!id || marksOwner() !== owner) return;
     void queryClient.invalidateQueries({queryKey: ['proposals']});
@@ -324,6 +324,7 @@ export function MarksPanel({marks}: {marks: Marks}) {
   }))});
   const content = new Map(sections.map((id, index) => [id, texts[index].data]));
   const statusFor = (mark: ReaderMark) => marks.statusFor(mark, content.get(mark.section_id));
+  const pageFor = (mark: ReaderMark) => marks.pageFor(mark, content.get(mark.section_id));
   const ordered = [...rows].sort((a, b) =>
     (marks.index.byId.get(a.section_id)?.ord ?? Infinity) - (marks.index.byId.get(b.section_id)?.ord ?? Infinity));
   return <div className="reader-mark-panel">
@@ -337,7 +338,7 @@ export function MarksPanel({marks}: {marks: Marks}) {
         {markColours.map(value => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
       </select></label>
       <button type="button" className="reader-text-button" disabled={!marks.rows.length || marks.query.isFetching || !marks.owner} onClick={() => {
-        downloadMarks(marks.book.title, marksMarkdown(marks.book, marks.index, marks.rows, statusFor));
+        downloadMarks(marks.book.title, marksMarkdown(marks.book, marks.index, marks.rows, statusFor, pageFor));
       }}><Download size={15} aria-hidden="true"/>Export Markdown</button>
     </div>
     <MarkNotice notice={marks.notice}/>
@@ -356,9 +357,9 @@ export function MarksPanel({marks}: {marks: Marks}) {
       {ordered.map(mark => {
         const section = marks.index.byId.get(mark.section_id);
         const status = statusFor(mark);
-        const page = marks.pageFor(mark, content.get(mark.section_id));
+        const page = pageFor(mark);
         return <li key={mark.id} data-reader-mark-status={status}>
-          <p className="reader-mark-label">{mark.colour && <span aria-hidden="true" data-mark-colour={mark.colour}/>} {markLabel({...mark, anchor: {...mark.anchor, page}})}</p>
+          <p className="reader-mark-label">{mark.colour && <span aria-hidden="true" data-mark-colour={mark.colour}/>} {markLabel(mark, page)}</p>
           {section ? <Link to={markPath(marks.book, mark, page)} state={{readerFocus: 'heading'}}>{mark.anchor.exact || section.title}</Link> :
             mark.anchor.exact && <p>{mark.anchor.exact}</p>}
           {section && mark.anchor.exact && <p className="reader-mark-section">{section.title}</p>}
@@ -368,7 +369,7 @@ export function MarksPanel({marks}: {marks: Marks}) {
           {mark.note && <p className="reader-mark-note">{mark.note}</p>}
           <div className="reader-mark-row-actions">
             {mark.kind === 'highlight' && mark.anchor.exact && <button type="button" className="reader-text-button"
-              disabled={marks.working || !marks.owner} onClick={() => {void marks.makeCard(mark);}}>Make a card</button>}
+              disabled={marks.working || !marks.owner} onClick={() => {void marks.makeCard(mark, page);}}>Make a card</button>}
             <button type="button" className="reader-text-button" disabled={marks.working || !marks.owner}
               onClick={() => {void marks.remove(mark);}}>Remove {markKinds[mark.kind].toLowerCase()}</button>
           </div>

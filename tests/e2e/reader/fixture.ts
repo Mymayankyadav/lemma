@@ -20,7 +20,7 @@ type Row = {
 type SearchCall = {p_query: string; p_book: string | null; p_offset: number; p_limit: number};
 type ProposalRow = {
   id: string; user_id: string; project_id: string; kind: string; status: string; origin: string;
-  payload: {front: string; back: string; type: string; kind: string; source?: string};
+  payload: {front: string; back: string; type: string; kind: string; source?: string; page?: string};
   reason: string; created_at: string; session_id: string | null; withdrawn_at: string | null;
 };
 

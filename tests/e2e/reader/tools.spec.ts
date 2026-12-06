@@ -6,11 +6,14 @@ const reading = (page: Page) => page.getByRole('region', {name: /The winding num
 const selectedQuote = 'Each small change in angle adds to the count.';
 const noteText = 'Review how the change in angle builds the winding number.';
 
-function tallSearchPdf() {
-  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R] /Count 3 >>'];
-  for (const [index, text] of ['First page.', 'Bottommost native search passage.', 'Last page.'].entries()) {
-    const stream = 'BT /F1 14 Tf 72 72 Td (' + text + ') Tj ET\n';
-    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 1800] /Resources << /Font << /F1 9 0 R >> >> /Contents ' +
+function searchPdf(pages: readonly (readonly string[])[], {height = 792, y = height - 72} = {}) {
+  const font = 3 + pages.length * 2;
+  const kids = pages.map((_, index) => (3 + index * 2) + ' 0 R').join(' ');
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [' + kids + '] /Count ' + pages.length + ' >>'];
+  for (const [index, lines] of pages.entries()) {
+    const stream = 'BT /F1 14 Tf 72 ' + y + ' Td\n' + lines.map((line, at) =>
+      (at ? '0 -22 Td\n' : '') + '(' + line.replace(/[\\()]/g, '\\$&') + ') Tj\n').join('') + 'ET\n';
+    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 ' + height + '] /Resources << /Font << /F1 ' + font + ' 0 R >> >> /Contents ' +
       (4 + index * 2) + ' 0 R >>', '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream');
   }
   objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
@@ -18,8 +21,8 @@ function tallSearchPdf() {
   const offsets = [0];
   objects.forEach((object, index) => {offsets.push(pdf.length); pdf += (index + 1) + ' 0 obj\n' + object + '\nendobj\n';});
   const start = pdf.length;
-  pdf += 'xref\n0 10\n0000000000 65535 f \n' + offsets.slice(1).map(at => String(at).padStart(10, '0') + ' 00000 n \n').join('') +
-    'trailer\n<< /Size 10 /Root 1 0 R >>\nstartxref\n' + start + '\n%%EOF\n';
+  pdf += 'xref\n0 ' + offsets.length + '\n0000000000 65535 f \n' + offsets.slice(1).map(at => String(at).padStart(10, '0') + ' 00000 n \n').join('') +
+    'trailer\n<< /Size ' + offsets.length + ' /Root 1 0 R >>\nstartxref\n' + start + '\n%%EOF\n';
   return Buffer.from(pdf);
 }
 
@@ -163,7 +166,9 @@ for (const layout of layouts) test.describe(layout.name, () => {
 
   test('reveals the exact native search range near the bottom of a tall PDF page', async ({page}) => {
     await page.setViewportSize({...layout.viewport, height: 390});
-    const fixture = await readerFixture({textbookTools: true, pdfOverride: tallSearchPdf()});
+    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf(
+      [['First page.'], ['Bottommost native search passage.'], ['Last page.']], {height: 1800, y: 72},
+    )});
     await fixture.install(page);
     await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
     await expect(page.getByRole('heading', {level: 1, name: 'Compactness'})).toBeVisible();
@@ -173,6 +178,34 @@ for (const layout of layouts) test.describe(layout.name, () => {
     const native = surface.locator('.reader-pdf-page .textLayer[data-reader-search-match]');
     await expect(native).toContainText('Bottommost native search passage');
     await expectSearchRangeInPane(native);
+  });
+
+  test('jumps to a native-only PDF theorem label ahead of earlier mentions in both scopes', async ({page}) => {
+    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf([
+      ['See Theorem 3.2 for the argument.'],
+      ['See Theorem 3.2 again.', 'Theorem 3.2', 'Every compact space has the stated property.'],
+    ])});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
+    await expect(page.getByRole('heading', {level: 1, name: 'Compactness'})).toBeVisible();
+    for (const library of [false, true]) {
+      const search = await openSearch(page, 'Theorem 3.2', library);
+      const first = search.locator('.reader-search-results button').first();
+      await expect(first).toContainText('Jump to label');
+      await press(first);
+      await expect(page).toHaveURL(new RegExp('/read/' + fixture.ids.pdf + '/' + fixture.pdfSection.id + '.*page=2'));
+      const surface = layout.touch ? page.getByRole('dialog', {name: 'Original page', exact: true}) : page;
+      const native = surface.locator('.reader-pdf-page .textLayer[data-reader-search-match]');
+      await expectSearchRangeInPane(native);
+      await expect.poll(() => native.evaluate(element => {
+        const ranges = [...(CSS.highlights.get('reader-search-result') ?? [])].filter(range => element.contains(range.startContainer));
+        return ranges.map(range => range.toString());
+      })).toEqual(['Theorem 3.2']);
+      expect(fixture.searches).toContainEqual(expect.objectContaining({
+        p_book: library ? null : fixture.ids.pdf, p_query: 'Theorem 3.2',
+      }));
+      if (layout.touch) await press(page.getByRole('button', {name: 'Close original page'}));
+    }
   });
 
   test('shows layer estimates and progress and peeks at a theorem, equation, and figure in place', async ({page}) => {
@@ -421,6 +454,36 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await press(page.getByRole('button', {name: 'Close marks'}));
     if (!layout.touch) await expect(page.getByRole('img', {name: 'Original PDF page 2'})).toBeVisible();
     expect(fixture.positions.get(fixture.ids.pdf)?.anchor?.page ?? 2).toBe(2);
+  });
+
+  test('exports and makes a card with the current page of a relocated PDF highlight', async ({page}) => {
+    const quote = 'Every compact set has a finite subcover.';
+    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf([
+      ['Preface.'], ['The original statement has moved.'], [quote],
+    ])});
+    const id = '88888888-8888-4888-8888-000000000389';
+    fixture.marks.set(id, {id, source_id: fixture.ids.pdf, section_id: fixture.pdfSection.id,
+      layer: 'original', kind: 'highlight', colour: 'blue', note: null, version: 1,
+      anchor: {exact: quote, prefix: '', suffix: '', page: 2}});
+    await fixture.install(page);
+    await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
+    await press(page.getByRole('button', {name: 'Marks', exact: true}));
+    const marks = page.getByRole('dialog', {name: 'Marks'});
+    await expect(marks.locator('.reader-mark-label')).toContainText('p. 3');
+    await expect(marks.getByRole('link', {name: quote, exact: true})).toHaveAttribute('href', /page=3/);
+    expect(fixture.marks.get(id)?.anchor.page).toBe(2);
+    const downloaded = page.waitForEvent('download');
+    await press(marks.getByRole('button', {name: 'Export Markdown', exact: true}));
+    const markdown = await readFile((await (await downloaded).path())!, 'utf8');
+    expect(markdown).toContain('### Blue highlight · Original · p. 3');
+    expect(markdown).toContain(quote);
+    await press(marks.getByRole('button', {name: 'Make a card', exact: true}));
+    await expect.poll(() => [...fixture.proposals.values()][0]).toMatchObject({
+      kind: 'card', status: 'pending', payload: {back: quote, page: '3'},
+    });
+    const proposal = [...fixture.proposals.values()][0];
+    await expect(page).toHaveURL(new RegExp('/proposals\\?tab=cards&card=' + proposal.id));
+    await expect(page.getByRole('article', {name: /Proposed card/})).toContainText(quote);
   });
 
   test('keeps detached book marks accessible and exportable after retiring the last section', async ({page}) => {

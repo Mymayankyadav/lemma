@@ -30,7 +30,7 @@ it('finds native-only PDF text on actual pages and deduplicates the saved-page h
   ]);
   const hits = await searchPdfDocument(book, 'subcover of every open cover', task, new AbortController().signal, noop);
   expect(hits.map(hit => [hit.id, hit.sectionId, hit.kind, hit.page, hit.quote]))
-    .toEqual([['2', 'compactness', 'page', 2, 'subcover of every open cover']]);
+    .toEqual([['2', 'compactness', 'page', 2, 'subcover of\nevery open cover']]);
   expect(sectionPath(hits[0].bookId, hits[0], hits[0].layer)).toBe('/read/book/compactness?layer=original&page=2');
   expect(rankedSearchHits([{...hits[0], snippet: 'Saved transcription.', rank: 64}, ...hits,
     {...hits[0], bookId: 'another-book'}])).toEqual([...hits, {...hits[0], bookId: 'another-book'}]);
@@ -60,6 +60,40 @@ it('searches a word split across PDF text runs without joining words across line
   expect(hits[0].quote).toBe('compact set');
   const lines = fixture([[{str: 'in', hasEOL: true}, {str: 'to the proof'}]]);
   expect(await searchPdfDocument(book, 'into', lines.task, new AbortController().signal, noop)).toEqual([]);
+});
+
+it('ranks a native theorem declaration above earlier prose mentions without an ephemeral block anchor', async () => {
+  const {task} = fixture([
+    [{str: 'See Theorem 3.2 for the argument.', hasEOL: true}],
+    [{str: 'Theorem 3.2. Every compact space has the stated property.', hasEOL: true}],
+  ]);
+  const hits = rankedSearchHits(await searchPdfDocument(book, 'Theorem 3.2', task, new AbortController().signal, noop));
+  expect(hits.map(hit => [hit.kind, hit.page])).toEqual([['label', 2], ['page', 1]]);
+  expect(hits[0].quote).toBe('Theorem 3.2. Every compact space has the stated property.');
+  expect(hits[0].anchor).toBeUndefined();
+  expect(sectionPath(hits[0].bookId, hits[0], hits[0].layer)).toBe('/read/book/compactness?layer=original&page=2');
+});
+
+it('uses the PDF parser for native equation and figure label aliases while keeping prose as text', async () => {
+  for (const query of ['(4.12)', 'Eq. 4.12', 'Figure 2.3', 'Fig. 2.3']) {
+    const {task} = fixture([
+      [{str: 'See (4.12) and Figure 2.3 for the proof.', hasEOL: true}],
+      [{str: 'x + y = 1 (4.12)', hasEOL: true}, {str: 'Figure 2.3. The boundary curve.', hasEOL: true}],
+    ]);
+    const hits = rankedSearchHits(await searchPdfDocument(book, query, task, new AbortController().signal, noop));
+    expect(hits[0].kind).toBe('label');
+    expect(hits[0].page).toBe(2);
+    expect(hits[0].quote).toBe(query.includes('4.12') ? 'x + y = 1 (4.12)' : 'Figure 2.3. The boundary curve.');
+    expect(hits.filter(hit => hit.kind === 'label')).toHaveLength(1);
+  }
+});
+
+it('recognizes native label font fragments without joining separate physical lines into a declaration', async () => {
+  const joined = fixture([[{str: 'Theo'}, {str: 'rem 3.2.', hasEOL: true}]]);
+  expect((await searchPdfDocument(book, 'Theorem 3.2', joined.task, new AbortController().signal, noop))[0].kind).toBe('label');
+  const separated = fixture([[{str: 'Theorem', hasEOL: true}, {str: '3.2 for the argument.', hasEOL: true}]]);
+  expect((await searchPdfDocument(book, 'Theorem 3.2', separated.task, new AbortController().signal, noop))
+    .filter(hit => hit.kind === 'label')).toEqual([]);
 });
 
 it('releases a cancelled PDF load even if the loading promise never settles', async () => {
