@@ -45,12 +45,13 @@ language sql stable security invoker set search_path = '' as $search$
     from input
   ), patterns as (
     -- Build literal patterns, with optional grouping/spacing only for TeX.
+    -- One inline dollar may be crossed; two delimiters mark separate formulas.
     select terms.*, (
       select string_agg(
         case when ch = ' ' and terms.tex is null then '[[:space:]]+'
           when strpos(chr(92) || '.$^|?*+()[]{}', ch) > 0 then chr(92) || ch
           else ch end,
-        case when terms.tex is null then '' else '[[:space:]{}$]*' end
+        case when terms.tex is null then '' else '[[:space:]{}]*[$]?[[:space:]{}]*' end
         order by ord
       )
       from regexp_split_to_table(coalesce(terms.tex, terms.folded), '') with ordinality as chars(ch, ord)
@@ -221,12 +222,12 @@ language sql stable security invoker set search_path = '' as $search$
     order by f.hit_id, f.book_id, f.kind, f.layer, f.at, tags.at
   ), matched as materialized (
     select d.*, t.owner, t.words, m.literal, f.found as math_found, tag.found as tag_found
-    from documents d cross join terms t
+    from documents d cross join patterns t
     left join formula_matches f on f.hit_id = d.hit_id and f.book_id = d.book_id and f.kind = d.kind and f.layer = d.layer
     left join tag_matches tag on tag.hit_id = d.hit_id and tag.book_id = d.book_id and tag.kind = d.kind and tag.layer = d.layer
     cross join lateral (
       select f.found is not null or tag.found is not null or case when t.tex is not null then t.tex <> '' and
-          strpos(regexp_replace(d.body, '[[:space:]{}$]+', '', 'g'), t.tex) > 0
+          strpos(regexp_replace(d.body, '[[:space:]{}$]+', '', 'g'), t.tex) > 0 and d.body ~ t.literal_pattern
         else strpos(lower(regexp_replace(d.body, '[[:space:]]+', ' ', 'g')), t.folded) > 0
         end
     ) m(literal)

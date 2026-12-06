@@ -180,16 +180,18 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await expectSearchRangeInPane(native);
   });
 
-  test('jumps to a native-only PDF theorem label ahead of earlier mentions in both scopes', async ({page}) => {
-    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf([
+  for (const target of [{query: 'Theorem 3.2', painted: 'Theorem 3.2', pages: [
       ['Theorem 3.2 is used again in Chapter 4.'],
       ['Theorem 3.2 implies the following fact.', 'Theorem 3.2', 'Every compact space has the stated property.'],
-    ])});
+    ]}, {query: 'Figure 2.3', painted: 'Figure 2.3. The boundary curve.', pages: [
+      ['Figure 2.3 shows how the boundary is oriented.'], ['Figure 2.3. The boundary curve.'],
+    ]}]) test('jumps to native PDF ' + target.query + ' ahead of earlier mentions in both scopes', async ({page}) => {
+    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf(target.pages)});
     await fixture.install(page);
     await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
     await expect(page.getByRole('heading', {level: 1, name: 'Compactness'})).toBeVisible();
     for (const library of [false, true]) {
-      const search = await openSearch(page, 'Theorem 3.2', library);
+      const search = await openSearch(page, target.query, library);
       const first = search.locator('.reader-search-results button').first();
       await expect(first).toContainText('Jump to label');
       await press(first);
@@ -200,33 +202,35 @@ for (const layout of layouts) test.describe(layout.name, () => {
       await expect.poll(() => native.evaluate(element => {
         const ranges = [...(CSS.highlights.get('reader-search-result') ?? [])].filter(range => element.contains(range.startContainer));
         return ranges.map(range => range.toString());
-      })).toEqual(['Theorem 3.2']);
+      })).toEqual([target.painted]);
       expect(fixture.searches).toContainEqual(expect.objectContaining({
-        p_book: library ? null : fixture.ids.pdf, p_query: 'Theorem 3.2',
+        p_book: library ? null : fixture.ids.pdf, p_query: target.query,
       }));
       if (layout.touch) await press(page.getByRole('button', {name: 'Close original page'}));
     }
   });
 
-  test('jumps to an OCR-only declaration ahead of a sentence mention in both scopes', async ({page}) => {
-    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf([[], []]), pdfTranscription: [
+  for (const target of [{query: 'Theorem 3.2', declaration: 'Theorem 3.2 (Compactness).', pages: [
       '2 Compactness\nTheorem 3.2 follows from the next argument.', 'Theorem 3.2 (Compactness).',
-    ]});
+    ]}, {query: 'Figure 2.3', declaration: 'Figure 2.3. The boundary curve.', pages: [
+      '2 Compactness\nFigure 2.3 shows how the boundary is oriented.', 'Figure 2.3. The boundary curve.',
+    ]}]) test('jumps to OCR-only ' + target.query + ' ahead of a sentence mention in both scopes', async ({page}) => {
+    const fixture = await readerFixture({textbookTools: true, pdfOverride: searchPdf([[], []]), pdfTranscription: target.pages});
     await fixture.install(page);
     await page.goto(readerUrl(fixture.ids.pdf, fixture.pdfSection.id));
     for (const library of [false, true]) {
-      const search = await openSearch(page, 'Theorem 3.2', library);
+      const search = await openSearch(page, target.query, library);
       const first = search.locator('.reader-search-results button').first();
       await expect(first).toContainText('Jump to label');
       await press(first);
       await expect(page).toHaveURL(new RegExp('/read/' + fixture.ids.pdf + '/' + fixture.pdfSection.id + '.*page=2'));
       if (layout.touch) {
         const original = page.getByRole('dialog', {name: 'Original page', exact: true});
-        await expect(original.locator('[data-reader-search-excerpt]')).toContainText('Theorem 3.2 (Compactness).');
-        await expect(original.locator('[data-reader-search-excerpt] mark')).toHaveText('Theorem 3.2');
+        await expect(original.locator('[data-reader-search-excerpt]')).toContainText(target.declaration);
+        await expect(original.locator('[data-reader-search-excerpt] mark')).toHaveText(target.query);
         await press(page.getByRole('button', {name: 'Close original page'}));
-      } else await expect(reading(page).locator('[data-reader-search-match]')).toContainText('Compactness');
-      expect(fixture.searches).toContainEqual(expect.objectContaining({p_book: library ? null : fixture.ids.pdf, p_query: 'Theorem 3.2'}));
+      } else await expect(reading(page).locator('[data-reader-search-match]')).toContainText(target.query);
+      expect(fixture.searches).toContainEqual(expect.objectContaining({p_book: library ? null : fixture.ids.pdf, p_query: target.query}));
     }
   });
 

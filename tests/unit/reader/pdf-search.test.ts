@@ -128,6 +128,48 @@ it('uses the PDF parser for native equation and figure label aliases while keepi
   }
 });
 
+it('ranks native figure captions ahead of sentence-opening mentions and preserves panel captions', async () => {
+  for (const query of ['Figure 2.3', 'Fig. 2.3', 'Fig 2.3']) {
+    const {task} = fixture([
+      [{str: 'Figure 2.3 shows how the boundary is oriented.', hasEOL: true}],
+      [{str: 'Figure 2.3. The boundary curve.', hasEOL: true}],
+    ]);
+    const hits = rankedSearchHits(await searchPdfDocument(book, query, task, new AbortController().signal, noop));
+    expect(hits[0].kind).toBe('label');
+    expect(hits[0].page).toBe(2);
+    if (query === 'Figure 2.3') expect(hits.filter(hit => hit.page === 1).map(hit => hit.kind)).toEqual(['page']);
+  }
+  for (const line of ['Figure 2.3', 'Fig. 2.3:the boundary.', 'Fig 2.3 The boundary.',
+    'Figure 2.3 (a) The boundary. (b) Its orientation.', 'Fig. 2.3 (a): the boundary.']) {
+    const {task} = fixture([[{str: line, hasEOL: true}]]);
+    expect((await searchPdfDocument(book, 'Figure 2.3', task, new AbortController().signal, noop))[0].kind).toBe('label');
+  }
+  const shortened = fixture([[{str: 'Figure 2.3—The boundary.', hasEOL: true}]]);
+  expect((await searchPdfDocument(book, 'Figure 2', shortened.task, new AbortController().signal, noop)).filter(hit => hit.kind === 'label')).toEqual([]);
+});
+
+it('finds OCR-only figure captions through each printed alias instead of the first prose reference', async () => {
+  const pages = [{page: 1, label: '1', body: 'Figure 2.3 shows how the boundary is oriented.'},
+    {page: 2, label: '2', body: 'Figure 2.3. The boundary curve.'}];
+  const builder = new DocumentBuilder('pdf');
+  buildPdf({pages, pageCount: 2, outline: [], hasText: false}, builder);
+  const scanned = {...book, sections: [{...book.sections[0], anchor: builder.document.sections[0].id}]};
+  const indexed = indexOriginal(builder.document, scanned.sections);
+  const references = bookReferences(scanned.sections, indexed);
+  const first = references.names.get('Figure 2.3');
+  expect(indexed.originals.get('compactness')?.blocks.find(block => block.id === first?.anchor)?.page).toBe(1);
+  const content = {references, original: {blocks: indexed.originals.get('compactness')?.blocks ?? [],
+    macros: {}, assets: {}, figures: new Map(), unplacedFigures: []}};
+  for (const query of ['Figure 2.3', 'Fig. 2.3', 'Fig 2.3']) {
+    const {task} = fixture([[], []]);
+    const local = localSearchLabels(scanned, 'compactness', content, query);
+    expect(local).toEqual([]);
+    const hits = rankedSearchHits([...local, ...searchPdfLabels(scanned, query, pages),
+      ...await searchPdfDocument(scanned, query, task, new AbortController().signal, noop)]);
+    expect(hits.map(hit => [hit.kind, hit.page])).toEqual([['label', 2]]);
+  }
+});
+
 it('recognizes native label font fragments without joining separate physical lines into a declaration', async () => {
   const joined = fixture([[{str: 'Theo'}, {str: 'rem 3.2.', hasEOL: true}]]);
   expect((await searchPdfDocument(book, 'Theorem 3.2', joined.task, new AbortController().signal, noop))[0].kind).toBe('label');

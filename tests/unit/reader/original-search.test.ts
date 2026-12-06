@@ -103,3 +103,21 @@ it('normalizes known display and inline math without depending on the query synt
   expect(mixed.anchor).toBe('mixed');
   expect(mixed.quote).toBe(String.raw`closed curve \gamma`);
 });
+
+it('keeps explicit TeX matches within a formula while allowing prose between inline formulas', () => {
+  const separate: ReaderBlock[] = [{type: 'equation', id: 'alpha', tex: '\\alpha'}, {type: 'equation', id: 'beta', tex: '\\beta'}];
+  const scan = (blocks: ReaderBlock[], query = '\\alpha\\beta') => originalSearchHits(book, new Map([['section', {blocks}]]), query);
+  expect(scan(separate)).toEqual([]);
+  expect(scan(separate, '\\alpha')[0].anchor).toBe('alpha');
+  expect(scan(separate, '\\beta')[0].anchor).toBe('beta');
+  expect(scan([{type: 'equation', id: 'combined', tex: '\\alpha {\\beta}'}])[0].anchor).toBe('combined');
+  const inline: ReaderBlock = {type: 'paragraph', id: 'inline', content: [
+    {type: 'math', tex: '\\alpha'}, {type: 'text', text: ' '}, {type: 'math', tex: '\\beta'},
+  ]};
+  expect(scan([inline])).toEqual([]);
+  expect(scan([{type: 'paragraph', id: 'a', content: [{type: 'math', tex: '\\alpha'}]},
+    {type: 'paragraph', id: 'b', content: [{type: 'math', tex: '\\beta'}]}])).toEqual([]);
+  expect(scan([{type: 'table', id: 'table', rows: [[[{type: 'math', tex: '\\alpha'}], [{type: 'math', tex: '\\beta'}]]]}])).toEqual([]);
+  expect(scan([{...inline, content: [{type: 'math', tex: '\\alpha'}, {type: 'text', text: ' and '},
+    {type: 'math', tex: '\\beta'}]}], '\\alpha and \\beta')[0].anchor).toBe('inline');
+});

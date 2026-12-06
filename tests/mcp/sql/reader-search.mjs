@@ -162,6 +162,28 @@ try {
     const found = (await query('ab', owner.book)).filter(hit => hit.section_id === equation.id && hit.layer === 'explained');
     assert.equal(found.length > 0, expected, body);
   }
+  for (const [body, term, expected] of [
+    [String.raw`$$\alpha$$` + '\n\n' + String.raw`$$\beta$$`, String.raw`\alpha\beta`, null],
+    [String.raw`$\alpha$$\beta$`, String.raw`\alpha\beta`, null],
+    [String.raw`$\alpha$ $\beta$`, String.raw`\alpha\beta`, null],
+    [String.raw`$\alpha$ {} $\beta$`, String.raw`\alpha\beta`, null],
+    [String.raw`$$\alpha {\beta}$$`, String.raw`\alpha\beta`, String.raw`\alpha {\beta`],
+    [String.raw`$\alpha$ $\beta$` + '\n\n' + String.raw`$$\alpha {\beta}$$`, String.raw`\alpha\beta`, String.raw`\alpha {\beta`],
+    [String.raw`Raw TeX \alpha {\beta}.`, String.raw`\alpha\beta`, String.raw`\alpha {\beta`],
+    [String.raw`A closed curve $\gamma$ remains.`, String.raw`closed curve \gamma`, String.raw`closed curve $\gamma`],
+    [String.raw`Compare $\alpha$ and $\beta$.`, String.raw`\alpha and \beta`, String.raw`\alpha$ and $\beta`],
+  ]) {
+    mathVersion = readerVersion(await write('reader_layers', 'set', {
+      body, refs, structure_version: structureVersion,
+    }, {section_id: equation.id, layer: 'explained'}, mathVersion));
+    const found = (await query(term, owner.book)).filter(hit => hit.section_id === equation.id && hit.layer === 'explained');
+    if (expected === null) assert.deepEqual(found, [], body);
+    else {
+      assert.equal(found.length, 1, body);
+      assert.equal(found[0].quote, expected, body);
+      assert.ok(found[0].snippet.includes(expected), body);
+    }
+  }
   for (const filename of ['virtual.md', 'virtual.tex', 'mime-detected.data']) {
     const textBook = await f.source(owner.owner, owner.project, filename);
     const opening = section({kind: 'chapter', ord: 0, title: 'Opening', label: '1',

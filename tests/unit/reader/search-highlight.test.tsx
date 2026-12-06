@@ -26,6 +26,21 @@ it('highlights an anchored source heading even when it is outside the block wrap
   expect(found.ranges[0].toString()).toBe('Reading the example');
 });
 
+it('does not paint an explicit TeX match synthesized from separate display or inline formulas', () => {
+  const formula = (tex: string) => '<span class="lemma-math"><annotation encoding="application/x-tex">' + tex + '</annotation></span>';
+  for (const blocks of [
+    '<div data-reader-anchor="a"><div class="reader-equation">' + formula('\\alpha') + '</div></div>' +
+      '<div data-reader-anchor="b"><div class="reader-equation">' + formula('\\beta') + '</div></div>',
+    '<div data-reader-anchor="p"><p>' + formula('\\alpha') + ' ' + formula('\\beta') + '</p></div>',
+  ]) {
+    const root = document.createElement('div');
+    root.innerHTML = '<article class="reader-section"><div data-reader-mark-layer="explained">' + blocks + '</div></article>';
+    expect(findReaderSearchMatch(root, {hit, query: '\\alpha\\beta'})).toBeUndefined();
+    root.querySelector('[data-reader-mark-layer]')!.innerHTML = '<div data-reader-anchor="combined"><div class="reader-equation">' + formula('\\alpha {\\beta}') + '</div></div>';
+    expect(findReaderSearchMatch(root, {hit, query: '\\alpha\\beta'})?.element).toBe(root.querySelector('.lemma-math'));
+  }
+});
+
 it('resolves a plain layer result to its printed heading without using another layer’s reused id', () => {
   const root = document.createElement('div');
   root.innerHTML = '<article class="reader-section"><h1 data-reader-anchor="heading">Original title</h1>' +

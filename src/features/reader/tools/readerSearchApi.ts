@@ -13,7 +13,7 @@ import {liveReader} from '../shared/liveReader';
 import {indexSections, type ReadingLayer} from '../shared/readingModel';
 import {originalSearchHits} from './originalSearch';
 import {searchPdfDocument, searchPdfLabels} from './pdfSearch';
-import {isPdfTheoremLabelQuery, isReaderLabelQuery, localSearchLabels, SEARCH_PAGE_SIZE, type ReaderSearchHit, type SearchKind} from './search';
+import {isPdfDeclarationLabelQuery, isReaderLabelQuery, localSearchLabels, SEARCH_PAGE_SIZE, type ReaderSearchHit, type SearchKind} from './search';
 
 type SearchRow = {
   hit_id: string;
@@ -118,7 +118,7 @@ export function searchOriginalBooks(
             addHits(localSearchLabels(book, first.id, content, query).filter(hit => hit.layer === 'original'));
           } catch {verify(); partial = true;}
         }
-        if (book.pdf && isPdfTheoremLabelQuery(query)) {
+        if (book.pdf && isPdfDeclarationLabelQuery(query)) {
           try {
             for (let offset = 0; ; offset += 250) {
               const {data, error} = await db.from('source_pages').select('page,body')

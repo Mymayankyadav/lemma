@@ -18,7 +18,7 @@ function sectionForPage(sections: readonly ReadingSection[], page: number) {
     b.ord - a.ord || a.id.localeCompare(b.id))[0] ?? ranged[0] ?? ordered[0];
 }
 
-function theoremHeading(line: string, label: string, title?: string) {
+function declarationHeading(line: string, label: string, title?: string, panel = false) {
   const span = searchSpans(line, label, undefined, false, 1)[0];
   if (span?.start !== 0) return false;
   let remainder = line.slice(span.end);
@@ -26,6 +26,7 @@ function theoremHeading(line: string, label: string, title?: string) {
   if (printedTitle && remainder.trimStart().startsWith(printedTitle)) {
     remainder = remainder.trimStart().slice(printedTitle.length);
   }
+  if (panel) remainder = remainder.replace(/^(\s*)\([a-z0-9]{1,3}\)(?=\s|$|[.:–—-])/iu, '$1');
   const rest = remainder.trimStart();
   // A parser-recognized label can also begin an ordinary sentence. Require a
   // heading boundary or a new statement before promoting it above prose.
@@ -43,7 +44,11 @@ function pdfLabel(texts: readonly string[], query: string, page: number, pageCou
     const names = new Map(keys.map(name => [name, {sectionId: '', page}]));
     if (!labelTarget(names, query)) continue;
     const block = builder.document.sections[0]?.blocks[0];
-    if (block?.type === 'theorem' && !theoremHeading(line.trim(), keys[0] ?? '', block.title)) continue;
+    if (block?.type === 'theorem' && !declarationHeading(line.trim(), keys[0] ?? '', block.title)) continue;
+    if (block?.type === 'figure') {
+      const printed = line.trim().match(/^(?:figure|fig\.?)\s+(\d+(?:\.\d+)*)/i);
+      if (!printed || printed[1] !== block.number || !declarationHeading(line.trim(), printed[0], undefined, true)) continue;
+    }
     return line.trim();
   }
 }

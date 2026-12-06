@@ -49,6 +49,8 @@ function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: num
   });
   let value = '';
   let previousBlock: Element | null | undefined;
+  let previousDisplay: Element | null | undefined, lastMath: number | undefined;
+  const mathBoundaries = !pdf && isSearchTex(query);
   const runs: {node: Node; atomic: boolean; start: number; end: number}[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const atomic = node.nodeType === Node.ELEMENT_NODE;
@@ -56,11 +58,16 @@ function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: num
     const data = atomic ? (node as HTMLElement).querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? node.textContent ?? '' : (node as Text).data;
     if (!data) continue;
     const block = (atomic ? node as HTMLElement : node.parentElement)?.closest('h1,h2,h3,h4,p,pre,li,th,td,caption,figcaption,[data-reader-anchor]');
+    const display = (atomic ? node as HTMLElement : node.parentElement)?.closest('.reader-equation');
+    if (mathBoundaries && value && (previousBlock && block !== previousBlock && (display || previousDisplay) ||
+        atomic && lastMath !== undefined && /^[\s{}$]*$/u.test(value.slice(lastMath)))) value += '\0';
     if ((pdf && !joinedPdf || previousBlock && block !== previousBlock) && value && !/\s$/u.test(value) && !/^\s/u.test(data)) value += ' ';
     const start = value.length;
     value += data;
     runs.push({node, atomic, start, end: value.length});
+    if (atomic) lastMath = value.length;
     previousBlock = block;
+    previousDisplay = display;
   }
   let formula: HTMLElement | undefined;
   const ranges = searchSpans(value, query).flatMap(({start, end}: SearchSpan) => {

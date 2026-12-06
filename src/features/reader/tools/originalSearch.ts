@@ -2,18 +2,40 @@ import type {ReaderBlock, ReaderInline} from '../../../reader/doc';
 import {plainText} from '../../../reader/doc/document';
 import type {ReadingBlocksContent} from '../shared/readingContent';
 import type {ReaderBook} from '../shared/readingModel';
-import {numberedHeadingAnchor, searchSpans, taggedEquationAnchor, type ReaderSearchHit, type SearchSpan} from './search';
+import {isSearchTex, numberedHeadingAnchor, searchSpans, taggedEquationAnchor, type ReaderSearchHit, type SearchSpan} from './search';
 
-function ownText(block: ReaderBlock) {
+type MathEdges = {firstMath?: boolean; lastMath?: boolean};
+
+function inlineText(inlines: ReaderInline[], boundaries: boolean, edges: MathEdges = {}): string {
+  if (!boundaries) return plainText(inlines);
+  let text = '', lastMath: number | undefined;
+  const walk = (items: ReaderInline[]) => {
+    for (const inline of items) {
+      if ('content' in inline && inline.content) {walk(inline.content); continue;}
+      const math = inline.type === 'math' || inline.type === 'mathml';
+      // TeX spacing normalization must not combine adjacent math elements.
+      if (math && lastMath !== undefined && /^[\s{}$]*$/u.test(text.slice(lastMath))) text += '\0';
+      const value = plainText([inline]);
+      if (value.replace(/[\s{}$]/gu, '')) {edges.firstMath ??= math; edges.lastMath = math;}
+      text += value;
+      if (math) lastMath = text.length;
+    }
+  };
+  walk(inlines);
+  return text;
+}
+
+function ownText(block: ReaderBlock, boundaries: boolean, edges: MathEdges) {
   switch (block.type) {
-    case 'heading': case 'paragraph': return plainText(block.content);
+    case 'heading': case 'paragraph': return inlineText(block.content, boundaries, edges);
     case 'equation': return block.tex ?? block.text ?? (block.mathml
       ? new DOMParser().parseFromString(block.mathml, 'text/html').body.textContent ?? '' : '');
     case 'code': return block.text;
     case 'theorem': return [block.name ?? block.kind, block.number, block.title].filter(Boolean).join(' ');
     case 'proof': return block.title ? 'Proof · ' + block.title : 'Proof';
-    case 'figure': return plainText(block.body ?? []);
-    case 'table': return [plainText(block.caption ?? []), ...block.rows.map(row => row.map(plainText).join(' '))].join(' ');
+    case 'figure': return inlineText(block.body ?? [], boundaries, edges);
+    case 'table': return inlineText([...(block.caption ?? []), {type: 'text', text: ' '},
+      ...block.rows.flatMap(row => row.flatMap(cell => [...cell, {type: 'text' as const, text: ' '}]))], boundaries, edges).trim();
     case 'footnote': return block.number + '.';
     default: return '';
   }
@@ -26,18 +48,23 @@ function inlineMath(inlines: ReaderInline[]): string[] {
   });
 }
 
-function* searchableBlocks(blocks: ReaderBlock[]): Generator<{block: ReaderBlock; text: string; tex?: boolean; fragment?: boolean}> {
+function* searchableBlocks(blocks: ReaderBlock[], boundaries: boolean): Generator<{block: ReaderBlock; text: string; tex?: boolean; fragment?: boolean} & MathEdges> {
   for (const block of blocks) {
-    yield {block, text: ownText(block), tex: block.type === 'equation' ? true : undefined};
+    const edges: MathEdges = {};
+    const text = ownText(block, boundaries, edges);
+    yield {block, text, tex: block.type === 'equation' ? true : undefined, ...edges};
     const formulas = block.type === 'heading' || block.type === 'paragraph' ? inlineMath(block.content) :
       block.type === 'figure' ? inlineMath(block.body ?? []) :
       block.type === 'table' ? inlineMath([...(block.caption ?? []), ...block.rows.flat(2)]) : [];
     for (const text of formulas) yield {block, text, tex: true, fragment: true};
     if (block.type === 'list') {
-      for (const items of block.items) yield* searchableBlocks(items);
-    } else if ('blocks' in block && block.blocks) yield* searchableBlocks(block.blocks);
+      for (const items of block.items) yield* searchableBlocks(items, boundaries);
+    } else if ('blocks' in block && block.blocks) yield* searchableBlocks(block.blocks, boundaries);
     if (block.type === 'figure') {
-      yield {block, text: (block.number ? 'Figure ' + block.number + ' · ' : '') + plainText(block.caption)};
+      const edges: MathEdges = {};
+      const caption = inlineText(block.caption, boundaries, edges);
+      yield {block, text: (block.number ? 'Figure ' + block.number + ' · ' : '') + caption, ...edges,
+        firstMath: block.number ? false : edges.firstMath};
       for (const text of inlineMath(block.caption)) yield {block, text, tex: true, fragment: true};
     }
   }
@@ -48,6 +75,7 @@ export function originalSearchHits(
   book: ReaderBook, originals: ReadonlyMap<string, Pick<ReadingBlocksContent, 'blocks'>>, query: string,
 ): ReaderSearchHit[] {
   const hits: ReaderSearchHit[] = [];
+  const boundaries = isSearchTex(query);
   for (const section of book.sections) {
     const original = originals.get(section.id);
     if (!original) continue;
@@ -59,16 +87,17 @@ export function originalSearchHits(
       continue;
     }
     let corpus = '';
-    const parts: {block: ReaderBlock; start: number; end: number}[] = [];
+    const parts: {block: ReaderBlock; start: number; end: number; lastMath?: boolean}[] = [];
     let found: {block: ReaderBlock; text: string; match: SearchSpan} | undefined;
-    for (const {block, text, tex, fragment} of searchableBlocks(original.blocks)) {
+    for (const {block, text, tex, fragment, firstMath, lastMath} of searchableBlocks(original.blocks, boundaries)) {
       const match = searchSpans(text, query, undefined, tex, 1)[0];
       if (match) {found = {block, text, match}; break;}
       if (!fragment && text) {
-        if (corpus) corpus += ' ';
+        if (corpus) corpus += boundaries && (block.type === 'equation' || parts.at(-1)?.block.type === 'equation' ||
+          firstMath && parts.at(-1)?.lastMath) ? '\0' : ' ';
         const start = corpus.length;
         corpus += text;
-        parts.push({block, start, end: corpus.length});
+        parts.push({block, start, end: corpus.length, lastMath});
       }
     }
     if (!found) {
@@ -82,7 +111,7 @@ export function originalSearchHits(
     hits.push({id: section.id, bookId: book.id, bookTitle: book.title,
       sectionId: section.id, sectionTitle: section.title, layer: 'original', kind: 'section',
       anchor: block.id, page: block.page, quote: text.slice(match.start, match.end),
-      snippet: (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : ''), rank: 70});
+      snippet: (start ? '…' : '') + text.slice(start, end).replace(/\0/g, ' ') + (end < text.length ? '…' : ''), rank: 70});
   }
   return hits;
 }

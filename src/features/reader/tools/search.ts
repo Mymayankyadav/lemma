@@ -51,8 +51,8 @@ export function isReaderLabelQuery(query: string) {
   return /^(?:\([\p{L}\p{N}.]+\)|(?:[\p{L}][\p{L} .-]*\s+|§)[\p{L}]?\d+(?:\.\d+)*[\p{L}]?|[\p{L}][\w-]*:[\p{L}\p{N}_./:-]+)$/u.test(label);
 }
 
-export function isPdfTheoremLabelQuery(query: string) {
-  return /^(?:theorem|definition|lemma|proposition|corollary|example|exercise|remark)\s+\d+(?:\.\d+)*$/u.test(normalizedLabel(query));
+export function isPdfDeclarationLabelQuery(query: string) {
+  return /^(?:theorem|definition|lemma|proposition|corollary|example|exercise|remark|figure)\s+\d+(?:\.\d+)*$/u.test(normalizedLabel(query));
 }
 
 /** Printed Markdown headings have slug references rather than printed-label aliases. */
@@ -110,8 +110,8 @@ export function localSearchLabels(book: ReaderBook, sectionId: string, content: 
       (layer === 'original' ? labelTarget(content.references.names, query) : undefined);
     const target = tag && !indexed?.anchor ? {sectionId, anchor: tag} : indexed;
     // OCR's heuristic reference index keeps the first duplicate, including a
-    // sentence mention. The owner-bound page scan verifies theorem declarations.
-    if (book.pdf && layer === 'original' && !content.original.localReferences && target?.anchor && isPdfTheoremLabelQuery(query)) continue;
+    // sentence mention. The owner-bound page scan verifies declarations.
+    if (book.pdf && layer === 'original' && !content.original.localReferences && target?.anchor && isPdfDeclarationLabelQuery(query)) continue;
     const section = book.sections.find(row => row.id === target?.sectionId);
     if (!target || !section) continue;
     const isPersistedAlias = !target.anchor && [section.title, section.anchor].every(value =>
