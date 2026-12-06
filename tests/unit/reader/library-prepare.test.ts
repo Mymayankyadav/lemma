@@ -551,7 +551,11 @@ it('first Read keeps a long indexed Markdown line within its original chapter', 
   expect(writtenSections().map(section => section.title)).toEqual(['Foundations']);
 });
 
-it.each(['new', 'legacy sequential'])('keeps reading positions and progress on the same chapters after a Markdown insertion: %s IDs', async layout => {
+it.each(['new', 'legacy sequential'].flatMap(layout => [
+  { layout, insertedTitle: 'Preface', existingTitle: 'Applications' },
+  { layout, insertedTitle: 'Applications', existingTitle: 'Probability' },
+]))('keeps reading positions and progress after inserting $insertedTitle and keeping $existingTitle ($layout IDs)',
+async ({ layout, insertedTitle, existingTitle }) => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
   const source: LibrarySource = { id: 'text-identity', projectId: path.id, path, filename: 'book.md', title: 'Book', short: 'book',
@@ -584,14 +588,16 @@ it.each(['new', 'legacy sequential'])('keeps reading positions and progress on t
   }
   const before = saved.map(section => ({ ...section }));
   const readingPosition = { sectionId: before[1].id }, progress = new Map([[before[1].id, 'done']]);
-  body = '# Preface\n\nNotes for this edition.\n\n' + body;
+  body = `# ${insertedTitle}\n\nNotes for this edition.\n\n` + body.replace('# Applications', `# ${existingTitle}`);
   await prepareExisting(source, vi.fn());
-  expect(saved.find(section => section.id === readingPosition.sectionId)?.title).toBe('Applications');
-  expect(progress.get(saved.find(section => section.title === 'Applications')!.id)).toBe('done');
+  expect(saved.find(section => section.id === readingPosition.sectionId)?.title).toBe(existingTitle);
+  expect(progress.get(saved.find(section => section.title === existingTitle)!.id)).toBe('done');
   expect(saved.find(section => section.title === 'Foundations')!.id).toBe(before[0].id);
-  expect(before.map(section => section.id)).not.toContain(saved.find(section => section.title === 'Preface')!.id);
-  expect([...saved].sort((a, b) => a.ord - b.ord).map(section => section.title)).toEqual(['Preface', 'Foundations', 'Applications']);
-  if (layout === 'new') for (const previous of before) expect(saved.find(section => section.id === previous.id)).toEqual(previous);
+  expect(before.map(section => section.id)).not.toContain(saved.find(section => section.title === insertedTitle)!.id);
+  expect([...saved].sort((a, b) => a.ord - b.ord).map(section => section.title)).toEqual([insertedTitle, 'Foundations', existingTitle]);
+  if (layout === 'new') for (const previous of before.filter(section => section.title !== 'Applications' || existingTitle === 'Applications')) {
+    expect(saved.find(section => section.id === previous.id)).toEqual(previous);
+  }
 });
 
 it.each(['ordinary preamble', 'commented boundary'].flatMap(preamble =>

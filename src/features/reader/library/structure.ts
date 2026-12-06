@@ -198,7 +198,6 @@ export async function reconcileTextSections(rows: ReaderSectionInput[], saved: R
     const anchor = originalSectionAnchor(row.anchor);
     return format === 'latex' && anchor && !/^(?:section-\d+|block-\d+|text:)/.test(anchor) ? JSON.stringify([row.kind, anchor]) : '';
   };
-  const oldLabels = group(saved.filter(row => label(row)), label), newLabels = group(rows.filter(row => label(row)), label);
   const title = (row: ReaderSectionInput) => JSON.stringify([row.kind, row.title]);
   // Theorem display numbers change on insertion; their authored body does not.
   const content = (row: ReaderSectionInput) => {
@@ -211,32 +210,39 @@ export async function reconcileTextSections(rows: ReaderSectionInput[], saved: R
     const body = (row.body ?? '').replace(/^#{1,6}[ \t]+[^\n]*(?:\n\n|$)/, '');
     return body.trim() ? JSON.stringify([row.kind, body]) : '';
   };
-  const used = new Set<string>();
+  const used = new Set<string>(), matches = new Map<ReaderSectionInput, ReaderSectionInput>();
+  const reserve = (row: ReaderSectionInput, prior: ReaderSectionInput) => {
+    if (matches.has(row) || used.has(prior.id)) return;
+    matches.set(row, prior);
+    used.add(prior.id);
+  };
+  const reserveUnique = (before: Map<string, ReaderSectionInput[]>, after: Map<string, ReaderSectionInput[]>) => {
+    for (const [key, next] of after) {
+      const prior = before.get(key);
+      if (prior?.length === 1 && next.length === 1) reserve(next[0], prior[0]);
+    }
+  };
+  reserveUnique(group(saved.filter(row => label(row)), label), group(rows.filter(row => label(row)), label));
   const pending = [{ rows: incoming.get('') ?? [], parentId: null as string | null }];
   while (pending.length) {
     const current = pending.pop()!, siblings = current.rows.slice().sort((a, b) => a.ord - b.ord);
     const old = (previous.get(current.parentId ?? '') ?? []).slice().sort((a, b) => a.ord - b.ord);
-    const oldContent = group(old, content), newContent = group(siblings, content);
-    const oldTitles = group(old, title), newTitles = group(siblings, title);
-    const oldPassages = group(old.filter(row => passage(row)), passage), newPassages = group(siblings.filter(row => passage(row)), passage);
-    const unique = (key: string, before: Map<string, ReaderSectionInput[]>, after: Map<string, ReaderSectionInput[]>) => {
-      const prior = before.get(key), next = after.get(key);
-      return prior?.length === 1 && next?.length === 1 && !used.has(prior[0].id) ? prior[0] : undefined;
-    };
-    const exact = (row: ReaderSectionInput) => {
-      const key = content(row), prior = oldContent.get(key), next = newContent.get(key)!;
-      const match = prior?.length === next.length ? prior[next.indexOf(row)] : undefined;
-      return match && !used.has(match.id) ? match : undefined;
-    };
+    // Reserve the strongest matches across the whole sibling group before
+    // an inserted chapter can claim the ID of a renamed chapter by title.
+    const oldContent = group(old, content);
+    for (const [key, next] of group(siblings, content)) {
+      const prior = oldContent.get(key);
+      if (prior?.length !== next.length) continue;
+      next.forEach((row, index) => reserve(row, prior[index]));
+    }
+    reserveUnique(group(old.filter(row => passage(row)), passage), group(siblings.filter(row => passage(row)), passage));
+    reserveUnique(group(old, title), group(siblings.filter(row => !theoremKinds.has(row.kind)), title));
     for (const [index, row] of siblings.entries()) {
       const originalId = row.id;
       const authored = label(row);
-      const match = (authored ? unique(authored, oldLabels, newLabels) : undefined) ??
-        exact(row) ??
-        (!theoremKinds.has(row.kind) ? unique(title(row), oldTitles, newTitles) : undefined) ??
-        (passage(row) ? unique(passage(row), oldPassages, newPassages) : undefined);
+      const match = matches.get(row);
       row.parent_id = current.parentId;
-      if (match) { row.id = match.id; used.add(match.id); }
+      if (match) row.id = match.id;
       else row.id = await readerSectionId(sourceId, JSON.stringify(['text-section-v1', baseVersion,
         current.parentId, authored || title(row), row.body ?? '', index]));
       if (!authored && !row.anchor) row.anchor = `text:${row.id}`;

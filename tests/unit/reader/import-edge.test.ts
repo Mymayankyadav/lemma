@@ -268,6 +268,17 @@ describe('reader-import', () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it.each([false, true])('retains TeX with a bracket inside a braced short title (gzip: %s)', async compressed => {
+    const body = String.raw`\documentclass{article}\begin{document}
+\section[{The interval $[0,1)$}]{The half-open interval $[0,1)$} A real result.
+\end{document}`;
+    const bytes = compressed ? new Uint8Array(gzipSync(body)) : new TextEncoder().encode(body);
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes))
+      .mockResolvedValueOnce(new Response('%PDF-1.4 fallback'));
+    expect(await downloadArxiv('2411.04120', fetch)).toMatchObject({ extension: compressed ? 'tex.gz' : 'tex', bytes });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ['equation', String.raw`\sin(-\theta)=-\sin(\theta)`],
     ['gather*', String.raw`{\angleOnly}`],

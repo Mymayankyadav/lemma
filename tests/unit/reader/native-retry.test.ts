@@ -67,7 +67,7 @@ function fixture() {
     const singular = new Headers(init?.headers).get('accept')?.includes('vnd.pgrst.object');
     return Response.json(singular ? match : match ? [match] : []);
   };
-  return { state, db: createClient('https://fixture.test', 'fixture-key', { global: { fetch } }) };
+  return { state, db: createClient('https://fixture.test', 'fixture-key', { db: { retry: false }, global: { fetch } }) };
 }
 
 it.each(['upload', 'pages'])('resumes the same native reservation after losing connectivity during %s', async phase => {

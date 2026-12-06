@@ -78,7 +78,7 @@ export interface ArxivFile {
 /** Bounded lexical evidence of a paper, excluding comments and macro definitions. */
 function texProbe() {
   let found = false, invalid = false, comment = false, escaped = false, word: string | null = null;
-  let depth = 0, optional = 0, body = false, visible = false, plain = false;
+  let depth = 0, optional = 0, optionalBraces = 0, body = false, visible = false, plain = false;
   let argument = '', capture = '', value = '';
   let definitions = 0, definitionDepth = 0, unbracedName = false;
   let verbPending = 0, inlineDelimiter = '', literalSuffix = '', literalMatch = 0, literalText = false;
@@ -138,6 +138,17 @@ function texProbe() {
         continue;
       }
       if (comment) { if (char === '\n' || char === '\r') comment = false; continue; }
+      if (optional) {
+        // Braces shield delimiters in optional arguments such as a short title.
+        if (escaped) escaped = false;
+        else if (char === '\\') escaped = true;
+        else if (char === '%') comment = true;
+        else if (char === '{') optionalBraces++;
+        else if (char === '}') optionalBraces = Math.max(0, optionalBraces - 1);
+        else if (!optionalBraces && char === '[') optional++;
+        else if (!optionalBraces && char === ']') optional--;
+        continue;
+      }
       if (word !== null) {
         if (/[a-z@]/i.test(char)) { word = word.length < 32 ? word + char : 'unsupported-command'; continue; }
         command(word); word = null;
@@ -156,8 +167,7 @@ function texProbe() {
       }
       if (char === '%') { comment = true; continue; }
       if (char === '\\') { escaped = true; continue; }
-      if (!depth && char === '[' && (argument || definitions || optional)) { optional++; continue; }
-      if (optional) { if (char === ']') optional--; continue; }
+      if (!depth && char === '[' && (argument || definitions)) { optional = 1; continue; }
       if (argument) {
         if (/\s/.test(char) || char === '*') continue;
         if (char === '{') { capture = argument; value = ''; }

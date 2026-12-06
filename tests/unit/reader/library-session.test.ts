@@ -79,7 +79,7 @@ it.each(['rendered PDF', 'native TeX'])('reopens a legacy TeX source with its ac
   const text = String.raw`\section{Probability} Probability of independent events.`;
   const stored = kind === 'native TeX' ? sourcePdf(new Blob([text]), 'tex') : new Blob(['%PDF-1.4 fixture'], { type: 'application/pdf' });
   transport.mockImplementation(async input => new URL(String(input)).pathname.startsWith('/storage/')
-    ? new Response(stored, { headers: { 'Content-Type': 'application/pdf' } })
+    ? new Response(await stored.arrayBuffer(), { headers: { 'Content-Type': 'application/pdf' } })
     : Response.json({ storage_path: `${owner}/${sourceId}.pdf`, bytes: stored.size }));
   const file = await originalFile({ id: sourceId, projectId: 'path', path: { id: 'path', slug: 'logic', title: 'Logic' },
     filename: 'notes.tex', title: 'Notes', short: 'notes', status: 'ready', pageCount: 1, hasText: true, outline: [],
