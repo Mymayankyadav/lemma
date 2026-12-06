@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
 import ReaderLibraryRoute from '../../../src/features/reader/library/Page';
@@ -23,7 +23,7 @@ vi.mock('../../../src/features/reader/library/AddBook', () => ({ AddBook: ({ onA
   <button onClick={() => onAdd({ kind: 'photos', path: { id: 'path', slug: 'logic', title: 'Logic' },
     captureId: 'capture', files: [new File(['fixture'], 'page.jpg', { type: 'image/jpeg' })] })}>Import photos</button> }));
 
-it('keeps the live photo handoff after selecting and refreshing the stamped book', async () => {
+it.each(['immediate', 'deferred'])('keeps the live photo handoff after %s selection and refreshing the stamped book', async navigation => {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host), client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -31,6 +31,12 @@ it('keeps the live photo handoff after selecting and refreshing the stamped book
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
   let data: LibraryData = { sources: [], sections: [], layers: [], progress: [], positions: [] };
   const photoChat = 'https://claude.ai/new?q=Transcribe+these+photos';
+  let releaseSelection!: () => void;
+  const heldSelection = new Promise<null>(resolve => { releaseSelection = () => resolve(null); });
+  const router = createMemoryRouter([{ path: '/read', element: <ReaderLibraryRoute/>, loader: ({ request }) => {
+    if (navigation === 'deferred' && new URL(request.url).searchParams.get('book') === 'photos') return heldSelection;
+    return null;
+  } }], { initialEntries: ['/read'] });
   mock.load.mockImplementation(async () => data);
   mock.prepare.mockResolvedValue({ sourceId: 'photos', transcription: true });
   mock.add.mockImplementation(async () => {
@@ -42,17 +48,30 @@ it('keeps the live photo handoff after selecting and refreshing the stamped book
     return { sourceId: 'photos', transcription: true, photoChat };
   });
   try {
-    await act(async () => root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/read']}>
-      <ReaderLibraryRoute/>
-    </MemoryRouter></QueryClientProvider>));
-    await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent === 'Import photos')!.click());
+    await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+    await vi.waitFor(() => expect([...host.querySelectorAll('button')].some(button => button.textContent === 'Import photos')).toBe(true));
+    const importButton = [...host.querySelectorAll('button')].find(button => button.textContent === 'Import photos')!;
+    await act(async () => {
+      importButton.click();
+      if (navigation === 'deferred') await vi.waitFor(() => expect(router.state.navigation.location?.search).toBe('?book=photos'));
+    });
+    if (navigation === 'deferred') {
+      expect(router.state.location.search).toBe('');
+      expect(router.state.navigation.location?.search).toBe('?book=photos');
+      // The completed import remounted AddBook while the old URL was still committed.
+      expect(importButton.isConnected).toBe(false);
+      expect(mock.prepare).not.toHaveBeenCalled();
+      await act(async () => releaseSelection());
+    }
     await vi.waitFor(() => expect(host.querySelector<HTMLAnchorElement>('a[href^="https://claude.ai/"]')?.href).toBe(photoChat));
     expect(host.querySelector<HTMLAnchorElement>('a.reader-book-row')?.getAttribute('href')).toBe('/read?book=photos');
     await act(async () => client.invalidateQueries({ queryKey: ['reader-library'] }));
     expect(host.querySelector<HTMLAnchorElement>('a[href^="https://claude.ai/"]')?.textContent).toBe('Open Claude to transcribe');
     expect(mock.prepare).not.toHaveBeenCalled();
   } finally {
+    releaseSelection();
     await act(async () => root.unmount());
+    router.dispose();
     client.clear(); host.remove();
     if (scroll) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', scroll);
     else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');

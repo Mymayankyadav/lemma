@@ -57,7 +57,11 @@ export function rememberPath(pathId: string) {
 export async function loadLibrary(): Promise<LibraryData> {
   if (getMode() === 'live') return liveLibrary();
   const api = getApi();
-  const paths = (await api.listProjects()).filter(path => path.status !== 'archived' && !path.system);
+  const projects = await api.listProjects();
+  // Demo archived Paths remain readable; Deleted Paths stay off ordinary surfaces.
+  const archived = projects.some(path => path.status === 'archived') ? await api.listArchivedProjects() : [];
+  const deleted = new Set(archived.filter(path => path.deletion).map(path => path.id));
+  const paths = projects.filter(path => !path.system && !deleted.has(path.id));
   const batches = await Promise.all(paths.map(async ({ id, slug, title }) => (await api.getProject(slug)).sources
     .map(source => ({ ...source, path: { id, slug, title } }))));
   const sources = batches.flat();
@@ -277,7 +281,7 @@ async function uploadSource(api: ReturnType<typeof getApi>, path: PathChoice, fi
   try {
     const source = await api.addSource(path.id, file, onProgress);
     verify();
-    return source;
+    return { source, created: true };
   } catch (error) {
     if (!(error instanceof LemmaError) || error.code !== 'conflict') throw error;
     verify();
@@ -293,7 +297,7 @@ async function uploadSource(api: ReturnType<typeof getApi>, path: PathChoice, fi
     const current = getMode() === 'live' ? await liveSource(source.id) : source;
     verify();
     if (current.projectId !== path.id || current.sha256 !== hash || current.status !== 'ready') throw error;
-    return current;
+    return { source: current, created: false };
   }
 }
 
@@ -309,7 +313,7 @@ async function addLocal(request: Extract<AddRequest, { kind: 'file' }>, update: 
   const file = uploadKind({ name: original.name, type: '' }) === uploadKind(original) ? original
     : new File([original], `${original.name}.${suffix}`, { type: original.type });
   if (uploadKind(file) === 'pdf') {
-    const source = await uploadSource(api, path, file, progress => {
+    const { source } = await uploadSource(api, path, file, progress => {
       if (progress.phase === 'uploading' || progress.phase === 'saving') update('saving', title);
     }, verify);
     return prepareSource({ ...source, path }, update, verify, file);
@@ -334,9 +338,9 @@ async function addLocal(request: Extract<AddRequest, { kind: 'file' }>, update: 
     // The demo Sources adapter accepts text uploads and keeps their extracted pages in memory.
     const upload = api.mode === 'demo' && native && !textKind(file)
       ? new File([extracted.pages.map(page => page.body).join('\n\n')], file.name, { type: 'text/markdown' }) : file;
-    const source = await uploadSource(api, path, upload, () => {}, verify);
+    let { source, created } = await uploadSource(api, path, upload, () => {}, verify);
     sourceId = source.id;
-    if (api.mode === 'demo' && source.title !== title) await api.updateSource(sourceId, { title });
+    if (api.mode === 'demo' && created && source.title !== title) source = await api.updateSource(sourceId, { title });
     if (uploadKind(file) === 'markdown') return prepareSource({ ...source, path }, update, verify, file, document ?? undefined);
   }
   verify();
@@ -567,7 +571,7 @@ async function addPhotos(request: Extract<AddRequest, { kind: 'photos' }>, updat
   verify();
   online();
   update('saving', 'Photos of pages');
-  const source = await uploadSource(getApi(), path, file, () => {}, verify);
+  const { source } = await uploadSource(getApi(), path, file, () => {}, verify);
   const prepared = await prepareSource({ ...source, path }, update, verify);
   const body = `Transcribe these photos into source ${source.short} on the Path ${path.slug}.`;
   const attachmentsToSave = await Promise.all(pages.map(async ({ image, name }, index) => ({

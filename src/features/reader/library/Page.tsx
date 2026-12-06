@@ -1,7 +1,7 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
-import { Link, matchRoutes, Navigate, UNSAFE_DataRouterContext, useSearchParams } from 'react-router';
+import { Link, matchRoutes, Navigate, UNSAFE_DataRouterContext, UNSAFE_DataRouterStateContext, useLocation, useSearchParams } from 'react-router';
 import { useSurfaceBeta } from '../../../app/surfaceBeta';
 import { getApi } from '../../../data';
 import { authGeneration, authOwner, onAccountChange } from '../../../data/authBoundary';
@@ -36,6 +36,8 @@ export default function ReaderLibraryRoute() {
 
 function ReaderLibrary({ generation }: { generation: number }) {
   const router = useContext(UNSAFE_DataRouterContext)?.router;
+  const routerState = useContext(UNSAFE_DataRouterStateContext);
+  const locationKey = useLocation().key;
   const [params, setParams] = useSearchParams();
   const requested = params.get('book');
   const client = useQueryClient();
@@ -61,8 +63,11 @@ function ReaderLibrary({ generation }: { generation: number }) {
   const mounted = useRef(true);
   const attemptedBook = useRef<{ sourceId: string; key: string } | null>(null);
   const verifiedBook = useRef<string | null>(null);
+  const committedLocation = useRef(locationKey);
+  const importNavigationOrigin = useRef<{ rendered: string; routed?: string } | null>(null);
   const selectedBook = useRef<HTMLDivElement>(null);
   const activeId = active?.source.id;
+  useLayoutEffect(() => { committedLocation.current = locationKey; }, [locationKey]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     if (!activeId) return;
@@ -88,6 +93,7 @@ function ReaderLibrary({ generation }: { generation: number }) {
       if (!current()) return;
       verifiedBook.current = result.sourceId;
       if (request) {
+        importNavigationOrigin.current = { rendered: committedLocation.current, routed: router?.state.location.key };
         setAttempt(value => value + 1);
         setParams(new URLSearchParams({ book: result.sourceId }));
       }
@@ -106,9 +112,17 @@ function ReaderLibrary({ generation }: { generation: number }) {
         if (request) void client.invalidateQueries({ queryKey: libraryKey });
       }
     } finally { inFlight.current = false; }
-  }, [client, generation, setParams]);
+  }, [client, generation, router, setParams]);
 
   useEffect(() => {
+    // Success can render before the import's URL commits. Keep its verified
+    // handoff until that commit or a deliberate navigation elsewhere.
+    const origin = importNavigationOrigin.current;
+    const route = router?.state.navigation?.location ?? router?.state.location;
+    const selectingImport = !route || new URLSearchParams(route.search).get('book') === verifiedBook.current;
+    if (origin && (origin.rendered === locationKey || origin.routed === locationKey) &&
+        verifiedBook.current !== requested && selectingImport) return;
+    importNavigationOrigin.current = null;
     if (attemptedBook.current?.sourceId !== requested) attemptedBook.current = null;
     if (verifiedBook.current !== requested) verifiedBook.current = null;
     if (!requested) return;
@@ -120,7 +134,7 @@ function ReaderLibrary({ generation }: { generation: number }) {
     if (key === attemptedBook.current?.key) return;
     attemptedBook.current = { sourceId: requested, key };
     void run(update => prepareExisting(active.source, update), active.source.title, undefined, active.source);
-  }, [active, requested, run, job?.kind, transcribed]);
+  }, [active, requested, run, job?.kind, transcribed, locationKey, router, routerState]);
 
   function add(request: AddRequest) {
     const title = request.kind === 'file' ? request.file.name : request.kind === 'arxiv' ? request.id : 'Photos of pages';

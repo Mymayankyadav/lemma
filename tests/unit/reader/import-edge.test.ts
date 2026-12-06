@@ -8,6 +8,8 @@ import { readerImport } from '../../../supabase/functions/reader-import/handler'
 import { readerOriginal } from '../../../supabase/functions/reader-import/original';
 import { reserveImport, type ImportReceipts } from '../../../supabase/functions/reader-import/rate';
 import { saveSourceText, storeOriginal } from '../../../supabase/functions/reader-import/source';
+import { parseReaderDocument } from '../../../src/reader/doc';
+import { structureRows } from '../../../src/features/reader/library/structure';
 
 const userId = '11111111-1111-4111-8111-111111111111';
 const pathId = '22222222-2222-4222-8222-222222222222';
@@ -263,6 +265,64 @@ describe('reader-import', () => {
       .mockResolvedValueOnce(new Response('%PDF-1.4 fallback'));
     const extension = encoding === 'raw' ? 'tex' : encoding === 'gzip' ? 'tex.gz' : encoding === 'tar.gz' ? 'tar.gz' : 'zip';
     expect(await downloadArxiv('2411.04120', fetch)).toMatchObject({ extension, bytes });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['equation', String.raw`\sin(-\theta)=-\sin(\theta)`],
+    ['gather*', String.raw`{\angleOnly}`],
+    ['displaymath', '(+)=(-)'],
+  ].flatMap(([environment, formula]) => ['raw', 'gzip', 'tar.gz', 'decoded tar', 'stored zip', 'deflated zip']
+    .map(encoding => ({ environment, formula, encoding }))))(
+    'retains equation-only source in supported math environments: $environment ($encoding)', async ({ environment, formula, encoding }) => {
+    const body = String.raw`\documentclass{article}\usepackage{amsmath}\title{A mathematical identity}\newcommand{\angleOnly}{\theta}\begin{document}\maketitle` +
+      `\\begin{${environment}}${formula}\\end{${environment}}` + String.raw`\end{document}`;
+    const document = await parseReaderDocument(new File([body], 'paper.tex'));
+    expect(document.warnings).toEqual([]);
+    const rows = await structureRows(document, sourceId);
+    expect(rows[0].title).toBe('A mathematical identity');
+    expect(rows[0].body).toContain(formula);
+    expect(document.macros?.[String.raw`\angleOnly`]).toBe(String.raw`\theta`);
+    const tar = sourceTar({ 'paper.tex': body });
+    const bytes = encoding === 'raw' ? new TextEncoder().encode(body) : encoding === 'gzip' ? new Uint8Array(gzipSync(body))
+      : encoding === 'tar.gz' ? new Uint8Array(gzipSync(tar)) : encoding === 'decoded tar' ? tar
+      : sourceZip('paper.tex', body, encoding === 'deflated zip' ? 8 : 0);
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes))
+      .mockResolvedValueOnce(new Response('%PDF-1.4 fallback'));
+    const file = await downloadArxiv('2411.04120', fetch);
+    const extension = encoding === 'raw' ? 'tex' : encoding === 'gzip' ? 'tex.gz' : encoding.includes('tar') ? 'tar.gz' : 'zip';
+    const mime = encoding === 'raw' ? 'text/x-tex' : extension === 'zip' ? 'application/zip' : 'application/gzip';
+    expect(file.extension).toBe(extension); expect(file.mime).toBe(mime);
+    expect(encoding === 'decoded tar' ? new Uint8Array(gunzipSync(file.bytes)) : file.bytes).toEqual(bytes);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    String.raw`\documentclass{article}\begin{equation}\theta\end{equation}`,
+    String.raw`\documentclass{article}\begin{document}\def\example{\begin{equation}\theta\end{equation}}\end{document}`,
+    String.raw`\documentclass{article}\begin{document}\begin{equation}\newcommand{\sample}{\theta}\end{equation}\end{document}`,
+    '\\documentclass{article}\\begin{document}\\begin{equation}% \\theta\n\\end{equation}\\end{document}',
+    String.raw`\documentclass{article}\begin{document}\begin{equation}\label{}\tag{}\nonumber\notag\end{equation}\end{document}`,
+    String.raw`\documentclass{article}\begin{document}\begin{align*}&~\notag\end{align*}\end{document}`,
+  ].flatMap(body => ['raw', 'gzip'].map(encoding => ({ body, encoding }))))(
+    'does not promote empty or auxiliary math to a paper: $encoding ($body)', async ({ body, encoding }) => {
+    const bytes = encoding === 'raw' ? new TextEncoder().encode(body) : new Uint8Array(gzipSync(body));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes))
+      .mockResolvedValueOnce(new Response('%PDF-1.4 fallback'));
+    expect((await downloadArxiv('2411.04120', fetch)).extension).toBe('pdf');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([512, 512 + 65_536].flatMap(boundary => ['environment', 'control word'].map(part => ({ boundary, part }))))(
+    'keeps math state across the gzip feed boundary $boundary in $part', async ({ boundary, part }) => {
+    const body = String.raw`\documentclass{article}\newcommand{\angleOnly}{\theta}\begin{document}\begin{gather*}{\angleOnly}\end{gather*}\end{document}`;
+    const offset = part === 'environment' ? body.indexOf('gather*') + 3 : body.lastIndexOf('\\angleOnly') + 4;
+    const padding = '%' + 'x'.repeat(boundary - offset - 2) + '\n';
+    expect(new TextEncoder().encode(padding + body.slice(0, offset))).toHaveLength(boundary);
+    const bytes = new Uint8Array(gzipSync(padding + body));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(bytes))
+      .mockResolvedValueOnce(new Response('%PDF-1.4 fallback'));
+    expect(await downloadArxiv('2411.04120', fetch)).toMatchObject({ extension: 'tex.gz', bytes });
     expect(fetch).toHaveBeenCalledOnce();
   });
 

@@ -82,6 +82,7 @@ function texProbe() {
   let argument = '', capture = '', value = '';
   let definitions = 0, definitionDepth = 0, unbracedName = false;
   let verbPending = 0, inlineDelimiter = '', literalSuffix = '', literalMatch = 0, literalText = false;
+  let math = '', mathVisible = false;
   const command = (name: string) => {
     if (definitions) {
       if (unbracedName && depth === definitionDepth) { definitions--; unbracedName = false; }
@@ -96,8 +97,12 @@ function texProbe() {
       return;
     }
     if (name === 'verb') { verbPending = 1; return; }
+    // Formula commands can be the only visible content, including inside groups.
+    // Keep this evidence inside a real display, outside definitions and metadata.
+    if (math && !capture && !/^(?:begin|end|label|tag|nonumber|notag)$/.test(name)) mathVisible = true;
     if (depth) { if (capture === 'heading') value += name; return; }
     if (name === 'begin' || name === 'end') argument = name;
+    else if (math && /^(?:label|tag)$/.test(name)) argument = 'math metadata';
     else if (/^(?:part|chapter|section|subsection|subsubsection)$/.test(name)) argument = 'heading';
     else if (name === 'document') body = true; // AMS-TeX.
     else if (name === 'bye' || name === 'enddocument') found ||= visible || plain;
@@ -165,16 +170,23 @@ function texProbe() {
         if (definitions && depth === definitionDepth) definitions--;
         if (!depth && capture) {
           if (capture === 'begin' && value.trim() === 'document') body = true;
+          if (capture === 'begin' && body && !math && /^(?:equation|align|gather|multline|displaymath|alignat|flalign)\*?$/.test(value.trim())) {
+            math = value.trim(); mathVisible = false;
+          }
+          if (capture === 'end' && math && value.trim() === math) {
+            visible ||= mathVisible; math = ''; mathVisible = false;
+          }
           if (capture === 'begin' && /^(?:verbatim\*?|lstlisting|minted)$/.test(value.trim())) {
             literalSuffix = value.trim() + '}'; literalMatch = 0; literalText = false;
           }
-          if (capture === 'end' && value.trim() === 'document') { found ||= visible; body = false; }
+          if (capture === 'end' && value.trim() === 'document') { found ||= visible; body = false; math = ''; mathVisible = false; }
           if (capture === 'heading' && value.trim()) found = true;
           capture = ''; value = '';
         }
         continue;
       }
       if (capture) { if (value.length < 64) value += char; continue; }
+      if (math && !definitions && !/[\s&~^_]/.test(char)) mathVisible = true;
       if (!definitions && /[\p{L}\p{N}$]/u.test(char)) {
         if (!depth) plain = true;
         if (body) visible = true;
