@@ -68,6 +68,16 @@ test('Study combines existing routes and Progress opens the Life segment', async
   await expect(page.getByText(/Screen time ·/).first()).toBeVisible();
 });
 
+test('Reader Library stays reachable with five OS destinations on mobile', async ({page}) => {
+  await page.setViewportSize({width: 320, height: 800});
+  await page.goto(route('/review', 'osNav,life,reader'));
+  await expect(nav(page).getByRole('link')).toHaveCount(5);
+  await page.getByRole('navigation', {name: 'Study sections'}).getByRole('link', {name: 'Library', exact: true}).click();
+  await expect(page).toHaveURL(/#\/read$/);
+  await expect(page.getByRole('heading', {name: 'Library', exact: true})).toBeVisible();
+  await expect(nav(page).getByRole('link')).toHaveCount(5);
+});
+
 test('Beta Settings selects Option B and keeps it on the same device', async ({page}) => {
   await setBetaTesting(page);
   await page.goto(route('/settings'));

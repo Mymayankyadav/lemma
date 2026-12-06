@@ -4,6 +4,7 @@ import {lazyRoute} from './lazyRoute';
 import {v7Modules} from './v7/routeScreens';
 import {libraryChunk} from './v7/libraryChunk';
 import {moneyRoutes} from '../features/money/routes';
+import {readerRoutes} from '../features/reader/read/routes';
 // N150 (bug #1375): keeps an E pressed on the Inbox before its code has loaded.
 import '../features/proposals/v7/inboxEarlyKeys';
 
@@ -44,6 +45,9 @@ export const screenRoutes=[
  lazyRoute('/more',createLazyModule(()=>import('../features/life/NavigationPages').then(module=>({default:module.MorePage})))),
  lazyRoute('/insights/life',createLazyModule(()=>import('../features/life/Progress'))),
  lazyRoute('/life/weekly',createLazyModule(()=>import('../features/life/brief/Page'))),
+ ...readerRoutes(),
  lazyRoute('/life/web',createLazyModule(()=>import('../features/life/web/Page'))),
  lazyRoute('/life/memory',createLazyModule(()=>import('../features/life/memory/Page'))),
+ // Use AppShell's v7 fallback while the Reader has its own route family.
+ {...lazyRoute('/read',v7Modules.readerLibrary),handle:{notFound:true}},
 ];

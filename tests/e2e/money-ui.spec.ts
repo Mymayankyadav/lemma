@@ -63,6 +63,7 @@ test('Money keeps the five destinations and masks figures again when a new view 
   const show = page.getByRole('button', { name: 'Show amounts', exact: true });
   await expect(show).toHaveCount(1);
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveCount(5);
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Library', exact: true })).toHaveCount(0);
   expect(await page.content()).not.toMatch(/₹3,340|₹3,300|₹62,000/);
   await show.click();
   await expect(page.locator('.money-overview-amount')).toHaveText('≈ ₹3,300');
@@ -146,7 +147,10 @@ test('Money uses the active Beta palette for its primary action', async ({ page 
   await expect(page.locator('html')).toHaveAttribute('data-colour-theme', 'catppuccin-latte-dark');
   await page.goto(`${money}#/money`);
   await expect(page.locator('html')).toHaveAttribute('data-v7-beta', '');
-  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link')).toHaveCount(5);
+  const mainNavigation = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(mainNavigation.getByRole('link')).toHaveCount(6);
+  await expect(mainNavigation.getByRole('link', { name: 'Library', exact: true })).toBeVisible();
+  await expect(mainNavigation.getByRole('link', { name: 'Library', exact: true })).toHaveAttribute('href', '#/read');
   await page.getByRole('button', { name: 'Log money', exact: true }).click();
   await page.getByRole('textbox', { name: 'Amount (₹)', exact: true }).fill('120');
   const log = page.getByRole('button', { name: 'Add ₹120 spend', exact: true });
