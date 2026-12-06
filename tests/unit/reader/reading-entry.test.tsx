@@ -9,7 +9,10 @@ import type {ReadingPosition, ProgressChange} from '../../../src/features/reader
 
 const mocks = vi.hoisted(() => ({book: vi.fn(), section: vi.fn(), view: vi.fn(), resumePosition: vi.fn(), resumeProgress: vi.fn(),
   savePosition: vi.fn(), saveProgress: vi.fn(), owner: 'owner', flushOnUnmount: false}));
-vi.mock('../../../src/data/authBoundary', () => ({authOwner: () => mocks.owner}));
+vi.mock(import('../../../src/data/authBoundary'), async importOriginal => ({
+  ...await importOriginal(),
+  authOwner: () => mocks.owner,
+}));
 vi.mock('../../../src/data/deviceSession', () => ({readDeviceSession: () => null}));
 vi.mock('../../../src/data/mode', () => ({getMode: () => 'live'}));
 vi.mock('../../../src/features/reader/read/ReaderFrame', () => ({default: ({children}: {children: ReactNode}) => <div>{children}</div>}));
@@ -44,7 +47,7 @@ let router: ReturnType<typeof createMemoryRouter>;
 beforeEach(() => {
   Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
   mocks.book.mockReset();
-  mocks.section.mockReset().mockResolvedValue({});
+  mocks.section.mockReset().mockResolvedValue({original: {blocks: []}});
   mocks.view.mockReset();
   mocks.resumePosition.mockReset().mockResolvedValue(null);
   mocks.resumeProgress.mockReset().mockResolvedValue(undefined);

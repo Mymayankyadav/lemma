@@ -3,6 +3,8 @@ import type {BrowserContext, Page, Route} from '@playwright/test';
 import {parseReaderDocument, type ReaderSection} from '../../../src/reader/doc';
 import {splitTextSource} from '../../../src/pdf/text-source';
 
+export type ReaderFixtureSurface = Pick<Page, 'addInitScript' | 'route'>;
+
 const latex = readFileSync(new URL('../../fixtures/reader/reading-view.tex', import.meta.url), 'utf8');
 const pdf = readFileSync(new URL('../../fixtures/reader/rotated-source.pdf', import.meta.url));
 const tallPdf = readFileSync(new URL('../../fixtures/reader/tall-scan.pdf', import.meta.url));
@@ -112,7 +114,7 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
     anchor: {exact: 'eq:winding', prefix: '', suffix: ''},
   };
 
-  async function install(page: Page) {
+  async function install(page: ReaderFixtureSurface) {
     const owner = uuid(80), projectId = uuid(81), sessionId = uuid(82);
     const user = {id: owner, email: 'reader@example.invalid', app_metadata: {}, user_metadata: {}};
     const expires = Math.floor(Date.now() / 1000) + 3600;
@@ -237,7 +239,7 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
     });
   }
 
-  return {ids: sourceId, winding, cauchy, example, theorem, pdfSection, originalEquationBlock, textCitationPage, positions, positionOperations, progress, install};
+  return {ids: sourceId, sections, winding, cauchy, example, theorem, pdfSection, originalEquationBlock, textCitationPage, positions, positionOperations, progress, install};
 }
 
 function fulfillRows(route: Route, data: unknown) {
