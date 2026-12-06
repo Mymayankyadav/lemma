@@ -2,6 +2,7 @@ import {lifeCallerArgs, lifeOutcome, lifeRpc, type LifeDatabase} from './life-ga
 import type {LifeCallResult, OAuthCaller} from './life-profile.ts';
 import {isObject, uuid, type JsonObject} from './life-schema.ts';
 import {isBrowserSafetyResult, isSecureFillStep, phoneBrowserArgs, resultForBrowserCommand, validDeviceCommand} from './browser-wire.ts';
+import {browserApprovalFrame,verifyBrowserApproval} from './browser-approval.ts';
 
 export type RelayTiming = {now(): number; wait(ms: number, signal: AbortSignal): Promise<void>};
 const timing: RelayTiming = {
@@ -63,6 +64,28 @@ function browserCode(outcome: LifeCallResult): LifeCallResult {
   return {code:'code' in outcome ? outcome.code : 'refused'};
 }
 
+async function verifySafetyApprovals(db: LifeDatabase, owner: string, key: string, command: JsonObject,
+  observed: JsonObject, signal: AbortSignal): Promise<boolean> {
+  if (!isBrowserSafetyResult(observed)) return true;
+  const authorities = new Map<string,JsonObject>();
+  const steps = isObject(command.args) && Array.isArray(command.args.steps) ? command.args.steps : [];
+  for (const marker of observed.payload.audit ?? []) {
+    if (marker.event !== 'approved_with_passkey' || !marker.approval) continue;
+    const proof = marker.approval;
+    const frame = browserApprovalFrame(proof,marker.origin,steps[marker.step_index],observed.completed_at);
+    if (!frame) return false;
+    let authority = authorities.get(proof.enrollment_id);
+    if (!authority) {
+      authority = await lifeRpc(db,'life_browser_approval_authority',{
+        p_owner:owner,p_request_key:key,p_enrollment:proof.enrollment_id,
+      },signal);
+      authorities.set(proof.enrollment_id,authority);
+    }
+    if (!await verifyBrowserApproval(proof,frame,authority)) return false;
+  }
+  return true;
+}
+
 function releaseSafetyResult(outcome: LifeCallResult, command: JsonObject, observed: JsonObject): LifeCallResult {
   if (!isBrowserSafetyResult(observed)) return browserCode(outcome);
   const release = 'value' in outcome ? outcome.value : outcome.details;
@@ -84,15 +107,16 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
   const phoneArgs = phoneBrowserArgs(op,args);
   const requestedSteps = phoneArgs?.steps;
   const secure = Array.isArray(requestedSteps) && requestedSteps.some(isSecureFillStep);
+  const requestedSession = typeof args.session === 'string' ? args.session.toLowerCase() : null;
   const wait = op === 'next' && typeof args.waitSec === 'number' ? args.waitSec * 1000 : op === 'next' ? 25_000 : 20_000;
   const rpc = {...lifeCallerArgs(caller),p_request_key:key};
   try {
     const begin = await lifeRpc(db,'life_browser_begin',{...rpc,p_tool:tool,p_op:op,
-      p_session:args.session ?? null,p_args:phoneArgs,p_wait_ms:wait},signal);
+      p_session:requestedSession,p_args:phoneArgs,p_wait_ms:wait},signal);
     if (!isObject(begin.command)) return secure ? browserCode(lifeOutcome(begin)) : lifeOutcome(begin);
     const command = begin.command;
     const queuedSteps = isObject(command.args) ? command.args.steps : undefined;
-    if (!validDeviceCommand(command) || (secure && (command.kind !== 'act' || command.session_id !== args.session ||
+    if (!validDeviceCommand(command) || (secure && (command.kind !== 'act' || command.session_id !== requestedSession ||
         command.correlation_id !== key || !Array.isArray(queuedSteps) || queuedSteps.length !== requestedSteps.length ||
         requestedSteps.some((step,index) => isSecureFillStep(step) &&
           (!isSecureFillStep(queuedSteps[index]) || queuedSteps[index].fill_kind !== step.fill_kind))))) {
@@ -104,7 +128,8 @@ export async function relayBrowser(db: LifeDatabase, caller: OAuthCaller, key: s
       return next.state === 'pending' ? undefined : next;
     },wait,signal,clock);
     const observed = result?.state === 'result' ? result.result : undefined;
-    const verified = resultForBrowserCommand(command,observed);
+    const verified = resultForBrowserCommand(command,observed) &&
+      await verifySafetyApprovals(db,caller.owner,key,command,observed,signal);
     const final = await lifeRpc(db,'life_browser_release',{...rpc,
       p_completed_at:verified ? observed.completed_at : null,
       p_valid:result === undefined || result.state === 'closed' || verified,

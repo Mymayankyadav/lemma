@@ -4,6 +4,7 @@ import test from 'node:test';
 import browserCommands from '../../../contracts/v1/device-command.fixtures.json' with {type:'json'};
 import fixture from '../../../contracts/v2/device-lookup-command.fixtures.json' with {type:'json'};
 import {validLookupCommand,validLookupDeviceResult,verifyPhoneResult} from '../../../supabase/functions/mcp/life-device-result.ts';
+import {approvalAudit} from './browser-approval-fixture.mjs';
 
 test('lookup device commands and results conform to the additive v2 contract',() => {
   for (const value of fixture.valid) assert.equal(validLookupCommand(value),true);
@@ -66,7 +67,8 @@ test('the signed browser ingress only accepts the closed secure fill result and 
   const {authority,signResult} = resultSigner(command);
   const result = {step_index:0,outcome:'filled'};
   const audit = {event:'code_filled',step_index:0,origin:'https://example.invalid'};
-  const payload = {kind:'steps',results:[result],audit:[audit]};
+  const approval = approvalAudit();
+  const payload = {kind:'steps',results:[result],audit:[audit,approval]};
   const reply = {protocol_version:1,command_id:command.command_id,completed_at:'2026-12-03T10:01:00Z',outcome:'done',payload};
   const exact = JSON.stringify(reply);
   assert.deepEqual((await verifyPhoneResult(owner,authority,exact,signResult(exact)))?.payload,payload);
@@ -74,6 +76,9 @@ test('the signed browser ingress only accepts the closed secure fill result and 
     {...payload,results:[{...result,value:'fixture-only'}]},
     {...payload,audit:[{...audit,origin:'https://example.invalid/fixture-only'}]},
     {...payload,audit:[{...audit,event:'password_filled'}]},
+    {...payload,audit:[audit]},
+    {...payload,audit:[audit,{...approval,approval:undefined}]},
+    {...payload,audit:[audit,{...approval,approval:{...approval.approval,frame_json:approval.approval.frame_json+'\n'}}]},
     {kind:'steps',results:[result]},
   ]) {
     const input = JSON.stringify({...reply,payload:altered});

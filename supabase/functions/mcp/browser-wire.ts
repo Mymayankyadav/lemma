@@ -5,6 +5,7 @@ import common from '../../../contracts/v1/common.schema.json' with {type: 'json'
 import lookup from '../../../contracts/v1/lookup.schema.json' with {type:'json'};
 import secureFill from '../../../contracts/v2/browser-step.schema.json' with {type:'json'};
 import safetyStepResult from '../../../contracts/v2/browser-step-result.schema.json' with {type:'json'};
+import {browserApprovalFrame, type BrowserApproval} from './browser-approval.ts';
 import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
 
 type Contract = InputSchema & {$id: string};
@@ -46,20 +47,22 @@ const extendedActSchema: InputSchema = {...actSchema,properties:{...actSchema.pr
 const safetyOutcomes = {
   filled: 'done', declined: 'refused', expired: 'refused',
   passkey_required: 'waiting_for_owner', code_waiting: 'waiting_for_owner', your_turn_payment: 'handed_over',
+  refused: 'refused', paused: 'paused', stale_ref: 'stale_ref',
 } as const;
 type SafetyStep = {step_index:number;outcome:keyof typeof safetyOutcomes | 'applied'};
-type SafetyAudit = {step_index:number;event:'code_filled' | 'password_filled' | 'approved_with_passkey' | 'paid_in_upi_app';origin:string};
+type SafetyAudit = {step_index:number;event:'code_filled' | 'password_filled' | 'approved_with_passkey' | 'paid_in_upi_app';origin:string;
+  approval?:BrowserApproval};
 type SafetyResult = JsonObject & {outcome:typeof safetyOutcomes[keyof typeof safetyOutcomes];
   payload:{kind:'steps';results:SafetyStep[];audit?:SafetyAudit[]}};
 
-const appliedStep: InputSchema = {type:'object',additionalProperties:false,required:['step_index','outcome'],
-  properties:{step_index:{type:'integer',minimum:0,maximum:4},outcome:{const:'applied'}}};
 const safetyResultSchema = inline({type:'object',additionalProperties:false,
   required:['protocol_version','command_id','completed_at','outcome','payload'],properties:{
     protocol_version:{const:1},command_id:{$ref:`${common.$id}#/$defs/WireUuid`},
     completed_at:{$ref:`${common.$id}#/$defs/UtcTimestamp`},outcome:{enum:[...new Set(Object.values(safetyOutcomes))]},
     payload:{type:'object',additionalProperties:false,required:['kind','results'],properties:{
-      kind:{const:'steps'},results:{type:'array',minItems:1,maxItems:5,items:{oneOf:[appliedStep,{$ref:safetyStepResult.$id}]}},
+      kind:{const:'steps'},results:{type:'array',minItems:1,maxItems:5,items:{oneOf:[
+        {$ref:`${common.$id}#/$defs/BrowserStepOutcome`},{$ref:safetyStepResult.$id},
+      ]}},
       audit:{$ref:`${safetyStepResult.$id}#/$defs/AuditRecords`},
     }},
   }},result.$id);
@@ -73,6 +76,9 @@ export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wi
 
 export function isBrowserSafetyResult(wire: unknown): wire is SafetyResult {
   if (!matchesInput(safetyResultSchema,wire)) return false;
+  // The existing signed-result store allows 384 KiB of JSONB. Leave room for
+  // JSONB container overhead while retaining the exact frame strings.
+  if (new TextEncoder().encode(JSON.stringify((wire as SafetyResult).payload)).length > 380*1024) return false;
   const {results,audit} = (wire as SafetyResult).payload;
   return audit !== undefined || results.some(step => step.outcome !== 'applied');
 }
@@ -93,12 +99,13 @@ function validSafetySteps(steps: unknown[], wire: SafetyResult): boolean {
     return index === results.length - 1 && safetyOutcomes[step.outcome] === wire.outcome &&
       (step.outcome !== 'code_waiting' || (secure && action.fill_kind === 'code'));
   })) return false;
-  const last = results[results.length - 1].outcome;
-  if (wire.outcome !== 'done' && (last === 'applied' || safetyOutcomes[last] !== wire.outcome)) return false;
+  // An interruption can arrive between steps. Its completed prefix still
+  // carries every fill receipt, even when there is no final stop marker.
 
   const identities = new Set<string>();
+  const approvalNonces = new Set<string>();
   const stepOrigins = new Map<number,string>();
-  const audited = (audit ?? []).every(({step_index,event,origin}) => {
+  const audited = (audit ?? []).every(({step_index,event,origin,approval}) => {
     const action = steps[step_index];
     const outcome = results[step_index]?.outcome;
     const identity = `${step_index}/${event}`;
@@ -109,12 +116,19 @@ function validSafetySteps(steps: unknown[], wire: SafetyResult): boolean {
     switch (event) {
       case 'code_filled': return outcome === 'filled' && isSecureFillStep(action) && action.fill_kind === 'code';
       case 'password_filled': return outcome === 'filled' && isSecureFillStep(action) && action.fill_kind === 'password';
-      case 'approved_with_passkey': return outcome === 'applied' || outcome === 'filled';
+      case 'approved_with_passkey': {
+        if (!approval || (outcome !== 'applied' && outcome !== 'filled')) return false;
+        const frame = browserApprovalFrame(approval,origin,action,wire.completed_at);
+        if (!frame || approvalNonces.has(frame.nonce)) return false;
+        approvalNonces.add(frame.nonce);
+        return true;
+      }
       case 'paid_in_upi_app': return outcome === 'applied';
     }
   });
   return audited && results.every(({step_index,outcome}) => outcome !== 'filled' ||
-    identities.has(`${step_index}/code_filled`) || identities.has(`${step_index}/password_filled`));
+    identities.has(`${step_index}/approved_with_passkey`) &&
+    (identities.has(`${step_index}/code_filled`) || identities.has(`${step_index}/password_filled`)));
 }
 
 const outputKinds: Record<string, readonly string[]> = {
@@ -127,14 +141,15 @@ export function resultForBrowserCommand(command: JsonObject, wire: unknown): wir
   const steps = isObject(command.args) ? command.args.steps : undefined;
   if (isBrowserSafetyResult(wire)) return command.kind === 'act' && Array.isArray(steps) && validSafetySteps(steps,wire);
   if (!matchesInput(resultSchema,wire) ||
-      (Array.isArray(steps) && steps.some(isSecureFillStep) && wire.outcome !== 'refused')) return false;
+      (Array.isArray(steps) && steps.some(isSecureFillStep) && wire.outcome === 'done')) return false;
   const payload = wire.payload;
   if (wire.outcome === 'done' && (typeof payload.kind !== 'string' || !outputKinds[command.kind]?.includes(payload.kind))) return false;
   if (payload.kind === 'snapshot' && (!isObject(payload.document) || payload.document.session_id !== command.session_id)) return false;
   if (Array.isArray(payload.results)) {
     if (command.kind !== 'act' || !Array.isArray(steps) || payload.results.length > steps.length ||
         (wire.outcome === 'done' && payload.results.length !== steps.length) ||
-        !payload.results.every((step,index) => isObject(step) && step.step_index === index)) return false;
+        !payload.results.every((step,index) => isObject(step) && step.step_index === index &&
+          !(isSecureFillStep(steps[index]) && step.outcome === 'applied'))) return false;
   }
   return true;
 }

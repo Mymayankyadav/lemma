@@ -7,6 +7,8 @@ const gatewayTests = [
   'profile.test.mjs',
   'browser.test.mjs',
   'browser-contracts.test.mjs',
+  'browser-approval.test.mjs',
+  'browser-safety-policy.test.mjs',
   'device-result.test.mjs',
   'lookup.test.mjs',
   'oauth.integration.mjs',

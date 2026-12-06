@@ -179,6 +179,13 @@ export interface BrowserNextInput {
   readonly session_id: WireUuid
 }
 
+export interface BrowserPasskeyAuditRecordV2 {
+  readonly step_index: BrowserSafetyStepIndexV2
+  readonly origin: ExactOrigin
+  readonly event: "approved_with_passkey"
+  readonly approval: BrowserStepApprovalProofV2
+}
+
 export type BrowserReadInput = BrowserAttachInput | BrowserNextInput | BrowserSnapshotInput | BrowserTabsInput | BrowserHistoryInput
 
 export interface BrowserReadRefused {
@@ -188,15 +195,17 @@ export interface BrowserReadRefused {
 
 export type BrowserReadResult = BrowserAttached | BrowserSnapshot | BrowserTabs | BrowserHistory | BrowserReadRefused
 
-export type BrowserSafetyAuditEventV2 = "code_filled" | "password_filled" | "approved_with_passkey" | "paid_in_upi_app"
+export type BrowserSafetyAuditEventV2 = "code_filled" | "password_filled" | "paid_in_upi_app"
 
-export interface BrowserSafetyAuditRecordV2 {
-  readonly step_index: BrowserSafetyStepIndexV2
-  readonly event: BrowserSafetyAuditEventV2
-  readonly origin: ExactOrigin
-}
+export type BrowserSafetyAuditRecordV2 = BrowserSafetyEventRecordV2 | BrowserPasskeyAuditRecordV2
 
 export type BrowserSafetyAuditRecordsV2 = ReadonlyArray<BrowserSafetyAuditRecordV2>
+
+export interface BrowserSafetyEventRecordV2 {
+  readonly step_index: BrowserSafetyStepIndexV2
+  readonly origin: ExactOrigin
+  readonly event: BrowserSafetyAuditEventV2
+}
 
 export type BrowserSafetyStepIndexV2 = number
 
@@ -248,6 +257,13 @@ export type BrowserStep = BrowserClick | BrowserFillText | BrowserSelect | Brows
 export interface BrowserStepApplied {
   readonly outcome: "applied"
   readonly step_index: number
+}
+
+export interface BrowserStepApprovalProofV2 {
+  readonly enrollment_id: WireUuid
+  readonly key_id: string
+  readonly frame_json: string
+  readonly signature_der_base64: string
 }
 
 export type BrowserStepOutcome = BrowserStepApplied | BrowserStepRefused | BrowserStepPaused | BrowserStepStale

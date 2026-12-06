@@ -65,7 +65,7 @@ test('v2 safety receipts carry the six statuses and never a value', () => {
   }
 });
 
-test('signed v2 audit metadata contains only a bounded site and event for a step', () => {
+test('signed v2 audit metadata keeps passkey evidence private and excludes secret values', () => {
   const validateAudit = phonePayload(safetyResult.$defs.Audit,safetyResult.$id);
   const validateAudits = phonePayload(safetyResult.$defs.AuditRecords,safetyResult.$id);
   const {validAudit, validFullAuditBatch, invalidAudit} = safetyFixtures;

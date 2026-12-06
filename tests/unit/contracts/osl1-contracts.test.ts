@@ -98,7 +98,7 @@ describe('OS-L1 contracts', () => {
     }
   })
 
-  it('validates owner audit events as bounded records with origin only', () => {
+  it('validates owner audit events with bounded origins and separate passkey evidence', () => {
     const result = contractsByEntry.find(entry => entry.schema === 'v2/browser-step-result.schema.json')!
     const id = result.schemaDoc.$id as string
     const { validAudit, validFullAuditBatch, invalidAudit } = result.examples

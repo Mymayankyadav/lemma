@@ -7,7 +7,8 @@ Stacked on OS-F3 #1991 (`task/OS-F3-life-mcp`, starting head `c7e6f817a2b3894122
 ### Implementation
 
 - Additive v2 step and result contracts define `secure_fill {ref, kind}` for code/password and `passkey_required`, `code_waiting`, `your_turn_payment`, `filled`, `declined`, and `expired`. Closed schemas prohibit caller-supplied or returned secret values. Existing v1 contracts stay unchanged.
-- The relay carries the exact secure-fill step inside the existing signed action envelope. It validates step indices, fill kinds, completion, canonical origins and audit events before releasing a result. Chat receives step indices and statuses; audit metadata remains owner-only.
+- The relay carries the exact secure-fill step inside the existing signed action envelope. It validates step indices, fill kinds, completion, canonical origins and audit events before releasing a result. Paused, stale and otherwise interrupted mixed batches retain their completed prefix. Public UUID case is normalized. Chat receives step indices and statuses; audit metadata remains owner-only.
+- Every filled step requires its separate A18/B25 passkey proof. The closed contract retains the canonical frame and DER signature on the approval event. The relay checks the canonical summary digest and signature against the queued owner's device enrollment before release. Native DOM/step binding, per-use hardware authentication and exact effect-time nonce consumption remain phone responsibilities. Published A18 order/code vectors verify unchanged in Core.
 - Browser safety shows four permission levels, fixed UPI hand-over, SMS and password switches, and password sites. Risky rules offer Passkey/Block. Re-enabling uses the existing phone-signed path.
 - What it saw recognizes code filled, password filled, approved with passkey, and paid in your UPI app (you), using fixed labels, validated origins and timestamps.
 - Existing `life` gating remains default off and enabled by Beta testing. No dependency or phone implementation was added.
@@ -18,6 +19,7 @@ Stacked on OS-F3 #1991 (`task/OS-F3-life-mcp`, starting head `c7e6f817a2b3894122
 | --- | --- |
 | Additive requests, six statuses, no secret values | `tests/mcp/life/browser-contracts.test.mjs`, expanded Vitest contracts, generated TypeScript drift check |
 | Drive-only relay and signed result validation | `browser.test.mjs`, `profile.test.mjs`, `device-result.test.mjs`; actual queue-mode denial cases in `browser-safety.sql` |
+| Per-use approval proof, canonical frame and redaction | `browser-approval.test.mjs`, published A18 vectors, transport-only proof rejection in `browser.test.mjs` and `device-result.test.mjs`; private retention and owner/device binding fixtures in SQL |
 | Four levels, settings, password sites and fixed payment | `tests/unit/security/browser-safety.test.tsx`; persisted defaults/settings in `browser-safety-rules.sql` |
 | Passkey/Block and phone-only loosening | `tests/mcp/life/browser-safety-policy.test.mjs`, UI tests and SQL policy fixture |
 | Four redacted timeline events with site and time | UI timeline test, signed-ingress tests and SQL audit cases |
@@ -25,20 +27,20 @@ Stacked on OS-F3 #1991 (`task/OS-F3-life-mcp`, starting head `c7e6f817a2b3894122
 
 Tests run after merging OS-F3 `6959f45f0a2b2837140c32ec98d59d15f7d2db7b` (which includes the merged OS-F1 and current main):
 
-- `node --test tests/mcp/life/*.test.mjs`: 37 passed.
+- `node --test tests/mcp/life/*.test.mjs`: 45 passed after the first review fixes.
 - `node contracts/generate.mjs --check`, `node scripts/ci/lint.mjs`, and `git diff --check`: passed.
 - TypeScript and Vitest could not start: their repository dependencies are absent.
 - Playwright E2E could not start: the available runtime has no test command or repository test dependencies.
 - The SQL/OAuth entry point could not start: `tsx`, Docker and PostgreSQL are absent.
 - The environment initially had approximately 48 MB free; a sparse checkout was necessary. No dependency or lockfile was changed.
 
-Self-review: pending fresh whole-diff review.
+Self-review: the first fresh whole-diff review reported seven blocking findings. Both relay behavior findings now have failing-before/passing-after regression tests. The approval contract and verification portion of the signature finding is fixed with actual A18 vectors and transport-only rejection tests. Live database integration, durable proof retention and SQL fixture wiring still require the scope extension below. A second fresh whole-diff review follows this push.
 
 ### Status
 
 Waiting for base: #1991
 
-The existing database constraints and projections reject secure-fill receipts and passkey edits. A complete additive migration is drafted for `supabase/migrations/20261218023800_os_l28_browser_safety.sql`: separate v2 policy/audit ledgers, a browser-call metadata column, and compatible RPC replacements. Existing CHECK constraints remain intact. SQL regression fixtures are present.
+The existing database constraints and projections reject secure-fill receipts and passkey edits. A complete additive migration is drafted for `supabase/migrations/20261218023800_os_l28_browser_safety.sql`: separate v2 policy/audit ledgers, a browser-call metadata column, compatible RPC replacements, a private approval-key authority and exact passkey evidence retention. Existing CHECK constraints remain intact. SQL regression fixtures are present. The SQL harness must apply the existing account-deletion guard and OS-L40 enrollment migrations, then this add-on, and run both new SQL fixtures after the baseline fixtures.
 
 The migration path is absent from the task Scope. Authorization to include it has been requested; it is not yet in this PR. Live persistence/queue integration and SQL fixture wiring remain blocked on that scope decision. No Done claim is made for those live paths yet.
 
