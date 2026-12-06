@@ -617,6 +617,208 @@ export interface ReadRecipeField {
   readonly field_ref: OpaqueRef
 }
 
+export interface ReaderFigureChip {
+  readonly label: ReaderFigureText
+  readonly values: ReadonlyArray<ReaderFigureChipValue>
+}
+
+export interface ReaderFigureChipValue {
+  readonly parameter: ReaderFigureId
+  readonly value: ReaderFigureExpression
+}
+
+export interface ReaderFigureCircle {
+  readonly kind: "circle"
+  readonly id: ReaderFigureId
+  readonly center: ReaderFigurePosition
+  readonly radius: ReaderFigureExpression
+  readonly color?: ReaderFigureColor
+}
+
+export type ReaderFigureColor = "ink" | "muted" | "accent" | "analysis" | "geometry" | "success"
+
+export interface ReaderFigureComplex {
+  readonly kind: "complex"
+  readonly id: ReaderFigureId
+  readonly domain: ReaderFigureDomain
+  readonly samples?: ReaderFigureSamples
+  readonly z: ReaderFigureExpression
+  readonly until?: ReaderFigureExpression
+  readonly color?: ReaderFigureColor
+}
+
+export interface ReaderFigureCurveDrag {
+  readonly kind: "curve"
+  readonly target: ReaderFigureId
+  readonly parameter?: ReaderFigureId
+}
+
+export interface ReaderFigureCurvePosition {
+  readonly kind: "on_curve"
+  readonly curve: ReaderFigureId
+  readonly at: ReaderFigureExpression
+}
+
+export interface ReaderFigureDomain {
+  readonly min: ReaderFigureExpression
+  readonly max: ReaderFigureExpression
+}
+
+export type ReaderFigureDrag = ReaderFigureFreeDrag | ReaderFigureCurveDrag | ReaderFigureSegmentDrag | ReaderFigureRegionDrag
+
+export type ReaderFigureElement = ReaderFigureFunction | ReaderFigureParametric | ReaderFigureComplex | ReaderFigurePoint | ReaderFigureLine | ReaderFigureCircle | ReaderFigurePolygon | ReaderFigureLabel
+
+export type ReaderFigureExpression = string
+
+export interface ReaderFigureFreeDrag {
+  readonly kind: "free"
+  readonly snap?: ReaderFigureExpression
+  readonly bind?: ReaderFigureXYBinding
+}
+
+export interface ReaderFigureFunction {
+  readonly kind: "function"
+  readonly id: ReaderFigureId
+  readonly domain: ReaderFigureDomain
+  readonly samples?: ReaderFigureSamples
+  readonly y: ReaderFigureExpression
+  readonly until?: ReaderFigureExpression
+  readonly color?: ReaderFigureColor
+}
+
+export interface ReaderFigureGrid {
+  readonly x_step: ReaderFigureExpression
+  readonly y_step: ReaderFigureExpression
+}
+
+export type ReaderFigureId = string
+
+export interface ReaderFigureLabel {
+  readonly kind: "label"
+  readonly id: ReaderFigureId
+  readonly position: ReaderFigurePosition
+  readonly text: ReaderFigureText
+  readonly tex?: boolean
+  readonly color?: ReaderFigureColor
+}
+
+export interface ReaderFigureLine {
+  readonly kind: ReaderFigureLineKind
+  readonly id: ReaderFigureId
+  readonly from: ReaderFigurePosition
+  readonly to: ReaderFigurePosition
+  readonly color?: ReaderFigureColor
+}
+
+export type ReaderFigureLineKind = "segment" | "vector"
+
+export interface ReaderFigureParameter {
+  readonly id: ReaderFigureId
+  readonly label: ReaderFigureText
+  readonly min: ReaderFigureExpression
+  readonly max: ReaderFigureExpression
+  readonly step: ReaderFigureExpression
+  readonly initial: ReaderFigureExpression
+  readonly slider?: boolean
+}
+
+export interface ReaderFigureParametric {
+  readonly kind: "parametric"
+  readonly id: ReaderFigureId
+  readonly domain: ReaderFigureDomain
+  readonly samples?: ReaderFigureSamples
+  readonly x: ReaderFigureExpression
+  readonly y: ReaderFigureExpression
+  readonly until?: ReaderFigureExpression
+  readonly color?: ReaderFigureColor
+}
+
+export interface ReaderFigurePlay {
+  readonly parameter: ReaderFigureId
+  readonly duration_ms: number
+}
+
+export interface ReaderFigurePoint {
+  readonly kind: "point"
+  readonly id: ReaderFigureId
+  readonly label: ReaderFigureText
+  readonly position: ReaderFigurePosition
+  readonly drag?: ReaderFigureDrag
+  readonly color?: ReaderFigureColor
+}
+
+export interface ReaderFigurePointPosition {
+  readonly kind: "point"
+  readonly point: ReaderFigureId
+}
+
+export interface ReaderFigurePolygon {
+  readonly kind: ReaderFigurePolygonKind
+  readonly id: ReaderFigureId
+  readonly color?: ReaderFigureColor
+  readonly vertices: ReadonlyArray<ReaderFigurePosition>
+}
+
+export type ReaderFigurePolygonKind = "polygon" | "region"
+
+export type ReaderFigurePosition = ReaderFigureXY | ReaderFigurePointPosition | ReaderFigureCurvePosition
+
+export interface ReaderFigureReadout {
+  readonly label: ReaderFigureText
+  readonly expression: ReaderFigureExpression
+  readonly format: ReaderFigureReadoutFormat
+  readonly digits?: number
+  readonly unit?: ReaderFigureText
+}
+
+export type ReaderFigureReadoutFormat = "decimal" | "integer" | "scientific" | "complex"
+
+export interface ReaderFigureRegionDrag {
+  readonly kind: "region"
+  readonly target: ReaderFigureId
+}
+
+export type ReaderFigureSamples = number
+
+export interface ReaderFigureSegmentDrag {
+  readonly kind: "segment"
+  readonly target: ReaderFigureId
+}
+
+export interface ReaderFigureSpecV1 {
+  readonly version: 1
+  readonly title: ReaderFigureText
+  readonly description: string
+  readonly view_box: ReaderFigureViewBox
+  readonly axes?: boolean
+  readonly grid?: ReaderFigureGrid
+  readonly elements: ReadonlyArray<ReaderFigureElement>
+  readonly parameters?: ReadonlyArray<ReaderFigureParameter>
+  readonly play?: ReaderFigurePlay
+  readonly chips?: ReadonlyArray<ReaderFigureChip>
+  readonly readouts?: ReadonlyArray<ReaderFigureReadout>
+}
+
+export type ReaderFigureText = string
+
+export interface ReaderFigureViewBox {
+  readonly x_min: ReaderFigureExpression
+  readonly x_max: ReaderFigureExpression
+  readonly y_min: ReaderFigureExpression
+  readonly y_max: ReaderFigureExpression
+}
+
+export interface ReaderFigureXY {
+  readonly kind: "xy"
+  readonly x: ReaderFigureExpression
+  readonly y: ReaderFigureExpression
+}
+
+export interface ReaderFigureXYBinding {
+  readonly x: ReaderFigureId
+  readonly y: ReaderFigureId
+}
+
 export interface RecipeInputDefinition {
   readonly name: OpaqueRef
   readonly type: RecipeInputType
