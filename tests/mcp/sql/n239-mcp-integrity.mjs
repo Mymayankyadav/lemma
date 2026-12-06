@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
+import {quote,readerCommand,readerVersion,section} from './fixtures/reader.mjs';
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const db=new PGlite(),q=async(sql,args=[])=>(await db.query(sql,args)).rows;
 const owner=randomUUID(),other=randomUUID(),project=randomUUID(),cp=randomUUID(),session=randomUUID(),source=randomUUID();
@@ -16,6 +17,59 @@ const authenticated=async fn=>{
 const commit=(tool,commands)=>service(async()=>(await q('select public.mcp_commit($1,$2,$3,$4,$5::jsonb) r',[owner,tool,'chatgpt','N239 test',JSON.stringify(commands)]))[0].r);
 const preview=(table,key,user=owner)=>service(async()=>(await q('select public.n239_mcp_delete_scope($1,$2,$3::jsonb,false) r',[user,table,JSON.stringify(key)]))[0].r);
 const deleteRow=(table,id,token)=>commit('delete',[{op:'delete',table,where:{id},expectedScope:token}]);
+
+async function readerUndoCompletionGuards(){
+ const createBook=async short=>(await q("insert into public.sources(user_id,project_id,title,short,status,page_count) values($1,$2,'Reader history',$3,'ready',3) returning id",[owner,project,short]))[0].id;
+ const write=(book,resource,operation,version,target,patch)=>authenticated(async()=>
+  (await q('select public.reader_command($1::jsonb) r',[JSON.stringify(readerCommand(resource,operation,book,version,target,patch))]))[0].r);
+ const undo=no=>authenticated(async()=>(await q('select public.undo_action($1,$2,false) r',[owner,no]))[0].r);
+ const state=async book=>({
+  sections:await q('select * from public.reader_sections where source_id=$1 order by id,structure_version',[book]),
+  layers:await q('select * from public.reader_layers where source_id=$1 order by section_id,layer',[book]),
+  positions:await q('select * from public.reader_positions where source_id=$1',[book]),
+  progress:await q('select * from public.reader_progress where source_id=$1 order by section_id,layer',[book]),
+  actions:await q('select * from public.actions where user_id=$1 order by no',[owner]),
+  changes:await q('select c.* from public.action_changes c join public.actions a on a.no=c.action_no where a.user_id=$1 order by c.action_no,c.seq',[owner]),
+ });
+ const book=await createBook('rdr-audit'),s=section();
+ await write(book,'reader_sections','replace',0,{}, {sections:[s]});
+ for(const [resource,target,patch] of [
+  ['reader_positions',{}, {section_id:s.id,layer:'original',anchor:quote}],
+  ['reader_progress',{section_id:s.id,layer:'original'}, {status:'skimmed',seconds_read:60}],
+ ]){
+  const receipt=await write(book,resource,'set',0,target,patch);
+  assert.equal(receipt.status,'ok');
+  const before=await state(book);
+  await assert.rejects(undo(receipt.actionNo),{code:'0A000',message:/audit-only/},resource+' remains audit-only when the inverse link is inserted before its changes');
+  assert.deepEqual(await state(book),before,'rejected '+resource+' Undo rolls back rows, the inverse journal and original undone_by');
+ }
+ const scope=await preview('sources',{id:book});
+ assert.deepEqual(Object.fromEntries(Object.entries(scope.counts).filter(([,count])=>count>0)),
+  {sources:1,reader_sections:1,reader_positions:1,reader_progress:1},'dynamic deletion consent includes newly registered Reader descendants');
+ const removed=await deleteRow('sources',book,scope.token);
+ await undo(removed.action);
+ assert.equal((await q('select count(*)::int n from public.reader_positions where source_id=$1',[book]))[0].n,1,'source-cascade Undo may restore audited reading data with the book');
+ assert.equal((await q('select seconds_read from public.reader_progress where source_id=$1',[book]))[0].seconds_read,60);
+
+ const layerBook=await createBook('rdr-redo'),passage=section();
+ const outline=await write(layerBook,'reader_sections','replace',0,{}, {sections:[passage]});
+ const explanation=await write(layerBook,'reader_layers','set',0,{section_id:passage.id,layer:'explained'},
+  {body:'Explains the original passage',refs:[{kind:'page',page:1}],structure_version:readerVersion(outline)});
+ const inverse=await undo(explanation.actionNo);
+ const changed=await write(layerBook,'reader_sections','replace',readerVersion(outline),{}, {sections:[{...passage,body:'A different passage'}]});
+ const before=await state(layerBook);
+ await assert.rejects(undo(inverse.as),{code:'40001',message:/previous reader outline/},'the guard sees the complete inverse journal before a layer redo commits');
+ assert.deepEqual(await state(layerBook),before,'rejected layer redo rolls back its row and inverse journal');
+ await assert.rejects(async()=>{
+  await db.exec('begin; set constraints all immediate');
+  try{await undo(inverse.as);await db.exec('commit');}finally{await db.exec('rollback');}
+ },{code:'40001',message:/previous reader outline/},'a caller choosing immediate constraints cannot run the inserted-link guard before inverse rows exist');
+ assert.deepEqual(await state(layerBook),before,'the immediate-constraint transaction also rolls back the entire rejected redo');
+ await undo(changed.actionNo);
+ await undo(inverse.as);
+ assert.deepEqual(await q('select body,stale from public.reader_layers where source_id=$1',[layerBook]),
+  [{body:'Explains the original passage',stale:false}],'a legitimate redo succeeds after the matching outline is restored');
+}
 
 async function restoreCardEdit(legacy){
  const [note]=await q("insert into public.notes(user_id,project_id,front,back) values($1,$2,'Original recall','Initial proof') returning id,no,version",[owner,project]);
@@ -389,6 +443,7 @@ try{
   ['Undo restores stale versioned card edits',()=>restoreCardEdit(false)],
   ['Undo preserves unversioned legacy card edits',()=>restoreCardEdit(true)],
   ['ordinary proposal inserts cannot impersonate Undo',rejectsSpoofedProposalUndo],
+  ['Reader Undo completion guards retain telemetry and reject mismatched layer redo',readerUndoCompletionGuards],
   ['checkpoint and Path previews report saved Tutor conversations',tutorDeleteRestriction],
   ...['instruction','cued','semantic'].map(kind=>['concept preview reports protected '+kind,()=>atlasDeleteRestriction(kind)]),
  ]){

@@ -24,7 +24,7 @@ import {topLayerOwnsHistory} from '../ui/v7/layers';
 import {nativeTimerState, replayTimerActions} from './timer';
 import {createPushRegistrar, resetPushRegistration, serverDelivers, syncPushToken} from './push';
 import {whenRootPainted} from './splash';
-import {planReminders} from './reminders';
+import {planReminderSchedule} from './reminders';
 import {calendarEvents, SYNC_AHEAD_MS, SYNC_BACK_MS} from './calendar';
 import {MONEY_SHARE_RECEIVED, bindShareSession, holdCaptureText, holdMoneyShare, holdSharedSources, peekCaptureText, routeShare, sharedItems} from './share';
 import {isFlagOn} from '../flags';
@@ -122,10 +122,11 @@ async function scheduleReminders(): Promise<void> {
   if (!nativeReady(epoch)) return;
   try {
     const [settings, home] = await Promise.all([getApi().getSettings(), getApi().getHome()]);
-    const zone = settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC', now = Date.now();
-    const blocks = settings.notify?.kinds?.plan ? await getStudyApi().listCalendarBlocks({start: new Date(now).toISOString(), end: new Date(now + 49 * 3600_000).toISOString()}) : [];
+    const zone = settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC', from = Date.now();
+    const blocks = settings.notify?.kinds?.plan ? await getStudyApi().listCalendarBlocks({start: new Date(from).toISOString(), end: new Date(from + 49 * 3600_000).toISOString()}) : [];
     if(!nativeReady(epoch))return;
-    await native.remindersSet({items: planReminders({prefs: settings.notify, due: home.due, blocks, now, zone, clock24h: settings.clock24h ?? true, serverDue: serverDelivers()})});
+    const input = {prefs: settings.notify, due: home.due, blocks, now: Date.now(), zone, clock24h: settings.clock24h ?? true, serverDue: serverDelivers()};
+    await native.remindersSet(planReminderSchedule(input));
     const shortcuts: {id: string; label: string; route: string}[] = [];
     // N157 (P7): Review is always here (it replaced the static Review), with its count when cards are due.
     shortcuts.push({id: 'review-due', label: (home.due > 0 ? 'Review ' + home.due : 'Review').slice(0, 25), route: '/review'});

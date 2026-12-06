@@ -9,6 +9,7 @@ import {randomUUID} from 'node:crypto';
 import {tsImport} from 'tsx/esm/api';
 import {checkSessionProgressParity} from './fixtures/n191-session-progress-parity.mjs';
 import {checkExamParity} from './fixtures/n240-exam-parity.mjs';
+import {readerRegistry} from './fixtures/reader.mjs';
 import {oauthProviderSchemaSql} from '../../fixtures/oauth-consent/provider-schema.mjs';
 const {readRegisteredResource}=await tsImport('../../../supabase/functions/mcp/tools/registry.ts',import.meta.url);
 const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
@@ -372,15 +373,19 @@ try{
   [owner,'a'.repeat(48)]);
  await q("insert into public.settings(user_id,connector_secret) values($1,$2)",
   [other,'b'.repeat(48)]);
- const registry=await q('select resource,"schema",command_fn,mcp_ok from public.lemma_command_resources order by resource');
+ const rows=await q('select resource,"schema",command_fn,mcp_ok from public.lemma_command_resources order by resource');
+ // App-only reader lifecycles run in reader-commands.mjs. Every other
+ // resource must still pass the complete MCP round trip.
+ assert.deepEqual(rows.filter(row=>!row.mcp_ok),[...readerRegistry].sort((a,b)=>a.resource.localeCompare(b.resource)),
+  'only the reader command contract may be app-only');
+ const registry=rows.filter(row=>row.mcp_ok);
  registeredRows=registry;
  assert.ok(registry.length>=4,'missing baseline registered resources');
- assert.equal(new Set(registry.map(x=>x.resource)).size,registry.length,
+ assert.equal(new Set(rows.map(x=>x.resource)).size,rows.length,
   'duplicate command registry resources');
- for(const row of registry){
+ for(const row of rows){
   assert.ok(safeName(row.resource),row.resource+': unsafe resource identifier');
   assert.ok(safeName(row.command_fn),row.resource+': unsafe function identifier');
-  assert.equal(row.mcp_ok,true,row.resource+': MCP disabled without a policy');
   assert.ok(Array.isArray(row.schema?.operations)&&row.schema.operations.length,
    row.resource+': operations missing');
   assert.ok(Array.isArray(row.schema.fields),row.resource+': fields missing');
@@ -2249,8 +2254,8 @@ try{
  await role('service_role');
  // For the *actually completed* resource operation families, never allow a
  // missing schema operation to be covered by a metadata-only smoke test.
- // Every registered resource and every registered operation must have a real
- // owner/MCP round trip; a newly registered resource fails here by name.
+ // Every MCP-enabled resource and operation must have a real owner/MCP
+ // round trip; a newly registered MCP resource fails here by name.
  for(const row of registry)requireCoverage(row.resource,
   row.schema.operations,exercised.get(row.resource)||new Set());
 

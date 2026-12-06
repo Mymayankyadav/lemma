@@ -1,0 +1,202 @@
+import React,{act,type ReactNode} from 'react';
+import {createPortal} from 'react-dom';
+import {createRoot,type Root} from 'react-dom/client';
+import {Link,MemoryRouter,useLocation} from 'react-router';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {publishAuth} from '../../../src/data/authBoundary';
+
+const browser=vi.hoisted(()=>({enabled:true,available:true,open:vi.fn(),toast:vi.fn()}));
+vi.mock('../../../src/flags',()=>({isFlagOn:(flag:string)=>flag==='browserLinks'&&browser.enabled}));
+vi.mock('../../../src/platform/browser',()=>({browserAvailable:()=>browser.available,openBrowser:browser.open}));
+vi.mock('../../../src/ui/Toast',()=>({clearToasts:vi.fn(),toast:browser.toast}));
+vi.mock('../../../src/data/hooks',()=>({useHome:()=>({data:{projects:[],due:0,pendingProposals:0}}),useSettings:()=>({data:undefined})}));
+vi.mock('../../../src/app/surfaceBeta',async importOriginal=>({...await importOriginal<typeof import('../../../src/app/surfaceBeta')>(),useSurfaceBeta:()=>false}));
+vi.mock('../../../src/app/BootReady',()=>({default:()=>null}));
+vi.mock('../../../src/app/OfflineBanner',()=>({default:()=>null}));
+vi.mock('../../../src/app/v7/focus',()=>({useActiveFocus:()=>({entry:null}),useFocusChangeListener:()=>{},useNow:()=>0}));
+vi.mock('../../../src/app/v7/subjectColours',()=>({useSubjectColours:()=>''}));
+vi.mock('../../../src/app/v7/useMinWidth',()=>({useMinWidth:()=>false}));
+vi.mock('../../../src/app/v7/useRoutePresentation',()=>({useRoutePresentation:()=>({motion:false,alternate:false,travel:'none'})}));
+vi.mock('../../../src/app/v7/useRouteLinkFocus',()=>({useRouteLinkFocus:()=>({announcement:{current:null},remember:()=>null,prepareKeyboardNavigation:()=>{}})}));
+vi.mock('../../../src/app/v7/routeIntent',()=>({useRouteIntent:()=>({warm:()=>{},warmLink:()=>{}})}));
+vi.mock('../../../src/app/v7/signatureTransition',()=>({useActiveRouteSignature:()=>null}));
+vi.mock('../../../src/ui/v7/grounds',()=>({useRouteGround:()=>{}}));
+vi.mock('../../../src/ui/v7/useHapticsSetting',()=>({useHapticsSetting:()=>{}}));
+vi.mock('../../../src/platform/useDeviceCommands',()=>({useDeviceCommands:()=>{}}));
+vi.mock('../../../src/ui/v7/Sheet',()=>({Sheet:()=>null}));
+
+import V7Shell from '../../../src/app/v7/V7Shell';
+
+let host:HTMLDivElement,portal:HTMLDivElement,root:Root,handled:boolean|undefined,previousUrl:string;
+function suppressNavigation(event:Event){
+ handled=event.defaultPrevented;
+ event.preventDefault();
+}
+beforeEach(()=>{
+ Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+ previousUrl=window.location.href;
+ browser.enabled=true;browser.available=true;browser.open.mockReset().mockResolvedValue('opened');browser.toast.mockReset();
+ host=document.createElement('div');portal=document.createElement('div');document.body.append(host,portal);root=createRoot(host);
+ document.addEventListener('click',suppressNavigation);
+});
+afterEach(async()=>{
+ await act(async()=>root.unmount());
+ document.removeEventListener('click',suppressNavigation);
+ host.remove();portal.remove();
+ window.history.replaceState(null,'',previousUrl);
+ publishAuth(null);
+ vi.restoreAllMocks();
+});
+async function render(children:ReactNode){
+ await act(async()=>root.render(<MemoryRouter initialEntries={['/fixture']}><V7Shell immersive capture={false}>{children}</V7Shell></MemoryRouter>));
+}
+async function click(target:Element,options:MouseEventInit={}){
+ handled=undefined;
+ await act(async()=>target.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,button:0,...options})));
+}
+function CurrentRoute(){return <output data-route="">{useLocation().pathname}</output>;}
+
+describe('OS-L39 workspace browser links',()=>{
+ it.each(['https://arxiv.org/abs/1234.5678?view=full#page=2','http://example.org/paper','//example.org/paper'])('opens the external link %s once through Lemma’s browser',async href=>{
+  await render(<a href={href} target="_blank"><span>Read paper</span></a>);
+  await click(host.querySelector('a span')!);
+  expect(handled).toBe(true);
+  expect(browser.open).toHaveBeenCalledExactlyOnceWith(new URL(href,document.baseURI).href);
+  expect(browser.toast).not.toHaveBeenCalled();
+ });
+
+ it('handles external links in a shell-owned portal',async()=>{
+  await render(createPortal(<a href="https://arxiv.org"><span>Portal paper</span></a>,portal));
+  expect(host.contains(portal.querySelector('a'))).toBe(false);
+  await click(portal.querySelector('span')!);
+  expect(handled).toBe(true);
+  expect(browser.open).toHaveBeenCalledExactlyOnceWith('https://arxiv.org/');
+ });
+
+ it('opens a rich-text link inside a card link before the outer router link handles it',async()=>{
+  await render(<><Link to="/cards/1"><span dangerouslySetInnerHTML={{__html:'<a href="https://arxiv.org">Paper</a>'}}/></Link><CurrentRoute/></>);
+  await click(host.querySelector('a a')!);
+  expect(browser.open).toHaveBeenCalledExactlyOnceWith('https://arxiv.org/');
+  expect(host.querySelector('[data-route]')?.textContent).toBe('/fixture');
+  expect(handled).toBe(true);
+ });
+
+ it.each(['/lemma/#/cards','#/review',window.location.origin+'/lemma/#/settings'])('preserves same-origin navigation for %s',async href=>{
+  await render(<a href={href}>Internal</a>);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(false);
+  expect(browser.open).not.toHaveBeenCalled();
+ });
+
+ it.each(['altKey','ctrlKey','metaKey','shiftKey'] as const)('preserves %s clicks',async modifier=>{
+  await render(<a href="https://arxiv.org">Paper</a>);
+  await click(host.querySelector('a')!,{[modifier]:true});
+  expect(handled).toBe(false);
+  expect(browser.open).not.toHaveBeenCalled();
+ });
+
+ it.each([1,2])('leaves mouse button %s alone',async button=>{
+  await render(<a href="https://arxiv.org">Paper</a>);
+  await click(host.querySelector('a')!,{button});
+  expect(handled).toBe(false);
+  expect(browser.open).not.toHaveBeenCalled();
+ });
+
+ it.each(['','paper.pdf'])('preserves download links with download=%j',async download=>{
+  await render(<a href="https://arxiv.org/paper.pdf" download={download}>Download</a>);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(false);
+  expect(browser.open).not.toHaveBeenCalled();
+ });
+
+ it('preserves ordinary navigation while the flag is off',async()=>{
+  browser.enabled=false;
+  await render(<a href="https://arxiv.org">Paper</a>);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(false);
+  expect(browser.open).not.toHaveBeenCalled();
+ });
+
+ it('preserves ordinary navigation when the adapter is unavailable',async()=>{
+  browser.available=false;
+  await render(<a href="https://arxiv.org">Paper</a>);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(false);
+  expect(browser.open).not.toHaveBeenCalled();
+ });
+
+ it('respects a click already handled by its control',async()=>{
+  await render(<a href="https://arxiv.org" onClick={event=>event.preventDefault()}>Paper</a>);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(true);
+  expect(browser.open).not.toHaveBeenCalled();
+ });
+
+ it.each(['mailto:reader@example.org','tel:12345','blob:https://example.org/fixture','https://[invalid'])('does not intercept %s',async href=>{
+  await render(<a href={href}>Other destination</a>);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(false);
+  expect(browser.open).not.toHaveBeenCalled();
+ });
+
+ it('leaves non-link controls alone',async()=>{
+  const action=vi.fn();
+  await render(<button onClick={action}>Action</button>);
+  await click(host.querySelector('button')!);
+  expect(action).toHaveBeenCalledTimes(1);
+  expect(browser.open).not.toHaveBeenCalled();
+  expect(handled).toBe(false);
+ });
+
+ it.each(['','_blank'])('falls back to ordinary navigation when the native host refuses target=%j',async target=>{
+  browser.open.mockResolvedValueOnce('unsupported');
+  const originalClick=vi.fn(),fallbackClick=vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement){
+   fallbackClick({href:this.href,target:this.target,rel:this.rel,referrerpolicy:this.getAttribute('referrerpolicy'),attached:document.body.contains(this)});
+  });
+  await render(<a href="https://arxiv.org/paper" target={target} rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={originalClick}>Paper</a>);
+  await click(host.querySelector('a')!);
+  expect(browser.open).toHaveBeenCalledExactlyOnceWith('https://arxiv.org/paper');
+  expect(fallbackClick).toHaveBeenCalledExactlyOnceWith({href:'https://arxiv.org/paper',target,rel:'noopener noreferrer',referrerpolicy:'no-referrer',attached:true});
+  expect(originalClick).toHaveBeenCalledTimes(1);
+  expect(document.querySelectorAll('a')).toHaveLength(1);
+  expect(handled).toBe(true);
+  expect(browser.toast).not.toHaveBeenCalled();
+ });
+
+ it('reports a failed native open and lets the user retry the same link',async()=>{
+  browser.open.mockResolvedValueOnce('failed');
+  const fallback=vi.spyOn(HTMLAnchorElement.prototype,'click');
+  await render(<a href="https://arxiv.org">Paper</a>);
+  await click(host.querySelector('a')!);
+  expect(handled).toBe(true);
+  expect(browser.toast).toHaveBeenCalledWith('Could not open Lemma’s browser. Try again.',{tone:'danger'});
+  await click(host.querySelector('a')!);
+  expect(browser.open).toHaveBeenCalledTimes(2);
+  expect(browser.toast).toHaveBeenCalledTimes(1);
+  expect(fallback).not.toHaveBeenCalled();
+ });
+
+ it.each([['unsupported','owner-b'],['failed','owner-a']] as const)('discards a delayed %s response when the shell belongs to an earlier session of %s',async(result,owner)=>{
+  window.history.replaceState(null,'','?demo=0');
+  publishAuth({id:'owner-a'});
+  let respond!:(result:'unsupported'|'failed')=>void;
+  browser.open.mockImplementationOnce(()=>new Promise<'unsupported'|'failed'>(resolve=>{respond=resolve;}));
+  const fallback=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  const url='https://arxiv.org/owner-a-private-reading';
+  await render(<a href={url}>Open Owner A’s reading</a>);
+  const oldLink=host.querySelector('a')!;
+  await click(oldLink);
+  expect(browser.open).toHaveBeenCalledExactlyOnceWith(url);
+
+  await act(async()=>{publishAuth(null);publishAuth({id:owner});});
+  // The auth publication may arrive before the old route DOM is replaced.
+  expect(host.contains(oldLink)).toBe(true);
+  await act(async()=>respond(result));
+  expect(fallback).not.toHaveBeenCalled();
+  expect(browser.toast).not.toHaveBeenCalled();
+  await click(oldLink);
+  expect(handled).toBe(true);
+  expect(browser.open).toHaveBeenCalledTimes(1);
+ });
+});
