@@ -73,19 +73,21 @@ test('web can explicitly block a new site action that still follows the phone de
   });
 });
 
-test('the Android editor retries the existing signed change after a transport failure', async () => {
+test('the Android editor restores a saved rule and retries its proof after a transport failure', async () => {
   const issued = Math.floor(Date.now() / 1000);
   const defaultsRevision = 'd'.repeat(64);
   const statement = ['org.lemma.browser.rules/policy-edit/v1', 'b'.repeat(64), owner, 'fixture-phone', revision,
-    defaultsRevision, 'site', origin, 'read', 'permanent', 'blocked', 'allow', issued, issued + 300, ''].join('\n');
+    defaultsRevision, 'site', origin, 'read', 'permanent', 'blocked', 'session-only', issued, issued + 300, ''].join('\n');
   const signature = 'MAYCAQECAQE=';
   let nativeDecision: RuleDecision = 'blocked';
   let saved = false;
   rpc.mockImplementation(async (name: string): Promise<RuleSnapshot> => {
     if (name !== 'life_site_rules_snapshot') throw new Error('Unexpected Life RPC');
-    return {revision: saved ? 'c'.repeat(64) : revision, defaultsRevision, sessionId: null, sessionRevision: null,
-      targets: [{kind: 'site', target: origin, label: 'New site', session: [], permanent: [{
-        action: 'read', decision: saved ? 'allow' : 'blocked', unsigned: false,
+    return {revision: saved ? 'c'.repeat(64) : revision, defaultsRevision,
+      sessionId: '99000000-0000-4000-8000-000000000001', sessionRevision: 'e'.repeat(64),
+      targets: [{kind: 'site', target: origin, label: 'New site',
+        session: [{action: 'read', decision: 'session-only', unsigned: false}], permanent: [{
+        action: 'read', decision: saved ? 'session-only' : 'blocked', unsigned: false,
         ...(saved ? {policyEdit: {statement, signatureBase64: signature}} : {}),
       }]}]};
   });
@@ -96,7 +98,7 @@ test('the Android editor retries the existing signed change after a transport fa
   vi.stubGlobal('Capacitor', {isNativePlatform: () => true, getPlatform: () => 'android'});
   const supports = vi.spyOn(platformPort.life, 'supports').mockReturnValue(true);
   const rulesGet = vi.spyOn(platformPort.life, 'rulesGet').mockImplementation(async () => ({ok: true, rules: [
-    {target: 'new-site.invalid', actionClass: 'read', decision: nativeDecision, source: 'site', signedHere: true},
+    {target: 'new-site.invalid', actionClass: 'read', decision: 'session-only', source: 'session', signedHere: true},
   ]}));
   const rulesSet = vi.spyOn(platformPort.life, 'rulesSet').mockImplementation(async ({changes: [edit]}) => {
     if (edit.decision === nativeDecision) return {ok: true, applied: 0, changes: []};
@@ -105,9 +107,9 @@ test('the Android editor retries the existing signed change after a transport fa
   });
   try {
     await withEditor(async (host, cache) => {
-      const allow = readRow(host)!.querySelectorAll('input')[3];
+      const allowSession = readRow(host)!.querySelectorAll('input')[2];
       await act(async () => {
-        allow.click();
+        allowSession.click();
         await vi.waitFor(() => expect(cache.getMutationCache().getAll()[0]?.state.status).toBe('error'));
       });
       const retry = Array.from(host.querySelectorAll('button')).find(button => button.textContent === 'Retry save');
@@ -118,12 +120,12 @@ test('the Android editor retries the existing signed change after a transport fa
       });
       expect(rulesGet).toHaveBeenCalledOnce();
       expect(rulesSet).toHaveBeenCalledExactlyOnceWith({changes: [
-        {target: 'new-site.invalid', actionClass: 'read', decision: 'allow', scope: 'all'},
+        {target: 'new-site.invalid', actionClass: 'read', decision: 'session-only', scope: 'all'},
       ]});
       expect(invoke).toHaveBeenCalledTimes(2);
       expect(invoke.mock.calls[0]).toEqual(invoke.mock.calls[1]);
       expect(invoke.mock.calls[1][1].body.proof).toEqual({statement, signature});
-      expect(readRow(host)?.querySelector('input:checked')).toBe(allow);
+      expect(readRow(host)?.querySelector('input:checked')).toBe(allowSession);
     });
   } finally {
     rulesSet.mockRestore();

@@ -37,7 +37,7 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
         if (!result.applied) throw new Error('This rule changed. Check its current decision.');
         return result;
       }
-      await saveSignedRule({owner, generation, change, authorize: phone.authorize,
+      await saveSignedRule({owner, generation, change, authorize: candidate => phone.authorize(candidate, prior),
         async upload(proof) {
           const {data: receipt, error} = await liveClient().functions.invoke('mcp/life/rules', {
             body: {expectedOwner: owner, change, proof},

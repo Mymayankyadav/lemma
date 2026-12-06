@@ -2,7 +2,7 @@ import {isNative} from '../../../platform/native';
 import {platformPort, type PlatformPort} from '../../../platform/port';
 import type {NativeRuleChange} from '../../../platform/bridge';
 import {authGeneration} from '../../../data/authBoundary';
-import {decisions, loosens, type RuleChange, type RuleProof} from './model';
+import {decisions, loosens, type RuleChange, type RuleDecision, type RuleProof} from './model';
 
 export const phoneDecisionUnavailable = 'The phone signs looser decisions. You can block this action here.';
 
@@ -10,7 +10,7 @@ export function phoneRules(port: PlatformPort = platformPort, android = isNative
   const available = () => android && port.life.supports('rulesGet') && port.life.supports('rulesSet');
   return {
     available,
-    async authorize(change: RuleChange): Promise<RuleProof> {
+    async authorize(change: RuleChange, savedPrior: RuleDecision | null = null): Promise<RuleProof> {
       if (!available()) throw new Error('Change this on your phone.');
       const generation = authGeneration();
       const {action, scope, decision} = change;
@@ -23,9 +23,13 @@ export function phoneRules(port: PlatformPort = platformPort, android = isNative
       const targets = new Set(matching.map(row => row.target));
       const [target] = targets;
       if (targets.size !== 1 || !target) throw new Error('The phone could not match this rule.');
-      if (!matching.every(row => decisions.includes(row.decision) && loosens(row.decision, decision))) {
-        throw new Error(phoneDecisionUnavailable);
-      }
+      // A9 labels explicit session decisions. Its group source can cover either scope.
+      const session = matching.filter(row => row.source === 'session');
+      const relevant = scope === 'permanent' ? matching.filter(row => row.source !== 'session') :
+        change.targetKind === 'site' && session.length > 0 ? session : matching;
+      const looser = relevant.length > 0 ? relevant.every(row => decisions.includes(row.decision) && loosens(row.decision, decision)) :
+        savedPrior !== null && loosens(savedPrior, decision);
+      if (!looser) throw new Error(phoneDecisionUnavailable);
       const request: NativeRuleChange = {target, actionClass: action, scope: scope === 'session' ? 'session' : 'all', decision};
       const result = await port.life.rulesSet({changes:[request]});
       if (generation !== authGeneration()) throw new Error('The signed-in account changed.');
