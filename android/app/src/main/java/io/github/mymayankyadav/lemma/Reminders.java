@@ -67,24 +67,28 @@ public class Reminders extends BroadcastReceiver {
     }
 
     static synchronized int set(Context context, JSONArray items, JSONObject schedule) {
-        SharedPreferences prefs = prefs(context);
         JSONArray candidates = schedule == null ? null : schedule.optJSONArray(CANDIDATES);
         if (candidates != null) items = candidates;
         SessionStore.Session owner = items.length() == 0 ? null : SessionStore.load(context);
         String ownerId = owner == null ? "" : owner.ownerId;
+        return install(context, items, candidates == null ? null : schedule, ownerId);
+    }
+
+    private static int install(Context context, JSONArray items, JSONObject policy, String ownerId) {
+        SharedPreferences prefs = prefs(context);
         JSONArray previous = array(prefs.getString("items", "[]"));
         for (int i = 0; i < previous.length(); i++) {
             JSONObject item = previous.optJSONObject(i);
             if (item != null) cancel(context, item.optString("id"));
         }
         long now = System.currentTimeMillis();
-        DeliveryBudget budget = new DeliveryBudget(prefs, candidates == null ? null : schedule, ownerId, now);
-        List<String> blocked = candidates == null || items.length() == 0 ? Collections.emptyList() : Channels.blocked(context);
+        DeliveryBudget budget = new DeliveryBudget(prefs, policy, ownerId, now);
+        List<String> blocked = policy == null || items.length() == 0 ? Collections.emptyList() : Channels.blocked(context);
         JSONArray kept = select(items, ownerId, now, budget, blocked, null);
         SharedPreferences.Editor update = prefs.edit().putString("items", kept.toString());
-        if (candidates == null) update.remove(DAILY_POLICY).remove(CANDIDATES);
+        if (policy == null) update.remove(DAILY_POLICY).remove(CANDIDATES);
         else try {
-            update.putString(DAILY_POLICY, new JSONObject(schedule, new String[] {"maxPerDay", "zone"})
+            update.putString(DAILY_POLICY, new JSONObject(policy, new String[] {"maxPerDay", "zone"})
                 .put("ownerId", ownerId).toString());
             if (items.length() > kept.length()) update.putString(CANDIDATES, items.toString());
             else update.remove(CANDIDATES);
@@ -244,9 +248,33 @@ public class Reminders extends BroadcastReceiver {
         prefs(context).edit().clear().apply();
     }
 
-    /** Re-arm every stored reminder and snooze that is still in the future (after boot or a new schedule). */
+    /** Restore future reminders and recover a due alarm missed while the phone was off. */
     public static synchronized void rearm(Context context) {
-        rearm(context, System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        if (!recoverMissedDue(context, now)) rearm(context, now);
+    }
+
+    private static boolean recoverMissedDue(Context context, long now) {
+        SharedPreferences prefs = prefs(context);
+        String raw = prefs.getString(CANDIDATES, null);
+        if (raw == null) return false;
+        JSONArray installed = array(prefs.getString("items", "[]"));
+        for (int i = 0; i < installed.length(); i++) {
+            JSONObject item = installed.optJSONObject(i);
+            if (item == null || !"due".equals(item.optString("id"))) continue;
+            long at = item.optLong("at", 0);
+            if (at <= 0 || at > now) return false;
+            JSONObject policy = object(prefs.getString(DAILY_POLICY, "{}"));
+            String ownerId = policy.optString("ownerId");
+            SessionStore.Session owner = SessionStore.load(context);
+            String currentOwner = owner == null ? "" : owner.ownerId;
+            if (!ownerId.equals(currentOwner) || !ownerId.equals(item.optString("ownerId"))) return false;
+            // Check the receipt relative to the missed alarm, even after a long shutdown.
+            if (new DeliveryBudget(prefs, policy, ownerId, at).wasDelivered("due", at)) return false;
+            install(context, array(raw), policy, ownerId);
+            return true;
+        }
+        return false;
     }
 
     private static void rearm(Context context, long now) {

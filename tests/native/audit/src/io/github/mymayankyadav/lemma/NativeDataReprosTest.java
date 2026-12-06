@@ -57,6 +57,38 @@ public class NativeDataReprosTest {
   for (JSONObject item : candidates) items.put(item);
   return new JSONObject().put("candidates", items).put("maxPerDay", 1).put("zone", zone);
  }
+ private static void persistAlarmAndCandidates(Ctx context, JSONObject alarm, JSONObject schedule) throws JSONException {
+  JSONArray candidates = schedule.getJSONArray("candidates");
+  schedule.remove("candidates");
+  schedule.put("ownerId", "");
+  context.getSharedPreferences("lemma.reminders", 0).edit()
+      .putString("items", new JSONArray().put(alarm).toString())
+      .putString("dailyPolicy", schedule.toString())
+      .putString("candidates", candidates.toString()).apply();
+ }
+ @Test public void aDueAlarmMissedDuringShutdownIsReplacedOnBoot() throws Exception {
+  Ctx context = new Ctx();
+  long at = System.currentTimeMillis() - 30_000;
+  JSONObject due = reminder("due", at), nextDue = reminder("due", at + 86_400_000);
+  persistAlarmAndCandidates(context, due, onePerDay(at, due, nextDue));
+
+  Reminders.rearm(context);
+
+  assertEquals(nextDue.getLong("at"), armedDueTime(context));
+  assertTrue(context.notifications.posted.isEmpty());
+ }
+ @Test public void bootDoesNotReplaceADueAlarmThatAlreadyPosted() throws Exception {
+  Ctx context = new Ctx();
+  long at = System.currentTimeMillis() - 30_000;
+  JSONObject due = reminder("due", at), nextDue = reminder("due", at + 86_400_000);
+  persistAlarmAndCandidates(context, due, onePerDay(at, due, nextDue));
+  new Reminders().onReceive(context, new Intent(Reminders.ACTION_FIRE).putExtra("item", due.toString()));
+  assertTrue(context.notifications.posted.containsKey(Reminders.notificationId("due")));
+
+  Reminders.rearm(context);
+
+  assertTrue(context.alarms.armed.isEmpty());
+ }
  private static void deliverOnlyAlarm(Ctx context, String expectedId) throws JSONException {
   assertEquals(1, context.alarms.armed.size());
   PendingIntent alarm = context.alarms.armed.values().iterator().next();
@@ -121,14 +153,8 @@ public class NativeDataReprosTest {
   JSONObject ended = reminder("block:ended", at).put("endsAt", at + 600_000);
   JSONObject block = reminder("block:coincident", at).put("endsAt", at + 1_800_000);
   JSONObject tomorrow = reminder("due", at + 86_400_000);
-  SharedPreferences prefs = context.getSharedPreferences("lemma.reminders", 0);
   // Model the persisted schedule as Android delivers the due alarm late.
-  JSONObject policy = onePerDay(at, due, ended, block, tomorrow);
-  JSONArray candidates = policy.getJSONArray("candidates");
-  policy.remove("candidates");
-  policy.put("ownerId", "");
-  prefs.edit().putString("items", new JSONArray().put(due).toString())
-      .putString("dailyPolicy", policy.toString()).putString("candidates", candidates.toString()).apply();
+  persistAlarmAndCandidates(context, due, onePerDay(at, due, ended, block, tomorrow));
 
   context.notifications.blockedChannels.add("review");
   new Reminders().onReceive(context, new Intent(Reminders.ACTION_FIRE).putExtra("item", due.toString()));
