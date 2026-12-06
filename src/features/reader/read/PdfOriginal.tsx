@@ -63,7 +63,7 @@ export default function PdfOriginal({loadUrl, page, onPage, label, onReady}: Pag
     <button type="button" className="reader-control" onClick={() => setAttempt(n => n + 1)}>Try again</button>
   </div>;
   const shown = Math.min(Math.max(1, page), result.pdf.numPages);
-  return <div className="reader-pdf">
+  return <div className="reader-pdf" data-reader-pdf-pages={result.pdf.numPages} data-reader-pdf-id={result.pdf.fingerprints[0]}>
     {onPage && <div className="reader-pdf-bar" aria-label="PDF page controls">
       <button type="button" className="reader-icon" aria-label="Previous page" disabled={shown <= 1} onClick={() => onPage(shown - 1)}>
         <ChevronLeft aria-hidden="true" size={18}/>

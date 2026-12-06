@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs';
 import type {BrowserContext, Page, Route} from '@playwright/test';
+import type {ReaderMark} from '../../../src/data/reader';
 import {parseReaderDocument, type ReaderSection} from '../../../src/reader/doc';
 import {splitTextSource} from '../../../src/pdf/text-source';
 
@@ -23,6 +24,12 @@ const byLayer = (section: string, layer: string) => section + ':' + layer;
 type Row = {
   id: string; source_id: string; section_id: string; layer: string; version: number;
   anchor?: {exact: string; page?: number} | null; status?: string; seconds_read?: number;
+};
+type SearchCall = {p_query: string; p_book: string | null; p_offset: number; p_limit: number};
+type ProposalRow = {
+  id: string; user_id: string; project_id: string; kind: string; status: string; origin: string;
+  payload: {front: string; back: string; type: string; kind: string; source?: string; page?: string};
+  reason: string; created_at: string; session_id: string | null; withdrawn_at: string | null;
 };
 
 function bookRows(sections: ReaderSection[]) {
@@ -48,16 +55,30 @@ function bookRows(sections: ReaderSection[]) {
   return rows;
 }
 
-export async function readerFixture({localFigureAnchor = false, storedText = false, extensionlessPdf = false,
-  tallScan = false, pdfFigure = false, nativeNamedPdf = false}: {
-  localFigureAnchor?: boolean; storedText?: boolean; extensionlessPdf?: boolean; tallScan?: boolean;
-  pdfFigure?: boolean; nativeNamedPdf?: boolean;
+export async function readerFixture({localFigureAnchor = false, textbookTools = false, textOnly = false, pdfOverride, pdfTranscription,
+  storedText = false, extensionlessPdf = false, tallScan = false, pdfFigure = false, nativeNamedPdf = false}: {
+  storedText?: boolean; extensionlessPdf?: boolean; tallScan?: boolean; pdfFigure?: boolean; nativeNamedPdf?: boolean;
+  localFigureAnchor?: boolean; textbookTools?: boolean; textOnly?: boolean; pdfOverride?: Buffer; pdfTranscription?: readonly string[];
 } = {}) {
-  const parsed = await (pdfFigure ? figureArticle : storedText ? storedArticle : article);
+  const sourceTex = textbookTools ? latex.replace('\\begin{proof}',
+    'Compare equation \\eqref{eq:winding} and \\autoref{fig:loops}.\n\n\\begin{proof}')
+    .replace('\\label{sec:cauchy}', '\\label{sec:cauchy}\nSee Theorem 9.7 for details.\n') : latex;
+  const parsed = await (pdfFigure ? figureArticle : storedText ? storedArticle : textbookTools ? parseReaderDocument(new File([sourceTex], 'reading-view.tex')) : article);
+  const virtual = splitTextSource(sourceTex, 'tex');
   const sections = bookRows(parsed.sections);
+  if (textOnly) for (const [index, heading] of virtual.outline.entries()) {
+    const row = sections.find(section => section.title === heading.title);
+    if (row) row.body = virtual.pages.filter(page => page.page >= heading.page &&
+      page.page < (virtual.outline[index + 1]?.page ?? Infinity)).map(page => page.body).join('\n\n');
+  }
   const winding = sections.find(row => row.anchor === 'sec:winding')!;
   const example = sections.find(row => row.title === 'Reading the example')!;
   const cauchy = sections.find(row => row.anchor === 'sec:cauchy')!;
+  if (textbookTools) cauchy.body = 'See Theorem 9.7 for details.';
+  const storedTheorem = {...winding, id: uuid(48), parent_id: cauchy.id, ord: sections.length + 1,
+    kind: 'theorem', title: 'Compactness lemma', anchor: 'thm:stored', label: '3.2',
+    body: 'Every compact metric space is complete.'};
+  if (textbookTools) sections.push(storedTheorem);
   const nativeOutline = sections.map(row => ({title: row.title.slice(0, 200), page: row.ord, level: row.parent_id ? 1 : 0}));
   const theorem = {...cauchy, id: uuid(49), parent_id: cauchy.id, kind: 'theorem', ord: 0,
     anchor: 'thm:cauchy', title: 'Theorem 1.1 Integrals around a small loop', body: 'The integrals vanish.'};
@@ -65,12 +86,65 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
   const textCitationPage = pdfFigure ? cauchy.ord : storedSource.outline.find(item => item.title === "Cauchy's theorem")!.page;
   const pdfSection = {
     ...winding, source_id: sourceId.pdf, id: uuid(50), parent_id: null, ord: 1, label: '2', anchor: 'compactness',
-    title: 'Compactness', body: '', page_from: tallScan ? 1 : 2, page_to: tallScan ? 1 : 3, minutes: {original: 1, explained: 1, crash: 1},
+    title: 'Compactness', body: textbookTools ? 'A compact set admits a finite subcover.' : '', page_from: tallScan ? 1 : 2, page_to: tallScan ? 1 : 3, minutes: {original: 1, explained: 1, crash: 1},
   };
   const positions = new Map<string, Row>([[sourceId.latex, {
     id: uuid(60), source_id: sourceId.latex, section_id: winding.id, layer: 'original', anchor: null, version: 1,
   }]]);
   const progress = new Map<string, Row>();
+  if (textbookTools) {
+    const states = [
+      {section_id: cauchy.id, layer: 'original', status: 'done', seconds_read: 95},
+      {section_id: winding.id, layer: 'original', status: 'reading', seconds_read: 15},
+      {section_id: winding.id, layer: 'explained', status: 'skimmed', seconds_read: 18},
+      {section_id: winding.id, layer: 'crash', status: 'skipped', seconds_read: 0},
+    ];
+    states.forEach((state, i) => progress.set(byLayer(state.section_id, state.layer), {
+      ...state, id: uuid(170 + i), source_id: sourceId.latex, version: 1,
+    }));
+  }
+  const marks = new Map<string, ReaderMark>();
+  const searches: SearchCall[] = [];
+  const proposals = new Map<string, ProposalRow>();
+  const virtualPage = virtual.pages.find(page => page.body.includes('accumulated change of angle'))!.page;
+  const searchRows = [
+    ...['finite subcover', 'compact set'].map(query => ({
+      query,
+      hit_id: '2', book_id: sourceId.pdf, book_title: 'Topology notes', section_id: pdfSection.id,
+      section_title: pdfSection.title, layer: 'original', kind: 'page', anchor: null, page: 2,
+      snippet: 'A compact set admits a finite subcover.', quote: query, excerpt: null, rank: 8,
+    })),
+    {
+      query: 'accumulated change of angle', hit_id: String(virtualPage), book_id: sourceId.latex,
+      book_title: 'Complex Analysis', section_id: winding.id, section_title: winding.title,
+      layer: 'original', kind: 'page', anchor: null, page: virtualPage,
+      snippet: 'The integral measures the accumulated change of angle.', quote: 'accumulated change of angle', excerpt: null, rank: 64,
+    },
+    ...['bound continuity', 'hilbert-space'].map(query => ({
+      query, hit_id: uuid(61), book_id: sourceId.latex, book_title: 'Complex Analysis', section_id: winding.id,
+      section_title: winding.title, layer: 'explained', kind: 'layer', anchor: null, page: null,
+      snippet: query === 'hilbert-space' ? 'Read [the theorem](https://example.invalid/hilbert-space).' :
+        'A boundless region appears at first. The bound holds and continuity follows.',
+      quote: query === 'hilbert-space' ? query : 'bound holds and continuity', excerpt: null, rank: 33,
+    })),
+    ...[
+      {query: 'ab', kind: 'layer', snippet: 'The product is $a{b}$.', quote: 'a{b'},
+      {query: 'become continuous', kind: 'layer', snippet: 'The eigenvalues become continuous across the limiting interval.', quote: 'become\n\ncontinuous'},
+      {query: '(4.13)', kind: 'layer', snippet: 'x=2\\tag{4.13}', quote: '\\tag{4.13}'},
+      {query: '(4.15)', kind: 'layer', snippet: 'x=2\\tag{4.15}', quote: '\\tag{4.15}'},
+    ].map(result => ({
+      ...result, hit_id: uuid(61) + ':' + result.query, book_id: sourceId.latex, book_title: 'Complex Analysis',
+      section_id: winding.id, section_title: winding.title, layer: 'explained', anchor: null, page: null, excerpt: null, rank: 100,
+    })),
+    // The SQL fixture verifies this declaration tier before limit/offset. Keep
+    // the competing prose row here so the browser must choose the first hit.
+    {query: 'theorem 9.7', hit_id: cauchy.id, book_id: sourceId.latex, book_title: 'Complex Analysis',
+      section_id: cauchy.id, section_title: cauchy.title, layer: 'original', kind: 'section', anchor: null, page: null,
+      excerpt: null, snippet: cauchy.body, quote: 'Theorem 9.7', rank: 64},
+    {query: 'theorem 9.7', hit_id: uuid(61), book_id: sourceId.latex, book_title: 'Complex Analysis',
+      section_id: winding.id, section_title: winding.title, layer: 'explained', kind: 'layer', anchor: null, page: null,
+      excerpt: null, snippet: '## Theorem 9.7 Every compact metric space is complete.', quote: '## Theorem 9.7', rank: 93},
+  ];
   const positionHistory = new Map<string, {at: string; actionNumber: number}>();
   const positionOperations = new Map<string, string>();
   let commandCount = 0;
@@ -86,6 +160,31 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
     body: [
       'Think of the winding number as ${n(\\gamma,z_0)}$ full turns.',
       'Stand at $z_0$ and watch a point move along the loop. Each small change in angle adds to the count.',
+      ...(textbookTools ? [
+        'See the [stored theorem](#thm:stored).',
+        'Read [the theorem](https://example.invalid/hilbert-space).',
+        'A boundless region appears at first.',
+        'The bound holds and continuity follows.',
+        'The product is $a{b}$.',
+        'The eigenvalues become',
+        'continuous across the limiting interval.',
+        'See (4.13) below.',
+        '$$\nx=2\\tag{4.13}\n$$',
+        'See (4.15) below. Type this Markdown to number an equation:',
+        '```markdown\n$$\nx=2\\tag{4.15}\n$$\n```',
+        'We will apply Theorem 9.7 after the example.',
+        'See the [local theorem](#theorem-97), [local equation](#equation-821), [local figure](#figure-23), and [review notes](#review-notes).',
+        '## Theorem 9.7',
+        'Every compact metric space is complete.',
+        '### Proof detail',
+        'Take a Cauchy sequence in the compact space.',
+        '## Equation (8.21)',
+        '$$x^2 + y^2 = 1$$',
+        '## Figure 2.3',
+        '![The boundary curve](loop.svg "The boundary curve")',
+        '# Review notes',
+        'This note is outside the numbered declarations.',
+      ] : []),
       localFigureAnchor ? '## ' + figureHeading : figureHeading,
       'A small move inside one region leaves the number unchanged. The count can change when the point crosses the curve.[^intuition]',
       // Give the layer enough independently numbered blocks to reuse the original equation's ID.
@@ -100,8 +199,14 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
       ] : []),
       '[^intuition]: This explanation uses the continuous choice of an angle along the curve.',
     ].join('\n\n'),
-    refs: [{kind: 'section', section_id: cauchy.id}, ...(storedText || pdfFigure ? [{kind: 'page', page: textCitationPage}] : [])], author: 'claude', handoff_id: uuid(62),
+    refs: [{kind: 'section', section_id: cauchy.id}, ...(storedText || pdfFigure ? [{kind: 'page', page: textCitationPage}] : []), ...(textbookTools ? [{kind: 'section', section_id: storedTheorem.id}] : [])],
+    author: 'claude', handoff_id: uuid(62),
     stale: false, cleared: false, version: 1,
+  };
+  const pdfExplanation = {
+    ...explained, id: uuid(65), source_id: sourceId.pdf, section_id: pdfSection.id, handoff_id: uuid(66),
+    body: 'See the [local theorem](#theorem-97).\n\n## Theorem 9.7\n\nEvery compact metric space is complete.',
+    refs: [{kind: 'page', page: 2}],
   };
   const figure = {
     id: uuid(63), source_id: sourceId.latex, section_id: winding.id, version: 1, spec: plot,
@@ -142,8 +247,8 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
           (format === 'latex' ? (pdfFigure ? '/' + nativePath : '/reading-view.tex') : '/sample.pdf') + '?token=fixture'}});
       }
       return route.fulfill(format === 'latex'
-        ? {body: pdfFigure ? nativeUpload : latex, contentType: pdfFigure ? 'application/pdf' : 'application/x-tex', headers: {'access-control-allow-origin': '*'}}
-        : {body: tallScan ? tallPdf : pdf, contentType: 'application/pdf', headers: {'access-control-allow-origin': '*'}});
+        ? {body: pdfFigure ? nativeUpload : sourceTex, contentType: pdfFigure ? 'application/pdf' : 'application/x-tex', headers: {'access-control-allow-origin': '*'}}
+        : {body: pdfOverride ?? (tallScan ? tallPdf : pdf), contentType: 'application/pdf', headers: {'access-control-allow-origin': '*'}});
     });
     await page.route('**/rest/v1/**', async route => {
       const request = route.request();
@@ -153,19 +258,34 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
       const source = eq('source_id') ?? eq('id') ?? sourceId.latex;
       const isPdf = source === sourceId.pdf;
       const sectionId = eq('section_id');
+      const receiptFor = (operationId: string, id: string, version: number) => {
+        const receipt = {status: 'ok', operationId, actionNo: ++commandCount, changed: [{id, version}]};
+        receipts.set(operationId, receipt);
+        return route.fulfill({json: receipt});
+      };
+      const conflict = (operationId: string, version: number) => route.fulfill({
+        json: {status: 'conflict', operationId, changed: [], actionNo: null, conflict: {currentVersion: version}},
+      });
       if (path === 'rpc/reader_command') {
         const {p} = request.postDataJSON();
         const existing = receipts.get(p.operationId);
         if (existing) return route.fulfill({json: existing});
+        if (p.resource === 'reader_marks') {
+          const id = p.target.id ?? uuid(300 + commandCount);
+          const previous = marks.get(id);
+          const version = previous?.version ?? 0;
+          if (p.expectedVersion !== version) return conflict(p.operationId, version);
+          if (p.operation === 'delete') marks.delete(id);
+          else marks.set(id, {colour: null, note: null, ...previous, ...p.patch, id, source_id: p.target.source_id, version: version + 1});
+          return receiptFor(p.operationId, id, p.operation === 'delete' ? version : version + 1);
+        }
         const isPosition = p.resource === 'reader_positions';
         if (!isPosition && p.resource !== 'reader_progress') return route.fulfill({status: 400, json: {message: 'Unexpected fixture command'}});
         const key = isPosition ? p.target.source_id : byLayer(p.target.section_id, p.target.layer);
         const store = isPosition ? positions : progress;
         const prior = store.get(key);
         const version = prior?.version ?? 0;
-        if (p.expectedVersion !== version) return route.fulfill({
-          json: {status: 'conflict', operationId: p.operationId, changed: [], actionNo: null, conflict: {currentVersion: version}},
-        });
+        if (p.expectedVersion !== version) return conflict(p.operationId, version);
         const row = {...p.target, ...p.patch, id: prior?.id ?? uuid(100 + commandCount), version: version + 1};
         store.set(key, row);
         const receipt = {status: 'ok', operationId: p.operationId, actionNo: ++commandCount, changed: [{id: row.id, version: row.version}]};
@@ -177,27 +297,48 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
         receiptResources.set(p.operationId, p.resource);
         return route.fulfill({json: receipt});
       }
+      if (path === 'rpc/reader_search') {
+        const call = request.postDataJSON() as SearchCall;
+        searches.push(call);
+        return route.fulfill({json: searchRows.filter(row => (!call.p_book || row.book_id === call.p_book) &&
+          row.query === call.p_query.trim().toLowerCase()).slice(call.p_offset, call.p_offset + call.p_limit)});
+      }
+      if (path === 'proposals' && request.method() === 'POST') {
+        const write = request.postDataJSON() as ProposalRow | ProposalRow[];
+        for (const row of Array.isArray(write) ? write : [write]) {
+          if (!proposals.has(row.id)) proposals.set(row.id, {...row, created_at: at, session_id: null, withdrawn_at: null});
+        }
+        return route.fulfill({status: 201});
+      }
       let data: unknown;
       switch (path) {
         case 'reader_books':
-          data = [{source_id: source, project_id: projectId, title: isPdf ? 'Topology notes' : 'Complex Analysis',
-            page_count: isPdf ? (tallScan ? 1 : 3) : storedText ? storedSource.pageCount : pdfFigure ? nativeOutline.length : null, structure_version: 1}];
+          data = (eq('source_id') ? [source] : [sourceId.latex, sourceId.pdf]).map(id => ({
+            source_id: id, project_id: projectId, title: id === sourceId.pdf ? 'Topology notes' : 'Complex Analysis',
+            page_count: id === sourceId.pdf ? pdfTranscription?.length ?? (tallScan ? 1 : 3) : textOnly ? virtual.pageCount : storedText ? storedSource.pageCount : pdfFigure ? nativeOutline.length : null,
+            structure_version: id === sourceId.pdf ? pdfSection.structure_version : Math.max(1, ...sections.map(row => row.structure_version)),
+          }));
           break;
         case 'sources': {
           const filename = isPdf ? (extensionlessPdf ? 'Topology notes' : nativeNamedPdf ? 'sample.tex' : 'sample.pdf') : pdfFigure ? 'reading-view.zip' : 'reading-view.tex';
-          const storage_path = !isPdf && storedText ? null : owner + '/' + (isPdf ? 'sample.pdf' : pdfFigure ? sourceId.latex + '.pdf' : filename);
-          const outline = isPdf ? [] : storedText ? storedSource.outline : pdfFigure ? nativeOutline : [];
-          data = [{id: source, filename, storage_path, outline, has_text: !isPdf, version: 1, projects: {slug: 'logic'}}];
+          const storage_path = !isPdf && (storedText || textOnly) ? null : owner + '/' + (isPdf ? 'sample.pdf' : pdfFigure ? sourceId.latex + '.pdf' : filename);
+          const outline = isPdf ? [] : textOnly ? virtual.outline : storedText ? storedSource.outline : pdfFigure ? nativeOutline : [];
+          data = [{id: source, short: isPdf ? 'Topology' : 'Complex analysis', project_id: projectId, filename, storage_path, outline, has_text: !isPdf || !pdfTranscription && textbookTools, version: 1, projects: {slug: 'logic'}}];
           break;
         }
         case 'source_pages':
-          data = !isPdf && storedText ? storedSource.pages : [];
+          data = isPdf && pdfTranscription ? pdfTranscription.map((body, index) => ({page: index + 1, label: String(index + 1), body})) :
+            !isPdf && textOnly ? virtual.pages : !isPdf && storedText ? storedSource.pages : textbookTools && isPdf ? [
+            {page: 2, label: '2', body: '2 Compactness\nA compact set admits a finite subcover.'},
+            {page: 3, label: '3', body: 'The next page gives a proof.'},
+          ] : [];
           break;
         case 'reader_sections':
-          data = (isPdf ? [pdfSection] : sections).filter(row => !eq('id') || row.id === eq('id'));
+          data = (isPdf ? [pdfSection] : sections).filter(row => (!eq('id') || row.id === eq('id')) &&
+            (eq('active') === undefined || row.active === (eq('active') === 'true')));
           break;
         case 'reader_layers':
-          data = sectionId === winding.id ? [explained] : [];
+          data = sectionId === winding.id ? [explained] : textbookTools && sectionId === pdfSection.id ? [pdfExplanation] : [];
           break;
         case 'reader_figures':
           data = sectionId === winding.id ? (localFigureAnchor ? [figure, originalFigure] : [figure]) : [];
@@ -210,6 +351,17 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
         case 'reader_progress':
           data = [...progress.values()].filter(row => row.source_id === source &&
             (!sectionId || row.section_id === sectionId) && (!eq('layer') || row.layer === eq('layer')));
+          break;
+        case 'reader_marks':
+          data = [...marks.values()].filter(row => row.source_id === source && (!eq('id') || row.id === eq('id'))).map(row => ({
+            ...row, anchor: Object.fromEntries(Object.entries(row.anchor).sort(([a], [b]) => a.length - b.length || a.localeCompare(b))),
+          }));
+          break;
+        case 'proposals':
+          data = [...proposals.values()].filter(row => !eq('id') || row.id === eq('id'));
+          break;
+        case 'projects':
+          data = textbookTools ? [{id: projectId, slug: 'logic'}] : [];
           break;
         case 'command_receipts': {
           const contains = url.searchParams.get('result');
@@ -239,7 +391,12 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
     });
   }
 
-  return {ids: sourceId, sections, winding, cauchy, example, theorem, pdfSection, originalEquationBlock, textCitationPage, positions, positionOperations, progress, install};
+  function retireSections(ids?: string[]) {
+    const version = Math.max(1, ...sections.map(row => row.structure_version)) + 1;
+    for (const row of sections) if (!ids || ids.includes(row.id)) {row.active = false; row.structure_version = version;}
+  }
+  return {ids: sourceId, sections, winding, cauchy, example, storedTheorem, pdfSection, originalEquationBlock, virtualPage,
+    theorem, textCitationPage, positionOperations, positions, progress, marks, searches, proposals, retireSections, install};
 }
 
 function fulfillRows(route: Route, data: unknown) {

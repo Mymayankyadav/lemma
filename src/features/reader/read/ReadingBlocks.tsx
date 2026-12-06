@@ -12,6 +12,8 @@ import {
 import {safeBookSvg} from '../shared/readingAssets';
 import {sectionPath, type ReadingLayer} from '../shared/readingModel';
 import {ReaderFigure as InteractiveFigure} from '../../../reader/figures';
+import ReaderReferenceLink from '../tools/ReaderReferenceLink';
+import type {OpenReaderPeek} from '../tools/ReaderReferencePeek';
 import '../../../ui/math.css';
 import 'katex/dist/katex.min.css';
 
@@ -21,6 +23,7 @@ type Context = {
   references: ReadingReferences;
   primary: boolean;
   layer: ReadingLayer;
+  onReference?: OpenReaderPeek;
 };
 
 function MathText({tex, display, macros}: {
@@ -59,7 +62,8 @@ function Inline({values, context}: {values: ReaderInline[]; context: Context}) {
         const external = /^(?:https?:|mailto:)/i.test(value.href);
         const local = context.content.localReferences && resolveTarget(context.content.localReferences.names, value.href);
         const reference = local ?? resolveTarget(context.references.names, value.href);
-        node = reference ? <Link to={sectionPath(context.book, reference, local ? context.layer : 'original')}>{text}</Link> :
+        node = reference ? <ReaderReferenceLink book={context.book} target={reference} layer={local ? context.layer : 'original'}
+          onReference={context.onReference}>{text}</ReaderReferenceLink> :
           external ? <a href={value.href} target="_blank" rel="noopener noreferrer">{text}</a> : text;
         break;
       }
@@ -71,7 +75,10 @@ function Inline({values, context}: {values: ReaderInline[]; context: Context}) {
           resolveTarget(context.references.names, value.key);
         const label = value.style === 'footnote' ? 'Footnote ' + value.text : undefined;
         const body = value.content ? <Inline values={value.content} context={context}/> : value.text;
-        const text = target ? <Link to={sectionPath(context.book, target, local ? context.layer : 'original')} aria-label={label}>{body}</Link> : body;
+        const text = target ? value.style === 'footnote'
+          ? <Link to={sectionPath(context.book, target, local ? context.layer : 'original')} aria-label={label}>{body}</Link>
+          : <ReaderReferenceLink book={context.book} target={target} layer={local ? context.layer : 'original'}
+            onReference={context.onReference}>{body}</ReaderReferenceLink> : body;
         node = value.style === 'footnote' ? <sup>{text}</sup> : text;
         break;
       }
@@ -207,6 +214,7 @@ function BlockList({blocks, context, nested = false}: {blocks: readonly ReaderBl
   return blocks.map(block => {
     const figures = context.primary ? context.content.figures.get(block.id) ?? [] : [];
     return <div key={block.id} className="reader-block"
+      data-reader-mark-page={block.page}
       data-reader-block={context.primary && !nested ? block.id : undefined}
       data-reader-anchor={context.primary ? block.id : undefined}
       tabIndex={context.primary ? -1 : undefined}>
@@ -216,22 +224,22 @@ function BlockList({blocks, context, nested = false}: {blocks: readonly ReaderBl
   });
 }
 
-export function ReadingHeading({book, content, references}: {
-  book: string; content: ReadingBlocksContent; references: ReadingReferences;
+export function ReadingHeading({book, content, references, onReference}: {
+  book: string; content: ReadingBlocksContent; references: ReadingReferences; onReference?: OpenReaderPeek;
 }) {
   const first = content.blocks[0];
-  return first?.type === 'heading' ? <Inline values={first.content} context={{book, content, references, primary: true, layer: 'original'}}/> : null;
+  return first?.type === 'heading' ? <Inline values={first.content} context={{book, content, references, primary: true, layer: 'original', onReference}}/> : null;
 }
 
-export function ReadingBlocks({book, content, references, primary = true, omitHeading = false, layer = 'original'}: {
-  book: string; content: ReadingBlocksContent; references: ReadingReferences; primary?: boolean; omitHeading?: boolean; layer?: ReadingLayer;
+export function ReadingBlocks({book, content, references, primary = true, omitHeading = false, layer = 'original', onReference}: {
+  book: string; content: ReadingBlocksContent; references: ReadingReferences; primary?: boolean; omitHeading?: boolean; layer?: ReadingLayer; onReference?: OpenReaderPeek;
 }) {
   const heading = omitHeading && content.blocks[0]?.type === 'heading' ? content.blocks[0] : undefined;
   const blocks = heading ? content.blocks.slice(1) : content.blocks;
   return <>
     {primary && heading && content.figures.get(heading.id)?.map(figure =>
       <div key={figure.id} data-reader-block={figure.id}><Figure entry={figure}/></div>)}
-    <BlockList blocks={blocks} context={{book, content, references, primary, layer}}/>
+    <BlockList blocks={blocks} context={{book, content, references, primary, layer, onReference}}/>
     {primary && content.unplacedFigures.map(figure => <div key={figure.id} data-reader-block={primary ? figure.id : undefined}
       data-reader-anchor={primary ? figure.id : undefined} tabIndex={primary ? -1 : undefined}>
       <Figure entry={figure}/>

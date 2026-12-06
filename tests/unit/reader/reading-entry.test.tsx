@@ -12,16 +12,18 @@ const mocks = vi.hoisted(() => ({book: vi.fn(), section: vi.fn(), view: vi.fn(),
 vi.mock(import('../../../src/data/authBoundary'), async importOriginal => ({
   ...await importOriginal(),
   authOwner: () => mocks.owner,
+  authSignedOut: () => false,
 }));
 vi.mock('../../../src/data/deviceSession', () => ({readDeviceSession: () => null}));
 vi.mock('../../../src/data/mode', () => ({getMode: () => 'live'}));
 vi.mock('../../../src/features/reader/read/ReaderFrame', () => ({default: ({children}: {children: ReactNode}) => <div>{children}</div>}));
 vi.mock('../../../src/features/reader/read/ReadingView', async () => {
   const {useLayoutEffect} = await import('react');
-  return {default: ({section, savePosition, saveProgress}: {section: {id: string};
+  return {default: (props: {section: {id: string};
     savePosition: (position: ReadingPosition) => Promise<void>; saveProgress: (change: ProgressChange) => Promise<void>;
   }) => {
-    mocks.view(section.id);
+    const {section, savePosition, saveProgress} = props;
+    mocks.view(section.id, props);
     useLayoutEffect(() => () => {
       if (mocks.flushOnUnmount) {void savePosition(observation); void saveProgress(elapsed);}
     }, []);
@@ -55,6 +57,7 @@ beforeEach(() => {
   mocks.saveProgress.mockReset().mockResolvedValue({...elapsed, state: 'reading'});
   mocks.owner = 'owner';
   mocks.flushOnUnmount = false;
+  window.history.replaceState({}, '');
   client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: 30_000}}});
   host = document.createElement('div');
   document.body.append(host);
@@ -66,6 +69,7 @@ afterEach(async () => {
   router.dispose();
   client.clear();
   host.remove();
+  window.history.replaceState({}, '');
 });
 
 it('waits for the current device-independent position when a bare route reopens inside the cache window', async () => {
@@ -118,4 +122,51 @@ it('binds outgoing cleanup and reconnect callbacks to the owner that opened the 
   expect(mocks.savePosition).toHaveBeenCalledExactlyOnceWith('book', observation, 'owner');
   expect(mocks.saveProgress).toHaveBeenCalledExactlyOnceWith('book', elapsed, 'owner');
   expect(client.getQueryData(['reader-book', 'other-owner', 'book'])).toBeUndefined();
+});
+
+it.each([false, true])('restores a consumed mark/search entry without repeating its initial target (consumed=%s)', async consumed => {
+  const hit = {id: 'hit', bookId: 'book', bookTitle: 'Book', sectionId: 'laptop', sectionTitle: 'laptop',
+    layer: 'original', kind: 'section', snippet: 'matching phrase', rank: 64};
+  const searchFocus = {hit, query: 'matching phrase'};
+  window.history.replaceState({key: 'tool-entry', ...(consumed ? {readerVisitedTarget: 'tool-entry'} : {})}, '');
+  mocks.book.mockResolvedValue({...book, position: observation});
+  router = createMemoryRouter([{path: '/read/:book/:section?', element: <Page/>}], {initialEntries: [{
+    pathname: '/read/book/laptop', search: '?mark=mark-a', key: 'tool-entry', state: {readerSearch: searchFocus},
+  }]});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  await vi.waitFor(async () => {
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 0));});
+    expect(mocks.view).toHaveBeenCalled();
+  });
+  const props = mocks.view.mock.lastCall![1];
+  expect(props.ownerId).toBe('owner');
+  expect(props.sourceVersion).toBe(1);
+  expect(props.mark).toBe(consumed ? undefined : 'mark-a');
+  expect(props.searchFocus).toEqual(consumed ? undefined : searchFocus);
+  if (consumed) expect(props.restore).toEqual(observation.anchor);
+  await act(async () => {await props.savePosition(observation);});
+  expect(window.history.state.readerVisitedTarget).toBe('tool-entry');
+});
+
+it('checks the opening owner before returning a cached section and after an awaited section', async () => {
+  mocks.book.mockResolvedValue(book);
+  router = createMemoryRouter([{path: '/read/:book/:section?', element: <Page/>}], {initialEntries: ['/read/book']});
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router}/></QueryClientProvider>));
+  await vi.waitFor(async () => {
+    await act(async () => {await new Promise(resolve => setTimeout(resolve, 0));});
+    expect(mocks.view).toHaveBeenCalled();
+  });
+  const props = mocks.view.mock.lastCall![1];
+  const cached = client.setQueryData(['reader-book', 'owner', 'book', 'section', 'laptop', 1, 1],
+    {source: 'owner-only cached section'});
+  expect(await props.loadSection('laptop')).toBe(cached);
+  let finish!: (value: unknown) => void;
+  mocks.section.mockImplementation(() => new Promise(resolve => {finish = resolve;}));
+  const pending = props.loadSection('phone');
+  mocks.owner = 'other-owner';
+  const rejected = expect(pending).rejects.toThrow('signed-in account changed');
+  finish({source: 'old owner'});
+  await rejected;
+  await expect(props.loadSection('laptop')).rejects.toThrow('signed-in account changed');
+  expect(mocks.section.mock.calls.filter(([, section]) => section.id === 'phone')).toHaveLength(1);
 });

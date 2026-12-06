@@ -63,6 +63,9 @@ for (const mode of modes) test.describe(mode.name, () => {
     await expect(section(page).getByRole('note', {name: 'Footnote 1'})).toBeVisible();
 
     await click(section(page).getByRole('link', {name: 'Theorem 1', exact: true}));
+    const peek = page.getByRole(mode.layout === 'phone' ? 'dialog' : 'complementary', {name: 'Reference peek'});
+    await expect(peek.getByText(/If a function is holomorphic on a disk/)).toBeVisible();
+    await click(peek.getByRole('link', {name: 'Go to reference'}));
     await expect(page.getByRole('heading', {level: 1, name: "Cauchy's theorem"})).toBeVisible();
     await expect(section(page).locator('[data-reader-anchor]:focus')).toContainText('Integrals around a small loop');
     await page.keyboard.press('ArrowRight');

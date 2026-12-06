@@ -1,0 +1,196 @@
+import type {SectionContent} from '../shared/readingContent';
+import type {ReaderBook, ReadingLayer, ReadingTarget} from '../shared/readingModel';
+import type {ReaderBlock} from '../../../reader/doc';
+import {plainText} from '../../../reader/doc/document';
+
+export const SEARCH_QUERY_LIMIT = 240;
+export const SEARCH_PAGE_SIZE = 30;
+export type SearchKind = 'label' | 'section' | 'layer' | 'page' | 'answer';
+export type ReaderSearchHit = ReadingTarget & {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  sectionTitle: string;
+  layer: ReadingLayer;
+  kind: SearchKind;
+  snippet: string;
+  excerpt?: string;
+  quote?: string;
+  rank: number;
+};
+
+export type ReaderSearchFocus = {hit: ReaderSearchHit; query: string};
+export type SearchSpan = {start: number; end: number};
+
+function unwrappedTex(query: string) {
+  const trimmed = query.trim();
+  if ((trimmed.startsWith('\\(') && trimmed.endsWith('\\)')) ||
+      (trimmed.startsWith('\\[') && trimmed.endsWith('\\]'))) return trimmed.slice(2, -2);
+  return trimmed;
+}
+
+export function normalizeSearchTex(query: string) {
+  return unwrappedTex(query).replace(/[\s{}$]+/gu, '');
+}
+
+export function isSearchTex(query: string) {
+  return /[\\^_={}+$*/<>]/u.test(query) || query.includes('-') &&
+    /^\s*\(?\s*-?\s*(?:\p{L}|\d+(?:\.\d+)?)\s*(?:-\s*(?:\p{L}|\d+(?:\.\d+)?)\s*)*\)?\s*$/u.test(query);
+}
+
+function normalizedLabel(value: string) {
+  const label = value.normalize('NFC').trim().replace(/^#/, '').replace(/\s+/gu, ' ').toLowerCase();
+  const equation = /^(?:equation\s+|eq\.?\s+)?\(\s*([\p{L}\p{N}.]+)\s*\)$/u.exec(label) ??
+    /^(?:equation|eq\.?)\s+([\p{L}\p{N}.]+)$/u.exec(label);
+  if (equation) return '(' + equation[1] + ')';
+  return label.replace(/^fig\.?\s+/u, 'figure ').replace(/^§\s*/u, '§');
+}
+
+export function isReaderLabelQuery(query: string) {
+  const label = normalizedLabel(query);
+  return /^(?:\([\p{L}\p{N}.]+\)|(?:[\p{L}][\p{L} .-]*\s+|§)[\p{L}]?\d+(?:\.\d+)*[\p{L}]?|[\p{L}][\w-]*:[\p{L}\p{N}_./:-]+)$/u.test(label);
+}
+
+export function isPdfDeclarationLabelQuery(query: string) {
+  return /^(?:(?:theorem|definition|lemma|proposition|corollary|example|exercise|remark|figure)\s+\d+(?:\.\d+)*|\(\d+(?:\.\d+)*[a-z]?\))$/u.test(normalizedLabel(query));
+}
+
+/** Printed Markdown headings have slug references rather than printed-label aliases. */
+export function numberedHeadingAnchor(blocks: readonly ReaderBlock[], query: string): string | undefined {
+  const label = normalizedLabel(query);
+  if (!isReaderLabelQuery(query) || label.includes(':') || !/\p{N}/u.test(label)) return;
+  for (const block of blocks) {
+    if (block.type === 'heading') {
+      const text = plainText(block.content).trim();
+      const printed = text.match(/^(?:(?:(?:equation|eq\.?)\s+)?\(\s*[\p{L}\p{N}.]+\s*\)|(?:[\p{L}][\p{L} .-]*\s+|§\s*)[\p{L}]?\d+(?:\.\d+)*[\p{L}]?)(?=$|[\s:.,–—-])/iu)?.[0] ?? text;
+      if (normalizedLabel(printed) === label) return block.id;
+    }
+    const children = block.type === 'list' ? block.items.flat() : 'blocks' in block ? block.blocks : undefined;
+    const nested = children && numberedHeadingAnchor(children, query);
+    if (nested) return nested;
+  }
+}
+
+export function labelTarget(names: ReadonlyMap<string, ReadingTarget>, query: string) {
+  const key = normalizedLabel(query);
+  if (!key) return;
+  const exact = names.get(query.trim().replace(/^#/, ''));
+  if (exact) return exact;
+  for (const [label, target] of names) {
+    if (normalizedLabel(label) === key) return target;
+  }
+}
+
+/** Markdown keeps printed equation tags in TeX instead of its reference index. */
+export function taggedEquationAnchor(blocks: readonly ReaderBlock[], query: string): string | undefined {
+  const requested = normalizedLabel(query).replace(/^\((.*)\)$/u, '$1');
+  for (const block of blocks) {
+    if (block.type === 'equation' && block.tex) {
+      for (const tag of block.tex.matchAll(/(?<!\\)(?:\\\\)*\\tag\*?\s*\{\s*([\p{L}\p{N}.]+)\s*\}/gu)) {
+        if (tag[1].toLowerCase() === requested) return block.id;
+      }
+    }
+    const children = block.type === 'list' ? block.items.flat() : 'blocks' in block ? block.blocks : undefined;
+    const nested = children && taggedEquationAnchor(children, query);
+    if (nested) return nested;
+  }
+}
+
+export function localSearchLabels(book: ReaderBook, sectionId: string, content: SectionContent | undefined, query: string) {
+  if (!content) return [];
+  const layers = [
+    ['original', content.original.localReferences ?? content.references],
+    ['explained', content.explained?.localReferences],
+    ['crash', content.crash?.localReferences],
+  ] as const;
+  const hits: ReaderSearchHit[] = [];
+  for (const [layer, references] of layers) {
+    const tag = taggedEquationAnchor(content[layer]?.blocks ?? [], query) ?? numberedHeadingAnchor(content[layer]?.blocks ?? [], query);
+    const indexed = (references && labelTarget(references.names, query)) ??
+      (layer === 'original' ? labelTarget(content.references.names, query) : undefined);
+    const target = tag && !indexed?.anchor ? {sectionId, anchor: tag} : indexed;
+    // OCR's heuristic reference index keeps the first duplicate, including a
+    // sentence mention. The owner-bound page scan verifies declarations.
+    if (book.pdf && layer === 'original' && !content.original.localReferences && target?.anchor && isPdfDeclarationLabelQuery(query)) continue;
+    const section = book.sections.find(row => row.id === target?.sectionId);
+    if (!target || !section) continue;
+    const isPersistedAlias = !target.anchor && [section.title, section.anchor].every(value =>
+      !value || normalizedLabel(value) !== normalizedLabel(query));
+    if (isPersistedAlias && !isReaderLabelQuery(query)) continue;
+    hits.push({
+      ...target,
+      id: ['label', section.id, layer, target.anchor ?? ''].join(':'),
+      bookId: book.id, bookTitle: book.title, sectionTitle: section.title,
+      layer, kind: 'label', snippet: query, quote: query, rank: section.id === sectionId ? 120 : 119,
+    });
+  }
+  return hits;
+}
+
+export function rankedSearchHits(hits: readonly ReaderSearchHit[]) {
+  const unique = new Map<string, ReaderSearchHit>();
+  const targets = new Set<string>();
+  for (const hit of [...hits].sort((a, b) => b.rank - a.rank)) {
+    const id = JSON.stringify([hit.bookId, hit.kind, hit.id]);
+    const label = JSON.stringify([hit.bookId, hit.sectionId, hit.layer]);
+    if (unique.has(id) || (hit.kind === 'label' && targets.has(label))) continue;
+    if (hit.kind === 'label') targets.add(label);
+    unique.set(id, hit);
+  }
+  return [...unique.values()];
+}
+
+export function groupSearchHits(hits: readonly ReaderSearchHit[]) {
+  const sections = new Map<string, {key: string; bookTitle: string; sectionTitle: string; hits: ReaderSearchHit[]}>();
+  for (const hit of rankedSearchHits(hits)) {
+    const key = JSON.stringify([hit.bookId, hit.sectionId]);
+    let group = sections.get(key);
+    if (!group) {
+      group = {key, bookTitle: hit.bookTitle, sectionTitle: hit.sectionTitle, hits: []};
+      sections.set(key, group);
+    }
+    group.hits.push(hit);
+  }
+  return [...sections.values()];
+}
+
+export function searchSpans(value: string, query: string, quote?: string, tex = isSearchTex(query), limit = 1000): SearchSpan[] {
+  const boundaries = new Set<number>();
+  const normalized = tex ? value.replace(/[\s{}$]+/gu, (gap, offset: number) => {
+    // Keep a boundary between dollar-delimited formulas, including raw code.
+    if (gap.indexOf('$') !== gap.lastIndexOf('$')) {
+      boundaries.add(offset + gap.indexOf('$'));
+      return '\0';
+    }
+    return '';
+  }) : value.replace(/\s+/gu, ' ').toLowerCase();
+  for (const term of new Set([query, quote ?? ''])) {
+    const needle = tex ? normalizeSearchTex(term) : term.trim().replace(/\s+/gu, ' ').toLowerCase();
+    if (!needle) continue;
+    const matches: SearchSpan[] = [];
+    for (let start = normalized.indexOf(needle); start >= 0 && matches.length < limit; start = normalized.indexOf(needle, start + needle.length)) {
+      matches.push({start, end: start + needle.length});
+    }
+    if (!matches.length) continue;
+    // Translate just the matched boundaries. A chapter-sized source needs no
+    // per-character source map, even when whitespace or braces are removed.
+    const mapped: SearchSpan[] = [];
+    let at = 0, index = 0, begin = -1;
+    for (const group of value.matchAll(/\s+|[^\s]/gu)) {
+      const raw = group[0];
+      const part = tex ? boundaries.has(group.index) ? '\0' : raw.replace(/[\s{}$]+/gu, '') : /^\s/u.test(raw) ? ' ' : raw.toLowerCase();
+      const after = at + part.length;
+      while (matches[index] && after > matches[index].start && part) {
+        if (begin < 0) begin = group.index;
+        if (after < matches[index].end) break;
+        mapped.push({start: begin, end: group.index + raw.length});
+        begin = -1;
+        index++;
+      }
+      if (index === matches.length) break;
+      at = after;
+    }
+    return mapped;
+  }
+  return [];
+}
