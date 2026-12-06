@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { authJwt } from './fixtures/auth-jwt.mjs';
+import { oauthProviderSchemaSql } from '../../fixtures/oauth-consent/provider-schema.mjs';
 
 const { PGlite } = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const db = new PGlite();
@@ -52,6 +53,8 @@ try {
     grant usage on schema auth to anon, authenticated, service_role;
     create publication supabase_realtime;
   `);
+  // Supabase's OAuth server tables, which the OS-L15 consent migration reads (incident #2004).
+  await db.exec(oauthProviderSchemaSql);
 
   const dir = new URL('../../../supabase/migrations/', import.meta.url);
   const migrations = (await readdir(dir)).filter(name => name.endsWith('.sql') && !name.includes('_storage')).sort();
