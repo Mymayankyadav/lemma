@@ -13,7 +13,7 @@ import {MAX_SOURCE_FILE_BYTES, textKind} from '../../../pdf/validate';
 import {bookReferences, documentBlocks, indexOriginal, localDocumentReferences} from './documentModel';
 import {
   acknowledgePosition, cachePendingPosition, cachePendingProgress, pendingReadingPosition, readingWriteQueue,
-  readPendingProgress, progressRetryId, type PendingProgressWrite,
+  readPendingProgress, progressRetryId, positionOperationId, positionObservationTime, type PendingProgressWrite,
 } from './positionCache';
 import {placeFigures, type ReadingBlocksContent, type SectionContent, type WrittenLayer} from './readingContent';
 import {PROGRESS_FLUSH_MS} from './readingPosition';
@@ -34,7 +34,7 @@ type ProgressQueue = {jobs: PendingProgressWrite[]; flushing?: Promise<ReadingPr
 type ProgressQueues = Map<string, ProgressQueue>;
 const pendingProgress = new Map<string, ProgressQueues>();
 const progressRetryWaiters = new Set<() => void>();
-const knownPositionVersions = new Map<string, {id: string; version: number; position: ReadingPosition}>();
+const knownPositionVersions = new Map<string, {id: string; version: number; operationId: string; position: ReadingPosition}>();
 
 onAccountChange(() => {
   indexedBooks.clear();
@@ -89,25 +89,45 @@ function progressModel(row: ReaderProgress): ReadingProgress {
   return {sectionId: row.section_id, layer: row.layer, state: row.status, seconds: row.seconds_read};
 }
 
-async function journalDate(owner: string, table: 'reader_layers' | 'reader_positions', record: {id: string; version: number}, handoff?: string) {
-  let query = liveClient().from('action_changes').select('actions!inner(created_at)')
+async function journalEntry(owner: string, table: 'reader_layers' | 'reader_positions', record: {id: string; version: number}, handoff?: string) {
+  let query = liveClient().from('action_changes').select('action_number:action_no::text,actions!inner(created_at,undoes)')
     .eq('actions.user_id', owner).eq('table_name', table).eq('row_pk', JSON.stringify({user_id: owner, id: record.id}));
   if (handoff) query = query.eq('actions.source', 'claude').eq('new->>handoff_id', handoff).eq('new->>cleared', 'false')
     .is('actions.undone_by', null).is('actions.undoes', null);
   else query = query.eq('new->>version', String(record.version));
-  const row = checked(await query.order('action_no', {ascending: false}).limit(1).maybeSingle()) as
-    {actions: {created_at: string}} | null;
-  return row?.actions.created_at ?? null;
+  return checked(await query.order('action_no', {ascending: false}).limit(1).maybeSingle()) as
+    {action_number: string; actions: {created_at: string; undoes: number | null}} | null;
+}
+
+async function journalDate(owner: string, table: 'reader_layers', record: {id: string; version: number}, handoff?: string) {
+  return (await journalEntry(owner, table, record, handoff))?.actions.created_at ?? null;
+}
+
+async function storedPositionRecord(owner: string, record: ReaderPosition) {
+  const entry = await journalEntry(owner, 'reader_positions', record);
+  let operationId: string | undefined;
+  let observedAt: number | null = null;
+  if (entry?.actions.undoes === null) {
+    // Match the current journal action as well as row/version: source undo can
+    // restore an older row version, whose original receipt is no longer current.
+    const receipt = checked(await liveClient().from('command_receipts').select('operation_id')
+      .eq('user_id', owner).eq('resource', 'reader_positions').eq('trusted_writer_version', 1)
+      .eq('result->>actionNo', entry.action_number)
+      .contains('result', {status: 'ok', changed: [{id: record.id, version: record.version}]})
+      .maybeSingle()) as {operation_id: string} | null;
+    operationId = receipt?.operation_id;
+    observedAt = operationId ? positionObservationTime(operationId) : null;
+  }
+  const position: ReadingPosition = {
+    sectionId: record.section_id, layer: record.layer,
+    anchor: {block: null, offset: 0, fraction: 0, page: record.anchor?.page, quote: record.anchor ?? undefined},
+    updatedAt: observedAt ?? (entry ? Date.parse(entry.actions.created_at) : 0),
+  };
+  return {position, operationId};
 }
 
 async function storedPosition(owner: string, record: ReaderPosition | null): Promise<ReadingPosition | null> {
-  if (!record) return null;
-  const at = await journalDate(owner, 'reader_positions', record);
-  return {
-    sectionId: record.section_id, layer: record.layer,
-    anchor: {block: null, offset: 0, fraction: 0, page: record.anchor?.page, quote: record.anchor ?? undefined},
-    updatedAt: at ? Date.parse(at) : 0,
-  };
+  return record ? (await storedPositionRecord(owner, record)).position : null;
 }
 
 async function getDocument(book: LiveReadingBook, owner: string): Promise<ReaderDocument | null> {
@@ -340,8 +360,9 @@ async function writePosition(identity: ReturnType<typeof account>, book: string,
     let sameVersion = false;
     if (previous) {
       const known = knownPositionVersions.get(key);
-      sameVersion = known?.id === previous.id && known.version === previous.version;
-      saved = sameVersion ? known!.position : await storedPosition(identity.owner, previous);
+      const stored = await storedPositionRecord(identity.owner, previous);
+      sameVersion = known?.id === previous.id && known.version === previous.version && known.operationId === stored.operationId;
+      saved = sameVersion ? known!.position : stored.position;
       identity.verify();
     }
     // Other tabs share the pending slot. It also breaks ties between two
@@ -354,14 +375,15 @@ async function writePosition(identity: ReturnType<typeof account>, book: string,
       acknowledgePosition(identity.owner, book, position);
       return saved;
     }
+    const operationId = positionOperationId(position.updatedAt);
     const receipt = await send({
-      resource: 'reader_positions', operation: 'set', operationId: crypto.randomUUID(),
+      resource: 'reader_positions', operation: 'set', operationId,
       target: {source_id: book}, expectedVersion: previous?.version ?? 0,
       patch: {section_id: position.sectionId, layer: position.layer, anchor: quoteFor(position)},
     }, identity.verify);
     identity.verify();
     if (receipt.status === 'ok') {
-      if (receipt.changed[0]) knownPositionVersions.set(key, {...receipt.changed[0], position});
+      if (receipt.changed[0]) knownPositionVersions.set(key, {...receipt.changed[0], operationId, position});
       acknowledgePosition(identity.owner, book, position);
       return JSON.stringify(position) !== JSON.stringify(initial) ? position : null;
     }

@@ -1,12 +1,25 @@
 import {READER_LAYERS, type ProgressChange, type ProgressState, type ReadingPosition} from './readingModel';
 
 const storageKey = (owner: string, book: string) => 'lemma.reader.position.' + owner + '.' + book;
+const validPositionTime = (value: number) => Number.isSafeInteger(value) && value >= 0 && value < 2 ** 48;
+
+/** UUIDv7 keeps the observation time in the existing, replay-safe command ID. */
+export function positionOperationId(observedAt: number) {
+  if (!validPositionTime(observedAt)) throw new RangeError('Invalid reading observation time.');
+  const timestamp = observedAt.toString(16).padStart(12, '0');
+  return timestamp.slice(0, 8) + '-' + timestamp.slice(8) + '-7' + crypto.randomUUID().slice(15);
+}
+
+export function positionObservationTime(operationId: string) {
+  const match = /^([0-9a-f]{8})-([0-9a-f]{4})-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.exec(operationId);
+  return match ? Number.parseInt(match[1] + match[2], 16) : null;
+}
 
 export function pendingReadingPosition(owner: string, book: string, server: ReadingPosition | null): ReadingPosition | null {
   try {
     const local = JSON.parse(localStorage.getItem(storageKey(owner, book)) ?? 'null') as ReadingPosition | null;
     if (local && typeof local.sectionId === 'string' && READER_LAYERS.includes(local.layer) &&
-      Number.isFinite(local.anchor?.fraction) && Number.isFinite(local.updatedAt) && local.updatedAt > (server?.updatedAt ?? 0)) return local;
+      Number.isFinite(local.anchor?.fraction) && validPositionTime(local.updatedAt) && local.updatedAt > (server?.updatedAt ?? 0)) return local;
   } catch { /* Read access can be unavailable on this device. */ }
   return server;
 }

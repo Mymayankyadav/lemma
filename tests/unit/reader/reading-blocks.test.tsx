@@ -81,3 +81,35 @@ it('renders and releases each image referenced by a single archived figure', asy
   }
   expect(revoke.mock.calls).toEqual([['blob:reader-first'], ['blob:reader-second']]);
 });
+
+it('renders standalone Markdown image URLs with their alternative text and caption', async () => {
+  const doc = await parseReaderDocument(new File([
+    '![An actual diagram](https://example.invalid/diagram.png "The original diagram")\n\n' +
+    '![Another diagram](http://example.invalid/other.png)',
+  ], 'diagrams.md'));
+  expect(doc.assets).toEqual({});
+  const view = document.createElement('div');
+  view.innerHTML = renderToStaticMarkup(<MemoryRouter>
+    <ReadingBlocks book="fixture" content={{...content, blocks: documentBlocks(doc), assets: doc.assets}} references={references}/>
+  </MemoryRouter>);
+  const images = [...view.querySelectorAll('figure img')];
+  expect(images.map(image => [image.getAttribute('src'), image.getAttribute('alt')])).toEqual([
+    ['https://example.invalid/diagram.png', 'An actual diagram'],
+    ['http://example.invalid/other.png', 'Another diagram'],
+  ]);
+  expect(images.every(image => image.getAttribute('loading') === 'lazy' && image.getAttribute('referrerpolicy') === 'no-referrer')).toBe(true);
+  expect(view.querySelector('figcaption')?.textContent).toBe('The original diagram');
+});
+
+it('does not turn non-web destinations into external images', () => {
+  const paths = ['javascript:alert(1)', 'data:image/svg+xml,<svg/>', 'file:///private.png',
+    'blob:untrusted', 'mailto:reader@example.invalid', 'missing-relative.png'];
+  const blocks: ReadingBlocksContent['blocks'] = [{
+    type: 'figure', id: 'unsafe-figure', image: paths[0], images: paths, alt: 'Unavailable diagram', caption: [],
+  }];
+  const view = document.createElement('div');
+  view.innerHTML = renderToStaticMarkup(<MemoryRouter>
+    <ReadingBlocks book="fixture" content={{...content, blocks}} references={references}/>
+  </MemoryRouter>);
+  expect(view.querySelectorAll('img')).toHaveLength(0);
+});

@@ -3,6 +3,7 @@ import {Link} from 'react-router';
 import DOMPurify from 'dompurify';
 import katex from 'katex';
 import type {ReaderAsset, ReaderBlock, ReaderInline} from '../../../reader/doc';
+import {safeLink} from '../../../reader/doc/paths';
 import type {ReaderFigure} from '../../../data/reader';
 import {useMathOverflow} from '../../../ui/useMathOverflow';
 import {
@@ -155,7 +156,11 @@ function showBlock(block: ReaderBlock, context: Context): ReactNode {
       return <figure className="reader-illustration">
         {images.map((path, index) => {
           const asset = context.content.assets[path];
-          return asset && <ArchiveImage key={index} asset={asset} path={path} alt={path === block.image ? block.alt ?? '' : ''}/>;
+          const alt = path === block.image ? block.alt ?? '' : '';
+          if (asset) return <ArchiveImage key={index} asset={asset} path={path} alt={alt}/>;
+          const remote = safeLink(path);
+          return remote && /^https?:\/\//i.test(remote)
+            ? <img key={index} src={remote} alt={alt} loading="lazy" referrerPolicy="no-referrer"/> : null;
         })}
         {block.body && <p className="reader-paragraph"><Inline values={block.body} context={context}/></p>}
         {block.blocks && <BlockList blocks={block.blocks} context={context} nested/>}

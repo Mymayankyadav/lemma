@@ -57,9 +57,10 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
     id: uuid(60), source_id: sourceId.latex, section_id: winding.id, layer: 'original', anchor: null, version: 1,
   }]]);
   const progress = new Map<string, Row>();
-  const positionHistory = new Map<string, string>();
+  const positionHistory = new Map<string, {at: string; actionNumber: number}>();
   let commandCount = 0;
-  const receipts = new Map<string, unknown>();
+  const receipts = new Map<string, {status: string; operationId: string; actionNo: number; changed: {id: string; version: number}[]}>();
+  const receiptResources = new Map<string, string>();
   const figureHeading = 'Moving the origin between the loops';
   const originalEquationBlock = parsed.references['eq:winding'].blockId;
   const columns = Array.from({length: 32}, (_, index) => String(index + 1));
@@ -151,9 +152,10 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
         });
         const row = {...p.target, ...p.patch, id: prior?.id ?? uuid(100 + commandCount), version: version + 1};
         store.set(key, row);
-        if (isPosition) positionHistory.set(row.id, new Date().toISOString());
         const receipt = {status: 'ok', operationId: p.operationId, actionNo: ++commandCount, changed: [{id: row.id, version: row.version}]};
+        if (isPosition) positionHistory.set(row.id, {at: new Date().toISOString(), actionNumber: receipt.actionNo});
         receipts.set(p.operationId, receipt);
+        receiptResources.set(p.operationId, p.resource);
         return route.fulfill({json: receipt});
       }
       let data: unknown;
@@ -190,12 +192,25 @@ export async function readerFixture({localFigureAnchor = false, storedText = fal
           data = [...progress.values()].filter(row => row.source_id === source &&
             (!sectionId || row.section_id === sectionId) && (!eq('layer') || row.layer === eq('layer')));
           break;
+        case 'command_receipts': {
+          const contains = url.searchParams.get('result');
+          const match = contains?.startsWith('cs.') ? JSON.parse(contains.slice(3)) as {status?: string; changed?: {id: string; version: number}[]} : {};
+          data = [...receipts.values()].filter(receipt =>
+            (!eq('operation_id') || receipt.operationId === eq('operation_id')) &&
+            (!eq('resource') || receiptResources.get(receipt.operationId) === eq('resource')) &&
+            (!eq('result->>actionNo') || String(receipt.actionNo) === eq('result->>actionNo')) &&
+            (!match.status || receipt.status === match.status) &&
+            (!match.changed || match.changed.every(expected => receipt.changed.some(row => row.id === expected.id && row.version === expected.version))))
+            .map(receipt => ({operation_id: receipt.operationId, status: receipt.status}));
+          break;
+        }
         case 'action_changes': {
           const row = JSON.parse(eq('row_pk') ?? '{}');
           const activeLayer = url.searchParams.get('actions.undone_by') === 'is.null' &&
             url.searchParams.get('actions.undoes') === 'is.null';
           const time = row.id === explained.id && !activeLayer ? '2026-12-07T10:00:00.000Z' : at;
-          data = [{actions: {created_at: positionHistory.get(row.id) ?? time}}];
+          const saved = positionHistory.get(row.id);
+          data = [{action_number: String(saved?.actionNumber ?? 0), actions: {created_at: saved?.at ?? time, undoes: null}}];
           break;
         }
         default:
