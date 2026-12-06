@@ -89,6 +89,47 @@ for (const layout of layouts) test.describe(layout.name, () => {
     await expect(reading(page).locator('[data-reader-search-match]')).toContainText('closed curve in the disk');
   });
 
+  test('keeps a dehyphenated PDF search match visible when Original opens', async ({page}) => {
+    const fixture = await openBook(page);
+    const search = await openSearch(page, 'compact set', true);
+    await press(search.getByRole('button', {name: /Original · Page 2.*compact set/}));
+    await expect(page).toHaveURL(new RegExp('/read/' + fixture.ids.pdf + '/' + fixture.pdfSection.id + '.*page=2'));
+    if (layout.touch) {
+      // Native page 2 says "com- pact". The transcription match must be visible
+      // inside the modal, without closing it to uncover the reading article.
+      const original = page.getByRole('dialog', {name: 'Original page', exact: true});
+      await expect(original.getByRole('heading', {name: 'Search match', exact: true})).toBeVisible();
+      const match = original.locator('[data-reader-search-excerpt] mark');
+      await expect(match).toHaveText('compact set');
+      await expect(match).toBeInViewport();
+      await expect(original.locator('.reader-pdf-page .textLayer')).toBeAttached();
+      await expect(match).toBeInViewport();
+    } else {
+      await expect(reading(page).locator('[data-reader-search-match]')).toContainText('compact set');
+    }
+  });
+
+  test('searches selectable PDF text absent from saved pages in both scopes', async ({page}) => {
+    const fixture = await openBook(page);
+    // This phrase exists only in the real PDF fixture, not in the SQL rows or
+    // saved Original transcription. Library must scan and route the file.
+    for (const library of [true, false]) {
+      const search = await openSearch(page, 'every open cover', library);
+      const result = search.getByRole('button', {name: /Original · Page 2.*every open cover/});
+      await expect(result).toHaveCount(1);
+      await press(result);
+      await expect(page).toHaveURL(new RegExp('/read/' + fixture.ids.pdf + '/' + fixture.pdfSection.id + '.*page=2'));
+      const surface = layout.touch ? page.getByRole('dialog', {name: 'Original page', exact: true}) : page;
+      const native = surface.locator('.reader-pdf-page .textLayer[data-reader-search-match]');
+      await expect(native).toContainText('every open cover');
+      await expect(native).toBeInViewport();
+      expect(fixture.searches).toContainEqual(expect.objectContaining({
+        p_book: library ? null : fixture.ids.pdf, p_query: 'every open cover',
+      }));
+      if (layout.touch) await press(page.getByRole('button', {name: 'Close original page'}));
+    }
+  });
+
   test('shows layer estimates and progress and peeks at a theorem, equation, and figure in place', async ({page}) => {
     const fixture = await openBook(page);
     if (layout.touch) await press(page.getByRole('button', {name: 'Contents'}));

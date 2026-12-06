@@ -1,0 +1,107 @@
+import {expect, it} from 'vitest';
+import type {ReaderBook} from '../../../src/features/reader/shared/readingModel';
+import {sectionPath} from '../../../src/features/reader/shared/readingModel';
+import {searchPdfDocument} from '../../../src/features/reader/tools/pdfSearch';
+import {rankedSearchHits} from '../../../src/features/reader/tools/search';
+
+const book: ReaderBook = {id: 'book', title: 'Topology', returnTo: '/projects', pdf: true,
+  structureVersion: 1, pageCount: 1, position: null, progress: [], sections: [
+    {id: 'compactness', title: 'Compactness', kind: 'section', parentId: null, ord: 1,
+      pageFrom: 2, pageTo: 3, minutes: {}},
+  ]};
+type Item = {str: string; hasEOL?: boolean} | {type: string; id?: string};
+function fixture(pages: Item[][], readText?: (page: number) => Promise<{items: Item[]}>) {
+  const state = {read: [] as number[], cleaned: [] as number[], destroyed: 0};
+  const task = {promise: Promise.resolve({numPages: pages.length, getPage: async (number: number) => {
+    state.read.push(number);
+    return {getTextContent: () => readText ? readText(number) : Promise.resolve({items: pages[number - 1]}),
+      cleanup: () => {state.cleaned.push(number);}};
+  }}), destroy: async () => {state.destroyed++;}} as unknown as Parameters<typeof searchPdfDocument>[2];
+  return {state, task};
+}
+const noop = () => {};
+
+it('finds native-only PDF text on actual pages and deduplicates the saved-page hit', async () => {
+  const {task, state} = fixture([
+    [{str: 'Front matter.'}],
+    [{str: 'A com-', hasEOL: true}, {type: 'beginMarkedContentProps', id: 'paragraph'},
+      {str: 'pact set admits a finite subcover of', hasEOL: true}, {str: 'every open cover.'}],
+    [{str: 'Appendix.'}],
+  ]);
+  const hits = await searchPdfDocument(book, 'subcover of every open cover', task, new AbortController().signal, noop);
+  expect(hits.map(hit => [hit.id, hit.sectionId, hit.kind, hit.page, hit.quote]))
+    .toEqual([['2', 'compactness', 'page', 2, 'subcover of every open cover']]);
+  expect(sectionPath(hits[0].bookId, hits[0], hits[0].layer)).toBe('/read/book/compactness?layer=original&page=2');
+  expect(rankedSearchHits([{...hits[0], snippet: 'Saved transcription.', rank: 64}, ...hits,
+    {...hits[0], bookId: 'another-book'}])).toEqual([...hits, {...hits[0], bookId: 'another-book'}]);
+  expect(state.read).toEqual([1, 2, 3]);
+  expect(state.cleaned).toEqual([1, 2, 3]);
+  expect(state.destroyed).toBe(1);
+});
+
+it('routes native pages to the same narrowest section and fallback as SQL', async () => {
+  const section = book.sections[0];
+  const routed: ReaderBook = {...book, sections: [
+    {...section, id: 'unranged', ord: 0, pageFrom: null, pageTo: null},
+    {...section, id: 'wide', ord: 1, pageFrom: 2, pageTo: 5},
+    {...section, id: 'earlier', ord: 4},
+    {...section, id: 'z-later', ord: 5},
+    {...section, id: 'a-later', ord: 5},
+  ]};
+  const {task} = fixture(Array.from({length: 6}, () => [{str: 'Every open cover.'}]));
+  const hits = await searchPdfDocument(routed, 'every open cover', task, new AbortController().signal, noop);
+  expect(hits.map(hit => [hit.page, hit.sectionId]))
+    .toEqual([[1, 'wide'], [2, 'a-later'], [3, 'a-later'], [4, 'wide'], [5, 'wide'], [6, 'wide']]);
+});
+
+it('searches a word split across PDF text runs without joining words across lines', async () => {
+  const {task} = fixture([[{str: 'A com'}, {str: 'pact set.', hasEOL: true}, {str: 'Every cover.'}]]);
+  const hits = await searchPdfDocument(book, 'compact set', task, new AbortController().signal, noop);
+  expect(hits[0].quote).toBe('compact set');
+  const lines = fixture([[{str: 'in', hasEOL: true}, {str: 'to the proof'}]]);
+  expect(await searchPdfDocument(book, 'into', lines.task, new AbortController().signal, noop)).toEqual([]);
+});
+
+it('releases a cancelled PDF load even if the loading promise never settles', async () => {
+  let destroyed = 0;
+  const task: Parameters<typeof searchPdfDocument>[2] = {
+    promise: new Promise(() => {}), destroy: async () => {destroyed++;},
+  };
+  const controller = new AbortController();
+  const result = searchPdfDocument(book, 'cover', task, controller.signal, noop).catch(error => error);
+  controller.abort();
+  expect((await result).name).toBe('AbortError');
+  expect(destroyed).toBe(1);
+});
+
+it('cleans an acquired page and stops the scan when its pending text read is cancelled', async () => {
+  let entered!: () => void;
+  const started = new Promise<void>(resolve => {entered = resolve;});
+  const {task, state} = fixture([[{str: 'First'}], [{str: 'Second'}]], () => {
+    entered();
+    return new Promise(() => {});
+  });
+  const controller = new AbortController();
+  const result = searchPdfDocument(book, 'cover', task, controller.signal, noop).catch(error => error);
+  await started;
+  controller.abort();
+  expect((await result).name).toBe('AbortError');
+  expect(state.read).toEqual([1]);
+  expect(state.cleaned).toEqual([1]);
+  expect(state.destroyed).toBe(1);
+});
+
+it('discards native matches and cleans up when the account changes during text extraction', async () => {
+  let owner = 'first';
+  const {task, state} = fixture([[{str: 'First'}], [{str: 'Second'}]], async () => {
+    owner = 'second';
+    return {items: [{str: 'Every open cover.'}]};
+  });
+  const result = await searchPdfDocument(book, 'cover', task, new AbortController().signal, () => {
+    if (owner !== 'first') throw new Error('The signed-in account changed.');
+  }).catch(error => error);
+  expect(result.message).toBe('The signed-in account changed.');
+  expect(state.read).toEqual([1]);
+  expect(state.cleaned).toEqual([1]);
+  expect(state.destroyed).toBe(1);
+});

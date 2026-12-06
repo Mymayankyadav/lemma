@@ -38,6 +38,21 @@ it('keeps a PDF result on its physical page when the selectable PDF layer is una
   expect(findReaderSearchMatch(root, focus, undefined, true)).toBeUndefined();
 });
 
+it('highlights native PDF words split across font runs while preserving line boundaries', () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<article class="reader-section"><h1>Continuity</h1></article>' +
+    '<div class="reader-pdf-page"><div class="textLayer" aria-label="Selectable text for PDF page 2">' +
+    '<span>A com</span><span>pact set.</span><br><span>in</span><br><span>to the proof.</span></div></div>';
+  const focus = {hit: {...hit, kind: 'page' as const, layer: 'original' as const, page: 2}, query: 'compact set'};
+  const found = findReaderSearchMatch(root, focus, undefined, true)!;
+  expect(found.element).toBe(root.querySelector('.textLayer'));
+  expect(found.ranges[0].toString()).toBe('compact set');
+  expect(findReaderSearchMatch(root, {...focus, query: 'into'}, undefined, true)).toBeUndefined();
+  const spaced = findReaderSearchMatch(root, {...focus, query: 'in to the proof'}, undefined, true)!;
+  expect(spaced.ranges[0].startContainer).toBe(root.querySelectorAll('span')[2].firstChild);
+  expect(spaced.ranges[0].endContainer).toBe(root.querySelectorAll('span')[3].firstChild);
+});
+
 it('highlights virtual text-source page hits without requiring physical PDF metadata', () => {
   const root = document.createElement('div');
   root.innerHTML = '<article class="reader-section" data-reader-mark-layer="original"><h1>Operators</h1>' +

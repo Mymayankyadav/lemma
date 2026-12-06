@@ -1,4 +1,5 @@
 import {createClient} from '@supabase/supabase-js';
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import {LemmaError} from '../../../data/api';
 import {authGeneration, authOwner, authSignedOut} from '../../../data/authBoundary';
 import {deviceSessionId, readDeviceSession} from '../../../data/deviceSession';
@@ -11,6 +12,7 @@ import {bookReferences, indexOriginal} from '../shared/documentModel';
 import {liveReader} from '../shared/liveReader';
 import {indexSections, type ReadingLayer} from '../shared/readingModel';
 import {originalSearchHits} from './originalSearch';
+import {searchPdfDocument} from './pdfSearch';
 import {isReaderLabelQuery, localSearchLabels, SEARCH_PAGE_SIZE, type ReaderSearchHit, type SearchKind} from './search';
 
 type SearchRow = {
@@ -109,12 +111,12 @@ export function searchOriginalBooks(
         verify();
         const first = book && indexSections(book.sections).contents[0]?.section;
         if (!book || !first) return;
-        if (book.pdf) {
-          if (!isReaderLabelQuery(query)) return;
-          const content = await liveReader.section(book, first);
-          verify();
-          addHits(localSearchLabels(book, first.id, content, query).filter(hit => hit.layer === 'original'));
-          return;
+        if (book.pdf && isReaderLabelQuery(query)) {
+          try {
+            const content = await liveReader.section(book, first);
+            verify();
+            addHits(localSearchLabels(book, first.id, content, query).filter(hit => hit.layer === 'original'));
+          } catch {verify(); partial = true;}
         }
         if (!book.source.storage_path) return;
         const {data, error} = await db.storage.from('sources').createSignedUrl(book.source.storage_path, 300);
@@ -128,6 +130,17 @@ export function searchOriginalBooks(
         const blob = await response.blob();
         verify();
         if (blob.size > MAX_SOURCE_FILE_BYTES) throw new LemmaError('invalid', 'The original book is too large.');
+        if (book.pdf) {
+          const {getDocument, GlobalWorkerOptions} = await import('pdfjs-dist/legacy/build/pdf.mjs');
+          verify();
+          const data = new Uint8Array(await blob.arrayBuffer());
+          verify();
+          GlobalWorkerOptions.workerSrc = workerUrl;
+          const hits = await searchPdfDocument(book, query, getDocument({data, useSystemFonts: true}), signal, verify);
+          verify();
+          if (hits.length) addHits(hits);
+          return;
+        }
         const document = await parseReaderDocument(new File([blob], book.source.filename, {type: blob.type}));
         verify();
         const indexed = indexOriginal(document, book.sections);

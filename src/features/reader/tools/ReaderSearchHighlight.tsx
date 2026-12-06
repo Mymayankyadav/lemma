@@ -29,7 +29,7 @@ export function ReaderSearchPassage({focus, fallback = false}: {focus?: ReaderSe
 
 type Match = {element: HTMLElement; ranges: Range[]; inline?: boolean};
 
-function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: number, wholeWords = false): Match | undefined {
+function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: number, wholeWords = false, joinedPdf = false): Match | undefined {
   const originalArticle = element.matches('.reader-section[data-reader-mark-layer="original"]');
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode(node) {
@@ -41,7 +41,7 @@ function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: num
           (node.nodeType === Node.TEXT_NODE || parent.matches('.lemma-math,.reader-mathml'))) return NodeFilter.FILTER_REJECT;
       if (originalArticle && !parent.closest('h1,.reader-mark-blocks') &&
           (node.nodeType === Node.TEXT_NODE || parent.matches('.lemma-math,.reader-mathml'))) return NodeFilter.FILTER_REJECT;
-      if (node.nodeType === Node.ELEMENT_NODE && parent.matches('.lemma-math,.reader-mathml')) return NodeFilter.FILTER_ACCEPT;
+      if (node.nodeType === Node.ELEMENT_NODE && (parent.matches('.lemma-math,.reader-mathml') || pdf && parent.tagName === 'BR')) return NodeFilter.FILTER_ACCEPT;
       if (parent.closest('.lemma-math,.reader-mathml')) return NodeFilter.FILTER_REJECT;
       return node.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
     },
@@ -51,10 +51,11 @@ function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: num
   const runs: {node: Node; atomic: boolean; start: number; end: number}[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const atomic = node.nodeType === Node.ELEMENT_NODE;
+    if (atomic && pdf && (node as HTMLElement).tagName === 'BR') {value += ' '; continue;}
     const data = atomic ? (node as HTMLElement).querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? node.textContent ?? '' : (node as Text).data;
     if (!data) continue;
     const block = (atomic ? node as HTMLElement : node.parentElement)?.closest('h1,h2,h3,h4,p,pre,li,th,td,caption,figcaption,[data-reader-anchor]');
-    if ((pdf || previousBlock && block !== previousBlock) && value && !/\s$/u.test(value) && !/^\s/u.test(data)) value += ' ';
+    if ((pdf && !joinedPdf || previousBlock && block !== previousBlock) && value && !/\s$/u.test(value) && !/^\s/u.test(data)) value += ' ';
     const start = value.length;
     value += data;
     runs.push({node, atomic, start, end: value.length});
@@ -79,7 +80,8 @@ function textMatch(element: HTMLElement, query: string, pdf: boolean, page?: num
     if (last.atomic) range.setEndAfter(last.node); else range.setEnd(last.node, end - last.start);
     return [range];
   });
-  if (!ranges.length) return formula ? {element: formula, ranges: []} : undefined;
+  if (!ranges.length) return formula ? {element: formula, ranges: []} : pdf && !joinedPdf
+    ? textMatch(element, query, true, page, wholeWords, true) : undefined;
   const passage = ranges[0].startContainer.parentElement?.closest<HTMLElement>('[data-reader-anchor]');
   return {element: passage ?? element, ranges};
 }

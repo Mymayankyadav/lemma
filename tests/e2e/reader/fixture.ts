@@ -84,12 +84,12 @@ export async function readerFixture({localFigureAnchor = false, textbookTools = 
   const searches: SearchCall[] = [];
   const proposals = new Map<string, ProposalRow>();
   const searchRows = [
-    {
-      query: 'finite subcover',
-      hit_id: 'page:' + sourceId.pdf + ':2', book_id: sourceId.pdf, book_title: 'Topology notes', section_id: pdfSection.id,
+    ...['finite subcover', 'compact set'].map(query => ({
+      query,
+      hit_id: '2', book_id: sourceId.pdf, book_title: 'Topology notes', section_id: pdfSection.id,
       section_title: pdfSection.title, layer: 'original', kind: 'page', anchor: null, page: 2,
-      snippet: 'A compact set admits a finite subcover.', quote: 'finite subcover', excerpt: null, rank: 8,
-    },
+      snippet: 'A compact set admits a finite subcover.', quote: query, excerpt: null, rank: 8,
+    })),
     {
       query: 'accumulated change of angle', hit_id: 'virtual-page-1', book_id: sourceId.latex,
       book_title: 'Complex Analysis', section_id: winding.id, section_title: winding.title,
