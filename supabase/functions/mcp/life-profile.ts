@@ -13,7 +13,12 @@ const cache = {ttlMs: 86_400_000, cacheScope: 'private'};
 const bodyLimit = 32 * 1024;
 export const lifeTools = {
   access: {description: 'Check, request or stop Life access.', inputSchema: {
-    type:'object', oneOf:[{...inputs.access,properties:{...inputs.access.properties,handle:{type:'string',format:'uuid'}}},browserRequest,lookupRequest],
+    type:'object', oneOf:[
+      {...inputs.access,properties:{op:{const:'status'},handle:{type:'string',format:'uuid'}}},
+      {...inputs.access,properties:{op:{const:'stop'}}},
+      browserRequest,
+      lookupRequest,
+    ],
   } as unknown as InputSchema},
   ...browserTools,
   life_context: {description:'Read a Life summary.', inputSchema: inputs.lifeContext as unknown as InputSchema, annotations: {readOnlyHint: true}},
