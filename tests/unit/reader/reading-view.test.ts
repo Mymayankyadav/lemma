@@ -117,6 +117,35 @@ describe('reading progress and position writes', () => {
     const {figures} = placeFigures(blocks, [figure], references, 'first', true);
     expect([...figures]).toEqual([['target', [figure]]]);
   });
+
+  it('resolves a Unicode offset without a quote and keeps the saved PDF page', () => {
+    const blocks: ReaderBlock[] = [
+      {id: 'earlier-page', page: 2, type: 'paragraph', content: [{type: 'text', text: 'Back'}]},
+      {id: 'symbols', page: 3, type: 'paragraph', content: [{type: 'text', text: '🥎🥎'}]},
+      {id: 'target', page: 3, type: 'paragraph', content: [{type: 'text', text: 'Current'}]},
+    ];
+    const figure = {
+      id: 'plot', source_id: 'book', section_id: 'first', version: 1, author: 'claude' as const,
+      spec: {}, caption: '', anchor: {exact: '', prefix: '', suffix: '', page: 3, start: 8, end: 9},
+    };
+    expect([...placeFigures(blocks, [figure], new Map(), 'first', false).figures]).toEqual([['target', [figure]]]);
+    const otherPage = {...figure, anchor: {...figure.anchor, page: 2}};
+    expect(placeFigures(blocks, [otherPage], new Map(), 'first', false).figures.size).toBe(0);
+  });
+
+  it('prefers a saved offset when the same quote appears in two blocks on one page', () => {
+    const text = 'The count is constant.';
+    const blocks: ReaderBlock[] = [
+      {id: 'earlier', page: 3, type: 'paragraph', content: [{type: 'text', text}]},
+      {id: 'target', page: 3, type: 'paragraph', content: [{type: 'text', text}]},
+    ];
+    const references = new Map([[text, {sectionId: 'first', anchor: 'earlier'}]]);
+    const figure = {
+      id: 'plot', source_id: 'book', section_id: 'first', version: 1, author: 'claude' as const,
+      spec: {}, caption: '', anchor: {exact: text, prefix: '', suffix: '', page: 3, start: text.length + 1, end: text.length * 2 + 1},
+    };
+    expect([...placeFigures(blocks, [figure], references, 'first', true).figures]).toEqual([['target', [figure]]]);
+  });
 });
 
 it('removes active and externally referenced content from an archived SVG', () => {

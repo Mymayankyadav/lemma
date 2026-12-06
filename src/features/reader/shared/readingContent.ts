@@ -93,25 +93,40 @@ export function placeFigures(
   blocks: ReaderBlock[], figures: ReaderFigure[], references: ReadonlyMap<string, ReadingTarget>,
   sectionId: string, includeUnplaced: boolean,
 ) {
-  const ordered = flattenBlocks(blocks);
-  const byId = new Map(ordered.map(block => [block.id, block]));
-  const text = ordered.map(blockQuote);
   const anchored = new Map<string, ReaderFigure[]>();
   const unplacedFigures: ReaderFigure[] = [];
+  if (!figures.length) return {figures: anchored, unplacedFigures};
+  const ordered = flattenBlocks(blocks);
+  const byId = new Map(ordered.map(block => [block.id, block]));
+  let position = 0;
+  // As for saved reading positions, count Unicode characters in section order
+  // with a space between normalized blocks of text.
+  const spans = ordered.map(block => {
+    const text = normalized(blockQuote(block));
+    const start = position;
+    const end = start + Array.from(text).length;
+    if (text) position = end + 1;
+    return {block, text, start, end};
+  });
   for (const figure of figures) {
-    const hint = figure.anchor.exact;
+    const {exact: hint, start, end, page} = figure.anchor;
     const target = resolveTarget(references, hint);
     const labeled = target?.sectionId === sectionId ? target.anchor : undefined;
-    const page = figure.anchor.page;
     const onPage = (block?: ReaderBlock) => !!block && (!page || !block.page || block.page === page);
     const byLabel = labeled && onPage(byId.get(labeled)) ? labeled : onPage(byId.get(hint)) ? hint : undefined;
-    const exact = ordered.findIndex((block, i) =>
-      onPage(block) && quoteMatch(text[i], figure.anchor) >= 0);
+    const atOffset = start !== undefined && end !== undefined ? spans.find(span =>
+      span.text && onPage(span.block) && (start === end
+        ? start >= span.start && start <= span.end
+        : start < span.end && end > span.start)) : undefined;
+    const findMatch = (matches: (text: string) => boolean) =>
+      atOffset && matches(atOffset.text) ? atOffset : spans.find(span => onPage(span.block) && matches(span.text));
     const quote = normalized(hint);
-    const loose = !byLabel && exact < 0 && quote
-      ? ordered.findIndex((block, i) => onPage(block) && normalized(text[i]).includes(quote)) : -1;
+    const match = quote
+      ? findMatch(text => quoteMatch(text, figure.anchor) >= 0) ?? findMatch(text => text.includes(quote))
+      : undefined;
+    const byOffset = !quote || match === atOffset ? atOffset?.block.id : undefined;
     const byPage = includeUnplaced && page ? ordered.find(block => block.page === page)?.id : undefined;
-    const key = byLabel ?? ordered[exact]?.id ?? ordered[loose]?.id ?? byPage;
+    const key = byOffset ?? byLabel ?? match?.block.id ?? byPage;
     if (key) {
       const list = anchored.get(key) ?? [];
       list.push(figure);
