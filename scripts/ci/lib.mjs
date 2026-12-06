@@ -142,9 +142,11 @@ export function stripFooter(body) {
 }
 
 // ---- Agent names (AGENTS.md v1.4 "Names") ----
-export const NAME_FORMATS = '`chat-<n>#<tag>` (chats; <tag> = 4 random lowercase letters or digits chosen at the first run and kept for the whole conversation), `codex-<order id>` (Codex sessions started by an order in lemma-control, e.g. codex-B-OS-L6-1), `lemma-<n>`, `owner-setup*`, `priority`, `ci`';
-const NAME_RES = [/^lemma-\d+$/, /^chat-\d+#[a-z0-9]{4}$/, /^codex-[BCDR]-[A-Za-z0-9.-]+$/, /^owner-setup[A-Za-z0-9_-]*$/, /^priority$/, /^ci$/];
+export const NAME_FORMATS = '`chat-<n>#<tag>` (chats; <tag> = 4 random lowercase letters or digits chosen at the first run and kept for the whole conversation), `codex-<order id>` (Codex sessions started by an order in lemma-control, e.g. codex-B-OS-L6-1), `claude-<order id>` (Claude sessions Control starts for an order of a task the board marks `crew: claude`, e.g. claude-R-BF2-5a47d52-1), `lemma-<n>`, `owner-setup*`, `priority`, `ci`';
+const NAME_RES = [/^lemma-\d+$/, /^chat-\d+#[a-z0-9]{4}$/, /^codex-[BCDR]-[A-Za-z0-9.-]+$/, /^claude-[BCDR]-[A-Za-z0-9.-]+$/, /^owner-setup[A-Za-z0-9_-]*$/, /^priority$/, /^ci$/];
 export const validAgentName = (n) => NAME_RES.some((re) => re.test(String(n ?? '').trim()));
+/** An order's own signature: `codex-<order>`, or `claude-<order>` for a Claude-crew task (rules v4.0, 6 Dec 2026). */
+export const orderSigned = (agent, order) => agent === `codex-${order}` || agent === `claude-${order}`;
 /** `chat-3#ab12` -> `chat-3`; every other name is its own base name. */
 export const baseName = (n) => String(n ?? '').trim().split('#')[0];
 /** Identity used to compare agents: lemma-<n> by base name, chat sessions by their full name (tag included). */
