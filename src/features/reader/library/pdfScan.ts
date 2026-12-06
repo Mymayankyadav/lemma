@@ -2,8 +2,8 @@ import type { IngestResult } from '../../../pdf/ingest';
 
 /** Only ambiguous short/repeated text needs another look at the page layout. */
 export function ambiguousPdfText(pages: IngestResult['pages']) {
-  const bodies = pages.map(page => page.body.trim()).filter(Boolean);
-  return bodies.length > 0 && (bodies.every(body => body.length <= 512) || (bodies.length > 1 && new Set(bodies).size === 1));
+  const bodies = pages.map(page => page.body.trim());
+  return bodies.some(Boolean) && (bodies.some(body => body.length <= 512) || (bodies.length > 1 && new Set(bodies).size === 1));
 }
 
 export type PdfTextLayout = 'digital' | 'scan' | null;
@@ -18,7 +18,7 @@ export async function pdfTextLayout(file: File): Promise<PdfTextLayout> {
     a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
     a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5],
   ];
-  let raster = false;
+  let digital = false;
   try {
     const document = await task.promise;
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
@@ -26,15 +26,15 @@ export async function pdfTextLayout(file: File): Promise<PdfTextLayout> {
       try {
         const [left, bottom, right, top] = page.view, width = right - left, height = top - bottom;
         const content = await page.getTextContent();
-        for (const item of content.items) {
-          if (!('str' in item) || !item.str.trim()) continue;
+        const selectableBody = content.items.some(item => {
+          if (!('str' in item) || !item.str.trim()) return false;
           const [a, b, , , x, y] = item.transform, scale = Math.hypot(a, b) || 1;
           const endX = x + a / scale * item.width, endY = y + b / scale * item.width;
-          if (Math.max(x, endX) > left + width * .1 && Math.min(x, endX) < right - width * .1 &&
-              Math.max(y, endY) + item.height > bottom + height * .1 && Math.min(y, endY) < top - height * .1)
-            return 'digital';
-        }
-        if (raster) continue;
+          return Math.max(x, endX) > left + width * .1 && Math.min(x, endX) < right - width * .1 &&
+            Math.max(y, endY) + item.height > bottom + height * .1 && Math.min(y, endY) < top - height * .1;
+        });
+        // A selectable cover cannot classify the scanned pages that follow it.
+        if (selectableBody) { digital = true; continue; }
         const operators = await page.getOperatorList(), stack: number[][] = [];
         let matrix = identity();
         const largeImage = (transform: number[]) => {
@@ -44,19 +44,19 @@ export async function pdfTextLayout(file: File): Promise<PdfTextLayout> {
           const h = Math.max(0, Math.min(top, Math.max(...ys)) - Math.max(bottom, Math.min(...ys)));
           return w >= width * .5 && h >= height * .5 && w * h >= width * height * .4;
         };
-        for (let i = 0; i < operators.fnArray.length && !raster; i++) {
+        for (let i = 0; i < operators.fnArray.length; i++) {
           const op = operators.fnArray[i], args = operators.argsArray[i];
           if (op === OPS.save || op === OPS.paintFormXObjectBegin) {
             stack.push(matrix);
             if (op === OPS.paintFormXObjectBegin && args[0]) matrix = multiply(matrix, args[0]);
           } else if (op === OPS.restore || op === OPS.paintFormXObjectEnd) matrix = stack.pop() ?? identity();
           else if (op === OPS.transform) matrix = multiply(matrix, args);
-          else if (op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject || op === OPS.paintImageMaskXObject)
-            raster = largeImage(matrix);
+          else if ((op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject || op === OPS.paintImageMaskXObject) && largeImage(matrix))
+            return 'scan';
         }
       } finally { page.cleanup(); }
     }
-    return raster ? 'scan' : null;
+    return digital ? 'digital' : null;
   } finally { await task.destroy().catch(() => undefined); }
 }
 

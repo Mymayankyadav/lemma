@@ -126,7 +126,9 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
     // Only repair our own committed outline. A subsequent editor's structure wins.
     let receipt = await preparationReceipt(sourceId, stamp.operationId, verify);
     verify();
-    if (receipt?.version === version && !needsCoverage && !(previous === null && scanPages !== undefined) &&
+    const samePhysicalBounds = verifyContent.physicalPageCount === undefined ||
+      stamp.physicalPageCount === verifyContent.physicalPageCount;
+    if (receipt?.version === version && !needsCoverage && samePhysicalBounds && !(previous === null && scanPages !== undefined) &&
       stamp.fingerprint === verifyContent.fingerprint) return true;
     // Deletion-only writes preserve every surviving anchor. Their deterministic
     // receipts extend the last stamped write without invalidating chapter layers.
@@ -191,9 +193,13 @@ async function saveStructure(sourceId: string, document: ReaderDocument, verify:
         (['id', 'parent_id', 'ord', 'kind', 'label', 'title', 'page_from', 'page_to', 'anchor', 'body', 'words', 'minutes'] as const)
           .map(key => [key, previous[key]])));
     }
-    const changed = sections.findIndex(section => !saved.has(section.id) || !same(section, saved.get(section.id)!));
+    let changed = sections.findIndex(section => !saved.has(section.id) || !same(section, saved.get(section.id)!));
     const retained = new Set(sections.map(section => section.id));
     const removed = [...saved.keys()].some(id => !retained.has(id));
+    // Correct physical bounds must survive even when the only body change is
+    // retiring a fictitious page. Ordinary deletion-only writes keep anchors.
+    if (changed < 0 && verifyContent.physicalPageCount !== undefined &&
+        preparationStamp(stampedAnchors)?.physicalPageCount !== verifyContent.physicalPageCount) changed = 0;
     if (changed < 0 && !removed) { await verifyContent.check(); verify(); return; }
     if (changed < 0) {
       const stamp = preparationStamp(stampedAnchors);
@@ -380,7 +386,8 @@ async function fromPdfOriginal(source: LibrarySource, file: File, verify: () => 
     ? await pdfTextLayout(file).catch(() => null) : null;
   verify();
   return { ...await preparedPdf(full.hasText, complete, layout),
-    verifyContent: { ...await transcriptionGuard(current, saved, verify), physicalPageCount: full.pageCount } };
+    verifyContent: { ...await transcriptionGuard(current, saved, verify, ['pdf-original-v1', await sourceHash(file)]),
+      physicalPageCount: full.pageCount } };
 }
 
 async function prepareSource(initialSource: LibrarySource, update: Update, verify: () => void, original?: File,
@@ -414,9 +421,12 @@ async function prepareSource(initialSource: LibrarySource, update: Update, verif
   const storedPdfPages = sourceUploadKind(source) === 'pdf' && (source.pageCount !== null || indexed !== undefined);
   let prepared: PreparedFile;
   if (readPdfOriginal) {
-    const file = original ?? await originalFile(source);
+    // A same-hash text retry can recover a Source with a rendered PDF attached.
+    // Its selected text file cannot supply that attachment's physical pages.
+    const file = original && uploadKind(original) === 'pdf' ? original : await originalFile(source);
     verify();
     if (!file) throw new LemmaError('invalid', 'The original upload is unavailable. Try again.');
+    if (uploadKind(file) !== 'pdf') throw unreadable();
     prepared = await fromPdfOriginal(source, file, verify);
   } else if (getMode() === 'live' && !storedPdfPages && (kind === 'arxiv' || kind === 'epub' || kind === 'latex')) {
     const file = original ?? await originalFile(source);
@@ -453,9 +463,10 @@ function transcriptionSnapshot(indexed: IndexedPages): string {
   return JSON.stringify(indexed.pages.filter(page => transcribed.has(page.page)));
 }
 
-async function transcriptionGuard(source: LibrarySource, indexed: IndexedPages, verify: () => void, originalContext?: string): Promise<ContentGuard> {
+async function transcriptionGuard(source: LibrarySource, indexed: IndexedPages, verify: () => void,
+  originalContext?: readonly [kind: string, value: string]): Promise<ContentGuard> {
   const snapshot = transcriptionSnapshot(indexed);
-  const content = originalContext === undefined ? snapshot : JSON.stringify([snapshot, 'tex-preamble-v1', originalContext]);
+  const content = originalContext === undefined ? snapshot : JSON.stringify([snapshot, ...originalContext]);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content));
   verify();
   const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -533,7 +544,7 @@ async function fromSourcePages(source: LibrarySource, verify: () => void, indexe
       if (preamble && !/^\s*\\document(?:class|style)\b/.test(cleanTex(body))) {
         body = preamble + '\n' + body + '\n\\end{document}';
         // Attaching this context also refreshes our earlier body-only preparation.
-        verifyContent = await transcriptionGuard(source, extracted, verify, preamble);
+        verifyContent = await transcriptionGuard(source, extracted, verify, ['tex-preamble-v1', preamble]);
       }
     }
     const file = new File([body], source.filename);

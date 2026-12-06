@@ -12,7 +12,7 @@ import * as sourceStorage from '../../../supabase/functions/reader-import/source
 import * as pdfIngest from '../../../src/pdf/ingest';
 import { splitTextSource } from '../../../src/pdf/text-source';
 import { parseReaderDocument } from '../../../src/reader/doc';
-import { documentPages, structureRows } from '../../../src/features/reader/library/structure';
+import { documentPages, markScanSections, pdfStructure, structureRows } from '../../../src/features/reader/library/structure';
 
 vi.mock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url', () => ({
   default: new URL('../../../node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).href,
@@ -446,6 +446,92 @@ it.each([
   expect(preparationStamp(writtenSections().map(section => section.anchor))?.physicalPageCount).toBe(1);
 });
 
+it.each(['duplicate', 'old bounds', 'old content', 'old deletion', 'owner edit', 'missing PDF', 'invalid PDF'])(
+  'uses the attached PDF when identical Markdown is imported again: %s', async mode => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const path = { id: 'logic', slug: 'logic', title: 'Logic' };
+  const text = '# Probability\n\nProbability of independent events.\n\n# Examples\n\nA die is rolled.';
+  const file = new File([text], 'notes.md', { type: 'text/markdown' }), indexed = splitTextSource(text, 'md');
+  expect(indexed.pageCount).toBe(2);
+  const source: LibrarySource = { id: 'rendered-markdown-retry', projectId: path.id, path, filename: file.name,
+    storedName: 'rendered-markdown-retry.pdf', title: 'Notes', short: 'notes', status: 'ready',
+    pageCount: indexed.pageCount, hasText: true, sha256: await sourceHash(file), outline: indexed.outline,
+    createdAt: '2026-12-06T00:00:00Z' };
+  const drawing = mode === 'old deletion' ? 'BT /F1 12 Tf 40 650 Td (Probability) Tj 0 -20 Td (Probability of independent events.) Tj ET\n'
+    : 'BT /F1 12 Tf 40 650 Td (Chapter 1 Probability) Tj 0 -20 Td (Probability of independent events.) Tj 0 -30 Td (Chapter 2 Examples) Tj 0 -20 Td (A die is rolled.) Tj ET\n';
+  const drawings = mode === 'old content' ? [drawing, ''] : [drawing], n = drawings.length, font = 3 + n;
+  const pdf = new File([pdfDocument([
+    [`<< /Type /Catalog /Pages 2 0 R ${mode === 'old deletion' ? `/Outlines ${4 + 2 * n} 0 R` : ''} >>`],
+    [`<< /Type /Pages /Count ${n} /Kids [${drawings.map((_, index) => `${3 + index} 0 R`).join(' ')}] >>`],
+    ...drawings.map((_, index) => [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${4 + n + index} 0 R >>`]),
+    ['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'],
+    ...drawings.map(content => [`<< /Length ${content.length} >>\nstream\n${content}endstream`]),
+    ...(mode === 'old deletion' ? [
+      [`<< /Type /Outlines /First ${5 + 2 * n} 0 R /Last ${5 + 2 * n} 0 R /Count 1 >>`],
+      [`<< /Title (Probability) /Parent ${4 + 2 * n} 0 R /Dest [3 0 R /Fit] >>`],
+    ] : []),
+  ], 1)], 'notes.md.pdf', { type: 'application/pdf' });
+  mock.original.mockResolvedValue(mode === 'missing PDF' ? null : mode === 'invalid PDF' ? file : pdf);
+  mock.pages.mockResolvedValue({ ...indexed, transcribedPages: mode === 'old deletion' ? [1] : [] }); mock.liveSource.mockResolvedValue(source);
+  mock.addSource.mockImplementation(async () => { throw new LemmaError('conflict', 'Already added'); });
+  mock.getProject.mockResolvedValue({ sources: [{ ...source, storedName: undefined }] });
+  let version = 0, stored: ReaderSectionInput[] = [];
+  const receipts = new Map<string, { status: string; actionNo: number; changed: { id: string; version: number }[] }>();
+  const db = createClient('https://fixture.test', 'fixture', { global: { fetch: async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/action_changes')) return Response.json(null);
+    expect(url.pathname.endsWith('/command_receipts')).toBe(true);
+    const result = receipts.get((url.searchParams.get('operation_id') ?? '').slice(3));
+    return Response.json(result ? { result } : null);
+  } } });
+  mock.libraryOwner.mockResolvedValue({ db, userId: 'owner', verify: vi.fn() });
+  mock.readBook.mockImplementation(async () => version ? { structure_version: version } : null);
+  mock.listSections.mockImplementation(async () => ({ rows: stored, nextOffset: null }));
+  mock.sectionAnchors.mockImplementation(async () => stored.map(section => section.anchor));
+  mock.command.mockImplementation(async input => {
+    expect(input.expectedVersion).toBe(version);
+    stored = input.patch.sections; version++;
+    const receipt = { status: 'ok', actionNo: 500 + version, changed: [{ id: source.id, version }] };
+    receipts.set(input.operationId, receipt); return receipt;
+  });
+  if (mode.startsWith('old ') || mode === 'owner edit') {
+    stored = await structureRows(await pdfStructure(indexed), source.id, mode === 'old deletion');
+    if (mode === 'old deletion') markScanSections(stored, [1]);
+    const snapshot = JSON.stringify(mode === 'old deletion' ? [indexed.pages[0]] : []);
+    const operation = crypto.randomUUID(), fingerprint = await sourceHash(new File([snapshot], 'snapshot'));
+    stored[0].anchor = `lemma:prepared:0:${operation}:${fingerprint}:pdf-pages:2:${stored[0].anchor}`;
+    receipts.set(operation, { status: 'ok', actionNo: 501, changed: [{ id: source.id, version: 1 }] });
+    version = mode === 'owner edit' ? 2 : 1;
+  }
+  const before = structuredClone(stored), indexBefore = structuredClone(indexed);
+  const add = () => addToLibrary({ kind: 'file', path, file }, vi.fn());
+  if (mode === 'missing PDF' || mode === 'invalid PDF') {
+    await expect(add()).rejects.toMatchObject({ code: 'invalid' });
+    expect(mock.command).not.toHaveBeenCalled(); return;
+  }
+  await add();
+  expect(mock.original).toHaveBeenCalledWith(source);
+  expect(indexed).toEqual(indexBefore);
+  if (mode === 'owner edit') {
+    expect(stored).toEqual(before); expect(mock.command).not.toHaveBeenCalled(); return;
+  }
+  expect(mock.command).toHaveBeenCalledTimes(1);
+  expect(stored.map(section => section.title)).toEqual(mode === 'old deletion' ? ['Probability'] : ['Probability', 'Examples']);
+  expect(stored.every(section => section.page_from === 1 && (section.page_to ?? 0) <= n)).toBe(true);
+  if (mode === 'old deletion') {
+    expect(stored[0]).toMatchObject({ id: before[0].id, body: before[0].body });
+    const book = libraryBooks({ sources: [source], layers: [], positions: [], progress: [], sections: stored.map(section => ({
+      id: section.id, sourceId: source.id, parentId: section.parent_id ?? null, ord: section.ord, kind: section.kind,
+      title: section.title, anchor: section.anchor, pageFrom: section.page_from, pageTo: section.page_to,
+    })) }).books[0];
+    expect(book).toMatchObject({ pageCount: 1, scanPageCount: 1, awaitingTranscription: false });
+  } else expect(stored[1].body).toContain('# Chapter 2 Examples');
+  expect(preparationStamp(stored.map(section => section.anchor))?.physicalPageCount).toBe(n);
+  const corrected = structuredClone(stored);
+  await prepareExisting(source, vi.fn());
+  expect(stored).toEqual(corrected); expect(mock.command).toHaveBeenCalledTimes(1);
+});
+
 it('first Read keeps a long indexed Markdown line within its original chapter', async () => {
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
@@ -803,14 +889,21 @@ it.each(['add', 'first Read'])('recognizes scan footers with physical layout whi
   vi.stubGlobal('navigator', { onLine: true });
   const path = { id: 'logic', slug: 'logic', title: 'Logic' };
   const footer = 'BT /F1 12 Tf 40 40 Td (Digitized for public access by the University Library.) Tj ET\n';
-  for (const variant of ['scan', 'blank page', 'digital repeat', 'selectable body', 'small logo', 'short digital', 'short scan']) {
-    const scan = variant === 'scan' || variant === 'blank page' || variant === 'short scan';
+  for (const variant of ['scan', 'blank page', 'digital repeat', 'selectable body', 'small logo', 'short digital', 'short scan',
+    'digital cover', 'digital ending', 'dense cover']) {
+    const mixed = variant === 'digital cover' || variant === 'digital ending' || variant === 'dense cover';
+    const scan = variant === 'scan' || variant === 'blank page' || variant === 'short scan' || mixed;
     const short = variant.startsWith('short'), digital = variant === 'digital repeat' || variant === 'short digital';
     const image = digital ? '' : `q\n${variant === 'small logo' ? '30 0 0 30 40 20' : '500 0 0 650 50 90'} cm\n/Scan Do\nQ\n`;
     const caption = short ? 'BT /F1 12 Tf 40 40 Td (Theorem 1: x = x.) Tj ET\n' : footer;
     const text = digital ? caption.replace('40 40 Td', '40 400 Td')
       : caption + (variant === 'selectable body' ? 'BT /F1 12 Tf 100 400 Td (A short selectable clause.) Tj ET\n' : '');
-    const drawings = variant === 'blank page' ? [image + text, '', image + text] : [image + text, image + text];
+    const cover = 'BT /F1 12 Tf 40 650 Td (Contents) Tj ' +
+      Array.from({ length: variant === 'dense cover' ? 20 : 1 }, () => '0 -20 Td (The following pages contain scanned mathematical notes.) Tj ').join('') + 'ET\n';
+    const drawings = variant === 'digital cover' ? [cover, image + text, image + text]
+      : variant === 'digital ending' ? [image + text, image + text, cover]
+      : variant === 'dense cover' ? [cover, image, image]
+      : variant === 'blank page' ? [image + text, '', image + text] : [image + text, image + text];
     const n = drawings.length, font = 3 + n, imageId = 4 + 2 * n;
     const pdf = pdfDocument([
       ['<< /Type /Catalog /Pages 2 0 R >>'],
@@ -839,6 +932,7 @@ it.each(['add', 'first Read'])('recognizes scan footers with physical layout whi
     expect(scannedPageCount(writtenSections().map(section => section.anchor))).toBe(scan ? 0 : null);
     expect(Math.max(...writtenSections().map(section => section.page_to ?? 0))).toBe(n);
     expect(extracted).toEqual(snapshot);
+    if (mixed) expect(writtenSections().some(section => section.body?.includes('scanned mathematical notes'))).toBe(true);
     if (variant === 'short digital') {
       const model = libraryBooks({ sources: [source], layers: [], positions: [], progress: [],
         sections: writtenSections().map(section => ({ id: section.id, sourceId: source.id, parentId: section.parent_id ?? null,
