@@ -187,12 +187,14 @@ Text $\field,\field[C],\unknownmath{x}$.
 \begin{table}
 \caption[Short]{First caption\label{tab:inside}}\label{tab:first}
 \begin{tabular}{l}First\end{tabular}
+\caption{Second caption}\label{tab:second}
+\begin{tabular}{l}Second\end{tabular}
 \end{table}
 \begin{table}
-\begin{tabular}{l}Second\end{tabular}
-\caption{Second caption}\label{tab:second}
+\begin{tabular}{l}Third\end{tabular}
+\caption{Third caption}\label{tab:third}
 \end{table}
-See \autoref{tab:first} and \autoref{tab:second}.
+See \autoref{tab:first}, \autoref{tab:second}, and \autoref{tab:third}.
 \end{document}`,
       ),
     )
@@ -204,9 +206,13 @@ See \autoref{tab:first} and \autoref{tab:second}.
       rows: [[[{ type: 'text', text: 'Second' }]]],
     })
     expect(doc.references['tab:second']).toEqual(doc.references['Table 2'])
-    expect(doc.references['Table 3']).toBeUndefined()
+    expect(assertTarget(doc, 'Table 3', 'table')).toMatchObject({
+      rows: [[[{ type: 'text', text: 'Third' }]]],
+    })
+    expect(doc.references['tab:third']).toEqual(doc.references['Table 3'])
+    expect(doc.references['Table 4']).toBeUndefined()
     const refs = allInlines(doc).filter((item) => item.type === 'reference')
-    expect(refs.map((item) => item.text)).toEqual(['Table 1', 'Table 2'])
+    expect(refs.map((item) => item.text)).toEqual(['Table 1', 'Table 2', 'Table 3'])
     expect(doc.warnings).toEqual([])
   })
 

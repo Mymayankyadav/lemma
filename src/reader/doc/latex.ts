@@ -69,6 +69,7 @@ type LabelBlock = {
   name?: string
   title?: string
 }
+type TableBlock = Extract<ReaderBlock, { type: 'table' }>
 type LatexMath = ReturnType<typeof createLatexMath>
 type PendingFootnote = {
   key: string
@@ -198,6 +199,7 @@ class LatexReader {
   #chaptered = false
   #appendix = false
   #lastLabel?: LabelBlock
+  #floatTables?: TableBlock[]
 
   constructor(
     readonly builder: DocumentBuilder,
@@ -901,9 +903,10 @@ class LatexReader {
     const tokens = /\\([A-Za-z@]+\*?|[^\n])/g
     const cursor = new TexCursor(raw)
     let start = 0
-    let number: string | undefined
     const pieces: TexCursor[] = []
-    const labels: string[] = []
+    const captions: { number?: string; labels: string[] }[] = []
+    const leadingLabels: string[] = []
+    let labels = leadingLabels
     for (let token = tokens.exec(raw); token; token = tokens.exec(raw)) {
       if (!['caption', 'caption*', 'label'].includes(token[1])) continue
       cursor.index = tokens.lastIndex
@@ -913,19 +916,34 @@ class LatexReader {
       pieces.push(source.slice(start, token.index))
       if (token[1] === 'label') labels.push(argument.trim())
       else {
-        if (token[1] === 'caption') number = this.count('table', this.#chaptered ? 'chapter' : undefined)
         const caption = takeLabels(argument)
-        labels.push(...caption.labels)
+        labels = caption.labels
+        const number =
+          token[1] === 'caption' ? this.count('table', this.#chaptered ? 'chapter' : undefined) : undefined
+        captions.push({ labels, number })
         const origin = source.origin?.(token.index)
         pieces.push(new TexCursor('\n\n' + caption.text + '\n\n', () => origin))
       }
       start = tokens.lastIndex = cursor.index
     }
     pieces.push(source.slice(start))
-    const before = this.#lastLabel
-    this.parse(joinTex(pieces), file, { visible: true, depth: depth + 1, parent })
-    if (this.#lastLabel !== before && this.#lastLabel?.block.type === 'table') {
-      const block = this.#lastLabel.block
+    const tables: TableBlock[] = []
+    const outerTables = this.#floatTables
+    this.#floatTables = tables
+    try {
+      this.parse(joinTex(pieces), file, { visible: true, depth: depth + 1, parent })
+    } finally {
+      this.#floatTables = outerTables
+    }
+    if (!tables.length) return
+    if (!captions.length) {
+      this.builder.target(tables.at(-1)!, leadingLabels, { name: 'Table' })
+      return
+    }
+    captions[0].labels = leadingLabels.concat(captions[0].labels)
+    // Match captions and tabular blocks in source order within the float.
+    for (const [i, { number, labels }] of captions.entries()) {
+      const block = tables[Math.min(i, tables.length - 1)]
       this.#lastLabel = { block, number, name: 'Table' }
       this.builder.target(block, [number && 'Table ' + number, ...labels], { number, name: 'Table' })
     }
@@ -936,7 +954,10 @@ class LatexReader {
       .filter((part) => part.text.trim())
       .map((part) => splitTex(part.text, 'cell').map((cell) => this.inlines(cell.text.trim(), depth + 1)))
     const block = this.builder.add({ type: 'table', rows }, parent)
-    if (block) this.#lastLabel = { block, name: 'Table' }
+    if (block) {
+      this.#lastLabel = { block, name: 'Table' }
+      this.#floatTables?.push(block)
+    }
   }
 
   bibliography(raw: string, file: string, depth: number, parent?: ReaderBlock[]) {
