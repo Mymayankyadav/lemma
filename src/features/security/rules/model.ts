@@ -17,7 +17,8 @@ export type RuleDecision = typeof decisions[number];
 export const decisionName: Record<RuleDecision, string> = {
   blocked: 'Block', passkey: 'Passkey', 'ask-every-time': 'Ask each time', 'session-only': 'Allow this session', allow: 'Allow',
 };
-export const loosens = (prior: RuleDecision, requested: RuleDecision) => decisions.indexOf(requested) > decisions.indexOf(prior);
+export const loosens = (prior: RuleDecision | null, requested: RuleDecision) =>
+  decisions.indexOf(requested) > decisions.indexOf(prior ?? 'blocked');
 export function decisionsFor(action: RuleAction): readonly RuleDecision[] {
   if (fixedActions.has(action)) return [];
   return passkeyActions.has(action) ? ['blocked', 'passkey'] : ['blocked', 'ask-every-time', 'session-only', 'allow'];
@@ -34,7 +35,12 @@ export function isBrowserSafetyAction(action: RuleAction) {
 }
 
 export type RuleTarget = {kind: 'site' | 'group'; target: string; label: string; inheritedGroup?: string};
-export type RuleChoice = {action: RuleAction; decision: RuleDecision; unsigned: boolean};
+export type RuleChoice = {
+  action: RuleAction;
+  decision: RuleDecision | null;
+  unsigned: boolean;
+  policyEdit?: {statement: string; signatureBase64: string};
+};
 export type RuleChange = {
   targetKind: RuleTarget['kind'];
   target: string;
@@ -51,5 +57,6 @@ export type RuleSnapshot = {
   sessionRevision: string | null;
   targets: (RuleTarget & {permanent: RuleChoice[]; session: RuleChoice[]})[];
   browserSafety?: BrowserSafetySettings;
+  browserSafetyRules?: RuleChoice[];
 };
 export type RuleProof = {statement: string; signature: string};

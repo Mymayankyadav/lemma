@@ -6,7 +6,7 @@ export type BrowserApproval = {
 };
 type ApprovalFrame = {
   issuedAtMs:number;expiresAtMs:number;nonce:string;summarySha256:string;
-  summary:JsonObject & {action:string;origin:string;details:JsonObject};
+  summary:JsonObject & {action:string;origin:string;details:JsonObject;sessionId:string;tabId:string;stepId:string};
 };
 const encoder = new TextEncoder();
 const hex = /^[0-9a-f]{64}$/;
@@ -61,10 +61,22 @@ function validDetails(action: string, details: JsonObject, summary: JsonObject):
   }
 }
 
+/** An optional precise step time must be inside or before the signed completion second. */
+export function browserPerformedAt(value: unknown, completedAt: unknown): number | null {
+  const completed = typeof completedAt === 'string' ? Date.parse(completedAt) : NaN;
+  if (!Number.isFinite(completed)) return null;
+  if (value === undefined) return completed;
+  if (typeof value !== 'string') return null;
+  const performed = Date.parse(value);
+  if (!Number.isFinite(performed) || performed >= completed+1000 ||
+      (new Date(performed).toISOString() !== value && new Date(performed).toISOString().replace('.000Z','Z') !== value)) return null;
+  return performed;
+}
+
 /** Native identifiers are checked by the phone against the live DOM. The A5
  * signed envelope binds this unchanged evidence to Core's command and index. */
 export function browserApprovalFrame(proof: BrowserApproval, origin: string, action: unknown,
-  completedAt: unknown): ApprovalFrame | null {
+  completedAt: unknown, performedAt?: unknown): ApprovalFrame | null {
   if (typeof proof.frame_json !== 'string' || encoder.encode(proof.frame_json).length > 262144) return null;
   let frame: unknown;
   try {frame = JSON.parse(proof.frame_json);} catch {return null;}
@@ -87,15 +99,15 @@ export function browserApprovalFrame(proof: BrowserApproval, origin: string, act
   if (isObject(action) && action.kind === 'secure_fill') {
     if (summary.action !== `secret.fill.${action.fill_kind}`) return null;
   } else if (summary.action.startsWith('secret.fill.')) return null;
-  // v1 completion timestamps have whole-second precision. Exact execution-time
-  // expiry and nonce consumption remain enforced by A18/B25 on the phone.
-  const completed = typeof completedAt === 'string' ? Date.parse(completedAt) : NaN;
-  if (!Number.isFinite(completed) || frame.issuedAtMs >= completed+1000 || frame.expiresAtMs <= completed) return null;
-  // completedAt belongs to the whole batch. A later ordinary step may finish
-  // after the SMS deadline; B25 checked that deadline when it consumed the fill.
-  if (summary.action === 'secret.fill.code' &&
-      ((summary.details.receivedAtMs as number) > frame.issuedAtMs ||
-       (summary.details.receivedAtMs as number)+600000 <= frame.issuedAtMs)) return null;
+  const performed = browserPerformedAt(performedAt,completedAt);
+  if (performed === null || frame.expiresAtMs <= performed ||
+      (performedAt === undefined ? frame.issuedAtMs >= performed+1000 : frame.issuedAtMs > performed)) return null;
+  // An older quick receipt supplies only the whole batch completion second.
+  // The phone still checks the exact code deadline before performing either form.
+  if (summary.action === 'secret.fill.code') {
+    const received = summary.details.receivedAtMs as number;
+    if (received > frame.issuedAtMs || received+600000 <= (performedAt === undefined ? frame.issuedAtMs : performed)) return null;
+  }
   return frame as ApprovalFrame;
 }
 

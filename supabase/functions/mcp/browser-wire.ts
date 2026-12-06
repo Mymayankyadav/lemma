@@ -5,7 +5,7 @@ import common from '../../../contracts/v1/common.schema.json' with {type: 'json'
 import lookup from '../../../contracts/v1/lookup.schema.json' with {type:'json'};
 import secureFill from '../../../contracts/v2/browser-step.schema.json' with {type:'json'};
 import safetyStepResult from '../../../contracts/v2/browser-step-result.schema.json' with {type:'json'};
-import {browserApprovalFrame, type BrowserApproval} from './browser-approval.ts';
+import {browserApprovalFrame,browserPerformedAt,type BrowserApproval} from './browser-approval.ts';
 import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
 
 type Contract = InputSchema & {$id: string};
@@ -52,7 +52,7 @@ const safetyOutcomes = {
 const v2Outcomes = new Set(['filled','declined','expired','passkey_required','code_waiting','your_turn_payment']);
 type SafetyStep = {step_index:number;outcome:keyof typeof safetyOutcomes | 'applied'};
 type SafetyAudit = {step_index:number;event:'code_filled' | 'password_filled' | 'approved_with_passkey' | 'paid_in_upi_app';origin:string;
-  approval?:BrowserApproval};
+  approval?:BrowserApproval;performed_at?:string};
 type SafetyResult = JsonObject & {outcome:typeof safetyOutcomes[keyof typeof safetyOutcomes];
   payload:{kind:'steps';results:SafetyStep[];audit?:SafetyAudit[]}};
 
@@ -111,21 +111,24 @@ function validSafetySteps(steps: unknown[], wire: SafetyResult): boolean {
 
   const identities = new Set<string>();
   const approvalNonces = new Set<string>();
-  const stepOrigins = new Map<number,string>();
-  const audited = (audit ?? []).every(({step_index,event,origin,approval}) => {
+  const stepEvidence = new Map<number,{origin:string;performed_at?:number}>();
+  const audited = (audit ?? []).every(({step_index,event,origin,approval,performed_at}) => {
     const action = steps[step_index];
     const outcome = results[step_index]?.outcome;
     const identity = `${step_index}/${event}`;
-    const priorOrigin = stepOrigins.get(step_index);
-    if (URL.parse(origin)?.origin !== origin || identities.has(identity) || (priorOrigin && priorOrigin !== origin)) return false;
+    const performed = browserPerformedAt(performed_at,wire.completed_at);
+    if (URL.parse(origin)?.origin !== origin || identities.has(identity) || performed === null) return false;
+    const evidenceTime = performed_at === undefined ? undefined : performed;
+    const prior = stepEvidence.get(step_index);
+    if (prior && (prior.origin !== origin || prior.performed_at !== evidenceTime)) return false;
     identities.add(identity);
-    stepOrigins.set(step_index,origin);
+    stepEvidence.set(step_index,{origin,performed_at:evidenceTime});
     switch (event) {
       case 'code_filled': return outcome === 'filled' && isSecureFillStep(action) && action.fill_kind === 'code';
       case 'password_filled': return outcome === 'filled' && isSecureFillStep(action) && action.fill_kind === 'password';
       case 'approved_with_passkey': {
         if (!approval || (outcome !== 'applied' && outcome !== 'filled')) return false;
-        const frame = browserApprovalFrame(approval,origin,action,wire.completed_at);
+        const frame = browserApprovalFrame(approval,origin,action,wire.completed_at,performed_at);
         if (!frame || approvalNonces.has(frame.nonce)) return false;
         approvalNonces.add(frame.nonce);
         return true;

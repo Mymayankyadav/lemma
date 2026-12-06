@@ -1,6 +1,8 @@
 ## OS-L18 · Browser relay and Drive requests
 
-The gateway checks the Life client and device-command envelope, then waits up to 20 seconds for actions and 25 seconds for `browser_read(next)`, including a pending poll. The last verified snapshot binds up to five actions in a call. The relay consumes an attach code once, caps its life at five minutes and limits steps to the session budget or 60, whichever is lower. New attachments invalidate earlier commands. Enqueue and release use the exact grant bound to the session. Non-attach commands require the completed attachment. Paused and handed-over sessions block browser reads and actions at enqueue, claim, upload and release, including a signed page completed before the owner took control. Release records the call and the sent step kinds with their reported outcomes, even if queue cleanup has removed the arguments. The v1 step journal has 180-day retention, independent of session cleanup. The phone retains the classifier action classes.
+The gateway checks the Life client and device-command envelope, then waits up to 20 seconds for actions and 25 seconds for `browser_read(next)`, including a pending poll. The last verified snapshot binds up to five actions in a call. The relay consumes an attach code once, caps its life at five minutes and limits steps to the session budget or 60, whichever is lower. New attachments invalidate earlier commands. Enqueue and release use the exact grant bound to the session. Non-attach commands require the completed attachment.
+
+Paused and handed-over sessions block new commands and page, tab and history results, even if the phone signed a result before the owner took control. A phone that already claimed an action batch can still post its signed v1 result during a pause or handover. The release transaction checks the session, attachment and grant, then journals the reported step outcomes and marks the remaining steps `unreported` before returning the phone's terminal outcome. Stop and revocation invalidate pending results. The journal keeps sent step kinds after command argument cleanup and retains them for 180 days, independent of session cleanup. The phone retains the classifier action classes.
 
 Watch and Drive requests go through the same owner and generation checks as the relay. The push function looks up a pending request and sends `drive_request` with an opaque request reference and the client label. A new client needs that phone approval before the server binds an attach reference to the client and its grant.
 
@@ -10,8 +12,8 @@ The first-party phone reads request details with `life_phone_pending_access`. `l
 
 | Check | Evidence |
 | --- | --- |
-| Phone outcomes, polling deadlines and notification payload | `node --test tests/mcp/life/browser.test.mjs` |
-| Phone approval, attach expiry and reuse, snapshot binding, step receipts and Stop before release | `tests/mcp/life/browser.sql` in the PostgreSQL 17 Life harness |
+| Phone outcomes, signed step prefixes, polling deadlines and notification payload | `node --test tests/mcp/life/browser.test.mjs` |
+| Phone approval, attach expiry and reuse, snapshot binding, step receipts during handover and approval pauses, and Stop | `tests/mcp/life/browser.sql` in the PostgreSQL 17 Life harness |
 | A first-party app token cannot create a session, register an attach code or approve a Drive request directly | `tests/mcp/life/browser.sql` |
 | Realtime queue publication and token isolation | `tests/mcp/sql/oauth-client-realtime.mjs` checks owner, OAuth and service visibility for the Life queue |
 

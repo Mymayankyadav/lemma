@@ -84,30 +84,24 @@ create index life_lookup_tasks_expiry on lookup_tasks(expires_at);
 revoke all on table lookup_recipes,lookup_approved_recipes,lookup_tasks from public,anon,authenticated,service_role;
 reset search_path;
 
-create function lemma_life.forget_lookup_recipes_on_origin_change()
-returns trigger language plpgsql security definer set search_path = '' as $$
-begin
-  delete from lemma_life.lookup_recipes where (user_id,site_id) = (new.user_id,new.id);
-  return null;
-end
-$$;
-revoke all on function lemma_life.forget_lookup_recipes_on_origin_change() from public,anon,authenticated,service_role;
-create trigger life_sites_forget_lookup_recipes after update of origin on public.life_sites for each row
-  when (old.origin is distinct from new.origin) execute function lemma_life.forget_lookup_recipes_on_origin_change();
-
 create function lemma_life.lookup_recipe_current(job lemma_life.lookup_tasks)
-returns boolean language sql set search_path = '' as $$
-  select exists (
+returns boolean language plpgsql set search_path = '' as $$
+begin
+  -- Forget takes the site lock before cascading to its recipes. Use separate
+  -- statements so the query planner cannot reverse that row-lock order.
+  perform 1 from public.life_sites s where (s.user_id,s.id) = (job.user_id,job.site_id) for key share;
+  if not found then return false; end if;
+  return exists (
     select 1 from lemma_life.lookup_recipes r
-      join public.life_sites s on (s.user_id,s.id) = (r.user_id,r.site_id)
       join public.life_grants g on (g.user_id,g.id) = (job.user_id,job.grant_id)
       join lemma_life.lookup_approved_recipes a on (a.user_id,a.request_id,a.source,a.action,a.device_id,a.site_id,a.recipe_ref) =
         (g.user_id,g.request_id,r.source,r.action,r.device_id,r.site_id,r.recipe_ref)
         and a.registration_id = r.registration_id
       where (r.user_id,r.source,r.action,r.device_id,r.site_id,r.recipe_ref) =
         (job.user_id,job.source,job.action,job.device_id,job.site_id,job.recipe_ref)
-        and r.registration_id = job.registration_id for share of r,s
-  )
+        and r.registration_id = job.registration_id for share of r
+  );
+end
 $$;
 revoke all on function lemma_life.lookup_recipe_current(lemma_life.lookup_tasks) from public,anon,authenticated,service_role;
 
@@ -194,7 +188,16 @@ begin
     select r.* into recipe from lemma_life.lookup_recipes r join public.life_device_keys d
       on (d.user_id,d.app_device_id,d.purpose) = (r.user_id,r.device_id,'device')
       join public.life_sites s on (s.user_id,s.id) = (r.user_id,r.site_id)
-    where (r.user_id,r.source,r.action) = (p_owner,p_source,p_action) and d.revoked_at is null for share of d,r,s;
+    where (r.user_id,r.source,r.action) = (p_owner,p_source,p_action) and d.revoked_at is null for share of d;
+    if found then
+      -- Device revocation comes first; then follow Forget's site-before-recipe
+      -- lock order. Recheck the registration after a concurrent disconnect.
+      perform 1 from public.life_sites s where (s.user_id,s.id) = (p_owner,recipe.site_id) for key share;
+      if found then
+        perform 1 from lemma_life.lookup_recipes r where (r.user_id,r.source,r.action,r.registration_id) =
+          (p_owner,p_source,p_action,recipe.registration_id) for share;
+      end if;
+    end if;
     if not found then outcome := 'refused'; reason := 'unknown_recipe'; end if;
   end if;
   if outcome is null then
@@ -531,9 +534,9 @@ begin
     where (r.user_id,r.generation) = (owner_id,epoch) and c.status = 'active'
       and r.decision = 'pending' and r.deadline_at > clock_timestamp()
       and (d.kind <> 'lookup' or not exists (
-        select 1 from jsonb_array_elements_text(d.details->'sources') source
+        select 1 from jsonb_array_elements_text(d.details->'sources') as requested(source)
         where not exists (select 1 from lemma_life.lookup_recipes recipe
-          where (recipe.user_id,recipe.device_id,recipe.source) = (owner_id,p_device,source))
+          where (recipe.user_id,recipe.device_id,recipe.source) = (owner_id,p_device,requested.source))
       ))
   ),'[]'::jsonb);
 end
@@ -542,7 +545,7 @@ revoke all on function public.life_phone_pending_access(uuid) from public,anon,a
 grant execute on function public.life_phone_pending_access(uuid) to authenticated;
 -- The Realtime event is a wake-up. The phone checks the current command and
 -- grant here before using either a supervised browser session or a lookup.
-create function lemma_life.live_phone_command(p_owner uuid,p_command uuid)
+create function lemma_life.live_phone_command(p_owner uuid,p_command uuid,p_for_result boolean default false)
 returns public.life_device_commands language plpgsql set search_path = '' as $$
 declare
   command public.life_device_commands;
@@ -583,7 +586,11 @@ begin
       and (s.client_id = binding.client_id or (command.kind = 'attach' and s.client_id is null))
       and s.ended_at is null and s.expires_at > clock_timestamp() for share;
   if not found then return null; end if;
-  if command.kind <> 'lookup' and (
+  if command.kind = 'act' and command.status in ('claimed','done') and session.state in ('paused','handed_over') then
+    -- A takeover can interrupt a batch after a step has run. Preserve the
+    -- claim for signed step results and return no work on a repeated claim.
+    if not p_for_result then return null; end if;
+  elsif command.kind <> 'lookup' and (
     session.state in ('paused','handed_over') or (command.kind <> 'attach' and session.state <> 'active')
     or (command.kind = 'history' and (not session.allow_history or not exists (
       select 1 from lemma_life.browser_bindings b where (b.user_id,b.session_id,b.client_id) =
@@ -601,7 +608,7 @@ begin
   return command;
 end
 $$;
-revoke all on function lemma_life.live_phone_command(uuid,uuid) from public,anon,authenticated,service_role;
+revoke all on function lemma_life.live_phone_command(uuid,uuid,boolean) from public,anon,authenticated,service_role;
 
 create function lemma_life.phone_command_json(c public.life_device_commands)
 returns jsonb language sql stable strict set search_path = '' as $$
@@ -639,7 +646,7 @@ declare
   enrolled public.life_device_keys;
 begin
   if not lemma_life.rule_session(p_owner,p_auth_session) then return null; end if;
-  command := lemma_life.live_phone_command(p_owner,p_command);
+  command := lemma_life.live_phone_command(p_owner,p_command,true);
   if command.id is null or command.status not in ('claimed','done') then return null; end if;
   select * into enrolled from public.life_device_keys where (user_id,id) = (p_owner,command.device_key_id);
   return jsonb_build_object('command',lemma_life.phone_command_json(command),'keyId',enrolled.key_id,'version',command.version,
@@ -662,7 +669,7 @@ begin
   perform 1 from auth.sessions s where (s.user_id,s.id) = (p_owner,p_auth_session)
     and s.oauth_client_id is null and (s.not_after is null or s.not_after > clock_timestamp()) for share;
   if not found then return false; end if;
-  command := lemma_life.live_phone_command(p_owner,p_command);
+  command := lemma_life.live_phone_command(p_owner,p_command,true);
   if command.id is null or command.status not in ('claimed','done') or p_completed_at is null or
     octet_length(p_result_sha256) is distinct from 32 or p_signature is null or
     not lemma_life.is_a5_result_signature(p_signature) or

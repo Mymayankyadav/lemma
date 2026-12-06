@@ -67,6 +67,9 @@
                 "password_filled",
                 "paid_in_upi_app"
               ]
+            },
+            "performed_at": {
+              "$ref": "#/$defs/PerformedAt"
             }
           },
           "additionalProperties": false,
@@ -91,6 +94,9 @@
             },
             "approval": {
               "$ref": "#/$defs/ApprovalProof"
+            },
+            "performed_at": {
+              "$ref": "#/$defs/PerformedAt"
             }
           },
           "additionalProperties": false,
@@ -146,6 +152,15 @@
         "frame_json",
         "signature_der_base64"
       ]
+    },
+    "PerformedAt": {
+      "title": "BrowserSafetyPerformedAtV2",
+      "description": "Optional UTC time of the indexed step, covered by the A5 result signature. Use the same timestamp on each event for that step.",
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 24,
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$"
     }
   }
 }

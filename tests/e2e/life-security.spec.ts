@@ -6,7 +6,7 @@ import {runLifeSql} from '../mcp/sql/fixtures/life/runner.mjs';
 const owner = '11111111-1111-4111-8111-111111111111';
 const settings = '/lemma/?demo=0&flags=v7Shell,v6Shell,life#/settings';
 
-async function securityApi(page: Page, psql: (statement: string) => string) {
+async function securityApi(page: Page, psql: (statement: string) => string, filteredAudit = false) {
   const {payload} = await prepareLiveTutor(page);
   function ownerCall(sql: string): unknown {
     return JSON.parse(psql("set role authenticated; select life_test.claim('security-fixture'); " + sql).split('\n').at(-1)!);
@@ -23,8 +23,16 @@ async function securityApi(page: Page, psql: (statement: string) => string) {
       return route.fulfill({json: ownerCall(`select public.life_security_overview('${owner}')`)});
     }
     if (path === 'rpc/life_security_audit') {
-      expect(req.postDataJSON()).toMatchObject({p_client: null, p_day: null, p_kind: null});
-      return route.fulfill({json: ownerCall(`select public.life_security_audit('${owner}',null,null,null)`)});
+      const args = req.postDataJSON();
+      if (!filteredAudit) expect(args).toMatchObject({p_client: null, p_day: null, p_kind: null});
+      const literal = (value: unknown) => {
+        if (value === null) return 'null';
+        expect(typeof value).toBe('string');
+        return "'" + String(value).replaceAll("'", "''") + "'";
+      };
+      return route.fulfill({json: ownerCall(`select public.life_security_audit('${owner}',
+        ${literal(args.p_day)}::date,${literal(args.p_client)}::uuid,${literal(args.p_kind)},
+        ${literal(args.p_before_at)}::timestamptz,${literal(args.p_before_id)}::uuid,${literal(args.p_time_zone)})`)});
     }
     return route.fulfill({status: 404, json: {}});
   });
@@ -60,6 +68,48 @@ test('the iPad security centre lists AI activity and Stop revokes grants and end
     await expect(page.getByRole('region', {name: 'Live session'})).toContainText('AI access is stopped.');
     expect(psql(`select count(*) from public.life_grants where user_id='${owner}' and revoked_at is null`)).toBe('0');
     expect(psql(`select end_reason from public.life_browser_sessions where user_id='${owner}'`)).toBe('stopped');
+  });
+});
+
+test.describe('local audit dates', () => {
+  test.use({timezoneId: 'Asia/Kolkata', locale: 'en-US'});
+
+  test('Day matches the displayed date and context includes legacy activity', async ({page}) => {
+    test.setTimeout(90_000);
+    await runLifeSql('postgres:17', [
+      ...securityMigrations, 'tests/fixtures/security/settings.sql',
+    ], async (psql: (statement: string) => string) => {
+      psql(`with source as (
+          select f.owner,(f.chat->>'client')::uuid as client,gen_random_uuid() as id,r.*
+          from life_test.security_chat f cross join (values
+            ('2001-01-01T18:29:59Z'::timestamptz,null),
+            ('2001-01-01T18:30:00Z',null),
+            ('2001-01-02T18:29:59Z','life_context'),
+            ('2001-01-02T18:30:00Z','life_context')
+          ) r(at,tool)
+        ), inserted as (
+          insert into public.life_grant_uses(user_id,request_key,client_id,scope,decision,created_at)
+            select owner,id,client,'life.context.read','denied',at from source
+            returning user_id,request_key
+        )
+        insert into lemma_life.mcp_call_details(user_id,request_key,tool,outcome)
+          select i.user_id,i.request_key,s.tool,'denied' from inserted i join source s on s.id = i.request_key
+          where s.tool is not null;`);
+      await securityApi(page, psql, true);
+      await page.goto(settings);
+      await page.getByRole('link', {name: /Connections and security/}).click();
+      await page.getByRole('link', {name: 'What it saw'}).click();
+      await page.getByLabel('Kind', {exact: true}).selectOption('life_context');
+      await page.getByLabel('Day', {exact: true}).fill('2001-01-02');
+      const activity = page.getByRole('region', {name: 'What it saw'}).getByRole('listitem');
+      await expect(activity).toHaveCount(2);
+      await expect(activity.getByText('Read Life context', {exact: true})).toHaveCount(2);
+      await expect(activity.nth(0).locator('time')).toHaveText('Jan 2, 2001, 11:59 PM');
+      await expect(activity.nth(1).locator('time')).toHaveText('Jan 2, 2001, 12:00 AM');
+      await page.getByLabel('Day', {exact: true}).fill('2001-01-01');
+      await expect(activity).toHaveCount(1);
+      await expect(activity.locator('time')).toHaveText('Jan 1, 2001, 11:59 PM');
+    });
   });
 });
 

@@ -3,10 +3,11 @@ import {Lock} from 'lucide-react';
 import {Link} from 'react-router';
 import {Button, Skeleton} from '../../../ui/v7/components';
 import {decisionsFor, decisionName, fixedActions, loosens, ruleActions, type RuleAction, type RuleChoice} from './model';
+import {phoneDecisionUnavailable} from './phone';
 import {useRulesPolicy} from './policy';
 
 export function SiteRules({generation, demo, back}: {generation: number; demo: boolean; back: string}) {
-  const {rules, changeRule, canLoosen} = useRulesPolicy(generation, demo);
+  const {rules, changeRule, canLoosen, retry} = useRulesPolicy(generation, demo);
   const {data, isPending, isError, refetch} = rules;
   const [target, selectTarget] = useState('');
   const [view, setView] = useState<'permanent' | 'session'>('permanent');
@@ -38,19 +39,21 @@ export function SiteRules({generation, demo, back}: {generation: number; demo: b
         </label></div>
         {selected.inheritedGroup && <p>Group · {selected.inheritedGroup}</p>}
         {!canLoosen && <p>Change looser rules on your phone.</p>}
-        {changeRule.isError && <p role="alert">Could not save the rule. Review the current choice and try again.</p>}
+        {changeRule.isError && <p role="alert">{changeRule.error?.message === phoneDecisionUnavailable ? phoneDecisionUnavailable :
+          <>Could not save the rule. {retry ? <Button onClick={() => changeRule.mutate(retry)}>Retry save</Button> :
+            'Review the current choice and try again.'}</>}</p>}
         <ul className="life-site-rule-list">
           {(Object.entries(ruleActions) as [RuleAction, string][]).map(([action, label]) => {
             const saved = selected.permanent.find(choice => choice.action === action);
             const row: RuleChoice | undefined = selected[view].find(choice => choice.action === action) ?? saved;
             const choices = decisionsFor(action);
-            const supported = !choices.includes('passkey') || !!row && choices.includes(row.decision);
-            const prior = supported ? row?.decision ?? 'blocked' : 'blocked';
+            const supported = !choices.includes('passkey') || !!row && (row.decision === null || choices.includes(row.decision));
+            const prior = supported ? row?.decision ?? null : 'blocked';
             return <li key={action}>
               {fixedActions.has(action) ? <div className="life-site-rule-fixed">
                 <Lock aria-hidden="true"/><strong>{label}</strong><span>{action === 'payment' ? 'In your UPI app' : 'Blocked'}</span>
               </div> : <fieldset disabled={!editable || !supported || changeRule.isPending}>
-                <legend>{label}{row?.unsigned && <small>Unsigned on this device</small>}</legend>
+                <legend>{label}{prior === null && <small>Phone default</small>}{row?.unsigned && <small>Unsigned on this device</small>}</legend>
                 <div className="life-site-rule-choices">
                   {choices.map(decision => {
                     const restrictedBySaved = view === 'session' && saved?.decision === 'blocked' && decision === 'passkey';

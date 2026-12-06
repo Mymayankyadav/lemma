@@ -99,7 +99,7 @@ returns jsonb language sql stable set search_path = '' as $$
     cross join lateral (select lemma_life.rule_override(p_owner,'group','_' || g.id::text,p_action,p_session) as choice) inherited
     where p_kind = 'site' and g.user_id = p_owner and p_target = any(g.sites) and inherited.choice is not null
     order by lemma_life.rule_decision_rank(inherited.choice->>'decision'),g.id limit 1
-  ),jsonb_build_object('action',p_action,'decision','blocked','unsigned',false))
+  ),jsonb_build_object('action',p_action,'decision',null::text,'unsigned',false))
 $$;
 revoke all on function lemma_life.rule_choice(uuid,text,text,text,uuid) from public, anon, authenticated, service_role;
 
@@ -259,10 +259,12 @@ begin
     end if;
     signed := found and enrolled_defaults = pg_catalog.split_part(p_proof->>'statement',chr(10),6)
       and trusted_revision = pg_catalog.split_part(p_proof->>'statement',chr(10),5)
-      and prior = pg_catalog.split_part(p_proof->>'statement',chr(10),11)
+      and (prior is null or prior = pg_catalog.split_part(p_proof->>'statement',chr(10),11))
       and extract(epoch from pg_catalog.clock_timestamp()) < pg_catalog.split_part(p_proof->>'statement',chr(10),14)::bigint;
   end if;
-  allowed := coalesce(signed,false) or lemma_life.rule_decision_rank(requested) <= lemma_life.rule_decision_rank(prior);
+  -- Only the enrolled phone can attest to an installed default that Core has
+  -- no override for. An unsigned edit can still explicitly block the action.
+  allowed := coalesce(signed,false) or lemma_life.rule_decision_rank(requested) <= lemma_life.rule_decision_rank(coalesce(prior,'blocked'));
   insert into lemma_life.policy_edits(user_id,target_kind,target,action_class,decision,session_id,statement,signature,unsigned,applied)
     values (owner_id,kind,target_ref,action_wire,requested,session_ref,left(p_proof->>'statement',1024),left(p_proof->>'signature',128),
       not coalesce(signed,false),allowed)

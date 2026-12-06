@@ -3,6 +3,7 @@ import {Link} from 'react-router';
 import {Button, Skeleton, Switch} from '../../ui/v7/components';
 import {exactOrigin} from './origin';
 import {browserSafetyActions, browserSafetyTarget, type BrowserSafetySetting, type RuleAction} from './rules/model';
+import {phoneDecisionUnavailable} from './rules/phone';
 import {useRulesPolicy} from './rules/policy';
 
 const fillSettings: {setting: BrowserSafetySetting; label: string; description: string}[] = [
@@ -18,7 +19,7 @@ const levels = [
 ] as const;
 
 export function BrowserSafety({generation, demo, back}: {generation: number; demo: boolean; back: string}) {
-  const {rules, changeRule, canLoosen} = useRulesPolicy(generation, demo);
+  const {rules, changeRule, canLoosen, retry} = useRulesPolicy(generation, demo);
   const settings = rules.data?.browserSafety;
   const revision = rules.data?.revision;
   const blocked = demo || !revision || rules.isError || changeRule.isPending;
@@ -64,7 +65,9 @@ export function BrowserSafety({generation, demo, back}: {generation: number; dem
         </details>
         {!demo && <p>Use your passkey on your Android phone to turn a setting back on.</p>}
       </>}
-      {changeRule.isError && <p role="alert">Could not save the setting. Check its current state and try again.</p>}
+      {changeRule.isError && <p role="alert">{changeRule.error?.message === phoneDecisionUnavailable ? phoneDecisionUnavailable :
+        <>Could not save the setting. {retry ? <Button onClick={() => changeRule.mutate(retry)}>Retry save</Button> :
+          'Check its current state and try again.'}</>}</p>}
     </section>
     <section className="life-security-panel" aria-labelledby="life-browser-levels-title">
       <h2 id="life-browser-levels-title">What Claude may do alone</h2>

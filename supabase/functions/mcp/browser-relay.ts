@@ -72,7 +72,7 @@ async function verifySafetyApprovals(db: LifeDatabase, owner: string, key: strin
   for (const marker of observed.payload.audit ?? []) {
     if (marker.event !== 'approved_with_passkey' || !marker.approval) continue;
     const proof = marker.approval;
-    const frame = browserApprovalFrame(proof,marker.origin,steps[marker.step_index],observed.completed_at);
+    const frame = browserApprovalFrame(proof,marker.origin,steps[marker.step_index],observed.completed_at,marker.performed_at);
     if (!frame) return false;
     let authority = authorities.get(proof.enrollment_id);
     if (!authority) {

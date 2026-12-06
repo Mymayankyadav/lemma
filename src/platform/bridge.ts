@@ -1,6 +1,13 @@
 import type {RuleAction, RuleDecision} from '../features/security/rules/model';
 
 export type NativeRuleChange = {target: string; actionClass: RuleAction; decision: RuleDecision; scope: 'all' | 'session'};
+export type NativeRulesGetResult = {
+  ok: true;
+  rules: (Omit<NativeRuleChange, 'scope'> & {
+    source: 'fixed' | 'default' | 'group' | 'site' | 'session';
+    signedHere: boolean;
+  })[];
+} | {ok: false; error: string};
 export type NativeRulesSetResult = {
   ok: true;
   applied: number;
@@ -159,6 +166,7 @@ export interface LemmaLifePlugin {
   >;
   setSecureWindow(options: {enabled: boolean}): Promise<{ok: boolean}>;
   confirmAppLock(): Promise<{authenticated: boolean}>;
+  rulesGet(): Promise<NativeRulesGetResult>;
   rulesSet(options: {changes: NativeRuleChange[]}): Promise<NativeRulesSetResult>;
 }
 

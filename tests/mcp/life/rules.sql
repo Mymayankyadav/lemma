@@ -123,5 +123,27 @@ reset role;
 select life_test.ok(lemma_life.rule_choice(owner,'site','https://catalogue.invalid','navigate',null)->>'decision' = 'allow'
   and lemma_life.rule_choice(owner,'site','https://catalogue.invalid','navigate',other_session)->>'decision' = 'blocked',
   'a base session-only block stays in the matching session') from rule_session_fixture;
+
+insert into public.life_sites(user_id,origin,label)
+  select owner,'https://new-site.invalid','New site' from rule_session_fixture;
+set local role authenticated;
+select life_test.claim('security-fixture');
+select public.life_site_rules_snapshot(owner)->>'revision' as unset_revision from rule_session_fixture \gset
+select life_test.ok((select choice->'decision' = 'null'::jsonb
+  from jsonb_array_elements(public.life_site_rules_snapshot(f.owner)->'targets') target
+  cross join lateral jsonb_array_elements(target->'permanent') choice
+  where target->>'target' = 'https://new-site.invalid' and choice->>'action' = 'read'),
+  'the snapshot distinguishes an unset rule from a saved Block') from rule_session_fixture f;
+select life_test.ok(public.life_site_rule_tighten(owner,jsonb_build_object(
+  'targetKind','site','target','https://new-site.invalid','action','read','scope','permanent',
+  'revision',:'unset_revision','sessionId',null::uuid,'decision','ask-every-time')) @> '{"applied":false,"unsigned":true}',
+  'an unset default cannot be loosened unsigned') from rule_session_fixture;
+select life_test.ok(public.life_site_rule_tighten(owner,jsonb_build_object(
+  'targetKind','site','target','https://new-site.invalid','action','read','scope','permanent',
+  'revision',:'unset_revision','sessionId',null::uuid,'decision','blocked')) @> '{"applied":true,"unsigned":true}',
+  'web can save an explicit unsigned Block for a new site') from rule_session_fixture;
+reset role;
+select life_test.ok(lemma_life.rule_choice(owner,'site','https://new-site.invalid','read',null) @>
+  '{"decision":"blocked","unsigned":true}', 'the explicit Block persists') from rule_session_fixture;
 rollback;
-\echo OS-L19 session rule revision and phone binding passed
+\echo OS-L19 session rule revision, phone binding and unset defaults passed

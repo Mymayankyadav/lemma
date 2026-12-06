@@ -1,7 +1,9 @@
-import {deepEqual, equal} from 'node:assert/strict';
+import {deepEqual, equal, rejects} from 'node:assert/strict';
 import {createHash, ECDH, generateKeyPairSync, sign} from 'node:crypto';
 import {test} from 'node:test';
+import {authGeneration, publishAuth} from '../../../src/data/authBoundary.ts';
 import {browserSafetyActions, browserSafetyTarget, decisionsFor, loosens} from '../../../src/features/security/rules/model.ts';
+import {saveSignedRule} from '../../../src/features/security/rules/save.ts';
 import {verifyRuleEdit} from '../../../src/features/security/rules/signature.ts';
 
 const ownerId = '10000000-0000-4000-8000-000000000001';
@@ -20,10 +22,10 @@ const enrolled = {
 const site = {targetKind: 'site', target: 'https://catalogue.invalid', scope: 'permanent', decision: 'passkey', revision, sessionId: null};
 const risky = ['order', 'send', 'account.create', 'account.change', 'delete', ...Object.values(browserSafetyActions)];
 
-function authorize(change) {
+function authorize(change, issued = now) {
   const statement = ['org.lemma.browser.rules/policy-edit/v1', enrolled.keyId, ownerId, phoneId, revision,
     defaultsRevision, change.targetKind, change.target, change.action, change.scope, enrolled.priorDecision,
-    change.decision, now, now + 90, ''].join('\n');
+    change.decision, issued, issued + 90, ''].join('\n');
   return {statement, signature: sign('sha256', Buffer.from(statement, 'ascii'), privateKey).toString('base64')};
 }
 
@@ -63,4 +65,39 @@ test('the reserved global rules target accepts only permanent secure-fill change
   ]) equal(await verifyRuleEdit(authorize(change), change, enrolled, now), false);
   const tampered = {...toggle, action: browserSafetyActions.passwordFill};
   equal(await verifyRuleEdit(authorize(toggle), tampered, enrolled, now), false);
+});
+
+test('a Browser safety switch retries the exact phone proof and recognizes it after a lost response', async () => {
+  const change = {...site, action: browserSafetyActions.smsCodes, targetKind: 'group', target: browserSafetyTarget};
+  const proof = authorize(change, Math.floor(Date.now() / 1000));
+  const uploaded = [];
+  let signed = 0;
+  const snapshot = {
+    revision, defaultsRevision, sessionId: null, sessionRevision: null, targets: [],
+    browserSafety: {smsCodes: false, passwordFill: true},
+  };
+  publishAuth({id: ownerId});
+  try {
+    const request = {
+      owner: ownerId, generation: authGeneration(), change,
+      authorize: async () => { signed++; return proof; },
+      async upload(pending) {
+        uploaded.push(pending);
+        if (uploaded.length === 2) {
+          snapshot.revision = 'c'.repeat(64);
+          snapshot.browserSafety.smsCodes = true;
+          snapshot.browserSafetyRules = [{action: change.action, decision: 'passkey', unsigned: false,
+            policyEdit: {statement: proof.statement, signatureBase64: proof.signature}}];
+        }
+        return false;
+      },
+      refresh: async () => snapshot,
+    };
+    await rejects(saveSignedRule(request), /could not be verified/);
+    await saveSignedRule(request);
+    equal(signed, 1);
+    deepEqual(uploaded, [proof, proof]);
+  } finally {
+    publishAuth(null);
+  }
 });

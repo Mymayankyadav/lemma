@@ -379,6 +379,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
       and c.status = 'done' and r.result_sha256 is not null
     where (b.user_id,b.request_key) = (p_owner,p_request_key) and p.enabled
       and b.released_at is null and c.status in ('queued','claimed','done') and s.ended_at is null
+      and (s.state not in ('paused','handed_over') or (c.kind = 'act' and c.status in ('claimed','done')))
       and (r.command_id is not null or c.expires_at > statement_timestamp())
   ),'{"state":"closed"}'::jsonb)
 $$;
@@ -426,7 +427,10 @@ begin
   if grant_id is null then outcome := 'expired';
   elsif p_valid is distinct from true then outcome := 'refused';
   elsif session.id is null then outcome := 'expired';
-  elsif session.state in ('paused','handed_over') then outcome := session.state;
+  -- A verified act completion carries step outcomes only. Keep checking its
+  -- attachment and signed result during a pause or handover.
+  elsif session.state in ('paused','handed_over') and (call.operation <> 'act' or p_completed_at is null)
+    then outcome := session.state;
   elsif call.operation = 'history' and not session.allow_history then outcome := 'denied';
   elsif not exists (select 1 from lemma_life.browser_attachment_versions v
     where (v.user_id,v.session_id,v.version) = (p_owner,call.session_id,call.attachment_version)) then outcome := 'expired';
@@ -440,7 +444,8 @@ begin
       and r.result_sha256 is not null
       and r.completed_at between c.issued_at and c.expires_at
       and date_trunc('second',r.completed_at) = p_completed_at;
-    if not found then outcome := 'expired';
+    if not found then
+      outcome := case when session.state in ('paused','handed_over') then session.state else 'expired' end;
     elsif device_result.outcome = 'done' and call.operation = 'attach' then
       if device_result.payload->>'session_id' is distinct from call.session_id::text then outcome := 'refused';
       elsif exists (select 1 from public.life_browser_sessions s where (s.user_id,s.id) = (p_owner,call.session_id)

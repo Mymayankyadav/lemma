@@ -17,7 +17,7 @@ export type RulesAuthority = {
   publicKey: string;
   policyRevision: string;
   defaultsRevision: string;
-  priorDecision: RuleDecision;
+  priorDecision: RuleDecision | null;
 };
 
 function decode(value: string): Uint8Array<ArrayBuffer> | null {
@@ -82,7 +82,8 @@ export async function verifyRuleEdit(proof: RuleProof, change: RuleChange, autho
   if (target === browserSafetyTarget && (kind !== 'group' || scope !== 'permanent' || !isBrowserSafetyAction(change.action))) return false;
   if (key !== authority.keyId || owner !== authority.ownerId || phone !== authority.phoneId ||
       revision !== authority.policyRevision || revision !== change.revision || defaults !== authority.defaultsRevision ||
-      previous !== authority.priorDecision || requested !== change.decision || !choices.includes(requested as RuleDecision) ||
+      (authority.priorDecision !== null && previous !== authority.priorDecision) ||
+      requested !== change.decision || !choices.includes(requested as RuleDecision) ||
       !choices.includes(previous as RuleDecision) || !loosens(previous as RuleDecision, requested as RuleDecision)) return false;
   const from = Number(issued), until = Number(expires);
   if (from > now || now >= until || until - from > 300) return false;

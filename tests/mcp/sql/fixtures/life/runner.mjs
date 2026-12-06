@@ -75,7 +75,7 @@ async function runFixtures(container, extraFixtures, verify) {
     docker('cp',view,`${container}:${directory}/tests/mcp/sql/fixtures/life/original-inbox-view.sql`);
     const output = psql('-d',database,...fixtures.flatMap(file => ['-f',`${directory}/${file}`]));
     for (const line of output.split('\n').filter(line => line.startsWith('OS-L'))) console.log(line);
-    await verify?.(statement => psql('-d',database,'-Aqt','-c',statement));
+    await verify?.(statement => psql('-d',database,'-Aqt','-c',statement),{container,database});
   } finally {
     try {
       psql('-d','postgres','-c',`drop database if exists ${database} with (force)`);
