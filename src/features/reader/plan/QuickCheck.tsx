@@ -10,12 +10,13 @@ type Props = {
   onSave: (questionId: string, answer: CheckAnswer) => Promise<void>;
   paragraphLink: (question: ReaderQuestion) => string | null;
   pendingAnswer?: (questionId: string) => {answer: CheckAnswer; retry: () => Promise<void>} | undefined;
+  refreshing?: boolean;
 };
 
-type QuestionProps = Pick<Props, 'onSave' | 'paragraphLink' | 'pendingAnswer'> & {question: ReaderQuestion; saved?: ReaderCheckAnswer};
+type QuestionProps = Pick<Props, 'onSave' | 'paragraphLink' | 'pendingAnswer' | 'refreshing'> & {question: ReaderQuestion; saved?: ReaderCheckAnswer};
 type FailedSave = {answer: CheckAnswer; message: string; mustRetry: boolean; retry?: () => Promise<void>};
 
-function Question({question, saved, onSave, paragraphLink, pendingAnswer}: QuestionProps) {
+function Question({question, saved, onSave, paragraphLink, pendingAnswer, refreshing}: QuestionProps) {
   const name = useId();
   const [recovery] = useState(() => pendingAnswer?.(question.id));
   const [draft, setDraft] = useState<CheckAnswer | null>(recovery?.answer ?? null);
@@ -28,7 +29,7 @@ function Question({question, saved, onSave, paragraphLink, pendingAnswer}: Quest
   const answer = draft ?? saved?.answer ?? (several ? [] : '');
   const selected = Array.isArray(answer) ? answer : [];
   const canSubmit = failed !== null || ((draft !== null || !saved) && canSaveCheckAnswer(question, answer));
-  const correct = saved && draft === null ? isCheckAnswerCorrect(question, saved.answer) : undefined;
+  const correct = !refreshing && saved && draft === null ? isCheckAnswerCorrect(question, saved.answer) : undefined;
   const link = correct === false ? paragraphLink(question) : null;
 
   function update(value: CheckAnswer) {
@@ -47,7 +48,7 @@ function Question({question, saved, onSave, paragraphLink, pendingAnswer}: Quest
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSubmit || saving) return;
+    if (!canSubmit || saving || refreshing) return;
     const submitted = failed?.answer ?? answer;
     setSaving(true);
     try {
@@ -74,7 +75,7 @@ function Question({question, saved, onSave, paragraphLink, pendingAnswer}: Quest
   }
 
   return <form onSubmit={submit} className="reader-plan-question">
-    <fieldset disabled={saving}>
+    <fieldset disabled={saving || refreshing}>
       <legend>{question.prompt}</legend>
       {question.kind === 'short'
         ? <input className="reader-plan-answer" type="text" aria-label="Short answer" disabled={failed?.mustRetry}
@@ -99,12 +100,13 @@ function Question({question, saved, onSave, paragraphLink, pendingAnswer}: Quest
   </form>;
 }
 
-export function QuickCheck({check, answers, onSave, paragraphLink, pendingAnswer}: Props) {
+export function QuickCheck({check, answers, onSave, paragraphLink, pendingAnswer, refreshing}: Props) {
   const heading = useId();
   const saved = new Map(answers.filter(answer => answer.check_id === check.id).map(answer => [answer.question_id, answer]));
   return <section className="reader-plan-check" aria-labelledby={heading}>
     <h2 id={heading}>Quick check</h2>
+    {refreshing && <p role="status">Refreshing saved answers…</p>}
     {check.questions.map(question => <Question key={JSON.stringify([check.id, question.id])} question={question}
-      saved={saved.get(question.id)} onSave={onSave} paragraphLink={paragraphLink} pendingAnswer={pendingAnswer}/>)}
+      saved={saved.get(question.id)} onSave={onSave} paragraphLink={paragraphLink} pendingAnswer={pendingAnswer} refreshing={refreshing}/>)}
   </section>;
 }

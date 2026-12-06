@@ -10,6 +10,7 @@ import {type ReadingLayer, type ReadingProgress} from '../shared/readingModel';
 import {countSectionTheorems, planLayerSections, type PlanSection} from './planner';
 import {createPlanCommands, type PlanIdentity} from './planCommands';
 import {examSectionIds} from './examSections';
+import {planChecksMissing} from './quickCheckModel';
 
 export type CrashPlanExam = {id: string; title: string; startsAt: string | null; sectionIds: string[]};
 
@@ -52,7 +53,7 @@ export async function loadCrashPlanData(book: LiveReadingBook) {
   const metadata = await reader.readBook(book.id);
   identity.verify();
   if (!metadata) throw new Error('This book is no longer available.');
-  const [rows, plans, checks, progress, exams] = await Promise.all([
+  const [rows, plans, initialChecks, progress, exams] = await Promise.all([
     all(identity, request => reader.listSections(book.id, request)),
     all(identity, request => reader.listPlans(book.id, request)),
     all(identity, request => reader.listChecks(book.id, request)),
@@ -60,6 +61,9 @@ export async function loadCrashPlanData(book: LiveReadingBook) {
     getExamApi().read(metadata.project_id, book.source.projects?.slug ?? ''),
   ]);
   identity.verify();
+  // A check can be attached between the independent plan and check reads.
+  const checks = planChecksMissing(plans, initialChecks)
+    ? await all(identity, request => reader.listChecks(book.id, request)) : initialChecks;
   const byId = new Map(rows.map(row => [row.id, row]));
   const sections: PlanSection[] = book.sections.filter(section => byId.has(section.id)).map(section => ({
     ...section, minutes: byId.get(section.id)!.minutes,

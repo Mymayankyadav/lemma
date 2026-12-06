@@ -201,7 +201,8 @@ test('reflects a reading save that finishes after the plan has already reopened'
   await expect.poll(() => fixture.plans.get(planId)?.blocks[0].state).toBe('done');
 });
 
-test('replaying an old answer receipt preserves the newer answer and does not finish its block', async ({context}) => {
+for (const refresh of ['immediate', 'remount'] as const) {
+test(`replaying an old answer receipt preserves the newer answer after ${refresh} retry`, async ({context}) => {
   const fixture = await crashPlanFixture({failAnswerResponseFor: 'loop'});
   const page = await newReaderPage(context, fixture);
   const started = testTime();
@@ -225,12 +226,14 @@ test('replaying an old answer receipt preserves the newer answer and does not fi
   const committed = fixture.answers.get(key)!;
   // A second device saves a later, wrong answer while the first device still awaits its old receipt.
   fixture.answers.set(key, {...committed, answer: 'One', version: committed.version + 1000});
-  await page.getByRole('link', {name: 'Back to reading'}).click();
-  await page.clock.setFixedTime(started + 31_000);
-  const refreshed = page.waitForResponse(response => response.request().method() === 'GET' &&
-    new URL(response.url()).pathname.endsWith('/reader_check_answers'));
-  await page.getByRole('link', {name: 'Crash plan'}).click();
-  expect(await (await refreshed).json()).toContainEqual(expect.objectContaining({question_id: 'loop', answer: 'One'}));
+  if (refresh === 'remount') {
+    await page.getByRole('link', {name: 'Back to reading'}).click();
+    await page.clock.setFixedTime(started + 31_000);
+    const refreshed = page.waitForResponse(response => response.request().method() === 'GET' &&
+      new URL(response.url()).pathname.endsWith('/reader_check_answers'));
+    await page.getByRole('link', {name: 'Crash plan'}).click();
+    expect(await (await refreshed).json()).toContainEqual(expect.objectContaining({question_id: 'loop', answer: 'One'}));
+  }
   await one.getByRole('button', {name: 'Retry answer'}).click();
   await expect(one.getByRole('radio', {name: 'One', exact: true})).toBeChecked();
   await expect(page.getByText('Incorrect.', {exact: true})).toBeVisible();
@@ -241,6 +244,7 @@ test('replaying an old answer receipt preserves the newer answer and does not fi
   expect([...fixture.progress.values()].some(row => row.status === 'done')).toBe(false);
   expect([...fixture.plans.values()][0].blocks.find(block => block.section_ids.includes(fixture.winding.id))?.state).toBe('doing');
 });
+}
 
 test('a refined theorem block opens its available layer and replans using that layer time', async ({context}) => {
   const fixture = await crashPlanFixture();
@@ -262,4 +266,20 @@ test('a refined theorem block opens its available layer and replans using that l
   await page.getByRole('button', {name: 'Replan'}).click();
   await expect(block).toContainText('Skipped');
   await expect.poll(() => fixture.plans.get(planId)?.blocks[0].state).toBe('skipped');
+});
+
+test('a check attached between snapshot reads cannot be bypassed as an unchecked block', async ({context}) => {
+  const fixture = await crashPlanFixture({emptyAttachedCheckReads: 2});
+  const page = await newReaderPage(context, fixture);
+  await page.goto(readerUrl(fixture.ids.latex, fixture.winding.id, '?plan=1'));
+  await page.getByLabel('Link to exam').selectOption(fixture.exam.id);
+  await page.getByRole('button', {name: 'Build plan'}).click();
+  await expect(page.getByText('This block’s quick check is still loading.', {exact: false})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Finish block', exact: true})).toHaveCount(0);
+  await expect(page.getByText('No quick check for this block.')).toHaveCount(0);
+  expect([...fixture.progress.values()].some(row => row.status === 'done')).toBe(false);
+  await page.getByRole('button', {name: 'Refresh check'}).click();
+  await expect(page.getByRole('group', {name: checkPrompts.one})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Finish block', exact: true})).toHaveCount(0);
+  expect([...fixture.plans.values()][0].blocks[0].state).toBe('doing');
 });

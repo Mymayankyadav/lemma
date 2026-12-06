@@ -22,7 +22,8 @@ const {buildPlanBlocks, replanBlocks, planBudget, planReadingLayer, planLayerSec
 const {createPlanCommands} = await import('../../src/features/reader/plan/planCommands.ts');
 const {LemmaError} = await import('../../src/data/api.ts');
 const {examSectionIds} = await import('../../src/features/reader/plan/examSections.ts');
-const {cacheCheckAnswer, canSaveCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks} =
+const {blockHasQuickCheck, cacheCheckAnswer, canSaveCheckAnswer, checkForPlanBlock, isCheckAnswerCorrect,
+  isQuickCheckComplete, makeCheckParagraphLinks, planChecksMissing} =
   await import('../../src/features/reader/plan/quickCheckModel.ts');
 const {DocumentBuilder} = await import('../../src/reader/doc/document.ts');
 const {buildMarkdown} = await import('../../src/reader/doc/markdown.ts');
@@ -455,4 +456,28 @@ test('a recovered answer retains its operation after settlement and cannot overw
   assert.equal(stored.answer, 'B');
   assert.equal(stored.version, 3);
   assert.equal(cacheCheckAnswer(current, replay), current);
+});
+
+test('a historical correct receipt cannot complete a check until authoritative answers have refreshed', () => {
+  const check = {id: id(500), source_id: id(90), plan_id: id(99), block_id: id(1), section_id: null, version: 1,
+    questions: [question('mcq', 'B')]};
+  const historical = {id: id(700), source_id: id(90), check_id: id(500), question_id: 'q1', answer: 'B', version: 7};
+  assert.equal(isQuickCheckComplete(check, [historical], true), false);
+  assert.equal(isQuickCheckComplete(check, [{...historical, answer: 'A', version: 8}], false), false);
+  assert.equal(isQuickCheckComplete(check, [], false), false); // The answer was undone.
+  assert.equal(isQuickCheckComplete(check, [{...historical, version: 9}], false), true);
+});
+
+test('a known check reference cannot be treated as unchecked when its snapshot row is missing', () => {
+  const block = {id: id(1), title: 'Study', section_ids: [id(1)], minutes: 10, state: 'doing', check_id: id(500)};
+  const saved = plan([block]);
+  const stale = {id: id(501), source_id: id(90), plan_id: saved.id, block_id: block.id, section_id: null,
+    version: 1, questions: [question('mcq', 'B')]};
+  assert.equal(blockHasQuickCheck(block, [], saved.id), true);
+  assert.equal(checkForPlanBlock(block, [stale], saved.id), undefined);
+  assert.equal(planChecksMissing([saved], [stale]), true);
+  const attached = {...stale, id: id(500), version: 2};
+  assert.equal(checkForPlanBlock(block, [stale, attached], saved.id), attached);
+  assert.equal(planChecksMissing([saved], [attached]), false);
+  assert.equal(blockHasQuickCheck({...block, check_id: null}, [], saved.id), false);
 });

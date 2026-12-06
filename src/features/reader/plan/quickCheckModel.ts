@@ -1,4 +1,4 @@
-import type {ReaderCheckAnswer, ReaderQuestion, ReaderQuoteAnchor} from '../../../data/reader';
+import type {ReaderCheck, ReaderCheckAnswer, ReaderPlan, ReaderPlanBlock, ReaderQuestion, ReaderQuoteAnchor} from '../../../data/reader';
 import type {ReaderBlock} from '../../../reader/doc';
 import {DocumentBuilder, plainText} from '../../../reader/doc/document';
 import {buildMarkdown} from '../../../reader/doc/markdown';
@@ -6,6 +6,19 @@ import {matchingQuoteOffsets} from '../shared/readingContent';
 import {sectionPath, type ReadingLayer} from '../shared/readingModel';
 
 export type CheckAnswer = ReaderCheckAnswer['answer'];
+
+export function checkForPlanBlock(block: ReaderPlanBlock, checks: readonly ReaderCheck[], planId: string) {
+  return checks.find(check => check.plan_id === planId && check.block_id === block.id &&
+    (!block.check_id || check.id === block.check_id));
+}
+
+export function blockHasQuickCheck(block: ReaderPlanBlock, checks: readonly ReaderCheck[], planId: string) {
+  return !!block.check_id || !!checkForPlanBlock(block, checks, planId);
+}
+
+export function planChecksMissing(plans: readonly ReaderPlan[], checks: readonly ReaderCheck[]) {
+  return plans.some(plan => plan.blocks.some(block => block.check_id && !checkForPlanBlock(block, checks, plan.id)));
+}
 
 export function cacheCheckAnswer(previous: ReaderCheckAnswer[] | undefined, saved: ReaderCheckAnswer): ReaderCheckAnswer[] {
   const sameQuestion = (row: ReaderCheckAnswer) => row.source_id === saved.source_id &&
@@ -33,6 +46,12 @@ export function isCheckAnswerCorrect(question: ReaderQuestion, answer: CheckAnsw
   }
   if (typeof answer !== 'string') return false;
   return question.kind === 'short' ? normalized(answer) === normalized(question.answer) : answer === question.answer;
+}
+
+export function isQuickCheckComplete(check: ReaderCheck | undefined, answers: readonly ReaderCheckAnswer[] | undefined, refreshing: boolean) {
+  return !!check && !!answers && !refreshing && check.questions.length > 0 && check.questions.every(question => answers.some(row =>
+    row.source_id === check.source_id && row.check_id === check.id && row.question_id === question.id &&
+    isCheckAnswerCorrect(question, row.answer)));
 }
 
 type CheckSection = {sectionId: string; blocks: readonly ReaderBlock[]; layer?: ReadingLayer};

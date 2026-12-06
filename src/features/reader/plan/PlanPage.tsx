@@ -15,7 +15,7 @@ import {
 } from './planData';
 import {isUncertainPlanSave, PlanSaveConflictError} from './planCommands';
 import {QuickCheck} from './QuickCheck';
-import {cacheCheckAnswer, isCheckAnswerCorrect, makeCheckParagraphLinks} from './quickCheckModel';
+import {blockHasQuickCheck, cacheCheckAnswer, checkForPlanBlock, isQuickCheckComplete, makeCheckParagraphLinks} from './quickCheckModel';
 import './plan.css';
 
 type CrashPlanData = Awaited<ReturnType<typeof loadCrashPlanData>>;
@@ -165,6 +165,7 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
   }, [book.progress, dataKey, queryClient]);
   const [now, setNow] = useState(Date.now);
   const [creating, setCreating] = useState(false);
+  const [answerWrites, setAnswerWrites] = useState(0);
   const [selection, setSelection] = useState<{planId: string; blockId: string} | null>(null);
   const [recovery] = useState(() => pendingCrashPlanSave(book.id));
   const [notice, setNotice] = useState(recovery ? 'An earlier save still needs confirmation. Retry it to continue.' : '');
@@ -255,10 +256,11 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
 
   const current = currentPlanBlock(blocks);
   const selected = (selection && selection.planId === plan?.id && blocks.find(block => block.id === selection.blockId)) || current;
-  const check = selected && data?.checks.find(row => row.plan_id === plan?.id && row.block_id === selected.id);
+  const check = selected && plan && data ? checkForPlanBlock(selected, data.checks, plan.id) : undefined;
   const sections = useMemo(() => new Map(data?.sections.map(section => [section.id, section])), [data?.sections]);
   const answerKey = ['reader-crash-plan-answers', owner, book.id, check?.id] as const;
   const answers = useQuery({queryKey: answerKey, enabled: !!check && !creating,
+    staleTime: 0, refetchOnMount: 'always',
     queryFn: () => loadCrashPlanAnswers(book.id, check!.id)});
   const paragraphs = useQuery({
     queryKey: [...dataKey, 'check-paragraphs', selected?.section_ids], enabled: !!check && !creating,
@@ -277,11 +279,11 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
     },
   });
 
-  const isAnswered = !!check && !!answers.data && check.questions.every(question => answers.data?.some(row =>
-    row.question_id === question.id && isCheckAnswerCorrect(question, row.answer)));
+  const isAnswered = isQuickCheckComplete(check, answers.data, answerWrites > 0 || answers.isFetching || answers.isError);
 
   const finish = useCallback((block: ReaderPlanBlock, keepCheck = false) => {
     if (!plan || block.state === 'done' || block.state === 'skipped') return;
+    if (!keepCheck && blockHasQuickCheck(block, data?.checks ?? [], plan.id)) return;
     const reading = [...new Set(block.section_ids)].map(sectionId => {
       const section = sections.get(sectionId);
       return {sectionId, layer: (section && planReadingLayer(section)?.layer) || 'original' as const};
@@ -305,7 +307,7 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
       afterSave: keepCheck ? () => setSelection({planId: plan.id, blockId: block.id}) : undefined,
       message: 'Your block could not be finished. Try again.',
     });
-  }, [blocks, book.id, bookKey, dataKey, plan, queryClient, sections, writePlan]);
+  }, [blocks, book.id, bookKey, data?.checks, dataKey, plan, queryClient, sections, writePlan]);
 
   useEffect(() => {
     if (!plan || !selected || !check || !isAnswered || creating || blocked || selected.state === 'done' || selected.state === 'skipped') return;
@@ -317,16 +319,22 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
 
   async function saveAnswer(questionId: string, answer: ReaderCheckAnswer['answer'], retry?: () => Promise<ReaderCheckAnswer>) {
     if (!check) return;
-    await queryClient.cancelQueries({queryKey: answerKey, exact: true});
-    const previous = queryClient.getQueryData<ReaderCheckAnswer[]>(answerKey)?.find(row => row.question_id === questionId);
+    setAnswerWrites(count => count + 1);
     try {
+      await queryClient.cancelQueries({queryKey: answerKey, exact: true});
+      const previous = queryClient.getQueryData<ReaderCheckAnswer[]>(answerKey)?.find(row => row.question_id === questionId);
       const saved = await (retry ? retry() : saveCrashPlanAnswer(book.id, check.id, questionId, answer, previous));
       queryClient.setQueryData<ReaderCheckAnswer[]>(answerKey, current => cacheCheckAnswer(current, saved));
+      // A replay is historical, and a later answer or Undo may already exist. Keep completion
+      // and grading paused until a fresh query replaces the receipt with authoritative rows.
+      await queryClient.invalidateQueries({queryKey: answerKey, exact: true, refetchType: 'all'});
     } catch (error) {
       if (error instanceof PlanSaveConflictError || (error instanceof LemmaError && error.code === 'conflict')) {
         await queryClient.invalidateQueries({queryKey: answerKey});
       }
       throw error;
+    } finally {
+      setAnswerWrites(count => count - 1);
     }
   }
 
@@ -390,7 +398,7 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
               <ol className="reader-plan-blocks" role="list">
                 {blocks.map(block => {
                   const active = block.id === current?.id;
-                  const hasCheck = data?.checks.some(row => row.plan_id === plan.id && row.block_id === block.id);
+                  const hasCheck = blockHasQuickCheck(block, data?.checks ?? [], plan.id);
                   return <li key={block.id} className="reader-plan-block" aria-current={active ? 'step' : undefined}>
                     <div className="reader-plan-block-heading">
                       <h3>{block.title}</h3><span>{block.minutes} min</span>
@@ -410,9 +418,10 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
             {selected && <section className="reader-plan-check-panel" aria-label="Block quick check">
               {selection?.planId === plan.id && current && selected.id !== current.id &&
                 <button type="button" className="reader-control" onClick={() => setSelection(null)}>Return to current block</button>}
-              {check ? answers.isError ? <p role="alert">Saved answers could not be opened.{' '}
+              {check ? <>{answers.isError && <p role="alert">Saved answers could not be opened.{' '}
                 <button type="button" className="reader-control" onClick={() => {void answers.refetch();}}>Try again</button>
-              </p> : answers.data ? <QuickCheck key={check.id} check={check} answers={answers.data} onSave={saveAnswer}
+              </p>}{answers.data ? <QuickCheck key={check.id} check={check} answers={answers.data} onSave={saveAnswer}
+                refreshing={answers.isFetching || answers.isError}
                 pendingAnswer={questionId => {
                   const pending = pendingCrashPlanAnswer(book.id, check.id, questionId);
                   return pending && {answer: pending.answer, retry: () => saveAnswer(questionId, pending.answer, pending.retry)};
@@ -421,8 +430,11 @@ export function PlanPage({book, owner, returnTo}: {book: LiveReadingBook; owner:
                   const link = paragraphs.data?.(question);
                   return link ? withPlan(link, plan.id) : null;
                 }}/>
-                : <p role="status">Opening quick check…</p>
-                : <p>No quick check for this block.</p>}
+                : !answers.isError && <p role="status">Opening quick check…</p>}</>
+                : selected.check_id ? <p role="status">This block’s quick check is still loading.{' '}
+                    <button type="button" className="reader-control" disabled={dataQuery.isFetching}
+                      onClick={() => {void dataQuery.refetch();}}>Refresh check</button>
+                  </p> : <p>No quick check for this block.</p>}
               {!!notice && !failedWrite && isAnswered && selected.state !== 'done' && selected.state !== 'skipped' &&
                 <button type="button" className="reader-control" disabled={blocked} onClick={() => finish(selected, true)}>Retry block completion</button>}
             </section>}

@@ -279,3 +279,35 @@ it('keeps a recovery button bound to its original command after that command set
     vi.unstubAllGlobals();
   }
 });
+
+it('pauses grading during a saved-answer refresh without discarding another question draft', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const check: ReaderCheck = {id: 'check', source_id: 'book', version: 1, section_id: null,
+    plan_id: 'plan', block_id: 'block', questions: [one, several]};
+  let answers: ReaderCheckAnswer[] = [{id: 'answer', source_id: 'book', check_id: 'check', question_id: one.id, answer: 'A', version: 1}];
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  function render(refreshing: boolean) {
+    root.render(<MemoryRouter><QuickCheck check={check} answers={answers} onSave={async () => {}}
+      paragraphLink={() => null} refreshing={refreshing}/></MemoryRouter>);
+  }
+  try {
+    await act(async () => render(false));
+    expect(host.textContent).toContain('Correct.');
+    await act(async () => host.querySelector<HTMLInputElement>('input[type="checkbox"][value="B"]')!.click());
+    await act(async () => render(true));
+    expect(host.textContent).not.toContain('Correct.');
+    expect(host.querySelectorAll('fieldset')[1].disabled).toBe(true);
+    expect(host.querySelector<HTMLInputElement>('input[type="checkbox"][value="B"]')?.checked).toBe(true);
+    answers = [{...answers[0], answer: 'B', version: 2}];
+    await act(async () => render(false));
+    expect(host.textContent).toContain('Incorrect.');
+    expect(host.querySelectorAll('fieldset')[1].disabled).toBe(false);
+    expect(host.querySelector<HTMLInputElement>('input[type="checkbox"][value="B"]')?.checked).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

@@ -15,12 +15,16 @@ function rows(route: Route, data: unknown[]) {
   return route.fulfill({json: single ? data[0] ?? null : data});
 }
 
-export async function crashPlanFixture({failCreateResponse = false, failAnswerResponseFor = ''}: {
-  failCreateResponse?: boolean; failAnswerResponseFor?: string;
+export async function crashPlanFixture({failCreateResponse = false, failAnswerResponseFor = '', emptyAttachedCheckReads = 0}: {
+  failCreateResponse?: boolean; failAnswerResponseFor?: string; emptyAttachedCheckReads?: number;
 } = {}) {
   const book = await readerFixture();
   const formula = book.sections.find(section => section.anchor === 'sec:formula')!;
-  const theorem = book.sections.find(section => section.kind === 'theorem')!;
+  // readerFixture exposes parsed section rows, while the importer can also persist typed block rows.
+  const theorem = {...book.cauchy, id: id(600), parent_id: book.cauchy.id, ord: 0, kind: 'theorem',
+    anchor: 'thm:cauchy', label: '1.1', title: 'Integrals around a small loop',
+    body: 'A holomorphic function integrates to zero around a sufficiently small closed loop.',
+    minutes: {original: 20, explained: 8, crash: 2}};
   const minutes = new Map([
     [book.winding.id, {original: 80, explained: 65, crash: 45}],
     [book.cauchy.id, {original: 35, crash: 5}],
@@ -28,7 +32,7 @@ export async function crashPlanFixture({failCreateResponse = false, failAnswerRe
     [formula.id, {original: 45}],
     [theorem.id, {original: 20, explained: 8, crash: 2}],
   ]);
-  const sections = book.sections.map(section => ({...section, minutes: minutes.get(section.id) ?? {}}));
+  const sections = [...book.sections, theorem].map(section => ({...section, minutes: minutes.get(section.id) ?? {}}));
   const plans = new Map<string, ReaderPlan>();
   const checks = new Map<string, ReaderCheck>();
   const answers = new Map<string, ReaderCheckAnswer>();
@@ -38,6 +42,7 @@ export async function crashPlanFixture({failCreateResponse = false, failAnswerRe
   let nextVersion = 10;
   let missingReply = failCreateResponse;
   let missingAnswerReply = failAnswerResponseFor;
+  let missingChecks = emptyAttachedCheckReads;
   const quote = {exact: crashParagraph, prefix: '', suffix: ''};
   const exam = {id: id(1), title: 'Complex Analysis final', status: 'planned', starts_at: '2027-02-01T10:00:00.000Z',
     blueprint: [{key: 'winding', section: 'sec:winding', title: 'The winding number', marks: 10}]};
@@ -128,12 +133,18 @@ export async function crashPlanFixture({failCreateResponse = false, failAnswerRe
         }
       }
       if (resource === 'reader_plans') return rows(route, [...plans.values()].filter(plan => plan.source_id === source));
-      if (resource === 'reader_checks') return rows(route, [...checks.values()].filter(check => check.source_id === source));
+      if (resource === 'reader_checks') {
+        if (checks.size && missingChecks > 0) {
+          missingChecks--;
+          return rows(route, []);
+        }
+        return rows(route, [...checks.values()].filter(check => check.source_id === source));
+      }
       if (resource === 'reader_check_answers') return rows(route, [...answers.values()].filter(answer => answer.check_id === eq('check_id')));
       if (resource === 'exam_sittings') return rows(route, [exam]);
       return route.fallback();
     });
   }
 
-  return {...book, formula, theorem, exam, plans, answers, writes, layerReads, install};
+  return {...book, sections, formula, theorem, exam, plans, answers, writes, layerReads, install};
 }
