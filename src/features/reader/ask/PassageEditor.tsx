@@ -1,20 +1,21 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { useCreateNote } from '../../../data/hooks';
+import { useQueryClient } from '@tanstack/react-query';
 import { QUESTION_LIMIT, type Passage } from './model';
 import { savePassageMark } from './passageMarks';
+import { savePassageCard } from './savePassageCard';
 
 export type EditPassage = { passage: Passage; kind: 'note' | 'card'; question?: string; answer?: string };
 
-export default function PassageEditor({ edit, book, projectSlug, onSave }: {
-  edit: EditPassage; book: string; projectSlug?: string; onSave: (message: string) => void;
+export default function PassageEditor({ edit, owner, book, projectSlug, onSave }: {
+  edit: EditPassage; owner: string; book: string; projectSlug?: string; onSave: (message: string) => void;
 }) {
   const [front, setFront] = useState(edit.question ?? '');
-  const [back, setBack] = useState(edit.answer ?? (edit.kind === 'card' ? edit.passage.anchor.exact : ''));
+  const [back, setBack] = useState(edit.answer ?? (edit.kind === 'card' ? edit.passage.text ?? edit.passage.anchor.exact : ''));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
   const pending = useRef<{ note: string; operationId: string } | null>(null);
-  const createCard = useCreateNote();
+  const client = useQueryClient();
   const note = edit.kind === 'note';
   const oversized = note && Array.from(back.trim()).length > QUESTION_LIMIT;
 
@@ -32,7 +33,9 @@ export default function PassageEditor({ edit, book, projectSlug, onSave }: {
         await savePassageMark(book, edit.passage, operationId, value);
         onSave('Note saved to this passage.');
       } else {
-        await createCard.mutateAsync({ projectSlug: projectSlug!, front: front.trim(), back: back.trim(), type: 'basic', kind: 'other' });
+        await savePassageCard(owner, { projectSlug: projectSlug!, front: front.trim(), back: back.trim(), type: 'basic', kind: 'other' });
+        void Promise.all(['card', 'cards', 'decks', 'home', 'projects', 'project']
+          .map(name => client.invalidateQueries({ queryKey: [name] })));
         onSave('Card added to your Path.');
       }
     } catch {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { quotedRange, selectedPassage } from '../../../src/features/reader/ask/anchors';
+import { passageKey } from '../../../src/features/reader/ask/model';
 
 function mount(layer = 'explained', html = '<p>🌱 First uses <em>the same quote</em>.</p><p>Second uses <b>the same quote</b> again.</p>') {
   const pane = document.createElement('article');
@@ -35,7 +36,7 @@ describe('passage anchors', () => {
     expect(quotedRange(pane, capture.anchor)).toBeNull();
   });
 
-  it('limits the stored quote and context by Unicode characters', () => {
+  it('bounds the quote and context while keeping the full selection and its Unicode endpoint', () => {
     const before = 'p'.repeat(75), excerpt = '🌱'.repeat(550);
     const { pane, root } = mount('crash', `<p>${before} ${excerpt} after</p>`);
     const node = pane.querySelector('p')!.firstChild!;
@@ -45,8 +46,13 @@ describe('passage anchors', () => {
     const capture = selectedPassage(root, range, 'section')!;
     expect(capture.text).toBe(excerpt);
     expect(capture.anchor).toEqual({
-      exact: '🌱'.repeat(500), prefix: 'p'.repeat(63), suffix: '🌱'.repeat(50) + ' after', start: 76, end: 576,
+      exact: '🌱'.repeat(500), prefix: 'p'.repeat(63), suffix: '🌱'.repeat(50) + ' after', start: 76, end: 626,
     });
+    expect(quotedRange(pane, capture.anchor)?.toString()).toBe(excerpt);
+    range.setEnd(node, before.length + 1 + excerpt.length - 20);
+    const shorter = selectedPassage(root, range, 'section')!;
+    expect(shorter.anchor.exact).toBe(capture.anchor.exact);
+    expect(passageKey(shorter)).not.toBe(passageKey(capture));
   });
 
   it('anchors a selection of only the visible KaTeX glyphs to the source formula', () => {

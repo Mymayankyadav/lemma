@@ -349,7 +349,8 @@ export default function ReadingView(props: Props) {
           <p className="reader-support">{{search: 'Book search is coming soon.', bookmark: 'Reader bookmarks are coming soon.'}[sheet]}</p>}
     </ReaderDialog>}
     {editor && <ReaderDialog title={editor.kind === 'note' ? 'Note on this passage' : 'Make a card'} onClose={() => setEditor(null)}>
-      <PassageEditor edit={editor} book={book.id} projectSlug={projectSlug} onSave={message => { setEditor(null); setPassageStatus(message); }}/>
+      <PassageEditor edit={editor} owner={owner} book={book.id} projectSlug={projectSlug}
+        onSave={message => { setEditor(null); setPassageStatus(message); }}/>
     </ReaderDialog>}
     {sheet !== 'original' && selectionActions}
   </div>;

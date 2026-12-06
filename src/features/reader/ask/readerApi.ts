@@ -129,7 +129,7 @@ export async function readPreparation(owner: string, book: string, signal: Abort
   const sections: PreparationSection[] = [], layers: PreparationLayer[] = [];
   let moreSections = true, moreLayers = true;
   for (let offset = 0; moreSections || moreLayers; offset += page) {
-    const [s, l] = await Promise.all([
+    const [s, l]: [PreparationSection[], PreparationLayer[]] = await Promise.all([
       moreSections ? db.from('reader_sections').select('id,parent_id,kind').eq('user_id', owner).eq('source_id', book)
         .eq('active', true).order('ord').order('id').range(offset, offset + page - 1).abortSignal(signal)
         .then(data<PreparationSection[]>) : [],

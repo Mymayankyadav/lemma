@@ -28,6 +28,7 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
   const reply = db.prepare(writeReply);
   const writeLayer = db.prepare('insert or replace into reader_layers (section_id, layer, body) values (?, ?, ?)');
   const selectLayers = db.prepare('select * from reader_layers where ? is null or section_id = ?');
+  const removeCrash = db.prepare("delete from reader_layers where layer = 'crash'");
   const id = '88888888-8888-4888-8888-000000000091';
   const figureId = '88888888-8888-4888-8888-000000000092';
   const checkId = '88888888-8888-4888-8888-000000000093';
@@ -46,6 +47,7 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
   let flags: Record<string, boolean> = { reader: !options.needsEnable, anotherFlag: true };
   let flagWrites = 0;
   let replaceDuringJournal = false;
+  let crashUndone = false;
   const selectedTurns = (source = book, inSection = section) => (select.all(source, inSection) as TurnRow[]).map(turnFromSql);
   function savedReply(turn: string) {
     return reply.get(answer, JSON.stringify([{ kind: 'section', section_id: citedSection }]), figureId, checkId, turn);
@@ -85,6 +87,13 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
           p_intent, new Date().toISOString());
         return route.fulfill({ json: { status: 'ok', operationId: p.operationId, changed: [{ id: p.target.id, version: 1 }] } });
       }
+      if (table === 'rpc/undo_action') {
+        const { p_no } = request.postDataJSON();
+        if (p_no !== 1 || crashUndone) return route.fulfill({ status: 409 });
+        crashUndone = true;
+        removeCrash.run();
+        return route.fulfill({ json: { undone: 1, as: 9, changes: 1 } });
+      }
       if (table === 'rpc/reader_command') {
         const { p }: { p: ReaderCommand } = request.postDataJSON();
         if (p.resource === 'reader_marks' && p.operation === 'create') {
@@ -117,7 +126,7 @@ export function fakeReaderConnector(book: string, section: string, citedSection:
         const written = selectedTurns().filter(turn => turn.state === 'answered');
         const journal = written.map((turn, i) => ({ action_no: 2 + i, table_name: 'reader_turns', op: 'update', section,
           turn_state: turn.state, page: turn.anchor.page, actions: { created_at: turn.requested_at } }));
-        const layers = written.length ? [{ action_no: 1, table_name: 'reader_layers', op: 'insert', section,
+        const layers = written.length && !crashUndone ? [{ action_no: 1, table_name: 'reader_layers', op: 'insert', section,
           handoff: id, layer: 'crash', actions: { created_at: written[0].requested_at } }] : [];
         return rows(route, [...journal, ...layers]);
       }

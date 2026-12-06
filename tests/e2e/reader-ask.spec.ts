@@ -139,11 +139,15 @@ for (const layout of layouts) test.describe(layout.name, () => {
         expect(connector.turns().some(turn => turn.anchor.page === 97)).toBe(true);
         await expect(sharing.getByText('Answer pinned to p. 97')).toHaveCount(0);
         await expect(sharing.getByRole('button', { name: 'Undo Answer pinned to p. 97' })).toHaveCount(0);
+      } else {
+        const undo = sharing.getByRole('button', { name: /Undo Crash/ });
+        await press(undo);
+        await expect(undo).toHaveCount(0);
       }
       await press(sharing.getByRole('link', { name: 'View Library progress' }));
       const preparation = page.getByRole('article', { name: 'Complex Analysis preparation' });
       await expect(preparation).toContainText('Explained · 1 of 1 chapter');
-      await expect(preparation).toContainText('Crash · 1 of 1 chapter');
+      await expect(preparation).toContainText(`Crash · ${layout.hasTouch ? 0 : 1} of 1 chapter`);
     } finally {
       await page.close();
       connector.close();
@@ -192,7 +196,7 @@ test('a beta reader can opt in to account connector access before the first hand
   try {
     await page.addInitScript(() => localStorage.setItem('lemma.v7.beta-testing', '1'));
     await page.goto(`./?demo=0&flags=v7Shell,v6Shell#/read/${fixture.ids.latex}/${fixture.winding.id}`);
-    await expect(page.locator('.reader-frame')).toHaveAttribute('data-v7-beta', '');
+    await expect(opening(page)).toBeVisible();
     await opening(page).click();
     const sharing = page.getByRole('dialog', { name: 'Read with Claude' });
     await expect(sharing.getByText('Enable Reader access for your connector')).toBeVisible();

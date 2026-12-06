@@ -58,18 +58,19 @@ export function selectedPassage(root: HTMLElement, range: Range, sectionId: stri
   }
   if (start === undefined || end === undefined) return null;
   const selected = text.slice(start, end);
-  const trimmed = selected.trimStart();
-  start += selected.length - trimmed.length;
-  const excerpt = Array.from(trimmed.trimEnd()).slice(0, QUOTE_LIMIT).join('').trimEnd();
+  start += selected.length - selected.trimStart().length;
+  const trimmed = selected.trim();
+  const selectedCharacters = Array.from(trimmed);
+  const excerpt = selectedCharacters.slice(0, QUOTE_LIMIT).join('').trimEnd();
   const exact = normaliseQuote(excerpt);
   if (!exact) return null;
-  end = start + excerpt.length;
+  const excerptEnd = start + excerpt.length;
   const before = Array.from(text.slice(0, start));
   const page = Number(pane.dataset.readerPage);
   return { sectionId, layer, text: normaliseQuote(trimmed), anchor: {
     exact, prefix: normaliseQuote(before.slice(-CONTEXT_LIMIT).join('')),
-    suffix: normaliseQuote(Array.from(text.slice(end)).slice(0, CONTEXT_LIMIT).join('')),
-    start: before.length, end: before.length + Array.from(excerpt).length,
+    suffix: normaliseQuote(Array.from(text.slice(excerptEnd)).slice(0, CONTEXT_LIMIT).join('')),
+    start: before.length, end: before.length + selectedCharacters.length,
     ...(Number.isSafeInteger(page) && page > 0 ? { page } : {}),
   } };
 }
@@ -84,15 +85,20 @@ export function quotedRange(pane: HTMLElement, anchor: ReaderQuoteAnchor): Range
   const contextMatches = (start: number, end: number) => normaliseQuote(text.slice(0, start)).endsWith(prefix) &&
     normaliseQuote(text.slice(end)).startsWith(suffix);
   const characters = Array.from(text);
+  const span = anchor.start === undefined || anchor.end === undefined ? 0 : anchor.end - anchor.start;
   let start = anchor.start === undefined ? -1 : characters.slice(0, anchor.start).join('').length;
   let end = anchor.end === undefined ? -1 : characters.slice(0, anchor.end).join('').length;
-  if (!exact || start < 0 || normaliseQuote(text.slice(start, end)) !== exact || !contextMatches(start, end)) {
-    if (!exact) return null;
+  if (!exact) return null;
+  const rawExcerpt = anchor.start === undefined ? '' : characters.slice(anchor.start, anchor.start + Math.min(QUOTE_LIMIT, span)).join('').trimEnd();
+  if (start < 0 || (anchor.end ?? 0) > characters.length || normaliseQuote(rawExcerpt) !== exact || !contextMatches(start, start + rawExcerpt.length)) {
     const escaped = exact.split(' ').map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     const matches: [number, number][] = [];
     for (const match of text.matchAll(new RegExp(escaped.join('\\s+'), 'gu'))) {
       const stop = match.index + match[0].length;
-      if (contextMatches(match.index, stop)) matches.push([match.index, stop]);
+      if (contextMatches(match.index, stop)) {
+        const restoredEnd = match.index + Array.from(text.slice(match.index)).slice(0, span).join('').length;
+        matches.push([match.index, Math.max(stop, restoredEnd)]);
+      }
       if (matches.length > 1) return null;
     }
     if (!matches.length) return null;

@@ -190,7 +190,7 @@ export async function readerFixture({localFigureAnchor = false}: {localFigureAnc
           const activeLayer = url.searchParams.get('actions.undone_by') === 'is.null' &&
             url.searchParams.get('actions.undoes') === 'is.null';
           const time = row.id === explained.id && !activeLayer ? '2026-12-07T10:00:00.000Z' : at;
-          data = [{actions: {created_at: positionHistory.get(row.id) ?? time}}];
+          data = [{row_pk: row, actions: {created_at: positionHistory.get(row.id) ?? time}}];
           break;
         }
         default:

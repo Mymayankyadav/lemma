@@ -160,9 +160,13 @@ export function useReadAlong(owner: string, book: string) {
     setError('');
     try {
       await reader.undo(action);
+      await client.cancelQueries({ queryKey: activityKey, exact: true });
+      client.setQueryData<ActivityRow[]>(activityKey, rows => rows?.filter(row => row.action_no !== action));
       await Promise.all([
         client.invalidateQueries({ queryKey: activityKey }),
         client.invalidateQueries({ queryKey: ['reader-thread', owner, book] }),
+        client.invalidateQueries({ queryKey: ['reader-book', owner, book, 'section'] }),
+        refreshClaudePreparation(client),
       ]);
     } catch {
       if (mounted.current) setError('Could not undo this write. It may have changed since Claude wrote it.');
