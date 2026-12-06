@@ -506,27 +506,21 @@ create function lemma_life.mcp_get(p_owner uuid,p_args jsonb,p_at timestamptz)
 returns jsonb language plpgsql stable set search_path = '' as $$
 declare
   item jsonb;
-  capture_body text;
+  item_body text;
   item_id uuid;
   item_kind text := pg_catalog.split_part(p_args->>'handle',':',1);
   id_text text := pg_catalog.split_part(p_args->>'handle',':',2);
 begin
   if not pg_catalog.pg_input_is_valid(id_text,'uuid') then return '{"code":"refused"}'::jsonb; end if;
   item_id := id_text::uuid;
-  select to_jsonb(i) - 'id' - 'search_text' || pg_catalog.jsonb_build_object('handle',i.kind || ':' || i.id) into item
+  select to_jsonb(i) - 'id' - 'search_text' || pg_catalog.jsonb_build_object('handle',i.kind || ':' || i.id),i.search_text
+    into item,item_body
     from lemma_life.mcp_items(p_owner,p_at) i where (i.id,i.kind) = (item_id,item_kind);
   if item is null then return '{"code":"refused"}'::jsonb; end if;
   if p_args->>'part' = 'body' then
     if item_kind = 'mail' then return '{"code":"needs_phone"}'::jsonb; end if;
-    if item_kind = 'memory' then
-      item := item || pg_catalog.jsonb_build_object('body',(
-        select left(m.body,6000) from public.memories m
-          join public.memory_categories c on (c.user_id,c.id) = (m.user_id,m.category_id) and c.chat_readable
-          where (m.user_id,m.id) = (p_owner,item_id)));
-    elsif item_kind = 'capture' then
-      select lemma_life.mcp_capture_text(p.payload) into capture_body from public.life_proposals p
-        where (p.user_id,p.id) = (p_owner,item_id);
-      if capture_body is not null then item := item || pg_catalog.jsonb_build_object('body',capture_body); end if;
+    if item_kind in ('activity','page','memory','capture') and item_body is not null then
+      item := item || pg_catalog.jsonb_build_object('body',item_body);
     elsif item_kind = 'collection' then
       item := item || pg_catalog.jsonb_build_object('rows',coalesce((
         select jsonb_agg(to_jsonb(r) - 'user_id' - 'collection_id' order by r.position)
@@ -589,8 +583,10 @@ begin
   if day not between date '0001-01-01' and date '9999-12-31' then
     return '{"code":"refused"}'::jsonb;
   end if;
-  day_start := day::timestamp at time zone zone_name;
-  day_end := (day + 1)::timestamp at time zone zone_name;
+  -- Bound candidate times in UTC, then compare their actual local dates.
+  -- Converting midnight to an instant can discard the first midnight in a fold.
+  day_start := (day - 1)::timestamp at time zone 'UTC';
+  day_end := (day + 2)::timestamp at time zone 'UTC';
   for section in select pg_catalog.jsonb_array_elements_text(wanted)
   loop
     case section
@@ -601,7 +597,10 @@ begin
         select coalesce(jsonb_agg(to_jsonb(b) order by b.starts_at,b.title),'[]'::jsonb) into items
         from (select left(title,120) as title,starts_at,ends_at,kind from public.calendar_blocks
           where user_id = owner_id and status <> 'cancelled' and starts_at < day_end
-            and ends_at > day_start and not lemma_life.mcp_sensitive_text(title)
+            and ends_at > day_start and (starts_at at time zone zone_name)::date <= day
+            -- Calendar blocks have an exclusive end, including at either midnight in a fold.
+            and ((ends_at - interval '1 microsecond') at time zone zone_name)::date >= day
+            and not lemma_life.mcp_sensitive_text(title)
           order by starts_at,id limit 10) b;
       when 'money' then
         items := '{"status":"denied"}'::jsonb;
@@ -609,7 +608,7 @@ begin
         select coalesce(jsonb_agg(to_jsonb(i) - 'id' - 'category' order by i.at desc,i.id),'[]'::jsonb) into items
         from (select kind,id,title,snippet,at,category,sensitivity,source from lemma_life.mcp_items(owner_id,p_at)
           where kind = (case when section = 'today' then 'activity' else section end)
-            and (section = 'memory' or (at >= day_start and at < day_end))
+            and (section = 'memory' or (at >= day_start and at < day_end and (at at time zone zone_name)::date = day))
           order by at desc,id limit 6) i;
     end case;
     sections := sections || pg_catalog.jsonb_build_object(section,items);

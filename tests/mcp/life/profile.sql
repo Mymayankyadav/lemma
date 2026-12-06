@@ -501,6 +501,47 @@ select life_test.ok((select count(*) from mcp_capture_calls) = 11 and not exists
 rollback to savepoint mcp_capture_reads;
 release savepoint mcp_capture_reads;
 
+savepoint mcp_text_body;
+create temp table mcp_text_body_cases as
+  select gen_random_uuid() as id,c.* from (values
+    ('activity','note','Field observation',repeat('Field notes. ',36) || 'Activity tail',true),
+    ('page','web','Imported catalogue',repeat('Catalogue notes. ',25) || 'Page tail',true),
+    ('memory',null,'Long reference memory',repeat('m',7988) || ' Memory tail',true),
+    ('page','web','Private catalogue',repeat('Catalogue notes. ',16) || 'Password: synthetic-page-tail',false),
+    ('memory',null,'Private long memory',repeat('m',6200) || ' Password: synthetic-memory-tail',false)
+  ) c(kind,activity_kind,title,body,visible);
+grant select,update on mcp_text_body_cases to authenticated;
+set local role authenticated;
+select life_test.claim('owner');
+update mcp_text_body_cases set id = (public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_activity_items','operation','save','patch',jsonb_build_object('dedupe_key',id::text,
+    'kind',activity_kind,'title',title,'summary',body)))->>'id')::uuid where activity_kind is not null;
+select life_test.ok(id is not null,'the owner stores ' || title) from mcp_text_body_cases where activity_kind is not null;
+select life_test.ok(public.life_save_memory(c.title,c.body,f.memory,c.id) = c.id,'the owner stores ' || c.title)
+  from mcp_text_body_cases c cross join mcp_profile_fixture f where c.kind = 'memory';
+reset role;
+
+create temp table mcp_text_body_reads as
+  select c.title,c.body,c.visible,p.part,gen_random_uuid() as request_key,null::jsonb as result,
+    jsonb_build_object('handle',c.kind || ':' || c.id,'part',p.part) as args
+  from mcp_text_body_cases c cross join (values ('summary'),('body')) p(part) where c.visible or p.part = 'body';
+grant select,update on mcp_text_body_reads to service_role;
+set local role service_role;
+update mcp_text_body_reads set result = pg_temp.mcp('life_get',args,request_key);
+reset role;
+select life_test.ok(result#>>'{value,item,snippet}' = left(body,200) and result#>>'{value,untrusted}' = 'true'
+  and not (result#>'{value,item}' ? 'search_text') and case when part = 'body' then result#>>'{value,item,body}' = body
+    else not (result#>'{value,item}' ? 'body') end,
+  title || ' returns the bounded preview and the requested body projection') from mcp_text_body_reads where visible;
+select life_test.ok(result = '{"code":"refused"}'::jsonb,'body lookup withholds credentials beyond the preview for ' || title)
+  from mcp_text_body_reads where not visible;
+select life_test.ok((select count(*) from public.life_grant_uses g join lemma_life.mcp_call_details d using (user_id,request_key)
+  where (g.user_id,g.request_key,g.scope,g.grant_id,d.tool,d.outcome) = (f.owner,r.request_key,'life.items.read',
+    (f.chat->>'grant')::uuid,'life_get',case when r.visible then 'served' else 'refused' end)) = 1,
+  'exactly one grant receipt for ' || r.title || ' ' || r.part) from mcp_text_body_reads r cross join mcp_profile_fixture f;
+rollback to savepoint mcp_text_body;
+release savepoint mcp_text_body;
+
 savepoint mcp_collection_precision;
 create temp table mcp_precision_fixture as
   select owner,gen_random_uuid() as proposal,gen_random_uuid() as read_receipt from mcp_profile_fixture;
@@ -775,6 +816,83 @@ select life_test.ok(not (pg_temp.mcp('life_context','{}')->'value' ? 'browser'),
 reset role;
 rollback to savepoint mcp_local_context;
 release savepoint mcp_local_context;
+
+savepoint mcp_midnight_fold;
+insert into life_test.owners(name) values ('midnight-fold');
+insert into auth.users select id from life_test.owners where name = 'midnight-fold';
+insert into auth.sessions(id,user_id) select session_id,id from life_test.owners where name = 'midnight-fold';
+create temp table mcp_fold_fixture as
+  select owner,life_test.search_grant(owner) as chat,november + ((7 - extract(dow from november)::integer) % 7) as day
+  from (select life_test.id('midnight-fold') as owner,make_date(extract(year from now())::integer,11,1) as november) f;
+grant select on mcp_fold_fixture to authenticated,service_role;
+insert into public.settings(user_id,time_zone) select owner,'America/Havana' from mcp_fold_fixture
+  on conflict (user_id) do update set time_zone = excluded.time_zone;
+with approved as (
+  insert into public.life_access_requests(user_id,client_id,scope,requested_seconds,generation,created_at,deadline_at,decision,decided_at)
+    select owner,(chat->>'client')::uuid,'life.context.read',600,0,now(),now()+interval '1 hour','approved',clock_timestamp()
+    from mcp_fold_fixture returning id,user_id,client_id,scope
+)
+insert into public.life_grants(user_id,request_id,client_id,scope,generation,issued_at,expires_at)
+  select user_id,id,client_id,scope,0,now(),now()+interval '10 minutes' from approved;
+
+create temp table mcp_fold_points as
+  select owner,v.name,v.local_day,(day::timestamp at time zone 'UTC') + v.utc_offset as at
+  from mcp_fold_fixture cross join (values ('before',-1,interval '3 hours 30 minutes'),('first fold',0,interval '4 hours 30 minutes'),
+    ('second fold',0,interval '5 hours 30 minutes'),('after',1,interval '29 hours 30 minutes')) v(name,local_day,utc_offset);
+grant select on mcp_fold_points to authenticated;
+select life_test.ok((p.at at time zone 'America/Havana') = f.day::timestamp + interval '30 minutes',
+  'fixture represents midnight thirty in Havana in the ' || p.name)
+  from mcp_fold_points p cross join mcp_fold_fixture f where p.local_day = 0;
+insert into public.life_activity_items(user_id,dedupe_key,kind,title,occurred_at,expires_at)
+  select owner,'fold-point-' || name,'note','Activity ' || name,at,greatest(now(),at)+interval '1 day' from mcp_fold_points;
+set local role authenticated;
+select life_test.claim('midnight-fold');
+select life_test.ok(public.life_command(jsonb_build_object('operationId',gen_random_uuid(),
+  'resource','life_mail_messages','operation','save','patch',jsonb_build_object('message_key','fold-mail-' || name,
+    'dedupe_key','fold-mail-' || name,'subject','Mail ' || name,'snippet','Ordinary notice',
+    'received_at',at,'expires_at',greatest(now(),at)+interval '1 day')))->>'status' = 'applied',
+  'mail writer stores ' || name) from mcp_fold_points;
+reset role;
+create temp table mcp_fold_calendar as
+  select f.owner,v.*,f.day::timestamp at time zone 'UTC' as utc_midnight
+  from mcp_fold_fixture f cross join (values
+    ('Ends at first midnight',interval '3 hours 30 minutes',interval '4 hours',array[-1]),
+    ('Crosses first midnight',interval '3 hours 45 minutes',interval '4 hours 15 minutes',array[-1,0]),
+    ('First fold calendar',interval '4 hours 15 minutes',interval '4 hours 45 minutes',array[0]),
+    ('Ends at second midnight',interval '4 hours 45 minutes',interval '5 hours',array[0]),
+    ('Second fold calendar',interval '5 hours 15 minutes',interval '5 hours 45 minutes',array[0]),
+    ('Ends at next day',interval '28 hours 30 minutes',interval '29 hours',array[0]),
+    ('Following day calendar',interval '29 hours',interval '29 hours 30 minutes',array[1])
+  ) v(title,from_utc,until_utc,days);
+insert into public.calendar_blocks(user_id,kind,title,starts_at,ends_at,status,time_zone)
+  select owner,'busy',title,utc_midnight+from_utc,utc_midnight+until_utc,'planned','America/Havana' from mcp_fold_calendar;
+
+create temp table mcp_fold_reads as
+  select f.*,v.local_day,gen_random_uuid() as request_key,null::jsonb as result
+  from mcp_fold_fixture f cross join (values (-1),(0),(1)) v(local_day);
+grant select,update on mcp_fold_reads to service_role;
+set local role service_role;
+update mcp_fold_reads set result = public.life_mcp_call(owner,(chat->>'oauth')::uuid,(chat->>'session')::uuid,
+  extract(epoch from clock_timestamp()+interval '1 minute')::bigint,request_key,'life_context',
+  jsonb_build_object('date',day+local_day,'sections','["activity","mail","calendar"]'::jsonb));
+reset role;
+select life_test.ok(r.result#>>'{value,timeZone}' = 'America/Havana' and not exists (
+  select 1 from mcp_fold_points p where
+    (r.result#>'{value,sections,activity}' @> jsonb_build_array(jsonb_build_object('title','Activity ' || p.name)))
+      is distinct from (r.local_day = p.local_day)
+    or (r.result#>'{value,sections,mail}' @> jsonb_build_array(jsonb_build_object('title','Mail ' || p.name)))
+      is distinct from (r.local_day = p.local_day)
+  ) and not exists (select 1 from mcp_fold_calendar c where
+    (r.result#>'{value,sections,calendar}' @> jsonb_build_array(jsonb_build_object('title',c.title)))
+      is distinct from (r.local_day = any(c.days))),
+  'Havana context keeps both midnight folds and the exclusive calendar end for local day ' || (r.day+r.local_day))
+  from mcp_fold_reads r;
+select life_test.ok((select count(*) from public.life_grant_uses g join lemma_life.mcp_call_details d using (user_id,request_key)
+  where (g.user_id,g.request_key,g.scope,g.decision,d.tool,d.outcome)
+    = (r.owner,r.request_key,'life.context.read','served','life_context','served')) = 1,
+  'each Havana context read has exactly one serving receipt') from mcp_fold_reads r;
+rollback to savepoint mcp_midnight_fold;
+release savepoint mcp_midnight_fold;
 
 savepoint mcp_phone_activity;
 select lemma_life.record_mcp_phone_activity(k.user_id,k.id,clock_timestamp() - interval '2 minutes')
