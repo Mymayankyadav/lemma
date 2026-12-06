@@ -1,0 +1,52 @@
+{
+  "valid": [
+    { "outcome": "passkey_required", "step_index": 0 },
+    { "outcome": "code_waiting", "step_index": 0 },
+    { "outcome": "your_turn_payment", "step_index": 4 },
+    { "outcome": "filled", "step_index": 0 },
+    { "outcome": "declined", "step_index": 0 },
+    { "outcome": "expired", "step_index": 0 }
+  ],
+  "invalid": [
+    { "outcome": "filled", "step_index": 0, "value": "fixture-secret" },
+    { "outcome": "code_waiting", "step_index": 0, "code": "fixture-secret" },
+    { "outcome": "passkey_required", "step_index": 0, "request_ref": "fixture-secret" },
+    { "outcome": "your_turn_payment", "step_index": 0, "payment": { "pin": "fixture-secret" } },
+    { "outcome": "declined", "step_index": 0, "reason": "fixture-secret" },
+    { "outcome": "expired", "step_index": 0, "text": "fixture-secret" },
+    { "outcome": "paid", "step_index": 0 },
+    { "outcome": "filled" },
+    { "outcome": "filled", "step_index": -1 },
+    { "outcome": "filled", "step_index": 5 }
+  ],
+  "validAudit": [
+    { "step_index": 0, "event": "code_filled", "origin": "https://signin.example.invalid" },
+    { "step_index": 0, "event": "password_filled", "origin": "https://signin.example.invalid" },
+    { "step_index": 2, "event": "approved_with_passkey", "origin": "https://shop.example.invalid" },
+    { "step_index": 3, "event": "paid_in_upi_app", "origin": "https://shop.example.invalid" }
+  ],
+  "validFullAuditBatch": [
+    { "step_index": 0, "event": "approved_with_passkey", "origin": "https://signin.example.invalid" },
+    { "step_index": 0, "event": "code_filled", "origin": "https://signin.example.invalid" },
+    { "step_index": 1, "event": "approved_with_passkey", "origin": "https://signin.example.invalid" },
+    { "step_index": 1, "event": "password_filled", "origin": "https://signin.example.invalid" },
+    { "step_index": 2, "event": "approved_with_passkey", "origin": "https://signin.example.invalid" },
+    { "step_index": 2, "event": "code_filled", "origin": "https://signin.example.invalid" },
+    { "step_index": 3, "event": "approved_with_passkey", "origin": "https://signin.example.invalid" },
+    { "step_index": 3, "event": "password_filled", "origin": "https://signin.example.invalid" },
+    { "step_index": 4, "event": "approved_with_passkey", "origin": "https://signin.example.invalid" },
+    { "step_index": 4, "event": "code_filled", "origin": "https://signin.example.invalid" }
+  ],
+  "invalidAudit": [
+    { "step_index": 0, "event": "code_filled", "origin": "https://signin.example.invalid", "code": "fixture-secret" },
+    { "step_index": 0, "event": "password_filled", "origin": "https://signin.example.invalid?value=fixture-secret" },
+    { "step_index": 0, "event": "password_filled", "origin": "https://signin.example.invalid/fixture-secret" },
+    { "step_index": 0, "event": "password_filled", "origin": "https://signin.example.invalid#fixture-secret" },
+    { "step_index": 0, "event": "password_filled", "origin": "https://fixture-secret@signin.example.invalid" },
+    { "step_index": 0, "event": "password_filled", "origin": "https://signin.example.invalid:443" },
+    { "step_index": 0, "event": "password_filled", "origin": "http://signin.example.invalid" },
+    { "step_index": 0, "event": "fixture-secret", "origin": "https://signin.example.invalid" },
+    { "step_index": 5, "event": "approved_with_passkey", "origin": "https://shop.example.invalid" },
+    { "step_index": 0, "event": "paid_in_upi_app" }
+  ]
+}

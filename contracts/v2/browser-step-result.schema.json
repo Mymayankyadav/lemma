@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lemma.invalid/life/v2/browser-step-result.schema.json",
+  "title": "BrowserSafetyStepResultV2",
+  "description": "An indexed status in the existing act result envelope's payload.results. The connector exposes only the status and its position.",
+  "type": "object",
+  "properties": {
+    "outcome": {
+      "$ref": "#/$defs/Outcome"
+    },
+    "step_index": {
+      "$ref": "#/$defs/StepIndex"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "outcome",
+    "step_index"
+  ],
+  "$defs": {
+    "StepIndex": {
+      "title": "BrowserSafetyStepIndexV2",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4
+    },
+    "Outcome": {
+      "title": "BrowserSafetyStepOutcomeV2",
+      "type": "string",
+      "enum": [
+        "passkey_required",
+        "code_waiting",
+        "your_turn_payment",
+        "filled",
+        "declined",
+        "expired"
+      ]
+    },
+    "WaitingReason": {
+      "title": "BrowserSafetyWaitingReasonV2",
+      "type": "string",
+      "enum": [
+        "passkey_required",
+        "code_waiting",
+        "your_turn_payment"
+      ]
+    },
+    "Audit": {
+      "title": "BrowserSafetyAuditRecordV2",
+      "description": "An owner-only event bound to an indexed step. The signed result envelope supplies the completion time.",
+      "type": "object",
+      "properties": {
+        "step_index": {
+          "$ref": "#/$defs/StepIndex"
+        },
+        "event": {
+          "title": "BrowserSafetyAuditEventV2",
+          "type": "string",
+          "enum": [
+            "code_filled",
+            "password_filled",
+            "approved_with_passkey",
+            "paid_in_upi_app"
+          ]
+        },
+        "origin": {
+          "$ref": "https://schemas.lemma.invalid/life/v1/common.schema.json#/$defs/ExactOrigin"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "step_index",
+        "event",
+        "origin"
+      ]
+    },
+    "AuditRecords": {
+      "title": "BrowserSafetyAuditRecordsV2",
+      "description": "Optional audit metadata in the signed act result envelope's payload.audit. Each of the five steps can record an approval and a fill.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Audit"
+      },
+      "minItems": 1,
+      "maxItems": 10
+    }
+  }
+}

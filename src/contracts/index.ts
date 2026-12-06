@@ -188,10 +188,42 @@ export interface BrowserReadRefused {
 
 export type BrowserReadResult = BrowserAttached | BrowserSnapshot | BrowserTabs | BrowserHistory | BrowserReadRefused
 
+export type BrowserSafetyAuditEventV2 = "code_filled" | "password_filled" | "approved_with_passkey" | "paid_in_upi_app"
+
+export interface BrowserSafetyAuditRecordV2 {
+  readonly step_index: BrowserSafetyStepIndexV2
+  readonly event: BrowserSafetyAuditEventV2
+  readonly origin: ExactOrigin
+}
+
+export type BrowserSafetyAuditRecordsV2 = ReadonlyArray<BrowserSafetyAuditRecordV2>
+
+export type BrowserSafetyStepIndexV2 = number
+
+export type BrowserSafetyStepOutcomeV2 = "passkey_required" | "code_waiting" | "your_turn_payment" | "filled" | "declined" | "expired"
+
+export interface BrowserSafetyStepResultV2 {
+  readonly outcome: BrowserSafetyStepOutcomeV2
+  readonly step_index: BrowserSafetyStepIndexV2
+}
+
+export type BrowserSafetyWaitingReasonV2 = "passkey_required" | "code_waiting" | "your_turn_payment"
+
 export interface BrowserScroll {
   readonly kind: "scroll"
   readonly direction: ScrollDirection
   readonly viewport_steps: number
+}
+
+export interface BrowserSecureFillArgsV2 {
+  readonly ref: string
+  readonly kind: BrowserSecureFillKindV2
+}
+
+export type BrowserSecureFillKindV2 = "code" | "password"
+
+export interface BrowserSecureFillStepV2 {
+  readonly secure_fill: BrowserSecureFillArgsV2
 }
 
 export interface BrowserSelect {
@@ -413,6 +445,12 @@ export interface DeviceRefusedPayload {
 }
 
 export type DeviceResult = DeviceDone | DeviceRefused | DeviceWaiting | DeviceHandedOver | DevicePaused | DeviceStale
+
+export interface DeviceSecureFillStepV2 {
+  readonly kind: "secure_fill"
+  readonly target_ref: OpaqueRef
+  readonly fill_kind: BrowserSecureFillKindV2
+}
 
 export interface DeviceStale {
   readonly outcome: "stale_ref"

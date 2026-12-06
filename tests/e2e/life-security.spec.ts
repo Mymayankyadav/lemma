@@ -64,9 +64,10 @@ test('the iPad security centre lists AI activity and Stop revokes grants and end
 });
 
 test('the Life flag gates the Settings entry and bookmarked section', async ({page}) => {
-  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,-life#/settings?section=security');
+  await page.goto('/lemma/?demo=1&flags=v7Shell,v6Shell,-life#/settings?section=security&view=browser-safety');
   await expect(page.getByRole('heading', {name: 'Settings', exact: true})).toBeVisible();
   await expect(page.getByRole('link', {name: /Connections and security/})).toHaveCount(0);
+  await expect(page.getByRole('heading', {name: 'Browser safety'})).toHaveCount(0);
   await expect(page.getByRole('button', {name: 'Stop all AI access'})).toHaveCount(0);
 });
 

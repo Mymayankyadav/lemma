@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import cmd from '../../../contracts/v1/device-command.fixtures.json' with {type:'json'};
 import results from '../../../contracts/v1/device-result.fixtures.json' with {type:'json'};
-import {validDeviceCommand, validDeviceResult, phoneBrowserArgs} from '../../../supabase/functions/mcp/browser-wire.ts';
+import {validDeviceCommand, validDeviceResult, phoneBrowserArgs, resultForBrowserCommand} from '../../../supabase/functions/mcp/browser-wire.ts';
 import {relayBrowser, requestLifeAccess, waitForPhone} from '../../../supabase/functions/mcp/browser-relay.ts';
 import {sendLifeAccessNotice,sendLifeStopNotice} from '../../../supabase/functions/push/life-access.ts';
 
@@ -78,6 +78,105 @@ test('phone outcomes are collected and released through the transaction', async 
       assert.equal(result.value.untrusted,true);
     } else assert.equal(result.code,outcome);
   }
+});
+
+const click = {click:'e1'};
+const codeFill = {secure_fill:{ref:'e2',kind:'code'}};
+const passwordFill = {secure_fill:{ref:'e2',kind:'password'}};
+const phoneAct = cmd.valid.find(command => command.kind === 'act');
+const signedReply = (outcome,results,audit) => ({protocol_version:1, command_id:phoneAct.command_id,
+  completed_at:'2026-12-03T10:01:00Z',outcome,payload:{kind:'steps',results,...(audit && {audit})}});
+
+function safetyFixture(steps,reply,{mode = 'drive',release,commandPatch} = {}) {
+  const seen = [];
+  const command = {...phoneAct,session_id:session,correlation_id:key,args:{snapshot_ref:'snapshot-fixture',
+    steps:phoneBrowserArgs('act',{steps}).steps.map(step => step.target_ref ? {...step,target_ref:'resolved-field'} : step)},
+    ...commandPatch};
+  const db = {async rpc(name,args) {
+    seen.push([name,args]);
+    if (name === 'life_browser_begin') return {data:mode === 'drive' ? {command} : {code:'denied'},error:null};
+    if (name === 'life_browser_poll') return {data:{state:'result',result:reply},error:null};
+    assert.equal(name,'life_browser_release');
+    if (!args.p_valid) return {data:{code:'refused'},error:null};
+    assert.equal(args.p_completed_at,reply.completed_at);
+    const details = {session,payload:reply.payload};
+    return {data:release ?? (reply.outcome === 'done' ? {value:{status:'done',...details}} : {code:reply.outcome,details}),error:null};
+  }};
+  return {db,seen,command};
+}
+
+test('secure fill uses a snapshot field and refuses Watch and Lookup sessions before polling', async () => {
+  const reply = signedReply('done',[{step_index:0,outcome:'filled'}]);
+  for (const mode of ['watch','lookup']) {
+    const {db,seen} = safetyFixture([codeFill],reply,{mode});
+    assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps:[codeFill]},signal),{code:'denied'});
+    assert.deepEqual(seen.map(([name]) => name),['life_browser_begin']);
+    assert.equal(seen[0][1].p_tool,'browser_act');
+    assert.equal(seen[0][1].p_session,session);
+    assert.deepEqual(seen[0][1].p_args,{steps:[{kind:'secure_fill',target_ref:'e2',fill_kind:'code'}]});
+  }
+  for (const field of ['text','value','password','otp']) {
+    assert.equal(phoneBrowserArgs('act',{steps:[{secure_fill:{...codeFill.secure_fill,[field]:'fixture-only'}}]}),null);
+  }
+  assert.equal(phoneBrowserArgs('act',{steps:[{...codeFill,click:'e1'}]}),null);
+});
+
+test('audited Drive safety outcomes contain only their bound step index and closed status', async () => {
+  const outcomes = [
+    ['passkey_required','waiting_for_owner',click], ['code_waiting','waiting_for_owner',codeFill],
+    ['your_turn_payment','handed_over',click], ['filled','done',codeFill,'code_filled'],
+    ['filled','done',passwordFill,'password_filled'], ['declined','refused',passwordFill], ['expired','refused',click],
+    ['applied','done',click,'approved_with_passkey'], ['applied','done',click,'paid_in_upi_app'],
+  ];
+  for (const [status,outcome,step,event] of outcomes) {
+    const steps = [click,step];
+    const results = [{step_index:0,outcome:'applied'},{step_index:1,outcome:status}];
+    const reply = signedReply(outcome,results,event && [{step_index:1,event,origin:'https://example.invalid'}]);
+    const {db,seen,command} = safetyFixture(steps,reply);
+    assert.equal(validDeviceCommand(command),true);
+    assert.equal(validDeviceResult(reply),true);
+    assert.equal(resultForBrowserCommand(command,reply),true);
+    const release = await relayBrowser(db,caller,key,'browser_act',{session,steps},signal);
+    const details = {session,payload:{kind:'steps',results},untrusted:true};
+    assert.deepEqual(release,outcome === 'done' ? {value:{status:'done',...details}} : {code:outcome,details});
+    assert.deepEqual(seen.map(([name]) => name),['life_browser_begin','life_browser_poll','life_browser_release']);
+    assert.equal(seen.at(-1)[1].p_completed_at,reply.completed_at);
+    assert.equal(seen.at(-1)[1].p_valid,true);
+  }
+});
+
+test('malformed, wrong-step and unreleased safety receipts are refused without echoing data', async () => {
+  const origin = 'https://example.invalid';
+  const result = {step_index:0,outcome:'filled'};
+  const audit = {step_index:0,event:'password_filled',origin};
+  const valid = signedReply('done',[result],[audit]);
+  const malformed = [
+    {...valid,value:'fixture-only'},
+    {...valid,payload:{...valid.payload,value:'fixture-only'}},
+    signedReply('done',[{...result,value:'fixture-only'}]),
+    signedReply('done',[result],[{...audit,text:'fixture-only'}]),
+    signedReply('done',[result],[{...audit,origin:`${origin}/fixture-only`}]),
+    signedReply('done',[result],[{...audit,event:'code_filled'}]),
+    signedReply('done',[result],[audit,audit]),
+    signedReply('done',[result],[audit,{...audit,event:'approved_with_passkey',origin:'https://other.invalid'}]),
+    signedReply('done',[result]),
+    signedReply('done',[{step_index:0,outcome:'applied'}]),
+    signedReply('done',[{step_index:1,outcome:'filled'}]),
+    signedReply('handed_over',[result]),
+    signedReply('waiting_for_owner',[{step_index:0,outcome:'code_waiting'}]),
+  ];
+  for (const reply of malformed) {
+    const {db,seen} = safetyFixture([passwordFill],reply);
+    assert.deepEqual(await relayBrowser(db,caller,key,'browser_act',{session,steps:[passwordFill]},signal),{code:'refused'});
+    assert.equal(seen.at(-1)[1].p_valid,false);
+    assert.equal(seen.at(-1)[1].p_completed_at,null);
+  }
+  const {command} = safetyFixture([passwordFill],valid);
+  assert.equal(resultForBrowserCommand({...command,kind:'snapshot',args:{}},valid),false);
+  const stopped = safetyFixture([passwordFill],valid,{release:{code:'expired',details:{value:'fixture-only'}}});
+  assert.deepEqual(await relayBrowser(stopped.db,caller,key,'browser_act',{session,steps:[passwordFill]},signal),{code:'expired'});
+  const altered = safetyFixture([passwordFill],valid,{release:{value:{status:'done',session,payload:{...valid.payload,value:'fixture-only'}}}});
+  assert.deepEqual(await relayBrowser(altered.db,caller,key,'browser_act',{session,steps:[passwordFill]},signal),{code:'refused'});
 });
 
 test('waits are bounded for actions and next, and Stop closes the release', async () => {

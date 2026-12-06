@@ -6,6 +6,7 @@ import {runLifeSql} from './fixtures/life/runner.mjs';
 const gatewayTests = [
   'profile.test.mjs',
   'browser.test.mjs',
+  'browser-contracts.test.mjs',
   'device-result.test.mjs',
   'lookup.test.mjs',
   'oauth.integration.mjs',

@@ -3,10 +3,13 @@ import result from '../../../contracts/v1/device-result.schema.json' with {type:
 import steps from '../../../contracts/v1/browser-step.schema.json' with {type: 'json'};
 import common from '../../../contracts/v1/common.schema.json' with {type: 'json'};
 import lookup from '../../../contracts/v1/lookup.schema.json' with {type:'json'};
+import secureFill from '../../../contracts/v2/browser-step.schema.json' with {type:'json'};
+import safetyStepResult from '../../../contracts/v2/browser-step-result.schema.json' with {type:'json'};
 import {isObject, matchesInput, type InputSchema, type JsonObject} from './life-schema.ts';
 
 type Contract = InputSchema & {$id: string};
-const documents = new Map<string, Contract>([command,result,steps,common,lookup].map(doc => [doc.$id,doc as unknown as Contract]));
+const documents = new Map<string, Contract>([command,result,steps,common,lookup,secureFill,safetyStepResult]
+  .map(doc => [doc.$id,doc as unknown as Contract]));
 
 function inline(schema: InputSchema, uri: string): InputSchema {
   if (schema.$ref) {
@@ -29,25 +32,106 @@ function inline(schema: InputSchema, uri: string): InputSchema {
 const commandSchema = inline(command as unknown as Contract,command.$id);
 const resultSchema = inline(result as unknown as Contract,result.$id);
 const stepSchema = inline(steps as unknown as Contract,steps.$id);
+export const browserSecureFillInput = inline(secureFill as unknown as Contract,secureFill.$id);
+const secureFillStepSchema = inline(secureFill.$defs.PhoneStep as unknown as InputSchema,secureFill.$id);
+
+const actSchema = commandSchema.oneOf?.find(arm => arm.properties?.kind?.const === 'act');
+const actArgs = actSchema?.properties?.args;
+const actSteps = actArgs?.properties?.steps;
+if (!actSchema || !actArgs || !actSteps) throw new Error('Missing browser action schema');
+const extendedActSchema: InputSchema = {...actSchema,properties:{...actSchema.properties,args:{...actArgs,
+  properties:{...actArgs.properties,steps:{...actSteps,items:{oneOf:[stepSchema,secureFillStepSchema]}}},
+}}};
+
+const safetyOutcomes = {
+  filled: 'done', declined: 'refused', expired: 'refused',
+  passkey_required: 'waiting_for_owner', code_waiting: 'waiting_for_owner', your_turn_payment: 'handed_over',
+} as const;
+type SafetyStep = {step_index:number;outcome:keyof typeof safetyOutcomes | 'applied'};
+type SafetyAudit = {step_index:number;event:'code_filled' | 'password_filled' | 'approved_with_passkey' | 'paid_in_upi_app';origin:string};
+type SafetyResult = JsonObject & {outcome:typeof safetyOutcomes[keyof typeof safetyOutcomes];
+  payload:{kind:'steps';results:SafetyStep[];audit?:SafetyAudit[]}};
+
+const appliedStep: InputSchema = {type:'object',additionalProperties:false,required:['step_index','outcome'],
+  properties:{step_index:{type:'integer',minimum:0,maximum:4},outcome:{const:'applied'}}};
+const safetyResultSchema = inline({type:'object',additionalProperties:false,
+  required:['protocol_version','command_id','completed_at','outcome','payload'],properties:{
+    protocol_version:{const:1},command_id:{$ref:`${common.$id}#/$defs/WireUuid`},
+    completed_at:{$ref:`${common.$id}#/$defs/UtcTimestamp`},outcome:{enum:[...new Set(Object.values(safetyOutcomes))]},
+    payload:{type:'object',additionalProperties:false,required:['kind','results'],properties:{
+      kind:{const:'steps'},results:{type:'array',minItems:1,maxItems:5,items:{oneOf:[appliedStep,{$ref:safetyStepResult.$id}]}},
+      audit:{$ref:`${safetyStepResult.$id}#/$defs/AuditRecords`},
+    }},
+  }},result.$id);
+
 export function phonePayload(schema: unknown, document: string) {
   const projection = inline(schema as InputSchema,document);
   return (wire: unknown) => matchesInput(projection,wire);
 }
-export const validDeviceCommand = (wire: unknown) => matchesInput(commandSchema,wire);
-export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire);
+export const validDeviceCommand = (wire: unknown) => matchesInput(commandSchema,wire) || matchesInput(extendedActSchema,wire);
+export const validDeviceResult = (wire: unknown) => matchesInput(resultSchema,wire) || isBrowserSafetyResult(wire);
+
+export function isBrowserSafetyResult(wire: unknown): wire is SafetyResult {
+  if (!matchesInput(safetyResultSchema,wire)) return false;
+  const {results,audit} = (wire as SafetyResult).payload;
+  return audit !== undefined || results.some(step => step.outcome !== 'applied');
+}
+
+export function isSecureFillStep(step: unknown): step is JsonObject {
+  return isObject(step) && step.kind === 'secure_fill';
+}
+
+function validSafetySteps(steps: unknown[], wire: SafetyResult): boolean {
+  const {results,audit} = wire.payload;
+  if (results.length > steps.length || (wire.outcome === 'done' && results.length !== steps.length)) return false;
+  if (!results.every((step,index) => {
+    if (step.step_index !== index) return false;
+    const action = steps[index];
+    const secure = isSecureFillStep(action);
+    if (step.outcome === 'applied') return !secure;
+    if (step.outcome === 'filled') return secure;
+    return index === results.length - 1 && safetyOutcomes[step.outcome] === wire.outcome &&
+      (step.outcome !== 'code_waiting' || (secure && action.fill_kind === 'code'));
+  })) return false;
+  const last = results[results.length - 1].outcome;
+  if (wire.outcome !== 'done' && (last === 'applied' || safetyOutcomes[last] !== wire.outcome)) return false;
+
+  const identities = new Set<string>();
+  const stepOrigins = new Map<number,string>();
+  const audited = (audit ?? []).every(({step_index,event,origin}) => {
+    const action = steps[step_index];
+    const outcome = results[step_index]?.outcome;
+    const identity = `${step_index}/${event}`;
+    const priorOrigin = stepOrigins.get(step_index);
+    if (URL.parse(origin)?.origin !== origin || identities.has(identity) || (priorOrigin && priorOrigin !== origin)) return false;
+    identities.add(identity);
+    stepOrigins.set(step_index,origin);
+    switch (event) {
+      case 'code_filled': return outcome === 'filled' && isSecureFillStep(action) && action.fill_kind === 'code';
+      case 'password_filled': return outcome === 'filled' && isSecureFillStep(action) && action.fill_kind === 'password';
+      case 'approved_with_passkey': return outcome === 'applied' || outcome === 'filled';
+      case 'paid_in_upi_app': return outcome === 'applied';
+    }
+  });
+  return audited && results.every(({step_index,outcome}) => outcome !== 'filled' ||
+    identities.has(`${step_index}/code_filled`) || identities.has(`${step_index}/password_filled`));
+}
 
 const outputKinds: Record<string, readonly string[]> = {
   attach:['session'],next:['ack','snapshot'],snapshot:['snapshot'],tabs:['tabs'],history:['history'],act:['steps'],
 };
 
 export function resultForBrowserCommand(command: JsonObject, wire: unknown): wire is JsonObject {
-  if (!isObject(wire) || wire.command_id !== command.command_id || !validDeviceResult(wire) ||
+  if (!isObject(wire) || wire.command_id !== command.command_id || wire.protocol_version !== command.protocol_version ||
       !isObject(wire.payload) || typeof command.kind !== 'string') return false;
+  const steps = isObject(command.args) ? command.args.steps : undefined;
+  if (isBrowserSafetyResult(wire)) return command.kind === 'act' && Array.isArray(steps) && validSafetySteps(steps,wire);
+  if (!matchesInput(resultSchema,wire) ||
+      (Array.isArray(steps) && steps.some(isSecureFillStep) && wire.outcome !== 'refused')) return false;
   const payload = wire.payload;
   if (wire.outcome === 'done' && (typeof payload.kind !== 'string' || !outputKinds[command.kind]?.includes(payload.kind))) return false;
   if (payload.kind === 'snapshot' && (!isObject(payload.document) || payload.document.session_id !== command.session_id)) return false;
   if (Array.isArray(payload.results)) {
-    const steps = isObject(command.args) ? command.args.steps : undefined;
     if (command.kind !== 'act' || !Array.isArray(steps) || payload.results.length > steps.length ||
         (wire.outcome === 'done' && payload.results.length !== steps.length) ||
         !payload.results.every((step,index) => isObject(step) && step.step_index === index)) return false;
@@ -69,6 +153,11 @@ export function phoneBrowserArgs(op: string, args: JsonObject): JsonObject | nul
       for (const step of args.steps) {
         if (!isObject(step)) return null;
         let translated;
+        if (Object.hasOwn(step,'secure_fill')) {
+          if (!matchesInput(browserSecureFillInput,step) || !isObject(step.secure_fill)) return null;
+          translatedSteps.push({kind:'secure_fill',target_ref:step.secure_fill.ref,fill_kind:step.secure_fill.kind});
+          continue;
+        }
         if ('navigate' in step) translated = {kind:'navigate',target_ref:step.navigate};
         else if ('click' in step) translated = {kind:'click',target_ref:step.click};
         else if ('type' in step && !('submit' in step)) {
